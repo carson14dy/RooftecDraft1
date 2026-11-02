@@ -25,12 +25,14 @@ Legend for "Can Carson close it now?":
 - **Agreed:** release validated workflows gradually; keep all roof types (shingle, tile, metal, low-slope); not asphalt-only.
 - **Still open:** the first repair/replacement × roof-system combination for Stage C.
 - **Can Carson close it now?** **Yes.** This is a business choice. The obvious candidate for a Sioux Falls pilot is full replacement of a steep-slope asphalt-shingle residential roof, but the plan correctly refuses to assume it; Carson should state it.
+- Evidence (2026-11-02 session): critique finding PRO-12 recommends choosing from Carson's own job mix now; the City permit layer's re-roof class is WORKCLASS='Reshingle' with 21,367 rows, so re-shingle history exists to test against (`docs/research/city-permits.md`).
 
 ### 3. Where does map imagery come from?
 - **Agreed:** MapLibre + OpenFreeMap for street/basic 3D context; conditional Esri World Imagery for aerial; separate measurement sources; crew photos; licensed matched front-of-house imagery as a goal; Nearmap optional; Vexcel deferred.
 - **Still open:** Esri terms for caching/tracing; local capture dates; a front-of-house imagery source with usable rights.
 - **Can Carson close it now?** **Partly.** Display-with-attribution uses are decidable now from published terms (see rights ledger). Measurement/tracing from Esri imagery and front-of-house imagery rights are **not yet** closable without provider terms review or a paid product.
 - Evidence (2026-11-02 session): `docs/research/map-imagery-terrain.md`, `docs/research/source-rights-ledger.md`.
+- Evidence (2026-11-02 session): OpenFreeMap is usable commercially with attribution and no key; OpenStreetMap building coverage in Sioux Falls is too sparse for real footprints; Esri World Imagery is token-gated and visualization-only under its published agreement; the World Imagery over Sioux Falls is City-contributed Sanborn aerial captured 2026-04-21 (`docs/research/map-imagery-terrain.md`). Google Street View cannot be stored or shown beside a non-Google map (`docs/research/providers.md`).
 
 ### 4. What are we allowed to do with data?
 - **Agreed:** the company controls its app and its own job records; providers are replaceable licensed services; provider restrictions still apply.
@@ -45,6 +47,7 @@ Legend for "Can Carson close it now?":
 ---
 
 ## Decision register (plan Section 6)
+- Evidence (2026-11-02 session): the City Building Footprints layer gives footprint area and building height for more than 99.8 percent of 100,308 buildings but no pitch; no free source gives pitch; Hover and EagleView publish machine-readable report formats whose import terms are unresolved (`docs/research/screening-geometry.md`, `docs/research/providers.md`).
 
 ### 6. What happens when measurements aren't available? — RESOLVED
 Nonblocking warning; optional correction paths; no mandatory acknowledgment or review gate; unknown stays unknown. Nothing to decide.
@@ -58,9 +61,11 @@ One click selects the whole connected roof; additional roof groups/buildings joi
 Contractors own and edit supplier, material, labor and waste pricing; both cost-plus and direct selling price supported.
 - **Still open:** scope/system assumed for screening; assumed pitch (single value or band); low-high formula; how rates feed it; dated rate provenance; tax specifics; inclusions/exclusions; no-price thresholds.
 - **Can Carson close it now?** **Partly.** Carson can decide the *shape* today: (a) show the range across a pitch band rather than one default pitch, or approve one disclosed default pitch; (b) screening scope = full replacement of the selected connected roof; (c) "no rate basis → no amount". The numeric bounds wait on his pricing inputs (Decision 13) and the footprint source decision (see `docs/research/screening-geometry.md`).
+- Evidence (2026-11-02 session): pitch multiplier table and package/waste references are documented; the formula shape and pitch policy are Carson's calls; the footprint source's rights (City resale sentence) are unresolved (`docs/research/screening-geometry.md`). South Dakota's 2% contractor's excise tax must appear in the estimate model (`docs/research/regulatory-tax.md`).
 
 ### 9. What establishes roof age and history? — OPEN
 - **Can Carson close it now?** **Yes** for the policy: an evidence hierarchy (e.g., finaled re-roof permit with FINALIZEDATE > issued permit > owner statement > visual estimate), conflict display rather than silent merge, and a named reviewer role. Source availability for Sioux Falls is documented in `docs/research/city-permits.md` and `docs/sioux-falls-coverage-note.md`. Missing permits never imply roof age.
+- Evidence (2026-11-02 session): City permits carry APPLYDATE, ISSUEDATE and FINALIZEDATE from January 2015 under a fixed UTC-6 convention; 78 Finaled re-shingle rows lack a finalize date; County permit tables are intermittently reachable and mostly unincorporated (`docs/research/city-permits.md`, `docs/research/county.md`). NCEI finalized storm events currently end with July 2026 (`docs/research/weather.md`).
 
 ### 10. How are corrections and conflicting measurements handled? — OPEN
 - **Can Carson close it now?** **Yes** for policy: who may edit measurements (role), accepted estimate versions immutable, a new version on any change after acceptance, manual-vs-AI conflicts shown side by side with the source of each, re-review triggered only by Carson-chosen events. Implementation detail follows the stack decision (gap G1).
@@ -75,6 +80,7 @@ Contractors own and edit supplier, material, labor and waste pricing; both cost-
 Manual entry and editing by contractors; editable starter templates; Menards.com as the pilot example supplier.
 - **Still open:** actual materials/prices, subcontractor labor pricing, a roof example (all promised by Carson); local branch; freshness/stale-price policy; missing/zero price handling; delivery and substitution rules; any live integration.
 - **Can Carson close it now?** **Yes, by supplying inputs** plus two policy calls: how old a price may be before it is flagged stale, and that a missing price blocks nothing but shows "unknown" (consistent with Decision 6).
+- Evidence (2026-11-02 session): package coverage is product-specific (Owens Corning Duration 98.4 sq ft per square, 3 bundles) and cited waste ranges are 10 to 15 percent as references only; materials carry 4.2% state plus 2% Sioux Falls sales or use tax (`docs/research/screening-geometry.md`, `docs/research/regulatory-tax.md`).
 
 ### 14. How are selling prices and profit handled? — CORE RESOLVED
 Both cost-plus and direct selling price; internal cost/overhead/profit comparison for authorized roles only; customers see scope, options and final price.
@@ -83,10 +89,12 @@ Both cost-plus and direct selling price; internal cost/overhead/profit compariso
 
 ### 15. What approves a quote or change? — OPEN (document categories and e-sign goal adopted)
 - **Can Carson close it now?** **Partly.** For his own company Carson can set the approval rule now (e.g., owner approves before any customer send; estimator can draft), the customer-acceptance method (e-signature), and version-history behavior. The e-sign provider shortlist is in `docs/research/providers.md`; selecting one and creating an account is a separately authorized step.
+- Evidence (2026-11-02 session): DocuSign, Dropbox Sign, PandaDoc and Documenso all offer sandboxes and completion webhooks with differing audit evidence; South Dakota UETA is SDCL 53-12; storm-damage roofing contracts carry a 72-hour cancellation right (SDCL 37-24-51) and deductible-rebate promises are prohibited (SDCL 37-24-50) (`docs/research/providers.md`, `docs/research/regulatory-tax.md`).
 
 ### 16. How much payment functionality belongs in the app? — PARTIALLY RESOLVED
 Durable workflow tracking deposits/balances/status; eventual payment integration; sandbox and no-payment branches required.
 - **Can Carson close it now?** **Partly.** Deposit policy (percentage/timing), which processor to evaluate in sandbox first, and whether reminders exist at all in v1 are decidable now. Activation of real charges stays a later authorization.
+- Evidence (2026-11-02 session): Stripe and Square document sandboxes, signed webhooks, partial payments and dispute/refund events; the stack panel recommends workflow state as rows in MERK's own Postgres (`docs/research/providers.md`, `docs/research/stack-options.md`).
 
 ### 17. What makes installation ready? — OPEN
 - **Can Carson close it now?** **Yes.** Carson can write his company's readiness checklist (signed agreement, deposit state, materials ordered/delivered, permit issued where required, crew assigned, weather window, safety review) and name who signs off and what an admin may override. Jurisdiction and safety items stay explicit.
@@ -97,6 +105,7 @@ Durable workflow tracking deposits/balances/status; eventual payment integration
 ### 19. How do leads become projects? — PARTIALLY RESOLVED (private customer records adopted)
 - **Still open:** New lead vs + Project relationship, repeat jobs, duplicate review, assignment, next actions, suppression; field-level access, consent, retention and schema for customer records.
 - **Can Carson close it now?** **Yes** for the product rules (one property can have many leads and projects; a lead converts into a project rather than duplicating; duplicates flagged by address match). Retention period and consent wording are policy choices Carson can make now, with attorney review before launch (`docs/research/regulatory-tax.md`).
+- Evidence (2026-11-02 session): South Dakota breach law (SDCL 22-40-19 to 22-40-26) defines personal information narrowly and requires notice within 60 days; the critique recommends one create action for lead and project with an idempotency key (`docs/research/regulatory-tax.md`, `docs/plan-review.md`).
 
 ### 20. What works offline? — OPEN
 - **Can Carson close it now?** **Yes** for the minimum field actions (view assigned job + instructions + checklist; capture photos and notes into a queue that syncs later; mark checklist items). Access duration and conflict rules follow from that. Technical approach follows the stack decision (gap G1).
@@ -109,6 +118,7 @@ Durable workflow tracking deposits/balances/status; eventual payment integration
 
 ### 23. What completes each solar workflow? — OPEN
 - **Can Carson close it now?** **Yes, by deferring.** The cleanest decision is "solar is out of the pilot scope; roofing-only must work alone". If kept, the first mounting/work-type pair must be chosen. Utility/interconnection context is in `docs/research/regulatory-tax.md`.
+- Evidence (2026-11-02 session): South Dakota has no mandatory net metering; Xcel's SD small-facility payment is 3.16 cents per kWh from 2026-01-01; Sioux Falls is served by more than one utility; Google Solar API covers Sioux Falls but its terms limit use to energy-system purposes (`docs/research/regulatory-tax.md`, `docs/research/providers.md`).
 
 ### 24. What proves readiness and affordability? — OPEN
 - **Can Carson close it now?** **Yes, by supplying inputs.** Pilot users (names/roles), number and type of pilot properties, acceptable screening tolerance, maximum monthly operating cost, backup/export requirements, and who handles support. The plan forbids inventing these; only Carson can set them.
@@ -116,10 +126,12 @@ Durable workflow tracking deposits/balances/status; eventual payment integration
 ---
 
 ## Gaps: decisions the plan needs but does not list
+- Evidence (2026-11-02 session): published unit prices for hosting, storage, tiles, workflow engines and sync options are tabulated; no monthly estimate is possible without Carson's usage inputs (`docs/research/devops-cost.md`). The only fixed published figure is the Vercel Pro plus Supabase Pro pair in stack proposal 1 (`docs/research/stack-options.md`).
 
 ### G1. Platform and technical stack
 The plan says "do not pick a framework before inspecting the workspace", but the workspace is empty, so this is an unmade decision that blocks all of Stage B. Options and a judged recommendation: `docs/research/stack-options.md`.
 **Can Carson close it now?** **Yes**, using the panel's recommendation or overriding it.
+- Evidence (2026-11-02 session): three proposals scored by three judges; a one-process TypeScript monolith (React Router, Express, PostgreSQL/PostGIS, pg-boss) won 2 to 1 over Vercel plus Supabase; the offline-first PowerSync stack was rejected for the pilot (`docs/research/stack-options.md`).
 
 ### G2. Repository visibility and secrets policy
 `carson14dy/SiouxFallsApp` is public. Planning content (pricing policy, pilot details, permission models) and any future config should not be public by default. **Decide now:** make the repo private, or keep it public and keep business inputs out of it.
@@ -129,6 +141,7 @@ The plan says "preserve the approved static mock"; it is not in the repo. **Deci
 
 ### G4. Publisher and provider contact authorization
 The plan forbids contacting publishers (City GIS, County, Schneider/Beacon, Esri). Several rights rows cannot close without asking. **Decide now:** authorize specific questions to specific publishers, or accept that those sources stay display-only/unresolved.
+- Evidence (2026-11-02 session): the City's layer-level license adds a resale sentence to CC BY 4.0 while its open-data item does not; county sources publish no license; Esri's tracing rights are outside any documented grant. Each needs a written answer (`docs/research/city-permits.md`, `docs/research/county.md`, `docs/research/map-imagery-terrain.md`).
 
 ### G5. Beacon limited-viewing policy
 Carson once approved Beacon's disclosed terms for limited viewing. **Decide now:** is that standing authorization for research viewing, and under what limits (no bulk, no integration), or one-time only?
@@ -147,6 +160,7 @@ Adopted capability (Decision 19) without retention or consent rules. **Decide th
 
 ### G10. Tax treatment structure
 South Dakota levies a contractor's excise tax on realty-improvement gross receipts in addition to sales/use tax on materials (see `docs/research/regulatory-tax.md`). The estimate model needs explicit lines for it. **Decide now** that estimates carry separate tax lines whose rates Carson's accountant confirms.
+- Evidence (2026-11-02 session): SDCL 10-46A-1 imposes a 2% excise tax on prime contractors' gross receipts with a DOR bid factor of 2.041%; SDCL 10-46A-12 permits listing it as a separate line; the state sales tax statute carries a scheduled change on July 1, 2027 (`docs/research/regulatory-tax.md`).
 
 ### G11. Authentication model
 The plan never specifies authentication. **Decide now:** invite-only company membership with no public sign-up; email plus password or magic link; stronger verification for owner/admin; server-side sessions that can be revoked; a longer mobile session for crew. (Critique finding ENG-09.)

@@ -77,7 +77,9 @@ Only Carson can supply these. Keep them out of any public repository until G2 is
 
 These cannot close from research alone. Each needs a Stage A check, a publisher reply, a provider answer or a qualified reviewer.
 
-<!-- PENDING: county / screening-geometry / coverage results to be added by reviewer -->
+| County sources and Beacon | County GIS access is intermittent (HTTP 200 once, then a firewall block) and no county source publishes a reuse license; Beacon and Lincoln County are behind bot walls. Only a written county reply or counsel can settle production use (research summary; see docs/research/county.md). | G4, G5 |
+| Footprint source rights for screening | The City Building Footprints layer is the only free local source with per-building height, but its CC BY 4.0 notice carries the resale sentence; Microsoft and Overture alternatives are ODbL or have a license conflict. A written City reply or counsel decides (research summary; see docs/research/screening-geometry.md). | ENG-15; G4 |
+<!-- PENDING: coverage results to be added by reviewer -->
 
 | Item | Who or what resolves it | Finding or research id |
 |---|---|---|
@@ -160,7 +162,9 @@ Covered in sections 2 to 4: FIE-01, FIE-03, FIE-04, FIE-05, FIE-07, FIE-08, FIE-
 - **Published stack prices (list, retrieved 2026-11-02 UTC).** Vercel Pro $20 per month; Hobby is non-commercial only. Supabase Pro from $25 per month, with no daily backups on Free. PowerSync Pro from $49. Temporal Cloud $50 per million Actions. The stack panel puts proposal 1 at about $45 per month before usage. (research summary; see docs/research/devops-cost.md; docs/research/stack-options.md)
 - **Google Street View cannot sit beside the map.** Google's terms, as read, bar storing the imagery and showing it on the same screen as a non-Google map. Front-of-house imagery needs another source, such as Mapillary (CC BY-SA, with app registration), or an unavailable state. (research summary; see docs/research/providers.md)
 
-<!-- PENDING: county / screening-geometry / coverage results to be added by reviewer -->
+- **The county parcel layer excludes Sioux Falls.** The 23,121-row Minnehaha layer returned zero parcels over downtown; the Minnehaha half of the city's parcels sits in a frozen Equalization layer (53,152) and the Lincoln half (13,442) is visible only in the City's own layer. County permit tables were readable once and then blocked by a firewall; the county's 2026 report confirms 466 permits and $35,356,476 but the GIS table does not reconcile to both figures on one basis. Beacon and Lincoln County GIS are behind bot walls. (research summary; see docs/research/county.md)
+- **Screening geometry exists, pitch does not.** The City footprint layer carries building-top and ground elevations on more than 99.8 percent of 100,308 polygons in EPSG:32164 (US survey feet), but no free source gives roof pitch; USGS 2020 lidar could support a MERK-derived pitch at compute cost only. Footprint times a pitch multiplier is a screening estimate, never a measurement, and Carson must choose the pitch policy and formula shape. (research summary; see docs/research/screening-geometry.md)
+<!-- PENDING: coverage results to be added by reviewer -->
 
 ## Recommended next bounded task
 

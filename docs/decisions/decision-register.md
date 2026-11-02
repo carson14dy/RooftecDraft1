@@ -11,6 +11,58 @@ Legend for "Can Carson close it now?":
 - **Partly** — the policy part is Carson's to decide now; a detail waits on research, a provider, or an expert.
 - **Not yet** — blocked on research, a rights answer, a provider, or a qualified expert.
 
+
+---
+
+## Recorded decisions, 2026-11-02
+
+Carson instructed in this session: "Record the decisions in the register with the recommended defaults." Each row below adopts the recommended default from `docs/plan-review.md` as a **working decision**. Rows marked *pending input* had no recommended default; they stay open until Carson supplies the input. Any row can be amended by editing this table and noting the date.
+
+| Id | Working decision recorded | Status |
+|---|---|---|
+| 1 | Default roles are the plan's three baseline names (Owner/Admin, Estimator/Salesperson, Crew). Stage B ships Owner and Crew with a fixed matrix (Crew: assigned projects, photos, checklists, notes; no prices, no customer-contact export). Estimator is added in Stage C and the custom-role builder in Stage D. A permission is an (action, resource type, scope) tuple. | Recorded |
+| 2 | First Stage C combination not chosen. Example under consideration: full replacement of a residential steep-slope asphalt-shingle roof. | Pending input |
+| 3 | Esri World Imagery is display-only (no tracing, no AI extraction, no caching beyond HTTP headers). OpenFreeMap is used for display with OpenMapTiles and OpenStreetMap attribution, rendered tiles only. | Recorded |
+| 4 | Stage B is gated on the source-by-use rights ledger. Rights are stored as data flags per source and use. Carson owns every vendor or hosting account under a company login; credentials never enter the repository. | Recorded |
+| 5 | Stage C measurement path is field input and typed-in report totals first. Five to ten of Carson's own completed jobs are reserved as held-out validation cases, never used in development. First import format: pending Carson's vendor. | Recorded, format pending |
+| 6 | Decision 6 warnings appear inline on the affected line and in a collapsible, never-dismissable summary in the estimate and material-order header. Collapsing is not acknowledgment and blocks nothing. | Recorded |
+| 7 | A tap toggles a roof group in or out of the collective selection; a chip list with remove buttons is the authoritative deselection path. Drawn repair regions are stored as editable polygons with undo. | Recorded |
+| 8 | Screening scope is full replacement of the selected connected roof. Low and high = footprint area x slope factor (from the contractor-entered assumed pitch or band) x (1 + entered waste) x entered low and high $ per square. No shipped numeric defaults. The range never appears on customer outputs. Pitch policy (single pitch vs band) is Carson's choice. | Recorded, pitch policy pending |
+| 9 | Roof History shows "unavailable: source rights unresolved" until the City answers. No weather data integration in Stages B or C. Evidence order for roof age: pending input. | Recorded, evidence order pending |
+| 10 | Estimates are versioned; reviewed and accepted versions are immutable; any change after acceptance creates a new version; manual overrides survive an AI rerun. | Recorded |
+| 11 | Material recipe for the first system waits on Carson's pricebook; waste and package coverage come from the chosen products. | Pending input |
+| 12 | Labor uses Carson's own rates by pitch tier, story and tear-off layers; no local averages. Values pending. | Pending input |
+| 13 | Starter templates are seeded from the pilot pricebook. Stale-price threshold and missing-price display: pending input. | Recorded, thresholds pending |
+| 14 | Internal cost visibility follows the Decision 1 matrix. Customer outputs show scope, options and final selling price only. Markup vs margin convention and overhead allocation: pending input. | Recorded, formulas pending |
+| 15 | Storm-damage and insurance contracts carry the SDCL 37-24-51 disclosure and detachable cancellation notice; in-home sales carry the FTC cooling-off notice; the workflow holds material orders and dispatch while the 72-hour window is open. An attorney approves wording. E-sign provider: shortlist in `docs/research/providers.md`, selection pending. | Recorded, provider pending |
+| 16 | MERK stores only processor tokens, references and statuses, never card or bank numbers. Customer funds settle to the contractor's own merchant account. The pilot workflow is an in-app, database-backed state machine with an inbound event ledger and idempotent outbox; any LLM step is advisory only. Processor to evaluate in sandbox: pending. | Recorded, processor pending |
+| 17 | Readiness checklist uses the eight stage sections of G13; contents and sign-off: pending input. | Pending input |
+| 18 | Required vs conditional closeout evidence per stage: pending input; photo provenance follows G17. | Pending input |
+| 19 | A lead is a Project in stage 1. "New lead" and "+ Project" are one create action on the selected property, guarded by an idempotency key and a duplicate check. | Recorded |
+| 20 | Lost or departed devices are revoked server-side at next sync. Offline scope follows G17. Crew device ownership: pending input. | Recorded, device policy pending |
+| 21 | Stage B ships Overview and Roof History with a basis block under the range; a Measurements tab is added in Stage C. Design contract: minimum 48x48 dp touch targets with 8 dp spacing, text at or above 4.5:1 and controls at or above 3:1 against worst-case imagery, no hover-only information, and the selected footprint stays visible after selection. | Recorded |
+| 22 | Stage B is 2D only. 3D building context and placeholder rules move after Stage C. | Recorded |
+| 23 | Solar is out of the pilot scope until after Stage F; roofing-only must work alone. | Recorded |
+| 24 | Cost categories 2 and 3 are fixed at $0 until a specific test or provider is approved. A monthly model-spend ceiling, a per-task cap and a weekly cap on Carson's review hours apply; the amounts, pilot users, property pool and target season are pending input. | Recorded, amounts pending |
+| G1 | Stack: proposal 3 (one-process TypeScript monolith: React Router framework mode on Express, PostgreSQL with PostGIS, pg-boss, Better Auth for sessions, object storage for photos, MapLibre with OpenFreeMap) with the grafts: own roles and permissions tables behind an authorize() function, Postgres RLS as a second enforcement layer, workflow state as rows in MERK's own Postgres, idempotency keys on outbound actions, resumable photo uploads, a blob-store interface, and a published-fee cost ledger before Stage B. Hosting vendor chosen in Stage A. | Recorded |
+| G2 | The repository is to be made private before further commits. Only Carson can change the GitHub setting. | Recorded, action with Carson |
+| G3 | The approved mock and palette references go under `docs/design/` with a one-paragraph coverage statement; anything Stage B needs beyond the mock goes through the screenshot checkpoint. | Recorded, file pending |
+| G4 | One written rights inquiry to City of Sioux Falls GIS is authorized in principle, sent by Carson, with notes to Minnehaha and Lincoln County. Free developer accounts for Esri and OpenFreeMap testing: pending. | Recorded, send pending |
+| G5 | Beacon limited-viewing policy: pending input. | Pending input |
+| G6 | Importing contractor's own forms as templates: pending input. | Pending input |
+| G7 | One record per approved task with model and effort, cost, wall-clock, hours waiting on Carson vs providers, checks passed/failed/not run, and defects; this session is backfilled as task 1. | Recorded |
+| G8 | Company identity, City license held, bond and insurance dates, service area: pending input. | Pending input |
+| G9 | Customer record field list is locked to name, phone, email, service address, photos and project notes; per-channel consent flags are stored; retention period pending, with attorney review before launch. | Recorded, retention pending |
+| G10 | Estimates carry a separate contractor's excise tax line computed on gross receipts with a configurable rate and an "include tax in base" toggle; material sales or use tax is a job cost; the CPA enters and confirms rates. | Recorded |
+| G11 | Invite-only company membership with no public sign-up; email plus password or magic link; stronger verification for owner and admin; server-side session revocation; a longer mobile session for crew. | Recorded |
+| G12 | company_id on every company-owned table from the first migration; every query and permission check scoped by it; one company row in the pilot. | Recorded |
+| G13 | Property owns Structures and RoofSections; Parcel, Address and PermitRecord are external identity rows with source id, namespace and raw key; a Property has many Projects; a Project owns the eight stages, each with its own status. | Recorded |
+| G14 | Address search is in Stage B scope; the geocoder is chosen after a terms check (storage, attribution, rate limits, commercial use); the panel shows the address with a loading state at once. | Recorded |
+| G15 | Stage B1 is the slice that ships with every public source unavailable: address search on the basemap, a property record with contractor-entered Overview and Roof History, public-record panels fixed to "unavailable: source rights unresolved", the screening range always unavailable with a reason code, and + Project creating or opening the persistent folder. B2 plugs in sourced panels as rights clear. | Recorded |
+| G16 | The pilot is a parallel run with the current process as system of record; N real jobs must pass through the app before Stage D or E is authorized (N pending); Carson is pilot support and correction approver; Stage E moves after Stage F. | Recorded, N pending |
+| G17 | Every photo is saved on the device before any upload; uploads resume and retry; each photo and job shows queued, uploading, failed or synced; photos are captured from a checklist step and inherit job, stage and roof section; pilot offline is crew-only and append-only. | Recorded |
+| G18 | Append-only audit table from Stage B on every create, update, delete, role change and export; daily encrypted backups with a restore drill before the first real customer record; acceptable data loss 24 hours and recovery within one business day as defaults; every project folder exports to a plain PDF, CSV and photo bundle. | Recorded |
+
 ---
 
 ## Agreed decisions (plan Section 2)

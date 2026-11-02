@@ -77,9 +77,6 @@ Only Carson can supply these. Keep them out of any public repository until G2 is
 
 These cannot close from research alone. Each needs a Stage A check, a publisher reply, a provider answer or a qualified reviewer.
 
-| County sources and Beacon | County GIS access is intermittent (HTTP 200 once, then a firewall block) and no county source publishes a reuse license; Beacon and Lincoln County are behind bot walls. Only a written county reply or counsel can settle production use (research summary; see docs/research/county.md). | G4, G5 |
-| Footprint source rights for screening | The City Building Footprints layer is the only free local source with per-building height, but its CC BY 4.0 notice carries the resale sentence; Microsoft and Overture alternatives are ODbL or have a license conflict. A written City reply or counsel decides (research summary; see docs/research/screening-geometry.md). | ENG-15; G4 |
-<!-- PENDING: coverage results to be added by reviewer -->
 
 | Item | Who or what resolves it | Finding or research id |
 |---|---|---|
@@ -95,6 +92,9 @@ These cannot close from research alone. Each needs a Stage A check, a publisher 
 | OSM footprints in the property record | OSMF guidelines or attorney review before any footprint enters the record. | LEG-06 |
 | Beacon viewing terms | Carson decides G5. Counsel if bulk use or an integration is considered. | LEG-02; G5 |
 | Measurement report import terms | A vendor answer or attorney review. EagleView limits use to internal use; Hover bars third-party availability (research summary; see docs/research/providers.md). | providers.md, section (c) |
+| County sources and Beacon | County GIS access is intermittent (HTTP 200 once, then a firewall block) and no county source publishes a reuse license; Beacon and Lincoln County are behind bot walls. Only a written county reply or counsel can settle production use (research summary; see docs/research/county.md). | G4, G5 |
+| Footprint source rights for screening | The City Building Footprints layer is the only free local source with per-building height, but its CC BY 4.0 notice carries the resale sentence; Microsoft and Overture alternatives are ODbL or have a license conflict. A written City reply or counsel decides (research summary; see docs/research/screening-geometry.md). | ENG-15; G4 |
+<!-- PENDING: coverage results to be added by reviewer -->
 
 ## Improvements to the plan itself
 

@@ -147,3 +147,27 @@ Adopted capability (Decision 19) without retention or consent rules. **Decide th
 
 ### G10. Tax treatment structure
 South Dakota levies a contractor's excise tax on realty-improvement gross receipts in addition to sales/use tax on materials (see `docs/research/regulatory-tax.md`). The estimate model needs explicit lines for it. **Decide now** that estimates carry separate tax lines whose rates Carson's accountant confirms.
+
+### G11. Authentication model
+The plan never specifies authentication. **Decide now:** invite-only company membership with no public sign-up; email plus password or magic link; stronger verification for owner/admin; server-side sessions that can be revoked; a longer mobile session for crew. (Critique finding ENG-09.)
+
+### G12. Tenancy: company scoping from the first migration
+The 1-500 employee goal implies many companies later, but the plan never says whether the pilot is single- or multi-company. **Decide now:** every company-owned table carries `company_id` from the first migration and every query and permission check is scoped by it, with exactly one company row during the pilot. (ENG-03, PRO-02.)
+
+### G13. Entity model: property, structure, roof section, project, and external identity rows
+The plan keeps "property, structure/roof section and job identity conceptually distinct" but never decides the model, and the eight-stage folder's first stage is itself "Lead/contact". **Decide now:** Property is MERK's own record (one per real-world site) with Structure 1..n and RoofSection 1..n beneath it; Parcel, Address and PermitRecord are external identity rows carrying source id, namespace and the raw key as a string; a Property has many Projects; a Project owns the eight stages, each with its own status; "New lead" and "+ Project" are one create action producing a stage-1 Project, guarded by an idempotency key and a duplicate check. (ENG-04, ENG-05, ENG-06, PRO-09.)
+
+### G14. Address search and geocoder
+Office users work from addresses, not map taps, yet the plan has no address search. **Decide now** that address search is in Stage B scope and add a geocoder row to the rights ledger; the provider is chosen after a terms check (result storage, attribution, rate limits, commercial use). The City publishes two public geocoding services whose terms are not yet read (see `docs/research/city-permits.md`). (FIE-10; research city-permits.)
+
+### G15. Stage B1: the slice that ships when every public source is unavailable
+Stage B is described by its dependencies (sourced history, screening range) rather than by what it delivers when every external source is unavailable. **Decide now** to define Stage B1 as: address search on the basemap, a property record whose Overview and Roof History are contractor-entered with the public-record panel fixed to "unavailable: source rights unresolved", the screening range always unavailable with a reason code, and "+ Project" creating or opening the persistent folder. B2 then plugs in each sourced panel as its rights clear. (PRO-01, PRO-05, PRO-07, FIE-14.)
+
+### G16. Pilot operating mode and dogfood gate
+Real use by Carson's own company is sequenced after lead automation, the agent workflow, 3D and solar. **Decide now:** the pilot is a parallel run with the current process remaining system of record; N real jobs must pass through the app before Stage D or E is authorized; a go/no-go check such as "N jobs with no lost data and no customer-visible error"; Carson is pilot support and correction approver; crew fallback is the current paper and phone-photo process. (PRO-06, OPE-06, OPE-10.)
+
+### G17. Photo capture and upload contract
+Photo upload is a test category in the plan but has no contract. **Decide now:** every photo is saved on the device before any network call; uploads resume and retry in the background; each photo and job shows queued, uploading, failed or synced; photos are captured from a checklist step and inherit job, stage and roof section; device capture time and source are recorded. Pilot offline is crew-only and append-only. (FIE-03, FIE-04, FIE-12, ENG-11, PRO-15.)
+
+### G18. Audit log, backups and export from the first persistent data
+The plan defers audit, backup and export to Stage F, after Stage B creates the first durable folders, photos and customer records. **Decide now** the acceptable data loss (for example no more than one day of entries), that an append-only audit table is written from Stage B on every create, update, delete, role change and export, and that every project folder exports to a plain PDF, CSV and photo bundle that opens without the app. (ENG-10, OPE-05.)

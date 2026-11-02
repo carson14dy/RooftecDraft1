@@ -5,8 +5,8 @@ This repository holds the planning, research and eventual implementation of MERK
 roofing, weather, lead-management, property-project and solar software. The first deployment is a
 pilot with Carson's own roofing operation in **Sioux Falls, South Dakota**.
 
-**Status: planning and research. No application code exists yet. Nothing here authorizes a build,
-a provider contract, an account, or any customer-facing action.**
+**Status: planning and research complete for this pass (2026-11-02). No application code exists yet. Nothing here
+authorizes a build, a provider contract, an account, or any customer-facing action. Start with `docs/plan-review.md`.**
 
 ## Where things are
 

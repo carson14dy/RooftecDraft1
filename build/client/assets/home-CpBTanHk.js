@@ -1,1 +1,0 @@
-import{o as e,t}from"./jsx-runtime-CXP_GwRE.js";var n=t();function r(){return[{title:`Rooftec`}]}var i=e(function(){return(0,n.jsxs)(`main`,{children:[(0,n.jsx)(`h1`,{children:`Rooftec`}),(0,n.jsx)(`p`,{children:`Scaffold running. Screens arrive from T6, after design draft #1.`})]})});export{i as default,r as meta};

@@ -1,0 +1,112 @@
+import { randomBytes } from "node:crypto";
+
+import { betterAuth } from "better-auth";
+import type pg from "pg";
+
+import type { Actor, Role } from "./authorize";
+import { withTenant } from "./db";
+
+/**
+ * Authentication (G11, permissions.md): invite-only email and password through Better Auth, with
+ * server-side sessions that can be revoked. The session carries the company it acts for
+ * (activeCompanyId), chosen from the user's own memberships when the session is created.
+ */
+
+export interface AuthOptions {
+  secret: string;
+  baseURL: string;
+}
+
+/** How long an invite's set-password link stays valid. Provisional: recovery policy is Carson's (permissions.md, open item 1). */
+export const INVITE_TTL_MS = 24 * 3600 * 1000;
+
+export function authOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): AuthOptions {
+  const baseURL = env.BETTER_AUTH_URL ?? `http://localhost:${env.PORT ?? "3000"}`;
+  let secret = env.BETTER_AUTH_SECRET;
+  if (!secret) {
+    if (env.NODE_ENV === "production") throw new Error("Set BETTER_AUTH_SECRET (openssl rand -hex 32) before starting in production.");
+    secret = randomBytes(32).toString("hex"); // development only: sessions end when the process restarts
+  }
+  return { secret, baseURL };
+}
+
+/** The company a new session acts for: the user's oldest active membership. */
+async function firstCompanyId(db: pg.Pool, userId: string): Promise<string | null> {
+  const { rows } = await db.query<{ company_id: string }>(
+    "select company_id from membership where user_id = $1 and revoked_at is null order by created_at limit 1",
+    [userId],
+  );
+  return rows[0]?.company_id ?? null;
+}
+
+export function createAuth(db: pg.Pool, options: AuthOptions) {
+  return betterAuth({
+    appName: "Rooftec",
+    database: db,
+    secret: options.secret,
+    baseURL: options.baseURL,
+    basePath: "/api/auth",
+    emailAndPassword: { enabled: true, disableSignUp: true },
+    user: { modelName: "auth_user" },
+    session: {
+      modelName: "auth_session",
+      additionalFields: { activeCompanyId: { type: "string", required: false, input: false } },
+      // A revoked session must fail at its next request (G11), so no cookie copy of the session.
+      cookieCache: { enabled: false },
+    },
+    account: { modelName: "auth_account" },
+    verification: { modelName: "auth_verification" },
+    telemetry: { enabled: false },
+    databaseHooks: {
+      session: {
+        create: {
+          before: async (session) => ({ data: { ...session, activeCompanyId: await firstCompanyId(db, session.userId) } }),
+        },
+      },
+    },
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;
+
+/**
+ * The acting member for a request, read fresh each time (FX02: a role change applies at the next action).
+ * Returns null when there is no valid session, or the session's company has no active membership for this user.
+ */
+export async function resolveActor(auth: Auth, db: pg.Pool, headers: Headers): Promise<Actor | null> {
+  const found = await auth.api.getSession({ headers });
+  if (!found) return null;
+  const userId = found.user.id;
+  const companyId = (found.session as { activeCompanyId?: string | null }).activeCompanyId;
+  if (!companyId) return null;
+  return withTenant(db, { companyId, userId }, async (c) => {
+    const { rows } = await c.query<{ id: string; role: Role; readiness_grant: boolean }>(
+      "select id, role, readiness_grant from membership where user_id = app_user_id() and revoked_at is null",
+    );
+    const m = rows[0];
+    return m ? { userId, companyId, membershipId: m.id, role: m.role, readinessGrant: m.readiness_grant } : null;
+  });
+}
+
+/**
+ * Creates (or finds) the user for an invite and returns a one-time set-password token. The member uses it
+ * with POST /api/auth/reset-password; nobody else ever sees or sets their password.
+ */
+export async function inviteUser(auth: Auth, email: string, name: string): Promise<{ userId: string; token: string; expiresAt: Date }> {
+  const ctx = await auth.$context;
+  const normalized = email.trim().toLowerCase();
+  const existing = await ctx.internalAdapter.findUserByEmail(normalized);
+  const user =
+    existing?.user ??
+    (await ctx.internalAdapter.createUser({ email: normalized, name: name.trim(), emailVerified: false }, { method: "admin" }));
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
+  await ctx.internalAdapter.createVerificationValue({ identifier: `reset-password:${token}`, value: user.id, expiresAt });
+  return { userId: user.id, token, expiresAt };
+}
+
+/** Ends every session acting for this company for one user (membership revoked or role removed). */
+export async function revokeSessions(db: pg.Pool, userId: string, companyId: string): Promise<number> {
+  const { rowCount } = await db.query('delete from auth_session where "userId" = $1 and "activeCompanyId" = $2', [userId, companyId]);
+  return rowCount ?? 0;
+}

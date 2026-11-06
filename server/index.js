@@ -18,6 +18,8 @@ server.disable("x-powered-by");
 
 /** @type {() => Promise<{ status: string, stop: () => Promise<void> }>} */
 let startJobs;
+/** @type {() => Promise<string>} */
+let prepareDatabase;
 
 if (DEVELOPMENT) {
   const vite = await import("vite");
@@ -32,18 +34,20 @@ if (DEVELOPMENT) {
       next(error);
     }
   });
-  ({ startJobs } = await viteDevServer.ssrLoadModule("./server/app.ts"));
+  ({ startJobs, prepareDatabase } = await viteDevServer.ssrLoadModule("./server/app.ts"));
 } else {
   server.use("/assets", express.static("build/client/assets", { immutable: true, maxAge: "1y" }));
   server.use(express.static("build/client", { maxAge: "1h" }));
   const mod = await import("../build/server/index.js");
   server.use(mod.app);
-  ({ startJobs } = mod);
+  ({ startJobs, prepareDatabase } = mod);
 }
 
+// Migrations first: a failure stops the process before it serves anything.
+const database = await prepareDatabase();
 const jobs = await startJobs();
 const listener = server.listen(PORT, () => {
-  console.log(`Rooftec listening on http://localhost:${PORT} (${process.env.NODE_ENV}; jobs ${jobs.status})`);
+  console.log(`Rooftec listening on http://localhost:${PORT} (${process.env.NODE_ENV}; database ${database}; jobs ${jobs.status})`);
 });
 
 for (const signal of ["SIGTERM", "SIGINT"]) {

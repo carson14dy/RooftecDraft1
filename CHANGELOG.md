@@ -2,6 +2,20 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: session 3 (T4 + T5)
+
+- T4: migration 001 and its runner. Contents:
+  - tenancy with forced row-level security on every company table;
+  - invite-only email-and-password sign-in through Better Auth 1.7 (MIT; telemetry off) with revocable sessions;
+  - `authorize()` with the starting matrix;
+  - an append-only audit trail and append-only evidence;
+  - capability modes on source and evidence rows;
+  - a JSON API, and a bootstrap command for the first Owner/Admin.
+- T5: negative tests for every route class across two companies, row-level security without `authorize()`, Crew denied prices, and role changes applied at the next action (FX02 for Owner and Crew).
+- CI gained a database test job on PostgreSQL 18 + PostGIS built from `ops/postgis`. The stack job also checks that public sign-up is refused.
+- Deploys need `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` in `deploy/.env` (infra/oracle/README.md).
+- Build output committed by mistake in T2 (`build/`) is no longer tracked.
+
 ## 2026-11-06: design draft #1
 
 - Added docs/design/: tokens (the Sioux quartzite palette, `#983e55`), the Rooftec logo (a 7/12 gable with the roofer's pitch triangle), five mock screens and their screenshots. Carson changes it later; nothing in it is a product rule.

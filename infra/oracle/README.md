@@ -151,10 +151,10 @@ A deploy uploads the code, rebuilds the containers and health-checks the app. It
    | `ORACLE_SSH_PRIVATE_KEY` | the whole contents of `~/.ssh/siouxfalls_deploy` (the file *without* `.pub`) |
    | `ORACLE_SSH_KNOWN_HOSTS` | the output of the `ssh-keyscan` command |
 
-4. Create the database password on the server, where it stays:
+4. Create the server's secrets on the server, where they stay: the database password, the sign-in secret, and the address people use to reach the app. Replace YOUR_PUBLIC_IP in both places:
 
    ```bash
-   ssh -i ~/.ssh/oracle_siouxfalls ubuntu@YOUR_PUBLIC_IP 'mkdir -p /opt/siouxfallsapp/deploy && umask 077 && printf "POSTGRES_PASSWORD=%s\n" "$(openssl rand -hex 24)" > /opt/siouxfallsapp/deploy/.env'
+   ssh -i ~/.ssh/oracle_siouxfalls ubuntu@YOUR_PUBLIC_IP 'mkdir -p /opt/siouxfallsapp/deploy && umask 077 && printf "POSTGRES_PASSWORD=%s\nBETTER_AUTH_SECRET=%s\nBETTER_AUTH_URL=http://YOUR_PUBLIC_IP\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > /opt/siouxfallsapp/deploy/.env'
    ```
 
 5. Run it: **Actions → Deploy to Oracle Cloud → Run workflow**.
@@ -176,13 +176,29 @@ Until `ORACLE_HOST` is set, the workflow skips itself instead of failing.
    cd /opt/siouxfallsapp/deploy && nano .env
    ```
 
-   Add `SITE_ADDRESS=app.therooftec.com` below `POSTGRES_PASSWORD`, save, then:
+   Add `SITE_ADDRESS=app.therooftec.com`, change `BETTER_AUTH_URL` to `https://app.therooftec.com`, save, then:
 
    ```bash
    docker compose up -d
    ```
 
 Caddy gets and renews free Let's Encrypt certificates automatically. `deploy/.env` lives only on the server, and deploys never overwrite it; keep every server secret there.
+
+## Step 7: Create your owner account
+
+There is no public sign-up. On the server, create the company and your Owner/Admin account once:
+
+```bash
+cd /opt/siouxfallsapp/deploy && docker compose exec app node server/cli.js bootstrap --company "DeYoung Roofing" --email YOUR_EMAIL --name "YOUR NAME"
+```
+
+It prints a one-time token, valid for 24 hours. The sign-in screens arrive with T6; until then, set your password with:
+
+```bash
+curl -X POST https://app.therooftec.com/api/auth/reset-password -H 'content-type: application/json' -H 'origin: https://app.therooftec.com' -d '{"token":"THE_TOKEN","newPassword":"YOUR_NEW_PASSWORD"}'
+```
+
+Everyone else is invited from inside the app by an Owner/Admin.
 
 ---
 

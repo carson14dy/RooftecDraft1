@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-06 with design draft #1. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-06 with session 3 (T4 + T5). Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -15,11 +15,14 @@ Rooftec, plan revision 19. Updated 2026-11-06 with design draft #1. Keep this fi
 - **Repository:** carson14dy/SiouxFallsApp, private since 2026-11-06.
 - **main:**
   - PR 1 (planning and session 1), PR 2 (Oracle hosting, deploys on demand) and PR 4 (session 2: T2 + T3) are merged;
-  - PR 5 (housekeeping) is merged, and PR 3 (the City letter) with it.
+  - PR 5 (housekeeping) is merged, and PR 3 (the City letter) with it;
+  - PR 6 (design draft #1) is merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
-  - CI covers checks on Node 26 and 24, Playwright, and the one-command stack.
+  - tenancy, invite-only sign-in (Better Auth), `authorize()`, the audit trail, row-level security and the JSON API, with migration 001 applied at start ([T4](docs/tasks/T4.md));
+  - tenant and authorization negative tests ([T5](docs/tasks/T5.md));
+  - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack.
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
   - the Sioux quartzite palette, Plus Jakarta Sans and a 7/12-gable logo;
   - five mock screens: Project overview with the paperwork clock, Roof history, Measurements, Leads and the crew job view;
@@ -33,6 +36,8 @@ Rooftec, plan revision 19. Updated 2026-11-06 with design draft #1. Keep this fi
 ## Limits and checks still owed
 
 - `npm run stack` has not run in this cloud environment, which has no Docker daemon. CI runs it on every pull request.
+- Local database tests ran on PostgreSQL 16 with PostGIS 3.4; CI runs them on PostgreSQL 18 from `ops/postgis`.
+- The production server now needs `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` in `deploy/.env` (infra/oracle/README.md, step 4). The owner account comes from `node server/cli.js bootstrap` (step 7).
 - The PostGIS image (`ops/postgis/`) is built on the multi-arch postgres:18.6 image. Its first arm64 build happens on the Oracle server (T10).
 - T10 waits for the Oracle Cloud account, server, GitHub deploy secrets and DNS, all Carson's.
 
@@ -46,14 +51,15 @@ Rooftec, plan revision 19. Updated 2026-11-06 with design draft #1. Keep this fi
 | §2 rows 3, 4 and 6 signatures; row 7 values (overhead, margin, margin floor) | Carson | Provisional or unset. Carson let T4 go ahead before signing (2026-11-06) |
 | Constants signatures: money (CPA), pitch and sections (roofing reviewer), clocks (counsel) | Carson arranges | Not yet |
 | Design draft #1 (layout, palette, logo) and the eight stage names | Claude drafted; Carson changes | Drafted 2026-11-06; waiting on Carson's changes |
+| Password, MFA, recovery and session-length policy (permissions.md open items 1, 2 and 4) | Carson | Better Auth defaults for now (8-character minimum, 7-day sessions); invite links last 24 hours |
 | Second restore operator (§2 row 21) | Carson | Unnamed; due before the first real customer record |
 | Cloudflare R2 and Backblaze B2 accounts (§2 row 28) | Carson | Not created; due before T9's offsite copies |
 
 ## Next
 
-1. **Session 3 (T4 + T5):** tenancy, authentication and audit; tenant and authorization negative tests.
+1. **T7:** idempotent lead and Project creation, duplicate warnings, lead source with LP1, and appointments (CG1).
 2. **Then the rest in plan order:**
-   - T7, and T9's record export and restore, which close P01;
+   - T9's record export and restore, which closes P01;
    - P02: T6, T8, T9 and T10, with T10 when the Oracle host exists;
    - Stage C: T11–T15;
    - T16 and T17.

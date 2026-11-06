@@ -1,0 +1,71 @@
+# Backup, restore and export
+
+Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
+
+- **Sources:** plan §17 (durability and export) and §19 (hosting), plus G18, A10/A11 (amended), A11/S45, S38, S6, S46, S48, Dec. 4 and CG21.
+- **Exit lines served:** B1.3, B1.6, F.1, F.5, F.6.
+- **Tasks:**
+  - T9: record export and restore in P01; photos, backups and the offsite copy in P02.
+  - T10: host reboot with no loss.
+
+## Targets (G18, recorded)
+
+- **Data loss and recovery.** At most 24 hours of data loss, and recovery within one business day ([constants.md](constants.md) PHO-2).
+- **Audit.** The append-only audit of creates, updates, deletes, role changes and exports runs from Stage B.
+- **Backups.** Daily and encrypted.
+- **Export.** PDF, CSV and photo export.
+
+## Backups at $0 (§19)
+
+- **Database.** A nightly encrypted `pg_dump` goes to Cloudflare R2 under its own credential, then is copied to Backblaze B2. A third copy goes on a second device.
+- **Photos.** Copied to B2 the same night they arrive.
+- **Cap.** Uploads stop at the cap (PHO-1).
+- **Host.** The pilot runs the same Compose stack on an Oracle Cloud Always Free server (PR 2; Carson, 2026-11-06). T10 confirms its disk is encrypted.
+- **Later.** Point-in-time restore is step 1 on the spending ladder, not a pilot requirement. WAL archiving to the offsite copy comes after the pilot (A11/S45).
+- **Accounts.** All accounts are company-owned (Dec. 4). Creating the R2 and B2 accounts is Carson's decision (§2 row 28). A build session never creates accounts.
+
+## Restore drill (A11/S45; setup item 7)
+
+- **Who and when.** A second person named by Carson restores the database plus photos from the offsite copy within one business day, with matching checksums, before the first real customer record.
+- **How.** Restore into an isolated environment. Reconcile counts, hashes and relationships, and prove tenant access afterward (FX13).
+- **Runbook.** Kept in `ops/`. It documents key recovery, retention and failure notification (A11/S45).
+- **Numbering.** Document numbers are never reused across a restore (S46).
+
+## Export (G18, CG21)
+
+- **What it contains.**
+  - The Project export holds a readable PDF, CSV and the photo bundle.
+  - It opens without the app and is tested monthly during the pilot.
+- **Manifest.**
+  - Lists IDs, relationships, versions, units, counts, sizes and SHA-256 hashes, plus any attachments left out and why.
+  - A hash proves the bytes, not a signature.
+- **What it leaves out.**
+  - Customer exports never include internal cost, overhead or profit (S15).
+  - Exports are company-scoped (invariant 1) and carry only permitted photos and source data. A denied export right blocks only that source's use (FX14).
+
+## Retention and deletion
+
+- **Soft delete.** Deleted records can be restored. Permanent delete is admin-only, is logged, and is blocked once a record has been approved or used (S6).
+- **Retention.** `retain_until` is stored on each record (S48). Counsel and the CPA set the two retention numbers (S48) and the PII purge period (S44).
+
+## Acceptance
+
+- **T9.** The export opens without the app, the second operator restores the 3 GB set, and uploads stop at the cap.
+- **FX13** ([acceptance-pack.md](acceptance-pack.md)).
+- **S38.** A 3 GB test set is stored, backed up and restored.
+- **§4 pass marks.**
+  - The restore drill passes.
+  - The export reopens without the app.
+  - The wipe test re-uploads 100% of photos from the phones.
+
+## Open items
+
+| # | Item | Needed before | Owner |
+|---|---|---|---|
+| 1 | Name the second restore operator (§2 row 21) | The restore drill; the first real customer record | Carson |
+| 2 | Company R2 and B2 accounts, and whether either needs a card on file or bills past its free tier (§2 row 28; not verified) | T9 live copies | Carson |
+| 3 | Encryption method and who holds the keys | T9 | Implementer, with Carson |
+| 4 | Which device holds the third copy | T9 | Carson |
+| 5 | The two retention numbers and the PII purge period | Before production use | Counsel, CPA |
+| 6 | Who runs the monthly export test during the pilot | T9 | Carson |
+| 7 | Disk encryption and reboot behavior on the Oracle host | T10 | Implementer, with Carson |

@@ -63,11 +63,16 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       join pg_class pa on pa.oid = con.confrelid
       join pg_namespace n on n.oid = ch.relnamespace
       where con.contype = 'f' and n.nspname = 'public'`);
-    const companyTables = new Set(["membership", "audit_event", "source_definition", "source_record", "evidence"]);
+    const { rows: owned } = await db.pool.query<{ table: string }>(`
+      select c.relname as table from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'r'
+        and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'company_id' and not a.attisdropped)`);
+    const companyTables = new Set(owned.map((r) => r.table));
+    expect(companyTables.size).toBeGreaterThanOrEqual(15);
     const bad = rows.filter((r) => companyTables.has(r.child) && companyTables.has(r.parent) && !r.cols.includes("company_id"));
     expect(bad.map((r) => `${r.child} -> ${r.parent} (${r.name})`)).toEqual([]);
-    // the one company-to-company reference today
     expect(rows.find((r) => r.child === "source_record" && r.parent === "source_definition")?.cols).toEqual(["company_id", "source_definition_id"]);
+    expect(rows.find((r) => r.child === "project" && r.parent === "property")?.cols).toEqual(["company_id", "property_id"]);
   });
 
   it("the runtime role cannot touch authentication tables or migration bookkeeping", async () => {

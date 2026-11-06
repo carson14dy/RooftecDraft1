@@ -16,7 +16,10 @@ export const CONSTANTS = {
   "QTY-1": "net-2dp",
   "QTY-3": null,
   "MAT-2": "32.8",
-  "MNY-4": null
+  "MNY-4": null,
+  "DUP-2": {
+    "radiusMeters": "15"
+  }
 } as const;
 
 export const CONSTANTS_VERSION = CONSTANTS.version;

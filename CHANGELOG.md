@@ -2,6 +2,13 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: T7, leads and Projects
+
+- Migration 002: properties (minimal), contacts with per-channel consent, Projects with eight stage statuses, call activity, appointments and encounter outcomes. Every table carries `company_id`, forced row-level security and audit rows.
+- One create-or-open action for New lead and + Project. An idempotency key, the same address and unit, and one open Project per Property and work type make a double tap, retry or second tab produce one Project (FX01, invariant 4).
+- Duplicate warnings, never blocks: a point within 15 m, or the same phone or email (DUP-2). constants.md's machine-readable block now carries DUP-2's 15 m; no value changed.
+- Lead sources include both LP1 values. The stage names, other lead sources, work types and retirement reasons are PROPOSED and wait for Carson.
+
 ## 2026-11-06: session 3 (T4 + T5)
 
 - T4: migration 001 and its runner. Contents:

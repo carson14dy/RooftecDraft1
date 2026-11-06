@@ -1,0 +1,105 @@
+import { CONSTANTS } from "./constants.generated";
+
+/**
+ * Leads and Projects (T7): value lists, normalization for duplicate matching (DUP-2) and the next-action
+ * rule (A18). Pure: no I/O.
+ *
+ * Lists marked PROPOSED wait for Carson's decision (data-model.md open items 1, 2 and 5). The database
+ * enums in db/migrations/002 hold the same values; a migration changes both when he decides.
+ */
+
+/** PROPOSED beyond LP1's two values and "other". Required at create (N18-2). */
+export const LEAD_SOURCES = {
+  phone_call: "Phone call",
+  website_form: "Website form",
+  referral: "Referral",
+  yard_sign: "Yard sign",
+  repeat_customer: "Repeat customer",
+  neighbor_of_rooftec_job: "Neighbor of a Rooftec job", // LP1
+  city_permit_record: "City permit record", // LP1
+  other: "Other",
+} as const;
+export type LeadSource = keyof typeof LEAD_SOURCES;
+
+/** PROPOSED (open item 5). */
+export const WORK_TYPES = {
+  replacement: "Full replacement",
+  repair: "Repair",
+  emergency_tarp: "Emergency tarp",
+  other: "Other",
+} as const;
+export type WorkType = keyof typeof WORK_TYPES;
+
+/** Stage-1 action classes (A18/S13). "dead" needs a reason, and a restore records one too. */
+export const LEAD_CLASSES = ["active", "unverified", "verified", "dead"] as const;
+export type LeadClass = (typeof LEAD_CLASSES)[number];
+
+/** PROPOSED retirement reasons (S44). */
+export const RETIREMENT_REASONS = {
+  lost_to_competitor: "Lost to a competitor",
+  not_interested: "Not interested",
+  no_response: "No response",
+  duplicate: "Duplicate",
+  out_of_area: "Out of our area",
+  insurance_denied: "Insurance denied",
+  completed: "Completed",
+  other: "Other",
+} as const;
+export type RetirementReason = keyof typeof RETIREMENT_REASONS;
+
+/** DUP-2: a point within this many metres of another property raises a duplicate warning. */
+export const DUPLICATE_RADIUS_METERS = Number(CONSTANTS["DUP-2"].radiusMeters);
+
+const STREET_WORDS: Record<string, string> = {
+  AVENUE: "AVE", AV: "AVE", STREET: "ST", STR: "ST", DRIVE: "DR", LANE: "LN", COURT: "CT", PLACE: "PL",
+  CIRCLE: "CIR", ROAD: "RD", BOULEVARD: "BLVD", PARKWAY: "PKWY", TERRACE: "TER", TRAIL: "TRL", HIGHWAY: "HWY",
+  NORTH: "N", SOUTH: "S", EAST: "E", WEST: "W", NORTHEAST: "NE", NORTHWEST: "NW", SOUTHEAST: "SE", SOUTHWEST: "SW",
+};
+
+/**
+ * The address as a matching key: upper case, punctuation dropped, spaces collapsed, common street words and
+ * directions abbreviated, with the city when one is given. Null when there is no street line.
+ */
+export function normalizeAddress(line: string | null | undefined, city?: string | null): string | null {
+  const words = (s: string) =>
+    s
+      .toUpperCase()
+      .replace(/[.,#]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .split(" ")
+      .filter(Boolean)
+      .map((w) => STREET_WORDS[w] ?? w)
+      .join(" ");
+  const street = line ? words(line) : "";
+  if (!street) return null;
+  const town = city ? words(city) : "";
+  return town ? `${street}|${town}` : street;
+}
+
+/** A unit as a matching key ("Apt 2", "#2" and "2" match); null when blank. */
+export function normalizeUnit(unit: string | null | undefined): string | null {
+  const u = (unit ?? "").toUpperCase().replace(/\b(APT|APARTMENT|UNIT|STE|SUITE)\b/g, "").replace(/[^A-Z0-9]/g, "");
+  return u || null;
+}
+
+/** US phone numbers as ten digits; a leading country code 1 is dropped. Null when it is not a phone number. */
+export function normalizePhone(value: string): string | null {
+  let digits = value.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
+  return digits.length === 10 ? digits : null;
+}
+
+export function normalizeEmail(value: string): string | null {
+  const v = value.trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? v : null;
+}
+
+/** A1, A18: an open Project always has an accountable person, a next action and a due date. */
+export function nextActionProblems(input: { accountableUserId?: unknown; nextAction?: unknown; nextActionDue?: unknown }): string[] {
+  const problems: string[] = [];
+  if (typeof input.accountableUserId !== "string" || !input.accountableUserId) problems.push("accountable person");
+  if (typeof input.nextAction !== "string" || !input.nextAction.trim()) problems.push("next action");
+  if (typeof input.nextActionDue !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.nextActionDue)) problems.push("due date");
+  return problems;
+}

@@ -139,6 +139,7 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
 - Money is dollars written as text ("100.00"); code converts it to integer cents.
 - Pitch is rise per 12. Coverage is square feet per bundle. Percentages are percent.
 - `null` means unset, and the app shows "unknown". MNY-4 is null on purpose: no excise rate ships in code (T3).
+- DUP-2 carries only its distance, the 15 m in the table above; the matching rules are in the table and in code.
 
 ```json
 {
@@ -157,6 +158,7 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "QTY-1": "net-2dp",
   "QTY-3": null,
   "MAT-2": "32.8",
-  "MNY-4": null
+  "MNY-4": null,
+  "DUP-2": { "radiusMeters": "15" }
 }
 ```

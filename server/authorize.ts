@@ -30,6 +30,9 @@ export const ACTIONS = [
   "project.read", // leads and Projects (T7); Crew gets its assigned work through work orders later
   "project.manage",
   "export.create", // the company's record export (T9): Owner/Admin manages exports (permissions.md)
+  "property.read", // properties, the map and address search (T6)
+  "property.manage",
+  "history.confirm", // confirming a roof-history conflict: Owner/Admin (Dec. 9); an Estimator only with explicit permission
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];

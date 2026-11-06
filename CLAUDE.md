@@ -101,7 +101,7 @@ npm is the package manager. Node 26 LTS (`.nvmrc`); 24 also works.
 | Typecheck | `npm run typecheck` |
 | Unit and golden tests (Vitest) | `npm test` |
 | Database tests: tenancy, auth, audit (Vitest; needs `TEST_DATABASE_URL`, a PostgreSQL with PostGIS) | `npm run test:integration` |
-| End-to-end tests (Playwright) | `npm run test:e2e` |
+| End-to-end tests (Playwright; the screen tests also need `DATABASE_URL` and `BETTER_AUTH_SECRET`) | `npm run test:e2e` |
 | Production build, then serve it | `npm run build`, then `npm start` |
 | Secret scan of every tracked file (the hook scans staged files) | `npm run secrets:check` |
 | Apply database migrations (the server also runs them at start) | `npm run db:migrate` |

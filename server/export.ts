@@ -30,9 +30,22 @@ const TABLES: TableSpec[] = [
   {
     table: "property",
     sql: `select id, company_id, address_line, unit, city, state, postal_code, normalized_address, normalized_unit,
-            st_y(location::geometry) as latitude, st_x(location::geometry) as longitude, location_source, revision, created_at, updated_at, retain_until
+            st_y(location::geometry) as latitude, st_x(location::geometry) as longitude, location_source, location_label,
+            city_source_id, city_source_at, revision, created_at, updated_at, retain_until
           from property order by created_at, id`,
   },
+  { table: "structure", sql: "select id, company_id, property_id, name, kind, revision, created_at from structure order by created_at, id" },
+  {
+    table: "roof_section",
+    sql: `select id, company_id, structure_id, name, pitch, pitch_low, pitch_high, pitch_source, eave_overhang_in, excluded_from_scope,
+            exclusion_reason, revision, created_at from roof_section order by created_at, id`,
+  },
+  {
+    table: "roof_history_entry",
+    sql: `select id, company_id, property_id, year, work, detail, selected_source_id, selected_by, selected_at, selection_reason, revision, created_at
+          from roof_history_entry order by year, created_at, id`,
+  },
+  { table: "roof_history_source", sql: "select id, company_id, entry_id, kind, given_by, claim, evidence, created_at from roof_history_source order by created_at, id" },
   { table: "contact", sql: "select id, company_id, name, revision, created_at, updated_at, retain_until from contact order by created_at, id" },
   { table: "contact_point", sql: "select id, company_id, contact_id, kind, value, normalized, consent_call, consent_text, consent_email, revision, created_at from contact_point order by created_at, id" },
   {

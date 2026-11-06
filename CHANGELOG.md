@@ -2,6 +2,18 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: T6, the first screens
+
+- Screens on design draft #1:
+  - sign-in and set-password;
+  - the map: MapLibre 6 with OpenFreeMap, the selected property kept in the address bar, and a stale-response guard;
+  - the new-lead form: City address match, Census draft, or manual pin;
+  - the property page: structures, sections, Projects and roof history with conflicts kept.
+- Migration 004: structures, roof sections, roof history with kept sources and the reviewer's selection, and the F1 location rules as database constraints. City coordinates are never stored; a Census point is a draft; a pin is entered.
+- Address search (F1, built as written; still Carson's decision): the City locator with named fields only, with the Census Geocoder as the fallback. Both are keyless, and an outage never blocks a pin.
+- New dependency: @fontsource/plus-jakarta-sans 5.3.0 (OFL-1.1), so the typeface is served by the app.
+- CI's Playwright job now runs against PostgreSQL 18 + PostGIS. Generated `.react-router/types/` is no longer tracked.
+
 ## 2026-11-06: T9 records part; milestone P01 complete
 
 - The company record export (`POST /api/exports`, Owner/Admin): a zip with CSVs, a readable PDF, `manifest.json` (counts, sizes, SHA-256, relationships, versions, what was left out), `SHA256SUMS` and a README. It opens without Rooftec, and every export writes an audit row (migration 003).

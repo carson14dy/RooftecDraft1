@@ -47,12 +47,23 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci --no-audit --no-fund
+      # The screens need a database: PostgreSQL 18 with PostGIS from ops/postgis, as in the integration job.
+      - name: Start PostgreSQL with PostGIS from ops/postgis
+        run: |
+          docker build -t rooftec-postgis ops/postgis
+          docker run -d --name pg -e POSTGRES_USER=rooftec -e POSTGRES_PASSWORD=rooftec-ci -e POSTGRES_DB=rooftec -p 127.0.0.1:5432:5432 rooftec-postgis
+          for i in $(seq 1 90); do docker logs pg 2>&1 | grep -q "init process complete" && break; sleep 1; done
+          for i in $(seq 1 30); do docker exec pg pg_isready -U rooftec -d rooftec && break; sleep 1; done
+          echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       # Browser only, no --with-deps: the runner already has Chromium's libraries, and --with-deps pulled
       # about 22 MB of optional CJK and Thai fonts from a mirror that stalled for minutes on 2026-11-06.
       # The cap fails a stalled download fast, by name.
       - run: npx playwright install chromium
         timeout-minutes: 5
       - run: npm run test:e2e -- --trace off
+        env:
+          DATABASE_URL: postgres://rooftec:rooftec-ci@127.0.0.1:5432/rooftec
+          BETTER_AUTH_URL: http://127.0.0.1:3100
 
   integration:
     name: Integration (PostgreSQL 18 + PostGIS)

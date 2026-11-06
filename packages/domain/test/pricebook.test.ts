@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  CONSTANTS_VERSION,
+  type PriceEvent,
+  assertStoreRef,
+  dollars,
+  extendedCost,
+  foldPriceEvents,
+  formatDollars,
+  known,
+  priceStatus,
+  unknown,
+} from "../src";
+import { fixture } from "./fixture-input";
+
+const HOUR = 3_600_000n;
+
+interface FixtureEvent {
+  seq: string;
+  kind: PriceEvent["kind"];
+  atHours: string;
+  price?: string;
+  source?: string;
+  reason?: string;
+  outcome?: "failed" | "no_permitted_source";
+}
+
+interface StalePrice {
+  constantsVersion: string;
+  status: string;
+  t0Ms: string;
+  units: string;
+  scenarios: {
+    name: string;
+    events: FixtureEvent[];
+    nowHours: string;
+    staleAfterHours: string | null;
+    expect: {
+      state: string;
+      ageHours?: string;
+      cents?: string;
+      reasonContains?: string;
+      lastGoodAtHours: string | null;
+      lastAttemptAtHours: string | null;
+      extended: string | null;
+    };
+  }[];
+}
+
+const f = fixture<StalePrice>("stale-price.json");
+const at = (hours: string) => BigInt(f.t0Ms) + BigInt(hours) * HOUR;
+
+function toEvent(e: FixtureEvent): PriceEvent {
+  const seq = BigInt(e.seq);
+  switch (e.kind) {
+    case "observed":
+      return { seq, kind: "observed", cents: dollars(e.price!), source: e.source!, observedAtMs: at(e.atHours), storeRef: null };
+    case "marked_stale":
+    case "marked_unavailable":
+      return { seq, kind: e.kind, reason: e.reason!, enteredAtMs: at(e.atHours) };
+    case "refresh_attempt":
+      return { seq, kind: "refresh_attempt", outcome: e.outcome!, enteredAtMs: at(e.atHours) };
+  }
+}
+
+describe("stale-price.json (A4, CG7)", () => {
+  it("is a proposed fixture on the current constants version", () => {
+    expect(f.constantsVersion).toBe(CONSTANTS_VERSION);
+    expect(f.status).toBe("proposed: awaiting Carson's sign-off");
+  });
+
+  for (const s of f.scenarios) {
+    it(s.name, () => {
+      const snapshot = foldPriceEvents(s.events.map(toEvent));
+      const status = priceStatus(snapshot, at(s.nowHours), s.staleAfterHours === null ? null : BigInt(s.staleAfterHours));
+      expect(status.state).toBe(s.expect.state);
+      if (status.state === "current" || status.state === "stale" || status.state === "freshness-unknown") {
+        expect(status.ageHours.toString()).toBe(s.expect.ageHours);
+        expect(status.cents.toString()).toBe(s.expect.cents);
+        if (s.expect.reasonContains) expect(status.reasons.join("; ")).toContain(s.expect.reasonContains);
+        if (status.state === "current") expect(status.reasons).toEqual([]);
+      }
+      if (status.state === "unavailable") expect(status.reason).toContain(s.expect.reasonContains);
+      expect(snapshot.lastGood === null ? null : ((snapshot.lastGood.observedAtMs - BigInt(f.t0Ms)) / HOUR).toString()).toBe(s.expect.lastGoodAtHours);
+      expect(snapshot.lastAttempt === null ? null : ((snapshot.lastAttempt.enteredAtMs - BigInt(f.t0Ms)) / HOUR).toString()).toBe(
+        s.expect.lastAttemptAtHours,
+      );
+      const extended = extendedCost(known(BigInt(f.units)), status);
+      expect(extended.known ? formatDollars(extended.value) : null).toBe(s.expect.extended);
+    });
+  }
+});
+
+describe("unknown is never $0 (invariant 6, FX08)", () => {
+  it("leaves a missing or unavailable price unknown even for zero units", () => {
+    expect(extendedCost(known(0n), { state: "missing" })).toEqual(unknown("no price entered"));
+    expect(extendedCost(known(4n), { state: "unavailable", reason: "out of stock" }).known).toBe(false);
+  });
+
+  it("keeps unknown units unknown", () => {
+    expect(extendedCost(unknown("waste factor unset (QTY-3)"), { state: "current", cents: 100n, observedAtMs: 0n, ageHours: 0n, reasons: [] })).toEqual(
+      unknown("waste factor unset (QTY-3)"),
+    );
+  });
+
+  it("gives a known 0 for a measured 0 at a known price", () => {
+    expect(extendedCost(known(0n), { state: "freshness-unknown", cents: 4000n, observedAtMs: 0n, ageHours: 0n, reasons: [] })).toEqual(known(0n));
+  });
+});
+
+describe("price events", () => {
+  it("refuse a price of zero or less, and two events with one seq", () => {
+    expect(() => foldPriceEvents([{ seq: 1n, kind: "observed", cents: 0n, source: "x", observedAtMs: 0n, storeRef: null }])).toThrow(RangeError);
+    expect(() =>
+      foldPriceEvents([
+        { seq: 1n, kind: "observed", cents: 100n, source: "x", observedAtMs: 0n, storeRef: null },
+        { seq: 1n, kind: "marked_stale", reason: "x", enteredAtMs: 0n },
+      ]),
+    ).toThrow(RangeError);
+  });
+
+  it("refuse an observed time later than now", () => {
+    const s = foldPriceEvents([{ seq: 1n, kind: "observed", cents: 100n, source: "x", observedAtMs: 10n * HOUR, storeRef: null }]);
+    expect(() => priceStatus(s, 9n * HOUR, null)).toThrow(RangeError);
+  });
+
+  it("never use the East store, 3192 (MAT-4)", () => {
+    expect(() => assertStoreRef("3192")).toThrow("MAT-4");
+    expect(() => assertStoreRef(" 3192 ")).toThrow("MAT-4");
+    expect(() => assertStoreRef(null)).not.toThrow();
+    expect(() => assertStoreRef("0000")).not.toThrow();
+    expect(() => foldPriceEvents([{ seq: 1n, kind: "observed", cents: 100n, source: "x", observedAtMs: 0n, storeRef: "3192" }])).toThrow("MAT-4");
+  });
+});

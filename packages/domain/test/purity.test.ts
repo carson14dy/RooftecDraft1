@@ -17,3 +17,39 @@ describe("packages/domain stays pure", () => {
     });
   }
 });
+
+// Money, pitch, area, quantity and price code is exact bigint arithmetic with an injected clock (S27):
+// no floating point, no float parsing or formatting, and no wall clock. photos.ts and leads.ts are
+// outside this rule (they handle byte counts and metres, not money or quantities).
+describe("exact modules use no floating point and no clock", () => {
+  const EXACT = [
+    "fixed",
+    "units",
+    "pitch",
+    "quantity",
+    "labor",
+    "pricing",
+    "slope",
+    "measurement",
+    "recipe",
+    "pricebook",
+    "settings",
+    "warnings",
+    "draft",
+  ];
+  const BANNED: readonly [string, RegExp][] = [
+    ["Math.", /\bMath\./],
+    ["parseFloat", /\bparseFloat\b/],
+    ["Number(", /\bNumber\(/],
+    ["toFixed", /\btoFixed\b/],
+    ["Date", /\bDate\b/],
+  ];
+
+  for (const name of EXACT) {
+    it(`${name}.ts`, () => {
+      const source = readFileSync(new URL(`../src/${name}.ts`, import.meta.url), "utf8");
+      const found = BANNED.filter(([, pattern]) => pattern.test(source)).map(([label]) => label);
+      expect(found).toEqual([]);
+    });
+  }
+});

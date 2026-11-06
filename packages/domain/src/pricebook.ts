@@ -1,0 +1,121 @@
+import type { Cents } from "./units";
+import { type Maybe, known, unknown } from "./unknown";
+
+// Manual prices (A4, CG7). Prices are append-only events ordered by `seq`, so no two events tie on a
+// clock. Freshness is computed at read time from the injected `nowMs`: nothing is stored as "current",
+// and nothing relabels a stale price as current. The last refresh attempt is kept apart from the last
+// good price, so a failed attempt never moves a price's time (FX08).
+
+export interface ObservedPrice {
+  readonly seq: bigint;
+  readonly kind: "observed";
+  readonly cents: Cents;
+  readonly source: string;
+  readonly observedAtMs: bigint;
+  readonly storeRef: string | null;
+}
+
+export interface PriceFlagEvent {
+  readonly seq: bigint;
+  readonly kind: "marked_stale" | "marked_unavailable";
+  readonly reason: string;
+  readonly enteredAtMs: bigint;
+}
+
+export interface RefreshAttempt {
+  readonly seq: bigint;
+  readonly kind: "refresh_attempt";
+  readonly outcome: "failed" | "no_permitted_source";
+  readonly enteredAtMs: bigint;
+}
+
+export type PriceEvent = ObservedPrice | PriceFlagEvent | RefreshAttempt;
+
+export interface PriceSnapshot {
+  readonly lastGood: ObservedPrice | null;
+  readonly lastAttempt: RefreshAttempt | null;
+  /** A hand flag later than the last good price. Only a newer observed price clears it. */
+  readonly flag: { readonly kind: "stale" | "unavailable"; readonly seq: bigint; readonly reason: string } | null;
+}
+
+export type PriceStatus =
+  | { readonly state: "missing" }
+  | { readonly state: "unavailable"; readonly reason: string }
+  | {
+      readonly state: "current" | "stale" | "freshness-unknown";
+      readonly cents: Cents;
+      readonly observedAtMs: bigint;
+      /** Whole hours since the price was observed. */
+      readonly ageHours: bigint;
+      readonly reasons: readonly string[];
+    };
+
+const MS_PER_HOUR = 3_600_000n;
+
+/** The store that is never used (MAT-4: 3192 is the East store). */
+const EAST_STORE = "3192";
+
+/** Refuses the East store's ID (MAT-4, N18-8). */
+export function assertStoreRef(ref: string | null): void {
+  if (ref !== null && ref.trim() === EAST_STORE) throw new RangeError("Store 3192 is Menards East and is never used (MAT-4)");
+}
+
+/** Folds the events in `seq` order into the last good price, the last attempt and any hand flag. */
+export function foldPriceEvents(events: readonly PriceEvent[]): PriceSnapshot {
+  const ordered = [...events].sort((a, b) => (a.seq < b.seq ? -1 : a.seq > b.seq ? 1 : 0));
+  let lastGood: ObservedPrice | null = null;
+  let lastAttempt: RefreshAttempt | null = null;
+  let flag: PriceSnapshot["flag"] = null;
+  let previous: bigint | null = null;
+  for (const e of ordered) {
+    if (previous !== null && e.seq === previous) throw new RangeError(`Two price events share seq ${e.seq}`);
+    previous = e.seq;
+    switch (e.kind) {
+      case "observed":
+        if (e.cents <= 0n) throw new RangeError("A price must be more than zero");
+        assertStoreRef(e.storeRef);
+        lastGood = e;
+        flag = null; // a newer observed price clears any earlier flag
+        break;
+      case "marked_stale":
+      case "marked_unavailable":
+        flag = { kind: e.kind === "marked_stale" ? "stale" : "unavailable", seq: e.seq, reason: e.reason };
+        break;
+      case "refresh_attempt":
+        lastAttempt = e; // never touches lastGood or the flag (CG7)
+        break;
+    }
+  }
+  return { lastGood, lastAttempt, flag };
+}
+
+/**
+ * The price's state at `nowMs`. A hand flag later than the price wins. With the stale threshold unset
+ * (MAT-7) a price is "freshness-unknown", never "current". A price is stale when its age is greater
+ * than the threshold. An observed time later than now throws.
+ */
+export function priceStatus(s: PriceSnapshot, nowMs: bigint, staleAfterHours: bigint | null): PriceStatus {
+  if (s.flag?.kind === "unavailable") return { state: "unavailable", reason: s.flag.reason };
+  const good = s.lastGood;
+  if (good === null) return { state: "missing" };
+  const ageMs = nowMs - good.observedAtMs;
+  if (ageMs < 0n) throw new RangeError("A price's observed time is later than now");
+  const base = { cents: good.cents, observedAtMs: good.observedAtMs, ageHours: ageMs / MS_PER_HOUR };
+  if (s.flag?.kind === "stale") return { state: "stale", ...base, reasons: [`marked stale: ${s.flag.reason}`] };
+  if (staleAfterHours === null) return { state: "freshness-unknown", ...base, reasons: ["stale threshold unset (MAT-7)"] };
+  if (ageMs > staleAfterHours * MS_PER_HOUR) {
+    return { state: "stale", ...base, reasons: [`older than ${staleAfterHours} hours (MAT-7)`] };
+  }
+  return { state: "current", ...base, reasons: [] };
+}
+
+/**
+ * Units × price. A missing or unavailable price is unknown, never 0 (invariant 6, FX08). A stale or
+ * freshness-unknown price stays known and is flagged by its status.
+ */
+export function extendedCost(units: Maybe<bigint>, st: PriceStatus): Maybe<Cents> {
+  if (!units.known) return unknown(units.reason);
+  if (st.state === "missing") return unknown("no price entered");
+  if (st.state === "unavailable") return unknown(`marked unavailable: ${st.reason}`);
+  return known(units.value * st.cents);
+}

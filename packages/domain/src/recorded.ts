@@ -1,7 +1,7 @@
 import { CONSTANTS } from "./constants.generated";
 import type { LaborRates } from "./labor";
 import type { PitchSchedule } from "./pitch";
-import { type Cents, dollars } from "./units";
+import { type BillableBasis, type Cents, dollars } from "./units";
 
 // Carson's recorded values, read from the constants page through constants.generated.ts.
 
@@ -25,6 +25,13 @@ export function recordedBasePerSquare(basis: "cash" | "insurance"): Cents {
 export function recordedPitchAddOn(): Cents | null {
   const value: string | null = CONSTANTS["PRC-3"];
   return value === null ? null : dollars(value);
+}
+
+/** Billable basis (QTY-1): net squares, 2 decimals, no round-up. Any other value on the page throws. */
+export function recordedBillableBasis(): BillableBasis {
+  const value: string = CONSTANTS["QTY-1"];
+  if (value !== "net-2dp") throw new RangeError(`Unknown billable basis on the constants page: ${value} (QTY-1)`);
+  return value;
 }
 
 /** Owens Corning TruDefinition Duration coverage, square feet per bundle (MAT-2). */

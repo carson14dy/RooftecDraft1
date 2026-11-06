@@ -1,0 +1,99 @@
+{
+  "id": "stale-price",
+  "title": "A stale price is flagged; a missing price is unknown (A4, CG7)",
+  "source": "docs/spec/c-asphalt.md (T11 key acceptance; Manual prices); docs/spec/acceptance-pack.md (FX08 failure shape)",
+  "status": "proposed: awaiting Carson's sign-off",
+  "constantsVersion": "0.5",
+  "note": "Synthetic prices and times. MAT-7 is unset; the 720-hour threshold is a synthetic test value. Times are hours after t0. Stale means the age is greater than the threshold (open for Carson).",
+  "t0Ms": "1767225600000",
+  "units": "3",
+  "scenarios": [
+    {
+      "name": "Observed at t0, read at +719 h with a 720 h threshold: current",
+      "events": [{ "seq": "1", "kind": "observed", "atHours": "0", "price": "50.00", "source": "synthetic shelf tag" }],
+      "nowHours": "719",
+      "staleAfterHours": "720",
+      "expect": { "state": "current", "ageHours": "719", "cents": "5000", "lastGoodAtHours": "0", "lastAttemptAtHours": null, "extended": "150.00" }
+    },
+    {
+      "name": "At exactly 720 h: still current (stale means older than the threshold)",
+      "events": [{ "seq": "1", "kind": "observed", "atHours": "0", "price": "50.00", "source": "synthetic shelf tag" }],
+      "nowHours": "720",
+      "staleAfterHours": "720",
+      "expect": { "state": "current", "ageHours": "720", "cents": "5000", "lastGoodAtHours": "0", "lastAttemptAtHours": null, "extended": "150.00" }
+    },
+    {
+      "name": "At +721 h: stale, with its age, and still known",
+      "events": [{ "seq": "1", "kind": "observed", "atHours": "0", "price": "50.00", "source": "synthetic shelf tag" }],
+      "nowHours": "721",
+      "staleAfterHours": "720",
+      "expect": { "state": "stale", "ageHours": "721", "cents": "5000", "reasonContains": "MAT-7", "lastGoodAtHours": "0", "lastAttemptAtHours": null, "extended": "150.00" }
+    },
+    {
+      "name": "MAT-7 unset: freshness unknown, never current",
+      "events": [{ "seq": "1", "kind": "observed", "atHours": "0", "price": "50.00", "source": "synthetic shelf tag" }],
+      "nowHours": "1",
+      "staleAfterHours": null,
+      "expect": { "state": "freshness-unknown", "ageHours": "1", "cents": "5000", "reasonContains": "MAT-7", "lastGoodAtHours": "0", "lastAttemptAtHours": null, "extended": "150.00" }
+    },
+    {
+      "name": "Marked stale by hand at +1 h: stale before the threshold",
+      "events": [
+        { "seq": "1", "kind": "observed", "atHours": "0", "price": "50.00", "source": "synthetic shelf tag" },
+        { "seq": "2", "kind": "marked_stale", "atHours": "1", "reason": "synthetic: supplier notice of a price change" }
+      ],
+      "nowHours": "2",
+      "staleAfterHours": "720",
+      "expect": { "state": "stale", "ageHours": "2", "cents": "5000", "reasonContains": "marked stale", "lastGoodAtHours": "0", "lastAttemptAtHours": null, "extended": "150.00" }
+    },
+    {
+      "name": "Re-entered after the mark (higher seq): current again, and the earlier price keeps its time in the history",
+      "events": [
+        { "seq": "1", "kind": "observed", "atHours": "0", "price": "50.00", "source": "synthetic shelf tag" },
+        { "seq": "2", "kind": "marked_stale", "atHours": "1", "reason": "synthetic: supplier notice of a price change" },
+        { "seq": "3", "kind": "observed", "atHours": "3", "price": "52.00", "source": "synthetic re-entry" }
+      ],
+      "nowHours": "4",
+      "staleAfterHours": "720",
+      "expect": { "state": "current", "ageHours": "1", "cents": "5200", "lastGoodAtHours": "3", "lastAttemptAtHours": null, "extended": "156.00" }
+    },
+    {
+      "name": "An older observed event never clears a newer flag, whatever order the rows arrive in",
+      "events": [
+        { "seq": "3", "kind": "marked_stale", "atHours": "2", "reason": "synthetic: shelf tag missing" },
+        { "seq": "1", "kind": "observed", "atHours": "0", "price": "50.00", "source": "synthetic shelf tag" },
+        { "seq": "2", "kind": "observed", "atHours": "1", "price": "51.00", "source": "synthetic shelf tag" }
+      ],
+      "nowHours": "3",
+      "staleAfterHours": "720",
+      "expect": { "state": "stale", "ageHours": "2", "cents": "5100", "reasonContains": "marked stale", "lastGoodAtHours": "1", "lastAttemptAtHours": null, "extended": "153.00" }
+    },
+    {
+      "name": "A failed refresh attempt changes only the attempt; the last good price keeps its time (FX08)",
+      "events": [
+        { "seq": "1", "kind": "observed", "atHours": "0", "price": "50.00", "source": "synthetic shelf tag" },
+        { "seq": "2", "kind": "refresh_attempt", "atHours": "5", "outcome": "failed" }
+      ],
+      "nowHours": "6",
+      "staleAfterHours": "720",
+      "expect": { "state": "current", "ageHours": "6", "cents": "5000", "lastGoodAtHours": "0", "lastAttemptAtHours": "5", "extended": "150.00" }
+    },
+    {
+      "name": "Marked unavailable: the extended cost is unknown, never $0",
+      "events": [
+        { "seq": "1", "kind": "observed", "atHours": "0", "price": "50.00", "source": "synthetic shelf tag" },
+        { "seq": "2", "kind": "marked_unavailable", "atHours": "1", "reason": "synthetic: out of stock" }
+      ],
+      "nowHours": "2",
+      "staleAfterHours": "720",
+      "expect": { "state": "unavailable", "reasonContains": "out of stock", "lastGoodAtHours": "0", "lastAttemptAtHours": null, "extended": null }
+    },
+    {
+      "name": "No events: missing, and the extended cost is unknown, never $0",
+      "events": [],
+      "nowHours": "0",
+      "staleAfterHours": "720",
+      "expect": { "state": "missing", "lastGoodAtHours": null, "lastAttemptAtHours": null, "extended": null }
+    }
+  ]
+}

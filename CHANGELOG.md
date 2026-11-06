@@ -2,12 +2,24 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: authority, domain and the City letter
+
+- Carson DeYoung allowed sessions to merge on green CI, run deploys and contact outside parties. Anything that costs money still needs Carson's permission, and accounts stay with Carson (CLAUDE.md updated).
+- Carson's domain is therooftec.com, and the app's address is app.therooftec.com (deploy/.env.example, b1-slice, photo-contract, infra/oracle/README.md).
+- T4's migration 001 may go ahead before §2 rows 3, 4, 6 and 7 are signed (Carson). Unsigned values stay unknown in code.
+- PR 3's City GIS letter merged, with DeYoung Roofing as sender and Carson's signature, addressed to cityofsfgis@siouxfalls.gov. Not sent: the Gmail connector failed to authenticate.
+- Session 2 (PR 4) merged into main.
+
 ## 2026-11-06: session 2 (T2 + T3)
 
 - Merged PR 1 and PR 2 into main at Carson's direction. PR 2's deploy workflow now runs only on demand, and the README conflict was resolved into one Rooftec README.
 - T2: the one-process scaffold (React Router 8 on Express 5, with pg-boss and /healthz). `npm run stack` starts it with PostgreSQL 18 + PostGIS, built on the multi-arch postgres:18.6 image. Also CI, the pre-commit secret scan, THIRD_PARTY_NOTICES.md, and deploy files adapted to the one app. PR 2's placeholder api/ and web/ were removed.
 - T3: the pure pricing engine in packages/domain, with golden fixtures (the 25-square case, FX03–FX05). The fixture values are unchanged from Carson's 2026-11-06 confirmation.
 - docs/spec/constants.md gained a machine-readable block with the same values (none new). Code is generated from it.
+
+## 2026-11-06: City GIS inquiry draft (PR 3)
+
+- Added docs/correspondence/city-gis-rights-inquiry-DRAFT.md: the one City GIS rights inquiry (G4), carrying the four permit questions (docs/spec/permits-lead-source.md), the four licence questions (§5, W10/F5) and the wireframe's two sentences. Drafted by another session; not sent.
 
 ## 2026-11-06: Carson's decisions after session 1
 

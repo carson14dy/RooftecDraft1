@@ -165,7 +165,7 @@ Until `ORACLE_HOST` is set, the workflow skips itself instead of failing.
 
 ## Step 6: Use your domain + HTTPS
 
-1. At your domain registrar, add **A records** for `@` and `www` pointing to the public IP.
+1. At your domain registrar, add an **A record** for `app` (app.therooftec.com, decided 2026-11-06) pointing to the public IP.
 2. On the server, after the first deploy has copied the files over:
 
    ```bash
@@ -176,7 +176,7 @@ Until `ORACLE_HOST` is set, the workflow skips itself instead of failing.
    cd /opt/siouxfallsapp/deploy && nano .env
    ```
 
-   Add `SITE_ADDRESS=yourdomain.com, www.yourdomain.com` below `POSTGRES_PASSWORD`, save, then:
+   Add `SITE_ADDRESS=app.therooftec.com` below `POSTGRES_PASSWORD`, save, then:
 
    ```bash
    docker compose up -d

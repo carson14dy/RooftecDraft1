@@ -465,7 +465,7 @@ function CrewFrame({ online, waiting, me, children }: { online: boolean; waiting
   return (
     <div className="crew-app">
       <header className="crew-bar">
-        <img src="/brand/rooftec-icon-light.svg" alt="Rooftec" width={32} height={32} />
+        <img src="/brand/rooftec-logo.png" alt="Rooftec" width={88} height={36} />
         <span className="where">Today</span>
         <span className={`pill ${online ? "pos" : "warn"} net`} role="status" data-testid="net">
           {online ? "Online" : "Offline"} · {waiting} waiting

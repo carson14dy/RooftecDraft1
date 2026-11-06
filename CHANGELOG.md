@@ -2,6 +2,14 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: Carson's logo in the app
+
+- Carson supplied his logo in two versions: with mountains, and house only. The originals are in `docs/design/logo/carson/`, pixels as sent, metadata removed.
+- `scripts/brand-assets.py` cuts each from its paper so it sits on any ground, makes dark versions, and makes the app icons and favicons from the house mark.
+- Where it shows: the full logo on sign-in, set-password and home; the house logo in the sidebar, the phone top bar and the crew bar. The home-screen icons and favicons are new too. Draft #1's SVG mark leaves `public/brand/` and stays in `docs/design/logo/`.
+- The crew bar wraps on phones below 600 px. The wider logo had pushed Sign out past the screen edge at 390 px.
+- **Open for Carson:** the app's quartzite accent (#983e55) predates the logo. Should the palette move to the logo's charcoal and amber on cream?
+
 ## 2026-11-06: T9's backup part: encrypted backups, offsite copies, durable photos
 
 - Nightly backups (`ops/backup/backup.sh`, systemd timer at 03:17 Sioux Falls time):

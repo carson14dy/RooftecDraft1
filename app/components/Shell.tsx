@@ -83,7 +83,7 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
     <div className="app">
       <nav className={`sidebar${open ? " open" : ""}`} id="sidebar" aria-label="Main">
         <Link className="brand" to="/map" aria-label="Rooftec home">
-          <img src="/brand/rooftec-lockup-light.svg" alt="Rooftec" width={97} height={28} />
+          <img src="/brand/rooftec-logo.png" alt="Rooftec" width={108} height={44} />
         </Link>
         <div className="scope" aria-label={`Company: ${company}`}>
           <span>
@@ -132,7 +132,7 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
           <button className="icon-btn plain" type="button" aria-label="Open menu" aria-controls="sidebar" aria-expanded={open} onClick={() => setOpen(!open)}>
             ☰
           </button>
-          <img src="/brand/rooftec-icon-light.svg" alt="" width={28} height={28} />
+          <img src="/brand/rooftec-logo.png" alt="" width={78} height={32} />
           <span className="where">{where}</span>
         </header>
         {backup && backup.level !== "ok" ? (

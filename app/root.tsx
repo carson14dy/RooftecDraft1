@@ -9,7 +9,8 @@ import appStyles from "./styles/app.css?url";
 
 // The typeface is bundled with the app (no font service), so screens work offline once loaded.
 export const links = () => [
-  { rel: "icon", href: "/brand/rooftec-icon-light.svg", type: "image/svg+xml" },
+  { rel: "icon", href: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" },
+  { rel: "icon", href: "/brand/favicon-64.png", sizes: "64x64", type: "image/png" },
   // Home-screen install on the crew phones (photo-contract.md item 8).
   { rel: "manifest", href: "/manifest.webmanifest" },
   { rel: "apple-touch-icon", href: "/brand/apple-touch-icon-180.png" },

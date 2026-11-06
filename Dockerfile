@@ -20,6 +20,9 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean -
 COPY --from=build /app/build ./build
 COPY server/index.js server/cli.js ./server/
 COPY db/migrations ./db/migrations
+# Photo originals (T8): a volume is mounted here; the folder belongs to the user the app runs as.
+ENV BLOB_DIR=/app/data/blobs
+RUN mkdir -p /app/data/blobs && chown -R node:node /app/data
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=6 \

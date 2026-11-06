@@ -31,6 +31,8 @@ services:
       # Development-only sign-in settings for this local stack; production sets its own in deploy/.env.
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-rooftec-local-stack-only-never-for-production-use}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+    volumes:
+      - photos:/app/data # photo originals (T8)
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
@@ -39,3 +41,4 @@ services:
 
 volumes:
   db_data:
+  photos:

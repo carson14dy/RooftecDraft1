@@ -25,6 +25,11 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
     api<Me>("GET", "/api/me")
       .then(async (m) => {
         if (!live) return;
+        // Crew work from the phone page; the office screens are not theirs (permissions.md).
+        if (m.role === "crew") {
+          navigate("/crew", { replace: true });
+          return;
+        }
         setMe(m);
         const c = await api<{ name: string }>("GET", "/api/company").catch(() => null);
         if (live && c) setCompany(c.name);
@@ -45,7 +50,10 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
     navigate("/sign-in", { replace: true });
   };
 
-  const nav = [{ to: "/map", label: "Map and properties" }];
+  const nav = [
+    { to: "/map", label: "Map and properties" },
+    { to: "/crew", label: "Crew view" },
+  ];
   return (
     <div className="app">
       <nav className={`sidebar${open ? " open" : ""}`} id="sidebar" aria-label="Main">

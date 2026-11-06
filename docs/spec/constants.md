@@ -121,8 +121,10 @@ The page is signed before migration 001.
 
 | ID | Constant | Value | Status | Signs | Source |
 |---|---|---|---|---|---|
-| PHO-1 | Photo upload cap | 8 GB | Provisional | Carson | §2 row 28, S38 |
+| PHO-1 | Photo upload cap | 8 GB per company; a new photo that would pass it is refused and stays on the phone | Provisional | Carson | §2 row 28, S38 |
 | PHO-2 | Durability targets | At most 24 hours of data loss; recovery within one business day | Recorded | Carson | G18 |
+| PHO-3 | Largest single photo | 50 MB; a larger file is refused with a recovery path | Provisional; set in T8 by the implementer | Carson | photo-contract.md item 5 (A22, FX12) |
+| PHO-4 | Low-storage warning on a phone | Warn when Rooftec has less than 600 MB of room left on the device: one job's photos (about 100 at up to 6 MB). Capture is never refused for low storage; only a full device stops it | Provisional; set in T8 by the implementer | Carson | photo-contract.md open item 4, S38 |
 
 ## Approvals (2026-11-06)
 
@@ -140,10 +142,11 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
 - Pitch is rise per 12. Coverage is square feet per bundle. Percentages are percent.
 - `null` means unset, and the app shows "unknown". MNY-4 is null on purpose: no excise rate ships in code (T3).
 - DUP-2 carries only its distance, the 15 m in the table above; the matching rules are in the table and in code.
+- PHO-1, PHO-3 and PHO-4 are bytes written as text. 1 GB is read as 10⁹ bytes and 1 MB as 10⁶, the smaller readings, so a cap never passes its stated value.
 
 ```json
 {
-  "version": "0.2",
+  "version": "0.3",
   "LAB-1": "100.00",
   "LAB-2": "7.00",
   "LAB-3": "20.00",
@@ -159,6 +162,9 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "QTY-3": null,
   "MAT-2": "32.8",
   "MNY-4": null,
-  "DUP-2": { "radiusMeters": "15" }
+  "DUP-2": { "radiusMeters": "15" },
+  "PHO-1": { "capBytes": "8000000000" },
+  "PHO-3": { "maxBytes": "50000000" },
+  "PHO-4": { "warnBelowBytes": "600000000" }
 }
 ```

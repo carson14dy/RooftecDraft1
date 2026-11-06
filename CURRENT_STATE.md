@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-06 with T6, the first screens. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-06 with T8, photos captured offline and uploaded exactly once. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -16,7 +16,7 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T6, the first screens. Keep t
 - **main:**
   - PR 1 (planning and session 1), PR 2 (Oracle hosting, deploys on demand) and PR 4 (session 2: T2 + T3) are merged;
   - PR 5 (housekeeping) is merged, and PR 3 (the City letter) with it;
-  - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7) and PR 9 (T9, records part) are merged.
+  - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7), PR 9 (T9, records part) and PR 10 (T6) are merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -25,6 +25,7 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T6, the first screens. Keep t
   - one idempotent create-or-open path for leads and Projects, with duplicate warnings, lead sources (LP1), accountability, stage statuses, retirement, calls and appointments ([T7](docs/tasks/T7.md));
   - the company record export, the isolated restore with reconcile, and the backup scripts ([T9, records part](docs/tasks/T9-records.md));
   - the first screens: sign-in, the map with OpenFreeMap, properties with address search (City first, Census fallback) or a pin, structures, sections and roof history ([T6](docs/tasks/T6.md));
+  - photos: crew assignments, the crew page at `/crew` that works offline, photos saved on the phone first and uploaded exactly once with resumable chunks, one evidence record per photo, and the Owner's recovery of photos left on a phone ([T8](docs/tasks/T8.md));
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack.
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
   - the Sioux quartzite palette, Plus Jakarta Sans and a 7/12-gable logo;
@@ -44,6 +45,8 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T6, the first screens. Keep t
 - **Milestone P01 is complete:** T1–T5, T7 and T9's records part. FX01's nonvisual parts, FX02 for Owner and Crew, FX03–FX05, retry and concurrency proof, and an isolated restore of records all pass.
 - The backup scripts (`ops/backup/`) are syntax checked but have not run against Docker Compose; their first real run is on the Oracle host (T10). Dumps are unencrypted until P02.
 - The PostGIS image (`ops/postgis/`) is built on the multi-arch postgres:18.6 image. Its first arm64 build happens on the Oracle server (T10).
+- T8 ran in desktop Chromium only. FX12 and A10 on both real pilot phones (low storage, Safari's seven-day eviction, home-screen install) wait for the host (T10).
+- No photo is durable yet: `durable_at` is set by T9's backup part, so phones keep every photo until then. Photo originals join the export with that part too; csv/photo.csv already lists them with their SHA-256.
 - T10 waits for the Oracle Cloud account, server, GitHub deploy secrets and DNS, all Carson's.
 
 ## Inputs and owners
@@ -62,11 +65,14 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T6, the first screens. Keep t
 | F1, the geocoder rule (City first, Census as the fallback) | Carson | Built as written ([T6](docs/tasks/T6.md)) |
 | Second restore operator (§2 row 21) | Carson | Unnamed; due before the first real customer record |
 | Cloudflare R2 and Backblaze B2 accounts (§2 row 28) | Carson | Not created; due before T9's offsite copies |
+| PHO-3 (largest photo, 50 MB) and PHO-4 (low-storage warning, 600 MB), and PHO-1 read per company | Carson | Provisional, set in T8 ([T8](docs/tasks/T8.md)) |
+| What Crew see of customer contacts on the job screen (permissions.md open item 3) | Carson | Built showing none: address, work type, stages and sections |
+| The golden fixtures' constants-version stamp, 0.2 to 0.3, with no expected value changed | Carson | To confirm on the CHANGELOG line |
 
 ## Next
 
-1. **T8:** local-first photo capture with a resumed upload. Twenty offline photos survive a restart and upload once each.
+1. **T9's backup part (P02):** encrypted nightly backups of the database and the photo volume, a backup that sets `durable_at`, photo originals in the export, and the restore drill. The R2 and B2 copies wait on Carson's accounts.
 2. **Then the rest in plan order:**
-   - P02: T8, T9's backups and T10, with T10 when the Oracle host exists;
+   - P02: T10 when the Oracle host exists;
    - Stage C: T11–T15;
    - T16 and T17.

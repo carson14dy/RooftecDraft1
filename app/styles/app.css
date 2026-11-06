@@ -124,7 +124,7 @@ a { color: inherit; text-decoration: none; }
 
 /* ---------- title block ---------- */
 .crumbs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--muted); margin: -8px 0 0; }
-.crumbs a { display: inline-flex; align-items: center; min-height: var(--touch); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border); }
+.crumbs a { display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch); min-width: var(--touch); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border); }
 .title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
 .title-row h1 { font-size: var(--fs-title); line-height: 1.2; font-weight: 700; letter-spacing: -0.015em; }
 .title-row .sub { margin-top: 8px; color: var(--muted); }
@@ -319,6 +319,55 @@ textarea.input { min-height: 96px; resize: vertical; }
 .claim { border: 1px solid var(--border); border-radius: var(--radius-card); padding: 16px; display: grid; gap: 8px; align-content: start; }
 .claim.picked { border-color: var(--accent); background: var(--accent-soft); }
 .claims { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+
+/* ---------- crew app (T8): its own shell, from design draft #1's crew screen; prices never shown ---------- */
+.crew-app { --fs-body: 16px; min-height: 100svh; background: var(--ground); font-size: var(--fs-body); }
+.crew-bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px max(16px, calc((100vw - 1180px) / 2)); padding-top: max(8px, env(safe-area-inset-top)); background: var(--ground); border-bottom: 1px solid var(--border); }
+.crew-bar img { width: 32px; height: 32px; }
+.crew-bar .where { font-weight: 700; font-size: 18px; }
+.crew-bar .net { margin-left: auto; }
+.crew-main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 128px; display: grid; gap: var(--gap); }
+.crew-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
+.crew-h1 { font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -0.015em; }
+.job .muted { margin-top: 4px; }
+.sync { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.sync div { padding: 12px; border-radius: var(--radius-control); background: var(--raised); }
+.sync b { display: block; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.sync span { color: var(--muted); font-size: var(--fs-small); }
+.s-synced b { color: var(--positive); } .s-failed b { color: var(--negative); }
+.sync-note { margin-top: 12px; color: var(--muted); font-size: var(--fs-small); }
+.sync + .sync-note + .error, .sync-note + .error { margin-top: 12px; }
+.stage-block + .stage-block { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--rule); }
+.stage-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.stage-head h3 { font-size: 16px; font-weight: 600; }
+.stage-head span { color: var(--muted); font-size: var(--fs-small); }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
+.shot { display: grid; gap: 6px; align-content: start; margin: 0; min-width: 0; }
+.shot img, .shot-blank { width: 100%; aspect-ratio: 4 / 3; border-radius: 6px; object-fit: cover; background: var(--raised); }
+.shot .cap { display: flex; justify-content: space-between; gap: 6px; font-size: var(--fs-small); }
+.shot .cap b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shot .cap span { color: var(--muted); white-space: nowrap; }
+.state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-small); font-weight: 600; }
+.state.synced { color: var(--positive); } .state.uploading { color: var(--accent-ink); } .state.queued { color: var(--muted); } .state.failed { color: var(--negative); }
+.shot-error { font-size: var(--fs-small); color: var(--pill-negative-ink); }
+.prog { height: 4px; border-radius: 2px; background: var(--accent-track); overflow: hidden; }
+.prog i { display: block; height: 100%; background: var(--accent); }
+.retry { width: 100%; }
+.none-yet { padding: 16px; border: 1px dashed var(--control); border-radius: var(--radius-control); color: var(--muted); }
+.shoot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border); display: flex; gap: 12px; align-items: center; justify-content: center; }
+.shoot .btn { min-height: 56px; font-size: 17px; flex: 1; max-width: 360px; }
+.shoot select.input { min-height: 56px; flex: 1; max-width: 360px; min-width: 0; }
+.crew-grid.single { grid-template-columns: minmax(0, 1fr); max-width: 820px; }
+.stage-add { margin-bottom: 12px; white-space: normal; text-align: left; justify-content: flex-start; }
+.hint { color: var(--muted); font-size: var(--fs-small); }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+.photo-card { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-control); font-size: var(--fs-small); min-width: 0; }
+.photo-card a { display: block; min-height: var(--touch); }
+.photo-card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 4px; background: var(--raised); }
+@media (max-width: 900px) {
+  .crew-grid { grid-template-columns: minmax(0, 1fr); }
+  .sync { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* ---------- phone ---------- */
 @media (max-width: 860px) {

@@ -2,6 +2,16 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: T8, photos captured offline and uploaded exactly once
+
+- Migration 005: crew assignments (Owner/Admin assigns; an assignment ends and is never deleted) and photos named by the phone at capture, with stage, section, capture time, type, size and SHA-256. A photo's capture record never changes; a synced photo keeps its original and its one evidence record; `durable_at` is set once.
+- The blob store's local-disk adapter: originals content-addressed per company, never overwritten. The S3-compatible adapter waits for Carson's R2 and B2 accounts.
+- Photo routes: announce by id and fingerprint, then chunks with `Content-Range` that resume from the server's offset. The last chunk is hash-checked, and the evidence record and synced state are written in the same transaction. Mismatched, wrong-type, oversized and over-cap uploads are refused, each saying the photo stays on the phone.
+- The crew page (`/crew`): photos saved on the phone first (IndexedDB), the queued, uploading, failed and synced counts, Retry, and an upload loop that resumes on reconnect. Photos stay on the phone until the server reports them durable; photos for jobs no longer assigned are kept for the Owner's recovery. A service worker opens the page with no connection and never caches the API. Home-screen manifest and icons.
+- The property page shows each open Project's crew and photos. Crew land on `/crew`.
+- constants.md version 0.3: PHO-1's 8 GB written as bytes, and two provisional values for Carson: PHO-3 (largest photo, 50 MB) and PHO-4 (low-storage warning at 600 MB). **For Carson's confirmation:** the golden fixtures' constants-version stamp moved from 0.2 to 0.3; no expected value changed, and every golden test passes unchanged.
+- Deploy: a `photos` volume at `/app/data` in both Compose files. No new dependency.
+
 ## 2026-11-06: T6, the first screens
 
 - Screens on design draft #1:

@@ -28,3 +28,6 @@ test-results/
 
 # Design skill working files (direction sheets, inspector renders)
 .taste-skill/
+
+# Photo originals in development and tests (BLOB_DIR defaults to ./data/blobs); never committed
+/data/

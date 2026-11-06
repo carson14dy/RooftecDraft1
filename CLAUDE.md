@@ -106,7 +106,7 @@ npm is the package manager. Node 26 LTS (`.nvmrc`); 24 also works.
 | Secret scan of every tracked file (the hook scans staged files) | `npm run secrets:check` |
 | Apply database migrations (the server also runs them at start) | `npm run db:migrate` |
 | Create the first company and its Owner/Admin (prints a one-time set-password token) | `node server/cli.js bootstrap --company "…" --email … --name "…"` |
-| Nightly backup and restore drill, on the server (runbook: ops/backup/README.md) | `ops/backup/backup.sh`; `ops/backup/restore-check.sh <backup>.sha256` |
+| Nightly backup and restore drill, on the server (runbook: ops/backup/README.md) | `sudo systemctl start rooftec-backup`; `ops/backup/restore-check.sh <backup>.sha256` |
 | Licence list and copyleft check (W9) | `npm run licenses` writes THIRD_PARTY_NOTICES.md; `npm run licenses:check` verifies it |
 | Constants from docs/spec/constants.md into code | `npm run constants`; `npm run constants:check` verifies |
 | Remote, branch and visibility | `git remote get-url origin`, `git status -sb`, the `gh api` command above |

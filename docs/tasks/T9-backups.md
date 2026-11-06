@@ -87,10 +87,38 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - **Not run against the real stack:** the host scripts' default commands (`docker compose exec …`) have no Docker daemon here. CI ran the same scripts through `docker exec` on its PostgreSQL 18 container; the first real night is on the host (T10).
 - **The second operator** is still to be named (backup-restore.md open item 1), before the first real customer record.
 
+## Adversarial review before merge (2026-11-06)
+
+**The review.** Six reviewers each took one risk lens: durability, shell, restore, export, security and infra. Every finding then had one or two skeptics try to refute it, and reproduce it where they could.
+- **Result:** 21 findings, all confirmed, none refuted, about a dozen distinct defects.
+- **Testing:** every fix has a regression test that failed on the code before it.
+
+| Defect (severity as confirmed) | Fix |
+|---|---|
+| A mirror copy was trusted just because it existed, and nothing was flushed to disk. After a hard crash, an empty copy could go offsite, verify against itself and be marked durable, and the phone would delete its photo (critical; reproduced on ext4) | Each copy is written under a name unique to the run, flushed with `sync`, then renamed. A sidecar holds the copy's SHA-256 and key-set fingerprint. A copy whose sidecar does not vouch for it is encrypted again from the checked original, or removed so it can never replace a good offsite copy |
+| A changed `recipients.txt` never reached the mirror, so after the documented key replacement, "ok" backups held photos nobody could open (high) | The sidecar's key fingerprint differs, so the whole mirror is encrypted again to the new keys and replaces the offsite copies. The runbook says: add the new key, test it, then remove the old one |
+| No lock between runs; two runs wrote the same `.part` name (high) | `flock` on `backups/.lock`: a second run ends at once and records nothing. Temporary names are unique per run; leftovers are removed under the lock |
+| A lost local mirror made `rclone copy --immutable` fail every night, so no photo was ever durable again (high) | Photo copies go offsite without `--immutable`; the sidecar check means only vouched copies replace remote ones. Dumps keep `--immutable` |
+| A client that disconnected mid-export left the stream waiting for `drain` forever, holding the original's file open (medium) | `drain` races `close` and `error`; nothing is written to a closed response; the read stream closes |
+| The Owner's backup notice could show another company's photo ids, counts and remote names (high) | The run records a generic `reason`. The app's role may select only status, times, encryption, offsite and reason (column grants in migration 006) |
+| Export parts 2 and up could not be reached from the app, and parts could shift between downloads (medium, low) | The export is planned on click (`GET /api/exports/parts`). Several parts get one button each, all pinned to one photo set by `asOf`; each manifest lists its part's photo ids |
+| A corrupt original with the right size failed the backup forever, and the phone was never asked to resend it (low) | The run moves it aside (`.corrupt-<time>`). The server then reports it missing, and the phone, which still has the photo, sends it again |
+| `KEEP_DUMPS=0` deleted a local-only run's only dump (low) | Refused below 1, recorded as a failed run before any dump is touched. Pruning runs on every outcome; stale work folders are removed |
+| The restore drill left the decrypted dump behind when it failed (low) | A folder the script made is removed on every exit; the restored database is always named |
+| The export said "kept on the phone" for a missing original that was already durable (low) | The wording now depends on durability; durable photos point to the offsite backups |
+| The deploy made the host folders owned by the SSH user, not uid 1000 (low) | `install -o 1000 -g 1000`; `apt-get update` before installing age and rclone |
+
+**Checks after the fixes:**
+- database tests 114 of 114, with backups 13 of 13 and export and restore 15 of 15;
+- unit tests 134 of 134;
+- Playwright 9 of 9.
+
+On the scripts as they stood before the second round, 6 of the new backup tests failed: crash, re-key, lock, moved-aside original, drill cleanup, and the drill itself, broken by the short copy.
+
 ## Open items for Carson
 
 1. Make the backup key (`age-keygen`) on your own computer and put its public key on the server once it exists (ops/backup/README.md).
-2. Confirm: age encryption; durable only after a verified offsite copy; photos and backups in `/var/lib/rooftec`.
+2. Confirm: age encryption; durable only after a verified offsite copy; photos and backups in `/var/lib/rooftec`; corrupt originals moved aside so the phone resends them; photo copies replaced offsite when encrypted again (key change, rebuilt mirror).
 3. The golden fixtures' constants-version stamp moved from 0.3 to 0.4 (PHO-2 made machine-readable); no expected value changed.
 4. Unchanged: the R2 and B2 accounts, the second operator, the third-copy device, and who runs the monthly export test.
 
@@ -98,7 +126,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 | Field | Value |
 |---|---|
-| Wall clock | 14:50 UTC (branch restarted after PR 11) to 15:20 UTC (records): 30 min |
+| Wall clock | 14:50 UTC (branch restarted after PR 11) to 15:20 UTC (first records); the review and its fixes to 17:15 UTC; 2 h 25 min in all, including two worker restarts |
 | User wait | Not measured (two questions, answered in plan mode) |
 | Provider wait | Not measured |
 | Cost | Not measured; Carson to fill in from usage |

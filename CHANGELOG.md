@@ -16,6 +16,16 @@ Newest first, with one dated entry per session or change. A change to a golden f
 - Photos and backups live in `/var/lib/rooftec`. The deploy's mirror of `/opt/siouxfallsapp` would have deleted backups kept there; no deploy had run. The deploy workflow now prepares the folders, the tools and the timer.
 - constants.md version 0.4: PHO-2's 24 hours made machine-readable. **For Carson's confirmation:** the golden fixtures' stamp moved from 0.3 to 0.4; no expected value changed.
 - Decisions for Carson to confirm: age encryption with the key on his own computer; durable only after a verified offsite copy.
+- An adversarial review before merge confirmed 21 findings. All were fixed, each with a regression test (docs/tasks/T9-backups.md):
+  - copies flushed to disk and vouched for by sidecars, so a crash can never send an empty copy offsite as durable;
+  - a key change re-encrypts the mirror;
+  - one run at a time;
+  - a lost mirror no longer blocks every night;
+  - an abandoned export ends;
+  - the Owner notice shows no other company's ids;
+  - every export part is reachable and pinned to one photo set;
+  - corrupt originals are moved aside for the phone to resend;
+  - decrypted drill files are removed.
 
 ## 2026-11-06: T8, photos captured offline and uploaded exactly once
 

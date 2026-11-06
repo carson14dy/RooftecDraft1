@@ -114,11 +114,46 @@ export interface ExportPlan {
   parts: number;
   files: Array<{ path: string; bytes: Uint8Array }>;
   fileEntries: FileEntry[];
-  photos: Array<{ id: string; path: string; blobKey: string; size: number; sha256: string }>;
+  photos: Array<{ id: string; path: string; blobKey: string; size: number; sha256: string; durable: boolean }>;
   manifest: Record<string, unknown>;
 }
 
 export class NoSuchPartError extends Error {}
+
+/** A synced photo as the export slices it into parts. */
+export interface ExportPhoto {
+  id: string;
+  size: number;
+}
+
+/**
+ * Splits photos, in the order given, into parts whose photos stay below `limit` bytes (a zip without ZIP64 stops
+ * at 4 GiB). A photo is never split; one larger than the limit gets a part of its own. Pure.
+ */
+export function slicePhotos<T extends ExportPhoto>(photos: T[], limit = EXPORT_PART_BYTES): T[][] {
+  const slices: T[][] = [[]];
+  let used = 0;
+  for (const p of photos) {
+    if (used + p.size > limit && slices.at(-1)!.length) {
+      slices.push([]);
+      used = 0;
+    }
+    slices.at(-1)!.push(p);
+    used += p.size;
+  }
+  return slices;
+}
+
+/** The photos an export holds: synced by `asOf`, in capture order. Every part of one export uses the same set. */
+const EXPORT_PHOTOS_SQL = `select id, project_id, stage, blob_key, size_bytes, sha256, mime, durable_at from photo
+  where state = 'synced' and synced_at <= $1 order by captured_at, id`;
+
+/** How many parts an export as of `asOf` has, for the Owner's export buttons. Inside a tenant transaction. */
+export async function exportParts(c: pg.PoolClient, asOf: Date): Promise<{ asOf: string; parts: number; photos: number; bytes: number }> {
+  const { rows } = await c.query<{ id: string; size_bytes: string }>(EXPORT_PHOTOS_SQL, [asOf]);
+  const photos = rows.map((r) => ({ id: r.id, size: Number(r.size_bytes) }));
+  return { asOf: asOf.toISOString(), parts: slicePhotos(photos).length, photos: photos.length, bytes: photos.reduce((n, p) => n + p.size, 0) };
+}
 
 /**
  * Plans the export inside a tenant transaction: every record, the summary and this part's photos. The schema
@@ -127,7 +162,14 @@ export class NoSuchPartError extends Error {}
  */
 export async function planExport(
   c: pg.PoolClient,
-  meta: { userId: string; schemaVersion: string; names: (ids: string[]) => Promise<Map<string, string>>; part?: number },
+  meta: {
+    userId: string;
+    schemaVersion: string;
+    names: (ids: string[]) => Promise<Map<string, string>>;
+    part?: number;
+    /** Photos synced by this time; every part of one export passes the same value (default: now). */
+    asOf?: Date;
+  },
 ): Promise<ExportPlan> {
   const exportId = randomUUID();
   const createdAt = new Date();
@@ -190,20 +232,30 @@ export async function planExport(
   files.push({ path: "records-summary.pdf", bytes: pdf });
   fileEntries.push({ path: "records-summary.pdf", bytes: pdf.length, sha256: sha256(pdf) });
 
-  // Photos in parts below the zip format's 4 GiB, in capture order; the records go in every part.
-  const synced = (data.photo ?? [])
-    .filter((p) => p.state === "synced")
-    .map((p) => ({ id: String(p.id), projectId: String(p.project_id), stage: String(p.stage), blobKey: String(p.blob_key), size: Number(p.size_bytes), sha256: String(p.sha256), mime: String(p.mime) }));
-  const slices: (typeof synced)[] = [[]];
-  let used = 0;
-  for (const p of synced) {
-    if (used + p.size > EXPORT_PART_BYTES && slices.at(-1)!.length) {
-      slices.push([]);
-      used = 0;
-    }
-    slices.at(-1)!.push(p);
-    used += p.size;
-  }
+  // Photos in parts below the zip format's 4 GiB, in capture order; the records go in every part. The set is
+  // pinned by asOf, so the parts of one export neither overlap nor miss a photo synced between downloads.
+  const asOf = meta.asOf ?? createdAt;
+  const { rows: photoRows } = await c.query<{
+    id: string;
+    project_id: string;
+    stage: string;
+    blob_key: string;
+    size_bytes: string;
+    sha256: string;
+    mime: string;
+    durable_at: Date | null;
+  }>(EXPORT_PHOTOS_SQL, [asOf]);
+  const synced = photoRows.map((p) => ({
+    id: p.id,
+    projectId: p.project_id,
+    stage: p.stage,
+    blobKey: p.blob_key,
+    size: Number(p.size_bytes),
+    sha256: p.sha256,
+    mime: p.mime,
+    durable: p.durable_at !== null,
+  }));
+  const slices = slicePhotos(synced);
   const part = meta.part ?? 1;
   if (!Number.isInteger(part) || part < 1 || part > slices.length) throw new NoSuchPartError(`This export has ${slices.length} part(s).`);
   const photos = slices[part - 1]!.map((p) => ({
@@ -212,6 +264,7 @@ export async function planExport(
     blobKey: p.blobKey,
     size: p.size,
     sha256: p.sha256,
+    durable: p.durable,
   }));
 
   const manifest = {
@@ -220,7 +273,7 @@ export async function planExport(
     createdAt: createdAt.toISOString(),
     createdBy: meta.userId,
     company: { id: company.id, name: company.name },
-    part: { number: part, of: slices.length },
+    part: { number: part, of: slices.length, photosSyncedBy: asOf.toISOString(), photoIds: photos.map((p) => p.id) },
     versions: { schema: meta.schemaVersion, constants: CONSTANTS_VERSION },
     units: {
       time: "ISO 8601 in UTC; shown to people in the company time zone",
@@ -300,11 +353,12 @@ export async function streamExport(
   for (const f of plan.files) await addSmall(f.path, f.bytes);
 
   const photoEntries: FileEntry[] = [];
-  const missing: string[] = [];
+  const missingKept: string[] = []; // not yet durable: the phone that took it still has it
+  const missingBackedUp: string[] = []; // durable: the phone may have let go; the backups hold it
   const changed: string[] = [];
   for (const p of plan.photos) {
     if ((await store.size(p.blobKey)) !== p.size) {
-      missing.push(p.id);
+      (p.durable ? missingBackedUp : missingKept).push(p.id);
       continue;
     }
     const f = new ZipPassThrough(p.path);
@@ -324,8 +378,11 @@ export async function streamExport(
 
   const files = [...plan.fileEntries, ...photoEntries];
   const leftOut = [
-    ...(missing.length
-      ? [{ what: `${missing.length} photo original(s): ${missing.join(", ")}`, why: "missing on the server; the phone that took each one keeps it until a backup holds it" }]
+    ...(missingKept.length
+      ? [{ what: `${missingKept.length} photo original(s): ${missingKept.join(", ")}`, why: "missing on the server, or not whole; not yet backed up, so the phone that took each one still keeps it" }]
+      : []),
+    ...(missingBackedUp.length
+      ? [{ what: `${missingBackedUp.length} photo original(s): ${missingBackedUp.join(", ")}`, why: "missing on the server, or not whole; each is in the offsite backups: restore it from there (ops/backup/README.md)" }]
       : []),
     ...(plan.parts > 1
       ? [{ what: `the photos of the other part(s)`, why: `this is part ${plan.part} of ${plan.parts}: a zip stops at 4 GB; each part holds every record` }]

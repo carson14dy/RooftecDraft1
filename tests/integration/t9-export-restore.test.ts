@@ -81,7 +81,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(Object.keys(files)).toEqual(expect.arrayContaining(["records-summary.pdf", "manifest.json", "SHA256SUMS", "README.txt", "csv/project.csv", "csv/audit_event.csv"]));
       expect(manifest.versions).toEqual({ schema: listMigrations().at(-1)!.version, constants: CONSTANTS_VERSION });
       expect(manifest.note).toBe("A SHA-256 hash proves the bytes, not a signature.");
-      expect(manifest.part).toEqual({ number: 1, of: 1 });
+      expect(manifest.part).toMatchObject({ number: 1, of: 1, photoIds: [photoId] });
       expect(manifest.leftOut.map((l: { what: string }) => l.what)).not.toContainEqual(expect.stringMatching(/photo/));
       expect(manifest.relationships).toEqual(expect.arrayContaining([{ from: "project(company_id, property_id)", to: "property" }]));
     });
@@ -175,6 +175,27 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       const text = Object.entries(b).filter(([p]) => p.startsWith("csv/")).map(([, x]) => strFromU8(x)).join("\n");
       expect(text).toContain(w.companyB);
       expect(text).not.toContain(w.companyA);
+    });
+
+    it("pins each export's photos by asOf, so a photo synced after the first part cannot shift the parts", async () => {
+      const parts = await w.request(w.ownerA, "GET", "/api/exports/parts");
+      expect(parts.body).toMatchObject({ parts: 1, photos: 1, bytes: photoBytes.length });
+      expect((await w.request(w.crewA, "GET", "/api/exports/parts")).status).toBe(403);
+      // A second photo arrives after the export was planned.
+      const later = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(10_000, 9)]);
+      const laterId = randomUUID();
+      await w.request(w.ownerA, "POST", "/api/photos", { id: laterId, projectId: photoProject, stage: "finished_cleanup", capturedAt: new Date(Date.now() - 86_400_000).toISOString(), mime: "image/jpeg", sizeBytes: later.length, sha256: createHash("sha256").update(later).digest("hex") });
+      expect((await w.send(w.ownerA, "PUT", `/api/photos/${laterId}/content`, later, { "content-type": "application/octet-stream", "content-range": `bytes 0-${later.length - 1}/${later.length}` })).body.state).toBe("synced");
+      const pinned = await fetch(`${w.baseURL}/api/exports?part=1&asOf=${encodeURIComponent(parts.body.asOf)}`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
+      expect(pinned.headers.get("x-rooftec-export-part")).toBe("1 of 1");
+      const zipped = unzipSync(new Uint8Array(await pinned.arrayBuffer()));
+      expect(Object.keys(zipped).filter((f) => f.startsWith("photos/"))).toEqual([`photos/${photoProject}/before_work/${photoId}.jpg`]);
+      expect(JSON.parse(strFromU8(zipped["manifest.json"]!)).part).toEqual({ number: 1, of: 1, photosSyncedBy: parts.body.asOf, photoIds: [photoId] });
+      // Without asOf, the export takes everything synced now.
+      const now = unzipSync((await download(w.ownerA)).bytes);
+      expect(Object.keys(now).filter((f) => f.startsWith("photos/"))).toHaveLength(2);
+      const bad = await fetch(`${w.baseURL}/api/exports?asOf=not-a-time`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
+      expect(bad.status).toBe(400);
     });
   });
 

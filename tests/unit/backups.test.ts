@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type BackupRunSummary, backupNotice, MAX_DATA_LOSS_HOURS, RUN_GRACE_HOURS } from "../../server/backups";
+import { type BackupRunSummary, backupNotice, MAX_DATA_LOSS_HOURS, publicReason, RUN_GRACE_HOURS } from "../../server/backups";
 
 // The Owner/Admin notice about backups (T9; A11/S45 failure notification; PHO-2 at most 24 hours of data loss).
 const now = new Date("2026-11-07T15:00:00Z");
@@ -11,7 +11,7 @@ const run = (status: BackupRunSummary["status"], finishedHoursAgo: number | null
   finishedAt: finishedHoursAgo === null ? null : hoursAgo(finishedHoursAgo),
   encrypted: status === "ok",
   offsite: status === "ok",
-  detail: null,
+  reason: null,
   ...over,
 });
 
@@ -31,18 +31,24 @@ describe("backupNotice", () => {
   });
 
   it("alerts on a failed run, with its reason, ahead of anything else", () => {
-    const n = backupNotice([run("failed", 1, { detail: "the offsite copy to r2: failed" }), run("ok", 25)], now);
-    expect(n).toMatchObject({ level: "alert", message: expect.stringMatching(/The last backup failed \(.+\): the offsite copy to r2: failed/) });
+    const n = backupNotice([run("failed", 1, { reason: publicReason("the offsite copy to r2:rooftec-backups failed. 3 photos in the backup, 0 new, 0 marked durable") }), run("ok", 25)], now);
+    expect(n).toMatchObject({ level: "alert", message: expect.stringMatching(/The last backup failed \(.+\): an offsite copy failed\. Photos stay/) });
   });
 
-  it("never shows photo ids or installation-wide counts: the runs cover every company on the server", () => {
+  it("gives Owner/Admin a reason without photo ids, counts or remote names: the runs cover every company", () => {
     const detail =
-      "photo 2f1c9e7a-1b2c-4d3e-8f90-a1b2c3d4e5f6's original is missing on the server; photo 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d's original does not match its SHA-256. 412 photos in the backup, 3 new, 0 marked durable";
-    const n = backupNotice([run("failed", 1, { detail })], now);
-    expect(n.level).toBe("alert");
-    expect(n.message).toContain("a photo's original is missing on the server; a photo's original does not match its SHA-256.");
-    expect(n.message).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
-    expect(n.message).not.toMatch(/412 photos/);
+      "photo 2f1c9e7a-1b2c-4d3e-8f90-a1b2c3d4e5f6's original is missing on the server; photo 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d's original does not match its SHA-256 (moved aside so the phone sends it again); the offsite copy to r2:deyoung-private-bucket failed. 412 photos in the backup, 3 new, 0 marked durable";
+    const reason = publicReason(detail)!;
+    expect(reason).toBe(
+      "a photo's original is missing on the server; a photo's original did not match its fingerprint and was moved aside for the phone to send again; an offsite copy failed",
+    );
+    expect(reason).not.toMatch(/[0-9a-f]{8}-|412|deyoung-private-bucket|r2:/);
+    expect(publicReason("stopped while copying offsite (exit 2)")).toBe("the backup stopped while copying offsite");
+    expect(publicReason("something nobody planned for: /etc/secret")).toBe("see the server's backup log (journalctl -u rooftec-backup)");
+    expect(publicReason("photo x's original is missing on the server and its backup copy is encrypted to an earlier key set")).toBe(
+      "a photo's original is missing on the server, and its backup copy is still encrypted to an earlier key",
+    );
+    expect(publicReason(null)).toBeNull();
   });
 
   it("alerts when no backup has completed within 24 hours plus the run's two", () => {

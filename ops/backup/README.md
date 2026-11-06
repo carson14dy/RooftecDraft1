@@ -17,10 +17,20 @@ Both folders sit outside `/opt/siouxfallsapp` on purpose: each deploy mirrors th
    - its facts (row counts, content hashes, relationships, row-level security, each company's rows), which the restore drill checks against;
    - its synced photos.
 2. **Encrypt.** Encrypts the dump and the facts with [age](https://age-encryption.org) to the public keys in `recipients.txt`. The server never holds the private key.
-3. **Photo mirror.** Copies each new photo original into the mirror, checked against its SHA-256 first and encrypted as its own file. Originals never change, so old ones are never rewritten.
-4. **Offsite.** Copies the new files to each remote in `RCLONE_REMOTES` with [rclone](https://rclone.org), then verifies the copies there. It only adds files and never deletes them.
+3. **Photo mirror.** Keeps one encrypted copy of each photo original.
+   - **Sidecar check.** A copy counts only when its sidecar (`<copy>.meta`) vouches for it: the copy's own SHA-256 and the set of keys it was encrypted to.
+   - **Encrypted again.** A copy that fails the check is encrypted again from the original, which is checked against its SHA-256 first. A crash can leave a copy short, the disk can change it, or `recipients.txt` can change.
+   - **Flushed to disk** before it gets its name, so a hard crash cannot leave a short copy that looks finished.
+4. **Offsite.** Copies the dump and the mirror to each remote in `RCLONE_REMOTES` with [rclone](https://rclone.org), then verifies the copies there.
+   - It never deletes anything offsite.
+   - A dump is never changed once there.
+   - A photo copy that was encrypted again replaces the remote one. That is the same original, checked against its SHA-256. Sidecars stay on the server.
 5. **Durable.** Marks the photos inside this backup durable, once at least one remote has verified. Only then may the crew phones let go of them (photo-contract.md item 3).
-6. **Record.** Records the outcome, which Owner/Admin sees in the app, and keeps the newest 14 local dumps (`KEEP_DUMPS`).
+6. **Record.** Records the outcome, which Owner/Admin sees in the app, and keeps the newest 14 local dumps (`KEEP_DUMPS`, 1 or more).
+
+**More than one run.** One run at a time: a run that finds another still going ends at once (`backup skipped`) and records nothing. A run that stopped half way leaves nothing behind that counts: the next run removes its work folder and half-written copies.
+
+**A corrupt original.** When an original on the server no longer matches its SHA-256, the run moves it aside as `<file>.corrupt-<time>`, not deleting it. The server then reports the original missing, and the phone that took the photo sends it again: the phone still has it, because the photo was never marked durable.
 
 The outcome is one of three:
 
@@ -28,7 +38,7 @@ The outcome is one of three:
 |---|---|
 | `ok` | Encrypted, copied offsite and verified; photos marked durable |
 | `local_only` | No key in `recipients.txt` (the dump stays on the server, unencrypted) or no offsite remote. Nothing leaves the server; no photo is marked durable, so the phones keep them |
-| `failed` | A step failed: a missing or changed original, a failed offsite copy, a stopped run. The reason is recorded; photos already verified offsite are still marked durable |
+| `failed` | A step failed: a missing or changed original, a failed offsite copy, a stopped run. The full reason goes to the server's journal; photos already verified offsite are still marked durable |
 
 Run it by hand with:
 
@@ -53,7 +63,11 @@ age-keygen -o rooftec-backup-key.txt
 The file holds the private key and, in a comment, the public key (`age1…`).
 - Keep the file offline: a password manager plus a printed copy in a safe place.
 - Give a copy to the second restore operator once named.
-- **Without this file, no backup can be read.** If it is lost, make a new key, put its public key on the server, and keep looking for the old one: older backups need it.
+- **Without this file, no backup can be read.** If it is lost, make a new key and add its public key to the server. Older dumps still need the old key.
+
+**Changing keys.** Adding or removing a line in `recipients.txt` makes the next night encrypt every photo copy again to the new set. Each copy then replaces its offsite copy (up to the whole 8 GB once).
+- **Add the new key first.** Test it with the restore drill, and only then remove the old key's line.
+- **Dumps keep their keys.** Each dump stays encrypted to the keys of its own night.
 
 Put **only the public key** on the server:
 
@@ -79,15 +93,27 @@ RCLONE_REMOTES="r2:rooftec-backups b2:rooftec-backups"
 
 Run the backup by hand once and check that it ends `backup ok`.
 
-### 3. Retention
+### 3. A rebuilt or replaced server
+
+1. Restore the newest dump with the restore drill.
+2. Copy the photo originals back into `/var/lib/rooftec/photos`: either from the phones (they resend any photo the server does not have, A10), or decrypted from the offsite mirror with the backup key.
+3. Optionally, before the first night, seed the local mirror from a remote. This saves sending every copy offsite again:
+
+   ```bash
+   rclone copy r2:rooftec-backups/photos /var/lib/rooftec/backups/photos
+   ```
+
+   Copies without sidecars are encrypted again and replace the remote ones; nothing is lost either way.
+
+### 4. Retention
 
 - **Local:** the newest 14 dumps; the photo mirror is kept whole.
 - **Offsite:** the script never deletes anything there. Bucket lifecycle rules wait for the retention numbers that counsel and the CPA set (backup-restore.md open item 5).
 
 ## Failure notification (A11/S45)
 
-- **In the app:** Owner/Admin sees a notice in the sidebar when:
-  - the last backup failed (with its reason);
+- **In the app:** Owner/Admin sees a notice in the sidebar, and under the top bar on a phone, when:
+  - the last backup failed, with a short reason. Photo ids, counts and remote names stay in the server's journal, because the runs cover every company on the server;
   - no backup has completed within PHO-2's 24 hours, plus two hours for the run itself;
   - backups stay local-only.
 - **On the server:** `systemctl status rooftec-backup` and `journalctl -u rooftec-backup`. The timer runs a missed night at the next start.
@@ -119,7 +145,8 @@ Use the offsite copy, on a computer with Docker, `age` and `rclone`, and a clone
    - `PHOTOS VERIFIED: N originals match their SHA-256.`
 
    Any `PROBLEM`, `MISSING` or `MISMATCH` line fails the drill.
-5. **Record it.** Write the time taken and the result in a task record (`docs/tasks/`). Then drop the restored database and delete the decrypted files; the script prints both.
+5. **Record it.** Write the time taken and the result in a task record (`docs/tasks/`). Then drop the restored database; the script names it.
+   - **Decrypted files** are removed when the script ends, pass or fail. If you set `RESTORE_WORK` to keep them for inspection, they stay: delete them when done.
 
 The drill compares the restore with the facts saved inside the backup itself, so changes on the live server since then do not matter.
 
@@ -144,7 +171,9 @@ Owner/Admin: **Export records and photos** in the sidebar (`POST /api/exports`).
 | `SHA256SUMS` | Check with `sha256sum -c SHA256SUMS` (Linux) or `shasum -a 256 -c SHA256SUMS` (macOS) |
 | `README.txt` | The same instructions, inside the zip |
 
-- **Parts:** a zip stops at 4 GB. Past that, the export comes in parts (`?part=2`, …), each with every record; the `x-rooftec-export-part` header says "1 of 2".
+- **Parts:** a zip stops at 4 GB. The export is planned when you click. If it needs more than one part, the sidebar shows one button per part ("Download part 1 of 2", …).
+  - **The same set.** Every part holds every record, and all parts of one export cover the same photos, pinned by `asOf` (`GET /api/exports/parts`). A photo synced in between waits for the next export.
+  - **Checking.** Each manifest lists its part's photo ids.
 - **Audit:** each export writes an audit row (`action = export`).
 - A hash proves the bytes, not a signature.
 

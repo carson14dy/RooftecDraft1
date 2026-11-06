@@ -12,7 +12,8 @@
 #   5. Decrypts the photo mirror (PHOTO_MIRROR, default the photos folder beside db/) into RESTORE_WORK and
 #      checks every synced photo of the restore against its original's SHA-256.
 # It ends with RECONCILED and PHOTOS VERIFIED, or lists the problems and exits with an error. The restored
-# database and the decrypted files stay for inspection; the script prints how to remove them.
+# database stays for inspection (the script names it). Decrypted files are removed at the end, unless the
+# operator named their folder with RESTORE_WORK.
 #
 # Works on the server, or on a laptop with a downloaded offsite copy (ops/backup/README.md, "Restore drill").
 # Settings:
@@ -47,8 +48,31 @@ name=$(basename "$1")
 base=${name%%.*}
 PHOTO_MIRROR="${PHOTO_MIRROR:-$dir/../photos}"
 umask 077
-work="${RESTORE_WORK:-$(mktemp -d)}"
-mkdir -p "$work"
+# Decrypted customer data: a folder this script made is removed when it ends, whatever the result. A folder the
+# operator named (RESTORE_WORK) is kept for inspection.
+if [ -n "${RESTORE_WORK:-}" ]; then
+  work="$RESTORE_WORK"
+  own_work=""
+  mkdir -p "$work"
+else
+  work=$(mktemp -d)
+  own_work=1
+fi
+target=""
+cleanup() {
+  code=$?
+  if [ -n "$own_work" ]; then
+    rm -rf "$work"
+    echo "Removed the decrypted files ($work)."
+  else
+    echo "Decrypted files kept in $work: delete them when done."
+  fi
+  if [ -n "$target" ]; then echo "Restored database: $target. Drop it when done."; fi
+  exit "$code"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+echo "Working folder for decrypted files: $work"
 
 echo "== 1. checking $base against its SHA-256 list"
 (cd "$dir" && sha256sum -c "$base.sha256")
@@ -89,6 +113,4 @@ while read -r id key sha; do
 done < "$work/photos.txt"
 if [ "$bad" -eq 0 ]; then echo "PHOTOS VERIFIED: $checked originals match their SHA-256."; else echo "PHOTOS NOT VERIFIED: $bad of $checked"; fi
 
-echo "Restored database: $target. Decrypted files: $work"
-echo "When done: drop the database ($target) and delete $work."
 if [ "$reconciled" -ne 0 ] || [ "$bad" -ne 0 ]; then exit 1; fi

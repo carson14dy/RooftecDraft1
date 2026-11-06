@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
 import { api, ApiError } from "../lib/api";
@@ -18,6 +18,7 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
   const [company, setCompany] = useState<string>("");
   const [open, setOpen] = useState(false);
   const [backup, setBackup] = useState<{ level: "ok" | "warn" | "alert"; message: string } | null>(null);
+  const [exportPlan, setExportPlan] = useState<{ asOf: string; parts: number } | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -50,6 +51,24 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The export is planned when the Owner asks for it, so it holds every photo synced up to that moment. One part
+  // downloads at once; more parts (4 GB each) get one button each, all pinned to that same plan.
+  const exportForm = useRef<HTMLFormElement>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const startExport = async () => {
+    setExportError(null);
+    const x = await api<{ asOf: string; parts: number }>("GET", "/api/exports/parts").catch(() => null);
+    if (!x) {
+      setExportError("The export could not be planned. Try again.");
+      return;
+    }
+    setExportPlan(x);
+    if (x.parts === 1 && exportForm.current) {
+      exportForm.current.action = `/api/exports?${new URLSearchParams({ part: "1", asOf: x.asOf }).toString()}`;
+      exportForm.current.submit();
+    }
+  };
 
   const signOut = async () => {
     await api("POST", "/api/auth/sign-out", {}).catch(() => undefined);
@@ -85,12 +104,23 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
         ) : null}
         <div className="bottom">
           {me?.role === "owner_admin" ? (
-            // A plain form post: the browser streams the zip to disk, however large the photos make it.
-            <form method="post" action="/api/exports">
-              <button className="nav-item" type="submit" style={{ border: 0, background: "transparent", cursor: "pointer", width: "100%" }}>
+            <>
+              {/* Plain form posts: the browser streams each zip to disk, however large the photos make it. */}
+              <form ref={exportForm} method="post" action="/api/exports" hidden />
+              <button className="nav-item" type="button" onClick={() => void startExport()} style={{ border: 0, background: "transparent", cursor: "pointer", width: "100%" }}>
                 Export records and photos
               </button>
-            </form>
+              {exportPlan && exportPlan.parts > 1
+                ? Array.from({ length: exportPlan.parts }, (_, i) => (
+                    <form key={`${exportPlan.asOf}-${i}`} method="post" action={`/api/exports?${new URLSearchParams({ part: String(i + 1), asOf: exportPlan.asOf }).toString()}`}>
+                      <button className="nav-item" type="submit" style={{ border: 0, background: "transparent", cursor: "pointer", width: "100%" }}>
+                        Download part {i + 1} of {exportPlan.parts}
+                      </button>
+                    </form>
+                  ))
+                : null}
+              {exportError ? <p className="hint" role="alert">{exportError}</p> : null}
+            </>
           ) : null}
           <button className="nav-item" type="button" onClick={signOut} style={{ border: 0, background: "transparent", cursor: "pointer" }}>
             Sign out

@@ -28,7 +28,8 @@ export interface BackupRunSummary {
   finishedAt: string | null;
   encrypted: boolean;
   offsite: boolean;
-  detail: string | null;
+  /** publicReason of the run's detail: safe for every company's Owner/Admin. */
+  reason: string | null;
 }
 
 export interface BackupNotice {
@@ -38,17 +39,31 @@ export interface BackupNotice {
 
 const when = (iso: string) => new Date(iso).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+/** Known reasons, in the words Owner/Admin reads. The first matching pattern of each line wins. */
+const REASONS: Array<[RegExp, string]> = [
+  [/original is missing on the server and its backup copy is encrypted to an earlier key set/, "a photo's original is missing on the server, and its backup copy is still encrypted to an earlier key"],
+  [/original is missing on the server(?! and its backup copy)/, "a photo's original is missing on the server"],
+  [/does not match its SHA-256/, "a photo's original did not match its fingerprint and was moved aside for the phone to send again"],
+  [/has an unexpected key/, "a photo record has an unexpected storage key"],
+  [/the offsite copy to .+ failed/, "an offsite copy failed"],
+  [/marking the photos durable failed/, "marking photos as backed up failed"],
+  [/KEEP_DUMPS must be/, "the KEEP_DUMPS setting must be a whole number of 1 or more"],
+  [/snapshot could not be taken|snapshot did not start/, "the database snapshot could not be taken"],
+  [/run could not be recorded|did not return a run id/, "the database could not be reached"],
+  [/no age public key/, "no backup key is on the server yet"],
+  [/no offsite remote is set/, "no offsite copy is set up yet"],
+];
+
 /**
- * A run's reason as Owner/Admin may read it. backup_run covers every company on the server, so photo ids and
- * the installation-wide counts stay in the server's journal (ops/backup/README.md), not in the app.
+ * A run's reason as Owner/Admin may read it. backup_run covers every company on the server, so photo ids,
+ * counts and remote names stay in the full detail (the server's journal), and the app gets only these words.
  */
-export function publicReason(detail: string): string {
-  return detail
-    .replace(/\.?\s*\d+ photos in the backup, \d+ new, \d+ marked durable\.?$/, "")
-    .replace(new RegExp(`photo ${UUID.source}`, "gi"), "a photo")
-    .replace(UUID, "[id]")
-    .trim();
+export function publicReason(detail: string | null | undefined): string | null {
+  if (!detail) return null;
+  const found = REASONS.filter(([pattern]) => pattern.test(detail)).map(([, words]) => words);
+  const stopped = /stopped while ([a-z ]+) \(exit \d+\)/.exec(detail);
+  if (stopped) found.push(`the backup stopped while ${stopped[1]}`);
+  return found.length ? [...new Set(found)].join("; ") : "see the server's backup log (journalctl -u rooftec-backup)";
 }
 
 /**
@@ -62,8 +77,7 @@ export function backupNotice(runs: BackupRunSummary[], now: Date): BackupNotice 
   const keepOnPhones = "Photos stay on the crew phones until an offsite backup holds them.";
   if (!last) return { level: "warn", message: `No backup has run on this server yet. ${keepOnPhones}` };
   if (last.status === "failed") {
-    const reason = last.detail ? publicReason(last.detail) : "";
-    return { level: "alert", message: `The last backup failed (${when(last.finishedAt!)})${reason ? `: ${reason.replace(/\.$/, "")}.` : "."} ${keepOnPhones}` };
+    return { level: "alert", message: `The last backup failed (${when(last.finishedAt!)})${last.reason ? `: ${last.reason}.` : "."} ${keepOnPhones}` };
   }
   const limitMs = (MAX_DATA_LOSS_HOURS + RUN_GRACE_HOURS) * 3_600_000;
   if (!complete || now.getTime() - new Date(complete.finishedAt!).getTime() > limitMs) {
@@ -83,14 +97,17 @@ interface RunRow {
   started_at: Date;
   finished_at: Date | null;
   encrypted: boolean;
-  remotes: string[];
-  detail: string | null;
+  offsite: boolean;
+  reason: string | null;
 }
 
-/** The newest runs, for the Owner/Admin route. Read inside the tenant transaction (rooftec_app may select). */
+/**
+ * The newest runs, for the Owner/Admin route, read inside the tenant transaction. rooftec_app may select only
+ * these columns (migration 006): never the detail, remotes, file names or counts.
+ */
 export async function recentBackups(c: pg.PoolClient, limit = 10): Promise<BackupRunSummary[]> {
   const { rows } = await c.query<RunRow>(
-    "select status, started_at, finished_at, encrypted, remotes, detail from backup_run order by started_at desc limit $1",
+    "select status, started_at, finished_at, encrypted, offsite, reason from backup_run order by started_at desc limit $1",
     [limit],
   );
   return rows.map((r) => ({
@@ -98,8 +115,8 @@ export async function recentBackups(c: pg.PoolClient, limit = 10): Promise<Backu
     startedAt: r.started_at.toISOString(),
     finishedAt: r.finished_at?.toISOString() ?? null,
     encrypted: r.encrypted,
-    offsite: r.remotes.length > 0,
-    detail: r.detail,
+    offsite: r.offsite,
+    reason: r.reason,
   }));
 }
 
@@ -124,7 +141,8 @@ export interface BackupOutcome {
 export async function finishBackupRun(pool: pg.Pool, id: string, o: BackupOutcome): Promise<void> {
   const { rowCount } = await pool.query(
     `update backup_run set status = $2, finished_at = now(), snapshot_at = $3, encrypted = $4, remotes = $5, dump_file = $6,
-            dump_sha256 = $7, photos_in_backup = $8, photos_copied = $9, photos_marked_durable = $10, detail = $11
+            dump_sha256 = $7, photos_in_backup = $8, photos_copied = $9, photos_marked_durable = $10, detail = $11,
+            reason = $12
      where id = $1 and status = 'running'`,
     [
       id,
@@ -138,6 +156,7 @@ export async function finishBackupRun(pool: pg.Pool, id: string, o: BackupOutcom
       o.photosCopied ?? 0,
       o.photosMarkedDurable ?? 0,
       o.detail?.slice(0, 2000) ?? null,
+      o.status === "ok" ? null : publicReason(o.detail),
     ],
   );
   if (rowCount !== 1) throw new Error(`backup run ${id} is not running`);

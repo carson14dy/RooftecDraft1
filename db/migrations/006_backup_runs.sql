@@ -18,10 +18,15 @@ create table backup_run (
   photos_in_backup integer not null default 0 check (photos_in_backup >= 0),
   photos_copied integer not null default 0 check (photos_copied >= 0),
   photos_marked_durable integer not null default 0 check (photos_marked_durable >= 0),
+  -- The full account, for the server's journal and the operator: may name photo ids and remotes.
   detail text,
+  -- What Owner/Admin may read (server/backups.ts publicReason): no photo ids, counts or remote names, because
+  -- the runs cover every company on the server.
+  reason text,
+  offsite boolean generated always as (cardinality(remotes) > 0) stored,
   constraint finished_when_done check ((status = 'running') = (finished_at is null))
 );
 create index backup_run_started_idx on backup_run (started_at desc);
 
--- The app only reads it; the Owner/Admin route shows status, times and whether an offsite copy exists.
-grant select on backup_run to rooftec_app;
+-- The app reads only what the Owner/Admin notice needs; detail, remotes, file names and counts stay unreadable.
+grant select (id, started_at, finished_at, status, encrypted, offsite, reason) on backup_run to rooftec_app;

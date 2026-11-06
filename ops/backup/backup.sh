@@ -6,11 +6,14 @@
 #   2. Encrypts the dump and the facts with age, to the public keys in recipients.txt. The server never holds
 #      the private key. With no key, the run stays local-only: the dump stays on this server, nothing goes
 #      offsite and no photo is marked durable.
-#   3. Mirrors each photo original, checked against its SHA-256 and encrypted as its own file. Originals never
-#      change (content-addressed), so only new ones are written.
-#   4. Copies the new files to each offsite remote and verifies them there (rclone).
+#   3. Keeps an encrypted mirror of the photo originals, one file per original. A copy counts only when its
+#      sidecar (<copy>.meta) vouches for it: the copy's own SHA-256 and the key set it was encrypted to. A copy
+#      that fails (a crash left it short, the disk changed it, the keys changed) is encrypted again from the
+#      original, which is checked against its SHA-256 first. Every copy is flushed to disk before it is named.
+#   4. Copies the mirror and the dump to each offsite remote and verifies them there (rclone).
 #   5. Marks the photos inside this backup durable once at least one remote verified: the phones may let go.
 #   6. Records the outcome, which Owner/Admin sees in the app, and keeps the newest KEEP_DUMPS local dumps.
+# One run at a time: a run that finds another still going stops at once and records nothing.
 #
 # Settings: environment variables, or the file BACKUP_ENV (default /var/lib/rooftec/backups/backup.env),
 # which the systemd unit reads too.
@@ -18,7 +21,7 @@
 #   ROOFTEC_PHOTOS     the photo originals on this host          default /var/lib/rooftec/photos
 #   BACKUP_RECIPIENTS  age public keys, one per line             default $BACKUP_DIR/recipients.txt
 #   RCLONE_REMOTES     offsite remotes, space-separated          default none, e.g. "r2:rooftec-backups b2:rooftec-backups"
-#   KEEP_DUMPS         local dumps to keep                       default 14
+#   KEEP_DUMPS         local dumps to keep, 1 or more            default 14
 #   ROOFTEC_CLI        the app's CLI                             default docker compose … exec -T app node server/cli.js
 #   ROOFTEC_PG_DUMP    a custom-format pg_dump of the live database to stdout (this script adds --snapshot)
 #                                                                default docker compose … exec -T db pg_dump …
@@ -39,9 +42,20 @@ ROOFTEC_PG_DUMP="${ROOFTEC_PG_DUMP:-$compose exec -T db pg_dump -U rooftec -d ro
 
 cli() { eval "$ROOFTEC_CLI" '"$@"'; }
 dump_live() { eval "$ROOFTEC_PG_DUMP" '"$@"'; }
+sha_of() { sha256sum < "$1" | cut -d ' ' -f 1; }
 
 umask 077
 mkdir -p "$BACKUP_DIR/db" "$BACKUP_DIR/photos"
+
+# One run at a time (the timer, a manual start, a slow night running into the next).
+exec 9> "$BACKUP_DIR/.lock"
+if ! flock -n 9; then
+  echo "backup skipped: another run is still going"
+  exit 0
+fi
+# Under the lock, anything a run left behind is from a run that stopped: its work folder and half-written copies.
+find "$BACKUP_DIR" -maxdepth 1 -type d -name '.run.*' -exec rm -rf {} +
+find "$BACKUP_DIR/photos" -type f -name '*.part*' -exec rm -f {} +
 work=$(mktemp -d "$BACKUP_DIR/.run.XXXXXX")
 
 run_id=""
@@ -58,11 +72,20 @@ photos_total=0
 photos_copied=0
 marked=0
 problems=""
+keep_ok=""
+
+# Keeps the newest KEEP_DUMPS dumps, whatever the run's outcome; the newest is always this run's own.
+prune() {
+  if [ -z "$keep_ok" ]; then return 0; fi
+  ls -1 "$BACKUP_DIR/db" | sed -n 's/^\(rooftec-[0-9]*T[0-9]*Z\)\.sha256$/\1/p' | sort -r | tail -n "+$((KEEP_DUMPS + 1))" \
+    | while read -r old; do rm -f "$BACKUP_DIR/db/$old".*; done
+}
 
 finish() {
   code=$?
   if [ -n "$holding" ]; then exec 3>&-; fi
   if [ "$status" = "failed" ] && [ -z "$detail" ]; then detail="stopped while $step (exit $code)"; fi
+  prune || true
   if [ -n "$run_id" ]; then
     cli backup-finish "$run_id" --status "$status" --snapshot-at "$snapshot_at" --encrypted "$encrypted" \
       --remotes "$verified" --dump-file "$dump_name" --dump-sha256 "$dump_sha" --photos-in-backup "$photos_total" \
@@ -90,6 +113,7 @@ case "$KEEP_DUMPS" in
   '' | *[!0-9]*) detail="KEEP_DUMPS must be a whole number of 1 or more (it is '$KEEP_DUMPS')"; exit 1 ;;
 esac
 if [ "$KEEP_DUMPS" -lt 1 ]; then detail="KEEP_DUMPS must be a whole number of 1 or more (it is '$KEEP_DUMPS')"; exit 1; fi
+keep_ok=1
 
 # ---------- 1. one snapshot: the dump, its facts and its photos ----------
 step="taking the snapshot"
@@ -131,6 +155,8 @@ if [ -s "$BACKUP_RECIPIENTS" ]; then
   files="$base.dump.age $base.facts.json.age"
   encrypted="yes"
   dump_name="$base.dump.age"
+  # The key set's fingerprint: copies encrypted to another set are encrypted again.
+  keys=$(grep -v '^[[:space:]]*#' "$BACKUP_RECIPIENTS" | tr -d ' \t\r' | grep -v '^$' | sort -u | sha256sum | cut -c 1-16)
 else
   mv "$work/facts.json" "$work/$base.facts.json"
   files="$base.dump $base.facts.json"
@@ -138,14 +164,40 @@ else
 fi
 # shellcheck disable=SC2086
 (cd "$work" && sha256sum $files > "$base.sha256")
-dump_sha=$(sha256sum < "$work/$dump_name" | cut -d ' ' -f 1)
+dump_sha=$(sha_of "$work/$dump_name")
+# shellcheck disable=SC2086
+(cd "$work" && sync $files "$base.sha256")
 for f in $files "$base.sha256"; do mv "$work/$f" "$BACKUP_DIR/db/$f"; done
+sync "$BACKUP_DIR/db"
 
-# ---------- 3. the photo mirror: each original checked, then encrypted on its own ----------
+# ---------- 3. the photo mirror: every copy vouched for by its sidecar ----------
 step="mirroring photos"
 : > "$work/in-backup.txt"
-# A run stopped mid-encryption leaves a .part file; it is never a finished copy and never goes offsite.
-find "$BACKUP_DIR/photos" -type f -name '*.part' -exec rm -f {} +
+
+# A copy counts when its sidecar names the current key set and the copy's own SHA-256.
+copy_ok() {
+  [ -f "$1" ] && [ -f "$1.meta" ] || return 1
+  read -r want_sha want_keys < "$1.meta" || return 1
+  [ "$want_keys" = "$keys" ] && [ "$(sha_of "$1")" = "$want_sha" ]
+}
+# A copy readable by some earlier key set: its sidecar still matches its bytes.
+copy_intact() {
+  [ -f "$1" ] && [ -f "$1.meta" ] || return 1
+  read -r want_sha _ < "$1.meta" || return 1
+  [ "$(sha_of "$1")" = "$want_sha" ]
+}
+# Encrypts $1 into $2: a temporary name unique to this run, flushed to disk, then renamed; the sidecar the same.
+encrypt_copy() {
+  part="$2.part.$$"
+  age -R "$BACKUP_RECIPIENTS" -o "$part" "$1"
+  sync "$part"
+  printf '%s %s\n' "$(sha_of "$part")" "$keys" > "$part.meta"
+  sync "$part.meta"
+  mv "$part" "$2"
+  mv "$part.meta" "$2.meta"
+  sync "$(dirname "$2")"
+}
+
 if [ "$encrypted" = "yes" ]; then
   while read -r id key sha; do
     case "$key" in
@@ -154,30 +206,48 @@ if [ "$encrypted" = "yes" ]; then
     esac
     case "$key" in *..*) problems="$problems; photo $id has an unexpected key"; continue ;; esac
     dst="$BACKUP_DIR/photos/$key.age"
-    if [ ! -f "$dst" ]; then
-      src="$ROOFTEC_PHOTOS/$key"
-      if [ ! -f "$src" ]; then problems="$problems; photo $id's original is missing on the server"; continue; fi
-      if [ "$(sha256sum < "$src" | cut -d ' ' -f 1)" != "$sha" ]; then problems="$problems; photo $id's original does not match its SHA-256"; continue; fi
-      mkdir -p "$(dirname "$dst")"
-      age -R "$BACKUP_RECIPIENTS" -o "$dst.part" "$src"
-      mv "$dst.part" "$dst"
-      photos_copied=$((photos_copied + 1))
+    if copy_ok "$dst"; then
+      echo "$id" >> "$work/in-backup.txt"
+      continue
     fi
+    src="$ROOFTEC_PHOTOS/$key"
+    if [ ! -f "$src" ]; then
+      if copy_intact "$dst"; then
+        # Still a good copy for an earlier key set; keep it, but the original is needed to move it to the new keys.
+        problems="$problems; photo $id's original is missing on the server and its backup copy is encrypted to an earlier key set"
+      else
+        # An unvouched copy must never replace a good offsite copy.
+        rm -f "$dst" "$dst.meta"
+        problems="$problems; photo $id's original is missing on the server"
+      fi
+      continue
+    fi
+    if [ "$(sha_of "$src")" != "$sha" ]; then
+      # Moved aside, not deleted: the server then reports the original missing, so a phone that still has the
+      # photo sends it again (it is not durable, so the phone kept it).
+      mv "$src" "$src.corrupt-$stamp"
+      if ! copy_intact "$dst"; then rm -f "$dst" "$dst.meta"; fi
+      problems="$problems; photo $id's original does not match its SHA-256 (moved aside so the phone sends it again)"
+      continue
+    fi
+    mkdir -p "$(dirname "$dst")"
+    encrypt_copy "$src" "$dst"
+    photos_copied=$((photos_copied + 1))
     echo "$id" >> "$work/in-backup.txt"
   done < "$work/photos.txt"
 fi
 
 # ---------- 4. offsite copies, verified ----------
 step="copying offsite"
-# Dumps are named by their time, so an existing one never changes (--immutable). Photo copies may be replaced:
-# age output differs on every run, so a mirror rebuilt after a lost disk no longer matches the remote byte for
-# byte, and a replacement only ever swaps one encrypted copy of a SHA-256-checked original for another.
+# Dumps are named by their time, so an existing one never changes (--immutable). A photo copy may be replaced:
+# the mirror only holds copies its sidecars vouch for, and age output differs on every run, so a copy encrypted
+# again (after a lost disk, a crash or new keys) must replace the remote one. Sidecars stay on the server.
 if [ "$encrypted" = "yes" ]; then
   for remote in $RCLONE_REMOTES; do
     if rclone copy --immutable --include "$base.*" "$BACKUP_DIR/db" "$remote/db" \
-      && rclone copy --exclude '*.part' "$BACKUP_DIR/photos" "$remote/photos" \
+      && rclone copy --exclude '*.part*' --exclude '*.meta' "$BACKUP_DIR/photos" "$remote/photos" \
       && rclone check --one-way --include "$base.*" "$BACKUP_DIR/db" "$remote/db" \
-      && rclone check --one-way --exclude '*.part' "$BACKUP_DIR/photos" "$remote/photos"; then
+      && rclone check --one-way --exclude '*.part*' --exclude '*.meta' "$BACKUP_DIR/photos" "$remote/photos"; then
       verified="${verified:+$verified }$remote"
     else
       problems="$problems; the offsite copy to $remote failed"
@@ -195,11 +265,7 @@ if [ -n "$verified" ]; then
   fi
 fi
 
-# ---------- 6. outcome and retention ----------
-step="pruning old dumps"
-ls -1 "$BACKUP_DIR/db" | sed -n 's/^\(rooftec-[0-9]*T[0-9]*Z\)\.sha256$/\1/p' | sort -r | tail -n "+$((KEEP_DUMPS + 1))" \
-  | while read -r old; do rm -f "$BACKUP_DIR/db/$old".*; done
-
+# ---------- 6. outcome (pruning happens in finish, for every outcome) ----------
 summary="$photos_total photos in the backup, $photos_copied new, $marked marked durable"
 if [ -n "$problems" ]; then
   status="failed"

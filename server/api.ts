@@ -9,7 +9,7 @@ import { backupNotice, recentBackups } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
 import { withTenant } from "./db";
 import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
-import { NoSuchPartError, planExport, streamExport } from "./export";
+import { exportParts, NoSuchPartError, planExport, streamExport } from "./export";
 import { registerPhotoRoutes } from "./photos";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
@@ -178,18 +178,28 @@ export function createApi(db: pg.Pool, auth: Auth, options: { blobs?: BlobStore 
   }));
 
   // ---------- the company's record export (T9): a zip with the photo originals, audited as an export ----------
-  // ?part=N for later parts when the photos pass a zip's 4 GB (x-rooftec-export-part says "1 of 2").
+  // Photos past a zip's 4 GB come in parts. GET /exports/parts says how many and pins the photo set with asOf;
+  // POST /exports?part=N&asOf=… downloads each part of that same set (x-rooftec-export-part says "1 of 2").
+  const asOfParam = (value: unknown): Date | undefined => {
+    if (value === undefined) return undefined;
+    const d = new Date(String(value));
+    if (Number.isNaN(d.getTime()) || d.getTime() > Date.now() + 60_000) throw new HttpError(400, "invalid", "asOf must be the time GET /api/exports/parts returned.");
+    return d;
+  };
+  api.get("/exports/parts", route("export.create", async (_req, _a, c) => ({ body: await exportParts(c, new Date()) })));
   api.post("/exports", async (req, res, next) => {
     try {
       const actor = authorize(await resolveActor(auth, db, headersOf(req)), "export.create");
       const part = req.query.part === undefined ? 1 : Number(req.query.part);
       if (!Number.isInteger(part) || part < 1) throw new HttpError(400, "invalid", "part must be a whole number, 1 or more.");
+      const asOf = asOfParam(req.query.asOf);
       const { rows: migrations } = await db.query<{ version: string }>("select max(version) as version from schema_migrations");
       const plan = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
         const built = await planExport(c, {
           userId: actor.userId,
           schemaVersion: migrations[0]?.version ?? "unknown",
           part,
+          asOf,
           // Member names for the readable summary; the ids come from this company's own memberships.
           names: async (ids) => {
             const { rows } = await db.query<{ id: string; name: string }>('select "id", "name" from auth_user where "id" = any($1)', [ids]);

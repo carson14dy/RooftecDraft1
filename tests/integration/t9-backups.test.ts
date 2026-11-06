@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -187,6 +187,53 @@ describe.skipIf(!hasDatabase || !tools)("T9: nightly backups, offsite copies and
     expect(sha(plain)).toBe(a1.sha256);
   }, 120_000);
 
+  it("encrypts a copy again when a crash left it short, instead of sending the short copy offsite", async () => {
+    const key = (await w.pool.query("select blob_key from photo where id = $1", [a2.id])).rows[0].blob_key as string;
+    writeFileSync(join(tmp, "backups", "photos", `${key}.age`), ""); // the copy the disk held after a hard crash
+    const r = backup();
+    expect(r.status, r.out).toBe(0);
+    expect(await lastRun()).toMatchObject({ status: "ok", photos_copied: 1 });
+    const plain = execFileSync("age", ["-d", "-i", join(tmp, "key.txt"), join(tmp, "offsite", "photos", `${key}.age`)]);
+    expect(sha(plain)).toBe(a2.sha256);
+  }, 120_000);
+
+  it("encrypts the whole mirror again when the keys change, so the new key alone opens every copy", async () => {
+    execFileSync("age-keygen", ["-o", join(tmp, "key2.txt")], { stdio: "ignore" });
+    const second = execFileSync("age-keygen", ["-y", join(tmp, "key2.txt")], { encoding: "utf8" });
+    writeFileSync(join(tmp, "recipients.txt"), readFileSync(join(tmp, "recipients.txt"), "utf8") + second);
+    const r = backup();
+    expect(r.status, r.out).toBe(0);
+    expect(await lastRun()).toMatchObject({ status: "ok", photos_in_backup: 5, photos_copied: 5, photos_marked_durable: 0 });
+    for (const p of [a1, b1]) {
+      const key = (await w.pool.query("select blob_key from photo where id = $1", [p.id])).rows[0].blob_key as string;
+      const plain = execFileSync("age", ["-d", "-i", join(tmp, "key2.txt"), join(tmp, "offsite", "photos", `${key}.age`)]);
+      expect(sha(plain)).toBe(p.sha256);
+    }
+    // The next night finds every copy vouched for, and encrypts nothing.
+    expect(backup().status).toBe(0);
+    expect(await lastRun()).toMatchObject({ status: "ok", photos_copied: 0 });
+  }, 180_000);
+
+  it("skips a run, recording nothing, while another run holds the lock", async () => {
+    const runs = async () => Number((await w.pool.query("select count(*) as n from backup_run")).rows[0].n);
+    const before = await runs();
+    // One process holds the lock (the shell becomes sleep, keeping the locked descriptor), so killing it frees it.
+    const lock = join(tmp, "backups", ".lock");
+    const holder = spawn("sh", ["-c", `exec 9>"${lock}"; flock 9; exec sleep 20`], { stdio: "ignore" });
+    try {
+      for (let i = 0; i < 50 && spawnSync("flock", ["-n", lock, "true"]).status === 0; i++) await new Promise((r) => setTimeout(r, 100));
+      expect(spawnSync("flock", ["-n", lock, "true"]).status).not.toBe(0);
+      const r = backup();
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toMatch(/backup skipped: another run is still going/);
+      expect(await runs()).toBe(before);
+    } finally {
+      holder.kill();
+      await new Promise((r) => holder.once("exit", r));
+    }
+    expect(spawnSync("flock", ["-n", lock, "true"]).status).toBe(0);
+  }, 60_000);
+
   it("keeps the backup on the server, and marks nothing durable, when there is no key", async () => {
     const a4 = await photo(w.ownerA);
     const offsiteBefore = files(join(tmp, "offsite")).length;
@@ -220,7 +267,8 @@ describe.skipIf(!hasDatabase || !tools)("T9: nightly backups, offsite copies and
     // The Owner sees it.
     const status = await w.request(w.ownerA, "GET", "/api/system/backups");
     expect(status.body.notice).toMatchObject({ level: "alert" });
-    expect(status.body.notice.message).toMatch(/The last backup failed/);
+    expect(status.body.notice.message).toMatch(/The last backup failed \(.+\): an offsite copy failed\./);
+    expect(status.body.notice.message).not.toMatch(/:local:|\/proc|photos in the backup/);
     expect((await w.request(w.crewA, "GET", "/api/system/backups")).status).toBe(403);
     // Local dumps are pruned to KEEP_DUMPS.
     expect(files(join(tmp, "backups", "db")).filter((f) => f.endsWith(".sha256")).length).toBeLessThanOrEqual(3);
@@ -240,9 +288,15 @@ describe.skipIf(!hasDatabase || !tools)("T9: nightly backups, offsite copies and
     expect(await durable(a6.id)).toBeNull();
     // The run's detail is installation-wide: another company's Owner sees the reason, never the photo's id.
     const notice = (await w.request(w.ownerB, "GET", "/api/system/backups")).body.notice;
-    expect(notice).toMatchObject({ level: "alert", message: expect.stringMatching(/a photo's original does not match its SHA-256/) });
+    expect(notice).toMatchObject({ level: "alert", message: expect.stringMatching(/a photo's original did not match its fingerprint and was moved aside/) });
     expect(notice.message).not.toContain(a6.id);
     expect(notice.message).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    // The corrupt original is moved aside, not deleted, so the server reports it missing and the phone, which
+    // kept the photo because it is not durable, sends it again.
+    expect(existsSync(join(w.blobDir, key))).toBe(false);
+    expect(readdirSync(join(w.blobDir, key, "..")).some((f) => f.startsWith(`${key.split("/").pop()}.corrupt-`))).toBe(true);
+    const status = await w.request(w.ownerA, "GET", `/api/photos?ids=${a6.id}`);
+    expect(status.body).toEqual([expect.objectContaining({ id: a6.id, originalStored: false, state: "synced" })]);
     for (const id of earlier) expect(await durable(id)).not.toBeNull();
     expect(existsSync(join(tmp, "offsite", "photos", `${key}.age`))).toBe(false);
   }, 120_000);
@@ -293,5 +347,9 @@ describe.skipIf(!hasDatabase || !tools)("T9: nightly backups, offsite copies and
     const r = spawnSync("sh", ["ops/backup/restore-check.sh", join(tmp, "offsite", "db", sums[0]!)], { encoding: "utf8", env: { ...process.env, AGE_IDENTITY: join(tmp, "key.txt") } });
     expect(r.status).not.toBe(0);
     expect(`${r.stdout}${r.stderr}`).toMatch(/FAILED/);
+    // Decrypted data never outlives a drill that stopped early, in a folder the script made itself.
+    const folder = /Working folder for decrypted files: (\S+)/.exec(r.stdout)?.[1];
+    expect(folder).toBeTruthy();
+    expect(existsSync(folder!)).toBe(false);
   });
 });

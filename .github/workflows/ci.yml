@@ -47,7 +47,11 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
+      # Browser only, no --with-deps: the runner already has Chromium's libraries, and --with-deps pulled
+      # about 22 MB of optional CJK and Thai fonts from a mirror that stalled for minutes on 2026-11-06.
+      # The cap fails a stalled download fast, by name.
+      - run: npx playwright install chromium
+        timeout-minutes: 5
       - run: npm run test:e2e -- --trace off
 
   stack:

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1420 Example Ave · Rooftec</title>
+<link rel="icon" href="../logo/rooftec-icon-light.svg">
+<link rel="stylesheet" href="app.css">
+<style>
+  /* the clock: HTML labels that wrap, SVG bars that share one time scale */
+  .clock { margin-top: 16px; }
+  .lane { margin-top: 16px; }
+  .lane-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 6px; }
+  .lane-head b { font-weight: 600; }
+  .lane-head .rule { color: var(--muted); font-size: var(--fs-small); margin-left: 8px; font-weight: 400; }
+  .lane-head .end { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .lane-head .end.unknown-end { color: var(--warning); font-style: normal; }
+  .lane svg, .clock-axis { display: block; width: 100%; overflow: visible; }
+  .clock-axis text, .lane svg text { font-family: var(--font); }
+  .denial { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--rule); color: var(--muted); }
+  .denial b { color: var(--text); font-weight: 600; }
+  .next { margin-top: 8px; }
+  .next b { font-weight: 600; }
+  .contact { display: flex; gap: 12px; align-items: center; }
+  .contact b { display: block; font-weight: 600; }
+  .contact small { display: block; color: var(--muted); font-size: var(--fs-small); }
+  .contact-actions { display: flex; gap: 8px; margin-top: 16px; }
+  .contact-actions .btn { flex: 1; }
+  .consent { margin-top: 12px; color: var(--muted); font-size: var(--fs-small); }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="sidebar" id="sidebar" aria-label="Main"></nav>
+  <div class="col">
+    <header class="topbar" id="topbar"></header>
+    <main class="canvas" id="main"></main>
+  </div>
+</div>
+<script src="data.js"></script>
+<script src="ui.js"></script>
+<script>
+(function () {
+  'use strict';
+  const { project: p, NOW, zoned } = RT;
+  const { money, sq, time, day, short, stamp, dur, icon, avatar, esc } = UI;
+  const c = p.clocks;
+  UI.shell({ active: 'projects', job: '1420', where: p.address });
+
+  const lastEnd = c.lastWindowEnd;
+  const left = lastEnd - NOW;
+  const durHtml = dur(left).replace(/ (d|h|m)\b/g, '<small>$1</small>');
+  const stageIcon = { done: 'check', held: 'lock', todo: null };
+  const lineIcon = { done: 'check', wait: 'clock', unk: 'dash', todo: 'open' };
+  const doneCount = p.readiness.filter((r) => r.state === 'done').length;
+
+  document.getElementById('main').innerHTML = `
+    <div class="crumbs"><a href="index.html">Projects</a><span aria-hidden="true">/</span><span>${p.address}</span></div>
+    <div class="title-row">
+      <div>
+        <h1>${p.address}</h1>
+        <p class="sub">${p.customer.name} · ${p.work} · ${sq(p.billable)} sq · ${p.funding}</p>
+        <p class="next"><b>Next:</b> ${p.next.text} · due ${day(p.next.due)} · ${p.accountable}</p>
+      </div>
+      <div class="actions">
+        <button class="btn" type="button">Owner override</button>
+        <button class="btn" type="button" aria-disabled="true" aria-describedby="order-why">${icon('lock')}Order materials</button>
+        <span class="visually-hidden" id="order-why">Held until the cancellation windows end and mail grace passes.</span>
+      </div>
+    </div>
+    ${UI.projectTabs('Overview', { 'Roof history': 'history.html' })}
+    <section class="stages" aria-label="Stages: eight independent statuses">
+      ${p.stages.map((s) => `<div class="stage ${s.state}"><div class="bar"></div><b>${stageIcon[s.state] ? icon(stageIcon[s.state]) : ''}${s.name}</b><span>${s.note}</span></div>`).join('')}
+    </section>
+    <div class="overview">
+      <div class="stack">
+        <section class="panel" aria-labelledby="clock-h">
+          <header>
+            <div><h2 id="clock-h">Cancellation windows and order hold</h2></div>
+            <span class="pill warn">${icon('alert')}Rules pack ${c.rulesPack}, ${c.counsel}</span>
+          </header>
+          <div class="clock-answer">
+            <span class="figure">${durHtml}</span>
+            <p>until the last window ends, <b>midnight, ${day(lastEnd - 1)}</b></p>
+          </div>
+          <p class="clock-note">Order and dispatch stay held until then, plus mail grace. <b>Mail grace is not set (CLK-6)</b>, so the release time is unknown. An Owner override records a reason.</p>
+          <div class="clock" id="clock"></div>
+          <div class="clock-legend" id="legend"></div>
+          <div class="denial"><span><b>${c.denial.label}</b></span><span>${c.denial.state}</span></div>
+        </section>
+        <section class="panel" aria-labelledby="ready-h">
+          <header>
+            <div><h2 id="ready-h">Ready to install</h2><p>${doneCount} of ${p.readiness.length} lines done. Each line shows who and when.</p></div>
+            <button class="btn" type="button" aria-disabled="true">Sign ready to install</button>
+          </header>
+          <div class="lines">
+            ${p.readiness.map((r) => `<div class="line ${r.state}"><span class="mark">${lineIcon[r.state] ? icon(lineIcon[r.state]) : ''}</span><div><b>${r.name}</b><p>${r.text}</p></div><div class="who">${r.who ? `<b>${r.who}</b>${r.when}` : '<span class="dash" aria-label="Not yet">—</span>'}</div></div>`).join('')}
+          </div>
+          <div class="foot"><span class="muted">Owner/Admin or an authorized PM signs when every line is done.</span></div>
+        </section>
+      </div>
+      <aside class="stack" aria-label="Money, records and customer">
+        <section>
+          <h2 class="rail-head">Money</h2>
+          <div class="panel">
+            <dl class="kv">
+              <div><dt>Contract<small>Quote v2: ${sq(p.billable)} sq × ${money(p.quote.rate)}</small></dt><dd class="lead">${money(p.money.contract)}</dd></div>
+              <div><dt>Invoiced</dt><dd>${money(p.money.invoiced)}</dd></div>
+              <div><dt>Collected</dt><dd>${money(p.money.collected)}</dd></div>
+              <div><dt>Receivable<small>Invoiced, not yet paid</small></dt><dd>${money(p.money.receivable)}</dd></div>
+              <div><dt>Remaining<small>Not a receivable until invoiced</small></dt><dd>${money(p.money.remaining)}</dd></div>
+            </dl>
+            <div class="track" role="img" aria-label="Collected ${money(p.money.collected)} of ${money(p.money.contract)}"><i style="width:${(p.money.collected / p.money.contract) * 100}%;background:var(--accent)"></i></div>
+            <div class="track-ends"><span>${money(p.money.collected)} collected</span><span>${money(p.money.contract)} contract</span></div>
+            <p class="consent">Installments: deposit, progress and final. Amounts not set (MNY-7). Manual ledger; payment links off (MNY-8).</p>
+          </div>
+        </section>
+        <section>
+          <h2 class="rail-head">Documents and evidence</h2>
+          <div class="panel">
+            <div class="rows">
+              ${p.events.slice(0, 4).map((e) => `<div class="row"><b>${e.title}</b><time>${stamp(e.at)}</time>${e.text ? `<p>${e.text}</p>` : ''}</div>`).join('')}
+            </div>
+            <div class="foot"><button class="btn" type="button">View all ${p.events.length}</button></div>
+          </div>
+        </section>
+        <section>
+          <h2 class="rail-head">Customer and roof</h2>
+          <div class="panel">
+            <div class="contact"><span class="avatar" style="background:#f3e8ff;color:#581c87">${p.customer.initials}</span><span><b>${p.customer.name}</b><small>${p.customer.roles}</small></span></div>
+            <div class="contact-actions"><button class="btn" type="button">${icon('leads')}Call</button><button class="btn" type="button">${icon('note')}Text</button></div>
+            <p class="consent">${p.customer.phone} · consent on file for call, text and email</p>
+            <dl class="kv" style="margin-top:8px">
+              <div><dt>Roof sections</dt><dd>${p.sections.length} · ${sq(p.billable)} sq</dd></div>
+              <div><dt>Pitch</dt><dd>4/12 to 6/12</dd></div>
+              <div><dt>Inspection photos</dt><dd>${p.photos.count} · all durable</dd></div>
+            </dl>
+          </div>
+        </section>
+      </aside>
+    </div>`;
+
+  // ---------- the clock: one time scale for the axis and every lane ----------
+  const t0 = zoned(2026, 11, 5, 0, 0), t1 = zoned(2026, 11, 11, 0, 0);
+  const days = Array.from({ length: 6 }, (_, i) => zoned(2026, 11, 5 + i, 0, 0));
+  const swSun = '<svg viewBox="0 0 24 12" aria-hidden="true"><defs><pattern id="hs" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="5" fill="#c9cdd3"/></pattern></defs><rect x="0.5" y="0.5" width="23" height="11" rx="2" fill="url(#hs)" stroke="#c9cdd3"/></svg>';
+  document.getElementById('legend').innerHTML = `
+    <span><i class="sw run"></i>Elapsed</span><span><i class="sw left"></i>Still open</span>
+    <span><span class="sw">${swSun}</span>Sunday: not a business day</span>
+    <span><i class="sw hold"></i>Hold</span><span><i class="sw unk"></i>Mail grace: not set</span>`;
+
+  function draw() {
+    const el = document.getElementById('clock');
+    const W = Math.max(280, el.clientWidth);
+    const x = (t) => ((t - t0) / (t1 - t0)) * W;
+    const xn = x(NOW);
+    const grid = (h) => days.slice(1).map((t) => `<line x1="${x(t)}" x2="${x(t)}" y1="0" y2="${h}" stroke="#e5e7eb"/>`).join('');
+    const now = () => `<line x1="${xn}" x2="${xn}" y1="1" y2="27" stroke="#983e55" stroke-width="1.5"/>`;
+    const narrow = W < 520;
+    const dayLabel = (t) => { const s = day(t).split(' '); return narrow ? `${s[0]} ${s[2]}` : `${s[0]} ${s[1]} ${s[2]}`; };
+    const nowText = `Now, ${day(NOW).split(' ')[0]} ${time(NOW)}`;
+    const nowAnchor = xn > W - 120 ? 'end' : xn < 120 ? 'start' : 'middle';
+    const axis = `<svg class="clock-axis" viewBox="0 0 ${W} 44" height="44" role="img" aria-label="Thursday November 5 to Tuesday November 10; now is ${nowText}">
+      ${days.map((t) => `<text x="${x(t) + (x(t + 864e5) - x(t)) / 2}" y="40" text-anchor="middle" font-size="12" fill="#5f6672">${dayLabel(t)}</text>`).join('')}
+      <text x="${xn}" y="12" text-anchor="${nowAnchor}" font-size="12" font-weight="600" fill="#581d2c">${nowText}</text>
+      <path d="M${xn - 5} 17 L${xn + 5} 17 L${xn} 23 Z" fill="#983e55"/>
+    </svg>`;
+    const bar = (start, end, y, h) => {
+      const xs = x(start), xe = x(end), xm = Math.min(Math.max(xn, xs), xe);
+      return `<rect x="${xs}" y="${y}" width="${xm - xs}" height="${h}" fill="#983e55"/>
+        <rect x="${xm}" y="${y}" width="${xe - xm}" height="${h}" fill="#f0d6dd"/>
+        <line x1="${xe}" x2="${xe}" y1="${y - 4}" y2="${y + h + 4}" stroke="#111827" stroke-width="2"/>`;
+    };
+    const sdLane = `<svg viewBox="0 0 ${W} 28" height="28" aria-hidden="true">${grid(28)}${bar(c.sd.start, c.sd.end, 6, 16)}${now()}</svg>`;
+    const sun = c.ftc.days.find((d) => !d.business);
+    const sunStart = Date.parse(sun.day + 'T00:00:00-06:00'), sunEnd = sunStart + 864e5;
+    const nums = c.ftc.days.filter((d) => d.business).map((d) => {
+      const s = Date.parse(d.day + 'T00:00:00-06:00');
+      return `<text x="${x(s) + (x(s + 864e5) - x(s)) / 2}" y="40" text-anchor="middle" font-size="11" font-weight="600" fill="#581d2c">Day ${d.n}</text>`;
+    }).join('');
+    const ftcLane = `<svg viewBox="0 0 ${W} 46" height="46" aria-hidden="true">
+      <defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="5" fill="#c9cdd3"/></pattern></defs>
+      ${grid(46)}${bar(c.ftc.start, c.ftc.end, 6, 16)}
+      <rect x="${x(sunStart)}" y="6" width="${x(sunEnd) - x(sunStart)}" height="16" fill="#ffffff"/>
+      <rect x="${x(sunStart)}" y="6" width="${x(sunEnd) - x(sunStart)}" height="16" fill="url(#hatch)"/>
+      <text x="${x(sunStart) + (x(sunEnd) - x(sunStart)) / 2}" y="40" text-anchor="middle" font-size="11" fill="#5f6672">Skipped</text>
+      ${nums}${now()}</svg>`;
+    const holdLane = `<svg viewBox="0 0 ${W} 28" height="28" aria-hidden="true">${grid(28)}
+      <rect x="${x(c.hold.start) + 0.5}" y="6.5" width="${x(lastEnd) - x(c.hold.start) - 1}" height="15" fill="#fde68a" stroke="#92400e"/>
+      <rect x="${x(lastEnd) + 1}" y="6.75" width="${W - x(lastEnd) - 2}" height="14.5" fill="none" stroke="#92400e" stroke-width="1.5" stroke-dasharray="5 4"/>
+      ${now()}</svg>`;
+    el.innerHTML = `${axis}
+      <div class="lane"><div class="lane-head"><span><b>${c.sd.label}</b><span class="rule">${c.sd.rule}</span></span><span class="end">Ends ${day(c.sd.end)}, ${time(c.sd.end)}</span></div>${sdLane}</div>
+      <div class="lane"><div class="lane-head"><span><b>${c.ftc.label}</b><span class="rule">${c.ftc.rule}</span></span><span class="end">Ends midnight, ${day(c.ftc.end - 1)}</span></div>${ftcLane}</div>
+      <div class="lane"><div class="lane-head"><span><b>${c.hold.label}</b><span class="rule">${c.hold.rule}</span></span><span class="end unknown-end">Release: unknown</span></div>${holdLane}</div>`;
+  }
+  draw();
+  addEventListener('resize', draw);
+})();
+</script>
+</body>
+</html>

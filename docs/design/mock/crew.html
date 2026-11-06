@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Today, 1907 Example Ave · Rooftec crew</title>
+<link rel="icon" href="../logo/rooftec-icon-light.svg">
+<link rel="stylesheet" href="app.css">
+<style>
+  /* the crew app has its own shell: no office sidebar, a top bar over a centred column, prices never shown */
+  body { --fs-body: 16px; --fs-small: 13px; }
+  .crew-bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px max(16px, calc((100vw - 1180px) / 2)); background: var(--ground); border-bottom: 1px solid var(--border); }
+  .crew-bar img { width: 32px; height: 32px; }
+  .crew-bar .where { font-weight: 700; font-size: 18px; }
+  .crew-bar .net { margin-left: auto; }
+  .crew { max-width: 1180px; margin: 0 auto; padding: 24px 16px 120px; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .job h1 { font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -0.015em; }
+  .job .sub { color: var(--muted); margin-top: 4px; }
+  .job .when { margin-top: 8px; font-weight: 600; }
+  .job .go { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .job .go .btn { flex: 1; min-width: 160px; }
+  .sync { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+  .sync div { padding: 12px; border-radius: var(--radius-control); background: var(--raised); }
+  .sync b { display: block; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .sync span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-small); }
+  .sync .icon { width: 16px; height: 16px; stroke-width: 2; }
+  .s-synced .icon { color: var(--positive); } .s-uploading .icon { color: var(--accent); } .s-queued .icon { color: var(--muted); } .s-failed .icon { color: var(--negative); }
+  .sync-note { margin-top: 12px; color: var(--muted); font-size: var(--fs-small); }
+  .stage-block + .stage-block { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--rule); }
+  .stage-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .stage-head h3 { font-size: 16px; font-weight: 600; }
+  .stage-head span { color: var(--muted); font-size: var(--fs-small); }
+  .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
+  .shot { display: grid; gap: 6px; }
+  .shot > svg { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 6px; }
+  .shot .cap { display: flex; justify-content: space-between; gap: 6px; font-size: var(--fs-small); }
+  .shot .cap b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .shot .cap span { color: var(--muted); white-space: nowrap; }
+  .state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-small); font-weight: 600; }
+  .state .icon { width: 16px; height: 16px; stroke-width: 2; }
+  .state.synced { color: var(--positive); } .state.uploading { color: var(--accent-ink); } .state.queued { color: var(--muted); } .state.failed { color: var(--negative); }
+  .prog { height: 4px; border-radius: 2px; background: var(--accent-track); overflow: hidden; }
+  .prog i { display: block; height: 100%; background: var(--accent); }
+  .retry { min-height: var(--touch); width: 100%; }
+  .none-yet { padding: 16px; border: 1px dashed var(--control); border-radius: var(--radius-control); color: var(--muted); }
+  .scope-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+  .scope-list li { padding: 10px 0; }
+  .scope-list li + li { border-top: 1px solid var(--rule); }
+  .checks { display: grid; }
+  .check { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 64px; padding: 8px 0; }
+  .check + .check { border-top: 1px solid var(--rule); }
+  .check b { font-weight: 600; display: block; }
+  .check span { color: var(--muted); font-size: var(--fs-small); }
+  .check .done { display: inline-flex; gap: 6px; align-items: center; color: var(--positive); font-weight: 600; }
+  .check .done .icon { stroke-width: 2; }
+  .shoot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border); display: flex; gap: 12px; align-items: center; justify-content: center; }
+  .shoot .btn { min-height: 56px; font-size: 17px; flex: 1; max-width: 560px; }
+  .shoot .for { color: var(--muted); font-size: var(--fs-small); max-width: 320px; }
+  @media (max-width: 900px) { .crew { grid-template-columns: minmax(0, 1fr); } .sync { grid-template-columns: repeat(2, minmax(0, 1fr)); } .shoot .for { display: none; } }
+</style>
+</head>
+<body>
+<header class="crew-bar">
+  <img src="../logo/rooftec-icon-light.svg" alt="Rooftec" width="32" height="32">
+  <span class="where">Today</span>
+  <span class="pill warn net" id="net"></span>
+</header>
+<main class="crew" id="main"></main>
+<div class="shoot" id="shoot"></div>
+<script src="data.js"></script>
+<script src="ui.js"></script>
+<script>
+(function () {
+  'use strict';
+  const j = RT.crewJob, n = RT.photoCounts;
+  const { icon, time, day } = UI;
+  const waiting = n.uploading + n.queued + n.failed;
+  document.getElementById('net').innerHTML = `${icon('signal')}${j.connection} · ${waiting} waiting`;
+  const stateWord = { synced: 'Synced', uploading: 'Uploading', queued: 'Queued', failed: 'Failed' };
+  const stateIcon = { synced: 'check', uploading: 'upload', queued: 'clock', failed: 'alert' };
+
+  // Flat drawings stand in for photos in this draft; the real app shows the crew's own pictures.
+  function art(kind, i) {
+    if (kind === 0) return `<svg viewBox="0 0 160 120" role="img" aria-label="House, before work"><rect width="160" height="120" fill="#dfe3e7"/><rect x="28" y="58" width="104" height="52" fill="#c4cad0"/><polygon points="16,62 80,${24 + (i % 3) * 3} 144,62" fill="#5f6366"/><rect x="${44 + (i % 2) * 40}" y="74" width="20" height="24" fill="#8f979e"/><rect x="0" y="108" width="160" height="12" fill="#9aa39a"/></svg>`;
+    if (kind === 1) return `<svg viewBox="0 0 160 120" role="img" aria-label="Exposed roof decking"><rect width="160" height="120" fill="#d9c49c"/>${Array.from({ length: 6 }, (_, k) => `<line x1="0" x2="160" y1="${12 + k * 20 + (i % 3)}" y2="${8 + k * 20 + (i % 3)}" stroke="#bfa678" stroke-width="2"/>`).join('')}<line x1="${60 + i * 7}" x2="${60 + i * 7}" y1="0" y2="120" stroke="#a88c5c" stroke-width="3"/></svg>`;
+    return `<svg viewBox="0 0 160 120" role="img" aria-label="Underlayment and flashing"><rect width="160" height="120" fill="#33383c"/>${Array.from({ length: 5 }, (_, k) => `<line x1="0" x2="160" y1="${20 + k * 22}" y2="${20 + k * 22}" stroke="#565d63" stroke-width="2"/>`).join('')}<rect x="0" y="96" width="160" height="24" fill="#b9c0c6"/></svg>`;
+  }
+  const shot = (p, kind, i) => `<figure class="shot">${art(kind, i)}
+      <div class="cap"><b>${p.label}</b><span>${p.time}</span></div>
+      <span class="state ${p.state}">${icon(stateIcon[p.state])}${stateWord[p.state]}${p.state === 'uploading' ? ` ${p.progress}%` : ''}</span>
+      ${p.state === 'uploading' ? `<div class="prog" role="progressbar" aria-valuenow="${p.progress}" aria-valuemin="0" aria-valuemax="100" aria-label="Uploading ${p.label}"><i style="width:${p.progress}%"></i></div>` : ''}
+      ${p.state === 'failed' ? `<button class="btn retry" type="button">${icon('retry')}Retry</button>` : ''}
+    </figure>`;
+  const current = j.stages.findIndex((s) => s.photos.length === 0) - 1;
+
+  document.getElementById('main').innerHTML = `
+    <div class="stack">
+      <section class="job">
+        <h1>${j.address}</h1>
+        <p class="sub">${j.city}</p>
+        <p class="when">${j.day} · arrive ${j.arrive}</p>
+        <div class="go"><button class="btn" type="button">${icon('map')}Directions</button><button class="btn" type="button">${icon('leads')}Call ${j.contact.name.split(' ')[0]}</button></div>
+      </section>
+      <section class="panel" aria-labelledby="sync-h">
+        <header><div><h2 id="sync-h">Photos on this phone</h2><p>${n.total} taken today. Every photo is saved here first, then uploads.</p></div></header>
+        <div class="sync">
+          ${['synced', 'uploading', 'queued', 'failed'].map((s) => `<div class="s-${s}"><b>${n[s]}</b><span>${icon(stateIcon[s])}${stateWord[s]}</span></div>`).join('')}
+        </div>
+        <p class="sync-note">Saved for offline use at ${time(j.savedOffline)}, and photos stay on this phone until tonight's backup has them.</p>
+      </section>
+      <section class="panel" aria-labelledby="req-h">
+        <header><div><h2 id="req-h">Required photos</h2><p>Four stages for every job. Shoot each before it gets covered.</p></div></header>
+        ${j.stages.map((s, i) => `<div class="stage-block">
+          <div class="stage-head"><h3>${i + 1}. ${s.name}</h3><span>${s.photos.length ? `${s.photos.filter((p) => p.state === 'synced').length} of ${s.photos.length} synced` : 'Not yet'}</span></div>
+          ${s.photos.length ? `<div class="shots">${s.photos.map((p, k) => shot(p, Math.min(i, 2), k)).join('')}</div>` : '<p class="none-yet">No photos yet. Shoot the finished roof and the cleaned-up yard at the end of the day.</p>'}
+        </div>`).join('')}
+      </section>
+    </div>
+    <aside class="stack" aria-label="Work order and checklist">
+      <section class="panel" aria-labelledby="wo-h">
+        <header><div><h2 id="wo-h">Work order v${j.workOrder.version}</h2><p>Accepted by ${j.workOrder.acceptedBy}, ${day(j.workOrder.acceptedAt)}, ${time(j.workOrder.acceptedAt)}</p></div></header>
+        <ul class="scope-list">${j.scope.map((s) => `<li>${s}</li>`).join('')}</ul>
+      </section>
+      <section class="panel" aria-labelledby="ck-h">
+        <header><div><h2 id="ck-h">Checklist</h2><p>Saved on the phone, even offline.</p></div></header>
+        <div class="checks">${j.checklist.map((c) => `<div class="check"><div><b>${c.text}</b><span>${c.done ? `${c.value} · ${c.when}` : 'Not done'}</span></div>${c.done ? `<span class="done">${icon('check')}Done</span>` : '<button class="btn" type="button">Mark done</button>'}</div>`).join('')}</div>
+      </section>
+      <section class="panel" aria-labelledby="nt-h">
+        <header><div><h2 id="nt-h">Site notes</h2></div></header>
+        <ul class="scope-list">${j.notes.map((s) => `<li>${s}</li>`).join('')}</ul>
+      </section>
+    </aside>`;
+  document.getElementById('shoot').innerHTML = `<span class="for">Next photo goes to stage ${current + 1}: ${j.stages[current].name.toLowerCase()}.</span><button class="btn primary" type="button">${icon('camera')}Take photo</button>`;
+})();
+</script>
+</body>
+</html>

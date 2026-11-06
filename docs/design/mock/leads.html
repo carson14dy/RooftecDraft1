@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leads · Rooftec</title>
+<link rel="icon" href="../logo/rooftec-icon-light.svg">
+<link rel="stylesheet" href="app.css">
+<style>
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  .toolbar .count { color: var(--muted); }
+  .toolbar .count b { color: var(--text); font-weight: 600; }
+  .sort { display: inline-flex; align-items: center; gap: 8px; min-height: var(--touch); padding: 0 16px; border: 1px solid var(--control); border-radius: var(--radius-control); background: var(--surface); font-weight: 500; }
+  .group-row td { padding: 20px 0 8px; border-bottom: 1px solid var(--border); font-weight: 600; }
+  .group-row td span { color: var(--muted); font-weight: 400; margin-left: 8px; }
+  .group-row.overdue td { color: var(--negative); }
+  tbody tr:first-child.group-row td { padding-top: 4px; }
+  td.person b { display: block; }
+  td.person .none { color: var(--muted); font-style: italic; }
+  td.due { white-space: nowrap; }
+  td.due.overdue b { color: var(--negative); }
+  .who-cell { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  td.act { width: 1%; white-space: nowrap; }
+  td.act .btn { min-width: 96px; }
+  td.addr { white-space: nowrap; }
+  td.next { min-width: 220px; }
+  .src-pill { white-space: nowrap; }
+  .lead-list { display: none; }
+  .lead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 14px 0; align-items: center; }
+  .lead + .lead { border-top: 1px solid var(--rule); }
+  .lead .l1 { font-weight: 600; }
+  .lead .l2 { color: var(--muted); font-size: var(--fs-small); grid-column: 1; }
+  .lead .btn { grid-row: 1 / span 2; grid-column: 2; }
+  .lead-group { margin-top: 16px; font-weight: 600; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .lead-group.overdue { color: var(--negative); }
+  .lead-group span { color: var(--muted); font-weight: 400; margin-left: 8px; }
+  @media (max-width: 1180px) { .col-src, .col-who { display: none; } }
+  @media (max-width: 760px) { .table-wrap { display: none; } .lead-list { display: block; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="sidebar" id="sidebar" aria-label="Main"></nav>
+  <div class="col">
+    <header class="topbar" id="topbar"></header>
+    <main class="canvas" id="main"></main>
+  </div>
+</div>
+<script src="data.js"></script>
+<script src="ui.js"></script>
+<script>
+(function () {
+  'use strict';
+  const { leads, leadCounts: n, NOW } = RT;
+  const { icon, day, time, avatar, esc } = UI;
+  UI.shell({ active: 'leads', where: 'Leads' });
+  const groups = [
+    ['overdue', 'Overdue', 'needs a call first'],
+    ['today', 'Due today', day(NOW)],
+    ['later', 'Next 7 days', 'Mon Nov 9 to Thu Nov 12'],
+  ];
+  const daysLate = (t) => Math.round((Date.parse('2026-11-06T17:00:00-06:00') - t) / 864e5);
+  const dueText = (l) => l.group === 'overdue' ? `<b>${day(l.due)}</b><span class="sub">${daysLate(l.due)} days late</span>`
+    : l.group === 'today' ? `<b>Today</b><span class="sub">${time(l.due) === '5:00 p.m.' ? 'by end of day' : 'by ' + time(l.due)}</span>`
+    : `<b>${day(l.due)}</b>`;
+  const person = (l) => l.person ? `<b>${l.person}</b><span class="sub">${l.phone}</span>` : `<span class="none">Owner not on file</span><span class="sub">Names are never pulled from public records</span>`;
+  const action = (l) => l.person ? `<button class="btn text" type="button">${icon('leads')}Call</button>` : `<button class="btn text" type="button">${icon('chevron')}Open</button>`;
+
+  const table = groups.map(([g, label, note]) => {
+    const rows = leads.filter((l) => l.group === g);
+    return `<tr class="group-row ${g}"><td colspan="7">${label} · ${rows.length}<span>${note}</span></td></tr>` + rows.map((l) => `<tr>
+      <td class="person">${person(l)}</td>
+      <td class="addr">${l.address}<span class="sub">${l.status}</span></td>
+      <td class="col-src"><span class="pill src-pill">${l.source}</span></td>
+      <td class="next">${l.next}<span class="sub">${l.last}</span></td>
+      <td class="due ${g}">${dueText(l)}</td>
+      <td class="col-who"><span class="who-cell">${avatar(l.who)}${l.who.split(' ')[0]}</span></td>
+      <td class="act">${action(l)}</td></tr>`).join('');
+  }).join('');
+
+  const list = groups.map(([g, label, note]) => {
+    const rows = leads.filter((l) => l.group === g);
+    return `<div class="lead-group ${g}">${label} · ${rows.length}<span>${note}</span></div>` + rows.map((l) => `<div class="lead">
+      <span class="l1">${l.person || 'Owner not on file'} · ${l.address}</span>
+      <span class="l2">${l.next} · ${g === 'later' ? day(l.due) : g === 'today' ? 'today' : daysLate(l.due) + ' days late'} · ${l.source}</span>
+      ${action(l)}</div>`).join('');
+  }).join('');
+
+  document.getElementById('main').innerHTML = `
+    <div class="title-row">
+      <div>
+        <h1>Leads</h1>
+        <p class="sub"><b>${n.overdue} overdue</b> and <b>${n.today} due today</b>, out of ${n.open} open leads.</p>
+      </div>
+      <div class="actions"><button class="btn primary" type="button">${icon('plus')}New lead</button></div>
+    </div>
+    <nav class="tabs" aria-label="Lead views">
+      <a href="#" aria-current="page">All open · ${n.open}</a><a href="#">Needs action · ${n.overdue + n.today}</a><a href="#">Dead or denied · ${n.dead}</a><a href="#">Archive</a>
+    </nav>
+    <div class="toolbar">
+      <label class="search">${icon('search')}<span class="visually-hidden">Search leads</span><input type="search" placeholder="Name, address or phone"></label>
+      <span class="count"><b>${n.open} leads</b> · sorted by due date</span>
+    </div>
+    <section class="panel" aria-label="Open leads">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Person</th><th>Property</th><th class="col-src">Lead source</th><th>Next action</th><th>Due</th><th class="col-who">Accountable</th><th><span class="visually-hidden">Action</span></th></tr></thead>
+          <tbody>${table}</tbody>
+        </table>
+      </div>
+      <div class="lead-list">${list}</div>
+    </section>`;
+})();
+</script>
+</body>
+</html>

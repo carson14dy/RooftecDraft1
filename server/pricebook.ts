@@ -122,10 +122,10 @@ export function statusView(st: PriceStatus | null, costs: boolean) {
   return costs ? { ...age, unitPrice: formatDollars(st.cents), reasons: st.reasons } : age;
 }
 
+/** One event for the history. Its seq orders events on the server only: it counts every company's events (review F14). */
 function eventView(e: EventRow) {
   return {
     id: e.id,
-    seq: e.seq,
     kind: e.kind,
     price: e.cents === null ? null : formatDollars(BigInt(e.cents)),
     cents: e.cents,
@@ -188,6 +188,9 @@ function skuText(value: unknown): string | null {
   return value.trim();
 }
 
+/** The largest price_cents a bigint holds. */
+const MAX_CENTS = 9_223_372_036_854_775_807n;
+
 /** A dollars amount as text: at most 2 decimals, more than $0. Never a number, never rounded. */
 function priceCents(value: unknown): bigint {
   if (typeof value !== "string") throw new HttpError(400, "invalid", "price is dollars as text, for example \"42.50\".");
@@ -198,6 +201,7 @@ function priceCents(value: unknown): bigint {
     throw new HttpError(400, "invalid", "price is dollars with at most 2 decimals; it is never rounded.");
   }
   if (cents <= 0n) throw new HttpError(400, "invalid", "A price must be more than $0; mark the product unavailable instead.");
+  if (cents > MAX_CENTS) throw new HttpError(400, "invalid", "That price is too large to record.");
   return cents;
 }
 
@@ -207,11 +211,14 @@ async function getProduct(c: pg.PoolClient, id: string): Promise<LoadedProduct> 
   return found;
 }
 
-/** Refuses a SKU already in the pricebook, or a second active product on a recipe line (Dec. 11), with 409. */
+/**
+ * Refuses a SKU on another active product, or a second active product on a recipe line (Dec. 11), with 409. A
+ * retired product keeps its SKU, so its replacement can be added under the same one (review F18).
+ */
 async function assertNoCollision(c: pg.PoolClient, sku: string | null, activeOnLine: RecipeLineKey | null, except: string | null): Promise<void> {
   if (sku !== null) {
-    const { rowCount } = await c.query("select 1 from product where sku = $1 and id is distinct from $2", [sku, except]);
-    if (rowCount) throw new HttpError(409, "duplicate", `SKU ${sku} is already in the pricebook.`);
+    const { rowCount } = await c.query("select 1 from product where sku = $1 and active and id is distinct from $2", [sku, except]);
+    if (rowCount) throw new HttpError(409, "duplicate", `SKU ${sku} is already on an active product in the pricebook.`);
   }
   if (activeOnLine !== null) {
     const { rowCount } = await c.query("select 1 from product where recipe_line = $1 and active and id is distinct from $2", [activeOnLine, except]);
@@ -275,16 +282,24 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
     const want = { recipe_line: recipeLine, name: text(b, "name", 200), sku: skuText(b.sku), package_unit: packageUnit, coverage_source: coverageSource };
     const asProduct = async (id: string, status: number) => ({ status, body: productView(await getProduct(c, id), now(), settings, can(actor, "cost.read")) });
     // The same key and content returns the product it made; coverage compares as a decimal ("1000.0000" is "1000").
+    // Once the product is edited, only its line and unit still say what the key made (review F17).
     const again = async () => {
       if (!key) return null;
-      const row = await replay(c, "product", PRODUCT_COLUMNS, key, want);
+      const row = await replay(c, "product", PRODUCT_COLUMNS, key, want, ["recipe_line", "package_unit"]);
       if (row === null) return null;
-      if (trimDecimal(row.coverage as string | null) !== coverage) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+      if (row.revision === 1 && trimDecimal(row.coverage as string | null) !== coverage) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
       return row.id as string;
     };
     const first = await again();
     if (first) return asProduct(first, 200);
-    await assertNoCollision(c, want.sku, recipeLine, null);
+    try {
+      await assertNoCollision(c, want.sku, recipeLine, null);
+    } catch (error) {
+      // A concurrent request with this key may have made the product between the two reads (review F30).
+      const raced = await again();
+      if (raced) return asProduct(raced, 200);
+      throw error;
+    }
     const { rows } = await c.query<{ id: string }>(
       `insert into product (company_id, recipe_line, name, sku, package_unit, coverage, coverage_source, idempotency_key)
        values (app_company_id(), $1, $2, $3, $4, $5, $6, $7) on conflict do nothing returning id`,
@@ -297,8 +312,10 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
     throw new HttpError(409, "duplicate", "That SKU or recipe line was just taken by another request.");
   }));
 
-  // Name, SKU, coverage and active may change; the recipe line and package unit never do: deactivate the
-  // product and add a new one instead, so a price never moves to another line.
+  // Name, coverage source and active may change; the recipe line and package unit never do. Once a price has been
+  // observed, a recorded SKU or coverage stays too (an unset one may be filled in): the price was taken for that
+  // package. Otherwise deactivate the product and add a new one, so a price never moves to another line or
+  // package (review F4). The database's product_guard holds the same rules.
   api.patch("/pricebook/products/:id", route("pricebook.manage", async (req, actor, c) => {
     const id = idParam(req);
     const b = obj(req.body);
@@ -332,7 +349,16 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
     }
     if (!sets.length) throw new HttpError(400, "invalid", "Nothing to change.");
     if (coverage !== null && coverageSource === null) throw new HttpError(400, "invalid", "Name where the coverage comes from (coverageSource).");
-    await assertNoCollision(c, sku !== current.sku ? sku : null, active && !current.active ? current.recipeLine : null, id);
+    const changes = (before: string | null, after: string | null) => before !== null && after !== before;
+    if ((changes(current.sku, sku) || changes(current.coverage, coverage)) && current.events.some((e) => e.kind === "observed")) {
+      throw new HttpError(
+        400,
+        "invalid",
+        "This product's prices were taken for its SKU and coverage, so they stay as they are: deactivate it and add a new product instead (its prices stay on file).",
+      );
+    }
+    // A SKU names one active product: checked when it changes, and when a retired product comes back (review F18).
+    await assertNoCollision(c, active && (sku !== current.sku || !current.active) ? sku : null, active && !current.active ? current.recipeLine : null, id);
     const { rows } = await c.query<{ id: string }>(
       `update product set ${sets.map(([col], i) => `${col} = $${i + 1}`).join(", ")}
         where id = $${sets.length + 1} and revision = $${sets.length + 2} returning id`,
@@ -350,8 +376,11 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
     const source = text(b, "source", 200);
     let observedAt: string | null = null;
     if (b.observedAt !== undefined && b.observedAt !== null) {
-      if (typeof b.observedAt !== "string" || Number.isNaN(Date.parse(b.observedAt))) throw new HttpError(400, "invalid", "observedAt must be a date and time.");
-      const at = new Date(b.observedAt);
+      const at = typeof b.observedAt === "string" ? new Date(b.observedAt) : null;
+      // Years 1 to 9999 only: the database refuses a year before 1 (review F12).
+      if (at === null || Number.isNaN(at.getTime()) || at.getUTCFullYear() < 1 || at.getUTCFullYear() > 9999) {
+        throw new HttpError(400, "invalid", "observedAt must be a date and time.");
+      }
       if (at.getTime() > Date.now()) throw new HttpError(400, "invalid", "observedAt cannot be in the future.");
       observedAt = at.toISOString();
     }
@@ -387,8 +416,10 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
     };
     const respond = async (status: number) => {
       const product = await getProduct(c, productId);
-      const view = productView(product, now(), settings, can(actor, "cost.read"));
-      return { status, body: { product: view, status: statusView(priceStatus(foldPriceEvents(priceEvents(product.events)), now(), settings.staleAfterHours), true) } };
+      const costs = can(actor, "cost.read");
+      const view = productView(product, now(), settings, costs);
+      // The price and flag reasons only with cost.read, as in the product view (review F15).
+      return { status, body: { product: view, status: statusView(priceStatus(foldPriceEvents(priceEvents(product.events)), now(), settings.staleAfterHours), costs) } };
     };
     const replayEvent = async (): Promise<boolean> => {
       if (!key) return false;

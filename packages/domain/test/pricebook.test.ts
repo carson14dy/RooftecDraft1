@@ -184,4 +184,11 @@ describe("price events", () => {
     expect(() => assertStoreRef("0000")).not.toThrow();
     expect(() => foldPriceEvents([{ seq: 1n, kind: "observed", cents: 100n, source: "x", observedAtMs: 0n, storeRef: "3192" }])).toThrow("MAT-4");
   });
+
+  it("refuses the East store with a leading zero, and a store ID that is not letters, digits and dashes, as the database does (review F23)", () => {
+    for (const ref of ["03192", "003192", "\t3192", "3192\n", " 3192", "32 01", "", "x".repeat(41)]) {
+      expect(() => assertStoreRef(ref), JSON.stringify(ref)).toThrow("MAT-4");
+    }
+    for (const ref of ["3001", "0000", "31920", "W-3001"]) expect(() => assertStoreRef(ref), ref).not.toThrow();
+  });
 });

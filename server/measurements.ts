@@ -464,8 +464,22 @@ function twoDecimals(value: unknown, key: string): string {
   return `${BigInt(whole!).toString()}.${frac.padEnd(2, "0")}`;
 }
 
-/** The stored value, as numeric(12,2) text, from the body's value, edge or count. Extra precision is refused, never rounded. */
+/** numeric(12,2) holds an absolute value below 10^10: whole sq ft, inches or each. */
+const STORED_LIMIT = 10n ** 10n;
+
+/**
+ * The stored value, as numeric(12,2) text, from the body's value, edge or count. Extra precision is refused, never
+ * rounded, and a value too large to store is refused with the kind named, never a server error (review F12).
+ */
 function readValue(kind: MeasurementKind, b: Record<string, unknown>): string {
+  const stored = parseValue(kind, b);
+  if (BigInt(stored.split(".")[0]!) >= STORED_LIMIT) {
+    throw new HttpError(400, "invalid", `${kind}: that is too large to record (at most 9,999,999,999 ${isArea(kind) ? "sq ft" : isEdge(kind) ? "inches" : "each"}).`);
+  }
+  return stored;
+}
+
+function parseValue(kind: MeasurementKind, b: Record<string, unknown>): string {
   try {
     if (kind === "roof_area") {
       if (typeof b.value !== "string") throw new RangeError("value is the area in sq ft, as text");
@@ -499,20 +513,26 @@ function readValue(kind: MeasurementKind, b: Record<string, unknown>): string {
 
 function isoTime(value: unknown, key: string): string | null {
   if (value === undefined || value === null) return null;
-  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) throw new HttpError(400, "invalid", `${key} must be a date and time.`);
-  const at = new Date(value);
+  const at = typeof value === "string" ? new Date(value) : null;
+  // Years 1 to 9999 only: the database refuses a year before 1 (review F12).
+  if (at === null || Number.isNaN(at.getTime()) || at.getUTCFullYear() < 1 || at.getUTCFullYear() > 9999) {
+    throw new HttpError(400, "invalid", `${key} must be a date and time.`);
+  }
   if (at.getTime() > Date.now() + 5 * 60_000) throw new HttpError(400, "invalid", `${key} cannot be in the future.`);
   return at.toISOString();
 }
 
+/**
+ * The current head of a chain: $1 property, $2 structure, $3 section (null for edges and counts), $4 kind. The
+ * property narrows it through measurement_property_idx, so a write never scans every measurement (review F27).
+ */
+export const CHAIN_HEAD_SQL = `select m.id from measurement m
+      where m.property_id = $1 and m.structure_id = $2 and m.section_id is not distinct from $3 and m.kind = $4
+        and not exists (select 1 from measurement n where n.company_id = m.company_id and n.supersedes_id = m.id)`;
+
 /** The current head of a chain, or null when the chain is empty. */
-async function chainHead(c: pg.PoolClient, structureId: string, sectionId: string | null, kind: MeasurementKind): Promise<string | null> {
-  const { rows } = await c.query<{ id: string }>(
-    `select m.id from measurement m
-      where m.structure_id = $1 and m.section_id is not distinct from $2 and m.kind = $3
-        and not exists (select 1 from measurement n where n.company_id = m.company_id and n.supersedes_id = m.id)`,
-    [structureId, sectionId, kind],
-  );
+async function chainHead(c: pg.PoolClient, propertyId: string, structureId: string, sectionId: string | null, kind: MeasurementKind): Promise<string | null> {
+  const { rows } = await c.query<{ id: string }>(CHAIN_HEAD_SQL, [propertyId, structureId, sectionId, kind]);
   return rows[0]?.id ?? null;
 }
 
@@ -649,7 +669,7 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
     }
 
     const conflict = async () => {
-      const headId = await chainHead(c, structureId, sectionId, kind);
+      const headId = await chainHead(c, project.property_id, structureId, sectionId, kind);
       if (supersedes !== null) {
         return {
           status: 409,
@@ -674,7 +694,7 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
       }
       const next = await c.query("select 1 from measurement where supersedes_id = $1", [supersedes]);
       if (next.rowCount) return conflict();
-    } else if (await chainHead(c, structureId, sectionId, kind)) {
+    } else if (await chainHead(c, project.property_id, structureId, sectionId, kind)) {
       return conflict();
     }
 

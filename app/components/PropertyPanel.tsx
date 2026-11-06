@@ -17,7 +17,8 @@ export interface PropertyDetail {
   city_source_id: string | null;
   revision: number;
   structures: Array<{ id: string; name: string; kind: string; revision: number; sections: SectionSummary[] }>;
-  projects: Array<{ id: string; work_type: string; status: string; next_action: string; next_action_due: string; repeat_of: string | null }>;
+  /** The lead's fields come only with project.read; an Estimator gets id, work type and status (review F13). */
+  projects: Array<{ id: string; work_type: string; status: string; next_action?: string; next_action_due?: string; repeat_of?: string | null }>;
   history: Array<{ id: string; year: string; work: string; sources: unknown[]; selected_source_id: string | null }>;
 }
 
@@ -96,8 +97,8 @@ export function PropertyPanel({ id }: { id: string }) {
             {open.map((x) => (
               <div className="row" key={x.id}>
                 <b>{x.work_type}{x.repeat_of ? " (repeat job)" : ""}</b>
-                <span className="r">due {x.next_action_due}</span>
-                <p>{x.next_action}</p>
+                {x.next_action_due ? <span className="r">due {x.next_action_due}</span> : null}
+                {x.next_action ? <p>{x.next_action}</p> : null}
                 <Link className="btn row-link" to={`/projects/${x.id}/measurements`}>Measurements</Link>
               </div>
             ))}

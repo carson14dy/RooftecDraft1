@@ -316,4 +316,93 @@ describe.skipIf(!hasDatabase)("T11: structures, sections and measurements", () =
     expect(v.body.constantsVersion).toBe("0.5");
     expect(JSON.stringify(v.body)).not.toMatch(/\$|labor|price/i);
   });
+
+  describe("review fixes", () => {
+    it("refuses out-of-range numbers, dates and revisions with a 400 naming the field, never a 500 (F12)", async () => {
+      const r = await buildRoof(w, w.ownerA, "1620 Overflow Ave", {
+        structures: [{ id: "h", name: "House", kind: "house" }],
+        sections: [{ id: "A", structureId: "h", name: "A", system: "asphalt_shingle", stories: 1, layers: 1, pitch: "6.00" }],
+      });
+      const at = (body: Record<string, unknown>) => post(`/api/projects/${r.projectId}/measurements`, { source: "synthetic", ...body });
+      const cases: Array<[string, Record<string, unknown>]> = [
+        ["roof_area", { sectionId: r.sections.A, kind: "roof_area", value: "999999999999", method: "sloped_area_on_roof" }],
+        ["roof_area", { sectionId: r.sections.A, kind: "roof_area", value: "10000000000", method: "sloped_area_on_roof" }],
+        ["plan_area", { sectionId: r.sections.A, kind: "plan_area", value: "99999999999", method: "footprint", footprintEdge: "walls" }],
+        ["eave", { structureId: r.structures.h, kind: "eave", edge: { feet: "99999999999" }, method: "tape" }],
+        ["rake", { structureId: r.structures.h, kind: "rake", edge: { lf: "9999999999" }, method: "tape" }],
+        ["roof_vent", { structureId: r.structures.h, kind: "roof_vent", count: "99999999999", method: "count" }],
+        ["measuredAt", { structureId: r.structures.h, kind: "hip", edge: { feet: "1" }, method: "tape", measuredAt: "-000001-01-01T00:00:00Z" }],
+        ["measuredAt", { structureId: r.structures.h, kind: "hip", edge: { feet: "1" }, method: "tape", measuredAt: "0000-06-01T00:00:00Z" }],
+      ];
+      for (const [field, body] of cases) {
+        const res = await at(body);
+        expect(res.status, JSON.stringify(body)).toBe(400);
+        expect(res.body.message, JSON.stringify(body)).toContain(field);
+      }
+      // The largest value numeric(12,2) holds still records.
+      expect((await at({ sectionId: r.sections.A, kind: "roof_area", value: "9999999999", method: "sloped_area_on_roof" })).status).toBe(201);
+      const s = (await post(`/api/structures/${r.structures.h}/sections`, { name: "B" })).body;
+      for (const [path, body] of [
+        [`/api/sections/${s.id}`, { name: "x", revision: 2147483648 }],
+        [`/api/structures/${r.structures.h}`, { name: "x", revision: 2147483648 }],
+        [`/api/sections/${s.id}`, { name: "x", revision: Number.MAX_SAFE_INTEGER }],
+      ] as const) {
+        const res = await w.request(w.ownerA, "PATCH", path, body);
+        expect(res.status, path).toBe(400);
+        expect(res.body.message).toContain("revision");
+      }
+    });
+
+    it("refuses a pitch label or source sent without a pitch, and fields a create does not take (F16)", async () => {
+      for (const extra of [{ pitchLabel: "measured", pitchSource: "gauge" }, { pitchSource: "gauge" }, { pitchHighInclusive: false }]) {
+        const res = await post(`/api/structures/${house.id}/sections`, { name: "No pitch", ...extra });
+        expect(res.status, JSON.stringify(extra)).toBe(400);
+        expect(res.body.message).toMatch(/pitch/);
+      }
+      for (const extra of [{ eaveOverhangIn: "12" }, { eaveOverhangIn: "99999" }, { excluded: true, exclusionReason: "x" }, { exclusionReason: "x" }]) {
+        const res = await post(`/api/structures/${house.id}/sections`, { name: "Extra", pitch: "6.00", ...extra });
+        expect(res.status, JSON.stringify(extra)).toBe(400);
+        expect(res.body.message).toMatch(/edit/);
+      }
+      // As before: no pitch at all is an unknown pitch, and the edit route sets the rest.
+      const ok = await post(`/api/structures/${house.id}/sections`, { name: "Unknown pitch" });
+      expect(ok.status).toBe(201);
+      expect(ok.body).toMatchObject({ pitch: null, pitchLabel: null, pitchSource: null });
+      const edited = await w.request(w.ownerA, "PATCH", `/api/sections/${ok.body.id}`, { eaveOverhangIn: "12", revision: ok.body.revision });
+      expect(edited.body).toMatchObject({ eaveOverhangIn: "12.0" });
+    });
+
+    it("returns the row a key made when the create is retried after someone edited it (F17)", async () => {
+      const key = `structure-${randomUUID()}`;
+      const body = { name: "Pole barn", kind: "other", key };
+      const a = await post(`/api/properties/${propertyId}/structures`, body);
+      expect(a.status).toBe(201);
+      expect((await w.request(w.ownerA, "PATCH", `/api/structures/${a.body.id}`, { name: "Pole barn, north", revision: a.body.revision })).status).toBe(200);
+      const retry = await post(`/api/properties/${propertyId}/structures`, body);
+      expect(retry.status).toBe(200);
+      expect(retry.body).toMatchObject({ id: a.body.id, name: "Pole barn, north" });
+      // On another property the key is still refused.
+      const other = await newProject(w, w.ownerA, "1630 Retry Ave");
+      expect((await post(`/api/properties/${other.propertyId}/structures`, body)).status).toBe(409);
+
+      const sk = `section-${randomUUID()}`;
+      const sbody = { name: "Barn roof", pitch: "4.00", key: sk };
+      const s1 = await post(`/api/structures/${a.body.id}/sections`, sbody);
+      expect(s1.status).toBe(201);
+      expect((await w.request(w.ownerA, "PATCH", `/api/sections/${s1.body.id}`, { layers: 2, revision: s1.body.revision })).status).toBe(200);
+      const s2 = await post(`/api/structures/${a.body.id}/sections`, sbody);
+      expect(s2.status).toBe(200);
+      expect(s2.body).toMatchObject({ id: s1.body.id, layers: 2 });
+      expect((await post(`/api/structures/${house.id}/sections`, sbody)).status).toBe(409);
+
+      const pk = `product-${randomUUID()}`;
+      const pbody = { recipeLine: "hip_ridge", packageUnit: "bundle", name: "Synthetic ridge cap", key: pk };
+      const p1 = await post("/api/pricebook/products", pbody);
+      expect(p1.status).toBe(201);
+      expect((await w.request(w.ownerA, "PATCH", `/api/pricebook/products/${p1.body.id}`, { name: "Synthetic ridge cap, renamed", revision: p1.body.revision })).status).toBe(200);
+      const p2 = await post("/api/pricebook/products", pbody);
+      expect(p2.status).toBe(200);
+      expect(p2.body).toMatchObject({ id: p1.body.id, name: "Synthetic ridge cap, renamed" });
+    });
+  });
 });

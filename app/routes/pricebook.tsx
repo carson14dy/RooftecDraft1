@@ -22,7 +22,6 @@ export default function PricebookPage() {
 
 interface PriceEventView {
   id: string;
-  seq: string;
   kind: "observed" | "marked_stale" | "marked_unavailable" | "refresh_attempt";
   price: string | null;
   source: string | null;

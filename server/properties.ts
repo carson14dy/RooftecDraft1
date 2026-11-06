@@ -3,7 +3,7 @@ import type pg from "pg";
 
 import { parsePitchText, ROOF_SYSTEMS } from "@rooftec/domain";
 
-import { type Action, HttpError } from "./authorize";
+import { type Action, can, HttpError } from "./authorize";
 import { geocode } from "./geocode";
 import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
 import { isUuid } from "./db";
@@ -65,6 +65,10 @@ const same = (a: unknown, b: unknown): boolean => (a === null || a === undefined
 /**
  * The T7 pattern for a create with a key: the row this key made when the content matches, null when the key is
  * new, and 409 when the key was used for something else. `want` names columns and the values the request sends.
+ * While the row is as it was made (revision 1) every column in `want` must match. Once someone has edited it, its
+ * columns no longer say what the key carried, so only `fixed` (the columns that never change after a create)
+ * must match, and a retry of the original create gets the row it made, as in T7 (review F17). `columns` must
+ * include revision.
  */
 export async function replay(
   c: pg.PoolClient,
@@ -72,11 +76,13 @@ export async function replay(
   columns: string,
   key: string,
   want: Record<string, unknown>,
+  fixed: readonly string[],
 ): Promise<Record<string, unknown> | null> {
   const { rows } = await c.query<Record<string, unknown>>(`select ${columns} from ${table} where idempotency_key = $1`, [key]);
   const row = rows[0];
   if (!row) return null;
-  if (Object.entries(want).every(([col, v]) => same(row[col], v))) return row;
+  const compared = row.revision === 1 ? Object.keys(want) : fixed;
+  if (compared.every((col) => same(row[col], want[col]))) return row;
   throw new HttpError(409, "key_reused", "This key was already used for a different request.");
 }
 
@@ -109,7 +115,13 @@ function readPitch(b: Record<string, unknown>): PitchInput {
   const exact = present("pitch");
   const ranged = present("pitchLow") || present("pitchHigh");
   if (exact && ranged) throw new HttpError(400, "invalid", "Send an exact pitch or a range, not both.");
-  if (!exact && !ranged) return { pitch: null, low: null, high: null, highInclusive: null, label: null, source: null };
+  if (!exact && !ranged) {
+    // A label or source with no pitch would be dropped, so it is refused, on a create as on an edit (review F16).
+    if (present("pitchLabel") || present("pitchSource") || present("pitchHighInclusive")) {
+      throw new HttpError(400, "invalid", "Send the pitch (or its range) together with its label and source.");
+    }
+    return { pitch: null, low: null, high: null, highInclusive: null, label: null, source: null };
+  }
   const label = (present("pitchLabel") ? b.pitchLabel : "entered") as PitchInput["label"];
   const source = optionalText(b, "pitchSource", 60) ?? "entered";
   if (exact) return { pitch: pitchText(b.pitch, "pitch"), low: null, high: null, highInclusive: null, label, source };
@@ -173,7 +185,7 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
     return { body: rows };
   }));
 
-  api.get("/properties/:id", route("property.read", async (req, _a, c) => {
+  api.get("/properties/:id", route("property.read", async (req, actor, c) => {
     const id = idParam(req);
     const property = await getProperty(c, id);
     const q = async (sql: string) => (await c.query(sql, [id])).rows;
@@ -189,8 +201,12 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
                                  order by r.created_at) filter (where r.id is not null), '[]') as sections
                              from structure s left join roof_section r on r.structure_id = s.id
                              where s.property_id = $1 group by s.id order by s.created_at`),
-        projects: await q(`select id, work_type, status, lead_class, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due,
-                             repeat_of, created_at from project where property_id = $1 order by created_at`),
+        // Without project.read (the Estimator) only what the Measurements link needs, never the lead or its next
+        // action (permissions.md: enforced on fields; review F13).
+        projects: can(actor, "project.read")
+          ? await q(`select id, work_type, status, lead_class, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due,
+                       repeat_of, created_at from project where property_id = $1 order by created_at`)
+          : await q("select id, work_type, status from project where property_id = $1 order by created_at"),
         history: await q(`select e.id, e.year, e.work, e.detail, e.selected_source_id, e.selected_by, e.selected_at, e.selection_reason, e.revision,
                             coalesce(json_agg(json_build_object('id', s.id, 'kind', s.kind, 'givenBy', s.given_by, 'claim', s.claim,
                               'evidence', s.evidence) order by s.created_at) filter (where s.id is not null), '[]') as sources
@@ -224,7 +240,7 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
     const b = obj(req.body);
     const key = idempotencyKey(b);
     const want = { property_id: id, name: text(b, "name", 100), kind: oneOf({ kind: b.kind ?? "house" }, "kind", STRUCTURE_KINDS) };
-    const again = key ? await replay(c, "structure", STRUCTURE_COLUMNS, key, want) : null;
+    const again = key ? await replay(c, "structure", STRUCTURE_COLUMNS, key, want, ["property_id"]) : null;
     if (again) return { body: structureView(again) };
     await getProperty(c, id);
     const { rows } = await c.query(
@@ -234,7 +250,7 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
     );
     if (rows[0]) return { status: 201, body: structureView(rows[0]) };
     // Another request with this key won the race.
-    return { body: structureView((await replay(c, "structure", STRUCTURE_COLUMNS, key!, want))!) };
+    return { body: structureView((await replay(c, "structure", STRUCTURE_COLUMNS, key!, want, ["property_id"]))!) };
   }));
   api.patch("/structures/:id", route("measurement.write", async (req, _a, c) => {
     const id = idParam(req);
@@ -256,6 +272,11 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
     const id = idParam(req);
     const b = obj(req.body);
     const key = idempotencyKey(b);
+    // A create takes the name, pitch and conditions; the overhang and an exclusion are set by editing the section,
+    // never silently dropped (review F16).
+    for (const k of ["eaveOverhangIn", "excluded", "exclusionReason"]) {
+      if (b[k] !== undefined && b[k] !== null) throw new HttpError(400, "invalid", `${k} is set by editing the section once it is added.`);
+    }
     const pitch = readPitch(b);
     const conditions = readConditions(b, false);
     const want = {
@@ -271,7 +292,7 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
       layers: conditions.layers ?? null,
       system: conditions.system ?? null,
     };
-    const again = key ? await replay(c, "roof_section", SECTION_COLUMNS, key, want) : null;
+    const again = key ? await replay(c, "roof_section", SECTION_COLUMNS, key, want, ["structure_id"]) : null;
     if (again) return { body: sectionView(again) };
     const exists = await c.query("select 1 from structure where id = $1", [id]);
     if (!exists.rowCount) throw new HttpError(404, "not_found", "Not found.");
@@ -284,7 +305,7 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
         want.stories, want.layers, want.system, key ?? null],
     );
     if (rows[0]) return { status: 201, body: sectionView(rows[0]) };
-    return { body: sectionView((await replay(c, "roof_section", SECTION_COLUMNS, key!, want))!) };
+    return { body: sectionView((await replay(c, "roof_section", SECTION_COLUMNS, key!, want, ["structure_id"]))!) };
   }));
 
   // Edits a section with the revision it read (invariant 7). A section never moves to another structure, and it

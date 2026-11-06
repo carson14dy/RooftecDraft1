@@ -323,5 +323,59 @@ describe.skipIf(!hasDatabase)("T11: the draft quote through the app", () => {
       expect(q.takeoff.lines.find((l: { key: string }) => l.key === "shingles").price.state).toBe("current");
       expect(q.constantsVersion).toBe("synthetic-mat7");
     });
+
+    it("keeps a price 719 hours old, and one a minute inside 720, current through the API (review F31)", async () => {
+      const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("25.00", "6.00"));
+      for (const [line, unit, ageMs, hours] of [
+        ["underlayment", "roll", 719 * 3_600_000, "719"],
+        ["fasteners", "box", 720 * 3_600_000 - 60_000, "719"],
+      ] as const) {
+        const p = await w.request(w.ownerA, "POST", "/api/pricebook/products", { recipeLine: line, packageUnit: unit, name: `Synthetic ${line}`, coverage: "1000", coverageSource: "synthetic label" });
+        expect(p.status).toBe(201);
+        const r = await w.request(w.ownerA, "POST", `/api/pricebook/products/${p.body.id}/prices`, { price: "60.00", source: "synthetic shelf tag", observedAt: new Date(Date.now() - ageMs).toISOString() });
+        expect(r.body.status, line).toMatchObject({ state: "current", ageHours: hours, reasons: [] });
+        const q = await quote(w, built);
+        expect(q.takeoff.lines.find((l: { key: string }) => l.key === line).price, line).toMatchObject({ state: "current", ageHours: hours });
+        expect(q.warnings.some((x: { code: string; line?: string }) => x.code === "price-stale" && x.line === line), line).toBe(false);
+      }
+    });
+  });
+
+  describe("with a synthetic QTY-6 of 1% of the sloped area (two-mode fixture, review F31)", () => {
+    let w: World;
+    const settings: EngineSettings = { ...real, version: "synthetic-qty6", twoModeTolerance: { percentOfSloped: percent("1") } };
+    beforeAll(async () => {
+      w = await createWorld({ engineSettings: settings });
+    });
+    afterAll(async () => w?.close());
+
+    it("agrees inside the tolerance, at its edge, and disagrees beyond it, on the Measurements screen and the draft quote", async () => {
+      type Case = { name: string; slopedSqFt: string; planSqFt: string; pitch: string; expectDifference: string; expectDifferencePercent: string; tolerances: Array<{ tolerance: { percentOfSloped?: string } | null; expectAgrees: boolean | null }> };
+      const cases = fixture<{ cases: Case[] }>("two-mode.json").cases;
+      const spec: RoofSpec = {
+        structures: [{ id: "h", name: "House", kind: "house", edges: ZERO_EDGES, counts: ZERO_COUNTS }],
+        sections: cases.map((c, i) => ({ id: `s${i}`, structureId: "h", name: `S${i}`, system: "asphalt_shingle", stories: 1, layers: 1, pitch: c.pitch, roofSqFt: c.slopedSqFt, plan: { sqFt: c.planSqFt, edge: "walls" } })),
+      };
+      const built = await buildRoof(w, w.ownerA, nextAddress(), spec);
+      // The fixture's 1% entries (inside, and exactly at the edge); the third case is 2.96% apart, so 1% disagrees.
+      const expected = cases.map((c) => c.tolerances.find((t) => t.tolerance?.percentOfSloped === "1")?.expectAgrees ?? false);
+      expect(expected).toEqual([true, true, false]);
+      const m = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/measurements`);
+      const q = await quote(w, built);
+      cases.forEach((c, i) => {
+        const id = built.sections[`s${i}`]!;
+        const onScreen = m.body.structures[0].sections.find((s: { id: string }) => s.id === id).twoMode;
+        const onQuote = q.sections.find((s: { id: string }) => s.id === id).twoMode;
+        for (const t of [onScreen, onQuote]) {
+          expect(t.difference, c.name).toEqual({ known: true, value: c.expectDifference });
+          expect(t.differencePercent, c.name).toEqual({ known: true, value: c.expectDifferencePercent });
+          expect(t.agrees, c.name).toEqual({ known: true, value: expected[i] });
+        }
+        for (const warnings of [m.body.warnings, q.warnings]) {
+          expect(warnings.some((x: { code: string; sectionId?: string }) => x.code === "two-mode-disagrees" && x.sectionId === id), c.name).toBe(!expected[i]);
+          expect(warnings.some((x: { code: string; sectionId?: string }) => x.code === "two-mode-not-run" && x.sectionId === id), c.name).toBe(false);
+        }
+      });
+    });
   });
 });

@@ -88,7 +88,8 @@ const TABLES: TableSpec[] = [
   },
   { table: "appointment", sql: "select id, company_id, project_id, starts_at, ends_at, state, rescheduled_from, cancel_reason, revision, created_at from appointment order by created_at, id" },
   { table: "encounter_outcome", sql: "select id, company_id, project_id, appointment_id, kind, note, at, by_user_id from encounter_outcome order by at, id" },
-  // The pricebook (T11): products and their append-only price events, prices in integer cents.
+  // The pricebook (T11): products and their append-only price events, prices in integer cents. The stored seq
+  // counts every company's events, so the export numbers this company's events in order instead (review F14).
   {
     table: "product",
     sql: `select id, company_id, recipe_line, sku, name, package_unit, coverage, coverage_source, active, idempotency_key, revision, created_at, updated_at
@@ -96,8 +97,8 @@ const TABLES: TableSpec[] = [
   },
   {
     table: "price_event",
-    sql: `select seq, id, company_id, product_id, kind, price_cents, source, observed_at, store_label, store_ref, reason, outcome, idempotency_key,
-            entered_by, entered_at from price_event order by seq`,
+    sql: `select row_number() over (order by seq) as seq, id, company_id, product_id, kind, price_cents, source, observed_at, store_label, store_ref,
+            reason, outcome, idempotency_key, entered_by, entered_at from price_event order by seq`,
   },
   { table: "source_definition", sql: "select id, company_id, namespace, name, publisher, product_version, urls, reviewed_on, rights, attribution, capability_mode, enabled, revision from source_definition order by namespace" },
   { table: "source_record", sql: "select id, company_id, source_definition_id, raw_key, payload_hash, retrieved_at, capability_mode from source_record order by retrieved_at, id" },

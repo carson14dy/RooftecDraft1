@@ -46,9 +46,19 @@ alter table roof_section
   add constraint roof_section_idempotency_key unique (company_id, idempotency_key),
   add constraint roof_section_company_structure_id unique (company_id, structure_id, id);
 
--- Pitches entered before T11 were typed in by hand (T6): entered, at their last change. Backfilled before the
--- constraints below, so they hold for every existing row.
-update roof_section set pitch_label = 'entered', pitch_at = updated_at where pitch is not null or pitch_low is not null;
+-- T6 wrote only an exact pitch, but 004's checks also allowed hand-made rows the constraints below refuse: a range
+-- beside an exact pitch, a range with one end, or an end outside 0 to 24. The exact pitch (the one T6 showed) is
+-- kept; a range that cannot stand becomes an unknown pitch, never a guessed one. The audit trigger keeps what each
+-- row held (review F26).
+update roof_section
+   set pitch_low = null, pitch_high = null, pitch_source = case when pitch is null then null else pitch_source end
+ where (pitch_low is not null or pitch_high is not null)
+   and (pitch is not null or pitch_low is null or pitch_high is null
+        or pitch_low not between 0 and 24 or pitch_high not between 0 and 24);
+-- Pitches entered before T11 were typed in by hand (T6): entered, at their last change, with "entered" as the
+-- source where none was given. Backfilled before the constraints below, so they hold for every existing row.
+update roof_section set pitch_label = 'entered', pitch_at = updated_at, pitch_source = coalesce(nullif(trim(pitch_source), ''), 'entered')
+ where pitch is not null or pitch_low is not null;
 update roof_section set pitch_high_inclusive = true where pitch_low is not null or pitch_high is not null;
 
 alter table roof_section
@@ -60,6 +70,9 @@ alter table roof_section
   add constraint pitch_range_nonempty check (
     pitch_low is null or pitch_low < pitch_high or (pitch_low = pitch_high and pitch_high_inclusive)),
   add constraint pitch_has_label check ((pitch is not null or pitch_low is not null) = (pitch_label is not null)),
+  -- A label carries its time and source with it (data-model.md: label, source and time on every value; review F25).
+  add constraint pitch_label_has_time check ((pitch_label is null) = (pitch_at is null)),
+  add constraint pitch_label_has_source check (pitch_label is null or length(trim(coalesce(pitch_source, ''))) > 0),
   -- Draft and inferred pitch never sit on a section (N18-17): they stay beside it in section_draft_value.
   add constraint pitch_label_priced check (pitch_label is null or pitch_label in ('measured', 'entered'));
 
@@ -117,6 +130,8 @@ create table measurement (
   constraint retract_shape check (
     (retracted and value is null and supersedes_id is not null) or (not retracted and value is not null and value >= 0)),
   constraint correction_has_reason check (supersedes_id is null or length(trim(coalesce(reason, ''))) > 0),
+  -- measurement_guard also keeps a correction from naming a row added after it, so a chain never loops (review F7).
+  constraint measurement_not_self check (supersedes_id is distinct from id),
   constraint measured_not_future check (measured_at <= recorded_at + interval '5 minutes')
 );
 
@@ -127,18 +142,28 @@ create unique index measurement_structure_root on measurement (company_id, struc
   where supersedes_id is null and section_id is null;
 create index measurement_property_idx on measurement (company_id, property_id);
 
--- A correction stays on its chain: the same structure, section and kind as the row it supersedes.
+-- A correction stays on its chain: the same structure, section and kind as a row that already exists. A row
+-- cannot supersede itself or one added after it (in the same statement or later), so every chain starts at a
+-- root and never loops (review F7). recorded_at is checked against the database clock, since an insert could
+-- set it, and measured_not_future compares against it (review F25).
 create function measurement_guard() returns trigger
   language plpgsql
   as $$
 declare
   prior measurement%rowtype;
 begin
+  if new.recorded_at > now() + interval '5 minutes' then
+    raise exception 'a measurement cannot be recorded later than the database clock'
+      using errcode = 'check_violation';
+  end if;
   if new.supersedes_id is not null then
     select * into prior from measurement where company_id = new.company_id and id = new.supersedes_id;
-    -- A missing row is the foreign key's to refuse.
-    if found and (prior.structure_id <> new.structure_id or prior.section_id is distinct from new.section_id
-                  or prior.kind <> new.kind) then
+    if not found then
+      raise exception 'a correction supersedes a measurement that already exists'
+        using errcode = 'foreign_key_violation';
+    end if;
+    if prior.structure_id <> new.structure_id or prior.section_id is distinct from new.section_id
+       or prior.kind <> new.kind then
       raise exception 'a correction keeps the section or structure and the kind of the row it supersedes'
         using errcode = 'check_violation';
     end if;

@@ -57,10 +57,17 @@ const MS_PER_HOUR = 3_600_000n;
 
 /** The store that is never used (MAT-4: 3192 is the East store). */
 const EAST_STORE = "3192";
+/** A store ID is letters, digits and dashes (the database's never_east_store check says the same). */
+const STORE_REF = /^[0-9A-Za-z-]{1,40}$/;
 
-/** Refuses the East store's ID (MAT-4, N18-8). */
+/**
+ * Refuses the East store's ID, with or without spaces or leading zeros (MAT-4, N18-8), and any ID that is not
+ * letters, digits and dashes. The database refuses the same and more, so a stored row never fails here (review F23).
+ */
 export function assertStoreRef(ref: string | null): void {
-  if (ref !== null && ref.trim() === EAST_STORE) throw new RangeError("Store 3192 is Menards East and is never used (MAT-4)");
+  if (ref === null) return;
+  if (ref.trim().replace(/^0+/, "") === EAST_STORE) throw new RangeError("Store 3192 is Menards East and is never used (MAT-4)");
+  if (!STORE_REF.test(ref)) throw new RangeError("A store ID (MAT-4) is letters, digits and dashes, up to 40");
 }
 
 /** True when (atMs, seq) of `a` is later than that of `b`: the clock first, then entry order. */

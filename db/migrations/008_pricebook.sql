@@ -4,7 +4,8 @@
 --   * a product sits on one line of the Duration recipe and is sold by that line's package unit, so a
 --     mis-mapped product fails to save; its conversion (coverage per package) is entered with a source, except
 --     shingles, whose coverage is MAT-2 on the constants page (Dec. 11);
---   * the pilot pricebook holds only the products in use: one active product per recipe line (Dec. 11);
+--   * the pilot pricebook holds only the products in use: one active product per recipe line (Dec. 11), and a
+--     product keeps its line and unit, and once priced its SKU and coverage (review F4, F24);
 --   * prices are append-only events ordered by seq, so no two events tie on a clock. The last good price and
 --     the last refresh attempt stay apart (CG7, FX08), and nothing stores "stale" or "current": freshness is
 --     computed at read time in packages/domain, and nothing relabels a stale price as current (A4/B4);
@@ -35,10 +36,9 @@ create table product (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (company_id, id),
-  unique (company_id, sku),
   unique (company_id, idempotency_key),
   -- The recipe line's package unit (DURATION_RECIPE in packages/domain/src/recipe.ts; the integration tests
-  -- compare the two).
+  -- compare the two). A line this list does not name fails, rather than passing as null (review F24).
   constraint line_unit_fits check (
     case recipe_line
       when 'shingles' then package_unit = 'bundle'
@@ -50,11 +50,15 @@ create table product (
       when 'vents' then package_unit = 'each'
       when 'pipe_boots' then package_unit = 'each'
       when 'fasteners' then package_unit = 'box'
+      else false
     end),
   constraint shingle_coverage_from_constants check (recipe_line <> 'shingles' or coverage is null),
   constraint coverage_has_source check (coverage is null or length(trim(coalesce(coverage_source, ''))) > 0)
 );
 create unique index product_one_active_per_line on product (company_id, recipe_line) where active;
+-- A SKU names one active product. A retired product keeps its SKU and its prices, so its replacement (a new
+-- package under the same SKU) can be added beside it (review F18).
+create unique index product_sku_active on product (company_id, sku) where active;
 
 create trigger product_revision before update on product for each row execute function bump_revision();
 create trigger product_audit after insert or update or delete on product for each row execute function audit_row();
@@ -89,12 +93,50 @@ create table price_event (
   constraint attempt_outcome check (
     (outcome is not null) = (kind = 'refresh_attempt') and (outcome is null or outcome in ('failed', 'no_permitted_source'))),
   constraint observed_not_future check (observed_at is null or observed_at <= entered_at + interval '5 minutes'),
-  constraint never_east_store check (btrim(store_ref) is distinct from '3192')
+  -- Letters, digits and dashes, and never 3192 with or without leading zeros: everything the domain's
+  -- assertStoreRef refuses, so no stored row can fail a read (review F23).
+  constraint never_east_store check (store_ref is null or (store_ref ~ '^[0-9A-Za-z-]{1,40}$' and ltrim(store_ref, '0') <> '3192'))
 );
 create index price_event_product_idx on price_event (company_id, product_id, seq);
 
+-- entered_at is checked against the database clock, since an insert could set it, and observed_not_future
+-- compares against it (review F25).
+create function price_event_guard() returns trigger
+  language plpgsql
+  as $$
+begin
+  if new.entered_at > now() + interval '5 minutes' then
+    raise exception 'a price event cannot be entered later than the database clock'
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end
+$$;
+create trigger price_event_guard before insert on price_event for each row execute function price_event_guard();
 create trigger price_event_append_only before update or delete on price_event for each row execute function append_only();
 create trigger price_event_audit after insert on price_event for each row execute function audit_row();
+
+-- A product never moves to another recipe line or package unit (review F24). Once a price has been observed for
+-- it, a recorded SKU or coverage stays as it is, since the price was taken for that package; an unset one may be
+-- filled in. Anything else is a new product beside a deactivated one, and the old prices stay where they were
+-- taken (review F4). The route says the same with a clearer message.
+create function product_guard() returns trigger
+  language plpgsql
+  as $$
+begin
+  if new.recipe_line <> old.recipe_line or new.package_unit <> old.package_unit then
+    raise exception 'a product keeps its recipe line and package unit: deactivate it and add a new one'
+      using errcode = 'check_violation';
+  end if;
+  if ((old.sku is not null and new.sku is distinct from old.sku) or (old.coverage is not null and new.coverage is distinct from old.coverage))
+     and exists (select 1 from price_event e where e.company_id = old.company_id and e.product_id = old.id and e.kind = 'observed') then
+    raise exception 'a priced product keeps its SKU and coverage: deactivate it and add a new one'
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end
+$$;
+create trigger product_guard before update on product for each row execute function product_guard();
 
 do $$
 declare t text;

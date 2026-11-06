@@ -51,6 +51,18 @@ describe.skipIf(!hasDatabase)("T11: the Estimator", () => {
     expect(v.body.structures).toHaveLength(2);
   });
 
+  it("sees only each Project's id, work type and status on the property, never its lead or next action (review F13)", async () => {
+    const est = await w.request(w.estimatorA, "GET", `/api/properties/${roof.propertyId}`);
+    expect(est.status).toBe(200);
+    expect(est.body.projects).toHaveLength(1);
+    for (const p of est.body.projects) expect(Object.keys(p).sort()).toEqual(["id", "status", "work_type"]);
+    expect(est.body.projects[0]).toEqual({ id: roof.projectId, work_type: "replacement", status: "open" });
+    expect(JSON.stringify(est.body)).not.toMatch(/Measure the roof|lead_class|next_action/);
+    const owner = await w.request(w.ownerA, "GET", `/api/properties/${roof.propertyId}`);
+    expect(owner.body.projects[0]).toMatchObject({ id: roof.projectId, next_action: "Measure the roof", next_action_due: "2026-11-12" });
+    expect(owner.body.projects[0]).toHaveProperty("lead_class");
+  });
+
   it("reads the draft quote with customer prices, quantities and warnings, and no internal cost key", async () => {
     const q = await w.request(w.estimatorA, "GET", `/api/projects/${roof.projectId}/draft-quote`);
     expect(q.status).toBe(200);

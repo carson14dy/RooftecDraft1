@@ -1,6 +1,11 @@
+import { randomUUID } from "node:crypto";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { checkMapping, DURATION_RECIPE, PACKAGE_UNITS } from "@rooftec/domain";
+import type pg from "pg";
+
+import { CHAIN_HEAD_SQL } from "../../server/measurements";
 
 import { buildRoof, createWorld, hasDatabase, type World } from "./helpers";
 
@@ -41,6 +46,25 @@ describe.skipIf(!hasDatabase)("T11: the measurement and pricebook schema refuses
     });
   const edge = (over: Record<string, unknown> = {}) =>
     area({ section_id: null, kind: "eave", value: "1200", method: "tape", source: "synthetic tape", ...over });
+  /** Runs statements in one transaction as rooftec_app in company A, as the app does (row-level security applies). */
+  const asApp = async (sql: string | string[], params: unknown[] = []): Promise<pg.QueryResult> => {
+    const c = await w.pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local role rooftec_app");
+      await c.query("select set_config('app.company_id', $1, true), set_config('app.user_id', $2, true)", [A, ownerA]);
+      const statements = Array.isArray(sql) ? sql : [sql];
+      let r: pg.QueryResult | undefined;
+      for (const s of statements) r = await c.query(s, s === statements.at(-1) ? params : []);
+      await c.query("commit");
+      return r!;
+    } catch (error) {
+      await c.query("rollback");
+      throw error;
+    } finally {
+      c.release();
+    }
+  };
 
   beforeAll(async () => {
     w = await createWorld();
@@ -165,6 +189,24 @@ describe.skipIf(!hasDatabase)("T11: the measurement and pricebook schema refuses
       await edge({ structure_id: roof.structures.garage });
       await expect(edge({ structure_id: roof.structures.garage, value: "1300" })).rejects.toThrow(/measurement_structure_root/);
     });
+
+    it("refuses a row that supersedes itself, a row not yet added, or a loop of two in one insert (review F7)", async () => {
+      // As rooftec_app, the way a bug in the app would reach the table: neither row is a root, so the root
+      // indexes alone would let a loop in, and the Measurements screen and draft quote would then fail.
+      const cols = "(id, company_id, property_id, structure_id, kind, value, method, label, source, supersedes_id, reason, measured_at, recorded_by)";
+      const row = (n: number) => `($${n}, app_company_id(), $${n + 1}, $${n + 2}, 'rake', 100, 'tape', 'measured', 'synthetic tape', $${n + 3}, 'loop', now(), $${n + 4})`;
+      const garage = roof.structures.garage!;
+      const [c1, c2, self, ahead] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      await expect(asApp(`insert into measurement ${cols} values ${row(1)}, ${row(6)}`, [c1, roof.propertyId, garage, c2, ownerA, c2, roof.propertyId, garage, c1, ownerA])).rejects.toThrow(
+        /already exists/,
+      );
+      await expect(asApp(`insert into measurement ${cols} values ${row(1)}`, [self, roof.propertyId, garage, self, ownerA])).rejects.toThrow(/already exists/);
+      await expect(asApp(`insert into measurement ${cols} values ${row(1)}`, [randomUUID(), roof.propertyId, garage, ahead, ownerA])).rejects.toThrow(/already exists/);
+      const { rows } = await w.pool.query("select count(*)::int as n from measurement where id = any($1)", [[c1, c2, self]]);
+      expect(rows[0].n).toBe(0);
+      // The check stands behind the trigger.
+      await expect(area({ id: self, supersedes_id: self, reason: "x", value: "1" })).rejects.toThrow(/already exists|measurement_not_self/);
+    });
   });
 
   describe("section pitch (S28, C4)", () => {
@@ -185,6 +227,49 @@ describe.skipIf(!hasDatabase)("T11: the measurement and pricebook schema refuses
       await expect(setPitch({ stories: 0 })).rejects.toThrow(/stories/);
       await expect(setPitch({ layers: 6 })).rejects.toThrow(/layers/);
     });
+
+    it("keeps a labelled pitch's time and source with it (review F25)", async () => {
+      await expect(setPitch({ pitch_at: null })).rejects.toThrow(/pitch_label_has_time/);
+      await expect(setPitch({ pitch_source: null })).rejects.toThrow(/pitch_label_has_source/);
+      await expect(setPitch({ pitch_source: "  " })).rejects.toThrow(/pitch_label_has_source/);
+      await expect(setPitch({ pitch: null, pitch_low: null, pitch_high: null, pitch_high_inclusive: null, pitch_label: null })).rejects.toThrow(/pitch_label_has_time/);
+    });
+  });
+
+  describe("clocks (review F25)", () => {
+    it("refuses a measurement recorded, or a price entered, later than the database clock", async () => {
+      const year = new Date(Date.now() + 365 * 24 * 3_600_000);
+      await expect(edge({ structure_id: roof.structures.garage, kind: "hip", recorded_at: year, measured_at: year })).rejects.toThrow(/later than the database clock/);
+      const month = new Date(Date.now() + 30 * 24 * 3_600_000);
+      await expect(
+        insert("price_event", { company_id: A, product_id: product, kind: "observed", price_cents: 4321, source: "synthetic shelf tag", observed_at: month, entered_at: month, store_label: "synthetic store", entered_by: ownerA }),
+      ).rejects.toThrow(/later than the database clock/);
+      await expect(insert("price_event", { company_id: A, product_id: product, kind: "marked_stale", reason: "x", entered_at: month, entered_by: ownerA })).rejects.toThrow(/later than the database clock/);
+    });
+  });
+
+  it("finds a chain's head through an index on the Property, not a scan of every measurement (review F27)", async () => {
+    // A company with 300 measured roofs, so the planner's choice reflects a real table, not an empty one.
+    await w.pool.query(
+      `with p as (insert into property (company_id, normalized_address) select $1, 'synthetic plan ' || g from generate_series(1, 300) g returning id),
+            s as (insert into structure (company_id, property_id, name) select $1, id, 'House' from p returning id, property_id)
+       insert into measurement (company_id, property_id, structure_id, kind, value, method, label, source, measured_at, recorded_by)
+       select $1, s.property_id, s.id, k, 100, case when k in ('roof_vent', 'pipe_boot') then 'count' else 'tape' end::measurement_method,
+              'measured', 'synthetic', now(), $2
+         from s cross join unnest(array['eave', 'rake', 'hip', 'ridge', 'valley', 'roof_vent', 'pipe_boot']::measurement_kind[]) as k`,
+      [A, ownerA],
+    );
+    await w.pool.query("analyze measurement");
+    const plan = await asApp(["set local enable_seqscan = off", `explain (format json) ${CHAIN_HEAD_SQL}`], [roof.propertyId, roof.structures.house, null, "eave"]);
+    const scans: Array<{ relation: string; cond: string }> = [];
+    const walk = (n: Record<string, unknown>) => {
+      if (n["Relation Name"] === "measurement" && n["Alias"] === "m") scans.push({ relation: String(n["Node Type"]), cond: String(n["Index Cond"] ?? "") });
+      for (const child of (n.Plans as Array<Record<string, unknown>> | undefined) ?? []) walk(child);
+    };
+    walk((plan.rows[0] as { "QUERY PLAN": Array<{ Plan: Record<string, unknown> }> })["QUERY PLAN"][0]!.Plan);
+    const text = JSON.stringify(plan.rows[0]);
+    expect(scans, text).toHaveLength(1);
+    expect(scans[0]!.cond, text).toMatch(/property_id/);
   });
 
   describe("pricebook (A4, Dec. 11, MAT-4)", () => {
@@ -196,6 +281,11 @@ describe.skipIf(!hasDatabase)("T11: the measurement and pricebook schema refuses
       await expect(observed({ observed_at: new Date(Date.now() + 3_600_000) })).rejects.toThrow(/observed_not_future/);
       await expect(observed({ store_ref: "3192" })).rejects.toThrow(/never_east_store/);
       await expect(observed({ store_ref: " 3192 " })).rejects.toThrow(/never_east_store/);
+      // Whatever the domain's guard refuses, the database refuses first, so no stored row can fail a read (review F23).
+      for (const ref of ["\t3192", "3192\n", "03192", " 3192", "32 01", ""]) {
+        await expect(observed({ store_ref: ref }), JSON.stringify(ref)).rejects.toThrow(/never_east_store/);
+      }
+      expect((await observed({ store_ref: "3001" })).rowCount).toBe(1);
       await expect(observed({ source: " " })).rejects.toThrow(/observed_shape/);
       await expect(insert("price_event", { company_id: A, product_id: product, kind: "marked_stale", price_cents: 100, reason: "x", entered_by: ownerA })).rejects.toThrow(/observed_shape/);
       await expect(insert("price_event", { company_id: A, product_id: product, kind: "marked_unavailable", entered_by: ownerA })).rejects.toThrow(/flag_reason/);
@@ -224,6 +314,43 @@ describe.skipIf(!hasDatabase)("T11: the measurement and pricebook schema refuses
           expect(accepted, `${line.key} by the ${unit}`).toBe(checkMapping(line.key, unit).ok);
         }
       }
+    });
+
+    it("never moves a product to another recipe line or package unit, even as rooftec_app (review F24)", async () => {
+      const shingles = (await insert("product", { company_id: A, recipe_line: "shingles", name: "Synthetic shingles", package_unit: "bundle", active: false })).rows[0]!.id;
+      await observed({ product_id: shingles });
+      await expect(asApp("update product set recipe_line = 'starter' where id = $1", [shingles])).rejects.toThrow(/keeps its recipe line and package unit/);
+      await expect(w.pool.query("update product set recipe_line = 'hip_ridge' where id = $1", [shingles])).rejects.toThrow(/keeps its recipe line and package unit/);
+      const drip = (await insert("product", { company_id: A, recipe_line: "drip_edge", name: "Synthetic drip edge", package_unit: "piece", active: false })).rows[0]!.id;
+      await expect(asApp("update product set package_unit = 'bundle', recipe_line = 'starter' where id = $1", [drip])).rejects.toThrow(/keeps its recipe line and package unit/);
+      expect((await asApp("update product set name = 'Renamed', active = false where id = $1", [shingles])).rowCount).toBe(1);
+    });
+
+    it("refuses a recipe line the unit check does not name, rather than letting it pass as null (review F24)", async () => {
+      await w.pool.query("alter type recipe_line add value if not exists 'synthetic_future_line'");
+      await expect(insert("product", { company_id: A, recipe_line: "synthetic_future_line", name: "x", package_unit: "each", active: false })).rejects.toThrow(/line_unit_fits/);
+    });
+
+    it("keeps a priced product's SKU and coverage; an unset one may be filled in (review F4)", async () => {
+      const priced = (await insert("product", { company_id: A, recipe_line: "starter", name: "Synthetic starter A", sku: "AAA-1", package_unit: "bundle", coverage: "33", coverage_source: "synthetic label A", active: false })).rows[0]!.id;
+      await observed({ product_id: priced });
+      for (const set of ["sku = 'BBB-2'", "sku = null", "coverage = 100", "coverage = null"]) {
+        await expect(asApp(`update product set ${set} where id = $1`, [priced]), set).rejects.toThrow(/keeps its SKU and coverage/);
+      }
+      expect((await asApp("update product set coverage = 33.0000, coverage_source = 'synthetic label A, page 2', name = 'Renamed' where id = $1", [priced])).rowCount).toBe(1);
+      const unset = (await insert("product", { company_id: A, recipe_line: "starter", name: "Synthetic starter B", package_unit: "bundle", active: false })).rows[0]!.id;
+      await observed({ product_id: unset });
+      expect((await asApp("update product set sku = 'CCC-3', coverage = 100, coverage_source = 'synthetic label C' where id = $1", [unset])).rowCount).toBe(1);
+      await expect(asApp("update product set sku = 'DDD-4' where id = $1", [unset])).rejects.toThrow(/keeps its SKU and coverage/);
+      // Before any price, both still change freely.
+      const fresh = (await insert("product", { company_id: A, recipe_line: "starter", name: "Synthetic starter C", sku: "EEE-5", package_unit: "bundle", active: false })).rows[0]!.id;
+      expect((await asApp("update product set sku = 'FFF-6', coverage = 50, coverage_source = 'synthetic label F' where id = $1", [fresh])).rowCount).toBe(1);
+    });
+
+    it("lets a retired product keep its SKU beside its active replacement, never two active ones (review F18)", async () => {
+      await insert("product", { company_id: A, recipe_line: "ice_water", name: "Synthetic ice and water, retired", sku: "GGG-7", package_unit: "roll", active: false });
+      expect((await insert("product", { company_id: A, recipe_line: "ice_water", name: "Synthetic ice and water", sku: "GGG-7", package_unit: "roll" })).rowCount).toBe(1);
+      await expect(insert("product", { company_id: A, recipe_line: "vents", name: "Synthetic vent", sku: "GGG-7", package_unit: "each" })).rejects.toThrow(/product_sku_active/);
     });
   });
 

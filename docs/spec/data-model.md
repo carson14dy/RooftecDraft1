@@ -1,0 +1,198 @@
+# Data model
+
+Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
+
+- **Sources:** plan §17 (data model, G12, G13), the §7–§13 rows named below, CG2, CG3 and CG18.
+- **Exit lines served:** A.2, B1.2, B1.3, B2.2, B2.3, C.1, C.4.
+- **Related specs:** rules every table obeys are in [invariants.md](invariants.md); who may read or change what is in [permissions.md](permissions.md).
+
+This file is entity-level. Column names, types and value lists the plan does not give are settled in migration 001 (T4) and later migrations. Any of those that touches a product rule needs Carson's approval.
+
+## Rules for every table
+
+- **Tenancy.** Every company-owned table carries `company_id` from the first migration (G12). Foreign keys include `company_id`, and internal IDs are opaque (invariant 8).
+- **Shape.** Property → Structures → RoofSections; Property → many Projects (G13). One shared Property record serves Map, Leads, Projects and Organizer (G1).
+- **Labels.** Every value carries a label (draft, inferred, measured or illustrative), a source and a time (§17).
+- **Raw IDs.** Raw source IDs are strings that keep leading zeros, stored with a namespace (G13).
+- **Money and time.**
+  - Money is integer cents and percentages are `numeric(7,4)` (S27).
+  - Timestamps are stored in UTC and shown in the company time zone (S31; [constants.md](constants.md) CLK-1, CLK-2).
+- **Deletion and retention.**
+  - Soft delete with restore. Permanent delete is admin-only, is logged, and is blocked once a record has been approved or used (S6).
+  - Each record carries `retain_until` (S48).
+- **Change control.**
+  - Editable records carry the revision a mutation must quote (invariant 7).
+  - Accepted and executed records are immutable (invariant 2).
+  - Payments, audit and inbound events are append-only (invariant 5).
+- **Missing values.** A missing value is null and reads as unknown, never 0 (invariant 6).
+
+## Entities by area
+
+### Tenant and people
+- **Company.** Holds company defaults (S12): time zone, venue county, labor-warranty years, review links and one insurance certificate with its expiry. It also holds the contractor identity block printed on customer documents (S49): legal name, address, City license number and excise license number.
+- **User, Session, Device.**
+- **Membership:**
+  - a role: Owner/Admin, Estimator or Crew; custom roles arrive in Stage D;
+  - the readiness sign-off grant for an authorized PM ([permissions.md](permissions.md)).
+- **Rules:**
+  - membership is invite-only;
+  - Owner/Admin gets stronger verification;
+  - crew sessions are long;
+  - a revocation takes effect at the next connection (G11).
+
+### Property
+- **Property.** A pin-only property is allowed. Stores `location_source` (A9, A23).
+- **Structure.** A detached garage is another Structure (S30).
+- **RoofSection:**
+  - S30 meaning: contiguous planes on one Structure that share pitch, stories, layers and system;
+  - `excluded_from_scope` with a reason;
+  - an eave-overhang field (W4);
+  - the draft value shown beside the measured value (N18-17).
+- **Pitch (S28):**
+  - stored as rise per 12, `numeric(5,2)`, nullable, with `pitch_low`, `pitch_high` and `pitch_source`;
+  - the slope factor is computed, never stored, and a fractional pitch is never rounded up;
+  - a measured range that crosses the first threshold prices as unknown (CG2);
+  - an imported whole-number pitch is stored as a range (C4, post-pilot).
+- **SourceRecord.** Covers parcel, address, permit, footprint, lidar draft and hail event, each with a namespace and raw key (G13).
+- **RoofHistoryEntry.** Contractor-entered. A conflict keeps both sources and the reviewer's selection; a missing permit never means no work (Dec. 9).
+
+### People and consent
+- **Contact.**
+- **ContactPoint.** A phone or email with per-channel consent (G9).
+- **ProjectContact.** Owner, signer or payer; primary, co-signer or billing address (A9).
+- **Rules:**
+  - customer data is limited to G9's list: name, phone, email, service address, photos and project notes;
+  - no enrichment;
+  - signer authority is recorded with `owner_check_source` and a date (C12).
+
+### Project
+- **Project fields:**
+  - eight independent stage statuses;
+  - an accountable person, next action and due date (A18);
+  - a lead source, required at create (N18-2, LP1);
+  - an idempotency key (Dec. 19, S43).
+- **Stage 1:**
+  - sub-status action classes: active, unverified, verified, dead/insurance-denied, with a restore and a reason (A18/S13);
+  - call activity with its outcome;
+  - retirement reason and archive (S44).
+- **Completion:** three flags, physical, paperwork and paid (N18-12); `work_commenced_at` and `last_work_at` per party (C11).
+- **Appointments and outcomes.** Appointment states (proposed, confirmed, cancelled) and encounter outcomes (opt-out, lost, duplicate) are kept as distinct records (CG1).
+- **Rules:**
+  - New lead and + Project are one create-or-open path;
+  - moving a stage never creates another Project or any evidence (CG1, invariant 10);
+  - one open Project per Property per work type (constants DUP-1);
+  - duplicates warn and never block (DUP-2);
+  - merge and unmerge keep raw source IDs and tenant boundaries (A9/S42).
+
+### Pricing
+- **EstimateOption** (CG3): an alternative scope or product.
+- **EstimateVersion:** a revision of one option. Holds the constants version, recipe version, `valid_until`, approval record, document hash and `pricing_mode`: direct-rate, cost-derived or a typed final price ([constants.md](constants.md) PRC-11).
+- **LineItem.**
+- **Quantity:**
+  - net, waste, package and billable kept separate (A2);
+  - provenance on every quantity (CG2): section, method or source, units, date and version, uncertainty and any manual override;
+  - plan area kept apart from roof surface.
+- **PriceSnapshot:** SKU, store, source, time and a stale flag. The last fetch attempt is a separate field from the last successful price (CG7).
+- **Rules:**
+  - the accepted option drives orders, work orders and invoices;
+  - accepting a second option after one was accepted is refused (CG3);
+  - accepted versions are immutable;
+  - the pilot UI shows one option (N18-4).
+
+### Documents
+- **Document:** quote, contract, notice, change order, invoice, receipt, credit memo, lien waiver, completion certificate, warranty.
+- **DeliveryRecord:** recipient, channel, sent-at and file hash (S4). Each recipient's outcome is one of: queued, handed to Carson's phone or mailbox, sent, failed (CG5).
+- **SignatureEvidence:** bound to one document, version and signer, and carries its evidence mode (CG4, invariant 10).
+- **DeadlineClock:** type, trigger, start, due, status and rules-pack version (S31, N18-5).
+- **Hold** (S32).
+- **Document lifecycle (§9, A6/P2):** draft → approved → sent → partially signed → executed (`executed_at`, countersign) → void or superseded. Consent events are recorded, and every signer gets the executed copy.
+- **Named fields:** `executed_at`, countersigner, consent time, `refund_due_by`, `oral_notice_at` with its actor, and the customer's acknowledgment of the notice (S24/P1).
+
+### Insurance (only on insurance-funded jobs, S26)
+- **Claim** (A17):
+  - insurer, claim number, deductible and `ins_direct_pay`;
+  - RCV, ACV and depreciation;
+  - payer types: insurer, homeowner, mortgagee.
+- **Supplement:** requested and approved kept apart, stored as the carrier's totals with the carrier document attached (§12).
+- **Rules:**
+  - funds held by a mortgage holder are their own payer state and never count as collected (CG11);
+  - carrier approval never amends the customer contract (A17);
+  - the deductible rule is S25.
+
+### Money
+- **Records:**
+  - **ExpectedPayment:** an installment and its due-upon milestone.
+  - **PaymentEvent:** append-only; provider or manual; evidence level; tender type. Refunds and reversals are new rows (A7).
+  - **Invoice:** a running balance of contract total, paid to date and due now (P4).
+  - **CreditMemo:** corrections are made by adjustment invoice or credit memo (P18).
+- **Money states, kept apart (CG12):** contract value, installment, invoice, receivable (invoiced and due), payment request, pending, settled, refunded, reversed and payout. Remaining contract value is not a receivable until it is invoiced.
+- **Cost views (CG14):** estimated, committed, invoiced and paid are states of one line, never added together. An unknown cost keeps profit incomplete.
+- **Payment data (Dec. 16):** provider tokens, references and statuses only; never raw card or bank data.
+
+### Materials
+- **Records:**
+  - Supplier, MaterialOrder and OrderLine;
+  - Receipt (photo);
+  - Return, as a negative cost (P8);
+  - MaterialEvent (CG6): commitment, supplier acknowledgment, partial delivery, substitution (accepted or refused), return, supplier invoice and credit, payment.
+- **Rules:**
+  - a draft order is created from the accepted version at execution, and purchase stays blocked by the hold (A15, S32);
+  - fulfilled units are never reordered;
+  - a partial or wrong-color delivery keeps readiness false (CG6);
+  - rebates are tracked separately and never lower a quoted cost (Dec. 13).
+
+### Field
+- **Crew** (A16/S18/P11), separate from login: contacts, trades, pay-to, payment terms, rate override, `paid_at` and reference, insurance-certificate expiry, a W-9 kept as a document (never TIN text) and a 1099 flag.
+- **WorkOrder** (C1): versioned. Each version records `accepted_by` and `accepted_at`, or a rejection reason, and a new version asks again.
+- **ScheduleEntry** (A14/P16): tentative or confirmed, with a reschedule reason: weather, crew, materials or customer.
+- **ReadinessChecklist:** actor, time and version. A change clears only the facts it affects (CG8).
+- **Permit** (S2/P12):
+  - fields: `permit_required` (yes, no or unknown), authority, number, fee, and applied, issued and finaled dates;
+  - states: drafted, applied, pulled, posted, inspection scheduled, completed.
+- **InspectionChecklist** (S5/P14): the fixed Duration checklist with per-line photos, plus pre-existing damage and access-limitation findings.
+- **Photo:** blob reference, stage, section, capture metadata, hash, sync state and `durable_at`. An original is never overwritten ([photo-contract.md](photo-contract.md)).
+
+### Closeout
+- **PunchItem, CompletionCertificate.**
+- **WarrantyRecord:** labor-warranty years, the manufacturer registration number (N18-13) and the evidence pack (A21).
+- **Callback:** a linked service Project whose cost posts to the original job's margin (A21).
+
+### System
+- **Records:**
+  - **AuditEvent:** append-only.
+  - **InboundEvent:** keyed by company, provider and event ID, plus a payload hash (invariant 9).
+  - **Outbox:** idempotent sends, committed in the same transaction as the business change (invariant 9).
+  - **WorkflowState.**
+  - **ExportBundle:** with its manifest ([backup-restore.md](backup-restore.md)).
+  - **BackupRecord, RestoreDrill.**
+  - **CapabilityLedger:** per feature, its mode and cost (A12).
+  - **TaskRecord** (G7).
+  - An operational error queue (CG16).
+- **Rules:** verified events resume workflows. Free text never expands permissions (§17, A22).
+
+### Sources (CG18)
+- **Records:**
+  - **SourceDefinition:** owner, product, version, URLs, review date, rights per use, attribution, schema, units and CRS, coverage, freshness, enabled.
+  - **SourceAsset:** raw ID and hash; storage location; capture, issue, valid, expiry and retrieval times; extent; permission evidence.
+  - **DerivedAsset:** input hashes, method and configuration version, assumptions, failures, permitted outputs.
+- **Rights, each held per use** (Dec. 4, §18, CG18): display, attribution, storage, offline, tracing and measurement, AI extraction, derivatives and 3D, customer sharing, export, redistribution, retention, model training, screenshots and reports, retention after cancellation.
+- **Rules:**
+  - a derived value never has more rights than its inputs;
+  - an unknown right disables only that use;
+  - source and evidence tables carry capability modes from T4 (invariant 10).
+
+### Permits (LP2)
+- **PermitRecord:** source rows with namespace `sf-building-permits` and raw key `PERMITNUMBER`, holding only the ten allowlisted attributes.
+- **Storage:** rows are stored only if the City's answer to question 3 allows it. Otherwise only the permit number and the query time are kept, as a source record.
+- **No contractor or owner field exists in the schema.** Details are in [permits-lead-source.md](permits-lead-source.md).
+
+## Open items
+
+| # | Item | Settled in | Owner |
+|---|---|---|---|
+| 1 | Names of the eight Project stages (revision 19 does not list them) | T7 | Carson |
+| 2 | The lead-source list beyond LP1's two values and "other" | T7 | Carson |
+| 3 | §9 and register row A6 give different state lists. §9 lists draft, approved, sent, partially signed, executed, void or superseded; A6 lists draft, approved, issued, accepted, declined, expired, voided. Decide which list belongs to versions and which to documents | T12, T13 | Carson, counsel |
+| 4 | Entity names for appointments, encounter outcomes and the error queue | T7, T17 | Implementer, Carson |
+| 5 | Work types for "one open Project per Property per work type" | T7 | Carson |
+| 6 | Column types beyond those S27 and S28 fix | Migration 001 (T4) | Implementer |

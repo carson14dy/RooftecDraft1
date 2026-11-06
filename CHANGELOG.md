@@ -1,0 +1,22 @@
+# Changelog
+
+Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
+
+## 2026-11-06: Carson's decisions after session 1
+
+- Approved CLAUDE.md and docs/spec/, and session 2 (T2 + T3).
+- Product-rule changes, signed off by Carson DeYoung on 2026-11-06:
+  - The Menards refresh runs at 5:00 a.m. America/Chicago, replacing America/Denver (constants MAT-5, §2 row 5). The company time zone is America/Chicago (CLK-1).
+  - The FTC holiday table holds every current federal holiday, Juneteenth included (CLK-5). Counsel still confirms the clock rules.
+  - A typed final customer selling price is allowed, with Owner/Admin approval (PRC-11).
+  - AI model usage is outside the $0 rule; Carson covers it personally (CLAUDE.md).
+  - Pilot review time is a minimum of seven hours a week.
+  - A new design replaces the earlier approved mock and palette. Claude drafts design draft #1 right after session 2. The two older design tests (contrast against worst-case imagery; the selected footprint staying visible) are not added back.
+  - The earlier reference documents are not added; revision 19 governs.
+  - PR 1 and PR 2 merge into main. PR 2's deploy workflow runs only on demand. Oracle Cloud becomes the planned pilot host (§2 row 22), and T2 replaces PR 2's sample app with the single G1 app.
+- The constants page moved to version 0.2.
+
+## 2026-11-06: session 1 (P00 + T1)
+
+- Added plan revision 19 and the session 1 prompt in docs/plan/. Drafted CLAUDE.md, the spec packet in docs/spec/ (constants page included) and the T1 task record in docs/tasks/. Moved the revision 16 copy to docs/archive/ and recorded the P00 results in CURRENT_STATE.md. The drafts await Carson's approval.
+- Fixture values in docs/spec/acceptance-pack.md ("Values confirmed by Carson") confirmed by Carson DeYoung, 2026-11-06.

@@ -60,7 +60,32 @@ Rooftec, plan revision 19. Updated 2026-11-06 by Claude Code session 1 (P00 + T1
 
 ## Revision 16 wording check
 
-_Pending: this comparison (revision 19's recorded decisions against the archived revision 16 wording) was still running at commit time. Its findings arrive in a follow-up commit in session 1. Revision 16 is not authority; differences become open questions._
+Session 1 compared revision 19's recorded decisions with the archived revision 16 copy and the November 2 decision register ("Reg."). The spot-checked quotes all matched their source. Revision 17 is not in the repository, so any difference may be a deliberate revision 17 change. Revision 16 is not authority; each row is a question for Carson, and the specs follow revision 19 until Carson answers.
+
+| Item | Revision 19 says | Revision 16 or the register said | To confirm |
+|---|---|---|---|
+| Dec. 24 review time | "7+ review hours weekly" | A weekly *cap* on Carson's review hours (Reg. 24) | A minimum or a cap? |
+| Dec. 24 spending | "$0 additional spending until finished" | Cost categories 2 and 3 at $0 until a test or provider is approved, plus a monthly model-spend ceiling and a per-task cap (Reg. 24) | Do the model-spend ceiling and per-task cap still apply? |
+| Dec. 1 and Dec. 15 approval | Only Owner/Admin approves quotes and changes; estimators prepare | "Do not infer quote approval from a role name" (v16 line 36) | Is approval tied to the Owner/Admin role, or to an explicit permission? |
+| Dec. 15 order hold | Hold rule S32 is "Needs counsel", with an Owner override | The workflow holds orders and dispatch while the 72-hour window is open (Reg. 15) | Was the hold already recorded, and does the Owner override stand? |
+| Dec. 8 screening range | Post-pilot; B1 has none by design | Stage B shows an "honest preliminary range" (v16 line 296) | Confirm the range is out of the pilot |
+| Dec. 14 selling price | Direct-rate: (base + pitch add-on) × billable squares | "Direct entry of the final customer selling price" (v16 line 212) | Is a typed final price still allowed? |
+| Dec. 16 reminders | Drafts for Owner/Admin review | "Automatic transactional messages rather than drafts only" (v16 line 378) | Drafts only in the pilot, automation later? |
+| G7 task records | "No invented or backfilled measurements" | The November 2 session "is backfilled as task 1" (Reg. G7) | Drop the backfill, or file that record without invented numbers? |
+| Dec. 21 design tests | Contrast 4.5:1 text and 3:1 controls | Adds "against worst-case imagery" and "the selected footprint stays visible after selection" (Reg. 21) | Add both back to the design tests? |
+| Dec. 3 imagery | No front-of-house imagery goal | "Keep licensed, correctly matched automatic front-of-house imagery as a goal" (v16 line 44) | Keep the goal? |
+| Dec. 17 readiness signer | Owner/Admin or an authorized PM | Signer open; three roles only | Settled in session 1: an authorized PM is a grant to a named Estimator |
+| G8 names | Rooftec, DeYoung Technologies LLC, DeYoung Roofing | MERK (v16 line 14) | Settled: Rooftec (PR 1 renamed in session 1) |
+
+**Probably intentional** (revision 19 matches the November 2 register; confirm only):
+- G4: the City inquiry is authorized in principle for Carson to send.
+- Dec. 22 and Dec. 23: detailed 3D and solar come after Stage F.
+- G18: the restore drill comes before the first real customer record.
+
+**Ambiguous:**
+- Dec. 5: the held-out jobs are "5–10 independent completed jobs", where Reg. 5 said Carson's own.
+- G1: hosting is "open", where Reg. G1 said it would be chosen in Stage A.
+- Dec. 13: the 5 a.m. refresh is called an "app requirement" in §10 but a "goal" in §2 and §21.
 
 ## Open questions for Carson
 
@@ -70,7 +95,8 @@ _Pending: this comparison (revision 19's recorded decisions against the archived
 4. Decide PR 2's future, together with the pilot host (§2 row 22).
 5. Supply the design assets before P02.
 6. For counsel: the holiday table (docs/spec/constants.md, the note under the clock table).
-7. Each spec file ends with an Open items list naming the owner and the task that needs it.
+7. Answer the questions in the revision 16 wording check above.
+8. Each spec file ends with an Open items list naming the owner and the task that needs it.
 
 ## Next
 

@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-06 with Carson's logo in the app, after T9's backup part. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-06 with T11: measurements, sections, the recipe and the manual pricebook. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -16,7 +16,8 @@ Rooftec, plan revision 19. Updated 2026-11-06 with Carson's logo in the app, aft
 - **main:**
   - PR 1 (planning and session 1), PR 2 (Oracle hosting, deploys on demand) and PR 4 (session 2: T2 + T3) are merged;
   - PR 5 (housekeeping) is merged, and PR 3 (the City letter) with it;
-  - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7), PR 9 (T9, records part), PR 10 (T6) and PR 11 (T8) are merged.
+  - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7), PR 9 (T9, records part), PR 10 (T6) and PR 11 (T8) are merged;
+  - PR 12 (T9, backup part), PR 13 (Carson's logo) and PR 14 (T11) are merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -31,6 +32,17 @@ Rooftec, plan revision 19. Updated 2026-11-06 with Carson's logo in the app, aft
     - photos marked durable only after a verified offsite copy;
     - the restore drill against the backup's own snapshot;
     - the export with photo originals, and the Owner's backup notice and export button;
+  - measurements and pricing ([T11](docs/tasks/T11.md)):
+    - append-only measurements with corrections;
+    - two-mode area entry, where a footprint is converted by the exact slope factor;
+    - edges and counts per structure;
+    - the Duration recipe and takeoff;
+    - the manual pricebook, with freshness computed from events;
+    - a live draft quote around the unchanged T3 engine;
+    - the Estimator role with cost and history grants;
+    - the Measurements and Pricebook screens;
+    - most numbers read "unknown", naming the setting each waits for, until Carson sets QTY-3, QTY-6, MAT-4, MAT-7, LAB-4, PRC-3 and PRC-5 to PRC-7 and enters prices;
+  - browser code carries no rate or price: a client-only constants module holds the PHO values, and a build test guards it (T11 review F1; the leak dated from T8, and no deploy had run);
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack.
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
   - the Sioux quartzite palette and Plus Jakarta Sans;
@@ -67,6 +79,10 @@ Rooftec, plan revision 19. Updated 2026-11-06 with Carson's logo in the app, aft
 | Constants signatures: money (CPA), pitch and sections (roofing reviewer), clocks (counsel) | Carson arranges | Not yet |
 | Design draft #1 (layout, palette) and the eight stage names | Claude drafted; Carson changes | Drafted 2026-11-06; Carson's logo is in (2026-11-06) |
 | Palette to match the logo: the quartzite accent (#983e55) or the logo's charcoal and amber on cream | Carson | Open; the app keeps the quartzite until he says |
+| T11 settings and decisions: QTY-6, MAT-4 (from a receipt), MAT-7, QTY-3, the recipe mapping, coverages, QTY-1 reading, which area prices, labor conditions, Estimator scope, typed report totals, footprint edge (18 items) | Carson, with the roofing reviewer and CPA where named | Open; listed in [T11.md](docs/tasks/T11.md). Unknowns stay unknown until set |
+| Duration SKUs and prices, entered in the app's Pricebook (never in git) | Carson | Not entered |
+| A qualified takeoff on a synthetic or consented roof, for the A3 line-for-line check | Carson arranges | Not done; the test is a todo until `fixtures/golden/a3-takeoff.json` exists |
+| Constants block 0.5 and the golden stamps 0.4 to 0.5; the four proposed T11 fixtures | Carson | To confirm on the CHANGELOG line |
 | Password, MFA, recovery and session-length policy (permissions.md open items 1, 2 and 4) | Carson | Better Auth defaults for now (8-character minimum, 7-day sessions); invite links last 24 hours |
 | The eight stage names, the lead-source list, the work types and the retirement reasons (data-model.md open items 1, 2 and 5; S44) | Carson | Proposed values in use, marked PROPOSED in migration 002 and packages/domain ([T7](docs/tasks/T7.md)) |
 | Rules for merging and unmerging duplicates (A9/S42) | Carson | Not built; duplicates warn and never block |
@@ -81,7 +97,7 @@ Rooftec, plan revision 19. Updated 2026-11-06 with Carson's logo in the app, aft
 
 ## Next
 
-1. **T11 (Stage C, P03):** measurements and sections (two-mode entry, hip-plus-dormer), the recipe and the manual pricebook. A stale price is flagged and a missing price is unknown.
+1. **T12 (Stage C, P04):** versioned, immutable quotes from the T11 draft. Owner/Admin approval, a customer PDF with no internal figures, a 100% margin rejected, and FX06 and FX07 on finalized quotes.
 2. **Then the rest in plan order:**
    - T10 when the Oracle host exists (deploy, the first real backup night, the 3 GB drill, A10 on both phones);
    - Stage C: T12–T15;

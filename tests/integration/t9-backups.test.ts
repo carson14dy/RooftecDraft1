@@ -165,6 +165,28 @@ describe.skipIf(!hasDatabase || !tools)("T9: nightly backups, offsite copies and
     expect(await lastRun()).toMatchObject({ status: "ok", photos_in_backup: 4, photos_copied: 1, photos_marked_durable: 1 });
   }, 120_000);
 
+  it("recovers when the local photo mirror is lost: re-encrypts, replaces the offsite copies and stays ok", async () => {
+    // A rebuilt host or a wiped disk: the mirror is gone, the offsite copies remain. age output differs every run,
+    // so the re-encrypted copies no longer match the remote byte for byte; the night must still succeed.
+    rmSync(join(tmp, "backups", "photos"), { recursive: true, force: true });
+    // A run killed mid-encryption leaves a .part behind; it must never travel offsite.
+    const stale = join(tmp, "backups", "photos", "companies", w.companyA, "photos", "zz", `${"f".repeat(64)}.age.part`);
+    execFileSync("mkdir", ["-p", join(stale, "..")]);
+    writeFileSync(stale, "half-written ciphertext");
+    const a7 = await photo(w.ownerA);
+    const r = backup();
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toMatch(/backup ok: offsite: :local:/);
+    expect(await durable(a7.id)).not.toBeNull();
+    expect(await lastRun()).toMatchObject({ status: "ok", photos_in_backup: 5, photos_copied: 5, photos_marked_durable: 1 });
+    expect(existsSync(stale)).toBe(false);
+    expect(files(join(tmp, "offsite", "photos")).filter((f) => f.endsWith(".part"))).toEqual([]);
+    // An older photo's replaced offsite copy still opens with the key and matches its original.
+    const key = (await w.pool.query("select blob_key from photo where id = $1", [a1.id])).rows[0].blob_key as string;
+    const plain = execFileSync("age", ["-d", "-i", join(tmp, "key.txt"), join(tmp, "offsite", "photos", `${key}.age`)]);
+    expect(sha(plain)).toBe(a1.sha256);
+  }, 120_000);
+
   it("keeps the backup on the server, and marks nothing durable, when there is no key", async () => {
     const a4 = await photo(w.ownerA);
     const offsiteBefore = files(join(tmp, "offsite")).length;
@@ -175,6 +197,17 @@ describe.skipIf(!hasDatabase || !tools)("T9: nightly backups, offsite copies and
     expect(files(join(tmp, "offsite")).length).toBe(offsiteBefore);
     expect(await durable(a4.id)).toBeNull();
     expect(await lastRun()).toMatchObject({ status: "local_only", encrypted: false, remotes: [], photos_marked_durable: 0 });
+  }, 120_000);
+
+  it("refuses a KEEP_DUMPS below 1 before touching any dump, and records why", async () => {
+    const before = files(join(tmp, "backups", "db")).sort();
+    for (const keep of ["0", "two"]) {
+      const r = backup({ KEEP_DUMPS: keep });
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toMatch(/backup failed: KEEP_DUMPS must be a whole number of 1 or more/);
+      expect(await lastRun()).toMatchObject({ status: "failed", photos_marked_durable: 0 });
+    }
+    expect(files(join(tmp, "backups", "db")).sort()).toEqual(before);
   }, 120_000);
 
   it("records a failure, and marks nothing durable, when the offsite copy fails", async () => {
@@ -205,6 +238,11 @@ describe.skipIf(!hasDatabase || !tools)("T9: nightly backups, offsite copies and
     expect(r.status, r.out).toBe(1);
     expect(r.out).toMatch(/backup failed: photo .+'s original does not match its SHA-256/);
     expect(await durable(a6.id)).toBeNull();
+    // The run's detail is installation-wide: another company's Owner sees the reason, never the photo's id.
+    const notice = (await w.request(w.ownerB, "GET", "/api/system/backups")).body.notice;
+    expect(notice).toMatchObject({ level: "alert", message: expect.stringMatching(/a photo's original does not match its SHA-256/) });
+    expect(notice.message).not.toContain(a6.id);
+    expect(notice.message).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
     for (const id of earlier) expect(await durable(id)).not.toBeNull();
     expect(existsSync(join(tmp, "offsite", "photos", `${key}.age`))).toBe(false);
   }, 120_000);

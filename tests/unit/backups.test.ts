@@ -35,6 +35,16 @@ describe("backupNotice", () => {
     expect(n).toMatchObject({ level: "alert", message: expect.stringMatching(/The last backup failed \(.+\): the offsite copy to r2: failed/) });
   });
 
+  it("never shows photo ids or installation-wide counts: the runs cover every company on the server", () => {
+    const detail =
+      "photo 2f1c9e7a-1b2c-4d3e-8f90-a1b2c3d4e5f6's original is missing on the server; photo 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d's original does not match its SHA-256. 412 photos in the backup, 3 new, 0 marked durable";
+    const n = backupNotice([run("failed", 1, { detail })], now);
+    expect(n.level).toBe("alert");
+    expect(n.message).toContain("a photo's original is missing on the server; a photo's original does not match its SHA-256.");
+    expect(n.message).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+    expect(n.message).not.toMatch(/412 photos/);
+  });
+
   it("alerts when no backup has completed within 24 hours plus the run's two", () => {
     expect(backupNotice([run("ok", 25.9)], now).level).toBe("ok");
     expect(backupNotice([run("ok", 26.1)], now)).toMatchObject({ level: "alert", message: expect.stringMatching(/No backup has completed in the last 24 hours \(PHO-2\); the last one finished/) });

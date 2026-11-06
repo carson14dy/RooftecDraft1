@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { once } from "node:events";
 import type { Readable, Writable } from "node:stream";
 
 import { CONSTANTS_VERSION } from "@rooftec/domain";
@@ -260,18 +259,36 @@ export async function streamExport(
   out: Writable,
 ): Promise<void> {
   let failure: Error | null = null;
+  const closed = () => out.destroyed || out.writableEnded;
   const zip = new Zip((err, data, final) => {
     if (err) {
       failure = err;
       return;
     }
+    if (closed()) return; // the client went away; nothing more to send
     out.write(data);
     if (final) out.end();
   });
-  const drain = async () => {
-    if (failure) throw failure;
-    if (out.writableNeedDrain) await once(out, "drain");
-  };
+  // Waits for the client to read more, or stops if it went away: a closed download emits close, never drain.
+  const drain = () =>
+    new Promise<void>((resolve, reject) => {
+      if (failure) return reject(failure);
+      if (closed()) return reject(new Error("the download was closed before it finished"));
+      if (!out.writableNeedDrain) return resolve();
+      const settle = (error?: Error) => {
+        out.off("drain", onDrain);
+        out.off("close", onClose);
+        out.off("error", onError);
+        if (error) reject(error);
+        else resolve();
+      };
+      const onDrain = () => settle();
+      const onClose = () => settle(new Error("the download was closed before it finished"));
+      const onError = (e: Error) => settle(e);
+      out.on("drain", onDrain);
+      out.on("close", onClose);
+      out.on("error", onError);
+    });
   const addSmall = async (path: string, bytes: Uint8Array) => {
     const f = new ZipDeflate(path, { level: 6 });
     f.mtime = plan.createdAt;

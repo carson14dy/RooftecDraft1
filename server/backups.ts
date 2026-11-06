@@ -38,6 +38,19 @@ export interface BackupNotice {
 
 const when = (iso: string) => new Date(iso).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+/**
+ * A run's reason as Owner/Admin may read it. backup_run covers every company on the server, so photo ids and
+ * the installation-wide counts stay in the server's journal (ops/backup/README.md), not in the app.
+ */
+export function publicReason(detail: string): string {
+  return detail
+    .replace(/\.?\s*\d+ photos in the backup, \d+ new, \d+ marked durable\.?$/, "")
+    .replace(new RegExp(`photo ${UUID.source}`, "gi"), "a photo")
+    .replace(UUID, "[id]")
+    .trim();
+}
+
 /**
  * What Owner/Admin should know about backups (A11/S45: failure notification). Pure. `runs` is newest first.
  * A failure outranks an overdue backup, which outranks a backup with no offsite copy.
@@ -49,7 +62,8 @@ export function backupNotice(runs: BackupRunSummary[], now: Date): BackupNotice 
   const keepOnPhones = "Photos stay on the crew phones until an offsite backup holds them.";
   if (!last) return { level: "warn", message: `No backup has run on this server yet. ${keepOnPhones}` };
   if (last.status === "failed") {
-    return { level: "alert", message: `The last backup failed (${when(last.finishedAt!)})${last.detail ? `: ${last.detail}` : "."} ${keepOnPhones}` };
+    const reason = last.detail ? publicReason(last.detail) : "";
+    return { level: "alert", message: `The last backup failed (${when(last.finishedAt!)})${reason ? `: ${reason.replace(/\.$/, "")}.` : "."} ${keepOnPhones}` };
   }
   const limitMs = (MAX_DATA_LOSS_HOURS + RUN_GRACE_HOURS) * 3_600_000;
   if (!complete || now.getTime() - new Date(complete.finishedAt!).getTime() > limitMs) {

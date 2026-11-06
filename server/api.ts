@@ -217,9 +217,10 @@ export function createApi(db: pg.Pool, auth: Auth, options: { blobs?: BlobStore 
       await streamExport(plan, blobs, res);
     } catch (error) {
       // Once the zip has started, a failure can only cut it off; the download then fails rather than lies.
+      // A client that went away is not a server error.
       if (res.headersSent) {
-        console.error("export stream failed", error);
-        res.destroy(error instanceof Error ? error : undefined);
+        if (!res.destroyed) console.error("export stream failed", error);
+        res.destroy();
         return;
       }
       next(error);

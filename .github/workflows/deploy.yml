@@ -72,7 +72,7 @@ jobs:
         if: steps.check.outputs.ready == 'true'
         run: |
           ssh app "sudo install -d -o \$(id -un) -g \$(id -gn) -m 0750 /var/lib/rooftec /var/lib/rooftec/photos /var/lib/rooftec/backups \
-            && { command -v age >/dev/null && command -v rclone >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q age rclone; } \
+            && { command -v age >/dev/null && command -v rclone >/dev/null || { sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q age rclone; }; } \
             && sudo install -m 0644 $APP_DIR/ops/backup/rooftec-backup.service $APP_DIR/ops/backup/rooftec-backup.timer /etc/systemd/system/ \
             && sudo systemctl daemon-reload \
             && sudo systemctl enable --now rooftec-backup.timer"

@@ -84,6 +84,12 @@ case "$run_id" in
   ????????-????-????-????-????????????) ;;
   *) detail="the database did not return a run id"; run_id=""; exit 1 ;;
 esac
+# Recorded first, so a bad setting shows up in the app instead of failing silently. Zero would prune the dump
+# this run is about to write, the only copy when nothing goes offsite.
+case "$KEEP_DUMPS" in
+  '' | *[!0-9]*) detail="KEEP_DUMPS must be a whole number of 1 or more (it is '$KEEP_DUMPS')"; exit 1 ;;
+esac
+if [ "$KEEP_DUMPS" -lt 1 ]; then detail="KEEP_DUMPS must be a whole number of 1 or more (it is '$KEEP_DUMPS')"; exit 1; fi
 
 # ---------- 1. one snapshot: the dump, its facts and its photos ----------
 step="taking the snapshot"
@@ -138,6 +144,8 @@ for f in $files "$base.sha256"; do mv "$work/$f" "$BACKUP_DIR/db/$f"; done
 # ---------- 3. the photo mirror: each original checked, then encrypted on its own ----------
 step="mirroring photos"
 : > "$work/in-backup.txt"
+# A run stopped mid-encryption leaves a .part file; it is never a finished copy and never goes offsite.
+find "$BACKUP_DIR/photos" -type f -name '*.part' -exec rm -f {} +
 if [ "$encrypted" = "yes" ]; then
   while read -r id key sha; do
     case "$key" in
@@ -161,12 +169,15 @@ fi
 
 # ---------- 4. offsite copies, verified ----------
 step="copying offsite"
+# Dumps are named by their time, so an existing one never changes (--immutable). Photo copies may be replaced:
+# age output differs on every run, so a mirror rebuilt after a lost disk no longer matches the remote byte for
+# byte, and a replacement only ever swaps one encrypted copy of a SHA-256-checked original for another.
 if [ "$encrypted" = "yes" ]; then
   for remote in $RCLONE_REMOTES; do
     if rclone copy --immutable --include "$base.*" "$BACKUP_DIR/db" "$remote/db" \
-      && rclone copy --immutable "$BACKUP_DIR/photos" "$remote/photos" \
+      && rclone copy --exclude '*.part' "$BACKUP_DIR/photos" "$remote/photos" \
       && rclone check --one-way --include "$base.*" "$BACKUP_DIR/db" "$remote/db" \
-      && rclone check --one-way "$BACKUP_DIR/photos" "$remote/photos"; then
+      && rclone check --one-way --exclude '*.part' "$BACKUP_DIR/photos" "$remote/photos"; then
       verified="${verified:+$verified }$remote"
     else
       problems="$problems; the offsite copy to $remote failed"

@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-06 with T7. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-06 with T9's records part, which closes milestone P01. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -16,13 +16,14 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T7. Keep this file short; his
 - **main:**
   - PR 1 (planning and session 1), PR 2 (Oracle hosting, deploys on demand) and PR 4 (session 2: T2 + T3) are merged;
   - PR 5 (housekeeping) is merged, and PR 3 (the City letter) with it;
-  - PR 6 (design draft #1) and PR 7 (session 3: T4 + T5) are merged.
+  - PR 6 (design draft #1), PR 7 (session 3: T4 + T5) and PR 8 (T7) are merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
   - tenancy, invite-only sign-in (Better Auth), `authorize()`, the audit trail, row-level security and the JSON API, with migration 001 applied at start ([T4](docs/tasks/T4.md));
   - tenant and authorization negative tests ([T5](docs/tasks/T5.md));
   - one idempotent create-or-open path for leads and Projects, with duplicate warnings, lead sources (LP1), accountability, stage statuses, retirement, calls and appointments ([T7](docs/tasks/T7.md));
+  - the company record export, the isolated restore with reconcile, and the backup scripts ([T9, records part](docs/tasks/T9-records.md));
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack.
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
   - the Sioux quartzite palette, Plus Jakarta Sans and a 7/12-gable logo;
@@ -39,6 +40,8 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T7. Keep this file short; his
 - `npm run stack` has not run in this cloud environment, which has no Docker daemon. CI runs it on every pull request.
 - Local database tests ran on PostgreSQL 16 with PostGIS 3.4; CI runs them on PostgreSQL 18 from `ops/postgis`.
 - The production server now needs `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` in `deploy/.env` (infra/oracle/README.md, step 4). The owner account comes from `node server/cli.js bootstrap` (step 7).
+- **Milestone P01 is complete:** T1–T5, T7 and T9's records part. FX01's nonvisual parts, FX02 for Owner and Crew, FX03–FX05, retry and concurrency proof, and an isolated restore of records all pass.
+- The backup scripts (`ops/backup/`) are syntax checked but have not run against Docker Compose; their first real run is on the Oracle host (T10). Dumps are unencrypted until P02.
 - The PostGIS image (`ops/postgis/`) is built on the multi-arch postgres:18.6 image. Its first arm64 build happens on the Oracle server (T10).
 - T10 waits for the Oracle Cloud account, server, GitHub deploy secrets and DNS, all Carson's.
 
@@ -60,7 +63,7 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T7. Keep this file short; his
 
 ## Next
 
-1. **T9, records part:** record export with its SHA-256 manifest and an isolated restore, which closes P01.
+1. **P02, starting with T6:** property, map and address entry on design draft #1, with MapLibre and OpenFreeMap, the City locator with the Census fallback, and the stale-response guard.
 2. **Then the rest in plan order:**
    - P02: T6, T8, T9 and T10, with T10 when the Oracle host exists;
    - Stage C: T11–T15;

@@ -2,6 +2,13 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: T9 records part; milestone P01 complete
+
+- The company record export (`POST /api/exports`, Owner/Admin): a zip with CSVs, a readable PDF, `manifest.json` (counts, sizes, SHA-256, relationships, versions, what was left out), `SHA256SUMS` and a README. It opens without Rooftec, and every export writes an audit row (migration 003).
+- `node server/cli.js reconcile`: compares a restored database with the live one, covering counts, content hashes, foreign keys, row-level security and per-company tenant access.
+- `ops/backup/`: `backup.sh`, `restore-check.sh` and the runbook. Encryption and offsite copies wait for P02 and Carson's accounts.
+- New dependency: fflate 0.8.3 (MIT) for the zip.
+
 ## 2026-11-06: T7, leads and Projects
 
 - Migration 002: properties (minimal), contacts with per-channel consent, Projects with eight stage statuses, call activity, appointments and encounter outcomes. Every table carries `company_id`, forced row-level security and audit rows.

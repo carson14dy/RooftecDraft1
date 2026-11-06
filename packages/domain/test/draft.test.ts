@@ -14,8 +14,12 @@ import {
   draftQuote,
   formatDollars,
   formatSquares,
+  illustrative,
+  inferred,
+  known,
   percent,
   settingsFromConstants,
+  squares,
   unknown,
   warn,
 } from "../src";
@@ -230,7 +234,9 @@ describe("hip plus dormer (hip-dormer.json, S30)", () => {
   });
 
   it("gives the known base for both bases and leaves the totals unknown (PRC-3)", () => {
-    expect(formatSquares(q.directRate.billableSquares)).toBe(f.expect.directRate.billableSquares);
+    // Every in-scope section has a known area, so the billable squares are complete though the totals are not.
+    expect(formatSquares(q.directRate.billableSquares.knownPart)).toBe(f.expect.directRate.billableSquares);
+    expect(q.directRate.billableSquares.total).toEqual(known(squares(f.expect.directRate.billableSquares)));
     expect(formatDollars(q.directRate.cash.baseKnownPart)).toBe(f.expect.directRate.cashBaseKnownPart);
     expect(formatDollars(q.directRate.insurance.baseKnownPart)).toBe(f.expect.directRate.insuranceBaseKnownPart);
     expect(q.directRate.cash.total.known).toBe(f.expect.directRate.totalKnown);
@@ -353,7 +359,8 @@ describe("FX05 with a synthetic pricebook: the modes never stack (PRC-4)", () =>
     expect(missing.materials.complete).toBe(false);
     expect(missing.directCost.value.known).toBe(false);
     expect(missing.costDerived.total.known).toBe(false);
-    expect(missing.floor.cash).toBe("floor not checked");
+    expect(missing.floor.cash).toEqual(known("floor not checked"));
+    expect(missing.floor.costDerived).toEqual(unknown("the cost-derived total is unknown"));
     expectWarnings(missing, [{ code: "price-missing", constant: null }, { code: "floor-not-checked" }]);
   });
 
@@ -372,7 +379,7 @@ describe("FX05 with a synthetic pricebook: the modes never stack (PRC-4)", () =>
 
   it("checks the floor on each known total once D is known (synthetic floor)", () => {
     const floored = draftQuote(build([main], [zeros], products), { ...settings, marginFloor: percent("20") });
-    expect(floored.floor).toEqual({ cash: "below floor", insurance: "below floor", costDerived: "at or above floor" });
+    expect(floored.floor).toEqual({ cash: known("below floor"), insurance: known("below floor"), costDerived: known("at or above floor") });
   });
 
   it("shows prices as freshness unknown while MAT-7 is unset, still known", () => {
@@ -417,7 +424,14 @@ describe("nothing in scope is unknown, never a known $0 (invariant 6)", () => {
     expect(q.materials.total.known).toBe(false);
     expect(q.directCost.value.known).toBe(false);
     expect(q.costDerived.total.known).toBe(false);
-    expect(q.floor).toEqual({ cash: null, insurance: null, costDerived: null });
+    expect(q.floor).toEqual({
+      cash: unknown("the cash total is unknown"),
+      insurance: unknown("the insurance total is unknown"),
+      costDerived: unknown("the cost-derived total is unknown"),
+    });
+    // Squares summed over nothing are not a complete 0.00.
+    expect(q.labor.squares.total.known).toBe(false);
+    expect(q.directRate.billableSquares.total.known).toBe(false);
     expect(q.complete).toBe(false);
   };
 
@@ -431,6 +445,8 @@ describe("nothing in scope is unknown, never a known $0 (invariant 6)", () => {
       expect(q.directRate.cash.total).toEqual(unknown(NOTHING));
       expect(q.directRate.insurance.total).toEqual(unknown(NOTHING));
       expect(q.labor.total).toEqual(unknown(NOTHING));
+      expect(q.labor.squares).toEqual({ knownPart: 0n, total: unknown(NOTHING) });
+      expect(q.directRate.billableSquares).toEqual({ knownPart: 0n, total: unknown(NOTHING) });
       expectWarnings(q, [{ code: "area-missing", messageContains: "No asphalt shingle section in scope" }]);
     }
   });
@@ -469,6 +485,133 @@ describe("nothing in scope is unknown, never a known $0 (invariant 6)", () => {
     const q = draftQuote(build([main], [house]), real);
     expect(q.directRate.cash.total).toEqual({ known: true, value: dollars("9250.00") });
     expect(q.labor.total).toEqual({ known: true, value: dollars("2500.00") });
+    expect(q.labor.squares).toEqual({ knownPart: squares("25.00"), total: known(squares("25.00")) });
+    expect(q.directRate.billableSquares).toEqual({ knownPart: squares("25.00"), total: known(squares("25.00")) });
+  });
+
+  it("gives partial squares a known part and an unknown total, never a complete figure (FX06 shape)", () => {
+    const q = draftQuote(build([main, { ...main, id: "G", name: "Garage", roofSqFt: undefined }], [house]), real);
+    expect(q.labor.squares.knownPart).toBe(squares("25.00"));
+    expect(q.labor.squares.total).toEqual(unknown("not in labor: Garage (area not measured)"));
+    expect(q.directRate.billableSquares.knownPart).toBe(squares("25.00"));
+    expect(q.directRate.billableSquares.total).toEqual(unknown("not priced: Garage (area not measured)"));
+  });
+});
+
+describe("a typed report total that includes waste (A2, P10)", () => {
+  const house: FixtureStructure = { id: "house", name: "House", kind: "house" };
+  const typed = (over: Partial<FixtureSection> = {}): FixtureSection => ({
+    ...main,
+    roofSqFt: "2750",
+    roofLabel: "entered",
+    roofIncludesWaste: true,
+    ...over,
+  });
+  const synthetic: EngineSettings = { ...real, version: "synthetic-fx03", waste: percent("10") };
+
+  it("leaves the net area, labor, billable squares and the customer price unknown, naming A2 and P10", () => {
+    const q = draftQuote(build([typed()], [house]), real);
+    const s = q.sections[0]!;
+    expect(s.area.method).toBe("typed_report_total");
+    expect(s.area.squares.known).toBe(false);
+    expect(!s.area.squares.known && s.area.squares.reason).toContain("(A2, P10)");
+    expect(s.labor?.known).toBe(false);
+    expect(s.customer?.cash.base.known).toBe(false);
+    expect(s.customer?.insurance.total.known).toBe(false);
+    expect(q.labor.knownTotal).toBe(0n);
+    expect(q.labor.complete).toBe(false);
+    expect(!q.labor.total.known && q.labor.total.reason).toContain("(A2, P10)");
+    expect(q.labor.squares.total.known).toBe(false);
+    expect(q.directRate.billableSquares).toEqual({ knownPart: 0n, total: unknown(`not priced: A (${!s.area.squares.known && s.area.squares.reason})`) });
+    for (const basis of [q.directRate.cash, q.directRate.insurance]) {
+      expect(basis.baseKnownPart).toBe(0n);
+      expect(basis.complete).toBe(false);
+      expect(!basis.total.known && basis.total.reason).toContain("(A2, P10)");
+    }
+    // With real constants (QTY-3 unset) the section itself still says why.
+    expectWarnings(q, [{ code: "area-missing", sectionId: "A", messageContains: "includes waste" }]);
+    noMoneyInWarnings(q);
+  });
+
+  it("prices the net sections beside it and leaves only the typed one out", () => {
+    const q = draftQuote(build([main, typed({ id: "B", name: "B", roofSqFt: "1100" })], [house]), real);
+    expect(formatDollars(q.labor.knownTotal)).toBe("2500.00");
+    expect(q.labor.complete).toBe(false);
+    expect(formatSquares(q.directRate.billableSquares.knownPart)).toBe("25.00");
+    expect(formatDollars(q.directRate.cash.baseKnownPart)).toBe("9250.00");
+    expect(formatDollars(q.directRate.insurance.baseKnownPart)).toBe("10500.00");
+    expect(q.directRate.cash.total.known).toBe(false);
+  });
+
+  it("still feeds the materials the waste-inclusive total, and warns when waste is applied again", () => {
+    const eaves: DraftQuoteInput["structures"][number] = {
+      ...structureInput({ ...zeros, edges: { ...zeros.edges, eave: "1200" } }),
+      includesWaste: ["eave"],
+    };
+    const q = draftQuote({ ...build([typed()], [], products), structures: [eaves] }, synthetic);
+    const shingles = q.takeoff.lines.find((l) => l.key === "shingles")!;
+    expect(shingles.input.total).toEqual(known("2750"));
+    // 2,750 × 1.10 ÷ 32.8 = 92.23, so 93: the waste lands on top of the waste already in the total.
+    expect(shingles.quantity.known && [shingles.quantity.value.exactUnits, shingles.quantity.value.units]).toEqual(["92.23", 93n]);
+    const twice = q.warnings.filter((w) => w.code === "waste-twice").map((w) => w.line);
+    expect(twice).toEqual(["shingles", "starter", "underlayment", "ice_water", "drip_edge", "fasteners"]);
+    // Labor and billable squares stay net, so they stay unknown.
+    expect(q.labor.total.known).toBe(false);
+    expect(q.directRate.billableSquares.total.known).toBe(false);
+    expect(q.directCost.value.known).toBe(false);
+  });
+
+  it("does not compare a waste-inclusive total with the footprint, and does not blame QTY-6 for it", () => {
+    // With QTY-6 unset (real) and with a synthetic tolerance, the cause named is the waste.
+    for (const settings of [real, { ...real, version: "synthetic-two-mode", twoModeTolerance: { percentOfSloped: percent("1") } }]) {
+      const q = draftQuote(build([typed({ pitch: "5.00", plan: { sqFt: "1136.00", edge: "drip_line" } })], [house]), settings);
+      const s = q.sections[0]!;
+      expect(s.twoMode?.agrees.known, settings.version).toBe(false);
+      expect(!s.twoMode!.agrees.known && s.twoMode!.agrees.reason).toContain("includes waste");
+      expect(s.area.squares.known).toBe(false);
+      const twoMode = q.warnings.filter((w) => w.code.startsWith("two-mode"));
+      expect(twoMode).toHaveLength(1);
+      expect(twoMode[0]).toMatchObject({ code: "two-mode-not-run", sectionId: "A", constant: null });
+      expect(twoMode[0]!.message).toContain("includes waste");
+    }
+  });
+});
+
+describe("two-mode warnings in the draft quote (S29)", () => {
+  const house: FixtureStructure = { id: "house", name: "House", kind: "house" };
+  const a: FixtureSection = { ...main, pitch: "5.00", roofSqFt: "1240", plan: { sqFt: "1136.00", edge: "drip_line" } };
+  const withTolerance = (pct: string): EngineSettings => ({ ...real, version: "synthetic-two-mode", twoModeTolerance: { percentOfSloped: percent(pct) } });
+
+  it("warns when the modes disagree beyond a synthetic 0.5%, naming QTY-6 and the difference", () => {
+    const q = draftQuote(build([a], [house]), withTolerance("0.5"));
+    expect(q.sections[0]!.twoMode?.agrees).toEqual(known(false));
+    expectWarnings(q, [{ code: "two-mode-disagrees", sectionId: "A", constant: "QTY-6", messageContains: "9.33 sq ft" }]);
+    // The disagreement is shown, never resolved: the sloped area still prices (D3).
+    expect(q.sections[0]!.area.squares).toEqual(known(squares("12.40")));
+  });
+
+  it("raises no two-mode warning when they agree within a synthetic 1%", () => {
+    const q = draftQuote(build([a], [house]), withTolerance("1"));
+    expect(q.sections[0]!.twoMode?.agrees).toEqual(known(true));
+    expect(q.warnings.filter((w) => w.code.startsWith("two-mode"))).toEqual([]);
+  });
+});
+
+describe("the runtime label guard behind the input types (R8, invariant 3)", () => {
+  it("refuses a draft, inferred or illustrative value cast past the types, as customerLine() does", () => {
+    const base = build([{ ...main, plan: { sqFt: "2236.00" } }], [zeros]);
+    const sec = base.sections[0]!;
+    const st = base.structures[0]!;
+    const cases: [string, DraftQuoteInput][] = [
+      ["roof", { ...base, sections: [{ ...sec, roof: draft(2500n, "synthetic lidar draft", AT) as never }] }],
+      ["plan", { ...base, sections: [{ ...sec, plan: inferred({ kind: "plan", sqFt: "2236.00" }, "synthetic public footprint", AT) as never }] }],
+      ["pitch", { ...base, sections: [{ ...sec, pitch: draft({ kind: "exact", rise: "6.00" }, "synthetic lidar draft", AT) as never }] }],
+      ["edge", { ...base, structures: [{ ...st, edges: { ...st.edges, eave: inferred(1200n, "synthetic", AT) as never } }] }],
+      ["count", { ...base, structures: [{ ...st, counts: { ...st.counts, roof_vent: illustrative(2n, "synthetic scene", AT) as never } }] }],
+    ];
+    for (const [name, input] of cases) expect(() => draftQuote(input, real), name).toThrow("(R8)");
+    // The same input with measured and entered values prices.
+    expect(draftQuote(base, real).labor.total).toEqual(known(dollars("2500.00")));
   });
 });
 

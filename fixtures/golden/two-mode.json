@@ -40,6 +40,23 @@
         { "name": "synthetic 13 sq ft agrees (inclusive)", "tolerance": { "sqFt": "13" }, "expectAgrees": true },
         { "name": "synthetic 12.99 sq ft disagrees", "tolerance": { "sqFt": "12.99" }, "expectAgrees": false }
       ]
+    },
+    {
+      "name": "Boundary from the other side: 1250 sq ft sloped against 1188.00 at 5.00/12 (exactly 1287), so the footprint gives 37 sq ft (2.96%) more",
+      "slopedSqFt": "1250",
+      "planSqFt": "1188.00",
+      "pitch": "5.00",
+      "expectSlopeFactor": "1.0833",
+      "expectFromFootprint": "1287.00",
+      "expectPricedAloneSquares": "12.87",
+      "expectDifference": "-37.00",
+      "expectDifferencePercent": "2.96",
+      "tolerances": [
+        { "name": "synthetic 2.96% agrees (inclusive at the high bound)", "tolerance": { "percentOfSloped": "2.96" }, "expectAgrees": true },
+        { "name": "synthetic 2.95% disagrees", "tolerance": { "percentOfSloped": "2.95" }, "expectAgrees": false },
+        { "name": "synthetic 37 sq ft agrees (inclusive at the high bound)", "tolerance": { "sqFt": "37" }, "expectAgrees": true },
+        { "name": "synthetic 36.99 sq ft disagrees", "tolerance": { "sqFt": "36.99" }, "expectAgrees": false }
+      ]
     }
   ]
 }

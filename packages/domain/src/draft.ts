@@ -55,7 +55,10 @@ export interface DraftSectionInput {
   readonly plan: CustomerValue<PlanArea> | null;
   readonly draft: Draft<Squares> | Inferred<Squares> | null;
   readonly measurementIds: readonly string[];
-  /** True when the typed roof total already includes waste (P10). */
+  /**
+   * True when the typed roof total already includes waste (P10). Its net area is then unknown, so it
+   * prices no labor and no billable square (A2); the materials take it as it is and warn on double waste.
+   */
   readonly roofIncludesWaste?: boolean;
 }
 
@@ -108,6 +111,12 @@ export interface DraftSection {
   readonly measurementIds: readonly string[];
 }
 
+/** A sum of squares: the part that is known, and the total, known only when nothing is left out. */
+export interface SquaresTotal {
+  readonly knownPart: Squares;
+  readonly total: Maybe<Squares>;
+}
+
 export interface DirectRateResult {
   /** Sum over the sections that could be priced. */
   readonly baseKnownPart: Cents;
@@ -128,9 +137,9 @@ export interface DraftQuote {
    * `knownTotal` sums the known lines; `total` is that sum only when `complete`, else unknown with the
    * sections it lacks. An empty job is never complete (nothing in scope is not $0).
    */
-  readonly labor: { readonly knownTotal: Cents; readonly total: Maybe<Cents>; readonly complete: boolean; readonly squares: Squares };
+  readonly labor: { readonly knownTotal: Cents; readonly total: Maybe<Cents>; readonly complete: boolean; readonly squares: SquaresTotal };
   /** Direct-rate, the first alternative (PRC-4). */
-  readonly directRate: { readonly billableSquares: Squares; readonly cash: DirectRateResult; readonly insurance: DirectRateResult };
+  readonly directRate: { readonly billableSquares: SquaresTotal; readonly cash: DirectRateResult; readonly insurance: DirectRateResult };
   readonly takeoff: { readonly lines: readonly PricedTakeoffLine[]; readonly complete: boolean };
   /** As for labor: `total` is known only when every takeoff line has a known extended cost. */
   readonly materials: { readonly knownTotal: Cents; readonly total: Maybe<Cents>; readonly complete: boolean };
@@ -138,8 +147,8 @@ export interface DraftQuote {
   readonly directCost: { readonly value: Maybe<Cents>; readonly scope: "labor and materials only" };
   /** Cost-derived, the second alternative: never added to direct-rate (PRC-4). */
   readonly costDerived: { readonly total: Maybe<Cents>; readonly overhead: Percent | null; readonly margin: Percent | null };
-  /** The margin-floor check for each known total; null where that total is unknown. */
-  readonly floor: { readonly cash: FloorCheck | null; readonly insurance: FloorCheck | null; readonly costDerived: FloorCheck | null };
+  /** The margin-floor check for each total; unknown, with the reason, where that total is unknown. */
+  readonly floor: { readonly cash: Maybe<FloorCheck>; readonly insurance: Maybe<FloorCheck>; readonly costDerived: Maybe<FloorCheck> };
   readonly workNotIncluded: readonly { readonly sectionId: string; readonly name: string; readonly reason: string }[];
   readonly complete: boolean;
   readonly warnings: readonly Warning[];
@@ -155,6 +164,39 @@ function pitchWarning(sec: DraftSectionInput, pitch: Pitch, threshold: string, a
 
 /** Why the totals are unknown when every section is excluded or none exists: an empty sum is not $0. */
 export const NO_ROOF_SECTION_IN_SCOPE = "no roof section in scope";
+
+/** Why a section's net area is unknown when its typed report total already includes waste. */
+export const NET_AREA_UNKNOWN_WITH_WASTE =
+  "the typed report total includes waste, so the net area is unknown; labor and billable squares stay net (A2, P10)";
+
+/**
+ * The runtime check behind the input types, as customerLine() has: a draft, inferred or illustrative
+ * value cast past them is a programming error, never a price (R8, invariant 3). Missing data never throws.
+ */
+function assertPriceableLabels(input: DraftQuoteInput): void {
+  const check = (what: string, value: { readonly label: unknown } | null | undefined): void => {
+    if (value === null || value === undefined || value.label === "measured" || value.label === "entered") return;
+    throw new TypeError(`A ${String(value.label)} ${what} cannot set a quantity or price (R8)`);
+  };
+  for (const sec of input.sections) {
+    check(`pitch on ${sec.name}`, sec.pitch);
+    check(`roof area on ${sec.name}`, sec.roof);
+    check(`footprint on ${sec.name}`, sec.plan);
+  }
+  for (const st of input.structures) {
+    for (const k of EDGE_KINDS) check(`${k} on ${st.name}`, st.edges[k]);
+    for (const k of COUNT_KINDS) check(`${k} on ${st.name}`, st.counts[k]);
+  }
+}
+
+/** The two-mode result when the sloped side is a waste-inclusive total: not comparable with a net footprint. */
+const NOT_COMPARED_WITH_WASTE = unknown("the typed report total includes waste, so it is not compared with the footprint (P10)");
+const WASTE_NOT_COMPARED: TwoModeResult = {
+  fromFootprint: NOT_COMPARED_WITH_WASTE,
+  difference: NOT_COMPARED_WITH_WASTE,
+  differencePercent: NOT_COMPARED_WITH_WASTE,
+  agrees: NOT_COMPARED_WITH_WASTE,
+};
 
 function directRate(
   sections: readonly { readonly id: string; readonly squares: Squares; readonly pitch: Pitch }[],
@@ -174,6 +216,7 @@ function directRate(
 
 /** Composes the draft quote. Every known number traces to measurement rows, constants and the recipe version. */
 export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuote {
+  assertPriceableLabels(input);
   const warnings: Warning[] = [];
   const schedule = s.laborRates.schedule;
 
@@ -182,7 +225,10 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
     readonly input: DraftSectionInput;
     readonly pitch: Pitch;
     readonly scope: SectionScope;
+    /** The net area: what labor, billable squares and the customer price use (A2). */
     readonly area: Maybe<Squares>;
+    /** True when the roof value is a typed total that already includes waste (P10). */
+    readonly roofWithWaste: boolean;
     readonly method: AreaMethod | null;
     readonly exactSqFt: string | null;
     readonly twoMode: TwoModeResult | null;
@@ -202,9 +248,11 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
     let area: Maybe<Squares>;
     let method: AreaMethod | null = null;
     let exactSqFt: string | null = null;
+    const roofWithWaste = sec.roof !== null && sec.roofIncludesWaste === true;
     if (sec.roof !== null) {
-      // The sloped area prices; a footprint beside it is the two-mode check (D3).
-      area = known(sec.roof.value);
+      // The sloped area prices; a footprint beside it is the two-mode check (D3). A total that already
+      // includes waste has no net area, so it prices nothing: labor and billable squares stay net (A2).
+      area = roofWithWaste ? unknown(NET_AREA_UNKNOWN_WITH_WASTE) : known(sec.roof.value);
       method = sec.roof.label === "entered" ? "typed_report_total" : "sloped_area_on_roof";
     } else if (sec.plan !== null) {
       const fromPlan = areaFromFootprint(sec.plan.value, pitch);
@@ -214,7 +262,12 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
     } else {
       area = unknown("area not measured");
     }
-    const twoMode = sec.roof !== null && sec.plan !== null ? twoModeCheck(sec.roof.value, sec.plan.value, pitch, s.twoModeTolerance) : null;
+    const twoMode =
+      sec.roof === null || sec.plan === null
+        ? null
+        : roofWithWaste
+          ? WASTE_NOT_COMPARED
+          : twoModeCheck(sec.roof.value, sec.plan.value, pitch, s.twoModeTolerance);
 
     let laborBlock: string | null = null;
     // A section's name is typed text: it goes in front of the message as the subject (warnings.ts).
@@ -245,7 +298,7 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
       }
       if (twoMode !== null) {
         if (!twoMode.agrees.known) {
-          const constant = s.twoModeTolerance === null && pitch.kind === "exact" ? "QTY-6" : null;
+          const constant = !roofWithWaste && s.twoModeTolerance === null && pitch.kind === "exact" ? "QTY-6" : null;
           warnings.push(warn("two-mode-not-run", `two-mode check not run; ${twoMode.agrees.reason}`, { ...place, constant }));
         } else if (!twoMode.agrees.value) {
           const diff = twoMode.difference.known ? twoMode.difference.value : "unknown";
@@ -255,7 +308,7 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
         }
       }
     }
-    working.push({ input: sec, pitch, scope, area, method, exactSqFt, twoMode, laborBlock });
+    working.push({ input: sec, pitch, scope, area, roofWithWaste, method, exactSqFt, twoMode, laborBlock });
   }
 
   const inScope = working.filter((w) => w.scope.kind !== "excluded");
@@ -282,9 +335,10 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
     const band = pitchBand(w.pitch, schedule);
     if (band.band === "unknown") warnings.push(pitchWarning(w.input, w.pitch, schedule.threshold, "labor", band.reason));
   }
+  /** Why an in-scope section has no line from labor(). */
+  const noLaborLine = (w: Working): string => w.laborBlock ?? (w.area.known ? "labor unknown" : w.area.reason);
   /** An in-scope section's labor: its line from labor(), or unknown with the reason it has none. */
-  const laborOf = (w: Working): Maybe<Cents> =>
-    laborById.get(w.input.id)?.amount ?? unknown(w.laborBlock ?? (w.area.known ? "labor unknown" : w.area.reason));
+  const laborOf = (w: Working): Maybe<Cents> => laborById.get(w.input.id)?.amount ?? unknown(noLaborLine(w));
   const laborUnknown = inScope.flatMap((w) => {
     const amount = laborOf(w);
     return amount.known ? [] : [`${w.input.name} (${amount.reason})`];
@@ -294,8 +348,15 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
   // plus "no section was left out of labor()", and never true for an empty job.
   const laborComplete = laborReasons.length === 0;
   const laborTotal: Maybe<Cents> = laborComplete ? known(laborResult.knownTotal) : unknown(laborReasons.join("; "));
-  let laborSquares = 0n;
-  for (const line of laborResult.lines) laborSquares += line.laborSquares;
+  // Labor squares are net (A2): a section left out of labor() leaves their total unknown, never a short sum.
+  let laborSquaresKnown = 0n;
+  for (const line of laborResult.lines) laborSquaresKnown += line.laborSquares;
+  const notInLabor = inScope.flatMap((w) => (laborById.has(w.input.id) ? [] : [`${w.input.name} (${noLaborLine(w)})`]));
+  const laborSquaresReasons = [...(nothingInScope === null ? [] : [nothingInScope]), ...(notInLabor.length === 0 ? [] : [`not in labor: ${notInLabor.join(", ")}`])];
+  const laborSquares: SquaresTotal = {
+    knownPart: laborSquaresKnown,
+    total: laborSquaresReasons.length === 0 ? known(laborSquaresKnown) : unknown(laborSquaresReasons.join("; ")),
+  };
 
   // ---- Direct-rate for both bases through the unchanged price()
   const priced = inScope.flatMap((w) =>
@@ -324,17 +385,23 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
   };
   const cash = basis(s.basePerSquare.cash);
   const insurance = basis(s.basePerSquare.insurance);
-  let billable = 0n;
-  for (const p of priced) billable += billableSquares(p.squares, s.billableBasis);
+  let billableKnown = 0n;
+  for (const p of priced) billableKnown += billableSquares(p.squares, s.billableBasis);
+  const billableReasons = [...(nothingInScope === null ? [] : [nothingInScope]), ...(notPricedReason === null ? [] : [notPricedReason])];
+  const billable: SquaresTotal = {
+    knownPart: billableKnown,
+    total: billableReasons.length === 0 ? known(billableKnown) : unknown(billableReasons.join("; ")),
+  };
 
-  // ---- Takeoff and materials
+  // ---- Takeoff and materials. A waste-inclusive typed total feeds the materials as it is, flagged, so
+  // applying waste to it again warns (P10); it never reaches labor or billable squares above.
   const takeoffSections: TakeoffSection[] = working.map((w) => ({
     id: w.input.id,
     name: w.input.name,
     structureId: w.input.structureId,
     scope: w.scope,
-    area: w.area,
-    areaIncludesWaste: w.input.roof !== null && w.input.roofIncludesWaste === true,
+    area: w.roofWithWaste && w.input.roof !== null ? known(w.input.roof.value) : w.area,
+    areaIncludesWaste: w.roofWithWaste,
     measurementIds: w.input.measurementIds,
   }));
   const reading = <T>(st: DraftStructureInput, kind: EdgeKind | CountKind, value: CustomerValue<T> | null): Reading<T> | null =>
@@ -401,8 +468,9 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
   const costDerived = price({ mode: "cost-derived", directCost, overhead: s.overhead, margin: s.margin });
   if (s.overhead === null) warnings.push(warn("overhead-unset", "Overhead unset: the cost-derived price stays unknown (PRC-5)", { constant: "PRC-5" }));
   if (s.margin === null) warnings.push(warn("margin-unset", "Margin unset: the cost-derived price stays unknown (PRC-6)", { constant: "PRC-6" }));
-  const floorOf = (total: Maybe<Cents>): FloorCheck | null => (total.known ? checkMarginFloor(total.value, directCost, s.marginFloor) : null);
-  const floor = { cash: floorOf(cash.total), insurance: floorOf(insurance.total), costDerived: floorOf(costDerived.total) };
+  const floorOf = (total: Maybe<Cents>, name: string): Maybe<FloorCheck> =>
+    total.known ? known(checkMarginFloor(total.value, directCost, s.marginFloor)) : unknown(`the ${name} total is unknown`);
+  const floor = { cash: floorOf(cash.total, "cash"), insurance: floorOf(insurance.total, "insurance"), costDerived: floorOf(costDerived.total, "cost-derived") };
   if (s.marginFloor === null) warnings.push(warn("floor-not-checked", "Margin floor unset: floor not checked (PRC-7)", { constant: "PRC-7" }));
   else if (!directCost.known) warnings.push(warn("floor-not-checked", "Direct cost unknown: floor not checked"));
 

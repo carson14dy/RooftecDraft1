@@ -267,6 +267,42 @@ describe("takeoff", () => {
     }
   });
 
+  it("warns when an input already includes waste and waste is applied again (Double waste, P10)", () => {
+    const wasteful = (st: TakeoffStructure): TakeoffStructure => ({
+      ...st,
+      edges: { ...st.edges, eave: st.edges.eave === null ? null : { ...st.edges.eave, includesWaste: true } },
+    });
+    const t = takeoff(
+      { sections: [section({ id: "A", areaIncludesWaste: true })], structures: [wasteful(house(ALL_EDGES, { roof_vent: 4n, pipe_boot: 2n }))] },
+      PRODUCTS,
+      DURATION_RECIPE,
+      synthetic,
+    );
+    const twice = t.warnings.filter((w) => w.code === "waste-twice");
+    // The area lines take the section's flag; the eave lines take the structure's; hip and ridge and the counts do not.
+    expect(twice.map((w) => w.line)).toEqual(["shingles", "starter", "underlayment", "ice_water", "drip_edge", "fasteners"]);
+    for (const w of twice) expect(w.constant).toBe("QTY-2");
+    const shingles = line(t, "shingles").quantity;
+    expect(shingles.known && shingles.value.warnings).toEqual(["Waste applied twice for Shingles (P10)"]);
+    // The same job with net inputs raises no double-waste warning.
+    const net = takeoff({ sections: [section({ id: "A" })], structures: [house(ALL_EDGES, { roof_vent: 4n, pipe_boot: 2n })] }, PRODUCTS, DURATION_RECIPE, synthetic);
+    expect(net.warnings.filter((w) => w.code === "waste-twice")).toEqual([]);
+  });
+
+  it("makes a line unknown when its product is mis-mapped, even with coverage entered", () => {
+    const t = takeoff(
+      { sections: [section({ id: "A" })], structures: [house(ALL_EDGES, { roof_vent: 4n, pipe_boot: 2n })] },
+      { ...PRODUCTS, drip_edge: product("drip_edge", "bundle", "10") },
+      DURATION_RECIPE,
+      synthetic,
+    );
+    const q = line(t, "drip_edge").quantity;
+    expect(q.known).toBe(false);
+    expect(!q.known && q.reason).toBe("mis-mapped product: Drip edge is sold by the piece, not the bundle");
+    expect(line(t, "starter").quantity.known).toBe(true);
+    expect(t.complete).toBe(false);
+  });
+
   it("carries provenance on every line", () => {
     const t = takeoff({ sections: [section({ id: "A" })], structures: [house(ALL_EDGES, { roof_vent: 4n, pipe_boot: 2n })] }, PRODUCTS, DURATION_RECIPE, synthetic);
     expect(line(t, "starter").provenance).toEqual({

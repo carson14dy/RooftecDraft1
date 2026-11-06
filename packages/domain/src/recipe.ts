@@ -155,7 +155,10 @@ export interface TakeoffLine {
 
 export interface Takeoff {
   readonly lines: readonly TakeoffLine[];
-  /** True only when every line's quantity is known. */
+  /**
+   * True only when every line's quantity is known and no section in the job is left out of the takeoff: a
+   * section with an unsupported or unrecorded system still needs materials nobody has taken off (Dec. 2).
+   */
   readonly complete: boolean;
   readonly warnings: readonly Warning[];
 }
@@ -357,7 +360,10 @@ export function takeoff(
       },
     });
   }
-  return { lines, complete: lines.every((l) => l.quantity.known), warnings: collectWarnings(warnings) };
+  // A section in the job with no automatic takeoff leaves the job's takeoff incomplete, though every line
+  // here is known for the asphalt sections (invariant 6: an unknown section leaves the total incomplete).
+  const leftOut = input.sections.some((sec) => sec.scope.kind === "unsupported");
+  return { lines, complete: !leftOut && lines.every((l) => l.quantity.known), warnings: collectWarnings(warnings) };
 }
 
 // ---- Takeoff check (A3)

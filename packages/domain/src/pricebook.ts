@@ -4,7 +4,9 @@ import { type Maybe, known, unknown } from "./unknown";
 // Manual prices (A4, CG7). Prices are append-only events ordered by `seq`, so no two events tie on a
 // clock. Freshness is computed at read time from the injected `nowMs`: nothing is stored as "current",
 // and nothing relabels a stale price as current. The last refresh attempt is kept apart from the last
-// good price, so a failed attempt never moves a price's time (FX08).
+// good price, so a failed attempt never moves a price's time (FX08). An observation may be entered after
+// the fact (its observed time is in the past), so the last good price is the latest *observed* one, and
+// only a price observed after a flag was entered clears that flag (review F3).
 
 export interface ObservedPrice {
   readonly seq: bigint;
@@ -32,9 +34,10 @@ export interface RefreshAttempt {
 export type PriceEvent = ObservedPrice | PriceFlagEvent | RefreshAttempt;
 
 export interface PriceSnapshot {
+  /** The latest observed price by observed time (seq breaks a tie), whatever order it was entered in. */
   readonly lastGood: ObservedPrice | null;
   readonly lastAttempt: RefreshAttempt | null;
-  /** A hand flag later than the last good price. Only a newer observed price clears it. */
+  /** The latest hand flag, unless the last good price was observed after it was entered. */
   readonly flag: { readonly kind: "stale" | "unavailable"; readonly seq: bigint; readonly reason: string } | null;
 }
 
@@ -60,12 +63,19 @@ export function assertStoreRef(ref: string | null): void {
   if (ref !== null && ref.trim() === EAST_STORE) throw new RangeError("Store 3192 is Menards East and is never used (MAT-4)");
 }
 
-/** Folds the events in `seq` order into the last good price, the last attempt and any hand flag. */
+/** True when (atMs, seq) of `a` is later than that of `b`: the clock first, then entry order. */
+const laterThan = (aMs: bigint, aSeq: bigint, bMs: bigint, bSeq: bigint): boolean => aMs > bMs || (aMs === bMs && aSeq > bSeq);
+
+/**
+ * Folds the events into the last good price, the last attempt and any hand flag. The last good price is the
+ * latest by observed time, so an older observation entered later never replaces a newer one. The latest flag
+ * (by seq) holds unless the last good price was observed after the flag was entered (CG7).
+ */
 export function foldPriceEvents(events: readonly PriceEvent[]): PriceSnapshot {
   const ordered = [...events].sort((a, b) => (a.seq < b.seq ? -1 : a.seq > b.seq ? 1 : 0));
   let lastGood: ObservedPrice | null = null;
   let lastAttempt: RefreshAttempt | null = null;
-  let flag: PriceSnapshot["flag"] = null;
+  let latestFlag: PriceFlagEvent | null = null;
   let previous: bigint | null = null;
   for (const e of ordered) {
     if (previous !== null && e.seq === previous) throw new RangeError(`Two price events share seq ${e.seq}`);
@@ -74,18 +84,22 @@ export function foldPriceEvents(events: readonly PriceEvent[]): PriceSnapshot {
       case "observed":
         if (e.cents <= 0n) throw new RangeError("A price must be more than zero");
         assertStoreRef(e.storeRef);
-        lastGood = e;
-        flag = null; // a newer observed price clears any earlier flag
+        if (lastGood === null || laterThan(e.observedAtMs, e.seq, lastGood.observedAtMs, lastGood.seq)) lastGood = e;
         break;
       case "marked_stale":
       case "marked_unavailable":
-        flag = { kind: e.kind === "marked_stale" ? "stale" : "unavailable", seq: e.seq, reason: e.reason };
+        latestFlag = e;
         break;
       case "refresh_attempt":
         lastAttempt = e; // never touches lastGood or the flag (CG7)
         break;
     }
   }
+  const cleared = latestFlag !== null && lastGood !== null && laterThan(lastGood.observedAtMs, lastGood.seq, latestFlag.enteredAtMs, latestFlag.seq);
+  const flag: PriceSnapshot["flag"] =
+    latestFlag === null || cleared
+      ? null
+      : { kind: latestFlag.kind === "marked_stale" ? "stale" : "unavailable", seq: latestFlag.seq, reason: latestFlag.reason };
   return { lastGood, lastAttempt, flag };
 }
 

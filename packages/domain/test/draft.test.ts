@@ -320,6 +320,53 @@ describe("labor conditions and scope", () => {
   });
 });
 
+describe("uncertain measurements raise a nonblocking warning (Dec. 6, review F10)", () => {
+  const house: FixtureStructure = { id: "house", name: "House", kind: "house", edges: { eave: "1200" }, counts: { pipe_boot: "2" } };
+  const a: FixtureSection = { ...main, roofSqFt: "1240" };
+  const uncertain = (q: DraftQuote) => q.warnings.filter((w) => w.code === "measurement-uncertain");
+
+  it("warns for an area, edge or count recorded with an uncertainty above 0, and changes no number", () => {
+    const plain = build([a], [house]);
+    const withU: DraftQuoteInput = {
+      ...plain,
+      sections: [{ ...plain.sections[0]!, uncertainty: { roof_area: "300.00" } }],
+      structures: [{ ...plain.structures[0]!, uncertainty: { eave: "6.00", pipe_boot: "1.00", ridge: "0.00" } }],
+    };
+    const q = draftQuote(withU, real);
+    const base = draftQuote(plain, real);
+    expect(uncertain(base)).toEqual([]);
+    expect(uncertain(q).map((w) => [w.sectionId ?? w.structureId, w.message])).toEqual([
+      ["A", "A: roof area recorded with an uncertainty of ±300.00 sq ft; used as recorded"],
+      ["house", "House: eave recorded with an uncertainty of ±6.00 in; used as recorded"],
+      ["house", "House: pipe boots recorded with an uncertainty of ±1.00; used as recorded"],
+    ]);
+    // Nonblocking: the same totals, and no money in the warning.
+    expect(q.labor.squares).toEqual(base.labor.squares);
+    expect(q.directRate.cash.baseKnownPart).toBe(base.directRate.cash.baseKnownPart);
+    noMoneyInWarnings(q);
+  });
+
+  it("warns for a pitch recorded as a range, even one wholly on one side of a threshold", () => {
+    const q = draftQuote(build([{ ...a, pitch: { low: "4.00", high: "5.00", highInclusive: true } }], [house]), real);
+    expect(uncertain(q)).toEqual([expect.objectContaining({ sectionId: "A", message: "A: pitch recorded as a range, 4.00 to 5.00/12" })]);
+    expect(q.labor.complete).toBe(true);
+    expect(uncertain(draftQuote(build([{ ...a, pitch: "4.50" }], [house]), real))).toEqual([]);
+  });
+
+  it("says nothing for an excluded section or a structure that carries no section in scope", () => {
+    const plain = build([a, { ...a, id: "X", name: "X", structureId: "shed", excluded: "Customer keeps the shed" }], [house, { id: "shed", name: "Shed", kind: "other" }]);
+    const q = draftQuote(
+      {
+        ...plain,
+        sections: [plain.sections[0]!, { ...plain.sections[1]!, uncertainty: { roof_area: "50.00" } }],
+        structures: [plain.structures[0]!, { ...plain.structures[1]!, uncertainty: { eave: "12.00" } }],
+      },
+      real,
+    );
+    expect(uncertain(q)).toEqual([]);
+  });
+});
+
 describe("FX05 with a synthetic pricebook: the modes never stack (PRC-4)", () => {
   interface Fx05 {
     directRate: { basis: "cash" | "insurance"; expectTotal: string }[];
@@ -375,6 +422,28 @@ describe("FX05 with a synthetic pricebook: the modes never stack (PRC-4)", () =>
       expect(q2.costDerived.total.known).toBe(false);
       expect(q2.complete).toBe(false);
     }
+  });
+
+  it("leaves the takeoff and materials incomplete while an in-scope section has no automatic takeoff (review F5, Dec. 2)", () => {
+    for (const [system, why] of [
+      ["metal", "unsupported roof system (Dec. 2)"],
+      [null, "roof system not recorded"],
+    ] as const) {
+      const q2 = draftQuote(build([main, { ...main, id: "M", name: "M", system, roofSqFt: "800" }], [zeros], products), settings);
+      // Every recipe line is known and priced for A, but M's materials are not in it.
+      for (const l of q2.takeoff.lines) expect(l.extended.known, `${String(system)} ${l.key}`).toBe(true);
+      expect(q2.takeoff.complete, String(system)).toBe(false);
+      expect(q2.materials.complete).toBe(false);
+      expect(formatDollars(q2.materials.knownTotal)).toBe("7500.00");
+      expect(q2.materials.total).toEqual(unknown(`materials unknown for M (${why})`));
+      expect(q2.directCost.value).toEqual(unknown("labor incomplete; materials incomplete"));
+      expect(q2.complete).toBe(false);
+    }
+    // An excluded section is out of the job, so it leaves the materials complete.
+    const kept = draftQuote(build([main, { ...main, id: "X", name: "X", system: "metal", roofSqFt: "800", excluded: "Customer keeps the metal porch" }], [zeros], products), settings);
+    expect(kept.takeoff.complete).toBe(true);
+    expect(kept.materials.complete).toBe(true);
+    expect(money(kept.materials.total)).toBe("7500.00");
   });
 
   it("checks the floor on each known total once D is known (synthetic floor)", () => {

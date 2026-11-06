@@ -190,6 +190,7 @@ const domainRow = (m: MeasurementDbRow): MeasurementRow => ({
   includesWaste: m.includesWaste,
   measuredAt: m.measuredAt,
   footprintEdge: m.footprintEdge,
+  uncertainty: m.uncertainty,
 });
 
 function sectionPitch(r: RoofSectionRow): Pitch {
@@ -254,6 +255,11 @@ export function roofToDraftInput(roof: Roof): RoofInput {
             : draft(draftArea, latest.source, latest.producedAt),
       measurementIds: [...(roofHead ? [roofHead.id] : []), ...(planHead ? [planHead.id] : [])],
       ...(roofHead?.includesWaste ? { roofIncludesWaste: true } : {}),
+      // The ± recorded with each current area row: the engine warns on it and prices the value as recorded (Dec. 6).
+      uncertainty: {
+        ...(roofHead?.uncertainty ? { roof_area: roofHead.uncertainty } : {}),
+        ...(planHead?.uncertainty ? { plan_area: planHead.uncertainty } : {}),
+      },
     };
   });
   const structures: DraftStructureInput[] = roof.structures.map((st) => {
@@ -261,18 +267,21 @@ export function roofToDraftInput(roof: Roof): RoofInput {
     const counts = {} as Record<CountKind, CustomerValue<bigint> | null>;
     const ids: Partial<Record<EdgeKind | CountKind, string>> = {};
     const withWaste: EdgeKind[] = [];
+    const uncertainty: Partial<Record<EdgeKind | CountKind, string>> = {};
     for (const k of EDGE_KINDS) {
       const h = head(`${st.id}:${k}`);
       edges[k] = h === null ? null : labelled(wholeOf(h.value!), h.label as "measured" | "entered", h.source, h.measuredAt);
       if (h) ids[k] = h.id;
       if (h?.includesWaste) withWaste.push(k);
+      if (h?.uncertainty) uncertainty[k] = h.uncertainty;
     }
     for (const k of COUNT_KINDS) {
       const h = head(`${st.id}:${k}`);
       counts[k] = h === null ? null : labelled(wholeOf(h.value!), h.label as "measured" | "entered", h.source, h.measuredAt);
       if (h) ids[k] = h.id;
+      if (h?.uncertainty) uncertainty[k] = h.uncertainty;
     }
-    return { id: st.id, name: st.name, kind: st.kind, edges, counts, measurementIds: ids, includesWaste: withWaste };
+    return { id: st.id, name: st.name, kind: st.kind, edges, counts, measurementIds: ids, includesWaste: withWaste, uncertainty };
   });
   return { sections, structures, current };
 }
@@ -371,6 +380,7 @@ const MEASUREMENT_WARNINGS = new Set<WarningCode>([
   "primitive-missing",
   "two-mode-not-run",
   "two-mode-disagrees",
+  "measurement-uncertain",
 ]);
 
 export interface ProjectRef {
@@ -595,6 +605,8 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
     let footprintEdge: FootprintEdge | null = null;
     if (kind === "plan_area" && !retract) footprintEdge = oneOf(b, "footprintEdge", FOOTPRINT_EDGES);
     else if (b.footprintEdge !== undefined && b.footprintEdge !== null) throw new HttpError(400, "invalid", "footprintEdge belongs to a footprint area.");
+    // A ± in the stored value's own unit: sq ft for areas, inches for edges, each for counts. Above 0 it raises a
+    // nonblocking warning on the draft quote and the Measurements screen; the value still counts as recorded (Dec. 6).
     const uncertainty = b.uncertainty === undefined || b.uncertainty === null ? null : twoDecimals(b.uncertainty, "uncertainty");
 
     const want: Wanted = {

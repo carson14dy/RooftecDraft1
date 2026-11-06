@@ -144,6 +144,39 @@ describe("price events", () => {
     expect(priceStatus(flagged, skewed, 720n)).toMatchObject({ state: "stale", ageHours: 0n });
   });
 
+  it("keep the newest observation as the last good price when an older one is entered later (review F3)", () => {
+    // $120.00 observed at +100 h and marked stale at +101 h; then $100.00 from an old tag, observed at +0 h,
+    // is entered last (the highest seq). The older observation joins the history and changes nothing.
+    const at = (h: bigint) => h * HOUR;
+    const events: PriceEvent[] = [
+      { seq: 1n, kind: "observed", cents: 12000n, source: "synthetic newer tag", observedAtMs: at(100n), storeRef: null },
+      { seq: 2n, kind: "marked_stale", reason: "synthetic: prices rise Monday", enteredAtMs: at(101n) },
+      { seq: 3n, kind: "observed", cents: 10000n, source: "synthetic old shelf tag", observedAtMs: at(0n), storeRef: null },
+    ];
+    const s = foldPriceEvents(events);
+    expect(s.lastGood).toMatchObject({ seq: 1n, cents: 12000n, observedAtMs: at(100n) });
+    expect(s.flag).toEqual({ kind: "stale", seq: 2n, reason: "synthetic: prices rise Monday" });
+    expect(priceStatus(s, at(102n), 720n)).toMatchObject({ state: "stale", cents: 12000n, ageHours: 2n });
+    expect(priceStatus(s, at(102n), null)).toMatchObject({ state: "stale", cents: 12000n });
+    // The same rule holds for an unavailable flag: an observation older than the flag never clears it.
+    const unavailable = foldPriceEvents([events[0]!, { seq: 2n, kind: "marked_unavailable", reason: "synthetic: out of stock", enteredAtMs: at(101n) }, events[2]!]);
+    expect(priceStatus(unavailable, at(102n), 720n)).toEqual({ state: "unavailable", reason: "synthetic: out of stock" });
+    // Without a flag, the older observation still never becomes the last good price.
+    expect(foldPriceEvents([events[0]!, events[2]!]).lastGood).toMatchObject({ seq: 1n, cents: 12000n });
+  });
+
+  it("let a price observed after a flag clear it, even when it is entered later still", () => {
+    const at = (h: bigint) => h * HOUR;
+    const s = foldPriceEvents([
+      { seq: 1n, kind: "observed", cents: 12000n, source: "x", observedAtMs: at(0n), storeRef: null },
+      { seq: 2n, kind: "marked_stale", reason: "x", enteredAtMs: at(10n) },
+      // Seen on the shelf at +20 h, typed in at +30 h: newer than the flag, so it clears it.
+      { seq: 3n, kind: "observed", cents: 12500n, source: "x", observedAtMs: at(20n), storeRef: null },
+    ]);
+    expect(s.flag).toBeNull();
+    expect(priceStatus(s, at(30n), 720n)).toMatchObject({ state: "current", cents: 12500n, ageHours: 10n });
+  });
+
   it("never use the East store, 3192 (MAT-4)", () => {
     expect(() => assertStoreRef("3192")).toThrow("MAT-4");
     expect(() => assertStoreRef(" 3192 ")).toThrow("MAT-4");

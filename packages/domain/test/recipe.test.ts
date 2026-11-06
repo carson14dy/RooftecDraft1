@@ -206,6 +206,18 @@ describe("takeoff", () => {
     expect(t.warnings.some((w) => w.code === "edges-scope-check" && w.structureId === "house")).toBe(true);
   });
 
+  it("is incomplete while a section in the job has no automatic takeoff, though every line is known (review F5)", () => {
+    const structures = [house(ALL_EDGES, { roof_vent: 4n, pipe_boot: 2n })];
+    for (const system of ["metal", null] as const) {
+      const t = takeoff({ sections: [section({ id: "A" }), section({ id: "M", area: known(300n), scope: { kind: "unsupported", system } })], structures }, PRODUCTS, DURATION_RECIPE, synthetic);
+      expect(t.lines.every((l) => l.quantity.known), String(system)).toBe(true);
+      expect(t.complete, String(system)).toBe(false);
+    }
+    // An excluded section is out of the job and leaves the takeoff complete.
+    const excluded = section({ id: "P", area: known(180n), scope: { kind: "excluded", reason: "Low-slope porch, not in this scope" } });
+    expect(takeoff({ sections: [section({ id: "A" }), excluded], structures }, PRODUCTS, DURATION_RECIPE, synthetic).complete).toBe(true);
+  });
+
   it("takes edges and counts only from structures that carry an in-scope section", () => {
     const reading = (id: string, value: bigint) => r(value, `garage:${id}`);
     const garage: TakeoffStructure = {

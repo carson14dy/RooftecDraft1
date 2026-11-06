@@ -34,6 +34,7 @@ const TITLES: Record<WarningCode, string> = {
   "store-unverified": "Store ID unverified",
   "two-mode-not-run": "Two-mode check not run",
   "two-mode-disagrees": "Two-mode check disagrees",
+  "measurement-uncertain": "Uncertain measurement",
   "overhead-unset": "Overhead unset",
   "margin-unset": "Margin unset",
   "floor-not-checked": "Margin floor not checked",

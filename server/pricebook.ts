@@ -359,7 +359,8 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
     return appendEvent(c, actor, id, key, { kind: "observed", cents, source, observedAt });
   }));
 
-  // A hand flag: stale or unavailable, with a reason. It holds until a newer observed price.
+  // A hand flag: stale or unavailable, with a reason. It holds until a price observed after it (an older
+  // observation entered later joins the history and clears nothing).
   api.post("/pricebook/products/:id/flags", route("pricebook.manage", async (req, actor, c) => {
     const id = idParam(req);
     const b = obj(req.body);

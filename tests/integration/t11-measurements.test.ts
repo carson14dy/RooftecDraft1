@@ -275,6 +275,34 @@ describe.skipIf(!hasDatabase)("T11: structures, sections and measurements", () =
     });
   });
 
+  it("warns, without blocking, on a value recorded with an uncertainty and on a pitch range (Dec. 6, review F10)", async () => {
+    const r = await buildRoof(w, w.ownerA, "1610 Uncertain Ave", {
+      structures: [{ id: "h", name: "House", kind: "house" }],
+      sections: [
+        { id: "A", structureId: "h", name: "A", system: "asphalt_shingle", stories: 1, layers: 1, pitch: "6.00" },
+        { id: "B", structureId: "h", name: "B", system: "asphalt_shingle", stories: 1, layers: 1, pitch: { low: "4.00", high: "5.00", highInclusive: true }, roofSqFt: "500" },
+      ],
+    });
+    const m = await post(`/api/projects/${r.projectId}/measurements`, { sectionId: r.sections.A, kind: "roof_area", value: "1240", method: "sloped_area_on_roof", source: "synthetic tape on the roof", uncertainty: "300" });
+    expect(m.status).toBe(201);
+    expect(m.body.measurement.uncertainty).toBe("300.00");
+    const eave = await post(`/api/projects/${r.projectId}/measurements`, { structureId: r.structures.h, kind: "eave", edge: { feet: "100" }, method: "tape", source: "synthetic tape", uncertainty: "6" });
+    expect(eave.status).toBe(201);
+    const uncertain = (warnings: Array<{ code: string; sectionId?: string; structureId?: string; message: string }>) =>
+      warnings.filter((x) => x.code === "measurement-uncertain").map((x) => [x.sectionId ?? x.structureId, x.message]);
+    const expected = [
+      [r.sections.A, "A: roof area recorded with an uncertainty of ±300.00 sq ft; used as recorded"],
+      [r.sections.B, "B: pitch recorded as a range, 4.00 to 5.00/12"],
+      [r.structures.h, "House: eave recorded with an uncertainty of ±6.00 in; used as recorded"],
+    ];
+    expect(uncertain(eave.body.warnings)).toEqual(expected);
+    expect(uncertain((await w.request(w.ownerA, "GET", `/api/projects/${r.projectId}/measurements`)).body.warnings)).toEqual(expected);
+    const q = await w.request(w.estimatorA, "GET", `/api/projects/${r.projectId}/draft-quote`);
+    expect(uncertain(q.body.warnings)).toEqual(expected);
+    // Nonblocking: A's 1240 sq ft still counts as recorded.
+    expect(q.body.sections.find((s: { id: string }) => s.id === r.sections.A).area.squares).toEqual({ known: true, value: "12.40" });
+  });
+
   it("builds a whole roof with the shared helper (hip plus dormer shape)", async () => {
     const r = await buildRoof(w, w.ownerA, "1600 Helper Ave", {
       structures: [{ id: "h", name: "House", kind: "house", edges: { eave: "2550" }, counts: { pipe_boot: "2" } }],

@@ -125,6 +125,34 @@ describe.skipIf(!hasDatabase)("T11: the manual pricebook", () => {
     });
   });
 
+  it("keeps the newer price and its stale flag when an older observation is entered afterwards (review F3)", async () => {
+    const hours = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    const made = await w.request(w.ownerA, "POST", "/api/pricebook/products", { recipeLine: "hip_ridge", packageUnit: "bundle", name: "Synthetic hip and ridge", coverage: "30", coverageSource: "synthetic label" });
+    expect(made.status).toBe(201);
+    const id = made.body.id;
+    expect((await w.request(w.ownerA, "POST", `/api/pricebook/products/${id}/prices`, { price: "120.00", source: "synthetic newer tag", observedAt: hours(1) })).status).toBe(201);
+    expect((await w.request(w.ownerA, "POST", `/api/pricebook/products/${id}/flags`, { kind: "stale", reason: "synthetic: prices rise Monday" })).body.status.state).toBe("stale");
+    const old = await w.request(w.ownerA, "POST", `/api/pricebook/products/${id}/prices`, { price: "100.00", source: "synthetic old shelf tag", observedAt: hours(240) });
+    expect(old.status).toBe(201);
+    expect(old.body.status).toMatchObject({ state: "stale", ageHours: "1", unitPrice: "120.00" });
+    expect(old.body.product.lastGood).toMatchObject({ price: "120.00", source: "synthetic newer tag" });
+    expect(old.body.product.flag).toEqual({ kind: "stale", reason: "synthetic: prices rise Monday" });
+    // The older observation is kept in the history, newest entry first.
+    expect(old.body.product.history.map((e: { kind: string; price: string | null }) => e.price ?? e.kind)).toEqual(["100.00", "marked_stale", "120.00"]);
+    // The draft quote prices the line from the same snapshot: still the stale $120.00.
+    const roof = await buildRoof(w, w.ownerA, "1430 Backdated Ave", {
+      structures: [{ id: "h", name: "House", kind: "house", edges: { eave: "0", rake: "0", hip: "0", ridge: "0", valley: "0" }, counts: { roof_vent: "0", pipe_boot: "0" } }],
+      sections: [{ id: "A", structureId: "h", name: "A", system: "asphalt_shingle", stories: 1, layers: 1, pitch: "6.00", roofSqFt: "2500" }],
+    });
+    const q = await w.request(w.ownerA, "GET", `/api/projects/${roof.projectId}/draft-quote`);
+    expect(q.body.takeoff.lines.find((l: { key: string }) => l.key === "hip_ridge").price).toMatchObject({ state: "stale", unitPrice: "120.00" });
+    expect(q.body.warnings.some((x: { code: string; line?: string }) => x.code === "price-stale" && x.line === "hip_ridge")).toBe(true);
+    // A price observed after the flag clears it.
+    const fresh = await w.request(w.ownerA, "POST", `/api/pricebook/products/${id}/prices`, { price: "121.00", source: "synthetic re-entry" });
+    expect(fresh.body.status).toMatchObject({ state: "freshness-unknown", unitPrice: "121.00" });
+    expect(fresh.body.product.flag).toBeNull();
+  });
+
   it("leaves a missing price unknown on the draft quote: extended unknown, D and S unknown, floor not checked", async () => {
     const roof = await buildRoof(w, w.ownerA, "1420 Pricebook Ave", {
       structures: [{ id: "h", name: "House", kind: "house", edges: { eave: "0", rake: "0", hip: "0", ridge: "0", valley: "0" }, counts: { roof_vent: "0", pipe_boot: "0" } }],

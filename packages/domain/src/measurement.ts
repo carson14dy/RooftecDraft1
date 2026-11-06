@@ -47,6 +47,8 @@ export interface MeasurementRow {
   readonly includesWaste: boolean;
   readonly measuredAt: string;
   readonly footprintEdge?: FootprintEdge | null;
+  /** The recorded ± in the value's own unit (sq ft, inches or each), as numeric text; null when none (CG2). */
+  readonly uncertainty?: string | null;
 }
 
 // ---- Parsers. None of them rounds: extra precision throws, and the route answers 400.

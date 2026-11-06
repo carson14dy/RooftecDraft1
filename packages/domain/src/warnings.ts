@@ -37,6 +37,8 @@ export const WARNING_CODES = [
   // two-mode
   "two-mode-not-run",
   "two-mode-disagrees",
+  // uncertainty: a value recorded with a ± or a pitch recorded as a range (Dec. 6); it changes no number
+  "measurement-uncertain",
   // cost
   "overhead-unset",
   "margin-unset",

@@ -1,3 +1,4 @@
+import { formatScaled, parseScaled } from "./fixed";
 import { labor } from "./labor";
 import type { CustomerValue, Draft, Inferred } from "./labels";
 import {
@@ -60,6 +61,8 @@ export interface DraftSectionInput {
    * prices no labor and no billable square (A2); the materials take it as it is and warn on double waste.
    */
   readonly roofIncludesWaste?: boolean;
+  /** The ± recorded with the current area rows, in sq ft as numeric text. Warns above 0; prices nothing (Dec. 6). */
+  readonly uncertainty?: Readonly<Partial<Record<"roof_area" | "plan_area", string>>>;
 }
 
 export interface DraftStructureInput {
@@ -72,6 +75,8 @@ export interface DraftStructureInput {
   readonly measurementIds?: Readonly<Partial<Record<EdgeKind | CountKind, string>>>;
   /** Edges whose typed totals already include waste (P10). */
   readonly includesWaste?: readonly EdgeKind[];
+  /** The ± recorded with the current edge (inches) and count rows, as numeric text. Warns above 0 (Dec. 6). */
+  readonly uncertainty?: Readonly<Partial<Record<EdgeKind | CountKind, string>>>;
 }
 
 export interface DraftQuoteInput {
@@ -152,6 +157,34 @@ export interface DraftQuote {
   readonly workNotIncluded: readonly { readonly sectionId: string; readonly name: string; readonly reason: string }[];
   readonly complete: boolean;
   readonly warnings: readonly Warning[];
+}
+
+const UNCERTAIN_WHAT: Record<"roof_area" | "plan_area" | EdgeKind | CountKind, readonly [string, string]> = {
+  roof_area: ["roof area", " sq ft"],
+  plan_area: ["footprint", " sq ft"],
+  eave: ["eave", " in"],
+  rake: ["rake", " in"],
+  hip: ["hip", " in"],
+  ridge: ["ridge", " in"],
+  valley: ["valley", " in"],
+  roof_vent: ["roof vents", ""],
+  pipe_boot: ["pipe boots", ""],
+};
+
+/** The warnings for values recorded with a ± above 0 (Dec. 6). The value itself is still used as recorded. */
+function uncertaintyWarnings(
+  recorded: Readonly<Partial<Record<keyof typeof UNCERTAIN_WHAT, string>>> | undefined,
+  place: { readonly subject: string; readonly sectionId?: string; readonly structureId?: string },
+): Warning[] {
+  if (recorded === undefined) return [];
+  return (Object.keys(UNCERTAIN_WHAT) as (keyof typeof UNCERTAIN_WHAT)[]).flatMap((kind) => {
+    const text = recorded[kind];
+    if (text === undefined) return [];
+    const plusMinus = parseScaled(text, 2);
+    if (plusMinus <= 0n) return [];
+    const [what, unit] = UNCERTAIN_WHAT[kind];
+    return [warn("measurement-uncertain", `${what} recorded with an uncertainty of ±${formatScaled(plusMinus, 2)}${unit}; used as recorded`, place)];
+  });
 }
 
 function pitchWarning(sec: DraftSectionInput, pitch: Pitch, threshold: string, about: string, reason: string): Warning {
@@ -278,6 +311,9 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
         laborBlock = sec.system === null ? "roof system not recorded" : "unsupported roof system (Dec. 2)";
       } else {
         if (!area.known) warnings.push(areaWarning(sec, area.reason));
+        // Uncertain values warn and still count as recorded (Dec. 6): a ± on an area, or a pitch range.
+        warnings.push(...uncertaintyWarnings(sec.uncertainty, place));
+        if (pitch.kind === "range") warnings.push(warn("measurement-uncertain", `pitch recorded as a range, ${pitch.low} to ${pitch.high}/12`, place));
         if (method === "footprint" && sec.plan?.value.edge === "walls") {
           warnings.push(warn("footprint-walls", "footprint traced at the walls leaves the eave overhang out", place));
         }
@@ -309,6 +345,11 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
       }
     }
     working.push({ input: sec, pitch, scope, area, roofWithWaste, method, exactSqFt, twoMode, laborBlock });
+  }
+  // Edges and counts belong to a Structure; their ± warns where the takeoff uses them (an in-scope section).
+  const carrying = new Set(working.filter((w) => w.scope.kind === "in-scope").map((w) => w.input.structureId));
+  for (const st of input.structures) {
+    if (carrying.has(st.id)) warnings.push(...uncertaintyWarnings(st.uncertainty, { subject: st.name, structureId: st.id }));
   }
 
   const inScope = working.filter((w) => w.scope.kind !== "excluded");
@@ -455,10 +496,12 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
     warnings.push(warn("store-unverified", "Store ID unverified: verify it from a receipt before relying on these prices (MAT-4, N18-8)", { constant: "MAT-4" }));
   }
   // Sum of the known lines; `materialsComplete` says whether that is the whole of it (never zero-filled).
+  // A section with an unsupported or unrecorded system has no takeoff, so its materials are unknown too.
   let materialsKnown = 0n;
   for (const l of pricedLines) if (l.extended.known) materialsKnown += l.extended.value;
-  const materialsComplete = pricedLines.every((l) => l.extended.known);
-  const materialsUnknown = pricedLines.flatMap((l) => (l.extended.known ? [] : [l.label]));
+  const noTakeoff = working.flatMap((w) => (w.scope.kind === "unsupported" ? [`${w.input.name} (${w.laborBlock ?? "unsupported roof system (Dec. 2)"})`] : []));
+  const materialsUnknown = [...pricedLines.flatMap((l) => (l.extended.known ? [] : [l.label])), ...noTakeoff];
+  const materialsComplete = materialsUnknown.length === 0;
   const materialsTotal: Maybe<Cents> = materialsComplete ? known(materialsKnown) : unknown(`materials unknown for ${materialsUnknown.join(", ")}`);
 
   // ---- D, cost-derived and the floor

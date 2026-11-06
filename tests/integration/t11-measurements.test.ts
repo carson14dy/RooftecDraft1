@@ -432,5 +432,24 @@ describe.skipIf(!hasDatabase)("T11: structures, sections and measurements", () =
       expect(p2.status).toBe(200);
       expect(p2.body).toMatchObject({ id: p1.body.id, name: "Synthetic ridge cap, renamed" });
     });
+
+    it("gives every concurrent retry of a measurement key its own row back, never a 409 (F30, invariant 4)", async () => {
+      // Twenty retries at once, over several rounds: a request that misses the key on its first read and then finds
+      // the row another retry just committed must replay it, both for a first row and for a correction.
+      const burst = async (body: Record<string, unknown>, label: string) => {
+        const rs = await Promise.all(Array.from({ length: 20 }, () => measure(body)));
+        expect(rs.map((r) => r.status).sort(), label).toEqual([...Array<number>(19).fill(200), 201]);
+        expect(new Set(rs.map((r) => r.body.measurement.id)).size, label).toBe(1);
+        return rs.find((r) => r.status === 201)!.body.measurement.id as string;
+      };
+      for (let round = 0; round < 5; round++) {
+        const s = (await post(`/api/structures/${house.id}/sections`, { name: `Race ${round}`, pitch: "6.00" })).body;
+        const base = { sectionId: s.id, kind: "roof_area", method: "sloped_area_on_roof", source: "synthetic tape" };
+        const root = await burst({ ...base, value: "1200", key: `race-${randomUUID()}` }, `first row, round ${round}`);
+        await burst({ ...base, value: "1210", supersedes: root, reason: "re-taped", key: `race-fix-${randomUUID()}` }, `correction, round ${round}`);
+        const { rows } = await w.pool.query("select count(*)::int as n from measurement where section_id = $1", [s.id]);
+        expect(rows[0].n, `round ${round}`).toBe(2);
+      }
+    });
   });
 });

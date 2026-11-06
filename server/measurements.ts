@@ -669,6 +669,12 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
     }
 
     const conflict = async () => {
+      // A concurrent request with this key may have made the row after the first replay check: a retry gets its
+      // own row back, never a 409 (invariant 4; review F30, seen in CI under load).
+      if (key !== null) {
+        const again = await replayMeasurement(c, key, want);
+        if (again) return done(again, 200);
+      }
       const headId = await chainHead(c, project.property_id, structureId, sectionId, kind);
       if (supersedes !== null) {
         return {

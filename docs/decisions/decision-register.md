@@ -1,3 +1,5 @@
+> **Superseded:** the active plan is [docs/plan/rooftec-plan-rev19.md](../plan/rooftec-plan-rev19.md) (revision 19, November 5, 2026).
+
 # Decision register — MERK Sioux Falls pilot
 
 Source of truth for decision wording: `docs/reference/MERK-Claude-Build-Plan-v16.txt` (Sections 2 and 6).

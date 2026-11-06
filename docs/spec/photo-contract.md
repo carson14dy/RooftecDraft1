@@ -1,0 +1,81 @@
+# Photo contract
+
+Draft for Carson's approval (session 1, 2026-11-06).
+
+- **Sources:** plan §11, §17 durability and §19, plus Dec. 18, Dec. 20/G17, A10/S8, A10/A11 (amended), P13/A24/S37, S38, A22, W3 and CG9.
+- **Exit lines served:** B1.4, F.1.
+- **Tasks:** T8 (capture and resumed upload), T9 (the backup that makes a photo durable), T10 (field reachability on both pilot phones).
+
+The field app wins by **never losing a photo** and never changing the layout mid-job (§11).
+
+## The contract
+
+1. **Capture first, upload later.**
+   - Each photo is saved on the device before upload.
+   - It inherits its job, stage and roof-section context, and records its capture metadata and hash (Dec. 20, A10/S8).
+   - An original is never overwritten. Any later annotation keeps the original (post-pilot).
+2. **Visible states.**
+   - Every photo shows queued, uploading, failed or synced (Dec. 20).
+   - Local evidence stays on the phone until the photo is durable.
+3. **Durable means inside a completed backup** (A10/A11, amended). `durable_at` is set only then, and originals stay on the phone until it is set.
+4. **Exactly once.**
+   - 20 offline photos survive a restart and upload once each (T8).
+   - A half-cut upload resumes without a duplicate (T8).
+   - Each photo ends as one original and one evidence record (FX12).
+5. **Validation.** Uploads are checked by type and size. A corrupt, oversized or mismatched upload is rejected with a recovery path (A22, FX12).
+6. **Revocation and recovery.**
+   - Revocation happens server-side at the next connection (Dec. 20, G11).
+   - Photos still queued when a crew member's access ends stay on the phone for an Owner-controlled recovery and are never silently dropped.
+   - Rooftec never promises remote erasure of cached material (CG9).
+7. **Required stage photos (Dec. 18, §11):**
+   - before work;
+   - exposed decking and repairs;
+   - underlayment and flashing before they are covered;
+   - finished roof and cleanup.
+8. **Devices.**
+   - Personal and company phones are allowed, each with an individual account (G17).
+   - On iPhone: home-screen install and a persistent-storage request (A10/A11).
+   - Safari can delete a site's storage after seven days without use (WebKit). Morning pre-sync, home-screen install and the durability rule cover that risk; test it on the real pilot phones.
+9. **Stable hostname.** Browsers tie the crew app's offline storage to its hostname, so the field address never changes once crews use it (§19).
+10. **Storage budget (S38).**
+    - Five jobs come to about 2–3 GB: roughly 100 photos per job at 4–6 MB each, plus a copy.
+    - Uploads stop at the cap ([constants.md](constants.md) PHO-1).
+    - Photos go to Cloudflare R2 and are copied to Backblaze B2 the same night (§19, [backup-restore.md](backup-restore.md)).
+11. **Evidence use.**
+    - Insurance evidence is the unaltered vendor PDF or an NCEI-certified copy. Rooftec screens are never sent as evidence (W5).
+    - Geometry photos stay separate from evidence photos (§16, post-pilot).
+
+## Offline matrix (P13, W3, S37)
+
+Offline is crew-only and append-only (Dec. 20). Each row gets one test.
+
+| Action | Who | Offline? | Basis |
+|---|---|---|---|
+| Open today's job | Crew | Online first; offline after the morning pre-sync | P13, S37 |
+| Capture photos | Crew | Yes, append-only | Dec. 20 |
+| Add notes | Crew | Yes, append-only | Dec. 20 |
+| Complete checklist lines (inspection, readiness evidence, closeout) | Crew | Yes, append-only | Dec. 20 |
+| Accept or reject a work-order version | Crew | Open item 2 | C1 |
+| Upload queued evidence | Crew | Needs a connection; resumes on its own | A10 |
+| Apply a revocation | System | At the next connection | Dec. 20 |
+| Enter sections at the visit | Owner | Needs a connection (offline is crew-only); to confirm | W3, Dec. 20 |
+| Approve the quote | Owner | Needs a connection; to confirm | W3, Dec. 15 |
+| Show the approved PDF on the phone | Owner | Needs a connection; to confirm | W3 |
+
+## Acceptance
+
+- **FX12** on both real pilot phones, including low storage ([acceptance-pack.md](acceptance-pack.md)).
+- **A10.**
+  - A photo captured in airplane mode survives a restart and later uploads to the right job and stage.
+  - Wipe test: the server is wiped after upload but before backup, and 100% of the photos re-upload from the phones.
+- **S38.** A 3 GB test set is stored, backed up and restored.
+- **T10.** Today's job opens offline after pre-sync, the host reboots with no loss, and A10 passes on both pilot phones.
+
+## Open items
+
+| # | Item | Settled in | Owner |
+|---|---|---|---|
+| 1 | Confirm that all three Owner on-site rows need a connection. W3 asks the matrix to say; Dec. 20 says offline is crew-only | T8 | Carson |
+| 2 | Whether a crew member can accept a work-order version offline (a typed name is append-only evidence) | T8, T15 | Carson |
+| 3 | How long the crew session lasts offline (S37: it outlives a day) | T4 | Carson |
+| 4 | Behavior and thresholds under low storage | T8 | Implementer, with Carson |

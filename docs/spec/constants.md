@@ -1,0 +1,130 @@
+# Constants page
+
+**Constants version 0.1: draft, unsigned (2026-11-06, session 1).**
+
+The one versioned table of rates, thresholds, clocks and settings (B8). Every migration imports it, and every quote stores the constants version it used. Code reads values from here and never invents one. An unset line stays unset, and the app shows "unknown".
+
+## Statuses
+
+| Status | Meaning |
+|---|---|
+| Recorded | Carson's decision, carried from revision 17 (whose text governs; not yet in the repository) |
+| Confirmed | Carson confirmed it on the stated date |
+| Provisional | A plan default or rule waiting for its signature |
+| Unset | No value yet |
+
+## Signing (setup item 4)
+
+The page is signed before migration 001.
+
+| Signer | Signs | Signed |
+|---|---|---|
+| Carson DeYoung | Every line, including §2 rows 3–7 | Not yet |
+| CPA | Money: MNY-1 to MNY-5 (S27, G10) | Not yet |
+| Roofing reviewer | Pitch and sections: LAB-2, QTY-2, QTY-4 to QTY-7, MAT-2 (S28–S30, A3) | Not yet |
+| Counsel | Clocks: CLK-1 to CLK-11 (S31) | Not yet |
+
+## Labor and pitch (§8, Dec. 12, A1)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| LAB-1 | Labor, one-layer tear-off, install and cleanup | $100 per square | Recorded | Carson | Dec. 12 |
+| LAB-2 | First pitch threshold | Rise ≥ 7.00 per 12 (7/12 inclusive) | Recorded | Carson; roofing reviewer | Dec. 12, S28 |
+| LAB-3 | Labor add-on from the first threshold | +$20 per square ($120 per square at that step) | Recorded | Carson | Dec. 12 |
+| LAB-4 | First band's upper bound | — | Unset | Carson | A1 |
+| LAB-5 | Later labor tiers; stories, layers, access, repair and disposal rates | — | Unset | Carson | A1 |
+| LAB-6 | Labor from 7.01/12 to 12/12 while LAB-4 is unset | Shows unknown with a nonblocking warning and a per-job manual override; never an unflagged $120 | Provisional | Carson | §2 row 3 |
+| LAB-7 | Steep add-ons | Editable dollar add-ons on the affected section's area; no universal $120 steep schedule | Recorded | Carson | Dec. 12 |
+
+## Selling price and margin (§8, Dec. 14, A5)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| PRC-1 | Customer base, cash | $370 per billable square, materials and labor included; editable | Recorded | Carson | Dec. 14 |
+| PRC-2 | Customer base, insurance | $420 per billable square, materials and labor included; editable | Recorded | Carson | Dec. 14 |
+| PRC-3 | Customer pitch add-ons | Start at 7/12 (recorded); amounts unset | Recorded / Unset | Carson | Dec. 14 |
+| PRC-4 | Pricing modes | Direct-rate: (base + pitch add-on) × billable squares per section, summed, plus selected extras and taxes. Cost-derived: S = D(1+h)/(1−m). Alternatives, never cumulative | Recorded | Carson | Dec. 14, §8 |
+| PRC-5 | Overhead h, as a % of direct costs | — | Unset | Carson; CPA | §2 row 7, A5 |
+| PRC-6 | Margin m | — | Unset | Carson | §2 row 7, A5 |
+| PRC-7 | Margin floor (a nonblocking warning at approval) | — | Unset | Carson | §2 row 7, A5 |
+| PRC-8 | Company maximum for a per-job overhead override | — | Unset | Carson | A5 |
+| PRC-9 | Margin limit | A margin of 100% or more is rejected | Provisional | Carson | A5, T12 |
+| PRC-10 | Hidden-condition unit prices (for example decking per sheet) and the pre-authorized cap | — | Unset | Carson; counsel for wording | C14, §2 row 13 |
+
+§2 row 7 recommends provisional overhead, margin and floor values labeled provisional, but gives no numbers. The session 1 prompt leaves them unset until Carson signs.
+
+## Quantities and measurement (A2, P10, S28–S30, CG2)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| QTY-1 | Billable squares | Net squares, 2 decimals, no round-up | Provisional | Carson | §2 row 4, A2 |
+| QTY-2 | Quantity order | Sum, ÷ coverage, × waste, minimum, round; warn when waste is applied twice | Provisional | Carson; roofing reviewer | P10 |
+| QTY-3 | Waste factor | — (fixtures use a synthetic 10%) | Unset | Carson; roofing reviewer | §22 row 42 |
+| QTY-4 | Pitch storage | Rise per 12, `numeric(5,2)`, nullable, with `pitch_low`, `pitch_high` and `pitch_source`; slope factor computed, never stored; a fractional pitch is never rounded up | Provisional | Roofing reviewer | S28 |
+| QTY-5 | Pitch ranges | A measured range crossing LAB-2 prices as unknown. An imported whole-number pitch is a range: "7/12" is [6.5, 7.5) | Provisional | Roofing reviewer | CG2, C4 |
+| QTY-6 | Two-mode measurement tolerance | — | Unset | Roofing reviewer | S29 |
+| QTY-7 | RoofSection | Contiguous planes on one Structure sharing pitch, stories, layers and system; a detached garage is another Structure | Provisional | Roofing reviewer | S30 |
+
+## Materials (Dec. 11, Dec. 13, A3, A4)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| MAT-1 | Default product line | Owens Corning TruDefinition Duration | Recorded | Carson | Dec. 11 |
+| MAT-2 | Duration coverage | 32.8 sq ft per bundle | Confirmed as a test value 2026-11-06; the A3 recipe check against a qualified takeoff is still due | Carson; roofing reviewer | A3, FX03 |
+| MAT-3 | Pricebook store | Menards Sioux Falls West, 3001 S Shirley Ave | Recorded | Carson | Dec. 13 |
+| MAT-4 | Menards West store ID | — (unverified; 3192 is the East store and is never used) | Unset | Carson | Dec. 13, N18-8 |
+| MAT-5 | Price refresh | Daily at 5:00 a.m. America/Denver, as an app goal; runs against manual or permitted sources only | Recorded; Carson confirms the intent here (§2 row 5) | Carson | Dec. 13 |
+| MAT-6 | Purchase cost basis | Before mail-in rebates; rebates are tracked separately and never lower a quoted cost | Recorded | Carson | Dec. 13 |
+| MAT-7 | Stale threshold for a manual price | — | Unset | Carson | §2 row 15, A4 |
+
+## Time and clocks (S31, S32, S24, C11, C13)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| CLK-1 | Company time zone of record: clocks, documents, lien calendar | America/Chicago | Provisional (Carson's chosen default, 2026-11-06) | Carson; counsel | S31, S12 |
+| CLK-2 | Timestamp storage | Stored in UTC, shown in CLK-1 | Provisional | Counsel | S31 |
+| CLK-3 | SD storm-contract cancellation | 72 elapsed hours from `executed_at`, or from the insurer's denial: two separate triggers, with no universal 72-hour timer | Provisional | Counsel | S31, S24 |
+| CLK-4 | FTC cooling-off | Ends at midnight of the third business day after the transaction. Saturday counts; Sundays and federal holidays don't | Provisional | Counsel | S31; 16 CFR 429.0(f), 429.1(a) |
+| CLK-5 | Holiday table | — (every current federal holiday, entered as rules-pack data) | Unset | Counsel | S31, N18-5 |
+| CLK-6 | Mail grace added to the hold | — | Unset | Counsel; Carson | S32 |
+| CLK-7 | Order and dispatch hold | Blocked until the cancellation window ends plus CLK-6, unless a written emergency waiver exists; an Owner override records a reason | Provisional | Counsel; Carson | S32 |
+| CLK-8 | Refund deadline after a cancellation | 10 business days (`refund_due_by`) | Provisional | Counsel | S24 |
+| CLK-9 | Lien-statement deadline | 120 days after last work, on the CLK-1 calendar (SDCL 44-9-15) | Provisional | Counsel | C11 |
+| CLK-10 | Price-hold days (equal to `valid_until`) | — | Unset | Carson; counsel | C13, A6 |
+| CLK-11 | Material-escalation rule (none, capped or re-sign) | — | Unset | Counsel; Carson | C13 |
+
+**Note for counsel on CLK-4 and CLK-5.** 16 CFR 429.0(f) defines a business day as "any calendar day except Sunday or any federal holiday", then lists examples. The examples predate Juneteenth becoming a federal holiday in 2021. Counsel confirms that the holiday table holds every current federal holiday. (Read on Cornell LII's copy of the CFR on 2026-11-06; the eCFR site redirected.)
+
+## Money (S27, G10, Dec. 16)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| MNY-1 | Money unit | Integer cents; never floats | Provisional | CPA | S27 |
+| MNY-2 | Percentages | `numeric(7,4)`, so 2.041% is exact | Provisional | CPA | S27 |
+| MNY-3 | Rounding | Half-up per line, sum, then tax once on the taxable subtotal. Totals are exact sums with no adjustment line; P17's visible line applies only if totals are ever rounded to whole dollars | Provisional | CPA | S27, P17 |
+| MNY-4 | Contractor's excise | 2.041% bid factor (2% gross-receipts tax) as a configurable line with an include-in-base setting. No default rate ships in code (T3). Profit is reported net of it | Provisional | CPA | G10, A5 |
+| MNY-5 | Material sales and use tax | Treated as cost; never added twice | Recorded (G10); the CPA confirms | CPA | G10 |
+| MNY-6 | Installments | Three: deposit, progress, final | Recorded | Carson | Dec. 16 |
+| MNY-7 | Installment amounts, milestones and due dates | — Recommended, not adopted: a deposit of 10% capped at $1,000 at signing; progress at material delivery; final at completion | Unset | Carson; counsel checks the deposit against the cancellation window | §2 row 11, N18-10, P5 |
+| MNY-8 | Live payment links | Off: a manual ledger until Carson approves card and ACH fees | Recorded path; approval unset | Carson | Dec. 16, N18-11 |
+
+## Duplicates and numbering (S42, S43, P15, S46)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| DUP-1 | Open Projects | One open Project per Property per work type | Provisional | Carson | §2 row 6, S42 |
+| DUP-2 | Duplicate warning | Same normalized address and unit, else within 15 m; also a matching phone or email. Warn, never block | Provisional | Carson | §2 row 6, S43, P15 |
+| NUM-1 | Document numbering | Company-scoped numbers for quote, change order, invoice and pick list, with a version suffix. Gaps allowed. Never reused, including across a restore. Format unset | Provisional | Carson | S46 |
+
+## Photos and durability (S38, G18)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| PHO-1 | Photo upload cap | 8 GB | Provisional | Carson | §2 row 28, S38 |
+| PHO-2 | Durability targets | At most 24 hours of data loss; recovery within one business day | Recorded | Carson | G18 |
+
+## Approved in session 1
+
+These are approvals, not constants.
+
+- §2 row 1 (approve T1) and row 8 (the kickoff restructure): approved by Carson DeYoung on 2026-11-06.

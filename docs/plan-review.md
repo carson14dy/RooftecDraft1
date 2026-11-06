@@ -1,3 +1,5 @@
+> **Superseded:** the active plan is [docs/plan/rooftec-plan-rev19.md](plan/rooftec-plan-rev19.md) (revision 19, November 5, 2026).
+
 # Plan v16 review: what to improve and which decisions you can finish
 
 ## Verdict

@@ -1,0 +1,294 @@
+import { execFileSync } from "node:child_process";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { type APIRequestContext, type BrowserContext, chromium, expect, type Page, request as apiRequest, test } from "@playwright/test";
+import pg from "pg";
+
+// T8 (§19, photo-contract.md, FX12): 20 offline photos survive a restart and upload once each; a half-cut
+// upload resumes without a duplicate; a file that is not a photo is refused with a recovery path; photos left
+// on a phone when access ends are kept and the Owner recovers them. Needs DATABASE_URL.
+test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
+test.describe.configure({ mode: "serial" });
+
+// Each simulated phone gets its own client address, as behind the production proxy, so sign-in rate limits
+// (three per ten seconds per address) never couple these tests to each other or to other files.
+const client = (n: number) => ({ "x-forwarded-for": `10.88.${n}.1` });
+
+interface Member {
+  email: string;
+  password: string;
+  userId: string;
+  api: APIRequestContext;
+}
+
+let baseURL = "";
+let owner: Member;
+let crew: Member;
+let projectId = "";
+let address = "";
+let db: pg.Pool;
+
+async function signedIn(email: string, password: string, n: number): Promise<APIRequestContext> {
+  const ctx = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(n) } });
+  const res = await ctx.post("/api/auth/sign-in/email", { data: { email, password } });
+  expect(res.ok(), `sign-in ${res.status()}`).toBe(true);
+  return ctx;
+}
+
+async function cookiesOf(m: Member) {
+  return (await m.api.storageState()).cookies;
+}
+
+test.beforeAll(async ({ baseURL: base }) => {
+  baseURL = base!;
+  db = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+  const stamp = Date.now();
+  const ownerEmail = `photos-owner-${stamp}@rooftec.test`;
+  const out = execFileSync("node", ["server/cli.js", "bootstrap", "--company", "E2E Photos Roofing", "--email", ownerEmail, "--name", "Photo Owner"], {
+    env: { ...process.env, NODE_ENV: "production" },
+    encoding: "utf8",
+  });
+  const token = out.trim().split("\n").at(-1)!;
+  const ownerPassword = `E2e-${randomUUID().slice(0, 8)}-pass`;
+  const anon = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(1) } });
+  expect((await anon.post("/api/auth/reset-password", { data: { token, newPassword: ownerPassword } })).ok()).toBe(true);
+  const ownerApi = await signedIn(ownerEmail, ownerPassword, 1);
+  owner = { email: ownerEmail, password: ownerPassword, userId: (await (await ownerApi.get("/api/me")).json()).userId, api: ownerApi };
+
+  address = `${stamp % 10000} Shingle Ct`;
+  const created = await ownerApi.post("/api/projects", {
+    data: {
+      idempotencyKey: randomUUID(),
+      workType: "replacement",
+      leadSource: "referral",
+      nextAction: "Tear-off",
+      nextActionDue: "2026-11-20",
+      property: { addressLine: address, city: "Sioux Falls", lat: 43.5612, lng: -96.7012, locationSource: "manual_pin" },
+    },
+  });
+  expect(created.ok()).toBe(true);
+  projectId = (await created.json()).project.id;
+
+  const crewEmail = `photos-crew-${stamp}@rooftec.test`;
+  const invite = await (await ownerApi.post("/api/members", { data: { email: crewEmail, name: "Field Crew", role: "crew" } })).json();
+  const crewPassword = `E2e-${randomUUID().slice(0, 8)}-crew`;
+  expect((await anon.post("/api/auth/reset-password", { data: { token: invite.setPasswordToken, newPassword: crewPassword } })).ok()).toBe(true);
+  await anon.dispose();
+  crew = { email: crewEmail, password: crewPassword, userId: invite.member.user_id, api: await signedIn(crewEmail, crewPassword, 2) };
+  expect((await ownerApi.post(`/api/projects/${projectId}/crew`, { data: { userId: crew.userId } })).status()).toBe(201);
+});
+
+test.afterAll(async () => {
+  await owner?.api.dispose();
+  await crew?.api.dispose();
+  await db?.end();
+});
+
+/** Real JPEGs, drawn in the browser: each one different, none of them a real photo. */
+async function drawnJpegs(page: Page, count: number, prefix: string) {
+  const encoded = await page.evaluate(
+    async ({ count, prefix }) => {
+      const out: string[] = [];
+      for (let i = 0; i < count; i++) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 640;
+        canvas.height = 480;
+        const g = canvas.getContext("2d")!;
+        g.fillStyle = `hsl(${(i * 37) % 360} 25% 45%)`;
+        g.fillRect(0, 0, 640, 480);
+        g.fillStyle = "#fff";
+        g.font = "40px sans-serif";
+        g.fillText(`${prefix} ${i + 1}`, 60, 250);
+        const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), "image/jpeg", 0.85));
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let s = "";
+        for (const b of bytes) s += String.fromCharCode(b);
+        out.push(btoa(s));
+      }
+      return out;
+    },
+    { count, prefix },
+  );
+  return encoded.map((b, i) => ({ name: `${prefix.toLowerCase().replace(/\s+/g, "-")}-${i + 1}.jpg`, mimeType: "image/jpeg", buffer: Buffer.from(b, "base64") }));
+}
+
+const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+
+async function serverPhotos(ids?: string[]) {
+  const { rows } = await db.query<{ id: string; sha256: string; state: string; evidence_id: string | null; captured_by: string; uploaded_by: string | null }>(
+    `select id, sha256, state, evidence_id, captured_by, uploaded_by from photo where project_id = $1 ${ids ? "and id = any($2)" : ""}`,
+    ids ? [projectId, ids] : [projectId],
+  );
+  return rows;
+}
+
+async function evidenceCount(ids: string[]) {
+  const { rows } = await db.query<{ n: number }>("select count(*)::int as n from evidence where subject_table = 'photo' and subject_id = any($1)", [ids]);
+  return rows[0]!.n;
+}
+
+async function photoIdsOnPage(page: Page) {
+  return page.getByTestId("shot").evaluateAll((els) => els.map((e) => e.getAttribute("data-photo-id")!));
+}
+
+test("twenty photos taken offline survive a restart and upload once each", async () => {
+  test.setTimeout(180_000);
+  const profile = mkdtempSync(join(tmpdir(), "rooftec-phone-"));
+  const open = (offline: boolean) => chromium.launchPersistentContext(profile, { baseURL, offline, extraHTTPHeaders: client(10) });
+  let ctx: BrowserContext = await open(false);
+  try {
+    await ctx.addCookies(await cookiesOf(crew));
+    let page = ctx.pages()[0] ?? (await ctx.newPage());
+    await page.goto("/crew");
+    await expect(page.getByRole("heading", { name: address })).toBeVisible();
+    await expect(page.getByText("This page opens offline on this phone")).toBeVisible({ timeout: 20_000 });
+    const files = await drawnJpegs(page, 20, "Before work");
+
+    // No connection: the photos are saved on the phone and wait.
+    await ctx.setOffline(true);
+    await page.locator("#take-photo").setInputFiles(files);
+    await expect(page.getByTestId("count-queued")).toContainText("20");
+    await expect(page.getByTestId("net")).toContainText("Offline · 20 waiting");
+    expect(await serverPhotos()).toHaveLength(0);
+    const ids = await photoIdsOnPage(page);
+    expect(new Set(ids).size).toBe(20);
+
+    // The browser (the phone) restarts with no connection: the page opens from the phone, the photos are still there.
+    await ctx.close();
+    ctx = await open(true);
+    page = ctx.pages()[0] ?? (await ctx.newPage());
+    await page.goto("/crew");
+    await expect(page.getByRole("heading", { name: address })).toBeVisible();
+    await expect(page.getByTestId("count-queued")).toContainText("20");
+    expect((await photoIdsOnPage(page)).sort()).toEqual([...ids].sort());
+
+    // The connection returns: each photo uploads once, as one original and one evidence record.
+    await ctx.setOffline(false);
+    await expect(page.getByTestId("count-synced")).toContainText("20", { timeout: 90_000 });
+    let rows = await serverPhotos();
+    expect(rows).toHaveLength(20);
+    expect(rows.every((r) => r.state === "synced" && r.evidence_id && r.captured_by === crew.userId)).toBe(true);
+    expect(new Set(rows.map((r) => r.sha256))).toEqual(new Set(files.map((f) => sha(f.buffer))));
+    expect(await evidenceCount(ids)).toBe(20);
+
+    // Retry, and restart once more: still twenty, and the phone keeps them until a backup holds them.
+    await page.getByRole("button", { name: "Upload now" }).click();
+    await ctx.close();
+    ctx = await open(false);
+    page = ctx.pages()[0] ?? (await ctx.newPage());
+    await page.goto("/crew");
+    await expect(page.getByTestId("count-synced")).toContainText("20");
+    await expect(page.getByText("Synced, waiting for backup").first()).toBeVisible();
+    await page.getByRole("button", { name: "Upload now" }).click();
+    await expect(page.getByTestId("count-synced")).toContainText("20");
+    rows = await serverPhotos();
+    expect(rows).toHaveLength(20);
+    expect(await evidenceCount(ids)).toBe(20);
+    // The server's count for the stage follows.
+    await expect(page.getByTestId("stage-before_work")).toContainText("20 on the server");
+  } finally {
+    await ctx.close().catch(() => undefined);
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+test("a half-cut upload resumes from the server's offset without a duplicate", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const ctx = await browser.newContext({ serviceWorkers: "block", extraHTTPHeaders: client(11) });
+  try {
+    await ctx.addCookies(await cookiesOf(crew));
+    const page = await ctx.newPage();
+    await page.goto("/crew");
+    await expect(page.getByRole("heading", { name: address })).toBeVisible();
+
+    // A synthetic 2.6 MB JPEG: three 1 MiB chunks.
+    const big = randomBytes(2_600_000);
+    big.set([0xff, 0xd8, 0xff, 0xe0], 0);
+    big.set([0xff, 0xd9], big.length - 2);
+    // The connection drops on the second chunk, and keeps dropping (even for the page's own 30-second retry)
+    // until the test has looked at the half-received photo.
+    const sent: string[] = [];
+    const cut: string[] = [];
+    let dropping = true;
+    await page.route("**/api/photos/*/content", async (route) => {
+      const range = route.request().headers()["content-range"] ?? "";
+      if (dropping && range.startsWith("bytes 1048576-")) {
+        cut.push(range);
+        await route.abort("connectionreset");
+      } else {
+        sent.push(range);
+        await route.continue();
+      }
+    });
+    await page.getByLabel("Stage for the next photo").selectOption("decking_repairs");
+    await page.locator("#take-photo").setInputFiles({ name: "decking.jpg", mimeType: "image/jpeg", buffer: big });
+    const shot = page.locator('[data-testid="stage-decking_repairs"] [data-testid="shot"]');
+    // Wait for the cut, then for the photo to fall back to queued with the server's part kept.
+    await expect.poll(() => cut.length, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+    await expect(shot).toHaveAttribute("data-state", "queued", { timeout: 30_000 });
+    const id = (await shot.getAttribute("data-photo-id"))!;
+    const { rows: half } = await db.query<{ bytes_received: string; state: string }>("select bytes_received, state from photo where id = $1", [id]);
+    expect(half[0]).toEqual({ bytes_received: "1048576", state: "pending" });
+
+    dropping = false;
+    await page.getByRole("button", { name: "Upload now" }).click();
+    await expect(shot).toHaveAttribute("data-state", "synced", { timeout: 30_000 });
+    expect(cut.length).toBeGreaterThanOrEqual(1);
+    expect(cut.every((r) => r === `bytes 1048576-2097151/${big.length}`)).toBe(true);
+    // The first chunk went once; the upload resumed where the server left off.
+    expect(sent).toEqual([`bytes 0-1048575/${big.length}`, `bytes 1048576-2097151/${big.length}`, `bytes 2097152-${big.length - 1}/${big.length}`]);
+    const rows = await serverPhotos([id]);
+    expect(rows).toEqual([expect.objectContaining({ state: "synced", sha256: sha(big) })]);
+    expect(await evidenceCount([id])).toBe(1);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("a file that is not a photo is refused, and photos left when access ends are kept and recovered", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const ctx = await browser.newContext({ serviceWorkers: "block", extraHTTPHeaders: client(12) });
+  try {
+    // Crew sign in through the screen and land on today's jobs.
+    const page = await ctx.newPage();
+    await page.goto("/sign-in");
+    await page.getByLabel("Email").fill(crew.email);
+    await page.getByLabel("Password").fill(crew.password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/crew/);
+    await expect(page.getByRole("heading", { name: address })).toBeVisible();
+
+    // Not a photo: refused before it is queued, with what to do instead.
+    await page.locator("#take-photo").setInputFiles({ name: "estimate.jpg", mimeType: "image/jpeg", buffer: Buffer.from("%PDF-1.7 a quote, not a photo") });
+    await expect(page.getByRole("alert")).toContainText("estimate.jpg: not a photo Rooftec takes");
+    await expect(page.getByTestId("count-queued")).toContainText("0");
+
+    // The Owner ends the assignment; the next upload is refused and the photo stays on the phone.
+    expect((await owner.api.delete(`/api/projects/${projectId}/crew/${encodeURIComponent(crew.userId)}`)).ok()).toBe(true);
+    const [file] = await drawnJpegs(page, 1, "Finished roof");
+    await page.getByLabel("Stage for the next photo").selectOption("finished_cleanup");
+    await page.locator("#take-photo").setInputFiles(file!);
+    await expect(page.getByTestId("count-failed")).toContainText("1", { timeout: 30_000 });
+    await expect(page.getByText("Kept on this phone")).toBeVisible();
+    await expect(page.getByText(/no longer assigned|not assigned/).first()).toBeVisible();
+    const kept = page.locator('[data-testid="shot"][data-state="failed"]');
+    const id = (await kept.getAttribute("data-photo-id"))!;
+    await page.reload();
+    await expect(page.getByTestId("count-failed")).toContainText("1");
+    expect(await serverPhotos([id])).toEqual([]);
+
+    // The Owner signs in on that phone: the kept photo uploads under the crew member's name.
+    await ctx.clearCookies();
+    await ctx.addCookies(await cookiesOf(owner));
+    await page.goto("/crew");
+    await expect(page.getByTestId("count-synced")).toContainText("1", { timeout: 30_000 });
+    const rows = await serverPhotos([id]);
+    expect(rows).toEqual([expect.objectContaining({ state: "synced", captured_by: crew.userId, uploaded_by: owner.userId, sha256: sha(file!.buffer) })]);
+    expect(await evidenceCount([id])).toBe(1);
+  } finally {
+    await ctx.close();
+  }
+});

@@ -1,11 +1,15 @@
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import express from "express";
 import pg from "pg";
 
 import { createApi } from "../../server/api";
 import { type Auth, createAuth, inviteUser } from "../../server/auth";
+import { localDiskStore } from "../../server/blob";
 import { migrate } from "../../server/migrate";
 
 /**
@@ -38,7 +42,13 @@ export interface World {
   ownerA: Member;
   crewA: Member;
   ownerB: Member;
+  /** The photo blob store's folder for this world (a fresh temporary directory). */
+  blobDir: string;
   request(member: Member | null, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
+  /** Sends raw bytes (a photo chunk) with the given headers. */
+  send(member: Member | null, method: string, path: string, bytes: Uint8Array, headers: Record<string, string>): Promise<{ status: number; body: any }>;
+  /** Fetches raw bytes (a photo original). */
+  fetchBytes(member: Member | null, path: string): Promise<{ status: number; bytes: Buffer; headers: Headers }>;
   close(): Promise<void>;
 }
 
@@ -84,7 +94,8 @@ export async function createWorld(): Promise<World> {
   await new Promise<void>((resolve) => listener.once("listening", () => resolve()));
   const baseURL = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
   const auth = createAuth(pool, { secret: TEST_AUTH_SECRET, baseURL });
-  app.use("/api", createApi(pool, auth));
+  const blobDir = mkdtempSync(join(tmpdir(), "rooftec-blobs-"));
+  app.use("/api", createApi(pool, auth, { blobs: localDiskStore(blobDir) }));
 
   const raw = async (method: string, path: string, body: unknown, cookie: string | null) => {
     const res = await fetch(`${baseURL}${path}`, {
@@ -135,13 +146,34 @@ export async function createWorld(): Promise<World> {
     ownerA,
     crewA,
     ownerB,
+    blobDir,
     request: async (m, method, path, body) => {
       const r = await raw(method, path, body, m?.cookie ?? null);
       return { status: r.status, body: r.body };
     },
+    send: async (m, method, path, bytes, headers) => {
+      const res = await fetch(`${baseURL}${path}`, {
+        method,
+        headers: { origin: baseURL, ...(m ? { cookie: m.cookie } : {}), ...headers },
+        body: new Uint8Array(bytes),
+      });
+      const textBody = await res.text();
+      let parsed: unknown = textBody;
+      try {
+        parsed = textBody ? JSON.parse(textBody) : null;
+      } catch {
+        /* keep text */
+      }
+      return { status: res.status, body: parsed as any };
+    },
+    fetchBytes: async (m, path) => {
+      const res = await fetch(`${baseURL}${path}`, { headers: { origin: baseURL, ...(m ? { cookie: m.cookie } : {}) } });
+      return { status: res.status, bytes: Buffer.from(await res.arrayBuffer()), headers: res.headers };
+    },
     close: async () => {
       await new Promise<void>((resolve) => listener.close(() => resolve()));
       await db.drop();
+      rmSync(blobDir, { recursive: true, force: true });
     },
   };
 }

@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 
+import { ProjectCrew } from "../components/ProjectCrew";
 import { addressOf, locationText, type PropertyDetail } from "../components/PropertyPanel";
 import { Shell } from "../components/Shell";
 import { api, ApiError } from "../lib/api";
@@ -159,6 +160,11 @@ function Detail({ id, isOwner }: { id: string; isOwner: boolean }) {
                     <b>{x.work_type}{x.repeat_of ? " (repeat)" : ""}</b>
                     <span className="r">{x.status}</span>
                     <p>{x.next_action} · due {x.next_action_due}</p>
+                    {isOwner && x.status === "open" ? (
+                      <div style={{ gridColumn: "1 / -1", marginTop: 8 }}>
+                        <ProjectCrew projectId={x.id} />
+                      </div>
+                    ) : null}
                   </div>
                 ))}
               </div>

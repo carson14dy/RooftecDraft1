@@ -37,7 +37,15 @@ if (DEVELOPMENT) {
   ({ startJobs, prepareDatabase } = await viteDevServer.ssrLoadModule("./server/app.ts"));
 } else {
   server.use("/assets", express.static("build/client/assets", { immutable: true, maxAge: "1y" }));
-  server.use(express.static("build/client", { maxAge: "1h" }));
+  server.use(
+    express.static("build/client", {
+      maxAge: "1h",
+      // The service worker and the manifest are checked for updates on every visit (T8).
+      setHeaders: (res, file) => {
+        if (file.endsWith("sw.js") || file.endsWith(".webmanifest")) res.setHeader("cache-control", "no-cache");
+      },
+    }),
+  );
   const mod = await import("../build/server/index.js");
   server.use(mod.app);
   ({ startJobs, prepareDatabase } = mod);

@@ -4,6 +4,7 @@ export * from "./evidence";
 export * from "./labels";
 export * from "./labor";
 export * from "./leads";
+export * from "./photos";
 export * from "./pitch";
 export * from "./pricing";
 export * from "./quantity";

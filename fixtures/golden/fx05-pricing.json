@@ -3,7 +3,7 @@
   "title": "Pricing",
   "source": "docs/spec/acceptance-pack.md",
   "confirmed": "Carson DeYoung, 2026-11-06",
-  "constantsVersion": "0.2",
+  "constantsVersion": "0.3",
   "note": "No fixture sets overhead, margin, tax or billing policy; the cost-derived and floor inputs are synthetic test data.",
   "directRate": [
     {

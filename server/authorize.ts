@@ -33,6 +33,10 @@ export const ACTIONS = [
   "property.read", // properties, the map and address search (T6)
   "property.manage",
   "history.confirm", // confirming a roof-history conflict: Owner/Admin (Dec. 9); an Estimator only with explicit permission
+  "crew.assign", // assigning Crew to a job: Owner/Admin manages assignments (permissions.md)
+  "job.read", // the crew job view (T8): Crew see only their assigned jobs, without prices or contact details
+  "photo.upload", // capturing and uploading photos (T8): Crew only on an assigned job, and only their own captures
+  "photo.read", // the company's photos and their originals: Owner/Admin
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -44,7 +48,8 @@ export type Action = (typeof ACTIONS)[number];
 const MATRIX: Record<Role, ReadonlySet<Action>> = {
   owner_admin: new Set<Action>(ACTIONS),
   estimator: new Set<Action>(["company.read", "source.read", "evidence.read", "evidence.append"]),
-  crew: new Set<Action>(["company.read", "evidence.append"]),
+  // Crew: assigned work, with photos (permissions.md). Which job and which photo is checked in the route.
+  crew: new Set<Action>(["company.read", "evidence.append", "job.read", "photo.upload"]),
 };
 
 export function can(actor: Actor, action: Action): boolean {

@@ -21,6 +21,8 @@ const CREW_DENIED: Action[] = [
   "property.read",
   "property.manage",
   "history.confirm",
+  "crew.assign",
+  "photo.read",
 ];
 
 describe("authorize()", () => {
@@ -28,9 +30,9 @@ describe("authorize()", () => {
     for (const a of ACTIONS) expect(can(actor("owner_admin"), a), a).toBe(true);
   });
 
-  it("denies Crew prices, money, members, audit and sources", () => {
+  it("denies Crew prices, money, members, audit, sources and other people's photos", () => {
     for (const a of CREW_DENIED) expect(can(actor("crew"), a), a).toBe(false);
-    expect(ACTIONS.filter((a) => can(actor("crew"), a))).toEqual(["company.read", "evidence.append"]);
+    expect(ACTIONS.filter((a) => can(actor("crew"), a))).toEqual(["company.read", "evidence.append", "job.read", "photo.upload"]);
   });
 
   it("keeps Estimators away from rates and approvals until Stage C settles their cells", () => {

@@ -1,0 +1,469 @@
+import {
+  PHOTO_CAP_BYTES,
+  PHOTO_STAGES,
+  type PhotoStage,
+  parseContentRange,
+  photoProblems,
+  photoTypeMatches,
+  WORK_TYPES,
+} from "@rooftec/domain";
+import express, { type NextFunction, type Request, type Response } from "express";
+import type pg from "pg";
+
+import { type Auth, resolveActor } from "./auth";
+import { type Action, type Actor, authorize, HttpError } from "./authorize";
+import { type BlobStore, HashMismatchError } from "./blob";
+import { isUuid, withTenant } from "./db";
+import { type Handler, headersOf, idParam } from "./http";
+
+/**
+ * Photos and crew assignments (T8, photo-contract.md).
+ *
+ *   * The phone names each photo with a UUID at capture and sends its SHA-256 first (POST /photos), so a retry
+ *     or a second attempt after a restart finds the same record: never a second photo.
+ *   * The bytes follow in chunks (PUT /photos/:id/content, Content-Range). A cut upload resumes from the
+ *     server's offset; a chunk at the wrong offset answers 409 with the offset to resume from.
+ *   * The last chunk is checked against the SHA-256. Only then is the original moved into place, and in the
+ *     same transaction the photo gets its one evidence record and its synced state (FX12).
+ *   * Crew upload only their own captures, and only on a job assigned to them. When access ends, the server
+ *     refuses at the next connection and the phone keeps the photos for the Owner's recovery.
+ */
+
+type Route = (action: Action, handler: Handler) => express.RequestHandler;
+
+/** A transport limit, not a product setting: the phone sends 1 MiB chunks, so 8 MiB leaves room. */
+export const MAX_CHUNK_BYTES = 8 * 1024 * 1024;
+
+interface PhotoRow {
+  id: string;
+  project_id: string;
+  stage: PhotoStage;
+  section_id: string | null;
+  captured_by: string;
+  captured_at: Date;
+  mime: string;
+  size_bytes: string;
+  sha256: string;
+  bytes_received: string;
+  state: "pending" | "synced";
+  blob_key: string | null;
+  evidence_id: string | null;
+  synced_at: Date | null;
+  durable_at: Date | null;
+}
+
+const PHOTO_COLS = `id, project_id, stage, section_id, captured_by, captured_at, mime, size_bytes, sha256, bytes_received, state,
+  blob_key, evidence_id, synced_at, durable_at`;
+
+export interface PhotoStatus {
+  id: string;
+  projectId: string;
+  stage: PhotoStage;
+  state: "pending" | "synced";
+  sizeBytes: number;
+  /** Where an upload resumes. */
+  bytesReceived: number;
+  /** For a synced photo: whether the server still holds the original (false after a wiped disk). */
+  originalStored: boolean | null;
+  syncedAt: string | null;
+  durableAt: string | null;
+}
+
+const EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "image/heif": "heif",
+};
+
+const recover = "The photo stays on the phone.";
+
+export function registerPhotoRoutes(api: express.Router, route: Route, deps: { db: pg.Pool; auth: Auth; blobs: BlobStore }): void {
+  const { db, auth, blobs } = deps;
+
+  async function statusOf(companyId: string, row: PhotoRow): Promise<PhotoStatus> {
+    const size = Number(row.size_bytes);
+    const synced = row.state === "synced";
+    const originalStored = synced ? (await blobs.size(row.blob_key!)) === size : null;
+    // Where an upload resumes: the partial's end, never past what the record says arrived. A synced photo whose
+    // original went missing resumes from its partial too, so the phone sends the bytes again.
+    const partial = originalStored ? size : await blobs.partialSize(companyId, row.id);
+    return {
+      id: row.id,
+      projectId: row.project_id,
+      stage: row.stage,
+      state: row.state,
+      sizeBytes: size,
+      bytesReceived: synced ? partial : Math.min(Number(row.bytes_received), partial),
+      originalStored,
+      syncedAt: row.synced_at?.toISOString() ?? null,
+      durableAt: row.durable_at?.toISOString() ?? null,
+    };
+  }
+
+  async function isAssigned(c: pg.PoolClient, projectId: string, userId: string): Promise<boolean> {
+    const { rows } = await c.query("select 1 from crew_assignment where project_id = $1 and user_id = $2 and ended_at is null", [projectId, userId]);
+    return rows.length > 0;
+  }
+
+  /** Crew reach a photo only when they captured it; anyone else's photo answers 404, as a missing one does. */
+  function visibleTo(actor: Actor, row: PhotoRow): boolean {
+    return actor.role === "owner_admin" || row.captured_by === actor.userId;
+  }
+
+  /** Who may send a photo's bytes: Owner/Admin, or the Crew member who captured it while the job is still theirs. */
+  async function checkUploader(c: pg.PoolClient, actor: Actor, row: PhotoRow): Promise<void> {
+    if (!visibleTo(actor, row)) throw new HttpError(404, "not_found", "Not found.");
+    if (actor.role === "crew" && !(await isAssigned(c, row.project_id, actor.userId))) {
+      throw new HttpError(403, "not_assigned", `This job is no longer assigned to you. ${recover} The Owner can recover it.`);
+    }
+  }
+
+  // ---------- crew assignments (Owner/Admin) ----------
+  api.get("/projects/:id/crew", route("crew.assign", async (req, _a, c) => {
+    const id = idParam(req);
+    const { rows: project } = await c.query("select id from project where id = $1", [id]);
+    if (!project[0]) throw new HttpError(404, "not_found", "Not found.");
+    const { rows } = await c.query<{ user_id: string; name: string; assigned_at: Date | null }>(
+      `select m.user_id, n.name, a.assigned_at
+         from membership m
+         join company_member_names() n on n.user_id = m.user_id
+         left join crew_assignment a on a.project_id = $1 and a.user_id = m.user_id and a.ended_at is null
+        where m.role = 'crew' and m.revoked_at is null
+        order by n.name`,
+      [id],
+    );
+    return {
+      body: {
+        assigned: rows.filter((r) => r.assigned_at).map((r) => ({ userId: r.user_id, name: r.name, assignedAt: r.assigned_at })),
+        available: rows.filter((r) => !r.assigned_at).map((r) => ({ userId: r.user_id, name: r.name })),
+      },
+    };
+  }));
+
+  api.post("/projects/:id/crew", route("crew.assign", async (req, actor, c) => {
+    const id = idParam(req);
+    const userId = (req.body as { userId?: unknown }).userId;
+    if (typeof userId !== "string" || !userId) throw new HttpError(400, "invalid", "userId is required.");
+    const { rows: project } = await c.query("select id from project where id = $1", [id]);
+    if (!project[0]) throw new HttpError(404, "not_found", "Not found.");
+    const { rows: member } = await c.query("select 1 from membership where user_id = $1 and role = 'crew' and revoked_at is null", [userId]);
+    if (!member[0]) throw new HttpError(400, "invalid", "Only an active Crew member of this company can be assigned.");
+    const inserted = await c.query(
+      `insert into crew_assignment (company_id, project_id, user_id, assigned_by) values (app_company_id(), $1, $2, $3)
+       on conflict (company_id, project_id, user_id) where ended_at is null do nothing
+       returning id, project_id, user_id, assigned_at`,
+      [id, userId, actor.userId],
+    );
+    if (inserted.rows[0]) return { status: 201, body: { assignment: inserted.rows[0], created: true } };
+    const { rows } = await c.query(
+      "select id, project_id, user_id, assigned_at from crew_assignment where project_id = $1 and user_id = $2 and ended_at is null",
+      [id, userId],
+    );
+    return { body: { assignment: rows[0], created: false } };
+  }));
+
+  api.delete("/projects/:id/crew/:userId", route("crew.assign", async (req, actor, c) => {
+    const id = idParam(req);
+    const { rows } = await c.query(
+      `update crew_assignment set ended_at = now(), ended_by = $3 where project_id = $1 and user_id = $2 and ended_at is null
+       returning id, ended_at`,
+      [id, req.params.userId, actor.userId],
+    );
+    if (!rows[0]) throw new HttpError(404, "not_found", "No current assignment.");
+    return { body: { ended: rows[0] } };
+  }));
+
+  // ---------- the crew job view: no prices, no contact details (permissions.md open item 3) ----------
+  api.get("/crew/jobs", route("job.read", async (_req, actor, c) => {
+    const crew = actor.role === "crew";
+    const { rows: jobs } = await c.query<{
+      id: string;
+      work_type: keyof typeof WORK_TYPES;
+      property_id: string;
+      address_line: string | null;
+      unit: string | null;
+      city: string | null;
+      lat: number | null;
+      lng: number | null;
+    }>(
+      `select p.id, p.work_type, p.property_id, pr.address_line, pr.unit, pr.city,
+              st_y(pr.location::geometry) as lat, st_x(pr.location::geometry) as lng
+         from project p join property pr on pr.company_id = p.company_id and pr.id = p.property_id
+        where p.status = 'open'
+          ${crew ? "and exists (select 1 from crew_assignment a where a.project_id = p.id and a.user_id = $1 and a.ended_at is null)" : ""}
+        order by pr.address_line nulls last, p.created_at
+        limit 200`,
+      crew ? [actor.userId] : [],
+    );
+    const ids = jobs.map((j) => j.id);
+    const { rows: counts } = await c.query<{ project_id: string; stage: PhotoStage; synced: string }>(
+      `select project_id, stage, count(*) filter (where state = 'synced') as synced from photo where project_id = any($1) group by 1, 2`,
+      [ids],
+    );
+    const { rows: sections } = await c.query<{ id: string; name: string; structure: string; property_id: string }>(
+      `select s.id, s.name, st.name as structure, st.property_id
+         from roof_section s join structure st on st.company_id = s.company_id and st.id = s.structure_id
+        where st.property_id = any($1) and not s.excluded_from_scope
+        order by st.name, s.name`,
+      [jobs.map((j) => j.property_id)],
+    );
+    return {
+      body: jobs.map((j) => ({
+        id: j.id,
+        workType: WORK_TYPES[j.work_type] ?? j.work_type,
+        address: [j.address_line, j.unit].filter(Boolean).join(", ") || (j.lat !== null ? `Pin at ${Number(j.lat).toFixed(5)}, ${Number(j.lng).toFixed(5)}` : "No address"),
+        city: j.city,
+        point: j.lat !== null && j.lng !== null ? { lat: Number(j.lat), lng: Number(j.lng) } : null,
+        sections: sections.filter((s) => s.property_id === j.property_id).map((s) => ({ id: s.id, name: `${s.structure}: ${s.name}` })),
+        stages: (Object.keys(PHOTO_STAGES) as PhotoStage[]).map((stage) => ({
+          stage,
+          label: PHOTO_STAGES[stage],
+          synced: Number(counts.find((n) => n.project_id === j.id && n.stage === stage)?.synced ?? 0),
+        })),
+      })),
+    };
+  }));
+
+  // ---------- photos ----------
+  api.post("/photos", route("photo.upload", async (req, actor, c) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const id = typeof b.id === "string" && isUuid(b.id) ? b.id.toLowerCase() : null;
+    if (!id) throw new HttpError(400, "invalid", "id must be the UUID the phone gave the photo.");
+    const projectId = typeof b.projectId === "string" && isUuid(b.projectId) ? b.projectId : null;
+    if (!projectId) throw new HttpError(400, "invalid", "projectId is required.");
+    const sectionId = b.sectionId === undefined || b.sectionId === null ? null : typeof b.sectionId === "string" && isUuid(b.sectionId) ? b.sectionId : undefined;
+    if (sectionId === undefined) throw new HttpError(400, "invalid", "sectionId must be a section's id.");
+    const mime = typeof b.mime === "string" ? b.mime : "";
+    const sizeBytes = typeof b.sizeBytes === "number" ? b.sizeBytes : NaN;
+    const sha256 = typeof b.sha256 === "string" ? b.sha256 : "";
+    const stage = typeof b.stage === "string" ? b.stage : "";
+    const problems = photoProblems({ mime, sizeBytes, sha256, stage });
+    if (problems.length) {
+      const tooLarge = problems.some((p) => p.field === "size" && sizeBytes > 0);
+      throw new HttpError(tooLarge ? 413 : 400, tooLarge ? "photo_too_large" : "invalid", `${problems.map((p) => p.message).join(" ")} ${recover}`);
+    }
+    const capturedAt = typeof b.capturedAt === "string" ? new Date(b.capturedAt) : new Date(NaN);
+    if (Number.isNaN(capturedAt.getTime()) || capturedAt.getTime() > Date.now() + 86_400_000 || capturedAt.getFullYear() < 2000) {
+      throw new HttpError(400, "invalid", "capturedAt must be the time the photo was taken.");
+    }
+
+    // Who took it: the actor, unless an Owner/Admin is recovering a photo left on a phone by someone else.
+    let capturedBy = actor.userId;
+    if (b.capturedBy !== undefined && b.capturedBy !== actor.userId) {
+      if (actor.role !== "owner_admin") throw new HttpError(403, "forbidden", "Only Owner/Admin recovers someone else's photos.");
+      if (typeof b.capturedBy !== "string") throw new HttpError(400, "invalid", "capturedBy must be a member's id.");
+      const { rows } = await c.query("select 1 from membership where user_id = $1", [b.capturedBy]);
+      if (!rows[0]) throw new HttpError(400, "invalid", "capturedBy is not a member of this company.");
+      capturedBy = b.capturedBy;
+    }
+
+    const { rows: project } = await c.query<{ property_id: string }>("select property_id from project where id = $1", [projectId]);
+    if (!project[0]) throw new HttpError(404, "not_found", "Not found.");
+    if (actor.role === "crew" && !(await isAssigned(c, projectId, actor.userId))) {
+      throw new HttpError(403, "not_assigned", `This job is not assigned to you. ${recover} The Owner can recover it.`);
+    }
+    if (sectionId) {
+      const { rows } = await c.query(
+        "select 1 from roof_section s join structure st on st.company_id = s.company_id and st.id = s.structure_id where s.id = $1 and st.property_id = $2",
+        [sectionId, project[0].property_id],
+      );
+      if (!rows[0]) throw new HttpError(400, "invalid", "That section is not on this job's property.");
+    }
+
+    // The same id again: the same photo, so answer with its state (a retry, a restart or a second tab).
+    const existing = await c.query<PhotoRow>(`select ${PHOTO_COLS} from photo where id = $1`, [id]);
+    if (existing.rows[0]) {
+      const row = existing.rows[0];
+      if (!visibleTo(actor, row)) throw new HttpError(409, "photo_id_conflict", "Another photo already has this id.");
+      const same = row.project_id === projectId && row.stage === stage && row.sha256 === sha256 && Number(row.size_bytes) === sizeBytes && row.mime === mime;
+      if (!same) throw new HttpError(409, "photo_id_conflict", "Another photo already has this id.");
+      return { body: { photo: await statusOf(actor.companyId, row), created: false } };
+    }
+
+    // PHO-1: the company's store stops taking new photos at the cap. One check at a time per company; the new
+    // record counts, and passing the cap rolls the insert back.
+    await c.query("select pg_advisory_xact_lock(hashtextextended('photo-cap:' || app_company_id()::text, 0))");
+    const { rows } = await c.query<PhotoRow>(
+      `insert into photo (id, company_id, project_id, stage, section_id, captured_by, captured_at, mime, size_bytes, sha256)
+       values ($1, app_company_id(), $2, $3, $4, $5, $6, $7, $8, $9)
+       on conflict (id) do nothing
+       returning ${PHOTO_COLS}`,
+      [id, projectId, stage, sectionId, capturedBy, capturedAt, mime, sizeBytes, sha256],
+    );
+    if (rows[0]) {
+      const { rows: used } = await c.query<{ bytes: string }>("select coalesce(sum(size_bytes), 0) as bytes from photo");
+      if (Number(used[0]!.bytes) > PHOTO_CAP_BYTES) {
+        throw new HttpError(507, "photo_cap_reached", `The company's photo store is full (PHO-1, ${PHOTO_CAP_BYTES / 1e9} GB). ${recover} Ask the Owner to make room or raise the cap.`);
+      }
+      return { status: 201, body: { photo: await statusOf(actor.companyId, rows[0]), created: true } };
+    }
+    // A second request with the same id got here first (two tabs, or a retry racing the first try).
+    const raced = await c.query<PhotoRow>(`select ${PHOTO_COLS} from photo where id = $1`, [id]);
+    const row = raced.rows[0];
+    if (!row || !visibleTo(actor, row) || row.sha256 !== sha256 || row.project_id !== projectId) {
+      throw new HttpError(409, "photo_id_conflict", "Another photo already has this id.");
+    }
+    return { body: { photo: await statusOf(actor.companyId, row), created: false } };
+  }));
+
+  // The bytes, in chunks. Authorized before the body is read, so a stranger cannot make the server buffer it.
+  const rawBody = express.raw({ type: "application/octet-stream", limit: MAX_CHUNK_BYTES });
+  api.put("/photos/:id/content", async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "photo.upload");
+      await new Promise<void>((resolve, reject) => rawBody(req, res, (err?: unknown) => (err ? reject(err) : resolve())));
+      const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => putContent(req, actor, c));
+      res.status(out.status ?? 200).json(out.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  async function putContent(req: Request, actor: Actor, c: pg.PoolClient): Promise<{ status?: number; body: unknown }> {
+    const id = idParam(req);
+    if (!Buffer.isBuffer(req.body)) throw new HttpError(415, "unsupported_media_type", "Send the photo's bytes as application/octet-stream.");
+    const range = parseContentRange(req.header("content-range"));
+    if (!range) throw new HttpError(400, "invalid", "Content-Range must read: bytes start-end/total.");
+    const { rows } = await c.query<PhotoRow>(`select ${PHOTO_COLS} from photo where id = $1 for update`, [id]);
+    const row = rows[0];
+    if (!row) throw new HttpError(404, "not_found", "Not found.");
+    await checkUploader(c, actor, row);
+
+    const size = Number(row.size_bytes);
+    const synced = row.state === "synced";
+    // Done already: a retry is a no-op. A synced photo whose original went missing (a wiped disk) takes the same
+    // bytes again; its hash proves they are the same photo, and its record does not change.
+    if (synced && (await blobs.size(row.blob_key!)) === size) return { body: await statusOf(actor.companyId, row) };
+    if (range.total !== size) throw new HttpError(400, "size_mismatch", `This photo is ${size} bytes; the upload says ${range.total}.`);
+    const offset = Math.min(synced ? size : Number(row.bytes_received), await blobs.partialSize(actor.companyId, id));
+    if (range.start !== offset) {
+      return { status: 409, body: { error: "offset_mismatch", message: `Resume from byte ${offset}.`, offset } };
+    }
+    if (req.body.length !== range.end - range.start + 1) throw new HttpError(400, "length_mismatch", "The chunk's length does not match its Content-Range.");
+    if (range.start === 0 && (req.body.length < Math.min(12, size) || !photoTypeMatches(row.mime, req.body.subarray(0, 12)))) {
+      return {
+        status: 415,
+        body: { error: "not_a_photo", message: `The file's bytes are not a ${EXTENSIONS[row.mime]?.toUpperCase() ?? "photo"}. Nothing was saved. ${recover}` },
+      };
+    }
+
+    await blobs.writePartial(actor.companyId, id, range.start, req.body);
+    const received = range.end + 1;
+    if (received < size) {
+      if (!synced) await c.query("update photo set bytes_received = $2 where id = $1", [id, received]);
+      return { body: { ...(await statusOf(actor.companyId, row)), bytesReceived: received } };
+    }
+
+    // The last chunk: check the fingerprint, then place the original.
+    let key: string;
+    try {
+      key = await blobs.commitPartial(actor.companyId, id, row.sha256);
+    } catch (error) {
+      if (!(error instanceof HashMismatchError)) throw error;
+      await blobs.discardPartial(actor.companyId, id);
+      if (!synced) await c.query("update photo set bytes_received = 0 where id = $1", [id]);
+      return {
+        status: 422,
+        body: { error: "hash_mismatch", message: `The bytes that arrived do not match the photo's fingerprint. Nothing was saved. ${recover} Send it again from the start.`, offset: 0 },
+      };
+    }
+
+    if (synced) {
+      // The original is back in place under the same key; record that in the audit trail.
+      await c.query(
+        `insert into audit_event (company_id, actor_user_id, action, table_name, record_id, after)
+         values (app_company_id(), app_user_id(), 'update', 'photo', $1, $2)`,
+        [id, JSON.stringify({ originalRestored: key })],
+      );
+      return { body: await statusOf(actor.companyId, row) };
+    }
+
+    // One evidence record and the synced state, in this transaction (FX12).
+    const { rows: evidence } = await c.query<{ id: string }>(
+      `insert into evidence (company_id, kind, capability_mode, captured_at, captured_by, subject_table, subject_id, detail)
+       values (app_company_id(), 'photo', 'live', $1, $2, 'photo', $3, $4) returning id`,
+      [
+        row.captured_at,
+        row.captured_by,
+        id,
+        JSON.stringify({ sha256: row.sha256, sizeBytes: size, mime: row.mime, stage: row.stage, projectId: row.project_id, sectionId: row.section_id, blobKey: key, uploadedBy: actor.userId }),
+      ],
+    );
+    const { rows: done } = await c.query<PhotoRow>(
+      `update photo set bytes_received = $2, state = 'synced', blob_key = $3, evidence_id = $4, uploaded_by = $5, synced_at = now()
+       where id = $1 returning ${PHOTO_COLS}`,
+      [id, size, key, evidence[0]!.id, actor.userId],
+    );
+    return { body: await statusOf(actor.companyId, done[0]!) };
+  }
+
+  api.get("/photos/:id", route("photo.upload", async (req, actor, c) => {
+    const { rows } = await c.query<PhotoRow>(`select ${PHOTO_COLS} from photo where id = $1`, [idParam(req)]);
+    if (!rows[0] || !visibleTo(actor, rows[0])) throw new HttpError(404, "not_found", "Not found.");
+    return { body: await statusOf(actor.companyId, rows[0]) };
+  }));
+
+  /** Several photos' states at once, for the phone's check on what is synced and what is durable. Unknown ids are left out. */
+  api.get("/photos", route("photo.upload", async (req, actor, c) => {
+    const ids = String(req.query.ids ?? "").split(",").filter(Boolean);
+    if (ids.length > 200 || ids.some((i) => !isUuid(i))) throw new HttpError(400, "invalid", "ids must be up to 200 photo ids, separated by commas.");
+    const { rows } = await c.query<PhotoRow>(`select ${PHOTO_COLS} from photo where id = any($1)`, [ids]);
+    return { body: await Promise.all(rows.filter((r) => visibleTo(actor, r)).map((r) => statusOf(actor.companyId, r))) };
+  }));
+
+  api.get("/projects/:id/photos", route("photo.read", async (req, actor, c) => {
+    const id = idParam(req);
+    const { rows: project } = await c.query("select id from project where id = $1", [id]);
+    if (!project[0]) throw new HttpError(404, "not_found", "Not found.");
+    const { rows } = await c.query<PhotoRow & { captured_by_name: string | null }>(
+      `select ${PHOTO_COLS.replace(/(\w+)/g, "p.$1")}, n.name as captured_by_name
+         from photo p left join company_member_names() n on n.user_id = p.captured_by
+        where p.project_id = $1 order by p.stage, p.captured_at, p.id`,
+      [id],
+    );
+    return {
+      body: await Promise.all(
+        rows.map(async (r) => ({
+          ...(await statusOf(actor.companyId, r)),
+          capturedAt: r.captured_at.toISOString(),
+          capturedBy: r.captured_by_name ?? r.captured_by,
+          mime: r.mime,
+          sha256: r.sha256,
+          sectionId: r.section_id,
+        })),
+      ),
+    };
+  }));
+
+  // The original, streamed. Owner/Admin only; never cached by a shared device.
+  api.get("/photos/:id/original", async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "photo.read");
+      const id = idParam(req);
+      const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+        const { rows } = await c.query<PhotoRow>(`select ${PHOTO_COLS} from photo where id = $1`, [id]);
+        return rows[0];
+      });
+      if (!row) throw new HttpError(404, "not_found", "Not found.");
+      if (row.state !== "synced") throw new HttpError(409, "not_synced", "The photo has not finished uploading.");
+      const size = await blobs.size(row.blob_key!);
+      if (size !== Number(row.size_bytes)) {
+        throw new HttpError(410, "original_missing", "The original is not on the server. The phone that took it keeps it until a backup holds it.");
+      }
+      res.status(200);
+      res.setHeader("content-type", row.mime);
+      res.setHeader("content-length", String(size));
+      res.setHeader("content-disposition", `inline; filename="${row.id}.${EXTENSIONS[row.mime] ?? "bin"}"`);
+      res.setHeader("cache-control", "private, no-store");
+      res.setHeader("x-content-type-options", "nosniff");
+      res.setHeader("etag", `"${row.sha256}"`);
+      const stream = blobs.read(row.blob_key!);
+      stream.on("error", next);
+      stream.pipe(res);
+    } catch (error) {
+      next(error);
+    }
+  });
+}

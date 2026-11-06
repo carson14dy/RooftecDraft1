@@ -21,7 +21,13 @@ export default function SignIn() {
     try {
       await api("POST", "/api/auth/sign-in/email", { email: f.get("email"), password: f.get("password") });
       const next = params.get("next");
-      navigate(next && next.startsWith("/") && !next.startsWith("//") ? next : "/map", { replace: true });
+      if (next && next.startsWith("/") && !next.startsWith("//")) {
+        navigate(next, { replace: true });
+      } else {
+        // Crew land on today's jobs; everyone else on the map.
+        const me = await api<{ role: string }>("GET", "/api/me").catch(() => null);
+        navigate(me?.role === "crew" ? "/crew" : "/map", { replace: true });
+      }
     } catch (err) {
       setError(err instanceof ApiError && err.status < 500 ? "That email and password do not match a member." : "Sign-in is unavailable. Try again.");
     } finally {

@@ -5,9 +5,11 @@ import type pg from "pg";
 import { RECORDED_RATES } from "./rates";
 import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
+import { type BlobStore, blobStoreFromEnv } from "./blob";
 import { withTenant } from "./db";
 import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
 import { buildExport } from "./export";
+import { registerPhotoRoutes } from "./photos";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 
@@ -18,7 +20,8 @@ import { registerPropertyRoutes } from "./properties";
  * answers 404, exactly like an id that does not exist.
  */
 
-export function createApi(db: pg.Pool, auth: Auth): express.Router {
+export function createApi(db: pg.Pool, auth: Auth, options: { blobs?: BlobStore } = {}): express.Router {
+  const blobs = options.blobs ?? blobStoreFromEnv();
   const api = express.Router();
   // Better Auth's own routes (sign-in, sign-out, reset-password, sessions). It joins the mount path and the
   // request path itself, and it must come before the JSON body parser.
@@ -164,6 +167,9 @@ export function createApi(db: pg.Pool, auth: Auth): express.Router {
   // ---------- properties, the map and address search (T6) ----------
   registerPropertyRoutes(api, route);
 
+  // ---------- photos and crew assignments (T8) ----------
+  registerPhotoRoutes(api, route, { db, auth, blobs });
+
   // ---------- the company's record export (T9): a zip, audited as an export ----------
   api.post("/exports", async (req, res, next) => {
     try {
@@ -205,6 +211,11 @@ export function createApi(db: pg.Pool, auth: Auth): express.Router {
     }
     if ((error as { type?: string }).type === "entity.parse.failed") {
       res.status(400).json({ error: "invalid", message: "The request body is not valid JSON." });
+      return;
+    }
+    if ((error as { type?: string }).type === "request.aborted") return; // the client went away mid-upload; it resumes later
+    if ((error as { type?: string }).type === "entity.too.large") {
+      res.status(413).json({ error: "too_large", message: "The request is larger than this route accepts; send smaller chunks." });
       return;
     }
     console.error("api error", error);

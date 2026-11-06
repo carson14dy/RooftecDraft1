@@ -58,6 +58,15 @@ const TABLES: TableSpec[] = [
   { table: "project_contact", sql: "select id, company_id, project_id, contact_id, role, is_primary, created_at from project_contact order by created_at, id" },
   { table: "project_stage_status", sql: "select id, company_id, project_id, stage_key, state, revision, updated_at from project_stage_status order by project_id, stage_key" },
   { table: "call_activity", sql: "select id, company_id, project_id, at, by_user_id, outcome, note from call_activity order by at, id" },
+  {
+    table: "crew_assignment",
+    sql: "select id, company_id, project_id, user_id, assigned_by, assigned_at, ended_at, ended_by from crew_assignment order by assigned_at, id",
+  },
+  {
+    table: "photo",
+    sql: `select id, company_id, project_id, stage, section_id, captured_by, captured_at, mime, size_bytes, sha256, bytes_received, state,
+            blob_key, evidence_id, uploaded_by, synced_at, durable_at, created_at from photo order by captured_at, id`,
+  },
   { table: "appointment", sql: "select id, company_id, project_id, starts_at, ends_at, state, rescheduled_from, cancel_reason, revision, created_at from appointment order by created_at, id" },
   { table: "encounter_outcome", sql: "select id, company_id, project_id, appointment_id, kind, note, at, by_user_id from encounter_outcome order by at, id" },
   { table: "source_definition", sql: "select id, company_id, namespace, name, publisher, product_version, urls, reviewed_on, rights, attribution, capability_mode, enabled, revision from source_definition order by namespace" },
@@ -155,6 +164,7 @@ export async function buildExport(
   files["records-summary.pdf"] = pdf;
   fileEntries.push({ path: "records-summary.pdf", bytes: pdf.length, sha256: sha256(pdf) });
 
+  const syncedPhotos = (data.photo ?? []).filter((p) => p.state === "synced");
   const manifest = {
     format: "rooftec-records-export/1",
     exportId,
@@ -171,7 +181,10 @@ export async function buildExport(
     files: fileEntries,
     relationships,
     leftOut: [
-      { what: "photos", why: "No photos exist until T8; later exports carry the permitted photos" },
+      {
+        what: `photo originals: ${syncedPhotos.length} files, ${syncedPhotos.reduce((n, p) => n + Number(p.size_bytes), 0)} bytes`,
+        why: "csv/photo.csv lists every photo with its SHA-256; the original files join the export with T9's backup part, which streams large archives",
+      },
       { what: "passwords, sessions and sign-in tokens", why: "Authentication secrets never leave the server" },
       { what: "other companies' records", why: "Exports are company-scoped (invariant 1)" },
     ],

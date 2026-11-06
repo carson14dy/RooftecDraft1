@@ -8,6 +8,8 @@ import { strFromU8, unzipSync } from "fflate";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { CONSTANTS_VERSION } from "@rooftec/domain";
+
 import { withTenant } from "../../server/db";
 import { listMigrations } from "../../server/migrate";
 import { reconcile } from "../../server/reconcile";
@@ -67,9 +69,10 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
 
     it("holds the CSVs, a readable PDF, the manifest, SHA256SUMS and a README", () => {
       expect(Object.keys(files)).toEqual(expect.arrayContaining(["records-summary.pdf", "manifest.json", "SHA256SUMS", "README.txt", "csv/project.csv", "csv/audit_event.csv"]));
-      expect(manifest.versions).toEqual({ schema: listMigrations().at(-1)!.version, constants: "0.2" });
+      expect(manifest.versions).toEqual({ schema: listMigrations().at(-1)!.version, constants: CONSTANTS_VERSION });
       expect(manifest.note).toBe("A SHA-256 hash proves the bytes, not a signature.");
-      expect(manifest.leftOut.map((l: { what: string }) => l.what)).toContain("photos");
+      // Photo records travel in csv/photo.csv; the original files are counted here until T9's backup part adds them.
+      expect(manifest.leftOut.map((l: { what: string }) => l.what)).toContainEqual(expect.stringMatching(/^photo originals: \d+ files, \d+ bytes$/));
       expect(manifest.relationships).toEqual(expect.arrayContaining([{ from: "project(company_id, property_id)", to: "property" }]));
     });
 

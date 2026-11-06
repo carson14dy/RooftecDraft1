@@ -34,6 +34,9 @@ services:
       # Sign-in (T4): the session-signing secret and the address people use, both from deploy/.env.
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in deploy/.env}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL in deploy/.env}
+    volumes:
+      # Photo originals (T8), content-addressed per company. Backed up with the database (T9, backup-restore.md).
+      - photos:/app/data
     expose:
       - "3000"
     depends_on:
@@ -59,3 +62,4 @@ volumes:
   caddy_data:
   caddy_config:
   db_data:
+  photos:

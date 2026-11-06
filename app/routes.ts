@@ -6,4 +6,5 @@ export default [
   route("set-password", "routes/set-password.tsx"),
   route("map", "routes/map.tsx"),
   route("properties/:id", "routes/property.tsx"),
+  route("crew", "routes/crew.tsx"),
 ] satisfies RouteConfig;

@@ -78,4 +78,4 @@ Offline is crew-only and append-only (Dec. 20). Each row gets one test.
 | 1 | Confirm that all three Owner on-site rows need a connection. W3 asks the matrix to say; Dec. 20 says offline is crew-only | T8 | Carson |
 | 2 | Whether a crew member can accept a work-order version offline (a typed name is append-only evidence) | T8, T15 | Carson |
 | 3 | How long the crew session lasts offline (S37: it outlives a day) | T4 | Carson |
-| 4 | Behavior and thresholds under low storage | T8 | Implementer, with Carson |
+| 4 | Behavior and thresholds under low storage. T8 built: a warning below PHO-4 (600 MB free, provisional); capture is refused only when the phone is full, with the reason shown | T8 | Implementer, with Carson |

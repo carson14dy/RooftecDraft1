@@ -10,6 +10,9 @@ import appStyles from "./styles/app.css?url";
 // The typeface is bundled with the app (no font service), so screens work offline once loaded.
 export const links = () => [
   { rel: "icon", href: "/brand/rooftec-icon-light.svg", type: "image/svg+xml" },
+  // Home-screen install on the crew phones (photo-contract.md item 8).
+  { rel: "manifest", href: "/manifest.webmanifest" },
+  { rel: "apple-touch-icon", href: "/brand/apple-touch-icon-180.png" },
   ...[font400, font500, font600, font700, appStyles].map((href) => ({ rel: "stylesheet", href })),
 ];
 
@@ -18,7 +21,10 @@ export function Layout({ children }: { children: ReactNode }) {
     <html lang="en">
       <head>
         <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <meta name="theme-color" content="#983e55" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-title" content="Rooftec" />
         <Meta />
         <Links />
       </head>

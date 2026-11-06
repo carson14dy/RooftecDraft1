@@ -22,6 +22,8 @@
     "secrets:check": "node scripts/secret-scan.mjs --all",
     "licenses": "node scripts/licenses.mjs --write",
     "licenses:check": "node scripts/licenses.mjs --check",
+    "constants": "node scripts/gen-constants.mjs --write",
+    "constants:check": "node scripts/gen-constants.mjs --check",
     "prepare": "node scripts/install-hooks.mjs"
   },
   "dependencies": {

@@ -102,6 +102,7 @@ npm is the package manager. Node 26 LTS (`.nvmrc`); 24 also works.
 | Production build, then serve it | `npm run build`, then `npm start` |
 | Secret scan of every tracked file (the hook scans staged files) | `npm run secrets:check` |
 | Licence list and copyleft check (W9) | `npm run licenses` writes THIRD_PARTY_NOTICES.md; `npm run licenses:check` verifies it |
+| Constants from docs/spec/constants.md into code | `npm run constants`; `npm run constants:check` verifies |
 | Remote, branch and visibility | `git remote get-url origin`, `git status -sb`, the `gh api` command above |
 
 **CI** (`.github/workflows/ci.yml`) runs on every pull request and every push to main:

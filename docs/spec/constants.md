@@ -131,3 +131,32 @@ These are approvals by Carson DeYoung, not constants:
 - §2 row 1 (approve T1) and row 8 (the kickoff restructure);
 - CLAUDE.md and docs/spec/, this page included;
 - session 2 (T2 + T3).
+
+## Machine-readable values
+
+Code reads the values below. `npm run constants` copies them into `packages/domain/src/constants.generated.ts`, and CI fails when that copy is stale. Keep this block in step with the tables above; it adds no values of its own.
+
+- Money is dollars written as text ("100.00"); code converts it to integer cents.
+- Pitch is rise per 12. Coverage is square feet per bundle. Percentages are percent.
+- `null` means unset, and the app shows "unknown". MNY-4 is null on purpose: no excise rate ships in code (T3).
+
+```json
+{
+  "version": "0.2",
+  "LAB-1": "100.00",
+  "LAB-2": "7.00",
+  "LAB-3": "20.00",
+  "LAB-4": null,
+  "PRC-1": "370.00",
+  "PRC-2": "420.00",
+  "PRC-3": null,
+  "PRC-5": null,
+  "PRC-6": null,
+  "PRC-7": null,
+  "PRC-8": null,
+  "QTY-1": "net-2dp",
+  "QTY-3": null,
+  "MAT-2": "32.8",
+  "MNY-4": null
+}
+```

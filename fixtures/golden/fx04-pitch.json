@@ -1,0 +1,73 @@
+{
+  "id": "FX04",
+  "title": "Pitch",
+  "source": "docs/spec/acceptance-pack.md",
+  "confirmed": "Carson DeYoung, 2026-11-06",
+  "constantsVersion": "0.2",
+  "rates": "Recorded LAB-1, LAB-2 and LAB-3; LAB-4 unset",
+  "cases": [
+    {
+      "name": "6.99/12 adds nothing",
+      "sections": [{ "id": "main", "squares": "25.00", "pitch": { "kind": "exact", "rise": "6.99" } }],
+      "expectKnownTotal": "2500.00",
+      "expectComplete": true
+    },
+    {
+      "name": "7.00/12 adds $20 per square: 25 squares cost $3,000",
+      "sections": [{ "id": "main", "squares": "25.00", "pitch": { "kind": "exact", "rise": "7.00" } }],
+      "expectKnownTotal": "3000.00",
+      "expectComplete": true
+    },
+    {
+      "name": "7.01/12 shows unknown with a warning",
+      "sections": [{ "id": "main", "squares": "25.00", "pitch": { "kind": "exact", "rise": "7.01" } }],
+      "expectKnownTotal": "0.00",
+      "expectComplete": false
+    },
+    {
+      "name": "12/12 shows unknown with a warning",
+      "sections": [{ "id": "main", "squares": "25.00", "pitch": { "kind": "exact", "rise": "12.00" } }],
+      "expectKnownTotal": "0.00",
+      "expectComplete": false
+    },
+    {
+      "name": "15 at 6/12 plus 10 at 7/12",
+      "sections": [
+        { "id": "a", "squares": "15.00", "pitch": { "kind": "exact", "rise": "6.00" } },
+        { "id": "b", "squares": "10.00", "pitch": { "kind": "exact", "rise": "7.00" } }
+      ],
+      "expectKnownTotal": "2700.00",
+      "expectComplete": true
+    },
+    {
+      "name": "10 below plus 5 at 7/12",
+      "sections": [
+        { "id": "a", "squares": "10.00", "pitch": { "kind": "exact", "rise": "6.00" } },
+        { "id": "b", "squares": "5.00", "pitch": { "kind": "exact", "rise": "7.00" } }
+      ],
+      "expectKnownTotal": "1600.00",
+      "expectComplete": true
+    },
+    {
+      "name": "15 at 6/12 plus 10 unknown: $1,500 known, total incomplete",
+      "sections": [
+        { "id": "a", "squares": "15.00", "pitch": { "kind": "exact", "rise": "6.00" } },
+        { "id": "b", "squares": "10.00", "pitch": { "kind": "unknown" } }
+      ],
+      "expectKnownTotal": "1500.00",
+      "expectComplete": false
+    },
+    {
+      "name": "A measured range crossing the threshold never becomes an exact pitch",
+      "sections": [{ "id": "main", "squares": "10.00", "pitch": { "kind": "range", "low": "6.80", "high": "7.20", "highInclusive": true } }],
+      "expectKnownTotal": "0.00",
+      "expectComplete": false
+    },
+    {
+      "name": "An imported \"7/12\" read as [6.5, 7.5) never becomes an exact pitch",
+      "sections": [{ "id": "main", "squares": "10.00", "pitch": { "kind": "range", "low": "6.50", "high": "7.50", "highInclusive": false } }],
+      "expectKnownTotal": "0.00",
+      "expectComplete": false
+    }
+  ]
+}

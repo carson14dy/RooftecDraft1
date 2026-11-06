@@ -9,6 +9,10 @@ Newest first, with one dated entry per session or change. A change to a golden f
 - T3: the pure pricing engine in packages/domain, with golden fixtures (the 25-square case, FX03–FX05). The fixture values are unchanged from Carson's 2026-11-06 confirmation.
 - docs/spec/constants.md gained a machine-readable block with the same values (none new). Code is generated from it.
 
+## 2026-11-06: City GIS inquiry draft (PR 3)
+
+- Added docs/correspondence/city-gis-rights-inquiry-DRAFT.md: the one City GIS rights inquiry (G4), carrying the four permit questions (docs/spec/permits-lead-source.md), the four licence questions (§5, W10/F5) and the wireframe's two sentences. Drafted by another session; not sent.
+
 ## 2026-11-06: Carson's decisions after session 1
 
 - Approved CLAUDE.md and docs/spec/, and session 2 (T2 + T3).

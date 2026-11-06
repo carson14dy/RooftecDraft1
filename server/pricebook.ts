@@ -1,0 +1,418 @@
+import type express from "express";
+import type pg from "pg";
+
+import {
+  DURATION_RECIPE,
+  type EngineSettings,
+  type PackageUnit,
+  PACKAGE_UNITS,
+  type PriceEvent,
+  type PriceStatus,
+  type ProductConversion,
+  RECIPE_LINE_KEYS,
+  type RecipeLineKey,
+  checkMapping,
+  dollars,
+  foldPriceEvents,
+  formatDollars,
+  priceStatus,
+} from "@rooftec/domain";
+
+import { type Action, type Actor, can, HttpError } from "./authorize";
+import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
+import { idempotencyKey, replay } from "./properties";
+
+/**
+ * The manual pricebook (T11, A4/B4, Dec. 11, Dec. 13). Owner/Admin enters products and prices by hand: no
+ * scraping, and no scheduler is a supplier feed. Prices are append-only events; freshness is computed at read
+ * time from the server clock, so nothing relabels a stale price as current, and a missing price is unknown,
+ * never $0 (invariant 6). Prices and supplier details are internal costs: an Estimator sees each product's state,
+ * never its price, unless granted (cost.read, D8). Supplier prices live only in the database, never in git.
+ */
+
+type Route = (action: Action, handler: Handler) => express.RequestHandler;
+
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+const PRODUCT_COLUMNS = `id, recipe_line, sku, name, package_unit, coverage::text as coverage, coverage_source, active, revision`;
+
+export interface EventRow {
+  id: string;
+  seq: string;
+  kind: "observed" | "marked_stale" | "marked_unavailable" | "refresh_attempt";
+  cents: string | null;
+  source: string | null;
+  observedAt: string | null;
+  observedAtMs: string | null;
+  storeLabel: string | null;
+  storeRef: string | null;
+  reason: string | null;
+  outcome: "failed" | "no_permitted_source" | null;
+  enteredAt: string;
+  enteredAtMs: string;
+}
+
+export interface LoadedProduct {
+  id: string;
+  recipeLine: RecipeLineKey;
+  sku: string | null;
+  name: string;
+  packageUnit: PackageUnit;
+  coverage: string | null;
+  coverageSource: string | null;
+  active: boolean;
+  revision: number;
+  events: EventRow[];
+}
+
+/** numeric(12,4) text without trailing zeros: "1000.0000" → "1000", "32.8000" → "32.8". */
+const trimDecimal = (v: string | null): string | null => (v === null ? null : v.includes(".") ? v.replace(/0+$/, "").replace(/\.$/, "") : v);
+
+/** One query: the products (active only, all, or one) with every price event, in seq order. */
+export async function loadProducts(c: pg.PoolClient, options: { activeOnly: boolean; id?: string }): Promise<LoadedProduct[]> {
+  const ms = (col: string) => `floor(extract(epoch from ${col}) * 1000)::bigint::text`;
+  const { rows } = await c.query<Omit<LoadedProduct, "events"> & { events: EventRow[]; recipe_line: RecipeLineKey; package_unit: PackageUnit; coverage_source: string | null }>(
+    `select p.id, p.recipe_line, p.sku, p.name, p.package_unit, p.coverage::text as coverage, p.coverage_source, p.active, p.revision,
+            coalesce((select json_agg(json_build_object('id', e.id, 'seq', e.seq::text, 'kind', e.kind, 'cents', e.price_cents::text,
+                        'source', e.source, 'observedAt', e.observed_at, 'observedAtMs', ${ms("e.observed_at")}, 'storeLabel', e.store_label,
+                        'storeRef', e.store_ref, 'reason', e.reason, 'outcome', e.outcome, 'enteredAt', e.entered_at,
+                        'enteredAtMs', ${ms("e.entered_at")}) order by e.seq)
+                      from price_event e where e.company_id = p.company_id and e.product_id = p.id), '[]') as events
+       from product p
+      where ($1::uuid is null or p.id = $1) ${options.activeOnly ? "and p.active" : ""}
+      order by p.recipe_line, p.active desc, p.created_at, p.id`,
+    [options.id ?? null],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    recipeLine: r.recipe_line,
+    sku: r.sku,
+    name: r.name,
+    packageUnit: r.package_unit,
+    coverage: trimDecimal(r.coverage),
+    coverageSource: r.coverage_source,
+    active: r.active,
+    revision: r.revision,
+    events: r.events,
+  }));
+}
+
+/** The engine's price events from the stored rows (exact milliseconds and cents). */
+export function priceEvents(rows: readonly EventRow[]): PriceEvent[] {
+  return rows.map((e): PriceEvent => {
+    const seq = BigInt(e.seq);
+    if (e.kind === "observed") {
+      return { seq, kind: "observed", cents: BigInt(e.cents!), source: e.source!, observedAtMs: BigInt(e.observedAtMs!), storeRef: e.storeRef };
+    }
+    if (e.kind === "refresh_attempt") return { seq, kind: "refresh_attempt", outcome: e.outcome!, enteredAtMs: BigInt(e.enteredAtMs) };
+    return { seq, kind: e.kind, reason: e.reason!, enteredAtMs: BigInt(e.enteredAtMs) };
+  });
+}
+
+export function conversionOf(p: LoadedProduct): ProductConversion {
+  return { productId: p.id, sku: p.sku, name: p.name, packageUnit: p.packageUnit, coverage: p.coverage, coverageSource: p.coverageSource };
+}
+
+/** A price state for everyone who may read the pricebook: no price, no flag reason (typed text may hold a price). */
+export function statusView(st: PriceStatus | null, costs: boolean) {
+  if (st === null) return null;
+  if (st.state === "missing") return { state: st.state };
+  if (st.state === "unavailable") return costs ? { state: st.state, reason: st.reason } : { state: st.state };
+  const age = { state: st.state, ageHours: st.ageHours.toString(), observedAt: new Date(Number(st.observedAtMs)).toISOString() };
+  return costs ? { ...age, unitPrice: formatDollars(st.cents), reasons: st.reasons } : age;
+}
+
+function eventView(e: EventRow) {
+  return {
+    id: e.id,
+    seq: e.seq,
+    kind: e.kind,
+    price: e.cents === null ? null : formatDollars(BigInt(e.cents)),
+    cents: e.cents,
+    source: e.source,
+    observedAt: e.observedAt,
+    storeLabel: e.storeLabel,
+    storeRef: e.storeRef,
+    reason: e.reason,
+    outcome: e.outcome,
+    enteredAt: e.enteredAt,
+  };
+}
+
+export function productView(p: LoadedProduct, nowMs: bigint, settings: EngineSettings, costs: boolean) {
+  const snapshot = foldPriceEvents(priceEvents(p.events));
+  const status = priceStatus(snapshot, nowMs, settings.staleAfterHours);
+  const last = (kind: (e: EventRow) => boolean) => [...p.events].reverse().find(kind) ?? null;
+  const lastGood = snapshot.lastGood === null ? null : last((e) => e.seq === snapshot.lastGood!.seq.toString());
+  const lastAttempt = snapshot.lastAttempt === null ? null : last((e) => e.seq === snapshot.lastAttempt!.seq.toString());
+  return {
+    id: p.id,
+    recipeLine: p.recipeLine,
+    sku: p.sku,
+    skuLabel: p.sku ?? "SKU unset",
+    name: p.name,
+    packageUnit: p.packageUnit,
+    coverage: p.coverage,
+    coverageSource: p.coverageSource,
+    active: p.active,
+    revision: p.revision,
+    image: null,
+    ...statusView(status, costs)!,
+    ...(costs
+      ? {
+          lastGood:
+            lastGood === null
+              ? null
+              : { cents: lastGood.cents, price: formatDollars(BigInt(lastGood.cents!)), source: lastGood.source, observedAt: lastGood.observedAt, storeLabel: lastGood.storeLabel, storeRef: lastGood.storeRef },
+          lastAttempt: lastAttempt === null ? null : { outcome: lastAttempt.outcome, at: lastAttempt.enteredAt },
+          flag: snapshot.flag === null ? null : { kind: snapshot.flag.kind, reason: snapshot.flag.reason },
+          history: p.events.slice(-10).reverse().map(eventView),
+        }
+      : {}),
+  };
+}
+
+/** Coverage per package as text, at most 4 decimals, more than 0 (numeric(12,4)). */
+function coverageText(value: unknown): string {
+  if (typeof value !== "string" || !/^\d{1,8}(\.\d{1,4})?$/.test(value.trim()) || !/[1-9]/.test(value)) {
+    throw new HttpError(400, "invalid", "coverage is basis units per package as text, more than 0, with at most 4 decimals.");
+  }
+  return trimDecimal(value.trim())!;
+}
+
+const SKU = /^[0-9A-Za-z][0-9A-Za-z-]{0,39}$/;
+
+function skuText(value: unknown): string | null {
+  if (value === null || value === undefined || (typeof value === "string" && !value.trim())) return null;
+  if (typeof value !== "string" || !SKU.test(value.trim())) throw new HttpError(400, "invalid", "sku is letters, digits and dashes (up to 40), kept as text.");
+  return value.trim();
+}
+
+/** A dollars amount as text: at most 2 decimals, more than $0. Never a number, never rounded. */
+function priceCents(value: unknown): bigint {
+  if (typeof value !== "string") throw new HttpError(400, "invalid", "price is dollars as text, for example \"42.50\".");
+  let cents: bigint;
+  try {
+    cents = dollars(value);
+  } catch {
+    throw new HttpError(400, "invalid", "price is dollars with at most 2 decimals; it is never rounded.");
+  }
+  if (cents <= 0n) throw new HttpError(400, "invalid", "A price must be more than $0; mark the product unavailable instead.");
+  return cents;
+}
+
+async function getProduct(c: pg.PoolClient, id: string): Promise<LoadedProduct> {
+  const found = (await loadProducts(c, { activeOnly: false, id }))[0];
+  if (!found) throw new HttpError(404, "not_found", "Not found.");
+  return found;
+}
+
+/** Refuses a SKU already in the pricebook, or a second active product on a recipe line (Dec. 11), with 409. */
+async function assertNoCollision(c: pg.PoolClient, sku: string | null, activeOnLine: RecipeLineKey | null, except: string | null): Promise<void> {
+  if (sku !== null) {
+    const { rowCount } = await c.query("select 1 from product where sku = $1 and id is distinct from $2", [sku, except]);
+    if (rowCount) throw new HttpError(409, "duplicate", `SKU ${sku} is already in the pricebook.`);
+  }
+  if (activeOnLine !== null) {
+    const { rowCount } = await c.query("select 1 from product where recipe_line = $1 and active and id is distinct from $2", [activeOnLine, except]);
+    if (rowCount) throw new HttpError(409, "duplicate", "That recipe line already has an active product: deactivate it first (one product per line, Dec. 11).");
+  }
+}
+
+export function registerPricebookRoutes(api: express.Router, route: Route, options: { settings: EngineSettings }): void {
+  const { settings } = options;
+  const now = () => BigInt(Date.now());
+
+  api.get("/pricebook", route("pricebook.read", async (_req, actor: Actor, c) => {
+    const costs = can(actor, "cost.read");
+    const products = await loadProducts(c, { activeOnly: false });
+    const nowMs = now();
+    const notices = [
+      ...(settings.storeRef === null
+        ? [{ constant: "MAT-4", text: "Store ID unverified: verify it from a receipt before entering real prices (N18-8)" }]
+        : []),
+      { constant: "MAT-6", text: "Prices are before mail-in rebates; rebates never lower a quoted cost" },
+      ...(settings.staleAfterHours === null ? [{ constant: "MAT-7", text: "Stale threshold not set: price freshness shows as unknown" }] : []),
+    ];
+    return {
+      body: {
+        constantsVersion: settings.version,
+        showsCosts: costs,
+        store: { label: settings.storeLabel, ref: settings.storeRef, notices },
+        recipe: {
+          id: DURATION_RECIPE.id,
+          version: DURATION_RECIPE.version,
+          validated: DURATION_RECIPE.validated,
+          productLine: DURATION_RECIPE.productLine,
+          lines: DURATION_RECIPE.lines,
+        },
+        lines: DURATION_RECIPE.lines.map((line) => ({
+          key: line.key,
+          label: line.label,
+          basis: line.basis,
+          packageUnit: line.packageUnit,
+          conversion: line.conversion,
+          coverageFromConstants: line.conversion === "MAT-2" ? { constant: "MAT-2", sqFtPerBundle: settings.durationSqFtPerBundle } : null,
+          products: products.filter((p) => p.recipeLine === line.key).map((p) => productView(p, nowMs, settings, costs)),
+        })),
+      },
+    };
+  }));
+
+  api.post("/pricebook/products", route("pricebook.manage", async (req, actor, c) => {
+    const b = obj(req.body);
+    const key = idempotencyKey(b);
+    const recipeLine = oneOf(b, "recipeLine", RECIPE_LINE_KEYS);
+    const packageUnit = oneOf(b, "packageUnit", PACKAGE_UNITS);
+    const mapping = checkMapping(recipeLine, packageUnit);
+    if (!mapping.ok) throw new HttpError(400, "invalid", mapping.reason);
+    const coverage = b.coverage === undefined || b.coverage === null ? null : coverageText(b.coverage);
+    if (recipeLine === "shingles" && coverage !== null) {
+      throw new HttpError(400, "invalid", "Shingle coverage comes from the constants page (MAT-2), not the product.");
+    }
+    const coverageSource = optionalText(b, "coverageSource", 200) ?? null;
+    if (coverage !== null && coverageSource === null) throw new HttpError(400, "invalid", "Name where the coverage comes from (coverageSource).");
+    const want = { recipe_line: recipeLine, name: text(b, "name", 200), sku: skuText(b.sku), package_unit: packageUnit, coverage_source: coverageSource };
+    const asProduct = async (id: string, status: number) => ({ status, body: productView(await getProduct(c, id), now(), settings, can(actor, "cost.read")) });
+    // The same key and content returns the product it made; coverage compares as a decimal ("1000.0000" is "1000").
+    const again = async () => {
+      if (!key) return null;
+      const row = await replay(c, "product", PRODUCT_COLUMNS, key, want);
+      if (row === null) return null;
+      if (trimDecimal(row.coverage as string | null) !== coverage) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+      return row.id as string;
+    };
+    const first = await again();
+    if (first) return asProduct(first, 200);
+    await assertNoCollision(c, want.sku, recipeLine, null);
+    const { rows } = await c.query<{ id: string }>(
+      `insert into product (company_id, recipe_line, name, sku, package_unit, coverage, coverage_source, idempotency_key)
+       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7) on conflict do nothing returning id`,
+      [recipeLine, want.name, want.sku, packageUnit, coverage, coverageSource, key ?? null],
+    );
+    if (rows[0]) return asProduct(rows[0].id, 201);
+    // A concurrent request won: the same key, or the same SKU or line.
+    const raced = await again();
+    if (raced) return asProduct(raced, 200);
+    throw new HttpError(409, "duplicate", "That SKU or recipe line was just taken by another request.");
+  }));
+
+  // Name, SKU, coverage and active may change; the recipe line and package unit never do: deactivate the
+  // product and add a new one instead, so a price never moves to another line.
+  api.patch("/pricebook/products/:id", route("pricebook.manage", async (req, actor, c) => {
+    const id = idParam(req);
+    const b = obj(req.body);
+    if (b.recipeLine !== undefined || b.packageUnit !== undefined) {
+      throw new HttpError(400, "invalid", "The recipe line and package unit never change: deactivate this product and add a new one.");
+    }
+    const rev = revision(b);
+    const current = await getProduct(c, id);
+    const sets: Array<[string, unknown]> = [];
+    if (b.name !== undefined) sets.push(["name", text(b, "name", 200)]);
+    const sku = "sku" in b ? skuText(b.sku) : current.sku;
+    if ("sku" in b) sets.push(["sku", sku]);
+    let coverage = current.coverage;
+    if ("coverage" in b) {
+      coverage = b.coverage === null ? null : coverageText(b.coverage);
+      if (current.recipeLine === "shingles" && coverage !== null) {
+        throw new HttpError(400, "invalid", "Shingle coverage comes from the constants page (MAT-2), not the product.");
+      }
+      sets.push(["coverage", coverage]);
+    }
+    let coverageSource = current.coverageSource;
+    if ("coverageSource" in b) {
+      coverageSource = optionalText(b, "coverageSource", 200) ?? null;
+      sets.push(["coverage_source", coverageSource]);
+    }
+    let active = current.active;
+    if (b.active !== undefined) {
+      if (typeof b.active !== "boolean") throw new HttpError(400, "invalid", "active must be true or false.");
+      active = b.active;
+      sets.push(["active", active]);
+    }
+    if (!sets.length) throw new HttpError(400, "invalid", "Nothing to change.");
+    if (coverage !== null && coverageSource === null) throw new HttpError(400, "invalid", "Name where the coverage comes from (coverageSource).");
+    await assertNoCollision(c, sku !== current.sku ? sku : null, active && !current.active ? current.recipeLine : null, id);
+    const { rows } = await c.query<{ id: string }>(
+      `update product set ${sets.map(([col], i) => `${col} = $${i + 1}`).join(", ")}
+        where id = $${sets.length + 1} and revision = $${sets.length + 2} returning id`,
+      [...sets.map(([, v]) => v), id, rev],
+    );
+    return rows[0] ? { body: productView(await getProduct(c, id), now(), settings, can(actor, "cost.read")) } : staleOrMissing(c, "product", id);
+  }));
+
+  // "Re-enter price now" (A4): a new observed price at the configured store. Earlier prices keep their times.
+  api.post("/pricebook/products/:id/prices", route("pricebook.manage", async (req, actor, c) => {
+    const id = idParam(req);
+    const b = obj(req.body);
+    const key = idempotencyKey(b);
+    const cents = priceCents(b.price);
+    const source = text(b, "source", 200);
+    let observedAt: string | null = null;
+    if (b.observedAt !== undefined && b.observedAt !== null) {
+      if (typeof b.observedAt !== "string" || Number.isNaN(Date.parse(b.observedAt))) throw new HttpError(400, "invalid", "observedAt must be a date and time.");
+      const at = new Date(b.observedAt);
+      if (at.getTime() > Date.now()) throw new HttpError(400, "invalid", "observedAt cannot be in the future.");
+      observedAt = at.toISOString();
+    }
+    await getProduct(c, id);
+    return appendEvent(c, actor, id, key, { kind: "observed", cents, source, observedAt });
+  }));
+
+  // A hand flag: stale or unavailable, with a reason. It holds until a newer observed price.
+  api.post("/pricebook/products/:id/flags", route("pricebook.manage", async (req, actor, c) => {
+    const id = idParam(req);
+    const b = obj(req.body);
+    const key = idempotencyKey(b);
+    const kind = oneOf(b, "kind", ["stale", "unavailable"] as const);
+    const reason = text(b, "reason", 500);
+    await getProduct(c, id);
+    return appendEvent(c, actor, id, key, { kind: kind === "stale" ? "marked_stale" : "marked_unavailable", reason });
+  }));
+
+  async function appendEvent(
+    c: pg.PoolClient,
+    actor: Actor,
+    productId: string,
+    key: string | undefined,
+    e: { kind: "observed"; cents: bigint; source: string; observedAt: string | null } | { kind: "marked_stale" | "marked_unavailable"; reason: string },
+  ) {
+    const want = {
+      product_id: productId,
+      kind: e.kind,
+      price_cents: e.kind === "observed" ? e.cents.toString() : null,
+      source: e.kind === "observed" ? e.source : null,
+      reason: e.kind === "observed" ? null : e.reason,
+    };
+    const respond = async (status: number) => {
+      const product = await getProduct(c, productId);
+      const view = productView(product, now(), settings, can(actor, "cost.read"));
+      return { status, body: { product: view, status: statusView(priceStatus(foldPriceEvents(priceEvents(product.events)), now(), settings.staleAfterHours), true) } };
+    };
+    const replayEvent = async (): Promise<boolean> => {
+      if (!key) return false;
+      const { rows } = await c.query<Record<string, unknown>>(
+        "select product_id, kind, price_cents::text as price_cents, source, reason, observed_at from price_event where idempotency_key = $1",
+        [key],
+      );
+      const row = rows[0];
+      if (!row) return false;
+      const sameObserved = e.kind !== "observed" || e.observedAt === null || new Date(row.observed_at as Date).toISOString() === e.observedAt;
+      if (Object.entries(want).every(([col, v]) => same(row[col], v)) && sameObserved) return true;
+      throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+    };
+    if (await replayEvent()) return respond(200);
+    const { rows } = await c.query<{ id: string }>(
+      `insert into price_event (company_id, product_id, kind, price_cents, source, observed_at, store_label, store_ref, reason, idempotency_key, entered_by)
+       values (app_company_id(), $1, $2, $3, $4, case when $2::price_event_kind = 'observed' then coalesce($5::timestamptz, now()) end,
+               case when $2::price_event_kind = 'observed' then $6 end, case when $2::price_event_kind = 'observed' then $7 end, $8, $9, $10)
+       on conflict do nothing returning id`,
+      [productId, e.kind, want.price_cents, want.source, e.kind === "observed" ? e.observedAt : null, settings.storeLabel, settings.storeRef, want.reason, key ?? null, actor.userId],
+    );
+    if (rows[0]) return respond(201);
+    if (await replayEvent()) return respond(200);
+    throw new HttpError(409, "duplicate", "That price event already exists.");
+  }
+}
+
+const same = (a: unknown, b: unknown): boolean => (a === null || a === undefined ? b === null || b === undefined : String(a) === String(b));

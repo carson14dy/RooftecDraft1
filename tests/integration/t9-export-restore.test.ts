@@ -55,6 +55,13 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
     await w.request(w.ownerA, "POST", "/api/photos", { id: photoId, projectId: photoProject, stage: "before_work", capturedAt: new Date().toISOString(), mime: "image/jpeg", sizeBytes: photoBytes.length, sha256: sha });
     const up = await w.send(w.ownerA, "PUT", `/api/photos/${photoId}/content`, photoBytes, { "content-type": "application/octet-stream", "content-range": `bytes 0-${photoBytes.length - 1}/${photoBytes.length}` });
     expect(up.body.state).toBe("synced");
+    // T11: a structure, a section, a measurement, a draft value, a product and a price, so the new tables carry rows.
+    const st = await w.request(w.ownerA, "POST", `/api/properties/${a.body.project.property_id}/structures`, { name: "House" });
+    const sec = await w.request(w.ownerA, "POST", `/api/structures/${st.body.id}/sections`, { name: "Main", pitchLow: "6.50", pitchHigh: "7.50", pitchLabel: "measured", layers: 1, stories: 1, system: "asphalt_shingle" });
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${photoProject}/measurements`, { sectionId: sec.body.id, kind: "roof_area", value: "1240", method: "sloped_area_on_roof", source: "synthetic tape" })).status).toBe(201);
+    await w.pool.query("insert into section_draft_value (company_id, section_id, kind, value, label, source, produced_at) values ($1, $2, 'roof_area', 1300, 'draft', 'synthetic draft', now())", [w.companyA, sec.body.id]);
+    const product = await w.request(w.ownerA, "POST", "/api/pricebook/products", { recipeLine: "underlayment", packageUnit: "roll", name: "Synthetic underlayment", sku: "00042", coverage: "1000", coverageSource: "synthetic label" });
+    expect((await w.request(w.ownerA, "POST", `/api/pricebook/products/${product.body.id}/prices`, { price: "37.13", source: "synthetic shelf tag" })).status).toBe(201);
   });
   afterAll(async () => w?.close());
 
@@ -107,6 +114,25 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
           and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'company_id' and not a.attisdropped)`);
       const exported = new Set(manifest.files.filter((f: { table?: string }) => f.table).map((f: { table: string }) => f.table));
       expect(rows.map((r) => r.t).filter((t) => !exported.has(t))).toEqual([]);
+    });
+
+    it("exports every column of the tables T11 touched, so a new column cannot be dropped silently", async () => {
+      for (const table of ["structure", "roof_section", "membership", "measurement", "section_draft_value", "product", "price_event"]) {
+        const { rows } = await w.pool.query<{ column_name: string }>(
+          "select column_name from information_schema.columns where table_schema = 'public' and table_name = $1 order by ordinal_position",
+          [table],
+        );
+        expect(rows.length, table).toBeGreaterThan(3);
+        const header = strFromU8(files[`csv/${table}.csv`]!).split("\r\n")[0]!.split(",");
+        expect(rows.map((r) => r.column_name).filter((c) => !header.includes(c)), table).toEqual([]);
+      }
+      // Money in integer cents, areas in sq ft, lengths in inches; the SKU keeps its leading zeros.
+      expect(manifest.units).toMatchObject({ money: "integer cents (price_event.price_cents)" });
+      expect(manifest.units.area).toMatch(/square feet/);
+      expect(manifest.units.length).toMatch(/inches/);
+      expect(strFromU8(files["csv/price_event.csv"]!)).toContain(",3713,");
+      expect(strFromU8(files["csv/product.csv"]!)).toContain(",00042,");
+      expect(strFromU8(files["csv/measurement.csv"]!)).toContain(",1240.00,");
     });
 
     it("lists every file's true size and SHA-256", () => {

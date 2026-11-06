@@ -82,11 +82,23 @@ export async function resolveActor(auth: Auth, db: pg.Pool, headers: Headers): P
   const companyId = (found.session as { activeCompanyId?: string | null }).activeCompanyId;
   if (!companyId) return null;
   return withTenant(db, { companyId, userId }, async (c) => {
-    const { rows } = await c.query<{ id: string; role: Role; readiness_grant: boolean }>(
-      "select id, role, readiness_grant from membership where user_id = app_user_id() and revoked_at is null",
+    // The grants are read with the role on every request, so a revoked grant stops at the next action (FX02).
+    const { rows } = await c.query<{ id: string; role: Role; readiness_grant: boolean; internal_cost_grant: boolean; history_confirm_grant: boolean }>(
+      `select id, role, readiness_grant, internal_cost_grant, history_confirm_grant from membership
+       where user_id = app_user_id() and revoked_at is null`,
     );
     const m = rows[0];
-    return m ? { userId, companyId, membershipId: m.id, role: m.role, readinessGrant: m.readiness_grant } : null;
+    return m
+      ? {
+          userId,
+          companyId,
+          membershipId: m.id,
+          role: m.role,
+          readinessGrant: m.readiness_grant,
+          internalCostGrant: m.internal_cost_grant,
+          historyConfirmGrant: m.history_confirm_grant,
+        }
+      : null;
   });
 }
 

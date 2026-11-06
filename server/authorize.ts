@@ -14,6 +14,10 @@ export interface Actor {
   role: Role;
   /** The authorized-PM grant (Stage C); only ever on an Estimator. */
   readinessGrant: boolean;
+  /** An Estimator's explicit permission to see internal costs: labor amounts, supplier prices and rates (D8). */
+  internalCostGrant: boolean;
+  /** An Estimator's explicit permission to confirm roof-history conflicts (Dec. 9, D8). */
+  historyConfirmGrant: boolean;
 }
 
 export const ACTIONS = [
@@ -38,23 +42,49 @@ export const ACTIONS = [
   "photo.upload", // capturing and uploading photos (T8): Crew only on an assigned job, and only their own captures
   "photo.read", // the company's photos and their originals: Owner/Admin
   "backup.read", // the nightly backups' state (T9): Owner/Admin is warned when one fails, is overdue or stays local
+  "measurement.read", // structures, sections and their measurements (T11): no money
+  "measurement.write", // structures, sections and measurements: Owner/Admin and Estimator edit by default (Dec. 10)
+  "estimate.read", // the draft quote (T11): customer prices, quantities and warnings; costs only with cost.read
+  "cost.read", // internal costs: labor amounts, supplier prices, materials, D, overhead, margin and the floor
+  "pricebook.read", // the pricebook's products and price states; prices only with cost.read
+  "pricebook.manage", // products and manual prices: Owner/Admin
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
 
 /**
- * The starting matrix. Owner/Admin and Crew arrive in Stage B; the Estimator's cells are a conservative
- * start that Stage C (P03–P05) settles and tests.
+ * The starting matrix. Owner/Admin and Crew arrive in Stage B. The Estimator (Stage C, P03) edits measurements
+ * and prepares draft quotes, approves nothing (Dec. 15), and sees internal costs or confirms roof-history
+ * conflicts only through an explicit grant (Dec. 9, D8).
  */
 const MATRIX: Record<Role, ReadonlySet<Action>> = {
   owner_admin: new Set<Action>(ACTIONS),
-  estimator: new Set<Action>(["company.read", "source.read", "evidence.read", "evidence.append"]),
+  estimator: new Set<Action>([
+    "company.read",
+    "source.read",
+    "evidence.read",
+    "evidence.append",
+    "property.read",
+    "measurement.read",
+    "measurement.write",
+    "estimate.read",
+    "pricebook.read",
+  ]),
   // Crew: assigned work, with photos (permissions.md). Which job and which photo is checked in the route.
   crew: new Set<Action>(["company.read", "evidence.append", "job.read", "photo.upload"]),
 };
 
+/** What an Estimator's grants add (D8). A grant on any other role adds nothing; the database refuses one anyway. */
+const ESTIMATOR_GRANTS: ReadonlyArray<{ grant: "internalCostGrant" | "historyConfirmGrant"; actions: readonly Action[] }> = [
+  { grant: "internalCostGrant", actions: ["cost.read", "rates.read"] },
+  { grant: "historyConfirmGrant", actions: ["history.confirm"] },
+];
+
+/** The role's matrix plus, for an Estimator only, what its grants add. */
 export function can(actor: Actor, action: Action): boolean {
-  return MATRIX[actor.role].has(action);
+  if (MATRIX[actor.role].has(action)) return true;
+  if (actor.role !== "estimator") return false;
+  return ESTIMATOR_GRANTS.some((g) => actor[g.grant] === true && g.actions.includes(action));
 }
 
 export class HttpError extends Error {

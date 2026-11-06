@@ -15,7 +15,10 @@ export type RevisedTable =
   | "contact"
   | "project"
   | "project_stage_status"
-  | "appointment";
+  | "appointment"
+  | "structure"
+  | "roof_section"
+  | "product";
 
 export type Handler = (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown }>;
 

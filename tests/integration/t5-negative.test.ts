@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { withTenant } from "../../server/db";
-import { createWorld, hasDatabase, type World } from "./helpers";
+import { createWorld, hasDatabase, newProject, type World } from "./helpers";
 
 // T5 (§19, FX02): company B is denied on A's ids for every route class; row-level security returns zero rows
 // when authorize() is bypassed; Crew sees no prices; a role change applies at the next authenticated action.
@@ -9,12 +9,35 @@ describe.skipIf(!hasDatabase)("T5: tenant and authorization negative tests", () 
   let w: World;
   let sourceA: { id: string; revision: number };
   let evidenceA: string;
+  // T11: A's project, structure, section and product.
+  let projectA: { projectId: string; propertyId: string };
+  let structureA: string;
+  let sectionA: string;
+  let productA: string;
 
   beforeAll(async () => {
     w = await createWorld();
     sourceA = (await w.request(w.ownerA, "POST", "/api/sources", { namespace: "a-only", name: "A only", capabilityMode: "manual" })).body;
     evidenceA = (await w.request(w.ownerA, "POST", "/api/evidence", { kind: "photo", capabilityMode: "manual" })).body.id;
+    projectA = await newProject(w, w.ownerA, "1420 Example Ave");
+    structureA = (await w.request(w.ownerA, "POST", `/api/properties/${projectA.propertyId}/structures`, { name: "House" })).body.id;
+    sectionA = (await w.request(w.ownerA, "POST", `/api/structures/${structureA}/sections`, { name: "Main", pitch: "6.00" })).body.id;
+    productA = (await w.request(w.ownerA, "POST", "/api/pricebook/products", { recipeLine: "underlayment", packageUnit: "roll", name: "Synthetic underlayment" })).body.id;
   });
+
+  /** The T11 routes on company A's ids (measurements, draft quote, structures, sections, pricebook). */
+  const t11Routes = (): Array<[string, string, unknown?]> => [
+    ["GET", `/api/projects/${projectA.projectId}/measurements`],
+    ["POST", `/api/projects/${projectA.projectId}/measurements`, { sectionId: sectionA, kind: "roof_area", value: "100", method: "sloped_area_on_roof", source: "x" }],
+    ["GET", `/api/projects/${projectA.projectId}/draft-quote`],
+    ["POST", `/api/properties/${projectA.propertyId}/structures`, { name: "Shed" }],
+    ["PATCH", `/api/structures/${structureA}`, { name: "Taken", revision: 1 }],
+    ["POST", `/api/structures/${structureA}/sections`, { name: "Taken" }],
+    ["PATCH", `/api/sections/${sectionA}`, { name: "Taken", revision: 1 }],
+    ["PATCH", `/api/pricebook/products/${productA}`, { name: "Taken", revision: 1 }],
+    ["POST", `/api/pricebook/products/${productA}/prices`, { price: "1.00", source: "x" }],
+    ["POST", `/api/pricebook/products/${productA}/flags`, { kind: "stale", reason: "x" }],
+  ];
   afterAll(async () => w?.close());
 
   describe("company B on company A's ids, per route class", () => {
@@ -39,6 +62,16 @@ describe.skipIf(!hasDatabase)("T5: tenant and authorization negative tests", () 
     it("create under A's parent: 404", async () => {
       const r = await w.request(w.ownerB, "POST", `/api/sources/${sourceA.id}/records`, { rawKey: "1", capabilityMode: "manual" });
       expect(r.status).toBe(404);
+    });
+
+    it("T11 routes: 404 on A's project, structure, section and product, and A's rows stay unchanged", async () => {
+      for (const [method, path, body] of t11Routes()) {
+        expect((await w.request(w.ownerB, method, path, body)).status, `${method} ${path}`).toBe(404);
+      }
+      const { rows } = await w.pool.query("select (select count(*)::int from measurement) as m, (select name from roof_section where id = $1) as s, (select count(*)::int from price_event) as e", [sectionA]);
+      expect(rows[0]).toEqual({ m: 0, s: "Main", e: 0 });
+      const pricebook = await w.request(w.ownerB, "GET", "/api/pricebook");
+      expect(JSON.stringify(pricebook.body)).not.toContain(productA);
     });
 
     it("lists hold only B's rows", async () => {
@@ -103,6 +136,10 @@ describe.skipIf(!hasDatabase)("T5: tenant and authorization negative tests", () 
         ["PATCH", `/api/sources/${sourceA.id}`, { name: "x", capabilityMode: "manual", revision: 1 }],
         ["POST", `/api/sources/${sourceA.id}/records`, { rawKey: "9", capabilityMode: "manual" }],
         ["GET", `/api/evidence/${evidenceA}`],
+        // T11: no measurements, draft quotes or pricebook for Crew
+        ...t11Routes(),
+        ["GET", "/api/pricebook"],
+        ["POST", "/api/pricebook/products", { recipeLine: "starter", packageUnit: "bundle", name: "x" }],
       ];
       for (const [method, path, body] of denied) {
         const r = await w.request(w.crewA, method, path, body);
@@ -125,7 +162,12 @@ describe.skipIf(!hasDatabase)("T5: tenant and authorization negative tests", () 
       ["GET", "/api/audit"],
       ["GET", "/api/sources"],
       ["POST", "/api/evidence"],
+      ["GET", "/api/pricebook"],
+      ["POST", "/api/pricebook/products"],
     ] as const) {
+      expect((await w.request(null, method, path, method === "GET" ? undefined : {})).status, `${method} ${path}`).toBe(401);
+    }
+    for (const [method, path] of t11Routes()) {
       expect((await w.request(null, method, path, method === "GET" ? undefined : {})).status, `${method} ${path}`).toBe(401);
     }
   });

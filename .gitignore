@@ -25,3 +25,6 @@ build/
 coverage/
 playwright-report/
 test-results/
+
+# Design skill working files (direction sheets, inspector renders)
+.taste-skill/

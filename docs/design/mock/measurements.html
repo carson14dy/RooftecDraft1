@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Measurements, 2207 Example Ave · Rooftec</title>
+<link rel="icon" href="../logo/rooftec-icon-light.svg">
+<link rel="stylesheet" href="app.css">
+<style>
+  .finding-line { margin-top: 8px; color: var(--warning); font-weight: 600; display: flex; gap: 8px; align-items: flex-start; }
+  .finding-line .icon { margin-top: 1px; }
+  .trio { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-top: var(--gap); align-items: start; }
+  td .why { display: block; font-size: var(--fs-small); color: var(--warning); font-style: normal; margin-top: 2px; }
+  .sec { font-weight: 600; }
+  .bars { display: grid; gap: 16px; }
+  .bars .lab { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .bars .lab b { font-weight: 600; }
+  .bars .lab span { color: var(--muted); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+  .bars svg { width: 100%; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 16px; color: var(--muted); font-size: var(--fs-small); }
+  .legend span { display: inline-flex; gap: 8px; align-items: center; }
+  .warns { display: grid; }
+  .warn { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; padding: 12px 0; }
+  .warn + .warn { border-top: 1px solid var(--rule); }
+  .warn:first-child { padding-top: 0; }
+  .warn .icon { color: var(--warning); stroke-width: 2; margin-top: 1px; }
+  .warn b { display: block; font-weight: 600; }
+  .warn p { color: var(--muted); font-size: var(--fs-small); margin-top: 2px; }
+  .phone-list { display: none; }
+  .phone-list .item { padding: 14px 0; }
+  .phone-list .item + .item { border-top: 1px solid var(--rule); }
+  .phone-list .l1 { display: flex; justify-content: space-between; gap: 12px; }
+  .phone-list .l1 b { font-weight: 600; }
+  .phone-list .l2 { color: var(--muted); font-size: var(--fs-small); margin-top: 4px; }
+  .phone-list .item.flag .l1.money span:last-child { color: var(--warning); }
+  .phone-list .total { border-top: 1px solid var(--border); padding-top: 14px; font-weight: 600; }
+  @media (max-width: 960px) { .trio { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 640px) { .table-wrap { display: none; } .phone-list { display: block; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="sidebar" id="sidebar" aria-label="Main"></nav>
+  <div class="col">
+    <header class="topbar" id="topbar"></header>
+    <main class="canvas" id="main"></main>
+  </div>
+</div>
+<script src="data.js"></script>
+<script src="ui.js"></script>
+<script>
+(function () {
+  'use strict';
+  const m = RT.measurements, K = RT.K;
+  const { money, sq, signedSq, pitch, icon, day, time } = UI;
+  UI.shell({ active: 'projects', job: '2207', where: 'Measurements' });
+  const t = m.totals;
+  const unk = (why) => `<span class="unknown">unknown</span><span class="why">${why}</span>`;
+  const steep = m.sections.filter((s) => s.price === null);
+
+  const rows = m.sections.map((s) => `<tr${s.price === null ? ' class="flag"' : ''}>
+      <td><span class="sec">${s.id} · ${s.name}</span><span class="sub">${s.structure}</span></td>
+      <td class="n">${pitch(s.pitch)}<span class="sub">gauge</span></td>
+      <td>${s.method}${s.fromFootprint ? `<span class="sub">Footprint ${s.footprintSqFt.toLocaleString('en-US')} sq ft × ${RT.slope(s.pitch).toFixed(4)}</span>` : ''}</td>
+      <td class="n">${sq(s.draft)}</td>
+      <td class="n"><b>${sq(s.measured)}</b></td>
+      <td class="n">${signedSq(s.diff)}</td>
+      <td class="n">${s.labor === null ? unk('Above 7.00/12 (LAB-4)') : money(s.labor)}</td>
+      <td class="n">${s.price === null ? unk('Add-on not set (PRC-3)') : money(s.price)}</td>
+    </tr>`).join('');
+
+  const phone = m.sections.map((s) => `<div class="item${s.price === null ? ' flag' : ''}">
+      <div class="l1"><b>${s.id} · ${s.name}</b><span class="num"><b>${sq(s.measured)} sq</b></span></div>
+      <div class="l2">${pitch(s.pitch)} · draft ${sq(s.draft)} (${signedSq(s.diff)}) · ${s.method}</div>
+      <div class="l1 num money" style="margin-top:4px"><span>Labor ${s.labor === null ? 'unknown' : money(s.labor)}</span><span>${s.price === null ? 'Price unknown' : money(s.price)}</span></div>
+    </div>`).join('');
+
+  document.getElementById('main').innerHTML = `
+    <div class="crumbs"><a href="index.html">Projects</a><span aria-hidden="true">/</span><a href="measurements.html">${m.address}</a><span aria-hidden="true">/</span><span>Measurements</span></div>
+    <div class="title-row">
+      <div>
+        <h1>${m.address}</h1>
+        <p class="sub">${m.customer} · ${m.stage} · measured ${day(m.measuredAt)}, ${time(m.measuredAt)} by ${m.measuredBy}</p>
+        <p class="finding-line">${icon('alert')}<span>Section C at ${pitch(steep[0].pitch)} leaves labor and the pitch add-on unknown, so the quote total is incomplete.</span></p>
+      </div>
+      <div class="actions">
+        <button class="btn" type="button">Labor override for C</button>
+        <button class="btn primary" type="button">${icon('plus')}Add section</button>
+      </div>
+    </div>
+    ${UI.projectTabs('Measurements', {})}
+    <section class="panel" aria-labelledby="sec-h">
+      <header><div><h2 id="sec-h">Sections</h2><p>Measured values price the quote. The draft guides the visit and never fills a number.</p></div><span class="pill">Constants v${K.version}</span></header>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Section</th><th class="n">Pitch</th><th>Method</th><th class="n">Draft sq</th><th class="n">Measured sq</th><th class="n">Difference</th><th class="n">Labor</th><th class="n">Customer price</th></tr></thead>
+          <tbody>${rows}</tbody>
+          <tfoot><tr><td>Total, ${m.sections.length} sections</td><td></td><td></td><td class="n">${sq(t.draft)}</td><td class="n">${sq(t.measured)}</td><td class="n">${signedSq(t.diff)}</td>
+            <td class="n">${money(t.laborKnown)}<span class="sub">+ ${t.laborUnknown} unknown</span></td><td class="n">${money(t.priceKnown)}<span class="sub">+ ${t.priceUnknown} unknown: incomplete</span></td></tr></tfoot>
+        </table>
+      </div>
+      <div class="phone-list">${phone}<div class="item total"><div class="l1"><span>Measured</span><span class="num">${sq(t.measured)} sq</span></div><div class="l1"><span>Known price</span><span class="num">${money(t.priceKnown)} + unknown</span></div></div></div>
+    </section>
+    <div class="trio">
+      <section class="panel" aria-labelledby="dm-h">
+        <header><div><h2 id="dm-h">Draft beside measured</h2><p>${m.draftSource}</p></div></header>
+        <div class="bars" id="bars"></div>
+        <div class="legend"><span><svg width="24" height="12" aria-hidden="true"><rect y="2" width="24" height="8" fill="#983e55"/></svg>Measured</span><span><svg width="12" height="16" aria-hidden="true"><rect x="5" width="2" height="16" fill="#111827"/></svg>Draft</span></div>
+      </section>
+      <section class="panel" aria-labelledby="w-h">
+        <header><div><h2 id="w-h">Open warnings</h2><p>4 warnings. None blocks the quote.</p></div></header>
+        <div class="warns">
+          <div class="warn">${icon('alert')}<div><b>Labor unknown on C</b><p>${pitch(8)} is above 7.00/12 and the first band's upper bound is not set (LAB-4). Enter a job override or wait for Carson's rate (LAB-6).</p></div></div>
+          <div class="warn">${icon('alert')}<div><b>Pitch add-on unknown on C</b><p>Customer add-ons start at 7/12; the amounts are not set (PRC-3).</p></div></div>
+          <div class="warn">${icon('alert')}<div><b>Order quantity unknown</b><p>${t.netBundles} bundles before waste (${(t.measured).toLocaleString('en-US')} sq ft ÷ ${K['MAT-2']}). The waste factor is not set (QTY-3).</p></div></div>
+          <div class="warn">${icon('alert')}<div><b>Two-mode check not run</b><p>A measured both ways: ${sq(m.twoMode.sloped)} sq on the roof, ${sq(m.twoMode.footprint)} sq from the footprint. Tolerance not set (QTY-6).</p></div></div>
+        </div>
+      </section>
+    </div>`;
+
+  function draw() {
+    const bars = document.getElementById('bars');
+    const W = Math.max(200, bars.clientWidth), max = 1400;
+    const x = (v) => (v / max) * W;
+    bars.innerHTML = m.sections.map((s) => `<div>
+      <div class="lab"><b>${s.id} · ${s.name}</b><span>${sq(s.measured)} measured · ${sq(s.draft)} draft</span></div>
+      <svg viewBox="0 0 ${W} 16" height="16" role="img" aria-label="${s.id}: measured ${sq(s.measured)} squares, draft ${sq(s.draft)}">
+        <rect x="0" y="0" width="${W}" height="16" fill="#f3f4f6"/>
+        <rect x="0" y="0" width="${x(s.measured)}" height="16" fill="#983e55"/>
+        <rect x="${x(s.draft) - 1}" y="-3" width="2" height="22" fill="#111827"/>
+      </svg></div>`).join('') + `<div class="track-ends"><span>0 sq</span><span>14 sq</span></div>`;
+
+  }
+  draw();
+  addEventListener('resize', draw);
+})();
+</script>
+</body>
+</html>

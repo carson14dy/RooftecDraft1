@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roof history, 1420 Example Ave · Rooftec</title>
+<link rel="icon" href="../logo/rooftec-icon-light.svg">
+<link rel="stylesheet" href="app.css">
+<style>
+  .entries { display: grid; }
+  .entry { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 16px; padding: 20px 0; }
+  .entry + .entry { border-top: 1px solid var(--rule); }
+  .entry:first-child { padding-top: 0; }
+  .entry .year { font-size: var(--fs-section); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.3; }
+  .entry h3 { font-size: var(--fs-body); font-weight: 600; line-height: 1.4; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .entry .when { color: var(--muted); font-size: var(--fs-small); margin-top: 2px; }
+  .entry .detail { margin-top: 8px; }
+  .source { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; color: var(--muted); font-size: var(--fs-small); }
+  .source b { color: var(--text); font-weight: 600; }
+  .conflict { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 12px; }
+  .claim { border: 1px solid var(--border); border-radius: var(--radius-card); padding: 16px; display: grid; gap: 8px; align-content: start; }
+  .claim.picked { border-color: var(--accent); background: var(--accent-soft); }
+  .claim .k { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .claim .k b { font-weight: 600; }
+  .claim .by { color: var(--muted); font-size: var(--fs-small); }
+  .claim.picked .by { color: var(--accent-ink); }
+  .why { margin-top: 12px; padding: 12px 16px; background: var(--raised); border-radius: var(--radius-control); }
+  .why b { font-weight: 600; }
+  .src-list { display: grid; }
+  .src { display: grid; gap: 4px; padding: 14px 0; }
+  .src + .src { border-top: 1px solid var(--rule); }
+  .src:first-child { padding-top: 0; }
+  .src .k { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+  .src .k b { font-weight: 600; }
+  .src p { color: var(--muted); font-size: var(--fs-small); }
+  @media (max-width: 860px) { .conflict { grid-template-columns: minmax(0, 1fr); } .entry { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="sidebar" id="sidebar" aria-label="Main"></nav>
+  <div class="col">
+    <header class="topbar" id="topbar"></header>
+    <main class="canvas" id="main"></main>
+  </div>
+</div>
+<script src="data.js"></script>
+<script src="ui.js"></script>
+<script>
+(function () {
+  'use strict';
+  const p = RT.project;
+  const { icon, esc } = UI;
+  UI.shell({ active: 'projects', job: '1420', where: 'Roof history' });
+  const h = p.history;
+  const conflicts = h.filter((e) => e.conflict).length;
+  const sourceCount = new Set(h.flatMap((e) => e.sources.map((s) => s.kind))).size;
+  const c = h.find((e) => e.conflict);
+
+  const entry = (e) => {
+    if (e.conflict) {
+      return `<article class="entry" aria-labelledby="e-${e.year}"><div class="year">${e.year}</div><div>
+        <h3 id="e-${e.year}">${e.work} <span class="pill warn">${icon('alert')}Sources disagree</span></h3>
+        <p class="when">${e.date}</p>
+        <div class="conflict">
+          ${e.sources.map((s, i) => `<div class="claim${i === e.selection.pick ? ' picked' : ''}">
+            <div class="k"><b>${s.kind}</b>${i === e.selection.pick ? `<span class="pill accent">${icon('check')}Selected</span>` : '<span class="pill">Kept on file</span>'}</div>
+            <p>${s.claim}</p>
+            <p class="by">${s.by} · ${s.evidence}</p></div>`).join('')}
+        </div>
+        <p class="why"><b>Reviewer's selection:</b> ${e.selection.by}, ${e.selection.when}. ${e.selection.why}</p>
+      </div></article>`;
+    }
+    const s = e.sources[0];
+    return `<article class="entry"><div class="year">${e.year}</div><div>
+      <h3>${e.work}</h3><p class="when">${e.date}</p><p class="detail">${e.detail}</p>
+      <p class="source"><span><b>${s.kind}</b></span><span>${s.by}</span><span>${s.evidence}</span></p></div></article>`;
+  };
+
+  document.getElementById('main').innerHTML = `
+    <div class="crumbs"><a href="index.html">Projects</a><span aria-hidden="true">/</span><a href="index.html">${p.address}</a><span aria-hidden="true">/</span><span>Roof history</span></div>
+    <div class="title-row">
+      <div>
+        <h1>${p.address}</h1>
+        <p class="sub">${h.length} entries from ${sourceCount} kinds of source · ${conflicts} conflict, both sources kept</p>
+      </div>
+      <div class="actions"><button class="btn primary" type="button">${icon('plus')}Add entry</button></div>
+    </div>
+    ${UI.projectTabs('Roof history', { Overview: 'index.html' })}
+    <div class="overview">
+      <section class="panel" aria-labelledby="tl-h">
+        <header><div><h2 id="tl-h">What has been done to this roof</h2><p>Contractor-entered, newest first. A missing permit never means no work.</p></div></header>
+        <div class="entries">${h.map(entry).join('')}</div>
+      </section>
+      <aside class="stack" aria-label="What the history means and where it comes from">
+        <section>
+          <h2 class="rail-head">What it means for this job</h2>
+          <div class="panel">
+            <dl class="kv">
+              <div><dt>Layers to tear off</dt><dd>2 on A, 1 elsewhere</dd></div>
+              <div><dt>Extra-layer labor rate<small>Not set (LAB-5)</small></dt><dd class="unknown">unknown</dd></div>
+              <div><dt>Soft decking found</dt><dd>About 3 sheets</dd></div>
+              <div><dt>Decking unit price<small>Not set (PRC-10)</small></dt><dd class="unknown">unknown</dd></div>
+            </dl>
+          </div>
+        </section>
+        <section>
+          <h2 class="rail-head">Sources</h2>
+          <div class="panel">
+            <div class="src-list">
+              <div class="src"><div class="k"><b>Contractor entries</b><span class="pill pos">${icon('check')}${h.length} entries</span></div><p>Entered by DeYoung Roofing from calls, inspections and paperwork.</p></div>
+              <div class="src"><div class="k"><b>City permit history</b><span class="pill">Unavailable</span></div><p>Off until the City answers on data rights. No permit on file does not mean no work was done.</p></div>
+              <div class="src"><div class="k"><b>Storm and hail records</b><span class="pill">Not connected</span></div><p>Comes with rights-cleared sources in Stage B2.</p></div>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>`;
+})();
+</script>
+</body>
+</html>

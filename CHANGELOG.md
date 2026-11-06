@@ -2,6 +2,14 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: design draft #1
+
+- Added docs/design/: tokens (the Sioux quartzite palette, `#983e55`), the Rooftec logo (a 7/12 gable with the roofer's pitch triangle), five mock screens and their screenshots. Carson changes it later; nothing in it is a product rule.
+- The typeface is Plus Jakarta Sans, not the dealt DM Sans, which has no tabular figures.
+- The mock's eight stage names are proposals for data-model.md open item 1.
+- tests/unit/design-tokens.test.ts checks text contrast at 4.5:1, controls at 3:1, and that tokens.css matches tokens.json.
+- CI: the Playwright browser install is capped at 5 minutes after it hung on PR 5.
+
 ## 2026-11-06: authority, domain and the City letter
 
 - Carson DeYoung allowed sessions to merge on green CI, run deploys and contact outside parties. Anything that costs money still needs Carson's permission, and accounts stay with Carson (CLAUDE.md updated).

@@ -1,6 +1,6 @@
 # Invariants
 
-Draft for Carson's approval (session 1, 2026-11-06).
+Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 - **Sources:** plan §17, "Invariants every build task must test" (invariants 7–10 come from CG19).
 - **Exit lines served:** B1.2, B1.3, B1.5, C.1, C.3, C.4, F.1, F.3, F.4.

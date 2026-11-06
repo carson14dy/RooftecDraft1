@@ -1,6 +1,6 @@
 # Backup, restore and export
 
-Draft for Carson's approval (session 1, 2026-11-06).
+Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 - **Sources:** plan §17 (durability and export) and §19 (hosting), plus G18, A10/A11 (amended), A11/S45, S38, S6, S46, S48, Dec. 4 and CG21.
 - **Exit lines served:** B1.3, B1.6, F.1, F.5, F.6.
@@ -20,7 +20,7 @@ Draft for Carson's approval (session 1, 2026-11-06).
 - **Database.** A nightly encrypted `pg_dump` goes to Cloudflare R2 under its own credential, then is copied to Backblaze B2. A third copy goes on a second device.
 - **Photos.** Copied to B2 the same night they arrive.
 - **Cap.** Uploads stop at the cap (PHO-1).
-- **Host.** The pilot runs the same Compose stack on an existing always-on machine with full-disk encryption.
+- **Host.** The pilot runs the same Compose stack on an Oracle Cloud Always Free server (PR 2; Carson, 2026-11-06). T10 confirms its disk is encrypted.
 - **Later.** Point-in-time restore is step 1 on the spending ladder, not a pilot requirement. WAL archiving to the offsite copy comes after the pilot (A11/S45).
 - **Accounts.** All accounts are company-owned (Dec. 4). Creating the R2 and B2 accounts is Carson's decision (§2 row 28). A build session never creates accounts.
 
@@ -68,3 +68,4 @@ Draft for Carson's approval (session 1, 2026-11-06).
 | 4 | Which device holds the third copy | T9 | Carson |
 | 5 | The two retention numbers and the PII purge period | Before production use | Counsel, CPA |
 | 6 | Who runs the monthly export test during the pilot | T9 | Carson |
+| 7 | Disk encryption and reboot behavior on the Oracle host | T10 | Implementer, with Carson |

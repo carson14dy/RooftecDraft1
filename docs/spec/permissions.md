@@ -1,6 +1,6 @@
 # Permissions
 
-Draft for Carson's approval (session 1, 2026-11-06).
+Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 - **Sources:** plan §17 starting permissions (CG20), Dec. 1 / A8, Dec. 9, Dec. 10, Dec. 15, Dec. 17, Dec. 20 and G11.
 - **Session 1 decision:** Carson's decision on what an authorized PM is, made 2026-11-06.

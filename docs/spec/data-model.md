@@ -1,6 +1,6 @@
 # Data model
 
-Draft for Carson's approval (session 1, 2026-11-06).
+Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 - **Sources:** plan §17 (data model, G12, G13), the §7–§13 rows named below, CG2, CG3 and CG18.
 - **Exit lines served:** A.2, B1.2, B1.3, B2.2, B2.3, C.1, C.4.
@@ -86,7 +86,7 @@ This file is entity-level. Column names, types and value lists the plan does not
 
 ### Pricing
 - **EstimateOption** (CG3): an alternative scope or product.
-- **EstimateVersion:** a revision of one option. Holds the constants version, recipe version, `valid_until`, approval record, document hash and `pricing_mode`.
+- **EstimateVersion:** a revision of one option. Holds the constants version, recipe version, `valid_until`, approval record, document hash and `pricing_mode`: direct-rate, cost-derived or a typed final price ([constants.md](constants.md) PRC-11).
 - **LineItem.**
 - **Quantity:**
   - net, waste, package and billable kept separate (A2);
@@ -190,7 +190,7 @@ This file is entity-level. Column names, types and value lists the plan does not
 
 | # | Item | Settled in | Owner |
 |---|---|---|---|
-| 1 | Names of the eight Project stages (they are in revision 17, which is not in the repository) | T7 | Carson |
+| 1 | Names of the eight Project stages (revision 19 does not list them) | T7 | Carson |
 | 2 | The lead-source list beyond LP1's two values and "other" | T7 | Carson |
 | 3 | §9 and register row A6 give different state lists. §9 lists draft, approved, sent, partially signed, executed, void or superseded; A6 lists draft, approved, issued, accepted, declined, expired, voided. Decide which list belongs to versions and which to documents | T12, T13 | Carson, counsel |
 | 4 | Entity names for appointments, encounter outcomes and the error queue | T7, T17 | Implementer, Carson |

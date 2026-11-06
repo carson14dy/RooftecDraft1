@@ -1,6 +1,6 @@
 # Acceptance pack
 
-Draft for Carson's approval (session 1, 2026-11-06).
+Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 - **Sources:** plan §19 (FX01–FX16, setup item 5, milestones), §8 (the 25-square case), §22 ("Arithmetic re-checked") and the register rows named below.
 - **Exit lines served:** C.1, plus the lines listed with each fixture.

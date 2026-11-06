@@ -1,6 +1,6 @@
 # Permits lead source
 
-Draft for Carson's approval (session 1, 2026-11-06).
+Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 - **Sources:** plan §6 ("Permits lead source", "Rules that always apply"), §7 LP2, §21 LP1–LP5, §18 (City data).
 - **Decisions involved:** §2 rows 26, 29 and 30; Dec. 9; G4; G9; W6.

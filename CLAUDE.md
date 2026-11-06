@@ -4,7 +4,7 @@ Rooftec is Carson DeYoung's job-file app for Sioux Falls re-roofers. It keeps on
 
 - **Active plan:** [docs/plan/rooftec-plan-rev19.md](docs/plan/rooftec-plan-rev19.md).
 - **Build contract:** [docs/spec/](docs/spec/README.md).
-- **Status:** no application code exists until T2. This file is a session-1 draft awaiting Carson's approval.
+- **Status:** approved by Carson DeYoung on 2026-11-06.
 
 ## Authority
 
@@ -31,7 +31,7 @@ Rooftec is Carson DeYoung's job-file app for Sioux Falls re-roofers. It keeps on
 
 Hard limits. Each names who handles the thing instead.
 
-- **Spending.** $0 additional spending until the app is finished (Carson's recorded decision). Every step on the spending ladder (plan §20) needs Carson's explicit approval.
+- **Spending.** $0 additional spending until the app is finished (Carson's recorded decision). Every step on the spending ladder (plan §20) needs Carson's explicit approval. AI model usage is outside this rule; Carson covers it personally (2026-11-06).
 - **Accounts and paid tools.** Carson creates or approves every account, paid tool and service; a session never does.
 - **Outside contact.** Carson handles all of it: the City, vendors, customers.
 - **Deploys and merges.** Carson's call only. A session pushes drafts to the branch Carson names. Carson merges only on green CI; that rule stands in for branch rules, which GitHub Free private repositories lack.

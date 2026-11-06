@@ -1,6 +1,6 @@
 # Stage C: asphalt core
 
-Draft for Carson's approval (session 1, 2026-11-06).
+Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 - **Sources:** plan §4 and §7–§14, §19 (tasks T11–T15 and T17; milestones P03–P05), and the register rows named below.
 - **Exit lines served:** A.5, C.1, C.2, C.3, C.4, C.5, C.6, C.7, F.2, F.7.
@@ -50,6 +50,7 @@ Stage C is the manual-evidence core for full asphalt-shingle replacement (Dec. 2
   - A per-job overhead override needs a reason and stays under a company maximum (PRC-8).
   - A nonblocking margin-floor warning appears at approval in both modes; a missing cost shows "floor not checked".
   - Profit is net of the excise factor (MNY-4).
+- **Typed final price (Carson, 2026-11-06).** An authorized role may type the final customer selling price directly (PRC-11). Like every version, it needs Owner/Admin approval.
 - **Money (S27/P17).** Money and rounding rules: constants MNY-1 to MNY-3.
 - **Hidden conditions (C14).** Contract unit prices for hidden conditions (for example decking per sheet) with a pre-authorized cap (PRC-10). Within the cap, sheets post at the contract price with photos; over the cap needs a change order.
 - **Customer documents (S15, R8).**
@@ -241,3 +242,4 @@ Stage C is the manual-evidence core for full asphalt-shingle replacement (Dec. 2
 | 16 | A date for the S31 Friday-5-p.m.-before-a-Monday-holiday test; the plan names none | T13 | Implementer, counsel |
 | 17 | The effort target in the exit review (§2 row 31) | Exit review | Carson |
 | 18 | The paper job and baseline (§2 row 20) | Pilot metrics | Carson |
+| 19 | Who may type a final selling price, and how it shows against costs and the margin floor (PRC-11) | T12 | Carson |

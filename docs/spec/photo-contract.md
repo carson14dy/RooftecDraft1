@@ -1,6 +1,6 @@
 # Photo contract
 
-Draft for Carson's approval (session 1, 2026-11-06).
+Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 - **Sources:** plan §11, §17 durability and §19, plus Dec. 18, Dec. 20/G17, A10/S8, A10/A11 (amended), P13/A24/S37, S38, A22, W3 and CG9.
 - **Exit lines served:** B1.4, F.1.

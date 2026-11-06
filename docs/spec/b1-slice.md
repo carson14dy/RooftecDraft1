@@ -1,6 +1,6 @@
 # Stage B1 slice
 
-Draft for Carson's approval (session 1, 2026-11-06).
+Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 - **Sources:** plan §6, §7, §17 and §19 (tasks T4–T10; milestones P01 and P02), plus G15, Dec. 3, Dec. 9, Dec. 19 and Dec. 21/G3.
 - **Exit lines served:** A.5, B1.1, B1.2, B1.3, B1.4, B1.5, B1.6.
@@ -47,8 +47,8 @@ Draft for Carson's approval (session 1, 2026-11-06).
 - **Roof history (Dec. 9).**
   - Entries are contractor-entered, and a conflict keeps both sources and the reviewer's selection.
   - Public permit history stays unavailable while rights are unresolved, and a missing permit never means no work.
-- **Design (Dec. 21/G3).**
-  - The approved mock and the ivory, sepia and terracotta palette live under `docs/design/`, with explicit coverage of the B Overview and Roof History screens.
+- **Design (Dec. 21/G3, changed by Carson on 2026-11-06).**
+  - A new design replaces the earlier approved mock and the ivory, sepia and terracotta direction. Claude drafts design draft #1 (layout, palette and logo) under `docs/design/` right after session 2, and Carson changes it later. It covers the B Overview and Roof History screens.
   - Touch targets are 48 × 48 dp and spacing is 8 dp.
   - Text contrast is 4.5:1 and controls 3:1, with no hover-only information.
   - The visual checkpoint is reused.
@@ -85,18 +85,19 @@ Draft for Carson's approval (session 1, 2026-11-06).
 ### Photos, export and host (T8–T10)
 - **Photos:** [photo-contract.md](photo-contract.md).
 - **Export, backup and restore:** [backup-restore.md](backup-restore.md).
-- **Pilot host (§19):**
-  - the same Compose stack runs on an existing always-on machine with full-disk encryption;
-  - crew phones reach it at a stable HTTPS address (§2 row 22, recommended: a named Cloudflare Tunnel on a company domain).
-  - A Quick Tunnel's changing hostname would orphan the crew app's offline storage. Tailscale Personal is limited to non-commercial use.
+- **Pilot host (§2 row 22, decided by Carson on 2026-11-06):**
+  - an Oracle Cloud Always Free server, set up by PR 2's files (`deploy/`, `infra/oracle/`), runs the same Compose stack as development;
+  - deploys run only when Carson presses "Run workflow" in GitHub Actions;
+  - crew phones reach it at a stable HTTPS address that never changes once crews use it ([photo-contract.md](photo-contract.md), point 9);
+  - T10 checks Oracle's free-tier terms, disk encryption and the HTTPS address before the pilot.
 
 ## Open items
 
 | # | Item | Needed before | Owner |
 |---|---|---|---|
-| 1 | Design assets: approved mock, palette and both logos (G3). Missing as of 2026-11-06 | T6 | Carson |
+| 1 | Design draft #1 (layout, palette, logo): Claude drafts it right after session 2, then Carson changes it | T6 | Claude, then Carson |
 | 2 | Geocoder rule F1 | T6 | Carson |
-| 3 | Pilot host machine and field HTTPS address (§2 row 22) | T10 | Carson |
+| 3 | Oracle free-tier terms, disk encryption and the field HTTPS address on the Oracle host (§2 row 22) | T10 | Carson, implementer |
 | 4 | Second restore operator (§2 row 21) | The T9 restore drill | Carson |
 | 5 | Company-owned Cloudflare R2 and Backblaze B2 accounts, including whether either needs a card on file (§2 row 28) | T9 live copies | Carson |
 | 6 | Lead-source list, the eight stage names and work types ([data-model.md](data-model.md) open items 1, 2 and 5) | T7 | Carson |

@@ -1,6 +1,6 @@
 # Constants page
 
-**Constants version 0.1: draft, unsigned (2026-11-06, session 1).**
+**Constants version 0.2 (2026-11-06).** Carson approved this page with the spec packet on 2026-11-06 and confirmed the lines marked Confirmed. Lines marked Provisional or Unset still wait for their signer.
 
 The one versioned table of rates, thresholds, clocks and settings (B8). Every migration imports it, and every quote stores the constants version it used. Code reads values from here and never invents one. An unset line stays unset, and the app shows "unknown".
 
@@ -8,7 +8,7 @@ The one versioned table of rates, thresholds, clocks and settings (B8). Every mi
 
 | Status | Meaning |
 |---|---|
-| Recorded | Carson's decision, carried from revision 17 (whose text governs; not yet in the repository) |
+| Recorded | Carson's decision, as revision 19 records it (revision 19 is the plan of record) |
 | Confirmed | Carson confirmed it on the stated date |
 | Provisional | A plan default or rule waiting for its signature |
 | Unset | No value yet |
@@ -19,7 +19,7 @@ The page is signed before migration 001.
 
 | Signer | Signs | Signed |
 |---|---|---|
-| Carson DeYoung | Every line, including §2 rows 3–7 | Not yet |
+| Carson DeYoung | Every line, including §2 rows 3–7 | Page approved 2026-11-06; row 5 confirmed; rows 3, 4, 6 and 7 not yet signed |
 | CPA | Money: MNY-1 to MNY-5 (S27, G10) | Not yet |
 | Roofing reviewer | Pitch and sections: LAB-2, QTY-2, QTY-4 to QTY-7, MAT-2 (S28–S30, A3) | Not yet |
 | Counsel | Clocks: CLK-1 to CLK-11 (S31) | Not yet |
@@ -50,6 +50,7 @@ The page is signed before migration 001.
 | PRC-8 | Company maximum for a per-job overhead override | — | Unset | Carson | A5 |
 | PRC-9 | Margin limit | A margin of 100% or more is rejected | Provisional | Carson | A5, T12 |
 | PRC-10 | Hidden-condition unit prices (for example decking per sheet) and the pre-authorized cap | — | Unset | Carson; counsel for wording | C14, §2 row 13 |
+| PRC-11 | Typed final selling price | An authorized role may type the final customer selling price directly. Like every version, it needs Owner/Admin approval. Who may type it, and how it shows against costs and the margin floor, are settled in T12 | Confirmed 2026-11-06 | Carson | Revision 16 check (Dec. 14), answered 2026-11-06 |
 
 §2 row 7 recommends provisional overhead, margin and floor values labeled provisional, but gives no numbers. The session 1 prompt leaves them unset until Carson signs.
 
@@ -73,7 +74,7 @@ The page is signed before migration 001.
 | MAT-2 | Duration coverage | 32.8 sq ft per bundle | Confirmed as a test value 2026-11-06; the A3 recipe check against a qualified takeoff is still due | Carson; roofing reviewer | A3, FX03 |
 | MAT-3 | Pricebook store | Menards Sioux Falls West, 3001 S Shirley Ave | Recorded | Carson | Dec. 13 |
 | MAT-4 | Menards West store ID | — (unverified; 3192 is the East store and is never used) | Unset | Carson | Dec. 13, N18-8 |
-| MAT-5 | Price refresh | Daily at 5:00 a.m. America/Denver, as an app goal; runs against manual or permitted sources only | Recorded; Carson confirms the intent here (§2 row 5) | Carson | Dec. 13 |
+| MAT-5 | Price refresh | Daily at 5:00 a.m. America/Chicago, as an app goal; runs against manual or permitted sources only | Confirmed 2026-11-06 (§2 row 5; replaces the America/Denver time in Dec. 13) | Carson | Dec. 13, §2 row 5 |
 | MAT-6 | Purchase cost basis | Before mail-in rebates; rebates are tracked separately and never lower a quoted cost | Recorded | Carson | Dec. 13 |
 | MAT-7 | Stale threshold for a manual price | — | Unset | Carson | §2 row 15, A4 |
 
@@ -81,11 +82,11 @@ The page is signed before migration 001.
 
 | ID | Constant | Value | Status | Signs | Source |
 |---|---|---|---|---|---|
-| CLK-1 | Company time zone of record: clocks, documents, lien calendar | America/Chicago | Provisional (Carson's chosen default, 2026-11-06) | Carson; counsel | S31, S12 |
+| CLK-1 | Company time zone of record: clocks, documents, lien calendar | America/Chicago | Confirmed 2026-11-06 (§2 row 5); counsel signs the clock rules | Carson; counsel | S31, S12 |
 | CLK-2 | Timestamp storage | Stored in UTC, shown in CLK-1 | Provisional | Counsel | S31 |
 | CLK-3 | SD storm-contract cancellation | 72 elapsed hours from `executed_at`, or from the insurer's denial: two separate triggers, with no universal 72-hour timer | Provisional | Counsel | S31, S24 |
 | CLK-4 | FTC cooling-off | Ends at midnight of the third business day after the transaction. Saturday counts; Sundays and federal holidays don't | Provisional | Counsel | S31; 16 CFR 429.0(f), 429.1(a) |
-| CLK-5 | Holiday table | — (every current federal holiday, entered as rules-pack data) | Unset | Counsel | S31, N18-5 |
+| CLK-5 | Holiday table | Every current federal holiday, Juneteenth included, none left out; entered as rules-pack data | Confirmed 2026-11-06; counsel signs | Carson; counsel | S31, N18-5 |
 | CLK-6 | Mail grace added to the hold | — | Unset | Counsel; Carson | S32 |
 | CLK-7 | Order and dispatch hold | Blocked until the cancellation window ends plus CLK-6, unless a written emergency waiver exists; an Owner override records a reason | Provisional | Counsel; Carson | S32 |
 | CLK-8 | Refund deadline after a cancellation | 10 business days (`refund_due_by`) | Provisional | Counsel | S24 |
@@ -93,7 +94,7 @@ The page is signed before migration 001.
 | CLK-10 | Price-hold days (equal to `valid_until`) | — | Unset | Carson; counsel | C13, A6 |
 | CLK-11 | Material-escalation rule (none, capped or re-sign) | — | Unset | Counsel; Carson | C13 |
 
-**Note for counsel on CLK-4 and CLK-5.** 16 CFR 429.0(f) defines a business day as "any calendar day except Sunday or any federal holiday", then lists examples. The examples predate Juneteenth becoming a federal holiday in 2021. Counsel confirms that the holiday table holds every current federal holiday. (Read on Cornell LII's copy of the CFR on 2026-11-06; the eCFR site redirected.)
+**Note for counsel on CLK-4 and CLK-5.** 16 CFR 429.0(f) defines a business day as "any calendar day except Sunday or any federal holiday", then lists examples that predate Juneteenth becoming a federal holiday in 2021. Carson confirmed on 2026-11-06 that the table holds every current federal holiday, Juneteenth included; counsel confirms before operational use. (Rule read on Cornell LII's copy of the CFR on 2026-11-06; the eCFR site redirected.)
 
 ## Money (S27, G10, Dec. 16)
 
@@ -123,8 +124,10 @@ The page is signed before migration 001.
 | PHO-1 | Photo upload cap | 8 GB | Provisional | Carson | §2 row 28, S38 |
 | PHO-2 | Durability targets | At most 24 hours of data loss; recovery within one business day | Recorded | Carson | G18 |
 
-## Approved in session 1
+## Approvals (2026-11-06)
 
-These are approvals, not constants.
+These are approvals by Carson DeYoung, not constants:
 
-- §2 row 1 (approve T1) and row 8 (the kickoff restructure): approved by Carson DeYoung on 2026-11-06.
+- §2 row 1 (approve T1) and row 8 (the kickoff restructure);
+- CLAUDE.md and docs/spec/, this page included;
+- session 2 (T2 + T3).

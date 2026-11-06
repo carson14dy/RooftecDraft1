@@ -2,14 +2,14 @@
 
 The build contract for Rooftec, drafted in Claude Code session 1 (task T1) on 2026-11-06 from [plan revision 19](../plan/rooftec-plan-rev19.md).
 
-**Status: draft for Carson's approval.** Session 2 (T2 + T3) starts only after Carson approves [CLAUDE.md](../../CLAUDE.md) and this folder.
+**Status: approved by Carson DeYoung on 2026-11-06**, together with [CLAUDE.md](../../CLAUDE.md). Changing a product rule or a golden fixture value needs Carson's approval.
 
 ## How to use it
 
 - A task reads CLAUDE.md, then the files its stage needs (table below), then the plan sections those files cite.
 - A spec states only what the plan states. Each line carries the plan's register ID (A1, S28, CG3, LP2 …) so it traces back to the plan. Whatever the plan leaves open sits in the file's **Open items** list, with the task that settles it. A task settles an open item with Carson, never by picking a value.
 - Values live in one place: [constants.md](constants.md). Test cases live in one place: [acceptance-pack.md](acceptance-pack.md). Other files cite their IDs.
-- Revision 19 is the active plan. Its "Recorded" rows condense Carson's revision 17 decisions, whose text governs. Revision 17 is not in the repository yet, so recorded wording here is revision 19's, to be checked against revision 17 when it arrives.
+- Revision 19 is the plan of record. On 2026-11-06 Carson chose not to add the earlier reference documents (revision 17 and its companions), so revision 19's wording governs, its "Recorded" rows included. Carson's later decisions are dated in [CHANGELOG.md](../../CHANGELOG.md).
 
 ## Files
 
@@ -28,7 +28,7 @@ The build contract for Rooftec, drafted in Claude Code session 1 (task T1) on 20
 
 ## Stage exit lines (rev 17 §7)
 
-Every task cites the exit lines it touches and records each one as passed, failed or not run. Revision 17 does not number them. Session 1 assigned these IDs in the order revision 19 §19 lists the lines; check them against revision 17 §7 when it arrives.
+Every task cites the exit lines it touches and records each one as passed, failed or not run. Revision 17 does not number them and will not be added. These IDs, which session 1 assigned in the order revision 19 §19 lists the lines, are the reference.
 
 **A**
 - A.1 An actual current-state record.
@@ -74,7 +74,7 @@ Every task cites the exit lines it touches and records each one as passed, faile
 ## Words used across the packet
 
 - **Status of a value** (constants.md):
-  - *recorded*: Carson's decision, carried from revision 17;
+  - *recorded*: Carson's decision, as revision 19 records it;
   - *confirmed*: Carson confirmed it on a stated date;
   - *provisional*: a plan default waiting for signature;
   - *unset*: no value yet, and the app shows "unknown".

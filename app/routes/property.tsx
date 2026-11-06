@@ -1,8 +1,10 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 
+import { AddSectionForm } from "../components/measurements/MeasureForm";
+import { pitchLabelText, SYSTEM_LABELS } from "../components/measurements/view";
 import { ProjectCrew } from "../components/ProjectCrew";
-import { addressOf, locationText, type PropertyDetail } from "../components/PropertyPanel";
+import { addressOf, locationText, type PropertyDetail, type SectionSummary } from "../components/PropertyPanel";
 import { Shell } from "../components/Shell";
 import { api, ApiError } from "../lib/api";
 
@@ -30,13 +32,34 @@ interface Entry {
 
 type FullProperty = Omit<PropertyDetail, "history"> & { history: Entry[] };
 
+/** A section's pitch exactly as stored (never rounded), its label, and its conditions (S30). */
+function sectionLine(r: SectionSummary): string {
+  const pitch =
+    r.pitch !== null
+      ? `${r.pitch}/12`
+      : r.pitchLow !== null && r.pitchHigh !== null
+        ? `${r.pitchLow}–${r.pitchHigh}/12, top ${r.pitchHighInclusive === false ? "excluded" : "included"}`
+        : "pitch unknown";
+  const label = r.pitchLabel ? `, ${pitchLabelText(r.pitchLabel, r.pitchSource)}` : "";
+  const conditions = [
+    r.stories === null ? "stories not recorded" : `${r.stories} ${r.stories === 1 ? "story" : "stories"}`,
+    r.layers === null ? "layers not recorded" : `${r.layers} ${r.layers === 1 ? "layer" : "layers"}`,
+    r.system === null ? "system not recorded" : SYSTEM_LABELS[r.system],
+  ].join(", ");
+  return `${r.name} · ${pitch}${label} · ${conditions}${r.excluded ? ` · not in scope: ${r.exclusionReason ?? ""}` : ""}`;
+}
+
 /** One property: its location, structures and sections, projects, and roof history (T6, Dec. 9). */
 export default function PropertyPage() {
   const { id = "" } = useParams();
-  return <Shell where="Property">{(me) => <Detail id={id} isOwner={me.role === "owner_admin"} />}</Shell>;
+  return (
+    <Shell where="Property">
+      {(me) => <Detail id={id} isOwner={me.role === "owner_admin"} canConfirm={me.role === "owner_admin" || (me.role === "estimator" && me.historyConfirmGrant === true)} />}
+    </Shell>
+  );
 }
 
-function Detail({ id, isOwner }: { id: string; isOwner: boolean }) {
+function Detail({ id, isOwner, canConfirm }: { id: string; isOwner: boolean; canConfirm: boolean }) {
   const [p, setP] = useState<FullProperty | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
@@ -86,7 +109,7 @@ function Detail({ id, isOwner }: { id: string; isOwner: boolean }) {
                           <b>{s.kind}{h.selected_source_id === s.id ? " · Selected" : ""}</b>
                           {s.claim ? <p>{s.claim}</p> : null}
                           <p className="muted">{s.givenBy}{s.evidence ? ` · ${s.evidence}` : ""}</p>
-                          {isOwner && h.sources.length > 1 && h.selected_source_id !== s.id ? (
+                          {canConfirm && h.sources.length > 1 && h.selected_source_id !== s.id ? (
                             <form onSubmit={act(async () => {
                               const reason = window.prompt("Why this source? Both stay on file.") ?? "";
                               await api("POST", `/api/history/${h.id}/select`, { sourceId: s.id, reason, revision: h.revision });
@@ -98,14 +121,17 @@ function Detail({ id, isOwner }: { id: string; isOwner: boolean }) {
                       ))}
                     </div>
                     {h.selection_reason ? <p className="muted">Reviewer's reason: {h.selection_reason}</p> : null}
+                    {isOwner ? (
                     <form className="row2" onSubmit={(e) => act(() => api("POST", `/api/history/${h.id}/sources`, { kind: field(e, "kind"), givenBy: field(e, "givenBy"), claim: field(e, "claim") || undefined }))(e)}>
                       <input className="input" name="kind" aria-label="Another source: kind" placeholder="Another source, e.g. Rooftec inspection" required />
                       <input className="input" name="givenBy" aria-label="Given by" placeholder="Given by" required />
                       <input className="input" name="claim" aria-label="What it says" placeholder="What it says" />
                       <button className="btn" type="submit">Add source</button>
                     </form>
+                    ) : null}
                   </article>
                 ))}
+                {isOwner ? (
                 <form className="form" onSubmit={(e) => act(() => api("POST", `/api/properties/${p.id}/history`, {
                   year: field(e, "year"), work: field(e, "work"), detail: field(e, "detail") || undefined,
                   source: { kind: field(e, "kind"), givenBy: field(e, "givenBy"), claim: field(e, "claim") || undefined },
@@ -123,6 +149,7 @@ function Detail({ id, isOwner }: { id: string; isOwner: boolean }) {
                   <input className="input" name="claim" aria-label="Source says" placeholder="What the source says" />
                   <button className="btn primary" type="submit">Add entry</button>
                 </form>
+                ) : null}
               </div>
             </section>
           </div>
@@ -133,12 +160,11 @@ function Detail({ id, isOwner }: { id: string; isOwner: boolean }) {
                 {p.structures.map((s) => (
                   <div key={s.id} className="stack" style={{ gap: 8 }}>
                     <b>{s.name} <span className="muted">({s.kind.replace("_", " ")})</span></b>
-                    <ul>{s.sections.map((r) => <li key={r.id}>{r.name}{r.pitch !== null ? ` · ${Number(r.pitch)}/12` : " · pitch unknown"}</li>)}</ul>
-                    <form className="row2" onSubmit={(e) => act(() => api("POST", `/api/structures/${s.id}/sections`, { name: field(e, "name"), pitch: field(e, "pitch") ? Number(field(e, "pitch")) : undefined }))(e)}>
-                      <input className="input" name="name" aria-label={`New section on ${s.name}`} placeholder="Section name" required />
-                      <input className="input" name="pitch" aria-label="Pitch, rise per 12" placeholder="Pitch /12 (optional)" inputMode="decimal" />
-                      <button className="btn" type="submit">Add section</button>
-                    </form>
+                    <ul className="section-lines">{s.sections.map((r) => <li key={r.id} className={r.excluded ? "muted" : undefined}>{sectionLine(r)}</li>)}</ul>
+                    <details className="fold add-fold">
+                      <summary><span className="btn-like">+ Add a section to {s.name}</span></summary>
+                      <AddSectionForm structure={s} onDone={load} />
+                    </details>
                   </div>
                 ))}
                 <form className="row2" onSubmit={(e) => act(() => api("POST", `/api/properties/${p.id}/structures`, { name: field(e, "name"), kind: field(e, "kind") }))(e)}>
@@ -160,6 +186,7 @@ function Detail({ id, isOwner }: { id: string; isOwner: boolean }) {
                     <b>{x.work_type}{x.repeat_of ? " (repeat)" : ""}</b>
                     <span className="r">{x.status}</span>
                     <p>{x.next_action} · due {x.next_action_due}</p>
+                    <Link className="btn row-link" to={`/projects/${x.id}/measurements`}>Measurements</Link>
                     {isOwner && x.status === "open" ? (
                       <div style={{ gridColumn: "1 / -1", marginTop: 8 }}>
                         <ProjectCrew projectId={x.id} />

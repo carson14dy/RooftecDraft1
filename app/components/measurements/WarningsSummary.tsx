@@ -1,0 +1,95 @@
+import type { WarningCode } from "@rooftec/domain";
+
+import type { WarningView } from "./view";
+
+/**
+ * Open warnings (Dec. 6, FX06, C.7). They are computed from the current measurements and prices on every read,
+ * so they persist until the cause is fixed: there is no dismiss or acknowledge control. None blocks the quote.
+ * Warnings carry no money, so the same list shows to an Estimator.
+ */
+
+const TITLES: Record<WarningCode, string> = {
+  "area-missing": "Area not measured",
+  "pitch-unknown": "Pitch not recorded",
+  "pitch-range-crosses-threshold": "Pitch range crosses a threshold",
+  "labor-band-unknown": "Labor unknown",
+  "layers-not-one": "Layers other than one",
+  "layers-missing": "Layers not recorded",
+  "system-missing": "Roof system not recorded",
+  "system-unsupported": "Roof system outside this scope",
+  "footprint-walls": "Footprint traced at the walls",
+  "edges-scope-check": "Check the edges",
+  "addon-unset": "Pitch add-on unknown",
+  "waste-unset": "Order quantities unknown",
+  "waste-twice": "Waste applied twice",
+  "coverage-missing": "Coverage not entered",
+  "product-missing": "No product in the pricebook",
+  "sku-unset": "SKU unset",
+  "primitive-missing": "Edge or count not measured",
+  "recipe-unvalidated": "Recipe not yet checked",
+  "price-missing": "No price",
+  "price-stale": "Stale price",
+  "price-unavailable": "Product unavailable",
+  "price-freshness-unknown": "Price freshness unknown",
+  "store-unverified": "Store ID unverified",
+  "two-mode-not-run": "Two-mode check not run",
+  "two-mode-disagrees": "Two-mode check disagrees",
+  "overhead-unset": "Overhead unset",
+  "margin-unset": "Margin unset",
+  "floor-not-checked": "Margin floor not checked",
+  "cost-scope": "Cost scope",
+};
+
+export function WarningsSummary({ warnings }: { warnings: WarningView[] }) {
+  // One row per kind, in the server's stable order, each with every place it applies to.
+  const groups: { code: WarningCode; items: WarningView[] }[] = [];
+  for (const w of warnings) {
+    const group = groups.find((g) => g.code === w.code);
+    if (group) group.items.push(w);
+    else groups.push({ code: w.code, items: [w] });
+  }
+  return (
+    <section className="panel" aria-labelledby="warnings-h" data-testid="warnings">
+      <details open className="fold">
+        <summary>
+          <h2 id="warnings-h">Open warnings</h2>
+          <span className="pill warn">{warnings.length}</span>
+          <span className="muted fold-note">
+            {warnings.length} {warnings.length === 1 ? "warning" : "warnings"}
+            {groups.length > 1 ? ` of ${groups.length} kinds` : ""}. None blocks the quote.
+          </span>
+        </summary>
+        {warnings.length === 0 ? (
+          <p className="muted">No open warnings.</p>
+        ) : (
+          <div className="warns">
+            {groups.map((g) => {
+              const constants = [...new Set(g.items.map((w) => w.constant).filter((c): c is string => !!c))];
+              return (
+                <div className="warn" key={g.code} data-code={g.code}>
+                  <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 3 2 20h20zM12 10v4M12 17.5v.01" />
+                  </svg>
+                  <div>
+                    <b>
+                      {TITLES[g.code] ?? g.code}
+                      {g.items.length > 1 ? <span className="muted">× {g.items.length}</span> : null}
+                      {constants.map((c) => (
+                        <span className="pill" key={c}>
+                          {c}
+                        </span>
+                      ))}
+                    </b>
+                    {g.items.map((w, i) => (
+                      <p key={i}>{w.message}</p>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </details>
+    </section>
+  );
+}

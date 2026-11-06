@@ -1,3 +1,4 @@
+import type { RoofSystem } from "@rooftec/domain";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
@@ -15,9 +16,27 @@ export interface PropertyDetail {
   location_label: string | null;
   city_source_id: string | null;
   revision: number;
-  structures: Array<{ id: string; name: string; kind: string; sections: Array<{ id: string; name: string; pitch: string | null }> }>;
+  structures: Array<{ id: string; name: string; kind: string; revision: number; sections: SectionSummary[] }>;
   projects: Array<{ id: string; work_type: string; status: string; next_action: string; next_action_due: string; repeat_of: string | null }>;
   history: Array<{ id: string; year: string; work: string; sources: unknown[]; selected_source_id: string | null }>;
+}
+
+/** A roof section as the property route sends it: decimals as text, exactly as stored (T11). */
+export interface SectionSummary {
+  id: string;
+  name: string;
+  pitch: string | null;
+  pitchLow: string | null;
+  pitchHigh: string | null;
+  pitchHighInclusive: boolean | null;
+  pitchLabel: "measured" | "entered" | null;
+  pitchSource: string | null;
+  stories: number | null;
+  layers: number | null;
+  system: RoofSystem | null;
+  excluded: boolean;
+  exclusionReason: string | null;
+  revision: number;
 }
 
 export const addressOf = (p: { address_line: string | null; unit?: string | null; lat: number | null; lng: number | null }) =>
@@ -63,7 +82,7 @@ export function PropertyPanel({ id }: { id: string }) {
         <p className="muted">{p.city ?? ""}</p>
       </div>
       <div className="panel">
-        <dl className="kv">
+        <dl className="kv wrap">
           <div><dt>Location</dt><dd>{locationText(p)}</dd></div>
           <div><dt>Open projects</dt><dd>{open.length}</dd></div>
           <div><dt>Structures</dt><dd>{p.structures.length ? p.structures.map((s) => `${s.name} (${s.sections.length} sections)`).join(", ") : "None yet"}</dd></div>
@@ -79,6 +98,7 @@ export function PropertyPanel({ id }: { id: string }) {
                 <b>{x.work_type}{x.repeat_of ? " (repeat job)" : ""}</b>
                 <span className="r">due {x.next_action_due}</span>
                 <p>{x.next_action}</p>
+                <Link className="btn row-link" to={`/projects/${x.id}/measurements`}>Measurements</Link>
               </div>
             ))}
           </div>

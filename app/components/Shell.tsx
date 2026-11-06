@@ -7,6 +7,9 @@ export interface Me {
   userId: string;
   companyId: string;
   role: "owner_admin" | "estimator" | "crew";
+  /** An Estimator's explicit permissions (D8); always false for anyone else. */
+  internalCostGrant?: boolean;
+  historyConfirmGrant?: boolean;
 }
 
 /**
@@ -75,8 +78,10 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
     navigate("/sign-in", { replace: true });
   };
 
+  // Owner/Admin and the Estimator reach the office screens; an Estimator sees the pricebook's states, not prices.
   const nav = [
     { to: "/map", label: "Map and properties" },
+    { to: "/pricebook", label: "Pricebook" },
     { to: "/crew", label: "Crew view" },
   ];
   return (

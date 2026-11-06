@@ -1,5 +1,17 @@
+import font400 from "@fontsource/plus-jakarta-sans/latin-400.css?url";
+import font500 from "@fontsource/plus-jakarta-sans/latin-500.css?url";
+import font600 from "@fontsource/plus-jakarta-sans/latin-600.css?url";
+import font700 from "@fontsource/plus-jakarta-sans/latin-700.css?url";
 import type { ReactNode } from "react";
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
+
+import appStyles from "./styles/app.css?url";
+
+// The typeface is bundled with the app (no font service), so screens work offline once loaded.
+export const links = () => [
+  { rel: "icon", href: "/brand/rooftec-icon-light.svg", type: "image/svg+xml" },
+  ...[font400, font500, font600, font700, appStyles].map((href) => ({ rel: "stylesheet", href })),
+];
 
 export function Layout({ children }: { children: ReactNode }) {
   return (

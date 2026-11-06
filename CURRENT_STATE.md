@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-06 with T9's records part, which closes milestone P01. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-06 with T6, the first screens. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -16,7 +16,7 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T9's records part, which clos
 - **main:**
   - PR 1 (planning and session 1), PR 2 (Oracle hosting, deploys on demand) and PR 4 (session 2: T2 + T3) are merged;
   - PR 5 (housekeeping) is merged, and PR 3 (the City letter) with it;
-  - PR 6 (design draft #1), PR 7 (session 3: T4 + T5) and PR 8 (T7) are merged.
+  - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7) and PR 9 (T9, records part) are merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -24,6 +24,7 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T9's records part, which clos
   - tenant and authorization negative tests ([T5](docs/tasks/T5.md));
   - one idempotent create-or-open path for leads and Projects, with duplicate warnings, lead sources (LP1), accountability, stage statuses, retirement, calls and appointments ([T7](docs/tasks/T7.md));
   - the company record export, the isolated restore with reconcile, and the backup scripts ([T9, records part](docs/tasks/T9-records.md));
+  - the first screens: sign-in, the map with OpenFreeMap, properties with address search (City first, Census fallback) or a pin, structures, sections and roof history ([T6](docs/tasks/T6.md));
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack.
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
   - the Sioux quartzite palette, Plus Jakarta Sans and a 7/12-gable logo;
@@ -58,13 +59,14 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T9's records part, which clos
 | Password, MFA, recovery and session-length policy (permissions.md open items 1, 2 and 4) | Carson | Better Auth defaults for now (8-character minimum, 7-day sessions); invite links last 24 hours |
 | The eight stage names, the lead-source list, the work types and the retirement reasons (data-model.md open items 1, 2 and 5; S44) | Carson | Proposed values in use, marked PROPOSED in migration 002 and packages/domain ([T7](docs/tasks/T7.md)) |
 | Rules for merging and unmerging duplicates (A9/S42) | Carson | Not built; duplicates warn and never block |
+| F1, the geocoder rule (City first, Census as the fallback) | Carson | Built as written ([T6](docs/tasks/T6.md)) |
 | Second restore operator (§2 row 21) | Carson | Unnamed; due before the first real customer record |
 | Cloudflare R2 and Backblaze B2 accounts (§2 row 28) | Carson | Not created; due before T9's offsite copies |
 
 ## Next
 
-1. **P02, starting with T6:** property, map and address entry on design draft #1, with MapLibre and OpenFreeMap, the City locator with the Census fallback, and the stale-response guard.
+1. **T8:** local-first photo capture with a resumed upload. Twenty offline photos survive a restart and upload once each.
 2. **Then the rest in plan order:**
-   - P02: T6, T8, T9 and T10, with T10 when the Oracle host exists;
+   - P02: T8, T9's backups and T10, with T10 when the Oracle host exists;
    - Stage C: T11–T15;
    - T16 and T17.

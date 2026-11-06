@@ -57,6 +57,8 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
     account: { modelName: "auth_account" },
     verification: { modelName: "auth_verification" },
     telemetry: { enabled: false },
+    // Behind Caddy the client's address arrives in X-Forwarded-For; sign-in rate limits key on it.
+    advanced: { ipAddress: { ipAddressHeaders: ["x-forwarded-for"] } },
     databaseHooks: {
       session: {
         create: {

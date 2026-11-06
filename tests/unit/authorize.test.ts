@@ -18,6 +18,9 @@ const CREW_DENIED: Action[] = [
   "project.read",
   "project.manage",
   "export.create",
+  "property.read",
+  "property.manage",
+  "history.confirm",
 ];
 
 describe("authorize()", () => {

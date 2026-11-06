@@ -7,8 +7,11 @@ test("home page renders", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rooftec");
 });
 
-test("health check answers without a database", async ({ request }) => {
+test("health check answers", async ({ request }) => {
   const response = await request.get("/healthz");
   expect(response.ok()).toBe(true);
-  expect(await response.json()).toEqual({ status: "ok", db: "not configured", postgis: null });
+  const body = await response.json();
+  expect(body.status).toBe("ok");
+  // with a database (CI's e2e job) or without one
+  expect(["ok", "not configured"]).toContain(body.db);
 });

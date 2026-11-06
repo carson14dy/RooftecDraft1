@@ -9,6 +9,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { withTenant } from "../../server/db";
+import { listMigrations } from "../../server/migrate";
 import { reconcile } from "../../server/reconcile";
 import { ADMIN_URL, createWorld, hasDatabase, type Member, type World } from "./helpers";
 
@@ -66,10 +67,19 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
 
     it("holds the CSVs, a readable PDF, the manifest, SHA256SUMS and a README", () => {
       expect(Object.keys(files)).toEqual(expect.arrayContaining(["records-summary.pdf", "manifest.json", "SHA256SUMS", "README.txt", "csv/project.csv", "csv/audit_event.csv"]));
-      expect(manifest.versions).toEqual({ schema: "003", constants: "0.2" });
+      expect(manifest.versions).toEqual({ schema: listMigrations().at(-1)!.version, constants: "0.2" });
       expect(manifest.note).toBe("A SHA-256 hash proves the bytes, not a signature.");
       expect(manifest.leftOut.map((l: { what: string }) => l.what)).toContain("photos");
       expect(manifest.relationships).toEqual(expect.arrayContaining([{ from: "project(company_id, property_id)", to: "property" }]));
+    });
+
+    it("covers every company table, so a new table cannot be left out", async () => {
+      const { rows } = await w.pool.query<{ t: string }>(`
+        select c.relname as t from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind = 'r'
+          and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'company_id' and not a.attisdropped)`);
+      const exported = new Set(manifest.files.filter((f: { table?: string }) => f.table).map((f: { table: string }) => f.table));
+      expect(rows.map((r) => r.t).filter((t) => !exported.has(t))).toEqual([]);
     });
 
     it("lists every file's true size and SHA-256", () => {

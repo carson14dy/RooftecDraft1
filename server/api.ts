@@ -9,6 +9,7 @@ import { withTenant } from "./db";
 import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
 import { buildExport } from "./export";
 import { registerProjectRoutes } from "./projects";
+import { registerPropertyRoutes } from "./properties";
 
 /**
  * The JSON API (T4). Every route resolves the actor from the session, authorizes the action, then runs
@@ -159,6 +160,9 @@ export function createApi(db: pg.Pool, auth: Auth): express.Router {
 
   // ---------- leads and Projects (T7) ----------
   registerProjectRoutes(api, route);
+
+  // ---------- properties, the map and address search (T6) ----------
+  registerPropertyRoutes(api, route);
 
   // ---------- the company's record export (T9): a zip, audited as an export ----------
   api.post("/exports", async (req, res, next) => {

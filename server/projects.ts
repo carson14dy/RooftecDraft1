@@ -37,7 +37,8 @@ const retirementReasons = Object.keys(RETIREMENT_REASONS) as (keyof typeof RETIR
 const STAGE_STATES = ["not_started", "in_progress", "held", "done"] as const;
 const CALL_OUTCOMES = ["answered", "no_answer", "left_message", "wrong_number", "call_back_requested"] as const;
 const ENCOUNTERS = ["opt_out", "lost", "duplicate"] as const;
-const LOCATION_SOURCES = ["manual_pin", "city_locator", "census_geocoder"] as const;
+/** Sources of a stored point: a manual pin (entered) or a Census match (draft). City coordinates are never stored (F1). */
+const POINT_SOURCES = ["manual_pin", "census_geocoder"] as const;
 
 export interface DuplicateWarning {
   kind: "nearby_property" | "same_phone" | "same_email";
@@ -164,13 +165,18 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
     const normalized = normalizeAddress(line, city);
     const normalizedUnit = normalizeUnit(unit);
     at = point(p);
+    const citySourceId = optionalText(p, "citySourceId", 100) ?? null;
     if (!normalized && !at) throw new HttpError(400, "invalid", "A Property needs an address or a pin.");
-    const source = at ? oneOf({ s: p.locationSource ?? "manual_pin" }, "s", LOCATION_SOURCES) : "none";
+    if (p.locationSource === "city_locator" && at) throw new HttpError(400, "invalid", "City coordinates are a display value and are not stored (F1).");
+    const source = at ? oneOf({ s: p.locationSource ?? "manual_pin" }, "s", POINT_SOURCES) : citySourceId ? "city_locator" : "none";
+    const label = at ? (source === "census_geocoder" ? "draft" : "entered") : null;
     const values = [line ?? null, unit ?? null, city ?? null, optionalText(p, "state", 40) ?? null, optionalText(p, "postalCode", 20) ?? null,
-      normalized, normalizedUnit, at?.lng ?? null, at?.lat ?? null, source];
-    const insertSql = `insert into property (company_id, address_line, unit, city, state, postal_code, normalized_address, normalized_unit, location, location_source)
+      normalized, normalizedUnit, at?.lng ?? null, at?.lat ?? null, source, label, citySourceId];
+    const insertSql = `insert into property (company_id, address_line, unit, city, state, postal_code, normalized_address, normalized_unit, location,
+        location_source, location_label, city_source_id, city_source_at)
       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7,
-              case when $8::float8 is null then null else st_setsrid(st_makepoint($8::float8, $9::float8), 4326)::geography end, $10)`;
+              case when $8::float8 is null then null else st_setsrid(st_makepoint($8::float8, $9::float8), 4326)::geography end,
+              $10, $11, $12, case when $12::text is null then null else now() end)`;
     if (normalized) {
       const inserted = await c.query<{ id: string }>(
         `${insertSql} on conflict (company_id, normalized_address, coalesce(normalized_unit, '')) where normalized_address is not null do nothing returning id`,

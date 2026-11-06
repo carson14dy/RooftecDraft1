@@ -1,0 +1,27 @@
+# SITE_ADDRESS comes from deploy/.env. When it's a real domain, Caddy gets and
+# renews a free HTTPS certificate automatically.
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# App backend: everything under /api goes to the api container.
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy api:3000
+	}
+
+	# Website: static files from /web. Unknown paths fall back to index.html
+	# so single-page apps (React/Vue/etc.) routing works.
+	handle {
+		root * /srv/web
+		try_files {path} {path}/ /index.html
+		file_server
+	}
+
+	log
+}

@@ -1,0 +1,20 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+.terraform.tfstate.lock.info
+
+# Secrets
+.env
+!.env.example
+*.pem
+
+# Node
+node_modules/
+npm-debug.log*
+
+# OS
+.DS_Store

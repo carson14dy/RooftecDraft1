@@ -1,0 +1,77 @@
+#cloud-config
+# First-boot setup for the Ubuntu 24.04 server.
+# Progress: `sudo cloud-init status --wait` / `sudo tail -f /var/log/cloud-init-output.log`
+
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - fail2ban
+  - rsync
+  - git
+  - unattended-upgrades
+
+write_files:
+  # Keep container logs from filling the disk.
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {
+        "log-driver": "local",
+        "log-opts": { "max-size": "10m", "max-file": "3" }
+      }
+
+  # Oracle's Ubuntu images ship an iptables ruleset that REJECTs everything except SSH,
+  # even when the cloud security list allows it. Open 80/443 on the host as well,
+  # both live and in the saved ruleset that's restored on reboot.
+  - path: /usr/local/sbin/open-web-ports.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      RULES=/etc/iptables/rules.v4
+
+      open_port() {
+        local proto="$1" port="$2" tag="web-$1-$2"
+        local spec=(-p "$proto" -m state --state NEW -m "$proto" --dport "$port" -m comment --comment "$tag" -j ACCEPT)
+
+        if ! iptables -S INPUT | grep -q -- "$tag"; then
+          local pos
+          pos=$(iptables -L INPUT --line-numbers -n | awk '$2 == "REJECT" { print $1; exit }')
+          if [ -n "$pos" ]; then
+            iptables -I INPUT "$pos" "${spec[@]}"
+          fi
+        fi
+
+        if [ -f "$RULES" ] && ! grep -q -- "$tag" "$RULES"; then
+          sed -i "0,/^-A INPUT -j REJECT/s//-A INPUT ${spec[*]}\n&/" "$RULES"
+        fi
+      }
+
+      open_port tcp 80
+      open_port tcp 443
+      open_port udp 443
+
+  - path: /etc/fail2ban/jail.d/sshd.local
+    permissions: "0644"
+    content: |
+      [sshd]
+      enabled = true
+      maxretry = 5
+      bantime = 1h
+
+runcmd:
+  - [bash, /usr/local/sbin/open-web-ports.sh]
+  # 2 GB swap: cheap insurance against out-of-memory during Docker builds.
+  - |
+    if [ ! -f /swapfile ]; then
+      fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+      echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    fi
+  - usermod -aG docker ubuntu
+  - install -d -o ubuntu -g ubuntu -m 0755 /opt/siouxfallsapp
+  - systemctl enable docker fail2ban
+  - systemctl restart docker fail2ban
+
+final_message: "siouxfallsapp server ready after $UPTIME seconds"

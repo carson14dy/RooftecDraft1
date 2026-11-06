@@ -54,7 +54,7 @@ Rooftec, plan revision 19. Updated 2026-11-06 by Claude Code session 1 (P00 + T1
 
 ## Carried forward from 2026-11-02
 
-- **City inquiry.** The one City GIS rights inquiry (G4) has not been sent. It now also carries the four permit questions (docs/spec/permits-lead-source.md) and the four licence questions (§5, W10/F5).
+- **City inquiry.** The one City GIS rights inquiry (G4) has not been sent. It now also carries the four permit questions (docs/spec/permits-lead-source.md) and the four licence questions (§5, W10/F5). A ready-to-send draft with all of those questions is at docs/correspondence/city-gis-rights-inquiry-DRAFT.md (2026-11-06); Carson confirms the entity names and sends it.
 - **County and Beacon** sources stay closed to use (G5, Later).
 - **Earlier deviation.** The disclosed one-time `outFields=*` request from the November 2 research stays on record; it returned no rows and nothing was acquired.
 

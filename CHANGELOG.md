@@ -2,6 +2,10 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: City GIS inquiry draft
+
+- Added docs/correspondence/city-gis-rights-inquiry-DRAFT.md: the one City GIS rights inquiry (G4) for Carson to send, carrying the four permit questions (docs/spec/permits-lead-source.md), the four licence questions (§5, W10/F5) and the wireframe's two sentences. Not sent; no session contacts the City.
+
 ## 2026-11-06: Carson's decisions after session 1
 
 - Approved CLAUDE.md and docs/spec/, and session 2 (T2 + T3).

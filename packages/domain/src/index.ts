@@ -3,6 +3,7 @@ export { CONSTANTS, CONSTANTS_VERSION } from "./constants.generated";
 export * from "./evidence";
 export * from "./labels";
 export * from "./labor";
+export * from "./leads";
 export * from "./pitch";
 export * from "./pricing";
 export * from "./quantity";

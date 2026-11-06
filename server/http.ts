@@ -1,0 +1,80 @@
+import type { Request } from "express";
+import type pg from "pg";
+
+import { type Actor, HttpError } from "./authorize";
+import { isUuid } from "./db";
+
+/** Request helpers shared by the API routes: validation, revision conflicts and database errors. */
+
+/** Tables whose rows carry a revision that updates must quote (invariant 7). */
+export type RevisedTable =
+  | "company"
+  | "membership"
+  | "source_definition"
+  | "property"
+  | "contact"
+  | "project"
+  | "project_stage_status"
+  | "appointment";
+
+export type Handler = (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown }>;
+
+export const ROLES = ["owner_admin", "estimator", "crew"] as const;
+export const MODES = ["simulated", "manual", "live"] as const;
+
+export function headersOf(req: Request): Headers {
+  const h = new Headers();
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (Array.isArray(value)) for (const v of value) h.append(key, v);
+    else if (typeof value === "string") h.set(key, value);
+  }
+  return h;
+}
+
+export function text(body: unknown, key: string, max = 200): string {
+  const v = (body as Record<string, unknown> | undefined)?.[key];
+  if (typeof v !== "string" || !v.trim() || v.length > max) throw new HttpError(400, "invalid", `${key} is required.`);
+  return v.trim();
+}
+
+export function revision(body: unknown): number {
+  const v = (body as Record<string, unknown> | undefined)?.revision;
+  if (!Number.isInteger(v) || (v as number) < 1) throw new HttpError(400, "invalid", "revision is required: the revision you read.");
+  return v as number;
+}
+
+export function oneOf<T extends string>(body: unknown, key: string, values: readonly T[]): T {
+  const v = (body as Record<string, unknown> | undefined)?.[key];
+  if (typeof v !== "string" || !values.includes(v as T)) throw new HttpError(400, "invalid", `${key} must be one of ${values.join(", ")}.`);
+  return v as T;
+}
+
+export function idParam(req: Request): string {
+  const id = req.params.id;
+  if (!isUuid(id)) throw new HttpError(404, "not_found", "Not found.");
+  return id;
+}
+
+/** An update that matched nothing: either the record is not ours (404) or its revision moved on (409). */
+export async function staleOrMissing(db: pg.PoolClient, table: RevisedTable, id: string): Promise<never> {
+  const { rows } = await db.query<{ revision: number }>(`select revision from ${table} where id = $1`, [id]);
+  if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
+  throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${rows[0].revision}.`);
+}
+
+export function pgError(error: unknown): HttpError | null {
+  const code = (error as { code?: string }).code;
+  if (code === "23503") return new HttpError(404, "not_found", "A referenced record was not found in your company.");
+  if (code === "23505") return new HttpError(409, "duplicate", "That record already exists.");
+  if (code === "23514" || code === "22P02") return new HttpError(400, "invalid", "That value is not allowed.");
+  if (code === "42501") return new HttpError(403, "forbidden", "Not allowed.");
+  return null;
+}
+
+/** An optional trimmed text field: undefined when absent or blank. */
+export function optionalText(body: unknown, key: string, max = 2000): string | undefined {
+  const v = (body as Record<string, unknown> | undefined)?.[key];
+  if (v === undefined || v === null || (typeof v === "string" && !v.trim())) return undefined;
+  if (typeof v !== "string" || v.length > max) throw new HttpError(400, "invalid", `${key} must be text of at most ${max} characters.`);
+  return v.trim();
+}

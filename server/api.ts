@@ -4,8 +4,10 @@ import type pg from "pg";
 
 import { RECORDED_RATES } from "./rates";
 import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
-import { type Action, type Actor, authorize, HttpError } from "./authorize";
-import { isUuid, withTenant } from "./db";
+import { type Action, authorize, HttpError } from "./authorize";
+import { withTenant } from "./db";
+import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
+import { registerProjectRoutes } from "./projects";
 
 /**
  * The JSON API (T4). Every route resolves the actor from the session, authorizes the action, then runs
@@ -13,60 +15,6 @@ import { isUuid, withTenant } from "./db";
  * from the session: a company_id in a body or query is never read (invariant 8). Another company's id
  * answers 404, exactly like an id that does not exist.
  */
-
-type Handler = (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown }>;
-
-const ROLES = ["owner_admin", "estimator", "crew"] as const;
-const MODES = ["simulated", "manual", "live"] as const;
-
-function headersOf(req: Request): Headers {
-  const h = new Headers();
-  for (const [key, value] of Object.entries(req.headers)) {
-    if (Array.isArray(value)) for (const v of value) h.append(key, v);
-    else if (typeof value === "string") h.set(key, value);
-  }
-  return h;
-}
-
-function text(body: unknown, key: string, max = 200): string {
-  const v = (body as Record<string, unknown> | undefined)?.[key];
-  if (typeof v !== "string" || !v.trim() || v.length > max) throw new HttpError(400, "invalid", `${key} is required.`);
-  return v.trim();
-}
-
-function revision(body: unknown): number {
-  const v = (body as Record<string, unknown> | undefined)?.revision;
-  if (!Number.isInteger(v) || (v as number) < 1) throw new HttpError(400, "invalid", "revision is required: the revision you read.");
-  return v as number;
-}
-
-function oneOf<T extends string>(body: unknown, key: string, values: readonly T[]): T {
-  const v = (body as Record<string, unknown> | undefined)?.[key];
-  if (typeof v !== "string" || !values.includes(v as T)) throw new HttpError(400, "invalid", `${key} must be one of ${values.join(", ")}.`);
-  return v as T;
-}
-
-function idParam(req: Request): string {
-  const id = req.params.id;
-  if (!isUuid(id)) throw new HttpError(404, "not_found", "Not found.");
-  return id;
-}
-
-/** An update that matched nothing: either the record is not ours (404) or its revision moved on (409). */
-async function staleOrMissing(db: pg.PoolClient, table: "company" | "membership" | "source_definition", id: string): Promise<never> {
-  const { rows } = await db.query<{ revision: number }>(`select revision from ${table} where id = $1`, [id]);
-  if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
-  throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${rows[0].revision}.`);
-}
-
-function pgError(error: unknown): HttpError | null {
-  const code = (error as { code?: string }).code;
-  if (code === "23503") return new HttpError(404, "not_found", "A referenced record was not found in your company.");
-  if (code === "23505") return new HttpError(409, "duplicate", "That record already exists.");
-  if (code === "23514" || code === "22P02") return new HttpError(400, "invalid", "That value is not allowed.");
-  if (code === "42501") return new HttpError(403, "forbidden", "Not allowed.");
-  return null;
-}
 
 export function createApi(db: pg.Pool, auth: Auth): express.Router {
   const api = express.Router();
@@ -207,6 +155,9 @@ export function createApi(db: pg.Pool, auth: Auth): express.Router {
     if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
     return { body: rows[0] };
   }));
+
+  // ---------- leads and Projects (T7) ----------
+  registerProjectRoutes(api, route);
 
   api.use((_req, _res, next) => next(new HttpError(404, "not_found", "No such API route.")));
   // Errors: a known status and a short message; never a stack trace or SQL.

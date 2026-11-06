@@ -15,6 +15,8 @@ const CREW_DENIED: Action[] = [
   "source.read",
   "source.manage",
   "evidence.read",
+  "project.read",
+  "project.manage",
 ];
 
 describe("authorize()", () => {

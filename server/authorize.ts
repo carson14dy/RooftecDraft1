@@ -27,6 +27,8 @@ export const ACTIONS = [
   "source.manage",
   "evidence.read",
   "evidence.append",
+  "project.read", // leads and Projects (T7); Crew gets its assigned work through work orders later
+  "project.manage",
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];

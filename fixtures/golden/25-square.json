@@ -3,7 +3,7 @@
   "title": "The 25-square case (plan §8): must pass before anything else ships",
   "source": "docs/spec/acceptance-pack.md",
   "confirmed": "Carson DeYoung, 2026-11-06",
-  "constantsVersion": "0.3",
+  "constantsVersion": "0.4",
   "netSquares": "25.00",
   "syntheticWastePercent": "10",
   "labor": [

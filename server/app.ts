@@ -3,10 +3,11 @@ import express from "express";
 
 import { createApi } from "./api";
 import { authOptionsFromEnv, createAuth, inviteUser } from "./auth";
+import { type BackupOutcome, finishBackupRun, holdSnapshot, markDurable, startBackupRun } from "./backups";
 import { getPool } from "./db";
 import { checkHealth } from "./health";
 import { migrate } from "./migrate";
-import { reconcile } from "./reconcile";
+import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
 
 export { startJobs } from "./jobs";
 
@@ -64,22 +65,67 @@ export async function bootstrapOwner(input: { company: string; email: string; na
   }
 }
 
-/**
- * Reconciles a restored database against the live one (ops/backup/restore-check.sh). `target` is a database
- * name on the same server as DATABASE_URL, or a full connection URL.
- */
-export async function reconcileDatabases(target: string) {
+/** A database name on the same server as DATABASE_URL, or a full connection URL, as a URL. */
+function databaseUrl(target: string): string {
   const source = process.env.DATABASE_URL;
   if (!source) throw new Error("Set DATABASE_URL first.");
-  const url = target.includes("://") ? target : (() => { const u = new URL(source); u.pathname = `/${target}`; return u.toString(); })();
+  if (target.includes("://")) return target;
+  const u = new URL(source);
+  u.pathname = `/${target}`;
+  return u.toString();
+}
+
+/** Runs `fn` with a one-connection pool on another database (a restored copy). */
+async function withDatabase<T>(target: string, fn: (pool: import("pg").Pool) => Promise<T>): Promise<T> {
   const { default: pg } = await import("pg");
-  const [a, b] = [new pg.Pool({ connectionString: source, max: 1 }), new pg.Pool({ connectionString: url, max: 1 })];
+  const pool = new pg.Pool({ connectionString: databaseUrl(target), max: 1 });
   try {
-    return await reconcile(a, b);
+    return await fn(pool);
   } finally {
-    await Promise.all([a.end(), b.end()]);
+    await pool.end();
   }
 }
+
+/**
+ * Reconciles a restored database against the live one (the P01 check). `target` is a database name on the
+ * same server as DATABASE_URL, or a full connection URL.
+ */
+export async function reconcileDatabases(target: string) {
+  const source = getPool();
+  if (!source) throw new Error("Set DATABASE_URL first.");
+  return withDatabase(target, (restored) => reconcile(source, restored));
+}
+
+/** Reconciles a restored database against the facts saved with its backup (ops/backup/restore-check.sh). */
+export async function reconcileWithFacts(facts: DatabaseFacts, target: string) {
+  if (facts?.format !== "rooftec-database-facts/1") throw new Error("That is not a Rooftec facts file.");
+  return withDatabase(target, (restored) => compareFacts(facts, restored));
+}
+
+// ---------- the nightly backup's steps (ops/backup/backup.sh, through server/cli.js) ----------
+function livePool() {
+  const pool = getPool();
+  if (!pool) throw new Error("Set DATABASE_URL first.");
+  return pool;
+}
+
+export async function backupStart(): Promise<string> {
+  await migrate(livePool());
+  return startBackupRun(livePool());
+}
+
+export async function backupSnapshot(emit: (line: string) => void, released: Promise<void>): Promise<void> {
+  await holdSnapshot(livePool(), emit, released);
+}
+
+export async function backupFinish(id: string, outcome: BackupOutcome): Promise<void> {
+  await finishBackupRun(livePool(), id, outcome);
+}
+
+export async function markPhotosDurable(ids: string[]): Promise<number> {
+  return markDurable(livePool(), ids);
+}
+
 
 export const app = express();
 

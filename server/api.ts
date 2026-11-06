@@ -5,10 +5,11 @@ import type pg from "pg";
 import { RECORDED_RATES } from "./rates";
 import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
+import { backupNotice, recentBackups } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
 import { withTenant } from "./db";
 import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
-import { buildExport } from "./export";
+import { NoSuchPartError, planExport, streamExport } from "./export";
 import { registerPhotoRoutes } from "./photos";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
@@ -170,33 +171,57 @@ export function createApi(db: pg.Pool, auth: Auth, options: { blobs?: BlobStore 
   // ---------- photos and crew assignments (T8) ----------
   registerPhotoRoutes(api, route, { db, auth, blobs });
 
-  // ---------- the company's record export (T9): a zip, audited as an export ----------
+  // ---------- backups (T9): what Owner/Admin should know; the runs themselves are installation-wide ----------
+  api.get("/system/backups", route("backup.read", async (_req, _a, c) => {
+    const runs = await recentBackups(c);
+    return { body: { notice: backupNotice(runs, new Date()), runs: runs.map(({ status, startedAt, finishedAt, encrypted, offsite }) => ({ status, startedAt, finishedAt, encrypted, offsite })) } };
+  }));
+
+  // ---------- the company's record export (T9): a zip with the photo originals, audited as an export ----------
+  // ?part=N for later parts when the photos pass a zip's 4 GB (x-rooftec-export-part says "1 of 2").
   api.post("/exports", async (req, res, next) => {
     try {
       const actor = authorize(await resolveActor(auth, db, headersOf(req)), "export.create");
+      const part = req.query.part === undefined ? 1 : Number(req.query.part);
+      if (!Number.isInteger(part) || part < 1) throw new HttpError(400, "invalid", "part must be a whole number, 1 or more.");
       const { rows: migrations } = await db.query<{ version: string }>("select max(version) as version from schema_migrations");
-      const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
-        const built = await buildExport(c, {
+      const plan = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+        const built = await planExport(c, {
           userId: actor.userId,
           schemaVersion: migrations[0]?.version ?? "unknown",
+          part,
           // Member names for the readable summary; the ids come from this company's own memberships.
           names: async (ids) => {
             const { rows } = await db.query<{ id: string; name: string }>('select "id", "name" from auth_user where "id" = any($1)', [ids]);
             return new Map(rows.map((r) => [r.id, r.name]));
           },
+        }).catch((e: unknown) => {
+          throw e instanceof NoSuchPartError ? new HttpError(404, "not_found", e.message) : e;
         });
         await c.query(
           `insert into audit_event (company_id, actor_user_id, action, table_name, record_id, after)
            values (app_company_id(), app_user_id(), 'export', 'export', $1, $2)`,
-          [built.exportId, JSON.stringify({ fileName: built.fileName, files: built.manifest.files })],
+          [
+            built.exportId,
+            JSON.stringify({ fileName: built.fileName, part: built.part, parts: built.parts, files: built.fileEntries, photos: built.photos.length, photoBytes: built.photos.reduce((n, p) => n + p.size, 0) }),
+          ],
         );
         return built;
       });
+      res.status(200);
       res.setHeader("content-type", "application/zip");
-      res.setHeader("content-disposition", `attachment; filename="${out.fileName}"`);
-      res.setHeader("x-rooftec-export-id", out.exportId);
-      res.status(200).send(Buffer.from(out.zip));
+      res.setHeader("content-disposition", `attachment; filename="${plan.fileName}"`);
+      res.setHeader("x-rooftec-export-id", plan.exportId);
+      res.setHeader("x-rooftec-export-part", `${plan.part} of ${plan.parts}`);
+      res.setHeader("cache-control", "private, no-store");
+      await streamExport(plan, blobs, res);
     } catch (error) {
+      // Once the zip has started, a failure can only cut it off; the download then fails rather than lies.
+      if (res.headersSent) {
+        console.error("export stream failed", error);
+        res.destroy(error instanceof Error ? error : undefined);
+        return;
+      }
       next(error);
     }
   });

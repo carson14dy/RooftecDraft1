@@ -25,6 +25,10 @@ const has = (cmd: string) => spawnSync("sh", ["-c", `command -v ${cmd}`]).status
 describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
   let w: World;
   let sourceUrl: string;
+  /** A synthetic JPEG uploaded for company A, so the export must carry its original. */
+  const photoBytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(30_000, 7)]);
+  let photoId = "";
+  let photoProject = "";
   beforeAll(async () => {
     w = await createWorld();
     const u = new URL(ADMIN_URL!);
@@ -45,6 +49,12 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
     await w.request(w.ownerA, "POST", `/api/projects/${a.body.project.id}/appointments`, { startsAt: "2026-11-09T15:00:00Z" });
     await w.request(w.crewA, "POST", "/api/evidence", { kind: "photo", capabilityMode: "manual" });
     await w.request(w.ownerB, "POST", "/api/projects", lead(w.ownerB, "2207 Example Ave", w.ownerB.userId));
+    photoId = randomUUID();
+    photoProject = a.body.project.id;
+    const sha = createHash("sha256").update(photoBytes).digest("hex");
+    await w.request(w.ownerA, "POST", "/api/photos", { id: photoId, projectId: photoProject, stage: "before_work", capturedAt: new Date().toISOString(), mime: "image/jpeg", sizeBytes: photoBytes.length, sha256: sha });
+    const up = await w.send(w.ownerA, "PUT", `/api/photos/${photoId}/content`, photoBytes, { "content-type": "application/octet-stream", "content-range": `bytes 0-${photoBytes.length - 1}/${photoBytes.length}` });
+    expect(up.body.state).toBe("synced");
   });
   afterAll(async () => w?.close());
 
@@ -71,9 +81,23 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(Object.keys(files)).toEqual(expect.arrayContaining(["records-summary.pdf", "manifest.json", "SHA256SUMS", "README.txt", "csv/project.csv", "csv/audit_event.csv"]));
       expect(manifest.versions).toEqual({ schema: listMigrations().at(-1)!.version, constants: CONSTANTS_VERSION });
       expect(manifest.note).toBe("A SHA-256 hash proves the bytes, not a signature.");
-      // Photo records travel in csv/photo.csv; the original files are counted here until T9's backup part adds them.
-      expect(manifest.leftOut.map((l: { what: string }) => l.what)).toContainEqual(expect.stringMatching(/^photo originals: \d+ files, \d+ bytes$/));
+      expect(manifest.part).toEqual({ number: 1, of: 1 });
+      expect(manifest.leftOut.map((l: { what: string }) => l.what)).not.toContainEqual(expect.stringMatching(/photo/));
       expect(manifest.relationships).toEqual(expect.arrayContaining([{ from: "project(company_id, property_id)", to: "property" }]));
+    });
+
+    it("carries the photo originals byte for byte, in the manifest and SHA256SUMS", () => {
+      const path = `photos/${photoProject}/before_work/${photoId}.jpg`;
+      expect(Buffer.from(files[path]!).equals(photoBytes)).toBe(true);
+      expect(manifest.files).toContainEqual({ path, photoId, bytes: photoBytes.length, sha256: createHash("sha256").update(photoBytes).digest("hex") });
+      expect(manifest.photos).toEqual({ included: 1, bytes: photoBytes.length, changedSinceUpload: [] });
+      expect(strFromU8(files.SHA256SUMS!)).toContain(`  ${path}`);
+      expect(Object.keys(files).filter((f) => f.startsWith("photos/"))).toEqual([path]);
+    });
+
+    it("answers 404 for a part that does not exist", async () => {
+      const res = await fetch(`${w.baseURL}/api/exports?part=2`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
+      expect(res.status).toBe(404);
     });
 
     it("covers every company table, so a new table cannot be left out", async () => {
@@ -206,6 +230,12 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       const report = await reconcile(w.pool, restored);
       expect(report.ok).toBe(false);
       expect(report.problems.some((p) => p.startsWith("project_contact: "))).toBe(true);
+    });
+
+    it("catches a restore whose rows changed though their count did not", async () => {
+      await restored.query("update company set name = name || ' (altered)' where id = $1", [w.companyB]);
+      const report = await reconcile(w.pool, restored);
+      expect(report.problems).toContain("company: the same count but different content");
     });
   });
 });

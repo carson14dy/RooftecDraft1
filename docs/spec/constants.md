@@ -143,10 +143,11 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
 - `null` means unset, and the app shows "unknown". MNY-4 is null on purpose: no excise rate ships in code (T3).
 - DUP-2 carries only its distance, the 15 m in the table above; the matching rules are in the table and in code.
 - PHO-1, PHO-3 and PHO-4 are bytes written as text. 1 GB is read as 10⁹ bytes and 1 MB as 10⁶, the smaller readings, so a cap never passes its stated value.
+- PHO-2 carries its 24 hours of data loss, the figure in the table above; the Owner is warned when no backup has completed within it, plus two hours for the nightly run itself.
 
 ```json
 {
-  "version": "0.3",
+  "version": "0.4",
   "LAB-1": "100.00",
   "LAB-2": "7.00",
   "LAB-3": "20.00",
@@ -164,6 +165,7 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "MNY-4": null,
   "DUP-2": { "radiusMeters": "15" },
   "PHO-1": { "capBytes": "8000000000" },
+  "PHO-2": { "maxDataLossHours": "24" },
   "PHO-3": { "maxBytes": "50000000" },
   "PHO-4": { "warnBelowBytes": "600000000" }
 }

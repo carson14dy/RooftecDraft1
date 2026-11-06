@@ -3,7 +3,14 @@
 //
 //   node server/cli.js migrate
 //   node server/cli.js bootstrap --company "DeYoung Roofing" --email you@example.org --name "Your Name"
-//   node server/cli.js reconcile <restored database name or URL>    (ops/backup/restore-check.sh)
+//   node server/cli.js reconcile <restored database name or URL>
+//
+// The nightly backup (ops/backup/backup.sh) and the restore drill (ops/backup/restore-check.sh) use:
+//   node server/cli.js backup-start                       prints the run id
+//   node server/cli.js backup-snapshot                    holds a snapshot until stdin closes (see server/backups.ts)
+//   node server/cli.js mark-durable                       photo ids on stdin, one per line; prints how many changed
+//   node server/cli.js backup-finish <run id> --status ok|local_only|failed [--detail …] [more, below]
+//   node server/cli.js reconcile-facts <facts.json, or - for stdin> <restored database name or URL>
 //
 // bootstrap creates the first company and its Owner/Admin and prints a one-time set-password token.
 // There is no public sign-up (G11); everyone else is invited by an Owner/Admin.
@@ -13,6 +20,8 @@ const flag = (name) => {
   return i >= 0 ? rest[i + 1] : undefined;
 };
 
+const COMMANDS = ["migrate", "bootstrap", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts"];
+
 async function load() {
   if (process.env.NODE_ENV === "production") return import("../build/server/index.js");
   const vite = await import("vite");
@@ -21,9 +30,31 @@ async function load() {
   return { ...mod, close: () => server.close() };
 }
 
-if (!["migrate", "bootstrap", "reconcile"].includes(command)) {
-  console.error('usage: node server/cli.js migrate | bootstrap --company "Name" --email address --name "Owner name" | reconcile <database>');
+if (!COMMANDS.includes(command)) {
+  console.error(`usage: node server/cli.js ${COMMANDS.join(" | ")} (see the comment at the top of server/cli.js)`);
   process.exit(2);
+}
+
+const stdinText = () =>
+  new Promise((resolve) => {
+    let text = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (d) => (text += d));
+    process.stdin.on("end", () => resolve(text));
+    process.stdin.resume();
+  });
+
+// Commands that read stdin start reading before the app loads: in development the Vite server, created while
+// loading, would otherwise take the input first.
+const readsStdin = command === "mark-durable" || command === "backup-snapshot" || (command === "reconcile-facts" && rest[0] === "-");
+const stdinDone = readsStdin ? stdinText() : null;
+
+function printReport(report) {
+  const rows = report.tables.reduce((n, t) => n + t.restoredRows, 0);
+  console.log(`tables ${report.tables.length}, rows ${rows}, foreign keys ${report.foreignKeys.restored}, tenant checks ${report.tenantAccess.length}`);
+  for (const p of report.problems) console.log(`PROBLEM: ${p}`);
+  console.log(report.ok ? "RECONCILED: counts, hashes, relationships and tenant access match." : "NOT RECONCILED");
+  if (!report.ok) process.exitCode = 1;
 }
 
 const mod = await load();
@@ -35,12 +66,42 @@ try {
       console.error("reconcile needs the restored database name or URL");
       process.exit(2);
     }
-    const report = await mod.reconcileDatabases(rest[0]);
-    const rows = report.tables.reduce((n, t) => n + t.restoredRows, 0);
-    console.log(`tables ${report.tables.length}, rows ${rows}, foreign keys ${report.foreignKeys.restored}, tenant checks ${report.tenantAccess.length}`);
-    for (const p of report.problems) console.log(`PROBLEM: ${p}`);
-    console.log(report.ok ? "RECONCILED: counts, hashes, relationships and tenant access match." : "NOT RECONCILED");
-    if (!report.ok) process.exitCode = 1;
+    printReport(await mod.reconcileDatabases(rest[0]));
+  } else if (command === "reconcile-facts") {
+    if (!rest[0] || !rest[1]) {
+      console.error("reconcile-facts needs the facts file and the restored database name or URL");
+      process.exit(2);
+    }
+    // Read from stdin when the CLI runs in a container that cannot see the host's files.
+    const text = rest[0] === "-" ? await stdinDone : (await import("node:fs")).readFileSync(rest[0], "utf8");
+    printReport(await mod.reconcileWithFacts(JSON.parse(text), rest[1]));
+  } else if (command === "backup-start") {
+    console.log(await mod.backupStart());
+  } else if (command === "backup-snapshot") {
+    // The snapshot stays open until the backup script closes stdin, after pg_dump has read it.
+    await mod.backupSnapshot((line) => process.stdout.write(`${line}\n`), stdinDone.then(() => undefined));
+  } else if (command === "mark-durable") {
+    const ids = (await stdinDone).split(/\s+/).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+    console.log(await mod.markPhotosDurable(ids));
+  } else if (command === "backup-finish") {
+    const status = flag("status");
+    if (!rest[0] || !["ok", "local_only", "failed"].includes(status)) {
+      console.error("backup-finish needs the run id and --status ok|local_only|failed");
+      process.exit(2);
+    }
+    const count = (name) => (flag(name) === undefined ? undefined : Number(flag(name)));
+    await mod.backupFinish(rest[0], {
+      status,
+      snapshotAt: flag("snapshot-at") || undefined,
+      encrypted: flag("encrypted") === "yes",
+      remotes: (flag("remotes") ?? "").split(/\s+/).filter(Boolean),
+      dumpFile: flag("dump-file") || undefined,
+      dumpSha256: flag("dump-sha256") || undefined,
+      photosInBackup: count("photos-in-backup"),
+      photosCopied: count("photos-copied"),
+      photosMarkedDurable: count("marked"),
+      detail: flag("detail") || undefined,
+    });
   } else {
     const company = flag("company");
     const email = flag("email");

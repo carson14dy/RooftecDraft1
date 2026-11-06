@@ -1,0 +1,67 @@
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+import { expect, test } from "@playwright/test";
+import { strFromU8, unzipSync } from "fflate";
+
+// T9 (FX13, A11/S45): Owner/Admin is told when backups are missing, and downloads the records export with the
+// photo originals from the sidebar; the zip opens without Rooftec. Needs DATABASE_URL.
+test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
+
+const client = { "x-forwarded-for": "10.89.0.1" }; // its own sign-in rate-limit bucket (see t8-photos.spec.ts)
+let email = "";
+const password = `E2e-${randomUUID().slice(0, 8)}-pass`;
+
+test.beforeAll(async ({ playwright, baseURL }) => {
+  email = `export-owner-${Date.now()}@rooftec.test`;
+  const out = execFileSync("node", ["server/cli.js", "bootstrap", "--company", "E2E Export Roofing", "--email", email, "--name", "Export Owner"], {
+    env: { ...process.env, NODE_ENV: "production" },
+    encoding: "utf8",
+  });
+  const token = out.trim().split("\n").at(-1)!;
+  const anon = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, ...client } });
+  expect((await anon.post("/api/auth/reset-password", { data: { token, newPassword: password } })).ok()).toBe(true);
+  await anon.dispose();
+});
+
+test("the Owner sees the backup notice and downloads the records with the photo originals", async ({ browser }) => {
+  const ctx = await browser.newContext({ extraHTTPHeaders: client, acceptDownloads: true });
+  try {
+    const page = await ctx.newPage();
+    await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
+    await page.goto("/sign-in");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/map/);
+    // No backup has run on this test server: the Owner is told, and that photos stay on the phones.
+    await expect(page.getByTestId("backup-note")).toContainText("No backup has run on this server yet");
+    await expect(page.getByTestId("backup-note")).toContainText("Photos stay on the crew phones");
+
+    // A Project with one synthetic photo.
+    const origin = new URL(page.url()).origin;
+    const created = await page.request.post("/api/projects", {
+      headers: { origin },
+      data: { idempotencyKey: randomUUID(), workType: "replacement", leadSource: "referral", nextAction: "Inspect", nextActionDue: "2026-11-20", property: { lat: 43.57, lng: -96.71 } },
+    });
+    const projectId = (await created.json()).project.id as string;
+    const bytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(20_000, 3)]);
+    const photoId = randomUUID();
+    const sha = createHash("sha256").update(bytes).digest("hex");
+    expect((await page.request.post("/api/photos", { headers: { origin }, data: { id: photoId, projectId, stage: "before_work", capturedAt: new Date().toISOString(), mime: "image/jpeg", sizeBytes: bytes.length, sha256: sha } })).status()).toBe(201);
+    const up = await page.request.put(`/api/photos/${photoId}/content`, { headers: { origin, "content-type": "application/octet-stream", "content-range": `bytes 0-${bytes.length - 1}/${bytes.length}` }, data: bytes });
+    expect((await up.json()).state).toBe("synced");
+
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export records and photos" }).click()]);
+    expect(download.suggestedFilename()).toMatch(/^rooftec-export-e2e-export-roofing-\d{4}-\d{2}-\d{2}\.zip$/);
+    const files = unzipSync(new Uint8Array(readFileSync((await download.path())!)));
+    const manifest = JSON.parse(strFromU8(files["manifest.json"]!));
+    const path = `photos/${projectId}/before_work/${photoId}.jpg`;
+    expect(Buffer.from(files[path]!).equals(bytes)).toBe(true);
+    expect(manifest.files).toContainEqual({ path, photoId, bytes: bytes.length, sha256: sha });
+    expect(Object.keys(files)).toEqual(expect.arrayContaining(["records-summary.pdf", "csv/photo.csv", "SHA256SUMS", "README.txt"]));
+  } finally {
+    await ctx.close();
+  }
+});

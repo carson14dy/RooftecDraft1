@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import type { Readable, Writable } from "node:stream";
 
 import { CONSTANTS_VERSION } from "@rooftec/domain";
-import { strToU8, zipSync } from "fflate";
+import { strToU8, Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import type pg from "pg";
 
 import { textPdf, type PdfLine } from "./pdf";
@@ -10,11 +12,13 @@ import { textPdf, type PdfLine } from "./pdf";
  * The company's record export (T9, backup-restore.md, FX13). One zip that opens without Rooftec:
  *   * csv/<table>.csv: every company record, ids kept, times in UTC, consent flags as stored;
  *   * records-summary.pdf: a readable summary of the open Projects;
+ *   * photos/<project>/<stage>/<photo id>.<ext>: the photo originals, hashed again as they are written;
  *   * manifest.json: ids, relationships, versions, units, counts, sizes and SHA-256 hashes, and what was left out;
  *   * SHA256SUMS: the same hashes in the format `sha256sum -c` checks;
  *   * README.txt: how to open and check it with ordinary tools.
- * It runs inside withTenant, so row-level security keeps it to the actor's company (invariant 1).
- * A hash proves the bytes, not a signature.
+ * The records are read inside withTenant, so row-level security keeps it to the actor's company (invariant 1);
+ * the zip is then streamed, so photos never sit in memory. A zip without ZIP64 stops at 4 GiB, so photos come
+ * in parts below that, with the records in every part. A hash proves the bytes, not a signature.
  */
 
 interface TableSpec {
@@ -88,25 +92,48 @@ export function toCsv(fields: string[], rows: Record<string, unknown>[]): string
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-export interface ExportResult {
+/** A technical limit of the zip format (no ZIP64), not a product setting: each part's photos stay below it. */
+export const EXPORT_PART_BYTES = 3_900_000_000;
+
+const EXTENSIONS: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif" };
+
+interface FileEntry {
+  path: string;
+  table?: string;
+  rows?: number;
+  bytes: number;
+  sha256: string;
+  photoId?: string;
+}
+
+export interface ExportPlan {
   exportId: string;
   fileName: string;
-  zip: Uint8Array;
+  createdAt: Date;
+  companyName: string;
+  part: number;
+  parts: number;
+  files: Array<{ path: string; bytes: Uint8Array }>;
+  fileEntries: FileEntry[];
+  photos: Array<{ id: string; path: string; blobKey: string; size: number; sha256: string }>;
   manifest: Record<string, unknown>;
 }
 
+export class NoSuchPartError extends Error {}
+
 /**
- * Builds the export inside a tenant transaction. The schema version and member names come from outside it:
- * the runtime role has no rights on schema_migrations or the auth tables, by design.
+ * Plans the export inside a tenant transaction: every record, the summary and this part's photos. The schema
+ * version and member names come from outside it: the runtime role has no rights on schema_migrations or the
+ * auth tables, by design.
  */
-export async function buildExport(
+export async function planExport(
   c: pg.PoolClient,
-  meta: { userId: string; schemaVersion: string; names: (ids: string[]) => Promise<Map<string, string>> },
-): Promise<ExportResult> {
+  meta: { userId: string; schemaVersion: string; names: (ids: string[]) => Promise<Map<string, string>>; part?: number },
+): Promise<ExportPlan> {
   const exportId = randomUUID();
   const createdAt = new Date();
-  const files: Record<string, Uint8Array> = {};
-  const fileEntries: Array<{ path: string; table?: string; rows?: number; bytes: number; sha256: string }> = [];
+  const files: Array<{ path: string; bytes: Uint8Array }> = [];
+  const fileEntries: FileEntry[] = [];
   const data: Record<string, Record<string, unknown>[]> = {};
 
   for (const spec of TABLES) {
@@ -114,7 +141,7 @@ export async function buildExport(
     data[spec.table] = res.rows;
     const bytes = strToU8(toCsv(res.fields.map((f) => f.name), res.rows));
     const path = `csv/${spec.table}.csv`;
-    files[path] = bytes;
+    files.push({ path, bytes });
     fileEntries.push({ path, table: spec.table, rows: res.rows.length, bytes: bytes.length, sha256: sha256(bytes) });
   }
 
@@ -161,54 +188,161 @@ export async function buildExport(
     );
   }
   const pdf = textPdf(`${company.name} records export`, lines);
-  files["records-summary.pdf"] = pdf;
+  files.push({ path: "records-summary.pdf", bytes: pdf });
   fileEntries.push({ path: "records-summary.pdf", bytes: pdf.length, sha256: sha256(pdf) });
 
-  const syncedPhotos = (data.photo ?? []).filter((p) => p.state === "synced");
+  // Photos in parts below the zip format's 4 GiB, in capture order; the records go in every part.
+  const synced = (data.photo ?? [])
+    .filter((p) => p.state === "synced")
+    .map((p) => ({ id: String(p.id), projectId: String(p.project_id), stage: String(p.stage), blobKey: String(p.blob_key), size: Number(p.size_bytes), sha256: String(p.sha256), mime: String(p.mime) }));
+  const slices: (typeof synced)[] = [[]];
+  let used = 0;
+  for (const p of synced) {
+    if (used + p.size > EXPORT_PART_BYTES && slices.at(-1)!.length) {
+      slices.push([]);
+      used = 0;
+    }
+    slices.at(-1)!.push(p);
+    used += p.size;
+  }
+  const part = meta.part ?? 1;
+  if (!Number.isInteger(part) || part < 1 || part > slices.length) throw new NoSuchPartError(`This export has ${slices.length} part(s).`);
+  const photos = slices[part - 1]!.map((p) => ({
+    id: p.id,
+    path: `photos/${p.projectId}/${p.stage}/${p.id}.${EXTENSIONS[p.mime] ?? "bin"}`,
+    blobKey: p.blobKey,
+    size: p.size,
+    sha256: p.sha256,
+  }));
+
   const manifest = {
     format: "rooftec-records-export/1",
     exportId,
     createdAt: createdAt.toISOString(),
     createdBy: meta.userId,
     company: { id: company.id, name: company.name },
+    part: { number: part, of: slices.length },
     versions: { schema: meta.schemaVersion, constants: CONSTANTS_VERSION },
     units: {
       time: "ISO 8601 in UTC; shown to people in the company time zone",
       location: "WGS 84 latitude and longitude, decimal degrees",
       money: "integer cents (no money tables yet)",
       ids: "UUIDs and Better Auth user ids, kept as stored",
+      photos: "originals, byte for byte; photos/<project id>/<stage>/<photo id>, and csv/photo.csv holds each one's record",
     },
-    files: fileEntries,
     relationships,
-    leftOut: [
-      {
-        what: `photo originals: ${syncedPhotos.length} files, ${syncedPhotos.reduce((n, p) => n + Number(p.size_bytes), 0)} bytes`,
-        why: "csv/photo.csv lists every photo with its SHA-256; the original files join the export with T9's backup part, which streams large archives",
-      },
-      { what: "passwords, sessions and sign-in tokens", why: "Authentication secrets never leave the server" },
-      { what: "other companies' records", why: "Exports are company-scoped (invariant 1)" },
-    ],
     note: "A SHA-256 hash proves the bytes, not a signature.",
   };
-  const manifestBytes = strToU8(JSON.stringify(manifest, null, 2) + "\n");
-  files["manifest.json"] = manifestBytes;
-  files["SHA256SUMS"] = strToU8(fileEntries.map((f) => `${f.sha256}  ${f.path}`).join("\n") + "\n");
-  files["README.txt"] = strToU8(
-    [
-      `${company.name}: Rooftec records export ${exportId}, made ${createdAt.toISOString()} (UTC).`,
-      "",
-      "Open it without Rooftec:",
-      "  - records-summary.pdf opens in any PDF reader.",
-      "  - csv/*.csv open in any spreadsheet. One file per kind of record; ids link the files (see manifest.json, relationships).",
-      "Check it:",
-      "  - On Linux or macOS, in this folder: sha256sum -c SHA256SUMS  (or: shasum -a 256 -c SHA256SUMS)",
-      "  - manifest.json lists every file's size, row count and SHA-256 hash, and what was left out and why.",
-      "A hash proves the bytes, not a signature.",
-      "",
-    ].join("\n"),
-  );
-
   const day = createdAt.toISOString().slice(0, 10);
   const slug = company.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "company";
-  return { exportId, fileName: `rooftec-export-${slug}-${day}.zip`, zip: zipSync(files, { level: 6, mtime: createdAt }), manifest };
+  return {
+    exportId,
+    fileName: `rooftec-export-${slug}-${day}${slices.length > 1 ? `-part-${part}-of-${slices.length}` : ""}.zip`,
+    createdAt,
+    companyName: company.name,
+    part,
+    parts: slices.length,
+    files,
+    fileEntries,
+    photos,
+    manifest,
+  };
+}
+
+/**
+ * Streams the planned export as a zip into `out`, honouring back-pressure. Each photo original is hashed again
+ * as it is written; one that is missing on the server, or whose bytes changed, is named in the manifest. The
+ * manifest, SHA256SUMS and README come last, so they hold the hashes of the bytes actually written.
+ */
+export async function streamExport(
+  plan: ExportPlan,
+  store: { size(key: string): Promise<number | null>; read(key: string): Readable },
+  out: Writable,
+): Promise<void> {
+  let failure: Error | null = null;
+  const zip = new Zip((err, data, final) => {
+    if (err) {
+      failure = err;
+      return;
+    }
+    out.write(data);
+    if (final) out.end();
+  });
+  const drain = async () => {
+    if (failure) throw failure;
+    if (out.writableNeedDrain) await once(out, "drain");
+  };
+  const addSmall = async (path: string, bytes: Uint8Array) => {
+    const f = new ZipDeflate(path, { level: 6 });
+    f.mtime = plan.createdAt;
+    zip.add(f);
+    f.push(bytes, true);
+    await drain();
+  };
+
+  for (const f of plan.files) await addSmall(f.path, f.bytes);
+
+  const photoEntries: FileEntry[] = [];
+  const missing: string[] = [];
+  const changed: string[] = [];
+  for (const p of plan.photos) {
+    if ((await store.size(p.blobKey)) !== p.size) {
+      missing.push(p.id);
+      continue;
+    }
+    const f = new ZipPassThrough(p.path);
+    f.mtime = plan.createdAt;
+    zip.add(f);
+    const hash = createHash("sha256");
+    for await (const chunk of store.read(p.blobKey)) {
+      hash.update(chunk as Buffer);
+      f.push(chunk as Buffer);
+      await drain();
+    }
+    f.push(new Uint8Array(0), true);
+    const actual = hash.digest("hex");
+    if (actual !== p.sha256) changed.push(p.id);
+    photoEntries.push({ path: p.path, photoId: p.id, bytes: p.size, sha256: actual });
+  }
+
+  const files = [...plan.fileEntries, ...photoEntries];
+  const leftOut = [
+    ...(missing.length
+      ? [{ what: `${missing.length} photo original(s): ${missing.join(", ")}`, why: "missing on the server; the phone that took each one keeps it until a backup holds it" }]
+      : []),
+    ...(plan.parts > 1
+      ? [{ what: `the photos of the other part(s)`, why: `this is part ${plan.part} of ${plan.parts}: a zip stops at 4 GB; each part holds every record` }]
+      : []),
+    { what: "passwords, sessions and sign-in tokens", why: "Authentication secrets never leave the server" },
+    { what: "other companies' records", why: "Exports are company-scoped (invariant 1)" },
+  ];
+  const manifest = {
+    ...plan.manifest,
+    files,
+    photos: { included: photoEntries.length, bytes: photoEntries.reduce((n, e) => n + e.bytes, 0), changedSinceUpload: changed },
+    leftOut,
+  };
+  await addSmall("manifest.json", strToU8(JSON.stringify(manifest, null, 2) + "\n"));
+  await addSmall("SHA256SUMS", strToU8(files.map((f) => `${f.sha256}  ${f.path}`).join("\n") + "\n"));
+  await addSmall(
+    "README.txt",
+    strToU8(
+      [
+        `${plan.companyName}: Rooftec records export ${plan.exportId}, made ${plan.createdAt.toISOString()} (UTC)${plan.parts > 1 ? `, part ${plan.part} of ${plan.parts}` : ""}.`,
+        "",
+        "Open it without Rooftec:",
+        "  - records-summary.pdf opens in any PDF reader.",
+        "  - csv/*.csv open in any spreadsheet. One file per kind of record; ids link the files (see manifest.json, relationships).",
+        "  - photos/ holds the photo originals by Project and stage; csv/photo.csv has each photo's record.",
+        "Check it:",
+        "  - On Linux or macOS, in this folder: sha256sum -c SHA256SUMS  (or: shasum -a 256 -c SHA256SUMS)",
+        "  - manifest.json lists every file's size, row count and SHA-256 hash, and what was left out and why.",
+        ...(changed.length ? [`  - ${changed.length} photo(s) differ from the hash recorded at upload: see manifest.json, photos.changedSinceUpload.`] : []),
+        "A hash proves the bytes, not a signature.",
+        "",
+      ].join("\n"),
+    ),
+  );
+  zip.end();
+  if (failure) throw failure;
 }

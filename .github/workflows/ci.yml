@@ -76,6 +76,9 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Backup tools for the T9 backup tests (age, rclone)
+        timeout-minutes: 5
+        run: sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends age rclone
       - name: Start PostgreSQL with PostGIS from ops/postgis
         run: |
           docker build -t rooftec-postgis ops/postgis
@@ -90,6 +93,7 @@ jobs:
           # T9's restore test: dump and restore with the server's own PostgreSQL 18 tools, inside the container
           PG_DUMP: docker exec pg pg_dump
           PG_RESTORE: docker exec -i pg pg_restore
+          PSQL: docker exec -i pg psql
       - name: Database logs on failure
         if: failure()
         run: docker logs pg

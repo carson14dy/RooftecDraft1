@@ -14,6 +14,7 @@ const GLOBAL_TABLES: Record<string, string> = {
   auth_account: "Better Auth credentials",
   auth_verification: "Better Auth one-time tokens",
   spatial_ref_sys: "PostGIS reference data",
+  backup_run: "installation-wide nightly backup runs (T9); written by the backup command, read by Owner/Admin",
 };
 
 describe.skipIf(!hasDatabase)("table guard", () => {

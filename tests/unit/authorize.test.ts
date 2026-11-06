@@ -23,6 +23,7 @@ const CREW_DENIED: Action[] = [
   "history.confirm",
   "crew.assign",
   "photo.read",
+  "backup.read",
 ];
 
 describe("authorize()", () => {

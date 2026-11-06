@@ -17,6 +17,7 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
   const [me, setMe] = useState<Me | null>(null);
   const [company, setCompany] = useState<string>("");
   const [open, setOpen] = useState(false);
+  const [backup, setBackup] = useState<{ level: "ok" | "warn" | "alert"; message: string } | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -33,6 +34,11 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
         setMe(m);
         const c = await api<{ name: string }>("GET", "/api/company").catch(() => null);
         if (live && c) setCompany(c.name);
+        // Owner/Admin hears about backups that failed, are overdue or have no offsite copy (A11/S45).
+        if (m.role === "owner_admin") {
+          const b = await api<{ notice: { level: "ok" | "warn" | "alert"; message: string } }>("GET", "/api/system/backups").catch(() => null);
+          if (live && b) setBackup(b.notice);
+        }
       })
       .catch((e) => {
         if (live && e instanceof ApiError && e.status === 401) {
@@ -71,7 +77,21 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
             <span>{n.label}</span>
           </Link>
         ))}
+        {backup && backup.level !== "ok" ? (
+          <div className={`backup-note ${backup.level}`} role="status" data-testid="backup-note">
+            <b>Backups</b>
+            <span>{backup.message}</span>
+          </div>
+        ) : null}
         <div className="bottom">
+          {me?.role === "owner_admin" ? (
+            // A plain form post: the browser streams the zip to disk, however large the photos make it.
+            <form method="post" action="/api/exports">
+              <button className="nav-item" type="submit" style={{ border: 0, background: "transparent", cursor: "pointer", width: "100%" }}>
+                Export records and photos
+              </button>
+            </form>
+          ) : null}
           <button className="nav-item" type="button" onClick={signOut} style={{ border: 0, background: "transparent", cursor: "pointer" }}>
             Sign out
           </button>
@@ -85,6 +105,13 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
           <img src="/brand/rooftec-icon-light.svg" alt="" width={28} height={28} />
           <span className="where">{where}</span>
         </header>
+        {backup && backup.level !== "ok" ? (
+          // On a phone the sidebar is folded away, so the notice also shows here.
+          <div className={`backup-note ${backup.level} phone-only`} role="status" data-testid="backup-note-phone">
+            <b>Backups</b>
+            <span>{backup.message}</span>
+          </div>
+        ) : null}
         {me ? children(me) : <main className="canvas loading">Loading…</main>}
       </div>
     </div>

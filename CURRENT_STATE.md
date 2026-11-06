@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-06 with T8, photos captured offline and uploaded exactly once. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-06 with T9's backup part: encrypted backups, offsite copies and durable photos. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -16,7 +16,7 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T8, photos captured offline a
 - **main:**
   - PR 1 (planning and session 1), PR 2 (Oracle hosting, deploys on demand) and PR 4 (session 2: T2 + T3) are merged;
   - PR 5 (housekeeping) is merged, and PR 3 (the City letter) with it;
-  - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7), PR 9 (T9, records part) and PR 10 (T6) are merged.
+  - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7), PR 9 (T9, records part), PR 10 (T6) and PR 11 (T8) are merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -26,6 +26,11 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T8, photos captured offline a
   - the company record export, the isolated restore with reconcile, and the backup scripts ([T9, records part](docs/tasks/T9-records.md));
   - the first screens: sign-in, the map with OpenFreeMap, properties with address search (City first, Census fallback) or a pin, structures, sections and roof history ([T6](docs/tasks/T6.md));
   - photos: crew assignments, the crew page at `/crew` that works offline, photos saved on the phone first and uploaded exactly once with resumable chunks, one evidence record per photo, and the Owner's recovery of photos left on a phone ([T8](docs/tasks/T8.md));
+  - backups ([T9, backup part](docs/tasks/T9-backups.md)):
+    - nightly encrypted backups of the database and photos (age, public keys only), with offsite copies through rclone;
+    - photos marked durable only after a verified offsite copy;
+    - the restore drill against the backup's own snapshot;
+    - the export with photo originals, and the Owner's backup notice and export button;
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack.
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
   - the Sioux quartzite palette, Plus Jakarta Sans and a 7/12-gable logo;
@@ -43,10 +48,11 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T8, photos captured offline a
 - Local database tests ran on PostgreSQL 16 with PostGIS 3.4; CI runs them on PostgreSQL 18 from `ops/postgis`.
 - The production server now needs `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` in `deploy/.env` (infra/oracle/README.md, step 4). The owner account comes from `node server/cli.js bootstrap` (step 7).
 - **Milestone P01 is complete:** T1–T5, T7 and T9's records part. FX01's nonvisual parts, FX02 for Owner and Crew, FX03–FX05, retry and concurrency proof, and an isolated restore of records all pass.
-- The backup scripts (`ops/backup/`) are syntax checked but have not run against Docker Compose; their first real run is on the Oracle host (T10). Dumps are unencrypted until P02.
+- The backup scripts (`ops/backup/`) run end to end in CI's database job, against PostgreSQL 18 through `docker exec`, with a local rclone remote. Their production defaults (`docker compose exec …` on the host) first run on the Oracle server (T10).
+- Backups stay local-only until Carson makes the backup key (its public key on the server) and the R2 and B2 accounts. Until then no photo is durable and the phones keep them; the app tells the Owner. Photos and backups live in `/var/lib/rooftec`, outside the folder each deploy mirrors from git.
+- S38's 3 GB set has not been backed up and restored at full size (this environment's disk). That runs on the host with the second operator.
 - The PostGIS image (`ops/postgis/`) is built on the multi-arch postgres:18.6 image. Its first arm64 build happens on the Oracle server (T10).
 - T8 ran in desktop Chromium only. FX12 and A10 on both real pilot phones (low storage, Safari's seven-day eviction, home-screen install) wait for the host (T10).
-- No photo is durable yet: `durable_at` is set by T9's backup part, so phones keep every photo until then. Photo originals join the export with that part too; csv/photo.csv already lists them with their SHA-256.
 - T10 waits for the Oracle Cloud account, server, GitHub deploy secrets and DNS, all Carson's.
 
 ## Inputs and owners
@@ -67,12 +73,14 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T8, photos captured offline a
 | Cloudflare R2 and Backblaze B2 accounts (§2 row 28) | Carson | Not created; due before T9's offsite copies |
 | PHO-3 (largest photo, 50 MB) and PHO-4 (low-storage warning, 600 MB), and PHO-1 read per company | Carson | Provisional, set in T8 ([T8](docs/tasks/T8.md)) |
 | What Crew see of customer contacts on the job screen (permissions.md open item 3) | Carson | Built showing none: address, work type, stages and sections |
-| The golden fixtures' constants-version stamp, 0.2 to 0.3, with no expected value changed | Carson | To confirm on the CHANGELOG line |
+| The golden fixtures' constants-version stamp, 0.2 to 0.3 (T8) and 0.3 to 0.4 (T9), with no expected value changed | Carson | To confirm on the CHANGELOG lines |
+| The backup key: `age-keygen` on Carson's own computer, its public key on the server (backup-restore.md open item 3) | Carson | Built to use it; runs stay local-only until it exists ([runbook](ops/backup/README.md)) |
+| Backup decisions: age encryption; durable only after a verified offsite copy; data in `/var/lib/rooftec` | Carson | Built as described in [T9-backups.md](docs/tasks/T9-backups.md); to confirm |
 
 ## Next
 
-1. **T9's backup part (P02):** encrypted nightly backups of the database and the photo volume, a backup that sets `durable_at`, photo originals in the export, and the restore drill. The R2 and B2 copies wait on Carson's accounts.
+1. **T11 (Stage C, P03):** measurements and sections (two-mode entry, hip-plus-dormer), the recipe and the manual pricebook. A stale price is flagged and a missing price is unknown.
 2. **Then the rest in plan order:**
-   - P02: T10 when the Oracle host exists;
-   - Stage C: T11–T15;
+   - T10 when the Oracle host exists (deploy, the first real backup night, the 3 GB drill, A10 on both phones);
+   - Stage C: T12–T15;
    - T16 and T17.

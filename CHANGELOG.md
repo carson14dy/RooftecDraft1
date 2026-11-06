@@ -2,6 +2,21 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: T9's backup part: encrypted backups, offsite copies, durable photos
+
+- Nightly backups (`ops/backup/backup.sh`, systemd timer at 03:17 Sioux Falls time):
+  - one database snapshot gives the dump, the facts for the restore drill, and the list of photos;
+  - the dump, the facts and each photo original are encrypted with age to public keys only;
+  - copies go to the rclone remotes and are verified there;
+  - photos are marked durable only after a verified offsite copy.
+
+  Without a key or a remote, a run stays local-only and marks nothing durable. Migration 006 records each run.
+- The restore drill (`ops/backup/restore-check.sh`) restores into an isolated database and checks it against the backup's own snapshot, plus every photo against its SHA-256.
+- The export carries the photo originals, streamed, in parts below 4 GB. Owner/Admin has an "Export records and photos" button and a backup notice (failed, overdue past PHO-2, or local-only).
+- Photos and backups live in `/var/lib/rooftec`. The deploy's mirror of `/opt/siouxfallsapp` would have deleted backups kept there; no deploy had run. The deploy workflow now prepares the folders, the tools and the timer.
+- constants.md version 0.4: PHO-2's 24 hours made machine-readable. **For Carson's confirmation:** the golden fixtures' stamp moved from 0.3 to 0.4; no expected value changed.
+- Decisions for Carson to confirm: age encryption with the key on his own computer; durable only after a verified offsite copy.
+
 ## 2026-11-06: T8, photos captured offline and uploaded exactly once
 
 - Migration 005: crew assignments (Owner/Admin assigns; an assignment ends and is never deleted) and photos named by the phone at capture, with stage, section, capture time, type, size and SHA-256. A photo's capture record never changes; a synced photo keeps its original and its one evidence record; `durable_at` is set once.

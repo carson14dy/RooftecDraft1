@@ -11,6 +11,9 @@ packages:
   - rsync
   - git
   - unattended-upgrades
+  # Nightly backups (T9, ops/backup): age encrypts to Carson's public key; rclone copies offsite.
+  - age
+  - rclone
 
 write_files:
   # Keep container logs from filling the disk.
@@ -71,6 +74,8 @@ runcmd:
     fi
   - usermod -aG docker ubuntu
   - install -d -o ubuntu -g ubuntu -m 0755 /opt/siouxfallsapp
+  # Photos and backups live outside the code folder, which each deploy mirrors from git (uid 1000 = node in the app).
+  - install -d -o ubuntu -g ubuntu -m 0750 /var/lib/rooftec /var/lib/rooftec/photos /var/lib/rooftec/backups
   - systemctl enable docker fail2ban
   - systemctl restart docker fail2ban
 

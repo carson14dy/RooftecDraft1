@@ -1,18 +1,94 @@
 #!/bin/sh
-# Restores a backup into an isolated database beside the live one and reconciles it (T9, FX13):
-# the same tables, row counts and content hashes; the same validated foreign keys; row-level security in place;
-# and each company sees exactly its own rows afterward. The live database is only read.
+# Restores a backup into an isolated database and checks it: the restore drill (T9, FX13, backup-restore.md).
 #
-#   ops/backup/restore-check.sh /opt/siouxfallsapp/backups/rooftec-YYYYMMDDTHHMMSSZ.dump
+#   ops/backup/restore-check.sh /var/lib/rooftec/backups/db/rooftec-YYYYMMDDTHHMMSSZ.sha256
+#   (or any file of that backup: its .dump, .dump.age, .facts.json or .facts.json.age)
 #
-# The restored database is left for inspection; drop it when done (the script prints the command).
+#   1. Checks the backup's files against their SHA-256 list.
+#   2. Decrypts them with AGE_IDENTITY, the backup key from Carson's offline copy, when they are encrypted.
+#   3. Restores into a new database, rooftec_restore_<time>. The live database is only read.
+#   4. Reconciles the restore with the facts saved from the backup's own snapshot: counts, content hashes,
+#      relationships, row-level security and tenant access afterward.
+#   5. Decrypts the photo mirror (PHOTO_MIRROR, default the photos folder beside db/) into RESTORE_WORK and
+#      checks every synced photo of the restore against its original's SHA-256.
+# It ends with RECONCILED and PHOTOS VERIFIED, or lists the problems and exits with an error. The restored
+# database and the decrypted files stay for inspection; the script prints how to remove them.
+#
+# Works on the server, or on a laptop with a downloaded offsite copy (ops/backup/README.md, "Restore drill").
+# Settings:
+#   AGE_IDENTITY          the backup key file (needed for encrypted backups)
+#   PHOTO_MIRROR          the encrypted photo mirror            default <backup>/../photos
+#   RESTORE_WORK          scratch folder for decrypted files    default a new temporary folder
+#   ROOFTEC_CLI           the app's CLI                         default docker compose … exec -T app node server/cli.js
+#   ROOFTEC_PSQL          psql without a database (-d is added) default docker compose … exec -T db psql -U rooftec
+#   ROOFTEC_PG_RESTORE    pg_restore without a database         default docker compose … exec -T db pg_restore -U rooftec
+#   RESTORE_ADMIN_DB      a database to connect to for "create database"   default postgres
+#   RESTORE_TARGET_PREFIX prefix for the restored database's name, e.g. a postgres:// URL ending in /   default none
 set -eu
-dump=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+
 here=$(cd "$(dirname "$0")" && pwd)
-(cd "$(dirname "$dump")" && sha256sum -c "$(basename "$dump").sha256")
+compose="docker compose -f ${COMPOSE_FILE:-$here/../../deploy/docker-compose.yml}"
+ROOFTEC_CLI="${ROOFTEC_CLI:-$compose exec -T app node server/cli.js}"
+ROOFTEC_PSQL="${ROOFTEC_PSQL:-$compose exec -T db psql -U rooftec -v ON_ERROR_STOP=1}"
+ROOFTEC_PG_RESTORE="${ROOFTEC_PG_RESTORE:-$compose exec -T db pg_restore -U rooftec --no-owner --exit-on-error}"
+RESTORE_ADMIN_DB="${RESTORE_ADMIN_DB:-postgres}"
+RESTORE_TARGET_PREFIX="${RESTORE_TARGET_PREFIX:-}"
+
+cli() { eval "$ROOFTEC_CLI" '"$@"'; }
+psql_to() { eval "$ROOFTEC_PSQL" '"$@"'; }
+restore_to() { eval "$ROOFTEC_PG_RESTORE" '"$@"'; }
+
+if [ $# -ne 1 ]; then
+  echo "usage: ops/backup/restore-check.sh <backup file: rooftec-STAMP.sha256, .dump or .dump.age>" >&2
+  exit 2
+fi
+dir=$(cd "$(dirname "$1")" && pwd)
+name=$(basename "$1")
+base=${name%%.*}
+PHOTO_MIRROR="${PHOTO_MIRROR:-$dir/../photos}"
+umask 077
+work="${RESTORE_WORK:-$(mktemp -d)}"
+mkdir -p "$work"
+
+echo "== 1. checking $base against its SHA-256 list"
+(cd "$dir" && sha256sum -c "$base.sha256")
+
+echo "== 2. decrypting"
+if [ -f "$dir/$base.dump.age" ]; then
+  if [ -z "${AGE_IDENTITY:-}" ]; then echo "This backup is encrypted: set AGE_IDENTITY to the backup key file." >&2; exit 2; fi
+  age -d -i "$AGE_IDENTITY" -o "$work/$base.dump" "$dir/$base.dump.age"
+  age -d -i "$AGE_IDENTITY" -o "$work/facts.json" "$dir/$base.facts.json.age"
+else
+  cp "$dir/$base.dump" "$work/$base.dump"
+  cp "$dir/$base.facts.json" "$work/facts.json"
+fi
+
 target="rooftec_restore_$(date -u +%Y%m%d%H%M%S)"
-cd "$here/../../deploy"
-docker compose exec -T db psql -U rooftec -d postgres -v ON_ERROR_STOP=1 -c "create database $target"
-docker compose exec -T db pg_restore -U rooftec -d "$target" --no-owner --exit-on-error < "$dump"
-docker compose exec -T app node server/cli.js reconcile "$target"
-echo "To drop the restored copy: docker compose exec -T db psql -U rooftec -d postgres -c 'drop database $target'"
+ref="$RESTORE_TARGET_PREFIX$target"
+echo "== 3. restoring into $target"
+psql_to -d "$RESTORE_ADMIN_DB" -c "create database $target" >/dev/null
+restore_to -d "$ref" < "$work/$base.dump"
+
+echo "== 4. reconciling with the backup's snapshot"
+reconciled=0
+cli reconcile-facts - "$ref" < "$work/facts.json" || reconciled=$?
+
+echo "== 5. photos"
+mkdir -p "$work/blobs"
+psql_to -d "$ref" -At -F ' ' -c "select id, blob_key, sha256 from photo where state = 'synced' order by id" > "$work/photos.txt"
+checked=0
+bad=0
+while read -r id key sha; do
+  checked=$((checked + 1))
+  src="$PHOTO_MIRROR/$key.age"
+  out="$work/blobs/$key"
+  if [ ! -f "$src" ]; then echo "MISSING: photo $id has no original in the backup"; bad=$((bad + 1)); continue; fi
+  mkdir -p "$(dirname "$out")"
+  if ! age -d -i "${AGE_IDENTITY:-/dev/null}" -o "$out" "$src" 2>/dev/null; then echo "UNREADABLE: photo $id's original does not decrypt"; bad=$((bad + 1)); continue; fi
+  if [ "$(sha256sum < "$out" | cut -d ' ' -f 1)" != "$sha" ]; then echo "MISMATCH: photo $id's original does not match its SHA-256"; bad=$((bad + 1)); fi
+done < "$work/photos.txt"
+if [ "$bad" -eq 0 ]; then echo "PHOTOS VERIFIED: $checked originals match their SHA-256."; else echo "PHOTOS NOT VERIFIED: $bad of $checked"; fi
+
+echo "Restored database: $target. Decrypted files: $work"
+echo "When done: drop the database ($target) and delete $work."
+if [ "$reconciled" -ne 0 ] || [ "$bad" -ne 0 ]; then exit 1; fi

@@ -18,7 +18,8 @@ COPY package.json package-lock.json ./
 COPY packages/domain/package.json packages/domain/
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
 COPY --from=build /app/build ./build
-COPY server/index.js ./server/index.js
+COPY server/index.js server/cli.js ./server/
+COPY db/migrations ./db/migrations
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=6 \

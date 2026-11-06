@@ -100,9 +100,12 @@ npm is the package manager. Node 26 LTS (`.nvmrc`); 24 also works.
 | Development server with hot reload | `npm run dev` |
 | Typecheck | `npm run typecheck` |
 | Unit and golden tests (Vitest) | `npm test` |
+| Database tests: tenancy, auth, audit (Vitest; needs `TEST_DATABASE_URL`, a PostgreSQL with PostGIS) | `npm run test:integration` |
 | End-to-end tests (Playwright) | `npm run test:e2e` |
 | Production build, then serve it | `npm run build`, then `npm start` |
 | Secret scan of every tracked file (the hook scans staged files) | `npm run secrets:check` |
+| Apply database migrations (the server also runs them at start) | `npm run db:migrate` |
+| Create the first company and its Owner/Admin (prints a one-time set-password token) | `node server/cli.js bootstrap --company "…" --email … --name "…"` |
 | Licence list and copyleft check (W9) | `npm run licenses` writes THIRD_PARTY_NOTICES.md; `npm run licenses:check` verifies it |
 | Constants from docs/spec/constants.md into code | `npm run constants`; `npm run constants:check` verifies |
 | Remote, branch and visibility | `git remote get-url origin`, `git status -sb`, the `gh api` command above |
@@ -110,6 +113,7 @@ npm is the package manager. Node 26 LTS (`.nvmrc`); 24 also works.
 **CI** (`.github/workflows/ci.yml`) runs on every pull request and every push to main:
 - the checks, on Node 26 and 24;
 - the Playwright tests;
+- the database tests against PostgreSQL 18 + PostGIS built from `ops/postgis`;
 - `npm run stack`, with a database health check.
 
 **Deploys** (`.github/workflows/deploy.yml`) run only from "Run workflow" on main; a push never deploys by itself.

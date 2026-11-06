@@ -1,7 +1,7 @@
 # Production stack on the Oracle Cloud server: Caddy (automatic HTTPS) in front of the
 # one Rooftec app, with PostgreSQL 18 + PostGIS.
 #   cd deploy && docker compose up -d --build
-# deploy/.env lives only on the server and holds SITE_ADDRESS and POSTGRES_PASSWORD;
+# deploy/.env lives only on the server and holds POSTGRES_PASSWORD, BETTER_AUTH_SECRET, BETTER_AUTH_URL and SITE_ADDRESS;
 # it is never committed and deploys never overwrite it.
 name: rooftec
 
@@ -31,6 +31,9 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://rooftec:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@db:5432/rooftec
+      # Sign-in (T4): the session-signing secret and the address people use, both from deploy/.env.
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in deploy/.env}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL in deploy/.env}
     expose:
       - "3000"
     depends_on:

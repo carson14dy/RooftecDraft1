@@ -1,46 +1,58 @@
-# Production stack: Caddy (HTTPS + static website) in front of the app's API.
+# Production stack on the Oracle Cloud server: Caddy (automatic HTTPS) in front of the
+# one Rooftec app, with PostgreSQL 18 + PostGIS.
 #   cd deploy && docker compose up -d --build
-name: siouxfallsapp
+# deploy/.env lives only on the server and holds SITE_ADDRESS and POSTGRES_PASSWORD;
+# it is never committed and deploys never overwrite it.
+name: rooftec
 
 services:
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2.11.9-alpine
     restart: unless-stopped
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
     environment:
-      # Your domain, e.g. "siouxfallsapp.com, www.siouxfallsapp.com".
-      # Leave unset to serve plain HTTP on the server's IP address.
+      # Your domain, for example "rooftec.example". Leave unset to serve plain HTTP on the server's IP.
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ../web:/srv/web:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      api:
+      app:
         condition: service_healthy
 
-  api:
-    build: ../api
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
     restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
     environment:
-      PORT: "3000"
-      NODE_ENV: production
+      DATABASE_URL: postgres://rooftec:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@db:5432/rooftec
     expose:
       - "3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    build: ../ops/postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: rooftec
+      POSTGRES_USER: rooftec
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+    volumes:
+      - db_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
-      interval: 15s
+      test: ["CMD-SHELL", "pg_isready -U rooftec -d rooftec"]
+      interval: 5s
       timeout: 5s
-      retries: 5
-      start_period: 10s
+      retries: 30
 
 volumes:
   caddy_data:
   caddy_config:
+  db_data:

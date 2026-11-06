@@ -1,0 +1,51 @@
+{
+  "name": "rooftec",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rooftec: one Project per roofing job, priced with the contractor's own numbers.",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env server/index.js --dev",
+    "build": "react-router build",
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "stack": "docker compose -f ops/compose.yaml up --build --wait",
+    "stack:down": "docker compose -f ops/compose.yaml down",
+    "typecheck": "react-router typegen && tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "secrets:check": "node scripts/secret-scan.mjs --all",
+    "licenses": "node scripts/licenses.mjs --write",
+    "licenses:check": "node scripts/licenses.mjs --check",
+    "prepare": "node scripts/install-hooks.mjs"
+  },
+  "dependencies": {
+    "@react-router/express": "^8.5.1",
+    "@react-router/node": "^8.5.1",
+    "express": "^5.3.0",
+    "isbot": "^5.2.2",
+    "maplibre-gl": "^6.16.0",
+    "pg": "^8.23.1",
+    "pg-boss": "^12.38.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@react-router/dev": "^8.5.1",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.6",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "6.0.3",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.0"
+  }
+}

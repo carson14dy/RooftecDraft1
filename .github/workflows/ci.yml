@@ -1,0 +1,73 @@
+name: CI
+
+# Carson merges only on green CI (CLAUDE.md); GitHub Free private repositories have no branch rules.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [26, 24]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run secrets:check
+      - run: npm run licenses:check
+      - run: npm run build
+
+  e2e:
+    name: End-to-end (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- --trace off
+
+  stack:
+    name: One-command stack (app + PostgreSQL/PostGIS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: npm run stack
+        run: npm run stack -- --wait-timeout 300
+      - name: App reports the database and PostGIS
+        run: |
+          body=$(curl -fsS http://127.0.0.1:3000/healthz)
+          echo "$body"
+          echo "$body" | grep -q '"db":"ok"'
+          echo "$body" | grep -q '"postgis":"3\.'
+      - name: Home page renders
+        run: curl -fsS http://127.0.0.1:3000/ | grep -q '<h1>Rooftec</h1>'
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f ops/compose.yaml logs
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f ops/compose.yaml down -v

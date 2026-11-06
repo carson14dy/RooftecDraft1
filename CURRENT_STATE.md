@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-06 with T9's backup part: encrypted backups, offsite copies and durable photos. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-06 with Carson's logo in the app, after T9's backup part. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -33,7 +33,8 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T9's backup part: encrypted b
     - the export with photo originals, and the Owner's backup notice and export button;
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack.
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
-  - the Sioux quartzite palette, Plus Jakarta Sans and a 7/12-gable logo;
+  - the Sioux quartzite palette and Plus Jakarta Sans;
+  - **Carson's own logo** replaced the draft's 7/12-gable mark on 2026-11-06 ([record](docs/tasks/logo-carson.md));
   - five mock screens: Project overview with the paperwork clock, Roof history, Measurements, Leads and the crew job view;
   - Carson changes it as he likes; the eight stage names in it are proposals.
 - **Domain:** therooftec.com (Carson's). The app's address is **app.therooftec.com**; it needs a DNS A record once the Oracle server exists.
@@ -64,7 +65,8 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T9's backup part: encrypted b
 | DNS A record for app.therooftec.com | Carson | After the server exists |
 | §2 rows 3, 4 and 6 signatures; row 7 values (overhead, margin, margin floor) | Carson | Provisional or unset. Carson let T4 go ahead before signing (2026-11-06) |
 | Constants signatures: money (CPA), pitch and sections (roofing reviewer), clocks (counsel) | Carson arranges | Not yet |
-| Design draft #1 (layout, palette, logo) and the eight stage names | Claude drafted; Carson changes | Drafted 2026-11-06; waiting on Carson's changes |
+| Design draft #1 (layout, palette) and the eight stage names | Claude drafted; Carson changes | Drafted 2026-11-06; Carson's logo is in (2026-11-06) |
+| Palette to match the logo: the quartzite accent (#983e55) or the logo's charcoal and amber on cream | Carson | Open; the app keeps the quartzite until he says |
 | Password, MFA, recovery and session-length policy (permissions.md open items 1, 2 and 4) | Carson | Better Auth defaults for now (8-character minimum, 7-day sessions); invite links last 24 hours |
 | The eight stage names, the lead-source list, the work types and the retirement reasons (data-model.md open items 1, 2 and 5; S44) | Carson | Proposed values in use, marked PROPOSED in migration 002 and packages/domain ([T7](docs/tasks/T7.md)) |
 | Rules for merging and unmerging duplicates (A9/S42) | Carson | Not built; duplicates warn and never block |

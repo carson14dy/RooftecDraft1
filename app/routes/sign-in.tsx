@@ -37,7 +37,7 @@ export default function SignIn() {
   return (
     <main className="auth">
       <form className="panel form" onSubmit={submit} aria-label="Sign in">
-        <img className="brand-mark" src="/brand/rooftec-lockup-light.svg" alt="Rooftec" width={139} height={40} />
+        <img className="brand-mark" src="/brand/rooftec-logo-full.png" alt="Rooftec" width={233} height={120} />
         <h1>Sign in</h1>
         <div className="field">
           <label htmlFor="email">Email</label>

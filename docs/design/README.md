@@ -9,7 +9,8 @@ Drafted by Claude on 2026-11-06. Carson asked for it after session 2 and will ch
 | Path | What it is |
 |---|---|
 | [tokens.css](tokens.css), [tokens.json](tokens.json) | Colour roles, type, an 8 px spacing unit, radii and 48 px touch targets. `tests/unit/design-tokens.test.ts` checks every listed colour pair for contrast and that the two files agree |
-| [logo/](logo/) | The Rooftec mark and wordmark: a lockup and a compact icon, each for light and dark grounds (SVG, text converted to outlines) |
+| [logo/carson/](logo/carson/) | **Carson's logo, the one the app uses** (supplied 2026-11-06): the full version with mountains and the house-only version, pixels as he sent them, metadata removed |
+| [logo/](logo/) | Draft #1's mark and wordmark (SVG), kept for the record; the app no longer uses them |
 | [mock/](mock/) | Five clickable mock screens built from one synthetic dataset (`mock/data.js`) |
 | [screens/](screens/) | The first screen of each mock at 1440 × 900 and 390 × 844 |
 
@@ -42,10 +43,11 @@ python3 -m http.server 8765 --directory docs/design
   - The skill dealt DM Sans, but DM Sans has no tabular figures: it has no `tnum` feature, and its digits run 312 to 684 units wide, so money and times in columns cannot line up.
   - Plus Jakarta Sans keeps DM Sans's geometric feel and has `tnum`; every figure on screen uses it.
   - The font files and their licence are in [mock/fonts/](mock/fonts/). T6 adds the font through npm, where the licence check (W9) accepts OFL-1.1.
-- **Logo.**
-  - The mark is a gable at exactly 7/12, the pitch where Carson's labor rate steps up (LAB-2).
-  - Under the right slope sits the roofer's pitch triangle: a 7 rise over a 12 run, drawn as two legs.
-  - The wordmark is "Rooftec" in Plus Jakarta Sans Bold.
+- **Logo: Carson's own, since 2026-11-06.** Charcoal brush lettering, a house roof with an amber gable, and in the full version a mountain line.
+  - `scripts/brand-assets.py` makes the app's files in `public/brand/` from the originals in [logo/carson/](logo/carson/): each logo cut from its paper so it sits on any ground, a dark version of each, and the app icons and favicons from the house mark on the logo's cream.
+  - Where it shows: the full logo on sign-in, set-password and the home page; the house logo in the sidebar, the phone top bar and the crew bar.
+  - Draft #1's mark (a gable at exactly 7/12, the pitch where the labor rate steps up, with a pitch triangle and a Plus Jakarta Sans wordmark) stays in logo/ for the record.
+  - **Open:** the palette below was chosen before the logo. Its quartzite accent does not match the logo's charcoal and amber on cream; Carson decides whether it changes.
 - **Changes from the dealt style, for the field:**
 
   | Item | Dealt style | This draft |

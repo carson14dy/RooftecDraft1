@@ -147,7 +147,7 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
 
 ```json
 {
-  "version": "0.4",
+  "version": "0.5",
   "LAB-1": "100.00",
   "LAB-2": "7.00",
   "LAB-3": "20.00",
@@ -161,7 +161,12 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "PRC-8": null,
   "QTY-1": "net-2dp",
   "QTY-3": null,
+  "QTY-6": null,
+  "MAT-1": "Owens Corning TruDefinition Duration",
   "MAT-2": "32.8",
+  "MAT-3": "Menards Sioux Falls West, 3001 S Shirley Ave",
+  "MAT-4": null,
+  "MAT-7": null,
   "MNY-4": null,
   "DUP-2": { "radiusMeters": "15" },
   "PHO-1": { "capBytes": "8000000000" },

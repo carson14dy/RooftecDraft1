@@ -15,7 +15,10 @@ export type RevisedTable =
   | "contact"
   | "project"
   | "project_stage_status"
-  | "appointment";
+  | "appointment"
+  | "structure"
+  | "roof_section"
+  | "product";
 
 export type Handler = (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown }>;
 
@@ -37,9 +40,12 @@ export function text(body: unknown, key: string, max = 200): string {
   return v.trim();
 }
 
+/** The largest revision a column can hold (integer). */
+const MAX_REVISION = 2_147_483_647;
+
 export function revision(body: unknown): number {
   const v = (body as Record<string, unknown> | undefined)?.revision;
-  if (!Number.isInteger(v) || (v as number) < 1) throw new HttpError(400, "invalid", "revision is required: the revision you read.");
+  if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > MAX_REVISION) throw new HttpError(400, "invalid", "revision is required: the revision you read.");
   return v as number;
 }
 
@@ -67,6 +73,9 @@ export function pgError(error: unknown): HttpError | null {
   if (code === "23503") return new HttpError(404, "not_found", "A referenced record was not found in your company.");
   if (code === "23505") return new HttpError(409, "duplicate", "That record already exists.");
   if (code === "23514" || code === "22P02") return new HttpError(400, "invalid", "That value is not allowed.");
+  // A value that passed the route's checks but does not fit its column: a client error, never a 500 (review F12).
+  if (code === "22003") return new HttpError(400, "invalid", "That number is too large.");
+  if (code === "22007" || code === "22008") return new HttpError(400, "invalid", "That date and time is not valid.");
   if (code === "42501") return new HttpError(403, "forbidden", "Not allowed.");
   return null;
 }

@@ -1,0 +1,86 @@
+{
+  "id": "FX06",
+  "title": "Warning-only, on draft quotes: the garage measurement is omitted and one pitch is uncertain",
+  "source": "docs/spec/acceptance-pack.md (FX06; FX01 shape: a house and a detached garage)",
+  "status": "proposed: awaiting Carson's sign-off",
+  "constantsVersion": "0.5",
+  "note": "Synthetic. Recorded rates only; QTY-3, LAB-4, PRC-3 and PRC-5 to PRC-7 unset. Warnings never block and carry no acknowledgment. Finalized quotes and material orders are T12 and T15. Areas in sq ft, pitch in rise per 12, edges in inches.",
+  "structures": [
+    {
+      "id": "house",
+      "name": "House",
+      "kind": "house",
+      "edges": { "eave": "1200", "rake": "960", "hip": "0", "ridge": "480", "valley": "0" },
+      "counts": { "roof_vent": "4", "pipe_boot": "2" }
+    },
+    { "id": "garage", "name": "Detached garage", "kind": "detached_garage" }
+  ],
+  "sections": [
+    {
+      "id": "A",
+      "structureId": "house",
+      "name": "A main",
+      "system": "asphalt_shingle",
+      "stories": 1,
+      "layers": 1,
+      "pitch": "6.00",
+      "roofSqFt": "1500"
+    },
+    {
+      "id": "B",
+      "structureId": "house",
+      "name": "B rear",
+      "system": "asphalt_shingle",
+      "stories": 1,
+      "layers": 1,
+      "pitch": { "low": "6.50", "high": "7.50", "highInclusive": true },
+      "roofSqFt": "1000"
+    },
+    {
+      "id": "G",
+      "structureId": "garage",
+      "name": "G garage",
+      "system": "asphalt_shingle",
+      "stories": 1,
+      "layers": 1,
+      "pitch": "4.00"
+    }
+  ],
+  "expect": {
+    "laborKnownTotal": "1500.00",
+    "laborComplete": false,
+    "cashBaseKnownPart": "9250.00",
+    "insuranceBaseKnownPart": "10500.00",
+    "directRateTotalKnown": false,
+    "complete": false,
+    "shinglesKnown": false,
+    "shinglesReasonContains": "QTY-3",
+    "warnings": [
+      { "code": "area-missing", "sectionId": "G" },
+      { "code": "pitch-range-crosses-threshold", "sectionId": "B", "messageContains": "labor unknown" },
+      { "code": "pitch-range-crosses-threshold", "sectionId": "B", "messageContains": "customer pitch add-on unknown" },
+      { "code": "waste-unset", "constant": "QTY-3" },
+      { "code": "primitive-missing", "structureId": "garage" }
+    ],
+    "noKeyMatching": "ack|dismiss"
+  },
+  "variants": [
+    {
+      "name": "B's pitch not recorded: the same totals, with pitch-unknown",
+      "sectionId": "B",
+      "pitch": null,
+      "expect": {
+        "laborKnownTotal": "1500.00",
+        "laborComplete": false,
+        "cashBaseKnownPart": "9250.00",
+        "insuranceBaseKnownPart": "10500.00",
+        "directRateTotalKnown": false,
+        "warnings": [
+          { "code": "pitch-unknown", "sectionId": "B", "messageContains": "labor unknown" },
+          { "code": "pitch-unknown", "sectionId": "B", "messageContains": "customer pitch add-on unknown" },
+          { "code": "area-missing", "sectionId": "G" }
+        ]
+      }
+    }
+  ]
+}

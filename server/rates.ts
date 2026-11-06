@@ -1,4 +1,4 @@
-import { CONSTANTS, CONSTANTS_VERSION } from "@rooftec/domain";
+import { CONSTANTS, CONSTANTS_VERSION } from "@rooftec/domain/server";
 
 /**
  * Carson's recorded labor and selling rates, as the constants page holds them (constants.md).

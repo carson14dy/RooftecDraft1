@@ -13,7 +13,7 @@ import {
   normalizeUnit,
   RETIREMENT_REASONS,
   WORK_TYPES,
-} from "@rooftec/domain";
+} from "@rooftec/domain/server";
 
 import { type Action, type Actor, HttpError } from "./authorize";
 import { isUuid } from "./db";

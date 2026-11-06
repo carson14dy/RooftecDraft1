@@ -28,7 +28,11 @@ interface TableSpec {
 // Geography columns are exported as latitude and longitude.
 const TABLES: TableSpec[] = [
   { table: "company", sql: "select id, name, time_zone, revision, created_at, updated_at, retain_until from company" },
-  { table: "membership", sql: "select id, company_id, user_id, role, readiness_grant, revoked_at, revision, created_at, updated_at from membership order by created_at" },
+  {
+    table: "membership",
+    sql: `select id, company_id, user_id, role, readiness_grant, internal_cost_grant, history_confirm_grant, revoked_at, revision, created_at, updated_at
+          from membership order by created_at`,
+  },
   { table: "stage_definition", sql: "select id, company_id, key, label, position, revision from stage_definition order by position" },
   {
     table: "property",
@@ -37,11 +41,23 @@ const TABLES: TableSpec[] = [
             city_source_id, city_source_at, revision, created_at, updated_at, retain_until
           from property order by created_at, id`,
   },
-  { table: "structure", sql: "select id, company_id, property_id, name, kind, revision, created_at from structure order by created_at, id" },
+  { table: "structure", sql: "select id, company_id, property_id, name, kind, idempotency_key, revision, created_at, updated_at from structure order by created_at, id" },
   {
     table: "roof_section",
-    sql: `select id, company_id, structure_id, name, pitch, pitch_low, pitch_high, pitch_source, eave_overhang_in, excluded_from_scope,
-            exclusion_reason, revision, created_at from roof_section order by created_at, id`,
+    sql: `select id, company_id, structure_id, name, pitch, pitch_low, pitch_high, pitch_high_inclusive, pitch_label, pitch_source, pitch_at,
+            stories, layers, system, eave_overhang_in, excluded_from_scope, exclusion_reason, idempotency_key, revision, created_at, updated_at
+          from roof_section order by created_at, id`,
+  },
+  // Measurements (T11): append-only; areas in sq ft, edges in whole inches, counts whole; a correction names the row it supersedes.
+  {
+    table: "measurement",
+    sql: `select id, company_id, property_id, structure_id, section_id, project_id, kind, value, method, label, source, uncertainty, includes_waste,
+            footprint_edge, retracted, supersedes_id, reason, idempotency_key, measured_at, recorded_by, recorded_at
+          from measurement order by recorded_at, id`,
+  },
+  {
+    table: "section_draft_value",
+    sql: "select id, company_id, section_id, kind, value, label, source, source_record_id, produced_at, created_at from section_draft_value order by created_at, id",
   },
   {
     table: "roof_history_entry",
@@ -72,6 +88,18 @@ const TABLES: TableSpec[] = [
   },
   { table: "appointment", sql: "select id, company_id, project_id, starts_at, ends_at, state, rescheduled_from, cancel_reason, revision, created_at from appointment order by created_at, id" },
   { table: "encounter_outcome", sql: "select id, company_id, project_id, appointment_id, kind, note, at, by_user_id from encounter_outcome order by at, id" },
+  // The pricebook (T11): products and their append-only price events, prices in integer cents. The stored seq
+  // counts every company's events, so the export numbers this company's events in order instead (review F14).
+  {
+    table: "product",
+    sql: `select id, company_id, recipe_line, sku, name, package_unit, coverage, coverage_source, active, idempotency_key, revision, created_at, updated_at
+          from product order by created_at, id`,
+  },
+  {
+    table: "price_event",
+    sql: `select row_number() over (order by seq) as seq, id, company_id, product_id, kind, price_cents, source, observed_at, store_label, store_ref,
+            reason, outcome, idempotency_key, entered_by, entered_at from price_event order by seq`,
+  },
   { table: "source_definition", sql: "select id, company_id, namespace, name, publisher, product_version, urls, reviewed_on, rights, attribution, capability_mode, enabled, revision from source_definition order by namespace" },
   { table: "source_record", sql: "select id, company_id, source_definition_id, raw_key, payload_hash, retrieved_at, capability_mode from source_record order by retrieved_at, id" },
   { table: "evidence", sql: "select id, company_id, kind, capability_mode, captured_at, captured_by, subject_table, subject_id, detail from evidence order by captured_at, id" },
@@ -278,7 +306,11 @@ export async function planExport(
     units: {
       time: "ISO 8601 in UTC; shown to people in the company time zone",
       location: "WGS 84 latitude and longitude, decimal degrees",
-      money: "integer cents (no money tables yet)",
+      money: "integer cents (price_event.price_cents)",
+      area: "square feet (measurement.value for roof_area and plan_area; section_draft_value.value for areas)",
+      length: "inches (measurement.value for eave, rake, hip, ridge and valley; roof_section.eave_overhang_in)",
+      counts: "whole numbers (measurement.value for roof_vent and pipe_boot)",
+      pitch: "rise per 12 (roof_section.pitch, pitch_low, pitch_high)",
       ids: "UUIDs and Better Auth user ids, kept as stored",
       photos: "originals, byte for byte; photos/<project id>/<stage>/<photo id>, and csv/photo.csv holds each one's record",
     },

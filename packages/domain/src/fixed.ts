@@ -41,3 +41,20 @@ export function ceilDiv(n: bigint, d: bigint): bigint {
   if (d <= 0n) throw new RangeError("Divisor must be positive");
   return (n + d - 1n) / d;
 }
+
+/**
+ * Exact floor square root by Newton's method: the largest r with r × r ≤ n. Used for the
+ * slope factor, which is irrational for most pitches (QTY-4). Internal to the package.
+ */
+export function isqrt(n: bigint): bigint {
+  if (n < 0n) throw new RangeError("Square root of a negative number");
+  if (n < 2n) return n;
+  // Start above the root: n < 2^bits, so √n < 2^(bits/2) ≤ 2^(⌊bits/2⌋ + 1). From above, Newton descends monotonically.
+  const bits = n.toString(2).length;
+  let x = 1n << BigInt((bits >> 1) + 1);
+  for (;;) {
+    const y = (x + n / x) >> 1n;
+    if (y >= x) return x;
+    x = y;
+  }
+}

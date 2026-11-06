@@ -20,7 +20,7 @@ import {
   squares,
   thresholdSide,
   unknown,
-} from "../src";
+} from "../src/server";
 
 describe("unknown is not zero (invariant 6)", () => {
   it("leaves a cost-derived price unknown when the cost, overhead or margin is missing", () => {

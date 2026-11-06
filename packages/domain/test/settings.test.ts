@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  CONSTANTS,
+  CONSTANTS_VERSION,
+  DURATION_SQFT_PER_BUNDLE,
+  recordedBasePerSquare,
+  recordedBillableBasis,
+  recordedLaborRates,
+  recordedPitchAddOn,
+  recordedPitchSchedule,
+  settingsFromConstants,
+} from "../src/server";
+
+describe("settingsFromConstants: the only reader of T11's constants", () => {
+  const s = settingsFromConstants();
+
+  it("carries the constants version", () => {
+    expect(s.version).toBe(CONSTANTS_VERSION);
+    expect(settingsFromConstants({ ...CONSTANTS, version: "synthetic-x" }).version).toBe("synthetic-x");
+  });
+
+  it("reads Carson's recorded values exactly as the T3 readers do", () => {
+    expect(s.laborRates).toEqual(recordedLaborRates());
+    expect(s.laborRates.schedule).toEqual(recordedPitchSchedule());
+    expect(s.basePerSquare).toEqual({ cash: recordedBasePerSquare("cash"), insurance: recordedBasePerSquare("insurance") });
+    expect(s.pitchAddOnPerSquare).toEqual(recordedPitchAddOn());
+    expect(s.addOnThreshold).toBe(CONSTANTS["LAB-2"]);
+    expect(s.durationSqFtPerBundle).toBe(DURATION_SQFT_PER_BUNDLE);
+    expect(s.billableBasis).toBe(recordedBillableBasis());
+    expect(s.productLine).toBe(CONSTANTS["MAT-1"]);
+    expect(s.storeLabel).toBe(CONSTANTS["MAT-3"]);
+  });
+
+  it("returns null for every unset line, never a default", () => {
+    expect({
+      firstBandUpper: s.laborRates.schedule.firstBandUpper,
+      pitchAddOnPerSquare: s.pitchAddOnPerSquare,
+      waste: s.waste,
+      twoModeTolerance: s.twoModeTolerance,
+      staleAfterHours: s.staleAfterHours,
+      storeRef: s.storeRef,
+      overhead: s.overhead,
+      margin: s.margin,
+      marginFloor: s.marginFloor,
+    }).toEqual({
+      firstBandUpper: null,
+      pitchAddOnPerSquare: null,
+      waste: null,
+      twoModeTolerance: null,
+      staleAfterHours: null,
+      storeRef: null,
+      overhead: null,
+      margin: null,
+      marginFloor: null,
+    });
+  });
+
+  it("fails closed when QTY-6 or MAT-7 is set before a reader is written", () => {
+    expect(() => settingsFromConstants({ ...CONSTANTS, "QTY-6": "1" })).toThrow("QTY-6 is set");
+    expect(() => settingsFromConstants({ ...CONSTANTS, "QTY-6": { percentOfSloped: "1" } })).toThrow("QTY-6 is set");
+    expect(() => settingsFromConstants({ ...CONSTANTS, "MAT-7": "720" })).toThrow("MAT-7 is set");
+  });
+
+  it("refuses the East store as MAT-4, and keeps any other verified ID", () => {
+    expect(() => settingsFromConstants({ ...CONSTANTS, "MAT-4": "3192" })).toThrow("MAT-4");
+    expect(settingsFromConstants({ ...CONSTANTS, "MAT-4": "0000" }).storeRef).toBe("0000");
+  });
+
+  it("reads set lines once Carson signs them", () => {
+    const set = settingsFromConstants({ ...CONSTANTS, version: "synthetic-set", "QTY-3": "10", "PRC-3": "15.00", "PRC-5": "10", "PRC-6": "20", "PRC-7": "15" });
+    expect([set.version, set.waste, set.pitchAddOnPerSquare, set.overhead, set.margin, set.marginFloor]).toEqual([
+      "synthetic-set",
+      100_000n,
+      1_500n,
+      100_000n,
+      200_000n,
+      150_000n,
+    ]);
+    expect(settingsFromConstants({ ...CONSTANTS, "LAB-4": { rise: "8.00", inclusive: false } }).laborRates.schedule.firstBandUpper).toEqual({
+      rise: "8.00",
+      inclusive: false,
+    });
+  });
+
+  it("refuses a malformed or impossible line", () => {
+    expect(() => settingsFromConstants({ ...CONSTANTS, "LAB-4": "8.00" })).toThrow("LAB-4 is set");
+    expect(() => settingsFromConstants({ ...CONSTANTS, "QTY-1": "rounded-up" })).toThrow("QTY-1");
+    expect(() => settingsFromConstants({ ...CONSTANTS, "PRC-6": "100" })).toThrow("PRC-9");
+    expect(() => settingsFromConstants({ ...CONSTANTS, "QTY-3": "10.00001" })).toThrow(RangeError);
+  });
+});

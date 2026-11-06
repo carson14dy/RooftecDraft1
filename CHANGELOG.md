@@ -2,6 +2,29 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: T11, measurements, sections, recipe and manual pricebook (P03)
+
+- **Measurements:**
+  - append-only rows on the Property's structures and sections, where a correction names the row it supersedes, with no forks and no cycles;
+  - two-mode area entry: the sloped area prices, and a footprint × the exact slope factor (truncated to whole sq ft) checks it;
+  - edges and counts per structure;
+  - pitch is parsed as text, so 6.995 is refused instead of being stored as 7.00.
+- **Pricing:**
+  - the Duration recipe, which holds no numbers: coverage lives on product records, and shingles read MAT-2;
+  - a manual pricebook with append-only price events and freshness computed at read time, never "current" while MAT-7 is unset;
+  - a live draft quote around the unchanged T3 engine, with both bases, the cost-derived alternative kept apart, and warnings that never block.
+- **Access:** an Estimator role with two explicit grants, for internal costs and for roof-history confirmation. Cost keys are absent for callers without cost.read.
+- **Screens:** Measurements (`/projects/:id/measurements`) and Pricebook (`/pricebook`).
+- **Rates out of the browser (review F1):**
+  - Carson's labor rates and per-square prices had been in a public, cached client chunk since T8. No deploy had run, so nothing was exposed.
+  - Client code now gets a constants module with only the PHO values, and a build test fails if any rate or price reaches `build/client`.
+- **Review:** an adversarial review confirmed 12 findings and handed 22 low ones to the fixers. All were fixed, each with a test that failed first. CI then caught a race on concurrent measurement retries, fixed in the same PR (docs/tasks/T11.md).
+- **For Carson's confirmation:**
+  - constants block 0.5: MAT-1 and MAT-3 copied from the tables; MAT-4, MAT-7 and QTY-6 added as unset; no table row changed;
+  - the four golden stamps moved 0.4 → 0.5, with no expected value changed;
+  - four new proposed fixtures: fx06-warning-only, hip-dormer, two-mode and stale-price;
+  - the 18 open items in docs/tasks/T11.md.
+
 ## 2026-11-06: Carson's logo in the app
 
 - Carson supplied his logo in two versions: with mountains, and house only. The originals are in `docs/design/logo/carson/`, pixels as sent, metadata removed.

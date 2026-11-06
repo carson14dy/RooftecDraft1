@@ -1,0 +1,62 @@
+{
+  "id": "two-mode",
+  "title": "Two-mode entry agrees (S29): sloped area on the roof against footprint × slope factor",
+  "source": "docs/spec/c-asphalt.md (T11 key acceptance); docs/design/mock/measurements.html section A",
+  "status": "proposed: awaiting Carson's sign-off",
+  "constantsVersion": "0.5",
+  "note": "Synthetic. QTY-6 is unset, so the app shows the difference and 'agreement unknown'. The tolerances below are synthetic test values, never a setting.",
+  "cases": [
+    {
+      "name": "Mock section A: 1240 sq ft sloped against a 1136.00 sq ft footprint at 5.00/12",
+      "slopedSqFt": "1240",
+      "planSqFt": "1136.00",
+      "pitch": "5.00",
+      "expectSlopeFactor": "1.0833",
+      "expectFromFootprint": "1230.67",
+      "expectPricedAloneSquares": "12.30",
+      "expectDifference": "9.33",
+      "expectDifferencePercent": "0.75",
+      "tolerances": [
+        { "name": "QTY-6 unset", "tolerance": null, "expectAgrees": null, "expectReasonContains": "QTY-6" },
+        { "name": "synthetic 1% agrees", "tolerance": { "percentOfSloped": "1" }, "expectAgrees": true },
+        { "name": "synthetic 0.5% disagrees", "tolerance": { "percentOfSloped": "0.5" }, "expectAgrees": false },
+        { "name": "synthetic 9.34 sq ft agrees", "tolerance": { "sqFt": "9.34" }, "expectAgrees": true },
+        { "name": "synthetic 9.33 sq ft disagrees: decided exactly, not from the rounded 9.33", "tolerance": { "sqFt": "9.33" }, "expectAgrees": false }
+      ]
+    },
+    {
+      "name": "Boundary: 1300 sq ft sloped against 1188.00 at 5.00/12 is exactly 1287, a 13 sq ft (1.00%) difference",
+      "slopedSqFt": "1300",
+      "planSqFt": "1188.00",
+      "pitch": "5.00",
+      "expectSlopeFactor": "1.0833",
+      "expectFromFootprint": "1287.00",
+      "expectPricedAloneSquares": "12.87",
+      "expectDifference": "13.00",
+      "expectDifferencePercent": "1.00",
+      "tolerances": [
+        { "name": "synthetic 1% agrees (inclusive)", "tolerance": { "percentOfSloped": "1" }, "expectAgrees": true },
+        { "name": "synthetic 0.99% disagrees", "tolerance": { "percentOfSloped": "0.99" }, "expectAgrees": false },
+        { "name": "synthetic 13 sq ft agrees (inclusive)", "tolerance": { "sqFt": "13" }, "expectAgrees": true },
+        { "name": "synthetic 12.99 sq ft disagrees", "tolerance": { "sqFt": "12.99" }, "expectAgrees": false }
+      ]
+    },
+    {
+      "name": "Boundary from the other side: 1250 sq ft sloped against 1188.00 at 5.00/12 (exactly 1287), so the footprint gives 37 sq ft (2.96%) more",
+      "slopedSqFt": "1250",
+      "planSqFt": "1188.00",
+      "pitch": "5.00",
+      "expectSlopeFactor": "1.0833",
+      "expectFromFootprint": "1287.00",
+      "expectPricedAloneSquares": "12.87",
+      "expectDifference": "-37.00",
+      "expectDifferencePercent": "2.96",
+      "tolerances": [
+        { "name": "synthetic 2.96% agrees (inclusive at the high bound)", "tolerance": { "percentOfSloped": "2.96" }, "expectAgrees": true },
+        { "name": "synthetic 2.95% disagrees", "tolerance": { "percentOfSloped": "2.95" }, "expectAgrees": false },
+        { "name": "synthetic 37 sq ft agrees (inclusive at the high bound)", "tolerance": { "sqFt": "37" }, "expectAgrees": true },
+        { "name": "synthetic 36.99 sq ft disagrees", "tolerance": { "sqFt": "36.99" }, "expectAgrees": false }
+      ]
+    }
+  ]
+}

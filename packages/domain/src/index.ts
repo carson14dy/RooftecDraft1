@@ -1,13 +1,23 @@
 // @rooftec/domain: pure money, pitch, quantity and pricing-mode code. No I/O.
-export { CONSTANTS, CONSTANTS_VERSION } from "./constants.generated";
+//
+// app/ imports this index, so everything it reaches ships in public client bundles. It never reaches the full
+// constants page (Carson's rates, customer prices, supplier lines): those, recorded.ts and settingsFromConstants()
+// are exported from @rooftec/domain/server only (FX02; tests/unit/client-bundle.test.ts).
+export { CONSTANTS_VERSION } from "./constants.client.generated";
+export * from "./draft";
 export * from "./evidence";
 export * from "./labels";
 export * from "./labor";
 export * from "./leads";
+export * from "./measurement";
 export * from "./photos";
 export * from "./pitch";
+export * from "./pricebook";
 export * from "./pricing";
 export * from "./quantity";
-export * from "./recorded";
+export * from "./recipe";
+export type { ConstantsInput, EngineSettings } from "./settings";
+export * from "./slope";
 export * from "./units";
 export * from "./unknown";
+export * from "./warnings";

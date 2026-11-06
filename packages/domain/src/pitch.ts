@@ -1,4 +1,4 @@
-import { parseScaled } from "./fixed";
+import { formatScaled, parseScaled } from "./fixed";
 
 /**
  * Pitch as rise per 12, to 2 decimals (S28). A measured or imported pitch may be a
@@ -32,6 +32,25 @@ export type PitchBand =
   | { readonly band: "unknown"; readonly reason: string };
 
 const rise = (text: string): bigint => parseScaled(text, 2);
+
+/** The steepest pitch a section stores: numeric(5,2) between 0 and 24 (QTY-4). */
+const MAX_RISE = 2400n;
+
+/**
+ * Reads a pitch typed into a form or sent in JSON: text, or a JSON number whose decimal form has at
+ * most 2 decimals, from 0 to 24. Returns rise per 12 as 2-decimal text. More precision throws and is
+ * never rounded: "6.995" is refused, not stored as 7.00, because a fractional pitch is never rounded
+ * up across LAB-2 (QTY-4).
+ */
+export function parsePitchText(input: unknown): string {
+  let text: string;
+  if (typeof input === "string") text = input;
+  else if (typeof input === "number") text = String(input); // 6 → "6", 6.5 → "6.5", 6.995 → "6.995", 1e-7 → "1e-7" (refused)
+  else throw new RangeError("Pitch must be text or a number");
+  const value = rise(text);
+  if (value > MAX_RISE) throw new RangeError(`Pitch "${text}" is above 24/12`);
+  return formatScaled(value, 2);
+}
 
 function range(pitch: Extract<Pitch, { kind: "range" }>): { lo: bigint; hi: bigint } {
   const lo = rise(pitch.low);

@@ -21,7 +21,7 @@ import {
   recordedPitchSchedule,
   squares,
   unknown,
-} from "../src";
+} from "../src/server";
 
 // Golden fixtures (fixtures/golden). Changing an expected value needs Carson's
 // sign-off on a dated CHANGELOG.md line (N18-3).

@@ -1,4 +1,5 @@
 import { toNodeHandler } from "better-auth/node";
+import type { EngineSettings } from "@rooftec/domain";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type pg from "pg";
 
@@ -8,9 +9,12 @@ import { type Action, authorize, HttpError } from "./authorize";
 import { backupNotice, recentBackups } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
 import { withTenant } from "./db";
+import { registerDraftQuoteRoutes, resolveEngineSettings } from "./draft-quote";
 import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
 import { exportParts, NoSuchPartError, planExport, streamExport } from "./export";
+import { registerMeasurementRoutes } from "./measurements";
 import { registerPhotoRoutes } from "./photos";
+import { registerPricebookRoutes } from "./pricebook";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 
@@ -21,7 +25,17 @@ import { registerPropertyRoutes } from "./properties";
  * answers 404, exactly like an id that does not exist.
  */
 
-export function createApi(db: pg.Pool, auth: Auth, options: { blobs?: BlobStore } = {}): express.Router {
+export function createApi(
+  db: pg.Pool,
+  auth: Auth,
+  options: {
+    blobs?: BlobStore;
+    /** Tests only: synthetic engine settings ("synthetic-" version), refused under NODE_ENV=production (D9). */
+    engineSettings?: EngineSettings;
+  } = {},
+): express.Router {
+  // First, so a test seam that reaches production fails before anything is built.
+  const settings = resolveEngineSettings(options.engineSettings);
   const blobs = options.blobs ?? blobStoreFromEnv();
   const api = express.Router();
   // Better Auth's own routes (sign-in, sign-out, reset-password, sessions). It joins the mount path and the
@@ -44,7 +58,14 @@ export function createApi(db: pg.Pool, auth: Auth, options: { blobs?: BlobStore 
   api.get("/me", async (req, res, next) => {
     try {
       const actor = authorize(await resolveActor(auth, db, headersOf(req)), "company.read");
-      res.json({ userId: actor.userId, companyId: actor.companyId, role: actor.role, readinessGrant: actor.readinessGrant });
+      res.json({
+        userId: actor.userId,
+        companyId: actor.companyId,
+        role: actor.role,
+        readinessGrant: actor.readinessGrant,
+        internalCostGrant: actor.internalCostGrant,
+        historyConfirmGrant: actor.historyConfirmGrant,
+      });
     } catch (error) {
       next(error);
     }
@@ -68,7 +89,8 @@ export function createApi(db: pg.Pool, auth: Auth, options: { blobs?: BlobStore 
   // ---------- members ----------
   api.get("/members", route("member.read", async (_req, _a, c) => {
     const { rows } = await c.query(
-      `select m.id, m.user_id, m.role, m.readiness_grant, m.revoked_at, m.revision from membership m order by m.created_at`,
+      `select m.id, m.user_id, m.role, m.readiness_grant, m.internal_cost_grant, m.history_confirm_grant, m.revoked_at, m.revision
+       from membership m order by m.created_at`,
     );
     return { body: rows };
   }));
@@ -84,11 +106,14 @@ export function createApi(db: pg.Pool, auth: Auth, options: { blobs?: BlobStore 
   api.patch("/members/:id", route("member.manage", async (req, _a, c) => {
     const id = idParam(req);
     const role = oneOf(req.body, "role", ROLES);
-    const grant = (req.body as { readinessGrant?: unknown }).readinessGrant === true;
+    // Each grant is stated with every change; an absent grant becomes false. A grant on anyone but an Estimator
+    // is refused by the database (400).
+    const granted = (key: string) => (req.body as Record<string, unknown> | undefined)?.[key] === true;
     const { rows } = await c.query(
-      `update membership set role = $1, readiness_grant = $2 where id = $3 and revision = $4 and revoked_at is null
-       returning id, user_id, role, readiness_grant, revision`,
-      [role, grant, id, revision(req.body)],
+      `update membership set role = $1, readiness_grant = $2, internal_cost_grant = $3, history_confirm_grant = $4
+       where id = $5 and revision = $6 and revoked_at is null
+       returning id, user_id, role, readiness_grant, internal_cost_grant, history_confirm_grant, revision`,
+      [role, granted("readinessGrant"), granted("internalCostGrant"), granted("historyConfirmGrant"), id, revision(req.body)],
     );
     return rows[0] ? { body: rows[0] } : staleOrMissing(c, "membership", id);
   }));
@@ -170,6 +195,11 @@ export function createApi(db: pg.Pool, auth: Auth, options: { blobs?: BlobStore 
 
   // ---------- photos and crew assignments (T8) ----------
   registerPhotoRoutes(api, route, { db, auth, blobs });
+
+  // ---------- measurements, the pricebook and the draft quote (T11) ----------
+  registerMeasurementRoutes(api, route, { settings });
+  registerPricebookRoutes(api, route, { settings });
+  registerDraftQuoteRoutes(api, route, { settings });
 
   // ---------- backups (T9): what Owner/Admin should know; the runs themselves are installation-wide ----------
   api.get("/system/backups", route("backup.read", async (_req, _a, c) => {

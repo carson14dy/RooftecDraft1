@@ -1,4 +1,4 @@
-import { CONSTANTS } from "./constants.generated";
+import { CLIENT_CONSTANTS } from "./constants.client.generated";
 
 /**
  * Photos (T8, photo-contract.md): the required stages, the accepted types, the size limits and the resumable
@@ -25,11 +25,11 @@ const bytesOf = (text: string): number => {
 };
 
 /** PHO-1: the company's photo store stops taking new photos at this many bytes. */
-export const PHOTO_CAP_BYTES = bytesOf(CONSTANTS["PHO-1"].capBytes);
+export const PHOTO_CAP_BYTES = bytesOf(CLIENT_CONSTANTS["PHO-1"].capBytes);
 /** PHO-3: the largest single photo. */
-export const PHOTO_MAX_BYTES = bytesOf(CONSTANTS["PHO-3"].maxBytes);
+export const PHOTO_MAX_BYTES = bytesOf(CLIENT_CONSTANTS["PHO-3"].maxBytes);
 /** PHO-4: below this much room on the phone, the crew screen warns. Capture itself is never refused for it. */
-export const LOW_STORAGE_WARN_BYTES = bytesOf(CONSTANTS["PHO-4"].warnBelowBytes);
+export const LOW_STORAGE_WARN_BYTES = bytesOf(CLIENT_CONSTANTS["PHO-4"].warnBelowBytes);
 
 const ascii = (bytes: Uint8Array, from: number, to: number): string => String.fromCharCode(...bytes.subarray(from, to));
 const HEIC_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs"]);

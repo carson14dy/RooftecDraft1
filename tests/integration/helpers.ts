@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { EngineSettings } from "@rooftec/domain";
 import express from "express";
 import pg from "pg";
 
@@ -41,6 +42,8 @@ export interface World {
   companyB: string;
   ownerA: Member;
   crewA: Member;
+  /** An Estimator in company A only (T11), with no grants. */
+  estimatorA: Member;
   ownerB: Member;
   /** The photo blob store's folder for this world (a fresh temporary directory). */
   blobDir: string;
@@ -85,8 +88,11 @@ function cookieFrom(res: Response): string {
   return set.map((c) => c.split(";")[0]).join("; ");
 }
 
-/** Two companies: A with an Owner/Admin and a Crew member, B with an Owner/Admin, all signed in. */
-export async function createWorld(): Promise<World> {
+/**
+ * Two companies: A with an Owner/Admin, a Crew member and an Estimator, B with an Owner/Admin, all signed in.
+ * engineSettings is the test seam for synthetic settings (T11, D9).
+ */
+export async function createWorld(options: { engineSettings?: EngineSettings } = {}): Promise<World> {
   const db = await freshDatabase();
   const { pool } = db;
   const app = express();
@@ -95,7 +101,7 @@ export async function createWorld(): Promise<World> {
   const baseURL = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
   const auth = createAuth(pool, { secret: TEST_AUTH_SECRET, baseURL });
   const blobDir = mkdtempSync(join(tmpdir(), "rooftec-blobs-"));
-  app.use("/api", createApi(pool, auth, { blobs: localDiskStore(blobDir) }));
+  app.use("/api", createApi(pool, auth, { blobs: localDiskStore(blobDir), ...(options.engineSettings ? { engineSettings: options.engineSettings } : {}) }));
 
   const raw = async (method: string, path: string, body: unknown, cookie: string | null) => {
     const res = await fetch(`${baseURL}${path}`, {
@@ -134,6 +140,7 @@ export async function createWorld(): Promise<World> {
 
   const ownerA = await member(companyA, "owner_admin", "owner-a@company-a.test");
   const crewA = await member(companyA, "crew", "crew-a@company-a.test");
+  const estimatorA = await member(companyA, "estimator", "estimator-a@company-a.test");
   const ownerB = await member(companyB, "owner_admin", "owner-b@company-b.test");
 
   return {
@@ -145,6 +152,7 @@ export async function createWorld(): Promise<World> {
     companyB,
     ownerA,
     crewA,
+    estimatorA,
     ownerB,
     blobDir,
     request: async (m, method, path, body) => {
@@ -186,4 +194,125 @@ export async function signIn(world: World, email: string, password: string): Pro
     body: JSON.stringify({ email, password }),
   });
   return { status: res.status, cookie: cookieFrom(res) };
+}
+
+/** A new Project (and Property) for company A or B, made by its Owner/Admin. */
+export async function newProject(world: World, owner: Member, addressLine: string): Promise<{ projectId: string; propertyId: string }> {
+  const r = await world.request(owner, "POST", "/api/projects", {
+    idempotencyKey: `project-${randomBytes(8).toString("hex")}`,
+    workType: "replacement",
+    leadSource: "phone_call",
+    nextAction: "Measure the roof",
+    nextActionDue: "2026-11-12",
+    property: { addressLine, city: "Sioux Falls" },
+  });
+  if (r.status !== 201) throw new Error(`project: ${r.status} ${JSON.stringify(r.body)}`);
+  return { projectId: r.body.project.id, propertyId: r.body.project.property_id };
+}
+
+/** A synthetic roof as the T11 fixtures describe it: areas in sq ft, edges in inches, pitch in rise per 12. */
+export interface RoofSpec {
+  structures: Array<{ id: string; name: string; kind: string; edges?: Partial<Record<string, string>>; counts?: Partial<Record<string, string>> }>;
+  sections: Array<{
+    id: string;
+    structureId: string;
+    name: string;
+    system: string | null;
+    stories: number | null;
+    layers: number | null;
+    pitch: string | { low: string; high: string; highInclusive: boolean } | null;
+    roofSqFt?: string;
+    roofLabel?: "measured" | "entered";
+    roofIncludesWaste?: boolean;
+    plan?: { sqFt: string; edge?: string };
+    excluded?: string;
+  }>;
+}
+
+export interface BuiltRoof {
+  projectId: string;
+  propertyId: string;
+  structures: Record<string, string>;
+  sections: Record<string, string>;
+}
+
+/**
+ * Builds a roof through the API: a Project by company A's owner, then structures, sections, exclusions, areas,
+ * edges and counts by `measurer` (an Owner/Admin or an Estimator). Fails loudly on any refused step.
+ */
+export async function buildRoof(world: World, measurer: Member, addressLine: string, spec: RoofSpec, owner: Member = world.ownerA): Promise<BuiltRoof> {
+  const { projectId, propertyId } = await newProject(world, owner, addressLine);
+  const ok = async (method: string, path: string, body: unknown, expected = 201) => {
+    const r = await world.request(measurer, method, path, body);
+    if (r.status !== expected) throw new Error(`${method} ${path}: ${r.status} ${JSON.stringify(r.body)}`);
+    return r.body;
+  };
+  const structures: Record<string, string> = {};
+  const sections: Record<string, string> = {};
+  for (const st of spec.structures) structures[st.id] = (await ok("POST", `/api/properties/${propertyId}/structures`, { name: st.name, kind: st.kind })).id;
+  for (const s of spec.sections) {
+    const pitch =
+      s.pitch === null
+        ? {}
+        : typeof s.pitch === "string"
+          ? { pitch: s.pitch, pitchLabel: "measured", pitchSource: "synthetic pitch gauge" }
+          : { pitchLow: s.pitch.low, pitchHigh: s.pitch.high, pitchHighInclusive: s.pitch.highInclusive, pitchLabel: "measured", pitchSource: "synthetic pitch gauge" };
+    const made = await ok("POST", `/api/structures/${structures[s.structureId]}/sections`, {
+      name: s.name,
+      ...pitch,
+      stories: s.stories,
+      layers: s.layers,
+      system: s.system,
+    });
+    sections[s.id] = made.id;
+    if (s.excluded) await ok("PATCH", `/api/sections/${made.id}`, { excluded: true, exclusionReason: s.excluded, revision: made.revision }, 200);
+    if (s.roofSqFt !== undefined) {
+      await ok("POST", `/api/projects/${projectId}/measurements`, {
+        sectionId: made.id,
+        kind: "roof_area",
+        value: s.roofSqFt,
+        method: s.roofLabel === "entered" ? "typed_report_total" : "sloped_area_on_roof",
+        source: s.roofLabel === "entered" ? "synthetic report total" : "synthetic tape on the roof",
+        ...(s.roofIncludesWaste ? { includesWaste: true } : {}),
+      });
+    }
+    if (s.plan !== undefined) {
+      await ok("POST", `/api/projects/${projectId}/measurements`, {
+        sectionId: made.id,
+        kind: "plan_area",
+        value: s.plan.sqFt,
+        method: "footprint",
+        footprintEdge: s.plan.edge ?? "walls",
+        source: "synthetic footprint",
+      });
+    }
+  }
+  for (const st of spec.structures) {
+    for (const [kind, inches] of Object.entries(st.edges ?? {})) {
+      const n = BigInt(inches!);
+      await ok("POST", `/api/projects/${projectId}/measurements`, {
+        structureId: structures[st.id],
+        kind,
+        edge: { feet: (n / 12n).toString(), inches: (n % 12n).toString() },
+        method: "tape",
+        source: "synthetic tape",
+      });
+    }
+    for (const [kind, count] of Object.entries(st.counts ?? {})) {
+      await ok("POST", `/api/projects/${projectId}/measurements`, { structureId: structures[st.id], kind, count, method: "count", source: "synthetic count" });
+    }
+  }
+  return { projectId, propertyId, structures, sections };
+}
+
+/** Every key anywhere in a JSON value. */
+export function keysOf(value: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) for (const v of value) keysOf(v, out);
+  else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      out.add(k);
+      keysOf(v, out);
+    }
+  }
+  return out;
 }

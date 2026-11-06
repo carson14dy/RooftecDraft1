@@ -4,7 +4,16 @@ import { ACTIONS, type Action, type Actor, authorize, can, HttpError } from "../
 
 // The starting matrix (permissions.md). Every Crew cell that must be denied is listed, so a change to the
 // matrix that grants one fails here before any route test runs.
-const actor = (role: Actor["role"]): Actor => ({ userId: "u", companyId: "c", membershipId: "m", role, readinessGrant: false });
+const actor = (role: Actor["role"], grants: Partial<Pick<Actor, "readinessGrant" | "internalCostGrant" | "historyConfirmGrant">> = {}): Actor => ({
+  userId: "u",
+  companyId: "c",
+  membershipId: "m",
+  role,
+  readinessGrant: false,
+  internalCostGrant: false,
+  historyConfirmGrant: false,
+  ...grants,
+});
 
 const CREW_DENIED: Action[] = [
   "company.configure",
@@ -24,6 +33,26 @@ const CREW_DENIED: Action[] = [
   "crew.assign",
   "photo.read",
   "backup.read",
+  // T11: no measurements, estimates, internal costs or pricebook for Crew (FX02)
+  "measurement.read",
+  "measurement.write",
+  "estimate.read",
+  "cost.read",
+  "pricebook.read",
+  "pricebook.manage",
+];
+
+/** The Estimator's cells (permissions.md, Dec. 10, Dec. 15; T11 plan D8): measurements and drafts, no approval. */
+const ESTIMATOR_ALLOWED: Action[] = [
+  "company.read",
+  "source.read",
+  "evidence.read",
+  "evidence.append",
+  "property.read",
+  "measurement.read",
+  "measurement.write",
+  "estimate.read",
+  "pricebook.read",
 ];
 
 describe("authorize()", () => {
@@ -36,9 +65,26 @@ describe("authorize()", () => {
     expect(ACTIONS.filter((a) => can(actor("crew"), a))).toEqual(["company.read", "evidence.append", "job.read", "photo.upload"]);
   });
 
-  it("keeps Estimators away from rates and approvals until Stage C settles their cells", () => {
-    expect(can(actor("estimator"), "rates.read")).toBe(false);
-    expect(can(actor("estimator"), "member.manage")).toBe(false);
+  it("gives the Estimator exactly measurements, drafts and the pricebook's states, with no approval or internal cost", () => {
+    expect(ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(ESTIMATOR_ALLOWED);
+    for (const a of ["rates.read", "cost.read", "member.manage", "pricebook.manage", "project.read", "project.manage", "property.manage", "history.confirm", "export.create", "crew.assign"] as const) {
+      expect(can(actor("estimator"), a), a).toBe(false);
+    }
+  });
+
+  it("lets an Estimator's grants add internal costs and roof-history confirmation, and nothing else", () => {
+    const costs = actor("estimator", { internalCostGrant: true });
+    expect(ACTIONS.filter((a) => can(costs, a) && !ESTIMATOR_ALLOWED.includes(a))).toEqual(["rates.read", "cost.read"]);
+    const history = actor("estimator", { historyConfirmGrant: true });
+    expect(ACTIONS.filter((a) => can(history, a) && !ESTIMATOR_ALLOWED.includes(a))).toEqual(["history.confirm"]);
+    // The readiness grant is Stage C's authorized PM; it opens no T11 action.
+    expect(ACTIONS.filter((a) => can(actor("estimator", { readinessGrant: true }), a))).toEqual(ESTIMATOR_ALLOWED);
+  });
+
+  it("never lets a grant widen Crew", () => {
+    const granted = actor("crew", { internalCostGrant: true, historyConfirmGrant: true, readinessGrant: true });
+    expect(ACTIONS.filter((a) => can(granted, a))).toEqual(["company.read", "evidence.append", "job.read", "photo.upload"]);
+    for (const a of CREW_DENIED) expect(can(granted, a), a).toBe(false);
   });
 
   it("answers 401 without an actor and 403 for a denied action", () => {

@@ -5,6 +5,7 @@
   "description": "Pure money, pitch, quantity and pricing-mode code. No I/O.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./server": "./src/server.ts"
   }
 }

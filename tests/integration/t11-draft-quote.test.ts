@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { type EngineSettings, percent, settingsFromConstants } from "@rooftec/domain";
+import { type EngineSettings, percent, settingsFromConstants } from "@rooftec/domain/server";
 
 import { buildRoof, type BuiltRoof, createWorld, hasDatabase, keysOf, type RoofSpec, type World } from "./helpers";
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DURATION_SQFT_PER_BUNDLE, lineQuantity, materialQuantity, percent, squares } from "../src";
+import { DURATION_SQFT_PER_BUNDLE, lineQuantity, materialQuantity, percent, squares } from "../src/server";
 import { fixture } from "./fixture-input";
 
 // Area, linear and count lines in the fixed order (P10, QTY-2): sum, ÷ coverage, × waste, minimum, round up.

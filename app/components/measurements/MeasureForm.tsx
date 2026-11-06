@@ -1,5 +1,5 @@
-import { COUNT_KINDS, type CountKind, EDGE_KINDS, type EdgeKind, ROOF_SYSTEMS, type RoofSystem } from "@rooftec/domain";
-import { type ReactNode, useState } from "react";
+import { COUNT_KINDS, type CountKind, EDGE_KINDS, type EdgeKind, parsePitchText, ROOF_SYSTEMS, type RoofSystem } from "@rooftec/domain";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
 import { api, newKey } from "../../lib/api";
 import { FormError, useFormKey, useSubmit } from "./bits";
@@ -26,6 +26,27 @@ import {
 
 const field = (form: HTMLFormElement, name: string): string => String(new FormData(form).get(name) ?? "").trim();
 const checked = (form: HTMLFormElement, name: string): boolean => new FormData(form).get(name) === "on";
+
+/**
+ * Focus follows an inline form (review F28): into its first field when it opens, and back to the button that opened
+ * it (data-opens) when it closes, instead of falling to the page when that button unmounts.
+ */
+function useInlineFocus(open: string | null) {
+  const form = useRef<HTMLFormElement>(null);
+  const trigger = useRef<HTMLDivElement>(null);
+  const last = useRef(open);
+  useEffect(() => {
+    const previous = last.current;
+    last.current = open;
+    if (open !== null && open !== previous) {
+      (form.current?.querySelector<HTMLElement>("input:not([type=hidden]), select, textarea") ?? form.current?.querySelector<HTMLElement>("button"))?.focus();
+    } else if (open === null && previous !== null) {
+      const back = trigger.current?.querySelector<HTMLElement>(`[data-opens="${previous}"]`) ?? trigger.current?.querySelector<HTMLElement>("button");
+      back?.focus();
+    }
+  }, [open]);
+  return { form, trigger };
+}
 
 const STORIES = [1, 2, 3, 4, 5, 6] as const;
 const LAYERS = [0, 1, 2, 3, 4, 5] as const;
@@ -218,13 +239,68 @@ export function AddSectionForm({ structure, onDone }: { structure: { id: string;
   );
 }
 
-function EditSectionForm({ section, onDone, onCancel }: { section: MeasuredSection; onDone: () => void; onCancel: () => void }) {
-  const { error, busy, run } = useSubmit(onDone);
+/** Whether the pitch inputs say something other than the section's pitch; "6" and "6.00" are the same rise. */
+function pitchChanged(was: MeasuredSection, body: Record<string, unknown>): boolean {
+  const same = (typed: unknown, stored: string) => {
+    try {
+      return parsePitchText(typed) === parsePitchText(stored);
+    } catch {
+      return false; // not a pitch: sent, so the server says why
+    }
+  };
+  if (body.pitch === null) return was.pitch.kind !== "unknown";
+  if (body.pitchLabel !== was.pitchLabel) return true;
+  if ("pitch" in body) return !(was.pitch.kind === "exact" && same(body.pitch, was.pitch.rise));
+  return !(
+    was.pitch.kind === "range" &&
+    same(body.pitchLow, was.pitch.low) &&
+    same(body.pitchHigh, was.pitch.high) &&
+    body.pitchHighInclusive === was.pitch.highInclusive
+  );
+}
+
+/**
+ * Only what the user changed from the values the form opened with. An unchanged pitch is not resent, so a rename
+ * or a layers change keeps the pitch's source and time (review F6); and a save repeated after a conflict sends only
+ * this user's changes against the current revision, keeping what another device changed (review F9).
+ */
+function sectionChanges(was: MeasuredSection, f: HTMLFormElement): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const name = field(f, "name");
+  if (name !== was.name) out.name = name;
+  const pitch = pitchBody(f);
+  if (pitchChanged(was, pitch)) Object.assign(out, pitch);
+  const c = conditionsBody(f);
+  if (c.stories !== was.stories) out.stories = c.stories;
+  if (c.layers !== was.layers) out.layers = c.layers;
+  if (c.system !== was.system) out.system = c.system;
+  return out;
+}
+
+function EditSectionForm({
+  section,
+  onDone,
+  onCancel,
+  onConflict,
+  formRef,
+}: {
+  section: MeasuredSection;
+  onDone: () => void;
+  onCancel: () => void;
+  onConflict: () => void;
+  formRef: RefObject<HTMLFormElement | null>;
+}) {
+  const { error, busy, run } = useSubmit(onDone, onConflict);
+  const [opened] = useState(section);
   return (
     <form
+      ref={formRef}
       className="form inset"
       aria-label={`Edit ${section.name}`}
-      onSubmit={run((f) => api("PATCH", `/api/sections/${section.id}`, { revision: section.revision, name: field(f, "name"), ...pitchBody(f), ...conditionsBody(f) }))}
+      onSubmit={run(async (f) => {
+        const changes = sectionChanges(opened, f);
+        if (Object.keys(changes).length) await api("PATCH", `/api/sections/${section.id}`, { revision: section.revision, ...changes });
+      })}
     >
       <SectionFields
         idPrefix={`edit-${section.id}`}
@@ -253,11 +329,24 @@ function EditSectionForm({ section, onDone, onCancel }: { section: MeasuredSecti
   );
 }
 
-function ScopeForm({ section, onDone, onCancel }: { section: MeasuredSection; onDone: () => void; onCancel: () => void }) {
-  const { error, busy, run } = useSubmit(onDone);
+function ScopeForm({
+  section,
+  onDone,
+  onCancel,
+  onConflict,
+  formRef,
+}: {
+  section: MeasuredSection;
+  onDone: () => void;
+  onCancel: () => void;
+  onConflict: () => void;
+  formRef: RefObject<HTMLFormElement | null>;
+}) {
+  const { error, busy, run } = useSubmit(onDone, onConflict);
   const leaving = !section.excluded;
   return (
     <form
+      ref={formRef}
       className="form inset"
       aria-label={leaving ? `Leave ${section.name} out of scope` : `Bring ${section.name} back into scope`}
       onSubmit={run((f) =>
@@ -300,9 +389,8 @@ function slotTarget(slot: Slot): Record<string, string> {
   return "sectionId" in slot ? { sectionId: slot.sectionId } : { structureId: slot.structureId };
 }
 
-/** The value inputs for one kind. `prefix` keeps the ids apart. */
-function ValueInputs({ slot, prefix, head }: { slot: Slot; prefix: string; head: MeasurementView | null }) {
-  const [method, setMethod] = useState<string>(head?.method ?? (slot.kind === "roof_area" ? "sloped_area_on_roof" : "footprint"));
+/** The value inputs for one kind. `prefix` keeps the ids apart; the roof area's method is the editor's state. */
+function ValueInputs({ slot, prefix, head, method, onMethod }: { slot: Slot; prefix: string; head: MeasurementView | null; method: string; onMethod: (m: string) => void }) {
   const id = (n: string) => `${prefix}-${n}`;
   if (slot.kind === "roof_area") {
     return (
@@ -310,7 +398,7 @@ function ValueInputs({ slot, prefix, head }: { slot: Slot; prefix: string; head:
         <div className="row2">
           <div className="field">
             <label htmlFor={id("method")}>How</label>
-            <select className="input" id={id("method")} name="method" value={method} onChange={(e) => setMethod(e.target.value)}>
+            <select className="input" id={id("method")} name="method" value={method} onChange={(e) => onMethod(e.target.value)}>
               <option value="sloped_area_on_roof">Sloped area on the roof (measured)</option>
               <option value="typed_report_total">Typed report total (entered)</option>
             </select>
@@ -322,7 +410,8 @@ function ValueInputs({ slot, prefix, head }: { slot: Slot; prefix: string; head:
         </div>
         {method === "typed_report_total" ? (
           <label className="check">
-            <input type="checkbox" name="includesWaste" />
+            {/* A correction starts from the head's flag: unticked, a waste-inclusive total would price as net (review F2). */}
+            <input type="checkbox" name="includesWaste" defaultChecked={head?.method === "typed_report_total" && head.includesWaste === true} />
             This total already includes waste
           </label>
         ) : null}
@@ -405,6 +494,7 @@ function SlotEditor({
   slot,
   chain,
   title,
+  subject,
   defaultSource,
   onDone,
 }: {
@@ -412,18 +502,31 @@ function SlotEditor({
   slot: Slot;
   chain: ChainView;
   title: string;
+  /** The section or structure it belongs to, so each button's name is unique on the page (review F28). */
+  subject: string;
   defaultSource: string;
   onDone: () => void;
 }) {
   const [mode, setMode] = useState<"view" | "correct" | "retract" | "add">("view");
   const [key, renew] = useFormKey();
-  const { error, busy, run } = useSubmit(onDone);
+  // A 409 reloads the screen with the form left open: the next save supersedes the current head (review F9).
+  const { error, busy, run } = useSubmit(onDone, onDone);
   const head = chain.current.known ? chain.current.value : null;
+  const firstMethod = () => head?.method ?? (slot.kind === "roof_area" ? "sloped_area_on_roof" : "footprint");
+  const [method, setMethod] = useState<string>(firstMethod);
+  const focus = useInlineFocus(mode === "view" ? null : mode);
   const prefix = `${"sectionId" in slot ? slot.sectionId : slot.structureId}-${slot.kind}`;
+  const open = (next: "correct" | "retract" | "add") => {
+    setMethod(firstMethod());
+    setMode(next);
+  };
   const close = () => {
     renew();
     setMode("view");
   };
+  // A typed report total comes from a report, so its source is typed, never "Measured on the roof" (review F22).
+  const sourceFor = (m: string) => (head && head.method === m ? head.source : m === "typed_report_total" ? "" : defaultSource);
+  const on = `${title} on ${subject}`;
 
   const sendCorrect = run(
     (f) =>
@@ -473,32 +576,41 @@ function SlotEditor({
           )}
         </div>
         {mode === "view" ? (
-          <div className="actions-left">
+          // The first button stays one element as it turns from Enter into Correct, so focus survives the reload.
+          <div className="actions-left" ref={focus.trigger}>
             {chain.headId === null || !head ? (
-              <button className="btn" type="button" onClick={() => setMode(chain.headId ? "correct" : "add")}>
+              <button key="primary" className="btn" type="button" data-opens={chain.headId ? "correct" : "add"} onClick={() => open(chain.headId ? "correct" : "add")} aria-label={`${chain.headId ? "Enter again" : "Enter"} ${on}`}>
                 {chain.headId ? "Enter again" : "Enter"}
               </button>
             ) : (
-              <>
-                <button className="btn" type="button" onClick={() => setMode("correct")} aria-label={`Correct ${title}`}>
-                  Correct
-                </button>
-                <button className="btn" type="button" onClick={() => setMode("retract")} aria-label={`Retract ${title}`}>
-                  Retract
-                </button>
-              </>
+              <button key="primary" className="btn" type="button" data-opens="correct" onClick={() => open("correct")} aria-label={`Correct ${on}`}>
+                Correct
+              </button>
             )}
+            {chain.headId !== null && head ? (
+              <button key="retract" className="btn" type="button" data-opens="retract" onClick={() => open("retract")} aria-label={`Retract ${on}`}>
+                Retract
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>
       {mode === "add" || mode === "correct" ? (
-        <form className="form inset" aria-label={`${mode === "add" ? "Enter" : "Correct"} ${title}`} onSubmit={sendCorrect}>
+        <form ref={focus.form} className="form inset" aria-label={`${mode === "add" ? "Enter" : "Correct"} ${on}`} onSubmit={sendCorrect}>
           {mode === "correct" && head ? <p className="muted">Was {shown(head)}. The earlier value stays on file.</p> : null}
-          <ValueInputs slot={slot} prefix={`${prefix}-v`} head={head} />
+          <ValueInputs slot={slot} prefix={`${prefix}-v`} head={head} method={method} onMethod={setMethod} />
           <div className={chain.headId ? "row2" : undefined}>
             <div className="field">
               <label htmlFor={`${prefix}-source`}>Source</label>
-              <input className="input" id={`${prefix}-source`} name="source" defaultValue={head?.source ?? defaultSource} required />
+              <input
+                key={`source-${method}`}
+                className="input"
+                id={`${prefix}-source`}
+                name="source"
+                defaultValue={sourceFor(method)}
+                placeholder={method === "typed_report_total" ? "e.g. Hover report, page 2" : undefined}
+                required
+              />
             </div>
             {chain.headId ? (
               <div className="field">
@@ -519,7 +631,7 @@ function SlotEditor({
         </form>
       ) : null}
       {mode === "retract" ? (
-        <form className="form inset" aria-label={`Retract ${title}`} onSubmit={sendRetract}>
+        <form ref={focus.form} className="form inset" aria-label={`Retract ${on}`} onSubmit={sendRetract}>
           <p className="muted">The value becomes unknown, not 0. The earlier value stays on file.</p>
           <div className="field">
             <label htmlFor={`${prefix}-retract-reason`}>Why it is retracted</label>
@@ -543,9 +655,10 @@ function SlotEditor({
 // ---------- edges and counts for a structure, entered together ----------
 
 function EdgesAndCounts({ projectId, structure, onDone }: { projectId: string; structure: MeasuredStructure; onDone: () => void }) {
-  // One key per edge or count, kept until that one saves, so a retry after a partial failure makes no duplicate.
+  // One key per edge or count, kept until the whole batch saves: a retry replays a kind that already saved (200,
+  // the same row) instead of making a duplicate or failing as already measured (review F8).
   const [keys] = useState(() => new Map<string, string>());
-  const { error, busy, run } = useSubmit(onDone);
+  const { error, busy, run } = useSubmit(onDone, onDone);
   const missing = [...EDGE_KINDS, ...COUNT_KINDS].filter((k) => {
     const chain = isEdge(k) ? structure.edges[k] : structure.counts[k as CountKind];
     return chain.headId === null;
@@ -562,12 +675,12 @@ function EdgesAndCounts({ projectId, structure, onDone }: { projectId: string; s
       <div className="slots">
         {EDGE_KINDS.map((k) =>
           structure.edges[k].headId ? (
-            <SlotEditor key={k} projectId={projectId} slot={{ kind: k, structureId: structure.id }} chain={structure.edges[k]} title={EDGE_LABELS[k]} defaultSource="Tape on the roof" onDone={onDone} />
+            <SlotEditor key={k} projectId={projectId} slot={{ kind: k, structureId: structure.id }} chain={structure.edges[k]} title={EDGE_LABELS[k]} subject={structure.name} defaultSource="Tape on the roof" onDone={onDone} />
           ) : null,
         )}
         {COUNT_KINDS.map((k) =>
           structure.counts[k].headId ? (
-            <SlotEditor key={k} projectId={projectId} slot={{ kind: k, structureId: structure.id }} chain={structure.counts[k]} title={COUNT_LABELS[k]} defaultSource="Counted on the roof" onDone={onDone} />
+            <SlotEditor key={k} projectId={projectId} slot={{ kind: k, structureId: structure.id }} chain={structure.counts[k]} title={COUNT_LABELS[k]} subject={structure.name} defaultSource="Counted on the roof" onDone={onDone} />
           ) : null,
         )}
       </div>
@@ -579,25 +692,31 @@ function EdgesAndCounts({ projectId, structure, onDone }: { projectId: string; s
             const typed = field(f, "how") === "typed";
             const source = field(f, "source");
             let sent = 0;
-            for (const k of missing) {
-              const body: Record<string, unknown> = { kind: k, structureId: structure.id, source, key: keyFor(k) };
-              if (isEdge(k)) {
-                const feet = field(f, `${k}-feet`);
-                const inches = field(f, `${k}-inches`);
-                if (!feet && !inches) continue;
-                body.edge = { feet: feet || "0", ...(inches ? { inches } : {}) };
-                body.method = typed ? "typed_report_total" : "tape";
-              } else {
-                const count = field(f, k);
-                if (!count) continue;
-                body.count = count;
-                body.method = typed ? "typed_report_total" : "count";
+            try {
+              for (const k of missing) {
+                const body: Record<string, unknown> = { kind: k, structureId: structure.id, source, key: keyFor(k) };
+                if (isEdge(k)) {
+                  const feet = field(f, `${k}-feet`);
+                  const inches = field(f, `${k}-inches`);
+                  if (!feet && !inches) continue;
+                  body.edge = { feet: feet || "0", ...(inches ? { inches } : {}) };
+                  body.method = typed ? "typed_report_total" : "tape";
+                } else {
+                  const count = field(f, k);
+                  if (!count) continue;
+                  body.count = count;
+                  body.method = typed ? "typed_report_total" : "count";
+                }
+                await api("POST", `/api/projects/${projectId}/measurements`, body);
+                sent += 1;
               }
-              await api("POST", `/api/projects/${projectId}/measurements`, body);
-              keys.delete(k);
-              sent += 1;
+            } catch (err) {
+              // The kinds that saved leave this form on the reload; the one that failed keeps what was typed.
+              if (sent > 0) onDone();
+              throw err;
             }
             if (sent === 0) throw new Error("Type at least one edge or count, or 0 where there is none.");
+            keys.clear();
           })}
         >
           <div className="row2">
@@ -645,6 +764,7 @@ function EdgesAndCounts({ projectId, structure, onDone }: { projectId: string; s
 
 function SectionCard({ projectId, section, onDone }: { projectId: string; section: MeasuredSection; onDone: () => void }) {
   const [open, setOpen] = useState<"edit" | "scope" | null>(null);
+  const focus = useInlineFocus(open);
   const done = () => {
     setOpen(null);
     onDone();
@@ -666,21 +786,27 @@ function SectionCard({ projectId, section, onDone }: { projectId: string; sectio
           {section.excluded ? <span className="sub">Not in this scope: {section.exclusionReason}</span> : null}
         </div>
         {open === null ? (
-          <div className="actions-left">
-            <button className="btn" type="button" onClick={() => setOpen("edit")} aria-label={`Edit ${section.name}`}>
+          <div className="actions-left" ref={focus.trigger}>
+            <button className="btn" type="button" data-opens="edit" onClick={() => setOpen("edit")} aria-label={`Edit ${section.name}`}>
               Edit
             </button>
-            <button className="btn" type="button" onClick={() => setOpen("scope")}>
+            <button
+              className="btn"
+              type="button"
+              data-opens="scope"
+              onClick={() => setOpen("scope")}
+              aria-label={section.excluded ? `Bring ${section.name} back into scope` : `Leave ${section.name} out of scope`}
+            >
               {section.excluded ? "Bring back into scope" : "Leave out of scope"}
             </button>
           </div>
         ) : null}
       </header>
-      {open === "edit" ? <EditSectionForm section={section} onDone={done} onCancel={() => setOpen(null)} /> : null}
-      {open === "scope" ? <ScopeForm section={section} onDone={done} onCancel={() => setOpen(null)} /> : null}
+      {open === "edit" ? <EditSectionForm section={section} onDone={done} onCancel={() => setOpen(null)} onConflict={onDone} formRef={focus.form} /> : null}
+      {open === "scope" ? <ScopeForm section={section} onDone={done} onCancel={() => setOpen(null)} onConflict={onDone} formRef={focus.form} /> : null}
       <div className="slots">
-        <SlotEditor projectId={projectId} slot={{ kind: "roof_area", sectionId: section.id }} chain={section.roofArea} title="Roof area (sloped)" defaultSource="Measured on the roof" onDone={onDone} />
-        <SlotEditor projectId={projectId} slot={{ kind: "plan_area", sectionId: section.id }} chain={section.planArea} title="Footprint" defaultSource="Tape around the footprint" onDone={onDone} />
+        <SlotEditor projectId={projectId} slot={{ kind: "roof_area", sectionId: section.id }} chain={section.roofArea} title="Roof area (sloped)" subject={section.name} defaultSource="Measured on the roof" onDone={onDone} />
+        <SlotEditor projectId={projectId} slot={{ kind: "plan_area", sectionId: section.id }} chain={section.planArea} title="Footprint" subject={section.name} defaultSource="Tape around the footprint" onDone={onDone} />
       </div>
     </article>
   );

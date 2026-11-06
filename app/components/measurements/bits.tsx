@@ -35,8 +35,12 @@ export function PricePill({ price, hasProduct }: { price: PriceView | null; hasP
   return <span className="pill pos" data-state="current">✓ Current · {ageText(price.ageHours)}</span>;
 }
 
-/** Runs a form's submit: shows the server's message inline on failure, resets the form and reloads on success. */
-export function useSubmit(onDone: () => void) {
+/**
+ * Runs a form's submit: shows the server's message inline on failure, resets the form and reloads on success. On a
+ * conflict (409) it also calls `onConflict`, which reloads the screen with the form left open, so the next try uses
+ * the current revision or head instead of failing the same way again (invariant 7, review F9).
+ */
+export function useSubmit(onDone: () => void, onConflict?: () => void) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = (fn: (form: HTMLFormElement) => Promise<unknown>, after?: () => void) => async (e: FormEvent<HTMLFormElement>) => {
@@ -51,6 +55,7 @@ export function useSubmit(onDone: () => void) {
       onDone();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "That did not save.");
+      if (err instanceof ApiError && err.status === 409) onConflict?.();
     } finally {
       setBusy(false);
     }

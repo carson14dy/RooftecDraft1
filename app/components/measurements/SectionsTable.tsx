@@ -110,8 +110,10 @@ export function SectionsTable({ structures, quote }: { structures: MeasuredStruc
   const rows: Row[] = structures.flatMap((structure) => structure.sections.map((m) => ({ m, q: bySection.get(m.id), structure })));
   const warnings = quote?.warnings ?? [];
   const inScope = rows.filter((r) => !r.m.excluded);
-  const unknownPrice = inScope.filter((r) => r.q?.customer && !r.q.customer.cash.total.known).length;
+  // The known cash base sums every priced section's base, add-ons left out. What it lacks is told apart: sections
+  // with no base at all, and priced sections whose add-on is unknown (their base is already in it) (review F21).
   const unpriced = inScope.filter((r) => r.q?.customer && !r.q.customer.cash.base.known).length;
+  const addOnUnknown = inScope.filter((r) => r.q?.customer && r.q.customer.cash.base.known && !r.q.customer.cash.total.known).length;
   const unknownLabor = inScope.filter((r) => r.q?.labor && !r.q.labor.known).length;
 
   if (rows.length === 0) {
@@ -124,6 +126,9 @@ export function SectionsTable({ structures, quote }: { structures: MeasuredStruc
   }
 
   const dr = quote?.directRate;
+  const missingFromBase =
+    [unpriced ? `${unpriced} not priced` : "", addOnUnknown ? `${addOnUnknown} add-on unknown` : ""].filter(Boolean).join(" · ") ||
+    (dr && !dr.cash.total.known ? dr.cash.total.reason : "");
   return (
     <>
       <div className="table-wrap">
@@ -199,7 +204,7 @@ export function SectionsTable({ structures, quote }: { structures: MeasuredStruc
                 <td className="n"><span className="muted">none yet</span></td>
                 <td className="n">
                   {dr.billableSquares.total.known ? grouped(dr.billableSquares.knownPart) : knownSquares(dr.billableSquares.knownPart)}
-                  {dr.billableSquares.total.known ? null : <span className="sub">+ {unpriced} unknown: incomplete</span>}
+                  <span className="sub">priced sq{dr.billableSquares.total.known ? "" : ` · + ${unpriced} not priced: incomplete`}</span>
                 </td>
                 <td />
                 {costs && quote?.labor ? (
@@ -217,7 +222,7 @@ export function SectionsTable({ structures, quote }: { structures: MeasuredStruc
                   ) : (
                     <>
                       {knownMoney(dr.cash.baseKnownPart)}
-                      <span className="sub">cash base · + {unknownPrice} unknown: incomplete</span>
+                      <span className="sub">cash base, before add-ons · + {missingFromBase}: incomplete</span>
                     </>
                   )}
                 </td>
@@ -252,7 +257,7 @@ export function SectionsTable({ structures, quote }: { structures: MeasuredStruc
                       Labor <LaborCell q={r.q} />
                     </div>
                   ) : null}
-                  <div className="l1 num money">
+                  <div className="l1 num money" data-price={r.q?.customer && !r.q.customer.cash.total.known ? "unknown" : undefined}>
                     <span>Customer price</span>
                     <span>
                       <PriceCell q={r.q} warnings={warnings} />
@@ -272,9 +277,9 @@ export function SectionsTable({ structures, quote }: { structures: MeasuredStruc
               </span>
             </div>
             <div className="l1">
-              <span>Known price</span>
+              <span>{dr.cash.total.known ? "Cash price" : "Known cash base, before add-ons"}</span>
               <span className="num">
-                {dr.cash.total.known ? money(dr.cash.total.value) : `${knownMoney(dr.cash.baseKnownPart)} + ${unknownPrice} unknown: incomplete`}
+                {dr.cash.total.known ? money(dr.cash.total.value) : `${knownMoney(dr.cash.baseKnownPart)} + ${missingFromBase}: incomplete`}
               </span>
             </div>
           </div>

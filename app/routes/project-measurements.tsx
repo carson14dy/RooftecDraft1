@@ -6,7 +6,7 @@ import { PricingPanel } from "../components/measurements/PricingPanel";
 import { SectionsTable } from "../components/measurements/SectionsTable";
 import { TakeoffTable } from "../components/measurements/TakeoffTable";
 import { TwoModePanel } from "../components/measurements/TwoModePanel";
-import type { DraftQuoteData, MeasurementsData } from "../components/measurements/view";
+import { type DraftQuoteData, firstCause, type MeasurementsData } from "../components/measurements/view";
 import { WarningsSummary } from "../components/measurements/WarningsSummary";
 import { Shell } from "../components/Shell";
 import { api } from "../lib/api";
@@ -54,7 +54,9 @@ function Measurements({ id }: { id: string }) {
   }
   const address = m.property.addressLine ? [m.property.addressLine, m.property.unit].filter(Boolean).join(", ") : "Property without an address";
   const sections = m.structures.flatMap((s) => s.sections);
-  const firstCause = q && !q.complete ? q.warnings[0] : undefined;
+  const cause = q ? firstCause(q) : null;
+  // A long warnings list stacks under the two-mode panel instead of leaving an empty column beside it (review F29).
+  const warningCount = (q?.warnings ?? m.warnings).length;
   const recipe = q?.recipe;
 
   return (
@@ -79,7 +81,7 @@ function Measurements({ id }: { id: string }) {
                   <path d="M12 3 2 20h20zM12 10v4M12 17.5v.01" />
                 </svg>
                 <span>
-                  The draft quote is incomplete.{firstCause ? ` First cause: ${firstCause.message}.` : ""}
+                  The draft quote is incomplete.{cause ? ` First cause: ${cause}.` : ""}
                 </span>
               </p>
             ) : null}
@@ -117,7 +119,7 @@ function Measurements({ id }: { id: string }) {
           <SectionsTable structures={m.structures} quote={q} />
         </section>
 
-        <div className="trio">
+        <div className={`trio${warningCount > 8 ? " stacked" : ""}`}>
           <TwoModePanel sections={sections} />
           <WarningsSummary warnings={q?.warnings ?? m.warnings} />
         </div>

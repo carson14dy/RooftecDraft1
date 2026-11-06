@@ -10,7 +10,7 @@ import {
   draftQuote,
   percent,
   settingsFromConstants,
-} from "@rooftec/domain";
+} from "@rooftec/domain/server";
 
 import { type FixtureSection, type FixtureStructure, sectionInput, structureInput } from "../../packages/domain/test/fixture-input";
 import { COST_KEYS, shapeDraftQuote } from "../../server/draft-quote";

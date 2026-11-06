@@ -3,7 +3,8 @@
 // * Navigations to /crew go to the network first; with no answer within 4 seconds, the saved page answers.
 // * Hashed build files (/assets/) come from the cache once saved; other same-origin files try the network first.
 // * The API is never touched here: records and prices never sit in a cache (FX02). Photos live in IndexedDB.
-const SHELL = "rooftec-shell-v1";
+// v2 (T11 review): activating it deletes v1, whose saved build files carried the constants page (FX02).
+const SHELL = "rooftec-shell-v2";
 const NAV_TIMEOUT_MS = 4000;
 
 self.addEventListener("install", () => self.skipWaiting());

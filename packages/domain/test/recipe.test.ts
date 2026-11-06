@@ -17,7 +17,7 @@ import {
   squares,
   takeoff,
   unknown,
-} from "../src";
+} from "../src/server";
 
 // Synthetic settings only here: QTY-3 is unset on the constants page.
 const real = settingsFromConstants();

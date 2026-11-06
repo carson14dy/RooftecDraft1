@@ -105,6 +105,34 @@ describe.skipIf(!hasDatabase)("T11: structures, sections and measurements", () =
       expect(rows[0]).toEqual({ b: "false", a: "true" });
     });
 
+    it("an edit that resends the same pitch keeps its source and time; a pitch edit names its label (review F6)", async () => {
+      const made = await post(`/api/structures/${house.id}/sections`, { name: "Provenance", pitch: "6.00", pitchLabel: "measured", pitchSource: "synthetic pitch gauge", layers: 1 });
+      expect(made.status).toBe(201);
+      await w.pool.query("update roof_section set pitch_at = now() - interval '30 days' where id = $1", [made.body.id]);
+      const read = async () =>
+        (await w.pool.query("select pitch::text as pitch, pitch_label, pitch_source, pitch_at, layers, revision from roof_section where id = $1", [made.body.id])).rows[0];
+      const before = await read();
+      // Layers only, with the same pitch and label resent as the Edit form used to: source and time stay.
+      const layers = await w.request(w.ownerA, "PATCH", `/api/sections/${made.body.id}`, { revision: before.revision, name: "Provenance", pitch: "6.00", pitchLabel: "measured", layers: 2 });
+      expect(layers.status).toBe(200);
+      const after = await read();
+      expect(after).toMatchObject({ pitch: "6.00", pitch_label: "measured", pitch_source: "synthetic pitch gauge", layers: 2 });
+      expect(after.pitch_at).toEqual(before.pitch_at);
+      // A source sent with the same pitch corrects the source, and still not the time.
+      const source = await w.request(w.ownerA, "PATCH", `/api/sections/${made.body.id}`, { revision: after.revision, pitch: "6.00", pitchLabel: "measured", pitchSource: "synthetic gauge, re-read" });
+      expect(source.status).toBe(200);
+      expect(source.body.pitchSource).toBe("synthetic gauge, re-read");
+      expect((await read()).pitch_at).toEqual(before.pitch_at);
+      // A pitch with no label is refused rather than relabelled as entered.
+      const unlabelled = await w.request(w.ownerA, "PATCH", `/api/sections/${made.body.id}`, { revision: source.body.revision, pitch: "6.00" });
+      expect(unlabelled.status).toBe(400);
+      expect((await read()).pitch_label).toBe("measured");
+      // A new pitch is a new reading: it takes the time now.
+      const moved = await w.request(w.ownerA, "PATCH", `/api/sections/${made.body.id}`, { revision: source.body.revision, pitch: "6.50", pitchLabel: "measured", pitchSource: "synthetic gauge" });
+      expect(moved.status).toBe(200);
+      expect(new Date((await read()).pitch_at).getTime()).toBeGreaterThan(new Date(before.pitch_at).getTime() + 86_400_000);
+    });
+
     it("edits a structure with its revision", async () => {
       const r = await w.request(w.ownerA, "PATCH", `/api/structures/${garage.id}`, { name: "Garage", revision: 1 });
       expect(r.status).toBe(200);

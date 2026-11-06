@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 
-import { settingsFromConstants } from "@rooftec/domain";
+import { settingsFromConstants } from "@rooftec/domain/server";
 import express from "express";
 import { strFromU8, unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

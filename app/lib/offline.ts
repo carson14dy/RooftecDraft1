@@ -7,7 +7,8 @@
  *   * A persistent-storage request asks the browser not to clear Rooftec's storage under pressure (A10/A11).
  */
 
-export const SHELL_CACHE = "rooftec-shell-v1";
+/** Must match SHELL in public/sw.js. */
+export const SHELL_CACHE = "rooftec-shell-v2";
 
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;

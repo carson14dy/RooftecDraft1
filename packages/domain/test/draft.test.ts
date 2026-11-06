@@ -22,7 +22,7 @@ import {
   squares,
   unknown,
   warn,
-} from "../src";
+} from "../src/server";
 import { AT, type FixturePitch, type FixtureSection, type FixtureStructure, fixture, sectionInput, structureInput } from "./fixture-input";
 
 const real = settingsFromConstants();

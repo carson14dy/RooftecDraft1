@@ -1,5 +1,3 @@
-import { CONSTANTS } from "./constants.generated";
-
 /**
  * Leads and Projects (T7): value lists, normalization for duplicate matching (DUP-2) and the next-action
  * rule (A18). Pure: no I/O.
@@ -46,9 +44,6 @@ export const RETIREMENT_REASONS = {
   other: "Other",
 } as const;
 export type RetirementReason = keyof typeof RETIREMENT_REASONS;
-
-/** DUP-2: a point within this many metres of another property raises a duplicate warning. */
-export const DUPLICATE_RADIUS_METERS = Number(CONSTANTS["DUP-2"].radiusMeters);
 
 const STREET_WORDS: Record<string, string> = {
   AVENUE: "AVE", AV: "AVE", STREET: "ST", STR: "ST", DRIVE: "DR", LANE: "LN", COURT: "CT", PLACE: "PL",

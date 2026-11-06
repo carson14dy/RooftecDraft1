@@ -13,7 +13,7 @@ import {
   formatDollars,
   formatSquares,
   settingsFromConstants,
-} from "@rooftec/domain";
+} from "@rooftec/domain/server";
 
 import { type Action, can } from "./authorize";
 import { type Handler, idParam } from "./http";

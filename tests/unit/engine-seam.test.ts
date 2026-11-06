@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { CONSTANTS, CONSTANTS_VERSION, dollars, type EngineSettings, percent, settingsFromConstants } from "@rooftec/domain";
+import { CONSTANTS, CONSTANTS_VERSION, dollars, type EngineSettings, percent, settingsFromConstants } from "@rooftec/domain/server";
 
 import { createApi } from "../../server/api";
 import { resolveEngineSettings } from "../../server/draft-quote";

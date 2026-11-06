@@ -392,6 +392,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 .finding-line { margin-top: 8px; color: var(--warning); font-weight: 600; display: flex; gap: 8px; align-items: flex-start; }
 .finding-line .icon { margin-top: 1px; flex: none; }
 .trio { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
+.trio.stacked { grid-template-columns: minmax(0, 1fr); }
 .why { display: block; font-size: var(--fs-small); color: var(--warning); font-style: normal; margin-top: 2px; }
 .sec { font-weight: 600; }
 tr.excluded td { color: var(--muted); background: var(--raised); }
@@ -444,7 +445,7 @@ tr.excluded td { color: var(--muted); background: var(--raised); }
 .phone-list .l1 b { font-weight: 600; }
 .phone-list .l2 { color: var(--muted); font-size: var(--fs-small); margin-top: 4px; overflow-wrap: anywhere; }
 .phone-list .sub { display: block; font-size: var(--fs-small); color: var(--muted); }
-.phone-list .item.flag .l1.money > span:last-child { color: var(--warning); }
+.phone-list .item .l1.money[data-price="unknown"] > span:last-child { color: var(--warning); }
 .phone-list .item.excluded { color: var(--muted); }
 .phone-list .total { border-top: 1px solid var(--border); padding-top: 14px; font-weight: 600; }
 

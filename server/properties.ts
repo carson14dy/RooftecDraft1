@@ -320,15 +320,21 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
     const sets: Array<[string, unknown, string?]> = [];
     if (b.name !== undefined) sets.push(["name", text(b, "name", 100)]);
     const pitchKeys = ["pitch", "pitchLow", "pitchHigh", "pitchHighInclusive", "pitchLabel", "pitchSource"];
+    let sourceSent = false;
     if (["pitch", "pitchLow", "pitchHigh"].some((k) => k in b)) {
       const pitch = readPitch(b);
+      // An edit names the pitch's label: the create's "entered" default would relabel a measured pitch (review F6).
+      if (pitch.label !== null && (b.pitchLabel === undefined || b.pitchLabel === null)) {
+        throw new HttpError(400, "invalid", "Send pitchLabel (measured or entered) with the pitch; an edit never relabels a pitch by default.");
+      }
+      sourceSent = b.pitchSource !== undefined && b.pitchSource !== null;
       sets.push(
-        ["pitch", pitch.pitch],
-        ["pitch_low", pitch.low],
-        ["pitch_high", pitch.high],
-        ["pitch_high_inclusive", pitch.highInclusive],
+        ["pitch", pitch.pitch, "numeric"],
+        ["pitch_low", pitch.low, "numeric"],
+        ["pitch_high", pitch.high, "numeric"],
+        ["pitch_high_inclusive", pitch.highInclusive, "boolean"],
         ["pitch_label", pitch.label, "data_label"],
-        ["pitch_source", pitch.source],
+        ["pitch_source", pitch.source, "text"],
       );
     } else if (pitchKeys.some((k) => k in b)) {
       throw new HttpError(400, "invalid", "Send the pitch (or its range) together with its label and source.");
@@ -348,7 +354,16 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
     }
     if (!sets.length) throw new HttpError(400, "invalid", "Nothing to change.");
     const assignments = sets.map(([col, , cast], i) => `${col} = $${i + 1}${cast ? `::${cast}` : ""}`);
-    if (sets.some(([col]) => col === "pitch")) assignments.push(`pitch_at = case when $${sets.findIndex(([col]) => col === "pitch_label") + 1}::data_label is null then null else now() end`);
+    const at = (col: string) => sets.findIndex(([name]) => name === col);
+    if (at("pitch") >= 0) {
+      // The same pitch, range and label is not a new reading: its time stays, and so does its source unless one is
+      // sent (review F6). On the right of SET, the columns are the stored values.
+      const param = (col: string) => `$${at(col) + 1}::${sets[at(col)]![2]}`;
+      const stored = "row(pitch, pitch_low, pitch_high, pitch_high_inclusive, pitch_label)";
+      const unchanged = `${stored} is not distinct from row(${["pitch", "pitch_low", "pitch_high", "pitch_high_inclusive", "pitch_label"].map(param).join(", ")})`;
+      if (!sourceSent) assignments[at("pitch_source")] = `pitch_source = case when ${unchanged} then pitch_source else ${param("pitch_source")} end`;
+      assignments.push(`pitch_at = case when ${unchanged} then pitch_at when ${param("pitch_label")} is null then null else now() end`);
+    }
     const { rows } = await c.query(
       `update roof_section set ${assignments.join(", ")} where id = $${sets.length + 1} and revision = $${sets.length + 2} returning ${SECTION_COLUMNS}`,
       [...sets.map(([, v]) => v), id, rev],

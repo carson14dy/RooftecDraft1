@@ -1,4 +1,4 @@
-import { CONSTANTS } from "@rooftec/domain";
+import { CONSTANTS } from "@rooftec/domain/server";
 import type pg from "pg";
 
 import { describeDatabase } from "./reconcile";

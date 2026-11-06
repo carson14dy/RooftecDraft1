@@ -8,7 +8,7 @@ import {
   normalizeEmail,
   normalizePhone,
   normalizeUnit,
-} from "../src/index";
+} from "../src/server";
 
 describe("lead sources (N18-2, LP1)", () => {
   it("include both LP1 values and Other", () => {

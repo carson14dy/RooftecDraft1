@@ -10,7 +10,7 @@ import {
   recordedPitchAddOn,
   recordedPitchSchedule,
   settingsFromConstants,
-} from "../src";
+} from "../src/server";
 
 describe("settingsFromConstants: the only reader of T11's constants", () => {
   const s = settingsFromConstants();

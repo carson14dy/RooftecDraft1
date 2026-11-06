@@ -9,7 +9,7 @@ import {
   draftQuote,
   percent,
   settingsFromConstants,
-} from "../src";
+} from "../src/server";
 import { type FixtureSection, type FixtureStructure, fixture, fixtureExists, sectionInput, structureInput } from "./fixture-input";
 
 // A3: the recipe is validated line for line against a qualified human takeoff. The takeoff goes in as

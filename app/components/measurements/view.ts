@@ -155,6 +155,28 @@ export interface DraftQuoteData {
   warnings: WarningView[];
 }
 
+/**
+ * Why the draft quote is incomplete, from the first total that is actually unknown: labor (its squares without
+ * cost.read), the cash and insurance totals, the takeoff, materials, then the cost-derived total. Never an advisory
+ * warning, which changes no total (review F11). Each reason is one the server already sent this reader.
+ */
+export function firstCause(q: DraftQuoteData): string | null {
+  if (q.complete) return null;
+  if (q.labor) {
+    if (!q.labor.total.known) return `labor: ${q.labor.total.reason}`;
+  } else if (!q.laborSquares.total.known) {
+    return `labor: ${q.laborSquares.total.reason}`;
+  }
+  if (!q.directRate.cash.total.known) return `cash price: ${q.directRate.cash.total.reason}`;
+  if (!q.directRate.insurance.total.known) return `insurance price: ${q.directRate.insurance.total.reason}`;
+  if (!q.takeoff.complete) {
+    for (const l of q.takeoff.lines) if (!l.quantity.known) return `takeoff, ${l.label}: ${l.quantity.reason}`;
+  }
+  if (q.materials && !q.materials.total.known) return `materials: ${q.materials.total.reason}`;
+  if (!q.costDerived.total.known) return `cost-derived price: ${q.costDerived.total.reason}`;
+  return null;
+}
+
 // ---------- text helpers: strings in, strings out ----------
 
 /** "10582.00" → "10,582.00". A leading minus becomes a true minus sign. */

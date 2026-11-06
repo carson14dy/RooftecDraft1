@@ -120,9 +120,28 @@ describe("price events", () => {
     ).toThrow(RangeError);
   });
 
-  it("refuse an observed time later than now", () => {
+  it("read an observed time later than now as freshness unknown, never current, and never throw", () => {
+    // The database allows a few minutes of clock skew on observed_at, so the read must not fail on it.
     const s = foldPriceEvents([{ seq: 1n, kind: "observed", cents: 100n, source: "x", observedAtMs: 10n * HOUR, storeRef: null }]);
-    expect(() => priceStatus(s, 9n * HOUR, null)).toThrow(RangeError);
+    const skewed = 10n * HOUR - 3n * 60_000n;
+    expect(priceStatus(s, skewed, 720n)).toEqual({
+      state: "freshness-unknown",
+      cents: 100n,
+      observedAtMs: 10n * HOUR,
+      ageHours: 0n,
+      reasons: ["observed time is later than the server clock"],
+    });
+    expect(priceStatus(s, skewed, null)).toMatchObject({
+      state: "freshness-unknown",
+      reasons: ["observed time is later than the server clock", "stale threshold unset (MAT-7)"],
+    });
+    expect(priceStatus(s, 9n * HOUR, 720n).state).toBe("freshness-unknown");
+    // A hand flag still wins over the skewed time.
+    const flagged = foldPriceEvents([
+      { seq: 1n, kind: "observed", cents: 100n, source: "x", observedAtMs: 10n * HOUR, storeRef: null },
+      { seq: 2n, kind: "marked_stale", reason: "x", enteredAtMs: 10n * HOUR },
+    ]);
+    expect(priceStatus(flagged, skewed, 720n)).toMatchObject({ state: "stale", ageHours: 0n });
   });
 
   it("never use the East store, 3192 (MAT-4)", () => {

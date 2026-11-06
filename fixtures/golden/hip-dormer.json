@@ -4,7 +4,7 @@
   "source": "docs/spec/acceptance-pack.md (Other named test cases: Hip plus dormer, plan value); docs/spec/c-asphalt.md (T11 key acceptance)",
   "status": "proposed: awaiting Carson's sign-off",
   "constantsVersion": "0.5",
-  "note": "Synthetic geometry: the acceptance pack names the case without numbers. Recorded rates only (LAB-1 to LAB-3, PRC-1, PRC-2); LAB-4 and PRC-3 are unset, so the 9/12 dormer leaves labor and the customer total incomplete. Areas in sq ft, pitch in rise per 12, edges in inches.",
+  "note": "Synthetic geometry: the acceptance pack names the case without numbers. Recorded rates only (LAB-1 to LAB-3, PRC-1, PRC-2); LAB-4 and PRC-3 are unset, so the 9/12 dormer leaves labor and the customer total incomplete. Areas in sq ft, pitch in rise per 12, edges in inches. For Carson's sign-off: the T11 plan listed 1.0607 as C's 3.00/12 slope factor; the exact factor is sqrt(1 + 3²/12²) = sqrt(1.0625) = 1.0308 (1.0607 is sqrt(1.125), which belongs to no pitch here), so this fixture carries 1.0308.",
   "structures": [
     { "id": "house", "name": "House", "kind": "house" },
     { "id": "garage", "name": "Detached garage", "kind": "detached_garage" }

@@ -206,6 +206,54 @@ describe("takeoff", () => {
     expect(t.warnings.some((w) => w.code === "edges-scope-check" && w.structureId === "house")).toBe(true);
   });
 
+  it("takes edges and counts only from structures that carry an in-scope section", () => {
+    const reading = (id: string, value: bigint) => r(value, `garage:${id}`);
+    const garage: TakeoffStructure = {
+      id: "garage",
+      name: "Garage",
+      edges: { eave: reading("eave", 600n), rake: reading("rake", 480n), hip: reading("hip", 0n), ridge: reading("ridge", 240n), valley: reading("valley", 0n) },
+      counts: { roof_vent: reading("roof_vent", 2n), pipe_boot: reading("pipe_boot", 1n) },
+    };
+    const shed: TakeoffStructure = {
+      id: "shed",
+      name: "Shed",
+      edges: { eave: null, rake: null, hip: null, ridge: null, valley: null },
+      counts: { roof_vent: null, pipe_boot: null },
+    };
+    const t = takeoff(
+      {
+        sections: [
+          section({ id: "A" }),
+          section({ id: "G", structureId: "garage", area: known(500n), scope: { kind: "excluded", reason: "Customer keeps the garage roof" } }),
+        ],
+        structures: [house(ALL_EDGES, { roof_vent: 4n, pipe_boot: 2n }), garage, shed],
+      },
+      PRODUCTS,
+      DURATION_RECIPE,
+      synthetic,
+    );
+    expect(line(t, "starter").input.total).toEqual(known("2160")); // the house's eave 1200 + rake 960 only
+    expect(line(t, "starter").provenance.measurementIds).toEqual(["house:eave", "house:rake"]);
+    expect(line(t, "hip_ridge").input.total).toEqual(known("480"));
+    expect(line(t, "vents").input.total).toEqual(known("4"));
+    expect(line(t, "pipe_boots").input.total).toEqual(known("2"));
+    expect(t.warnings.filter((w) => w.structureId === "garage" || w.structureId === "shed")).toEqual([]);
+    expect(t.complete).toBe(true);
+  });
+
+  it("fails closed when the default product line (MAT-1) is not the one the recipe is written for", () => {
+    const other: EngineSettings = { ...synthetic, productLine: "Synthetic other shingle line" };
+    const t = takeoff({ sections: [section({ id: "A" })], structures: [house(ALL_EDGES, { roof_vent: 4n, pipe_boot: 2n })] }, PRODUCTS, DURATION_RECIPE, other);
+    for (const l of t.lines) {
+      expect(l.quantity.known, l.key).toBe(false);
+      expect(!l.quantity.known && l.quantity.reason, l.key).toContain("(MAT-1)");
+    }
+    expect(t.complete).toBe(false);
+    expect(t.warnings).toContainEqual(expect.objectContaining({ code: "recipe-unvalidated", constant: "MAT-1" }));
+    // The recipe's own product line is checked against the constants page at every takeoff, not only here.
+    expect(takeoff({ sections: [section({ id: "A" })], structures: [house(ALL_EDGES, { roof_vent: 4n, pipe_boot: 2n })] }, PRODUCTS, DURATION_RECIPE, synthetic).complete).toBe(true);
+  });
+
   it("makes area lines unknown when an in-scope area is unknown, never 0", () => {
     const t = takeoff(
       { sections: [section({ id: "A" }), section({ id: "G", name: "Garage", area: unknown("area not measured") })], structures: [house(ALL_EDGES)] },

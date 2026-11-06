@@ -2,6 +2,9 @@ import type { RecipeLineKey } from "./recipe";
 
 // Nonblocking warnings (Dec. 6, FX06, C.7). A warning never changes a total, never needs an
 // acknowledgment, and never carries a money amount, so an Estimator's view cannot leak a cost through one.
+// Typed text from the pricebook (flag reasons, product names, sources) never goes into a warning: those
+// sit behind cost.read. The only typed text a warning carries is a section or structure name, as its
+// subject, which everyone who can read the measurements already sees.
 
 /** Every code, in the stable order the summary lists them. */
 export const WARNING_CODES = [
@@ -58,11 +61,20 @@ export interface WarningPlace {
   readonly sectionId?: string;
   readonly structureId?: string;
   readonly line?: RecipeLineKey;
+  /**
+   * A section or structure name as typed, put in front of the message ("Garage: …"). It is not checked
+   * for "$": it is a name, not an amount the engine computed, and a name must never make a quote fail.
+   */
+  readonly subject?: string;
 }
 
-/** Builds a warning. A message with a dollar sign is a programming error: warnings carry no money. */
-export function warn(code: WarningCode, message: string, place: WarningPlace = {}): Warning {
-  if (message.includes("$")) throw new Error(`A warning never carries a money amount: ${code}`);
+/**
+ * Builds a warning. The engine's own text with a dollar sign is a programming error: warnings carry no
+ * money. A typed name goes in `place.subject`, never into `text`.
+ */
+export function warn(code: WarningCode, text: string, place: WarningPlace = {}): Warning {
+  if (text.includes("$")) throw new Error(`A warning never carries a money amount: ${code}`);
+  const message = place.subject === undefined ? text : `${place.subject}: ${text}`;
   return {
     code,
     constant: place.constant ?? null,

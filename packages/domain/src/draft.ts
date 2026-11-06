@@ -124,11 +124,16 @@ export interface DraftQuote {
   readonly constantsVersion: string;
   readonly recipe: { readonly id: string; readonly version: string; readonly validated: false };
   readonly sections: readonly DraftSection[];
-  readonly labor: { readonly knownTotal: Cents; readonly complete: boolean; readonly squares: Squares };
+  /**
+   * `knownTotal` sums the known lines; `total` is that sum only when `complete`, else unknown with the
+   * sections it lacks. An empty job is never complete (nothing in scope is not $0).
+   */
+  readonly labor: { readonly knownTotal: Cents; readonly total: Maybe<Cents>; readonly complete: boolean; readonly squares: Squares };
   /** Direct-rate, the first alternative (PRC-4). */
   readonly directRate: { readonly billableSquares: Squares; readonly cash: DirectRateResult; readonly insurance: DirectRateResult };
   readonly takeoff: { readonly lines: readonly PricedTakeoffLine[]; readonly complete: boolean };
-  readonly materials: { readonly knownTotal: Cents; readonly complete: boolean };
+  /** As for labor: `total` is known only when every takeoff line has a known extended cost. */
+  readonly materials: { readonly knownTotal: Cents; readonly total: Maybe<Cents>; readonly complete: boolean };
   /** D: known only when labor and materials are both complete. */
   readonly directCost: { readonly value: Maybe<Cents>; readonly scope: "labor and materials only" };
   /** Cost-derived, the second alternative: never added to direct-rate (PRC-4). */
@@ -141,11 +146,15 @@ export interface DraftQuote {
 }
 
 function pitchWarning(sec: DraftSectionInput, pitch: Pitch, threshold: string, about: string, reason: string): Warning {
-  const message = `${sec.name}: ${about} unknown; ${reason}`;
-  if (pitch.kind === "unknown") return warn("pitch-unknown", message, { sectionId: sec.id });
-  if (thresholdSide(pitch, threshold).side === "unknown") return warn("pitch-range-crosses-threshold", message, { constant: "QTY-5", sectionId: sec.id });
-  return warn("labor-band-unknown", message, { constant: reason.includes("LAB-5") ? "LAB-5" : "LAB-4", sectionId: sec.id });
+  const text = `${about} unknown; ${reason}`;
+  const place = { subject: sec.name, sectionId: sec.id };
+  if (pitch.kind === "unknown") return warn("pitch-unknown", text, place);
+  if (thresholdSide(pitch, threshold).side === "unknown") return warn("pitch-range-crosses-threshold", text, { ...place, constant: "QTY-5" });
+  return warn("labor-band-unknown", text, { ...place, constant: reason.includes("LAB-5") ? "LAB-5" : "LAB-4" });
 }
+
+/** Why the totals are unknown when every section is excluded or none exists: an empty sum is not $0. */
+export const NO_ROOF_SECTION_IN_SCOPE = "no roof section in scope";
 
 function directRate(
   sections: readonly { readonly id: string; readonly squares: Squares; readonly pitch: Pitch }[],
@@ -208,6 +217,8 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
     const twoMode = sec.roof !== null && sec.plan !== null ? twoModeCheck(sec.roof.value, sec.plan.value, pitch, s.twoModeTolerance) : null;
 
     let laborBlock: string | null = null;
+    // A section's name is typed text: it goes in front of the message as the subject (warnings.ts).
+    const place = { subject: sec.name, sectionId: sec.id };
     if (scope.kind !== "excluded") {
       if (scope.kind === "unsupported") {
         warnings.push(systemWarning(sec));
@@ -215,16 +226,16 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
       } else {
         if (!area.known) warnings.push(areaWarning(sec, area.reason));
         if (method === "footprint" && sec.plan?.value.edge === "walls") {
-          warnings.push(warn("footprint-walls", `${sec.name}: footprint traced at the walls leaves the eave overhang out`, { sectionId: sec.id }));
+          warnings.push(warn("footprint-walls", "footprint traced at the walls leaves the eave overhang out", place));
         }
         if (sec.layers === null) {
-          warnings.push(warn("layers-missing", `${sec.name}: layers not recorded; labor unknown`, { sectionId: sec.id }));
+          warnings.push(warn("layers-missing", "layers not recorded; labor unknown", place));
           laborBlock = "layers not recorded";
         } else if (sec.layers !== 1) {
           warnings.push(
-            warn("layers-not-one", `${sec.name}: ${sec.layers} layers; LAB-1 prices a one-layer tear-off and other layer rates are unset (LAB-5)`, {
+            warn("layers-not-one", `${sec.layers} layers; LAB-1 prices a one-layer tear-off and other layer rates are unset (LAB-5)`, {
+              ...place,
               constant: "LAB-5",
-              sectionId: sec.id,
             }),
           );
           laborBlock = "LAB-1 prices a one-layer tear-off; other layer rates are unset (LAB-5)";
@@ -235,14 +246,11 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
       if (twoMode !== null) {
         if (!twoMode.agrees.known) {
           const constant = s.twoModeTolerance === null && pitch.kind === "exact" ? "QTY-6" : null;
-          warnings.push(warn("two-mode-not-run", `${sec.name}: two-mode check not run; ${twoMode.agrees.reason}`, { constant, sectionId: sec.id }));
+          warnings.push(warn("two-mode-not-run", `two-mode check not run; ${twoMode.agrees.reason}`, { ...place, constant }));
         } else if (!twoMode.agrees.value) {
           const diff = twoMode.difference.known ? twoMode.difference.value : "unknown";
           warnings.push(
-            warn("two-mode-disagrees", `${sec.name}: sloped and footprint areas differ by ${diff} sq ft, outside the tolerance (QTY-6)`, {
-              constant: "QTY-6",
-              sectionId: sec.id,
-            }),
+            warn("two-mode-disagrees", `sloped and footprint areas differ by ${diff} sq ft, outside the tolerance (QTY-6)`, { ...place, constant: "QTY-6" }),
           );
         }
       }
@@ -251,6 +259,8 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
   }
 
   const inScope = working.filter((w) => w.scope.kind !== "excluded");
+  // Nothing to price is not a price of $0 (invariant 6): every total stays unknown with this reason.
+  const nothingInScope = inScope.length === 0 ? NO_ROOF_SECTION_IN_SCOPE : null;
   /** Why the customer price cannot be computed for an in-scope section; null when it can. */
   const priceBlock = (w: Working): string | null =>
     w.scope.kind === "unsupported"
@@ -272,7 +282,18 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
     const band = pitchBand(w.pitch, schedule);
     if (band.band === "unknown") warnings.push(pitchWarning(w.input, w.pitch, schedule.threshold, "labor", band.reason));
   }
-  const laborBlocked = inScope.filter((w) => !laborById.has(w.input.id));
+  /** An in-scope section's labor: its line from labor(), or unknown with the reason it has none. */
+  const laborOf = (w: Working): Maybe<Cents> =>
+    laborById.get(w.input.id)?.amount ?? unknown(w.laborBlock ?? (w.area.known ? "labor unknown" : w.area.reason));
+  const laborUnknown = inScope.flatMap((w) => {
+    const amount = laborOf(w);
+    return amount.known ? [] : [`${w.input.name} (${amount.reason})`];
+  });
+  const laborReasons = [...(nothingInScope === null ? [] : [nothingInScope]), ...(laborUnknown.length === 0 ? [] : [`labor unknown for ${laborUnknown.join(", ")}`])];
+  // Complete only when every in-scope section has a known labor line: equal to labor()'s own `complete`
+  // plus "no section was left out of labor()", and never true for an empty job.
+  const laborComplete = laborReasons.length === 0;
+  const laborTotal: Maybe<Cents> = laborComplete ? known(laborResult.knownTotal) : unknown(laborReasons.join("; "));
   let laborSquares = 0n;
   for (const line of laborResult.lines) laborSquares += line.laborSquares;
 
@@ -288,13 +309,17 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
     const side = thresholdSide(w.pitch, s.addOnThreshold);
     if (side.side === "unknown") warnings.push(pitchWarning(w.input, w.pitch, s.addOnThreshold, "customer pitch add-on", side.reason));
     else if (side.side === "at-or-above" && s.pitchAddOnPerSquare === null) {
-      warnings.push(warn("addon-unset", `${w.input.name}: customer pitch add-on amount unset (PRC-3)`, { constant: "PRC-3", sectionId: w.input.id }));
+      warnings.push(warn("addon-unset", "customer pitch add-on amount unset (PRC-3)", { subject: w.input.name, constant: "PRC-3", sectionId: w.input.id }));
     }
   }
   const notPricedReason = notPriced.length === 0 ? null : `not priced: ${notPriced.join(", ")}`;
   const basis = (perSquare: Cents): DirectRateResult => {
     const r = directRate(priced, perSquare, s);
-    const reasons = [...(notPricedReason === null ? [] : [notPricedReason]), ...(r.total.known ? [] : [r.total.reason])];
+    const reasons = [
+      ...(nothingInScope === null ? [] : [nothingInScope]),
+      ...(notPricedReason === null ? [] : [notPricedReason]),
+      ...(r.total.known ? [] : [r.total.reason]),
+    ];
     return { baseKnownPart: r.base, total: reasons.length === 0 ? r.total : unknown(reasons.join("; ")), complete: reasons.length === 0 };
   };
   const cash = basis(s.basePerSquare.cash);
@@ -337,13 +362,25 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
     const status = priceStatus(snapshot, input.nowMs, s.staleAfterHours);
     const units: Maybe<bigint> = line.quantity.known ? known(line.quantity.value.units) : unknown(line.quantity.reason);
     const place = { line: line.key };
+    // A flag's reason is typed text that can hold a supplier price; it stays in the price history
+    // (behind cost.read) and never enters a warning, which every reader of the draft sees.
     if (status.state === "missing") warnings.push(warn("price-missing", `${line.label}: no price entered`, place));
-    else if (status.state === "unavailable") warnings.push(warn("price-unavailable", `${line.label}: marked unavailable; ${status.reason}`, place));
-    else if (status.state === "stale") {
+    else if (status.state === "unavailable") {
+      warnings.push(warn("price-unavailable", `${line.label}: marked unavailable by hand; the reason is in the price history`, place));
+    } else if (status.state === "stale") {
       const byThreshold = snapshot.flag === null;
-      warnings.push(warn("price-stale", `${line.label}: price is stale; ${status.reasons.join("; ")}`, { ...place, constant: byThreshold ? "MAT-7" : null }));
+      warnings.push(
+        byThreshold
+          ? warn("price-stale", `${line.label}: price is stale; ${status.reasons.join("; ")}`, { ...place, constant: "MAT-7" })
+          : warn("price-stale", `${line.label}: price marked stale by hand; the reason is in the price history`, place),
+      );
     } else if (status.state === "freshness-unknown") {
-      warnings.push(warn("price-freshness-unknown", `${line.label}: price freshness unknown; stale threshold unset (MAT-7)`, { ...place, constant: "MAT-7" }));
+      warnings.push(
+        warn("price-freshness-unknown", `${line.label}: price freshness unknown; ${status.reasons.join("; ")}`, {
+          ...place,
+          constant: s.staleAfterHours === null ? "MAT-7" : null,
+        }),
+      );
     }
     return { ...line, price: status, extended: extendedCost(units, status) };
   });
@@ -354,9 +391,10 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
   let materialsKnown = 0n;
   for (const l of pricedLines) if (l.extended.known) materialsKnown += l.extended.value;
   const materialsComplete = pricedLines.every((l) => l.extended.known);
+  const materialsUnknown = pricedLines.flatMap((l) => (l.extended.known ? [] : [l.label]));
+  const materialsTotal: Maybe<Cents> = materialsComplete ? known(materialsKnown) : unknown(`materials unknown for ${materialsUnknown.join(", ")}`);
 
   // ---- D, cost-derived and the floor
-  const laborComplete = laborResult.complete && laborBlocked.length === 0;
   const dReasons = [...(laborComplete ? [] : ["labor incomplete"]), ...(materialsComplete ? [] : ["materials incomplete"])];
   const directCost: Maybe<Cents> = dReasons.length === 0 ? known(laborResult.knownTotal + materialsKnown) : unknown(dReasons.join("; "));
   if (directCost.known) warnings.push(warn("cost-scope", "Direct cost covers labor and materials only"));
@@ -372,12 +410,7 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
   const sections: DraftSection[] = working.map((w) => {
     const sec = w.input;
     const excluded = w.scope.kind === "excluded";
-    const laborLine = laborById.get(sec.id);
-    const laborAmount: Maybe<Cents> | null = excluded
-      ? null
-      : laborLine !== undefined
-        ? laborLine.amount
-        : unknown(w.laborBlock ?? (w.area.known ? "labor unknown" : w.area.reason));
+    const laborAmount: Maybe<Cents> | null = excluded ? null : laborOf(w);
     let customer: DraftSection["customer"] = null;
     const one = priced.filter((p) => p.id === sec.id);
     if (one.length === 1) {
@@ -417,10 +450,10 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
     constantsVersion: s.version,
     recipe: { id: DURATION_RECIPE.id, version: DURATION_RECIPE.version, validated: DURATION_RECIPE.validated },
     sections,
-    labor: { knownTotal: laborResult.knownTotal, complete: laborComplete, squares: laborSquares },
+    labor: { knownTotal: laborResult.knownTotal, total: laborTotal, complete: laborComplete, squares: laborSquares },
     directRate: { billableSquares: billable, cash, insurance },
     takeoff: { lines: pricedLines, complete: t.complete },
-    materials: { knownTotal: materialsKnown, complete: materialsComplete },
+    materials: { knownTotal: materialsKnown, total: materialsTotal, complete: materialsComplete },
     directCost: { value: directCost, scope: "labor and materials only" },
     costDerived: { total: costDerived.total, overhead: s.overhead, margin: s.margin },
     floor,

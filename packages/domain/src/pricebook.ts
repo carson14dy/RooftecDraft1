@@ -92,17 +92,20 @@ export function foldPriceEvents(events: readonly PriceEvent[]): PriceSnapshot {
 /**
  * The price's state at `nowMs`. A hand flag later than the price wins. With the stale threshold unset
  * (MAT-7) a price is "freshness-unknown", never "current". A price is stale when its age is greater
- * than the threshold. An observed time later than now throws.
+ * than the threshold. An observed time later than `nowMs` (the database allows a few minutes of clock
+ * skew) reads as age 0 and "freshness-unknown", never "current", so a read never fails on it (Dec. 6).
  */
 export function priceStatus(s: PriceSnapshot, nowMs: bigint, staleAfterHours: bigint | null): PriceStatus {
   if (s.flag?.kind === "unavailable") return { state: "unavailable", reason: s.flag.reason };
   const good = s.lastGood;
   if (good === null) return { state: "missing" };
   const ageMs = nowMs - good.observedAtMs;
-  if (ageMs < 0n) throw new RangeError("A price's observed time is later than now");
-  const base = { cents: good.cents, observedAtMs: good.observedAtMs, ageHours: ageMs / MS_PER_HOUR };
+  const ahead = ageMs < 0n;
+  const base = { cents: good.cents, observedAtMs: good.observedAtMs, ageHours: ahead ? 0n : ageMs / MS_PER_HOUR };
   if (s.flag?.kind === "stale") return { state: "stale", ...base, reasons: [`marked stale: ${s.flag.reason}`] };
-  if (staleAfterHours === null) return { state: "freshness-unknown", ...base, reasons: ["stale threshold unset (MAT-7)"] };
+  const unset = staleAfterHours === null ? ["stale threshold unset (MAT-7)"] : [];
+  if (ahead) return { state: "freshness-unknown", ...base, reasons: ["observed time is later than the server clock", ...unset] };
+  if (staleAfterHours === null) return { state: "freshness-unknown", ...base, reasons: unset };
   if (ageMs > staleAfterHours * MS_PER_HOUR) {
     return { state: "stale", ...base, reasons: [`older than ${staleAfterHours} hours (MAT-7)`] };
   }

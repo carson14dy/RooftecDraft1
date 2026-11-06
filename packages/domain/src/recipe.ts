@@ -173,17 +173,19 @@ const DRIVER_LABELS: Record<RecipeDriver, string> = {
 
 /** The warning an out-of-scope system raises, shared with the draft quote so the summary lists it once. */
 export function systemWarning(section: { readonly id: string; readonly name: string; readonly system: RoofSystem | null }): Warning {
+  const place = { subject: section.name, sectionId: section.id };
   return section.system === null
-    ? warn("system-missing", `${section.name}: roof system not recorded; no automatic takeoff`, { sectionId: section.id })
-    : warn("system-unsupported", `${section.name}: ${section.system.replace("_", " ")} has no automatic takeoff in the pilot (Dec. 2)`, {
-        sectionId: section.id,
-      });
+    ? warn("system-missing", "roof system not recorded; no automatic takeoff", place)
+    : warn("system-unsupported", `${section.system.replace("_", " ")} has no automatic takeoff in the pilot (Dec. 2)`, place);
 }
 
 /** The warning a section with no known area raises, shared with the draft quote. */
 export function areaWarning(section: { readonly id: string; readonly name: string }, reason: string): Warning {
-  return warn("area-missing", `${section.name}: area unknown; ${reason}`, { sectionId: section.id });
+  return warn("area-missing", `area unknown; ${reason}`, { subject: section.name, sectionId: section.id });
 }
+
+/** Why every takeoff line is unknown when no asphalt shingle section is in scope: an empty sum is not 0. */
+export const NO_SECTION_IN_SCOPE = "no asphalt shingle section in scope";
 
 const isEdge = (d: RecipeDriver): d is EdgeKind => d === "eave" || d === "rake" || d === "hip" || d === "ridge" || d === "valley";
 
@@ -203,6 +205,14 @@ export function takeoff(
   if (!recipe.validated) {
     warnings.push(warn("recipe-unvalidated", `Recipe ${recipe.id} ${recipe.version} has not been checked line for line against a qualified takeoff (A3)`));
   }
+  // The recipe is written for one product line; it never quietly serves another default (MAT-1).
+  const wrongLine =
+    recipe.productLine === s.productLine
+      ? null
+      : `recipe ${recipe.id} ${recipe.version} is written for ${recipe.productLine}, not the default product line ${s.productLine} (MAT-1)`;
+  if (wrongLine !== null) {
+    warnings.push(warn("recipe-unvalidated", `The ${wrongLine}; no quantities until a recipe for that line exists`, { constant: "MAT-1" }));
+  }
   if (s.waste === null && recipe.lines.some((l) => l.waste === "QTY-3")) {
     warnings.push(warn("waste-unset", "Waste factor unset: material quantities stay unknown (QTY-3)", { constant: "QTY-3" }));
   }
@@ -212,18 +222,31 @@ export function takeoff(
     if (sec.scope.kind === "unsupported") warnings.push(systemWarning({ id: sec.id, name: sec.name, system: sec.scope.system }));
   }
   for (const sec of inScope) if (!sec.area.known) warnings.push(areaWarning(sec, sec.area.reason));
+  // Nothing in scope makes every line unknown: a sum over no sections or structures is not a measured 0.
+  const empty = inScope.length === 0 ? NO_SECTION_IN_SCOPE : null;
+  if (empty !== null) warnings.push(warn("area-missing", "No asphalt shingle section in scope: nothing to take off or price yet"));
 
   // Edges and counts belong to a Structure; only Structures that carry an in-scope section count.
   const carrying = new Set(inScope.map((sec) => sec.structureId));
   const structures = input.structures.filter((st) => carrying.has(st.id));
+  // A carrying Structure missing from the input has unknown edges and counts, never zero ones.
+  const loaded = new Set(structures.map((st) => st.id));
+  const absent = [...carrying].filter((id) => !loaded.has(id)).map((id) => ({
+    id,
+    under: inScope.filter((sec) => sec.structureId === id).map((sec) => sec.name).join(", "),
+  }));
   for (const st of structures) {
     if (input.sections.some((sec) => sec.structureId === st.id && sec.scope.kind !== "in-scope")) {
       warnings.push(
-        warn("edges-scope-check", `${st.name}: edges are taken as entered; check they leave out the sections outside this scope`, {
+        warn("edges-scope-check", "edges are taken as entered; check they leave out the sections outside this scope", {
+          subject: st.name,
           structureId: st.id,
         }),
       );
     }
+  }
+  for (const a of absent) {
+    warnings.push(warn("primitive-missing", "the structure under this section was not loaded; its edges and counts are unknown", { subject: a.under, structureId: a.id }));
   }
 
   const lines: TakeoffLine[] = [];
@@ -250,7 +273,7 @@ export function takeoff(
           if (reading === null) {
             missing.push(`${DRIVER_LABELS[driver]} on ${st.name}`);
             warnings.push(
-              warn("primitive-missing", `${st.name}: ${DRIVER_LABELS[driver]} not measured; enter 0 where there is none`, { structureId: st.id }),
+              warn("primitive-missing", `${DRIVER_LABELS[driver]} not measured; enter 0 where there is none`, { subject: st.name, structureId: st.id }),
             );
             continue;
           }
@@ -260,20 +283,26 @@ export function takeoff(
           includesWaste ||= reading.includesWaste;
         }
       }
+      for (const a of absent) {
+        for (const driver of line.drivers) if (driver !== "roof_area") missing.push(`${DRIVER_LABELS[driver]} on the structure of ${a.under}`);
+      }
     }
 
     const product = products[line.key] ?? null;
     const mapping = product === null ? null : checkMapping(line.key, product.packageUnit);
+    // Product names and sources are typed text from the pricebook; the line's own label names it here.
     if (product === null) {
       warnings.push(warn("product-missing", `No ${line.label} product in the pricebook`, { line: line.key }));
     } else {
-      if (product.sku === null) warnings.push(warn("sku-unset", `${line.label}: SKU unset on ${product.name}`, { line: line.key }));
+      if (product.sku === null) warnings.push(warn("sku-unset", `${line.label}: SKU unset on the pricebook product`, { line: line.key }));
       if (line.conversion === "product" && product.coverage === null && mapping?.ok) {
-        warnings.push(warn("coverage-missing", `${line.label}: coverage not entered on ${product.name}`, { line: line.key }));
+        warnings.push(warn("coverage-missing", `${line.label}: coverage not entered on the pricebook product`, { line: line.key }));
       }
     }
 
     const reasons: string[] = [];
+    if (wrongLine !== null) reasons.push(wrongLine);
+    if (empty !== null) reasons.push(empty);
     if (missing.length > 0) reasons.push(`not measured: ${missing.join(", ")}`);
     if (mapping !== null && !mapping.ok) reasons.push(mapping.reason);
     if (line.conversion === "product") {
@@ -314,7 +343,10 @@ export function takeoff(
       label: line.label,
       basis: line.basis,
       drivers: line.drivers,
-      input: { total: missing.length > 0 ? unknown(`not measured: ${missing.join(", ")}`) : known(total.toString()), missing },
+      input: {
+        total: empty !== null ? unknown(empty) : missing.length > 0 ? unknown(`not measured: ${missing.join(", ")}`) : known(total.toString()),
+        missing,
+      },
       product,
       quantity,
       provenance: {

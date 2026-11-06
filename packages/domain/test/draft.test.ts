@@ -16,6 +16,8 @@ import {
   formatSquares,
   percent,
   settingsFromConstants,
+  unknown,
+  warn,
 } from "../src";
 import { AT, type FixturePitch, type FixtureSection, type FixtureStructure, fixture, sectionInput, structureInput } from "./fixture-input";
 
@@ -33,6 +35,7 @@ interface ExpectedWarning {
   code: string;
   sectionId?: string;
   structureId?: string;
+  line?: string;
   constant?: string | null;
   messageContains?: string;
 }
@@ -44,12 +47,46 @@ function expectWarnings(q: DraftQuote, expected: readonly ExpectedWarning[]): vo
         w.code === e.code &&
         (e.sectionId === undefined || w.sectionId === e.sectionId) &&
         (e.structureId === undefined || w.structureId === e.structureId) &&
+        (e.line === undefined || w.line === e.line) &&
         (e.constant === undefined || w.constant === e.constant) &&
         (e.messageContains === undefined || w.message.includes(e.messageContains)),
     );
     expect(found.length, JSON.stringify(e)).toBeGreaterThan(0);
   }
 }
+
+// A synthetic pricebook for every recipe line (test-only values, never a setting).
+const observed = (price: string, atMs: bigint = NOW - HOUR): PriceEvent[] => [
+  { seq: 1n, kind: "observed", cents: dollars(price), source: "synthetic test price", observedAtMs: atMs, storeRef: null },
+];
+const product = (line: RecipeLineKey, unit: ProductConversion["packageUnit"], coverage: string | null, price: string) => ({
+  productId: `p-${line}`,
+  sku: `SYN-${line.length}`,
+  name: `Synthetic ${line}`,
+  packageUnit: unit,
+  coverage,
+  coverageSource: coverage === null ? null : "synthetic test value",
+  events: observed(price),
+});
+const products: DraftQuoteInput["products"] = {
+  shingles: product("shingles", "bundle", null, "75.00"),
+  underlayment: product("underlayment", "roll", "1000", "100.00"),
+  fasteners: product("fasteners", "box", "2750", "900.00"),
+  starter: product("starter", "bundle", "100", "40.00"),
+  hip_ridge: product("hip_ridge", "bundle", "30", "50.00"),
+  ice_water: product("ice_water", "roll", "66", "90.00"),
+  drip_edge: product("drip_edge", "piece", "10", "8.00"),
+  vents: product("vents", "each", "1", "20.00"),
+  pipe_boots: product("pipe_boots", "each", "1", "15.00"),
+};
+const zeros: FixtureStructure = {
+  id: "house",
+  name: "House",
+  kind: "house",
+  edges: { eave: "0", rake: "0", hip: "0", ridge: "0", valley: "0" },
+  counts: { roof_vent: "0", pipe_boot: "0" },
+};
+const main: FixtureSection = { id: "A", structureId: "house", name: "A", system: "asphalt_shingle", stories: 1, layers: 1, pitch: "6.00", roofSqFt: "2500" };
 
 /** Every object key anywhere in a value (the quote holds bigints, so no JSON.stringify). */
 function keysDeep(value: unknown, out: string[] = []): string[] {
@@ -285,37 +322,6 @@ describe("FX05 with a synthetic pricebook: the modes never stack (PRC-4)", () =>
   const fx05 = fixture<Fx05>("fx05-pricing.json");
   const cd = fx05.costDerived[0]!;
   const settings: EngineSettings = { ...real, version: "synthetic-fx05", waste: percent("10"), overhead: percent(cd.overhead), margin: percent(cd.margin) };
-  const observed = (price: string): PriceEvent[] => [
-    { seq: 1n, kind: "observed", cents: dollars(price), source: "synthetic test price", observedAtMs: NOW - HOUR, storeRef: null },
-  ];
-  const product = (line: RecipeLineKey, unit: ProductConversion["packageUnit"], coverage: string | null, price: string) => ({
-    productId: `p-${line}`,
-    sku: `SYN-${line.length}`,
-    name: `Synthetic ${line}`,
-    packageUnit: unit,
-    coverage,
-    coverageSource: coverage === null ? null : "synthetic test value",
-    events: observed(price),
-  });
-  const products: DraftQuoteInput["products"] = {
-    shingles: product("shingles", "bundle", null, "75.00"),
-    underlayment: product("underlayment", "roll", "1000", "100.00"),
-    fasteners: product("fasteners", "box", "2750", "900.00"),
-    starter: product("starter", "bundle", "100", "40.00"),
-    hip_ridge: product("hip_ridge", "bundle", "30", "50.00"),
-    ice_water: product("ice_water", "roll", "66", "90.00"),
-    drip_edge: product("drip_edge", "piece", "10", "8.00"),
-    vents: product("vents", "each", "1", "20.00"),
-    pipe_boots: product("pipe_boots", "each", "1", "15.00"),
-  };
-  const zeros: FixtureStructure = {
-    id: "house",
-    name: "House",
-    kind: "house",
-    edges: { eave: "0", rake: "0", hip: "0", ridge: "0", valley: "0" },
-    counts: { roof_vent: "0", pipe_boot: "0" },
-  };
-  const main: FixtureSection = { id: "A", structureId: "house", name: "A", system: "asphalt_shingle", stories: 1, layers: 1, pitch: "6.00", roofSqFt: "2500" };
   const q = draftQuote(build([main], [zeros], products), settings);
 
   it("computes D from labor and the priced takeoff: $10,000, and S = $13,750 from fx05-pricing.json", () => {
@@ -351,6 +357,19 @@ describe("FX05 with a synthetic pricebook: the modes never stack (PRC-4)", () =>
     expectWarnings(missing, [{ code: "price-missing", constant: null }, { code: "floor-not-checked" }]);
   });
 
+  it("keeps D and S unknown while any labor is unknown, even with every material priced", () => {
+    // B at two layers (LAB-5, no labor line at all) or at 9/12 (LAB-4, an unknown labor line).
+    for (const over of [{ layers: 2 }, { pitch: "9.00" }]) {
+      const q2 = draftQuote(build([main, { ...main, id: "B", name: "B", roofSqFt: "100", ...over }], [zeros], products), settings);
+      expect(q2.materials.complete, JSON.stringify(over)).toBe(true);
+      expect(q2.labor.complete).toBe(false);
+      expect(formatDollars(q2.labor.knownTotal)).toBe("2500.00");
+      expect(q2.directCost.value).toEqual(unknown("labor incomplete"));
+      expect(q2.costDerived.total.known).toBe(false);
+      expect(q2.complete).toBe(false);
+    }
+  });
+
   it("checks the floor on each known total once D is known (synthetic floor)", () => {
     const floored = draftQuote(build([main], [zeros], products), { ...settings, marginFloor: percent("20") });
     expect(floored.floor).toEqual({ cash: "below floor", insurance: "below floor", costDerived: "at or above floor" });
@@ -374,10 +393,140 @@ describe("FX05 with a synthetic pricebook: the modes never stack (PRC-4)", () =>
     noMoneyInWarnings(q);
   });
 
-  it("never throws on missing data: an empty job still answers, with its unknowns named", () => {
-    const empty = draftQuote({ sections: [], structures: [], products: {}, nowMs: NOW }, real);
-    expect(empty.labor.complete).toBe(true);
-    expect(empty.takeoff.complete).toBe(false); // waste unset (QTY-3), no products
-    expect(empty.costDerived.total.known).toBe(false);
+});
+
+describe("nothing in scope is unknown, never a known $0 (invariant 6)", () => {
+  const synthetic: EngineSettings = { ...real, version: "synthetic-empty", waste: percent("10"), overhead: percent("10"), margin: percent("20") };
+  const house: FixtureStructure = { id: "house", name: "House", kind: "house" };
+  const NOTHING = "no roof section in scope";
+
+  const expectAllUnknown = (q: DraftQuote) => {
+    for (const basis of [q.directRate.cash, q.directRate.insurance]) {
+      expect(basis.complete).toBe(false);
+      expect(basis.total.known).toBe(false);
+    }
+    expect(q.labor.complete).toBe(false);
+    expect(q.labor.total.known).toBe(false);
+    for (const l of q.takeoff.lines) {
+      expect(l.input.total.known, l.key).toBe(false);
+      expect(l.quantity.known, l.key).toBe(false);
+      expect(l.extended.known, l.key).toBe(false);
+    }
+    expect(q.takeoff.complete).toBe(false);
+    expect(q.materials.complete).toBe(false);
+    expect(q.materials.total.known).toBe(false);
+    expect(q.directCost.value.known).toBe(false);
+    expect(q.costDerived.total.known).toBe(false);
+    expect(q.floor).toEqual({ cash: null, insurance: null, costDerived: null });
+    expect(q.complete).toBe(false);
+  };
+
+  it("answers a new Project with no sections, every total unknown and the reason named", () => {
+    for (const [settings, book] of [
+      [real, {}],
+      [synthetic, products],
+    ] as const) {
+      const q = draftQuote({ sections: [], structures: [], products: book, nowMs: NOW }, settings);
+      expectAllUnknown(q);
+      expect(q.directRate.cash.total).toEqual(unknown(NOTHING));
+      expect(q.directRate.insurance.total).toEqual(unknown(NOTHING));
+      expect(q.labor.total).toEqual(unknown(NOTHING));
+      expectWarnings(q, [{ code: "area-missing", messageContains: "No asphalt shingle section in scope" }]);
+    }
+  });
+
+  it("treats a job whose only sections are excluded the same way, listing them under work not included", () => {
+    const porch: FixtureSection = { ...main, id: "P", name: "P", system: "low_slope", excluded: "Low-slope porch: membrane, not in this scope" };
+    const q = draftQuote(build([porch], [zeros], products), synthetic);
+    expectAllUnknown(q);
+    expect(q.directRate.cash.total).toEqual(unknown(NOTHING));
+    expect(q.workNotIncluded).toEqual([{ sectionId: "P", name: "P", reason: "Low-slope porch: membrane, not in this scope" }]);
+  });
+
+  it("leaves the takeoff unknown, not zero, when the only in-scope section has an unsupported system (Dec. 2)", () => {
+    const q = draftQuote(build([{ ...main, system: "metal" }], [zeros], products), synthetic);
+    expectAllUnknown(q);
+    const shingles = q.takeoff.lines.find((l) => l.key === "shingles")!;
+    expect(!shingles.quantity.known && shingles.quantity.reason).toContain("no asphalt shingle section in scope");
+    expectWarnings(q, [{ code: "system-unsupported", sectionId: "A" }]);
+  });
+
+  it("leaves edges and counts unknown when an in-scope section's structure is not loaded", () => {
+    const q = draftQuote(build([main], [], products), synthetic);
+    for (const key of ["starter", "hip_ridge", "ice_water", "drip_edge", "vents", "pipe_boots"] as const) {
+      const l = q.takeoff.lines.find((x) => x.key === key)!;
+      expect(l.quantity.known, key).toBe(false);
+      expect(l.extended.known, key).toBe(false);
+      expect(l.input.missing.every((m) => m.endsWith("on the structure of A")), key).toBe(true);
+    }
+    expect(q.takeoff.lines.find((l) => l.key === "shingles")!.quantity.known).toBe(true);
+    expect(q.materials.complete).toBe(false);
+    expect(q.directCost.value.known).toBe(false);
+    expectWarnings(q, [{ code: "primitive-missing", structureId: "house" }]);
+  });
+
+  it("still gives a known total for a measured job (the guard does not fire)", () => {
+    const q = draftQuote(build([main], [house]), real);
+    expect(q.directRate.cash.total).toEqual({ known: true, value: dollars("9250.00") });
+    expect(q.labor.total).toEqual({ known: true, value: dollars("2500.00") });
+  });
+});
+
+describe("warnings: typed text never breaks the quote or leaks a price (Dec. 6)", () => {
+  const synthetic: EngineSettings = { ...real, version: "synthetic-warnings", waste: percent("10") };
+
+  it("still refuses an engine message carrying a dollar sign", () => {
+    expect(() => warn("cost-scope", "covers $5 of labor")).toThrow("money");
+  });
+
+  it("puts a typed name in front of the message as its subject, so a '$' in a name never throws", () => {
+    expect(warn("layers-missing", "layers not recorded", { subject: "Garage ($ side)", sectionId: "G" })).toEqual({
+      code: "layers-missing",
+      constant: null,
+      sectionId: "G",
+      message: "Garage ($ side): layers not recorded",
+    });
+    const shed: FixtureStructure = { id: "house", name: "Shed $ side", kind: "house" };
+    const section: FixtureSection = { ...main, name: "Garage ($ side)", layers: null, pitch: "5.00", plan: { sqFt: "1136.00", edge: "walls" }, roofSqFt: "1240" };
+    const q = draftQuote(build([section], [shed], products), synthetic);
+    expectWarnings(q, [
+      { code: "layers-missing", sectionId: "A", messageContains: "Garage ($ side): layers not recorded" },
+      { code: "two-mode-not-run", sectionId: "A", messageContains: "Garage ($ side): two-mode check not run" },
+      { code: "primitive-missing", structureId: "house", messageContains: "Shed $ side: " },
+    ]);
+  });
+
+  it("never copies a price flag's reason or a product's name into a warning", () => {
+    const flagged = (kind: "marked_stale" | "marked_unavailable", reason: string) => ({
+      ...products.shingles!,
+      name: "Boot $5 synthetic",
+      sku: null,
+      events: [...observed("75.00"), { seq: 2n, kind, reason, enteredAtMs: NOW - HOUR }],
+    });
+    const cases = [
+      ["marked_stale", "supplier says now $79", "price-stale"],
+      ["marked_stale", "now 79.00 a bundle", "price-stale"],
+      ["marked_unavailable", "back at 79.00 in May", "price-unavailable"],
+    ] as const;
+    for (const [kind, reason, code] of cases) {
+      const q = draftQuote(build([main], [zeros], { ...products, shingles: flagged(kind, reason) }), real);
+      const text = q.warnings.map((w) => w.message).join("\n");
+      expect(text, reason).not.toContain("79");
+      expect(text).not.toContain("Boot");
+      noMoneyInWarnings(q);
+      expectWarnings(q, [
+        { code, line: "shingles", constant: null },
+        { code: "sku-unset", line: "shingles" },
+      ]);
+    }
+  });
+
+  it("reads a price observed just after the server clock as freshness unknown instead of throwing", () => {
+    const ahead = { ...products.underlayment!, events: observed("100.00", NOW + 3n * 60_000n) };
+    const q = draftQuote(build([main], [zeros], { ...products, underlayment: ahead }), { ...synthetic, staleAfterHours: 720n });
+    const line = q.takeoff.lines.find((l) => l.key === "underlayment")!;
+    expect(line.price?.state).toBe("freshness-unknown");
+    expect(line.extended).toEqual({ known: true, value: dollars("300.00") });
+    expectWarnings(q, [{ code: "price-freshness-unknown", line: "underlayment", messageContains: "later than the server clock" }]);
   });
 });

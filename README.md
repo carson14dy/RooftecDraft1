@@ -1,29 +1,34 @@
-# MERK — Sioux Falls roofing app (planning phase)
+# Rooftec: Sioux Falls roofing app
 
-MERK is the company name (Montana Exterior Risk Knowledge; the company is based in Montana).
-This repository holds the planning, research and eventual implementation of MERK's contractor-only
-roofing, weather, lead-management, property-project and solar software. The first deployment is a
-pilot with Carson's own roofing operation in **Sioux Falls, South Dakota**.
+Rooftec is Carson DeYoung's job-file app for Sioux Falls re-roofers. It keeps one Project per job, prices with Carson's own numbers, runs the South Dakota and FTC paperwork clocks, and keeps every photo and dollar traceable. The pilot runs on Carson's own roofing jobs in Sioux Falls, South Dakota.
 
-**Status: planning and research complete for this pass (2026-11-02). No application code exists yet. Nothing here
-authorizes a build, a provider contract, an account, or any customer-facing action. Start with `docs/plan-review.md`.**
+**Status:** the plan (revision 19) and the build contract are approved, and the build runs one approved task at a time. Session 2 (T2 + T3) builds the scaffold and the pricing engine. [CURRENT_STATE.md](CURRENT_STATE.md) is always the current status.
 
 ## Where things are
 
 | Path | What it is |
 |---|---|
-| `docs/reference/MERK-Claude-Build-Plan-v16.txt` | The authoritative plan (v16, Nov 1-2 2026) exactly as shared in Slack `#sioux-falls-app`. Read-only reference; later explicit instructions from Carson take precedence. |
-| `CURRENT_STATE.md` | Short, always-current status: what task is approved, what changed, what passed/failed/not run, blockers, next proposal. |
-| `docs/decisions/decision-register.md` | The 24 planning decisions plus gaps the plan does not list, each with status, what is still open, and whether Carson can close it today. |
-| `docs/plan-review.md` | Review of plan v16: what to improve and which decisions can be finished before the build. |
-| `docs/research/` | Source and provider research with evidence ledgers (URLs, UTC retrieval times, evidence class). |
-| `docs/research/source-rights-ledger.md` | Source-by-use rights record required by plan Section 5. |
-| `docs/sioux-falls-coverage-note.md` | Plan Section 3 output: the bounded up-to-five-property public-source coverage investigation. |
+| [CLAUDE.md](CLAUDE.md) | Rules, stack, commands and definition of done for every build session |
+| [docs/plan/rooftec-plan-rev19.md](docs/plan/rooftec-plan-rev19.md) | The active plan (revision 19, November 5, 2026) |
+| [docs/spec/](docs/spec/README.md) | The build contract: data model, permissions, invariants, stage specs, acceptance pack and the constants page |
+| [CURRENT_STATE.md](CURRENT_STATE.md), [CHANGELOG.md](CHANGELOG.md) | Current status, and dated changes and decisions |
+| [docs/tasks/](docs/tasks/) | One record per build task |
+| [docs/decisions/](docs/decisions/), [docs/plan-review.md](docs/plan-review.md), [docs/research/](docs/research/) | November 2 planning work, superseded by revision 19 and kept as dated evidence |
+| [docs/archive/](docs/archive/) | The revision 16 plan copy |
+| `deploy/`, `infra/oracle/` | Production Compose stack with Caddy (automatic HTTPS), and Terraform for the free Oracle Cloud server, the planned pilot host |
+| `.github/workflows/deploy.yml` | Deploys to the Oracle server only when Carson presses "Run workflow" in GitHub Actions |
+| `api/`, `web/` | A placeholder app that came with the hosting setup; T2 replaces it with the single Rooftec app |
 
-## Working rules carried from the plan
+## Hosting
 
-- One bounded, explicitly approved task at a time. Research recommendations are not decisions.
-- Public, read-only, non-metered sources only until a provider use is separately authorized.
-- No owner/contact collection, no bulk acquisition, no bypassing a denial or a terms gate.
-- Unknown stays unknown: no invented prices, pitches, dimensions, rates or coverage claims.
-- Keep property, structure, roof section, job and permit distinct in every design.
+The planned pilot host is an Oracle Cloud Always Free server; setup steps are in [infra/oracle/README.md](infra/oracle/README.md). A merge or push never deploys by itself. Deploys run only from GitHub Actions' "Run workflow" button (Carson's decision, 2026-11-06).
+
+## Run it locally
+
+Until T2 replaces the placeholder app, the hosting stack runs with Docker:
+
+```bash
+cd deploy && docker compose up --build
+```
+
+Then open <http://localhost>. The page calls `/api/health` and should show **API status: online**.

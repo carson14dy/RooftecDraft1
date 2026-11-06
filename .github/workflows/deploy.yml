@@ -1,0 +1,76 @@
+name: Deploy to Oracle Cloud
+
+# Deploys run only when Carson presses "Run workflow" in GitHub Actions
+# (Carson's decision, 2026-11-06): a merge or push never deploys by itself.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HOST: ${{ secrets.ORACLE_HOST }}
+      SSH_USER: ${{ secrets.ORACLE_SSH_USER || 'ubuntu' }}
+      APP_DIR: /opt/siouxfallsapp
+    steps:
+      - name: Check deploy secrets
+        id: check
+        run: |
+          if [ -z "$HOST" ]; then
+            echo "::notice::ORACLE_HOST secret is not set yet — skipping deploy. See infra/oracle/README.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v5
+        if: steps.check.outputs.ready == 'true'
+
+      - name: Set up SSH
+        if: steps.check.outputs.ready == 'true'
+        env:
+          SSH_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$KNOWN_HOSTS" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::ORACLE_SSH_KNOWN_HOSTS not set; trusting the server's current host key."
+            ssh-keyscan -H "$HOST" > ~/.ssh/known_hosts
+          fi
+          printf 'Host app\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n' \
+            "$HOST" "$SSH_USER" > ~/.ssh/config
+
+      - name: Upload code
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          rsync -az --delete \
+            --exclude '.git/' \
+            --exclude '.github/' \
+            --exclude 'infra/' \
+            --exclude 'deploy/.env' \
+            --exclude 'node_modules/' \
+            ./ "app:$APP_DIR/"
+
+      - name: Build and restart
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          ssh app "cd $APP_DIR/deploy \
+            && docker compose up -d --build --remove-orphans --wait --wait-timeout 180 \
+            && docker image prune -f >/dev/null \
+            && docker compose ps"
+
+      - name: Smoke test
+        if: steps.check.outputs.ready == 'true'
+        run: ssh app "cd $APP_DIR/deploy && docker compose exec -T api wget -qO- http://127.0.0.1:3000/api/health"

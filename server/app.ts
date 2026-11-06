@@ -6,6 +6,7 @@ import { authOptionsFromEnv, createAuth, inviteUser } from "./auth";
 import { getPool } from "./db";
 import { checkHealth } from "./health";
 import { migrate } from "./migrate";
+import { reconcile } from "./reconcile";
 
 export { startJobs } from "./jobs";
 
@@ -60,6 +61,23 @@ export async function bootstrapOwner(input: { company: string; email: string; na
     throw error;
   } finally {
     client.release();
+  }
+}
+
+/**
+ * Reconciles a restored database against the live one (ops/backup/restore-check.sh). `target` is a database
+ * name on the same server as DATABASE_URL, or a full connection URL.
+ */
+export async function reconcileDatabases(target: string) {
+  const source = process.env.DATABASE_URL;
+  if (!source) throw new Error("Set DATABASE_URL first.");
+  const url = target.includes("://") ? target : (() => { const u = new URL(source); u.pathname = `/${target}`; return u.toString(); })();
+  const { default: pg } = await import("pg");
+  const [a, b] = [new pg.Pool({ connectionString: source, max: 1 }), new pg.Pool({ connectionString: url, max: 1 })];
+  try {
+    return await reconcile(a, b);
+  } finally {
+    await Promise.all([a.end(), b.end()]);
   }
 }
 

@@ -1,0 +1,198 @@
+import { spawnSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { strFromU8, unzipSync } from "fflate";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { withTenant } from "../../server/db";
+import { reconcile } from "../../server/reconcile";
+import { ADMIN_URL, createWorld, hasDatabase, type Member, type World } from "./helpers";
+
+// T9, records part (P01): the record export opens without the app (FX13), and a restore into an isolated
+// database reconciles counts, hashes and relationships and proves tenant access afterward.
+// PG_DUMP and PG_RESTORE name the commands; CI runs them inside the database container.
+const PG_DUMP = process.env.PG_DUMP ?? "pg_dump";
+const PG_RESTORE = process.env.PG_RESTORE ?? "pg_restore";
+const has = (cmd: string) => spawnSync("sh", ["-c", `command -v ${cmd}`]).status === 0;
+
+describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
+  let w: World;
+  let sourceUrl: string;
+  beforeAll(async () => {
+    w = await createWorld();
+    const u = new URL(ADMIN_URL!);
+    u.pathname = `/${w.dbName}`;
+    sourceUrl = u.toString();
+    const lead = (owner: Member, address: string, accountable: string) => ({
+      idempotencyKey: randomUUID(),
+      workType: "replacement",
+      leadSource: "referral",
+      accountableUserId: accountable,
+      nextAction: "Inspect the roof",
+      nextActionDue: "2026-11-10",
+      property: { addressLine: address, city: "Sioux Falls", lat: 43.53, lng: -96.73 },
+      contact: { name: "Synthetic Person", phone: "605-555-0101", consentCall: true },
+    });
+    const a = await w.request(w.ownerA, "POST", "/api/projects", lead(w.ownerA, "1420 Example Ave", w.ownerA.userId));
+    await w.request(w.ownerA, "POST", `/api/projects/${a.body.project.id}/calls`, { outcome: "answered", note: "Comma, \"quotes\" and a\nnew line" });
+    await w.request(w.ownerA, "POST", `/api/projects/${a.body.project.id}/appointments`, { startsAt: "2026-11-09T15:00:00Z" });
+    await w.request(w.crewA, "POST", "/api/evidence", { kind: "photo", capabilityMode: "manual" });
+    await w.request(w.ownerB, "POST", "/api/projects", lead(w.ownerB, "2207 Example Ave", w.ownerB.userId));
+  });
+  afterAll(async () => w?.close());
+
+  async function download(member: Member) {
+    const res = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { cookie: member.cookie, origin: w.baseURL } });
+    return { status: res.status, headers: res.headers, bytes: new Uint8Array(await res.arrayBuffer()) };
+  }
+
+  describe("export (FX13)", () => {
+    let files: Record<string, Uint8Array>;
+    let manifest: any;
+    let zip: Uint8Array;
+    beforeAll(async () => {
+      const r = await download(w.ownerA);
+      expect(r.status).toBe(200);
+      expect(r.headers.get("content-type")).toBe("application/zip");
+      expect(r.headers.get("content-disposition")).toMatch(/rooftec-export-company-a-roofing-\d{4}-\d{2}-\d{2}\.zip/);
+      zip = r.bytes;
+      files = unzipSync(zip);
+      manifest = JSON.parse(strFromU8(files["manifest.json"]!));
+    });
+
+    it("holds the CSVs, a readable PDF, the manifest, SHA256SUMS and a README", () => {
+      expect(Object.keys(files)).toEqual(expect.arrayContaining(["records-summary.pdf", "manifest.json", "SHA256SUMS", "README.txt", "csv/project.csv", "csv/audit_event.csv"]));
+      expect(manifest.versions).toEqual({ schema: "003", constants: "0.2" });
+      expect(manifest.note).toBe("A SHA-256 hash proves the bytes, not a signature.");
+      expect(manifest.leftOut.map((l: { what: string }) => l.what)).toContain("photos");
+      expect(manifest.relationships).toEqual(expect.arrayContaining([{ from: "project(company_id, property_id)", to: "property" }]));
+    });
+
+    it("lists every file's true size and SHA-256", () => {
+      for (const f of manifest.files) {
+        const bytes = files[f.path]!;
+        expect(bytes.length, f.path).toBe(f.bytes);
+        expect(createHash("sha256").update(bytes).digest("hex"), f.path).toBe(f.sha256);
+      }
+      const sums = strFromU8(files.SHA256SUMS!).trim().split("\n");
+      expect(sums).toHaveLength(manifest.files.length);
+    });
+
+    it("counts every one of company A's records and none of B's", async () => {
+      for (const f of manifest.files.filter((x: { table?: string }) => x.table)) {
+        const key = f.table === "company" ? "id" : "company_id";
+        const n = Number((await w.pool.query(`select count(*) as n from "${f.table}" where ${key} = $1`, [w.companyA])).rows[0].n);
+        // the export's own audit row is written after the files are built
+        const expected = f.table === "audit_event" ? n - 1 : n;
+        expect(f.rows, f.table).toBe(expected);
+      }
+      const everything = Object.entries(files).filter(([p]) => p.startsWith("csv/")).map(([, b]) => strFromU8(b)).join("\n");
+      expect(everything).toContain(w.companyA);
+      expect(everything).not.toContain(w.companyB);
+      expect(everything).not.toContain("2207 Example Ave");
+    });
+
+    it("keeps awkward text intact in the CSV", () => {
+      const calls = strFromU8(files["csv/call_activity.csv"]!);
+      expect(calls).toContain('"Comma, ""quotes"" and a\nnew line"');
+    });
+
+    it("opens with ordinary tools: unzip, sha256sum and a PDF reader", () => {
+      expect(strFromU8(files["records-summary.pdf"]!.slice(0, 8))).toBe("%PDF-1.4");
+      const dir = mkdtempSync(join(tmpdir(), "rooftec-export-"));
+      try {
+        writeFileSync(join(dir, "export.zip"), zip);
+        if (has("unzip")) {
+          expect(spawnSync("unzip", ["-q", "export.zip"], { cwd: dir }).status).toBe(0);
+          if (has("sha256sum")) {
+            const check = spawnSync("sha256sum", ["-c", "SHA256SUMS"], { cwd: dir, encoding: "utf8" });
+            expect(check.status, check.stdout + check.stderr).toBe(0);
+          }
+          if (has("pdftotext")) {
+            const text = spawnSync("pdftotext", ["records-summary.pdf", "-"], { cwd: dir, encoding: "utf8" });
+            expect(text.status).toBe(0);
+            expect(text.stdout).toContain("1420 Example Ave");
+            expect(text.stdout).toContain("Company A Roofing");
+          }
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("is audited as an export", async () => {
+      const { rows } = await w.pool.query("select actor_user_id, table_name from audit_event where action = 'export' and company_id = $1", [w.companyA]);
+      expect(rows.length).toBeGreaterThanOrEqual(1);
+      expect(rows[0]).toEqual({ actor_user_id: w.ownerA.userId, table_name: "export" });
+    });
+
+    it("is Owner/Admin only, and company B's export holds only B", async () => {
+      expect((await download(w.crewA)).status).toBe(403);
+      const anon = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { origin: w.baseURL } });
+      expect(anon.status).toBe(401);
+      const b = unzipSync((await download(w.ownerB)).bytes);
+      const text = Object.entries(b).filter(([p]) => p.startsWith("csv/")).map(([, x]) => strFromU8(x)).join("\n");
+      expect(text).toContain(w.companyB);
+      expect(text).not.toContain(w.companyA);
+    });
+  });
+
+  describe.skipIf(!process.env.PG_DUMP && !has("pg_dump"))("isolated restore", () => {
+    let restoredUrl: string;
+    let restoreName: string;
+    let restored: pg.Pool;
+    beforeAll(async () => {
+      const dump = spawnSync("sh", ["-c", `${PG_DUMP} --format=custom --no-owner --dbname='${sourceUrl}'`], { maxBuffer: 256 * 1024 * 1024 });
+      expect(dump.status, String(dump.stderr)).toBe(0);
+      restoreName = `${w.dbName}_restore`;
+      const admin = new pg.Client({ connectionString: ADMIN_URL });
+      await admin.connect();
+      await admin.query(`create database ${restoreName}`);
+      await admin.end();
+      const u = new URL(ADMIN_URL!);
+      u.pathname = `/${restoreName}`;
+      restoredUrl = u.toString();
+      const restore = spawnSync("sh", ["-c", `${PG_RESTORE} --no-owner --exit-on-error --dbname='${restoredUrl}'`], { input: dump.stdout, maxBuffer: 64 * 1024 * 1024 });
+      expect(restore.status, String(restore.stderr)).toBe(0);
+      restored = new pg.Pool({ connectionString: restoredUrl, max: 2 });
+    });
+    afterAll(async () => {
+      await restored?.end();
+      if (restoreName) {
+        const admin = new pg.Client({ connectionString: ADMIN_URL });
+        await admin.connect();
+        await admin.query(`drop database if exists ${restoreName} with (force)`);
+        await admin.end();
+      }
+    });
+
+    it("reconciles counts, hashes, relationships and tenant access", async () => {
+      const report = await reconcile(w.pool, restored);
+      expect(report.problems).toEqual([]);
+      expect(report.ok).toBe(true);
+      expect(report.tables.find((t) => t.table === "project")?.restoredRows).toBe(2);
+      expect(report.foreignKeys.restored).toBe(report.foreignKeys.source);
+      expect(report.foreignKeys.notValidated).toEqual([]);
+      // A, B and a stranger, across every company table
+      expect(new Set(report.tenantAccess.map((t) => t.companyId)).size).toBe(3);
+    });
+
+    it("lets each company reach only its own rows in the restored copy", async () => {
+      const seen = await withTenant(restored, { companyId: w.companyA, userId: w.ownerA.userId }, async (c) =>
+        (await c.query("select pr.address_line from project p join property pr on pr.id = p.property_id")).rows.map((r) => r.address_line),
+      );
+      expect(seen).toEqual(["1420 Example Ave"]);
+    });
+
+    it("catches a restore that lost a row", async () => {
+      await restored.query("delete from project_contact where id = (select min(id::text)::uuid from project_contact)");
+      const report = await reconcile(w.pool, restored);
+      expect(report.ok).toBe(false);
+      expect(report.problems.some((p) => p.startsWith("project_contact: "))).toBe(true);
+    });
+  });
+});

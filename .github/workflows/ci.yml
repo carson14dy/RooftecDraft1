@@ -76,6 +76,9 @@ jobs:
         run: npm run test:integration
         env:
           TEST_DATABASE_URL: postgres://rooftec:rooftec-ci@127.0.0.1:5432/rooftec
+          # T9's restore test: dump and restore with the server's own PostgreSQL 18 tools, inside the container
+          PG_DUMP: docker exec pg pg_dump
+          PG_RESTORE: docker exec -i pg pg_restore
       - name: Database logs on failure
         if: failure()
         run: docker logs pg

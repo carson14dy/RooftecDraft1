@@ -7,6 +7,7 @@ import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
 import { withTenant } from "./db";
 import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
+import { buildExport } from "./export";
 import { registerProjectRoutes } from "./projects";
 
 /**
@@ -158,6 +159,37 @@ export function createApi(db: pg.Pool, auth: Auth): express.Router {
 
   // ---------- leads and Projects (T7) ----------
   registerProjectRoutes(api, route);
+
+  // ---------- the company's record export (T9): a zip, audited as an export ----------
+  api.post("/exports", async (req, res, next) => {
+    try {
+      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "export.create");
+      const { rows: migrations } = await db.query<{ version: string }>("select max(version) as version from schema_migrations");
+      const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+        const built = await buildExport(c, {
+          userId: actor.userId,
+          schemaVersion: migrations[0]?.version ?? "unknown",
+          // Member names for the readable summary; the ids come from this company's own memberships.
+          names: async (ids) => {
+            const { rows } = await db.query<{ id: string; name: string }>('select "id", "name" from auth_user where "id" = any($1)', [ids]);
+            return new Map(rows.map((r) => [r.id, r.name]));
+          },
+        });
+        await c.query(
+          `insert into audit_event (company_id, actor_user_id, action, table_name, record_id, after)
+           values (app_company_id(), app_user_id(), 'export', 'export', $1, $2)`,
+          [built.exportId, JSON.stringify({ fileName: built.fileName, files: built.manifest.files })],
+        );
+        return built;
+      });
+      res.setHeader("content-type", "application/zip");
+      res.setHeader("content-disposition", `attachment; filename="${out.fileName}"`);
+      res.setHeader("x-rooftec-export-id", out.exportId);
+      res.status(200).send(Buffer.from(out.zip));
+    } catch (error) {
+      next(error);
+    }
+  });
 
   api.use((_req, _res, next) => next(new HttpError(404, "not_found", "No such API route.")));
   // Errors: a known status and a short message; never a stack trace or SQL.

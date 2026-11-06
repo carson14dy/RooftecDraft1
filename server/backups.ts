@@ -1,0 +1,206 @@
+import { CONSTANTS } from "@rooftec/domain";
+import type pg from "pg";
+
+import { describeDatabase } from "./reconcile";
+
+/**
+ * Backups (T9's backup part, backup-restore.md, photo-contract.md item 3).
+ *
+ * The nightly script (ops/backup/backup.sh) drives these through server/cli.js:
+ *   1. backup-start records a run;
+ *   2. backup-snapshot holds one database snapshot open while pg_dump saves exactly that snapshot, and reports
+ *      the snapshot's facts (counts, hashes, relationships, tenant rows) and its synced photos;
+ *   3. once the dump and photos are copied offsite and verified, mark-durable sets durable_at for those photos,
+ *      and only those: durable means inside a completed offsite backup, so the phones may let go;
+ *   4. backup-finish records the outcome, which the Owner sees (backupNotice).
+ * The restore drill (ops/backup/restore-check.sh) uses reconcile-facts, and checks photos itself.
+ */
+
+export const MAX_DATA_LOSS_HOURS = Number(CONSTANTS["PHO-2"].maxDataLossHours);
+/** Time for the nightly run itself, after PHO-2's window, before the Owner is warned. */
+export const RUN_GRACE_HOURS = 2;
+
+export type BackupStatus = "running" | "ok" | "local_only" | "failed";
+
+export interface BackupRunSummary {
+  status: BackupStatus;
+  startedAt: string;
+  finishedAt: string | null;
+  encrypted: boolean;
+  offsite: boolean;
+  /** publicReason of the run's detail: safe for every company's Owner/Admin. */
+  reason: string | null;
+}
+
+export interface BackupNotice {
+  level: "ok" | "warn" | "alert";
+  message: string;
+}
+
+const when = (iso: string) => new Date(iso).toISOString().replace("T", " ").slice(0, 16) + " UTC";
+
+/** Known reasons, in the words Owner/Admin reads. The first matching pattern of each line wins. */
+const REASONS: Array<[RegExp, string]> = [
+  [/original is missing on the server and its backup copy is encrypted to an earlier key set/, "a photo's original is missing on the server, and its backup copy is still encrypted to an earlier key"],
+  [/original is missing on the server(?! and its backup copy)/, "a photo's original is missing on the server"],
+  [/does not match its SHA-256/, "a photo's original did not match its fingerprint and was moved aside for the phone to send again"],
+  [/has an unexpected key/, "a photo record has an unexpected storage key"],
+  [/the offsite copy to .+ failed/, "an offsite copy failed"],
+  [/marking the photos durable failed/, "marking photos as backed up failed"],
+  [/KEEP_DUMPS must be/, "the KEEP_DUMPS setting must be a whole number of 1 or more"],
+  [/snapshot could not be taken|snapshot did not start/, "the database snapshot could not be taken"],
+  [/run could not be recorded|did not return a run id/, "the database could not be reached"],
+  [/no age public key/, "no backup key is on the server yet"],
+  [/no offsite remote is set/, "no offsite copy is set up yet"],
+];
+
+/**
+ * A run's reason as Owner/Admin may read it. backup_run covers every company on the server, so photo ids,
+ * counts and remote names stay in the full detail (the server's journal), and the app gets only these words.
+ */
+export function publicReason(detail: string | null | undefined): string | null {
+  if (!detail) return null;
+  const found = REASONS.filter(([pattern]) => pattern.test(detail)).map(([, words]) => words);
+  const stopped = /stopped while ([a-z ]+) \(exit \d+\)/.exec(detail);
+  if (stopped) found.push(`the backup stopped while ${stopped[1]}`);
+  return found.length ? [...new Set(found)].join("; ") : "see the server's backup log (journalctl -u rooftec-backup)";
+}
+
+/**
+ * What Owner/Admin should know about backups (A11/S45: failure notification). Pure. `runs` is newest first.
+ * A failure outranks an overdue backup, which outranks a backup with no offsite copy.
+ */
+export function backupNotice(runs: BackupRunSummary[], now: Date): BackupNotice {
+  const finished = runs.filter((r) => r.status !== "running");
+  const last = finished[0];
+  const complete = finished.find((r) => r.status === "ok" || r.status === "local_only");
+  const keepOnPhones = "Photos stay on the crew phones until an offsite backup holds them.";
+  if (!last) return { level: "warn", message: `No backup has run on this server yet. ${keepOnPhones}` };
+  if (last.status === "failed") {
+    return { level: "alert", message: `The last backup failed (${when(last.finishedAt!)})${last.reason ? `: ${last.reason}.` : "."} ${keepOnPhones}` };
+  }
+  const limitMs = (MAX_DATA_LOSS_HOURS + RUN_GRACE_HOURS) * 3_600_000;
+  if (!complete || now.getTime() - new Date(complete.finishedAt!).getTime() > limitMs) {
+    return {
+      level: "alert",
+      message: `No backup has completed in the last ${MAX_DATA_LOSS_HOURS} hours (PHO-2)${complete ? `; the last one finished ${when(complete.finishedAt!)}` : ""}.`,
+    };
+  }
+  if (complete.status === "local_only") {
+    return { level: "warn", message: `Backups stay on this server only: no offsite copy yet. ${keepOnPhones}` };
+  }
+  return { level: "ok", message: `Last backup ${when(complete.finishedAt!)}, encrypted, with an offsite copy.` };
+}
+
+interface RunRow {
+  status: BackupStatus;
+  started_at: Date;
+  finished_at: Date | null;
+  encrypted: boolean;
+  offsite: boolean;
+  reason: string | null;
+}
+
+/**
+ * The newest runs, for the Owner/Admin route, read inside the tenant transaction. rooftec_app may select only
+ * these columns (migration 006): never the detail, remotes, file names or counts.
+ */
+export async function recentBackups(c: pg.PoolClient, limit = 10): Promise<BackupRunSummary[]> {
+  const { rows } = await c.query<RunRow>(
+    "select status, started_at, finished_at, encrypted, offsite, reason from backup_run order by started_at desc limit $1",
+    [limit],
+  );
+  return rows.map((r) => ({
+    status: r.status,
+    startedAt: r.started_at.toISOString(),
+    finishedAt: r.finished_at?.toISOString() ?? null,
+    encrypted: r.encrypted,
+    offsite: r.offsite,
+    reason: r.reason,
+  }));
+}
+
+export async function startBackupRun(pool: pg.Pool): Promise<string> {
+  const { rows } = await pool.query<{ id: string }>("insert into backup_run default values returning id");
+  return rows[0]!.id;
+}
+
+export interface BackupOutcome {
+  status: Exclude<BackupStatus, "running">;
+  snapshotAt?: string;
+  encrypted?: boolean;
+  remotes?: string[];
+  dumpFile?: string;
+  dumpSha256?: string;
+  photosInBackup?: number;
+  photosCopied?: number;
+  photosMarkedDurable?: number;
+  detail?: string;
+}
+
+export async function finishBackupRun(pool: pg.Pool, id: string, o: BackupOutcome): Promise<void> {
+  const { rowCount } = await pool.query(
+    `update backup_run set status = $2, finished_at = now(), snapshot_at = $3, encrypted = $4, remotes = $5, dump_file = $6,
+            dump_sha256 = $7, photos_in_backup = $8, photos_copied = $9, photos_marked_durable = $10, detail = $11,
+            reason = $12
+     where id = $1 and status = 'running'`,
+    [
+      id,
+      o.status,
+      o.snapshotAt ?? null,
+      o.encrypted ?? false,
+      o.remotes ?? [],
+      o.dumpFile ?? null,
+      o.dumpSha256 ?? null,
+      o.photosInBackup ?? 0,
+      o.photosCopied ?? 0,
+      o.photosMarkedDurable ?? 0,
+      o.detail?.slice(0, 2000) ?? null,
+      o.status === "ok" ? null : publicReason(o.detail),
+    ],
+  );
+  if (rowCount !== 1) throw new Error(`backup run ${id} is not running`);
+}
+
+/**
+ * Holds one read-only snapshot open and reports it, line by line:
+ *   SNAPSHOT <id>        for pg_dump --snapshot
+ *   SNAPSHOT_AT <time>   photos synced before this are in the dump
+ *   FACTS <json>         the snapshot's facts, for the restore drill (reconcile-facts)
+ *   PHOTO <id> <key> <sha256>   each synced photo in the snapshot
+ *   READY
+ * then keeps the snapshot until `released` resolves (the script closes stdin once pg_dump is done).
+ * Needs the migration owner's connection, which sees every company.
+ */
+export async function holdSnapshot(pool: pg.Pool, emit: (line: string) => void, released: Promise<void>): Promise<void> {
+  const c = await pool.connect();
+  try {
+    await c.query("begin isolation level repeatable read read only");
+    const { rows } = await c.query<{ id: string; at: Date }>("select pg_export_snapshot() as id, now() as at");
+    emit(`SNAPSHOT ${rows[0]!.id}`);
+    emit(`SNAPSHOT_AT ${rows[0]!.at.toISOString()}`);
+    emit(`FACTS ${JSON.stringify(await describeDatabase(c))}`);
+    const photos = await c.query<{ id: string; blob_key: string; sha256: string }>(
+      "select id, blob_key, sha256 from photo where state = 'synced' order by id",
+    );
+    for (const p of photos.rows) emit(`PHOTO ${p.id} ${p.blob_key} ${p.sha256}`);
+    emit("READY");
+    await released;
+    await c.query("commit");
+  } catch (error) {
+    await c.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    c.release();
+  }
+}
+
+/**
+ * Marks photos durable after a verified offsite copy holds them. Only synced photos not yet durable change;
+ * durable_at is set once (migration 005). Returns how many changed.
+ */
+export async function markDurable(pool: pg.Pool, ids: string[]): Promise<number> {
+  if (!ids.length) return 0;
+  const { rowCount } = await pool.query("update photo set durable_at = now() where id = any($1::uuid[]) and state = 'synced' and durable_at is null", [ids]);
+  return rowCount ?? 0;
+}

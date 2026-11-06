@@ -200,6 +200,15 @@ curl -X POST https://app.therooftec.com/api/auth/reset-password -H 'content-type
 
 Everyone else is invited from inside the app by an Owner/Admin.
 
+## Step 8: Turn on encrypted, offsite backups
+
+The deploy already installs the nightly backup (03:17 Sioux Falls time). Until you finish these steps it runs local-only, and the app tells you so. Full steps are in [ops/backup/README.md](../../ops/backup/README.md), "One-time setup":
+
+1. **Make the backup key on your own computer** with `age-keygen`. Keep the private key offline, and put only its public key (`age1…`) in `/var/lib/rooftec/backups/recipients.txt` on the server.
+2. **Once you create the R2 and B2 accounts,** add them with `rclone config` on the server and list them in `/var/lib/rooftec/backups/backup.env`.
+
+Then run `sudo systemctl start rooftec-backup` once. It should end `backup ok`. From then on, photos leave the crew phones only after an offsite copy holds them.
+
 ---
 
 ## The app

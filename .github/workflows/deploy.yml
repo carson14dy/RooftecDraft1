@@ -54,6 +54,8 @@ jobs:
 
       - name: Upload code
         if: steps.check.outputs.ready == 'true'
+        # --delete mirrors git: anything else under APP_DIR is removed, so photos and backups live in
+        # /var/lib/rooftec instead. The two excludes below also protect folders an older runbook put here.
         run: |
           rsync -az --delete \
             --exclude '.git/' \
@@ -62,7 +64,19 @@ jobs:
             --exclude 'deploy/.env' \
             --exclude 'node_modules/' \
             --exclude 'build/' \
+            --exclude '/backups/' \
+            --exclude '/data/' \
             ./ "app:$APP_DIR/"
+
+      - name: Prepare the host (photo and backup folders, backup tools, nightly timer)
+        if: steps.check.outputs.ready == 'true'
+        # uid 1000 is node in the app image (it writes the photos) and ubuntu, the backup unit's user.
+        run: |
+          ssh app "sudo install -d -o 1000 -g 1000 -m 0750 /var/lib/rooftec /var/lib/rooftec/photos /var/lib/rooftec/backups \
+            && { command -v age >/dev/null && command -v rclone >/dev/null || { sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q age rclone; }; } \
+            && sudo install -m 0644 $APP_DIR/ops/backup/rooftec-backup.service $APP_DIR/ops/backup/rooftec-backup.timer /etc/systemd/system/ \
+            && sudo systemctl daemon-reload \
+            && sudo systemctl enable --now rooftec-backup.timer"
 
       - name: Build and restart
         if: steps.check.outputs.ready == 'true'

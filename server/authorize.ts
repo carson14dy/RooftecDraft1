@@ -37,6 +37,7 @@ export const ACTIONS = [
   "job.read", // the crew job view (T8): Crew see only their assigned jobs, without prices or contact details
   "photo.upload", // capturing and uploading photos (T8): Crew only on an assigned job, and only their own captures
   "photo.read", // the company's photos and their originals: Owner/Admin
+  "backup.read", // the nightly backups' state (T9): Owner/Admin is warned when one fails, is overdue or stays local
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];

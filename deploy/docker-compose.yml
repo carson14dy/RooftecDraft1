@@ -35,8 +35,10 @@ services:
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in deploy/.env}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL in deploy/.env}
     volumes:
-      # Photo originals (T8), content-addressed per company. Backed up with the database (T9, backup-restore.md).
-      - photos:/app/data
+      # Photo originals (T8), content-addressed per company, on the host so the nightly backup (ops/backup) reads
+      # them. Outside /opt/siouxfallsapp on purpose: a deploy mirrors that folder and removes what is not in git.
+      # The folder belongs to uid 1000 (ubuntu on the host, node in the image); the deploy workflow creates it.
+      - /var/lib/rooftec/photos:/app/data/blobs
     expose:
       - "3000"
     depends_on:
@@ -62,4 +64,3 @@ volumes:
   caddy_data:
   caddy_config:
   db_data:
-  photos:

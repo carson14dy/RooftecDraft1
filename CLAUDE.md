@@ -81,7 +81,7 @@ workers/geo/       Open-source draft jobs calling PDAL, roofer and Blender as se
 db/migrations/     SQL: PostGIS, company_id plus RLS, audit trigger, version-immutability trigger
 fixtures/          Golden inputs and outputs; synthetic only
 tests/             Unit, hook and integration tests (Vitest) and Playwright (tests/e2e)
-ops/               Development Compose (compose.yaml), the PostGIS image (postgis/); later backup and restore scripts and the restore runbook
+ops/               Development Compose (compose.yaml), the PostGIS image (postgis/), and backup/: the nightly backup, the restore drill, their systemd timer and the runbook
 deploy/            Production Compose and Caddy for the Oracle Cloud host
 infra/oracle/      Terraform and first-boot setup for the Oracle Cloud server
 scripts/           Secret scan, licence list, constants generator, hook installer
@@ -106,6 +106,7 @@ npm is the package manager. Node 26 LTS (`.nvmrc`); 24 also works.
 | Secret scan of every tracked file (the hook scans staged files) | `npm run secrets:check` |
 | Apply database migrations (the server also runs them at start) | `npm run db:migrate` |
 | Create the first company and its Owner/Admin (prints a one-time set-password token) | `node server/cli.js bootstrap --company "…" --email … --name "…"` |
+| Nightly backup and restore drill, on the server (runbook: ops/backup/README.md) | `sudo systemctl start rooftec-backup`; `ops/backup/restore-check.sh <backup>.sha256` |
 | Licence list and copyleft check (W9) | `npm run licenses` writes THIRD_PARTY_NOTICES.md; `npm run licenses:check` verifies it |
 | Constants from docs/spec/constants.md into code | `npm run constants`; `npm run constants:check` verifies |
 | Remote, branch and visibility | `git remote get-url origin`, `git status -sb`, the `gh api` command above |

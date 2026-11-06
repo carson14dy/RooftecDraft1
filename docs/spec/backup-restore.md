@@ -64,7 +64,7 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 |---|---|---|---|
 | 1 | Name the second restore operator (§2 row 21) | The restore drill; the first real customer record | Carson |
 | 2 | Company R2 and B2 accounts, and whether either needs a card on file or bills past its free tier (§2 row 28; not verified) | T9 live copies | Carson |
-| 3 | Encryption method and who holds the keys | T9 | Implementer, with Carson |
+| 3 | Encryption method and who holds the keys. T9 built: age to X25519 public keys; Carson makes the key on his own computer and keeps it offline, the second operator gets a copy, and the server holds only public keys (ops/backup/README.md). Carson confirms | T9 | Implementer, with Carson |
 | 4 | Which device holds the third copy | T9 | Carson |
 | 5 | The two retention numbers and the PII purge period | Before production use | Counsel, CPA |
 | 6 | Who runs the monthly export test during the pilot | T9 | Carson |

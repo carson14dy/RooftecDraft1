@@ -1,0 +1,12 @@
+# Runs the Rooftec backup every night at 03:17 Sioux Falls time (PHO-2: at most 24 hours of data loss).
+# A night missed while the server was off runs at the next start (Persistent).
+[Unit]
+Description=Nightly Rooftec backup
+
+[Timer]
+OnCalendar=*-*-* 03:17:00 America/Chicago
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

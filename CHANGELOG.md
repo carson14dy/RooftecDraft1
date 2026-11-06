@@ -2,6 +2,14 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: authority, domain and the City letter
+
+- Carson DeYoung allowed sessions to merge on green CI, run deploys and contact outside parties. Anything that costs money still needs Carson's permission, and accounts stay with Carson (CLAUDE.md updated).
+- Carson's domain is therooftec.com, and the app's address is app.therooftec.com (deploy/.env.example, b1-slice, photo-contract, infra/oracle/README.md).
+- T4's migration 001 may go ahead before §2 rows 3, 4, 6 and 7 are signed (Carson). Unsigned values stay unknown in code.
+- PR 3's City GIS letter merged, with DeYoung Roofing as sender and Carson's signature, addressed to cityofsfgis@siouxfalls.gov. Not sent: the Gmail connector failed to authenticate.
+- Session 2 (PR 4) merged into main.
+
 ## 2026-11-06: session 2 (T2 + T3)
 
 - Merged PR 1 and PR 2 into main at Carson's direction. PR 2's deploy workflow now runs only on demand, and the README conflict was resolved into one Rooftec README.

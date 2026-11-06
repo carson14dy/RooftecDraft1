@@ -36,7 +36,7 @@ The field app wins by **never losing a photo** and never changing the layout mid
    - Personal and company phones are allowed, each with an individual account (G17).
    - On iPhone: home-screen install and a persistent-storage request (A10/A11).
    - Safari can delete a site's storage after seven days without use (WebKit). Morning pre-sync, home-screen install and the durability rule cover that risk; test it on the real pilot phones.
-9. **Stable hostname.** Browsers tie the crew app's offline storage to its hostname, so the field address never changes once crews use it (§19).
+9. **Stable hostname.** Browsers tie the crew app's offline storage to its hostname, so the field address never changes once crews use it (§19). The address is https://app.therooftec.com (Carson, 2026-11-06).
 10. **Storage budget (S38).**
     - Five jobs come to about 2–3 GB: roughly 100 photos per job at 4–6 MB each, plus a copy.
     - Uploads stop at the cap ([constants.md](constants.md) PHO-1).

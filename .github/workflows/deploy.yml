@@ -1,8 +1,8 @@
 name: Deploy to Oracle Cloud
 
+# Deploys run only when Carson presses "Run workflow" in GitHub Actions
+# (Carson's decision, 2026-11-06): a merge or push never deploys by itself.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:

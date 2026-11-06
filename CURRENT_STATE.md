@@ -13,12 +13,12 @@ Rooftec, plan revision 19. Updated 2026-11-06 by Claude Code session 2 (T2 + T3)
 - **Session 2 (T2 + T3):** draft PR 4, on branch claude/admiring-volta-gtlk1p. Code now exists:
   - **T2** ([docs/tasks/T2.md](docs/tasks/T2.md)): the one-process app scaffold (React Router 8 on Express 5, with pg-boss and `/healthz`); `npm run stack` for the app plus PostgreSQL 18/PostGIS; CI; the pre-commit secret scan; and the licence list.
   - **T3** ([docs/tasks/T3.md](docs/tasks/T3.md)): the pure pricing engine, with the golden fixtures FX03–FX05 and the 25-square case.
-- **CI:** see PR 4.
+- **CI:** green on PR 4 (run 42212516065): checks on Node 26 and 24, Playwright, and the one-command stack with PostgreSQL/PostGIS.
 - **Also open: PR 3**, "Add the City GIS rights inquiry draft (G4) for Carson to send". Another session opened it at 11:22 UTC on 2026-11-06, from the planning branch. Session 2 did not touch it.
 
 ## Limits and checks still owed
 
-- `npm run stack` has not run in this cloud environment, which has no Docker daemon. CI runs it on every pull request.
+- `npm run stack` has not run in this cloud environment, which has no Docker daemon. CI runs it on every pull request, and it passed on PR 4.
 - The PostGIS image (`ops/postgis/`) is built on the multi-arch postgres:18.6 image, because the postgis/postgis image is amd64-only. Its first arm64 build happens on the Oracle server (T10).
 - T10 also checks Oracle's free-tier terms, disk encryption and the field HTTPS address.
 

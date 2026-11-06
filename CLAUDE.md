@@ -34,7 +34,7 @@ Hard limits. Each names who handles the thing instead.
 - **Spending.** $0 additional spending until the app is finished (Carson's recorded decision). Every step on the spending ladder (plan §20) needs Carson's explicit approval. AI model usage is outside this rule; Carson covers it personally (2026-11-06).
 - **Accounts and paid tools.** Carson creates or approves every account, paid tool and service; a session never does.
 - **Outside contact.** Carson handles all of it: the City, vendors, customers.
-- **Deploys and merges.** Carson's call only. A session pushes drafts to the branch Carson names. Carson merges only on green CI; that rule stands in for branch rules, which GitHub Free private repositories lack.
+- **Deploys and merges.** Carson's call only. A session pushes drafts to the branch Carson names. Carson merges only on green CI; that rule stands in for branch rules, which GitHub Free private repositories lack. The deploy workflow runs only when Carson presses "Run workflow".
 - **Git holds code, specs and synthetic fixtures only.** Never commit:
   - secrets, credentials or `.env` files (secrets live in a git-ignored `.env`);
   - customer records or real customer data (development uses synthetic or consented data);
@@ -68,38 +68,49 @@ Hard limits. Each names who handles the thing instead.
 ## Layout
 
 ```
-CLAUDE.md, CURRENT_STATE.md, CHANGELOG.md
+CLAUDE.md, CURRENT_STATE.md, CHANGELOG.md, THIRD_PARTY_NOTICES.md
+Dockerfile         The one app image (G1)
 app/               React Router route modules and UI (thin loaders and actions)
-server/            Express entry, Better Auth, authorize(), upload/download/export routes, pg-boss workers
+server/            Express entry (index.js) and app (app.ts), health, database pool, pg-boss start;
+                   later Better Auth, authorize(), upload/download/export routes
 server/blob/       Blob-store interface: local-disk and S3-compatible (R2, B2) adapters
 packages/domain/   Pure money, pitch, quantity, pricing-mode, deadline-clock and idempotency code
 workers/geo/       Open-source draft jobs calling PDAL, roofer and Blender as separate processes
 db/migrations/     SQL: PostGIS, company_id plus RLS, audit trigger, version-immutability trigger
 fixtures/          Golden inputs and outputs; synthetic only
-tests/             Integration (tenancy, RLS, idempotency, immutability) and Playwright (offline, rapid selection)
-ops/               Compose, backup and restore scripts, restore runbook
+tests/             Unit, hook and integration tests (Vitest) and Playwright (tests/e2e)
+ops/               Development Compose (compose.yaml), the PostGIS image (postgis/); later backup and restore scripts and the restore runbook
+deploy/            Production Compose and Caddy for the Oracle Cloud host
+infra/oracle/      Terraform and first-boot setup for the Oracle Cloud server
+scripts/           Secret scan, licence list, constants generator, hook installer
+.githooks/         The pre-commit secret scan
 docs/spec/ docs/plan/ docs/decisions/ docs/design/ docs/research/ docs/reference/ docs/archive/ docs/tasks/
 ```
 
 ## Commands
 
-Available now:
+npm is the package manager. Node 26 LTS (`.nvmrc`); 24 also works.
 
 | Purpose | Command |
 |---|---|
-| Remote | `git remote get-url origin` |
-| Branch and working tree | `git status -sb` |
-| Visibility gate | the `gh api` command above |
-| Update a branch | `git fetch origin <branch>` |
+| Install (also turns on the pre-commit secret scan, N18-20) | `npm install` |
+| Start the app and database: one command, needs Docker | `npm run stack` (stop: `npm run stack:down`) |
+| Development server with hot reload | `npm run dev` |
+| Typecheck | `npm run typecheck` |
+| Unit and golden tests (Vitest) | `npm test` |
+| End-to-end tests (Playwright) | `npm run test:e2e` |
+| Production build, then serve it | `npm run build`, then `npm start` |
+| Secret scan of every tracked file (the hook scans staged files) | `npm run secrets:check` |
+| Licence list and copyleft check (W9) | `npm run licenses` writes THIRD_PARTY_NOTICES.md; `npm run licenses:check` verifies it |
+| Constants from docs/spec/constants.md into code | `npm run constants`; `npm run constants:check` verifies |
+| Remote, branch and visibility | `git remote get-url origin`, `git status -sb`, the `gh api` command above |
 
-Created in T2. T2 fills these in and picks the package manager, npm by default:
+**CI** (`.github/workflows/ci.yml`) runs on every pull request and every push to main:
+- the checks, on Node 26 and 24;
+- the Playwright tests;
+- `npm run stack`, with a database health check.
 
-| Purpose | Command |
-|---|---|
-| Start the app and database (one command) | *to be added in T2* |
-| Unit tests (Vitest) | *to be added in T2* |
-| End-to-end tests (Playwright) | *to be added in T2* |
-| Pre-commit secret scan (blocks a planted fake key, N18-20) | *to be added in T2* |
+**Deploys** (`.github/workflows/deploy.yml`) run only when Carson presses "Run workflow".
 
 ## Rules that bind every task
 

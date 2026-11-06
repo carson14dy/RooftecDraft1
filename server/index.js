@@ -1,0 +1,54 @@
+// Rooftec server entry: one Node process serves React Router through Express and
+// runs the pg-boss workers (G1). Plain JavaScript so Node runs it directly.
+//
+//   npm run dev     development, with Vite middleware and hot reload (--dev)
+//   npm start       production, serving build/ (run `npm run build` first)
+//
+// Options: --dev, --port=<n> (or PORT). DATABASE_URL enables the database and jobs.
+import express from "express";
+
+const args = process.argv.slice(2);
+const DEVELOPMENT = args.includes("--dev");
+const portArg = args.find((a) => a.startsWith("--port="));
+const PORT = Number.parseInt(portArg ? portArg.slice(7) : (process.env.PORT ?? "3000"), 10);
+process.env.NODE_ENV ??= DEVELOPMENT ? "development" : "production";
+
+const server = express();
+server.disable("x-powered-by");
+
+/** @type {() => Promise<{ status: string, stop: () => Promise<void> }>} */
+let startJobs;
+
+if (DEVELOPMENT) {
+  const vite = await import("vite");
+  const viteDevServer = await vite.createServer({ server: { middlewareMode: true } });
+  server.use(viteDevServer.middlewares);
+  server.use(async (req, res, next) => {
+    try {
+      const mod = await viteDevServer.ssrLoadModule("./server/app.ts");
+      return await mod.app(req, res, next);
+    } catch (error) {
+      if (error instanceof Error) viteDevServer.ssrFixStacktrace(error);
+      next(error);
+    }
+  });
+  ({ startJobs } = await viteDevServer.ssrLoadModule("./server/app.ts"));
+} else {
+  server.use("/assets", express.static("build/client/assets", { immutable: true, maxAge: "1y" }));
+  server.use(express.static("build/client", { maxAge: "1h" }));
+  const mod = await import("../build/server/index.js");
+  server.use(mod.app);
+  ({ startJobs } = mod);
+}
+
+const jobs = await startJobs();
+const listener = server.listen(PORT, () => {
+  console.log(`Rooftec listening on http://localhost:${PORT} (${process.env.NODE_ENV}; jobs ${jobs.status})`);
+});
+
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.once(signal, () => {
+    listener.close();
+    jobs.stop().finally(() => process.exit(0));
+  });
+}

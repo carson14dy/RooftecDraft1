@@ -2,6 +2,13 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-06: session 2 (T2 + T3)
+
+- Merged PR 1 and PR 2 into main at Carson's direction. PR 2's deploy workflow now runs only on demand, and the README conflict was resolved into one Rooftec README.
+- T2: the one-process scaffold (React Router 8 on Express 5, with pg-boss and /healthz). `npm run stack` starts it with PostgreSQL 18 + PostGIS, built on the multi-arch postgres:18.6 image. Also CI, the pre-commit secret scan, THIRD_PARTY_NOTICES.md, and deploy files adapted to the one app. PR 2's placeholder api/ and web/ were removed.
+- T3: the pure pricing engine in packages/domain, with golden fixtures (the 25-square case, FX03–FX05). The fixture values are unchanged from Carson's 2026-11-06 confirmation.
+- docs/spec/constants.md gained a machine-readable block with the same values (none new). Code is generated from it.
+
 ## 2026-11-06: Carson's decisions after session 1
 
 - Approved CLAUDE.md and docs/spec/, and session 2 (T2 + T3).

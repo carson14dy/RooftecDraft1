@@ -1,8 +1,9 @@
 # Hosting on Oracle Cloud Always Free
 
-This folder sets up one free server on Oracle Cloud that runs both the
-**website** (`web/`) and the **app backend** (`api/`), with automatic HTTPS and
-auto-deploy from GitHub.
+This folder sets up one free server on Oracle Cloud, Rooftec's planned pilot host
+(plan §2 row 22). It runs the one Rooftec app with PostgreSQL 18 + PostGIS behind
+Caddy (automatic HTTPS). Deploys run only when Carson presses **Run workflow** in
+GitHub Actions.
 
 ```
 Internet ──► Oracle security list (22, 80, 443)
@@ -10,8 +11,7 @@ Internet ──► Oracle security list (22, 80, 443)
           Ubuntu 24.04 server (Ampere A1: 2 CPU / 12 GB RAM / 100 GB disk)
                 │
           Caddy :80/:443  ── automatic HTTPS certificates
-           ├── /api/*  ──►  api container (your app backend, port 3000)
-           └── /*      ──►  static files from web/
+           └── /*  ──►  app container (Rooftec, port 3000)  ──►  db container (PostgreSQL 18 + PostGIS)
 ```
 
 ## What's free (and the limits to stay inside)
@@ -123,9 +123,9 @@ ssh -i ~/.ssh/oracle_siouxfalls ubuntu@YOUR_PUBLIC_IP 'cloud-init status --wait'
 
 It should print `status: done`.
 
-## Step 5: Turn on auto-deploy from GitHub
+## Step 5: Connect the deploy workflow
 
-Every push to `main` will upload the code, rebuild the containers and health-check the app.
+A deploy uploads the code, rebuilds the containers and health-checks the app. It runs only when you press **Run workflow**; a merge or push never deploys by itself (Carson's decision, 2026-11-06).
 
 1. Make a **separate deploy key** so your personal key never leaves your computer:
 
@@ -151,8 +151,15 @@ Every push to `main` will upload the code, rebuild the containers and health-che
    | `ORACLE_SSH_PRIVATE_KEY` | the whole contents of `~/.ssh/siouxfalls_deploy` (the file *without* `.pub`) |
    | `ORACLE_SSH_KNOWN_HOSTS` | the output of the `ssh-keyscan` command |
 
-4. Push to `main`, or run it by hand: **Actions → Deploy to Oracle Cloud → Run workflow**.
-   Then open `http://YOUR_PUBLIC_IP`. You should see the placeholder page with **API status: online**.
+4. Create the database password on the server, where it stays:
+
+   ```bash
+   ssh -i ~/.ssh/oracle_siouxfalls ubuntu@YOUR_PUBLIC_IP 'mkdir -p /opt/siouxfallsapp/deploy && umask 077 && printf "POSTGRES_PASSWORD=%s\n" "$(openssl rand -hex 24)" > /opt/siouxfallsapp/deploy/.env'
+   ```
+
+5. Run it: **Actions → Deploy to Oracle Cloud → Run workflow**.
+   Then open `http://YOUR_PUBLIC_IP/healthz`. It should report `"db":"ok"` and a PostGIS version.
+   The first deploy on this arm64 server is also the first arm64 build of the PostGIS image (checked in T10).
 
 Until `ORACLE_HOST` is set, the workflow skips itself instead of failing.
 
@@ -166,42 +173,24 @@ Until `ORACLE_HOST` is set, the workflow skips itself instead of failing.
    ```
 
    ```bash
-   cd /opt/siouxfallsapp/deploy && cp .env.example .env && nano .env
+   cd /opt/siouxfallsapp/deploy && nano .env
    ```
 
-   Set `SITE_ADDRESS=yourdomain.com, www.yourdomain.com`, save, then:
+   Add `SITE_ADDRESS=yourdomain.com, www.yourdomain.com` below `POSTGRES_PASSWORD`, save, then:
 
    ```bash
    docker compose up -d
    ```
 
-Caddy gets and renews free Let's Encrypt certificates automatically. `deploy/.env` lives only on the server, and deploys never overwrite it, so put API keys and other secrets there too. Every variable in it is passed to the `api` container.
+Caddy gets and renews free Let's Encrypt certificates automatically. `deploy/.env` lives only on the server, and deploys never overwrite it; keep every server secret there.
 
 ---
 
-## Putting your real website and app in
+## The app
 
-- **Website → `web/`.** Anything in `web/` is served as-is. For a React/Vue/Svelte site, build it and put the output in `web/` (for Vite: `build.outDir: "../web"`), or add a build step to the workflow. Unknown paths fall back to `index.html`, so client-side routing works.
-- **App backend → `api/`.** Any language works, as long as `api/Dockerfile` builds an image that:
-  - listens on port **3000**
-  - serves routes under **`/api/...`**
-  - answers `GET /api/health` with HTTP 200 (used by the health check and the deploy)
-
-  The server is **ARM64**: build on the server (the workflow already does) and use base images that publish arm64 builds (all official ones do).
-- **A mobile app** just calls `https://yourdomain.com/api/...`.
-- **Need a database?** Add it to `deploy/docker-compose.yml`, e.g.:
-
-  ```yaml
-    db:
-      image: postgres:17-alpine
-      restart: unless-stopped
-      environment:
-        POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      volumes:
-        - db_data:/var/lib/postgresql/data
-  ```
-
-  Add `db_data:` under `volumes:`, put `POSTGRES_PASSWORD` in `deploy/.env`, and connect from the API at host `db`. Back it up regularly (`docker compose exec db pg_dump ...`).
+- **One app (G1).** The root `Dockerfile` builds the single Rooftec process: React Router served by Express, plus the pg-boss workers. It listens on port 3000 and answers `GET /healthz` with the database and PostGIS state.
+- **Database.** `deploy/docker-compose.yml` runs PostgreSQL 18 with PostGIS, built from `ops/postgis/` on the multi-arch official PostgreSQL image, with its password from `deploy/.env`. Backups follow `docs/spec/backup-restore.md` (built in T9).
+- **arm64.** The A1 server is arm64. The workflow builds on the server, and both base images (Node and PostgreSQL) publish arm64 builds.
 
 ## Day-to-day
 

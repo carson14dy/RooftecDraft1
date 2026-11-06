@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blocks commits that contain credentials (N18-20). Installed by `npm install`.
+exec node scripts/secret-scan.mjs --staged

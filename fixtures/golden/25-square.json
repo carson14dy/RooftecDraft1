@@ -1,0 +1,26 @@
+{
+  "id": "25-square",
+  "title": "The 25-square case (plan §8): must pass before anything else ships",
+  "source": "docs/spec/acceptance-pack.md",
+  "confirmed": "Carson DeYoung, 2026-11-06",
+  "constantsVersion": "0.2",
+  "netSquares": "25.00",
+  "syntheticWastePercent": "10",
+  "labor": [
+    { "pitch": "7.00", "expectKnownTotal": "3000.00", "expectComplete": true },
+    { "pitch": "6.99", "expectKnownTotal": "2500.00", "expectComplete": true },
+    { "pitch": "7.01", "expectKnownTotal": "0.00", "expectComplete": false }
+  ],
+  "price": [
+    { "basis": "cash", "pitch": "7.00", "expectBaseSubtotal": "9250.00", "expectTotalKnown": false },
+    { "basis": "insurance", "pitch": "7.00", "expectBaseSubtotal": "10500.00", "expectTotalKnown": false }
+  ],
+  "materials": {
+    "expectExactUnits": "83.84",
+    "expectUnits": "84",
+    "shortcutUnitsPerSquare": "3",
+    "shortcutUnits": "83"
+  },
+  "expectLaborSquares": "25.00",
+  "expectBillableSquares": "25.00"
+}

@@ -1,0 +1,27 @@
+{
+  "id": "FX03",
+  "title": "Quantities",
+  "source": "docs/spec/acceptance-pack.md",
+  "confirmed": "Carson DeYoung, 2026-11-06",
+  "constantsVersion": "0.2",
+  "netSquares": "25.00",
+  "syntheticWastePercent": "10",
+  "expectMaterialSquares": "27.50",
+  "expectLaborSquares": "25.00",
+  "expectBillableSquares": "25.00",
+  "lines": [
+    {
+      "name": "Duration at 32.8 sq ft per bundle (MAT-2)",
+      "coverage": { "sqFtPerUnit": "32.8" },
+      "expectExactUnits": "83.84",
+      "expectUnits": "84"
+    },
+    {
+      "name": "Synthetic recipe declaring 3 bundles per square",
+      "coverage": { "unitsPerSquare": "3" },
+      "expectExactUnits": "82.50",
+      "expectUnits": "83"
+    }
+  ],
+  "durationNeverReturns": "83"
+}

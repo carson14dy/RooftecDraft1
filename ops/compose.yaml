@@ -1,0 +1,38 @@
+# Development stack: PostgreSQL 18 with PostGIS plus the Rooftec app, in one command.
+#   npm run stack        start both and wait until they are healthy (http://localhost:3000)
+#   npm run stack:down   stop them
+# The database password default below is for this local container only; it is not a
+# credential. Production reads its password from deploy/.env on the server.
+name: rooftec-dev
+
+services:
+  db:
+    build: ./postgis
+    environment:
+      POSTGRES_DB: rooftec
+      POSTGRES_USER: rooftec
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rooftec-dev}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rooftec -d rooftec"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgres://rooftec:${POSTGRES_PASSWORD:-rooftec-dev}@db:5432/rooftec
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:

@@ -61,6 +61,7 @@ jobs:
             --exclude 'infra/' \
             --exclude 'deploy/.env' \
             --exclude 'node_modules/' \
+            --exclude 'build/' \
             ./ "app:$APP_DIR/"
 
       - name: Build and restart
@@ -73,4 +74,5 @@ jobs:
 
       - name: Smoke test
         if: steps.check.outputs.ready == 'true'
-        run: ssh app "cd $APP_DIR/deploy && docker compose exec -T api wget -qO- http://127.0.0.1:3000/api/health"
+        run: |
+          ssh app "cd $APP_DIR/deploy && docker compose exec -T app node -e \"fetch('http://127.0.0.1:3000/healthz').then((r) => r.json()).then((j) => { console.log(JSON.stringify(j)); process.exit(j.db === 'ok' ? 0 : 1); }).catch(() => process.exit(1))\""

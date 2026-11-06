@@ -1,0 +1,29 @@
+import { formatScaled, parseScaled } from "./fixed";
+
+/** Money in integer cents (S27). */
+export type Cents = bigint;
+/** "3000.00" or "3000" becomes 300000n. More than two decimals is rejected. */
+export const dollars = (text: string): Cents => parseScaled(text, 2);
+export const formatDollars = (value: Cents): string => formatScaled(value, 2);
+
+/** A percentage held exactly to 4 decimals (numeric(7,4), S27): "2.041" becomes 20410n. */
+export type Percent = bigint;
+/** 100% in Percent units. */
+export const HUNDRED_PERCENT: Percent = 1_000_000n;
+export const percent = (text: string): Percent => parseScaled(text, 4);
+
+/** Roof area in squares to 2 decimals, held as hundredths of a square (one hundredth is 1 sq ft). */
+export type Squares = bigint;
+export const squares = (text: string): Squares => parseScaled(text, 2);
+export const formatSquares = (value: Squares): string => formatScaled(value, 2);
+
+export type BillableBasis = "net-2dp";
+
+/**
+ * Billable squares are net squares to 2 decimals: never rounded up, never including
+ * waste (QTY-1, A2). The only basis on the constants page is "net-2dp".
+ */
+export function billableSquares(netSquares: Squares, basis: BillableBasis): Squares {
+  if (basis !== "net-2dp") throw new RangeError(`Unknown billable basis: ${String(basis)}`);
+  return netSquares;
+}

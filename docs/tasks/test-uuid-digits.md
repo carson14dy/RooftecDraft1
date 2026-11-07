@@ -9,7 +9,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Goal | Ids cannot match the leak check; the test's intent stands (the crew job view carries section names only, no measurements or prices); no golden fixture value changes |
 | Session | Claude Code, cloud session: https://claude.ai/code/session_01P7Y4wrvNtPPgs7psNcyfeS |
 | Model and effort | Model not written here: this environment keeps model identifiers out of repository files, and the session page shows it. Effort: not measured |
-| Branch | claude/stoic-hawking-1533gk, from main at 1fbb177 (PR 17 merged) |
+| Branch | claude/stoic-hawking-1533gk, from main at 1fbb177 (PR 17 merged); pull request 18 |
 
 ## The problem
 
@@ -38,7 +38,7 @@ Local runs used PostgreSQL 16.15 with PostGIS 3.4.2 (installed from apt in this 
 | Whole database suite, `npm run test:integration` | 24 files pass, 328 tests pass, 93.9 s. One file skipped, `t9-backups.test.ts` (13 tests): it needs age and rclone on PATH, and rclone is not installed here. CI runs it with its pinned binaries |
 | `npm run typecheck` | Pass |
 | Secret scan (321 tracked files), licence check (147 production packages, no copyleft), constants check (version 0.5) | Pass |
-| CI on the pull request | Pending when this record was committed; recorded here once the run finishes |
+| CI on PR 18, first run (head 0cb7ae6, run 42405087958) | All five jobs green: Checks on Node 26 and 24, End-to-end (Playwright), Integration (PostgreSQL 18 + PostGIS) and the one-command stack. The database job ran 25 files and 341 tests, all passed and none skipped (`t9-backups` included, with the pinned age and rclone), in 123.6 s, 19:13:16 to 19:15:20 UTC. No review threads |
 
 Exit lines: B1.5 (unauthorized access is denied server-side) and F.3 (correct tenant and role access), which these FX02 checks serve: passed locally. No exit line's meaning changed, and no fixture ID's expected value changed.
 
@@ -50,7 +50,7 @@ None for Carson's decision. The three sibling hunks are flagged above for him to
 
 | Field | Value |
 |---|---|
-| Wall clock | 19:04 UTC (first measured marker: the dependency install) to 19:12 UTC for the change, the local checks and the records |
+| Wall clock | 19:04 UTC (first measured marker: the dependency install) to 19:12 UTC for the change, the local checks and the records; CI 19:12 to 19:15 UTC; this CI line written at 19:16 UTC |
 | Provider wait | Not measured |
 | User wait | Not measured |
 | Cost | Not measured; Carson to fill in from usage |

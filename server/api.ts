@@ -1,8 +1,9 @@
 import { toNodeHandler } from "better-auth/node";
-import type { EngineSettings } from "@rooftec/domain";
+import type { EngineSettings, RulesPack } from "@rooftec/domain";
 import express, { type NextFunction, type Request, type Response } from "express";
 
 import { RECORDED_RATES } from "./rates";
+import { registerAgreementRoutes } from "./agreements";
 import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
 import { backupNotice, recentBackups } from "./backups";
@@ -11,13 +12,16 @@ import { withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { registerDraftQuoteRoutes, resolveEngineSettings } from "./draft-quote";
 import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
+import { registerDeliveryRoutes } from "./deliveries";
 import { exportParts, NoSuchPartError, planExport, streamExport } from "./export";
 import { registerMeasurementRoutes } from "./measurements";
 import { registerPhotoRoutes } from "./photos";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
-import { registerQuoteRoutes } from "./quotes";
+import { registerPublicLinkRoutes } from "./public-links";
+import { printable, registerQuoteRoutes } from "./quotes";
+import { resolveRulesPack } from "./rules-pack";
 
 /**
  * The JSON API (T4). Every route resolves the actor from the session, authorizes the action, then runs
@@ -33,16 +37,22 @@ export interface ApiOptions {
   blobs?: BlobStore;
   /** Tests only: synthetic engine settings ("synthetic-" version), refused under NODE_ENV=production (D9). */
   engineSettings?: EngineSettings;
+  /** Tests only: a synthetic rules pack ("synthetic-" version, T13), refused under NODE_ENV=production (D9). */
+  rulesPack?: RulesPack;
 }
 
 export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {}): express.Router {
   // First, so a test seam that reaches production fails before anything is built.
   const settings = resolveEngineSettings(options.engineSettings);
+  const rulesPack = resolveRulesPack(options.rulesPack);
   const blobs = options.blobs ?? blobStoreFromEnv();
   const api = express.Router();
   // Better Auth's own routes (sign-in, sign-out, reset-password, sessions). It joins the mount path and the
   // request path itself, and it must come before the JSON body parser.
   api.all("/auth/*splat", toNodeHandler(auth));
+  // The customer's public link (T13): its own 4 kB JSON parser and headers, so it comes before the API's parser. It
+  // never resolves a session; a live link's own signed context is its only access.
+  api.use("/public/link", registerPublicLinkRoutes(db));
   api.use(express.json({ limit: "100kb" }));
 
   const route =
@@ -74,14 +84,35 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   });
 
   // ---------- company ----------
+  const companyCols = "id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, revision";
   api.get("/company", route("company.read", async (_req, _a, c) => {
-    const { rows } = await c.query("select id, name, time_zone, revision from company");
+    const { rows } = await c.query(`select ${companyCols} from company`);
     return { body: rows[0] };
   }));
+  // The identity block (S49, T13): each field printable, 1 to 200 characters; null clears it; an absent field stays.
+  // Only documents rendered afterwards use it.
+  const S49_FIELDS = [
+    ["legalName", "legal_name"],
+    ["legalAddress", "legal_address"],
+    ["cityLicenseNo", "city_license_no"],
+    ["exciseLicenseNo", "excise_license_no"],
+  ] as const;
   api.patch("/company", route("company.configure", async (req, a, c) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const params: unknown[] = [text(req.body, "name"), revision(req.body)];
+    const sets: string[] = [];
+    for (const [key, column] of S49_FIELDS) {
+      const v = body[key];
+      if (v === undefined) continue;
+      if (v !== null && (typeof v !== "string" || !v.trim() || v.trim().length > 200)) {
+        throw new HttpError(400, "invalid", `${key} is text of 1 to 200 characters, or null to clear it.`);
+      }
+      params.push(v === null ? null : printable(v.trim(), key));
+      sets.push(`${column} = $${params.length}::text`);
+    }
     const { rows } = await c.query(
-      "update company set name = $1 where id = app_company_id() and revision = $2 returning id, name, time_zone, revision",
-      [text(req.body, "name"), revision(req.body)],
+      `update company set ${["name = $1", ...sets].join(", ")} where id = app_company_id() and revision = $2 returning ${companyCols}`,
+      params,
     );
     return rows[0] ? { body: rows[0] } : staleOrMissing(c, "company", a.companyId);
   }));
@@ -133,7 +164,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- audit ----------
   api.get("/audit", route("audit.read", async (_req, _a, c) => {
     const { rows } = await c.query(
-      "select id, at, actor_user_id, action, table_name, record_id from audit_event order by id desc limit 100",
+      "select id, at, actor_user_id, actor_link_id, action, table_name, record_id from audit_event order by id desc limit 100",
     );
     return { body: rows };
   }));
@@ -205,6 +236,11 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- quote versions, approval, the customer PDF and acceptance (T12) ----------
   registerQuoteRoutes(api, route, { settings, db, auth });
+
+  // ---------- agreements, clocks, the order hold and deliveries at $0 (T13) ----------
+  registerAgreementRoutes(api, route, { db, auth, rulesPack });
+  const linkOrigin = (auth.options as { baseURL?: string }).baseURL ?? process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+  registerDeliveryRoutes(api, route, { db, linkOrigin });
 
   // ---------- backups (T9): what Owner/Admin should know; the runs themselves are installation-wide ----------
   api.get("/system/backups", route("backup.read", async (_req, _a, c) => {

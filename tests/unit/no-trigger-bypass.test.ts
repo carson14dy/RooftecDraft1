@@ -94,6 +94,26 @@ describe("no trigger bypass and no hand-made customer document", () => {
     expect(scanned.filter((f) => /set local role rooftec_app/.test(readFileSync(f, "utf8"))).length).toBeGreaterThanOrEqual(2);
   });
 
+  // T13 (addendum 2.3): the request context is read only through the signed verifier. From migration 012 on, a raw
+  // current_setting('app.…') appears only inside app_request_context(); everything else calls app_user_id(),
+  // app_link_id(), app_company_id() or app_request_context().
+  it("migrations from 012 read current_setting('app.…') only inside app_request_context()", () => {
+    const dir = join(ROOT, "db", "migrations");
+    const late = readdirSync(dir).filter((f) => /^(01[2-9]|0[2-9]\d|[1-9]\d\d)_.*\.sql$/.test(f));
+    expect(late.length).toBeGreaterThanOrEqual(3);
+    const outside: string[] = [];
+    let inside = 0;
+    for (const f of late) {
+      const sql = readFileSync(join(dir, f), "utf8").replace(/--[^\n]*/g, "");
+      const verifier = /create (?:or replace )?function app_request_context\([\s\S]*?\n\$\$;/.exec(sql);
+      const rest = verifier ? sql.replace(verifier[0], "") : sql;
+      inside += verifier ? (verifier[0].match(/current_setting\('app\./g) ?? []).length : 0;
+      if (/current_setting\s*\(\s*'app\./.test(rest)) outside.push(f);
+    }
+    expect(outside).toEqual([]);
+    expect(inside).toBe(4);
+  });
+
   it("server/ makes database pools only through createPool(), which listens for ended connections", () => {
     const made = files(join(ROOT, "server"), [".ts", ".js"]).flatMap((f) =>
       [...readFileSync(f, "utf8").matchAll(/new\s+(?:pg\.)?Pool\(/g)].map(() => relative(ROOT, f)),

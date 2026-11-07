@@ -537,4 +537,73 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       expect(after.body.error).toBe("version_accepted");
     });
   });
+
+  // T13: issued (a confirmed manual delivery) and declined (the customer's no). Sending is never acceptance.
+  describe("issued and declined (T13)", () => {
+    let w: World;
+    beforeAll(async () => {
+      w = await createWorld({ engineSettings: syntheticFull("quote-api-t13") });
+      await addPrices(w, w.ownerA, ODD_PRICES);
+    });
+    afterAll(async () => w?.close());
+
+    async function approvedWithContact() {
+      const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2000", "6.00"));
+      const contact = (await w.pool.query<{ id: string }>("insert into contact (company_id, name) values ($1, 'Synthetic Person') returning id", [w.companyA])).rows[0]!.id;
+      const pc = (await w.pool.query<{ id: string }>("insert into project_contact (company_id, project_id, contact_id, role, is_primary) values ($1, $2, $3, 'owner', true) returning id", [w.companyA, built.projectId, contact])).rows[0]!.id;
+      const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+      await approved(w, w.ownerA, v.version.id);
+      return { built, versionId: v.version.id as string, pc };
+    }
+
+    it("a quote handed over in person issues the version; issued serves its PDF, voids, and accepts", async () => {
+      const q = await approvedWithContact();
+      const queued = await w.request(w.ownerA, "POST", "/api/deliveries", {
+        idempotencyKey: key("d"), purpose: "quote", versionId: q.versionId, mode: "manual", recipients: [{ projectContactId: q.pc, channel: "in_person" }],
+      });
+      expect(queued.status, JSON.stringify(queued.body)).toBe(201);
+      const h = await w.request(w.ownerA, "POST", `/api/deliveries/${queued.body.deliveries[0].id}/handoff`, {});
+      expect(h.body.status, JSON.stringify(h.body)).toBe("sent");
+      const v = (await w.request(w.ownerA, "GET", `/api/quote-versions/${q.versionId}`)).body.version;
+      expect(v.state).toBe("issued");
+      expect(v.issued).toMatchObject({ userId: w.ownerA.userId });
+      expect((await w.fetchBytes(w.ownerA, `/api/quote-versions/${q.versionId}/document.pdf`)).status).toBe(200);
+      const ok = await accept(w, w.ownerA, q.versionId);
+      expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+      expect(ok.body.version.state).toBe("accepted");
+      // A simulated delivery never issues.
+      const q2 = await approvedWithContact();
+      const sim = await w.request(w.ownerA, "POST", "/api/deliveries", {
+        idempotencyKey: key("d"), purpose: "quote", versionId: q2.versionId, mode: "simulated", recipients: [{ projectContactId: q2.pc, channel: "in_person" }],
+      });
+      expect((await w.request(w.ownerA, "POST", `/api/deliveries/${sim.body.deliveries[0].id}/handoff`, {})).body.status).toBe("sent");
+      const v2 = (await w.request(w.ownerA, "GET", `/api/quote-versions/${q2.versionId}`)).body.version;
+      expect(v2.state).toBe("approved");
+      // Issued by hand, then voided from issued.
+      const real = await w.request(w.ownerA, "POST", "/api/deliveries", {
+        idempotencyKey: key("d"), purpose: "quote", versionId: q2.versionId, mode: "manual", recipients: [{ projectContactId: q2.pc, channel: "in_person" }],
+      });
+      await w.request(w.ownerA, "POST", `/api/deliveries/${real.body.deliveries[0].id}/handoff`, {});
+      const issued = (await w.request(w.ownerA, "GET", `/api/quote-versions/${q2.versionId}`)).body.version;
+      expect(issued.state).toBe("issued");
+      const voided = await w.request(w.ownerA, "POST", `/api/quote-versions/${q2.versionId}/void`, { reason: "Synthetic: superseded on paper", revision: issued.revision });
+      expect(voided.status, JSON.stringify(voided.body)).toBe(200);
+      expect(voided.body.version.state).toBe("voided");
+      expect((await w.fetchBytes(w.ownerA, `/api/quote-versions/${q2.versionId}/document.pdf`)).status).toBe(404);
+    });
+
+    it("a decline is Owner/Admin's, from approved or issued, with a reason; it is final", async () => {
+      const q = await approvedWithContact();
+      const v = (await w.request(w.ownerA, "GET", `/api/quote-versions/${q.versionId}`)).body.version;
+      expect((await w.request(w.estimatorA, "POST", `/api/quote-versions/${q.versionId}/decline`, { reason: "x", revision: v.revision })).status).toBe(403);
+      expect((await w.request(w.ownerA, "POST", `/api/quote-versions/${q.versionId}/decline`, { revision: v.revision })).status).toBe(400);
+      const d = await w.request(w.ownerA, "POST", `/api/quote-versions/${q.versionId}/decline`, { reason: "Synthetic: the customer said no", revision: v.revision });
+      expect(d.status, JSON.stringify(d.body)).toBe(200);
+      expect(d.body.version).toMatchObject({ state: "declined", stateReason: "Synthetic: the customer said no", closed: expect.objectContaining({ userId: w.ownerA.userId }) });
+      const again = await w.request(w.ownerA, "POST", `/api/quote-versions/${q.versionId}/decline`, { reason: "again", revision: d.body.version.revision });
+      expect(again.status).toBe(409);
+      expect((await accept(w, w.ownerA, q.versionId)).status).toBe(409);
+      expect((await w.fetchBytes(w.ownerA, `/api/quote-versions/${q.versionId}/document.pdf`)).status).toBe(404);
+    });
+  });
 });

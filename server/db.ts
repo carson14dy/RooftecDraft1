@@ -75,6 +75,40 @@ export function tenantTag(key: Buffer, tenant: Tenant, transaction: { pid: strin
 
 const TRANSACTION_SQL = "select pg_backend_pid()::text as pid, ((extract(epoch from transaction_timestamp()) * 1000000)::bigint)::text as at";
 
+/** A signed link's context (T13): the company and the link, never a user. */
+export interface LinkTenant {
+  companyId: string;
+  linkId: string;
+}
+
+/**
+ * The tag migration 013's app_request_context() checks for a link: HMAC-SHA-256 over "link/1|company|pid|transaction
+ * start|link", both ids in lowercase. No user tag can equal it: a user message starts with the company's hex digits,
+ * never with "link/1|". Good for one transaction on one connection only, like tenantTag().
+ */
+export function linkTag(key: Buffer, link: LinkTenant, transaction: { pid: string; at: string }): string {
+  return createHmac("sha256", key)
+    .update(`link/1|${link.companyId.toLowerCase()}|${transaction.pid}|${transaction.at}|${link.linkId.toLowerCase()}`, "utf8")
+    .digest("hex");
+}
+
+/**
+ * Hands a request connection back clean (F12 escape-6, open item 5): DISCARD ALL drops anything one request's SQL could
+ * leave on it (session settings, a session-level role or search path, temporary objects, cursors), so the next request,
+ * whatever its company, starts from nothing. A connection that cannot be reset is destroyed instead of reused.
+ */
+async function releaseClean(client: pg.PoolClient): Promise<void> {
+  try {
+    await client.query("discard all");
+    client.release();
+  } catch (error) {
+    client.release(error instanceof Error ? error : true);
+  }
+}
+
+/** BEGIN with an explicit isolation and mode, so a lingering session default never changes the transaction. */
+const BEGIN = { readWrite: "begin isolation level read committed read write", readOnly: "begin isolation level read committed read only" } as const;
+
 /**
  * Runs `fn` in one transaction as the company's tenant (invariant 8).
  * - The server passes the request pool, which logs in as rooftec_web: a login that owns nothing and may only become
@@ -84,7 +118,9 @@ const TRANSACTION_SQL = "select pg_backend_pid()::text as pid, ((extract(epoch f
  * - The tenant and actor are transaction-local settings, so a pooled connection never carries the previous request's
  *   company. On the request pool they are signed (app.tenant_tag, F12 review escape-1): SQL on the connection can
  *   overwrite a setting, but the database then refuses it, so request SQL can never act as another member or company.
+ *   app.link_id is cleared: a user's context names no link (T13).
  * - Audit rows written by triggers take their actor from app_user_id(), the signed user.
+ * - READ COMMITTED READ WRITE is stated, and the connection is reset before it goes back to the pool (releaseClean).
  */
 export async function withTenant<T>(db: pg.Pool, tenant: Tenant, fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   if (!isUuid(tenant.companyId)) throw new Error("withTenant needs a company id from the session's membership");
@@ -92,7 +128,7 @@ export async function withTenant<T>(db: pg.Pool, tenant: Tenant, fn: (client: pg
   const key = tenantKeys.get(db);
   const client = await db.connect();
   try {
-    await client.query("begin");
+    await client.query(BEGIN.readWrite);
     await client.query("set local role rooftec_app");
     let tag = "";
     if (key) {
@@ -100,7 +136,7 @@ export async function withTenant<T>(db: pg.Pool, tenant: Tenant, fn: (client: pg
       tag = tenantTag(key, tenant, rows[0]!);
     }
     await client.query(
-      "select set_config('app.company_id', $1, true), set_config('app.user_id', $2, true), set_config('app.tenant_tag', $3, true)",
+      "select set_config('app.company_id', $1, true), set_config('app.user_id', $2, true), set_config('app.link_id', '', true), set_config('app.tenant_tag', $3, true)",
       [tenant.companyId, tenant.userId, tag],
     );
     const result = await fn(client);
@@ -110,6 +146,90 @@ export async function withTenant<T>(db: pg.Pool, tenant: Tenant, fn: (client: pg
     await client.query("rollback").catch(() => undefined);
     throw error;
   } finally {
-    client.release();
+    await releaseClean(client);
+  }
+}
+
+/** Sets a link's signed context on a connection already in a transaction as rooftec_app. */
+async function signLink(db: pg.Pool, client: pg.PoolClient, link: LinkTenant): Promise<void> {
+  const key = tenantKeys.get(db);
+  let tag = "";
+  if (key) {
+    const { rows } = await client.query<{ pid: string; at: string }>(TRANSACTION_SQL);
+    tag = linkTag(key, link, rows[0]!);
+  }
+  await client.query(
+    "select set_config('app.company_id', $1, true), set_config('app.user_id', '', true), set_config('app.link_id', $2, true), set_config('app.tenant_tag', $3, true)",
+    [link.companyId, link.linkId, tag],
+  );
+}
+
+/**
+ * Runs `fn` in one transaction in a signed link context (T13): the company and the link, signed with the same key as
+ * withTenant, and no user. The customer's public routes reach it through withLinkTenant(); the start-up check calls it
+ * directly with a synthetic link to prove the link framing round-trips.
+ */
+export async function withSignedLink<T>(db: pg.Pool, link: LinkTenant, fn: (client: pg.PoolClient) => Promise<T>, options: { readOnly?: boolean } = {}): Promise<T> {
+  if (!isUuid(link.companyId) || !isUuid(link.linkId)) throw new Error("withSignedLink needs a company id and a link id");
+  const client = await db.connect();
+  try {
+    await client.query(options.readOnly ? BEGIN.readOnly : BEGIN.readWrite);
+    await client.query("set local role rooftec_app");
+    await signLink(db, client, link);
+    const result = await fn(client);
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    await releaseClean(client);
+  }
+}
+
+export type LinkOutcome<T> = { status: "unknown" } | { status: "expired" } | { status: "revoked" } | { status: "live"; value: T; link: LinkTenant };
+
+const TOKEN_SHA256 = /^[0-9a-f]{64}$/;
+
+/**
+ * Resolves a customer link's token hash and, only for a live link, runs `fn` in that link's signed context, in the same
+ * transaction. resolve_signed_link() names the company, the link and its state, nothing more; an unknown, expired or
+ * revoked link never gets a context, so nothing of the company is readable through it. The role switch comes first:
+ * rooftec_web itself may run nothing.
+ */
+export async function withLinkTenant<T>(
+  db: pg.Pool,
+  tokenSha256: string,
+  options: { readOnly: boolean },
+  fn: (client: pg.PoolClient, link: LinkTenant) => Promise<T>,
+): Promise<LinkOutcome<T>> {
+  if (!TOKEN_SHA256.test(tokenSha256)) return { status: "unknown" };
+  const client = await db.connect();
+  let open = false;
+  try {
+    await client.query(options.readOnly ? BEGIN.readOnly : BEGIN.readWrite);
+    open = true;
+    await client.query("set local role rooftec_app");
+    const { rows } = await client.query<{ company_id: string; link_id: string; link_state: "live" | "expired" | "revoked" }>(
+      "select company_id::text, link_id::text, link_state from resolve_signed_link($1)",
+      [tokenSha256],
+    );
+    const found = rows[0];
+    if (!found || found.link_state !== "live") {
+      await client.query("rollback");
+      open = false;
+      return !found ? { status: "unknown" } : found.link_state === "revoked" ? { status: "revoked" } : { status: "expired" };
+    }
+    const link = { companyId: found.company_id, linkId: found.link_id };
+    await signLink(db, client, link);
+    const value = await fn(client, link);
+    await client.query("commit");
+    open = false;
+    return { status: "live", value, link };
+  } catch (error) {
+    if (open) await client.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    await releaseClean(client);
   }
 }

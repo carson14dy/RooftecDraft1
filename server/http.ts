@@ -19,7 +19,9 @@ export type RevisedTable =
   | "structure"
   | "roof_section"
   | "product"
-  | "estimate_version";
+  | "estimate_version"
+  | "agreement"
+  | "delivery";
 
 export type Handler = (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown }>;
 

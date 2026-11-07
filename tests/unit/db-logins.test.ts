@@ -4,7 +4,7 @@ import { inspect } from "node:util";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 
-import { createPool, tenantTag } from "../../server/db";
+import { createPool, linkTag, tenantTag } from "../../server/db";
 import {
   AUTH_GRANTS,
   AUTH_LOGIN,
@@ -200,6 +200,7 @@ describe("loginProblems: the start-up check's rules", () => {
     publicRights: [],
     parameters: [],
     settings: [],
+    temporary: false,
   };
   const auth: LoginFacts = { ...web, login: "rooftec_auth", roles: [], direct: [], grants: [...AUTH_GRANTS], canSetApp: false };
 
@@ -220,6 +221,8 @@ describe("loginProblems: the start-up check's rules", () => {
     ["a right PUBLIC holds", { publicRights: ["function f() EXECUTE"] }, /PUBLIC, which every login inherits, holds function f\(\) EXECUTE/],
     ["a parameter privilege", { parameters: ["parameter session_replication_role SET"] }, /may set server parameters: parameter session_replication_role SET/],
     ["a role setting", { settings: ["statement_timeout=1ms"] }, /has role settings: statement_timeout=1ms/],
+    // F12 escape-6 (T13): a session's temporary tables are searched before public.
+    ["TEMPORARY", { temporary: true }, /may create temporary tables/],
   ] as const)("both kinds refuse %s", (_name, over, message) => {
     expect(loginProblems({ ...web, ...over }, "requests").join("; ")).toMatch(message);
     expect(loginProblems({ ...auth, ...over }, "auth").join("; ")).toMatch(message);
@@ -265,6 +268,28 @@ describe("tenantTag", () => {
     expect(tenantTag(key, { companyId: company, userId: "u1" }, { pid: "43", at: "1794000000123456" })).not.toBe(tag);
     expect(tenantTag(key, { companyId: company, userId: "u1" }, { pid: "42", at: "1794000000123457" })).not.toBe(tag);
     expect(tenantTag(Buffer.alloc(32, 8), { companyId: company, userId: "u1" }, { pid: "42", at: "1794000000123456" })).not.toBe(tag);
+  });
+});
+
+// T13: a link's context is signed under its own framing, which no user's tag can equal.
+describe("linkTag", () => {
+  it("is HMAC-SHA-256 over link/1|company|pid|transaction start|link, lowercase ids, as migration 013 checks it", () => {
+    const key = Buffer.alloc(32, 7);
+    const company = "E68AD0FD-5161-45A7-BDFC-9120DBB90680";
+    const link = "0B1C2D3E-4F50-4612-8734-95A6B7C8D9E0";
+    const at = { pid: "42", at: "1794000000123456" };
+    const tag = linkTag(key, { companyId: company, linkId: link }, at);
+    expect(tag).toBe(createHmac("sha256", key).update(`link/1|${company.toLowerCase()}|42|1794000000123456|${link.toLowerCase()}`, "utf8").digest("hex"));
+    // Never the user tag for a user id equal to the link id.
+    expect(tenantTag(key, { companyId: company, userId: link.toLowerCase() }, at)).not.toBe(tag);
+    expect(tenantTag(key, { companyId: company, userId: link }, at)).not.toBe(tag);
+    // Each field moves it.
+    expect(linkTag(key, { companyId: "f68ad0fd-5161-45a7-bdfc-9120dbb90680", linkId: link }, at)).not.toBe(tag);
+    expect(linkTag(key, { companyId: company, linkId: "1b1c2d3e-4f50-4612-8734-95a6b7c8d9e0" }, at)).not.toBe(tag);
+    expect(linkTag(key, { companyId: company, linkId: link }, { pid: "43", at: at.at })).not.toBe(tag);
+    expect(linkTag(key, { companyId: company, linkId: link }, { pid: "42", at: "1794000000123457" })).not.toBe(tag);
+    expect(linkTag(Buffer.alloc(32, 8), { companyId: company, linkId: link }, at)).not.toBe(tag);
+    expect(linkTag(key, { companyId: company.toLowerCase(), linkId: link.toLowerCase() }, at)).toBe(tag);
   });
 });
 

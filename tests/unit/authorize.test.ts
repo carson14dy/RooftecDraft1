@@ -45,7 +45,14 @@ const CREW_DENIED: Action[] = [
   "estimate.price_final",
   "estimate.approve",
   "estimate.accept",
+  // T13: no agreements, clocks, deliveries or customer links for Crew (FX02)
+  "agreement.read",
+  "agreement.manage",
+  "delivery.send",
 ];
+
+/** T13's actions, at the end of ACTIONS. */
+const T13_ACTIONS: Action[] = ["agreement.read", "agreement.manage", "delivery.send"];
 
 /** T12's quote-version actions, in ACTIONS order right after estimate.read. */
 const T12_ACTIONS: Action[] = ["estimate.prepare", "estimate.price_final", "estimate.approve", "estimate.accept"];
@@ -62,6 +69,7 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "estimate.read",
   "estimate.prepare",
   "pricebook.read",
+  "agreement.read",
 ];
 
 describe("authorize()", () => {
@@ -89,6 +97,15 @@ describe("authorize()", () => {
     // No grant opens a typed price, an approval or an acceptance (Dec. 15).
     const granted = actor("estimator", { internalCostGrant: true, historyConfirmGrant: true, readinessGrant: true });
     expect(T12_ACTIONS.filter((a) => can(granted, a))).toEqual(["estimate.prepare"]);
+  });
+
+  it("places T13's actions at the end; the Estimator reads agreements only, Crew gets none, and no grant adds one", () => {
+    expect(ACTIONS.slice(-3)).toEqual(T13_ACTIONS);
+    expect(T13_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(T13_ACTIONS);
+    expect(T13_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(["agreement.read"]);
+    expect(T13_ACTIONS.filter((a) => can(actor("crew"), a))).toEqual([]);
+    const granted = actor("estimator", { internalCostGrant: true, historyConfirmGrant: true, readinessGrant: true });
+    expect(T13_ACTIONS.filter((a) => can(granted, a))).toEqual(["agreement.read"]);
   });
 
   it("lets an Estimator's grants add internal costs and roof-history confirmation, and nothing else", () => {

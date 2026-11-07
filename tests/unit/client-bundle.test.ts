@@ -59,6 +59,16 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
     expect(found).toEqual([]);
   });
 
+  // T13: the rules pack's data (CLK-1 to CLK-8, the holiday table) is server-only (@rooftec/domain/server); the client
+  // carries only its decoder and the pure clock arithmetic, and every clock it shows is a server string.
+  it("no client file carries the rules pack: no CLK- line as a key, and no holiday from its table", () => {
+    const key = /["'`]CLK-\d+["'`]\s*:/;
+    expect([...sources].filter(([, text]) => key.test(text)).map(([file]) => file)).toEqual([]);
+    for (const name of ["Juneteenth National Independence Day", "Birthday of Martin Luther King, Jr."]) {
+      expect([...sources].filter(([, text]) => text.includes(name)).map(([file]) => file), name).toEqual([]);
+    }
+  });
+
   it("the supplier lines (MAT-1 product, MAT-3 store) appear in no client file", () => {
     for (const id of ["MAT-1", "MAT-3"]) {
       const value = page[id];

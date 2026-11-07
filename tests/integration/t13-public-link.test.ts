@@ -1,0 +1,213 @@
+import { execFileSync } from "node:child_process";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  approvedProject,
+  erecordsConsent,
+  execute,
+  expireLink,
+  localDay,
+  prepareAgreement,
+  publicLink,
+  queue,
+  readyToExecute,
+  seedContact,
+  setS49,
+  sha256,
+  tokenOf,
+} from "./agreement-helpers";
+import { createWorld, hasDatabase, type World } from "./helpers";
+import { ODD_PRICES, addPrices, fixture, flat, key, pdfText, syntheticFull } from "./quote-helpers";
+
+// The customer's public link (T13; FX15-f, line 5, C.2): the token travels only in the X-Rooftec-Link header and the
+// URL fragment, is stored only as its SHA-256, and opens only its own audience's files under its own signed context.
+
+const FX15 = fixture<{ cases: Array<{ id: string; expect: Record<string, unknown> }> }>("fx15-communications.json");
+const expected = (id: string) => FX15.cases.find((c) => c.id === id)!.expect as { status: number; code: string };
+
+describe.skipIf(!hasDatabase)("T13: the public link", () => {
+  let w: World;
+  beforeAll(async () => {
+    w = await createWorld({ engineSettings: syntheticFull("t13pl") });
+    await addPrices(w, w.ownerA, ODD_PRICES);
+    await setS49(w);
+  });
+  afterAll(async () => w?.close());
+
+  it("line 5: the handoff's log row holds who, when, the version, the file hashes, the link and the redacted text; the token is nowhere", async () => {
+    const r = await readyToExecute(w);
+    const { rows } = await w.pool.query(
+      "select handed_by, handed_at is not null as handed, version_id, files, link_id, message_text, message_sha256, recipient_snapshot from delivery where id = $1",
+      [r.delivery.id],
+    );
+    const row = rows[0];
+    expect(row).toMatchObject({ handed_by: w.ownerA.userId, handed: true, version_id: r.versionId });
+    expect(row.files).toEqual([{ kind: "contract", sha256: r.agreement.hashes.contract }, { kind: "notice", sha256: r.agreement.hashes.notice }]);
+    expect(row.link_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(row.message_text).toContain("[link]");
+    expect(row.message_text).not.toContain(r.token);
+    expect(row.message_sha256).toBe(sha256(row.message_text));
+    // A full flow: consent, a simulated signature, execution.
+    expect((await publicLink(w, r.token, "POST", "/consent", {})).status).toBe(201);
+    expect((await publicLink(w, r.token, "POST", "/sign", { typedName: "Pat Example", shownDocumentSha256: r.agreement.hashes.contract, idempotencyKey: key("s") })).status).toBe(201);
+    expect((await execute(w, r.agreement, r.owner)).status).toBe(200);
+    // The token is in no column of any table, no audit row, and not in pg_dump; its hash only in signed_link.
+    const { rows: tables } = await w.pool.query<{ t: string }>("select c.relname as t from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r'");
+    const hash = sha256(r.token);
+    for (const { t } of tables) {
+      const found = (await w.pool.query(`select count(*)::int as n from "${t}" x where x::text like '%' || $1 || '%'`, [r.token])).rows[0].n;
+      expect(found, t).toBe(0);
+      if (t !== "signed_link") expect((await w.pool.query(`select count(*)::int as n from "${t}" x where x::text like '%' || $1 || '%'`, [hash])).rows[0].n, `${t} (hash)`).toBe(0);
+    }
+    const dump = execFileSync(process.env.PG_DUMP ?? "pg_dump", ["--no-owner", "--data-only", w.dbUrl], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+    expect(dump.length).toBeGreaterThan(1000);
+    expect(dump.includes(r.token)).toBe(false);
+  });
+
+  it("answers 404 link_unavailable for no token or an unknown one, with no-store, no-referrer and noindex", async () => {
+    for (const token of [null, "short", "A".repeat(43)]) {
+      const res = await publicLink(w, token, "GET");
+      expect(res.status, String(token)).toBe(404);
+      expect(res.body.error).toBe("link_unavailable");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(res.headers.get("x-robots-tag")).toBe("noindex");
+    }
+  });
+
+  it("shows a review link's S49 block, property and files with full hashes; files open only after this link's consent (C.2: no cost)", async () => {
+    const r = await readyToExecute(w);
+    const page = await publicLink(w, r.token, "GET");
+    expect(page.status, JSON.stringify(page.body)).toBe(200);
+    expect(page.body).toMatchObject({
+      purpose: "review_and_sign",
+      simulated: true,
+      contractor: { legalName: "Synthetic Roofing LLC", cityLicenseNo: "not set", exciseLicenseNo: "not set" },
+      consented: false,
+      wording: "pending counsel",
+    });
+    expect(page.body.files.map((f: { kind: string; sha256: string }) => `${f.kind}:${f.sha256}`)).toEqual([`contract:${r.agreement.hashes.contract}`, `notice:${r.agreement.hashes.notice}`]);
+    expect(page.headers.get("cache-control")).toBe("no-store");
+    const before = await publicLink(w, r.token, "GET", `/files/${r.agreement.hashes.contract}`);
+    expect(before.status).toBe(403);
+    expect(before.body.error).toBe("consent_required");
+    // A manual consent for the same contact does not open this link's files: only this link's own consent does.
+    expect((await publicLink(w, r.token, "POST", "/consent", {})).status).toBe(201);
+    expect((await publicLink(w, r.token, "POST", "/consent", {})).status).toBe(200);
+    const file = await publicLink(w, r.token, "GET", `/files/${r.agreement.hashes.contract}`);
+    expect(file.status).toBe(200);
+    expect(sha256(file.bytes)).toBe(r.agreement.hashes.contract);
+    expect(file.headers.get("content-type")).toBe("application/pdf");
+    // C.2: no internal cost in the JSON or the bytes.
+    const text = `${JSON.stringify(page.body)} ${flat(pdfText(file.bytes))}`;
+    for (const price of Object.values(ODD_PRICES).map((x) => x.price)) expect(text.includes(price), price).toBe(false);
+    for (const k of ["labor", "materials", "directCost", "margin", "overhead", "floor"]) expect(text.toLowerCase()).not.toContain(`"${k.toLowerCase()}"`);
+    // FX15-f3: a file the link was not issued with.
+    const unbound = await publicLink(w, r.token, "GET", `/files/${"e".repeat(64)}`);
+    expect([unbound.status, unbound.body.error]).toEqual([expected("FX15-f3").status, expected("FX15-f3").code]);
+    // A body over 4 kB is refused.
+    const big = await publicLink(w, r.token, "POST", "/sign", { typedName: "x".repeat(5000) });
+    expect(big.status).toBe(413);
+  });
+
+  it("FX15-f5: the link's audience signs, whatever the body names; the signature is simulated and moves nothing", async () => {
+    const p = await approvedProject(w, false);
+    const other = await seedContact(w, w.companyA, p.projectId, "Sam Cosigner", "signer");
+    const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }, { projectContactId: other.projectContactId, relationship: "co_owner" }]);
+    await erecordsConsent(w, p.owner, p.projectId, "sms");
+    const [d] = await queue(w, {
+      purpose: "agreement",
+      versionId: p.versionId,
+      agreementId: agreement.id,
+      recipients: [{ projectContactId: p.owner.projectContactId, channel: "sms_carson_phone", contactPointId: p.owner.phonePointId }],
+      linkExpiresOn: await localDay(w, 3),
+    });
+    const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, {});
+    const token = tokenOf(h.body);
+    expect((await publicLink(w, token, "POST", "/sign", { typedName: "Pat", shownDocumentSha256: agreement.hashes.contract, idempotencyKey: key("s") })).body.error).toBe("consent_required");
+    expect((await publicLink(w, token, "POST", "/consent", {})).status).toBe(201);
+    const mismatch = await publicLink(w, token, "POST", "/sign", { typedName: "Pat", shownDocumentSha256: agreement.hashes.notice, idempotencyKey: key("s") });
+    expect([mismatch.status, mismatch.body.error]).toEqual([409, "document_mismatch"]);
+    const s = await publicLink(w, token, "POST", "/sign", {
+      typedName: "Pat Example",
+      shownDocumentSha256: agreement.hashes.contract,
+      idempotencyKey: key("s"),
+      projectContactId: other.projectContactId,
+      signerId: other.projectContactId,
+    });
+    expect(s.status, JSON.stringify(s.body)).toBe(201);
+    expect(s.body).toMatchObject({ recorded: "simulated", counts: false, message: "Recorded as a simulated signature. It does not sign the agreement." });
+    const { rows } = await w.pool.query("select project_contact_id, capability_mode, method, recorded_by, link_id, signed_at_stated <= now() as stamped from agreement_signature where id = $1", [s.body.signatureId]);
+    expect(rows[0]).toMatchObject({ project_contact_id: p.owner.projectContactId, capability_mode: "simulated", method: "signing_page", recorded_by: null, stamped: true });
+    const page = (await w.request(w.ownerA, "GET", `/api/projects/${p.projectId}/agreement`)).body.agreement;
+    expect(page.state).toBe("approved");
+    expect(page.version.state).toBe("approved");
+    // FX15-f6: a voided agreement closes the link.
+    expect((await w.request(w.ownerA, "POST", `/api/agreements/${agreement.id}/void`, { reason: "Synthetic", revision: page.revision })).status).toBe(200);
+    const closed = await publicLink(w, token, "GET");
+    expect([closed.status, closed.body.error]).toEqual([expected("FX15-f6").status, expected("FX15-f6").code]);
+  });
+
+  it("FX15-f1, f2: an expired link answers 410 link_expired and a revoked one 410 link_revoked (revoked wins)", async () => {
+    const r = await readyToExecute(w);
+    const linkId = (await w.pool.query("select link_id from delivery where id = $1", [r.delivery.id])).rows[0].link_id;
+    await expireLink(w, linkId);
+    const expired = await publicLink(w, r.token, "GET");
+    expect([expired.status, expired.body.error]).toEqual([expected("FX15-f1").status, expected("FX15-f1").code]);
+    expect((await w.request(w.estimatorA, "POST", `/api/links/${linkId}/revoke`, { reason: "x" })).status).toBe(403);
+    const revoke = await w.request(w.ownerA, "POST", `/api/links/${linkId}/revoke`, { reason: "Synthetic: sent to the wrong number" });
+    expect(revoke.status, JSON.stringify(revoke.body)).toBe(200);
+    expect((await w.request(w.ownerA, "POST", `/api/links/${linkId}/revoke`, { reason: "again" })).body.error).toBe("already_revoked");
+    const revoked = await publicLink(w, r.token, "POST", "/consent", {});
+    expect([revoked.status, revoked.body.error]).toEqual([expected("FX15-f2").status, expected("FX15-f2").code]);
+    const log = (await w.request(w.ownerA, "GET", `/api/projects/${r.projectId}/deliveries`)).body.deliveries;
+    const entry = log.find((d: { id: string }) => d.id === r.delivery.id);
+    expect(entry.link).toMatchObject({ revoked: true });
+    expect(JSON.stringify(log)).not.toContain(r.token);
+    expect(JSON.stringify(log)).not.toContain(sha256(r.token));
+    expect(entry.recipient).toMatch(/^phone ending \d{4}$/);
+  });
+
+  it("FX15-f4: a documents link (a quote) cannot consent or sign; company B's link reads only B", async () => {
+    const p = await approvedProject(w, false);
+    await erecordsConsent(w, p.owner, p.projectId, "email");
+    const [d] = await queue(w, {
+      purpose: "quote",
+      versionId: p.versionId,
+      recipients: [{ projectContactId: p.owner.projectContactId, channel: "email_carson_mailbox", contactPointId: p.owner.emailPointId }],
+      linkExpiresOn: await localDay(w, 3),
+    });
+    const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, {});
+    expect(h.body.status, JSON.stringify(h.body)).toBe("handed");
+    expect(h.body.uri).toMatch(/^mailto:/);
+    const token = tokenOf(h.body);
+    const page = await publicLink(w, token, "GET");
+    expect(page.body).toMatchObject({ purpose: "documents", simulated: false });
+    expect(page.body.files).toHaveLength(1);
+    // A documents link's file opens without a consent step; a sign or consent is the wrong purpose.
+    expect((await publicLink(w, token, "GET", `/files/${page.body.files[0].sha256}`)).status).toBe(200);
+    for (const path of ["/sign", "/consent"]) {
+      const r = await publicLink(w, token, "POST", path, { typedName: "x", shownDocumentSha256: "a".repeat(64), idempotencyKey: key("s") });
+      expect([r.status, r.body.error], path).toEqual([expected("FX15-f4").status, expected("FX15-f4").code]);
+    }
+    // Company B: its own S49, project, consent and quote link.
+    await addPrices(w, w.ownerB, ODD_PRICES);
+    await setS49(w, w.ownerB, { legalName: "Synthetic B Roofing LLC", legalAddress: "300 Example Rd, Sioux Falls, SD 57105" });
+    const b = await approvedProject(w, false, w.ownerB);
+    await erecordsConsent(w, b.owner, b.projectId, "email", w.ownerB);
+    const [bd] = await queue(
+      w,
+      { purpose: "quote", versionId: b.versionId, recipients: [{ projectContactId: b.owner.projectContactId, channel: "email_carson_mailbox", contactPointId: b.owner.emailPointId }], linkExpiresOn: await localDay(w, 3) },
+      w.ownerB,
+    );
+    const bh = await w.request(w.ownerB, "POST", `/api/deliveries/${bd!.id}/handoff`, {});
+    const bToken = tokenOf(bh.body);
+    const bPage = await publicLink(w, bToken, "GET");
+    expect(bPage.body.contractor.legalName).toBe("Synthetic B Roofing LLC");
+    expect(JSON.stringify(bPage.body)).not.toContain("Synthetic Roofing LLC\"");
+    // B's token never opens A's file, and A's never opens B's.
+    expect((await publicLink(w, bToken, "GET", `/files/${page.body.files[0].sha256}`)).status).toBe(403);
+    expect((await publicLink(w, token, "GET", `/files/${bPage.body.files[0].sha256}`)).status).toBe(403);
+  });
+});

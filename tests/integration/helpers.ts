@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { EngineSettings } from "@rooftec/domain";
+import type { EngineSettings, RulesPack } from "@rooftec/domain";
 import express from "express";
 import pg from "pg";
 
@@ -118,9 +118,9 @@ function cookieFrom(res: Response): string {
 
 /**
  * Two companies: A with an Owner/Admin, a Crew member and an Estimator, B with an Owner/Admin, all signed in.
- * engineSettings is the test seam for synthetic settings (T11, D9).
+ * engineSettings is the test seam for synthetic settings (T11, D9); rulesPack, for a synthetic rules pack (T13).
  */
-export async function createWorld(options: { engineSettings?: EngineSettings } = {}): Promise<World> {
+export async function createWorld(options: { engineSettings?: EngineSettings; rulesPack?: RulesPack } = {}): Promise<World> {
   const db = await freshDatabase();
   const { pool } = db;
   const app = express();
@@ -133,6 +133,7 @@ export async function createWorld(options: { engineSettings?: EngineSettings } =
   const runtime = await startRuntime(pool, db.url, TEST_LOGIN_SECRET, { secret: TEST_AUTH_SECRET, baseURL }, {
     blobs: localDiskStore(blobDir),
     ...(options.engineSettings ? { engineSettings: options.engineSettings } : {}),
+    ...(options.rulesPack ? { rulesPack: options.rulesPack } : {}),
   });
   const { auth } = runtime;
   app.use("/api", runtime.router);

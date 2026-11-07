@@ -1,0 +1,305 @@
+import { createHash, randomBytes } from "node:crypto";
+
+import { RULES_PACK_DATA, type RulesPack, rulesPackFromData } from "@rooftec/domain/server";
+import pg from "pg";
+import { expect } from "vitest";
+
+import { buildRoof, endPool, type Member, type World } from "./helpers";
+import { CASH, ODD_PRICES, addPrices, approved, key, oneSection, prepared } from "./quote-helpers";
+
+// T13 test helpers: synthetic contacts, the S49 block, an approved version, an agreement through to execution, the
+// public link's requests, and backdating in the test database only. Every name, number and address is synthetic.
+
+/** The test-only pack: rules pack 0.1's data with a synthetic 48-hour mail grace (CLK-6 is unset on the constants page). */
+export const PACK_48: RulesPack = rulesPackFromData(
+  { ...(RULES_PACK_DATA as Record<string, unknown>), version: "synthetic-t13", "CLK-6": { graceHours: "48" } },
+  { allowSynthetic: true },
+);
+
+export const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
+
+/** A tiny synthetic "signed paper" PDF: unique bytes each call. */
+export function signedPaper(label = "signed"): Buffer {
+  return Buffer.from(`%PDF-1.4\n% synthetic ${label} ${randomBytes(6).toString("hex")}\n%%EOF\n`, "latin1");
+}
+
+let phoneSeq = 10;
+export interface SeededContact {
+  contactId: string;
+  projectContactId: string;
+  phonePointId: string;
+  emailPointId: string;
+  phone: string;
+  email: string;
+  name: string;
+}
+
+/** A contact on the project (seeded as the owner, like a CLI import): a phone with text consent and an email with email consent. */
+export async function seedContact(
+  w: World,
+  companyId: string,
+  projectId: string,
+  name: string,
+  role: "owner" | "signer" | "payer" = "owner",
+  consent: { text?: boolean; email?: boolean } = {},
+): Promise<SeededContact> {
+  phoneSeq += 1;
+  const digits = `60555501${String(phoneSeq).padStart(2, "0")}`;
+  const email = `${name.toLowerCase().replace(/[^a-z]+/g, ".")}.${phoneSeq}@example.test`;
+  const contactId = (await w.pool.query<{ id: string }>("insert into contact (company_id, name) values ($1, $2) returning id", [companyId, name])).rows[0]!.id;
+  const phonePointId = (
+    await w.pool.query<{ id: string }>(
+      "insert into contact_point (company_id, contact_id, kind, value, normalized, consent_text) values ($1, $2, 'phone', $3, $4, $5) returning id",
+      [companyId, contactId, `605-555-01${String(phoneSeq).padStart(2, "0")}`, digits, consent.text ?? true],
+    )
+  ).rows[0]!.id;
+  const emailPointId = (
+    await w.pool.query<{ id: string }>(
+      "insert into contact_point (company_id, contact_id, kind, value, normalized, consent_email) values ($1, $2, 'email', $3, $3, $4) returning id",
+      [companyId, contactId, email, consent.email ?? true],
+    )
+  ).rows[0]!.id;
+  const projectContactId = (
+    await w.pool.query<{ id: string }>(
+      "insert into project_contact (company_id, project_id, contact_id, role, is_primary) values ($1, $2, $3, $4, $5) returning id",
+      [companyId, projectId, contactId, role, role === "owner"],
+    )
+  ).rows[0]!.id;
+  return { contactId, projectContactId, phonePointId, emailPointId, phone: digits, email, name };
+}
+
+/** The S49 block through PATCH /company (synthetic values). */
+export async function setS49(w: World, m: Member = w.ownerA, over: Record<string, unknown> = {}) {
+  const company = await w.request(m, "GET", "/api/company");
+  const r = await w.request(m, "PATCH", "/api/company", {
+    name: company.body.name,
+    revision: company.body.revision,
+    legalName: "Synthetic Roofing LLC",
+    legalAddress: "200 Example St, Sioux Falls, SD 57104",
+    ...over,
+  });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return r.body;
+}
+
+let addressSeq = 0;
+export interface ApprovedProject {
+  projectId: string;
+  propertyId: string;
+  versionId: string;
+  owner: SeededContact;
+}
+
+/** A Project with a roof, one owner contact, and an approved version (the world's settings decide CLK-10). */
+export async function approvedProject(w: World, prices = true, m: Member = w.ownerA): Promise<ApprovedProject> {
+  if (prices) await addPrices(w, m, ODD_PRICES);
+  addressSeq += 1;
+  const built = await buildRoof(w, m, `${addressSeq} Synthetic Agreement Way`, oneSection("2200", "6.00"), m);
+  const owner = await seedContact(w, m === w.ownerB ? w.companyB : w.companyA, built.projectId, `Pat Example ${addressSeq}`, "owner");
+  const v = await prepared(w, m, built.projectId, { pricing: CASH });
+  if (m === w.ownerA) await approved(w, m, v.version.id);
+  else {
+    const read = await w.request(m, "GET", `/api/quote-versions/${v.version.id}`);
+    const r = await w.request(m, "POST", `/api/quote-versions/${v.version.id}/approve`, { revision: read.body.version.revision, snapshotSha256: read.body.hashes.snapshotSha256 });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+  }
+  return { projectId: built.projectId, propertyId: built.propertyId, versionId: v.version.id, owner };
+}
+
+/** POST /quote-versions/:id/agreements, expecting 201. */
+export async function prepareAgreement(w: World, versionId: string, signers: Array<{ projectContactId: string; relationship?: string }>, over: Record<string, unknown> = {}) {
+  const r = await w.request(w.ownerA, "POST", `/api/quote-versions/${versionId}/agreements`, {
+    idempotencyKey: key("agreement"),
+    signers: signers.map((s) => ({ relationship: "owner", ...s })),
+    paperOfRecord: "rooftec_pdf",
+    ownerCheck: { source: "county_record", on: "2026-11-02" },
+    ...over,
+  });
+  expect(r.status, JSON.stringify(r.body)).toBe(201);
+  return r.body.agreement;
+}
+
+export async function agreementOf(w: World, projectId: string, m: Member = w.ownerA) {
+  const r = await w.request(m, "GET", `/api/projects/${projectId}/agreement`);
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return r.body;
+}
+
+export async function erecordsConsent(w: World, c: SeededContact, projectId: string, channel: "sms" | "email" = "sms", m: Member = w.ownerA) {
+  const r = await w.request(m, "POST", `/api/contacts/${c.contactId}/erecords-consent`, {
+    projectId,
+    channel,
+    consentedAt: new Date(Date.now() - 60_000).toISOString(),
+    method: "in_writing",
+  });
+  expect(r.status, JSON.stringify(r.body)).toBe(201);
+  return r.body;
+}
+
+/** Queue a delivery (one recipient), expecting 201. */
+export async function queue(w: World, body: Record<string, unknown>, m: Member = w.ownerA) {
+  const r = await w.request(m, "POST", "/api/deliveries", { idempotencyKey: key("delivery"), mode: "manual", ...body });
+  expect(r.status, JSON.stringify(r.body)).toBe(201);
+  return r.body.deliveries as Array<Record<string, any>>;
+}
+
+/** The token in a handoff's composed message, from the URL fragment. */
+export function tokenOf(handoff: { message?: string | null; uri?: string | null }): string {
+  const m = /#t=([A-Za-z0-9_-]+)/.exec(handoff.message ?? handoff.uri ?? "");
+  if (!m) throw new Error(`no link in ${JSON.stringify(handoff)}`);
+  return m[1]!;
+}
+
+/** Queue an agreement SMS to the contact, hand it off, and confirm it sent: returns the token and the delivery. */
+export async function sendAgreementSms(w: World, p: { versionId: string; agreementId: string; contact: SeededContact; linkExpiresOn: string; purpose?: string }) {
+  const [d] = await queue(w, {
+    purpose: p.purpose ?? "agreement",
+    versionId: p.versionId,
+    agreementId: p.agreementId,
+    recipients: [{ projectContactId: p.contact.projectContactId, channel: "sms_carson_phone", contactPointId: p.contact.phonePointId }],
+    linkExpiresOn: p.linkExpiresOn,
+  });
+  const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, {});
+  expect(h.status, JSON.stringify(h.body)).toBe(200);
+  expect(h.body.status, JSON.stringify(h.body)).toBe("handed");
+  const sentAt = new Date().toISOString();
+  const o = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/outcome`, { outcome: "sent", sentAt, revision: h.body.delivery.revision });
+  expect(o.status, JSON.stringify(o.body)).toBe(200);
+  return { token: tokenOf(h.body), delivery: o.body.delivery, handoff: h.body };
+}
+
+export async function uploadReturn(w: World, agreementId: string, bytes: Buffer = signedPaper(), purpose = "signature", headers: Record<string, string> = {}) {
+  return w.send(w.ownerA, "POST", `/api/agreements/${agreementId}/returns?purpose=${purpose}`, bytes, {
+    "content-type": "application/pdf",
+    "x-rooftec-sha256": sha256(bytes),
+    ...headers,
+  });
+}
+
+/** Record a signed return for the contact (uploaded first), with its acknowledgment unless told not to. */
+export async function recordSignature(w: World, a: { id: string; hashes: { contract: string; notice: string } }, contact: SeededContact, over: Record<string, unknown> = {}) {
+  const up = await uploadReturn(w, a.id);
+  expect([200, 201], JSON.stringify(up.body)).toContain(up.status);
+  const now = new Date().toISOString();
+  return w.request(w.ownerA, "POST", `/api/agreements/${a.id}/signatures`, {
+    idempotencyKey: key("signature"),
+    projectContactId: contact.projectContactId,
+    method: "pdf_returned",
+    returnedFileId: up.body.file.id,
+    signedAtStated: now,
+    noticeAcknowledgedAt: now,
+    contractSha256: a.hashes.contract,
+    noticeSha256: a.hashes.notice,
+    ...over,
+  });
+}
+
+/** Oral notice by the Owner/Admin, now. */
+export async function oralNotice(w: World, agreementId: string, revision: number) {
+  const r = await w.request(w.ownerA, "POST", `/api/agreements/${agreementId}/oral-notice`, { givenAt: new Date(Date.now() - 1000).toISOString(), givenBy: w.ownerA.userId, revision });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return r.body.agreement;
+}
+
+/** The local day `days` from today in America/Chicago, from SQL. */
+export async function localDay(w: World, days = 0): Promise<string> {
+  const { rows } = await w.pool.query<{ d: string }>("select to_char((now() at time zone 'America/Chicago')::date + $1::int, 'YYYY-MM-DD') as d", [days]);
+  return rows[0]!.d;
+}
+
+/**
+ * An approved project with an agreement to its owner, delivered by SMS (sent), signed (manual, acknowledged) and with
+ * the oral notice recorded: ready to execute. The world needs CLK-10 set (syntheticFull) for execution to go through.
+ */
+export async function readyToExecute(w: World, opts: { prices?: boolean } = {}) {
+  const p = await approvedProject(w, opts.prices ?? false);
+  const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+  await erecordsConsent(w, p.owner, p.projectId, "sms");
+  const sent = await sendAgreementSms(w, { versionId: p.versionId, agreementId: agreement.id, contact: p.owner, linkExpiresOn: await localDay(w, 7) });
+  const sig = await recordSignature(w, agreement, p.owner);
+  expect(sig.status, JSON.stringify(sig.body)).toBe(201);
+  const noticed = await oralNotice(w, agreement.id, sig.body.agreement.revision);
+  return { ...p, agreement: noticed, token: sent.token, delivery: sent.delivery };
+}
+
+export async function execute(w: World, agreement: { id: string; revision: number }, contact: SeededContact, over: Record<string, unknown> = {}) {
+  return w.request(w.ownerA, "POST", `/api/agreements/${agreement.id}/execute`, {
+    idempotencyKey: key("execute"),
+    revision: agreement.revision,
+    executedCopyTo: [{ projectContactId: contact.projectContactId, channel: "in_person" }],
+    ...over,
+  });
+}
+
+/** A request to the customer's public link: the token in the X-Rooftec-Link header only. */
+export async function publicLink(w: World, token: string | null, method: "GET" | "POST", path = "", body?: unknown) {
+  const res = await fetch(`${w.baseURL}/api/public/link${path}`, {
+    method,
+    headers: { origin: w.baseURL, ...(body === undefined ? {} : { "content-type": "application/json" }), ...(token === null ? {} : { "x-rooftec-link": token }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const bytes = Buffer.from(await res.arrayBuffer());
+  let json: any = null;
+  if ((res.headers.get("content-type") ?? "").includes("json")) json = JSON.parse(bytes.toString("utf8"));
+  return { status: res.status, body: json, bytes, headers: res.headers };
+}
+
+/**
+ * Moves an executed agreement `days` into the past, in the test database only: its times, its signatures, its clocks and
+ * their local days, with the triggers set aside for this one transaction (replica role, a test-only tool that
+ * tests/unit/no-trigger-bypass.test.ts allows in tests/ and forbids everywhere else).
+ */
+export async function backdateExecution(w: World, agreementId: string, days: number) {
+  const c = await w.pool.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local session_replication_role = replica");
+    const shift = `make_interval(days => ${Number(days)})`;
+    await c.query(
+      `update agreement set approved_at = approved_at - ${shift}, executed_at = executed_at - ${shift},
+              oral_notice_at = oral_notice_at - ${shift}, oral_notice_recorded_at = oral_notice_recorded_at - ${shift} where id = $1`,
+      [agreementId],
+    );
+    await c.query(
+      `update agreement_signature set signed_at_stated = signed_at_stated - ${shift}, notice_acknowledged_at = notice_acknowledged_at - ${shift},
+              recorded_at = recorded_at - ${shift} where agreement_id = $1`,
+      [agreementId],
+    );
+    await c.query(
+      `update deadline_clock set starts_at = starts_at - ${shift}, due_at = due_at - ${shift}, start_local_day = start_local_day - ${Number(days)},
+              due_local_day = due_local_day - ${Number(days)} where agreement_id = $1`,
+      [agreementId],
+    );
+    await c.query("commit");
+  } catch (error) {
+    await c.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    c.release();
+  }
+}
+
+/** Expires a link, in the test database only (replica role, as above). */
+export async function expireLink(w: World, linkId: string) {
+  const c = await w.pool.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local session_replication_role = replica");
+    await c.query("update signed_link set expires_at = now() - interval '1 minute' where id = $1", [linkId]);
+    await c.query("commit");
+  } finally {
+    c.release();
+  }
+}
+
+/** A pool of one connection on the request login, signing as the world's request pool does (F12 escape-6 tests). */
+export async function oneConnectionPool(w: World, secret: string) {
+  const { createPool, signTenantsOn } = await import("../../server/db");
+  const { loginPassword, loginUrl } = await import("../../server/db-logins");
+  const pool = createPool(loginUrl(w.dbUrl, "rooftec_web", loginPassword(secret, "rooftec_web")), { name: "t13-one", max: 1 });
+  const key = (await w.pool.query<{ key: Buffer }>("select key from tenant_key")).rows[0]!.key;
+  signTenantsOn(pool, key);
+  return { pool, key, end: () => endPool(pool) };
+}
+
+export { pg };

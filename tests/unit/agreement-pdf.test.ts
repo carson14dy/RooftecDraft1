@@ -1,0 +1,216 @@
+import { spawnSync } from "node:child_process";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  type ContractDocument,
+  type DocumentContext,
+  PENDING_COUNSEL,
+  RULES_PACK,
+  type S49Block,
+  agreementFooter,
+  agreementLines,
+  contractDocument,
+  contractToCanonical,
+  customerDocument,
+  documentFromCanonical,
+  documentToCanonical,
+  entered,
+  executionRecord,
+  executionRecordToCanonical,
+  ftcWindow,
+  known,
+  noticeDocument,
+  noticeToCanonical,
+  quoteFromSnapshot,
+  settingsFromConstants,
+  unknown,
+} from "@rooftec/domain/server";
+
+import { MAIN, ZEROS, choices, freeze, typed } from "../../packages/domain/test/quote-input";
+import { renderContractPdf, renderExecutionRecordPdf, renderNoticePdf } from "../../server/agreement-pdf";
+import { type PdfLine, textPdf } from "../../server/pdf";
+import { renderQuotePdf, sha256Hex } from "../../server/quote-pdf";
+import { flat, pdfText } from "../pdf-text";
+
+// The agreement's PDFs (T13, plan section 7): deterministic bytes in any time zone and locale, the notice as exactly two
+// pages with their labels, the footer on every contract page, and textPdf's page break byte-neutral when unused, so
+// every stored quote PDF still re-renders byte for byte. Synthetic inputs only.
+
+const AT = "2026-11-07T15:00:00Z";
+const AGREEMENT = "3f2a9c1b-0000-4000-8000-000000000013";
+const context: DocumentContext = {
+  companyName: entered("Synthetic Roofing Co", "company record", AT),
+  propertyText: entered("100 Example Ave, Sioux Falls, SD 57104", "property record", AT),
+  preparedFor: entered("Synthetic Person", "primary project contact", AT),
+  versionNumber: 1,
+  reference: "00000000-0000-4000-8000-000000000001",
+  dated: "2026-11-07",
+  validUntil: null,
+};
+const workNotIncluded = Array.from({ length: 14 }, (_x, i) => typed(`Synthetic exclusion ${i + 1}: work the customer arranges separately, listed so the contract runs past one page`));
+const quote = documentFromCanonical(
+  documentToCanonical(
+    customerDocument(
+      quoteFromSnapshot(freeze({ sections: [MAIN], structures: [ZEROS], settings: settingsFromConstants() }, choices({ mode: "direct-rate", basis: "cash" }, { workNotIncluded }))).customer,
+      context,
+    ),
+  ),
+);
+const QUOTE_SHA = "5be0c4a1f2d3".padEnd(64, "0");
+const S49: S49Block = {
+  legalName: entered("Synthetic Roofing LLC", "company record", AT),
+  address: entered("200 Example St, Sioux Falls, SD 57104", "company record", AT),
+  cityLicense: null,
+  exciseLicense: null,
+};
+const contract = (): ContractDocument =>
+  contractDocument({
+    quote,
+    versionNumber: 1n,
+    quoteSha256: QUOTE_SHA,
+    agreementId: AGREEMENT,
+    rulesPack: RULES_PACK,
+    contractor: S49,
+    signers: [
+      { name: entered("Pat Example", "project contact", AT), relationship: "owner" },
+      { name: entered("Sam Tenant", "project contact", AT), relationship: "tenant" },
+    ],
+    ownerCheck: null,
+    propertyText: entered("100 Example Ave, Sioux Falls, SD 57104", "quote document", AT),
+    validUntil: null,
+  });
+const notice = () => noticeDocument({ contractor: S49, agreementId: AGREEMENT, versionNumber: 1n, quoteSha256: QUOTE_SHA, rulesPack: RULES_PACK });
+const record = () =>
+  executionRecord({
+    contractor: S49,
+    agreementId: AGREEMENT,
+    versionNumber: 1n,
+    quoteSha256: QUOTE_SHA,
+    contractSha256: "a".repeat(64),
+    noticeSha256: "b".repeat(64),
+    paperOfRecord: "rooftec_pdf",
+    signers: [
+      {
+        name: entered("Pat Example", "agreement signer", AT),
+        relationship: "owner",
+        method: "pdf_returned",
+        mode: "manual",
+        signedAt: { day: "2027-05-28", hhmm: "16:40", zone: "CDT" },
+        acknowledgedAt: { day: "2027-05-28", hhmm: "16:41", zone: "CDT" },
+        returnedFileSha256: "c".repeat(64),
+        eRecordsConsentAt: { day: "2027-05-27", hhmm: "09:00", zone: "CDT" },
+      },
+    ],
+    oralNotice: { by: entered("Carson Example", "company member", AT), at: { day: "2027-05-28", hhmm: "16:30", zone: "CDT" } },
+    countersigner: entered("Carson Example", "company member", AT),
+    executedAt: { day: "2027-05-28", hhmm: "17:00", zone: "CDT" },
+    clocks: {
+      sdEndsAt: { day: "2027-05-31", hhmm: "17:00", zone: "CDT" },
+      ftc: (() => {
+        const w = ftcWindow("2027-05-28", RULES_PACK);
+        return w.known ? known({ days: w.value.days, lastDay: w.value.lastDay }) : unknown(w.reason);
+      })(),
+      holdRelease: unknown("mail grace is not set (CLK-6)"),
+    },
+    rulesPack: RULES_PACK,
+  });
+
+/** Each page's drawn text, page by page. */
+function pages(bytes: Uint8Array): string[][] {
+  const raw = Buffer.from(bytes).toString("latin1");
+  return [...raw.matchAll(/stream\n([\s\S]*?)\nendstream/g)].map((m) => pdfText(Buffer.from(m[1]!, "latin1")));
+}
+
+/** The documents rendered in another Node process, at another time zone and locale, from their canonical text. */
+function renderElsewhere(env: Record<string, string>): { contract: Buffer; notice: Buffer; record: Buffer } {
+  const script = `
+    import { registerHooks } from "node:module";
+    registerHooks({
+      resolve(specifier, context, next) {
+        try {
+          return next(specifier, context);
+        } catch (error) {
+          if (specifier.startsWith(".") && !specifier.endsWith(".ts")) return next(specifier + ".ts", context);
+          throw error;
+        }
+      },
+    });
+    const { contractFromCanonical, noticeFromCanonical, executionRecordFromCanonical } = await import("@rooftec/domain/server");
+    const pdf = await import("./server/agreement-pdf.ts");
+    let input = "";
+    process.stdin.on("data", (c) => (input += c));
+    process.stdin.on("end", () => {
+      const d = JSON.parse(input);
+      const b64 = (u) => Buffer.from(u).toString("base64");
+      process.stdout.write(JSON.stringify({
+        contract: b64(pdf.renderContractPdf(contractFromCanonical(d.contract))),
+        notice: b64(pdf.renderNoticePdf(noticeFromCanonical(d.notice))),
+        record: b64(pdf.renderExecutionRecordPdf(executionRecordFromCanonical(d.record))),
+      }));
+    });`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "--no-warnings", "-e", script], {
+    cwd: process.cwd(),
+    input: JSON.stringify({ contract: contractToCanonical(contract()), notice: noticeToCanonical(notice()), record: executionRecordToCanonical(record()) }),
+    env: { ...process.env, ...env },
+    encoding: "utf8",
+  });
+  expect(run.status, run.stderr).toBe(0);
+  const out = JSON.parse(run.stdout) as Record<string, string>;
+  return { contract: Buffer.from(out.contract!, "base64"), notice: Buffer.from(out.notice!, "base64"), record: Buffer.from(out.record!, "base64") };
+}
+
+describe("the agreement's PDFs (T13)", () => {
+  it("give identical bytes here and in a process at TZ=Pacific/Kiritimati, LANG=tr_TR.UTF-8, with no date in them", () => {
+    const here = { contract: Buffer.from(renderContractPdf(contract())), notice: Buffer.from(renderNoticePdf(notice())), record: Buffer.from(renderExecutionRecordPdf(record())) };
+    for (const env of [{ TZ: "Pacific/Kiritimati", LANG: "tr_TR.UTF-8", LC_ALL: "tr_TR.UTF-8" }, { TZ: "America/Chicago", LANG: "C", LC_ALL: "C" }] as Record<string, string>[]) {
+      const there = renderElsewhere(env);
+      expect(there.contract.equals(here.contract), `contract ${env.TZ}`).toBe(true);
+      expect(there.notice.equals(here.notice), `notice ${env.TZ}`).toBe(true);
+      expect(there.record.equals(here.record), `record ${env.TZ}`).toBe(true);
+    }
+    for (const bytes of Object.values(here)) expect(bytes.toString("latin1")).not.toMatch(/CreationDate|ModDate|\/ID\s*\[/);
+    expect(here.contract.toString("latin1")).toContain("/Title (Agreement 3f2a9c1b contract) /Producer (Rooftec)");
+  });
+
+  it("prints the notice as exactly two pages, each one labelled copy, with the 10 pt bold statutory line", () => {
+    const bytes = renderNoticePdf(notice());
+    const p = pages(bytes);
+    expect(p).toHaveLength(2);
+    expect(p[0]![0]).toBe("NOTICE OF CANCELLATION - copy 1 of 2 (keep)");
+    expect(p[1]![0]).toBe("NOTICE OF CANCELLATION - copy 2 of 2 (to cancel, sign and send)");
+    const raw = Buffer.from(bytes).toString("latin1");
+    expect(raw.match(/BT \/F2 10 Tf [\d.]+ [\d.]+ Td \(Statutory statement/g)).toHaveLength(2);
+    for (const page of p) expect(flat(page)).toContain(`wording not yet written - ${PENDING_COUNSEL}`);
+  });
+
+  it("carries the agreement's footer, with its page number, on every page of the contract", () => {
+    const doc = contract();
+    const p = pages(renderContractPdf(doc));
+    expect(p.length).toBeGreaterThanOrEqual(2);
+    const base = agreementFooter({ agreementId: AGREEMENT, versionNumber: 1n, quoteSha256: QUOTE_SHA });
+    expect(doc.footer).toBe(base);
+    p.forEach((page, i) => expect(page.at(-1)).toBe(`${base} - page ${i + 1} of ${p.length}`));
+    // Every line the document prints is on the pages, in order.
+    expect(flat(p.flatMap((page) => page.slice(0, -1)))).toBe(flat(agreementLines(doc).map((l) => l.text)));
+    expect(flat(p.flat())).toContain(`Payment schedule: three installments (deposit, progress, final); amounts and due days not set (MNY-7) - ${PENDING_COUNSEL}`);
+    expect(flat(p.flat())).toContain("City license no.: not set");
+  });
+
+  it("leaves textPdf's bytes as they were when no line breaks a page, so every stored quote re-renders byte for byte", () => {
+    const lines: PdfLine[] = [{ text: "One", size: 14, bold: true }, { text: "Two", gap: 8 }, { text: "Three" }];
+    const plain = Buffer.from(textPdf("t", lines));
+    expect(Buffer.from(textPdf("t", lines.map((l) => ({ ...l, pageBreak: false })))).equals(plain)).toBe(true);
+    // A break on an empty page is no break.
+    expect(Buffer.from(textPdf("t", [{ ...lines[0]!, pageBreak: true }, ...lines.slice(1)])).equals(plain)).toBe(true);
+    expect(pages(textPdf("t", [lines[0]!, { ...lines[1]!, pageBreak: true }, lines[2]!]))).toEqual([["One"], ["Two", "Three"]]);
+    // The customer quote of tests/unit/quote-pdf.test.ts, pinned to the hash T12's textPdf gave it before T13.
+    const doc = customerDocument(
+      quoteFromSnapshot(freeze({ sections: [MAIN], structures: [ZEROS], settings: settingsFromConstants() }, choices({ mode: "direct-rate", basis: "cash" }))).customer,
+      { ...context, versionNumber: 3, reference: "00000000-0000-4000-8000-000000000003", validUntil: "2026-12-07" },
+    );
+    expect(sha256Hex(renderQuotePdf(doc))).toBe(QUOTE_PDF_SHA256_BEFORE_T13);
+  });
+});
+
+const QUOTE_PDF_SHA256_BEFORE_T13 = "8205fd0ff17d9c21a150e05f7bd8e571a447a7760ca552c06f36e73a82746c11";

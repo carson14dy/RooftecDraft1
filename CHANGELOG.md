@@ -2,6 +2,14 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-07: F12, requests and sign-in on logins that own nothing (T12 review)
+
+- **Logins (migration 010):** requests log in as `rooftec_web`, a member of `rooftec_app` only (INHERIT FALSE, SET TRUE) with no rights of its own, and Better Auth as `rooftec_auth`, with the four auth tables and `auth_first_company_id()` only. The owner keeps migrations, pg-boss, the CLI and backups. A role reset on a request connection now leaves PUBLIC's rights, so accepted quotes, the guard triggers and forced row-level security hold for any SQL reaching it.
+- **Fail closed:** the server derives both passwords from `ROOFTEC_DB_LOGIN_SECRET` and sends them as SCRAM verifiers. In production a missing, short or reused secret stops the start before any database contact; in every mode the server checks each login's own rights and refuses to start if either holds more.
+- **Ended connections:** every pool has pool and per-client `'error'` listeners. A connection PostgreSQL ends is logged and dropped; it no longer crashes the process.
+- **Carson at T10:** add `ROOFTEC_DB_LOGIN_SECRET` (`openssl rand -hex 32`) to `deploy/.env` before the first deploy (infra/oracle/README.md step 4).
+- No product rule, golden fixture or constant changed. No new dependency. CLAUDE.md is unchanged; wording for its Commands table is offered in docs/tasks/F12-db-logins.md.
+
 ## 2026-11-07: T12, versioned, immutable quotes (P04)
 
 - **Quote versions:**

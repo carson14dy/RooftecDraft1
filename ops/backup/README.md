@@ -95,6 +95,7 @@ Run the backup by hand once and check that it ends `backup ok`.
 
 ### 3. A rebuilt or replaced server
 
+0. Deploy the app first, with `deploy/.env` complete (`ROOFTEC_DB_LOGIN_SECRET` included), and let it start once. A dump carries no roles: the app's migrations create `rooftec_app`, `rooftec_web` and `rooftec_auth`, which the dump's GRANT lines name. Without them `pg_restore --exit-on-error` stops.
 1. Restore the newest dump with the restore drill.
 2. Copy the photo originals back into `/var/lib/rooftec/photos`: either from the phones (they resend any photo the server does not have, A10), or decrypted from the offsite mirror with the backup key.
 3. Optionally, before the first night, seed the local mirror from a remote. This saves sending every copy offsite again:

@@ -1,8 +1,8 @@
 # Production stack on the Oracle Cloud server: Caddy (automatic HTTPS) in front of the
 # one Rooftec app, with PostgreSQL 18 + PostGIS.
 #   cd deploy && docker compose up -d --build
-# deploy/.env lives only on the server and holds POSTGRES_PASSWORD, BETTER_AUTH_SECRET, BETTER_AUTH_URL and SITE_ADDRESS;
-# it is never committed and deploys never overwrite it.
+# deploy/.env lives only on the server and holds POSTGRES_PASSWORD, BETTER_AUTH_SECRET, BETTER_AUTH_URL,
+# ROOFTEC_DB_LOGIN_SECRET and SITE_ADDRESS; it is never committed and deploys never overwrite it.
 name: rooftec
 
 services:
@@ -30,10 +30,14 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
+      # The database owner, for migrations, jobs, backups and the CLI (docker compose exec app node server/cli.js).
       DATABASE_URL: postgres://rooftec:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@db:5432/rooftec
       # Sign-in (T4): the session-signing secret and the address people use, both from deploy/.env.
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in deploy/.env}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL in deploy/.env}
+      # Requests and sign-in log in as rooftec_web and rooftec_auth, logins that own nothing (T12 review F12). The app
+      # derives both passwords from this at each start and refuses to start without it.
+      ROOFTEC_DB_LOGIN_SECRET: ${ROOFTEC_DB_LOGIN_SECRET:?set ROOFTEC_DB_LOGIN_SECRET in deploy/.env}
     volumes:
       # Photo originals (T8), content-addressed per company, on the host so the nightly backup (ops/backup) reads
       # them. Outside /opt/siouxfallsapp on purpose: a deploy mirrors that folder and removes what is not in git.

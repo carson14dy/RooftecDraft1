@@ -30,15 +30,19 @@ export function authOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): AuthOp
   return { secret, baseURL };
 }
 
-/** The company a new session acts for: the user's oldest active membership. */
+/**
+ * The company a new session acts for: the user's oldest active membership. The sign-in login has no rights on
+ * membership, so this calls the one function migration 010 lets it run (T12 review F12).
+ */
 async function firstCompanyId(db: pg.Pool, userId: string): Promise<string | null> {
-  const { rows } = await db.query<{ company_id: string }>(
-    "select company_id from membership where user_id = $1 and revoked_at is null order by created_at limit 1",
-    [userId],
-  );
+  const { rows } = await db.query<{ company_id: string | null }>("select auth_first_company_id($1) as company_id", [userId]);
   return rows[0]?.company_id ?? null;
 }
 
+/**
+ * Better Auth on `db`, the sign-in pool: in the server it logs in as rooftec_auth, which may use only the four auth_*
+ * tables and auth_first_company_id() (server/db-logins.ts). The CLI's bootstrap passes the owner's pool.
+ */
 export function createAuth(db: pg.Pool, options: AuthOptions) {
   return betterAuth({
     appName: "Rooftec",
@@ -74,6 +78,7 @@ export type Auth = ReturnType<typeof createAuth>;
 /**
  * The acting member for a request, read fresh each time (FX02: a role change applies at the next action).
  * Returns null when there is no valid session, or the session's company has no active membership for this user.
+ * The session comes from Better Auth's pool; the membership is read through withTenant on `db`, the request pool.
  */
 export async function resolveActor(auth: Auth, db: pg.Pool, headers: Headers): Promise<Actor | null> {
   const found = await auth.api.getSession({ headers });
@@ -119,8 +124,17 @@ export async function inviteUser(auth: Auth, email: string, name: string): Promi
   return { userId: user.id, token, expiresAt };
 }
 
-/** Ends every session acting for this company for one user (membership revoked or role removed). */
-export async function revokeSessions(db: pg.Pool, userId: string, companyId: string): Promise<number> {
-  const { rowCount } = await db.query('delete from auth_session where "userId" = $1 and "activeCompanyId" = $2', [userId, companyId]);
-  return rowCount ?? 0;
+/**
+ * Ends every session acting for this company for one user (membership revoked or role removed), through Better Auth's
+ * own adapter, so it runs on the sign-in pool: the request login cannot touch auth_session (T12 review F12).
+ */
+export async function revokeSessions(auth: Auth, userId: string, companyId: string): Promise<number> {
+  const ctx = await auth.$context;
+  return ctx.adapter.deleteMany({
+    model: "session",
+    where: [
+      { field: "userId", value: userId },
+      { field: "activeCompanyId", value: companyId },
+    ],
+  });
 }

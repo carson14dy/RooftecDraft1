@@ -1,7 +1,6 @@
 import { toNodeHandler } from "better-auth/node";
 import type { EngineSettings } from "@rooftec/domain";
 import express, { type NextFunction, type Request, type Response } from "express";
-import type pg from "pg";
 
 import { RECORDED_RATES } from "./rates";
 import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
@@ -9,9 +8,11 @@ import { type Action, authorize, HttpError } from "./authorize";
 import { backupNotice, recentBackups } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
 import { withTenant } from "./db";
+import type { RequestPool } from "./db-logins";
 import { registerDraftQuoteRoutes, resolveEngineSettings } from "./draft-quote";
 import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
 import { exportParts, NoSuchPartError, planExport, streamExport } from "./export";
+import { listMigrations } from "./migrate";
 import { registerMeasurementRoutes } from "./measurements";
 import { registerPhotoRoutes } from "./photos";
 import { registerPricebookRoutes } from "./pricebook";
@@ -24,10 +25,13 @@ import { registerQuoteRoutes } from "./quotes";
  * inside withTenant, where row-level security limits it to the actor's company. The company always comes
  * from the session: a company_id in a body or query is never read (invariant 8). Another company's id
  * answers 404, exactly like an id that does not exist.
+ *
+ * `db` is the request pool: it logs in as rooftec_web, which owns nothing and may only become rooftec_app, and only
+ * withTenant SQL runs on it (T12 review F12). Better Auth (`auth`) has its own pool, which logs in as rooftec_auth.
  */
 
 export function createApi(
-  db: pg.Pool,
+  db: RequestPool,
   auth: Auth,
   options: {
     blobs?: BlobStore;
@@ -38,6 +42,9 @@ export function createApi(
   // First, so a test seam that reaches production fails before anything is built.
   const settings = resolveEngineSettings(options.engineSettings);
   const blobs = options.blobs ?? blobStoreFromEnv();
+  // The export's schema version: the newest migration this build has. The server migrates before it builds the API,
+  // and migrate() refuses a database ahead of the build, so the database is at exactly this version.
+  const schemaVersion = listMigrations().at(-1)?.version ?? "unknown";
   const api = express.Router();
   // Better Auth's own routes (sign-in, sign-out, reset-password, sessions). It joins the mount path and the
   // request path itself, and it must come before the JSON body parser.
@@ -125,7 +132,7 @@ export function createApi(
       [id],
     );
     if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
-    const ended = await revokeSessions(db, rows[0].user_id, a.companyId);
+    const ended = await revokeSessions(auth, rows[0].user_id, a.companyId);
     return { body: { revoked: id, sessionsEnded: ended } };
   }));
 
@@ -227,17 +234,17 @@ export function createApi(
       const part = req.query.part === undefined ? 1 : Number(req.query.part);
       if (!Number.isInteger(part) || part < 1) throw new HttpError(400, "invalid", "part must be a whole number, 1 or more.");
       const asOf = asOfParam(req.query.asOf);
-      const { rows: migrations } = await db.query<{ version: string }>("select max(version) as version from schema_migrations");
       const plan = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
         const built = await planExport(c, {
           userId: actor.userId,
-          schemaVersion: migrations[0]?.version ?? "unknown",
+          schemaVersion,
           part,
           asOf,
-          // Member names for the readable summary; the ids come from this company's own memberships.
+          // Member names for the readable summary, on the same tenant connection: company_member_names() returns this
+          // company's members only, revoked ones included (migration 005).
           names: async (ids) => {
-            const { rows } = await db.query<{ id: string; name: string }>('select "id", "name" from auth_user where "id" = any($1)', [ids]);
-            return new Map(rows.map((r) => [r.id, r.name]));
+            const { rows } = await c.query<{ user_id: string; name: string }>("select user_id, name from company_member_names() where user_id = any($1)", [ids]);
+            return new Map(rows.map((r) => [r.user_id, r.name]));
           },
         }).catch((e: unknown) => {
           throw e instanceof NoSuchPartError ? new HttpError(404, "not_found", e.message) : e;

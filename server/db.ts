@@ -1,13 +1,42 @@
 import pg from "pg";
 
-let pool: pg.Pool | null | undefined;
-
-/** The shared connection pool, or null when DATABASE_URL is not set. */
-export function getPool(): pg.Pool | null {
-  if (pool !== undefined) return pool;
-  const url = process.env.DATABASE_URL;
-  pool = url ? new pg.Pool({ connectionString: url, max: 5 }) : null;
+/**
+ * Every database pool in the server comes from here (T12 review F12; tests/unit/no-trigger-bypass.test.ts checks).
+ *
+ * Two listeners keep a connection that PostgreSQL ends (a restart, an administrator's terminate, a network cut) from
+ * crashing the process with an uncaught 'error' event:
+ * - on the pool: pg-pool re-emits an idle client's error there. It has already removed that client, so the listener
+ *   only absorbs the event; the client listener below logs it.
+ * - on each client, added when it connects: pg-pool takes its own listener off a client while it is checked out, so a
+ *   connection that ends mid-transaction (withTenant during blob or PDF work, the backup snapshot while pg_dump runs,
+ *   the migrator holding its lock) would otherwise have none. That request fails and the pool drops the client.
+ * The log line names the pool, never its URL. Errors while the pool itself is ending are expected and not logged.
+ */
+export function createPool(connectionString: string, options: { name: string; max: number }): pg.Pool {
+  const pool = new pg.Pool({ connectionString, max: options.max, application_name: options.name });
+  pool.on("error", () => {
+    // Logged by the client's own listener below.
+  });
+  pool.on("connect", (client) => {
+    client.on("error", (error: Error) => {
+      if (!pool.ending) console.error(`database (${options.name}): a connection ended: ${error.message}`);
+    });
+  });
   return pool;
+}
+
+let ownerPool: pg.Pool | null | undefined;
+
+/**
+ * The database owner's pool (DATABASE_URL), or null when DATABASE_URL is not set. It runs migrations, pg-boss, the
+ * CLI (bootstrap, backups, the restore checks) and the start-up step that sets the runtime logins' passwords. Request
+ * and sign-in SQL never runs on it: those log in as rooftec_web and rooftec_auth (server/db-logins.ts).
+ */
+export function getOwnerPool(): pg.Pool | null {
+  if (ownerPool !== undefined) return ownerPool;
+  const url = process.env.DATABASE_URL;
+  ownerPool = url ? createPool(url, { name: "rooftec-owner", max: 5 }) : null;
+  return ownerPool;
 }
 
 export interface Tenant {
@@ -21,6 +50,9 @@ export const isUuid = (value: unknown): value is string => typeof value === "str
 
 /**
  * Runs `fn` in one transaction as the company's tenant (invariant 8).
+ * - The server passes the request pool, which logs in as rooftec_web: a login that owns nothing and may only become
+ *   rooftec_app, so SQL that undoes the role switch below is left with less, never more (T12 review F12). Tests may
+ *   still pass the owner's pool for checks at the database layer.
  * - SET LOCAL ROLE rooftec_app: row-level security applies, as the second layer behind authorize().
  * - The tenant and actor are transaction-local settings, so a pooled connection never carries the
  *   previous request's company.

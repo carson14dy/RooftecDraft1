@@ -9,13 +9,15 @@ import express from "express";
 import pg from "pg";
 
 import { createApi } from "../../server/api";
+import { openRuntimePools, type RequestPool } from "../../server/db-logins";
 import { type Auth, createAuth, inviteUser } from "../../server/auth";
 import { localDiskStore } from "../../server/blob";
 import { migrate } from "../../server/migrate";
 
 /**
  * Integration tests run against a real PostgreSQL with PostGIS (CI builds ops/postgis). TEST_DATABASE_URL
- * points at a server where the user may create databases; each test file gets its own fresh database.
+ * points at a server where the user is a superuser (migration 010 creates cluster-wide roles, and the tests set the
+ * runtime logins' passwords); each test file gets its own fresh database.
  */
 export const ADMIN_URL = process.env.TEST_DATABASE_URL;
 if (!ADMIN_URL && process.env.CI) throw new Error("TEST_DATABASE_URL is required in CI for the integration tests.");
@@ -23,6 +25,9 @@ export const hasDatabase = Boolean(ADMIN_URL);
 
 // Built at runtime so no literal looks like a credential.
 const TEST_AUTH_SECRET = randomBytes(32).toString("hex");
+// The runtime logins' secret (T12 review F12). The logins are cluster-wide and every world resets their passwords, so a
+// server sharing this cluster keeps working only when both use the same value: set ROOFTEC_DB_LOGIN_SECRET for both.
+const LOGIN_SECRET = process.env.ROOFTEC_DB_LOGIN_SECRET ?? randomBytes(32).toString("hex");
 const PASSWORD_PREFIX = "Rooftec-test-";
 
 export interface Member {
@@ -34,7 +39,14 @@ export interface Member {
 }
 
 export interface World {
+  /** The database owner's pool, for seeding and cross-company reads: never what the API uses. */
   pool: pg.Pool;
+  /** The API's request pool (rooftec_web, T12 review F12). */
+  requests: RequestPool;
+  /** Better Auth's pool (rooftec_auth). */
+  authPool: pg.Pool;
+  /** This world's database URL, as the owner. */
+  dbUrl: string;
   auth: Auth;
   baseURL: string;
   dbName: string;
@@ -113,9 +125,11 @@ export async function createWorld(options: { engineSettings?: EngineSettings } =
   const listener = app.listen(0);
   await new Promise<void>((resolve) => listener.once("listening", () => resolve()));
   const baseURL = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
-  const auth = createAuth(pool, { secret: TEST_AUTH_SECRET, baseURL });
+  // As the server wires it (T12 review F12): the API on rooftec_web, Better Auth on rooftec_auth, both checked first.
+  const runtime = await openRuntimePools(pool, db.url, LOGIN_SECRET);
+  const auth = createAuth(runtime.auth, { secret: TEST_AUTH_SECRET, baseURL });
   const blobDir = mkdtempSync(join(tmpdir(), "rooftec-blobs-"));
-  app.use("/api", createApi(pool, auth, { blobs: localDiskStore(blobDir), ...(options.engineSettings ? { engineSettings: options.engineSettings } : {}) }));
+  app.use("/api", createApi(runtime.requests, auth, { blobs: localDiskStore(blobDir), ...(options.engineSettings ? { engineSettings: options.engineSettings } : {}) }));
 
   const raw = async (method: string, path: string, body: unknown, cookie: string | null) => {
     const res = await fetch(`${baseURL}${path}`, {
@@ -159,6 +173,9 @@ export async function createWorld(options: { engineSettings?: EngineSettings } =
 
   return {
     pool,
+    requests: runtime.requests,
+    authPool: runtime.auth,
+    dbUrl: db.url,
     auth,
     baseURL,
     dbName: db.dbName,
@@ -194,6 +211,8 @@ export async function createWorld(options: { engineSettings?: EngineSettings } =
     },
     close: async () => {
       await new Promise<void>((resolve) => listener.close(() => resolve()));
+      await endPool(runtime.requests);
+      await endPool(runtime.auth);
       await db.drop();
       rmSync(blobDir, { recursive: true, force: true });
     },

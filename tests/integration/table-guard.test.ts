@@ -83,6 +83,52 @@ describe.skipIf(!hasDatabase)("table guard", () => {
     expect(rows).toEqual([]);
   });
 
+  // T12 review F12: the logins requests and sign-in use. rooftec_web holds nothing of its own; rooftec_auth holds the
+  // four sign-in tables and one function, nothing else; and no SECURITY DEFINER function can be steered by a session's
+  // temporary objects.
+  it("rooftec_web holds no rights of its own, owns nothing, and is a member of rooftec_app only (inherit false, set true)", async () => {
+    const q = async (sql: string) => (await db.pool.query(sql)).rows;
+    expect(await q("select table_name from information_schema.role_table_grants where grantee = 'rooftec_web'")).toEqual([]);
+    expect(await q("select table_name, column_name from information_schema.column_privileges where grantee = 'rooftec_web'")).toEqual([]);
+    expect(await q("select routine_name from information_schema.routine_privileges where grantee = 'rooftec_web'")).toEqual([]);
+    expect(await q("select relname from pg_class where relowner = 'rooftec_web'::regrole")).toEqual([]);
+    expect(await q("select proname from pg_proc where proowner = 'rooftec_web'::regrole")).toEqual([]);
+    expect(
+      await q(`select r.rolname, m.inherit_option, m.set_option, m.admin_option from pg_auth_members m join pg_roles r on r.oid = m.roleid
+                where m.member = 'rooftec_web'::regrole`),
+    ).toEqual([{ rolname: "rooftec_app", inherit_option: false, set_option: true, admin_option: false }]);
+    expect(await q("select rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolinherit from pg_roles where rolname = 'rooftec_web'")).toEqual([
+      { rolsuper: false, rolbypassrls: false, rolcreaterole: false, rolcreatedb: false, rolreplication: false, rolinherit: false },
+    ]);
+  });
+
+  it("rooftec_auth may use exactly the four sign-in tables, and only it may run auth_first_company_id()", async () => {
+    const { rows } = await db.pool.query<{ table: string; privilege: string }>(
+      "select table_name as table, privilege_type as privilege from information_schema.role_table_grants where grantee = 'rooftec_auth' order by 1, 2",
+    );
+    expect(rows.map((r) => `${r.table}:${r.privilege}`)).toEqual(
+      ["auth_account", "auth_session", "auth_user", "auth_verification"].flatMap((t) => ["DELETE", "INSERT", "SELECT", "UPDATE"].map((p) => `${t}:${p}`)),
+    );
+    const { rows: columns } = await db.pool.query("select table_name from information_schema.column_privileges where grantee = 'rooftec_auth' and table_name not like 'auth\_%'");
+    expect(columns).toEqual([]);
+    const { rows: runners } = await db.pool.query<{ grantee: string }>(
+      `select coalesce(r.rolname, 'PUBLIC') as grantee from pg_proc p, aclexplode(p.proacl) a left join pg_roles r on r.oid = a.grantee
+        where p.oid = 'auth_first_company_id(text)'::regprocedure and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner`,
+    );
+    expect(runners.map((r) => r.grantee)).toEqual(["rooftec_auth"]);
+    const { rows: member } = await db.pool.query("select 1 from pg_auth_members where member = 'rooftec_auth'::regrole");
+    expect(member).toEqual([]);
+  });
+
+  it("every SECURITY DEFINER function in public searches public, then pg_temp", async () => {
+    const { rows } = await db.pool.query<{ fn: string; config: string[] | null }>(
+      `select p.oid::regprocedure::text as fn, p.proconfig as config from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.prosecdef order by 1`,
+    );
+    expect(rows.map((r) => r.fn)).toEqual(["auth_first_company_id(text)", "company_member_names()"]);
+    for (const r of rows) expect(r.config, r.fn).toEqual(["search_path=public, pg_temp"]);
+  });
+
   it("the runtime role may only read and add audit and evidence rows", async () => {
     const { rows } = await db.pool.query<{ table: string; privilege: string }>(`
       select table_name as table, privilege_type as privilege from information_schema.role_table_grants

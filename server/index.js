@@ -5,6 +5,8 @@
 //   npm start       production, serving build/ (run `npm run build` first)
 //
 // Options: --dev, --port=<n> (or PORT). DATABASE_URL enables the database and jobs.
+// DATABASE_URL is the database owner, for migrations and jobs. Requests and sign-in log in as rooftec_web and
+// rooftec_auth with passwords derived from ROOFTEC_DB_LOGIN_SECRET, which production requires (server/db-logins.ts).
 import express from "express";
 
 const args = process.argv.slice(2);

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { withTenant } from "../../server/db";
-import { createWorld, hasDatabase, newProject, type World } from "./helpers";
+import { createWorld, hasDatabase, jsonWithoutIds, newProject, type World } from "./helpers";
 
 // T5 (§19, FX02): company B is denied on A's ids for every route class; row-level security returns zero rows
 // when authorize() is bypassed; Crew sees no prices; a role change applies at the next authenticated action.
@@ -119,7 +119,7 @@ describe.skipIf(!hasDatabase)("T5: tenant and authorization negative tests", () 
       expect(owner.body.baseCashPerSquare).toBe("370.00");
       expect(owner.body.pitchAddOnPerSquare).toBeNull();
       const me = await w.request(w.crewA, "GET", "/api/company");
-      expect(JSON.stringify(me.body)).not.toMatch(/370|420|price|rate/i);
+      expect(jsonWithoutIds(me.body)).not.toMatch(/370|420|price|rate/i);
     });
 
     it("is denied every Owner/Admin route", async () => {

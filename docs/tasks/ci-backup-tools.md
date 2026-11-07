@@ -41,7 +41,7 @@ On 2026-11-06 the step `sudo apt-get install -y age rclone` timed out on PR 13 a
 | The same block with the rclone hash altered | Exit 1 at `sha256sum` (`rclone.zip: FAILED`), with nothing installed |
 | T9 backup tests (`tests/integration/t9-backups.test.ts`) with `CI=1`, verbose reporter, only the pinned binaries on PATH, PostgreSQL 16.15 + PostGIS 3.4.2 locally | 13 of 13 pass, 0 skipped, 53.8 s |
 | Secret scan (all 272 tracked files), licence check | Pass. No new dependency: age and rclone run on the host and are not shipped |
-| CI on the pull request | Recorded in the pull request |
+| CI on PR 15, first run (head c62226e) | All five jobs green. The backup-tools step ran in 0.9 s (00:46:34.97 to 00:46:35.89 UTC): both archives `OK`, `/usr/local/bin/age`, `age-keygen` and `rclone`, age v1.1.1, rclone v1.60.1. The integration job took 3 min 0 s; `t9-backups.test.ts` passed 13 of 13 in 70.6 s on PostgreSQL 18, none skipped; all database tests passed 209 of 209 across 14 files |
 
 Exit lines: none touched. This is a CI change outside the plan's task list.
 
@@ -53,7 +53,7 @@ None for Carson. If upstream ever replaces a release asset, the step fails at th
 
 | Field | Value |
 |---|---|
-| Wall clock | 00:39 UTC to 00:46 UTC for the change and local checks; CI time is recorded in the pull request |
+| Wall clock | 00:39 UTC to 00:46 UTC for the change and local checks; first CI run 00:46 to 00:49 UTC |
 | Provider wait | Not measured |
 | User wait | Not measured |
 | Cost | Not measured; Carson to fill in from usage |

@@ -8,6 +8,7 @@ import {
   type QuoteVersionResult,
   type VersionPricing,
   customerDocument,
+  customerToCanonical,
   documentLines,
   dollars,
   entered,
@@ -18,10 +19,13 @@ import {
   inferred,
   known,
   percent,
+  printableText,
   quoteFromSnapshot,
   settingsFromConstants,
   unknown,
   unprintable,
+  unprintableAdvice,
+  unprintableCharacters,
 } from "../src/server";
 import { AT, type FixtureSection, type FixtureStructure, fixture, sectionInput } from "./fixture-input";
 import { MAIN, type SyntheticPrice, ZEROS, choices, freeze, snapshotInput, snapshotProducts, typed } from "./quote-input";
@@ -190,6 +194,62 @@ describe("C.2: no internal figure reaches the customer document, in any mode (sy
   }
 });
 
+describe("the customer view holds customer text only (C.2): no internal reason, constant ID, mode, person or time", () => {
+  // Every typed value carries the server's provenance, a preparer's user id and a time; the measured ones carry
+  // a source and a time. None of it belongs in the customer view: the snapshot keeps the provenance.
+  const by = <T>(value: T) => entered(value, "typed on the quote version by user-abc-123", "2026-11-07T15:00:00.000Z");
+  const report: FixtureSection = { ...MAIN, roofSqFt: "2750", roofLabel: "entered", roofIncludesWaste: true };
+  const { roofSqFt: _drop, ...noRoof } = MAIN;
+  const porch: FixtureSection = { ...noRoof, id: "P", name: "P porch", pitch: null, plan: { sqFt: "400" } };
+  const bare: FixtureSection = { ...noRoof, id: "N", name: "N nothing", pitch: null };
+  const extras = [{ description: by("Gutters"), amount: by(dollars("500.00")) }];
+  const cases: [string, QuoteVersionResult][] = [
+    ["cost-derived, D, h and m unknown", quoteFromSnapshot(freeze({ sections: [MAIN], structures: [ZEROS], settings: real }, choices({ mode: "cost-derived" })))],
+    [
+      "direct-rate at 8/12 with PRC-3 unset, an extra and a typed line",
+      quoteFromSnapshot(
+        freeze({ sections: [{ ...MAIN, pitch: "8.00" }], structures: [ZEROS], settings: real }, choices({ mode: "direct-rate", basis: "cash" }, { extras, workNotIncluded: [by("Fascia")] })),
+      ),
+    ],
+    [
+      "typed $12,500.00 over a waste-inclusive report, a footprint without pitch and nothing measured",
+      quoteFromSnapshot(freeze({ sections: [report, porch, bare], structures: [ZEROS], settings: real }, choices({ mode: "final-entered", total: by(dollars("12500.00")) }))),
+    ],
+  ];
+  const CUSTOMER_UNKNOWN = ["not set", "area not measured", "net area not known"];
+
+  for (const [name, r] of cases) {
+    it(`${name}: no internal word, constant ID, user id, source or time, and only the fixed unknown texts`, () => {
+      const json = customerToCanonical(r.customer);
+      expect(json).not.toMatch(/\b[A-Z]{1,3}-?\d/);
+      expect(json).not.toMatch(/cost|labor|overhead|margin|unset|waste|typed|user-abc-123|synthetic|tape|gauge|footprint|report|2026-11-0/i);
+      const reasons: string[] = [];
+      const provenance: string[] = [];
+      const walk = (v: unknown): void => {
+        if (Array.isArray(v)) v.forEach(walk);
+        else if (v !== null && typeof v === "object") {
+          const o = v as Record<string, unknown>;
+          if (o.known === false) reasons.push(String(o.reason));
+          if ("label" in o) provenance.push(`${String(o.source)}|${String(o.at)}`);
+          Object.values(o).forEach(walk);
+        }
+      };
+      walk(r.customer);
+      expect(reasons.filter((x) => !CUSTOMER_UNKNOWN.includes(x))).toEqual([]);
+      expect(provenance.length).toBeGreaterThan(0);
+      expect(provenance.filter((x) => x !== "|")).toEqual([]);
+    });
+  }
+
+  it("prints 'net area not known' for a recorded area whose net is unknown, and 'area not measured' only where none is recorded", () => {
+    const lines = textOf(cases[2]![1]);
+    expect(lines).toContain("House, A main: asphalt shingles, net area not known, pitch 6.00/12");
+    expect(lines).toContain("House, P porch: asphalt shingles, net area not known, pitch not measured");
+    expect(lines).toContain("House, N nothing: asphalt shingles, area not measured, pitch not measured");
+    expect(lines).toContain("Total: $12,500.00");
+  });
+});
+
 describe("unknown is never zero on a customer document", () => {
   interface Fx06 {
     structures: FixtureStructure[];
@@ -299,7 +359,7 @@ describe("the document's contents and order (plan section 4)", () => {
   });
 
   it("generates ASCII only, and lists the typed fields the PDF cannot print", () => {
-    const odd: FixtureSection = { ...MAIN, name: "A main — south" };
+    const odd: FixtureSection = { ...MAIN, name: "A main \u2192 south" };
     const r = quoteFromSnapshot(
       freeze({ sections: [odd], structures: [ZEROS], settings: real }, choices({ mode: "direct-rate", basis: "cash" }, { workNotIncluded: [typed("Café awning"), typed("Line one\nline two")] })),
     );
@@ -308,6 +368,52 @@ describe("the document's contents and order (plan section 4)", () => {
     const plain = customerDocument(quoteFromSnapshot(freeze({ sections: [MAIN], structures: [ZEROS], settings: real }, choices({ mode: "direct-rate", basis: "cash" }))).customer, ctx());
     expect(unprintable(plain)).toEqual([]);
     expect(documentLines(plain).every((l) => /^[\x20-\x7e]*$/.test(l.text))).toBe(true);
+  });
+
+  it("prints the curly quotes, dashes, bullet, ellipsis, euro and trade mark a phone types (WinAnsi 0x80 to 0x9F)", () => {
+    for (const ch of ["\u2018", "\u2019", "\u201c", "\u201d", "\u2013", "\u2014", "\u2022", "\u2026", "\u20ac", "\u2122"]) expect(printableText(`Owner${ch}s`), ch).toBe(true);
+    for (const ch of ["\u2192", "\u{1F3E0}", "\n", "\u0301", "\u0081", "\u2028"]) expect(printableText(`a${ch}b`), JSON.stringify(ch)).toBe(false);
+    const smart: FixtureSection = { ...MAIN, name: "Owner\u2019s garage \u2013 \u201cnew\u201d" };
+    const r = quoteFromSnapshot(
+      freeze({ sections: [smart], structures: [ZEROS], settings: real }, choices({ mode: "direct-rate", basis: "cash" }, { workNotIncluded: [typed("Owner\u2019s gutters\u2026 \u2022 fascia \u2014 later")] })),
+    );
+    const doc = customerDocument(r.customer, ctx({ companyName: entered("Carson\u2019s Roofing \u2013 Sioux Falls", "company record", AT) }));
+    expect(unprintable(doc)).toEqual([]);
+    expect(unprintableAdvice(doc)).toEqual([]);
+    expect(documentLines(doc).map((l) => l.text)).toContain("House, Owner\u2019s garage \u2013 \u201cnew\u201d: asphalt shingles, 25.00 squares, pitch 6.00/12");
+    // A decomposed accent is composed (NFC) before it is checked and printed.
+    const nfd = customerDocument(r.customer, ctx({ preparedFor: entered("Jose\u0301", "primary contact", AT) }));
+    expect(unprintable(nfd)).toEqual([]);
+    expect(nfd.heading.preparedFor).toBe("Jos\u00e9");
+  });
+
+  it("names the characters the PDF cannot print, and says for each field what to correct and where", () => {
+    expect(unprintableCharacters("A \u2192 B \u{1F3E0} \u2192\nC\u0301")).toEqual(['"\u2192" (U+2192)', '"\u{1F3E0}" (U+1F3E0)', "U+000A", "U+0301"]);
+    expect(unprintableCharacters("Owner\u2019s \u2013 plain")).toEqual([]);
+    const odd: FixtureSection = { ...MAIN, name: "A \u2192 main" };
+    const r = quoteFromSnapshot(
+      freeze(
+        { sections: [odd], structures: [ZEROS], settings: real },
+        choices({ mode: "direct-rate", basis: "cash" }, { extras: [{ description: typed("Skylight \u2192 east"), amount: typed(dollars("100.00")) }], workNotIncluded: [typed("Gutters \u{1F3E0}")] }),
+      ),
+    );
+    const doc = customerDocument(
+      r.customer,
+      ctx({
+        companyName: entered("Roofing \u2192 Co", "company record", AT),
+        propertyText: entered("1 Main \u2192 St", "property record", AT),
+        preparedFor: entered("Pat \u{1F3E0}", "primary contact", AT),
+      }),
+    );
+    expect(unprintable(doc)).toEqual(["heading.company", "heading.property", "heading.preparedFor", "sections[0].name", "extras[0].name", "workNotIncluded[0]"]);
+    expect(unprintableAdvice(doc)).toEqual([
+      'The company name holds "\u2192" (U+2192): correct it in the company record, then approve again.',
+      'The property address holds "\u2192" (U+2192): correct it on the property, then approve again.',
+      'The primary contact\'s name holds "\u{1F3E0}" (U+1F3E0): correct it in the contact record, then approve again.',
+      'Roof section 1 ("House, A ? main") holds "\u2192" (U+2192): correct the structure or section name on Measurements, then prepare a new version.',
+      'Extra line 1 holds "\u2192" (U+2192): prepare a new version with it retyped.',
+      'Work-not-included line 1 holds "\u{1F3E0}" (U+1F3E0): correct the excluded section on Measurements or retype the line, then prepare a new version.',
+    ]);
   });
 
   it("formats days from a fixed month list, refusing impossible ones", () => {

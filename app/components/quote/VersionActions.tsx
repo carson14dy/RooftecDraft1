@@ -2,8 +2,8 @@ import { type FormEvent, useState } from "react";
 
 import { api } from "../../lib/api";
 import { FormError, useFormKey, useSubmit } from "../measurements/bits";
-import { grouped, when } from "../measurements/view";
-import { personText, shortHash, type VersionDetailData, validText } from "./view";
+import { when } from "../measurements/view";
+import { type ApproveNote, approvalNoteText, personText, shortHash, type VersionDetailData, validText } from "./view";
 
 /**
  * What Owner/Admin does with a version (Dec. 15): approve it, return it to the estimator, void it, and record the
@@ -12,16 +12,12 @@ import { personText, shortHash, type VersionDetailData, validText } from "./view
  * Acceptance is recorded with manual evidence bound to the approved PDF's SHA-256; sending is never acceptance.
  */
 
-const FLOOR_NOTE = { "floor not checked": "not checked", "at or above floor": "at or above the floor", "below floor": "below the floor" } as const;
-
 interface Props {
   detail: VersionDetailData;
   canApprove: boolean;
   canAccept: boolean;
   onDone: () => void;
 }
-
-type ApproveNote = { floorCheck: { known: true; value: keyof typeof FLOOR_NOTE } | { known: false; reason: string }; impliedMargin: { known: true; value: string } | { known: false; reason: string } };
 
 export function VersionActions({ detail, canApprove, canAccept, onDone }: Props) {
   const v = detail.version;
@@ -37,13 +33,7 @@ export function VersionActions({ detail, canApprove, canAccept, onDone }: Props)
       {approvedNote && approvedNote.number === v.number ? (
         <p className="ok-note" role="status" data-testid="approved-note">
           Version {v.number} approved. The customer PDF is stored and its SHA-256 is bound to this version.
-          {approvedNote.note ? (
-            <>
-              {" "}
-              Margin floor: {approvedNote.note.floorCheck.known ? FLOOR_NOTE[approvedNote.note.floorCheck.value] : `unknown (${approvedNote.note.floorCheck.reason})`}; back-solved margin:{" "}
-              {approvedNote.note.impliedMargin.known ? `${grouped(approvedNote.note.impliedMargin.value)}%` : `unknown (${approvedNote.note.impliedMargin.reason})`}. A note, never a block.
-            </>
-          ) : null}
+          {approvedNote.note ? ` ${approvalNoteText(approvedNote.note)}` : null}
         </p>
       ) : null}
       {v.state === "accepted" ? (
@@ -89,7 +79,7 @@ function Approve({ detail, onDone, onApproved }: { detail: VersionDetailData; on
   const blocked = [
     ...(v.superseded ? [`Version ${v.number} has a newer version; approve the latest one.`] : []),
     ...(detail.approvable.ok ? [] : [`Cannot approve: ${detail.approvable.reasons.join("; ")}.`]),
-    ...(detail.customerPreview.unprintable.length > 0 ? [`The PDF cannot print: ${detail.customerPreview.unprintable.join(", ")}.`] : []),
+    ...detail.customerPreview.advice,
   ];
   let note: ApproveNote | null = null;
   const submit = run(async () => {

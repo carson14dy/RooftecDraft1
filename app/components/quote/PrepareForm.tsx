@@ -1,10 +1,9 @@
-import { printableText } from "@rooftec/domain";
 import { type ReactNode, useState } from "react";
 
 import { api } from "../../lib/api";
 import { FormError, Known, useFormKey, useSubmit } from "../measurements/bits";
 import { cite, type DraftQuoteData, grouped, money } from "../measurements/view";
-import { dollarsText, type QuotePageData } from "./view";
+import { customerText, dollarsText, type QuotePageData } from "./view";
 
 /**
  * Prepare a version (Owner/Admin and the Estimator): freeze today's measurements, prices and these choices into a
@@ -40,12 +39,6 @@ const val = (f: HTMLFormElement, name: string): string => {
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? el.value.trim() : "";
 };
 
-/** Text that the customer PDF cannot print is refused here as the server refuses it, before anything is sent. */
-function printable(text: string, what: string): string {
-  if (!printableText(text)) throw new Error(`${what} holds a character the customer PDF cannot print (letters, digits and Latin-1 punctuation only).`);
-  return text;
-}
-
 function PrepareFields({ page, draft, headId, nextNumber, onPrepared, onDone }: Props) {
   const [key, renew] = useFormKey();
   const { error, busy, run } = useSubmit(onDone, onDone);
@@ -76,13 +69,13 @@ function PrepareFields({ page, draft, headId, nextNumber, onPrepared, onDone }: 
         ? extraRows
             .map((r) => ({ description: val(f, `extra-description-${r}`), amount: dollarsText(val(f, `extra-amount-${r}`)) }))
             .filter((e) => e.description !== "" || e.amount !== "")
-            .map((e, i) => ({ description: printable(e.description, `Extra line ${i + 1}`), amount: e.amount }))
+            .map((e, i) => ({ description: customerText(e.description, `Extra line ${i + 1}`), amount: e.amount }))
         : [];
     const workNotIncluded = val(f, "work-not-included")
       .split("\n")
       .map((l) => l.trim())
       .filter((l) => l !== "")
-      .map((l, i) => printable(l, `Work-not-included line ${i + 1}`));
+      .map((l, i) => customerText(l, `Work-not-included line ${i + 1}`));
     const body: Record<string, unknown> = { idempotencyKey: key, expectedHeadVersionId: headId, pricing, extras, workNotIncluded };
     if (costs) {
       body.laborOverrides = lab6

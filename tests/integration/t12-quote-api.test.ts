@@ -16,6 +16,7 @@ import {
   key,
   newOption,
   oneSection,
+  pdfText,
   prepare,
   prepared,
   syntheticFull,
@@ -125,7 +126,7 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       const typed = await prepare(w, w.ownerA, built.projectId, { pricing: { mode: "final-entered", total: "11111.11" }, extras: [extra] });
       expect(typed.status).toBe(400);
       expect(typed.body.message).toContain("PRC-4");
-      const dash = await prepare(w, w.ownerA, built.projectId, { pricing: CASH, extras: [{ description: "Gutters – front", amount: "100.00" }] });
+      const dash = await prepare(w, w.ownerA, built.projectId, { pricing: CASH, extras: [{ description: "Gutters \u2192 front", amount: "100.00" }] });
       expect(dash.status).toBe(400);
       expect(dash.body.message).toMatch(/cannot print/);
       const ok = await prepared(w, w.ownerA, built.projectId, { pricing: CASH, extras: [extra], workNotIncluded: ["Synthetic: gutters are not included"] });
@@ -134,7 +135,7 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
     });
 
     it("refuses approval while stored text cannot print on the customer PDF: 409 unprintable_text naming the field", async () => {
-      const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00", "A \u2013 main"));
+      const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00", "A \u2192 main"));
       const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
       expect(v.customerPreview.unprintable).toEqual(["sections[0].name"]);
       const r = await approve(w, w.ownerA, v.version.id);
@@ -257,6 +258,117 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       expect((await w.request(w.estimatorA, "POST", `/api/projects/${built.projectId}/estimate-options`, { name: "Other", idempotencyKey: k })).body.error).toBe("key_reused");
       const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH, optionId: first.body.option.id });
       expect(v.version).toMatchObject({ number: 1, optionId: first.body.option.id, optionPosition: 2 });
+    });
+  });
+
+  describe("customer text on the stored view and the PDF (C.2, W3): the real constants", () => {
+    let w: World;
+    beforeAll(async () => {
+      w = await createWorld();
+    });
+    afterAll(async () => w?.close());
+
+    async function renameCompany(name: string) {
+      const company = await w.request(w.ownerA, "GET", "/api/company");
+      const r = await w.request(w.ownerA, "PATCH", "/api/company", { name, revision: company.body.revision });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    }
+    const linesOf = (v: { customerPreview: { lines: { text: string }[] } }) => v.customerPreview.lines.map((l) => l.text);
+
+    it("stores a customer view with no internal reason, constant ID, preparer or recording time, in every mode", async () => {
+      const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "8.00"));
+      const cd = await prepared(w, w.ownerA, built.projectId, { pricing: { mode: "cost-derived" } });
+      const dr = await prepared(w, w.ownerA, built.projectId, {
+        pricing: CASH,
+        extras: [{ description: "Synthetic gutters", amount: "500.00" }],
+        workNotIncluded: ["Synthetic fascia"],
+      });
+      const fe = await prepared(w, w.ownerA, built.projectId, { pricing: { mode: "final-entered", total: "12500.00" } });
+      for (const v of [cd, dr, fe]) {
+        const { rows } = await w.pool.query<{ customer_json: string }>("select customer_json from estimate_version where id = $1", [v.version.id]);
+        const json = rows[0]!.customer_json;
+        expect(json).not.toMatch(/\b[A-Z]{1,3}-\d/);
+        expect(json).not.toMatch(/cost|labor|overhead|margin|unset|typed|add-on|tape|gauge/i);
+        expect(json).not.toContain(w.ownerA.userId);
+        expect(json).not.toMatch(/"(source|at)":"[^"]/);
+      }
+    });
+
+    it("prints 'net area not known' for a waste-inclusive report total, never 'area not measured'", async () => {
+      const spec = oneSection("2750", "6.00");
+      spec.sections[0] = { ...spec.sections[0]!, roofLabel: "entered", roofIncludesWaste: true };
+      const built = await buildRoof(w, w.ownerA, nextAddress(), spec);
+      const v = await prepared(w, w.ownerA, built.projectId, { pricing: { mode: "final-entered", total: "12500.00" } });
+      expect(linesOf(v)).toContain("House, A main: asphalt shingles, net area not known, pitch 6.00/12");
+      await approved(w, w.ownerA, v.version.id);
+      const pdf = await w.fetchBytes(w.ownerA, `/api/quote-versions/${v.version.id}/document.pdf`);
+      expect(pdfText(pdf.bytes)).toContain("House, A main: asphalt shingles, net area not known, pitch 6.00/12");
+    });
+
+    it("treats a roof priced at $0.00 (0 sq ft measured) as no price: header, view, preview and approval agree", async () => {
+      const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("0", "6.00"));
+      const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH, extras: [{ description: "Synthetic gutters", amount: "500.00" }] });
+      const none = { known: false, reason: "the roof price is not more than zero" };
+      expect(v.version.total).toEqual(none);
+      expect(v.view.total).toEqual(none);
+      expect(v.approvable).toEqual({ ok: false, reasons: ["the roof price is not more than zero"] });
+      expect(linesOf(v)).toEqual(expect.arrayContaining(["Roof replacement: not set", "Synthetic gutters: $500.00", "Total: not set"]));
+      expect((await approve(w, w.ownerA, v.version.id)).body.error).toBe("total_unknown");
+    });
+
+    it("approves a section, company name and line typed with a phone's curly quotes and dashes, and prints them", async () => {
+      const name = "Owner\u2019s garage \u2013 \u201cnew\u201d";
+      const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00", name));
+      await renameCompany("Carson\u2019s Roofing \u2013 Synthetic");
+      try {
+        const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH, workNotIncluded: ["Owner\u2019s gutters\u2026"] });
+        expect(v.customerPreview.unprintable).toEqual([]);
+        expect(v.customerPreview.advice).toEqual([]);
+        await approved(w, w.ownerA, v.version.id);
+        const text = pdfText((await w.fetchBytes(w.ownerA, `/api/quote-versions/${v.version.id}/document.pdf`)).bytes);
+        expect(text[0]).toBe("Carson\u2019s Roofing \u2013 Synthetic");
+        expect(text).toContain(`House, ${name}: asphalt shingles, 25.00 squares, pitch 6.00/12`);
+        expect(text).toContain("Owner\u2019s gutters\u2026");
+      } finally {
+        await renameCompany("Company A Roofing");
+      }
+    });
+
+    it("names the record to correct for text the PDF cannot print: approve again after a heading fix, a new version after a section fix", async () => {
+      const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00", "A \u2192 main"));
+      const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+      const sectionAdvice = 'Roof section 1 ("House, A ? main") holds "\u2192" (U+2192): correct the structure or section name on Measurements, then prepare a new version.';
+      expect(v.customerPreview.advice).toEqual([sectionAdvice]);
+      const r = await approve(w, w.ownerA, v.version.id);
+      expect(r.status).toBe(409);
+      expect(r.body).toMatchObject({ error: "unprintable_text", fields: ["sections[0].name"], advice: [sectionAdvice] });
+      expect(r.body.message).toBe(`The customer PDF cannot print some of this version's text. ${sectionAdvice}`);
+
+      const plain = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+      const pv = await prepared(w, w.ownerA, plain.projectId, { pricing: CASH });
+      await renameCompany("Roofing \u2192 Co");
+      try {
+        const h = await approve(w, w.ownerA, pv.version.id);
+        expect(h.status).toBe(409);
+        expect(h.body).toMatchObject({
+          error: "unprintable_text",
+          fields: ["heading.company"],
+          advice: ['The company name holds "\u2192" (U+2192): correct it in the company record, then approve again.'],
+        });
+      } finally {
+        await renameCompany("Company A Roofing");
+      }
+      // The heading is read at approval, so the same version approves once the record is corrected.
+      expect((await approve(w, w.ownerA, pv.version.id)).status).toBe(200);
+    });
+
+    it("refuses typed text the PDF cannot print at prepare, naming the character; a phone's apostrophe passes", async () => {
+      const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+      const bad = await prepare(w, w.ownerA, built.projectId, { pricing: CASH, workNotIncluded: ["Gutters \u2192 north"] });
+      expect(bad.status).toBe(400);
+      expect(bad.body.message).toBe('workNotIncluded[0] holds "\u2192" (U+2192), which the customer PDF cannot print. Use letters, digits and ordinary punctuation.');
+      const ok = await prepared(w, w.ownerA, built.projectId, { pricing: CASH, workNotIncluded: ["Owner\u2019s gutters"] });
+      expect(ok.view.workNotIncluded.typed).toEqual(["Owner\u2019s gutters"]);
     });
   });
 

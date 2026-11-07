@@ -127,6 +127,25 @@ describe("the customer view and document round trips", () => {
     expect(() => customerFromCanonical(canonicalJson(v))).toThrow(TypeError);
   });
 
+  it("refuses a customer view carrying provenance or an internal unknown reason (C.2)", () => {
+    const t = customerToCanonical(r.customer);
+    const withSource = fromCanonical(t) as Record<string, any>;
+    withSource.sections[0].roof.source = "typed on the quote version by user-abc-123";
+    expect(() => customerFromCanonical(canonicalJson(withSource))).toThrow(/source/);
+    const withAt = fromCanonical(t) as Record<string, any>;
+    withAt.sections[0].roof.at = "2026-11-07T15:00:00.000Z";
+    expect(() => customerFromCanonical(canonicalJson(withAt))).toThrow(/at/);
+    const internalReason = fromCanonical(t) as Record<string, any>;
+    internalReason.total = { known: false, reason: "direct cost unknown: overhead unset (PRC-5)" };
+    expect(() => customerFromCanonical(canonicalJson(internalReason))).toThrow(/total\.reason/);
+    const zero = fromCanonical(t) as Record<string, any>;
+    zero.total = { known: true, value: 0n };
+    expect(() => customerFromCanonical(canonicalJson(zero))).toThrow(/total\.value/);
+    const squares = fromCanonical(t) as Record<string, any>;
+    squares.sections[0].squares = { known: false, reason: "the typed report total includes waste (A2, P10)" };
+    expect(() => customerFromCanonical(canonicalJson(squares))).toThrow(/squares\.reason/);
+  });
+
   it("round-trips the document, branded again, so the same lines print", () => {
     const doc = customerDocument(r.customer, ctx);
     const t = documentToCanonical(doc);

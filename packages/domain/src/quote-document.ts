@@ -8,14 +8,18 @@ import type { Maybe } from "./unknown";
 // facts, so no labor, material, unit or supplier price, D, overhead, margin, floor, excise rate, per-square
 // rate, pricing mode or basis, warning or constant ID can reach it: the parameter types exclude them, every
 // printed value goes through customerLine() or derivedLine(), and the document cannot be written as a literal.
-// documentLines() is the exact text the PDF prints, in order. Generated wording is ASCII only.
+// documentLines() is the exact text the PDF prints, in order. Generated wording is ASCII only; typed text is
+// composed (NFC) and prints in WinAnsi Helvetica, including the curly quotes and dashes a phone types.
 
 /** Type-only: a CustomerDocument comes from customerDocument() or the strict decoder, never a literal. */
 declare const documentBrand: unique symbol;
 
 export const DOCUMENT_SCHEMA = "rooftec.customer-quote/1";
 
-/** One roof section line. A null value is unknown and prints as "area not measured" or "pitch not measured". */
+/**
+ * One roof section line. A null value is unknown: squares print "net area not known" when an area was recorded
+ * but its net is unknown, and "area not measured" when none was; a null pitch prints "pitch not measured".
+ */
 export interface DocumentSection {
   /** "<structure>, <section>", as typed. */
   readonly name: string;
@@ -23,6 +27,8 @@ export interface DocumentSection {
   readonly system: string;
   /** "25.00": net squares, from the measured roof or the measured footprint and pitch. */
   readonly squares: CustomerLine<string> | null;
+  /** True when a roof or footprint area was recorded for the section, whether or not its net is known. */
+  readonly areaRecorded: boolean;
   /** "6.00/12" or "6.50 to 7.50/12". */
   readonly pitch: CustomerLine<string> | null;
 }
@@ -125,14 +131,18 @@ function pitchText(p: Pitch): string | null {
   return null;
 }
 
+/** Typed text as it prints: composed (NFC), so a decomposed accent prints as one WinAnsi character. */
+const nfc = (text: string): string => text.normalize("NFC");
+
 function sectionLine(sec: CustomerSection): DocumentSection {
   const inputs: CustomerValue<unknown>[] = [];
   for (const v of [sec.roof, sec.plan, sec.pitch]) if (v !== null) inputs.push(v);
   const pitch = sec.pitch === null ? null : pitchText(customerLine("pitch", sec.pitch).value);
   return {
-    name: `${sec.structureName}, ${sec.name}`,
+    name: nfc(`${sec.structureName}, ${sec.name}`),
     system: sec.system === null ? "roof system not recorded" : (SYSTEM_TEXT[sec.system] ?? "other roof system"),
     squares: sec.squares.known ? derivedLine("squares", formatSquares(sec.squares.value), inputs) : null,
+    areaRecorded: sec.roof !== null || sec.plan !== null,
     pitch: sec.pitch === null || pitch === null ? null : derivedLine("pitch", pitch, [sec.pitch]),
   };
 }
@@ -151,27 +161,27 @@ export function customerDocument(customer: CustomerFacing, ctx: DocumentContext)
   if (customer.schema !== CUSTOMER_SCHEMA) throw new TypeError(`Not a customer view: ${String(customer.schema)}`);
   if (!Number.isSafeInteger(ctx.versionNumber) || ctx.versionNumber < 1) throw new RangeError("A version number is a whole number from 1");
   const from: CustomerValue<unknown>[] = [...customer.priceFrom, ...customer.extras.map((e) => e.amount)];
-  const money = (name: string, m: Maybe<Cents>): CustomerLine<string> | null =>
-    m.known && m.value > 0n ? derivedLine(name, formatDocumentMoney(m), from) : null;
+  // The customer view holds a price above zero or "not set"; a known zero or less is refused here, never printed.
+  const money = (name: string, m: Maybe<Cents>): CustomerLine<string> | null => (m.known ? derivedLine(name, formatDocumentMoney(m), from) : null);
   const doc: Omit<CustomerDocument, typeof documentBrand> = {
     schema: DOCUMENT_SCHEMA,
     heading: {
-      company: customerLine("company", ctx.companyName).value,
+      company: nfc(customerLine("company", ctx.companyName).value),
       title: "Roof replacement quote",
       version: ctx.versionNumber.toString(),
       reference: ctx.reference,
       dated: ctx.dated === null ? null : formatLongDay(ctx.dated),
-      property: ctx.propertyText === null ? null : customerLine("property", ctx.propertyText).value,
-      preparedFor: ctx.preparedFor === null ? null : customerLine("prepared for", ctx.preparedFor).value,
+      property: ctx.propertyText === null ? null : nfc(customerLine("property", ctx.propertyText).value),
+      preparedFor: ctx.preparedFor === null ? null : nfc(customerLine("prepared for", ctx.preparedFor).value),
     },
     sections: customer.sections.map(sectionLine),
     extras: customer.extras.map((e) =>
-      derivedLine(customerLine("extra", e.description).value, formatDocumentMoney({ known: true, value: customerLine("extra", e.amount).value }), [e.description, e.amount]),
+      derivedLine(nfc(customerLine("extra", e.description).value), formatDocumentMoney({ known: true, value: customerLine("extra", e.amount).value }), [e.description, e.amount]),
     ),
     price: { roof: customer.extras.length > 0 ? money("Roof replacement", customer.base) : null, total: money("Total", customer.total) },
     workNotIncluded: [
-      ...customer.excluded.map((e) => `${e.name}: ${e.reason}`),
-      ...customer.workNotIncluded.map((w) => customerLine("work not included", w).value),
+      ...customer.excluded.map((e) => nfc(`${e.name}: ${e.reason}`)),
+      ...customer.workNotIncluded.map((w) => nfc(customerLine("work not included", w).value)),
     ],
     terms: [
       ctx.validUntil === null ? "Price valid until: not yet set (price-hold days pending)" : `Price valid until: ${formatLongDay(ctx.validUntil)}`,
@@ -198,7 +208,7 @@ export function documentLines(doc: CustomerDocument): readonly DocumentLine[] {
 
   lines.push(heading("Roof sections"));
   for (const s of doc.sections) {
-    const area = s.squares === null ? "area not measured" : `${s.squares.value} squares`;
+    const area = s.squares !== null ? `${s.squares.value} squares` : s.areaRecorded ? "net area not known" : "area not measured";
     const pitch = s.pitch === null ? "pitch not measured" : `pitch ${s.pitch.value}`;
     lines.push({ text: `${s.name}: ${s.system}, ${area}, ${pitch}` });
   }
@@ -221,24 +231,109 @@ export function documentLines(doc: CustomerDocument): readonly DocumentLine[] {
   return lines;
 }
 
-/** True when every character prints in the PDF's WinAnsi Helvetica: code points 32 to 126 and 160 to 255. */
+/**
+ * The characters WinAnsi Helvetica prints beyond Latin-1, by code point, with their byte (0x80 to 0x9F): among
+ * them the curly quotes, dashes, bullet and ellipsis a phone keyboard types. server/pdf.ts encodes with the same
+ * table (a test holds the two equal).
+ */
+export const WINANSI_EXTRA: ReadonlyMap<number, number> = new Map([
+  [0x20ac, 0x80],
+  [0x201a, 0x82],
+  [0x0192, 0x83],
+  [0x201e, 0x84],
+  [0x2026, 0x85],
+  [0x2020, 0x86],
+  [0x2021, 0x87],
+  [0x02c6, 0x88],
+  [0x2030, 0x89],
+  [0x0160, 0x8a],
+  [0x2039, 0x8b],
+  [0x0152, 0x8c],
+  [0x017d, 0x8e],
+  [0x2018, 0x91],
+  [0x2019, 0x92],
+  [0x201c, 0x93],
+  [0x201d, 0x94],
+  [0x2022, 0x95],
+  [0x2013, 0x96],
+  [0x2014, 0x97],
+  [0x02dc, 0x98],
+  [0x2122, 0x99],
+  [0x0161, 0x9a],
+  [0x203a, 0x9b],
+  [0x0153, 0x9c],
+  [0x017e, 0x9e],
+  [0x0178, 0x9f],
+]);
+
+/** True when every character prints in the PDF's WinAnsi Helvetica: code points 32 to 126, 160 to 255, and WINANSI_EXTRA. */
 export function printableText(text: string): boolean {
   for (const ch of text) {
     const c = ch.codePointAt(0) ?? 0;
-    if (!((c >= 32 && c <= 126) || (c >= 160 && c <= 255))) return false;
+    if (!((c >= 32 && c <= 126) || (c >= 160 && c <= 255) || WINANSI_EXTRA.has(c))) return false;
   }
   return true;
 }
 
-/** The fields holding text the PDF cannot print, as paths such as "sections[0].name"; empty when all print. */
-export function unprintable(doc: CustomerDocument): string[] {
+/**
+ * The characters in `text` the PDF cannot print, each once, in order: `"→" (U+2192)`, or the code alone for
+ * a control character, a combining mark or a separator, which would not show in quotes.
+ */
+export function unprintableCharacters(text: string): string[] {
   const out: string[] = [];
+  for (const ch of text) {
+    if (printableText(ch)) continue;
+    const code = `U+${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
+    const shown = /[\p{C}\p{M}\p{Z}]/u.test(ch) ? code : `"${ch}" (${code})`;
+    if (!out.includes(shown)) out.push(shown);
+  }
+  return out;
+}
+
+/** Each string field holding text the PDF cannot print, with its path such as "sections[0].name". */
+function unprintableFields(doc: CustomerDocument): { readonly path: string; readonly text: string }[] {
+  const out: { path: string; text: string }[] = [];
   const walk = (v: unknown, path: string): void => {
     if (typeof v === "string") {
-      if (!printableText(v)) out.push(path);
+      if (!printableText(v)) out.push({ path, text: v });
     } else if (Array.isArray(v)) v.forEach((x: unknown, i) => walk(x, `${path}[${i}]`));
     else if (v !== null && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, path === "" ? k : `${path}.${k}`);
   };
   walk(doc, "");
   return out;
+}
+
+/** The fields holding text the PDF cannot print, as paths such as "sections[0].name"; empty when all print. */
+export function unprintable(doc: CustomerDocument): string[] {
+  return unprintableFields(doc).map((f) => f.path);
+}
+
+const HEADING_RECORD: Readonly<Record<string, string>> = {
+  "heading.company": "The company name holds {chars}: correct it in the company record, then approve again.",
+  "heading.property": "The property address holds {chars}: correct it on the property, then approve again.",
+  "heading.preparedFor": "The primary contact's name holds {chars}: correct it in the contact record, then approve again.",
+};
+
+/**
+ * What to correct, and where, for each field the PDF cannot print: one sentence per field, naming the
+ * characters. The heading is read from its records at approval, so correcting the record and approving again
+ * is enough; section names and every other line are frozen with the version, so they need a new version.
+ */
+export function unprintableAdvice(doc: CustomerDocument): string[] {
+  return unprintableFields(doc).map(({ path, text }) => {
+    const chars = unprintableCharacters(text).join(", ");
+    const heading = HEADING_RECORD[path];
+    if (heading !== undefined) return heading.replace("{chars}", chars);
+    const at = /^(sections|extras|workNotIncluded)\[(\d+)\]/.exec(path);
+    const n = at === null ? "" : (BigInt(at[2] ?? "0") + 1n).toString();
+    if (at?.[1] === "sections") {
+      const shown = [...text].map((ch) => (printableText(ch) ? ch : "?")).join("");
+      return `Roof section ${n} ("${shown}") holds ${chars}: correct the structure or section name on Measurements, then prepare a new version.`;
+    }
+    if (at?.[1] === "extras") return `Extra line ${n} holds ${chars}: prepare a new version with it retyped.`;
+    if (at?.[1] === "workNotIncluded") {
+      return `Work-not-included line ${n} holds ${chars}: correct the excluded section on Measurements or retype the line, then prepare a new version.`;
+    }
+    return `${path} holds ${chars}: prepare a new version.`;
+  });
 }

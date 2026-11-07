@@ -3,7 +3,7 @@ import { type FloorView, grouped, money, when } from "../measurements/view";
 import { WarningsSummary } from "../measurements/WarningsSummary";
 import { VersionActions } from "./VersionActions";
 import { StatePills } from "./VersionList";
-import { type DocumentLineView, modeText, personText, shortHash, type VersionDetailData, validText } from "./view";
+import { BACK_SOLVED_BASIS, type DocumentLineView, FLOOR_BASIS, modeText, personText, shortHash, type VersionDetailData, validText } from "./view";
 
 /**
  * One version: what the customer will see (the exact lines of the PDF, from the stored document once approved),
@@ -94,7 +94,7 @@ function Internal({ detail }: { detail: VersionDetailData }) {
         </div>
         <div>
           <dt>
-            Back-solved margin<small>this version's price against D and h</small>
+            Back-solved margin<small>this version's price against D and h: {BACK_SOLVED_BASIS}</small>
           </dt>
           <dd data-testid="implied-margin">
             <Known m={i.impliedMargin} show={pct} />
@@ -116,7 +116,7 @@ function Internal({ detail }: { detail: VersionDetailData }) {
         </div>
         <div>
           <dt>
-            Margin floor<small>PRC-7, a note at approval, never a block</small>
+            Margin floor<small>PRC-7, on {FLOOR_BASIS}; a note at approval, never a block</small>
           </dt>
           <dd data-testid="floor">
             <Floor f={i.floorCheck} />
@@ -263,9 +263,9 @@ export function VersionDetail({ detail, canApprove, canAccept, onDone }: { detai
                 </a>
               ) : null}
             </header>
-            {preview.unprintable.length > 0 ? (
-              <p className="error" role="alert">
-                The PDF cannot print these fields: {preview.unprintable.join(", ")}. Prepare a new version with plain text.
+            {preview.advice.length > 0 ? (
+              <p className="error" role="alert" data-testid="unprintable">
+                The PDF cannot print some of this version's text. {preview.advice.join(" ")}
               </p>
             ) : null}
             <DocPreview lines={preview.lines} />

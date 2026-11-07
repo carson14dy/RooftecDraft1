@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   type CustomerDocument,
+  WINANSI_EXTRA,
   customerDocument,
   documentFromCanonical,
   documentLines,
@@ -15,6 +16,7 @@ import {
 } from "@rooftec/domain/server";
 
 import { MAIN, ZEROS, choices, freeze } from "../../packages/domain/test/quote-input";
+import { WINANSI_EXTRA as PDF_WINANSI_EXTRA, textPdf } from "../../server/pdf";
 import { renderQuotePdf, sha256Hex } from "../../server/quote-pdf";
 import { flat, pdfText } from "../pdf-text";
 
@@ -75,6 +77,21 @@ describe("the customer quote PDF", () => {
     expect(text[0]).toBe("Synthetic Roofing Co");
     expect(text).toContain("Total: $9,250.00");
     expect(text).toContain("Price valid until: December 7, 2026");
+  });
+
+  it("prints a phone's curly quotes, dashes, bullet and ellipsis as their WinAnsi bytes, never as ?", () => {
+    const typed = "Owner\u2019s garage \u2013 \u201cnew\u201d \u2022 \u2018a\u2019 \u2014 later\u2026 \u20ac5 \u2122";
+    const bytes = textPdf("t", [{ text: typed }]);
+    const raw = Buffer.from(bytes).toString("latin1");
+    expect(raw).toContain("(Owner\\222s garage \\226 \\223new\\224 \\225 \\221a\\222 \\227 later\\205 \\2005 \\231) Tj");
+    expect(pdfText(bytes)).toEqual([typed]);
+    // A character WinAnsi lacks still prints as "?", and the domain refuses it before any PDF is made.
+    expect(Buffer.from(textPdf("t", [{ text: "a \u2192 b" }])).toString("latin1")).toContain("(a ? b) Tj");
+  });
+
+  it("encodes exactly the characters the domain calls printable (one WinAnsi table)", () => {
+    expect(WINANSI_EXTRA.size).toBe(27);
+    expect(new Map(PDF_WINANSI_EXTRA)).toEqual(new Map(WINANSI_EXTRA));
   });
 
   it("has no creation or modification date, only a title and producer", () => {

@@ -42,6 +42,8 @@ export function resolveEngineSettings(given: EngineSettings | undefined, env: No
   if (!given.version.startsWith("synthetic-")) throw new Error(`engineSettings must carry a "synthetic-" version, not "${given.version}" (D9)`);
   // PRC-9 holds for synthetic settings too, as settingsFromConstants() holds it for the constants page (T12).
   if (given.margin !== null && given.margin >= HUNDRED_PERCENT) throw new RangeError("A margin of 100% or more is rejected (PRC-9)");
+  // Nor does the constants page read a negative margin, and the margin_pct column refuses one.
+  if (given.margin !== null && given.margin < 0n) throw new RangeError("A margin below 0% is rejected (PRC-6)");
   return given;
 }
 

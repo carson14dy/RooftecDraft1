@@ -37,12 +37,13 @@ import {
   freezeQuote,
   percent,
   pinnedIds,
-  printableText,
   quoteFromSnapshot,
   requestFingerprint,
   snapshotFromCanonical,
   snapshotToCanonical,
   unprintable,
+  unprintableAdvice,
+  unprintableCharacters,
 } from "@rooftec/domain";
 
 import { type Auth, resolveActor } from "./auth";
@@ -87,11 +88,14 @@ async function withProjectOptionsLock(c: pg.PoolClient, projectId: string): Prom
 
 // ---------- request parsing ----------
 
+/** Typed text, composed (NFC) as the PDF prints it; refused, naming the characters, when the PDF cannot print it. */
 function printable(value: string, key: string): string {
-  if (!printableText(value)) {
-    throw new HttpError(400, "invalid", `${key} holds a character the customer PDF cannot print (letters, digits and Latin-1 punctuation only).`);
+  const text = value.normalize("NFC");
+  const bad = unprintableCharacters(text);
+  if (bad.length > 0) {
+    throw new HttpError(400, "invalid", `${key} holds ${bad.join(", ")}, which the customer PDF cannot print. Use letters, digits and ordinary punctuation.`);
   }
-  return value;
+  return text;
 }
 
 /** Trimmed, 1 to max characters, printable. */
@@ -675,17 +679,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       [id],
     );
     const doc = docs[0] ?? null;
-    let lines: readonly DocumentLine[];
-    let notPrintable: string[];
-    if (doc !== null) {
-      const stored = documentFromCanonical(doc.document_json);
-      lines = documentLines(stored);
-      notPrintable = unprintable(stored);
-    } else {
-      const preview = customerDocument(customerFromCanonical(row.customer_json), await customerContext(c, v, null, null));
-      lines = documentLines(preview);
-      notPrintable = unprintable(preview);
-    }
+    const shown = doc !== null ? documentFromCanonical(doc.document_json) : customerDocument(customerFromCanonical(row.customer_json), await customerContext(c, v, null, null));
+    const lines: readonly DocumentLine[] = documentLines(shown);
     const snapshot = snapshotFromCanonical(row.snapshot_json);
     const { rows: measured } = await c.query<{ id: string }>("select measurement_id as id from estimate_version_measurement where version_id = $1 order by measurement_id", [id]);
     const { rows: events } = costs
@@ -700,7 +695,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         ok: row.view.approvable.ok && totalKnown,
         reasons: totalKnown ? row.view.approvable.reasons : row.view.approvable.reasons.length > 0 ? row.view.approvable.reasons : [v.total_unknown_reason ?? "the total is unknown"],
       },
-      customerPreview: { fromStoredDocument: doc !== null, lines, unprintable: notPrintable },
+      // What the PDF cannot print, by field, and for each what to correct and where (approval refuses it).
+      customerPreview: { fromStoredDocument: doc !== null, lines, unprintable: unprintable(shown), advice: unprintableAdvice(shown) },
       pins: {
         measurementIds: measured.map((m) => m.id),
         sectionRevisions: Object.fromEntries(snapshot.sections.map((s) => [s.id, s.revision])),
@@ -757,9 +753,11 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     const doc = customerDocument(customerFromCanonical(s.customer_json), await customerContext(c, v, dated, validUntil));
     const fields = unprintable(doc);
     if (fields.length > 0) {
+      // Each field says where to correct it: a heading record, then approve again; a frozen line, then a new version.
+      const advice = unprintableAdvice(doc);
       return {
         status: 409,
-        body: { error: "unprintable_text", message: `The customer PDF cannot print these fields: ${fields.join(", ")}. Correct them and prepare a new version.`, fields },
+        body: { error: "unprintable_text", message: `The customer PDF cannot print some of this version's text. ${advice.join(" ")}`, fields, advice },
       };
     }
     const pdf = renderQuotePdf(doc);

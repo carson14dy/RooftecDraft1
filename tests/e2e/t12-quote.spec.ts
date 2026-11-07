@@ -278,6 +278,37 @@ test("FX07: an approved version keeps $9,250.00 after the live inputs move to $9
   }
 });
 
+test("a phone's apostrophe prints; text the PDF cannot print is named, with where to correct it, before approval (W3)", async ({ browser }) => {
+  // A section named with an arrow the PDF cannot print, and one with a phone's curly apostrophe, which prints.
+  const p = await project();
+  const house = await structure(p.propertyId, "House", "house");
+  await area(p.projectId, await section(house, "A \u2192 main", "6.00"), "1500");
+  await area(p.projectId, await section(house, "B\u2019s rear", "5.00"), "1000");
+  await edges(p.projectId, house);
+  const { ctx, page } = await signedIn(browser, owner, 9);
+  try {
+    await page.goto(quotePath(p.projectId));
+    const form = page.getByRole("form", { name: "Prepare a version" });
+    await form.getByLabel("Work not included").fill("Owner\u2019s gutters \u2013 front");
+    await form.getByRole("button", { name: "Prepare version 1" }).click();
+    const detail = page.getByTestId("version-detail");
+    await expect(detail).toHaveAttribute("data-version", "1");
+    const advice = 'Roof section 1 ("House, A ? main") holds "\u2192" (U+2192): correct the structure or section name on Measurements, then prepare a new version.';
+    await expect(page.getByTestId("finding")).toHaveText(`Version 1 cannot be approved yet. ${advice}`);
+    await expect(page.getByTestId("unprintable")).toContainText(advice);
+    await expect(page.getByTestId("approve-blocked")).toContainText(advice);
+    await expect(page.getByRole("button", { name: "Approve version 1" })).toHaveAttribute("aria-disabled", "true");
+    const preview = page.getByTestId("doc-preview");
+    await expect(preview).toContainText("House, B\u2019s rear: asphalt shingles, 10.00 squares, pitch 5.00/12");
+    await expect(preview).toContainText("Owner\u2019s gutters \u2013 front");
+    // The floor is named by its own test beside the back-solved margin (open item 10).
+    await expect(page.getByTestId("version-internal")).toContainText("on gross margin, (S - D) / S, before overhead");
+    await expect(page.getByTestId("version-internal")).toContainText("(S - D(1 + h)) / S");
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("the Estimator prepares a version but sees no Approve, Accept, typed price or internal figures", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, estimator, 5);
   try {

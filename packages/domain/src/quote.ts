@@ -10,7 +10,7 @@ import {
   steepAddOnEligible,
 } from "./draft";
 import { mulDivHalfUp } from "./fixed";
-import type { CustomerValue, Entered } from "./labels";
+import type { CustomerValue, Entered, Labeled } from "./labels";
 import { COUNT_KINDS, EDGE_KINDS, type PlanArea, type RoofSystem } from "./measurement";
 import type { Pitch } from "./pitch";
 import type { PriceEvent } from "./pricebook";
@@ -228,6 +228,8 @@ export function freezeQuote(input: QuoteSnapshotInput): QuoteSnapshot {
   assertIds(input);
 
   if (settings.margin !== null && settings.margin >= HUNDRED_PERCENT) throw new RangeError("A margin of 100% or more is rejected (PRC-9)");
+  // The constants page reads no negative margin, and the margin_pct column refuses one: so does a version.
+  if (settings.margin !== null && settings.margin < 0n) throw new RangeError("A margin below 0% is rejected (PRC-6)");
   if (choices.pricing.mode === "final-entered" && !positive(choices.pricing.total.value)) {
     throw new RangeError("A typed final price must be more than zero (PRC-11)");
   }
@@ -346,15 +348,27 @@ export interface CustomerSection {
 
 export const CUSTOMER_SCHEMA = "rooftec.quote-customer/1";
 
-/** Everything a customer document may draw on. No cost, rate, mode, basis or warning is in it (C.2, invariant 3). */
+/**
+ * The only unknown texts the customer view holds (C.2): an unknown price is "not set", with no reason behind it;
+ * an area is "not measured" where none is recorded, and "net area not known" where one is recorded but its net is
+ * unknown (a waste-inclusive report total, or a footprint without a usable pitch). The reasons stay internal.
+ */
+export const CUSTOMER_UNKNOWN = { price: "not set", area: "area not measured", net: "net area not known" } as const;
+
+/**
+ * Everything a customer document may draw on. No cost, rate, mode, basis, warning, internal reason, constant ID,
+ * person or recording time is in it (C.2, invariant 3): each value keeps its label (R8) with a blank source and
+ * time, and an unknown carries only a CUSTOMER_UNKNOWN text. The snapshot keeps the provenance.
+ */
 export interface CustomerFacing {
   readonly schema: typeof CUSTOMER_SCHEMA;
   /** In-scope sections, in snapshot order. */
   readonly sections: readonly CustomerSection[];
   readonly excluded: readonly { readonly name: string; readonly reason: string }[];
   readonly extras: readonly ExtraLine[];
-  /** The roof price before extras. */
+  /** The roof price before extras: above zero, or unknown ("not set"). */
   readonly base: Maybe<Cents>;
+  /** Above zero, or unknown ("not set"). */
   readonly total: Maybe<Cents>;
   readonly workNotIncluded: readonly Entered<string>[];
   /** The measured or entered values the price comes from (R8): the sections' areas and pitches, or the typed price. */
@@ -368,6 +382,7 @@ export interface QuoteVersionResult {
   /** The selected mode's roof price: exactly one, never stacked (PRC-4). */
   readonly base: Maybe<Cents>;
   readonly extrasTotal: Cents;
+  /** base + extras; unknown while base is unknown or not above zero. */
   readonly total: Maybe<Cents>;
   readonly internal: InternalFigures;
   readonly customer: CustomerFacing;
@@ -396,6 +411,16 @@ export function backSolveMargin(price: Cents, d: Maybe<Cents>, h: Percent | null
 }
 
 const PRC3_REASON = "customer pitch add-on amount unset (PRC-3)";
+/** A roof price of zero or less is no price: the total stays unknown, as the base_cents check holds it (invariant 6). */
+const ROOF_NOT_POSITIVE = "the roof price is not more than zero";
+
+/** A value as the customer view keeps it: its label and value. Where, when and by whom it was recorded stay in the snapshot. */
+function bare<L extends "measured" | "entered", T>(v: Labeled<L, T>): Labeled<L, T> {
+  return { label: v.label, value: v.value, source: "", at: "" };
+}
+
+/** A price as the customer view keeps it: above zero, or "not set" with no internal reason behind it. */
+const customerPrice = (m: Maybe<Cents>): Maybe<Cents> => (m.known && m.value > 0n ? m : unknown(CUSTOMER_UNKNOWN.price));
 
 /** Re-derives a version from its snapshot alone. The same snapshot always gives a deep-equal result. */
 export function quoteFromSnapshot(s: QuoteSnapshot): QuoteVersionResult {
@@ -412,7 +437,7 @@ export function quoteFromSnapshot(s: QuoteSnapshot): QuoteVersionResult {
   const base: Maybe<Cents> = p.mode === "direct-rate" ? draft.directRate[p.basis].total : p.mode === "cost-derived" ? draft.costDerived.total : known(p.total.value);
   let extrasTotal = 0n;
   for (const e of choices.extras) extrasTotal += e.amount.value;
-  const total: Maybe<Cents> = base.known ? known(base.value + extrasTotal) : base;
+  const total: Maybe<Cents> = !base.known ? base : base.value > 0n ? known(base.value + extrasTotal) : unknown(ROOF_NOT_POSITIVE);
 
   const d = draft.directCost.value;
   const h = effective.overhead;
@@ -454,26 +479,29 @@ export function quoteFromSnapshot(s: QuoteSnapshot): QuoteVersionResult {
     const ds = draft.sections[i];
     if (ds === undefined || ds.id !== sec.id) throw new Error("draft sections follow the snapshot order");
     if (ds.scope.kind === "excluded") return;
+    const roof = sec.roof === null ? null : bare(sec.roof);
+    const plan = sec.plan === null ? null : bare(sec.plan);
+    const pitch = sec.pitch === null ? null : bare(sec.pitch);
     customerSections.push({
       structureName: structureName.get(sec.structureId) ?? "structure not recorded",
       name: sec.name,
       system: sec.system,
-      squares: ds.area.squares,
-      roof: sec.roof,
-      plan: sec.plan,
-      pitch: sec.pitch,
+      squares: ds.area.squares.known ? ds.area.squares : unknown(roof !== null || plan !== null ? CUSTOMER_UNKNOWN.net : CUSTOMER_UNKNOWN.area),
+      roof,
+      plan,
+      pitch,
     });
-    if (p.mode !== "final-entered") for (const v of [sec.roof, sec.plan, sec.pitch]) if (v !== null) priceFrom.push(v);
+    if (p.mode !== "final-entered") for (const v of [roof, plan, pitch]) if (v !== null) priceFrom.push(v);
   });
-  if (p.mode === "final-entered") priceFrom.push(p.total);
+  if (p.mode === "final-entered") priceFrom.push(bare(p.total));
   const customer: CustomerFacing = {
     schema: CUSTOMER_SCHEMA,
     sections: customerSections,
     excluded: draft.workNotIncluded.map((w) => ({ name: w.name, reason: w.reason })),
-    extras: choices.extras,
-    base,
-    total,
-    workNotIncluded: choices.workNotIncluded,
+    extras: choices.extras.map((e) => ({ description: bare(e.description), amount: bare(e.amount) })),
+    base: customerPrice(base),
+    total: customerPrice(total),
+    workNotIncluded: choices.workNotIncluded.map(bare),
     priceFrom,
   };
 

@@ -117,7 +117,8 @@ describe("the 25-square case at 7.00/12 under the recorded constants (25-square.
       expect(r.approvable.ok).toBe(false);
       expect(r.approvable.reasons).toContain("customer pitch add-on amount unset (PRC-3)");
       expect(r.warnings.some((w) => w.code === "addon-unset" && w.constant === "PRC-3")).toBe(true);
-      expect(r.customer.total).toEqual(r.total);
+      // The customer view says only "not set": the reason, with its constant ID, stays internal (C.2).
+      expect(r.customer.total).toEqual(unknown("not set"));
     }
   });
 });
@@ -161,6 +162,31 @@ describe("PRC-9: a margin of 100% or more is rejected", () => {
       );
     }
     expect(() => freeze(costLive({ margin: percent("99.9999") }), choices({ mode: "cost-derived" }))).not.toThrow();
+  });
+
+  it("refuses a negative synthetic margin, as the constants page and the margin_pct column do (PRC-6)", () => {
+    for (const margin of [-1n, percent("10") * -1n]) {
+      for (const pricing of [{ mode: "cost-derived" } as const, { mode: "final-entered", total: typed(dollars("11000.00")) } as const]) {
+        expect(() => freeze(costLive({ margin }), choices(pricing))).toThrow(new RangeError("A margin below 0% is rejected (PRC-6)"));
+      }
+    }
+    expect(() => freeze(costLive({ margin: 0n }), choices({ mode: "cost-derived" }))).not.toThrow();
+  });
+});
+
+describe("a roof price of zero is no price (invariant 6): 0 sq ft measured", () => {
+  const zero: FixtureSection = { ...MAIN, roofSqFt: "0" };
+  const extra = { description: typed("Gutters"), amount: typed(dollars("500.00")) };
+
+  it("leaves the total unknown and the version not approvable, with or without extras, and the customer sees 'not set'", () => {
+    for (const extras of [[], [extra]]) {
+      const r = quoteFromSnapshot(freeze({ sections: [zero], structures: [ZEROS], settings: real }, choices({ mode: "direct-rate", basis: "cash" }, { extras })));
+      expect(r.base).toEqual(known(0n));
+      expect(r.total).toEqual(unknown("the roof price is not more than zero"));
+      expect(r.approvable).toEqual({ ok: false, reasons: ["the roof price is not more than zero"] });
+      expect(r.customer.base).toEqual(unknown("not set"));
+      expect(r.customer.total).toEqual(unknown("not set"));
+    }
   });
 });
 

@@ -1,6 +1,6 @@
 import { COUNT_KINDS, EDGE_KINDS, ROOF_SYSTEMS } from "./measurement";
 import { PACKAGE_UNITS, RECIPE_LINE_KEYS } from "./recipe";
-import { CUSTOMER_SCHEMA, type CustomerFacing, type QuoteSnapshot, SNAPSHOT_SCHEMA, frozenCopy } from "./quote";
+import { CUSTOMER_SCHEMA, CUSTOMER_UNKNOWN, type CustomerFacing, type QuoteSnapshot, SNAPSHOT_SCHEMA, frozenCopy } from "./quote";
 import { type CustomerDocument, DOCUMENT_SCHEMA } from "./quote-document";
 
 // Canonical JSON (T12): the stored text of a version's snapshot, customer view and document, and the input to
@@ -173,10 +173,10 @@ const labeled =
 const customerValue = (value: Check) => labeled(CUSTOMER_LABELS, value);
 const enteredValue = (value: Check) => labeled(["entered"], value);
 const maybe =
-  (value: Check): Check =>
+  (value: Check, reason: Check = str): Check =>
   (v, p) => {
     if (isRecord(v) && v.known === true) shape(v, p, { known: any, value });
-    else shape(v, p, { known: oneOf(false), reason: str });
+    else shape(v, p, { known: oneOf(false), reason });
   };
 
 const pitch: Check = (v, p) => {
@@ -317,6 +317,20 @@ const snapshot = obj({
   choices,
 });
 
+// The customer view carries no provenance (C.2): each value keeps its label with a blank source and time, an
+// unknown carries only a CUSTOMER_UNKNOWN text, and a known price is above zero.
+const bareValue =
+  (labels: readonly string[], value: Check): Check =>
+  (v, p) => {
+    shape(v, p, { label: oneOf(...labels), value, source: oneOf(""), at: oneOf("") });
+  };
+const bareCustomer = (value: Check) => bareValue(CUSTOMER_LABELS, value);
+const bareEntered = (value: Check) => bareValue(["entered"], value);
+const positive: Check = (v, p) => {
+  if (typeof v !== "bigint" || v <= 0n) fail(p, "not a whole number above zero");
+};
+const customerPrice = maybe(positive, oneOf(CUSTOMER_UNKNOWN.price));
+
 const customer = obj({
   schema: oneOf(CUSTOMER_SCHEMA),
   sections: listOf(
@@ -324,25 +338,25 @@ const customer = obj({
       structureName: str,
       name: str,
       system: nullable(oneOf(...ROOF_SYSTEMS)),
-      squares: maybe(big),
-      roof: nullable(customerValue(big)),
-      plan: nullable(customerValue(planArea)),
-      pitch: nullable(customerValue(pitch)),
+      squares: maybe(big, oneOf(CUSTOMER_UNKNOWN.area, CUSTOMER_UNKNOWN.net)),
+      roof: nullable(bareCustomer(big)),
+      plan: nullable(bareCustomer(planArea)),
+      pitch: nullable(bareCustomer(pitch)),
     }),
   ),
   excluded: listOf(obj({ name: str, reason: str })),
-  extras: listOf(extra),
-  base: maybe(big),
-  total: maybe(big),
-  workNotIncluded: listOf(enteredValue(str)),
-  priceFrom: listOf(customerValue(any)),
+  extras: listOf(obj({ description: bareEntered(str), amount: bareEntered(positive) })),
+  base: customerPrice,
+  total: customerPrice,
+  workNotIncluded: listOf(bareEntered(str)),
+  priceFrom: listOf(bareCustomer(any)),
 });
 
 const line = obj({ name: str, value: str });
 const document = obj({
   schema: oneOf(DOCUMENT_SCHEMA),
   heading: obj({ company: str, title: str, version: str, reference: str, dated: nullable(str), property: nullable(str), preparedFor: nullable(str) }),
-  sections: listOf(obj({ name: str, system: str, squares: nullable(line), pitch: nullable(line) })),
+  sections: listOf(obj({ name: str, system: str, squares: nullable(line), areaRecorded: bool, pitch: nullable(line) })),
   extras: listOf(line),
   price: obj({ roof: nullable(line), total: nullable(line) }),
   workNotIncluded: listOf(str),

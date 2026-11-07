@@ -5,7 +5,7 @@ import type { DraftQuoteData } from "../components/measurements/view";
 import { PrepareForm } from "../components/quote/PrepareForm";
 import { VersionDetail } from "../components/quote/VersionDetail";
 import { VersionList } from "../components/quote/VersionList";
-import { type QuotePageData, type VersionDetailData, type VersionHeader, STATE_TEXT, validText } from "../components/quote/view";
+import { type QuotePageData, type VersionDetailData, quoteFinding } from "../components/quote/view";
 import { Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
@@ -24,26 +24,6 @@ export function meta() {
 export default function QuotePage() {
   const { id = "" } = useParams();
   return <Shell where="Quote">{() => <Quote id={id} />}</Shell>;
-}
-
-/** The leading finding: the newest version's state and what holds it, in one sentence. */
-function finding(latest: VersionHeader | undefined): { text: string; tone: "warn" | "ok" | "plain" } {
-  if (!latest) return { text: "No version yet. Prepare one to freeze today's inputs for approval.", tone: "plain" };
-  const n = `Version ${latest.number}`;
-  if (latest.state === "draft") {
-    if (latest.superseded) return { text: `${n} has a newer version.`, tone: "plain" };
-    return latest.total.known
-      ? { text: `${n} awaits Owner/Admin approval.`, tone: "plain" }
-      : { text: `${n} cannot be approved: the total is unknown (${latest.total.reason}).`, tone: "warn" };
-  }
-  if (latest.state === "approved") {
-    if (latest.expired.known && latest.expired.value) return { text: `${n} is approved but expired on ${validText(latest.validUntil)}.`, tone: "warn" };
-    return latest.validUntil.known
-      ? { text: `${n} is approved; the price is valid until ${validText(latest.validUntil)}.`, tone: "ok" }
-      : { text: `${n} is approved. Acceptance waits on price-hold days (CLK-10).`, tone: "warn" };
-  }
-  if (latest.state === "accepted") return { text: `${n} is accepted. It never changes; changes come as change orders.`, tone: "ok" };
-  return { text: `${n} is ${STATE_TEXT[latest.state].toLowerCase()}: ${latest.stateReason ?? "no reason recorded"}. Prepare a new version.`, tone: "warn" };
 }
 
 function Quote({ id }: { id: string }) {
@@ -85,7 +65,7 @@ function Quote({ id }: { id: string }) {
   const versions = page.versions.filter((v) => v.optionId === option?.id);
   const head = versions.at(-1);
   const accepted = page.versions.find((v) => v.state === "accepted");
-  const f = finding(head);
+  const f = quoteFinding(head, detail);
   const hrefFor = (vid: string) => `?version=${vid}`;
 
   return (

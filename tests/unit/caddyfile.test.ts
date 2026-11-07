@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 
 const RAW = readFileSync(join(process.cwd(), "deploy", "Caddyfile"), "utf8");
 const FILTER = "request>headers>X-Rooftec-Link replace REDACTED";
+const REFERRER = "?Referrer-Policy strict-origin-when-cross-origin";
 
 interface Node {
   head: string;
@@ -46,6 +47,20 @@ const blockOf = (nodes: Node[], head: string): Node => {
 const lines = (n: Node) => n.children.map((c) => c.head);
 const walk = (nodes: Node[]): Node[] => nodes.flatMap((n) => [n, ...walk(n.children)]);
 
+/** Every node, anywhere, whose head sets Referrer-Policy, in any form (site line, deferred >, or a header line). */
+const referrerHeads = (nodes: Node[]): string[] => walk(nodes).filter((n) => /Referrer-Policy/i.test(n.head)).map((n) => n.head);
+
+/** Every logger (a bare or named log, block or line) that is not a block whose format filter is exactly [FILTER]. */
+const unfilteredLoggers = (nodes: Node[]): string[] =>
+  walk(nodes)
+    .filter((n) => /^log(\s|$)/.test(n.head))
+    .filter((n) => {
+      if (!n.block) return true;
+      const filters = n.children.filter((c) => c.block && c.head === "format filter");
+      return !(filters.length === 1 && filters[0]!.children.length === 1 && filters[0]!.children[0]!.head === FILTER && !filters[0]!.children[0]!.block);
+    })
+    .map((n) => n.head);
+
 describe("deploy/Caddyfile (F-C)", () => {
   const top = parse(RAW);
 
@@ -65,16 +80,16 @@ describe("deploy/Caddyfile (F-C)", () => {
     const site = top[1]!.children;
     const filter = blockOf(blockOf(site, "log").children, "format filter");
     expect(lines(filter)).toEqual([FILTER]);
-    const all = walk(top);
-    expect(all.filter((n) => !n.block && /^log(\s|$)/.test(n.head)).map((n) => n.head)).toEqual([]);
-    expect(all.filter((n) => n.head === FILTER)).toHaveLength(2);
+    expect(walk(top).filter((n) => /^log(\s|$)/.test(n.head)).map((n) => n.head)).toEqual(["log default", "log"]);
+    expect(unfilteredLoggers(top)).toEqual([]);
+    expect(walk(top).filter((n) => n.head === FILTER)).toHaveLength(2);
   });
 
-  it("writes Referrer-Policy only as a default (?), never unprefixed, and sets no framing header of its own", () => {
+  it("writes Referrer-Policy only as a default (?) in the site's header block, in no other form, and sets no framing header of its own", () => {
     const header = blockOf(top[1]!.children, "header");
-    expect(lines(header)).toContain("?Referrer-Policy strict-origin-when-cross-origin");
+    expect(referrerHeads(top)).toEqual([REFERRER]);
+    expect(lines(header).filter((h) => /Referrer-Policy/i.test(h))).toEqual([REFERRER]);
     const all = walk(top).map((n) => n.head);
-    expect(all.filter((h) => /^[+-]?Referrer-Policy\b/i.test(h))).toEqual([]);
     expect(all.filter((h) => /X-Frame-Options|Content-Security-Policy/i.test(h))).toEqual([]);
     expect(lines(header)).toEqual(expect.arrayContaining(["X-Content-Type-Options nosniff", "-Server"]));
   });
@@ -88,5 +103,16 @@ describe("deploy/Caddyfile (F-C)", () => {
     const bad = parse("{\n}\n:80 {\n\theader {\n\t\tReferrer-Policy x\n\t}\n\tlog\n}\n");
     expect(walk(bad).filter((n) => !n.block && n.head === "log")).toHaveLength(1);
     expect(walk(bad).filter((n) => /^Referrer-Policy\b/.test(n.head))).toHaveLength(1);
+  });
+
+  it("the checks find each bad form: a site line, a deferred header line, and an unfiltered named logger (not vacuous)", () => {
+    const siteLine = parse(":80 {\n\theader Referrer-Policy x\n}\n");
+    expect(referrerHeads(siteLine)).toEqual(["header Referrer-Policy x"]);
+    const deferred = parse(":80 {\n\theader {\n\t\t>Referrer-Policy x\n\t}\n}\n");
+    expect(referrerHeads(deferred)).toEqual([">Referrer-Policy x"]);
+    const namedLogger = parse("{\n\tlog default {\n\t\tformat filter {\n\t\t\trequest>headers>X-Rooftec-Link replace REDACTED\n\t\t}\n\t}\n}\n:80 {\n\tlog other {\n\t\toutput stderr\n\t}\n}\n");
+    expect(unfilteredLoggers(namedLogger)).toEqual(["log other"]);
+    expect(referrerHeads(namedLogger)).toEqual([]);
+    expect(unfilteredLoggers(parse(":80 {\n\tlog\n}\n"))).toEqual(["log"]);
   });
 });

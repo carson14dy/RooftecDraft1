@@ -1,3 +1,4 @@
+import { PHOTO_MAX_BYTES } from "@rooftec/domain";
 import { useState } from "react";
 
 import { api, ApiError } from "../../lib/api";
@@ -13,7 +14,7 @@ import { type AgreementView, type ContactView, METHOD_TEXT, PENDING, RELATIONSHI
  * once, and each contact's e-records consent per channel (N18-7; wording pending counsel). Stated times are Central time.
  */
 
-const MAX_BYTES = 50_000_000; // PHO-3, the server's cap on a returned file
+const MAX_BYTES = PHOTO_MAX_BYTES; // PHO-3, the server's cap on a returned file
 
 async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -23,7 +24,7 @@ async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
 /** Uploads one returned file (the signed paper as a PDF, JPEG or PNG) and answers its id; a re-upload answers the same id. */
 export async function uploadReturn(agreementId: string, file: File, purpose: "signature" | "acknowledgment" | "cancellation"): Promise<string> {
   if (!["application/pdf", "image/jpeg", "image/png"].includes(file.type)) throw new Error("Choose a PDF, JPEG or PNG of the signed paper.");
-  if (file.size > MAX_BYTES) throw new Error("The file is larger than 50 MB (PHO-3).");
+  if (file.size > MAX_BYTES) throw new Error(`The file is larger than ${MAX_BYTES / 1_000_000} MB (PHO-3).`);
   const bytes = await file.arrayBuffer();
   const res = await fetch(`/api/agreements/${agreementId}/returns?purpose=${purpose}`, {
     method: "POST",

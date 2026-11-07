@@ -328,7 +328,12 @@ export function agreementFinding(page: Pick<AgreementPageData, "agreement" | "el
     ? "the cancellation windows are open"
     : a.hold.reasons.includes("mail_grace_unset")
       ? "mail grace is not set (CLK-6), so the release time is unknown"
-      : a.hold.reasons.map((r) => holdReasonText(r, a).toLowerCase()).join("; ");
+      : a.hold.reasons
+          .map((r) => {
+            const t = holdReasonText(r, a);
+            return t.charAt(0).toLowerCase() + t.slice(1);
+          })
+          .join("; ");
   return { text: `${executed} Orders are held: ${why}.`, tone: "warn" };
 }
 
@@ -351,10 +356,11 @@ export function sentLine(d: DeliveryView): string | null {
 }
 
 /**
- * A time typed into a datetime-local field, read in the agreement's zone (CLK-1, Central time) and sent as an instant.
- * The browser's own zone is never used. A wall time that falls in the spring-forward gap reads one hour later.
+ * A time typed into a datetime-local field, read in the agreement's zone (CLK-1) and sent as an instant. The browser's
+ * own zone is never used. A wall time that does not exist (the spring-forward gap) throws, and so does one that happens
+ * twice (the fall-back hour) unless `fold` says which: the record cannot tell the two apart.
  */
-export function zonedToIso(local: string, timeZone: string): string {
+export function zonedToIso(local: string, timeZone: string, fold?: "earlier" | "later"): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(local.trim());
   if (!m) throw new Error("Enter the day and time.");
   const fmt = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -363,9 +369,15 @@ export function zonedToIso(local: string, timeZone: string): string {
     const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
     return Date.UTC(+p.year!, +p.month! - 1, +p.day!, +p.hour!, +p.minute!, +p.second!) - t;
   };
-  let t = wall - offset(wall);
-  t = wall - offset(t);
-  return new Date(t).toISOString();
+  const half = 12 * 3_600_000;
+  const candidates = [...new Set([wall - offset(wall - half), wall - offset(wall + half)])].filter((t) => t + offset(t) === wall).sort((a, b) => a - b);
+  const where = timeZone === "America/Chicago" ? "in Central time" : "in this time zone";
+  if (candidates.length === 0) throw new Error(`That time does not exist ${where} on this day (clocks spring forward); enter the actual time.`);
+  if (candidates.length > 1) {
+    if (fold === undefined) throw new Error(`That time happens twice ${where} on this day (clocks fall back), and the record cannot tell which; enter a time outside the repeated hour.`);
+    return new Date(fold === "earlier" ? candidates[0]! : candidates[1]!).toISOString();
+  }
+  return new Date(candidates[0]!).toISOString();
 }
 
 /** The address line the page heads with. */

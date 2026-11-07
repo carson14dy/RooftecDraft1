@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -80,6 +80,27 @@ function queries(src: string): Query[] {
 const tablesRead = (sql: string) => [...sql.matchAll(/\b(?:from|join)\s+([a-z_][a-z0-9_]*)/gi)].map((m) => m[1]!.toLowerCase());
 const tablesWritten = (sql: string) => [...sql.matchAll(/\binsert\s+into\s+([a-z_][a-z0-9_]*)/gi)].map((m) => m[1]!.toLowerCase());
 
+/**
+ * Every identifier a query names, wherever it stands (F-D): after from or join, after a comma (a comma join), or quoted.
+ * String literals and ${...} placeholders go first, so a value such as 'contact' is not a name. A word after a dot
+ * (alias.column) is a column, and is skipped.
+ */
+const namesIn = (sql: string) =>
+  [...sql.toLowerCase().replace(/'(?:[^']|'')*'/g, "''").replace(/\$\{\}/g, " ").matchAll(/"([a-z_][a-z0-9_]*)"|(?<![.\w])([a-z_][a-z0-9_]*)(?![\w])/g)].map((m) => m[1] ?? m[2]!);
+
+/** Every table the migrations create. */
+function migrationTables(): Set<string> {
+  const dir = join(process.cwd(), "db", "migrations");
+  const names = new Set<string>();
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql"))) {
+    for (const m of readFileSync(join(dir, file), "utf8").matchAll(/create table (?:if not exists )?"?([a-z_][a-z0-9_]*)"?/gi)) names.add(m[1]!.toLowerCase());
+  }
+  return names;
+}
+
+/** Words that equal a table name but are a column or alias in these queries. Each one needs its reason here. */
+const ALLOWED_WORDS: readonly string[] = [];
+
 describe("server/public-links.ts SQL (F-D)", () => {
   const found = queries(SRC);
 
@@ -103,6 +124,14 @@ describe("server/public-links.ts SQL (F-D)", () => {
     expect(found.filter((q) => /\breq\b|\bbody\b|\bparams\b|\bheaders\b/.test(q.text)).map((q) => q.text)).toEqual([]);
   });
 
+  it("names no migration table outside READS and WRITES, in any position (F-D: comma joins, quoted names)", () => {
+    const tables = migrationTables();
+    expect(tables.has("company") && tables.has("agreement_signature")).toBe(true);
+    const allowed = new Set([...READS, ...WRITES, ...ALLOWED_WORDS]);
+    const named = [...new Set(found.flatMap((q) => namesIn(q.text)).filter((w) => tables.has(w)))].sort();
+    expect(named.filter((w) => !allowed.has(w))).toEqual([]);
+  });
+
   it("calls no SECURITY DEFINER function, and uses only the known helpers from other server modules", () => {
     for (const q of found) for (const fn of DEFINERS) expect(q.text, fn).not.toContain(fn);
     const imported = [...SRC.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*"\.\/[^"]+"/g)].flatMap((m) => m[1]!.split(",").map((s) => s.replace(/\btype\b/, "").trim()).filter(Boolean));
@@ -119,5 +148,14 @@ describe("server/public-links.ts SQL (F-D)", () => {
     expect(bad[1]!.interpolations).toEqual(["req.query.x"]);
     expect(tablesRead(bad[1]!.text)).toEqual(["contact", "membership"]);
     expect(tablesWritten(bad[2]!.text)).toEqual(["audit_event"]);
+  });
+
+  it("the stricter scan catches a comma join, a quoted name and a name in any position (not vacuous)", () => {
+    const tables = migrationTables();
+    const comma = namesIn("select name from company co, contact ct where co.id = ct.company_id");
+    expect(comma.filter((w) => tables.has(w))).toEqual(["company", "contact"]);
+    expect(namesIn('select 1 from company where exists (select 1 from "contact" c)').filter((w) => tables.has(w))).toEqual(["company", "contact"]);
+    expect(namesIn("select 'contact' as kind from company").filter((w) => tables.has(w))).toEqual(["company"]);
+    expect(namesIn("select x from company c join membership m on m.company_id = c.id").filter((w) => tables.has(w))).toEqual(["company", "membership"]);
   });
 });

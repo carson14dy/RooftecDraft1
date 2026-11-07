@@ -4,8 +4,8 @@ import type { CSSProperties } from "react";
 import { type AgreementView, type ClockView, endText, midnightEnding, PENDING, walkedDayText } from "./view";
 
 /**
- * The paperwork clock (design draft #1's signature element; S31, CLK-3 to CLK-8): the SD 72-hour window, the FTC
- * three-business-day walk with Sundays and holidays skipped, and the order hold, drawn on one row of local days from the
+ * The paperwork clock (design draft #1's signature element; S31, CLK-3 to CLK-8): the SD signing window, the FTC
+ * business-day walk with Sundays and holidays skipped, and the order hold, drawn on one row of local days from the
  * transaction day. Every time is the server's local text in Central time; the lanes are drawn from the server's walked
  * days, never from the browser's clock. Mail grace (CLK-6) is unset, so the hold's end is an open dashed cell and the
  * release reads "unknown" with its ID. The whole panel is labelled with the rules pack and "pending counsel".
@@ -42,6 +42,10 @@ function columnsOf(sd: ClockView | null, ftc: ClockView | null): string[] {
   return out;
 }
 
+/** The zone sentence: the agreement's own zone, or CLK-1 when there is no agreement. */
+const zoneLine = (agreement: AgreementView | null): string =>
+  agreement ? `Times are local time (${agreement.timeZone}).` : "Times are in the company's time zone (CLK-1).";
+
 export function ClockPanel({ agreement, packLine }: { agreement: AgreementView | null; packLine: string }) {
   const pill = (
     <span className="pill warn" data-testid="rules-pack-pill">
@@ -56,7 +60,7 @@ export function ClockPanel({ agreement, packLine }: { agreement: AgreementView |
         <header>
           <div>
             <h2 id="clock-h">Cancellation windows and order hold</h2>
-            <p>Times are Central time (America/Chicago).</p>
+            <p>{zoneLine(agreement)}</p>
           </div>
           {pill}
         </header>
@@ -74,13 +78,14 @@ export function ClockPanel({ agreement, packLine }: { agreement: AgreementView |
   const holdEnd = endText(hold);
   const released = agreement.hold.released;
   const cancelled = agreement.state === "cancelled";
+  const tableGap = agreement.hold.reasons.includes("holiday_table_gap") || ftc?.ends.known === false;
   const style = { "--cols": String(Math.max(cols.length, 1)) } as CSSProperties;
   return (
     <section className="panel clock-panel" aria-labelledby="clock-h" data-testid="clock-panel">
       <header>
         <div>
           <h2 id="clock-h">Cancellation windows and order hold</h2>
-          <p>Times are Central time (America/Chicago). Each window is {PENDING}.</p>
+          <p>{zoneLine(agreement)} Each window is {PENDING}.</p>
         </div>
         {pill}
       </header>
@@ -101,6 +106,8 @@ export function ClockPanel({ agreement, packLine }: { agreement: AgreementView |
           <>
             Order and dispatch stay held until <b>{holdEnd.text}</b>.
           </>
+        ) : tableGap ? (
+          <>A cancellation window cannot be computed: the rules pack's holiday table (CLK-5) does not cover these dates, so the release time is unknown and no override is possible until a newer rules pack covers them - {PENDING}.</>
         ) : (
           <>
             Order and dispatch stay held until both windows end, plus mail grace. <b>Mail grace is not set (CLK-6)</b>, so the release time is unknown. An Owner
@@ -120,7 +127,7 @@ export function ClockPanel({ agreement, packLine }: { agreement: AgreementView |
           <div className="lane-head">
             <span>
               <b>SD right to cancel</b>
-              <span className="rule">CLK-3: {sd?.rule.elapsedHours ?? "72"} elapsed hours from execution</span>
+              <span className="rule">CLK-3: {sd?.rule.elapsedHours ? `${sd.rule.elapsedHours} elapsed hours from execution` : "unknown (CLK-3)"}</span>
             </span>
             <span className={`end${sdEnd.known ? "" : " unknown-end"}`} data-testid="sd-end">
               Ends {sdEnd.text}
@@ -137,7 +144,7 @@ export function ClockPanel({ agreement, packLine }: { agreement: AgreementView |
           <div className="lane-head">
             <span>
               <b>FTC cooling-off</b>
-              <span className="rule">CLK-4: {ftc?.rule.businessDays ?? "3"} business days, Saturday counts; Sundays and holidays skipped (CLK-5)</span>
+              <span className="rule">CLK-4: {ftc?.rule.businessDays ? `${ftc.rule.businessDays} business days` : "unknown (CLK-4)"}, Saturday counts; Sundays and holidays skipped (CLK-5)</span>
             </span>
             <span className={`end${ftcEnd.known ? "" : " unknown-end"}`}>Ends {ftcEnd.text}</span>
           </div>

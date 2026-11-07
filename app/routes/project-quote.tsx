@@ -263,8 +263,8 @@ function Sending({
           deliveries={deliveries}
           filter={quoteRows}
           versionNumber={() => v.number}
-          canSend={canSend}
-          timeZone={info?.company.timeZone ?? "America/Chicago"}
+          canSend={canSend && info !== null}
+          timeZone={info?.company.timeZone ?? ""}
           onDone={onDone}
           onConflict={onConflict}
         />

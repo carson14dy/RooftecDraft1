@@ -39,6 +39,9 @@ function Agreement({ id, me }: { id: string; me: Me }) {
   const [deliveries, setDeliveries] = useState<DeliveryView[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
+  // Counts every refusal, so the same message twice still brings the banner into view.
+  const [refusals, setRefusals] = useState(0);
+  const refusedRef = useRef<HTMLParagraphElement>(null);
   const latest = useRef(createLatest());
 
   const load = useCallback(() => {
@@ -62,10 +65,17 @@ function Agreement({ id, me }: { id: string; me: Me }) {
   const conflict = useCallback(
     (message: string) => {
       setRefused(message);
+      setRefusals((n) => n + 1);
       load();
     },
     [load],
   );
+  // On a phone the form that was refused is far below the banner: bring the banner into view and move focus to it.
+  useEffect(() => {
+    if (refusals === 0) return;
+    refusedRef.current?.scrollIntoView({ block: "center" });
+    refusedRef.current?.focus({ preventScroll: true });
+  }, [refusals]);
 
   if (!page) {
     return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <p className="loading">Loading the agreement.</p>}</main>;
@@ -113,11 +123,11 @@ function Agreement({ id, me }: { id: string; me: Me }) {
           </div>
         </div>
         <div className="pill-row">
-          <span className="pill">Times are Central time (America/Chicago)</span>
+          <span className="pill">Times are local time ({page.company.timeZone})</span>
           <span className="pill">Messages go out only from Carson's own phone or mailbox ($0)</span>
         </div>
         {refused ? (
-          <p className="error" role="alert" data-testid="refused">
+          <p className="error" role="alert" data-testid="refused" ref={refusedRef} tabIndex={-1}>
             {refused}
           </p>
         ) : null}

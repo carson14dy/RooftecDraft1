@@ -366,6 +366,12 @@ begin
   end if;
 
   if new.status = 'queued' then
+    -- F-A: a draft is not reviewed into the queue once another version of the project is accepted.
+    select * into ver from estimate_version v where v.company_id = old.company_id and v.id = old.version_id;
+    perform lock_quote_chain(ver.project_id, ver.option_id);
+    if old.purpose <> 'executed_copy' and project_has_accepted_version(old.company_id, ver.project_id, old.version_id) then
+      raise exception 'version_accepted: another version of this project is accepted; changes go through a change order (T15)' using errcode = 'RT409';
+    end if;
     new.approved_by := app_user_id();
     new.approved_at := now();
   elsif new.status = 'handed' then

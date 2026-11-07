@@ -69,6 +69,11 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
     }
   });
 
+  it("no client file prints a CLK-3 or CLK-4 label next to its value", () => {
+    const bad = [/CLK-3[^\n]{0,60}72/, /CLK-4[^\n]{0,60}[`'"]3[`'"]/];
+    for (const re of bad) expect([...sources].filter(([, text]) => re.test(text)).map(([file]) => file), String(re)).toEqual([]);
+  });
+
   it("the supplier lines (MAT-1 product, MAT-3 store) appear in no client file", () => {
     for (const id of ["MAT-1", "MAT-3"]) {
       const value = page[id];

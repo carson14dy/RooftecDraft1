@@ -78,72 +78,107 @@ export default function LinkPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const signKey = useRef(newKey());
 
+  /** Loads the link held now; an answer for a link that is no longer held is dropped. */
   const load = async () => {
-    if (!token.current) {
+    const mine = token.current;
+    if (!mine) {
       setFailure(PLAIN.no_token!);
       return;
     }
     try {
-      setData(await call<LinkData>(token.current, "GET", ""));
+      const d = await call<LinkData>(mine, "GET", "");
+      if (token.current !== mine) return;
+      setData(d);
       setFailure(null);
     } catch (e) {
+      if (token.current !== mine) return;
       setData(null);
       setFailure(e instanceof LinkError ? e.message : "Something went wrong. Try again later.");
     }
   };
 
+  // The token is read on mount and whenever the fragment changes in this document (a second link opened in the same tab
+  // is a same-document navigation): it leaves the address bar at once, and the page starts over for the new link.
   useEffect(() => {
-    const m = /(?:^#|&)t=([A-Za-z0-9_-]{20,100})(?:&|$)/.exec(window.location.hash);
-    token.current = m ? m[1]! : null;
-    // The token leaves the address bar at once: not in history, bookmarks or a screenshot of the address.
-    if (window.location.hash) window.history.replaceState(null, "", window.location.pathname);
-    void load();
+    const adopt = () => {
+      const m = /(?:^#|&)t=([A-Za-z0-9_-]{20,100})(?:&|$)/.exec(window.location.hash);
+      if (!m && token.current) {
+        // A fragment without a token (or an emptied one) does not change the link held.
+        if (window.location.hash) window.history.replaceState(null, "", window.location.pathname);
+        return;
+      }
+      token.current = m ? m[1]! : null;
+      // The token leaves the address bar at once: not in history, bookmarks or a screenshot of the address.
+      if (window.location.hash) window.history.replaceState(null, "", window.location.pathname);
+      setData(null);
+      setFailure(null);
+      setNotice(null);
+      setSigned(null);
+      setActionError(null);
+      setBusy(false);
+      signKey.current = newKey();
+      void load();
+    };
+    adopt();
+    window.addEventListener("hashchange", adopt);
+    window.addEventListener("popstate", adopt);
+    return () => {
+      window.removeEventListener("hashchange", adopt);
+      window.removeEventListener("popstate", adopt);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const act = async (fn: () => Promise<void>) => {
+  /** Runs one action for the link held now; its result is dropped if another link was opened meanwhile. */
+  const act = async (fn: (mine: string) => Promise<void>) => {
+    const mine = token.current;
+    if (!mine) return;
     setActionError(null);
     setBusy(true);
     try {
-      await fn();
+      await fn(mine);
     } catch (e) {
+      if (token.current !== mine) return;
       if (e instanceof LinkError && e.status === 410) {
         setData(null);
         setFailure(e.message);
       } else setActionError(e instanceof Error ? e.message : "That did not work. Try again.");
     } finally {
-      setBusy(false);
+      if (token.current === mine) setBusy(false);
     }
   };
 
   const view = (sha256: string) =>
-    act(async () => {
-      const res = await fetch(`/api/public/link/files/${sha256}`, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", headers: { "x-rooftec-link": token.current ?? "" } });
+    act(async (mine) => {
+      const res = await fetch(`/api/public/link/files/${sha256}`, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", headers: { "x-rooftec-link": mine } });
       if (!res.ok) {
         const d = await res.json().catch(() => null);
         throw new LinkError(res.status, d?.error ?? "error", PLAIN[d?.error] ?? d?.message ?? "The document could not be opened.");
       }
       const url = URL.createObjectURL(await res.blob());
       const w = window.open(url, "_blank");
-      if (!w) setNotice("Your browser blocked the new tab. Allow pop-ups for this page, then press View again.");
+      if (!w && token.current === mine) setNotice("Your browser blocked the new tab. Allow pop-ups for this page, then press View again.");
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     });
 
   const consent = () =>
-    act(async () => {
-      await call(token.current!, "POST", "/consent", {});
-      await load();
+    act(async (mine) => {
+      await call(mine, "POST", "/consent", {});
+      if (token.current === mine) await load();
     });
 
   const sign = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const typed = (e.currentTarget.elements.namedItem("typed-name") as HTMLInputElement).value.trim();
     const contract = data?.files.find((f) => f.kind === "contract");
-    void act(async () => {
-      const r = await call<{ message: string }>(token.current!, "POST", "/sign", { typedName: typed, shownDocumentSha256: contract?.sha256 ?? "", idempotencyKey: signKey.current });
-      setSigned(r.message);
+    void act(async (mine) => {
+      const r = await call<{ message: string }>(mine, "POST", "/sign", { typedName: typed, shownDocumentSha256: contract?.sha256 ?? "", idempotencyKey: signKey.current });
+      if (token.current === mine) setSigned(r.message);
     });
   };
+
+  // An executed copy (it carries the execution record) is for keeping; a quote's documents are for signing and returning.
+  const executedCopy = data?.purpose === "documents" && data.files.some((f) => f.kind === "execution_record");
 
   return (
     <main className="link-page">
@@ -162,7 +197,7 @@ export default function LinkPage() {
               </p>
             ) : null}
             <header className="stack tight">
-              <h1>{data.purpose === "review_and_sign" ? "Your agreement to review" : "Your documents"}</h1>
+              <h1>{data.purpose === "review_and_sign" ? "Your agreement to review" : executedCopy ? "Your signed agreement" : "Your documents"}</h1>
               <p className="muted">For {data.property}</p>
             </header>
             <dl className="kv compact wrap contractor" data-testid="contractor">
@@ -222,7 +257,13 @@ export default function LinkPage() {
                   );
                 })}
               </ul>
-              {data.purpose === "documents" ? <p className="muted">Print, sign and return as your contractor asks - {data.wording}.</p> : null}
+              {data.purpose === "documents" ? (
+                executedCopy ? (
+                  <p className="muted">Your copy of the signed agreement. Keep it for your records - {data.wording}.</p>
+                ) : (
+                  <p className="muted">Print, sign and return as your contractor asks - {data.wording}.</p>
+                )
+              ) : null}
             </section>
 
             {data.purpose === "review_and_sign" && data.consented ? (

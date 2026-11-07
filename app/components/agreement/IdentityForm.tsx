@@ -27,17 +27,43 @@ const FIELDS = [
   ["excise_license_no", "exciseLicenseNo", "SD excise tax licence no.", false],
 ] as const;
 
+/** The panel shell with the load error and a Retry, shown when the company record could not be read (never nothing). */
+export function IdentityLoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <section className="panel stack tight" aria-labelledby="identity-h" data-testid="identity">
+      <header>
+        <div>
+          <h2 id="identity-h">Company identity (S49)</h2>
+        </div>
+      </header>
+      <p className="error" role="alert">
+        {message}
+      </p>
+      <div>
+        <button className="btn" type="button" onClick={onRetry}>
+          Retry
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export function IdentityForm({ canEdit, onDone }: { canEdit: boolean; onDone: () => void }) {
   const [company, setCompany] = useState<Company | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     let live = true;
     api<Company>("GET", "/api/company")
       .then((c) => {
-        if (live) setCompany(c);
+        if (!live) return;
+        setCompany(c);
+        setLoadError(null);
       })
-      .catch(() => undefined);
+      .catch((e: unknown) => {
+        if (live) setLoadError(e instanceof Error && e.message ? e.message : "Could not load the company record.");
+      });
     return () => {
       live = false;
     };
@@ -47,7 +73,7 @@ export function IdentityForm({ canEdit, onDone }: { canEdit: boolean; onDone: ()
     onDone();
   };
   const { error, busy, run } = useSubmit(reload, reload);
-  if (!company) return null;
+  if (!company) return loadError === null ? null : <IdentityLoadFailed message={loadError} onRetry={() => setRound((n) => n + 1)} />;
   return (
     <section className="panel stack tight" aria-labelledby="identity-h" data-testid="identity">
       <header>

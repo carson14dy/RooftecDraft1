@@ -48,7 +48,9 @@ export function HoldActions({ agreement, gateReasons, canManage, onDone, onConfl
         ? "The hold is already released."
         : releasable
           ? "The computed release time has passed: release without an override."
-          : hold.reasons.includes("windows_open") || hold.reasons.includes("holiday_table_gap")
+          : hold.reasons.includes("holiday_table_gap")
+            ? "No override: a cancellation window is unknown (CLK-5 holiday table)."
+            : hold.reasons.includes("windows_open")
             ? "An override waits until both cancellation windows have ended."
             : hold.reasons.includes("oral_notice_missing") || hold.reasons.includes("acknowledgment_missing")
               ? "An override needs the oral notice and every acknowledgment on record (S24)."

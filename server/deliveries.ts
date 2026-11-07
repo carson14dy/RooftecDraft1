@@ -39,7 +39,7 @@ import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVe
  * facts re-read under the quote-chain locks; a failed check suppresses the row with its reason and hands out nothing.
  * A link is a 256-bit token in the URL's fragment (never a path, which proxies log); only its SHA-256 is stored, and
  * the stored message has the link replaced by "[link]". Once another version of the project is accepted, a version is
- * never queued, handed off or sent in person (409 version_accepted, F-A); a handed SMS or email Carson confirms as sent
+ * never queued (a draft reminder's review included), handed off or sent in person (409 version_accepted, F-A); a handed SMS or email Carson confirms as sent
  * already left his phone, so its outcome is recorded as it happened.
  */
 
@@ -407,9 +407,11 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
   api.post("/deliveries/:id/approve", route("delivery.send", async (req, _actor, c) => {
     const id = idParam(req);
     const before = await getDelivery(c, id);
-    await lockedVersion(c, before.version_id);
+    const v = await lockedVersion(c, before.version_id);
     const d = await getDelivery(c, id);
     if (d.status !== "draft") throw new HttpError(409, "not_draft", `This delivery is ${d.status}; only a draft is reviewed.`);
+    // F-A: no other version is queued for delivery once one of the project's versions is accepted (as the handoff).
+    if (d.purpose !== "executed_copy" && (await projectHasAcceptedVersion(c, v.project_id, v.id))) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
     await c.query("update delivery set status = 'queued' where id = $1", [id]);
     return { body: { delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0] } };
   }));

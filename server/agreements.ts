@@ -655,7 +655,9 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const { rows: versions } = await c.query<{ id: string; number: number; state: string; document_sha256: string | null; valid_until: string | null; superseded: boolean }>(
       `select v.id, v.number, v.state, v.document_sha256, to_char(v.valid_until, 'YYYY-MM-DD') as valid_until,
               exists (select 1 from estimate_version s where s.company_id = v.company_id and s.supersedes_id = v.id) as superseded
-         from estimate_version v where v.project_id = $1 and v.state in ('approved', 'issued', 'accepted') order by v.number`,
+         from estimate_version v
+         join estimate_option o on o.company_id = v.company_id and o.id = v.option_id
+        where v.project_id = $1 and o.position = 1 and v.state in ('approved', 'issued', 'accepted') order by v.number`,
       [project.id],
     );
     const { rows: all } = await c.query<AgreementRow & { created_at: Date }>(

@@ -1,6 +1,6 @@
-import { formatScaled, parseScaled } from "./fixed";
+import { formatScaled, mulDivHalfUp, parseScaled } from "./fixed";
 import { labor } from "./labor";
-import type { CustomerValue, Draft, Inferred } from "./labels";
+import type { CustomerValue, Draft, Entered, Inferred } from "./labels";
 import {
   COUNT_KINDS,
   type CountKind,
@@ -14,7 +14,7 @@ import {
   draftBesideMeasured,
   twoModeCheck,
 } from "./measurement";
-import { type Pitch, pitchBand, thresholdSide } from "./pitch";
+import { type Pitch, type PitchSchedule, pitchBand, thresholdSide } from "./pitch";
 import { type PriceEvent, type PriceStatus, extendedCost, foldPriceEvents, priceStatus } from "./pricebook";
 import { type FloorCheck, checkMarginFloor, price } from "./pricing";
 import {
@@ -85,6 +85,18 @@ export interface DraftQuoteInput {
   readonly products: Partial<Record<RecipeLineKey, ProductConversion & { readonly events: readonly PriceEvent[] }>>;
   /** The server clock, injected so this stays pure. */
   readonly nowMs: bigint;
+  /**
+   * Hand-entered labor on a quote version (T12); absent on the live draft, which is then exactly T11's. Both
+   * change labor, D, the cost-derived price and the floor, and never a direct-rate customer price.
+   */
+  readonly adjustments?: DraftAdjustments;
+}
+
+export interface DraftAdjustments {
+  /** LAB-6: replaces the unknown labor line of a section that laborOverrideEligible() accepts. */
+  readonly overrides: readonly { readonly sectionId: string; readonly amount: Entered<Cents> }[];
+  /** LAB-7: per square × the section's net squares, added to its labor line (an unknown line stays unknown). */
+  readonly steepAddOns: readonly { readonly sectionId: string; readonly perSquare: Entered<Cents> }[];
 }
 
 export type AreaMethod = "sloped_area_on_roof" | "typed_report_total" | "footprint";
@@ -205,8 +217,9 @@ export const NET_AREA_UNKNOWN_WITH_WASTE =
 /**
  * The runtime check behind the input types, as customerLine() has: a draft, inferred or illustrative
  * value cast past them is a programming error, never a price (R8, invariant 3). Missing data never throws.
+ * A hand-entered labor adjustment (T12) must be labeled entered.
  */
-function assertPriceableLabels(input: DraftQuoteInput): void {
+export function assertPriceableLabels(input: DraftQuoteInput): void {
   const check = (what: string, value: { readonly label: unknown } | null | undefined): void => {
     if (value === null || value === undefined || value.label === "measured" || value.label === "entered") return;
     throw new TypeError(`A ${String(value.label)} ${what} cannot set a quantity or price (R8)`);
@@ -220,6 +233,45 @@ function assertPriceableLabels(input: DraftQuoteInput): void {
     for (const k of EDGE_KINDS) check(`${k} on ${st.name}`, st.edges[k]);
     for (const k of COUNT_KINDS) check(`${k} on ${st.name}`, st.counts[k]);
   }
+  const typed = (what: string, value: { readonly label: unknown }): void => {
+    if (value.label !== "entered") throw new TypeError(`A ${String(value.label)} ${what} cannot set a price; it is typed by a person (R8)`);
+  };
+  for (const o of input.adjustments?.overrides ?? []) typed(`labor override (LAB-6) on section ${o.sectionId}`, o.amount);
+  for (const a of input.adjustments?.steepAddOns ?? []) typed(`steep add-on (LAB-7) on section ${a.sectionId}`, a.perSquare);
+}
+
+/** LAB-6 covers pitches from the threshold up to 12/12 (constants.md, LAB-6). */
+const LAB6_TOP_RISE = 1200n;
+
+/** What decides whether a section's labor may be entered by hand: DraftSection's scope, layers, net area and pitch. */
+export interface LaborAdjustable {
+  readonly scope: SectionScope;
+  readonly layers: number | null;
+  /** The net area (DraftSection.area.squares). */
+  readonly area: Maybe<Squares>;
+  readonly pitch: Pitch;
+}
+
+/** In labor's list: an asphalt section in scope, one layer, with a known net area (LAB-1; LAB-7 applies to these). */
+export function steepAddOnEligible(sec: LaborAdjustable): boolean {
+  return sec.scope.kind === "in-scope" && sec.layers === 1 && sec.area.known;
+}
+
+/**
+ * LAB-6: a section in labor's list whose band is unknown only because LAB-4 is unset, wholly at or above the
+ * threshold and no steeper than 12/12. Its labor shows unknown with a warning unless entered by hand.
+ */
+export function laborOverrideEligible(sec: LaborAdjustable, schedule: PitchSchedule): boolean {
+  if (!steepAddOnEligible(sec) || schedule.firstBandUpper !== null) return false;
+  if (thresholdSide(sec.pitch, schedule.threshold).side !== "at-or-above") return false;
+  if (pitchBand(sec.pitch, schedule).band !== "unknown") return false;
+  const top = sec.pitch.kind === "exact" ? sec.pitch.rise : sec.pitch.kind === "range" ? sec.pitch.high : null;
+  return top !== null && parseScaled(top, 2) <= LAB6_TOP_RISE;
+}
+
+/** A hand-entered amount must be more than zero: a labor line of $0 is not entered, it is unknown. */
+function assertPositive(what: string, value: Entered<Cents>): void {
+  if (typeof value.value !== "bigint" || value.value <= 0n) throw new RangeError(`${what} must be more than zero`);
 }
 
 /** The two-mode result when the sloped side is a waste-inclusive total: not comparable with a net footprint. */
@@ -372,14 +424,58 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
     s.laborRates,
   );
   const laborById = new Map(laborResult.lines.map((l) => [l.id, l]));
+
+  // ---- LAB-6 and LAB-7 on a quote version (T12). None on the live draft, so labor() stands as it is.
+  const laborAmount = new Map<string, Maybe<Cents>>(laborResult.lines.map((l) => [l.id, l.amount]));
+  const overridden = new Set<string>();
+  const addedOn = new Set<string>();
+  const adjustable = (id: string) => {
+    const found = eligible.find((e) => e.w.input.id === id);
+    return found === undefined ? undefined : { ...found, as: { scope: found.w.scope, layers: found.w.input.layers, area: found.w.area, pitch: found.w.pitch } };
+  };
+  for (const o of input.adjustments?.overrides ?? []) {
+    const e = adjustable(o.sectionId);
+    if (e === undefined || !laborOverrideEligible(e.as, schedule)) {
+      throw new RangeError(`Section ${o.sectionId}: labor is entered by hand only above ${schedule.threshold}/12 up to 12/12 while LAB-4 is unset (LAB-6)`);
+    }
+    if (overridden.has(o.sectionId)) throw new RangeError(`Section ${o.sectionId}: one labor override per section (LAB-6)`);
+    assertPositive("A labor override (LAB-6)", o.amount);
+    overridden.add(o.sectionId);
+    laborAmount.set(o.sectionId, known(o.amount.value));
+  }
+  for (const a of input.adjustments?.steepAddOns ?? []) {
+    const e = adjustable(a.sectionId);
+    if (e === undefined || !steepAddOnEligible(e.as)) {
+      throw new RangeError(`Section ${a.sectionId}: a steep add-on needs an asphalt section in scope with one layer and a known area (LAB-7)`);
+    }
+    if (addedOn.has(a.sectionId)) throw new RangeError(`Section ${a.sectionId}: one steep add-on per section (LAB-7)`);
+    assertPositive("A steep add-on (LAB-7)", a.perSquare);
+    addedOn.add(a.sectionId);
+    const line = laborAmount.get(a.sectionId);
+    if (line?.known) laborAmount.set(a.sectionId, known(line.value + mulDivHalfUp(e.squares, a.perSquare.value, 100n)));
+  }
+  let laborKnownTotal = 0n;
+  for (const amount of laborAmount.values()) if (amount.known) laborKnownTotal += amount.value;
+
   for (const { w } of eligible) {
     const band = pitchBand(w.pitch, schedule);
-    if (band.band === "unknown") warnings.push(pitchWarning(w.input, w.pitch, schedule.threshold, "labor", band.reason));
+    const place = { subject: w.input.name, sectionId: w.input.id };
+    if (band.band === "unknown") {
+      warnings.push(
+        overridden.has(w.input.id)
+          ? warn("labor-overridden", "labor entered by hand on a version while the first band's upper bound is unset", { ...place, constant: "LAB-6" })
+          : pitchWarning(w.input, w.pitch, schedule.threshold, "labor", band.reason),
+      );
+    }
+    if (addedOn.has(w.input.id)) {
+      const text = laborAmount.get(w.input.id)?.known ? "steep add-on entered by hand on this section's area" : "steep add-on entered by hand; labor stays unknown until its base is known";
+      warnings.push(warn("steep-add-on", text, { ...place, constant: "LAB-7" }));
+    }
   }
   /** Why an in-scope section has no line from labor(). */
   const noLaborLine = (w: Working): string => w.laborBlock ?? (w.area.known ? "labor unknown" : w.area.reason);
-  /** An in-scope section's labor: its line from labor(), or unknown with the reason it has none. */
-  const laborOf = (w: Working): Maybe<Cents> => laborById.get(w.input.id)?.amount ?? unknown(noLaborLine(w));
+  /** An in-scope section's labor: its line from labor() as adjusted, or unknown with the reason it has none. */
+  const laborOf = (w: Working): Maybe<Cents> => laborAmount.get(w.input.id) ?? unknown(noLaborLine(w));
   const laborUnknown = inScope.flatMap((w) => {
     const amount = laborOf(w);
     return amount.known ? [] : [`${w.input.name} (${amount.reason})`];
@@ -388,7 +484,7 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
   // Complete only when every in-scope section has a known labor line: equal to labor()'s own `complete`
   // plus "no section was left out of labor()", and never true for an empty job.
   const laborComplete = laborReasons.length === 0;
-  const laborTotal: Maybe<Cents> = laborComplete ? known(laborResult.knownTotal) : unknown(laborReasons.join("; "));
+  const laborTotal: Maybe<Cents> = laborComplete ? known(laborKnownTotal) : unknown(laborReasons.join("; "));
   // Labor squares are net (A2): a section left out of labor() leaves their total unknown, never a short sum.
   let laborSquaresKnown = 0n;
   for (const line of laborResult.lines) laborSquaresKnown += line.laborSquares;
@@ -506,7 +602,7 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
 
   // ---- D, cost-derived and the floor
   const dReasons = [...(laborComplete ? [] : ["labor incomplete"]), ...(materialsComplete ? [] : ["materials incomplete"])];
-  const directCost: Maybe<Cents> = dReasons.length === 0 ? known(laborResult.knownTotal + materialsKnown) : unknown(dReasons.join("; "));
+  const directCost: Maybe<Cents> = dReasons.length === 0 ? known(laborKnownTotal + materialsKnown) : unknown(dReasons.join("; "));
   if (directCost.known) warnings.push(warn("cost-scope", "Direct cost covers labor and materials only"));
   const costDerived = price({ mode: "cost-derived", directCost, overhead: s.overhead, margin: s.margin });
   if (s.overhead === null) warnings.push(warn("overhead-unset", "Overhead unset: the cost-derived price stays unknown (PRC-5)", { constant: "PRC-5" }));
@@ -561,7 +657,7 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
     constantsVersion: s.version,
     recipe: { id: DURATION_RECIPE.id, version: DURATION_RECIPE.version, validated: DURATION_RECIPE.validated },
     sections,
-    labor: { knownTotal: laborResult.knownTotal, total: laborTotal, complete: laborComplete, squares: laborSquares },
+    labor: { knownTotal: laborKnownTotal, total: laborTotal, complete: laborComplete, squares: laborSquares },
     directRate: { billableSquares: billable, cash, insurance },
     takeoff: { lines: pricedLines, complete: t.complete },
     materials: { knownTotal: materialsKnown, total: materialsTotal, complete: materialsComplete },

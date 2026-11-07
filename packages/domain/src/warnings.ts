@@ -44,6 +44,16 @@ export const WARNING_CODES = [
   "margin-unset",
   "floor-not-checked",
   "cost-scope",
+  // quote version (T12): frozen with the version and printed on no customer document
+  "labor-overridden",
+  "steep-add-on",
+  "overhead-overridden",
+  "final-price-entered",
+  "valid-until-unset",
+  "escalation-pending",
+  "hidden-conditions-pending",
+  "excise-unset",
+  "tax-not-added",
 ] as const;
 
 export type WarningCode = (typeof WARNING_CODES)[number];

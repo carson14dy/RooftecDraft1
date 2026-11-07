@@ -39,6 +39,16 @@ const TITLES: Record<WarningCode, string> = {
   "margin-unset": "Margin unset",
   "floor-not-checked": "Margin floor not checked",
   "cost-scope": "Cost scope",
+  // quote versions (T12)
+  "labor-overridden": "Labor entered by hand",
+  "steep-add-on": "Steep add-on entered",
+  "overhead-overridden": "Overhead overridden",
+  "final-price-entered": "Typed final price",
+  "valid-until-unset": "Price-hold days unset",
+  "escalation-pending": "Escalation wording pending",
+  "hidden-conditions-pending": "Hidden-condition terms pending",
+  "excise-unset": "Excise rate unset",
+  "tax-not-added": "No tax line added",
 };
 
 export function WarningsSummary({ warnings }: { warnings: WarningView[] }) {

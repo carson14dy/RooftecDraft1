@@ -191,4 +191,20 @@ describe("price events", () => {
     }
     for (const ref of ["3001", "0000", "31920", "W-3001"]) expect(() => assertStoreRef(ref), ref).not.toThrow();
   });
+
+  it("carry a stored row's id through the fold untouched, so a quote version can pin it (T12)", () => {
+    const events: PriceEvent[] = [
+      { id: "ev-1", seq: 1n, kind: "observed", cents: 5000n, source: "synthetic shelf tag", observedAtMs: 0n, storeRef: null },
+      { id: "ev-2", seq: 2n, kind: "marked_stale", reason: "synthetic notice", enteredAtMs: HOUR },
+      { id: "ev-3", seq: 3n, kind: "refresh_attempt", outcome: "failed", enteredAtMs: 2n * HOUR },
+    ];
+    const s = foldPriceEvents(events);
+    expect(s.lastGood?.id).toBe("ev-1");
+    expect(s.lastAttempt?.id).toBe("ev-3");
+    expect(s.flag).toEqual({ kind: "stale", seq: 2n, reason: "synthetic notice" });
+    // The same fold with the ids left out: ids change nothing else.
+    const bare = foldPriceEvents(events.map(({ id: _id, ...rest }) => rest as PriceEvent));
+    expect(bare.flag).toEqual(s.flag);
+    expect(priceStatus(bare, 3n * HOUR, null)).toEqual(priceStatus(s, 3n * HOUR, null));
+  });
 });

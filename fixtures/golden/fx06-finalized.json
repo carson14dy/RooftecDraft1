@@ -1,0 +1,46 @@
+{
+  "id": "FX06-finalized",
+  "title": "Warning-only, on finalized quotes: the warnings are frozen with each version and never block finalizing",
+  "source": "docs/spec/acceptance-pack.md (FX06); T12 plan, section 2",
+  "status": "proposed: awaiting Carson's sign-off",
+  "constantsVersion": "0.5",
+  "note": "Synthetic. The roof is fx06-warning-only.json's (the garage area omitted, B's pitch a range across 7/12), with recorded rates only and no pricebook. A direct-rate version is still prepared (its total is unknown) and cannot be approved; a typed final price (PRC-11) can, with no acknowledgment anywhere. The version codes are the live draft's codes plus the version's own; with no pricebook the draft's codes are those listed under expect.draftCodes. Amounts in dollars.",
+  "roof": "fx06-warning-only.json",
+  "versions": {
+    "directRate": {
+      "pricing": { "mode": "direct-rate", "basis": "cash" },
+      "expect": {
+        "totalKnown": false,
+        "approvable": false,
+        "approveStatus": 409,
+        "approveError": "total_unknown",
+        "addedCodes": ["valid-until-unset", "escalation-pending", "hidden-conditions-pending", "excise-unset", "tax-not-added"]
+      }
+    },
+    "typed": {
+      "pricing": { "mode": "final-entered", "total": "12500.00" },
+      "expect": {
+        "total": "12500.00",
+        "approvable": true,
+        "acknowledgment": false,
+        "addedCodes": ["final-price-entered", "valid-until-unset", "escalation-pending", "hidden-conditions-pending", "excise-unset", "tax-not-added"]
+      }
+    }
+  },
+  "expect": {
+    "draftCodes": [
+      "area-missing",
+      "pitch-range-crosses-threshold",
+      "waste-unset",
+      "product-missing",
+      "primitive-missing",
+      "recipe-unvalidated",
+      "measurement-uncertain",
+      "overhead-unset",
+      "margin-unset",
+      "floor-not-checked"
+    ],
+    "noKeyMatching": "ack|dismiss",
+    "customerDocumentPrintsNoWarningText": true
+  }
+}

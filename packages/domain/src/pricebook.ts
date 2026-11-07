@@ -9,6 +9,8 @@ import { type Maybe, known, unknown } from "./unknown";
 // only a price observed after a flag was entered clears that flag (review F3).
 
 export interface ObservedPrice {
+  /** The stored row's id, so a quote version can pin the events it was priced from (T12); the fold ignores it. */
+  readonly id?: string;
   readonly seq: bigint;
   readonly kind: "observed";
   readonly cents: Cents;
@@ -18,6 +20,7 @@ export interface ObservedPrice {
 }
 
 export interface PriceFlagEvent {
+  readonly id?: string;
   readonly seq: bigint;
   readonly kind: "marked_stale" | "marked_unavailable";
   readonly reason: string;
@@ -25,6 +28,7 @@ export interface PriceFlagEvent {
 }
 
 export interface RefreshAttempt {
+  readonly id?: string;
   readonly seq: bigint;
   readonly kind: "refresh_attempt";
   readonly outcome: "failed" | "no_permitted_source";

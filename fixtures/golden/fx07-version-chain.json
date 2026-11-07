@@ -1,0 +1,45 @@
+{
+  "id": "FX07",
+  "title": "Version chain: an approved and accepted version, its pins and its document never change while the live draft moves",
+  "source": "docs/spec/acceptance-pack.md (FX07); T12 plan, section 2",
+  "status": "proposed: awaiting Carson's sign-off",
+  "constantsVersion": "0.5",
+  "note": "Synthetic. Settings synthetic-fx07 are the recorded constants plus three synthetic test values: price-hold days 30 (CLK-10), stale after 72 hours (MAT-7) and waste 10% (QTY-3). Prices are synthetic shelf-tag values. Areas in sq ft, pitch in rise per 12, edges in inches, amounts in dollars. v1 is direct-rate cash: 25.00 squares at $370 (PRC-1) = $9,250.00. After the four changes the live draft is 26.00 squares: $9,620.00 cash and $10,920.00 insurance, while v1 stays $9,250.00 with its hashes, pins and document unchanged. The work-order and v2 impact-list parts of FX07 are T15.",
+  "settings": {
+    "version": "synthetic-fx07",
+    "priceHoldDays": "30",
+    "staleAfterHours": "72",
+    "waste": "10"
+  },
+  "products": {
+    "shingles": { "price": "71.37", "coverage": null, "unit": "bundle" },
+    "underlayment": { "price": "99.47", "coverage": "1000", "unit": "roll" }
+  },
+  "structures": [
+    {
+      "id": "house",
+      "name": "House",
+      "kind": "house",
+      "edges": { "eave": "1200", "rake": "960", "hip": "0", "ridge": "480", "valley": "0" },
+      "counts": { "roof_vent": "4", "pipe_boot": "2" }
+    }
+  ],
+  "sections": [
+    { "id": "A", "structureId": "house", "name": "A main", "system": "asphalt_shingle", "stories": 1, "layers": 1, "pitch": "6.00", "roofSqFt": "1500" },
+    { "id": "B", "structureId": "house", "name": "B rear", "system": "asphalt_shingle", "stories": 1, "layers": 1, "pitch": "5.00", "roofSqFt": "1000" }
+  ],
+  "v1": {
+    "pricing": { "mode": "direct-rate", "basis": "cash" },
+    "expect": { "billableSquares": "25.00", "total": "9250.00", "insuranceDraftTotal": "10500.00" }
+  },
+  "changes": [
+    { "name": "A's roof area corrected to 1600 sq ft", "kind": "measurement", "sectionId": "A", "measurement": "roof_area", "value": "1600" },
+    { "name": "The house eave corrected to 1260 in", "kind": "measurement", "structureId": "house", "measurement": "eave", "value": "1260" },
+    { "name": "A new shingle observation at $73.19", "kind": "price", "line": "shingles", "price": "73.19" },
+    { "name": "B's pitch changed to 5.50/12 through PATCH with its revision", "kind": "section", "sectionId": "B", "pitch": "5.50" }
+  ],
+  "expect": {
+    "live": { "billableSquares": "26.00", "cashTotal": "9620.00", "insuranceTotal": "10920.00" },
+    "v1Unchanged": { "total": "9250.00" }
+  }
+}

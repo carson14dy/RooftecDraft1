@@ -742,3 +742,76 @@ describe("warnings: typed text never breaks the quote or leaks a price (Dec. 6)"
     expectWarnings(q, [{ code: "price-freshness-unknown", line: "underlayment", messageContains: "later than the server clock" }]);
   });
 });
+
+describe("LAB-6 and LAB-7 adjustments (T12): none by default, so the live draft is T11's", () => {
+  const synthetic: EngineSettings = { ...real, version: "synthetic-adjust", waste: percent("10"), overhead: percent("10"), margin: percent("20") };
+  const none = { overrides: [], steepAddOns: [] };
+  const typedCents = (text: string) => ({ label: "entered" as const, value: dollars(text), source: "synthetic: typed by the Owner", at: AT });
+
+  it("gives a deep-equal draft with no adjustments and with empty ones, for every fixture roof", () => {
+    const fx06 = fixture<{ sections: FixtureSection[]; structures: FixtureStructure[] }>("fx06-warning-only.json");
+    const hip = fixture<{ sections: FixtureSection[]; structures: FixtureStructure[] }>("hip-dormer.json");
+    const two = fixture<{ cases: { slopedSqFt: string; planSqFt: string; pitch: string }[] }>("two-mode.json").cases[0]!;
+    const twoMode: FixtureSection = { ...main, pitch: two.pitch, roofSqFt: two.slopedSqFt, plan: { sqFt: two.planSqFt, edge: "walls" } };
+    const cases: [DraftQuoteInput, EngineSettings][] = [
+      [build(fx06.sections, fx06.structures), real],
+      [build(hip.sections, hip.structures), real],
+      [build([twoMode], [zeros], products), synthetic],
+      [build([], []), real],
+      [build([main], [zeros], products), synthetic],
+      [build([main, { ...main, id: "S", name: "S", pitch: "8.00", roofSqFt: "1000" }], [zeros], products), synthetic],
+    ];
+    for (const [input, s] of cases) {
+      const plain = draftQuote(input, s);
+      expect(draftQuote({ ...input, adjustments: none }, s)).toEqual(plain);
+      expect(keysDeep(plain)).not.toContain("adjustments");
+    }
+  });
+
+  it("LAB-6 replaces an 8.00/12 section's unknown labor line and its warning; LAB-7 adds per square", () => {
+    const steep: FixtureSection = { ...main, pitch: "8.00" };
+    const input = build([steep], [zeros], products);
+    const base = draftQuote(input, synthetic);
+    expect(base.labor.total.known).toBe(false);
+    expect(base.directCost.value.known).toBe(false);
+    expectWarnings(base, [{ code: "labor-band-unknown", sectionId: "A", constant: "LAB-4" }]);
+
+    const lab6 = draftQuote({ ...input, adjustments: { overrides: [{ sectionId: "A", amount: typedCents("1234.57") }], steepAddOns: [] } }, synthetic);
+    expect(money(lab6.labor.total)).toBe("1234.57");
+    expect(lab6.sections[0]!.labor).toEqual(known(dollars("1234.57")));
+    expect(money(lab6.directCost.value)).toBe("8734.57");
+    expect(lab6.warnings.some((w) => w.code === "labor-band-unknown")).toBe(false);
+    expectWarnings(lab6, [{ code: "labor-overridden", sectionId: "A", constant: "LAB-6" }]);
+    // The direct-rate customer price never moves (PRC-3 unset at 8/12 here, so both stay unknown alike).
+    expect(lab6.directRate).toEqual(base.directRate);
+    expect(lab6.labor.squares).toEqual(base.labor.squares);
+
+    const lab7 = draftQuote({ ...build([main], [zeros], products), adjustments: { overrides: [], steepAddOns: [{ sectionId: "A", perSquare: typedCents("17.19") }] } }, synthetic);
+    // 2,500.00 + 25.00 × 17.19 = 2,929.75
+    expect(money(lab7.labor.total)).toBe("2929.75");
+    expect(money(lab7.directCost.value)).toBe("10429.75");
+    expect(money(lab7.costDerived.total)).toBe("14340.91");
+    expect(money(lab7.directRate.cash.total)).toBe("9250.00");
+    expectWarnings(lab7, [{ code: "steep-add-on", sectionId: "A", constant: "LAB-7", messageContains: "on this section's area" }]);
+
+    // On a line that stays unknown, the add-on cannot make it known.
+    const still = draftQuote({ ...input, adjustments: { overrides: [], steepAddOns: [{ sectionId: "A", perSquare: typedCents("17.19") }] } }, synthetic);
+    expect(still.labor.total.known).toBe(false);
+    expectWarnings(still, [{ code: "steep-add-on", messageContains: "labor stays unknown" }, { code: "labor-band-unknown", sectionId: "A" }]);
+    for (const q of [lab6, lab7, still]) noMoneyInWarnings(q);
+  });
+
+  it("refuses an ineligible, repeated, zero or untyped adjustment", () => {
+    const steep = build([{ ...main, pitch: "8.00" }], [zeros], products);
+    const flat = build([main], [zeros], products);
+    const lab6 = (sectionId: string, amount = "1234.57") => ({ overrides: [{ sectionId, amount: typedCents(amount) }], steepAddOns: [] });
+    expect(() => draftQuote({ ...flat, adjustments: lab6("A") }, synthetic)).toThrow(/\(LAB-6\)/);
+    expect(() => draftQuote({ ...steep, adjustments: lab6("nope") }, synthetic)).toThrow(/\(LAB-6\)/);
+    expect(() => draftQuote({ ...steep, adjustments: lab6("A", "0.00") }, synthetic)).toThrow("more than zero");
+    expect(() => draftQuote({ ...steep, adjustments: { overrides: [...lab6("A").overrides, ...lab6("A").overrides], steepAddOns: [] } }, synthetic)).toThrow("one labor override");
+    const excluded = build([main, { ...main, id: "X", name: "X", excluded: "Customer keeps it" }], [zeros], products);
+    expect(() => draftQuote({ ...excluded, adjustments: { overrides: [], steepAddOns: [{ sectionId: "X", perSquare: typedCents("17.19") }] } }, synthetic)).toThrow(/\(LAB-7\)/);
+    const measuredAmount = { ...typedCents("1234.57"), label: "measured" } as never;
+    expect(() => draftQuote({ ...steep, adjustments: { overrides: [{ sectionId: "A", amount: measuredAmount }], steepAddOns: [] } }, synthetic)).toThrow(TypeError);
+  });
+});

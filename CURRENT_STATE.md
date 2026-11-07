@@ -43,7 +43,7 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T11: measurements, sections, 
     - the Measurements and Pricebook screens;
     - most numbers read "unknown", naming the setting each waits for, until Carson sets QTY-3, QTY-6, MAT-4, MAT-7, LAB-4, PRC-3 and PRC-5 to PRC-7 and enters prices;
   - browser code carries no rate or price: a client-only constants module holds the PHO values, and a build test guards it (T11 review F1; the leak dated from T8, and no deploy had run);
-  - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack.
+  - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack. The database job takes age and rclone from pinned, hash-checked release binaries, the versions the server's apt installs ([record](docs/tasks/ci-backup-tools.md)).
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
   - the Sioux quartzite palette and Plus Jakarta Sans;
   - **Carson's own logo** replaced the draft's 7/12-gable mark on 2026-11-06 ([record](docs/tasks/logo-carson.md));

@@ -5,8 +5,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   type CustomerDocument,
+  type DocumentContext,
   WINANSI_EXTRA,
   customerDocument,
+  customerToCanonical,
   documentFromCanonical,
   documentLines,
   documentToCanonical,
@@ -25,32 +27,52 @@ import { flat, pdfText } from "../pdf-text";
 // stored bytes, so it is stable. Synthetic inputs only.
 
 const at = "2026-11-07T15:00:00Z";
+const context: DocumentContext = {
+  companyName: entered("Synthetic Roofing Co", "company record", at),
+  propertyText: entered("100 Example Ave, Sioux Falls, SD 57104", "property record", at),
+  preparedFor: entered("Synthetic Person", "primary project contact", at),
+  versionNumber: 3,
+  reference: "00000000-0000-4000-8000-000000000003",
+  dated: "2026-11-07",
+  validUntil: "2026-12-07",
+};
+const customerView = () =>
+  quoteFromSnapshot(freeze({ sections: [MAIN], structures: [ZEROS], settings: settingsFromConstants() }, choices({ mode: "direct-rate", basis: "cash" }))).customer;
 function document(): CustomerDocument {
-  const result = quoteFromSnapshot(freeze({ sections: [MAIN], structures: [ZEROS], settings: settingsFromConstants() }, choices({ mode: "direct-rate", basis: "cash" })));
-  return customerDocument(result.customer, {
-    companyName: entered("Synthetic Roofing Co", "company record", at),
-    propertyText: entered("100 Example Ave, Sioux Falls, SD 57104", "property record", at),
-    preparedFor: entered("Synthetic Person", "primary project contact", at),
-    versionNumber: 3,
-    reference: "00000000-0000-4000-8000-000000000003",
-    dated: "2026-11-07",
-    validUntil: "2026-12-07",
-  });
+  return customerDocument(customerView(), context);
 }
 
-/** Renders the same lines in a separate Node process with another time zone and locale. */
-function renderElsewhere(doc: CustomerDocument, env: Record<string, string>): Buffer {
+/**
+ * The whole pipeline in a separate Node process with another time zone and locale: the stored customer view (its
+ * canonical text) through customerDocument(), documentLines() and the PDF renderer, so a clock- or locale-dependent
+ * change anywhere on the way to the bytes shows up here (review F39).
+ */
+function renderElsewhere(env: Record<string, string>): Buffer {
+  // Node strips the types itself; this hook adds the ".ts" the domain's relative imports leave out (as Vite does).
   const script = `
-    import { textPdf } from "./server/pdf.ts";
+    import { registerHooks } from "node:module";
+    registerHooks({
+      resolve(specifier, context, next) {
+        try {
+          return next(specifier, context);
+        } catch (error) {
+          if (specifier.startsWith(".") && !specifier.endsWith(".ts")) return next(specifier + ".ts", context);
+          throw error;
+        }
+      },
+    });
+    const { customerDocument, customerFromCanonical } = await import("@rooftec/domain/server");
+    const { renderQuotePdf } = await import("./server/quote-pdf.ts");
     let input = "";
     process.stdin.on("data", (c) => (input += c));
     process.stdin.on("end", () => {
-      const { title, lines } = JSON.parse(input);
-      process.stdout.write(Buffer.from(textPdf(title, lines)).toString("base64"));
+      const { customer, context } = JSON.parse(input);
+      const doc = customerDocument(customerFromCanonical(customer), context);
+      process.stdout.write(Buffer.from(renderQuotePdf(doc)).toString("base64"));
     });`;
   const run = spawnSync(process.execPath, ["--input-type=module", "--no-warnings", "-e", script], {
     cwd: process.cwd(),
-    input: JSON.stringify({ title: `Quote v${doc.heading.version}`, lines: documentLines(doc) }),
+    input: JSON.stringify({ customer: customerToCanonical(customerView()), context }),
     env: { ...process.env, ...env },
     encoding: "utf8",
   });
@@ -64,9 +86,9 @@ describe("the customer quote PDF", () => {
     const a = Buffer.from(renderQuotePdf(doc));
     const b = Buffer.from(renderQuotePdf(documentFromCanonical(documentToCanonical(doc))));
     expect(a.equals(b)).toBe(true);
-    const elsewhere = renderElsewhere(doc, { TZ: "Pacific/Kiritimati", LANG: "de_DE.UTF-8", LC_ALL: "de_DE.UTF-8" });
+    const elsewhere = renderElsewhere({ TZ: "Pacific/Kiritimati", LANG: "de_DE.UTF-8", LC_ALL: "de_DE.UTF-8" });
     expect(elsewhere.equals(a)).toBe(true);
-    const another = renderElsewhere(doc, { TZ: "America/Chicago", LANG: "C" });
+    const another = renderElsewhere({ TZ: "America/Chicago", LANG: "C" });
     expect(another.equals(a)).toBe(true);
   });
 

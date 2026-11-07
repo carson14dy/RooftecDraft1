@@ -1,9 +1,9 @@
 import { Known, Unknown } from "../measurements/bits";
-import { type FloorView, grouped, money, when } from "../measurements/view";
+import { cite, type FloorView, grouped, money, when } from "../measurements/view";
 import { WarningsSummary } from "../measurements/WarningsSummary";
 import { VersionActions } from "./VersionActions";
 import { StatePills } from "./VersionList";
-import { BACK_SOLVED_BASIS, type DocumentLineView, FLOOR_BASIS, modeText, personText, shortHash, type VersionDetailData, validText } from "./view";
+import { BACK_SOLVED_BASIS, type DocumentLineView, FLOOR_BASIS, modeText, NOT_APPROVED, noPdfText, personText, shortHash, type VersionDetailData, validFor } from "./view";
 
 /**
  * One version: what the customer will see (the exact lines of the PDF, from the stored document once approved),
@@ -14,8 +14,8 @@ import { BACK_SOLVED_BASIS, type DocumentLineView, FLOOR_BASIS, modeText, person
 
 const FLOOR_TEXT = { "floor not checked": "Floor not checked", "at or above floor": "At or above the floor", "below floor": "Below the floor" } as const;
 
-function Floor({ f }: { f: FloorView }) {
-  return f.known ? <>{FLOOR_TEXT[f.value]}</> : <Unknown why={`floor not checked: ${f.reason}`} />;
+function Floor({ f, why }: { f: FloorView; why: (reason: string) => string }) {
+  return f.known ? <>{FLOOR_TEXT[f.value]}</> : <Unknown why={`floor not checked: ${why(f.reason)}`} />;
 }
 
 const pct = (v: string) => `${grouped(v)}%`;
@@ -40,6 +40,9 @@ function Internal({ detail }: { detail: VersionDetailData }) {
   if (!i) return null;
   const names = new Map(detail.view.draft.sections.map((s) => [s.id, s.name]));
   const scope = detail.view.draft.directCost?.scope;
+  // A figure left unknown by the customer pitch add-on names the constant it waits on (review F28).
+  const addOnIds = detail.warnings.filter((w) => w.code === "addon-unset").map((w) => w.constant);
+  const why = (reason: string) => (reason.includes("pitch add-on") ? cite(reason, addOnIds) : reason);
   return (
     <section className="panel internal-box" aria-labelledby="internal-h" data-testid="version-internal">
       <header>
@@ -97,7 +100,7 @@ function Internal({ detail }: { detail: VersionDetailData }) {
             Back-solved margin<small>this version's price against D and h: {BACK_SOLVED_BASIS}</small>
           </dt>
           <dd data-testid="implied-margin">
-            <Known m={i.impliedMargin} show={pct} />
+            <Known m={i.impliedMargin} show={pct} why={why} />
           </dd>
         </div>
         <div>
@@ -111,7 +114,7 @@ function Internal({ detail }: { detail: VersionDetailData }) {
         <div>
           <dt>Margin net of excise</dt>
           <dd data-testid="net-of-excise">
-            <Known m={i.impliedMarginNetOfExcise} show={pct} />
+            <Known m={i.impliedMarginNetOfExcise} show={pct} why={why} />
           </dd>
         </div>
         <div>
@@ -119,7 +122,7 @@ function Internal({ detail }: { detail: VersionDetailData }) {
             Margin floor<small>PRC-7, on {FLOOR_BASIS}; a note at approval, never a block</small>
           </dt>
           <dd data-testid="floor">
-            <Floor f={i.floorCheck} />
+            <Floor f={i.floorCheck} why={why} />
           </dd>
         </div>
       </dl>
@@ -199,7 +202,7 @@ function Record({ detail }: { detail: VersionDetailData }) {
                 {h.documentVerified ? "verified" : <span className="why">does not match its hash</span>}
               </>
             ) : (
-              "none until Owner/Admin approves"
+              noPdfText(v)
             )}
           </dd>
         </div>
@@ -215,7 +218,16 @@ function Record({ detail }: { detail: VersionDetailData }) {
   );
 }
 
-export function VersionDetail({ detail, canApprove, canAccept, onDone }: { detail: VersionDetailData; canApprove: boolean; canAccept: boolean; onDone: () => void }) {
+interface DetailProps {
+  detail: VersionDetailData;
+  canApprove: boolean;
+  canAccept: boolean;
+  onDone: () => void;
+  /** After a 409 on one of this version's actions: reload with this version still shown (review F10). */
+  onConflict: () => void;
+}
+
+export function VersionDetail({ detail, canApprove, canAccept, onDone, onConflict }: DetailProps) {
   const v = detail.version;
   const preview = detail.customerPreview;
   const hasPdf = (v.state === "approved" || v.state === "accepted") && v.documentSha256 !== null;
@@ -242,11 +254,34 @@ export function VersionDetail({ detail, canApprove, canAccept, onDone }: { detai
         </div>
         <div>
           <dt>Price valid until</dt>
-          <dd>{validText(v.validUntil)}</dd>
+          <dd>{validFor(v)}</dd>
         </div>
       </dl>
-      <div className="two-col">
-        <div className="stack">
+      {v.state === "returned" || v.state === "voided" ? (
+        <div className="notice" data-testid="closed-note">
+          <div>
+            <b>{v.state === "returned" ? "Returned to the estimator" : "Voided"}</b>
+            <p>
+              {v.stateReason}
+              {v.closed ? ` (${personText(v.closed, when)})` : ""}
+            </p>
+            <p className="muted">This version is final. A new version is prepared from the current inputs.</p>
+          </div>
+        </div>
+      ) : null}
+      {/* On a phone the actions come first, above the preview, so Owner/Admin approves at the visit without
+          scrolling past the warnings (W3, review F30); on a wide screen they head the right-hand rail. */}
+      <div className="two-col version-cols">
+        <aside className="stack version-rail-actions" aria-label={`Version ${v.number}: actions`}>
+          {canApprove || canAccept ? (
+            <VersionActions key={v.id} detail={detail} canApprove={canApprove} canAccept={canAccept} onDone={onDone} onConflict={onConflict} />
+          ) : (
+            <p className="notice" data-testid="estimator-note">
+              Owner/Admin approves every version before it goes to the customer, and records the customer's acceptance.
+            </p>
+          )}
+        </aside>
+        <div className="stack version-main">
           <section className="panel" aria-labelledby="preview-h">
             <header>
               <div>
@@ -254,7 +289,9 @@ export function VersionDetail({ detail, canApprove, canAccept, onDone }: { detai
                 <p>
                   {preview.fromStoredDocument
                     ? "The stored PDF's lines, exactly as approved. Its SHA-256 is bound to this version."
-                    : "Exactly the lines the PDF will print. The date and the price-valid-until day are set when Owner/Admin approves."}
+                    : noPdfText(v) === NOT_APPROVED
+                      ? "The lines its PDF would have printed. This version was not approved, so it has no PDF."
+                      : "Exactly the lines the PDF will print. The date and the price-valid-until day are set when Owner/Admin approves."}
                 </p>
               </div>
               {hasPdf ? (
@@ -277,14 +314,7 @@ export function VersionDetail({ detail, canApprove, canAccept, onDone }: { detai
             testId="version-warnings"
           />
         </div>
-        <aside className="stack" aria-label={`Version ${v.number}: actions and record`}>
-          {canApprove || canAccept ? (
-            <VersionActions key={v.id} detail={detail} canApprove={canApprove} canAccept={canAccept} onDone={onDone} />
-          ) : (
-            <p className="notice" data-testid="estimator-note">
-              Owner/Admin approves every version before it goes to the customer, and records the customer's acceptance.
-            </p>
-          )}
+        <aside className="stack version-rail-record" aria-label={`Version ${v.number}: internal figures and record`}>
           <Internal detail={detail} />
           <Record detail={detail} />
         </aside>

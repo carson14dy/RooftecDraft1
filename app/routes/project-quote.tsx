@@ -54,6 +54,15 @@ function Quote({ id }: { id: string }) {
     });
   }, [id, selected]);
   useEffect(load, [load]);
+  // After a 409 on a version's action, reload with that version still shown, so its refusal stays on screen: with
+  // no ?version, a reload would show the newest version instead (review F10).
+  const keepShown = useCallback(
+    (vid: string) => {
+      if (selected === vid) load();
+      else setParams({ version: vid }, { replace: true });
+    },
+    [selected, load, setParams],
+  );
 
   if (!page) {
     return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <p className="loading">Loading the quote.</p>}</main>;
@@ -122,7 +131,9 @@ function Quote({ id }: { id: string }) {
           <VersionList versions={versions} selectedId={detail?.version.id ?? null} hrefFor={hrefFor} />
         </section>
 
-        {detail ? <VersionDetail detail={detail} canApprove={page.can.approve} canAccept={page.can.accept} onDone={load} /> : null}
+        {detail ? (
+          <VersionDetail detail={detail} canApprove={page.can.approve} canAccept={page.can.accept} onDone={load} onConflict={() => keepShown(detail.version.id)} />
+        ) : null}
 
         {page.can.prepare ? (
           <section className="panel" aria-labelledby="prepare-h" id="prepare">

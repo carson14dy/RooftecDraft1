@@ -14,6 +14,7 @@ import {
   canTransition,
   dollars,
   draftQuote,
+  exciseLine,
   formatDollars,
   formatSquares,
   freezeQuote,
@@ -571,4 +572,50 @@ describe("FX06 on finalized quotes (fx06-finalized.json): warnings frozen with e
       for (const w of r.warnings) expect(w.message).not.toContain("$");
     });
   }
+});
+
+describe("money branches each pinned by a test that fails when it changes (review F37)", () => {
+  const extra = (amount: string) => ({ description: typed("Synthetic skylight reflash"), amount: typed(dollars(amount)) });
+
+  it("checks the floor on the roof price, never on the total with extras (open item 10)", () => {
+    // D $10,000, floor 15%: the $9,250.00 cash roof is below the floor; with a $5,000.00 extra the total would pass it.
+    const r = quoteFromSnapshot(freeze(costLive({ marginFloor: percent("15") }), choices({ mode: "direct-rate", basis: "cash" }, { extras: [extra("5000.00")] })));
+    expect(money(r.total)).toBe("14250.00");
+    expect(r.internal.floor).toEqual(known("below floor"));
+  });
+
+  it("bills excise on the total, extras included (MNY-4), and nets it against the roof price's margin", () => {
+    const rate = percent("2.041");
+    const r = quoteFromSnapshot(freeze(costLive({ excise: { rate, includeInBase: false } }), choices({ mode: "direct-rate", basis: "cash" }, { extras: [extra("1234.57")] })));
+    // 10,484.57 × 2.041% = 213.98977…, half-up $213.99; the roof alone would be $188.79.
+    expect(money(r.internal.excise)).toBe("213.99");
+    expect(r.internal.excise).toEqual(exciseLine(dollars("10484.57"), rate));
+    expect(r.internal.excise).not.toEqual(exciseLine(dollars("9250.00"), rate));
+  });
+
+  it("takes an overhead override exactly at the company maximum (PRC-8) and refuses one 0.0001% above it", () => {
+    const live = costLive({ overheadOverrideMax: percent("15") });
+    const over = (p: string) => ({ percent: typed(percent(p)), reason: "synthetic: crane day" });
+    const at = quoteFromSnapshot(freeze(live, choices({ mode: "cost-derived" }, { overheadOverride: over("15") })));
+    expect(at.internal.overhead).toEqual({ pct: percent("15"), source: "override", reason: "synthetic: crane day" });
+    expect(() => freeze(live, choices({ mode: "cost-derived" }, { overheadOverride: over("15.0001") }))).toThrow("above the company maximum is refused (PRC-8)");
+  });
+
+  it("rounds a LAB-7 add-on half-up to the cent: 0.50 squares at $0.01 adds $0.01", () => {
+    const small = [{ ...MAIN, roofSqFt: "50" }];
+    const plain = quoteFromSnapshot(freeze(costLive({}, small), choices({ mode: "cost-derived" })));
+    const added = quoteFromSnapshot(
+      freeze(costLive({}, small), choices({ mode: "cost-derived" }, { steepAddOns: [{ sectionId: "A", perSquare: typed(dollars("0.01")), reason: "synthetic: steep walk" }] })),
+    );
+    expect(plain.internal.labor.known && added.internal.labor.known).toBe(true);
+    if (plain.internal.labor.known && added.internal.labor.known) expect(added.internal.labor.value - plain.internal.labor.value).toBe(1n);
+  });
+
+  it("refuses LAB-6 at exactly 7.00/12, where labor is known, and takes it from 7.01/12 (LAB-6)", () => {
+    const lab6 = { sectionId: "A", amount: typed(dollars("1234.57")), reason: "synthetic: crew quote" };
+    const at = (pitch: string) => () => freeze(costLive({}, [{ ...MAIN, pitch }]), choices({ mode: "cost-derived" }, { laborOverrides: [lab6] }));
+    expect(at("7.00")).toThrow(/\(LAB-6\)/);
+    expect(quoteFromSnapshot(freeze(costLive({}, [{ ...MAIN, pitch: "7.00" }]), choices({ mode: "cost-derived" }))).internal.labor.known).toBe(true);
+    expect(at("7.01")).not.toThrow();
+  });
 });

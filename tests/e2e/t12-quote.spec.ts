@@ -176,8 +176,15 @@ test("FX06: an unknown total reads unknown and cannot be approved; a typed price
     const approve = page.getByRole("button", { name: "Approve version 1" });
     await expect(approve).toHaveAttribute("aria-disabled", "true");
     await expect(page.getByTestId("approve-blocked")).toContainText("Cannot approve");
-    // aria-disabled keeps the button focusable with its reason; a forced click still does nothing.
+    // aria-disabled keeps the button focusable with its reason; a forced click still does nothing: the screen sends
+    // no approval at all, so the server's own refusal is never what holds it (review F40).
+    const approvals: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/approve")) approvals.push(r.url());
+    });
     await approve.click({ force: true });
+    await page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/approve"), { timeout: 1500 }).catch(() => null);
+    expect(approvals).toEqual([]);
     await expect(detail.locator('.state-pill[data-state="draft"]')).toBeVisible();
     await expect(page.getByTestId("approved-note")).toHaveCount(0);
     // The customer preview prints "not set" for the unknown total, never 0.00, and no warning text.
@@ -206,6 +213,10 @@ test("FX06: an unknown total reads unknown and cannot be approved; a typed price
     await expect(page.getByRole("button", { name: "Approve version 2" })).not.toHaveAttribute("aria-disabled", "true");
     await page.getByRole("button", { name: "Approve version 2" }).click();
     await expect(page.getByTestId("approved-note")).toContainText("Version 2 approved");
+    // The nonblocking floor note (A5), each figure named by its own test; the floor is not checked while PRC-7 is unset.
+    await expect(page.getByTestId("approved-note")).toContainText("Margin floor, on gross margin, (S - D) / S, before overhead: ");
+    await expect(page.getByTestId("approved-note")).toContainText("Back-solved margin, (S - D(1 + h)) / S: ");
+    await expect(page.getByTestId("approved-note")).toContainText("A note, never a block.");
     await expect(detail.locator('.state-pill[data-state="approved"]')).toHaveText("Approved");
     // Preparing on top of an approved version warns that it can then no longer be accepted (review F8).
     await expect(form.getByTestId("supersede-warning")).toContainText("Version 2 is approved");
@@ -345,15 +356,34 @@ test("the Estimator prepares a version but sees no Approve, Accept, typed price 
 });
 
 test("at 1440 and 390 px the Quote screen does not scroll sideways, and every control is 48 x 48 or larger", async ({ browser }) => {
+  // Its own versions, so it runs alone (review F41): v1 returned, v2 a typed $12,500.00 approved and then
+  // superseded, v3 a current draft.
+  const p = await project();
+  const house = await structure(p.propertyId, "House", "house");
+  await area(p.projectId, await section(house, "A main", "6.00"), "1500");
+  await area(p.projectId, await section(house, "B front", "5.00"), "1000");
+  const prep = async (pricing: unknown, head: string | null) =>
+    (await ok("POST", `/api/projects/${p.projectId}/quote-versions`, { idempotencyKey: randomUUID(), expectedHeadVersionId: head, pricing })).version as { id: string; revision: number };
+  const v1 = await prep({ mode: "direct-rate", basis: "cash" }, null);
+  await ok("POST", `/api/quote-versions/${v1.id}/return`, { revision: v1.revision, reason: "Synthetic: re-measure the rear slope" }, 200);
+  const v2 = await prep({ mode: "final-entered", total: "12500.00" }, v1.id);
+  const v2detail = await ok("GET", `/api/quote-versions/${v2.id}`, undefined, 200);
+  await ok("POST", `/api/quote-versions/${v2.id}/approve`, { revision: v2detail.version.revision, snapshotSha256: v2detail.hashes.snapshotSha256 }, 200);
+  await prep({ mode: "direct-rate", basis: "cash" }, v2.id);
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 390, height: 844 },
   ]) {
     const { ctx, page } = await signedIn(browser, owner, viewport.width === 390 ? 6 : 7, viewport);
     try {
-      const quote = await call("GET", `/api/projects/${fx06}/quote`);
+      const quote = await call("GET", `/api/projects/${p.projectId}/quote`);
+      expect((quote.body.versions as { state: string; superseded: boolean }[]).map((v) => `${v.state}${v.superseded ? ", superseded" : ""}`)).toEqual([
+        "returned, superseded",
+        "approved, superseded",
+        "draft",
+      ]);
       for (const v of quote.body.versions as { id: string; number: number }[]) {
-        await page.goto(`${quotePath(fx06)}?version=${v.id}`);
+        await page.goto(`${quotePath(p.projectId)}?version=${v.id}`);
         await expect(page.getByTestId("version-detail")).toHaveAttribute("data-version", String(v.number));
         await page.locator("details").evaluateAll((all) => all.forEach((d) => ((d as HTMLDetailsElement).open = true)));
         await page.locator('[data-mode="final-entered"]').click();

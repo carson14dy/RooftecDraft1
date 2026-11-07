@@ -136,8 +136,41 @@ export function validText(v: MaybeView<string>): string {
   return v.reason;
 }
 
-/** "$12,500" or "12500.00 " as typed → "12500" / "12500.00": the API's dollars text. Text in, text out. */
-export const dollarsText = (typed: string): string => typed.replace(/[$,\s]/g, "");
+/** A version that can no longer be approved (returned, voided, or a draft with a newer version) and never was. */
+export const NOT_APPROVED = "none: not approved";
+const neverApproved = (v: VersionHeader) => v.approved === null && v.documentSha256 === null && (v.state !== "draft" || v.superseded);
+
+/** valid_until for this version: "set at approval" only while it can still be approved (review F9). */
+export function validFor(v: VersionHeader): string {
+  if (!v.validUntil.known && v.validUntil.reason === "set when Owner/Admin approves" && neverApproved(v)) return NOT_APPROVED;
+  return validText(v.validUntil);
+}
+
+/** The customer PDF a version has none of: one is made only if Owner/Admin approves it, and some never will be. */
+export const noPdfText = (v: VersionHeader): string => (neverApproved(v) ? NOT_APPROVED : "none until Owner/Admin approves");
+
+/**
+ * "$12,500" or "12500.00 " as typed → "12500" / "12500.00": the API's dollars text. Text in, text out. A comma is
+ * dropped only as a thousands separator; a decimal comma ("125,00", a comma-decimal phone) is refused, naming the
+ * field, never read as 12500 (review F6). Anything else goes to the server as typed, and its 400 is shown.
+ */
+export function dollarsText(typed: string, what: string): string {
+  const text = typed.replace(/[$\s]/g, "");
+  if (!text.includes(",")) return text;
+  if (/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(text)) return text.replace(/,/g, "");
+  throw new Error(`${what}: "${typed.trim()}" has a comma that is not a thousands separator. Use a period for cents, for example 12,500.00.`);
+}
+
+/**
+ * A 400 from the API names a request path ("extras[0].amount is dollars ..."); the form says it in its own words
+ * ("The amount on extra line 1 is dollars ..."), from `labels`, path to words (review F31). Other text is unchanged.
+ */
+export function labelled(message: string, labels: Readonly<Record<string, string>>): string {
+  const path = Object.keys(labels)
+    .filter((p) => message.startsWith(`${p} `))
+    .sort((a, b) => b.length - a.length)[0];
+  return path === undefined ? message : `${labels[path]}${message.slice(path.length)}`;
+}
 
 /** The person and time on a record line: "Carson DeYoung, Nov 7, 2026, 2:15 PM". */
 export const personText = (p: Person, when: (iso: string) => string): string => `${p.name ?? "a former member"}, ${when(p.at)}`;

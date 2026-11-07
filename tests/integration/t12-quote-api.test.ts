@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { HUNDRED_PERCENT, percent } from "@rooftec/domain/server";
+import { CONSTANTS_VERSION, HUNDRED_PERCENT, percent } from "@rooftec/domain/server";
 
 import { resolveEngineSettings } from "../../server/draft-quote";
 import { buildRoof, type BuiltRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
@@ -53,6 +53,10 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       expect(v1.version).toMatchObject({ number: 1, supersedesId: null, state: "draft", pricing: { mode: "direct-rate", basis: "cash" } });
       expect(v1.version.total).toEqual({ known: true, value: f.directRate.find((d) => d.basis === "cash")!.expectTotal });
       expect(v1.view.total).toEqual({ known: true, value: "9250.00" });
+      // Every quote stores the constants version it used (N18-3, B8), and shows it (review F38).
+      expect(v1.version.constantsVersion).toBe(CONSTANTS_VERSION);
+      const stored = await w.pool.query("select constants_version, snapshot_json::jsonb #>> '{settings,version}' as frozen from estimate_version where id = $1", [v1.version.id]);
+      expect(stored.rows[0]).toEqual({ constants_version: CONSTANTS_VERSION, frozen: CONSTANTS_VERSION });
       const v2 = await prepared(w, w.ownerA, fx05.projectId, { pricing: { mode: "direct-rate", basis: "insurance" } });
       expect(v2.version).toMatchObject({ number: 2, supersedesId: v1.version.id, superseded: false });
       expect(v2.version.total).toEqual({ known: true, value: f.directRate.find((d) => d.basis === "insurance")!.expectTotal });
@@ -77,7 +81,10 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
     it("refuses to approve the 25-square case at 7.00/12 (PRC-3 unset): 409 total_unknown naming PRC-3", async () => {
       const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "7.00"));
       const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
-      expect(v.version.total.known).toBe(false);
+      // The stored reason names the unset constant, so the list, the version and the finding all cite it (review F28).
+      expect(v.version.total).toEqual({ known: false, reason: "customer pitch add-on unknown (PRC-3)" });
+      const listed = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/quote`);
+      expect(listed.body.versions[0].total).toEqual({ known: false, reason: "customer pitch add-on unknown (PRC-3)" });
       expect(v.approvable.ok).toBe(false);
       const r = await approve(w, w.ownerA, v.version.id);
       expect(r.status).toBe(409);

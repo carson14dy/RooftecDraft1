@@ -2,7 +2,7 @@ import { Link } from "react-router";
 
 import { Known } from "../measurements/bits";
 import { money, when } from "../measurements/view";
-import { modeText, personText, shortHash, STATE_TEXT, type VersionHeader, validText } from "./view";
+import { modeText, personText, shortHash, STATE_TEXT, type VersionHeader, validFor } from "./view";
 
 /**
  * The versions of option 1 in number order (CG3; the screen shows one option, N18-4). Each carries its state as a
@@ -29,14 +29,20 @@ function Glyph({ d }: { d: string }) {
   );
 }
 
-/** The version's state, with superseded and expired (both derived, never written) as their own pills. */
+/**
+ * The version's state, with superseded and expired (both derived, never written) as their own pills. A superseded
+ * draft is never approved, so it reads Superseded alone, not "Awaiting approval" (review F9).
+ */
 export function StatePills({ v }: { v: VersionHeader }) {
+  const waitingForever = v.state === "draft" && v.superseded;
   return (
     <span className="state-pills">
-      <span className={`pill state-pill ${v.state}`} data-state={v.state}>
-        <Glyph d={ICONS[v.state]} />
-        {STATE_TEXT[v.state]}
-      </span>
+      {waitingForever ? null : (
+        <span className={`pill state-pill ${v.state}`} data-state={v.state}>
+          <Glyph d={ICONS[v.state]} />
+          {STATE_TEXT[v.state]}
+        </span>
+      )}
       {v.superseded && v.state !== "voided" && v.state !== "returned" ? (
         <span className="pill state-pill superseded" data-state="superseded">
           <Glyph d={ICONS.superseded} />
@@ -115,7 +121,7 @@ export function VersionList({ versions, selectedId, hrefFor }: { versions: Versi
                 <td className="n" data-testid="version-total">
                   <Known m={v.total} show={money} />
                 </td>
-                <td className="nowrap">{validText(v.validUntil)}</td>
+                <td className="nowrap">{validFor(v)}</td>
                 <td>
                   {people(v).map((line) => (
                     <span className="sub" key={line}>
@@ -146,8 +152,9 @@ export function VersionList({ versions, selectedId, hrefFor }: { versions: Versi
                 <Known m={v.total} show={money} />
               </span>
             </div>
+            {v.stateReason ? <div className="l2">{v.stateReason}</div> : null}
             <div className="l2">{modeText(v.pricing)}</div>
-            <div className="l2">Price valid until: {validText(v.validUntil)}</div>
+            <div className="l2">Price valid until: {validFor(v)}</div>
             {people(v).map((line) => (
               <div className="l2" key={line}>
                 {line}

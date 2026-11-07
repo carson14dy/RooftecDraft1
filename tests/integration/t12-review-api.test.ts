@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
-import { CASH, accept, approved, key, oneSection, prepare, prepared, syntheticFull } from "./quote-helpers";
+import { CASH, accept, approve, approved, key, oneSection, prepare, prepared, syntheticFull } from "./quote-helpers";
 
 // T12 review: a refused first prepare writes nothing (F14), a version id in any letter case (F18), the customer's
 // acceptance day (F22), the draft preview's price-hold line (F24), the versions an option holds (F21) and the
-// Estimator's LAB-6 refusal (F34).
+// Estimator's LAB-6 refusal (F34); the route's own answers to approving a superseded version (F32) and to
+// accepting with another document's hash (F33).
 // Synthetic settings only (D9), with a 30-day price hold.
 
 /** The columns a raw copy of a version carries over; number, supersedes_id and idempotency_key are given. */
@@ -150,5 +151,28 @@ describe.skipIf(!hasDatabase)("T12 review: quote routes", () => {
     };
     expect(await rawCopy(w.estimatorA)).toMatch(/^42501: labor overrides, steep add-ons and overhead overrides need permission/);
     expect(await rawCopy(w.ownerA)).toBeNull();
+  });
+  it("F32: approving a superseded draft answers 409 superseded from the route, and writes no document", async () => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    const v1 = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+    await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+    const r = await approve(w, w.ownerA, v1.version.id);
+    expect([r.status, r.body.error, r.body.message]).toEqual([409, "superseded", "Version 1 has a newer version; approve the latest one."]);
+    expect((await w.pool.query("select state, document_sha256 from estimate_version where id = $1", [v1.version.id])).rows[0]).toEqual({ state: "draft", document_sha256: null });
+    expect((await w.pool.query("select count(*)::int as n from estimate_document where version_id = $1", [v1.version.id])).rows[0].n).toBe(0);
+  });
+
+  it("F33: accepting with a well-formed hash that is not the version's document answers 409 document_mismatch, writing nothing", async () => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+    const a = await approved(w, w.ownerA, v.version.id);
+    const evidence = async () => (await w.pool.query("select count(*)::int as n from evidence where subject_id = $1", [v.version.id])).rows[0].n as number;
+    const wrong = (a.documentSha256 as string).replace(/^./, (c) => (c === "0" ? "1" : "0"));
+    const r = await accept(w, w.ownerA, v.version.id, { documentSha256: wrong });
+    expect([r.status, r.body.error, r.body.message]).toEqual([409, "document_mismatch", "That is not the hash of this version's customer document."]);
+    expect(await evidence()).toBe(0);
+    expect((await w.pool.query("select state from estimate_version where id = $1", [v.version.id])).rows[0].state).toBe("approved");
+    // The control: the right hash is accepted.
+    expect((await accept(w, w.ownerA, v.version.id)).status).toBe(200);
   });
 });

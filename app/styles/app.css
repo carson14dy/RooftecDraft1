@@ -511,6 +511,12 @@ tr.excluded td { color: var(--muted); background: var(--raised); }
 .phone-list .item.current { background: var(--accent-soft); margin: 0 -8px; padding-left: 8px; padding-right: 8px; border-radius: var(--radius-control); }
 .phone-list .l1 .state-pills { justify-content: flex-end; }
 .quote-page .phone-list .inline-link { white-space: nowrap; }
+/* the version's columns: the preview on the left, the actions over the record on the right; on a phone they stack in
+   source order, actions first (review F30) */
+.version-cols { grid-template-rows: auto 1fr; }
+.version-cols > .version-main { grid-column: 1; grid-row: 1 / span 2; }
+.version-cols > .version-rail-actions { grid-column: 2; grid-row: 1; }
+.version-cols > .version-rail-record { grid-column: 2; grid-row: 2; }
 .version-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .version-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); margin: 0; padding: var(--card-pad); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
 .version-facts > div { display: grid; gap: 4px; align-content: start; min-width: 0; }
@@ -583,5 +589,7 @@ tr.excluded td { color: var(--muted); background: var(--raised); }
   .side { border-left: 0; padding: 16px; }
   .title-row { flex-direction: column; align-items: stretch; gap: 16px; }
   .two-col, .claims, .row2 { grid-template-columns: minmax(0, 1fr); }
+  .version-cols { grid-template-rows: none; }
+  .version-cols > .version-main, .version-cols > .version-rail-actions, .version-cols > .version-rail-record { grid-column: auto; grid-row: auto; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; } }

@@ -1,9 +1,9 @@
 import { type ReactNode, useState } from "react";
 
-import { api } from "../../lib/api";
+import { api, ApiError, noAnswer } from "../../lib/api";
 import { FormError, Known, useFormKey, useSubmit } from "../measurements/bits";
 import { cite, type DraftQuoteData, grouped, money } from "../measurements/view";
-import { customerText, dollarsText, type QuotePageData } from "./view";
+import { customerText, dollarsText, labelled, type QuotePageData } from "./view";
 
 /**
  * Prepare a version (Owner/Admin and the Estimator): freeze today's measurements, prices and these choices into a
@@ -11,7 +11,9 @@ import { customerText, dollarsText, type QuotePageData } from "./view";
  * live draft's total beside it, unknown with its reason where it is unknown. A typed final price is Owner/Admin's
  * (PRC-11). Extras go on a direct-rate price only. Internal adjustments (LAB-6, LAB-7, PRC-8) show only to people
  * who may see internal costs, and never print. The request carries an idempotency key and the head version this
- * person read; a 409 reloads, so the next try prepares from the newest version.
+ * person read; a 409 reloads, so the next try prepares from the newest version. The key is kept after no answer
+ * (an unchanged retry replays the version that request may have made) and renewed after a 409, since nothing was
+ * written under it for this body (review F7). A 400 names the form's own fields, not the API's (review F31).
  */
 
 type Mode = "cash" | "insurance" | "cost-derived" | "final-entered";
@@ -43,7 +45,10 @@ const val = (f: HTMLFormElement, name: string): string => {
 
 function PrepareFields({ page, draft, headId, approvedHead, nextNumber, onPrepared, onDone }: Props) {
   const [key, renew] = useFormKey();
-  const { error, busy, run } = useSubmit(onDone, onDone);
+  const { error, busy, run } = useSubmit(onDone, () => {
+    renew();
+    onDone();
+  });
   const [mode, setMode] = useState<Mode>("cash");
   const [extraRows, setExtraRows] = useState<number[]>([]);
   const [nextRow, setNextRow] = useState(1);
@@ -65,32 +70,66 @@ function PrepareFields({ page, draft, headId, approvedHead, nextNumber, onPrepar
         ? { mode: "direct-rate", basis: mode }
         : mode === "cost-derived"
           ? { mode }
-          : { mode, total: dollarsText(val(f, "typed-total")) };
-    const extras =
+          : { mode, total: dollarsText(val(f, "typed-total"), "Typed final price") };
+    // The API's field paths, as this form labels them, for its 400s (review F31).
+    const labels: Record<string, string> = { "pricing.total": "The typed final price", overheadOverride: "The overhead override (PRC-8)" };
+    const extraLines =
       mode === "cash" || mode === "insurance"
         ? extraRows
-            .map((r) => ({ description: val(f, `extra-description-${r}`), amount: dollarsText(val(f, `extra-amount-${r}`)) }))
+            .map((r, i) => ({ n: i + 1, description: val(f, `extra-description-${r}`), amount: val(f, `extra-amount-${r}`) }))
             .filter((e) => e.description !== "" || e.amount !== "")
-            .map((e, i) => ({ description: customerText(e.description, `Extra line ${i + 1}`), amount: e.amount }))
         : [];
+    const extras = extraLines.map((e, j) => {
+      labels[`extras[${j}].description`] = `The description on extra line ${e.n}`;
+      labels[`extras[${j}].amount`] = `The amount on extra line ${e.n}`;
+      return { description: customerText(e.description, `Extra line ${e.n}`), amount: dollarsText(e.amount, `Extra line ${e.n}, dollars`) };
+    });
     const workNotIncluded = val(f, "work-not-included")
       .split("\n")
       .map((l) => l.trim())
       .filter((l) => l !== "")
-      .map((l, i) => customerText(l, `Work-not-included line ${i + 1}`));
+      .map((l, i) => {
+        labels[`workNotIncluded[${i}]`] = `Work-not-included line ${i + 1}`;
+        return customerText(l, `Work-not-included line ${i + 1}`);
+      });
     const body: Record<string, unknown> = { idempotencyKey: key, expectedHeadVersionId: headId, pricing, extras, workNotIncluded };
     if (costs) {
-      body.laborOverrides = lab6
-        .map((s) => ({ sectionId: s.id, amount: dollarsText(val(f, `lab6-amount-${s.id}`)), reason: val(f, `lab6-reason-${s.id}`) }))
+      const lab6Rows = lab6
+        .map((s) => ({ s, amount: dollarsText(val(f, `lab6-amount-${s.id}`), `${s.name}: labor (LAB-6)`), reason: val(f, `lab6-reason-${s.id}`) }))
         .filter((o) => o.amount !== "" || o.reason !== "");
-      body.steepAddOns = inLabor
-        .map((s) => ({ sectionId: s.id, perSquare: dollarsText(val(f, `lab7-amount-${s.id}`)), reason: val(f, `lab7-reason-${s.id}`) }))
+      body.laborOverrides = lab6Rows.map(({ s, amount, reason }, j) => {
+        labels[`laborOverrides[${j}].amount`] = `The LAB-6 labor for ${s.name}`;
+        labels[`laborOverrides[${j}].reason`] = `The LAB-6 reason for ${s.name}`;
+        return { sectionId: s.id, amount, reason };
+      });
+      const lab7Rows = inLabor
+        .map((s) => ({ s, perSquare: dollarsText(val(f, `lab7-amount-${s.id}`), `${s.name}: add-on per square (LAB-7)`), reason: val(f, `lab7-reason-${s.id}`) }))
         .filter((a) => a.perSquare !== "" || a.reason !== "");
+      body.steepAddOns = lab7Rows.map(({ s, perSquare, reason }, j) => {
+        labels[`steepAddOns[${j}].perSquare`] = `The LAB-7 add-on per square for ${s.name}`;
+        labels[`steepAddOns[${j}].reason`] = `The LAB-7 reason for ${s.name}`;
+        return { sectionId: s.id, perSquare, reason };
+      });
       const pct = val(f, "overhead-percent").replace(/[%\s]/g, "");
       const why = val(f, "overhead-reason");
+      labels["overheadOverride.percent"] = "The overhead override percent (PRC-8)";
+      labels["overheadOverride.reason"] = "The overhead override reason (PRC-8)";
       if (overhead?.allowed && (pct !== "" || why !== "")) body.overheadOverride = { percent: pct, reason: why };
     }
-    const r = await api<{ version: { id: string } }>("POST", `/api/projects/${page.project.id}/quote-versions`, body);
+    let r: { version: { id: string } };
+    try {
+      r = await api<{ version: { id: string } }>("POST", `/api/projects/${page.project.id}/quote-versions`, body);
+    } catch (e) {
+      // No answer: the version may exist. The key stays, so pressing Prepare again unchanged replays it (invariant 4).
+      if (noAnswer(e)) {
+        throw new Error(`No answer from the server, so version ${nextNumber} may already be prepared. Press Prepare again without changing anything: the same request never makes a second version.`);
+      }
+      if (e instanceof ApiError && e.code === "key_reused") {
+        throw new ApiError(409, e.code, "Your earlier try was saved as a version with other choices than these; the list now shows it. Prepare again to make a new version.");
+      }
+      if (e instanceof ApiError && e.status === 400) throw new ApiError(400, e.code, labelled(e.message, labels));
+      throw e;
+    }
     prepared = r.version.id;
   }, () => {
     renew();

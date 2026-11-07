@@ -621,7 +621,14 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
 
     const base = result.base.known && result.base.value > 0n ? result.base.value : null;
     const total = base !== null && result.total.known && result.total.value > 0n ? result.total.value : null;
-    const totalReason = total !== null ? null : !result.total.known ? result.total.reason : "the roof price is not more than zero";
+    // An unknown total names the constant behind it ("customer pitch add-on unknown (PRC-3)"), so every screen that
+    // shows the stored reason cites it (review F28).
+    const unsetIds = [...new Set(result.warnings.filter((w) => w.code === "addon-unset" && w.constant).map((w) => w.constant!))];
+    const citing = (reason: string) => {
+      const missing = unsetIds.filter((id) => !reason.includes(id));
+      return reason.includes("pitch add-on") && missing.length > 0 ? `${reason} (${missing.join(", ")})` : reason;
+    };
+    const totalReason = total !== null ? null : !result.total.known ? citing(result.total.reason) : "the roof price is not more than zero";
     const i = result.internal;
     const { rows } = await c.query<{ id: string }>(
       `insert into estimate_version (company_id, project_id, property_id, option_id, number, supersedes_id, idempotency_key, request_sha256,

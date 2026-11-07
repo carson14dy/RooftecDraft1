@@ -441,6 +441,124 @@ describe.skipIf(!hasDatabase)("T12: the quote-version schema refuses what the ru
     });
   });
 
+  describe("guards each layer holds on its own (review F32, F35, F36)", () => {
+    /** The error a statement raises, as "code: message". */
+    const refusal = async (p: Promise<unknown>): Promise<string> => {
+      try {
+        await p;
+      } catch (e) {
+        const err = e as { code?: string; message?: string };
+        return `${err.code}: ${err.message}`;
+      }
+      return "no error";
+    };
+    /** A copy of a version's content and the named lifecycle columns, inserted as a new version 1 of a new option. */
+    async function copyWithLifecycle(c: pg.PoolClient, sourceId: string, optionId: string, lifecycle: string[]) {
+      const cols = [...COPY_COLUMNS, ...lifecycle];
+      const params: unknown[] = [sourceId];
+      const param = (value: unknown) => {
+        params.push(value);
+        return `$${params.length}`;
+      };
+      const exprs = cols.map((col) =>
+        col === "option_id" ? param(optionId) : col === "number" ? "1" : col === "supersedes_id" ? "null" : col === "idempotency_key" || col === "acceptance_key" ? param(key("lifecycle")) : col,
+      );
+      return c.query(`insert into estimate_version (${cols.join(", ")}) select ${exprs.join(", ")} from estimate_version where id = $1`, params);
+    }
+
+    it("F32: the trigger refuses to approve a superseded draft, and to accept a superseded approved version", async () => {
+      const d = await draft();
+      await prepared(w, w.ownerA, d.projectId, { pricing: CASH });
+      expect(
+        await refusal(
+          tx(owner, async (c) => {
+            const doc = await rawDocument(c, d.id);
+            await rawApprove(c, d.id, doc.rows[0]!.sha256);
+          }),
+        ),
+      ).toMatch(/^RT409: superseded/);
+      const a = await approvedVersion();
+      await prepared(w, w.ownerA, a.projectId, { pricing: CASH });
+      expect(
+        await refusal(
+          tx(owner, async (c) => {
+            const e = await rawEvidence(c, { subjectId: a.id, documentSha256: a.document });
+            await rawAccept(c, a.id, e.rows[0]!.id);
+          }),
+        ),
+      ).toMatch(/^RT409: superseded/);
+      expect((await w.pool.query("select state from estimate_version where id = any($1) order by number", [[d.id, a.id]])).rows.map((r) => r.state).sort()).toEqual(["approved", "draft"]);
+    });
+
+    it("F35: a version starts as a draft: an insert already approved or accepted is refused, as the owner and as rooftec_app", async () => {
+      const a = await approvedVersion();
+      const acc = await acceptedVersion();
+      const approvedCols = ["state", "approved_by", "approved_at", "approved_snapshot_sha256", "document_sha256", "valid_until"];
+      const acceptedCols = [...approvedCols, "accepted_by", "accepted_at", "accepted_evidence_id", "acceptance_key"];
+      for (const [label, source, cols] of [
+        ["approved", a, approvedCols],
+        ["accepted", acc, acceptedCols],
+      ] as const) {
+        const optionId = await newOption(w, w.ownerA, source.projectId, `Starts as ${label}`);
+        expect(await refusal(tx(owner, (c) => copyWithLifecycle(c, source.id, optionId, [...cols]))), `owner, ${label}`).toMatch(/^42501: a quote version starts as a draft/);
+        expect(await refusal(asApp((c) => copyWithLifecycle(c, source.id, optionId, [...cols]))), `rooftec_app, ${label}`).toMatch(/^42501: a quote version starts as a draft/);
+        expect((await w.pool.query("select count(*)::int as n from estimate_version where option_id = $1", [optionId])).rows[0].n).toBe(0);
+      }
+    });
+
+    it("F36: approval of an unknown total is refused by the trigger, and the approval_fields check holds a total too", async () => {
+      const built = await buildRoof(w, w.ownerA, `${randomUUID().slice(0, 6)} Schema Quote Ave`, oneSection("2500", "7.00"));
+      const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+      expect(v.version.total.known).toBe(false);
+      expect(
+        await refusal(
+          tx(owner, async (c) => {
+            const doc = await rawDocument(c, v.version.id);
+            await rawApprove(c, v.version.id, doc.rows[0]!.sha256);
+          }),
+        ),
+      ).toMatch(/^RT409: total_unknown/);
+      const { rows } = await w.pool.query<{ def: string }>("select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'approval_fields'");
+      expect(rows[0]!.def).toMatch(/approved_snapshot_sha256 = snapshot_sha256\) AND \(total_cents IS NOT NULL\)/);
+    });
+
+    it("F36: only an active Owner/Admin accepts, returns or voids, and only Owner/Admin types a final price (PRC-11)", async () => {
+      const a = await approvedVersion();
+      expect(
+        await refusal(
+          tx(w.estimatorA.userId, async (c) => {
+            const e = await rawEvidence(c, { subjectId: a.id, documentSha256: a.document });
+            await rawAccept(c, a.id, e.rows[0]!.id);
+          }),
+        ),
+      ).toMatch(/^42501: only an active Owner\/Admin records an acceptance/);
+      const d = await draft();
+      for (const to of ["returned", "voided"]) {
+        expect(
+          await refusal(tx(w.estimatorA.userId, (c) => c.query("update estimate_version set state = $2, state_reason = 'Synthetic: x' where id = $1", [d.id, to]))),
+          to,
+        ).toMatch(/^42501: only an active Owner\/Admin returns or voids/);
+      }
+      expect((await w.pool.query("select state from estimate_version where id = any($1)", [[a.id, d.id]])).rows.map((r) => r.state).sort()).toEqual(["approved", "draft"]);
+
+      const typed = await prepared(w, w.ownerA, d.projectId, { pricing: { mode: "final-entered", total: "12500.00" } });
+      const optionId = await newOption(w, w.ownerA, d.projectId, "Typed by the Estimator");
+      const copy = (user: string | null) => tx(user, (c) => copyVersion(c, typed.version.id, { idempotency_key: key("typed"), option_id: optionId, number: 1, supersedes_id: null }));
+      expect(await refusal(copy(w.estimatorA.userId))).toMatch(/^42501: a typed final price is entered by Owner\/Admin \(PRC-11\)/);
+      // No member at all prepares nothing.
+      expect(await refusal(copy(null))).toMatch(/^42501: only an active Owner\/Admin or Estimator prepares a quote version/);
+      expect((await w.pool.query("select count(*)::int as n from estimate_version where option_id = $1", [optionId])).rows[0].n).toBe(0);
+    });
+
+    it("F36: no customer document is written for a version that is no longer a draft", async () => {
+      const a = await approvedVersion();
+      expect(await refusal(tx(owner, (c) => rawDocument(c, a.id)))).toMatch(/^42501: the customer document is rendered once, while its version is being approved/);
+      const r = await draft();
+      await tx(owner, (c) => c.query("update estimate_version set state = 'returned', state_reason = 'Synthetic: remeasure' where id = $1", [r.id]));
+      expect(await refusal(tx(owner, (c) => rawDocument(c, r.id)))).toMatch(/^42501: the customer document is rendered once/);
+    });
+  });
+
   describe("the audit trail", () => {
     it("audits every insert and move as 'insert' or 'update', without the large frozen texts or the PDF bytes", async () => {
       const v = await acceptedVersion();

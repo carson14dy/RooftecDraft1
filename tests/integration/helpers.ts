@@ -80,7 +80,14 @@ export async function freshDatabase(options: { max?: number } = {}) {
   const db = await createDatabase();
   const pool = new pg.Pool({ connectionString: db.url, max: options.max ?? 5 });
   await migrate(pool);
-  return { pool, dbName: db.dbName, url: db.url, drop: async () => { await pool.end(); await db.drop(); } };
+  const drop = async () => {
+    // pool.end() resolves before every backend has exited, and the FORCE drop terminates the rest (57P01); an idle
+    // client reports that as an 'error' on the pool, expected here, never an uncaught exception (T12 review F13).
+    pool.on("error", () => {});
+    await pool.end();
+    await db.drop();
+  };
+  return { pool, dbName: db.dbName, url: db.url, drop };
 }
 
 function cookieFrom(res: Response): string {

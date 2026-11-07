@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 
-import { api } from "../../lib/api";
+import { api, noAnswer, offline } from "../../lib/api";
 import { FormError, useFormKey, useSubmit } from "../measurements/bits";
 import { when } from "../measurements/view";
 import { type ApproveNote, approvalNoteText, personText, shortHash, type VersionDetailData, validText } from "./view";
@@ -17,11 +17,25 @@ interface Props {
   canApprove: boolean;
   canAccept: boolean;
   onDone: () => void;
+  /** Reloads with this version still shown, so the refusal below stays on screen (review F10). */
+  onConflict: () => void;
 }
 
-export function VersionActions({ detail, canApprove, canAccept, onDone }: Props) {
+export function VersionActions({ detail, canApprove, canAccept, onDone, onConflict }: Props) {
   const v = detail.version;
   const [approvedNote, setApprovedNote] = useState<{ number: number; note: ApproveNote | null } | null>(null);
+  // A 409 is shown here, not in the form that was refused: the reload can change the version's state, and with it
+  // which forms show (review F10).
+  const [refused, setRefused] = useState<string | null>(null);
+  const conflict = (message: string) => {
+    setRefused(message);
+    onConflict();
+  };
+  const done = () => {
+    setRefused(null);
+    onDone();
+  };
+  const current = v.state === "draft" && !v.superseded;
   return (
     <section className="panel stack" aria-labelledby="actions-h" data-testid="version-actions">
       <header>
@@ -30,6 +44,11 @@ export function VersionActions({ detail, canApprove, canAccept, onDone }: Props)
           <p>Every version is approved by Owner/Admin before it goes to the customer.</p>
         </div>
       </header>
+      {refused ? (
+        <p className="error" role="alert" data-testid="action-refused">
+          {refused}
+        </p>
+      ) : null}
       {approvedNote && approvedNote.number === v.number ? (
         <p className="ok-note" role="status" data-testid="approved-note">
           Version {v.number} approved. The customer PDF is stored and its SHA-256 is bound to this version.
@@ -47,22 +66,15 @@ export function VersionActions({ detail, canApprove, canAccept, onDone }: Props)
           </div>
         </div>
       ) : null}
-      {v.state === "returned" || v.state === "voided" ? (
-        <div className="notice" data-testid="closed-note">
-          <div>
-            <b>{v.state === "returned" ? "Returned to the estimator" : "Voided"}</b>
-            <p>
-              {v.stateReason}
-              {v.closed ? ` (${personText(v.closed, when)})` : ""}
-            </p>
-            <p className="muted">This version is final. A new version is prepared from the current inputs.</p>
-          </div>
-        </div>
+      {v.state === "draft" && v.superseded ? (
+        <p className="notice" data-testid="superseded-note">
+          Version {v.number} has a newer version, so it is never approved; approve the latest one.
+        </p>
       ) : null}
-      {v.state === "draft" && canApprove ? <Approve detail={detail} onDone={onDone} onApproved={(note) => setApprovedNote({ number: v.number, note })} /> : null}
-      {v.state === "approved" && canAccept ? <RecordAcceptance detail={detail} onDone={onDone} /> : null}
-      {v.state === "draft" && canApprove ? <Close detail={detail} to="returned" onDone={onDone} /> : null}
-      {(v.state === "draft" || v.state === "approved") && canApprove ? <Close detail={detail} to="voided" onDone={onDone} /> : null}
+      {current && canApprove ? <Approve detail={detail} onDone={done} onConflict={conflict} onApproved={(note) => setApprovedNote({ number: v.number, note })} /> : null}
+      {v.state === "approved" && canAccept ? <RecordAcceptance detail={detail} onDone={done} onConflict={conflict} /> : null}
+      {current && canApprove ? <Close detail={detail} to="returned" onDone={done} onConflict={conflict} /> : null}
+      {(v.state === "draft" || v.state === "approved") && canApprove ? <Close detail={detail} to="voided" onDone={done} onConflict={conflict} /> : null}
     </section>
   );
 }
@@ -73,17 +85,31 @@ const unlessBlocked = (blocked: readonly string[], submit: (e: FormEvent<HTMLFor
   else submit(e);
 };
 
-function Approve({ detail, onDone, onApproved }: { detail: VersionDetailData; onDone: () => void; onApproved: (note: ApproveNote | null) => void }) {
+interface ActionProps {
+  detail: VersionDetailData;
+  onDone: () => void;
+  onConflict: (message: string) => void;
+}
+
+function Approve({ detail, onDone, onConflict, onApproved }: ActionProps & { onApproved: (note: ApproveNote | null) => void }) {
   const v = detail.version;
-  const { error, busy, run } = useSubmit(onDone, onDone);
+  const { error, busy, run } = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
   const blocked = [
-    ...(v.superseded ? [`Version ${v.number} has a newer version; approve the latest one.`] : []),
     ...(detail.approvable.ok ? [] : [`Cannot approve: ${detail.approvable.reasons.join("; ")}.`]),
     ...detail.customerPreview.advice,
   ];
   let note: ApproveNote | null = null;
   const submit = run(async () => {
-    const r = await api<{ note?: ApproveNote }>("POST", `/api/quote-versions/${v.id}/approve`, { revision: v.revision, snapshotSha256: detail.hashes.snapshotSha256 });
+    let r: { note?: ApproveNote };
+    try {
+      r = await api<{ note?: ApproveNote }>("POST", `/api/quote-versions/${v.id}/approve`, { revision: v.revision, snapshotSha256: detail.hashes.snapshotSha256 });
+    } catch (e) {
+      // Offline, the request never left: say so, not the browser's "Failed to fetch" (review F29).
+      if (noAnswer(e)) {
+        throw new Error(offline() ? "Approval needs a connection; nothing was approved." : `No answer from the server, so version ${v.number} may already be approved. Reload to see.`);
+      }
+      throw e;
+    }
     note = r.note ?? null;
   }, () => onApproved(note));
   return (
@@ -110,9 +136,9 @@ function Approve({ detail, onDone, onApproved }: { detail: VersionDetailData; on
   );
 }
 
-function Close({ detail, to, onDone }: { detail: VersionDetailData; to: "returned" | "voided"; onDone: () => void }) {
+function Close({ detail, to, onDone, onConflict }: ActionProps & { to: "returned" | "voided" }) {
   const v = detail.version;
-  const { error, busy, run } = useSubmit(onDone, onDone);
+  const { error, busy, run } = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
   const verb = to === "returned" ? "Return" : "Void";
   const id = `${to}-reason`;
   return (
@@ -152,10 +178,10 @@ const METHODS = [
   ["other", "Other evidence"],
 ] as const;
 
-function RecordAcceptance({ detail, onDone }: { detail: VersionDetailData; onDone: () => void }) {
+function RecordAcceptance({ detail, onDone, onConflict }: ActionProps) {
   const v = detail.version;
   const [key, renew] = useFormKey();
-  const { error, busy, run } = useSubmit(onDone, onDone);
+  const { error, busy, run } = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
   const blocked = [
     ...(v.superseded ? [`Version ${v.number} has a newer version; it cannot be accepted.`] : []),
     ...(!v.validUntil.known && v.validUntil.reason === "unset (CLK-10)" ? ["Price-hold days are unset (CLK-10), so no version can be accepted yet."] : []),

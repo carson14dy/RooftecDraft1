@@ -335,7 +335,8 @@ describe("the document's contents and order (plan section 4)", () => {
     const at = lines.indexOf("Work not included");
     expect(at).toBeGreaterThan(0);
     expect(lines[at + 1]).toBe("None listed.");
-    expect(lines).not.toContain("Roof replacement: $9,250.00");
+    // No extras: no roof line at all, not even "Roof replacement: not set" (plan section 4; review F37).
+    expect(lines.filter((l) => l.startsWith("Roof replacement:"))).toEqual([]);
     expect(lines).toContain("Total: $9,250.00");
     expect(lines).toContain("Property: address not recorded");
     expect(lines.some((l) => l.startsWith("Prepared for"))).toBe(false);

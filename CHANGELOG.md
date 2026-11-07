@@ -2,6 +2,13 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-07: database tests no longer read a number out of an id
+
+- **Why:** the crew job view check in `tests/integration/t11-measurements.test.ts` matched `/pitch|sq ft|squares|price|1240/i` against the whole response, ids included. A random id's hex digits can spell a number: on 2026-11-07 a section id beginning `412405e2` matched `1240` once in three full database-suite runs, with nothing wrong in the code.
+- **Now:** the check runs on the body with every UUID replaced by `<id>` (`jsonWithoutIds` in `tests/integration/helpers.ts`), so every name, label and number is still checked and no id ever is. Two fixed assertions keep the defect from returning: the reported id passes, and a leak in a section name still fails.
+- **The same fix in three sibling checks** with the same exposure, beyond the one test named: Crew's company view (`370`, `420`), the Estimator's draft quote and pricebook (`4739`) and the pricebook as an Estimator sees it (`4310`, `4250`). Each is a one-line change ([record](docs/tasks/test-uuid-digits.md)).
+- No product rule, golden fixture or constant changed. No new dependency.
+
 ## 2026-11-07: F12 review, the tenant context signed and the start-up check tested
 
 - **Signed tenant context (escape-1, migration 011):** request SQL could overwrite `app.user_id`, and `company_member_names()` lists every member's id, so a Crew member's request SQL could act as the Owner/Admin in every database-layer role check (void, approve, record an acceptance) with a forged audit actor. withTenant now signs company, user, backend and transaction start with a key only the owner reads (`tenant_key`); `app_company_id()` and `app_user_id()` refuse a context that does not match, so request SQL can act neither as another member nor as another company, and a tag from another transaction never matches. Tenant policies read the company once per statement. A membership is added or changed only by an active Owner/Admin, and an audit row always names the signed user.

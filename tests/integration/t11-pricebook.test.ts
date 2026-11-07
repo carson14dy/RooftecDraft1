@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Actor } from "../../server/authorize";
 import { withTenant } from "../../server/db";
 import { registerPricebookRoutes } from "../../server/pricebook";
-import { buildRoof, createWorld, hasDatabase, newProject, type World } from "./helpers";
+import { buildRoof, createWorld, hasDatabase, jsonWithoutIds, newProject, type World } from "./helpers";
 
 // T11's manual pricebook through the API, with the real constants (MAT-4 and MAT-7 unset): a mis-mapped product
 // fails to save, a price is dollars text above $0 and never rounded, a re-entry keeps the earlier price and its
@@ -207,7 +207,7 @@ describe.skipIf(!hasDatabase)("T11: the manual pricebook", () => {
     expect(seen.state).toBe("freshness-unknown");
     expect(seen).not.toHaveProperty("lastGood");
     expect(seen).not.toHaveProperty("history");
-    expect(JSON.stringify(est.body)).not.toMatch(/43\.10|4310|42\.50|4250|out of stock|supplier notice/);
+    expect(jsonWithoutIds(est.body)).not.toMatch(/43\.10|4310|42\.50|4250|out of stock|supplier notice/);
     expect((await w.request(w.estimatorA, "POST", `/api/pricebook/products/${shingles.id}/prices`, { price: "1.00", source: "x" })).status).toBe(403);
   });
 

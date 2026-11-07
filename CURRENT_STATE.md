@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-07 with T12 (versioned, immutable quotes) and F12 (database logins, then its review: the signed tenant context). Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-07 with T12 (versioned, immutable quotes), F12 (database logins, then its review: the signed tenant context) and a database-test fix (an id is never read as a number). Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -18,7 +18,7 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T12 (versioned, immutable quo
   - PR 5 (housekeeping) is merged, and PR 3 (the City letter) with it;
   - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7), PR 9 (T9, records part), PR 10 (T6) and PR 11 (T8) are merged;
   - PR 12 (T9, backup part), PR 13 (Carson's logo) and PR 14 (T11) are merged;
-  - PR 15 (CI backup tools) and PR 16 (T12) are merged.
+  - PR 15 (CI backup tools), PR 16 (T12) and PR 17 (F12) are merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -52,6 +52,7 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T12 (versioned, immutable quo
     - the Quote page, and quote PDFs in the export;
     - with today's unset settings, no version can be accepted until CLK-10 is set, and a job at or above 7/12 can be approved only with a typed price;
   - database logins ([F12](docs/tasks/F12-db-logins.md), T12 review): requests log in as `rooftec_web` (a member of `rooftec_app` only, with no rights of its own) and sign-in as `rooftec_auth` (the four auth tables only). The owner keeps migrations, pg-boss, backups and the CLI. The server derives both passwords from `ROOFTEC_DB_LOGIN_SECRET`, checks each login's rights at start (PUBLIC's, parameter privileges and role settings included) and refuses to start if either holds more; a connection PostgreSQL ends is logged, never fatal. After the F12 review the tenant context is signed (migration 011): request SQL can act neither as another member nor as another company, a membership changes only by an active Owner/Admin, and an audit row always names the signed user. Accepted-quote immutability and the quote role checks now hold for any SQL reaching a request connection;
+  - the database tests' leak checks (no price reaches Crew, no cost reaches an Estimator) run on the response with every id replaced by `<id>`, since a random id's hex digits can spell a number; a section id did on 2026-11-07 ([record](docs/tasks/test-uuid-digits.md));
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack. The database job takes age and rclone from pinned, hash-checked release binaries, the versions the server's apt installs ([record](docs/tasks/ci-backup-tools.md)).
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
   - the Sioux quartzite palette and Plus Jakarta Sans;

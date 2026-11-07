@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import { HOLD_UNKNOWN, RULES_PACK } from "@rooftec/domain/server";
 import pg from "pg";
@@ -6,13 +6,35 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { computeAgreementClocks } from "../../server/clocks";
 import { withTenant } from "../../server/db";
-import { execute, readyToExecute, setS49 } from "./agreement-helpers";
-import { createWorld, hasDatabase, type World } from "./helpers";
-import { ODD_PRICES, addPrices, syntheticFull } from "./quote-helpers";
+import {
+  approvedProject,
+  attemptWithMessage,
+  backdateExecution,
+  erecordsConsent,
+  execute,
+  localDay,
+  oralNotice,
+  prepareAgreement,
+  rawAcceptAndRecord,
+  rawClocks,
+  rawExecuteMove,
+  rawExecutedCopy,
+  readyToExecute,
+  recordSignature,
+  type SeededContact,
+  seedContact,
+  sendAgreementSms,
+  setS49,
+  sha256,
+} from "./agreement-helpers";
+import { createWorld, hasDatabase, type Member, type World } from "./helpers";
+import { ODD_PRICES, addPrices, key, syntheticFull } from "./quote-helpers";
 
 // The T13 schema refuses what the rules forbid, even in raw SQL (plan section 9): grants and append-only tables, frozen
 // bindings of an executed agreement and its documents, the hash CHECKs, the signing page held to simulated, the
-// reserved evidence kinds, and the deadline rows' consistency with their own walk, start day and transaction.
+// reserved evidence kinds, and the deadline rows' consistency with their own walk, start day, span and transaction;
+// every agreement move and a link revoke kept to Owner/Admin; an executed copy only in the executing transaction and one
+// for every signer at commit (invariant 9); a link only for a handoff.
 
 const T13_TABLES = ["agreement", "agreement_signer", "agreement_document", "agreement_return_file", "agreement_signature", "deadline_clock", "signed_link", "delivery"];
 const APPEND_ONLY = ["agreement_signer", "agreement_document", "agreement_return_file", "deadline_clock"];
@@ -155,6 +177,66 @@ describe.skipIf(!hasDatabase)("T13: the agreement schema in raw SQL", () => {
     expect(crew).toBe("42501");
   });
 
+  it("refuses every agreement move and a link revoke to an Estimator and to Crew in raw SQL, where Owner/Admin's same statement goes through", async () => {
+    // An approved agreement (no oral notice yet), one ready to execute, and one executed with both windows ended.
+    const fresh = await approvedProject(w, false);
+    const approvedAgreement = await prepareAgreement(w, fresh.versionId, [{ projectContactId: fresh.owner.projectContactId }]);
+    const ready = await readyToExecute(w);
+    const ended = await readyToExecute(w);
+    const ran = await execute(w, ended.agreement, ended.owner);
+    expect(ran.status, JSON.stringify(ran.body)).toBe(200);
+    await backdateExecution(w, ended.agreement.id, 30);
+    const linkId = (await w.pool.query<{ id: string }>("select link_id as id from delivery where agreement_id = $1 and link_id is not null", [ready.agreement.id])).rows[0]!.id;
+    const moves = (m: Member) =>
+      withTenant(w.requests, { companyId: w.companyA, userId: m.userId }, async (c) => ({
+        oralNotice: await attemptWithMessage(c, "update agreement set oral_notice_at = now() - interval '1 minute', oral_notice_by = $2 where id = $1", [approvedAgreement.id, w.ownerA.userId]),
+        void: await attemptWithMessage(c, "update agreement set state = 'voided', void_reason = 'Synthetic: raw void' where id = $1", [approvedAgreement.id]),
+        execute: await attemptWithMessage(c, "update agreement set state = 'executed', execution_key = $2, acceptance_evidence_id = gen_random_uuid() where id = $1", [ready.agreement.id, key("raw")]),
+        holdRelease: await attemptWithMessage(c, "update agreement set hold_release_kind = 'owner_override', hold_override_reason = 'Synthetic: raw release' where id = $1", [ended.agreement.id]),
+        cancel: await attemptWithMessage(
+          c,
+          "update agreement set state = 'cancelled', cancellation_sent_at = now() - interval '2 hours', cancellation_received_at = now() - interval '1 hour', cancellation_method = 'mail' where id = $1",
+          [ended.agreement.id],
+        ),
+        revoke: await attemptWithMessage(c, "update signed_link set revoke_reason = 'Synthetic: raw revoke' where id = $1", [linkId]),
+      }));
+    for (const m of [w.estimatorA, w.crewA]) {
+      expect(await moves(m), m.email).toEqual({
+        oralNotice: "42501: only an active Owner/Admin records an agreement's oral notice",
+        void: "42501: only an active Owner/Admin records an agreement's void",
+        execute: "42501: only an active Owner/Admin records an agreement's execute",
+        holdRelease: "42501: only an active Owner/Admin records an agreement's hold release",
+        cancel: "42501: only an active Owner/Admin records an agreement's cancel",
+        revoke: "42501: only an active Owner/Admin revokes a link",
+      });
+    }
+    // The control: as Owner/Admin each statement passes the role check (each rolled back). The raw execute then stops at
+    // the version's acceptance, a later check than the role and the signatures.
+    const owner = await moves(w.ownerA);
+    expect(owner).toMatchObject({ oralNotice: "no error", void: "no error", holdRelease: "no error", cancel: "no error", revoke: "no error" });
+    expect(owner.execute).toMatch(/^42501: execution names its version's acceptance evidence/);
+    // Nothing stayed.
+    expect((await w.pool.query("select state, oral_notice_at from agreement where id = $1", [approvedAgreement.id])).rows[0]).toEqual({ state: "approved", oral_notice_at: null });
+    expect((await w.pool.query("select state, hold_released_at from agreement where id = $1", [ended.agreement.id])).rows[0]).toEqual({ state: "executed", hold_released_at: null });
+    expect((await w.pool.query("select revoked_at from signed_link where id = $1", [linkId])).rows[0].revoked_at).toBeNull();
+  });
+
+  it("refuses an executed copy queued after the executing transaction, even from Owner/Admin (invariant 9)", async () => {
+    const out = await asOwner((c) =>
+      attemptWithMessage(c, () =>
+        rawExecutedCopy(c, { projectId: executed.projectId, versionId: executed.versionId, agreementId: executed.agreement.id, projectContactId: executed.owner.projectContactId }),
+      ),
+    );
+    expect(out).toBe("42501: an executed copy is queued in the transaction that executes its agreement (invariant 9)");
+    // And before execution: an approved agreement gets no executed copy.
+    const r = await readyToExecute(w);
+    const early = await asOwner((c) =>
+      attemptWithMessage(c, () => rawExecutedCopy(c, { projectId: r.projectId, versionId: r.versionId, agreementId: r.agreement.id, projectContactId: r.owner.projectContactId })),
+    );
+    expect(early).toMatch(/^42501: /);
+    expect((await w.pool.query("select count(*)::int as n from delivery where agreement_id = $1 and purpose = 'executed_copy'", [executed.agreement.id])).rows[0].n).toBe(1);
+  });
+
   it("refuses deadline rows a day early, an hour off, on another start day, before the windows, or outside the executing transaction", async () => {
     // Outside the executing transaction: the executed agreement's clocks are written; another is refused.
     const outside = await asOwner((c) =>
@@ -219,6 +301,18 @@ describe.skipIf(!hasDatabase)("T13: the agreement schema in raw SQL", () => {
       o.ftcDayEarlyBoth = await insert(ftc, { dueLocalDay: dayBefore(ftc.dueLocalDay!), dueAt: new Date(Date.parse(ftc.dueAt!) - 86_400_000).toISOString() });
       o.ftcHourOff = await insert(ftc, { dueAt: plusHour(ftc.dueAt!) });
       o.ftcUtcDay = await insert(ftc, { startLocalDay: dayBefore(ftc.startLocalDay) });
+      // A walk consistent with itself but too short for the FTC window: one business day (Sundays skipped as Sundays).
+      // The guard's span backstop (3 to 10 days after the start day) refuses it; the walk itself stays the domain's.
+      const nextDay = (d: string) => new Date(Date.parse(`${d}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+      const shortDays: Array<{ day: string; kind: string; n: number | null }> = [];
+      let last = ftc.startLocalDay;
+      while (!shortDays.some((d) => d.kind === "business")) {
+        last = nextDay(last);
+        shortDays.push(new Date(`${last}T12:00:00Z`).getUTCDay() === 0 ? { day: last, kind: "sunday", n: null } : { day: last, kind: "business", n: 1 });
+      }
+      const lastMidnight = (await c.query<{ t: string }>(`select to_char(local_midnight_after($1::date, 'America/Chicago') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as t`, [last])).rows[0]!.t;
+      o.ftcOneBusinessDay = await insert({ ...ftc, rule: { ...ftc.rule, businessDays: "1", days: shortDays } }, { dueLocalDay: last, dueAt: lastMidnight });
+      o.ftcOneBusinessDayWalk = await attempt(c, "select deadline_walk_check($1, $2::date, $3::date)", [JSON.stringify({ businessDays: "1", days: shortDays }), ftc.startLocalDay, last]);
       await keep(ftc);
       o.holdBeforeWindows = await insert(hold, { dueAt: sd.dueAt, unknownReason: null });
       o.holdWrongReason = await insert(hold, { unknownReason: "unknown" });
@@ -236,6 +330,8 @@ describe.skipIf(!hasDatabase)("T13: the agreement schema in raw SQL", () => {
       ftcDayEarlyBoth: "23514",
       ftcHourOff: "23514",
       ftcUtcDay: "23514",
+      ftcOneBusinessDay: "23514",
+      ftcOneBusinessDayWalk: "no error", // the walk is consistent with itself; the span bound is the backstop
       holdBeforeWindows: "23514",
       holdWrongReason: "23514",
       holdOk: "no error",
@@ -254,10 +350,12 @@ describe.skipIf(!hasDatabase)("T13: an execution is whole at commit", () => {
   });
   afterAll(async () => w?.close());
 
+  /** One transaction as Owner/Admin: "committed", or the database's code and message (at a statement or at commit). */
+  const run = (fn: (c: pg.PoolClient) => Promise<unknown>) =>
+    withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, fn).then(() => "committed", (e: { code?: string; message?: string }) => `${e.code}: ${e.message}`);
+
   it("refuses at commit an execution without its clocks and executed copies, and an execution record without an execution", async () => {
     const r = await readyToExecute(w);
-    const run = (fn: (c: pg.PoolClient) => Promise<unknown>) =>
-      withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, fn).then(() => "committed", (e: { code?: string; message?: string }) => `${e.code}: ${e.message}`);
     const record = (c: pg.PoolClient) =>
       c.query(
         `insert into agreement_document (company_id, agreement_id, kind, schema, document_json, document_json_sha256, pdf, byte_size, sha256)
@@ -281,4 +379,63 @@ describe.skipIf(!hasDatabase)("T13: an execution is whole at commit", () => {
       version: "issued", // the agreement's confirmed SMS issued it; the refused execution accepted nothing
     });
   });
+
+  it("refuses at commit an execution that queues the executed copy for one signer of two (invariant 9); with both copies it commits", async () => {
+    const r = await readyTwoSigners(w);
+    const execution = (copiesFor: SeededContact[]) => async (c: pg.PoolClient) => {
+      const evidenceId = await rawAcceptAndRecord(c, { versionId: r.versionId, agreementId: r.agreement.id });
+      await rawExecuteMove(c, r.agreement.id, evidenceId);
+      await rawClocks(c, r.agreement.id, RULES_PACK);
+      for (const s of copiesFor) await rawExecutedCopy(c, { projectId: r.projectId, versionId: r.versionId, agreementId: r.agreement.id, projectContactId: s.projectContactId });
+    };
+    const state = async () =>
+      (
+        await w.pool.query(
+          `select a.state, v.state as version, (select count(*)::int from delivery d where d.agreement_id = a.id and d.purpose = 'executed_copy') as copies,
+                  (select count(*)::int from deadline_clock k where k.agreement_id = a.id) as clocks
+             from agreement a join estimate_version v on v.id = a.version_id where a.id = $1`,
+          [r.agreement.id],
+        )
+      ).rows[0];
+    expect(await run(execution([r.owner]))).toBe("42501: execution queues the executed copy for every signer in the executing transaction (invariant 9)");
+    expect(await state()).toEqual({ state: "approved", version: "issued", copies: 0, clocks: 0 });
+    // The same execution with a copy for each signer is whole: it commits.
+    expect(await run(execution([r.owner, r.second]))).toBe("committed");
+    expect(await state()).toEqual({ state: "executed", version: "accepted", copies: 2, clocks: 3 });
+    const { rows } = await w.pool.query("select count(*)::int as n from delivery d join agreement a on a.id = d.agreement_id where a.id = $1 and d.purpose = 'executed_copy' and d.created_xact = a.executed_xact", [r.agreement.id]);
+    expect(rows[0].n).toBe(2);
+  });
+
+  it("refuses at commit a link made for no handoff, even from Owner/Admin", async () => {
+    const p = await approvedProject(w, false);
+    const madeAlone = async (c: pg.PoolClient) => {
+      const v = (await c.query<{ document_sha256: string }>("select document_sha256 from estimate_version where id = $1", [p.versionId])).rows[0]!;
+      await c.query(
+        `insert into signed_link (company_id, project_id, version_id, project_contact_id, purpose, files, token_sha256, expires_at)
+         values (app_company_id(), $1, $2, $3, 'documents', $4, $5, now() + interval '1 day')`,
+        [p.projectId, p.versionId, p.owner.projectContactId, JSON.stringify([{ kind: "quote", sha256: v.document_sha256 }]), sha256(randomBytes(32))],
+      );
+    };
+    expect(await run(madeAlone)).toBe("42501: a link is made only for a delivery's handoff");
+    expect((await w.pool.query("select count(*)::int as n from signed_link where project_id = $1", [p.projectId])).rows[0].n).toBe(0);
+  });
 });
+
+/** An approved project with an agreement to two signers (the owner and a tenant), each sent the agreement by SMS and signed, with the oral notice recorded. */
+async function readyTwoSigners(w: World) {
+  const p = await approvedProject(w, false);
+  const second = await seedContact(w, w.companyA, p.projectId, "Sam Tenant", "signer");
+  const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }, { projectContactId: second.projectContactId, relationship: "tenant" }]);
+  const expiry = await localDay(w, 7);
+  for (const contact of [p.owner, second]) {
+    await erecordsConsent(w, contact, p.projectId, "sms");
+    await sendAgreementSms(w, { versionId: p.versionId, agreementId: agreement.id, contact, linkExpiresOn: expiry });
+  }
+  let revision = 0;
+  for (const contact of [p.owner, second]) {
+    const sig = await recordSignature(w, agreement, contact);
+    expect(sig.status, JSON.stringify(sig.body)).toBe(201);
+    revision = sig.body.agreement.revision;
+  }
+  return { ...p, second, agreement: await oralNotice(w, agreement.id, revision) };
+}

@@ -300,31 +300,87 @@ describe.skipIf(!hasDatabase)("T13: agreements, signatures and execution through
   });
 
   describe("other companies and roles", () => {
-    it("answers 404 to company B for every agreement route, and 403 to Crew and Estimators for writes", async () => {
-      const page = await agreementOf(w, p.projectId);
-      const a = page.agreement;
-      for (const [method, path] of [
-        ["GET", `/api/agreements/${a.id}/documents/contract.pdf`],
-        ["POST", `/api/agreements/${a.id}/void`],
-        ["POST", `/api/agreements/${a.id}/oral-notice`],
-        ["POST", `/api/agreements/${a.id}/signatures`],
-        ["POST", `/api/agreements/${a.id}/execute`],
-        ["POST", `/api/agreements/${a.id}/release-hold`],
-        ["POST", `/api/agreements/${a.id}/cancellation`],
-        ["GET", `/api/projects/${p.projectId}/order-gate`],
-        ["GET", `/api/projects/${p.projectId}/deliveries`],
-      ] as const) {
-        const body = method === "POST" ? { revision: a.revision, reason: "Synthetic", idempotencyKey: key("x"), givenAt: new Date().toISOString(), givenBy: w.ownerB.userId } : undefined;
-        const r = await w.request(w.ownerB, method, path, body);
-        expect([400, 404], `${method} ${path}: ${r.status}`).toContain(r.status);
+    it("answers 404 to company B for every agreement, delivery and link route with a valid body, and 403 to Crew and Estimators for writes", async () => {
+      // A live agreement with everything a route can name: a sent delivery with its link, a returned file and a signature.
+      const r = await readyToExecute(w);
+      const a = r.agreement;
+      const ids = (
+        await w.pool.query<{ delivery: string; link: string; file: string; signature: string; revision: number }>(
+          `select d.id as delivery, d.link_id as link, g.returned_file_id as file, g.id as signature, d.revision
+             from delivery d join agreement_signature g on g.agreement_id = d.agreement_id where d.agreement_id = $1 and d.link_id is not null`,
+          [a.id],
+        )
+      ).rows[0]!;
+      const v = (await w.request(w.ownerA, "GET", `/api/quote-versions/${r.versionId}`)).body.version;
+      const now = new Date(Date.now() - 60_000).toISOString();
+      const routes: Array<[string, string, Record<string, unknown> | undefined]> = [
+        ["GET", `/api/projects/${r.projectId}/agreement`, undefined],
+        ["GET", `/api/agreements/${a.id}/documents/contract.pdf`, undefined],
+        ["GET", `/api/agreements/${a.id}/returns/${ids.file}`, undefined],
+        ["GET", `/api/projects/${r.projectId}/order-gate`, undefined],
+        ["GET", `/api/projects/${r.projectId}/deliveries`, undefined],
+        ["POST", `/api/quote-versions/${r.versionId}/agreements/preview`, { signers: [{ projectContactId: r.owner.projectContactId, relationship: "owner" }], paperOfRecord: "rooftec_pdf" }],
+        ["POST", `/api/agreements/${a.id}/void`, { reason: "Synthetic", revision: a.revision }],
+        ["POST", `/api/agreements/${a.id}/oral-notice`, { givenAt: now, givenBy: w.ownerB.userId, revision: a.revision }],
+        [
+          "POST",
+          `/api/agreements/${a.id}/signatures`,
+          {
+            idempotencyKey: key("x"),
+            projectContactId: r.owner.projectContactId,
+            method: "pdf_returned",
+            returnedFileId: ids.file,
+            signedAtStated: now,
+            noticeAcknowledgedAt: now,
+            contractSha256: a.hashes.contract,
+            noticeSha256: a.hashes.notice,
+          },
+        ],
+        ["POST", `/api/agreements/${a.id}/signatures/${ids.signature}/acknowledgment`, { acknowledgedAt: now }],
+        ["POST", `/api/contacts/${r.owner.contactId}/erecords-consent`, { projectId: r.projectId, channel: "sms", consentedAt: now, method: "in_writing" }],
+        ["POST", `/api/agreements/${a.id}/execute`, { idempotencyKey: key("x"), revision: a.revision, executedCopyTo: [{ projectContactId: r.owner.projectContactId, channel: "in_person" }] }],
+        ["POST", `/api/agreements/${a.id}/release-hold`, { revision: a.revision }],
+        ["POST", `/api/agreements/${a.id}/cancellation`, { customerSentAt: now, receivedAt: now, method: "mail", revision: a.revision }],
+        ["POST", `/api/quote-versions/${r.versionId}/decline`, { reason: "Synthetic", revision: v.revision }],
+        [
+          "POST",
+          "/api/deliveries",
+          {
+            idempotencyKey: key("x"),
+            mode: "manual",
+            purpose: "agreement",
+            versionId: r.versionId,
+            agreementId: a.id,
+            recipients: [{ projectContactId: r.owner.projectContactId, channel: "in_person" }],
+          },
+        ],
+        ["POST", `/api/deliveries/${ids.delivery}/approve`, {}],
+        ["POST", `/api/deliveries/${ids.delivery}/handoff`, {}],
+        ["POST", `/api/deliveries/${ids.delivery}/outcome`, { outcome: "sent", sentAt: now, revision: ids.revision }],
+        ["POST", `/api/links/${ids.link}/revoke`, { reason: "Synthetic" }],
+      ];
+      for (const [method, path, body] of routes) {
+        const b = await w.request(w.ownerB, method, path, body);
+        expect(b.status, `${method} ${path}: ${JSON.stringify(b.body)}`).toBe(404);
         if (method === "POST") {
           expect((await w.request(w.crewA, method, path, body)).status, path).toBe(403);
           expect((await w.request(w.estimatorA, method, path, body)).status, path).toBe(403);
         }
       }
-      // The oral notice needs an active member of this company as its giver.
-      const crossGiver = await w.request(w.ownerA, "POST", `/api/agreements/${a.id}/oral-notice`, { givenAt: new Date().toISOString(), givenBy: w.ownerB.userId, revision: a.revision });
-      expect([400, 409]).toContain(crossGiver.status);
+      // The returned-file upload too (raw bytes, its hash in the header).
+      const paper = signedPaper();
+      expect((await w.send(w.ownerB, "POST", `/api/agreements/${a.id}/returns?purpose=signature`, paper, { "content-type": "application/pdf", "x-rooftec-sha256": sha256(paper) })).status).toBe(404);
+      // Nothing moved: the agreement, its delivery and its link are as they were.
+      expect((await w.pool.query("select state, revision from agreement where id = $1", [a.id])).rows[0]).toEqual({ state: "approved", revision: a.revision });
+      expect((await w.pool.query("select status, revision from delivery where id = $1", [ids.delivery])).rows[0]).toEqual({ status: "sent", revision: ids.revision });
+      expect((await w.pool.query("select revoked_at from signed_link where id = $1", [ids.link])).rows[0].revoked_at).toBeNull();
+      expect((await w.pool.query("select count(*)::int as n from agreement_return_file where agreement_id = $1", [a.id])).rows[0].n).toBe(1);
+      // The oral notice needs an active member of this company as its giver (an agreement with no oral notice yet).
+      const q = await approvedProject(w, false);
+      const open = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+      const crossGiver = await w.request(w.ownerA, "POST", `/api/agreements/${open.id}/oral-notice`, { givenAt: now, givenBy: w.ownerB.userId, revision: open.revision });
+      expect(crossGiver.status, JSON.stringify(crossGiver.body)).toBe(400);
+      expect(crossGiver.body.message).toBe("givenBy is an active member of the company.");
     });
   });
 });

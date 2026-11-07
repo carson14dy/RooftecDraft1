@@ -998,6 +998,12 @@ begin
       if (new.due_local_day is null) <> (new.due_at is null) then
         raise exception 'a known FTC window has its last business day and its end' using errcode = 'check_violation';
       end if;
+      -- The span backstop (plan section 4, corrected from 4 to 3: a Monday start with no holiday ends on Thursday).
+      -- Three business days, Saturdays counted, end 3 to 10 local days after the start day; a shorter or longer walk is
+      -- refused even when it agrees with itself.
+      if new.due_local_day is not null and (new.due_local_day - new.start_local_day) not between 3 and 10 then
+        raise exception 'the FTC window ends 3 to 10 local days after its start day (CLK-4)' using errcode = 'check_violation';
+      end if;
       if new.due_at is distinct from local_midnight_after(new.due_local_day, a.time_zone) then
         raise exception 'the FTC window ends at the local midnight ending its last business day (CLK-4)' using errcode = 'check_violation';
       end if;

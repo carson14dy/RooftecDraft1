@@ -292,6 +292,78 @@ export async function expireLink(w: World, linkId: string) {
   }
 }
 
+/**
+ * The first half of an execution done by hand in raw SQL, as the acting member inside withTenant: the version accepted
+ * through quote_acceptance evidence, and an execution record stored in this transaction. Returns the evidence id, which
+ * the agreement's move to executed names. Each statement throws as the database refuses it.
+ */
+export async function rawAcceptAndRecord(c: pg.PoolClient, r: { versionId: string; agreementId: string }): Promise<string> {
+  const v = (await c.query<{ document_sha256: string }>("select document_sha256 from estimate_version where id = $1", [r.versionId])).rows[0]!;
+  const ev = await c.query<{ id: string }>(
+    "insert into evidence (company_id, kind, capability_mode, subject_table, subject_id, detail) values (app_company_id(), 'quote_acceptance', 'manual', 'estimate_version', $1, $2) returning id",
+    [r.versionId, JSON.stringify({ documentSha256: v.document_sha256 })],
+  );
+  await c.query("update estimate_version set state = 'accepted', accepted_evidence_id = $1, acceptance_key = $2 where id = $3", [ev.rows[0]!.id, `agreement:${r.agreementId}`, r.versionId]);
+  const pdf = Buffer.from("%PDF-1.4\n% synthetic execution record\n%%EOF\n", "latin1");
+  await c.query(
+    `insert into agreement_document (company_id, agreement_id, kind, schema, document_json, document_json_sha256, pdf, byte_size, sha256)
+     values (app_company_id(), $1, 'execution_record', 'rooftec.execution-record/1', '{}', encode(sha256(convert_to('{}', 'UTF8')), 'hex'), $2::bytea, octet_length($2::bytea), encode(sha256($2::bytea), 'hex'))`,
+    [r.agreementId, pdf],
+  );
+  return ev.rows[0]!.id;
+}
+
+/** The move to executed, in raw SQL, naming the acceptance evidence. */
+export async function rawExecuteMove(c: pg.PoolClient, agreementId: string, evidenceId: string) {
+  await c.query("update agreement set state = 'executed', execution_key = $1, acceptance_evidence_id = $2 where id = $3", [`raw-${randomBytes(8).toString("hex")}`, evidenceId, agreementId]);
+}
+
+/** The SD, FTC and hold clocks of an agreement executed in this transaction, computed as the server does and inserted in raw SQL. */
+export async function rawClocks(c: pg.PoolClient, agreementId: string, pack: RulesPack) {
+  const { computeAgreementClocks } = await import("../../server/clocks");
+  const a = (
+    await c.query<{ at: string; tz: string; v: string; s: string }>(
+      `select to_char(executed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at, time_zone as tz, rules_pack_version as v, rules_pack_sha256 as s
+         from agreement where id = $1`,
+      [agreementId],
+    )
+  ).rows[0]!;
+  const clocks = await computeAgreementClocks(c, { executedAt: a.at, timeZone: a.tz, pack });
+  for (const row of clocks.rows) {
+    await c.query(
+      `insert into deadline_clock (company_id, agreement_id, kind, trigger, starts_at, start_local_day, due_at, due_local_day, unknown_reason, rule, rules_pack_version, rules_pack_sha256)
+       values (app_company_id(), $1, $2, $3, $4::timestamptz, $5::date, $6::timestamptz, $7::date, $8, $9, $10, $11)`,
+      [agreementId, row.kind, row.trigger, row.startsAt, row.startLocalDay, row.dueAt, row.dueLocalDay, row.unknownReason, JSON.stringify(row.rule), a.v, a.s],
+    );
+  }
+}
+
+/** An executed copy for one signer, queued in raw SQL with its bound documents and handed over in person. */
+export async function rawExecutedCopy(c: pg.PoolClient, r: { projectId: string; versionId: string; agreementId: string; projectContactId: string }) {
+  await c.query(
+    `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
+       recipient_snapshot, files, status, idempotency_key, request_sha256)
+     values (app_company_id(), $1, $2, $3, 'executed_copy', 'in_person', 'manual', $4, null, '-',
+             delivery_bound_files(app_company_id(), 'executed_copy', $2, $3), 'queued', $5, $6)`,
+    [r.projectId, r.versionId, r.agreementId, r.projectContactId, `raw-copy-${randomBytes(8).toString("hex")}`, sha256(`raw-copy-${r.projectContactId}`)],
+  );
+}
+
+/** One statement (or a few, as a function) in a savepoint, rolled back: "no error", or the database's code and message. */
+export async function attemptWithMessage(c: pg.PoolClient, statement: string | (() => Promise<unknown>), params: unknown[] = []): Promise<string> {
+  await c.query("savepoint attempt_m");
+  try {
+    if (typeof statement === "string") await c.query(statement, params);
+    else await statement();
+    return "no error";
+  } catch (error) {
+    const e = error as { code?: string; message?: string };
+    return `${e.code}: ${e.message}`;
+  } finally {
+    await c.query("rollback to savepoint attempt_m");
+  }
+}
+
 /** A pool of one connection on the request login, signing as the world's request pool does (F12 escape-6 tests). */
 export async function oneConnectionPool(w: World, secret: string) {
   const { createPool, signTenantsOn } = await import("../../server/db");

@@ -10,12 +10,14 @@ import { withTenant } from "../../server/db";
 import { startRuntime } from "../../server/runtime";
 import {
   approvedProject,
+  attemptWithMessage,
   erecordsConsent,
   execute,
   localDay,
   prepareAgreement,
   publicLink,
   queue,
+  rawAcceptAndRecord,
   readyToExecute,
   recordSignature,
   seedContact,
@@ -274,18 +276,22 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
       const r = await execute(w, page, p.owner);
       expect(r.status).toBe(409);
       expect(r.body.error).toBe("simulated_only");
+      // A raw execution with everything else in place (the version accepted, the execution record stored in this
+      // transaction) is refused by the database for the simulated signature alone (invariant 10, CG4); rolled back.
       const raw = await withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, async (c) => {
         await c.query("savepoint s");
         try {
-          await c.query("update agreement set state = 'executed', execution_key = 'raw-execute-1', acceptance_evidence_id = gen_random_uuid() where id = $1", [agreement.id]);
-          return "no error";
-        } catch (error) {
-          return String((error as { code?: string }).code);
+          const evidenceId = await rawAcceptAndRecord(c, { versionId: p.versionId, agreementId: agreement.id });
+          return await attemptWithMessage(c, "update agreement set state = 'executed', execution_key = $1, acceptance_evidence_id = $2 where id = $3", [key("raw"), evidenceId, agreement.id]);
         } finally {
           await c.query("rollback to savepoint s");
         }
       });
-      expect(raw).toBe("42501");
+      expect(raw).toBe("42501: every signer needs manual or live signature evidence; a simulated signature never executes an agreement (invariant 10)");
+      expect((await w.pool.query("select a.state, v.state as version from agreement a join estimate_version v on v.id = a.version_id where a.id = $1", [agreement.id])).rows[0]).toEqual({
+        state: "approved",
+        version: "issued",
+      });
     });
   });
 

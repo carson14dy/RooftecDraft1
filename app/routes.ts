@@ -8,6 +8,9 @@ export default [
   route("properties/:id", "routes/property.tsx"),
   route("projects/:id/measurements", "routes/project-measurements.tsx"),
   route("projects/:id/quote", "routes/project-quote.tsx"),
+  route("projects/:id/agreement", "routes/project-agreement.tsx"),
+  // The customer's link (T13): standalone, no Shell; the token rides in the fragment, never the path.
+  route("l", "routes/link.tsx"),
   route("pricebook", "routes/pricebook.tsx"),
   route("crew", "routes/crew.tsx"),
 ] satisfies RouteConfig;

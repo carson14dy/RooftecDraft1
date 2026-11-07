@@ -25,6 +25,7 @@ const head = (over: Partial<VersionHeader> = {}): VersionHeader => ({
   pricedAt: "2026-11-07T15:00:00.000Z",
   prepared: null,
   approved: null,
+  issued: null,
   closed: null,
   accepted: null,
   revision: 1,
@@ -115,5 +116,20 @@ describe("a 400 named in the form's words (review F31)", () => {
   it("leaves other messages as they are", () => {
     expect(labelled("extras[1].amount is too large.", labels)).toBe("extras[1].amount is too large.");
     expect(labelled("A newer version of this option exists; reload and prepare from it.", labels)).toBe("A newer version of this option exists; reload and prepare from it.");
+  });
+});
+
+describe("issued and declined versions (T13)", () => {
+  it("an issued version is with the customer; acceptance still waits on CLK-10, and sending is never acceptance", () => {
+    expect(quoteFinding(head({ state: "issued" }), null)).toEqual({ text: "Version 1 is with the customer. Acceptance waits on price-hold days (CLK-10).", tone: "warn" });
+    const valid = head({ state: "issued", validUntil: { known: true, value: "2026-12-07" }, expired: { known: true, value: false } });
+    expect(quoteFinding(valid, null)).toEqual({ text: "Version 1 is with the customer; the price is valid until December 7, 2026. Sending is never acceptance.", tone: "ok" });
+  });
+
+  it("a declined version names the customer's reason", () => {
+    expect(quoteFinding(head({ state: "declined", stateReason: "Synthetic: chose to wait" }), null)).toEqual({
+      text: "Version 1 is declined: Synthetic: chose to wait. Prepare a new version.",
+      tone: "warn",
+    });
   });
 });

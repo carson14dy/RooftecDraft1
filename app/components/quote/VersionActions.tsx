@@ -72,9 +72,10 @@ export function VersionActions({ detail, canApprove, canAccept, onDone, onConfli
         </p>
       ) : null}
       {current && canApprove ? <Approve detail={detail} onDone={done} onConflict={conflict} onApproved={(note) => setApprovedNote({ number: v.number, note })} /> : null}
-      {v.state === "approved" && canAccept ? <RecordAcceptance detail={detail} onDone={done} onConflict={conflict} /> : null}
+      {(v.state === "approved" || v.state === "issued") && canAccept ? <RecordAcceptance detail={detail} onDone={done} onConflict={conflict} /> : null}
+      {(v.state === "approved" || v.state === "issued") && canAccept ? <Decline detail={detail} onDone={done} onConflict={conflict} /> : null}
       {current && canApprove ? <Close detail={detail} to="returned" onDone={done} onConflict={conflict} /> : null}
-      {(v.state === "draft" || v.state === "approved") && canApprove ? <Close detail={detail} to="voided" onDone={done} onConflict={conflict} /> : null}
+      {(v.state === "draft" || v.state === "approved" || v.state === "issued") && canApprove ? <Close detail={detail} to="voided" onDone={done} onConflict={conflict} /> : null}
     </section>
   );
 }
@@ -165,6 +166,39 @@ function Close({ detail, to, onDone, onConflict }: ActionProps & { to: "returned
         <div>
           <button className="btn" type="submit" disabled={busy}>
             {verb} version {v.number}
+          </button>
+        </div>
+      </form>
+    </details>
+  );
+}
+
+/** The customer's no (T13): recorded with a reason, from approved or issued. A live agreement for it is voided with it. */
+function Decline({ detail, onDone, onConflict }: ActionProps) {
+  const v = detail.version;
+  const { error, busy, run } = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
+  return (
+    <details className="fold">
+      <summary>
+        <span className="btn-like">Record that the customer declined</span>
+      </summary>
+      <form
+        className="form inset"
+        aria-label={`Record that the customer declined version ${v.number}`}
+        onSubmit={run((f) => {
+          const reason = (f.elements.namedItem("decline-reason") as HTMLTextAreaElement).value.trim();
+          return api("POST", `/api/quote-versions/${v.id}/decline`, { revision: v.revision, reason });
+        })}
+      >
+        <div className="field">
+          <label htmlFor="decline-reason">What the customer said</label>
+          <textarea className="input" id="decline-reason" name="decline-reason" required maxLength={450} rows={2} />
+          <span className="hint">A declined version is final. Its agreement, if one is prepared and not executed, is voided with it.</span>
+        </div>
+        <FormError error={error} />
+        <div>
+          <button className="btn" type="submit" disabled={busy}>
+            Record the decline
           </button>
         </div>
       </form>

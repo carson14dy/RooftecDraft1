@@ -10,7 +10,7 @@ import { grouped } from "../measurements/view";
  * Internal figures (the `internal` block, `adjustments`, price-event pins) arrive only with cost.read.
  */
 
-export type VersionState = "draft" | "returned" | "approved" | "accepted" | "voided";
+export type VersionState = "draft" | "returned" | "approved" | "issued" | "accepted" | "declined" | "voided";
 export type PricingMode = "direct-rate" | "cost-derived" | "final-entered";
 export type Basis = "cash" | "insurance";
 
@@ -42,6 +42,8 @@ export interface VersionHeader {
   pricedAt: string;
   prepared: Person | null;
   approved: Person | null;
+  /** T13: who confirmed the delivery that issued this version (a manual send to the customer), and when. */
+  issued: Person | null;
   closed: Person | null;
   accepted: Person | null;
   revision: number;
@@ -49,7 +51,8 @@ export interface VersionHeader {
 
 export interface QuotePageData {
   project: { id: string; propertyId: string; addressLine: string | null; unit: string | null; city: string | null };
-  can: { prepare: boolean; priceFinal: boolean; approve: boolean; accept: boolean; costs: boolean };
+  /** `send` (T13): Owner/Admin hands a quote to Carson's phone or mailbox, or in person (delivery.send). */
+  can: { prepare: boolean; priceFinal: boolean; approve: boolean; accept: boolean; costs: boolean; send: boolean };
   /** Only with cost.read: whether an overhead override (PRC-8) can be taken at all. */
   adjustments?: { overheadOverride: { allowed: boolean; reason: string | null; max?: string } };
   options: { id: string; position: number; name: string; createdAt: string }[];
@@ -114,9 +117,14 @@ export const STATE_TEXT: Record<VersionState, string> = {
   draft: "Awaiting approval",
   returned: "Returned",
   approved: "Approved",
+  issued: "Issued",
   accepted: "Accepted",
+  declined: "Declined",
   voided: "Voided",
 };
+
+/** The word a closed version's record line uses for who closed it. */
+export const CLOSED_TEXT: Partial<Record<VersionState, string>> = { returned: "Returned", voided: "Voided", declined: "Declined" };
 
 /** "Direct-rate, cash", "Cost-derived" or "Typed final price": one mode per version, never stacked (PRC-4). */
 export function modeText(p: { mode: PricingMode; basis?: Basis | null }): string {
@@ -192,6 +200,12 @@ export function quoteFinding(latest: VersionHeader | undefined, detail: VersionD
     return latest.validUntil.known
       ? { text: `${n} is approved; the price is valid until ${validText(latest.validUntil)}.`, tone: "ok" }
       : { text: `${n} is approved. Acceptance waits on price-hold days (CLK-10).`, tone: "warn" };
+  }
+  if (latest.state === "issued") {
+    if (latest.expired.known && latest.expired.value) return { text: `${n} was sent to the customer but expired on ${validText(latest.validUntil)}.`, tone: "warn" };
+    return latest.validUntil.known
+      ? { text: `${n} is with the customer; the price is valid until ${validText(latest.validUntil)}. Sending is never acceptance.`, tone: "ok" }
+      : { text: `${n} is with the customer. Acceptance waits on price-hold days (CLK-10).`, tone: "warn" };
   }
   if (latest.state === "accepted") return { text: `${n} is accepted. It never changes; changes come as change orders.`, tone: "ok" };
   return { text: `${n} is ${STATE_TEXT[latest.state].toLowerCase()}: ${latest.stateReason ?? "no reason recorded"}. Prepare a new version.`, tone: "warn" };

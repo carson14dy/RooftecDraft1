@@ -638,6 +638,35 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         where pc.project_id = $1 and pc.role in ('owner', 'signer') order by pc.created_at, pc.id`,
       [project.id],
     );
+    // For the send and consent forms (T13 screens): each contact's phone and email, masked as the delivery log shows
+    // them, with their channel consent, and the manual e-records consent already on file per channel (N18-7).
+    const { rows: points } = await c.query<{ id: string; contact_id: string; kind: "phone" | "email"; normalized: string; consent_text: boolean; consent_email: boolean }>(
+      `select cp.id, cp.contact_id, cp.kind, cp.normalized, cp.consent_text, cp.consent_email from contact_point cp
+        where cp.contact_id = any($1::uuid[]) order by cp.created_at, cp.id`,
+      [contacts.map((p) => p.contact_id)],
+    );
+    const { rows: consents } = await c.query<{ contact_id: string; channel: string; at: string }>(
+      `select pc.contact_id, e.detail ->> 'channel' as channel, ${ISO_US("min(e.captured_at)")} as at from evidence e
+         join project_contact pc on pc.company_id = e.company_id and pc.id::text = e.subject_id
+        where e.kind = 'e_records_consent' and e.capability_mode in ('manual', 'live') and e.subject_table = 'project_contact' and pc.project_id = $1
+        group by pc.contact_id, e.detail ->> 'channel'`,
+      [project.id],
+    );
+    // Local text needs Central time (CLK-1); a company on another zone (time_zone_mismatch) reads "on file".
+    const consentLocal: Local =
+      co.time_zone === pack.timeZone ? await localizer(c, co.time_zone, consents.map((r) => r.at)) : (iso) => (iso === null ? null : "on file");
+    const masked = (kind: "phone" | "email", value: string) => {
+      if (kind === "phone") return `phone ending ${value.slice(-4)}`;
+      const at = value.indexOf("@");
+      return at <= 0 ? "email" : `${value[0]}***${value.slice(at)}`;
+    };
+    const manage = can(actor, "agreement.manage");
+    const { rows: members } = manage
+      ? await c.query<{ user_id: string; name: string }>(
+          "select n.user_id, n.name from company_member_names() n join membership m on m.user_id = n.user_id and m.revoked_at is null order by n.name, n.user_id",
+        )
+      : { rows: [] as { user_id: string; name: string }[] };
+    const { rows: today } = await c.query<{ day: string }>("select to_char((now() at time zone $1)::date, 'YYYY-MM-DD') as day", [co.time_zone]);
     return {
       body: {
         project: { id: project.id, addressLine: project.address_line, unit: project.unit, city: project.city },
@@ -647,7 +676,21 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         eligibleVersions: versions
           .filter((v) => !v.superseded)
           .map((v) => ({ id: v.id, number: v.number, state: v.state, documentSha256: v.document_sha256, validUntil: v.valid_until === null ? { known: false, reason: "unset (CLK-10)" } : { known: true, value: v.valid_until } })),
-        contacts: contacts.map((p) => ({ projectContactId: p.id, contactId: p.contact_id, role: p.role, name: p.name })),
+        contacts: contacts.map((p) => ({
+          projectContactId: p.id,
+          contactId: p.contact_id,
+          role: p.role,
+          name: p.name,
+          points: points
+            .filter((x) => x.contact_id === p.contact_id)
+            .map((x) => ({ id: x.id, kind: x.kind, masked: masked(x.kind, x.normalized), consent: x.kind === "phone" ? x.consent_text : x.consent_email })),
+          eRecords: {
+            sms: consentLocal(consents.find((r) => r.contact_id === p.contact_id && r.channel === "sms")?.at ?? null),
+            email: consentLocal(consents.find((r) => r.contact_id === p.contact_id && r.channel === "email")?.at ?? null),
+          },
+        })),
+        members: members.map((m) => ({ userId: m.user_id, name: m.name })),
+        today: today[0]!.day,
         agreement: live ? await agreementView(c, live, resolved) : null,
         history: all.map((x) => ({ id: x.id, state: x.state, versionNumber: x.version_number })),
         orderGate: gate,

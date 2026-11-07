@@ -73,7 +73,7 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
         [1, true],
         [2, false],
       ]);
-      expect(page.body.can).toEqual({ prepare: true, priceFinal: true, approve: true, accept: true, costs: true });
+      expect(page.body.can).toEqual({ prepare: true, priceFinal: true, approve: true, accept: true, costs: true, send: true });
       // The Quote screen's form: an overhead override is refused while PRC-8 is unset, and says so.
       expect(page.body.adjustments).toEqual({ overheadOverride: { allowed: false, reason: "Company maximum unset (PRC-8): overrides are refused" } });
     });
@@ -213,7 +213,7 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       expect(v.version.prepared.userId).toBe(w.estimatorA.userId);
       expect(v.view.showsCosts).toBe(false);
       const page = await w.request(w.estimatorA, "GET", `/api/projects/${built.projectId}/quote`);
-      expect(page.body.can).toEqual({ prepare: true, priceFinal: false, approve: false, accept: false, costs: false });
+      expect(page.body.can).toEqual({ prepare: true, priceFinal: false, approve: false, accept: false, costs: false, send: false });
       expect(page.body).not.toHaveProperty("adjustments");
       const id = v.version.id;
       const est = (method: string, path: string, body?: unknown) => w.request(w.estimatorA, method, path, body);

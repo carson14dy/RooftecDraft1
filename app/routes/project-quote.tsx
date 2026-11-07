@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
+import { DeliveriesLog } from "../components/agreement/DeliveriesLog";
+import { SendForm } from "../components/agreement/SendForm";
+import { type AgreementPageData, type DeliveryView, sentLine } from "../components/agreement/view";
 import type { DraftQuoteData } from "../components/measurements/view";
 import { PrepareForm } from "../components/quote/PrepareForm";
 import { VersionDetail } from "../components/quote/VersionDetail";
@@ -32,13 +35,23 @@ function Quote({ id }: { id: string }) {
   const [page, setPage] = useState<QuotePageData | null>(null);
   const [draft, setDraft] = useState<DraftQuoteData | null>(null);
   const [detail, setDetail] = useState<VersionDetailData | null>(null);
+  const [deliveries, setDeliveries] = useState<DeliveryView[]>([]);
+  // For the send form (Owner/Admin): the project's contacts with their masked phones and emails, and the local day.
+  const [sendInfo, setSendInfo] = useState<Pick<AgreementPageData, "contacts" | "today" | "company"> | null>(null);
+  const [sendRefused, setSendRefused] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(createLatest());
 
   const load = useCallback(() => {
     const ticket = latest.current.next();
     (async () => {
-      const [p, d] = await Promise.all([api<QuotePageData>("GET", `/api/projects/${id}/quote`), api<DraftQuoteData>("GET", `/api/projects/${id}/draft-quote`)]);
+      const [p, d, sent] = await Promise.all([
+        api<QuotePageData>("GET", `/api/projects/${id}/quote`),
+        api<DraftQuoteData>("GET", `/api/projects/${id}/draft-quote`),
+        api<{ deliveries: DeliveryView[] }>("GET", `/api/projects/${id}/deliveries`),
+      ]);
+      if (!latest.current.isCurrent(ticket)) return;
+      const info = p.can.send ? await api<AgreementPageData>("GET", `/api/projects/${id}/agreement`) : null;
       if (!latest.current.isCurrent(ticket)) return;
       const option = p.options.find((o) => o.position === 1)?.id ?? null;
       const shown = p.versions.filter((v) => v.optionId === option);
@@ -48,6 +61,8 @@ function Quote({ id }: { id: string }) {
       setPage(p);
       setDraft(d);
       setDetail(v);
+      setDeliveries(sent.deliveries);
+      setSendInfo(info ? { contacts: info.contacts, today: info.today, company: info.company } : null);
       setError(null);
     })().catch((e) => {
       if (latest.current.isCurrent(ticket)) setError(e instanceof Error ? e.message : "Could not load.");
@@ -104,6 +119,9 @@ function Quote({ id }: { id: string }) {
             <Link className="btn" to={`/projects/${p.id}/measurements`}>
               Measurements
             </Link>
+            <Link className="btn" to={`/projects/${p.id}/agreement`} data-testid="agreement-link">
+              Agreement
+            </Link>
             {page.can.prepare && !accepted ? (
               <a className="btn primary" href="#prepare">
                 Prepare a version
@@ -132,7 +150,30 @@ function Quote({ id }: { id: string }) {
         </section>
 
         {detail ? (
-          <VersionDetail detail={detail} canApprove={page.can.approve} canAccept={page.can.accept} onDone={load} onConflict={() => keepShown(detail.version.id)} />
+          <VersionDetail
+            detail={detail}
+            canApprove={page.can.approve}
+            canAccept={page.can.accept}
+            onDone={load}
+            onConflict={() => keepShown(detail.version.id)}
+            sending={
+              <Sending
+                version={detail.version}
+                deliveries={deliveries.filter((x) => x.versionId === detail.version.id)}
+                canSend={page.can.send}
+                info={sendInfo}
+                refused={sendRefused}
+                onDone={() => {
+                  setSendRefused(null);
+                  load();
+                }}
+                onConflict={(m) => {
+                  setSendRefused(m);
+                  keepShown(detail.version.id);
+                }}
+              />
+            }
+          />
         ) : null}
 
         {page.can.prepare ? (
@@ -162,5 +203,80 @@ function Quote({ id }: { id: string }) {
         ) : null}
       </div>
     </main>
+  );
+}
+
+/**
+ * A version's sending (T13): its sent history, read from the delivery log ("Sent by SMS from Carson's phone, ..."), and
+ * for Owner/Admin the send form for an approved, issued or accepted version that is still current. A confirmed manual
+ * send issues an approved version; sending is never acceptance.
+ */
+function Sending({
+  version: v,
+  deliveries,
+  canSend,
+  info,
+  refused,
+  onDone,
+  onConflict,
+}: {
+  version: VersionDetailData["version"];
+  deliveries: DeliveryView[];
+  canSend: boolean;
+  info: Pick<AgreementPageData, "contacts" | "today" | "company"> | null;
+  refused: string | null;
+  onDone: () => void;
+  onConflict: (message: string) => void;
+}) {
+  const sendable = (v.state === "approved" || v.state === "issued" || v.state === "accepted") && !v.superseded && v.documentSha256 !== null;
+  const history = deliveries.map((d) => ({ d, line: sentLine(d) })).filter((x): x is { d: DeliveryView; line: string } => x.line !== null);
+  if (!sendable && deliveries.length === 0) return null;
+  const quoteRows = (d: DeliveryView) => d.purpose === "quote";
+  return (
+    <section className="panel stack tight" aria-labelledby="sending-h" data-testid="quote-sending">
+      <header>
+        <div>
+          <h2 id="sending-h">Sent to the customer</h2>
+          <p>Sending is never acceptance. A confirmed send from Carson's phone, mailbox or in person issues the version.</p>
+        </div>
+      </header>
+      {refused ? (
+        <p className="error" role="alert">
+          {refused}
+        </p>
+      ) : null}
+      {history.length > 0 ? (
+        <ul className="plain-list" data-testid="sent-history">
+          {history.map(({ d, line }) => (
+            <li key={d.id}>
+              {d.purpose === "quote" ? "Quote" : d.purpose === "agreement" ? "Agreement" : d.purpose === "reminder" ? "Reminder" : "Executed copy"}: {line}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted" data-testid="sent-history-empty">
+          Not sent yet.
+        </p>
+      )}
+      {deliveries.some(quoteRows) ? (
+        <DeliveriesLog
+          deliveries={deliveries}
+          filter={quoteRows}
+          versionNumber={() => v.number}
+          canSend={canSend}
+          timeZone={info?.company.timeZone ?? "America/Chicago"}
+          onDone={onDone}
+          onConflict={onConflict}
+        />
+      ) : null}
+      {canSend && sendable && info ? (
+        <details className="fold">
+          <summary>
+            <span className="btn-like">Send quote version {v.number}</span>
+          </summary>
+          <SendForm purposes={["quote"]} versionId={v.id} agreementId={null} contacts={info.contacts} validUntil={v.validUntil} today={info.today} onDone={onDone} onConflict={onConflict} />
+        </details>
+      ) : null}
+    </section>
   );
 }

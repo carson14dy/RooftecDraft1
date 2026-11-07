@@ -493,6 +493,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
           approve: can(actor, "estimate.approve"),
           accept: can(actor, "estimate.accept"),
           costs: can(actor, "cost.read"),
+          // T13: sending the quote (a delivery handed to Carson's phone or mailbox, or in person) is Owner/Admin's.
+          send: can(actor, "delivery.send"),
         },
         ...(can(actor, "cost.read") ? { adjustments: { overheadOverride: overheadOverrideState(settings) } } : {}),
         options: opts.map((o) => ({ id: o.id, position: o.position, name: o.name, createdAt: o.created_at.toISOString() })),

@@ -33,6 +33,7 @@ const head = (over: Partial<VersionHeader> = {}): VersionHeader => ({
   pricedAt: "2026-11-07T15:00:00.000Z",
   prepared: { userId: "u1", name: "Synthetic Estimator", at: "2026-11-07T15:00:00.000Z" },
   approved: null,
+  issued: null,
   closed: null,
   accepted: null,
   revision: 1,
@@ -192,5 +193,33 @@ describe("an accepted version (review F40)", () => {
     expect(t).toContain("Accepted versions never change; changes come as change orders.");
     expect(t).toContain(`bound to PDF ${"c".repeat(12)}`);
     for (const control of ["Approve version", "Record acceptance", "Return to the estimator", "Void version"]) expect(t).not.toContain(control);
+  });
+});
+
+describe("issued and declined versions (T13)", () => {
+  const owner = { userId: "u0", name: "Synthetic Owner", at: "2026-11-07T16:00:00.000Z" };
+  const issued = head({ state: "issued", documentSha256: "c".repeat(64), approved: owner, issued: owner, revision: 3 });
+
+  it("read Issued and Declined, each as a pill with its word", () => {
+    expect(text(renderToStaticMarkup(createElement(StatePills, { v: issued })))).toBe("Issued");
+    expect(text(renderToStaticMarkup(createElement(StatePills, { v: head({ state: "declined", superseded: true }) })))).toBe("Declined");
+  });
+
+  it("an issued version offers acceptance (sending is never acceptance), the decline and void; its record names who issued it", () => {
+    const t = text(renderToStaticMarkup(createElement(VersionActions, { detail: detailOf(issued), canApprove: true, canAccept: true, onDone: () => {}, onConflict: () => {} })));
+    expect(t).toContain("Sending is never acceptance.");
+    expect(t).toContain("Record acceptance");
+    expect(t).toContain("Record that the customer declined");
+    expect(t).toContain("Void version 1");
+    expect(t).not.toContain("Approve version 1");
+    expect(text(detail(issued, true))).toContain("Issued Synthetic Owner, Nov 7, 2026");
+  });
+
+  it("a declined version is final: its reason shows and nothing is offered", () => {
+    const v = head({ state: "declined", stateReason: "Synthetic: chose to wait", documentSha256: "c".repeat(64), approved: owner, closed: owner, revision: 4 });
+    const d = text(detail(v, true));
+    expect(d).toContain("Declined by the customer Synthetic: chose to wait");
+    for (const control of ["Approve version", "Record acceptance", "Record that the customer declined", "Void version"]) expect(d).not.toContain(control);
+    expect(text(list([v]))).toContain("Declined: Synthetic Owner");
   });
 });

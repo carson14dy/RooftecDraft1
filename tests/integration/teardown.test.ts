@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 
@@ -36,3 +39,22 @@ describe.skipIf(!hasDatabase)("test database teardown (review F13)", () => {
     expect(listening, "an 'error' listener is attached when the pool is ended").toBeGreaterThan(0);
   });
 });
+
+// CI on PR 16 (4ea1a73) failed with every test passing: migrations.test.ts made its own pool, ended it with a bare
+// pool.end() and dropped its database WITH (FORCE), so the same 57P01 escaped from a pool the helper never saw.
+describe("every test that drops a database WITH (FORCE) ends its pools through endPool()", () => {
+  const dir = join(process.cwd(), "tests", "integration");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));
+  it.each(files)("%s", (file) => {
+    // endPool()'s own body is the one place a pool's .end() is called directly.
+    const src = readFileSync(join(dir, file), "utf8").replace(/export async function endPool\([\s\S]*?\n\}\n/, "");
+    if (!/with \(force\)/i.test(src) || !/new pg\.Pool\(/.test(src)) return;
+    // Each pool variable created in the file is ended through endPool(), never with a bare .end().
+    const pools = [...src.matchAll(/(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*new pg\.Pool\(|(\w+)\s*=\s*new pg\.Pool\(/g)].map((m) => m[1] ?? m[2]);
+    for (const name of pools) {
+      expect(new RegExp(`\\b${name}\\??\\.end\\(`).test(src), `${file}: ${name}.end() bypasses endPool()`).toBe(false);
+      expect(new RegExp(`endPool\\(${name}\\)`).test(src), `${file}: ${name} is not ended through endPool()`).toBe(true);
+    }
+  });
+});
+

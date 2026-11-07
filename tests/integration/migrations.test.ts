@@ -6,7 +6,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { DEFAULT_MIGRATIONS_DIR, migrate } from "../../server/migrate";
-import { ADMIN_URL, freshDatabase, hasDatabase } from "./helpers";
+import { ADMIN_URL, endPool, freshDatabase, hasDatabase } from "./helpers";
 
 // T4: ordered migrations, one transaction each, and no silent edits to applied files.
 describe.skipIf(!hasDatabase)("migrations", () => {
@@ -97,7 +97,7 @@ describe.skipIf(!hasDatabase)("migrations", () => {
       expect(audit.rows[0]).toEqual({ low: "6.50" });
     } finally {
       rmSync(upTo006, { recursive: true, force: true });
-      await pool.end();
+      await endPool(pool);
       await admin.query(`drop database if exists ${name} with (force)`);
       await admin.end();
     }

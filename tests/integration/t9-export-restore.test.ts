@@ -13,7 +13,7 @@ import { CONSTANTS_VERSION } from "@rooftec/domain";
 import { withTenant } from "../../server/db";
 import { listMigrations } from "../../server/migrate";
 import { reconcile } from "../../server/reconcile";
-import { ADMIN_URL, createWorld, hasDatabase, type Member, type World } from "./helpers";
+import { ADMIN_URL, createWorld, endPool, hasDatabase, type Member, type World } from "./helpers";
 
 // T9, records part (P01): the record export opens without the app (FX13), and a restore into an isolated
 // database reconciles counts, hashes and relationships and proves tenant access afterward.
@@ -278,7 +278,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       restored = new pg.Pool({ connectionString: restoredUrl, max: 2 });
     });
     afterAll(async () => {
-      await restored?.end();
+      if (restored) await endPool(restored);
       if (restoreName) {
         const admin = new pg.Client({ connectionString: ADMIN_URL });
         await admin.connect();

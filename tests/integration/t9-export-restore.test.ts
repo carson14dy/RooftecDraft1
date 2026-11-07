@@ -90,7 +90,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
     const paper = Buffer.from("%PDF-1.4\n% synthetic signed return\n%%EOF\n", "latin1");
     returnSha = createHash("sha256").update(paper).digest("hex");
     expect((await w.send(w.ownerA, "POST", `/api/agreements/${agreementId}/returns?purpose=signature`, paper, { "content-type": "application/pdf", "x-rooftec-sha256": returnSha })).status).toBe(201);
-    expect((await w.request(w.ownerA, "POST", `/api/contacts/${pc.contact_id}/erecords-consent`, { projectId: photoProject, channel: "sms", consentedAt: new Date(Date.now() - 60_000).toISOString(), method: "in_writing" })).status).toBe(201);
+    expect((await w.request(w.ownerA, "POST", `/api/contacts/${pc.contact_id}/erecords-consent`, { idempotencyKey: `t9-consent-${Date.now()}`, projectId: photoProject, channel: "sms", consentedAt: new Date(Date.now() - 60_000).toISOString(), method: "in_writing" })).status).toBe(201);
     const expiry = (await w.pool.query<{ d: string }>("select to_char((now() at time zone 'America/Chicago')::date + 3, 'YYYY-MM-DD') as d")).rows[0]!.d;
     const queued = await w.request(w.ownerA, "POST", "/api/deliveries", {
       idempotencyKey: randomUUID(), purpose: "agreement", versionId: quoteVersion, agreementId, mode: "manual", linkExpiresOn: expiry,
@@ -168,7 +168,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
         expect(manifest.files).toContainEqual({ path, agreementId, bytes: d.pdf.length, sha256: d.sha256 });
         expect(strFromU8(files.SHA256SUMS!)).toContain(`${d.sha256}  ${path}`);
       }
-      const returnPath = `agreements/${rows[0]!.project_id}/${agreementId}-return-${returnSha.slice(0, 12)}.pdf`;
+      const returnPath = `agreements/${rows[0]!.project_id}/${agreementId}-return-signature-${returnSha.slice(0, 12)}.pdf`;
       expect(createHash("sha256").update(files[returnPath]!).digest("hex")).toBe(returnSha);
       expect(manifest.leftOut).toContainEqual(expect.objectContaining({ what: "signed-link token hashes (signed_link.token_sha256)" }));
       expect(manifest.units.agreements).toMatch(/^agreements\//);
@@ -306,7 +306,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(pinned.headers.get("x-rooftec-export-part")).toBe("1 of 1");
       const zipped = unzipSync(new Uint8Array(await pinned.arrayBuffer()));
       expect(Object.keys(zipped).filter((f) => f.startsWith("photos/"))).toEqual([`photos/${photoProject}/before_work/${photoId}.jpg`]);
-      expect(JSON.parse(strFromU8(zipped["manifest.json"]!)).part).toEqual({ number: 1, of: 1, photosSyncedBy: parts.body.asOf, photoIds: [photoId] });
+      expect(JSON.parse(strFromU8(zipped["manifest.json"]!)).part).toEqual({ number: 1, of: 1, photosSyncedBy: parts.body.asOf, photoIds: [photoId], returnedFileIds: [expect.any(String)] }); // the agreement's returned paper, in part 1
       // Without asOf, the export takes everything synced now.
       const now = unzipSync((await download(w.ownerA)).bytes);
       expect(Object.keys(now).filter((f) => f.startsWith("photos/"))).toHaveLength(2);

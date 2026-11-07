@@ -6,7 +6,9 @@ import {
   type DeliveryFile,
   type DeliveryPurpose,
   type DeliveryStatus,
+  MessageTextError,
   SIMULATED_PREFIX,
+  type SuppressReason,
   boundFiles,
   canonicalJson,
   composeHandoffMessage,
@@ -20,7 +22,7 @@ import {
 import type express from "express";
 import type pg from "pg";
 
-import { type AgreementRow, companyIdentity, dayField, getAgreement, memberNames, obj, uuidField } from "./agreements";
+import { type AgreementRow, companyIdentity, dayField, getAgreement, instantField, memberNames, obj, uuidField } from "./agreements";
 import { type Action, HttpError } from "./authorize";
 import { ISO_US } from "./clocks";
 import type { RequestPool } from "./db-logins";
@@ -208,7 +210,85 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
     channelConsent: d.channel === "sms_carson_phone" ? f.consent_text === true : d.channel === "email_carson_mailbox" ? f.consent_email === true : true,
     optedOut: f.opted_out,
     eRecordsConsent: f.erecords,
+    linkExpiresOn: d.link_expires_on,
   });
+}
+
+/** One executed copy as requested: the signer, the channel, and for an SMS or email the signer's phone number or email. */
+export interface CopyRequest {
+  readonly projectContactId: string;
+  readonly channel: DeliveryChannel;
+  readonly contactPointId: string | null;
+}
+
+/**
+ * The pre-send check (CG5) for an executed copy before it is queued, on the channel chosen for it: the signer on the
+ * project, the phone number or email the signer's own, its channel consent and the manual e-records consent (N18-7).
+ * A copy that would be suppressed at its handoff is refused before anything commits, so a signer is never left without
+ * a deliverable executed copy (review F1). An opt-out suppresses every channel alike; it is left to the handoff (open
+ * item for Carson).
+ */
+export async function executedCopyBlock(c: pg.PoolClient, a: { id: string; project_id: string }, copy: CopyRequest, today: string): Promise<SuppressReason | null> {
+  const { rows } = await c.query<{ on_project: boolean; current: string | null; kind: string | null; consent_text: boolean | null; consent_email: boolean | null; erecords: boolean }>(
+    `select exists (select 1 from project_contact pc where pc.id = $1 and pc.project_id = $2 and pc.role in ('owner', 'signer'))
+              and exists (select 1 from agreement_signer s where s.agreement_id = $3 and s.project_contact_id = $1) as on_project,
+            cp.normalized as current, cp.kind, cp.consent_text, cp.consent_email,
+            exists (select 1 from evidence e where e.kind = 'e_records_consent' and e.capability_mode in ('manual', 'live') and e.subject_table = 'project_contact'
+                      and e.subject_id in (select p2.id::text from project_contact p1 join project_contact p2 on p2.company_id = p1.company_id
+                                             and p2.project_id = p1.project_id and p2.contact_id = p1.contact_id where p1.id = $1)
+                      and (e.detail ->> 'channel') = $5) as erecords
+       from (select 1) one
+       left join contact_point cp on cp.id = $4 and cp.contact_id = (select contact_id from project_contact where id = $1)`,
+    [copy.projectContactId, a.project_id, a.id, copy.contactPointId, copy.channel === "sms_carson_phone" ? "sms" : "email"],
+  );
+  const f = rows[0]!;
+  if (isElectronic(copy.channel) && (f.current === null || f.kind !== (copy.channel === "sms_carson_phone" ? "phone" : "email"))) {
+    throw new HttpError(400, "invalid", `contactPointId is not this signer's ${copy.channel === "sms_carson_phone" ? "phone number" : "email address"}.`);
+  }
+  const check = deliveryRecheck({
+    purpose: "executed_copy",
+    channel: copy.channel,
+    version: { state: "accepted", superseded: false, validUntil: null, today },
+    agreement: { state: "executed" },
+    approverActive: true,
+    files: [],
+    boundFiles: [],
+    contactOnProject: f.on_project,
+    recipient: { snapshot: f.current ?? "", current: f.current },
+    channelConsent: copy.channel === "sms_carson_phone" ? f.consent_text === true : copy.channel === "email_carson_mailbox" ? f.consent_email === true : true,
+    optedOut: false,
+    eRecordsConsent: f.erecords,
+  });
+  return check.ok ? null : check.reason;
+}
+
+const COPY_BLOCK_TEXT: Partial<Record<SuppressReason, string>> = {
+  not_on_project: "the contact does not sign this agreement",
+  no_channel_consent: "no consent for this channel on the phone number or email",
+  no_erecords_consent: "no e-records consent for this channel (N18-7)",
+  recipient_changed: "the phone number or email is not on file",
+};
+
+/** The 409 for executed copies the pre-send check would suppress: each signer, channel and reason. */
+export function executedCopyRefusal(blocked: Array<CopyRequest & { reason: SuppressReason; name: string }>): HttpError {
+  const lines = blocked.map((b) => `${b.name} by ${CHANNEL_TEXT[b.channel].toLowerCase()}: ${COPY_BLOCK_TEXT[b.reason] ?? b.reason.replace(/_/g, " ")}`);
+  return new HttpError(409, "executed_copy_unsendable", `The executed copy could not go out: ${lines.join("; ")}. Choose another channel, or record the consent first.`, {
+    copies: blocked.map((b) => ({ projectContactId: b.projectContactId, channel: b.channel, reason: b.reason })),
+  });
+}
+
+/** The composed message, or a 409 naming what a plain-text message cannot carry (never a 500; review F11). */
+function composeOr409(i: Parameters<typeof composeHandoffMessage>[0]): string {
+  try {
+    return composeHandoffMessage(i);
+  } catch (error) {
+    if (!(error instanceof MessageTextError)) throw error;
+    if (error.field === "length") {
+      throw new HttpError(409, "message_too_long", `${error.message}. Shorten the company's legal name on the company record, or hand the paper over in person.`, { field: "companyName" });
+    }
+    const where = error.field === "companyName" ? "the legal name on the company record" : error.field === "propertyLine" ? "the property's address" : "it";
+    throw new HttpError(409, "unsendable_text", `${error.message}. Change ${where}, or hand the paper over in person.`, { field: error.field });
+  }
 }
 
 /** A quote, agreement or reminder version and agreement, locked; refuses what may not be sent. */
@@ -277,6 +357,52 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     return { status: 201, body: { deliveries: await viewsOf(c, rows) } };
   }));
 
+  // Another executed copy for one signer, once that signer's copy is suppressed or failed (invariant 9; review F1): the
+  // same agreement and signer, the same three documents, the pre-send check on the channel chosen, and a link expiry day
+  // for an SMS or email. One live copy per signer: while one is queued, handed or sent, this answers 409 copy_live.
+  api.post("/agreements/:id/executed-copies", route("delivery.send", async (req, _actor, c) => {
+    const agreementId = idParam(req);
+    const b = obj(req.body);
+    const key = idempotency(b);
+    const channel = oneOf(b, "channel", DELIVERY_CHANNELS);
+    const copy: CopyRequest = { projectContactId: uuidField(b, "projectContactId"), channel, contactPointId: channel === "in_person" ? null : uuidField(b, "contactPointId") };
+    const enteredExpiry = dayField(b, "linkExpiresOn", true);
+    const requestSha256 = sha256Hex(canonicalJson({ agreementId, ...copy, enteredExpiry }));
+    const before = await getAgreement(c, agreementId);
+    const { v, a } = await lockedBinding(c, before.version_id, agreementId);
+    const rowKey = `recopy:${key}`;
+    const { rows: replay } = await c.query<{ id: string; request_sha256: string }>("select id, request_sha256 from delivery where idempotency_key = $1", [rowKey]);
+    if (replay[0]) {
+      if (replay[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+      return { body: { delivery: (await viewsOf(c, [await getDelivery(c, replay[0].id)]))[0] } };
+    }
+    if (a!.state !== "executed") throw new HttpError(409, "not_executed", `This agreement is ${a!.state}; an executed copy goes out for an executed agreement only.`);
+    const { rows: signer } = await c.query<{ name: string }>("select display_name as name from agreement_signer where agreement_id = $1 and project_contact_id = $2", [agreementId, copy.projectContactId]);
+    if (!signer[0]) throw new HttpError(400, "invalid", "projectContactId does not sign this agreement.");
+    const { rows: live } = await c.query<{ status: string }>(
+      "select status from delivery where agreement_id = $1 and project_contact_id = $2 and purpose = 'executed_copy' and status in ('queued', 'handed', 'sent')",
+      [agreementId, copy.projectContactId],
+    );
+    if (live[0]) throw new HttpError(409, "copy_live", `This signer's executed copy is already ${live[0].status}; another goes out only once it is suppressed or failed.`);
+    const blocked = await executedCopyBlock(c, a!, copy, v.today);
+    if (blocked !== null) throw executedCopyRefusal([{ ...copy, reason: blocked, name: signer[0].name }]);
+    const files = await filesFor(c, "executed_copy", v, agreementId);
+    if (files === null) throw new HttpError(409, "no_document", "There is no stored execution record to send.");
+    let expiry: string | null = null;
+    if (isElectronic(channel)) {
+      const day = linkExpiryDay({ validUntil: null, enteredDay: enteredExpiry, today: v.today, purpose: "executed_copy" });
+      if (!day.known) throw new HttpError(400, "invalid", `linkExpiresOn: ${day.reason}.`);
+      expiry = day.value;
+    }
+    const { rows } = await c.query<{ id: string }>(
+      `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
+         recipient_snapshot, files, link_expires_on, status, idempotency_key, request_sha256)
+       values (app_company_id(), $1, $2, $3, 'executed_copy', $4, 'manual', $5, $6, '-', $7, $8::date, 'queued', $9, $10) returning id`,
+      [v.project_id, v.id, agreementId, channel, copy.projectContactId, copy.contactPointId, JSON.stringify(files), expiry, rowKey, requestSha256],
+    );
+    return { status: 201, body: { delivery: (await viewsOf(c, [await getDelivery(c, rows[0]!.id)]))[0] } };
+  }));
+
   // Owner/Admin's review of a draft (a reminder): draft -> queued.
   api.post("/deliveries/:id/approve", route("delivery.send", async (req, _actor, c) => {
     const id = idParam(req);
@@ -318,7 +444,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
         [d.project_id, d.version_id, d.agreement_id, d.project_contact_id, purpose, JSON.stringify(d.files), sha256Hex(token), d.link_expires_on, co.time_zone],
       );
       const url = `${linkOrigin.replace(/\/+$/, "")}/l#t=${token}`;
-      const message = composeHandoffMessage({
+      const message = composeOr409({
         companyName: co.legal_name ?? co.name,
         purpose: d.purpose,
         propertyLine,
@@ -337,7 +463,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     // In person, or simulated: sent now, with no link. A simulated message is labelled and never reaches a customer.
     const message =
       d.capability_mode === "simulated"
-        ? composeHandoffMessage({ companyName: co.legal_name ?? co.name, purpose: d.purpose, propertyLine, linkUrl: null, expiresOnText: null, simulated: true })
+        ? composeOr409({ companyName: co.legal_name ?? co.name, purpose: d.purpose, propertyLine, linkUrl: null, expiresOnText: null, simulated: true })
         : null;
     await c.query("update delivery set status = 'sent' where id = $1", [id]);
     // A manual delivery in person issues an approved version (sending is never acceptance).
@@ -347,34 +473,41 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     return { body: { status: "sent", message, simulatedPrefix: d.capability_mode === "simulated" ? SIMULATED_PREFIX : null, uri: null, delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0] } };
   }));
 
-  // Carson's confirmation of a handed SMS or email: sent (with when) or failed (with why). An identical replay returns the
-  // same row; a different one is refused. A manual send issues an approved version in the same transaction, when the
-  // version may still be issued; the outcome is recorded either way.
+  // Carson's confirmation of a handed SMS or email: sent (with when) or failed (with why). "Sent now" leaves sentAt out
+  // and the database's time is recorded, never the device's clock (review F12); a typed sentAt is a time with its zone,
+  // between the handoff and now. An identical replay returns the same row; a different one is refused. A manual send
+  // issues an approved version in the same transaction, when the version may still be issued; the outcome is recorded
+  // either way.
   api.post("/deliveries/:id/outcome", route("delivery.send", async (req, _actor, c) => {
     const id = idParam(req);
     const b = obj(req.body);
     const outcome = oneOf(b, "outcome", ["sent", "failed"] as const);
     const rev = revision(b);
-    const sentAt = outcome === "sent" ? (typeof b.sentAt === "string" ? b.sentAt : null) : null;
-    if (outcome === "sent" && (sentAt === null || Number.isNaN(Date.parse(sentAt)) || sentAt.length > 40)) throw new HttpError(400, "invalid", "sentAt is the time the message left, with its zone.");
+    const typed = outcome === "sent" ? instantField(b, "sentAt", true) : null;
     const reason = outcome === "failed" ? printable(text(b, "reason", 500), "reason") : null;
     const before = await getDelivery(c, id);
     const v = await lockedVersion(c, before.version_id);
     const d = await getDelivery(c, id);
     if (d.status === "sent" || d.status === "failed") {
-      const { rows: same } = await c.query<{ same: boolean }>("select (status::text = $2 and (sent_at is not distinct from $3::timestamptz) and failed_reason is not distinct from $4) as same from delivery where id = $1", [id, outcome, sentAt, reason]);
+      // A replay of "sent now" matches the recorded send whatever its time; a typed time must match it exactly.
+      const { rows: same } = await c.query<{ same: boolean }>(
+        "select (status::text = $2 and ($5 or sent_at is not distinct from $3::timestamptz) and failed_reason is not distinct from $4) as same from delivery where id = $1",
+        [id, outcome, typed, reason, outcome === "sent" && typed === null],
+      );
       if (same[0]?.same) return { body: { delivery: (await viewsOf(c, [d]))[0], replayed: true } };
       throw new HttpError(409, "outcome_recorded", `This delivery's outcome is already recorded as ${d.status}.`);
     }
     if (d.status !== "handed") throw new HttpError(409, "not_handed", `This delivery is ${d.status}; only a handed SMS or email gets an outcome.`);
     if (d.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${d.revision}.`);
-    if (outcome === "sent") {
-      const { rows: ok } = await c.query<{ ok: boolean }>("select $1::timestamptz between handed_at and now() as ok from delivery where id = $2", [sentAt, id]);
-      if (!ok[0]?.ok) throw new HttpError(400, "invalid", "sentAt falls between the handoff and now.");
+    if (outcome === "sent" && typed !== null) {
+      const { rows: ok } = await c.query<{ ok: boolean }>("select $1::timestamptz between handed_at and now() as ok from delivery where id = $2", [typed, id]);
+      if (!ok[0]?.ok) {
+        throw new HttpError(400, "invalid", "The time it was sent must be after the handoff and not later than now. Leave the time out to record it as sent now.");
+      }
     }
     const { rows } = await c.query(
-      "update delivery set status = $1, sent_at = $2::timestamptz, failed_reason = $3 where id = $4 and revision = $5 returning id",
-      [outcome, sentAt, reason, id, rev],
+      "update delivery set status = $1, sent_at = case when $6 then coalesce($2::timestamptz, now()) end, failed_reason = $3 where id = $4 and revision = $5 returning id",
+      [outcome, typed, reason, id, rev, outcome === "sent"],
     );
     if (!rows[0]) return staleOrMissing(c, "delivery", id);
     // The message already left Carson's phone or mailbox, so the outcome is recorded as it happened. The version is

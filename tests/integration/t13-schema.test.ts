@@ -230,7 +230,7 @@ describe.skipIf(!hasDatabase)("T13: the agreement schema in raw SQL", () => {
         rawExecutedCopy(c, { projectId: executed.projectId, versionId: executed.versionId, agreementId: executed.agreement.id, projectContactId: executed.owner.projectContactId }),
       ),
     );
-    expect(out).toBe("42501: an executed copy is queued in the transaction that executes its agreement (invariant 9)");
+    expect(out).toBe("42501: an executed copy is queued in the transaction that executes its agreement, or again once that signer's copy is suppressed or failed (invariant 9)");
     // And before execution: an approved agreement gets no executed copy.
     const r = await readyToExecute(w);
     const early = await asOwner((c) =>

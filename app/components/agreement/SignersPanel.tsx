@@ -78,6 +78,15 @@ export function SignersPanel({ agreement: a, canManage, onDone, onConflict }: Pr
                 <li className={s.delivered ? "done" : "todo"}>{s.delivered ? "Delivered: an agreement message confirmed sent" : "Not delivered yet (a confirmed send comes before a signed return)"}</li>
                 <li className={s.signed ? "done" : "todo"}>{s.signed ? "Signed: a returned signed paper is on record" : s.simulatedOnly ? "Not signed: only a simulated signature" : "Not signed yet"}</li>
                 <li className={s.acknowledged ? "done" : "todo"}>{s.acknowledged ? "Received two copies of the notice: acknowledged" : "Notice acknowledgment not recorded (S24)"}</li>
+                {s.executedCopy ? (
+                  <li className={s.executedCopyDelivered ? "done" : s.executedCopy.status === "suppressed" || s.executedCopy.status === "failed" ? "todo" : ""} data-testid="executed-copy">
+                    {s.executedCopyDelivered
+                      ? "Executed copy delivered"
+                      : s.executedCopy.status === "suppressed" || s.executedCopy.status === "failed"
+                        ? `Executed copy not delivered (${s.executedCopy.status}${s.executedCopy.reason ? `: ${s.executedCopy.reason.replace(/_/g, " ")}` : ""}); queue another in the delivery log`
+                        : `Executed copy ${s.executedCopy.status}`}
+                  </li>
+                ) : null}
               </ul>
               {own.length > 0 ? (
                 <ul className="plain-list sig-list">
@@ -222,6 +231,7 @@ function Acknowledge({ agreement: a, signatureId, name, onDone, onConflict }: { 
 /** Each contact's e-records consent per channel, which an SMS or email delivery needs beside the channel's own consent. */
 export function ErecordsConsents({ projectId, contacts, timeZone, canManage, onDone }: { projectId: string; contacts: ContactView[]; timeZone: string; canManage: boolean; onDone: () => void }) {
   const [who, setWho] = useState(contacts[0]?.contactId ?? "");
+  const [key, renew] = useFormKey();
   const { error, busy, run } = useSubmit(onDone);
   return (
     <div className="stack tight consents" data-testid="erecords">
@@ -245,12 +255,13 @@ export function ErecordsConsents({ projectId, contacts, timeZone, canManage, onD
             onSubmit={run(async (f) => {
               const v = (n: string) => (f.elements.namedItem(n) as HTMLInputElement | HTMLSelectElement).value;
               await api("POST", `/api/contacts/${who}/erecords-consent`, {
+                idempotencyKey: key,
                 projectId,
                 channel: v("consent-channel"),
                 method: v("consent-method"),
                 consentedAt: zonedToIso(v("consent-at"), timeZone),
               });
-            })}
+            }, renew)}
           >
             <p className="notice warn">Consent wording is not written yet - {PENDING}. Record only consent the customer gave in writing or by voice.</p>
             <div className="row2">

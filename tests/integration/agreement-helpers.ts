@@ -127,6 +127,7 @@ export async function agreementOf(w: World, projectId: string, m: Member = w.own
 
 export async function erecordsConsent(w: World, c: SeededContact, projectId: string, channel: "sms" | "email" = "sms", m: Member = w.ownerA) {
   const r = await w.request(m, "POST", `/api/contacts/${c.contactId}/erecords-consent`, {
+    idempotencyKey: key("consent"),
     projectId,
     channel,
     consentedAt: new Date(Date.now() - 60_000).toISOString(),

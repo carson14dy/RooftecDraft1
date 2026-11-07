@@ -378,7 +378,7 @@ describe.skipIf(!hasDatabase)("T13: agreements, signatures and execution through
           },
         ],
         ["POST", `/api/agreements/${a.id}/signatures/${ids.signature}/acknowledgment`, { acknowledgedAt: now }],
-        ["POST", `/api/contacts/${r.owner.contactId}/erecords-consent`, { projectId: r.projectId, channel: "sms", consentedAt: now, method: "in_writing" }],
+        ["POST", `/api/contacts/${r.owner.contactId}/erecords-consent`, { idempotencyKey: key("consent"), projectId: r.projectId, channel: "sms", consentedAt: now, method: "in_writing" }],
         ["POST", `/api/agreements/${a.id}/execute`, { idempotencyKey: key("x"), revision: a.revision, executedCopyTo: [{ projectContactId: r.owner.projectContactId, channel: "in_person" }] }],
         ["POST", `/api/agreements/${a.id}/release-hold`, { revision: a.revision }],
         ["POST", `/api/agreements/${a.id}/cancellation`, { customerSentAt: now, receivedAt: now, method: "mail", revision: a.revision }],

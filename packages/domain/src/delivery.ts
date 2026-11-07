@@ -84,7 +84,8 @@ export type SuppressReason =
   | "recipient_changed"
   | "opted_out"
   | "no_channel_consent"
-  | "no_erecords_consent";
+  | "no_erecords_consent"
+  | "link_expired";
 
 /** Every suppression reason, in the order deliveryRecheck() tests them. */
 export const SUPPRESS_REASONS: readonly SuppressReason[] = [
@@ -94,6 +95,7 @@ export const SUPPRESS_REASONS: readonly SuppressReason[] = [
   "agreement_voided",
   "agreement_cancelled",
   "already_executed",
+  "link_expired",
   "approver_not_active",
   "document_changed",
   "not_on_project",
@@ -132,6 +134,11 @@ export interface RecheckInput {
   readonly optedOut: boolean;
   /** A manual or live e_records_consent evidence row for this contact and channel (N18-7). */
   readonly eRecordsConsent: boolean;
+  /**
+   * The day the delivery's link would expire (an SMS or email handed to Carson's phone or mailbox), or null when it
+   * carries no link. A day before today gives no link: the delivery is suppressed (link_expired; T13 review F8).
+   */
+  readonly linkExpiresOn?: IsoDay | null;
 }
 
 export type RecheckResult = { readonly ok: true; readonly paymentState: "not_checked_until_T14" } | { readonly ok: false; readonly reason: SuppressReason };
@@ -158,6 +165,10 @@ export function deliveryRecheck(i: RecheckInput): RecheckResult {
     if (a === "voided") return no("agreement_voided");
     if (a === "cancelled") return no("agreement_cancelled");
     if (i.purpose === "executed_copy" ? a !== "executed" : a !== "approved") return no(a === "executed" ? "already_executed" : "approval_revoked");
+  }
+  if (i.linkExpiresOn !== undefined && i.linkExpiresOn !== null) {
+    if (!isIsoDay(i.linkExpiresOn)) throw new RangeError("Days are YYYY-MM-DD");
+    if (i.linkExpiresOn < v.today) return no("link_expired");
   }
   if (!i.approverActive) return no("approver_not_active");
   if (!sameFiles(i.files, i.boundFiles)) return no("document_changed");
@@ -191,12 +202,68 @@ export const SIMULATED_PREFIX = "[Simulated - not sent to a customer] ";
 /** The longest composed message: two SMS segments of 160 characters. */
 export const MESSAGE_MAX = 320;
 
-/** Typed text as an SMS carries it: accents dropped (NFD, marks removed); any other non-ASCII character is refused. */
-function ascii(what: string, value: string): string {
-  const out = value.normalize("NFD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim();
+/** Which part of a composed message could not be carried: the server answers 409 naming it, never 500 (review F11). */
+export type MessageField = "companyName" | "propertyLine" | "link" | "expiry" | "length";
+
+/** A message that cannot be composed: its text names the field and the character, for people. */
+export class MessageTextError extends RangeError {
+  readonly field: MessageField;
+  constructor(field: MessageField, message: string) {
+    super(message);
+    this.name = "MessageTextError";
+    this.field = field;
+  }
+}
+
+/**
+ * The typographic characters a PDF prints (WinAnsi) that a plain-text message spells in ASCII: smart quotes, dashes, the
+ * ellipsis, fractions and a few letters with no accent to drop (review F11). Anything else outside ASCII is refused.
+ */
+const ASCII_SPELLING: Readonly<Record<string, string>> = {
+  "\u2018": "'",
+  "\u2019": "'",
+  "\u201a": "'",
+  "\u201b": "'",
+  "\u2032": "'",
+  "\u201c": '"',
+  "\u201d": '"',
+  "\u201e": '"',
+  "\u2033": '"',
+  "\u2013": "-",
+  "\u2014": "-",
+  "\u2012": "-",
+  "\u2015": "-",
+  "\u2212": "-",
+  "\u2026": "...",
+  "\u2022": "*",
+  "\u00b7": "*",
+  "\u00bd": " 1/2",
+  "\u00bc": " 1/4",
+  "\u00be": " 3/4",
+  "\u00d7": "x",
+  "\u00f8": "o",
+  "\u00d8": "O",
+  "\u00e6": "ae",
+  "\u00c6": "AE",
+  "\u0153": "oe",
+  "\u0152": "OE",
+  "\u00df": "ss",
+  "\u00f0": "d",
+  "\u00d0": "D",
+  "\u00fe": "th",
+  "\u00de": "Th",
+  "\u2122": "TM",
+  "\u00ae": "(R)",
+  "\u00a9": "(C)",
+};
+
+/** Typed text as an SMS carries it: accents dropped (NFD, marks removed), typographic characters spelled in ASCII; any other non-ASCII character is refused. */
+function ascii(field: MessageField, what: string, value: string): string {
+  const spelled = [...value.normalize("NFD").replace(/\p{M}/gu, "")].map((ch) => ASCII_SPELLING[ch] ?? ch).join("");
+  const out = spelled.replace(/\s+/g, " ").trim();
   for (const ch of out) {
     const c = ch.codePointAt(0) ?? 0;
-    if (c < 32 || c > 126) throw new RangeError(`${what} holds "${ch}", which a plain-text message cannot carry`);
+    if (c < 32 || c > 126) throw new MessageTextError(field, `${what} holds "${ch}", which a plain-text message cannot carry`);
   }
   return out;
 }
@@ -223,10 +290,10 @@ export function composeHandoffMessage(i: {
 }): string {
   if (i.simulated && i.linkUrl !== null) throw new TypeError("A simulated message carries no link");
   if (!i.simulated && i.linkUrl === null) throw new TypeError("A message handed to Carson's phone or mailbox carries its link");
-  const company = ascii("The company name", i.companyName);
-  if (company === "") throw new RangeError("A message names the company");
-  const link = i.linkUrl === null ? null : ascii("The link", i.linkUrl);
-  const expires = i.expiresOnText === null ? null : ascii("The expiry", i.expiresOnText);
+  const company = ascii("companyName", "The company name", i.companyName);
+  if (company === "") throw new MessageTextError("companyName", "A message names the company");
+  const link = i.linkUrl === null ? null : ascii("link", "The link", i.linkUrl);
+  const expires = i.expiresOnText === null ? null : ascii("expiry", "The expiry", i.expiresOnText);
   const prefix = i.simulated ? SIMULATED_PREFIX : "";
   const compose = (property: string): string => {
     const where = property === "" ? "" : ` for ${property}`;
@@ -234,13 +301,13 @@ export function composeHandoffMessage(i: {
     const until = link !== null && expires !== null ? ` (link works until ${expires})` : "";
     return `${prefix}${company}: ${PURPOSE_TEXT[i.purpose]}${where}${body}${until}`;
   };
-  let property = ascii("The property line", i.propertyLine);
+  let property = ascii("propertyLine", "The property line", i.propertyLine);
   let message = compose(property);
   while (message.length > MESSAGE_MAX && property.length > 0) {
     property = property.length > 4 ? `${property.slice(0, property.length - 4).trimEnd()}...` : "";
     message = compose(property);
   }
-  if (message.length > MESSAGE_MAX) throw new RangeError(`The message is longer than ${MESSAGE_MAX} characters even without the property line`);
+  if (message.length > MESSAGE_MAX) throw new MessageTextError("length", `The message is longer than ${MESSAGE_MAX} characters even without the property line`);
   return message;
 }
 

@@ -61,6 +61,9 @@ export interface SignerView {
   signed: boolean;
   simulatedOnly: boolean;
   acknowledged: boolean;
+  /** The signer's latest executed copy, once executed (invariant 9), and whether any reached them. */
+  executedCopy?: { deliveryId: string; status: DeliveryStatus; reason: string | null } | null;
+  executedCopyDelivered?: boolean;
 }
 
 export interface SignatureView {
@@ -244,6 +247,7 @@ export const SUPPRESS_TEXT: Record<SuppressReason, string> = {
   opted_out: "the customer opted out",
   no_channel_consent: "no consent for this channel",
   no_erecords_consent: "no e-records consent for this channel (N18-7)",
+  link_expired: "the link's last day passed before the handoff",
 };
 
 export const STATUS_TEXT: Record<DeliveryStatus, string> = {
@@ -294,7 +298,7 @@ export function holdReasonText(reason: HoldReason, a: Pick<AgreementView, "clock
     case "mail_grace_unset":
       return "Mail grace is not set (CLK-6), so the release time is unknown";
     case "oral_notice_missing":
-      return "Oral notice not recorded at or before signing (S24)";
+      return "Oral notice not recorded before execution (S24)";
     case "acknowledgment_missing":
       return "Notice acknowledgment missing (S24)";
     case "holiday_table_gap":
@@ -362,15 +366,6 @@ export function zonedToIso(local: string, timeZone: string): string {
   let t = wall - offset(wall);
   t = wall - offset(t);
   return new Date(t).toISOString();
-}
-
-/**
- * A delivery's Mark-sent time when none is typed: now, never before the handoff the server recorded. The server's time
- * has microseconds and a Date only milliseconds, so the floor is the next millisecond after the handoff.
- */
-export function sentNow(handedAt: string | null, nowMs: number): string {
-  const floor = handedAt ? Date.parse(handedAt) + 1 : Number.NEGATIVE_INFINITY;
-  return new Date(Math.max(floor, nowMs - 2000)).toISOString();
 }
 
 /** The address line the page heads with. */

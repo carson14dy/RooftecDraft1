@@ -11,6 +11,7 @@ import {
   boundFiles,
   canMoveDelivery,
   composeHandoffMessage,
+  MessageTextError,
   deliveryRecheck,
   executeCheck,
   initialDeliveryStatus,
@@ -107,8 +108,19 @@ describe("the pre-send recheck (CG5)", () => {
   const base = f.baseRecheck;
 
   it("names every reason, in its order", () => {
-    expect(SUPPRESS_REASONS).toHaveLength(13);
-    expect(new Set(SUPPRESS_REASONS).size).toBe(13);
+    expect(SUPPRESS_REASONS).toHaveLength(14);
+    expect(new Set(SUPPRESS_REASONS).size).toBe(14);
+  });
+
+  it("suppresses a delivery whose link day passed before the handoff (link_expired, review F8); today still works", () => {
+    const today = base.version.today;
+    const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    expect(deliveryRecheck({ ...base, linkExpiresOn: yesterday })).toEqual({ ok: false, reason: "link_expired" });
+    expect(deliveryRecheck({ ...base, linkExpiresOn: today }).ok).toBe(true);
+    expect(deliveryRecheck({ ...base, linkExpiresOn: null }).ok).toBe(true);
+    // A closed agreement is named first.
+    expect(deliveryRecheck({ ...base, linkExpiresOn: yesterday, agreement: { state: "voided" } })).toEqual({ ok: false, reason: "agreement_voided" });
+    expect(() => deliveryRecheck({ ...base, linkExpiresOn: "Nov 6" })).toThrow(RangeError);
   });
 
   it("suppresses a quote past valid-until, but not an accepted version's executed copy", () => {
@@ -236,6 +248,22 @@ describe("the handoff message (Carson's phone or mailbox, at $0)", () => {
     expect(/^[\x20-\x7e]*$/.test(long)).toBe(true);
     expect(() => composeHandoffMessage({ ...msg, companyName: "Roofing \u{1F3E0}" })).toThrow(/plain-text message/);
     expect(() => composeHandoffMessage({ ...msg, companyName: "X".repeat(400) })).toThrow(/longer than 320/);
+  });
+
+  it("spells typographic text a PDF prints in ASCII (review F11), and names the field it cannot carry", () => {
+    expect(composeHandoffMessage({ ...msg, companyName: "DeYoung\u2019s \u201cBest\u201d Roofing \u2013 LLC\u2026" }).startsWith(`DeYoung's "Best" Roofing - LLC...:`)).toBe(true);
+    expect(composeHandoffMessage({ ...msg, propertyLine: "12\u00bd Synthetic Ave, S\u00f8rensen Court" })).toContain("for 12 1/2 Synthetic Ave, Sorensen Court");
+    const field = (over: Partial<typeof msg>) => {
+      try {
+        composeHandoffMessage({ ...msg, ...over });
+        return "none";
+      } catch (e) {
+        return e instanceof MessageTextError ? e.field : "other";
+      }
+    };
+    expect(field({ companyName: "Section \u00a7 Roofing" })).toBe("companyName");
+    expect(field({ propertyLine: "1 Main St \u00a7 2" })).toBe("propertyLine");
+    expect(field({ companyName: "X".repeat(400) })).toBe("length");
   });
 });
 

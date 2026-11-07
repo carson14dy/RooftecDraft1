@@ -223,6 +223,12 @@ export interface ExportPlan {
   files: Array<{ path: string; bytes: Uint8Array }>;
   fileEntries: FileEntry[];
   photos: Array<{ id: string; path: string; blobKey: string; size: number; sha256: string; durable: boolean }>;
+  /**
+   * This part's returned files (T13): the customer's signed paper, up to PHO-3 each. Like photos, each is in one part
+   * only and counts toward that part's size; its bytes are read one at a time while the zip streams, never held with
+   * the records (T13 review F31).
+   */
+  returned?: Array<{ id: string; path: string; size: number; sha256: string; agreementId: string }>;
   manifest: Record<string, unknown>;
 }
 
@@ -256,11 +262,17 @@ export function slicePhotos<T extends ExportPhoto>(photos: T[], limit = EXPORT_P
 const EXPORT_PHOTOS_SQL = `select id, project_id, stage, blob_key, size_bytes, sha256, mime, durable_at from photo
   where state = 'synced' and synced_at <= $1 order by captured_at, id`;
 
+/** The returned files an export holds (T13): uploaded by `asOf`, sliced into parts with the photos, ahead of them. */
+const EXPORT_RETURNS_SQL = `select f.id, a.project_id, f.agreement_id, f.purpose, f.media_type, f.sha256, f.byte_size from agreement_return_file f
+  join agreement a on a.company_id = f.company_id and a.id = f.agreement_id where f.created_at <= $1 order by a.project_id, f.agreement_id, f.created_at, f.id`;
+
 /** How many parts an export as of `asOf` has, for the Owner's export buttons. Inside a tenant transaction. */
 export async function exportParts(c: pg.PoolClient, asOf: Date): Promise<{ asOf: string; parts: number; photos: number; bytes: number }> {
   const { rows } = await c.query<{ id: string; size_bytes: string }>(EXPORT_PHOTOS_SQL, [asOf]);
+  const { rows: returned } = await c.query<{ id: string; byte_size: number }>(EXPORT_RETURNS_SQL, [asOf]);
   const photos = rows.map((r) => ({ id: r.id, size: Number(r.size_bytes) }));
-  return { asOf: asOf.toISOString(), parts: slicePhotos(photos).length, photos: photos.length, bytes: photos.reduce((n, p) => n + p.size, 0) };
+  const items = [...returned.map((r) => ({ id: r.id, size: Number(r.byte_size) })), ...photos];
+  return { asOf: asOf.toISOString(), parts: slicePhotos(items).length, photos: photos.length, bytes: photos.reduce((n, p) => n + p.size, 0) };
 }
 
 /**
@@ -365,21 +377,23 @@ export async function planExport(
     files.push({ path, bytes });
     fileEntries.push({ path, agreementId: d.agreement_id, bytes: bytes.length, sha256: sha256(bytes) });
   }
-  const { rows: returned } = await c.query<{ project_id: string; agreement_id: string; media_type: string; sha256: string; bytes: Buffer }>(
-    `select a.project_id, f.agreement_id, f.media_type, f.sha256, f.bytes from agreement_return_file f
-       join agreement a on a.company_id = f.company_id and a.id = f.agreement_id order by a.project_id, f.agreement_id, f.sha256`,
+  // Returned files and photos in parts below the zip format's 4 GiB: the returned files first, then the photos in capture
+  // order; the records go in every part. The set is pinned by asOf, so the parts of one export neither overlap nor miss a
+  // file uploaded or a photo synced between downloads. Returned files are listed here and read while the zip streams.
+  const asOf = meta.asOf ?? createdAt;
+  const { rows: returnedRows } = await c.query<{ id: string; project_id: string; agreement_id: string; purpose: string; media_type: string; sha256: string; byte_size: number }>(
+    EXPORT_RETURNS_SQL,
+    [asOf],
   );
   const RETURN_EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
-  for (const f of returned) {
-    const bytes = new Uint8Array(f.bytes);
-    const path = `agreements/${f.project_id}/${f.agreement_id}-return-${f.sha256.slice(0, 12)}.${RETURN_EXT[f.media_type] ?? "bin"}`;
-    files.push({ path, bytes });
-    fileEntries.push({ path, agreementId: f.agreement_id, bytes: bytes.length, sha256: sha256(bytes) });
-  }
-
-  // Photos in parts below the zip format's 4 GiB, in capture order; the records go in every part. The set is
-  // pinned by asOf, so the parts of one export neither overlap nor miss a photo synced between downloads.
-  const asOf = meta.asOf ?? createdAt;
+  const returnedItems = returnedRows.map((f) => ({
+    kind: "return" as const,
+    id: f.id,
+    size: Number(f.byte_size),
+    sha256: f.sha256,
+    agreementId: f.agreement_id,
+    path: `agreements/${f.project_id}/${f.agreement_id}-return-${f.purpose}-${f.sha256.slice(0, 12)}.${RETURN_EXT[f.media_type] ?? "bin"}`,
+  }));
   const { rows: photoRows } = await c.query<{
     id: string;
     project_id: string;
@@ -400,10 +414,14 @@ export async function planExport(
     mime: p.mime,
     durable: p.durable_at !== null,
   }));
-  const slices = slicePhotos(synced);
+  const slices = slicePhotos<{ id: string; size: number } & ({ kind: "return"; sha256: string; agreementId: string; path: string } | ({ kind: "photo" } & (typeof synced)[number]))>([
+    ...returnedItems,
+    ...synced.map((p) => ({ ...p, kind: "photo" as const })),
+  ]);
   const part = meta.part ?? 1;
   if (!Number.isInteger(part) || part < 1 || part > slices.length) throw new NoSuchPartError(`This export has ${slices.length} part(s).`);
-  const photos = slices[part - 1]!.map((p) => ({
+  const returned = slices[part - 1]!.flatMap((r) => (r.kind === "return" ? [{ id: r.id, path: r.path, size: r.size, sha256: r.sha256, agreementId: r.agreementId }] : []));
+  const photos = slices[part - 1]!.flatMap((p) => (p.kind === "photo" ? [p] : [])).map((p) => ({
     id: p.id,
     path: `photos/${p.projectId}/${p.stage}/${p.id}.${EXTENSIONS[p.mime] ?? "bin"}`,
     blobKey: p.blobKey,
@@ -418,7 +436,7 @@ export async function planExport(
     createdAt: createdAt.toISOString(),
     createdBy: meta.userId,
     company: { id: company.id, name: company.name },
-    part: { number: part, of: slices.length, photosSyncedBy: asOf.toISOString(), photoIds: photos.map((p) => p.id) },
+    part: { number: part, of: slices.length, photosSyncedBy: asOf.toISOString(), photoIds: photos.map((p) => p.id), returnedFileIds: returned.map((r) => r.id) },
     versions: { schema: meta.schemaVersion, constants: CONSTANTS_VERSION },
     units: {
       time: "ISO 8601 in UTC; shown to people in the company time zone",
@@ -428,7 +446,7 @@ export async function planExport(
       quotes:
         "quotes/<project id>/v<number>-<version id>.pdf: each approved customer quote PDF byte for byte; estimate_version.document_sha256 and estimate_document.sha256 are its SHA-256",
       agreements:
-        "agreements/<project id>/<agreement id>-<contract|notice|execution_record>.pdf: each agreement document byte for byte (agreement_document.sha256); agreements/<project id>/<agreement id>-return-<first 12 of its SHA-256>.<pdf|jpg|png>: each returned file (agreement_return_file.sha256)",
+        "agreements/<project id>/<agreement id>-<contract|notice|execution_record>.pdf: each agreement document byte for byte (agreement_document.sha256); agreements/<project id>/<agreement id>-return-<signature|acknowledgment|cancellation>-<first 12 of its SHA-256>.<pdf|jpg|png>: each returned file (agreement_return_file.sha256), in one part with the photos",
       clocks: "deadline_clock.starts_at and due_at in UTC; start_local_day, due_local_day and agreement.refund_due_by are days in agreement.time_zone (CLK-1)",
       area: "square feet (measurement.value for roof_area and plan_area; section_draft_value.value for areas)",
       length: "inches (measurement.value for eave, rake, hip, ridge and valley; roof_section.eave_overhang_in)",
@@ -452,6 +470,7 @@ export async function planExport(
     files,
     fileEntries,
     photos,
+    returned,
     manifest,
   };
 }
@@ -465,6 +484,8 @@ export async function streamExport(
   plan: ExportPlan,
   store: { size(key: string): Promise<number | null>; read(key: string): Readable },
   out: Writable,
+  /** Reads one returned file's bytes (T13), as the zip streams: one file in memory at a time. */
+  readReturned?: (id: string) => Promise<Uint8Array | null>,
 ): Promise<void> {
   let failure: Error | null = null;
   const closed = () => out.destroyed || out.writableEnded;
@@ -507,6 +528,19 @@ export async function streamExport(
 
   for (const f of plan.files) await addSmall(f.path, f.bytes);
 
+  // Returned files, each read, hashed and written in turn; one missing or changed is named in the manifest.
+  const returnedEntries: FileEntry[] = [];
+  const returnedMissing: string[] = [];
+  for (const r of plan.returned ?? []) {
+    const bytes = readReturned ? await readReturned(r.id) : null;
+    if (bytes === null || sha256(bytes) !== r.sha256) {
+      returnedMissing.push(r.id);
+      continue;
+    }
+    await addSmall(r.path, bytes);
+    returnedEntries.push({ path: r.path, agreementId: r.agreementId, bytes: bytes.length, sha256: r.sha256 });
+  }
+
   const photoEntries: FileEntry[] = [];
   const missingKept: string[] = []; // not yet durable: the phone that took it still has it
   const missingBackedUp: string[] = []; // durable: the phone may have let go; the backups hold it
@@ -531,7 +565,7 @@ export async function streamExport(
     photoEntries.push({ path: p.path, photoId: p.id, bytes: p.size, sha256: actual });
   }
 
-  const files = [...plan.fileEntries, ...photoEntries];
+  const files = [...plan.fileEntries, ...returnedEntries, ...photoEntries];
   const leftOut = [
     ...(missingKept.length
       ? [{ what: `${missingKept.length} photo original(s): ${missingKept.join(", ")}`, why: "missing on the server, or not whole; not yet backed up, so the phone that took each one still keeps it" }]
@@ -539,8 +573,9 @@ export async function streamExport(
     ...(missingBackedUp.length
       ? [{ what: `${missingBackedUp.length} photo original(s): ${missingBackedUp.join(", ")}`, why: "missing on the server, or not whole; each is in the offsite backups: restore it from there (ops/backup/README.md)" }]
       : []),
+    ...(returnedMissing.length ? [{ what: `${returnedMissing.length} returned file(s): ${returnedMissing.join(", ")}`, why: "not readable as stored when this export was written" }] : []),
     ...(plan.parts > 1
-      ? [{ what: `the photos of the other part(s)`, why: `this is part ${plan.part} of ${plan.parts}: a zip stops at 4 GB; each part holds every record` }]
+      ? [{ what: `the photos and returned files of the other part(s)`, why: `this is part ${plan.part} of ${plan.parts}: a zip stops at 4 GB; each part holds every record` }]
       : []),
     { what: "passwords, sessions and sign-in tokens", why: "Authentication secrets never leave the server" },
     { what: "signed-link token hashes (signed_link.token_sha256)", why: "A customer link's token never leaves the server, nor does its hash; csv/signed_link.csv holds every other column" },

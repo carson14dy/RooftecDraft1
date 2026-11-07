@@ -1,6 +1,18 @@
 import { createHash } from "node:crypto";
 
-import { type AgreementStoredState, type DeliveryFile, type LinkPurpose, type VersionState, canonicalJson, formatLongDay, linkAccess, linkClosed, unprintableCharacters } from "@rooftec/domain";
+import {
+  type AgreementStoredState,
+  type DeliveryFile,
+  type LinkPurpose,
+  type VersionState,
+  canonicalJson,
+  contractFromCanonical,
+  formatLongDay,
+  linkAccess,
+  linkClosed,
+  localTimeText,
+  unprintableCharacters,
+} from "@rooftec/domain";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type pg from "pg";
 
@@ -132,6 +144,9 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
     };
 
   // What the page shows: the contractor's identity block, the property, the files with their full SHA-256, the purpose.
+  // For a link to an agreement, the identity block is the one its contract and notice print (where a cancellation is
+  // sent), never the company row as it is now (review F26); a quote link shows the company's current block. A link's
+  // simulated signature, once recorded, is shown instead of the form (review F23).
   router.get(
     "/",
     run(
@@ -142,6 +157,12 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
         const { rows: co } = await c.query<{ name: string; legal_name: string | null; legal_address: string | null; city_license_no: string | null; excise_license_no: string | null }>(
           "select name, legal_name, legal_address, city_license_no, excise_license_no from company",
         );
+        const { rows: contract } = await c.query<{ document_json: string }>("select document_json from agreement_document where agreement_id = $1 and kind = 'contract'", [l.agreement_id]);
+        const printed = contract[0] ? contractFromCanonical(contract[0].document_json).contractor : null;
+        const { rows: signed } = await c.query<{ typed_name: string; at: string }>(
+          `select typed_name, ${ISO_US("signed_at_stated")} as at from agreement_signature where link_id = $1 and method = 'signing_page'`,
+          [l.id],
+        );
         const { rows: prop } = await c.query<{ address_line: string | null; unit: string | null; city: string | null }>(
           "select pr.address_line, pr.unit, pr.city from project p join property pr on pr.company_id = p.company_id and pr.id = p.property_id where p.id = $1",
           [l.project_id],
@@ -149,15 +170,19 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
         const p = prop[0];
         const expires = (await localTimes(c, l.time_zone, [l.expires_at]))[0]!;
         const shown = (v: string | null | undefined) => v ?? "not set";
+        const signedAt = signed[0] ? (await localTimes(c, l.time_zone, [signed[0].at]))[0]! : null;
         return {
           purpose: l.purpose,
           simulated: l.purpose === "review_and_sign",
-          contractor: {
-            legalName: shown(co[0]?.legal_name),
-            address: shown(co[0]?.legal_address),
-            cityLicenseNo: shown(co[0]?.city_license_no),
-            exciseLicenseNo: shown(co[0]?.excise_license_no),
-          },
+          contractor: printed
+            ? { legalName: printed.legalName, address: printed.address, cityLicenseNo: printed.cityLicense, exciseLicenseNo: printed.exciseLicense }
+            : {
+                legalName: shown(co[0]?.legal_name),
+                address: shown(co[0]?.legal_address),
+                cityLicenseNo: shown(co[0]?.city_license_no),
+                exciseLicenseNo: shown(co[0]?.excise_license_no),
+              },
+          signed: signed[0] && signedAt ? { typedName: signed[0].typed_name, at: localTimeText(signedAt), simulated: true } : null,
           property: p ? [p.address_line, p.unit, p.city].filter((x): x is string => typeof x === "string" && x.trim() !== "").join(", ") || "address not recorded" : "address not recorded",
           files: l.files.map((f) => ({ kind: f.kind, title: FILE_TITLES[f.kind], sha256: f.sha256 })),
           expires: { day: l.expires_day, text: `Works until the end of ${formatLongDay(l.expires_day)} (${expires.zone === "CDT" ? "Central daylight time" : "Central standard time"})` },
@@ -205,8 +230,12 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
     run(
       false,
       async (c, link) => {
+        const first = await readLink(c, link);
+        refuse(linkAccess({ state: "live", purpose: first.purpose, action: "consent", closed: closedOf(first) }));
+        // Concurrent taps take the quote-chain locks first (as /sign does) and read again: one consent per link (review
+        // F36); evidence_one_link_consent holds it in the database too.
+        await c.query("select lock_quote_chain($1, $2)", [first.project_id, first.option_id]);
         const l = await readLink(c, link);
-        refuse(linkAccess({ state: "live", purpose: l.purpose, action: "consent", closed: closedOf(l) }));
         if (l.consented) return { status: 200, consented: true };
         await c.query(
           `insert into evidence (company_id, kind, capability_mode, subject_table, subject_id, detail)
@@ -247,6 +276,9 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
           if (replay[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different signature.");
           return { status: 200, id: replay[0].id };
         }
+        // One simulated signature per link: a revisit, or a loop of fresh keys, gets the first row back (review F23).
+        const { rows: earlier } = await c.query<{ id: string }>("select id from agreement_signature where link_id = $1 and method = 'signing_page'", [link.linkId]);
+        if (earlier[0]) return { status: 200, id: earlier[0].id };
         const { rows } = await c.query<{ id: string }>(
           `insert into agreement_signature (company_id, agreement_id, version_id, project_contact_id, contract_sha256, notice_sha256, method, capability_mode,
              signed_at_stated, typed_name, link_id, idempotency_key, request_sha256, created_xact)

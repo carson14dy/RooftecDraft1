@@ -11,8 +11,11 @@
 --     approver still an active Owner/Admin, the files unchanged, the recipient unchanged, channel consent, no opt-out,
 --     and manual e-records consent (N18-7). A failed check refuses the handoff; the server suppresses it with the reason.
 --   * a signed link is a 256-bit token the server hands out once; only its SHA-256 is stored. It is made only for a
---     handoff, expires at a local midnight, and is revoked once with a reason. resolve_signed_link() maps a hash to its
---     company, its id and whether it is live, expired or revoked, nothing more.
+--     handoff, expires at the local midnight ending its delivery's expiry day, and is revoked once with a reason.
+--     resolve_signed_link() maps a hash to its company, its id and whether it is live, expired or revoked, nothing more.
+--     A delivery whose expiry day passed before its handoff is suppressed (link_expired), never handed.
+--   * the executed copy is a manual delivery queued for every signer in the executing transaction; once a signer's copy
+--     is suppressed or failed, Owner/Admin may queue that signer another (one live copy per signer; review F1).
 --   * a version is issued only by a confirmed manual delivery of its quote or of its agreement, in the transaction that
 --     confirms it; declined is the customer's no. Sending is never acceptance.
 --   * last: every row-level-security table except evidence, agreement_signature and audit_event refuses any write from
@@ -76,7 +79,7 @@ create table delivery (
   status delivery_status not null,
   suppressed_reason text check (suppressed_reason is null or suppressed_reason in ('approval_revoked', 'approver_not_active', 'superseded',
     'expired', 'document_changed', 'agreement_voided', 'agreement_cancelled', 'already_executed', 'not_on_project', 'recipient_changed',
-    'opted_out', 'no_channel_consent', 'no_erecords_consent')),
+    'opted_out', 'no_channel_consent', 'no_erecords_consent', 'link_expired')),
   failed_reason text check (failed_reason is null or length(trim(failed_reason)) between 1 and 500),
   idempotency_key text not null check (length(idempotency_key) between 8 and 220),
   request_sha256 text not null check (request_sha256 ~ '^[0-9a-f]{64}$'),
@@ -119,9 +122,9 @@ create table delivery (
     and (status in ('sent', 'failed', 'suppressed')) = (outcome_by is not null and outcome_at is not null)
     and (status in ('sent', 'failed', 'suppressed') or (outcome_by is null and outcome_at is null)))
 );
--- One live executed copy per signer.
+-- One live executed copy per signer: a suppressed or failed copy leaves room for another (review F1).
 create unique index delivery_one_executed_copy on delivery (company_id, agreement_id, project_contact_id)
-  where purpose = 'executed_copy' and status <> 'suppressed';
+  where purpose = 'executed_copy' and status in ('queued', 'handed', 'sent');
 create index delivery_project_idx on delivery (company_id, project_id);
 create index delivery_agreement_idx on delivery (company_id, agreement_id);
 
@@ -177,6 +180,10 @@ begin
     if d.purpose <> 'executed_copy' and a.state <> 'approved' then
       return case when a.state = 'executed' then 'already_executed' else 'approval_revoked' end;
     end if;
+  end if;
+  -- A link is made at the handoff and expires at the midnight ending its day: a day already past gives no link (F8).
+  if d.link_expires_on is not null and d.link_expires_on < (now() at time zone v_tz)::date then
+    return 'link_expired';
   end if;
   if not exists (select 1 from membership m where m.company_id = d.company_id and m.user_id = d.approved_by and m.revoked_at is null and m.role = 'owner_admin') then
     return 'approver_not_active';
@@ -273,8 +280,19 @@ begin
         raise exception 'a delivery names its agreement''s quote version' using errcode = 'check_violation';
       end if;
       if new.purpose = 'executed_copy' then
-        if a.state <> 'executed' or a.executed_xact is distinct from current_xact() then
-          raise exception 'an executed copy is queued in the transaction that executes its agreement (invariant 9)' using errcode = 'insufficient_privilege';
+        -- A manual delivery only: a simulated copy satisfies no gate (invariant 10; review F2).
+        if new.capability_mode <> 'manual' then
+          raise exception 'an executed copy is a manual delivery; a simulated one satisfies no gate (invariant 10)' using errcode = 'insufficient_privilege';
+        end if;
+        -- Queued in the executing transaction, or again for a signer whose copy was suppressed or failed (review F1); the
+        -- unique index keeps one live copy per signer.
+        if a.state <> 'executed'
+           or (a.executed_xact is distinct from current_xact()
+               and not exists (select 1 from delivery x where x.company_id = new.company_id and x.agreement_id = new.agreement_id
+                                and x.project_contact_id = new.project_contact_id and x.purpose = 'executed_copy'
+                                and x.status in ('suppressed', 'failed'))) then
+          raise exception 'an executed copy is queued in the transaction that executes its agreement, or again once that signer''s copy is suppressed or failed (invariant 9)'
+            using errcode = 'insufficient_privilege';
         end if;
       elsif a.state <> 'approved' then
         raise exception 'agreement_closed: the agreement is %; it is no longer sent for signing', a.state using errcode = 'RT409';
@@ -364,10 +382,13 @@ begin
     if old.purpose <> 'executed_copy' and project_has_accepted_version(old.company_id, ver.project_id, old.version_id) then
       raise exception 'version_accepted: another version of this project is accepted; changes go through a change order (T15)' using errcode = 'RT409';
     end if;
+    select c.time_zone into v_tz from company c where c.id = old.company_id;
     select * into l from signed_link s where s.company_id = old.company_id and s.id = new.link_id;
     if not found or l.created_xact <> current_xact() or l.revoked_at is not null or l.project_contact_id <> old.project_contact_id
-       or l.files is distinct from old.files or l.version_id <> old.version_id or l.agreement_id is distinct from old.agreement_id then
-      raise exception 'a handoff carries a link made for it, in the same transaction' using errcode = 'insufficient_privilege';
+       or l.files is distinct from old.files or l.version_id <> old.version_id or l.agreement_id is distinct from old.agreement_id
+       or l.expires_at is distinct from local_midnight_after(old.link_expires_on, v_tz)
+       or l.purpose <> (case when old.purpose in ('agreement', 'reminder') then 'review_and_sign' else 'documents' end)::link_purpose then
+      raise exception 'a handoff carries a link made for it, in the same transaction, expiring at the end of the delivery''s day' using errcode = 'insufficient_privilege';
     end if;
     new.handed_by := app_user_id();
     new.handed_at := now();
@@ -506,6 +527,14 @@ grant execute on function resolve_signed_link(text) to rooftec_app;
 -- The simulated page's signatures name their link (013 could not: signed_link did not exist yet).
 alter table agreement_signature add constraint agreement_signature_link
   foreign key (company_id, link_id) references signed_link (company_id, id);
+-- One simulated signing-page row per link: a revisit or a loop of fresh keys returns the first (review F23).
+create unique index agreement_signature_one_per_link on agreement_signature (company_id, link_id) where method = 'signing_page';
+-- One simulated e-records consent per link (the link's own consent; evidence_guard stamps its link_id), and one manual
+-- consent per idempotency key (review F36).
+create unique index evidence_one_link_consent on evidence (company_id, (detail ->> 'link_id'))
+  where kind = 'e_records_consent' and capability_mode = 'simulated';
+create unique index evidence_consent_key on evidence (company_id, (detail ->> 'idempotencyKey'))
+  where kind = 'e_records_consent' and capability_mode = 'manual' and detail ? 'idempotencyKey';
 
 -- ---------- quote versions: issued and declined ----------
 alter table estimate_version
@@ -757,6 +786,11 @@ grant execute on function delivery_bound_files(uuid, delivery_purpose, uuid, uui
 -- A link session runs as rooftec_app with company-wide row-level security. Every table it could write refuses it,
 -- except the three whose own guards check a link's rows (evidence_guard, agreement_signature_guard, audit_event_actor).
 -- A future table must attach this trigger too (tests/integration/table-guard.test.ts).
+-- Known limit (review F20): large objects are outside every table, and PostgreSQL lets any role create one, so a link
+-- session (or any request session) can write one, owned by rooftec_app and so readable by every company's request SQL
+-- until the next start. No route uses large objects; at each start the owner takes over every large object owned by
+-- rooftec_app or a login (server/db-logins.ts prepareLogins, F12 escape-5). Closing it per role needs a superuser change
+-- to pg_catalog's lo_* functions, which the restore drill would then have to carry; that is left as an open item.
 create function refuse_link_writes() returns trigger
   language plpgsql set search_path = public, pg_temp
   as $$

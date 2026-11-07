@@ -90,6 +90,9 @@ export function pgError(error: unknown): HttpError | null {
   // A value that passed the route's checks but does not fit its column: a client error, never a 500 (review F12).
   if (code === "22003") return new HttpError(400, "invalid", "That number is too large.");
   if (code === "22007" || code === "22008") return new HttpError(400, "invalid", "That date and time is not valid.");
+  // A zone offset or name PostgreSQL cannot read (T13 review F34).
+  if (code === "22009") return new HttpError(400, "invalid", "That time zone offset is not valid.");
+  if (code === "22023") return new HttpError(400, "invalid", "That value is not valid.");
   if (code === "42501") return new HttpError(403, "forbidden", "Not allowed.");
   return null;
 }

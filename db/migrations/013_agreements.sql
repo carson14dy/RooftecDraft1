@@ -172,6 +172,41 @@ alter table company
   add column city_license_no text check (city_license_no is null or (length(city_license_no) between 1 and 200 and length(trim(city_license_no)) > 0)),
   add column excise_license_no text check (excise_license_no is null or (length(excise_license_no) between 1 and 200 and length(trim(excise_license_no)) > 0));
 
+-- The company record prints on the contract and the notice (the address a cancellation is mailed to), and its time zone
+-- runs the clocks: only an active Owner/Admin changes it (permissions.md, company configuration; review F4). A contact
+-- point's consent flags decide whether an SMS or email may go (CG5): only Owner/Admin changes them after the point is
+-- recorded. The owner's own sessions (migrations, the CLI) are not checked, as membership_guard.
+create function company_guard() returns trigger
+  language plpgsql set search_path = public, pg_temp
+  as $$
+begin
+  if pg_has_role(current_user, (select c.relowner from pg_catalog.pg_class c where c.oid = tg_relid), 'USAGE') then
+    return new;
+  end if;
+  if not is_active_member(old.id, array['owner_admin']::member_role[]) then
+    raise exception 'only an active Owner/Admin changes the company record' using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end
+$$;
+create trigger company_guard before update on company for each row execute function company_guard();
+
+create function contact_point_consent_guard() returns trigger
+  language plpgsql set search_path = public, pg_temp
+  as $$
+begin
+  if pg_has_role(current_user, (select c.relowner from pg_catalog.pg_class c where c.oid = tg_relid), 'USAGE') then
+    return new;
+  end if;
+  if (new.consent_call, new.consent_text, new.consent_email) is distinct from (old.consent_call, old.consent_text, old.consent_email)
+     and not is_active_member(old.company_id, array['owner_admin']::member_role[]) then
+    raise exception 'only an active Owner/Admin changes a contact point''s consent' using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end
+$$;
+create trigger contact_point_consent_guard before update on contact_point for each row execute function contact_point_consent_guard();
+
 -- ---------- enums ----------
 -- Stored agreement states; "sent", "partially signed" and "superseded" are derived on read.
 create type agreement_state as enum ('approved', 'executed', 'cancelled', 'voided');
@@ -468,7 +503,9 @@ begin
     if old.state <> 'executed' then
       raise exception 'not_executed: only an executed agreement''s hold is released' using errcode = 'RT409';
     end if;
-    if old.oral_notice_at is null or old.oral_notice_at > old.executed_at then
+    -- S24/P1: the oral notice recorded, with its actor, before executed_at: both the stated time and the time it was
+    -- entered (a notice entered after execution with an earlier stated time never counts; review F5).
+    if old.oral_notice_at is null or old.oral_notice_at > old.executed_at or old.oral_notice_recorded_at > old.executed_at then
       raise exception 'oral_notice_missing: the oral notice of the right to cancel was not recorded at or before execution (S24)' using errcode = 'RT409';
     end if;
     if exists (select 1 from agreement_signature g where g.company_id = old.company_id and g.agreement_id = old.id
@@ -483,7 +520,7 @@ begin
         raise exception 'release_unknown: the release time is unknown (mail grace, CLK-6, is not set, or a window is unknown)' using errcode = 'RT409';
       end if;
       if v_hold > now() then
-        raise exception 'held_until: orders are held until %', v_hold using errcode = 'RT409';
+        raise exception 'held_until: orders are held until the computed release time' using errcode = 'RT409';
       end if;
     elsif new.hold_release_kind = 'owner_override' then
       -- The override bridges only the unset mail grace: it never shortens a cancellation window.
@@ -669,7 +706,7 @@ create table agreement_return_file (
   uploaded_by text not null references auth_user ("id"),
   created_at timestamptz not null default now(),
   unique (company_id, id),
-  unique (company_id, agreement_id, sha256),
+  unique (company_id, agreement_id, sha256, purpose),     -- the same bytes may be returned for another purpose (review F40)
   foreign key (company_id, agreement_id) references agreement (company_id, id),
   constraint file_magic check (
     (media_type = 'application/pdf' and substring(bytes from 1 for 5) = '\x255044462d'::bytea)
@@ -1060,8 +1097,8 @@ create trigger deadline_clock_no_truncate before truncate on deadline_clock for 
 create trigger deadline_clock_audit after insert on deadline_clock for each row execute function audit_row();
 
 -- ---------- at commit: an execution and a cancellation are whole ----------
--- Execution: the SD, FTC and hold clocks, and a queued executed copy for every signer (invariant 9), all in the
--- executing transaction. Cancellation: its refund clock, with the agreement's refund_due_by.
+-- Execution: the SD, FTC and hold clocks, and a queued manual executed copy for every signer (invariant 9; a simulated
+-- copy satisfies no gate, invariant 10), all in the executing transaction. Cancellation: its refund clock, with the agreement's refund_due_by.
 create function agreement_commit_check() returns trigger
   language plpgsql set search_path = public, pg_temp
   as $$
@@ -1074,6 +1111,7 @@ begin
     if exists (select 1 from agreement_signer s where s.company_id = new.company_id and s.agreement_id = new.id
                 and not exists (select 1 from delivery d where d.company_id = s.company_id and d.agreement_id = s.agreement_id
                                  and d.project_contact_id = s.project_contact_id and d.purpose = 'executed_copy'
+                                 and d.capability_mode in ('manual', 'live') and d.status <> 'suppressed'
                                  and d.created_xact = new.executed_xact)) then
       raise exception 'execution queues the executed copy for every signer in the executing transaction (invariant 9)' using errcode = 'insufficient_privilege';
     end if;

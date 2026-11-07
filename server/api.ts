@@ -53,6 +53,19 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // The customer's public link (T13): its own 4 kB JSON parser and headers, so it comes before the API's parser. It
   // never resolves a session; a live link's own signed context is its only access.
   api.use("/public/link", registerPublicLinkRoutes(db));
+  // A state-changing request comes from the app's own page (T13 review F19): a browser names its origin on every POST,
+  // PUT, PATCH and DELETE (Origin, or Sec-Fetch-Site where Origin is absent), and another origin is refused before
+  // anything runs, so a form on a sibling site cannot ride the session cookie (SameSite=Lax lets a same-site POST
+  // through). A client that is not a browser sends neither header and is judged by its session alone.
+  const linkOrigin = (auth.options as { baseURL?: string }).baseURL ?? process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+  const appOrigin = new URL(linkOrigin).origin;
+  api.use((req: Request, _res: Response, next: NextFunction) => {
+    if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return next();
+    const origin = req.headers.origin;
+    const site = req.headers["sec-fetch-site"];
+    const same = typeof origin === "string" ? origin === appOrigin : typeof site === "string" ? site === "same-origin" || site === "none" : true;
+    next(same ? undefined : new HttpError(403, "cross_origin", "This request did not come from this app's own page."));
+  });
   api.use(express.json({ limit: "100kb" }));
 
   const route =
@@ -239,7 +252,6 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- agreements, clocks, the order hold and deliveries at $0 (T13) ----------
   registerAgreementRoutes(api, route, { db, auth, rulesPack });
-  const linkOrigin = (auth.options as { baseURL?: string }).baseURL ?? process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
   registerDeliveryRoutes(api, route, { db, linkOrigin });
 
   // ---------- backups (T9): what Owner/Admin should know; the runs themselves are installation-wide ----------
@@ -297,7 +309,13 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
       res.setHeader("x-rooftec-export-id", plan.exportId);
       res.setHeader("x-rooftec-export-part", `${plan.part} of ${plan.parts}`);
       res.setHeader("cache-control", "private, no-store");
-      await streamExport(plan, blobs, res);
+      // Returned files (T13) are read one at a time as the zip streams, in their own tenant transaction each.
+      const readReturned = (id: string) =>
+        withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+          const { rows } = await c.query<{ bytes: Buffer }>("select bytes from agreement_return_file where id = $1", [id]);
+          return rows[0] ? new Uint8Array(rows[0].bytes) : null;
+        });
+      await streamExport(plan, blobs, res, readReturned);
     } catch (error) {
       // Once the zip has started, a failure can only cut it off; the download then fails rather than lies.
       // A client that went away is not a server error.
@@ -325,6 +343,17 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
     if ((error as { type?: string }).type === "request.aborted") return; // the client went away mid-upload; it resumes later
     if ((error as { type?: string }).type === "entity.too.large") {
       res.status(413).json({ error: "too_large", message: "The request is larger than this route accepts; send smaller chunks." });
+      return;
+    }
+    // Any other body-parser client error (an unknown Content-Encoding or charset: 415; a corrupt gzip body: 400) is the
+    // client's, never a 500 or a logged stack (T13 review F37).
+    const parserStatus = (error as { status?: unknown; expose?: unknown }).status;
+    if (typeof parserStatus === "number" && parserStatus >= 400 && parserStatus < 500 && (error as { expose?: unknown }).expose === true) {
+      res.status(parserStatus).json(
+        parserStatus === 415
+          ? { error: "unsupported_media_type", message: "Send the body as UTF-8 JSON, with no content encoding or a supported one." }
+          : { error: "invalid", message: "The request body could not be read." },
+      );
       return;
     }
     console.error("api error", error);

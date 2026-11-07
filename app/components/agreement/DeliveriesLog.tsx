@@ -2,10 +2,10 @@ import { formatLongDay } from "@rooftec/domain";
 import { useState } from "react";
 
 import { api } from "../../lib/api";
-import { FormError, useSubmit } from "../measurements/bits";
+import { FormError, useFormKey, useSubmit } from "../measurements/bits";
 import { when } from "../measurements/view";
 import { shortHash } from "../quote/view";
-import { type DeliveryView, PURPOSE_TEXT, sentNow, statusText, zonedToIso } from "./view";
+import { type DeliveryView, PURPOSE_TEXT, statusText, zonedToIso } from "./view";
 
 /**
  * The delivery log (S4, CG5, FX15): every delivery with its masked recipient, status, mode, who and when, the version,
@@ -105,7 +105,21 @@ export function DeliveriesLog({ deliveries, versionNumber, canSend, timeZone, on
                 </div>
               )
             ) : null}
-            {canSend ? <Actions d={d} timeZone={timeZone} onHanded={(r) => setHanded({ ...handed, [d.id]: r })} onDone={onDone} onConflict={onConflict} /> : null}
+            {canSend ? (
+              <Actions
+                d={d}
+                timeZone={timeZone}
+                // An executed copy suppressed or failed, with no later copy to the same signer: another can be queued (review F1).
+                requeue={
+                  d.purpose === "executed_copy" &&
+                  (d.status === "suppressed" || d.status === "failed") &&
+                  !deliveries.some((x) => x.purpose === "executed_copy" && x.id !== d.id && x.agreementId === d.agreementId && x.projectContactId === d.projectContactId && (x.created?.at ?? "") > (d.created?.at ?? ""))
+                }
+                onHanded={(r) => setHanded({ ...handed, [d.id]: r })}
+                onDone={onDone}
+                onConflict={onConflict}
+              />
+            ) : null}
           </li>
         );
       })}
@@ -113,8 +127,24 @@ export function DeliveriesLog({ deliveries, versionNumber, canSend, timeZone, on
   );
 }
 
-function Actions({ d, timeZone, onHanded, onDone, onConflict }: { d: DeliveryView; timeZone: string; onHanded: (r: { message: string; uri: string | null; status: string; reason?: string }) => void; onDone: () => void; onConflict: (m: string) => void }) {
+function Actions({
+  d,
+  timeZone,
+  requeue,
+  onHanded,
+  onDone,
+  onConflict,
+}: {
+  d: DeliveryView;
+  timeZone: string;
+  requeue: boolean;
+  onHanded: (r: { message: string; uri: string | null; status: string; reason?: string }) => void;
+  onDone: () => void;
+  onConflict: (m: string) => void;
+}) {
   const act = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
+  const again = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
+  const [againKey, renewAgain] = useFormKey();
   const outcome = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
   const revoke = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
   const electronic = d.channel !== "in_person" && d.mode === "manual";
@@ -145,7 +175,8 @@ function Actions({ d, timeZone, onHanded, onDone, onConflict }: { d: DeliveryVie
         <div className="actions-left">
           <form
             aria-label="Mark sent"
-            onSubmit={outcome.run(() => api("POST", `/api/deliveries/${d.id}/outcome`, { outcome: "sent", sentAt: sentNow(d.handed?.at ?? null, Date.now()), revision: d.revision }))}
+            // "Now" is the server's time (sentAt left out), never this device's clock, which may run ahead (review F12).
+            onSubmit={outcome.run(() => api("POST", `/api/deliveries/${d.id}/outcome`, { outcome: "sent", revision: d.revision }))}
           >
             <button className="btn primary" type="submit" disabled={outcome.busy} data-testid="mark-sent">
               Mark sent now
@@ -201,6 +232,20 @@ function Actions({ d, timeZone, onHanded, onDone, onConflict }: { d: DeliveryVie
         </div>
       ) : null}
       <FormError error={outcome.error} />
+      {requeue && d.agreementId ? (
+        <form
+          aria-label="Queue another executed copy"
+          onSubmit={again.run(
+            () => api("POST", `/api/agreements/${d.agreementId}/executed-copies`, { idempotencyKey: againKey, projectContactId: d.projectContactId, channel: "in_person" }),
+            renewAgain,
+          )}
+        >
+          <button className="btn" type="submit" disabled={again.busy} data-testid="requeue-copy">
+            Queue another copy to hand over in person
+          </button>
+        </form>
+      ) : null}
+      <FormError error={again.error} />
       {d.link?.linkId && !d.link.revoked ? (
         <details className="fold">
           <summary>

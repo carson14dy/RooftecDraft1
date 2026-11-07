@@ -30,6 +30,8 @@ interface LinkData {
   expires: { day: string; text: string };
   consented: boolean;
   wording: string;
+  /** This link's simulated signature, once recorded: the page shows it instead of the form (one per link). */
+  signed?: { typedName: string; at: string; simulated: true } | null;
 }
 
 class LinkError extends Error {
@@ -224,9 +226,9 @@ export default function LinkPage() {
             </section>
 
             {data.purpose === "review_and_sign" && data.consented ? (
-              signed ? (
+              signed || data.signed ? (
                 <p className="ok-note" role="status" data-testid="signed-note">
-                  {signed}
+                  {signed ?? `Recorded as a simulated signature (${data.signed!.typedName}, ${data.signed!.at}). It does not sign the agreement.`}
                 </p>
               ) : (
                 <form className="form" aria-label="Type your name" onSubmit={sign}>

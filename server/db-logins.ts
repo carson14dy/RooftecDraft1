@@ -132,7 +132,8 @@ export function verifierMatches(stored: string | null, password: string): boolea
  *   leave one that outlives a restart, such as a 1 ms statement_timeout (F12 review, escape-4);
  * - its password: restored to the derived one whenever it differs;
  * - large objects it created: any role may create them, outside row-level security; the owner takes them over and keeps
- *   them for a look (escape-5).
+ *   them for a look (escape-5), and rooftec_app's too, which a request session (a customer link's included) creates
+ *   after SET LOCAL ROLE (T13 review F20).
  * It also takes TEMPORARY on this database back from PUBLIC (F12 escape-6, T13): migration 013 revokes it, but database
  * rights are per database and a restore without --create gets PostgreSQL's default back.
  * pg_authid is cluster-wide, so its lock serializes every start's role changes across all databases: two starts at once
@@ -169,14 +170,19 @@ export async function prepareLogins(owner: pg.Pool, secret: string): Promise<str
         await client.query(set.global ? `alter role ${login} reset all` : `alter role ${login} in database ${pg.escapeIdentifier(set.datname!)} reset all`);
         notes.push(`cleared role settings on ${login}: ${set.config.join(", ")}${set.global ? "" : ` (in database ${set.datname})`}`);
       }
+    }
+    // Large objects any role may create, outside row-level security: each login's own, and rooftec_app's, which every
+    // request session (a customer link's included) becomes, so another company's request SQL could read them (T13
+    // review F20).
+    for (const role of [REQUEST_LOGIN, AUTH_LOGIN, "rooftec_app"]) {
       const { rows: objects } = await client.query<{ oid: string }>(
         "select oid::text from pg_largeobject_metadata where lomowner = (select oid from pg_roles where rolname = $1) order by oid",
-        [login],
+        [role],
       );
       for (const { oid } of objects) {
         if (!/^\d+$/.test(oid)) throw new Error("internal: malformed large object id");
         await client.query(`alter large object ${oid} owner to current_user`);
-        notes.push(`took ownership of large object ${oid} from ${login}`);
+        notes.push(`took ownership of large object ${oid} from ${role}`);
       }
     }
     const { rows: temp } = await client.query<{ temporary: boolean; db: string }>(

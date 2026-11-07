@@ -55,7 +55,7 @@ function OralNotice({ agreement: a, page, canManage, meId, onDone, onConflict }:
   return (
     <div className="stack tight" data-testid="oral-notice">
       <p className="why">
-        No oral notice recorded. The hold is never released without an oral notice given at or before execution (S24).
+        No oral notice recorded. Record it before you execute: the hold is never released without an oral notice recorded before execution (S24).
       </p>
       {canManage && (a.state === "approved" || a.state === "executed") ? (
         <form

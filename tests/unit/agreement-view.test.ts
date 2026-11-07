@@ -15,7 +15,6 @@ import {
   SHOWN_TEXT,
   STATUS_TEXT,
   SUPPRESS_TEXT,
-  sentNow,
   statusText,
   walkedDayText,
   zonedToIso,
@@ -150,11 +149,6 @@ describe("times typed on the screen are Central time (CLK-1)", () => {
     expect(zonedToIso("2027-01-15T17:00:30", "America/Chicago")).toBe("2027-01-15T23:00:30.000Z");
     expect(zonedToIso("2026-11-01T00:30", "America/Chicago")).toBe("2026-11-01T05:30:00.000Z");
     expect(() => zonedToIso("", "America/Chicago")).toThrow("Enter the day and time.");
-  });
-
-  it("a Mark-sent time defaults to now, never before the handoff the server recorded", () => {
-    expect(sentNow("2026-11-07T15:00:00.000456Z", Date.parse("2026-11-07T15:00:01.000Z"))).toBe("2026-11-07T15:00:00.001Z");
-    expect(sentNow("2026-11-07T15:00:00.000Z", Date.parse("2026-11-07T15:10:00.000Z"))).toBe("2026-11-07T15:09:58.000Z");
   });
 });
 

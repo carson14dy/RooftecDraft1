@@ -21,6 +21,7 @@ import {
   agreementUnprintable,
   canonicalJson,
   contractDocument,
+  contractFromCanonical,
   contractToCanonical,
   documentFromCanonical,
   entered,
@@ -40,6 +41,7 @@ import {
   signatureCheck,
   signerWarnings,
   unknown,
+  unprintableCharacters,
 } from "@rooftec/domain";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
@@ -49,6 +51,7 @@ import { renderContractPdf, renderExecutionRecordPdf, renderNoticePdf } from "./
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
 import { computeAgreementClocks, computeRefundClock, ISO_US, localTimes, nowMs } from "./clocks";
+import { type CopyRequest, executedCopyBlock, executedCopyRefusal } from "./deliveries";
 import { isUuid, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
@@ -89,11 +92,14 @@ export function uuidField(body: Record<string, unknown>, key: string): string {
   return v.toLowerCase();
 }
 
-/** An instant the client states, as ISO 8601 text with a zone; SQL reads it (never the process's clock or zone). */
+/**
+ * An instant the client states, as ISO 8601 text with a zone; SQL reads it (never the process's clock or zone). The
+ * offset is at most 14 hours, as every real zone's: PostgreSQL refuses beyond 15:59, which would otherwise answer 500.
+ */
 export function instantField(body: Record<string, unknown>, key: string, optional = false): string | null {
   const v = body[key];
   if (optional && (v === undefined || v === null)) return null;
-  if (typeof v !== "string" || v.length > 40 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/.test(v) || Number.isNaN(Date.parse(v))) {
+  if (typeof v !== "string" || v.length > 40 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-](0\d|1[0-3]):[0-5]\d|[+-]14:00)$/.test(v) || Number.isNaN(Date.parse(v))) {
     throw new HttpError(400, "invalid", `${key} is a time with its zone, for example 2027-05-28T17:00:00-05:00.`);
   }
   return v;
@@ -133,11 +139,14 @@ export interface AgreementRow {
   approved_at: string;
   oral_notice_at: string | null;
   oral_notice_by: string | null;
+  oral_notice_recorded_at: string | null;
   executed_at: string | null;
   executed_by: string | null;
   execution_key: string | null;
   acceptance_evidence_id: string | null;
   hold_released_at: string | null;
+  /** hold_released_at in epoch milliseconds, read in the same statement as the row (review F10). */
+  hold_released_ms: string | null;
   hold_release_kind: "computed_time" | "owner_override" | null;
   hold_override_reason: string | null;
   hold_released_by: string | null;
@@ -158,8 +167,10 @@ export const AGREEMENT_SELECT = `
   select a.id, a.project_id, a.option_id, a.version_id, a.version_number, a.quote_document_sha256, a.rules_pack_version, a.rules_pack_sha256,
          a.rules_pack_counsel, a.time_zone, a.paper_of_record, a.owner_check_source, to_char(a.owner_checked_on, 'YYYY-MM-DD') as owner_checked_on,
          a.contract_sha256, a.notice_sha256, a.idempotency_key, a.request_sha256, a.state, a.approved_by, ${ISO_US("a.approved_at")} as approved_at,
-         ${ISO_US("a.oral_notice_at")} as oral_notice_at, a.oral_notice_by, ${ISO_US("a.executed_at")} as executed_at, a.executed_by,
-         a.execution_key, a.acceptance_evidence_id, ${ISO_US("a.hold_released_at")} as hold_released_at, a.hold_release_kind,
+         ${ISO_US("a.oral_notice_at")} as oral_notice_at, a.oral_notice_by, ${ISO_US("a.oral_notice_recorded_at")} as oral_notice_recorded_at,
+         ${ISO_US("a.executed_at")} as executed_at, a.executed_by, a.execution_key, a.acceptance_evidence_id,
+         ${ISO_US("a.hold_released_at")} as hold_released_at, floor(extract(epoch from a.hold_released_at) * 1000)::bigint::text as hold_released_ms,
+         a.hold_release_kind,
          a.hold_override_reason, a.hold_released_by, ${ISO_US("a.cancellation_sent_at")} as cancellation_sent_at,
          ${ISO_US("a.cancellation_received_at")} as cancellation_received_at, a.cancellation_method, a.cancellation_note,
          to_char(a.refund_due_by, 'YYYY-MM-DD') as refund_due_by, a.cancelled_by, ${ISO_US("a.cancelled_at")} as cancelled_at,
@@ -365,7 +376,10 @@ const msOf = (iso: string | null, clocks: Map<string, ClockRowRead>, kind: strin
   return r && r.due_ms !== null ? known(BigInt(r.due_ms)) : unknown(r?.unknown_reason ?? (iso === null ? "not executed" : "unknown"));
 };
 
-/** The hold's facts from the database, and holdState() of them at SQL now(). */
+/**
+ * The hold's facts from the database, and holdState() of them at SQL now(). The release comes from the row as read (never
+ * read again), so a caller that reads the row and order_hold_allows() in one statement gets one answer (review F10).
+ */
 async function holdOf(c: pg.PoolClient, a: AgreementRow | null): Promise<{ state: HoldState; clocks: Map<string, ClockRowRead> }> {
   const now = await nowMs(c);
   if (a === null || a.state === "approved" || a.state === "voided") {
@@ -383,14 +397,15 @@ async function holdOf(c: pg.PoolClient, a: AgreementRow | null): Promise<{ state
   const clocks = await clocksOf(c, a.id);
   const signatures = await signaturesOf(c, a.id);
   const counting = signatures.filter((s) => satisfiesGate(s.capability_mode));
-  const { rows: released } = await c.query<{ ms: string | null }>("select floor(extract(epoch from hold_released_at) * 1000)::bigint::text as ms from agreement where id = $1", [a.id]);
   const input: HoldInput = {
     agreement: a.state,
     windowEndsMs: [msOf(a.executed_at, clocks, "sd_signing"), msOf(a.executed_at, clocks, "ftc")],
     releaseAtMs: msOf(a.executed_at, clocks, "hold"),
-    oralNoticeBeforeExecution: a.oral_notice_at !== null && a.executed_at !== null && a.oral_notice_at <= a.executed_at,
+    // S24/P1: recorded with its actor before executed_at: the stated time and the time it was entered (review F5).
+    oralNoticeBeforeExecution:
+      a.oral_notice_at !== null && a.oral_notice_recorded_at !== null && a.executed_at !== null && a.oral_notice_at <= a.executed_at && a.oral_notice_recorded_at <= a.executed_at,
     everySignerAcknowledged: counting.length > 0 && counting.every((s) => s.notice_acknowledged_at !== null),
-    released: a.hold_released_at !== null && released[0]?.ms ? { atMs: BigInt(released[0].ms), kind: a.hold_release_kind! } : null,
+    released: a.hold_released_ms !== null ? { atMs: BigInt(a.hold_released_ms), kind: a.hold_release_kind! } : null,
     nowMs: now,
   };
   return { state: holdState(input), clocks };
@@ -402,7 +417,7 @@ export const HOLD_REASON_TEXT: Readonly<Record<HoldReason, string>> = {
   windows_open: "Cancellation windows are still open",
   held_until: "Orders are held until the computed release time",
   mail_grace_unset: "Mail grace is not set (CLK-6), so the release time is unknown",
-  oral_notice_missing: "Oral notice not recorded at or before signing",
+  oral_notice_missing: "Oral notice not recorded before execution",
   acknowledgment_missing: "Notice acknowledgment missing",
   holiday_table_gap: "A cancellation window is unknown: the holiday table (CLK-5) does not cover it",
   cancelled: "Cancelled by the customer",
@@ -410,16 +425,18 @@ export const HOLD_REASON_TEXT: Readonly<Record<HoldReason, string>> = {
 
 /** The order gate T15's material orders call: allowed only once the hold is released (work commenced recorded). */
 export async function orderGate(c: pg.PoolClient, projectId: string): Promise<{ allowed: boolean; releaseAt: string; reasons: HoldReason[] }> {
-  const { rows } = await c.query<AgreementRow>(
-    `${AGREEMENT_SELECT} where a.project_id = $1 and a.state <> 'voided'
-      order by case a.state when 'executed' then 0 when 'cancelled' then 1 else 2 end, a.created_at desc limit 1`,
+  // The agreement row and order_hold_allows() in one statement, so one snapshot: a release or cancellation committing
+  // between statements never makes the two disagree (review F10).
+  const { rows } = await c.query<AgreementRow & { gate_ok: boolean; found: boolean }>(
+    `select g.ok as gate_ok, x.id is not null as found, x.* from (select order_hold_allows(app_company_id(), $1) as ok) g
+       left join lateral (${AGREEMENT_SELECT} where a.project_id = $1 and a.state <> 'voided'
+                           order by case a.state when 'executed' then 0 when 'cancelled' then 1 else 2 end, a.created_at desc limit 1) x on true`,
     [projectId],
   );
-  const a = rows[0] ?? null;
+  const a = rows[0]!.found ? rows[0]! : null;
   const { state, clocks } = await holdOf(c, a);
-  const { rows: db } = await c.query<{ ok: boolean }>("select order_hold_allows(app_company_id(), $1) as ok", [projectId]);
   const allowed = state.status === "released";
-  if (allowed !== db[0]!.ok) throw new Error("internal: the order gate and order_hold_allows() disagree");
+  if (allowed !== rows[0]!.gate_ok) throw new Error("internal: the order gate and order_hold_allows() disagree");
   const hold = clocks.get("hold");
   const releaseAt =
     state.status === "released"
@@ -457,6 +474,15 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
     [a.id],
   );
   const deliveredTo = new Set(delivered.map((d) => d.project_contact_id));
+  // Each signer's latest executed copy, and whether any reached them (invariant 9): the page says when one did not.
+  const { rows: copies } = await c.query<{ id: string; project_contact_id: string; status: string; suppressed_reason: string | null; failed_reason: string | null; sent: boolean }>(
+    `select distinct on (d.project_contact_id) d.id, d.project_contact_id, d.status, d.suppressed_reason, d.failed_reason,
+            exists (select 1 from delivery x where x.agreement_id = d.agreement_id and x.project_contact_id = d.project_contact_id
+                      and x.purpose = 'executed_copy' and x.status = 'sent' and x.capability_mode in ('manual', 'live')) as sent
+       from delivery d where d.agreement_id = $1 and d.purpose = 'executed_copy' order by d.project_contact_id, d.created_at desc, d.id desc`,
+    [a.id],
+  );
+  const copyOf = new Map(copies.map((d) => [d.project_contact_id, d]));
   const hold = await holdOf(c, a);
   const clocks = hold.clocks;
   const names = await memberNames(c, [a.approved_by, a.oral_notice_by, a.executed_by, a.hold_released_by, a.cancelled_by, a.voided_by]);
@@ -546,6 +572,11 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
         signed: count.length > 0,
         simulatedOnly: count.length === 0 && own.some((g) => g.capability_mode === "simulated"),
         acknowledged: count.length > 0 && count.every((g) => g.notice_acknowledged_at !== null),
+        executedCopy: (() => {
+          const d = copyOf.get(s.project_contact_id);
+          return d ? { deliveryId: d.id, status: d.status, reason: d.suppressed_reason ?? d.failed_reason } : null;
+        })(),
+        executedCopyDelivered: copyOf.get(s.project_contact_id)?.sent ?? false,
       };
     }),
     signatures: signatures.map((g) => ({
@@ -799,9 +830,11 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     return { body: { agreement: await viewOf(c, id) } };
   }));
 
-  // Stored bytes, served as stored: the contract, the notice or the execution record.
+  // Stored bytes, served as stored: the contract, the notice or the execution record open inline; a returned file is the
+  // customer's own bytes, so it downloads as an attachment under a sandbox policy and never runs on the app's origin
+  // (review F22).
   const bytesRoute =
-    (action: Action, read: (req: Request, actor: Actor, c: pg.PoolClient) => Promise<{ bytes: Buffer; type: string; name: string; sha256: string }>) =>
+    (action: Action, read: (req: Request, actor: Actor, c: pg.PoolClient) => Promise<{ bytes: Buffer; type: string; name: string; sha256: string }>, options: { foreign?: boolean } = {}) =>
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const actor = authorize(await resolveActor(auth, db, headersOf(req)), action);
@@ -809,7 +842,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         res.status(200);
         res.setHeader("content-type", out.type);
         res.setHeader("content-length", String(out.bytes.length));
-        res.setHeader("content-disposition", `inline; filename="${out.name}"`);
+        res.setHeader("content-disposition", `${options.foreign ? "attachment" : "inline"}; filename="${out.name}"`);
+        if (options.foreign) res.setHeader("content-security-policy", "sandbox; default-src 'none'; frame-ancestors 'none'");
         res.setHeader("cache-control", "private, no-store");
         res.setHeader("etag", `"${out.sha256}"`);
         res.setHeader("x-rooftec-document-sha256", out.sha256);
@@ -845,6 +879,13 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     );
     if (!ok[0]!.past) throw new HttpError(400, "invalid", "givenAt cannot be in the future.");
     if (!ok[0]!.member) throw new HttpError(400, "invalid", "givenBy is an active member of the company.");
+    // The execution record prints "given by <name>": a name the PDF cannot print is refused now, while it can still be
+    // corrected, never at execution once the notice is recorded for good (review F9).
+    const giver = ((await memberNames(c, [givenBy])).get(givenBy) ?? "").normalize("NFC");
+    const bad = unprintableCharacters(giver);
+    if (bad.length > 0) {
+      throw new HttpError(409, "unprintable_text", `The execution record cannot print ${bad.join(", ")} in this member's name; correct the name on the account first.`, { fields: ["givenBy"] });
+    }
     if (a.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${a.revision}.`);
     const { rows } = await c.query("update agreement set oral_notice_at = $1::timestamptz, oral_notice_by = $2 where id = $3 and revision = $4 returning id", [givenAt, givenBy, id, rev]);
     if (!rows[0]) return staleOrMissing(c, "agreement", id);
@@ -859,7 +900,25 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
   };
   const rawReturn = express.raw({ type: [...MEDIA], limit: PHOTO_MAX_BYTES });
-  api.post("/agreements/:id/returns", rawReturn, route("agreement.manage", async (req, _actor, c) => {
+  const tooLarge = () =>
+    new HttpError(413, "too_large", `A returned file is at most ${PHOTO_MAX_BYTES / 1_000_000} MB (PHO-3): scan it at a lower resolution, or send its pages as separate files.`);
+  // Authorized before the body is read, as the photo chunks (T8): a stranger, Crew or an Estimator cannot make the server
+  // buffer up to PHO-3 bytes (review F6). A declared length over PHO-3 is refused before reading too (review F38).
+  api.post("/agreements/:id/returns", async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "agreement.manage");
+      const declared = Number(req.headers["content-length"] ?? Number.NaN);
+      if (Number.isFinite(declared) && declared > PHOTO_MAX_BYTES) throw tooLarge();
+      await new Promise<void>((resolve, reject) =>
+        rawReturn(req, res, (err?: unknown) => (err ? reject((err as { type?: string }).type === "entity.too.large" ? tooLarge() : err) : resolve())),
+      );
+      const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => storeReturn(req, c));
+      res.status(out.status ?? 200).json(out.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+  async function storeReturn(req: Request, c: pg.PoolClient): Promise<{ status?: number; body: unknown }> {
     const id = idParam(req);
     const purpose = oneOf(req.query, "purpose", ["signature", "acknowledgment", "cancellation"] as const);
     const mediaType = String(req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase() as (typeof MEDIA)[number];
@@ -869,16 +928,18 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const sha256 = sha256Hex(bytes);
     if (req.headers["x-rooftec-sha256"] !== sha256) throw new HttpError(400, "hash_mismatch", "x-rooftec-sha256 must be the SHA-256 of the bytes sent; the file changed on the way.");
     await getAgreement(c, id);
+    // One row per hash and purpose: the same bytes returned for another purpose (a notice copy first filed as a
+    // signature) get their own row, so they can still be the cancellation's file (review F40).
     const cols = "id, purpose, media_type, byte_size, sha256";
     const { rows } = await c.query(
       `insert into agreement_return_file (company_id, agreement_id, purpose, media_type, bytes, byte_size, sha256)
-       values (app_company_id(), $1, $2, $3, $4, $5, $6) on conflict (company_id, agreement_id, sha256) do nothing returning ${cols}`,
+       values (app_company_id(), $1, $2, $3, $4, $5, $6) on conflict (company_id, agreement_id, sha256, purpose) do nothing returning ${cols}`,
       [id, purpose, mediaType, bytes, bytes.length, sha256],
     );
     if (rows[0]) return { status: 201, body: { file: rows[0] } };
-    const { rows: same } = await c.query(`select ${cols} from agreement_return_file where agreement_id = $1 and sha256 = $2`, [id, sha256]);
+    const { rows: same } = await c.query(`select ${cols} from agreement_return_file where agreement_id = $1 and sha256 = $2 and purpose = $3`, [id, sha256, purpose]);
     return { body: { file: same[0] } };
-  }));
+  }
 
   api.get("/agreements/:id/returns/:fileId", bytesRoute("agreement.manage", async (req, _actor, c) => {
     const id = idParam(req);
@@ -891,7 +952,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
     const ext = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" }[rows[0].media_type] ?? "bin";
     return { bytes: rows[0].bytes, type: rows[0].media_type, name: `return-${rows[0].sha256.slice(0, 12)}.${ext}`, sha256: rows[0].sha256 };
-  }));
+  }, { foreign: true }));
 
   // A signed return, recorded by Owner/Admin: manual evidence bound to the contract and notice hashes (CG4).
   api.post("/agreements/:id/signatures", route("agreement.manage", async (req, _actor, c) => {
@@ -989,14 +1050,27 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
   }));
 
   // Manual e-records consent for one contact and channel (N18-7; wording pending counsel). Delivery by SMS or email
-  // needs it, beside the contact point's own channel consent.
+  // needs it, beside the contact point's own channel consent. A create carries its idempotency key (invariant 4): a
+  // replay returns the first row, a different request with the same key is refused (review F36).
   api.post("/contacts/:id/erecords-consent", route("agreement.manage", async (req, _actor, c) => {
     const contactId = idParam(req);
     const b = obj(req.body);
+    const key = idempotency(b);
     const projectId = uuidField(b, "projectId");
     const channel = oneOf(b, "channel", ["sms", "email"] as const);
     const consentedAt = instantField(b, "consentedAt")!;
     const method = oneOf(b, "method", ["in_writing", "verbal"] as const);
+    const requestSha256 = sha256Hex(canonicalJson({ contactId, projectId, channel, consentedAt, method }));
+    // One request per key at a time: the second waits here and then finds the first row.
+    await c.query("select pg_advisory_xact_lock(hashtextextended('erecords-consent:' || $1, 0))", [key]);
+    const { rows: replay } = await c.query<{ id: string; subject_id: string; request_sha256: string | null }>(
+      "select id, subject_id, detail ->> 'requestSha256' as request_sha256 from evidence where kind = 'e_records_consent' and capability_mode = 'manual' and detail ->> 'idempotencyKey' = $1",
+      [key],
+    );
+    if (replay[0]) {
+      if (replay[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+      return { body: { evidenceId: replay[0].id, projectContactId: replay[0].subject_id, channel, wording: "pending counsel" } };
+    }
     const { rows: pcs } = await c.query<{ id: string; future: boolean }>(
       `select pc.id, $3::timestamptz > now() as future from project_contact pc where pc.project_id = $1 and pc.contact_id = $2
         order by case pc.role when 'owner' then 0 when 'signer' then 1 else 2 end, pc.created_at, pc.id limit 1`,
@@ -1007,7 +1081,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const { rows } = await c.query<{ id: string }>(
       `insert into evidence (company_id, kind, capability_mode, captured_at, captured_by, subject_table, subject_id, detail)
        values (app_company_id(), 'e_records_consent', 'manual', $1::timestamptz, app_user_id(), 'project_contact', $2, $3) returning id`,
-      [consentedAt, pcs[0].id, JSON.stringify({ channel, consentedAt, method, wording: "pending counsel", contactId, projectId })],
+      [consentedAt, pcs[0].id, JSON.stringify({ channel, consentedAt, method, wording: "pending counsel", contactId, projectId, idempotencyKey: key, requestSha256 })],
     );
     return { status: 201, body: { evidenceId: rows[0]!.id, projectContactId: pcs[0].id, channel, wording: "pending counsel" } };
   }));
@@ -1022,16 +1096,26 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const enteredExpiry = dayField(b, "linkExpiresOn", true);
     const list = b.executedCopyTo;
     if (!Array.isArray(list) || list.length < 1 || list.length > 10) throw new HttpError(400, "invalid", "executedCopyTo names the channel for every signer.");
-    const copies = list.map((r, i) => {
+    // Executed copies are manual deliveries: a simulated copy satisfies no gate (invariant 10; review F2).
+    const copies: CopyRequest[] = list.map((r) => {
       const o = obj(r);
+      if (o.mode !== undefined && o.mode !== "manual") throw new HttpError(400, "invalid", "An executed copy is a manual delivery; a simulated copy satisfies no gate (invariant 10).");
       const channel = oneOf(o, "channel", ["sms_carson_phone", "email_carson_mailbox", "in_person"] as const);
       const contactPointId = channel === "in_person" ? null : uuidField(o, "contactPointId");
-      const mode = o.mode === undefined ? ("manual" as const) : oneOf(o, "mode", ["manual", "simulated"] as const);
-      return { projectContactId: uuidField(o, "projectContactId"), channel, contactPointId, mode, i };
+      return { projectContactId: uuidField(o, "projectContactId"), channel, contactPointId };
     });
+    // Every executed copy row stores this request's hash, so a replay with the same key and another body is refused.
+    const requestSha256 = sha256Hex(canonicalJson({ key, revision: rev, linkExpiresOn: enteredExpiry, copies }));
     const { a, v } = await lockedAgreement(c, id);
     if (a.execution_key !== null) {
-      if (a.execution_key === key) return { body: { agreement: await viewOf(c, id), replayed: true } };
+      if (a.execution_key === key) {
+        const { rows: first } = await c.query<{ request_sha256: string }>(
+          "select request_sha256 from delivery where agreement_id = $1 and purpose = 'executed_copy' and idempotency_key like 'execute:%' limit 1",
+          [id],
+        );
+        if (first[0]?.request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different execution request.");
+        return { body: { agreement: await viewOf(c, id), replayed: true } };
+      }
       throw new HttpError(409, "already_executed", "This agreement is already executed.");
     }
     if (a.state !== "approved") throw new HttpError(409, "not_approved", `This agreement is ${a.state}.`);
@@ -1077,6 +1161,14 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       const expiry = linkExpiryDay({ validUntil: null, enteredDay: enteredExpiry, today: v.today, purpose: "executed_copy" });
       if (!expiry.known) throw new HttpError(400, "invalid", `linkExpiresOn: ${expiry.reason}.`);
     }
+    // The pre-send check (CG5) on the channel chosen for each copy, before anything commits: a copy its handoff would
+    // suppress is refused now, so no signer is left without a deliverable executed copy (review F1).
+    const blocked = [];
+    for (const copy of copies) {
+      const reason = await executedCopyBlock(c, a, copy, v.today);
+      if (reason !== null) blocked.push({ ...copy, reason, name: signers.find((s) => s.project_contact_id === copy.projectContactId)!.display_name });
+    }
+    if (blocked.length > 0) throw executedCopyRefusal(blocked);
     // (2) Accept the version through T12's checks, unless it already is: evidence bound to the document hash.
     let evidenceId = v.accepted_evidence_id;
     if (v.state === "approved" || v.state === "issued") {
@@ -1099,7 +1191,6 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     // (3) executed_at is this transaction's database time: the clocks are computed from it before anything moves.
     const { rows: at } = await c.query<{ iso: string }>(`select ${ISO_US("now()")} as iso`);
     const clocks = await computeAgreementClocks(c, { executedAt: at[0]!.iso, timeZone: a.time_zone, pack });
-    const co = await companyIdentity(c);
     const names = await memberNames(c, [a.oral_notice_by, actor.userId]);
     const { rows: consents } = await c.query<{ contact_id: string; at: string }>(
       `select pc.contact_id, ${ISO_US("min(e.captured_at)")} as at from evidence e
@@ -1131,8 +1222,13 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         eRecordsConsentAt: g.method === "pdf_returned" ? lt(consentOf.get(s.contact_id) ?? null) : null,
       };
     });
+    // The contractor block the customer signed: decoded from the stored contract, never the company row as it is now
+    // (review F25). A value the contract printed as "not set" stays unset.
+    const { rows: contractRow } = await c.query<{ document_json: string }>("select document_json from agreement_document where agreement_id = $1 and kind = 'contract'", [id]);
+    const signed = contractFromCanonical(contractRow[0]!.document_json).contractor;
+    const fromContract = (v: string) => (v === "not set" ? null : entered(v, "the stored contract", ""));
     const record = executionRecord({
-      contractor: s49Block(co),
+      contractor: { legalName: fromContract(signed.legalName), address: fromContract(signed.address), cityLicense: fromContract(signed.cityLicense), exciseLicense: fromContract(signed.exciseLicense) },
       agreementId: id,
       versionNumber: BigInt(a.version_number),
       quoteSha256: a.quote_document_sha256,
@@ -1179,7 +1275,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
            recipient_snapshot, files, link_expires_on, status, idempotency_key, request_sha256)
          values (app_company_id(), $1, $2, $3, 'executed_copy', $4, $5, $6, $7, '-', $8, $9::date, 'queued', $10, $11)`,
-        [a.project_id, a.version_id, id, copy.channel, copy.mode, copy.projectContactId, copy.contactPointId, files, copy.channel === "in_person" ? null : enteredExpiry, `execute:${id}:${copy.projectContactId}`, sha256Hex(canonicalJson({ key, copies }))],
+        [a.project_id, a.version_id, id, copy.channel, "manual", copy.projectContactId, copy.contactPointId, files, copy.channel === "in_person" ? null : enteredExpiry, `execute:${id}:${copy.projectContactId}`, requestSha256],
       );
     }
     return { body: { agreement: await viewOf(c, id) } };
@@ -1204,12 +1300,12 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     if (override !== null) {
       if (state.status === "releasable") refuse("use_computed_release", "The computed release time has passed; release without an override.");
       if (reasons.includes("windows_open") || reasons.includes("holiday_table_gap")) refuse("windows_open", "An override waits until both cancellation windows have ended.");
-      if (reasons.includes("oral_notice_missing")) refuse("oral_notice_missing", "The oral notice was not recorded at or before signing (S24).");
+      if (reasons.includes("oral_notice_missing")) refuse("oral_notice_missing", "The oral notice was not recorded before execution (S24).");
       if (reasons.includes("acknowledgment_missing")) refuse("acknowledgment_missing", "A signer's acknowledgment of the notice is missing (S24).");
       if (state.status !== "held" || !state.canOverride) refuse("hold_active", "Orders are held.");
     } else if (state.status !== "releasable") {
       if (reasons.includes("windows_open") || reasons.includes("holiday_table_gap")) refuse("hold_active", "Orders are held: a cancellation window is open or unknown.");
-      if (reasons.includes("oral_notice_missing")) refuse("oral_notice_missing", "The oral notice was not recorded at or before signing (S24).");
+      if (reasons.includes("oral_notice_missing")) refuse("oral_notice_missing", "The oral notice was not recorded before execution (S24).");
       if (reasons.includes("acknowledgment_missing")) refuse("acknowledgment_missing", "A signer's acknowledgment of the notice is missing (S24).");
       if (reasons.includes("mail_grace_unset")) refuse("mail_grace_unset", "Mail grace is not set (CLK-6), so the release time is unknown; only an Owner override after both windows end releases the hold.");
       refuse("hold_active", "Orders are held until the computed release time.");

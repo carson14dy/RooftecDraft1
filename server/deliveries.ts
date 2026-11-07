@@ -341,7 +341,8 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
   }));
 
   // Carson's confirmation of a handed SMS or email: sent (with when) or failed (with why). An identical replay returns the
-  // same row; a different one is refused. A manual send issues an approved version in the same transaction.
+  // same row; a different one is refused. A manual send issues an approved version in the same transaction, when the
+  // version may still be issued; the outcome is recorded either way.
   api.post("/deliveries/:id/outcome", route("delivery.send", async (req, _actor, c) => {
     const id = idParam(req);
     const b = obj(req.body);
@@ -369,8 +370,14 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       [outcome, sentAt, reason, id, rev],
     );
     if (!rows[0]) return staleOrMissing(c, "delivery", id);
-    if (outcome === "sent" && d.capability_mode === "manual" && v.state === "approved") {
-      await c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2 and revision = $3", [id, v.id, v.revision]);
+    // The message already left Carson's phone or mailbox, so the outcome is recorded as it happened. The version is
+    // issued only while that move is still allowed: approved, with no newer version and no other version of the project
+    // accepted since the handoff (estimate_version_guard refuses the rest, which would roll the true outcome back).
+    if (outcome === "sent" && d.capability_mode === "manual" && v.state === "approved" && !v.superseded) {
+      const { rows: accepted } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted' and id <> $2", [v.project_id, v.id]);
+      if (accepted.length === 0) {
+        await c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2 and revision = $3", [id, v.id, v.revision]);
+      }
     }
     return { body: { delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0], version: { id: v.id, state: (await getVersion(c, v.id)).state } } };
   }));

@@ -4,6 +4,7 @@ import {
   type ApprovedProject,
   agreementOf,
   approvedProject,
+  backdateExecution,
   erecordsConsent,
   execute,
   localDay,
@@ -296,6 +297,46 @@ describe.skipIf(!hasDatabase)("T13: agreements, signatures and execution through
       expect((await w.request(w.ownerA, "GET", `/api/projects/${r.projectId}/order-gate`)).body).toMatchObject({ allowed: false, reasons: ["cancelled"] });
       const release = await w.request(w.ownerA, "POST", `/api/agreements/${a.id}/release-hold`, { revision: a.revision, override: { reason: "Synthetic" } });
       expect(release.body.error).toBe("cancelled");
+    });
+
+    it("S31-R1 through the route, in the past: a day-2 cancellation received the Tuesday after a Monday holiday gives refund_due_by 10 business days on", async () => {
+      // S31-R1's own days (received Tue 2027-06-01, the day after Memorial Day) are in the future, and a stated time
+      // cannot be. Its analogue in the pack's 2026 table has the same shape: executed Friday 2026-09-04 (backdated, test
+      // database only), Labor Day Monday 2026-09-07, received Tuesday 2026-09-08 (FTC business day 2). Ten business days
+      // on the CLK-4 calendar (Saturdays count; Sunday 09-13 is skipped; no holiday until 10-12) end Saturday 2026-09-19.
+      await setS49(w);
+      const r = await readyToExecute(w);
+      const ran = await execute(w, r.agreement, r.owner);
+      expect(ran.status, JSON.stringify(ran.body)).toBe(200);
+      const today = await localDay(w);
+      await backdateExecution(w, r.agreement.id, Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse("2026-09-04T12:00:00Z")) / 86_400_000));
+      const page = await agreementOf(w, r.projectId);
+      const c = await w.request(w.ownerA, "POST", `/api/agreements/${r.agreement.id}/cancellation`, {
+        customerSentAt: "2026-09-07T09:00:00-05:00",
+        receivedAt: "2026-09-08T10:00:00-05:00",
+        method: "mail",
+        revision: page.agreement.revision,
+      });
+      expect(c.status, JSON.stringify(c.body)).toBe(200);
+      expect(c.body.agreement.cancellation.refundDueBy).toMatchObject({ known: true, day: "2026-09-19" });
+      const { rows } = await w.pool.query(
+        `select to_char(k.start_local_day, 'YYYY-MM-DD') as start, to_char(k.due_local_day, 'YYYY-MM-DD') as due, to_char(a.refund_due_by, 'YYYY-MM-DD') as by, k.rule
+           from deadline_clock k join agreement a on a.id = k.agreement_id where a.id = $1 and k.kind = 'refund'`,
+        [r.agreement.id],
+      );
+      const business = (day: string, n: number) => ({ day: `2026-09-${day}`, kind: "business", n: String(n) });
+      expect(rows[0]).toEqual({
+        start: "2026-09-08",
+        due: "2026-09-19",
+        by: "2026-09-19",
+        rule: {
+          clock: "CLK-8",
+          businessDays: "10",
+          calendar: expect.any(String),
+          days: [business("09", 1), business("10", 2), business("11", 3), business("12", 4), { day: "2026-09-13", kind: "sunday", n: null },
+            business("14", 5), business("15", 6), business("16", 7), business("17", 8), business("18", 9), business("19", 10)],
+        },
+      });
     });
   });
 

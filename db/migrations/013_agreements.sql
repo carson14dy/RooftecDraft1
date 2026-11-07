@@ -982,6 +982,9 @@ begin
     raise exception 'a clock''s start day is the local day of its start (CLK-1)' using errcode = 'check_violation';
   end if;
 
+  -- Open item (T13 review): the SD hours and the mail grace are checked against the row's own rule, not against the
+  -- pack the agreement froze (only its version and hash are stored), so a raw execution by Owner/Admin could write
+  -- other numbers. Closing it needs the pack's numbers frozen on the agreement.
   if new.kind = 'sd_signing' then
     if (new.rule ->> 'elapsedHours') !~ '^[1-9][0-9]{0,3}$'
        or new.due_at is distinct from new.starts_at + make_interval(hours => (new.rule ->> 'elapsedHours')::int) then

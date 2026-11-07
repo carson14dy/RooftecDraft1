@@ -25,7 +25,7 @@ import {
   setS49,
 } from "./agreement-helpers";
 import { createWorld, endPool, hasDatabase, type Member, signIn, TEST_LOGIN_SECRET, type World } from "./helpers";
-import { CASH, ODD_PRICES, addPrices, fixture, key, prepared, syntheticFull } from "./quote-helpers";
+import { CASH, ODD_PRICES, accept, addPrices, approved, fixture, key, newOption, prepared, syntheticFull } from "./quote-helpers";
 
 // FX15, communications (T13; invariants 4, 9 and 10, CG5): approval revoked after queueing suppresses the send; a
 // duplicate completion sends once; a simulated message satisfies no gate; a reminder waits for review; opted-out,
@@ -200,6 +200,60 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
       expect(o3.body.error).toBe("outcome_recorded");
       const { rows } = await w.pool.query("select count(*)::int as n from audit_event where table_name = 'delivery' and record_id = $1 and after ->> 'status' = 'sent'", [q.delivery.id]);
       expect(rows[0].n).toBe(1);
+    });
+
+    it("a handed message confirmed sent after its version gets a newer version, or another version is accepted, records sent; the version is not issued", async () => {
+      // A quote SMS, handed; then v2 is prepared before Carson confirms the send.
+      const p = await approvedProject(w, false);
+      await erecordsConsent(w, p.owner, p.projectId, "sms");
+      const sms = (versionId: string) =>
+        queue(w, { purpose: "quote", versionId, recipients: [{ projectContactId: p.owner.projectContactId, channel: "sms_carson_phone", contactPointId: p.owner.phonePointId }], linkExpiresOn: null }).then(
+          async ([d]) => {
+            const h = await handoff(d!.id);
+            expect(h.body.status, JSON.stringify(h.body)).toBe("handed");
+            return { id: d!.id as string, revision: h.body.delivery.revision as number };
+          },
+        );
+      const first = await sms(p.versionId);
+      await prepared(w, w.ownerA, p.projectId, { pricing: CASH });
+      const sentAt = new Date().toISOString();
+      const o = await w.request(w.ownerA, "POST", `/api/deliveries/${first.id}/outcome`, { outcome: "sent", sentAt, revision: first.revision });
+      expect(o.status, JSON.stringify(o.body)).toBe(200);
+      expect(o.body.delivery).toMatchObject({ status: "sent", sentAt: expect.any(String) });
+      expect(o.body.version).toEqual({ id: p.versionId, state: "approved" });
+      expect((await w.pool.query("select state, issued_delivery_id from estimate_version where id = $1", [p.versionId])).rows[0]).toEqual({ state: "approved", issued_delivery_id: null });
+      // A replay is the same answer.
+      expect((await w.request(w.ownerA, "POST", `/api/deliveries/${first.id}/outcome`, { outcome: "sent", sentAt, revision: first.revision })).body.replayed).toBe(true);
+
+      // Another option's version is accepted while a handed SMS of this option waits for its outcome.
+      const q = await approvedProject(w, false);
+      await erecordsConsent(w, q.owner, q.projectId, "sms");
+      const [d] = await queue(w, { purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "sms_carson_phone", contactPointId: q.owner.phonePointId }], linkExpiresOn: null });
+      const h = await handoff(d!.id);
+      expect(h.body.status).toBe("handed");
+      const option2 = await newOption(w, w.ownerA, q.projectId, "Synthetic option 2");
+      const other = await prepared(w, w.ownerA, q.projectId, { pricing: CASH, optionId: option2 });
+      await approved(w, w.ownerA, other.version.id);
+      const acc = await accept(w, w.ownerA, other.version.id);
+      expect(acc.status, JSON.stringify(acc.body)).toBe(200);
+      const o2 = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/outcome`, { outcome: "sent", sentAt: new Date().toISOString(), revision: h.body.delivery.revision });
+      expect(o2.status, JSON.stringify(o2.body)).toBe(200);
+      expect(o2.body.delivery.status).toBe("sent");
+      expect(o2.body.version).toEqual({ id: q.versionId, state: "approved" });
+    });
+
+    it("an in-person quote not yet handed over when another version of the project is accepted is refused, before anything leaves (CG3)", async () => {
+      const q = await approvedProject(w, false);
+      const [d] = await queue(w, { purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] });
+      const option2 = await newOption(w, w.ownerA, q.projectId, "Synthetic option 2");
+      const other = await prepared(w, w.ownerA, q.projectId, { pricing: CASH, optionId: option2 });
+      await approved(w, w.ownerA, other.version.id);
+      expect((await accept(w, w.ownerA, other.version.id)).status).toBe(200);
+      const h = await handoff(d!.id);
+      expect(h.status, JSON.stringify(h.body)).toBe(409);
+      expect(h.body.error).toBe("version_accepted");
+      expect((await w.pool.query("select status from delivery where id = $1", [d!.id])).rows[0].status).toBe("queued");
+      expect((await w.pool.query("select state, issued_delivery_id from estimate_version where id = $1", [q.versionId])).rows[0]).toEqual({ state: "approved", issued_delivery_id: null });
     });
   });
 

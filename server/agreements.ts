@@ -1198,6 +1198,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const { a } = await lockedAgreement(c, id);
     if (a.state !== "executed") throw new HttpError(409, "not_executed", `This agreement is ${a.state}; only an executed agreement is cancelled.`);
     if (a.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${a.revision}.`);
+    // Open item (T13 review): once a second pack ships, an older executed agreement's cancellation is refused here (and
+    // by deadline_clock_guard), so old packs must stay loadable, or the refund clock needs a rule, before that release.
     if (a.rules_pack_sha256 !== resolved.sha256) throw new HttpError(409, "rules_pack_changed", `This agreement froze rules pack v${a.rules_pack_version}; the server now runs v${pack.version}.`);
     const { rows: ok } = await c.query<{ past: boolean; ordered: boolean }>(
       "select ($1::timestamptz <= now() and $2::timestamptz <= now()) as past, $2::timestamptz >= $1::timestamptz as ordered",

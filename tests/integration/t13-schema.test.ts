@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { computeAgreementClocks } from "../../server/clocks";
 import { withTenant } from "../../server/db";
 import {
+  agreementOf,
   approvedProject,
   attemptWithMessage,
   backdateExecution,
@@ -15,6 +16,7 @@ import {
   localDay,
   oralNotice,
   prepareAgreement,
+  queue,
   rawAcceptAndRecord,
   rawClocks,
   rawExecuteMove,
@@ -26,9 +28,10 @@ import {
   sendAgreementSms,
   setS49,
   sha256,
+  uploadReturn,
 } from "./agreement-helpers";
 import { createWorld, hasDatabase, type Member, type World } from "./helpers";
-import { ODD_PRICES, addPrices, key, syntheticFull } from "./quote-helpers";
+import { CASH, ODD_PRICES, addPrices, key, prepared, syntheticFull } from "./quote-helpers";
 
 // The T13 schema refuses what the rules forbid, even in raw SQL (plan section 9): grants and append-only tables, frozen
 // bindings of an executed agreement and its documents, the hash CHECKs, the signing page held to simulated, the
@@ -418,6 +421,232 @@ describe.skipIf(!hasDatabase)("T13: an execution is whole at commit", () => {
     };
     expect(await run(madeAlone)).toBe("42501: a link is made only for a delivery's handoff");
     expect((await w.pool.query("select count(*)::int as n from signed_link where project_id = $1", [p.projectId])).rows[0].n).toBe(0);
+  });
+});
+
+describe.skipIf(!hasDatabase)("T13: the database's own backstops, reached in raw SQL past each route's check", () => {
+  let w: World;
+  beforeAll(async () => {
+    w = await createWorld({ engineSettings: syntheticFull("t13s3") });
+    await addPrices(w, w.ownerA, ODD_PRICES);
+    await setS49(w);
+  });
+  afterAll(async () => w?.close());
+
+  const asOwner = <T>(fn: (c: pg.PoolClient) => Promise<T>) => withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, fn);
+  const override = (id: string) => `update agreement set hold_release_kind = 'owner_override', hold_override_reason = 'Synthetic: raw release' where id = '${id}'`;
+
+  /** A signed return recorded in raw SQL as Owner/Admin, its stated time an SQL expression (the file uploaded first). */
+  const rawSignature = (c: pg.PoolClient, a: { id: string; versionId: string; contact: SeededContact; fileId: string; hashes: { contract: string; notice: string } }, signedAt = "now()") =>
+    attemptWithMessage(
+      c,
+      `insert into agreement_signature (company_id, agreement_id, version_id, project_contact_id, contract_sha256, notice_sha256, method, capability_mode,
+         returned_file_id, signed_at_stated, notice_acknowledged_at, recorded_by, idempotency_key, request_sha256, created_xact)
+       values (app_company_id(), $1, $2, $3, $4, $5, 'pdf_returned', 'manual', $6, ${signedAt}, now(), app_user_id(), $7, $8, 0)`,
+      [a.id, a.versionId, a.contact.projectContactId, a.hashes.contract, a.hashes.notice, a.fileId, key("raw-signature"), sha256(randomBytes(16))],
+    );
+
+  /** An approved project with an agreement to its owner and a returned signature file uploaded, nothing delivered. */
+  async function agreementWithFile() {
+    const p = await approvedProject(w, false);
+    const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+    const up = await uploadReturn(w, agreement.id);
+    expect([200, 201], JSON.stringify(up.body)).toContain(up.status);
+    return { ...p, agreement, file: up.body.file.id as string };
+  }
+
+  /** Executed through the API, with or without the oral notice before execution and the notice acknowledgment; then 30 days back. */
+  async function executedWithout(missing: "oral_notice" | "acknowledgment") {
+    const p = await approvedProject(w, false);
+    const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+    await erecordsConsent(w, p.owner, p.projectId, "sms");
+    await sendAgreementSms(w, { versionId: p.versionId, agreementId: agreement.id, contact: p.owner, linkExpiresOn: await localDay(w, 7) });
+    const sig = await recordSignature(w, agreement, p.owner, missing === "acknowledgment" ? { noticeAcknowledgedAt: null } : {});
+    expect(sig.status, JSON.stringify(sig.body)).toBe(201);
+    const ready = missing === "oral_notice" ? sig.body.agreement : await oralNotice(w, agreement.id, sig.body.agreement.revision);
+    const ran = await execute(w, ready, p.owner);
+    expect(ran.status, JSON.stringify(ran.body)).toBe(200);
+    await backdateExecution(w, agreement.id, 30);
+    return { ...p, agreement: ran.body.agreement };
+  }
+
+  it("S24: the hold release needs the oral notice at or before execution, whatever the route checked", async () => {
+    const r = await executedWithout("oral_notice");
+    // Both windows ended 30 days ago; the override is refused for the missing notice alone.
+    const missing = "RT409: oral_notice_missing: the oral notice of the right to cancel was not recorded at or before execution (S24)";
+    expect(await asOwner((c) => attemptWithMessage(c, override(r.agreement.id)))).toBe(missing);
+    expect(await asOwner((c) => attemptWithMessage(c, override(r.agreement.id).replace("'owner_override', hold_override_reason = 'Synthetic: raw release'", "'computed_time'")))).toBe(missing);
+    // The notice recorded now, after the execution, still does not count.
+    const page = await agreementOf(w, r.projectId);
+    await oralNotice(w, r.agreement.id, page.agreement.revision);
+    expect(await asOwner((c) => attemptWithMessage(c, override(r.agreement.id)))).toBe(missing);
+    expect((await w.pool.query("select hold_released_at from agreement where id = $1", [r.agreement.id])).rows[0].hold_released_at).toBeNull();
+  });
+
+  it("S24: the hold release needs every counting signature's acknowledgment; with it recorded, the same override passes", async () => {
+    const r = await executedWithout("acknowledgment");
+    expect(await asOwner((c) => attemptWithMessage(c, override(r.agreement.id)))).toBe(
+      "RT409: acknowledgment_missing: a signer's acknowledgment of the notice is not recorded (S24)",
+    );
+    // The control, rolled back: the acknowledgment recorded in raw SQL, then the same override goes through.
+    const control = await asOwner((c) =>
+      attemptWithMessage(c, async () => {
+        await c.query("update agreement_signature set notice_acknowledged_at = now() - interval '1 minute' where agreement_id = $1", [r.agreement.id]);
+        await c.query(override(r.agreement.id));
+      }),
+    );
+    expect(control).toBe("no error");
+    expect((await w.pool.query("select hold_released_at from agreement where id = $1", [r.agreement.id])).rows[0].hold_released_at).toBeNull();
+  });
+
+  it("invariant 10: a signature counts only after a manual delivery to that signer confirmed sent before the stated signing time", async () => {
+    const r = await agreementWithFile();
+    const sig = (c: pg.PoolClient, signedAt?: string) => rawSignature(c, { id: r.agreement.id, versionId: r.versionId, contact: r.owner, fileId: r.file, hashes: r.agreement.hashes }, signedAt);
+    const notDelivered = "RT409: not_delivered: the agreement was not delivered to this signer (confirmed as sent) before the stated signing time";
+    const out: Record<string, string> = {};
+    out.nothing = await asOwner((c) => sig(c));
+    // A simulated SMS is "sent" at its handoff, labelled, and satisfies no gate.
+    await erecordsConsent(w, r.owner, r.projectId, "sms");
+    const [simulated] = await queue(w, {
+      purpose: "agreement",
+      versionId: r.versionId,
+      agreementId: r.agreement.id,
+      mode: "simulated",
+      recipients: [{ projectContactId: r.owner.projectContactId, channel: "sms_carson_phone", contactPointId: r.owner.phonePointId }],
+    });
+    expect((await w.request(w.ownerA, "POST", `/api/deliveries/${simulated!.id}/handoff`, {})).body.status).toBe("sent");
+    out.simulated = await asOwner((c) => sig(c));
+    // A manual SMS handed to Carson's phone but not yet confirmed sent.
+    const [manual] = await queue(w, {
+      purpose: "agreement",
+      versionId: r.versionId,
+      agreementId: r.agreement.id,
+      recipients: [{ projectContactId: r.owner.projectContactId, channel: "sms_carson_phone", contactPointId: r.owner.phonePointId }],
+      linkExpiresOn: await localDay(w, 7),
+    });
+    const h = await w.request(w.ownerA, "POST", `/api/deliveries/${manual!.id}/handoff`, {});
+    expect(h.body.status).toBe("handed");
+    out.handed = await asOwner((c) => sig(c));
+    // Confirmed sent: a stated signing time before the send still does not count; at or after it, it does (rolled back).
+    const o = await w.request(w.ownerA, "POST", `/api/deliveries/${manual!.id}/outcome`, { outcome: "sent", sentAt: new Date().toISOString(), revision: h.body.delivery.revision });
+    expect(o.status, JSON.stringify(o.body)).toBe(200);
+    const sentAt = `(select sent_at from delivery where id = '${manual!.id}')`;
+    out.signedBeforeSend = await asOwner((c) => sig(c, `${sentAt} - interval '1 millisecond'`));
+    out.signedAfterSend = await asOwner((c) => sig(c, sentAt));
+    expect(out).toEqual({ nothing: notDelivered, simulated: notDelivered, handed: notDelivered, signedBeforeSend: notDelivered, signedAfterSend: "no error" });
+    expect((await w.pool.query("select count(*)::int as n from agreement_signature where agreement_id = $1", [r.agreement.id])).rows[0].n).toBe(0);
+  });
+
+  it("invariant 10: a version is issued only by a manual delivery confirmed sent in the issuing transaction", async () => {
+    const p = await approvedProject(w, false);
+    const inPerson = async (mode: "manual" | "simulated" = "manual") =>
+      (await queue(w, { purpose: "quote", versionId: p.versionId, mode, recipients: [{ projectContactId: p.owner.projectContactId, channel: "in_person" }] }))[0]!.id as string;
+    const issue = (c: pg.PoolClient, deliveryId: string) => c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2", [deliveryId, p.versionId]);
+    const refused = "42501: a version is issued by a manual delivery of its quote or agreement, confirmed as sent in this transaction";
+    const out: Record<string, string> = {};
+    // Queued, not sent.
+    const queued = await inPerson();
+    out.queued = await asOwner((c) => attemptWithMessage(c, () => issue(c, queued)));
+    // Simulated, sent at its handoff (which issues nothing).
+    const simulated = await inPerson("simulated");
+    expect((await w.request(w.ownerA, "POST", `/api/deliveries/${simulated}/handoff`, {})).body.status).toBe("sent");
+    out.simulated = await asOwner((c) => attemptWithMessage(c, () => issue(c, simulated)));
+    // Simulated, moved to sent in the issuing transaction itself.
+    const simulatedHere = await inPerson("simulated");
+    out.simulatedSentHere = await asOwner((c) =>
+      attemptWithMessage(c, async () => {
+        await c.query("update delivery set status = 'sent' where id = $1", [simulatedHere]);
+        await issue(c, simulatedHere);
+      }),
+    );
+    // Sent in person in an earlier transaction (raw, so nothing was issued then).
+    const earlier = await inPerson();
+    await asOwner((c) => c.query("update delivery set status = 'sent' where id = $1", [earlier]));
+    out.earlierTransaction = await asOwner((c) => attemptWithMessage(c, () => issue(c, earlier)));
+    // The control, rolled back: the same in-person delivery sent and the version issued in one transaction.
+    out.sameTransaction = await asOwner((c) =>
+      attemptWithMessage(c, async () => {
+        await c.query("update delivery set status = 'sent' where id = $1", [queued]);
+        await issue(c, queued);
+      }),
+    );
+    expect(out).toEqual({ queued: refused, simulated: refused, simulatedSentHere: refused, earlierTransaction: refused, sameTransaction: "no error" });
+    expect((await w.pool.query("select state from estimate_version where id = $1", [p.versionId])).rows[0].state).toBe("approved");
+  });
+
+  it("late_signature: no signature once the agreement is voided or executed, or its version superseded", async () => {
+    const late = "RT409: late_signature: the agreement is no longer open for signatures (voided, executed, cancelled, or its version closed or superseded)";
+    // Each agreement was delivered in person first, so only the late signature stops the insert.
+    const delivered = async () => {
+      const r = await agreementWithFile();
+      const [d] = await queue(w, { purpose: "agreement", versionId: r.versionId, agreementId: r.agreement.id, recipients: [{ projectContactId: r.owner.projectContactId, channel: "in_person" }] });
+      expect((await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, {})).body.status).toBe("sent");
+      return { ...r, sig: (c: pg.PoolClient) => rawSignature(c, { id: r.agreement.id, versionId: r.versionId, contact: r.owner, fileId: r.file, hashes: r.agreement.hashes }) };
+    };
+    const voided = await delivered();
+    const control = await asOwner((c) => voided.sig(c));
+    expect(control).toBe("no error"); // rolled back
+    const page = await agreementOf(w, voided.projectId);
+    expect((await w.request(w.ownerA, "POST", `/api/agreements/${voided.agreement.id}/void`, { reason: "Synthetic: wrong signer", revision: page.agreement.revision })).status).toBe(200);
+    const superseded = await delivered();
+    await prepared(w, w.ownerA, superseded.projectId, { pricing: CASH });
+    // Executed: the signer's own signature file again, after the execution.
+    const r = await readyToExecute(w);
+    expect((await execute(w, r.agreement, r.owner)).status).toBe(200);
+    const fileId = (await w.pool.query<{ f: string }>("select returned_file_id as f from agreement_signature where agreement_id = $1", [r.agreement.id])).rows[0]!.f;
+    const out = {
+      voided: await asOwner((c) => voided.sig(c)),
+      superseded: await asOwner((c) => superseded.sig(c)),
+      executed: await asOwner((c) => rawSignature(c, { id: r.agreement.id, versionId: r.versionId, contact: r.owner, fileId, hashes: r.agreement.hashes })),
+    };
+    expect(out).toEqual({ voided: late, superseded: late, executed: late });
+  });
+
+  it("an agreement insert needs the company's time zone to be the pack's (time_zone_mismatch) and the S49 legal name and address (required_fields)", async () => {
+    const p = await approvedProject(w, false);
+    const a = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+    const row = (await w.pool.query<{ j: Record<string, unknown> }>("select to_jsonb(a) as j from agreement a where id = $1", [a.id])).rows[0]!.j;
+    // The same agreement again, after the first is voided (rolled back each time): only the named difference is refused.
+    const again = (over: Record<string, unknown>, before?: (c: pg.PoolClient) => Promise<unknown>) =>
+      asOwner((c) =>
+        attemptWithMessage(c, async () => {
+          await c.query("update agreement set state = 'voided', void_reason = 'Synthetic: prepared again' where id = $1", [a.id]);
+          if (before) await before(c);
+          await c.query("insert into agreement select * from jsonb_populate_record(null::agreement, $1::jsonb)", [
+            JSON.stringify({ ...row, id: randomUUID(), idempotency_key: key("raw-agreement"), ...over }),
+          ]);
+        }),
+      );
+    expect(await again({})).toBe("no error");
+    expect(await again({ time_zone: "America/Denver" })).toBe("RT409: time_zone_mismatch: the company time zone (America/Chicago) is not the rules pack's (America/Denver) (CLK-1)");
+    expect(await again({}, (c) => c.query("update company set legal_address = null where id = app_company_id()"))).toBe(
+      "RT409: required_fields: the company's legal name and address are not set (S49); the notice must give them",
+    );
+    expect((await w.pool.query("select count(*)::int as n from agreement where version_id = $1", [p.versionId])).rows[0].n).toBe(1);
+  });
+
+  it("after a role reset inside a request transaction, every T13 table and function is refused (42501)", async () => {
+    const r = await readyToExecute(w);
+    expect((await execute(w, r.agreement, r.owner)).status).toBe(200);
+    const out = await asOwner(async (c) => {
+      await c.query("reset role");
+      const o: Record<string, string> = { who: (await c.query<{ u: string }>("select current_user::text as u")).rows[0]!.u };
+      for (const t of T13_TABLES) {
+        o[`${t}:select`] = await attempt(c, `select count(*) from ${t}`);
+        o[`${t}:update`] = await attempt(c, `update ${t} set company_id = company_id where company_id = $1`, [w.companyA]);
+        o[`${t}:insert`] = await attempt(c, `insert into ${t} (company_id) values ($1)`, [w.companyA]);
+      }
+      o.void = await attempt(c, "update agreement set state = 'voided', void_reason = 'x' where id = $1", [r.agreement.id]);
+      o.resolve = await attempt(c, "select * from resolve_signed_link($1)", ["0".repeat(64)]);
+      o.context = await attempt(c, "select * from app_request_context()");
+      o.holdAllows = await attempt(c, "select order_hold_allows($1, $2)", [w.companyA, r.projectId]);
+      o.boundFiles = await attempt(c, "select delivery_bound_files($1, 'quote', $2, null)", [w.companyA, r.versionId]);
+      return o;
+    });
+    expect(out.who).toBe("rooftec_web");
+    const { who: _who, ...refusals } = out;
+    expect(Object.entries(refusals).filter(([, v]) => v !== "42501")).toEqual([]);
+    expect((await w.pool.query("select state from agreement where id = $1", [r.agreement.id])).rows[0].state).toBe("executed");
   });
 });
 

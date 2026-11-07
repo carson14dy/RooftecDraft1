@@ -4,7 +4,7 @@
   "source": "docs/spec/acceptance-pack.md (FX15); c-asphalt.md (CG5, N18-6, N18-7, delivery at $0); T13 plan sections 4, 6 and 9",
   "status": "proposed, awaiting Carson's dated sign-off",
   "constantsVersion": "0.5",
-  "note": "Synthetic. Contacts are '+1 605 555 01xx' numbers and example.test addresses; hashes are repeated hex digits. 'recheck' cases merge their change over baseRecheck (one level deep for version, agreement and recipient) and run deliveryRecheck(); 'transition' cases read DELIVERY_TRANSITIONS; 'signature', 'execute', 'message' and 'link' cases run signatureCheck(), executeCheck(), composeHandoffMessage() and linkAccess(). 'integration' says what the T13 database tests prove through the routes on the request login. Layer 'not_run' items wait for T14 (payments).",
+  "note": "Synthetic. Contacts are '+1 605 555 01xx' numbers and example.test addresses; hashes are repeated hex digits. 'recheck' cases merge their change over baseRecheck (one level deep for version, agreement and recipient) and run deliveryRecheck(); 'transition' cases read DELIVERY_TRANSITIONS; 'signature', 'execute', 'message' and 'link' cases run signatureCheck(), executeCheck(), composeHandoffMessage() and linkAccess(). 'integration' says what the T13 database tests prove through the routes on the request login. FX15-e5 runs from T14: a payment_reminder (money documents go in person only) for an installment paid in full by manual settled rows is suppressed 'already_paid'; a receipt is exempt.",
   "contacts": {
     "ownerPhone": "+1 605 555 0101",
     "ownerPhoneNormalized": "+16055550101",
@@ -55,7 +55,7 @@
   },
   "baseExpect": {
     "ok": true,
-    "paymentState": "not_checked_until_T14"
+    "paymentState": "not_applicable"
   },
   "cases": [
     {
@@ -335,10 +335,35 @@
     {
       "id": "FX15-e5",
       "name": "A reminder for a paid item is suppressed",
-      "layer": "not_run",
-      "integration": "not run: T14",
+      "layer": "domain+integration",
+      "recheck": {
+        "purpose": "payment_reminder",
+        "channel": "in_person",
+        "version": {
+          "state": "accepted"
+        },
+        "agreement": {
+          "state": "executed"
+        },
+        "files": [
+          {
+            "kind": "invoice",
+            "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          }
+        ],
+        "boundFiles": [
+          {
+            "kind": "invoice",
+            "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          }
+        ],
+        "payment": {
+          "installmentPaid": true
+        }
+      },
+      "integration": "a draft payment_reminder for an invoice whose installment is paid in full by manual settled rows answers 200 suppressed 'already_paid' at its handoff, by the route and by delivery_recheck(); a reversal re-opens it (T14)",
       "expect": {
-        "notRun": "payments arrive in T14"
+        "suppressed": "already_paid"
       }
     },
     {

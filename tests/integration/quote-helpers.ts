@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { type EngineSettings, type RecipeLineKey, percent, settingsFromConstants } from "@rooftec/domain/server";
+import { type EngineSettings, type PaymentSettings, type RecipeLineKey, dollars, paymentSettingsFromConstants, percent, settingsFromConstants } from "@rooftec/domain/server";
 import { expect } from "vitest";
 
 import type { Member, RoofSpec, World } from "./helpers";
@@ -14,6 +14,19 @@ export { flat, pdfText } from "../pdf-text";
 export const fixture = <T>(name: string): T => JSON.parse(readFileSync(new URL(`../../fixtures/golden/${name}`, import.meta.url), "utf8")) as T;
 
 export const real = settingsFromConstants();
+
+type DepositRule = NonNullable<PaymentSettings["depositRule"]>;
+
+export const realPayments = paymentSettingsFromConstants();
+
+/** Synthetic MNY-7 readings, test data only (D9): cap off, and cap on at 10% capped at $1,000 (the lesser of the two). */
+export const SYNTHETIC_CAP_OFF: DepositRule = { cap: "off" };
+export const SYNTHETIC_CAP_ON: DepositRule = { cap: "on", percent: percent("10"), maxCents: dollars("1000") };
+
+/** Synthetic payment settings ("synthetic-" version, refused in production by the stage 3 seam): cap off and a synthetic CLK-9 of 120 days unless `over` says otherwise. */
+export function syntheticPayments(version: string, over: Partial<PaymentSettings> = {}): PaymentSettings {
+  return { ...realPayments, version: `synthetic-${version}`, depositRule: SYNTHETIC_CAP_OFF, lienDays: 120n, ...over };
+}
 
 /** The recorded constants plus synthetic values for the lines Carson has not set. */
 export function synthetic(version: string, over: Partial<EngineSettings> = {}): EngineSettings {

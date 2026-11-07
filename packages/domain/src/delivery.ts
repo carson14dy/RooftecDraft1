@@ -9,11 +9,15 @@ import { type Maybe, known, unknown } from "./unknown";
 // pre-send check (CG5) on facts the server re-reads under the quote-chain locks; a failed check suppresses the
 // send with its reason and no link. A simulated delivery is labelled, carries no link and satisfies no gate.
 
-export type DeliveryPurpose = "quote" | "agreement" | "executed_copy" | "reminder";
+export type DeliveryPurpose = "quote" | "agreement" | "executed_copy" | "reminder" | "invoice" | "receipt" | "payment_reminder";
 export type DeliveryChannel = "sms_carson_phone" | "email_carson_mailbox" | "in_person";
 export type DeliveryStatus = "draft" | "queued" | "handed" | "sent" | "failed" | "suppressed";
 
-export const DELIVERY_PURPOSES: readonly DeliveryPurpose[] = ["quote", "agreement", "executed_copy", "reminder"];
+export const DELIVERY_PURPOSES: readonly DeliveryPurpose[] = ["quote", "agreement", "executed_copy", "reminder", "invoice", "receipt", "payment_reminder"];
+
+/** The money documents (T14): an invoice, a receipt and a payment reminder. They need an executed agreement and go in person only. */
+export const MONEY_PURPOSES: readonly DeliveryPurpose[] = ["invoice", "receipt", "payment_reminder"];
+export const isMoneyPurpose = (p: DeliveryPurpose): boolean => MONEY_PURPOSES.includes(p);
 export const DELIVERY_CHANNELS: readonly DeliveryChannel[] = ["sms_carson_phone", "email_carson_mailbox", "in_person"];
 
 /**
@@ -35,14 +39,14 @@ export function canMoveDelivery(from: DeliveryStatus, to: DeliveryStatus): boole
   return allowed.includes(to);
 }
 
-/** The first status of a new delivery: a reminder waits for Owner/Admin review (FX15-d); everything else is queued. */
-export const initialDeliveryStatus = (purpose: DeliveryPurpose): "draft" | "queued" => (purpose === "reminder" ? "draft" : "queued");
+/** The first status of a new delivery: a reminder or any money document waits for Owner/Admin review (FX15-d, T14); everything else is queued. */
+export const initialDeliveryStatus = (purpose: DeliveryPurpose): "draft" | "queued" => (purpose === "reminder" || isMoneyPurpose(purpose) ? "draft" : "queued");
 
 /** The channels that send electronically, and so need channel consent and e-records consent (N18-7). */
 export const isElectronic = (channel: DeliveryChannel): boolean => channel !== "in_person";
 
 /** The file kinds a delivery may carry, each bound by its SHA-256. */
-export type DeliveryFileKind = "customer_quote" | "contract" | "notice" | "execution_record";
+export type DeliveryFileKind = "customer_quote" | "contract" | "notice" | "execution_record" | "invoice" | "receipt";
 
 export interface DeliveryFile {
   readonly kind: DeliveryFileKind;
@@ -51,12 +55,19 @@ export interface DeliveryFile {
 
 /**
  * The files a delivery must carry, from the bound documents only (never the request): the quote's document for
- * a quote; the contract and notice for an agreement or a reminder; plus the execution record for an executed copy.
+ * a quote; the contract and notice for an agreement or a reminder; plus the execution record for an executed copy;
+ * the stored invoice for an invoice or a payment reminder (a reminder binds its invoice), the receipt for a receipt.
  */
 export function boundFiles(
   purpose: DeliveryPurpose,
-  docs: { readonly quoteSha256: string | null; readonly contractSha256: string | null; readonly noticeSha256: string | null; readonly executionRecordSha256: string | null },
+  docs: { readonly quoteSha256: string | null; readonly contractSha256: string | null; readonly noticeSha256: string | null; readonly executionRecordSha256: string | null; readonly paymentDocument?: { readonly kind: "invoice" | "receipt"; readonly sha256: string } | null },
 ): Maybe<readonly DeliveryFile[]> {
+  if (isMoneyPurpose(purpose)) {
+    const want = purpose === "receipt" ? "receipt" : "invoice";
+    const d = docs.paymentDocument;
+    if (d === undefined || d === null || d.kind !== want) return unknown(`a ${purpose} delivery has no stored document to carry`);
+    return known([{ kind: d.kind, sha256: d.sha256 }]);
+  }
   const need = (kind: DeliveryFileKind, sha: string | null): DeliveryFile | null => (sha === null ? null : { kind, sha256: sha });
   const list: (DeliveryFile | null)[] =
     purpose === "quote"
@@ -80,6 +91,7 @@ export type SuppressReason =
   | "agreement_voided"
   | "agreement_cancelled"
   | "already_executed"
+  | "already_paid"
   | "not_on_project"
   | "recipient_changed"
   | "opted_out"
@@ -95,6 +107,7 @@ export const SUPPRESS_REASONS: readonly SuppressReason[] = [
   "agreement_voided",
   "agreement_cancelled",
   "already_executed",
+  "already_paid",
   "link_expired",
   "approver_not_active",
   "document_changed",
@@ -139,22 +152,31 @@ export interface RecheckInput {
    * carries no link. A day before today gives no link: the delivery is suppressed (link_expired; T13 review F8).
    */
   readonly linkExpiresOn?: IsoDay | null;
+  /**
+   * For an invoice or payment_reminder: whether the installment is paid in full by manual settled rows
+   * (installmentPaid), re-read by the server. A receipt is exempt.
+   */
+  readonly payment?: { readonly installmentPaid: boolean };
 }
 
-export type RecheckResult = { readonly ok: true; readonly paymentState: "not_checked_until_T14" } | { readonly ok: false; readonly reason: SuppressReason };
+export type RecheckResult = { readonly ok: true; readonly paymentState: "not_applicable" | "unpaid" } | { readonly ok: false; readonly reason: SuppressReason };
 
 const OPEN_VERSION: readonly VersionState[] = ["approved", "issued", "accepted"];
 
 /**
  * The pre-send recheck (CG5, invariant 9): recipient and channel, consent and suppression, the current version
  * and its approval, and the cancellation state, tested in SUPPRESS_REASONS order; the first failure is the
- * reason. Payment state is not checked until T14. "Approval revoked" covers a version voided, returned or
+ * reason. From T14 an invoice or payment reminder is also suppressed once its installment is paid (already_paid); a receipt is exempt, and a money document needs an executed agreement and goes in person only. "Approval revoked" covers a version voided, returned or
  * declined; a superseded version, a voided agreement and an approver who is no longer an active Owner/Admin
  * have their own reasons.
  */
 export function deliveryRecheck(i: RecheckInput): RecheckResult {
   const v = i.version;
   if (!isIsoDay(v.today) || (v.validUntil !== null && !isIsoDay(v.validUntil))) throw new RangeError("Days are YYYY-MM-DD");
+  const money = isMoneyPurpose(i.purpose);
+  const payable = i.purpose === "invoice" || i.purpose === "payment_reminder";
+  if (money && isElectronic(i.channel)) throw new TypeError("A money document is delivered in person only (T14)");
+  if (payable && i.payment === undefined) throw new TypeError(`A ${i.purpose} delivery needs the installment's payment state`);
   const no = (reason: SuppressReason): RecheckResult => ({ ok: false, reason });
   if (!OPEN_VERSION.includes(v.state)) return no("approval_revoked");
   if (v.superseded) return no("superseded");
@@ -164,7 +186,10 @@ export function deliveryRecheck(i: RecheckInput): RecheckResult {
     const a = i.agreement.state;
     if (a === "voided") return no("agreement_voided");
     if (a === "cancelled") return no("agreement_cancelled");
-    if (i.purpose === "executed_copy" ? a !== "executed" : a !== "approved") return no(a === "executed" ? "already_executed" : "approval_revoked");
+    if (money) {
+      if (a !== "executed") return no("approval_revoked");
+      if (payable && i.payment?.installmentPaid === true) return no("already_paid");
+    } else if (i.purpose === "executed_copy" ? a !== "executed" : a !== "approved") return no(a === "executed" ? "already_executed" : "approval_revoked");
   }
   if (i.linkExpiresOn !== undefined && i.linkExpiresOn !== null) {
     if (!isIsoDay(i.linkExpiresOn)) throw new RangeError("Days are YYYY-MM-DD");
@@ -177,7 +202,7 @@ export function deliveryRecheck(i: RecheckInput): RecheckResult {
   if (i.optedOut) return no("opted_out");
   if (isElectronic(i.channel) && !i.channelConsent) return no("no_channel_consent");
   if (isElectronic(i.channel) && !i.eRecordsConsent) return no("no_erecords_consent");
-  return { ok: true, paymentState: "not_checked_until_T14" };
+  return { ok: true, paymentState: payable ? "unpaid" : "not_applicable" };
 }
 
 /**
@@ -273,6 +298,9 @@ const PURPOSE_TEXT: Readonly<Record<DeliveryPurpose, string>> = {
   agreement: "your roof replacement agreement and notice of cancellation",
   executed_copy: "your copy of the signed roof replacement agreement",
   reminder: "a reminder: your roof replacement agreement and notice of cancellation",
+  invoice: "your invoice",
+  receipt: "your payment receipt",
+  payment_reminder: "a reminder: your invoice",
 };
 
 /**

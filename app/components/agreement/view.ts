@@ -242,6 +242,7 @@ export const SUPPRESS_TEXT: Record<SuppressReason, string> = {
   agreement_voided: "the agreement was voided",
   agreement_cancelled: "the agreement was cancelled",
   already_executed: "the agreement is already executed",
+  already_paid: "the installment is already paid",
   not_on_project: "the contact is no longer on the project",
   recipient_changed: "the phone number or email changed",
   opted_out: "the customer opted out",
@@ -259,7 +260,7 @@ export const STATUS_TEXT: Record<DeliveryStatus, string> = {
   suppressed: "Suppressed",
 };
 
-export const PURPOSE_TEXT: Record<DeliveryPurpose, string> = { quote: "Quote", agreement: "Agreement for signing", executed_copy: "Executed copy", reminder: "Reminder" };
+export const PURPOSE_TEXT: Record<DeliveryPurpose, string> = { quote: "Quote", agreement: "Agreement for signing", executed_copy: "Executed copy", reminder: "Reminder", invoice: "Invoice", receipt: "Receipt", payment_reminder: "Payment reminder" };
 
 export const CHANNEL_TEXT: Record<DeliveryChannel, string> = {
   sms_carson_phone: "SMS from Carson's phone",

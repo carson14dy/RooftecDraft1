@@ -8,6 +8,7 @@ import {
   recordedBillableBasis,
   recordedLaborRates,
   recordedPitchAddOn,
+  paymentSettingsFromConstants,
   recordedPitchSchedule,
   settingsFromConstants,
 } from "../src/server";
@@ -115,5 +116,26 @@ describe("settingsFromConstants: the only reader of T11's constants", () => {
     expect(() => settingsFromConstants({ ...CONSTANTS, "QTY-1": "rounded-up" })).toThrow("QTY-1");
     expect(() => settingsFromConstants({ ...CONSTANTS, "PRC-6": "100" })).toThrow("PRC-9");
     expect(() => settingsFromConstants({ ...CONSTANTS, "QTY-3": "10.00001" })).toThrow(RangeError);
+  });
+});
+
+describe("paymentSettingsFromConstants: T14's lines", () => {
+  it("reads T14's lines MNY-7, CLK-9 and NUM-1 as absent, so the payment settings are unset", () => {
+    for (const id of ["MNY-7", "CLK-9", "NUM-1"]) expect(id in CONSTANTS).toBe(false);
+    const unset = { version: CONSTANTS_VERSION, depositRule: null, lienDays: null, documentNumbering: null };
+    expect(paymentSettingsFromConstants()).toEqual(unset);
+    expect(paymentSettingsFromConstants({ ...CONSTANTS, "MNY-7": null, "CLK-9": null, "NUM-1": null })).toEqual(unset);
+  });
+
+  it("fails closed when MNY-7, CLK-9 or NUM-1 is set before a reader is written", () => {
+    expect(() => paymentSettingsFromConstants({ ...CONSTANTS, "MNY-7": { cap: "on", percent: "10", maxCents: "1000.00" } })).toThrow("MNY-7 is set");
+    expect(() => paymentSettingsFromConstants({ ...CONSTANTS, "CLK-9": "120" })).toThrow("CLK-9 is set");
+    expect(() => paymentSettingsFromConstants({ ...CONSTANTS, "NUM-1": "INV-{n}" })).toThrow("NUM-1 is set");
+  });
+
+  it("keeps EngineSettings unchanged, so stored quote snapshots still decode", () => {
+    const keys = Object.keys(settingsFromConstants());
+    for (const k of ["depositRule", "lienDays", "documentNumbering"]) expect(keys).not.toContain(k);
+    expect(settingsFromConstants({ ...CONSTANTS, "MNY-7": null, "CLK-9": null, "NUM-1": null })).toEqual(settingsFromConstants());
   });
 });

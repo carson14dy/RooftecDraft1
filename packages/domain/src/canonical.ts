@@ -6,7 +6,18 @@ import {
   NOTICE_SCHEMA,
   type NoticeDocument,
 } from "./agreement-document";
+import { isIsoDay } from "./clocks";
 import { COUNT_KINDS, EDGE_KINDS, ROOF_SYSTEMS } from "./measurement";
+import {
+  CREDIT_MEMO_SCHEMA,
+  type CreditMemoDocument,
+  INVOICE_SCHEMA,
+  type InvoiceDocument,
+  type PaymentDocument,
+  RECEIPT_SCHEMA,
+  type ReceiptDocument,
+} from "./payment-document";
+import { INSTALLMENT_KINDS } from "./payments";
 import { PACKAGE_UNITS, RECIPE_LINE_KEYS } from "./recipe";
 import { CUSTOMER_SCHEMA, CUSTOMER_UNKNOWN, type CustomerFacing, type QuoteSnapshot, SNAPSHOT_SCHEMA, frozenCopy } from "./quote";
 import { type CustomerDocument, DOCUMENT_SCHEMA } from "./quote-document";
@@ -418,6 +429,65 @@ const execution = obj({
   footer: str,
 });
 
+// T14 payment documents: exact keys, the schema tag, positive amounts, and days as YYYY-MM-DD.
+const day: Check = (v, p) => {
+  if (!isIsoDay(v)) fail(p, "not a YYYY-MM-DD day");
+};
+const positiveCents: Check = (v, p) => {
+  if (typeof v !== "bigint") return fail(p, "not a whole number");
+  if (v <= 0n) fail(p, "not more than 0");
+};
+const nonNegativeCents: Check = (v, p) => {
+  if (typeof v !== "bigint") return fail(p, "not a whole number");
+  if (v < 0n) fail(p, "less than 0");
+};
+const installment = oneOf(...INSTALLMENT_KINDS);
+const lienWaiver = oneOf("none", "progress", "final");
+const invoiceShape = obj({
+  schema: oneOf(INVOICE_SCHEMA),
+  contractor,
+  number: oneOf(null),
+  issuedOn: day,
+  customer: str,
+  property: str,
+  installment,
+  dueUpon: str,
+  lienWaiver,
+  amounts: obj({ contract: positiveCents, paidToDate: nonNegativeCents, dueNow: positiveCents }),
+  terms: listOf(str),
+});
+const invoice: Check = (v, p) => {
+  invoiceShape(v, p);
+  const a = (v as InvoiceDocument).amounts;
+  if (a.paidToDate + a.dueNow > a.contract) fail(`${p}.amounts`, "paid to date plus due now exceed the contract");
+};
+const receiptShape = obj({
+  schema: oneOf(RECEIPT_SCHEMA),
+  contractor,
+  number: oneOf(null),
+  receivedOn: day,
+  customer: str,
+  property: str,
+  installment,
+  tender: nullable(str),
+  amounts: obj({ received: positiveCents, paidToDate: nonNegativeCents, remaining: nonNegativeCents }),
+});
+const receipt: Check = (v, p) => {
+  receiptShape(v, p);
+  const a = (v as ReceiptDocument).amounts;
+  if (a.received > a.paidToDate) fail(`${p}.amounts`, "received exceeds paid to date");
+};
+const creditMemo = obj({
+  schema: oneOf(CREDIT_MEMO_SCHEMA),
+  contractor,
+  number: oneOf(null),
+  issuedOn: day,
+  customer: str,
+  corrects: obj({ issuedOn: day, installment }),
+  amount: positiveCents,
+  reason: str,
+});
+
 /** Decodes stored text strictly: its shape, then that it is exactly the canonical text of what it decodes to. */
 function decode(text: string, check: Check, what: string): unknown {
   const value = fromCanonical(text);
@@ -483,4 +553,26 @@ export function executionRecordToCanonical(d: ExecutionRecord): string {
 /** The stored execution record, decoded strictly and branded again. */
 export function executionRecordFromCanonical(text: string): ExecutionRecord {
   return decode(text, execution, "execution record") as ExecutionRecord;
+}
+
+export function paymentDocumentToCanonical(d: PaymentDocument): string {
+  if (d.schema !== INVOICE_SCHEMA && d.schema !== RECEIPT_SCHEMA && d.schema !== CREDIT_MEMO_SCHEMA) {
+    throw new TypeError(`Not a payment document: ${String((d as { schema?: unknown }).schema)}`);
+  }
+  return canonicalJson(d);
+}
+
+/** The stored invoice, decoded strictly. */
+export function invoiceFromJson(text: string): InvoiceDocument {
+  return decode(text, invoice, "invoice") as InvoiceDocument;
+}
+
+/** The stored receipt, decoded strictly. */
+export function receiptFromJson(text: string): ReceiptDocument {
+  return decode(text, receipt, "receipt") as ReceiptDocument;
+}
+
+/** The stored credit memo, decoded strictly. */
+export function creditMemoFromJson(text: string): CreditMemoDocument {
+  return decode(text, creditMemo, "credit memo") as CreditMemoDocument;
 }

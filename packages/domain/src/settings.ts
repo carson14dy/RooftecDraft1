@@ -2,6 +2,7 @@ import { CONSTANTS } from "./constants.generated";
 import type { LaborRates } from "./labor";
 import type { TwoModeTolerance } from "./measurement";
 import type { FirstBandUpper } from "./pitch";
+import type { DepositRule } from "./payments";
 import { assertStoreRef } from "./pricebook";
 import { type BillableBasis, type Cents, HUNDRED_PERCENT, type Percent, dollars, percent } from "./units";
 
@@ -77,6 +78,10 @@ export interface ConstantsInput {
   /** Not on the page's machine-readable block yet: absent means unset (T12). */
   readonly "CLK-10"?: unknown;
   readonly "CLK-11"?: unknown;
+  /** Not on the page's machine-readable block yet: absent means unset (T14). */
+  readonly "CLK-9"?: unknown;
+  readonly "MNY-7"?: unknown;
+  readonly "NUM-1"?: unknown;
 }
 
 /** A line whose shape no reader handles yet fails closed instead of being guessed. */
@@ -132,5 +137,27 @@ export function settingsFromConstants(c: ConstantsInput = CONSTANTS): EngineSett
     priceHoldDays: unsetOnly("CLK-10", c["CLK-10"] ?? null),
     escalationRule: unsetOnly("CLK-11", c["CLK-11"] ?? null),
     hiddenConditions: unsetOnly("PRC-10", c["PRC-10"] ?? null),
+  };
+}
+
+/** The payment settings T14 reads (MNY-7, CLK-9, NUM-1): separate from EngineSettings, which every quote snapshot freezes whole. */
+export interface PaymentSettings {
+  /** The constants version a payment schedule stores as settings_version. */
+  readonly version: string;
+  /** MNY-7, the deposit rule: null while unset. No default is ever filled in. */
+  readonly depositRule: DepositRule | null;
+  /** CLK-9, lien-statement days after the last work day: null while it is not in the machine-readable block. */
+  readonly lienDays: bigint | null;
+  /** NUM-1, document numbering: null while its format is unset (a document's number stays null with its reason). */
+  readonly documentNumbering: null;
+}
+
+/** Reads T14's payment lines as absent optional keys through unsetOnly: null while unset, and fails closed if one is set before a reader exists. */
+export function paymentSettingsFromConstants(c: ConstantsInput = CONSTANTS): PaymentSettings {
+  return {
+    version: c.version,
+    depositRule: unsetOnly("MNY-7", c["MNY-7"] ?? null),
+    lienDays: unsetOnly("CLK-9", c["CLK-9"] ?? null),
+    documentNumbering: unsetOnly("NUM-1", c["NUM-1"] ?? null),
   };
 }

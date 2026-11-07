@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DELIVERY_PURPOSES,
   DELIVERY_TRANSITIONS,
   type DeliveryPurpose,
   type DeliveryStatus,
   MESSAGE_MAX,
+  MONEY_PURPOSES,
   type RecheckInput,
   SIMULATED_PREFIX,
   SUPPRESS_REASONS,
@@ -15,6 +17,7 @@ import {
   deliveryRecheck,
   executeCheck,
   initialDeliveryStatus,
+  isMoneyPurpose,
   known,
   linkAccess,
   linkClosed,
@@ -76,7 +79,7 @@ describe("FX15 Communications (fx15-communications.json)", () => {
     for (const c of f.cases) expect(c.integration, c.id).not.toBe("");
   });
 
-  it("the base delivery passes the recheck; payment state waits for T14", () => {
+  it("the base delivery passes the recheck with paymentState not_applicable", () => {
     expect(deliveryRecheck(f.baseRecheck)).toEqual(f.baseExpect);
   });
 
@@ -108,8 +111,9 @@ describe("the pre-send recheck (CG5)", () => {
   const base = f.baseRecheck;
 
   it("names every reason, in its order", () => {
-    expect(SUPPRESS_REASONS).toHaveLength(14);
-    expect(new Set(SUPPRESS_REASONS).size).toBe(14);
+    expect(SUPPRESS_REASONS).toHaveLength(15);
+    expect(new Set(SUPPRESS_REASONS).size).toBe(15);
+    expect(SUPPRESS_REASONS.indexOf("already_paid")).toBe(SUPPRESS_REASONS.indexOf("already_executed") + 1);
   });
 
   it("suppresses a delivery whose link day passed before the handoff (link_expired, review F8); today still works", () => {
@@ -128,7 +132,8 @@ describe("the pre-send recheck (CG5)", () => {
     expect(deliveryRecheck(q)).toEqual({ ok: false, reason: "expired" });
     expect(deliveryRecheck({ ...q, version: { ...q.version, validUntil: "2026-11-07" } }).ok).toBe(true);
     const copy: RecheckInput = { ...base, purpose: "executed_copy", agreement: { state: "executed" }, version: { ...base.version, state: "accepted", validUntil: "2026-11-01" } };
-    expect(deliveryRecheck(copy).ok).toBe(true);
+    expect(deliveryRecheck(copy)).toEqual({ ok: true, paymentState: "not_applicable" });
+    expect(deliveryRecheck(q)).toEqual({ ok: false, reason: "expired" });
   });
 
   it("an agreement or reminder send stops once the agreement is executed; an executed copy needs an executed agreement", () => {
@@ -185,6 +190,7 @@ describe("delivery states", () => {
   it("starts a reminder as a draft and everything else queued", () => {
     expect(initialDeliveryStatus("reminder")).toBe("draft");
     for (const p of ["quote", "agreement", "executed_copy"] as const) expect(initialDeliveryStatus(p)).toBe("queued");
+    for (const p of ["invoice", "receipt", "payment_reminder"] as const) expect(initialDeliveryStatus(p)).toBe("draft");
   });
 
   it("binds the files to the documents: the quote alone, contract and notice, or all three for the executed copy", () => {
@@ -194,6 +200,81 @@ describe("delivery states", () => {
     expect(boundFiles("executed_copy", docs).known).toBe(false);
     const all = boundFiles("executed_copy", { ...docs, executionRecordSha256: "e".repeat(64) });
     expect(all.known && all.value.map((x) => x.kind)).toEqual(["contract", "notice", "execution_record"]);
+  });
+});
+
+describe("money documents (T14)", () => {
+  const sha = "d".repeat(64);
+  const invoice = [{ kind: "invoice" as const, sha256: sha }];
+  const base: RecheckInput = {
+    ...f.baseRecheck,
+    purpose: "invoice",
+    channel: "in_person",
+    version: { state: "accepted", superseded: false, validUntil: null, today: "2026-11-07" },
+    agreement: { state: "executed" },
+    files: invoice,
+    boundFiles: invoice,
+    payment: { installmentPaid: false },
+  };
+  const paid = { ...base, payment: { installmentPaid: true } };
+
+  it("an invoice or reminder for an unpaid installment passes as unpaid; a paid one is already_paid; a reversal re-opens it", () => {
+    for (const purpose of ["invoice", "payment_reminder"] as const) {
+      expect(deliveryRecheck({ ...base, purpose })).toEqual({ ok: true, paymentState: "unpaid" });
+      expect(deliveryRecheck({ ...paid, purpose })).toEqual({ ok: false, reason: "already_paid" });
+      expect(deliveryRecheck({ ...paid, purpose, payment: { installmentPaid: false } })).toEqual({ ok: true, paymentState: "unpaid" });
+    }
+  });
+
+  it("a receipt is exempt from the payment state", () => {
+    const receipt: RecheckInput = { ...base, purpose: "receipt", files: [{ kind: "receipt", sha256: sha }], boundFiles: [{ kind: "receipt", sha256: sha }] };
+    const na = { ok: true, paymentState: "not_applicable" };
+    expect(deliveryRecheck(receipt)).toEqual(na);
+    expect(deliveryRecheck({ ...receipt, payment: undefined })).toEqual(na);
+    expect(deliveryRecheck({ ...receipt, payment: { installmentPaid: true } })).toEqual(na);
+  });
+
+  it("needs an executed agreement; a voided one is named first", () => {
+    expect(deliveryRecheck({ ...base, agreement: { state: "approved" } })).toEqual({ ok: false, reason: "approval_revoked" });
+    expect(deliveryRecheck({ ...base, agreement: { state: "cancelled" } })).toEqual({ ok: false, reason: "agreement_cancelled" });
+    expect(deliveryRecheck({ ...paid, agreement: { state: "voided" } })).toEqual({ ok: false, reason: "agreement_voided" });
+  });
+
+  it("goes in person only, and an invoice needs the payment state", () => {
+    expect(() => deliveryRecheck({ ...base, channel: "sms_carson_phone" })).toThrow(TypeError);
+    expect(() => deliveryRecheck({ ...base, channel: "email_carson_mailbox" })).toThrow(TypeError);
+    expect(() => deliveryRecheck({ ...base, payment: undefined })).toThrow(TypeError);
+    expect(() => deliveryRecheck({ ...base, purpose: "payment_reminder", payment: undefined })).toThrow(TypeError);
+  });
+
+  it("existing purposes return not_applicable", () => {
+    expect(deliveryRecheck({ ...f.baseRecheck, purpose: "executed_copy", agreement: { state: "executed" } })).toEqual({ ok: true, paymentState: "not_applicable" });
+    expect(deliveryRecheck({ ...f.baseRecheck, purpose: "quote", agreement: null })).toEqual({ ok: true, paymentState: "not_applicable" });
+  });
+
+  it("lists the money purposes last", () => {
+    expect(DELIVERY_PURPOSES.slice(-3)).toEqual(["invoice", "receipt", "payment_reminder"]);
+    expect(MONEY_PURPOSES).toEqual(["invoice", "receipt", "payment_reminder"]);
+    for (const p of DELIVERY_PURPOSES) expect(isMoneyPurpose(p)).toBe(MONEY_PURPOSES.includes(p));
+  });
+
+  it("binds a payment document: the invoice for an invoice or reminder, the receipt for a receipt", () => {
+    const docs = { quoteSha256: null, contractSha256: null, noticeSha256: null, executionRecordSha256: null };
+    const inv = { ...docs, paymentDocument: { kind: "invoice" as const, sha256: sha } };
+    expect(boundFiles("invoice", inv)).toEqual(known([{ kind: "invoice", sha256: sha }]));
+    expect(boundFiles("payment_reminder", inv)).toEqual(known([{ kind: "invoice", sha256: sha }]));
+    expect(boundFiles("receipt", { ...docs, paymentDocument: { kind: "receipt", sha256: sha } })).toEqual(known([{ kind: "receipt", sha256: sha }]));
+    expect(boundFiles("invoice", docs).known).toBe(false);
+    expect(boundFiles("invoice", { ...docs, paymentDocument: null }).known).toBe(false);
+    expect(boundFiles("invoice", { ...docs, paymentDocument: { kind: "receipt", sha256: sha } }).known).toBe(false);
+    expect(boundFiles("receipt", inv).known).toBe(false);
+    expect(boundFiles("payment_reminder", { ...docs, paymentDocument: { kind: "receipt", sha256: sha } }).known).toBe(false);
+  });
+
+  it("composes a handoff message for every purpose", () => {
+    for (const p of DELIVERY_PURPOSES) {
+      expect(() => composeHandoffMessage({ companyName: "Synthetic Roofing Co", purpose: p, propertyLine: "100 Example Ave", linkUrl: null, expiresOnText: null, simulated: true })).not.toThrow();
+    }
   });
 });
 

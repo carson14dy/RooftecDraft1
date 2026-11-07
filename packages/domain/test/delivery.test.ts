@@ -264,23 +264,40 @@ describe("public link access (FX15-f)", () => {
   });
 
   it("closes on a superseded, voided, returned, declined or expired version, or a voided agreement", () => {
-    const v = { versionState: "approved" as const, superseded: false, validUntil: null, today: "2026-11-07", agreementState: "approved" as const, otherAccepted: false };
+    const v = { purpose: "review_and_sign" as const, versionState: "approved" as const, superseded: false, validUntil: null, today: "2026-11-07", agreementState: "approved" as const, otherAccepted: false };
     expect(linkClosed(v)).toBe(false);
     expect(linkClosed({ ...v, superseded: true })).toBe(true);
     for (const versionState of ["voided", "returned", "declined", "draft"] as const) expect(linkClosed({ ...v, versionState })).toBe(true);
     expect(linkClosed({ ...v, validUntil: "2026-11-06" })).toBe(true);
-    expect(linkClosed({ ...v, versionState: "accepted", validUntil: "2026-11-06", agreementState: "executed" })).toBe(false);
+    // The executed copy's documents link of an accepted version stays open after valid_until.
+    expect(linkClosed({ ...v, purpose: "documents", versionState: "accepted", validUntil: "2026-11-06", agreementState: "executed" })).toBe(false);
+  });
+
+  // Review F13: an executed or cancelled agreement's signing link stayed live, offering consent and a typed name that
+  // the database then refused as late_signature. A documents link (the quote, the executed copy) stays open.
+  it("closes a review-and-sign link once its agreement is executed, cancelled or voided; a documents link stays open", () => {
+    const v = { purpose: "review_and_sign" as const, versionState: "accepted" as const, superseded: false, validUntil: null, today: "2026-11-07", agreementState: "executed" as const, otherAccepted: false };
+    expect(linkClosed(v)).toBe(true);
+    expect(linkClosed({ ...v, agreementState: "cancelled" })).toBe(true);
+    expect(linkClosed({ ...v, agreementState: "voided" })).toBe(true);
+    expect(linkClosed({ ...v, versionState: "approved", agreementState: "approved" })).toBe(false);
+    expect(linkClosed({ ...v, versionState: "issued", agreementState: "approved" })).toBe(false);
+    for (const agreementState of ["executed", "cancelled"] as const) expect(linkClosed({ ...v, purpose: "documents", agreementState })).toBe(false);
+    expect(linkClosed({ ...v, purpose: "documents", agreementState: "voided" })).toBe(true);
+    for (const action of ["read", "file", "consent", "sign"] as const) {
+      expect(linkAccess({ state: "live", purpose: "review_and_sign", action, closed: linkClosed(v), fileBound: true, consented: true })).toEqual({ ok: false, status: 410, code: "link_closed" });
+    }
   });
 
   // F-A (Carson-delegated, 2026-11-07): once a version of the project is accepted, every other version's links close,
   // whatever their own state; a cancelled agreement on the accepted version does not reopen them.
   it("closes every link of another version once a version of the project is accepted; the accepted version's own stay open", () => {
-    const v = { versionState: "approved" as const, superseded: false, validUntil: null, today: "2026-11-07", agreementState: "approved" as const, otherAccepted: true };
+    const v = { purpose: "review_and_sign" as const, versionState: "approved" as const, superseded: false, validUntil: null, today: "2026-11-07", agreementState: "approved" as const, otherAccepted: true };
     expect(linkClosed(v)).toBe(true);
     expect(linkClosed({ ...v, versionState: "issued" })).toBe(true);
     expect(linkClosed({ ...v, agreementState: null })).toBe(true);
     expect(linkClosed({ ...v, otherAccepted: false })).toBe(false);
-    expect(linkClosed({ ...v, versionState: "accepted", agreementState: "executed", otherAccepted: false })).toBe(false);
+    expect(linkClosed({ ...v, purpose: "documents", versionState: "accepted", agreementState: "executed", otherAccepted: false })).toBe(false);
     expect(linkAccess({ state: "live", purpose: "review_and_sign", action: "sign", closed: linkClosed(v), consented: true })).toEqual({ ok: false, status: 410, code: "link_closed" });
   });
 });

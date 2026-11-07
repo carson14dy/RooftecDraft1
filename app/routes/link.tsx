@@ -46,7 +46,7 @@ const PLAIN: Record<string, string> = {
   link_unavailable: "This link is not available.",
   link_expired: "This link has expired. Ask your contractor for a new one.",
   link_revoked: "This link was withdrawn by your contractor.",
-  link_closed: "This document is no longer current. Ask your contractor for the current one.",
+  link_closed: "This link is no longer current. Ask your contractor for your current documents.",
   no_token: "This page opens from the link in your contractor's message. Open that link again.",
 };
 

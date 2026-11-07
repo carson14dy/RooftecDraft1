@@ -13,9 +13,9 @@ import type { RequestPool } from "./db-logins";
  * The customer's public link (T13; FX15-f): /l#t=<token> in the browser, the token sent only in the X-Rooftec-Link
  * header, never in a path (proxies log paths). The server hashes it and resolve_signed_link() names the company, the
  * link and its state; only a live link gets a signed link context (withLinkTenant), and every read is then under
- * row-level security. Unknown answers 404, expired or revoked 410, a closed version, a voided agreement or another
- * version of the project accepted (F-A) 410; a file the link was not issued with 403, a review link's file or
- * signature before this link's own consent 403. What a link reads is left to these routes for the pilot (F-D):
+ * row-level security. Unknown answers 404, expired or revoked 410, a closed version, a voided agreement, another
+ * version of the project accepted (F-A), or a signing link whose agreement is executed or cancelled (review F13) 410;
+ * a file the link was not issued with 403, a review link's file or signature before this link's own consent 403. What a link reads is left to these routes for the pilot (F-D):
  * tests/unit/public-link-sql.test.ts holds their SQL to the tables they read today.
  *
  * The signing page is simulated until counsel approves it: consent and a typed name are recorded as simulated evidence
@@ -78,7 +78,15 @@ async function readLink(c: pg.PoolClient, link: LinkTenant): Promise<LinkRead> {
 }
 
 const closedOf = (l: LinkRead) =>
-  linkClosed({ versionState: l.version_state, superseded: l.superseded, validUntil: l.valid_until, today: l.today, agreementState: l.agreement_state, otherAccepted: l.other_accepted });
+  linkClosed({
+    purpose: l.purpose,
+    versionState: l.version_state,
+    superseded: l.superseded,
+    validUntil: l.valid_until,
+    today: l.today,
+    agreementState: l.agreement_state,
+    otherAccepted: l.other_accepted,
+  });
 
 function refuse(access: ReturnType<typeof linkAccess>): void {
   if (access.ok) return;
@@ -86,7 +94,7 @@ function refuse(access: ReturnType<typeof linkAccess>): void {
     link_unavailable: "This link is not available.",
     link_expired: "This link has expired. Ask your contractor for a new one.",
     link_revoked: "This link was withdrawn by your contractor.",
-    link_closed: "This document is no longer current. Ask your contractor for the current one.",
+    link_closed: "This link is no longer current. Ask your contractor for your current documents.",
     wrong_purpose: "This link does not do that.",
     wrong_audience: "That file is not part of this link.",
     consent_required: "Agree to receive the documents electronically first.",

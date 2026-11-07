@@ -263,9 +263,9 @@ export type LinkAccess =
 
 /**
  * Whether a public link may do `action` (FX15-f). Unknown: 404. Expired or revoked (revoked wins): 410. A
- * version superseded, voided, returned, declined or expired, a voided agreement, or another version of the project
- * accepted, closes the link (linkClosed()): 410. Only a
- * review_and_sign link consents or signs (403 wrong_purpose); a file must be one the link was issued with (403
+ * version superseded, voided, returned, declined or expired, a voided agreement, another version of the project
+ * accepted, or, for a review-and-sign link, an agreement executed or cancelled, closes the link (linkClosed()): 410.
+ * Only a review_and_sign link consents or signs (403 wrong_purpose); a file must be one the link was issued with (403
  * wrong_audience); a review_and_sign file opens only after this link's own consent (403 consent_required).
  */
 export function linkAccess(i: {
@@ -289,9 +289,12 @@ export function linkAccess(i: {
 /**
  * A version or agreement state that closes every link to it (410 link_closed). Once another version of the project is
  * accepted, every link of this version closes too, whatever its own state (F-A, Carson-delegated 2026-11-07): changes
- * go through a change order (T15), and a cancelled agreement does not reopen them.
+ * go through a change order (T15), and a cancelled agreement does not reopen them. A review-and-sign link closes once
+ * its agreement is no longer open for signatures (executed, cancelled or voided; review F13); a documents link (the
+ * quote, the executed copy) closes only with a voided agreement.
  */
 export function linkClosed(i: {
+  readonly purpose: LinkPurpose;
   readonly versionState: VersionState;
   readonly superseded: boolean;
   readonly validUntil: IsoDay | null;
@@ -303,5 +306,6 @@ export function linkClosed(i: {
   if (i.otherAccepted === true) return true;
   if (!OPEN_VERSION.includes(i.versionState) || i.superseded) return true;
   if (i.versionState !== "accepted" && i.validUntil !== null && i.today > i.validUntil) return true;
+  if (i.purpose === "review_and_sign") return i.agreementState !== "approved";
   return i.agreementState === "voided";
 }

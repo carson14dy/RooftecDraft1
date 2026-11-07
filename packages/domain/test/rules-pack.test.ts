@@ -173,6 +173,23 @@ describe("the decoder is strict", () => {
     expect(() => decode(both)).toThrow(/also an actual holiday/);
   });
 
+  // Review F44: a string "false" is truthy, so without this check an observed holiday would be skipped although the
+  // page says it is not.
+  it("refuses a CLK-5.countObserved that is not true or false, and a coverage that ends before it starts", () => {
+    const clk = (d: Data) => d["CLK-5"] as Record<string, unknown>;
+    for (const value of ["false", "true", 1, 0, null]) {
+      const d = data();
+      clk(d).countObserved = value;
+      expect(() => decode(d), JSON.stringify(value)).toThrow(/CLK-5\.countObserved: not true or false/);
+    }
+    const off = data();
+    clk(off).countObserved = false;
+    expect(decode(off).holidays.countObserved).toBe(false);
+    const backwards = data();
+    clk(backwards).coversThrough = "2025-12-31";
+    expect(() => decode(backwards)).toThrow(/CLK-5\.coversThrough: is before coversFrom/);
+  });
+
   it("refuses another time zone, other triggers, a non-text number, and a signer without counsel's signature", () => {
     expect(() => decode({ ...data(), "CLK-1": { timeZone: "America/Denver" } })).toThrow(/America\/Chicago/);
     expect(() => decode({ ...data(), "CLK-3": { elapsedHours: "72", triggers: ["executed_at"] } })).toThrow(/triggers/);

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   type ContractDocument,
+  type ContractInput,
   type DocumentContext,
   PENDING_COUNSEL,
   RULES_PACK,
@@ -15,6 +16,7 @@ import {
   customerDocument,
   documentFromCanonical,
   documentToCanonical,
+  dollars,
   entered,
   executionRecord,
   executionRecordToCanonical,
@@ -64,22 +66,22 @@ const S49: S49Block = {
   cityLicense: null,
   exciseLicense: null,
 };
-const contract = (): ContractDocument =>
-  contractDocument({
-    quote,
-    versionNumber: 1n,
-    quoteSha256: QUOTE_SHA,
-    agreementId: AGREEMENT,
-    rulesPack: RULES_PACK,
-    contractor: S49,
-    signers: [
-      { name: entered("Pat Example", "project contact", AT), relationship: "owner" },
-      { name: entered("Sam Tenant", "project contact", AT), relationship: "tenant" },
-    ],
-    ownerCheck: null,
-    propertyText: entered("100 Example Ave, Sioux Falls, SD 57104", "quote document", AT),
-    validUntil: null,
-  });
+const contractArgs = (): ContractInput => ({
+  quote,
+  versionNumber: 1n,
+  quoteSha256: QUOTE_SHA,
+  agreementId: AGREEMENT,
+  rulesPack: RULES_PACK,
+  contractor: S49,
+  signers: [
+    { name: entered("Pat Example", "project contact", AT), relationship: "owner" },
+    { name: entered("Sam Tenant", "project contact", AT), relationship: "tenant" },
+  ],
+  ownerCheck: null,
+  propertyText: entered("100 Example Ave, Sioux Falls, SD 57104", "quote document", AT),
+  validUntil: null,
+});
+const contract = (): ContractDocument => contractDocument(contractArgs());
 const notice = () => noticeDocument({ contractor: S49, agreementId: AGREEMENT, versionNumber: 1n, quoteSha256: QUOTE_SHA, rulesPack: RULES_PACK });
 const record = () =>
   executionRecord({
@@ -195,6 +197,25 @@ describe("the agreement's PDFs (T13)", () => {
     expect(flat(p.flatMap((page) => page.slice(0, -1)))).toBe(flat(agreementLines(doc).map((l) => l.text)));
     expect(flat(p.flat())).toContain(`Payment schedule: three installments (deposit, progress, final); amounts and due days not set (MNY-7) - ${PENDING_COUNSEL}`);
     expect(flat(p.flat())).toContain("City license no.: not set");
+  });
+
+  // Review F7: the quote PDF prints "Roof replacement" before its extras; the contract PDF printed only the extras.
+  it("prints the roof price before the extras in the contract PDF, as the quote PDF does, so the amounts add up", () => {
+    const extras = [
+      { description: typed("Gutter guards"), amount: typed(dollars("500.00")) },
+      { description: typed("Skylight reflash"), amount: typed(dollars("275.50")) },
+    ];
+    const withExtras = documentFromCanonical(
+      documentToCanonical(
+        customerDocument(quoteFromSnapshot(freeze({ sections: [MAIN], structures: [ZEROS], settings: settingsFromConstants() }, choices({ mode: "direct-rate", basis: "cash" }, { extras }))).customer, context),
+      ),
+    );
+    const quoteText = flat(pdfText(Buffer.from(renderQuotePdf(withExtras))));
+    expect(quoteText).toContain("Roof replacement: $9,250.00");
+    const doc = contractDocument({ ...contractArgs(), quote: withExtras });
+    const contractText = flat(pages(renderContractPdf(doc)).flat());
+    for (const line of ["Roof replacement: $9,250.00", "Gutter guards: $500.00", "Skylight reflash: $275.50", "Contract price (total): $10,025.50"]) expect(contractText).toContain(line);
+    expect(contractText).toContain(`Taxes and the contractor's excise: pending CPA review - ${PENDING_COUNSEL}`);
   });
 
   it("leaves textPdf's bytes as they were when no line breaks a page, so every stored quote re-renders byte for byte", () => {

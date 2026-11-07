@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { VERSION_COST_KEYS } from "../../../server/draft-quote";
@@ -10,12 +12,15 @@ import {
   agreementFooter,
   agreementLines,
   agreementUnprintable,
+  canonicalJson,
   contractDocument,
   contractFromCanonical,
   contractToCanonical,
   customerDocument,
   documentFromCanonical,
+  documentLines,
   documentToCanonical,
+  dollars,
   entered,
   executionRecord,
   executionRecordFromCanonical,
@@ -152,6 +157,18 @@ describe("the contract", () => {
     expect(contractDocument(contractInput({ validUntil: "2026-12-07" })).terms[0]).toBe("Price valid until: December 7, 2026 - pending counsel");
   });
 
+  // Review F32: the payment term restates MNY-6 (Recorded) and MNY-7 (Unset) in words. This holds the wording to the
+  // constants page, so a change there fails here until the contract follows it.
+  it("words the payment schedule as the constants page records MNY-6 and MNY-7", () => {
+    const page = readFileSync(new URL("../../../docs/spec/constants.md", import.meta.url), "utf8");
+    const row = (id: string) => (page.split("\n").find((l) => l.startsWith(`| ${id} |`)) ?? "").split("|").map((c) => c.trim());
+    expect([row("MNY-6")[3], row("MNY-6")[4]]).toEqual(["Three: deposit, progress, final", "Recorded"]);
+    expect(row("MNY-7")[4]).toBe("Unset");
+    expect(doc.terms.filter((t) => t.startsWith("Payment schedule:"))).toEqual([
+      `Payment schedule: three installments (deposit, progress, final); amounts and due days not set (MNY-7) - ${PENDING_COUNSEL}`,
+    ]);
+  });
+
   it("words the cancellation rights only from the rules pack: both SD triggers and the FTC third business day", () => {
     expect(text).toContain("within 72 hours after the agreement is executed, and separately within 72 hours after an insurer denies the claim");
     expect(text).toContain("until midnight ending the 3rd business day after the transaction; Saturdays count, Sundays and federal holidays do not");
@@ -220,6 +237,67 @@ describe("the contract", () => {
   });
 });
 
+// Review F7: with extras, the quote prints the roof price before them; the contract printed only the extras and the
+// total, so its amounts did not add up to the contract price. It also dropped the quote's tax term.
+describe("a quote with extras: the contract's amounts add up to its price (review F7)", () => {
+  const extras = [
+    { description: typed("Gutter guards"), amount: typed(dollars("500.00")) },
+    { description: typed("Skylight reflash"), amount: typed(dollars("275.50")) },
+  ];
+  const priced = quoteFromSnapshot(freeze({ sections: [MAIN], structures: [ZEROS], settings: real }, choices({ mode: "direct-rate", basis: "cash" }, { extras })));
+  const stored = documentFromCanonical(
+    documentToCanonical(
+      customerDocument(priced.customer, {
+        companyName: entered("Synthetic Roofing Co", "company record", AT),
+        propertyText: null,
+        preparedFor: null,
+        versionNumber: 1,
+        reference: "00000000-0000-4000-8000-000000000001",
+        dated: "2026-11-07",
+        validUntil: null,
+      }),
+    ),
+  );
+  const doc = contractDocument(contractInput({ quote: stored }));
+  const lines = agreementLines(doc).map((l) => l.text);
+
+  it("prints the quote's roof price before the extras, then the contract price as their total", () => {
+    const quoteLines = documentLines(stored).map((l) => l.text);
+    expect(quoteLines).toContain("Roof replacement: $9,250.00");
+    const at = lines.indexOf("Roof replacement: $9,250.00");
+    expect(at, lines.join("\n")).toBeGreaterThan(-1);
+    expect(lines.slice(at, at + 4)).toEqual(["Roof replacement: $9,250.00", "Gutter guards: $500.00", "Skylight reflash: $275.50", "Contract price (total): $10,025.50"]);
+  });
+
+  it("stores the roof price in the contract, and none when the quote has no extras", () => {
+    expect(doc.scope.roof).toBe("$9,250.00");
+    expect(contractFromCanonical(contractToCanonical(doc))).toEqual(doc);
+    const plain = contractDocument(contractInput());
+    expect(plain.scope.roof).toBeNull();
+    const plainLines = agreementLines(plain).map((l) => l.text);
+    expect(plainLines).toContain("Contract price: $9,250.00");
+    expect(plainLines.some((l) => l.startsWith("Roof replacement:"))).toBe(false);
+  });
+
+  it("prints an unknown roof price as not set, never $0.00", () => {
+    const raw = JSON.parse(documentToCanonical(stored)) as { price: { roof: unknown; total: unknown } };
+    raw.price.roof = null;
+    raw.price.total = null;
+    const unknownPrice = contractDocument(contractInput({ quote: documentFromCanonical(canonicalJson(raw)) }));
+    expect(unknownPrice.scope.roof).toBe("not set");
+    const t = agreementLines(unknownPrice).map((l) => l.text);
+    expect(t).toContain("Roof replacement: not set");
+    expect(t).toContain("Contract price (total): not set");
+    expect(t.join("\n")).not.toContain("$0.00");
+  });
+
+  it("carries the quote's tax term into the contract terms, pending counsel", () => {
+    const tax = stored.terms.find((t) => t.startsWith("Taxes"));
+    expect(tax).toBe("Taxes and the contractor's excise: pending CPA review");
+    expect(doc.terms).toContain(`${tax} - ${PENDING_COUNSEL}`);
+  });
+});
+
 describe("the notice of cancellation", () => {
   const doc = noticeDocument({ contractor: SET, agreementId: AGREEMENT, versionNumber: 1n, quoteSha256: QUOTE_SHA, rulesPack: RULES_PACK });
   const lines = agreementLines(doc);
@@ -258,6 +336,75 @@ describe("the notice of cancellation", () => {
     expect(textOf(agreementLines(bare))).toContain("Send to: not set, not set");
     expect(noticeFromCanonical(noticeToCanonical(doc))).toEqual(doc);
     expect(() => noticeFromCanonical(noticeToCanonical(doc).replace('"statutory":', '"x":1,"statutory":'))).toThrow(/unexpected key/);
+  });
+});
+
+// Review F33: every line of the three documents either ends in " - pending counsel" or is on this list of lines that
+// hold no legal wording (identity, references, headings, blanks, scope and recorded facts). A label removed from a
+// legal line, or a new legal line without one, fails here.
+describe("pending counsel on every legal line of the three documents (review F33)", () => {
+  const FOOTNOTE = "Lines marked pending counsel are not reviewed by counsel and are not final terms.";
+  const NOT_LEGAL: readonly RegExp[] = [
+    // The S49 block and the references.
+    /^Synthetic Roofing LLC$/,
+    /^Address: 200 Example St, Sioux Falls, SD 57104$/,
+    /^City license no\.: not set$/,
+    /^SD excise license no\.: not set$/,
+    /^City license no\.: not set; SD excise license no\.: not set$/,
+    /^Send to: Synthetic Roofing LLC, 200 Example St, Sioux Falls, SD 57104$/,
+    /^Agreement 3f2a9c1b-0000-4000-8000-000000000013(, for quote version 1)?$/,
+    /^For quote version 1; quote document SHA-256 [0-9a-f]{64}$/,
+    /^(Quote document|Contract|Notice|Returned file) SHA-256: [0-9a-f]{64}$/,
+    /^Paper of record: Rooftec's PDF$/,
+    // Titles and headings.
+    /^(Roof replacement agreement|Execution record)$/,
+    /^NOTICE OF CANCELLATION - copy (1 of 2 \(keep\)|2 of 2 \(to cancel, sign and send\))$/,
+    /^(Parties|Scope of work|Work not included|Terms|Signatures|Signers|Notice and execution|Cancellation windows and order hold)$/,
+    // Parties and scope, from entered values and the stored quote document.
+    /^Property: 100 Example Ave, Sioux Falls, SD 57104$/,
+    /^(Signer: )?(Pat Example \(owner\)|Sam Tenant \(tenant \(not an owner\)\))$/,
+    /^Ownership check: county record on November 2, 2026$/,
+    /^House, A main: asphalt shingles, 25\.00 squares, pitch 6\.00\/12$/,
+    /^Gutters$/,
+    /^Contract price: \$9,250\.00$/,
+    // Blanks the buyer and the contractor fill in.
+    /^Signature: _+ {3}date and time: _+$/,
+    /^For the contractor \(Synthetic Roofing LLC\), countersignature: _+ {3}date and time: _+$/,
+    /^(Transaction date|Cancel by): _+$/,
+    /^\(date\) _+ {3}\(Buyer's signature\) _+$/,
+    // Recorded facts on the execution record.
+    /^Signed: [^;]+; signed PDF returned \(manual\)$/,
+    /^(Notice acknowledged|E-records consent|Executed): [A-Z][a-z]+day, [A-Z][a-z]+ \d+, \d{4}, \d+:\d{2} [ap]\.m\. C[DS]T$/,
+    /^Oral notice of the right to cancel: given by Carson Example on [^-]+$/,
+    /^Countersigned and executed by: Carson Example$/,
+    // The explanation of the label itself.
+    new RegExp(`^${FOOTNOTE.replace(/\./g, "\\.")}$`),
+  ];
+  const documents = {
+    contract: agreementLines(contractDocument(contractInput())),
+    notice: agreementLines(noticeDocument({ contractor: SET, agreementId: AGREEMENT, versionNumber: 1n, quoteSha256: QUOTE_SHA, rulesPack: RULES_PACK })),
+    record: agreementLines(executionRecord(executionInput())),
+  };
+
+  for (const [name, lines] of Object.entries(documents)) {
+    it(`${name}: each line is labelled pending counsel or holds no legal wording`, () => {
+      const unlabelled = lines.map((l) => l.text).filter((t) => !t.endsWith(` - ${PENDING_COUNSEL}`) && !NOT_LEGAL.some((r) => r.test(t)));
+      expect(unlabelled).toEqual([]);
+    });
+  }
+
+  it("labels the notice's cancellation sentence and the contract's two-copy acknowledgment", () => {
+    const cancel = documents.notice.filter((l) => l.text.startsWith("I HEREBY CANCEL THIS TRANSACTION."));
+    expect(cancel.map((l) => l.text)).toEqual(Array(2).fill(`I HEREBY CANCEL THIS TRANSACTION. - ${PENDING_COUNSEL}`));
+    const ack = documents.contract.filter((l) => l.text.startsWith("I received two copies of the Notice of Cancellation"));
+    expect(ack).toHaveLength(2);
+    for (const l of ack) expect(l.text.endsWith(` - ${PENDING_COUNSEL}`), l.text).toBe(true);
+  });
+
+  it("explains the label on each notice copy, as the contract and the execution record do", () => {
+    expect(documents.notice.filter((l) => l.text === FOOTNOTE)).toHaveLength(2);
+    expect(documents.contract.filter((l) => l.text === FOOTNOTE)).toHaveLength(1);
+    expect(documents.record.filter((l) => l.text === FOOTNOTE)).toHaveLength(1);
   });
 });
 

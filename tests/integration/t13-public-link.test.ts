@@ -169,6 +169,56 @@ describe.skipIf(!hasDatabase)("T13: the public link", () => {
     expect(entry.recipient).toMatch(/^phone ending \d{4}$/);
   });
 
+  // Review F13: an executed or cancelled agreement's signing link still offered consent and a typed name, which the
+  // database then refused as late_signature. It now answers 410 link_closed on every route, writes nothing, and the
+  // executed copy's documents link still opens.
+  it("closes the signing link once the agreement is executed, and after its cancellation; the executed copy's link still opens", async () => {
+    const r = await readyToExecute(w);
+    const open = await publicLink(w, r.token, "GET");
+    expect([open.status, open.body.purpose]).toEqual([200, "review_and_sign"]);
+    const contract = (open.body.files as Array<{ kind: string; sha256: string }>).find((f) => f.kind === "contract")!.sha256;
+    const ran = await execute(w, r.agreement, r.owner, {
+      executedCopyTo: [{ projectContactId: r.owner.projectContactId, channel: "sms_carson_phone", contactPointId: r.owner.phonePointId }],
+      linkExpiresOn: await localDay(w, 7),
+    });
+    expect(ran.status, JSON.stringify(ran.body)).toBe(200);
+    const copy = (await w.pool.query("select id from delivery where agreement_id = $1 and purpose = 'executed_copy'", [r.agreement.id])).rows[0].id as string;
+    const handed = await w.request(w.ownerA, "POST", `/api/deliveries/${copy}/handoff`, {});
+    expect([handed.status, handed.body.status], JSON.stringify(handed.body)).toEqual([200, "handed"]);
+    const copyToken = tokenOf(handed.body);
+    const counts = async () =>
+      (
+        await w.pool.query(
+          `select (select count(*)::int from evidence where kind = 'e_records_consent' and subject_id = $1) as consents,
+                  (select count(*)::int from agreement_signature where agreement_id = $2 and capability_mode = 'simulated') as simulated`,
+          [r.owner.projectContactId, r.agreement.id],
+        )
+      ).rows[0];
+    const before = await counts();
+    const sign = { typedName: "Pat Example", shownDocumentSha256: contract, idempotencyKey: key("sign") };
+    const closedEverywhere = async () => {
+      const answers = [
+        await publicLink(w, r.token, "GET"),
+        await publicLink(w, r.token, "GET", `/files/${contract}`),
+        await publicLink(w, r.token, "POST", "/consent", {}),
+        await publicLink(w, r.token, "POST", "/sign", sign),
+      ];
+      expect(answers.map((a) => [a.status, a.body?.error])).toEqual(Array(4).fill([410, "link_closed"]));
+      const page = await publicLink(w, copyToken, "GET");
+      expect([page.status, page.body?.purpose], JSON.stringify(page.body)).toEqual([200, "documents"]);
+    };
+    await closedEverywhere();
+    const cancelled = await w.request(w.ownerA, "POST", `/api/agreements/${r.agreement.id}/cancellation`, {
+      customerSentAt: new Date(Date.now() - 600_000).toISOString(),
+      receivedAt: new Date(Date.now() - 300_000).toISOString(),
+      method: "hand_delivery",
+      revision: ran.body.agreement.revision,
+    });
+    expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+    await closedEverywhere();
+    expect(await counts()).toEqual(before);
+  });
+
   // F-D (Carson-delegated, 2026-11-07): link reads are left to the public routes for the pilot (no link role, no
   // restrictive policies), so the routes themselves keep a link to its own project inside one company.
   it("F-D: in one company, a link for project 1 shows only project 1; project 2's file answers wrong_audience and its contract document_mismatch", async () => {

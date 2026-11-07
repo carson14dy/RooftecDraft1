@@ -2,7 +2,7 @@ import type { OwnerCheckSource, PaperOfRecord, SignatureMethod, SignerRelationsh
 import { type IsoDay, type LocalTime, type WalkedDay, formatShortDay, formatWeekdayDay, isIsoDay, localTimeText } from "./clocks";
 import { type CapabilityMode, satisfiesGate } from "./evidence";
 import { type Entered, customerLine } from "./labels";
-import { type CustomerDocument, DOCUMENT_SCHEMA, type DocumentLine, type DocumentSection, formatLongDay, printableText } from "./quote-document";
+import { type CustomerDocument, DOCUMENT_SCHEMA, type DocumentLine, type DocumentSection, TAXES_TERM, formatLongDay, printableText } from "./quote-document";
 import type { RulesPack } from "./rules-pack";
 import type { Maybe } from "./unknown";
 
@@ -24,6 +24,8 @@ export const EXECUTION_SCHEMA = "rooftec.execution-record/1";
 export const PENDING_COUNSEL = "pending counsel";
 const PENDING = ` - ${PENDING_COUNSEL}`;
 const NOT_WRITTEN = `wording not yet written${PENDING}`;
+/** The label's meaning, printed on the contract, on each notice copy and on the execution record (review F33). */
+const FOOTNOTE = "Lines marked pending counsel are not reviewed by counsel and are not final terms.";
 
 /** S49: the contractor identity block, from the Company record. A null value prints "not set". */
 export interface S49Block {
@@ -64,6 +66,9 @@ export interface ContractDocument {
   readonly scope: {
     readonly sections: readonly string[];
     readonly extras: readonly string[];
+    /** The quote's roof price before its extras, or "not set"; null when the quote has no extras (review F7). */
+    readonly roof: string | null;
+    /** The quote's total, or "not set". */
     readonly price: string;
     readonly workNotIncluded: readonly string[];
   };
@@ -273,6 +278,8 @@ export function contractDocument(i: ContractInput): ContractDocument {
     scope: {
       sections: i.quote.sections.map(sectionText),
       extras: i.quote.extras.map((e) => `${e.name}: ${e.value}`),
+      // As the quote prints it: the roof price before the extras, so the lines add up to the total (review F7).
+      roof: i.quote.extras.length > 0 ? (i.quote.price.roof?.value ?? "not set") : null,
       price: i.quote.price.total?.value ?? "not set",
       workNotIncluded: [...i.quote.workNotIncluded],
     },
@@ -280,6 +287,7 @@ export function contractDocument(i: ContractInput): ContractDocument {
       `Price valid until: ${i.validUntil === null ? "not yet set (CLK-10)" : formatLongDay(i.validUntil)}${PENDING}`,
       `Material price changes: not yet set (CLK-11)${PENDING}`,
       `Hidden conditions (for example, deck sheets): unit prices and limit not yet set (PRC-10)${PENDING}`,
+      `${TAXES_TERM}${PENDING}`,
       `Payment schedule: three installments (deposit, progress, final); amounts and due days not set (MNY-7)${PENDING}`,
       `Storm-damage scope: ${NOT_WRITTEN}`,
       `${sdRight(pack)}; see the attached two-copy notice${PENDING}`,
@@ -459,8 +467,9 @@ function contractLines(d: ContractDocument): AgreementLine[] {
   ];
   for (const s of d.scope.sections) lines.push({ text: s });
   if (d.scope.sections.length === 0) lines.push({ text: "None listed." });
+  if (d.scope.roof !== null) lines.push({ text: `Roof replacement: ${d.scope.roof}` });
   for (const e of d.scope.extras) lines.push({ text: e });
-  lines.push({ text: `Contract price: ${d.scope.price}`, size: 11, bold: true });
+  lines.push({ text: `${d.scope.roof !== null ? "Contract price (total)" : "Contract price"}: ${d.scope.price}`, size: 11, bold: true });
   lines.push(heading("Work not included"));
   for (const w of d.scope.workNotIncluded) lines.push({ text: w });
   if (d.scope.workNotIncluded.length === 0) lines.push({ text: "None listed." });
@@ -473,7 +482,7 @@ function contractLines(d: ContractDocument): AgreementLine[] {
     lines.push({ text: `I received two copies of the Notice of Cancellation: ${BLANK}${PENDING}` });
   }
   lines.push({ text: `For the contractor (${d.contractor.legalName}), countersignature: ${BLANK}   date and time: ${BLANK}`, gap: 8 });
-  lines.push({ text: "Lines marked pending counsel are not reviewed by counsel and are not final terms.", size: 8, gap: 16 });
+  lines.push({ text: FOOTNOTE, size: 8, gap: 16 });
   return lines;
 }
 
@@ -493,9 +502,11 @@ function noticeLines(d: NoticeDocument): AgreementLine[] {
     lines.push({ text: `Cancel by: ${BLANK}` });
     for (const c of rest) lines.push({ text: c });
     lines.push({ text: d.statutory, size: 10, bold: true, gap: 8 });
-    lines.push({ text: "I HEREBY CANCEL THIS TRANSACTION.", size: 11, bold: true, gap: 12 });
+    // The statutory form's sentence, not yet approved by counsel for this notice (review F33).
+    lines.push({ text: `I HEREBY CANCEL THIS TRANSACTION.${PENDING}`, size: 11, bold: true, gap: 12 });
     lines.push({ text: `(date) ${BLANK}   (Buyer's signature) ${BLANK}` });
     lines.push({ text: d.rulesPack, size: 8, gap: 12 });
+    lines.push({ text: FOOTNOTE, size: 8 });
   });
   return lines;
 }
@@ -526,7 +537,7 @@ function executionLines(d: ExecutionRecord): AgreementLine[] {
   lines.push(heading("Cancellation windows and order hold"));
   for (const c of d.clocks) lines.push({ text: c });
   lines.push({ text: d.rulesPack });
-  lines.push({ text: "Lines marked pending counsel are not reviewed by counsel and are not final terms.", size: 8, gap: 16 });
+  lines.push({ text: FOOTNOTE, size: 8, gap: 16 });
   return lines;
 }
 

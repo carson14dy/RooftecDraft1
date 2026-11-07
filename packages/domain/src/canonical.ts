@@ -381,7 +381,7 @@ const contract = obj({
   contractor,
   heading: obj({ title: str, agreementId: id, versionNumber: str, quoteSha256: sha, rulesPack: str }),
   parties: obj({ property: str, signers: listOf(obj({ name: str, relationship: str })), ownerCheck: str }),
-  scope: obj({ sections: listOf(str), extras: listOf(str), price: str, workNotIncluded: listOf(str) }),
+  scope: obj({ sections: listOf(str), extras: listOf(str), roof: nullable(str), price: str, workNotIncluded: listOf(str) }),
   terms: listOf(str),
   footer: str,
 });

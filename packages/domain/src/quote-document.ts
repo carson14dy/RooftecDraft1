@@ -152,10 +152,13 @@ function sectionLine(sec: CustomerSection): DocumentSection {
   };
 }
 
+/** The quote's tax term; the contract restates it (review F7), so the customer reads the same words on both. */
+export const TAXES_TERM = "Taxes and the contractor's excise: pending CPA review";
+
 const PENDING_TERMS = [
   "Material price changes: pending counsel review",
   "Hidden conditions (for example, deck sheets): unit prices and limit pending",
-  "Taxes and the contractor's excise: pending CPA review",
+  TAXES_TERM,
 ] as const;
 
 /**

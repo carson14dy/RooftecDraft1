@@ -334,7 +334,7 @@ describe.skipIf(!hasDatabase)("T13: the agreement schema in raw SQL", () => {
       ftcHourOff: "23514",
       ftcUtcDay: "23514",
       ftcOneBusinessDay: "23514",
-      ftcOneBusinessDayWalk: "no error", // the walk is consistent with itself; the span bound is the backstop
+      ftcOneBusinessDayWalk: "no error", // consistent with itself: the guard checks the row's own walk and the span bound, never the holiday table (review F3)
       holdBeforeWindows: "23514",
       holdWrongReason: "23514",
       holdOk: "no error",

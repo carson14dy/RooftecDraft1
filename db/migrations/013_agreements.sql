@@ -523,7 +523,8 @@ begin
         raise exception 'held_until: orders are held until the computed release time' using errcode = 'RT409';
       end if;
     elsif new.hold_release_kind = 'owner_override' then
-      -- The override bridges only the unset mail grace: it never shortens a cancellation window.
+      -- The override bridges only the unset mail grace: it never shortens a cancellation window as the stored rows record
+      -- it. The rows' business-day count and holidays are the domain's walk (review F3; see the open item on deadline_clock_guard).
       if v_sd is null or v_ftc is null or v_sd > now() or v_ftc > now() then
         raise exception 'windows_open: an override waits until both cancellation windows have ended' using errcode = 'RT409';
       end if;
@@ -1034,9 +1035,12 @@ begin
     raise exception 'a clock''s start day is the local day of its start (CLK-1)' using errcode = 'check_violation';
   end if;
 
-  -- Open item (T13 review): the SD hours and the mail grace are checked against the row's own rule, not against the
-  -- pack the agreement froze (only its version and hash are stored), so a raw execution by Owner/Admin could write
-  -- other numbers. Closing it needs the pack's numbers frozen on the agreement.
+  -- Open item (T13 review, F3): the SD hours, the mail grace, the FTC and refund business-day counts and the holiday
+  -- classification are all checked against the row's own rule and recorded walk, not against the pack the agreement
+  -- froze (only its version and hash are stored). No route lets anyone choose these rows, and execute and cancellation
+  -- refuse a pack whose hash differs from the frozen one; but a complete execution done by hand in raw request SQL as
+  -- Owner/Admin could write a self-consistent, miscounted walk. Closing it needs the pack's data frozen on the agreement
+  -- and a second walk here.
   if new.kind = 'sd_signing' then
     if (new.rule ->> 'elapsedHours') !~ '^[1-9][0-9]{0,3}$'
        or new.due_at is distinct from new.starts_at + make_interval(hours => (new.rule ->> 'elapsedHours')::int) then

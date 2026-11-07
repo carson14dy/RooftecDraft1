@@ -157,6 +157,8 @@ A deploy uploads the code, rebuilds the containers and health-checks the app. It
    ssh -i ~/.ssh/oracle_siouxfalls ubuntu@YOUR_PUBLIC_IP 'mkdir -p /opt/siouxfallsapp/deploy && umask 077 && printf "POSTGRES_PASSWORD=%s\nBETTER_AUTH_SECRET=%s\nROOFTEC_DB_LOGIN_SECRET=%s\nBETTER_AUTH_URL=http://YOUR_PUBLIC_IP\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > /opt/siouxfallsapp/deploy/.env'
    ```
 
+   `BETTER_AUTH_URL` must be exactly the address people type into the browser, scheme and host (`http://YOUR_PUBLIC_IP` now, `https://app.therooftec.com` after Step 6). The app refuses every change request from a page at any other address (403 `cross_origin`, T13), so a mismatch shows up as nothing saving.
+
    If `deploy/.env` already exists from an earlier setup, add only the login secret (the app refuses to start without it):
 
    ```bash

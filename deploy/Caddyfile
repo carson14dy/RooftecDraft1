@@ -1,3 +1,13 @@
+# Every logger masks the customer link's token, including the error log a 502 writes (T13 F-C). The token rides only
+# in the X-Rooftec-Link request header; Caddy names headers in canonical case in its logs, so the key is spelled so.
+{
+	log default {
+		format filter {
+			request>headers>X-Rooftec-Link replace REDACTED
+		}
+	}
+}
+
 # SITE_ADDRESS comes from deploy/.env. When it's a real domain, Caddy gets and renews a
 # free HTTPS certificate automatically, which gives crew phones a stable address.
 {$SITE_ADDRESS::80} {
@@ -5,12 +15,18 @@
 
 	header {
 		X-Content-Type-Options nosniff
-		Referrer-Policy strict-origin-when-cross-origin
+		# A default only (?): written when the app sent none, so the customer link's no-referrer stands (F-C).
+		?Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
 
-	# Everything goes to the one Rooftec app (G1).
+	# Everything goes to the one Rooftec app (G1). The app sets the anti-framing headers on every answer.
 	reverse_proxy app:3000
 
-	log
+	# The access log, with the customer link's token masked (F-C).
+	log {
+		format filter {
+			request>headers>X-Rooftec-Link replace REDACTED
+		}
+	}
 }

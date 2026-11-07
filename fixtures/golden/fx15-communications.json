@@ -1,0 +1,442 @@
+{
+  "id": "FX15",
+  "title": "Communications: approval revoked after queueing suppresses the send; a duplicate completion sends once; a simulated message is labelled and satisfies no gate; a reminder stays a draft until review; opted-out recipients and reminders for cancelled items are suppressed; an expired, revoked or wrong-audience link is denied",
+  "source": "docs/spec/acceptance-pack.md (FX15); c-asphalt.md (CG5, N18-6, N18-7, delivery at $0); T13 plan sections 4, 6 and 9",
+  "status": "proposed, awaiting Carson's dated sign-off",
+  "constantsVersion": "0.5",
+  "note": "Synthetic. Contacts are '+1 605 555 01xx' numbers and example.test addresses; hashes are repeated hex digits. 'recheck' cases merge their change over baseRecheck (one level deep for version, agreement and recipient) and run deliveryRecheck(); 'transition' cases read DELIVERY_TRANSITIONS; 'signature', 'execute', 'message' and 'link' cases run signatureCheck(), executeCheck(), composeHandoffMessage() and linkAccess(). 'integration' says what the T13 database tests prove through the routes on the request login. Layer 'not_run' items wait for T14 (payments).",
+  "contacts": {
+    "ownerPhone": "+1 605 555 0101",
+    "ownerPhoneNormalized": "+16055550101",
+    "ownerEmail": "pat.owner@example.test",
+    "tenantPhone": "+1 605 555 0102"
+  },
+  "baseRecheck": {
+    "purpose": "agreement",
+    "channel": "sms_carson_phone",
+    "version": {
+      "state": "approved",
+      "superseded": false,
+      "validUntil": null,
+      "today": "2026-11-07"
+    },
+    "agreement": {
+      "state": "approved"
+    },
+    "approverActive": true,
+    "files": [
+      {
+        "kind": "contract",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "kind": "notice",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "boundFiles": [
+      {
+        "kind": "contract",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "kind": "notice",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "contactOnProject": true,
+    "recipient": {
+      "snapshot": "+16055550101",
+      "current": "+16055550101"
+    },
+    "channelConsent": true,
+    "optedOut": false,
+    "eRecordsConsent": true
+  },
+  "baseExpect": {
+    "ok": true,
+    "paymentState": "not_checked_until_T14"
+  },
+  "cases": [
+    {
+      "id": "FX15-a1",
+      "name": "Approval revoked after queueing: the version is voided",
+      "layer": "domain+integration",
+      "recheck": {
+        "version": {
+          "state": "voided"
+        }
+      },
+      "integration": "handoff answers 200 {status: 'suppressed', reason: 'approval_revoked'} with no link and no URI; a raw UPDATE to handed is refused; a concurrent void and handoff serialize on the quote-chain locks",
+      "expect": {
+        "suppressed": "approval_revoked"
+      }
+    },
+    {
+      "id": "FX15-a2",
+      "name": "Approval revoked after queueing: the version is superseded by v2",
+      "layer": "domain+integration",
+      "recheck": {
+        "version": {
+          "superseded": true
+        }
+      },
+      "integration": "handoff answers 200 suppressed 'superseded', no link",
+      "expect": {
+        "suppressed": "superseded"
+      }
+    },
+    {
+      "id": "FX15-a3",
+      "name": "Approval revoked after queueing: the customer's decline is recorded",
+      "layer": "domain+integration",
+      "recheck": {
+        "version": {
+          "state": "declined"
+        }
+      },
+      "integration": "decline voids the live agreement in the same transaction; handoff answers 200 suppressed, no link",
+      "expect": {
+        "suppressed": "approval_revoked"
+      }
+    },
+    {
+      "id": "FX15-a4",
+      "name": "Approval revoked after queueing: the agreement is voided",
+      "layer": "domain+integration",
+      "recheck": {
+        "agreement": {
+          "state": "voided"
+        }
+      },
+      "integration": "handoff answers 200 suppressed 'agreement_voided', no link",
+      "expect": {
+        "suppressed": "agreement_voided"
+      }
+    },
+    {
+      "id": "FX15-a5",
+      "name": "Approval revoked after queueing: the approver is no longer an active Owner/Admin",
+      "layer": "domain+integration",
+      "recheck": {
+        "approverActive": false
+      },
+      "integration": "handoff answers 200 suppressed 'approver_not_active', no link",
+      "expect": {
+        "suppressed": "approver_not_active"
+      }
+    },
+    {
+      "id": "FX15-b1",
+      "name": "A duplicate completion sends once: an execute replay with the same key",
+      "layer": "integration",
+      "integration": "the replay returns the first result; one execution, one queued executed_copy per signer",
+      "expect": {
+        "executions": 1,
+        "executedCopiesPerSigner": 1
+      }
+    },
+    {
+      "id": "FX15-b2",
+      "name": "A duplicate completion sends once: 20 concurrent executes",
+      "layer": "integration",
+      "integration": "one execution and one executed_copy per signer; passes 8 times under CPU load",
+      "expect": {
+        "executions": 1,
+        "executedCopiesPerSigner": 1
+      }
+    },
+    {
+      "id": "FX15-b3",
+      "name": "A duplicate completion sends once: simulated sign replays with one key",
+      "layer": "integration",
+      "integration": "the replay returns the first row",
+      "expect": {
+        "rows": 1
+      }
+    },
+    {
+      "id": "FX15-b4",
+      "name": "A duplicate completion sends once: a handed delivery is never handed again, and an outcome replay counts once",
+      "layer": "domain+integration",
+      "transition": {
+        "from": "handed",
+        "to": "handed"
+      },
+      "integration": "a second handoff answers 409 already_handed (also after a restart on the same database); an identical outcome replay returns the same row",
+      "expect": {
+        "allowed": false,
+        "integration": {
+          "status": 409,
+          "code": "already_handed"
+        }
+      }
+    },
+    {
+      "id": "FX15-c1",
+      "name": "A simulated message is labelled and carries no link",
+      "layer": "domain+integration",
+      "message": {
+        "companyName": "Synthetic Roofing Co",
+        "purpose": "agreement",
+        "propertyLine": "100 Example Ave, Sioux Falls, SD 57104",
+        "linkUrl": null,
+        "expiresOnText": null,
+        "simulated": true
+      },
+      "integration": "the handoff moves it to sent with no link and no sms: or mailto: URI, and it never moves the version to issued",
+      "expect": {
+        "startsWith": "[Simulated - not sent to a customer] ",
+        "hasLink": false
+      }
+    },
+    {
+      "id": "FX15-c2",
+      "name": "A simulated message cannot satisfy a real gate: the next manual signature answers not_delivered",
+      "layer": "domain+integration",
+      "signature": {
+        "agreementState": "approved",
+        "versionState": "approved",
+        "versionSuperseded": false,
+        "agreement": {
+          "contractSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "noticeSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "signed": {
+          "contractSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "noticeSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "isSigner": true,
+        "mode": "manual",
+        "delivered": false,
+        "alreadySigned": false
+      },
+      "integration": "POST /agreements/:id/signatures answers 409 not_delivered after only a simulated delivery",
+      "expect": {
+        "codes": [
+          "not_delivered"
+        ]
+      }
+    },
+    {
+      "id": "FX15-c3",
+      "name": "A simulated signature never executes",
+      "layer": "domain+integration",
+      "execute": {
+        "agreementState": "approved",
+        "versionState": "accepted",
+        "versionSuperseded": false,
+        "validUntil": null,
+        "today": "2026-11-07",
+        "contractSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "noticeSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "signers": [
+          {
+            "signatures": [
+              {
+                "mode": "simulated",
+                "contractSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "noticeSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            ]
+          }
+        ]
+      },
+      "integration": "POST /agreements/:id/execute answers 409 simulated_only; a raw execute in SQL gives 42501 (invariant 10)",
+      "expect": {
+        "codes": [
+          "simulated_only"
+        ]
+      }
+    },
+    {
+      "id": "FX15-d1",
+      "name": "A reminder stays a draft even when Owner/Admin creates it",
+      "layer": "domain+integration",
+      "transition": {
+        "purpose": "reminder",
+        "from": "draft",
+        "to": "handed"
+      },
+      "integration": "POST /deliveries with purpose reminder stores status draft",
+      "expect": {
+        "initialStatus": "draft",
+        "draftToHandedAllowed": false
+      }
+    },
+    {
+      "id": "FX15-d2",
+      "name": "A reminder is handed off only after Owner/Admin review",
+      "layer": "domain+integration",
+      "transition": {
+        "from": "draft",
+        "to": "queued"
+      },
+      "integration": "handoff of a draft answers 409 not_reviewed until POST /deliveries/:id/approve; an Estimator answers 403",
+      "expect": {
+        "allowed": true,
+        "integration": {
+          "status": 409,
+          "code": "not_reviewed"
+        }
+      }
+    },
+    {
+      "id": "FX15-e1",
+      "name": "An opted-out recipient is suppressed (an opt_out outcome posted after queueing), in every channel",
+      "layer": "domain+integration",
+      "recheck": {
+        "optedOut": true
+      },
+      "integration": "handoff answers 200 suppressed 'opted_out', no link",
+      "expect": {
+        "suppressed": "opted_out"
+      }
+    },
+    {
+      "id": "FX15-e2",
+      "name": "No channel consent (consent_text false) suppresses an SMS",
+      "layer": "domain+integration",
+      "recheck": {
+        "channelConsent": false
+      },
+      "integration": "handoff answers 200 suppressed 'no_channel_consent'",
+      "expect": {
+        "suppressed": "no_channel_consent"
+      }
+    },
+    {
+      "id": "FX15-e3",
+      "name": "No e-records consent suppresses an electronic send (N18-7)",
+      "layer": "domain+integration",
+      "recheck": {
+        "eRecordsConsent": false
+      },
+      "integration": "handoff answers 200 suppressed 'no_erecords_consent'",
+      "expect": {
+        "suppressed": "no_erecords_consent"
+      }
+    },
+    {
+      "id": "FX15-e4",
+      "name": "A reminder for a cancelled agreement is suppressed",
+      "layer": "domain+integration",
+      "recheck": {
+        "purpose": "reminder",
+        "agreement": {
+          "state": "cancelled"
+        }
+      },
+      "integration": "after a cancellation, the reminder's handoff answers 200 suppressed 'agreement_cancelled'",
+      "expect": {
+        "suppressed": "agreement_cancelled"
+      }
+    },
+    {
+      "id": "FX15-e5",
+      "name": "A reminder for a paid item is suppressed",
+      "layer": "not_run",
+      "integration": "not run: T14",
+      "expect": {
+        "notRun": "payments arrive in T14"
+      }
+    },
+    {
+      "id": "FX15-f1",
+      "name": "An expired link is denied",
+      "layer": "domain+integration",
+      "link": {
+        "state": "expired",
+        "purpose": "review_and_sign",
+        "action": "read",
+        "closed": false
+      },
+      "integration": "GET /api/public/link answers 410 link_expired (expiry backdated in the test database only)",
+      "expect": {
+        "status": 410,
+        "code": "link_expired"
+      }
+    },
+    {
+      "id": "FX15-f2",
+      "name": "A revoked link is denied",
+      "layer": "domain+integration",
+      "link": {
+        "state": "revoked",
+        "purpose": "review_and_sign",
+        "action": "read",
+        "closed": false
+      },
+      "integration": "GET /api/public/link answers 410 link_revoked",
+      "expect": {
+        "status": 410,
+        "code": "link_revoked"
+      }
+    },
+    {
+      "id": "FX15-f3",
+      "name": "A file the link was not issued with is denied",
+      "layer": "domain+integration",
+      "link": {
+        "state": "live",
+        "purpose": "documents",
+        "action": "file",
+        "closed": false,
+        "fileBound": false
+      },
+      "integration": "GET /api/public/link/files/:sha256 with an unbound hash answers 403 wrong_audience",
+      "expect": {
+        "status": 403,
+        "code": "wrong_audience"
+      }
+    },
+    {
+      "id": "FX15-f4",
+      "name": "A documents link cannot sign",
+      "layer": "domain+integration",
+      "link": {
+        "state": "live",
+        "purpose": "documents",
+        "action": "sign",
+        "closed": false
+      },
+      "integration": "POST /api/public/link/sign on a documents link answers 403 wrong_purpose",
+      "expect": {
+        "status": 403,
+        "code": "wrong_purpose"
+      }
+    },
+    {
+      "id": "FX15-f5",
+      "name": "The link's audience signs, whatever the body names",
+      "layer": "integration",
+      "integration": "a body naming another signer is ignored: the signature row's project_contact_id is the link's audience",
+      "expect": {
+        "signer": "the link's audience"
+      }
+    },
+    {
+      "id": "FX15-f6",
+      "name": "A link to a voided agreement is closed",
+      "layer": "domain+integration",
+      "closedBy": {
+        "versionState": "approved",
+        "superseded": false,
+        "validUntil": null,
+        "today": "2026-11-07",
+        "agreementState": "voided"
+      },
+      "link": {
+        "state": "live",
+        "purpose": "review_and_sign",
+        "action": "read"
+      },
+      "integration": "GET /api/public/link answers 410 link_closed; company B's token never reads company A's rows; an unknown token answers 404 link_unavailable",
+      "expect": {
+        "closed": true,
+        "status": 410,
+        "code": "link_closed"
+      }
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import { Link } from "react-router";
 
 import { Known } from "../measurements/bits";
 import { money, when } from "../measurements/view";
-import { modeText, personText, shortHash, STATE_TEXT, type VersionHeader, validFor } from "./view";
+import { CLOSED_TEXT, modeText, personText, shortHash, STATE_TEXT, type VersionHeader, validFor } from "./view";
 
 /**
  * The versions of option 1 in number order (CG3; the screen shows one option, N18-4). Each carries its state as a
@@ -15,7 +15,9 @@ const ICONS = {
   draft: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
   returned: "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
   approved: "m5 12 5 5L20 7",
+  issued: "M4 12 20 4l-4 16-4-6zM12 14l8-10",
   accepted: "m5 12 5 5L20 7M3 21h18",
+  declined: "M5 5l14 14M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
   voided: "M6 6l12 12M18 6 6 18",
   superseded: "M5 12h14M13 6l6 6-6 6",
   expired: "M12 3 2 20h20zM12 10v4M12 17.5v.01",
@@ -43,13 +45,13 @@ export function StatePills({ v }: { v: VersionHeader }) {
           {STATE_TEXT[v.state]}
         </span>
       )}
-      {v.superseded && v.state !== "voided" && v.state !== "returned" ? (
+      {v.superseded && v.state !== "voided" && v.state !== "returned" && v.state !== "declined" ? (
         <span className="pill state-pill superseded" data-state="superseded">
           <Glyph d={ICONS.superseded} />
           Superseded
         </span>
       ) : null}
-      {v.expired.known && v.expired.value && v.state === "approved" ? (
+      {v.expired.known && v.expired.value && (v.state === "approved" || v.state === "issued") ? (
         <span className="pill state-pill expired" data-state="expired">
           <Glyph d={ICONS.expired} />
           Expired
@@ -64,7 +66,8 @@ function people(v: VersionHeader): string[] {
   const out: string[] = [];
   if (v.prepared) out.push(`Prepared: ${personText(v.prepared, when)}`);
   if (v.approved) out.push(`Approved: ${personText(v.approved, when)}`);
-  if (v.closed) out.push(`${v.state === "returned" ? "Returned" : "Voided"}: ${personText(v.closed, when)}`);
+  if (v.issued) out.push(`Issued: ${personText(v.issued, when)}`);
+  if (v.closed) out.push(`${CLOSED_TEXT[v.state] ?? "Closed"}: ${personText(v.closed, when)}`);
   if (v.accepted) out.push(`Accepted: ${personText(v.accepted, when)}`);
   return out;
 }

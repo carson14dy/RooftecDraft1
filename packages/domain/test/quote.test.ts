@@ -10,6 +10,7 @@ import {
   type SnapshotProduct,
   VERSION_TRANSITIONS,
   acceptCheck,
+  declineCheck,
   backSolveMargin,
   canTransition,
   dollars,
@@ -511,14 +512,22 @@ describe("the version lifecycle", () => {
     expect(VERSION_TRANSITIONS).toEqual({
       draft: ["approved", "returned", "voided"],
       returned: [],
-      approved: ["accepted", "voided"],
+      approved: ["issued", "accepted", "declined", "voided"],
+      issued: ["accepted", "declined", "voided"],
       accepted: [],
+      declined: [],
       voided: [],
     });
     expect(canTransition("draft", "approved")).toBe(true);
     expect(canTransition("approved", "accepted")).toBe(true);
+    expect(canTransition("approved", "issued")).toBe(true);
+    expect(canTransition("issued", "accepted")).toBe(true);
+    expect(canTransition("issued", "declined")).toBe(true);
     expect(() => canTransition("accepted", "voided" as never)).toThrow("cannot become voided");
     expect(() => canTransition("returned", "approved" as never)).toThrow(RangeError);
+    // T13: sending never accepts, and an issued version never goes back to approved; declined is final.
+    expect(() => canTransition("issued", "approved" as never)).toThrow(RangeError);
+    expect(() => canTransition("declined", "accepted" as never)).toThrow(RangeError);
   });
 
   it("accepts only an approved, current, unexpired version with a valid-until", () => {
@@ -528,8 +537,25 @@ describe("the version lifecycle", () => {
     expect(acceptCheck({ ...base, today: "2026-12-08" })).toEqual({ ok: false, code: "expired" });
     expect(acceptCheck({ ...base, superseded: true })).toEqual({ ok: false, code: "superseded" });
     expect(acceptCheck({ ...base, validUntil: null })).toEqual({ ok: false, code: "validity_unknown" });
-    for (const state of ["draft", "returned", "accepted", "voided"] as const) expect(acceptCheck({ ...base, state })).toEqual({ ok: false, code: "not_approved" });
+    for (const state of ["draft", "returned", "accepted", "declined", "voided"] as const) expect(acceptCheck({ ...base, state })).toEqual({ ok: false, code: "not_approved" });
     expect(() => acceptCheck({ ...base, today: "Nov 7" })).toThrow(RangeError);
+  });
+
+  it("accepts an issued version on the same terms as an approved one (T13: sending is never acceptance)", () => {
+    const base = { state: "issued" as const, superseded: false, validUntil: "2026-12-07", today: "2026-11-07" };
+    expect(acceptCheck(base)).toEqual({ ok: true });
+    expect(acceptCheck({ ...base, today: "2026-12-08" })).toEqual({ ok: false, code: "expired" });
+    expect(acceptCheck({ ...base, superseded: true })).toEqual({ ok: false, code: "superseded" });
+    expect(acceptCheck({ ...base, validUntil: null })).toEqual({ ok: false, code: "validity_unknown" });
+  });
+
+  it("records a decline only on an approved or issued version, with a reason (T13)", () => {
+    expect(declineCheck({ state: "approved", reason: "Went with another bid" })).toEqual({ ok: true });
+    expect(declineCheck({ state: "issued", reason: "Went with another bid" })).toEqual({ ok: true });
+    expect(declineCheck({ state: "issued", reason: "   " })).toEqual({ ok: false, code: "reason_required" });
+    for (const state of ["draft", "returned", "accepted", "declined", "voided"] as const) {
+      expect(declineCheck({ state, reason: "No" })).toEqual({ ok: false, code: "not_approved" });
+    }
   });
 });
 

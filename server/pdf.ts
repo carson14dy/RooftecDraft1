@@ -13,6 +13,8 @@ export interface PdfLine {
   bold?: boolean;
   /** Extra space above the line, in points. */
   gap?: number;
+  /** Starts a new page before this line, unless the page is still empty (T13: the notice's second copy). */
+  pageBreak?: boolean;
 }
 
 const PAGE_W = 612;
@@ -168,6 +170,7 @@ export function textPdf(title: string, content: PdfLine[], options: PdfOptions =
     y = PAGE_H - MARGIN;
   };
   for (const item of content) {
+    if (item.pageBreak === true && ops.length > 0) flush();
     const size = item.size ?? 10;
     const lead = size * 1.35;
     const gap = item.gap ?? 0;

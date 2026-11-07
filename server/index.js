@@ -23,9 +23,17 @@ let startJobs;
 /** @type {() => Promise<string>} */
 let prepareDatabase;
 
+// Every answer, static files included, carries the anti-framing headers (T13, server/frame-guard.ts): mounted first.
 if (DEVELOPMENT) {
   const vite = await import("vite");
   const viteDevServer = await vite.createServer({ server: { middlewareMode: true } });
+  server.use(async (req, res, next) => {
+    try {
+      (await viteDevServer.ssrLoadModule("./server/frame-guard.ts")).frameGuard(req, res, next);
+    } catch (error) {
+      next(error);
+    }
+  });
   server.use(viteDevServer.middlewares);
   server.use(async (req, res, next) => {
     try {
@@ -38,6 +46,8 @@ if (DEVELOPMENT) {
   });
   ({ startJobs, prepareDatabase } = await viteDevServer.ssrLoadModule("./server/app.ts"));
 } else {
+  const mod = await import("../build/server/index.js");
+  server.use(mod.frameGuard);
   server.use("/assets", express.static("build/client/assets", { immutable: true, maxAge: "1y" }));
   server.use(
     express.static("build/client", {
@@ -48,7 +58,6 @@ if (DEVELOPMENT) {
       },
     }),
   );
-  const mod = await import("../build/server/index.js");
   server.use(mod.app);
   ({ startJobs, prepareDatabase } = mod);
 }

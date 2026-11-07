@@ -129,15 +129,69 @@ describe.skipIf(!hasDatabase)("table guard", () => {
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'public' and p.prosecdef order by 1`,
     );
-    expect(rows.map((r) => r.fn)).toEqual(["app_tenant_context()", "auth_first_company_id(text)", "company_member_names()", "schema_version()"]);
+    expect(rows.map((r) => r.fn)).toEqual([
+      "app_request_context()",
+      "app_tenant_context()",
+      "auth_first_company_id(text)",
+      "company_member_names()",
+      "resolve_signed_link(text)",
+      "schema_version()",
+    ]);
     for (const r of rows) expect(r.config, r.fn).toEqual(["search_path=public, pg_temp"]);
     // escape-3: a new function's default is EXECUTE to PUBLIC, which every login inherits.
     expect(Object.fromEntries(rows.map((r) => [r.fn, r.runners]))).toEqual({
+      "app_request_context()": ["rooftec_app"],
       "app_tenant_context()": ["rooftec_app"],
       "auth_first_company_id(text)": ["rooftec_auth"],
       "company_member_names()": ["rooftec_app"],
+      "resolve_signed_link(text)": ["rooftec_app"],
       "schema_version()": ["rooftec_app"],
     });
+    // T13: a link token's hash maps to its company, its id and its state, nothing more.
+    const { rows: result } = await db.pool.query("select pg_get_function_result('resolve_signed_link(text)'::regprocedure) as r");
+    expect(result[0].r).toBe("TABLE(company_id uuid, link_id uuid, link_state text)");
+  });
+
+  // F12 escape-6 (T13): a session's temporary schema is searched before public, so no request role may create a
+  // temporary table, and every function pins its search path besides.
+  it("PUBLIC, rooftec_app and rooftec_web may not create temporary tables here", async () => {
+    const { rows } = await db.pool.query<{ r: string; t: boolean }>(
+      "select r, has_database_privilege(r, current_database(), 'TEMPORARY') as t from unnest(array['public', 'rooftec_app', 'rooftec_web']) r",
+    );
+    expect(rows).toEqual([
+      { r: "public", t: false },
+      { r: "rooftec_app", t: false },
+      { r: "rooftec_web", t: false },
+    ]);
+  });
+
+  it("every plpgsql and sql function in public (PostGIS's apart) searches public, then pg_temp", async () => {
+    const { rows } = await db.pool.query<{ fn: string; config: string[] | null }>(
+      `select f.oid::regprocedure::text as fn, f.proconfig as config
+         from pg_proc f join pg_namespace n on n.oid = f.pronamespace join pg_language l on l.oid = f.prolang
+        where n.nspname = 'public' and l.lanname in ('plpgsql', 'sql')
+          and not exists (select from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = f.oid and d.deptype = 'e')
+        order by 1`,
+    );
+    expect(rows.length).toBeGreaterThanOrEqual(40);
+    expect(rows.filter((r) => JSON.stringify(r.config) !== JSON.stringify(["search_path=public, pg_temp"])).map((r) => r.fn)).toEqual([]);
+  });
+
+  // T13 (the write half of F-D): a link session runs as rooftec_app with company-wide row-level security, so every table
+  // it could write refuses it, except the three whose own guards check a link's rows.
+  it("every row-level-security table but evidence, agreement_signature and audit_event refuses a link's writes", async () => {
+    const { rows } = await db.pool.query<{ t: string; trigger: boolean }>(
+      `select c.relname as t,
+              exists (select 1 from pg_trigger g join pg_proc p on p.oid = g.tgfoid
+                       where g.tgrelid = c.oid and g.tgname = 'refuse_link_writes' and p.proname = 'refuse_link_writes'
+                         and g.tgenabled = 'O' and (g.tgtype & 1) = 0 and (g.tgtype & 2) = 2 and (g.tgtype & 28) = 28) as trigger
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity order by 1`,
+    );
+    expect(rows.length).toBeGreaterThanOrEqual(35);
+    const exempt = ["agreement_signature", "audit_event", "evidence"];
+    expect(rows.filter((r) => !exempt.includes(r.t) && !r.trigger).map((r) => r.t)).toEqual([]);
+    expect(rows.filter((r) => exempt.includes(r.t)).map((r) => `${r.t}:${r.trigger}`)).toEqual(exempt.map((t) => `${t}:false`));
   });
 
   // F12 review, escape-1: the key that signs each tenant context is the owner's alone, and every tenant policy reads the

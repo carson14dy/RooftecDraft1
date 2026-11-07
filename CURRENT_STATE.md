@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-07 with T12 (versioned, immutable quotes), F12 (database logins, then its review: the signed tenant context) and a database-test fix (an id is never read as a number). Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-07 with T13 (agreements, the cancellation clocks, the order hold and $0 deliveries), which also closed F12 escape-6, and a database-test fix (an id is never read as a number). Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -11,14 +11,15 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T12 (versioned, immutable quo
 - **Authority (Carson, 2026-11-06):**
   - sessions work through the plan's tasks without stopping for approval;
   - they merge on green CI, run deploys and contact outside parties;
-  - anything that costs money needs Carson's permission, and accounts stay with Carson (CLAUDE.md).
+  - anything that costs money needs Carson's permission, and accounts stay with Carson (CLAUDE.md);
+  - Carson's working arrangement for sessions (2026-11-07): the session head supervises, checks quality itself and decides each merge; a lead plans the work and double-checks it; workers do it, a smaller one for long sweeps and a mid-sized one for short orders. Model identifiers stay out of repository files.
 - **Repository:** carson14dy/SiouxFallsApp, private since 2026-11-06.
 - **main:**
   - PR 1 (planning and session 1), PR 2 (Oracle hosting, deploys on demand) and PR 4 (session 2: T2 + T3) are merged;
   - PR 5 (housekeeping) is merged, and PR 3 (the City letter) with it;
   - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7), PR 9 (T9, records part), PR 10 (T6) and PR 11 (T8) are merged;
   - PR 12 (T9, backup part), PR 13 (Carson's logo) and PR 14 (T11) are merged;
-  - PR 15 (CI backup tools), PR 16 (T12), PR 17 (F12) and PR 18 (database tests: an id is never read as a number) are merged.
+  - PR 15 (CI backup tools), PR 16 (T12), PR 17 (F12), PR 18 (database tests: an id is never read as a number) and PR 19 (T13) are merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -52,6 +53,17 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T12 (versioned, immutable quo
     - the Quote page, and quote PDFs in the export;
     - with today's unset settings, no version can be accepted until CLK-10 is set, and a job at or above 7/12 can be approved only with a typed price;
   - database logins ([F12](docs/tasks/F12-db-logins.md), T12 review): requests log in as `rooftec_web` (a member of `rooftec_app` only, with no rights of its own) and sign-in as `rooftec_auth` (the four auth tables only). The owner keeps migrations, pg-boss, backups and the CLI. The server derives both passwords from `ROOFTEC_DB_LOGIN_SECRET`, checks each login's rights at start (PUBLIC's, parameter privileges and role settings included) and refuses to start if either holds more; a connection PostgreSQL ends is logged, never fatal. After the F12 review the tenant context is signed (migration 011): request SQL can act neither as another member nor as another company, a membership changes only by an active Owner/Admin, and an audit row always names the signed user. Accepted-quote immutability and the quote role checks now hold for any SQL reaching a request connection;
+  - agreements, clocks, the order hold and $0 deliveries ([T13](docs/tasks/T13.md)):
+    - an agreement per accepted version, with signers, the contract, the two-copy cancellation notice and the execution record; every unapproved clause ends "pending counsel";
+    - signatures as hash-bound manual evidence (a signed PDF returned, capped at PHO-3); the customer's signing page is simulated and never counts;
+    - execution by Owner/Admin in one transaction the database checks at commit; an executed agreement and its documents never change;
+    - the South Dakota and FTC clocks from rules pack 0.1 (holidays 2026–2028), the Friday-before-Memorial-Day case passing; the hold on ordering until the later window plus CLK-6, or an Owner override after both windows with the oral notice recorded before execution and every signer's acknowledgment;
+    - deliveries as draft, queued, handed, sent, failed or suppressed; SMS and email handed to Carson's own phone or mailbox and sent only when he confirms; the pre-send recheck in the domain and again in SQL; quote versions gain issued and declined;
+    - the customer's link (`/l`): a 256-bit token in the URL fragment and the `X-Rooftec-Link` header, stored only as its hash, expiring at the end of a day Owner/Admin enters, revocable once, with its own signed context;
+    - the Agreement page, the link page, and the Quote page's Issued and Declined;
+    - Carson's delegated decisions, chosen from what AccuLynx and Roofr do ([memo](docs/research/t13-competitor-decisions.md)): once a version is accepted no other version goes out (F-A); Caddy masks the link header in its logs and every page refuses framing (F-C); link reads stay with the public routes for the pilot (F-D);
+    - **F12 escape-6 closed:** TEMPORARY revoked from PUBLIC, every function's search path pinned, and each request connection reset, so a signed Crew session can no longer shadow `membership` with a temporary table. Nothing had been deployed;
+    - with today's unset settings nothing executes in production (CLK-10), the hold's release is unknown (CLK-6) and preparing needs the S49 legal name and address; every block is shown with its constant ID;
   - the database tests' leak checks (no price reaches Crew, no cost reaches an Estimator) run on the response with every id replaced by `<id>`, since a random id's hex digits can spell a number; a section id did on 2026-11-07 ([record](docs/tasks/test-uuid-digits.md));
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack. The database job takes age and rclone from pinned, hash-checked release binaries, the versions the server's apt installs ([record](docs/tasks/ci-backup-tools.md)).
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
@@ -77,6 +89,13 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T12 (versioned, immutable quo
   - pg-boss stays on the owner until a queue exists;
   - a login can still change its own password or role settings until the next restart, which undoes both and logs it;
   - request SQL can still do, inside its own company, anything `rooftec_app` may do that no trigger checks by role (authorize() alone limits those by role).
+- T13's limits ([record](docs/tasks/T13.md)):
+  - the signing page is simulated; going live needs counsel's approval of the page and its evidence, a migration and Carson's dated line;
+  - the database checks a clock row against its own recorded walk and trusts the business-day count the domain wrote; only a complete execution done by hand in raw request SQL as Owner/Admin could store a miscounted walk (review F3, deferred as the plan's intent);
+  - a request session can still create a PostgreSQL large object; no route uses them, and the start-up takes over every one a login or `rooftec_app` owns (review F20);
+  - `BETTER_AUTH_URL` must be exactly the app's public origin: every state-changing request from a page whose origin differs is refused (403 `cross_origin`);
+  - the holiday table ends 2028-12-31; a clock past it is unknown, and the hold stays closed until a newer rules pack covers the dates.
+- The T10 host also runs the Caddy log check in infra/oracle/README.md step 6 (the link header masked in the access and error logs).
 - **Milestone P01 is complete:** T1–T5, T7 and T9's records part. FX01's nonvisual parts, FX02 for Owner and Crew, FX03–FX05, retry and concurrency proof, and an isolated restore of records all pass.
 - The backup scripts (`ops/backup/`) run end to end in CI's database job, against PostgreSQL 18 through `docker exec`, with a local rclone remote. Their production defaults (`docker compose exec …` on the host) first run on the Oracle server (T10).
 - Backups stay local-only until Carson makes the backup key (its public key on the server) and the R2 and B2 accounts. Until then no photo is durable and the phones keep them; the app tells the Owner. Photos and backups live in `/var/lib/rooftec`, outside the folder each deploy mirrors from git.
@@ -104,6 +123,12 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T12 (versioned, immutable quo
 | T12 decisions: version states, PRC-11 Owner/Admin only, unknown totals never approved, acceptance while CLK-10 is unset, the floor formula, what prints, the document hash, manual acceptance, F8 supersession, F20 contact name for Estimators, "Dated:" wording, the 100-version cap (26 items) | Carson, with counsel and the CPA where named | Open; listed in [T12.md](docs/tasks/T12.md) |
 | The two proposed T12 fixtures: fx07-version-chain and fx06-finalized | Carson | To confirm on the CHANGELOG line |
 | F12: requests and sign-in on logins that own nothing (`rooftec_web`, `rooftec_auth`) | Carson: one line in `deploy/.env` on the host, `ROOFTEC_DB_LOGIN_SECRET` from `openssl rand -hex 32`, before T10's first deploy | Built, and its review's findings fixed (signed tenant context, migration 011) ([F12](docs/tasks/F12-db-logins.md)); its open questions for Carson, and CLAUDE.md wording he may want, are listed there |
+| T13 settings: CLK-6 (mail grace), CLK-10 (price-hold days), CLK-11 (escalation wording), the S49 legal name and address, the S22 and S23 licence numbers, the e-records consent wording (N18-7) | Carson, with counsel | Unset. Nothing executes until CLK-10 is set; the hold's release is unknown until CLK-6 is; preparing an agreement needs the S49 name and address; licences print "not set" |
+| Rules pack 0.1 (constants.md): the 2026–2028 holidays with observed days counted, Inauguration Day left out, CLK-8 on the CLK-4 calendar; counsel's signature | Carson arranges counsel | Pending counsel; to confirm on the CHANGELOG line |
+| The two proposed T13 fixtures, s31-holiday-clocks (S31-V1 primary) and fx15-communications; the `suppressed` delivery status; the S49 company columns | Carson | To confirm on the CHANGELOG line |
+| T13 decisions: version and agreement states, confirmation of SMS and email sends, link expiry with no default lifetime, Estimators read-only, required S49 fields, "conversion to a job" as the hold release, the notice's hand-filled dates, returned files in PostgreSQL, the executed-copy re-queue, the override's verification, F-A after a cancellation, the F-D read half as a pilot risk, F-B wording, F-F, and the review's deferrals (34 items) | Carson, with counsel where named | Open; listed in [T13.md](docs/tasks/T13.md) |
+| Counsel and CPA review of the contract, notice and clocks: the first non-$0 spend (about $1,000–$2,000) | Carson approves | Not approved; nothing is used with a customer until then |
+| The live-dependency checklist ([docs/reference/live-dependency-checklist.md](docs/reference/live-dependency-checklist.md)) | Carson confirms | Written 2026-11-07 |
 | Password, MFA, recovery and session-length policy (permissions.md open items 1, 2 and 4) | Carson | Better Auth defaults for now (8-character minimum, 7-day sessions); invite links last 24 hours |
 | The eight stage names, the lead-source list, the work types and the retirement reasons (data-model.md open items 1, 2 and 5; S44) | Carson | Proposed values in use, marked PROPOSED in migration 002 and packages/domain ([T7](docs/tasks/T7.md)) |
 | Rules for merging and unmerging duplicates (A9/S42) | Carson | Not built; duplicates warn and never block |
@@ -118,8 +143,6 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T12 (versioned, immutable quo
 
 ## Next
 
-1. **T13 (Stage C, P04):** agreements, cancellation clocks, the order hold and $0 signing. The design is done and the plan is written; the build starts after PR 16 merges.
-2. **T10** still waits for Carson's Oracle host (deploy, the first real backup night, the 3 GB drill, A10 on both phones). F12 is built; its first deploy needs `ROOFTEC_DB_LOGIN_SECRET` in `deploy/.env`.
-3. **Then the rest in plan order:**
-   - Stage C: T14 and T15;
-   - T16 and T17.
+1. **T14 (Stage C, P04):** the payment ledger and installments (FX09), InboundEvent and the outbox worker, refund money, the lien clock (CLK-9), S49 on invoices and receipts (quote/2).
+2. **T10** still waits for Carson's Oracle host (deploy, the first real backup night, the 3 GB drill, A10 on both phones, the Caddy log check). Its first deploy needs `ROOFTEC_DB_LOGIN_SECRET` and the exact `BETTER_AUTH_URL` in `deploy/.env`.
+3. **Then the rest in plan order:** T15; T16 and T17.

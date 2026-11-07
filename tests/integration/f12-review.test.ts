@@ -203,6 +203,11 @@ describe.skipIf(!hasDatabase)("F12 review: what request SQL can no longer do; th
       expect(await variant("grant update (name) on company to public", "requests", "rooftec_web")).toMatch(/PUBLIC, which every login inherits, holds column company\.name UPDATE/);
       expect(await variant(`grant create on database ${ident(db)} to public`, "requests", "rooftec_web")).toMatch(/may create schemas in this database/);
       expect(await variant("create schema f12r_s; grant create on schema f12r_s to public", "auth", "rooftec_auth")).toMatch(/PUBLIC, which every login inherits, holds schema f12r_s CREATE/);
+      // F12 escape-6 (T13): TEMPORARY for PUBLIC fails both logins; for rooftec_app, the request login that reaches it.
+      expect(await variant(`grant temporary on database ${ident(db)} to public`, "requests", "rooftec_web")).toMatch(/may create temporary tables/);
+      expect(await variant(`grant temporary on database ${ident(db)} to public`, "auth", "rooftec_auth")).toMatch(/may create temporary tables/);
+      expect(await variant(`grant temporary on database ${ident(db)} to rooftec_app`, "requests", "rooftec_web")).toMatch(/may create temporary tables/);
+      expect(await variant(`grant temporary on database ${ident(db)} to rooftec_app`, "auth", "rooftec_auth")).toBe("");
       // A plain (invoker) function's default EXECUTE-to-PUBLIC is harmless and allowed.
       expect(await variant("create function f12r_plain() returns int language sql as $$ select 1 $$", "requests", "rooftec_web")).toBe("");
 
@@ -282,6 +287,25 @@ describe.skipIf(!hasDatabase)("F12 review: what request SQL can no longer do; th
     await w.pool.query("select pg_terminate_backend(pid) from pg_stat_activity where usename in ('rooftec_web', 'rooftec_auth') and datname = current_database()");
     await new Promise((r) => setTimeout(r, 200));
     expect(await withTenant(w.requests, tenant, async (c) => (await c.query("select current_user::text as u")).rows[0].u)).toBe("rooftec_app");
+  });
+
+  // F12 escape-6 (T13): a restore into a fresh database gets PUBLIC's default TEMPORARY back while its schema_migrations
+  // says 013 ran, so every start takes it back and logs it.
+  it("at start, the owner revokes TEMPORARY from PUBLIC again and logs it (F12 escape-6)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let pools: Awaited<ReturnType<typeof openRuntimePools>> | null = null;
+    const temporary = async () => (await w.pool.query("select has_database_privilege('public', current_database(), 'TEMPORARY') as t")).rows[0].t as boolean;
+    try {
+      await w.pool.query(`grant temporary on database ${ident(w.dbName)} to public`);
+      expect(await temporary()).toBe(true);
+      pools = await openRuntimePools(w.pool, w.dbUrl, TEST_LOGIN_SECRET);
+      expect(warn.mock.calls.map((a) => String(a[0])).join("\n")).toMatch(new RegExp(`revoked TEMPORARY on database ${w.dbName} from PUBLIC`));
+      expect(await temporary()).toBe(false);
+    } finally {
+      warn.mockRestore();
+      if (pools) await Promise.all([pools.requests.end(), pools.auth.end()]);
+      await w.pool.query(`revoke temporary on database ${ident(w.dbName)} from public`);
+    }
   });
 
   // tests-4: every start and every test world sets the cluster-wide logins' passwords; two at once collided

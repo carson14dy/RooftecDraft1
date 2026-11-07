@@ -566,6 +566,113 @@ tr.excluded td { color: var(--muted); background: var(--raised); }
   .doc-page { padding: 16px; }
 }
 
+/* ---------- agreements (T13): the paperwork clock from design draft #1, the order hold, signers and the delivery log;
+   48 px targets; never colour alone (every state has a word). The customer's link page is standalone. ---------- */
+.state-pill.issued { background: var(--pill-positive-bg); color: var(--pill-positive-ink); border: 1px solid var(--positive); }
+.state-pill.declined { background: var(--pill-negative-bg); color: var(--pill-negative-ink); }
+.state-pill.agreement-approved, .state-pill.agreement-sent, .state-pill.agreement-partially_signed { background: var(--pill-warning-bg); color: var(--pill-warning-ink); border: 1px solid var(--pill-warning-border); }
+.state-pill.agreement-executed { background: var(--accent-soft); color: var(--accent-ink); border: 1px solid var(--accent-track); }
+.state-pill.agreement-cancelled, .state-pill.agreement-voided { background: var(--pill-negative-bg); color: var(--pill-negative-ink); }
+.state-pill.agreement-superseded { background: var(--pill-neutral-bg); color: var(--pill-neutral-ink); }
+/* a select sizes to its longest option unless allowed to shrink; every field here may shrink to its column */
+.agreement-page .field, .agreement-page .row2 > *, .signer-row > *, .quote-page .field { min-width: 0; }
+.agreement-page select.input, .quote-page select.input { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.agreement-page .panel > header, .quote-page .panel > header { flex-wrap: wrap; }
+.agreement-page .row2 { align-items: start; }
+.agreement-page .panel > header .pill { white-space: normal; flex: 0 1 auto; }
+.agreement-grid { display: grid; grid-template-columns: minmax(0, 1fr) var(--rail-width); gap: var(--gap); align-items: start; }
+.agreement-page textarea.input { font: inherit; }
+.agreement-page .kv.compact dd { white-space: normal; }
+.agreement-rail .kv.compact > div { flex-direction: column; align-items: stretch; gap: 2px; }
+.agreement-rail .kv.compact dd { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+.ink { color: var(--text); font-weight: 600; }
+.small { font-size: var(--fs-small); }
+
+/* the clock: one row of local days from the transaction day; the lanes share its columns */
+.clock-panel .clock-answer p { font-size: var(--fs-section); }
+.clock-lanes { margin-top: 16px; display: grid; gap: 16px; }
+.lane-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 2px; }
+.day-row .day-head { display: grid; justify-items: center; font-size: var(--fs-small); color: var(--muted); line-height: 1.25; }
+.day-row .day-head b { font-weight: 600; color: var(--text); }
+.lane-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 6px; }
+.lane-head b { font-weight: 600; }
+.lane-head .rule { display: block; color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
+.lane-head .end { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lane-head .end.unknown-end { color: var(--warning); }
+.lane .cell { display: grid; place-items: center; min-height: 28px; border-radius: 2px; background: var(--raised); }
+.lane .cell small { font-size: 11px; font-weight: 600; color: var(--accent-ink); white-space: nowrap; }
+.lane .cell.run { background: var(--accent-track); }
+.lane .cell.last { box-shadow: inset -3px 0 0 var(--text); }
+.lane .cell.start small { color: var(--muted); }
+.lane .cell.skip { background: repeating-linear-gradient(45deg, var(--surface) 0 3px, #c9cdd3 3px 5px); }
+.lane .cell.skip small { color: var(--text); background: var(--surface); padding: 0 2px; border-radius: 2px; }
+.lane .cell.hold { background: var(--pill-warning-border); }
+.hold-grid { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)) minmax(24px, 0.6fr); }
+.lane .cell.open { border: 1.5px dashed var(--warning); background: transparent; color: var(--warning); font-weight: 700; }
+.walk { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; color: var(--muted); font-size: var(--fs-small); }
+.sw.skipcell { background: repeating-linear-gradient(45deg, var(--surface) 0 3px, #c9cdd3 3px 5px); border: 1px solid #c9cdd3; }
+.denial { display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--rule); color: var(--muted); }
+.denial b { color: var(--text); font-weight: 600; }
+.refund-line { margin-top: 12px; }
+.refund-line b { font-weight: 600; }
+
+/* the hold, the record and its documents */
+.hold-panel .btn { max-width: 100%; white-space: normal; text-align: left; }
+.doc-links { display: grid; gap: 8px; }
+.doc-links li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.doc-links .btn { white-space: normal; text-align: left; }
+.notice.warn .icon { color: var(--warning); }
+li.notice { list-style: none; }
+
+/* signers, signatures and the forms that record them */
+.signer-list, .delivery-list { display: grid; }
+.signer-item, .delivery { display: grid; gap: 8px; padding: 16px 0; }
+.signer-item + .signer-item, .delivery + .delivery { border-top: 1px solid var(--rule); }
+.signer-item:first-child, .delivery:first-child { padding-top: 0; }
+.signer-top, .delivery-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.signer-top b, .delivery-top b { font-weight: 600; }
+.status-lines { display: grid; gap: 4px; font-size: var(--fs-small); }
+.status-lines li::before { display: inline-block; width: 20px; font-weight: 700; }
+.status-lines li.done::before { content: "✓"; color: var(--positive); }
+.status-lines li.todo { color: var(--muted); }
+.status-lines li.todo::before { content: "○"; color: var(--control); }
+.sig-list .sig { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; overflow-wrap: anywhere; }
+.sig-list .sig > .why, .sig-list .sig > details { flex-basis: 100%; }
+.signer-set, .copy-set { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.signer-set legend, .copy-set legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+.signer-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 220px); gap: 8px; align-items: center; }
+.signer-row .check small { font-size: var(--fs-small); }
+.who-lines { display: grid; gap: 2px; color: var(--muted); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.delivery > p { overflow-wrap: anywhere; font-size: var(--fs-small); }
+.delivery-actions form { margin: 0; }
+.handoff textarea.input { min-height: 96px; }
+.handoff .btn { justify-self: start; }
+.doc-line.page-break { margin-top: 24px; padding-top: 16px; border-top: 2px dashed var(--border); }
+.consents .plain-list { font-size: var(--fs-small); }
+
+/* the customer's link page: no shell, one column */
+.link-page { min-height: 100svh; display: grid; justify-items: center; align-content: start; padding: 24px 16px; }
+.link-panel { width: 100%; max-width: 720px; }
+.link-panel > header { display: grid; gap: 4px; margin: 0; }
+.link-panel h1 { font-size: var(--fs-title); line-height: 1.2; }
+.link-panel h2 { font-size: var(--fs-section); font-weight: 600; }
+.link-files { display: grid; gap: 16px; }
+.link-files li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; }
+.link-files li > div { display: grid; gap: 4px; min-width: 0; }
+.link-files b { font-weight: 600; }
+.link-failure { font-size: var(--fs-section); font-weight: 600; }
+.sim-banner { display: block; }
+.contractor dd { white-space: normal; text-align: right; }
+@media (max-width: 1100px) { .agreement-grid { grid-template-columns: minmax(0, 1fr) 320px; } }
+@media (max-width: 860px) {
+  .agreement-grid { grid-template-columns: minmax(0, 1fr); }
+  .signer-row { grid-template-columns: minmax(0, 1fr); }
+  .link-files li { grid-template-columns: minmax(0, 1fr); }
+  .link-files .btn { justify-self: start; }
+  .contractor > div { flex-direction: column; align-items: stretch; gap: 2px; }
+  .contractor dd { text-align: left; }
+}
+
 @media (max-width: 960px) { .trio { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 860px) { .row3 { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) {

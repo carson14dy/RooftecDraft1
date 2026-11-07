@@ -2,7 +2,7 @@ import { createHash, createHmac, hkdfSync, pbkdf2Sync, randomBytes } from "node:
 
 import pg from "pg";
 
-import { createPool, signTenantsOn, withTenant } from "./db";
+import { createPool, signTenantsOn, withSignedLink, withTenant } from "./db";
 
 /**
  * The runtime logins (T12 review F12). The database owner (DATABASE_URL) is a superuser that owns every table, so SQL
@@ -132,7 +132,10 @@ export function verifierMatches(stored: string | null, password: string): boolea
  *   leave one that outlives a restart, such as a 1 ms statement_timeout (F12 review, escape-4);
  * - its password: restored to the derived one whenever it differs;
  * - large objects it created: any role may create them, outside row-level security; the owner takes them over and keeps
- *   them for a look (escape-5).
+ *   them for a look (escape-5), and rooftec_app's too, which a request session (a customer link's included) creates
+ *   after SET LOCAL ROLE (T13 review F20).
+ * It also takes TEMPORARY on this database back from PUBLIC (F12 escape-6, T13): migration 013 revokes it, but database
+ * rights are per database and a restore without --create gets PostgreSQL's default back.
  * pg_authid is cluster-wide, so its lock serializes every start's role changes across all databases: two starts at once
  * no longer fail with "tuple concurrently updated" (tests-4). A start whose passwords are already current changes
  * nothing in pg_authid.
@@ -167,15 +170,27 @@ export async function prepareLogins(owner: pg.Pool, secret: string): Promise<str
         await client.query(set.global ? `alter role ${login} reset all` : `alter role ${login} in database ${pg.escapeIdentifier(set.datname!)} reset all`);
         notes.push(`cleared role settings on ${login}: ${set.config.join(", ")}${set.global ? "" : ` (in database ${set.datname})`}`);
       }
+    }
+    // Large objects any role may create, outside row-level security: each login's own, and rooftec_app's, which every
+    // request session (a customer link's included) becomes, so another company's request SQL could read them (T13
+    // review F20).
+    for (const role of [REQUEST_LOGIN, AUTH_LOGIN, "rooftec_app"]) {
       const { rows: objects } = await client.query<{ oid: string }>(
         "select oid::text from pg_largeobject_metadata where lomowner = (select oid from pg_roles where rolname = $1) order by oid",
-        [login],
+        [role],
       );
       for (const { oid } of objects) {
         if (!/^\d+$/.test(oid)) throw new Error("internal: malformed large object id");
         await client.query(`alter large object ${oid} owner to current_user`);
-        notes.push(`took ownership of large object ${oid} from ${login}`);
+        notes.push(`took ownership of large object ${oid} from ${role}`);
       }
+    }
+    const { rows: temp } = await client.query<{ temporary: boolean; db: string }>(
+      "select has_database_privilege('public', current_database(), 'TEMPORARY') as temporary, current_database()::text as db",
+    );
+    if (temp[0]?.temporary) {
+      await client.query("do $$ begin execute format('revoke temporary on database %I from public', current_database()); end $$");
+      notes.push(`revoked TEMPORARY on database ${temp[0].db} from PUBLIC`);
     }
     await client.query("commit");
   } catch (error) {
@@ -209,13 +224,20 @@ export interface LoginFacts {
   /**
    * Rights PUBLIC holds, which every login inherits, beyond PostgreSQL's harmless defaults (F12 review, escape-3): any
    * table, column or large-object right (PostGIS's own SELECT on its reference tables apart), EXECUTE on a SECURITY
-   * DEFINER function (a new function's default), CREATE on a schema, a database right other than CONNECT and TEMPORARY.
+   * DEFINER function (a new function's default), CREATE on a schema, a database right other than CONNECT and TEMPORARY
+   * (TEMPORARY is its own fact, below).
    */
   publicRights: readonly string[];
   /** Server-parameter privileges (GRANT SET or ALTER SYSTEM ON PARAMETER) to it, a role it reaches, or PUBLIC (escape-5). */
   parameters: readonly string[];
   /** Its role settings (ALTER ROLE … SET), in any database (escape-4). */
   settings: readonly string[];
+  /**
+   * It, a role it reaches, or PUBLIC may create temporary tables in this database (F12 escape-6, T13): a session's
+   * temporary schema is searched before public, so its tables could stand in for the ones the guards read. Reported
+   * here once, not under publicRights.
+   */
+  temporary: boolean;
 }
 
 /** One query, run on the login's own connection (session_user), or for a named role in tests. */
@@ -267,7 +289,8 @@ select (select rolname::text from me) as login,
   coalesce(pg_has_role((select oid from me), 'rooftec_app', 'SET'), false) as "canSetApp",
   coalesce((select array_agg(g order by g) from public_rights), '{}') as "publicRights",
   coalesce((select array_agg(g order by g) from parameters), '{}') as parameters,
-  coalesce((select array_agg(g order by g) from settings), '{}') as settings`;
+  coalesce((select array_agg(g order by g) from settings), '{}') as settings,
+  exists(select from reach where has_database_privilege(reach.oid, current_database(), 'TEMPORARY')) as temporary`;
 
 /** The facts for the connection's own login (session_user), or for `role` (tests, inside a rolled-back transaction). */
 export async function loginFacts(db: pg.Pool | pg.PoolClient, role: string | null = null): Promise<LoginFacts> {
@@ -301,6 +324,7 @@ export function loginProblems(facts: LoginFacts, kind: "requests" | "auth"): str
   if (facts.publicRights.length) problems.push(`PUBLIC, which every login inherits, holds ${list(facts.publicRights)}`);
   if (facts.parameters.length) problems.push(`may set server parameters: ${list(facts.parameters)}`);
   if (facts.settings.length) problems.push(`has role settings: ${list(facts.settings)}`);
+  if (facts.temporary) problems.push("may create temporary tables in this database (PUBLIC or a role it reaches holds TEMPORARY)");
   if (kind === "requests") {
     if (facts.login !== REQUEST_LOGIN) problems.push(`logs in as ${facts.login}, not ${REQUEST_LOGIN}`);
     const others = facts.roles.filter((r) => r !== "rooftec_app");
@@ -325,7 +349,8 @@ export function loginProblems(facts: LoginFacts, kind: "requests" | "auth"): str
  * The server's two runtime pools, after the owner prepares the logins (prepareLogins: passwords, and what a login did to
  * itself, each undoing logged) and each login's own connection passes loginProblems(). The request pool signs every
  * tenant context with the database's tenant_key (migration 011), and a signed context must round-trip through the
- * database before the start goes on. Any problem, or a login that cannot connect, ends both pools and stops the start,
+ * database before the start goes on: a user's (011) and a link's (013), so a framing drift between the server and the
+ * database stops the start. Any problem, or a login that cannot connect, ends both pools and stops the start,
  * in every mode.
  */
 export async function openRuntimePools(owner: pg.Pool, ownerUrl: string, secret: string): Promise<{ requests: RequestPool; auth: pg.Pool }> {
@@ -345,6 +370,15 @@ export async function openRuntimePools(owner: pg.Pool, ownerUrl: string, secret:
         const probe = { companyId: "00000000-0000-4000-8000-000000000000", userId: "start-up-check" };
         const seen = await withTenant(pool, probe, async (c) => (await c.query<{ c: string; u: string }>("select app_company_id()::text as c, app_user_id() as u")).rows[0]);
         if (seen?.c !== probe.companyId || seen?.u !== probe.userId) problems.push("its signed tenant context does not read back");
+        // A link context, with a synthetic link: the verifier checks the signature, not the link's row.
+        const link = { companyId: probe.companyId, linkId: "00000000-0000-4000-8000-00000000000f" };
+        const back = await withSignedLink(
+          pool,
+          link,
+          async (c) => (await c.query<{ c: string; l: string; u: boolean }>("select app_company_id()::text as c, app_link_id()::text as l, app_user_id() is null as u")).rows[0],
+          { readOnly: true },
+        );
+        if (back?.c !== link.companyId || back?.l !== link.linkId || back?.u !== true) problems.push("its signed link context does not read back");
       }
       return problems;
     } catch (error) {

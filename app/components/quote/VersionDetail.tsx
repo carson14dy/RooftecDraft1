@@ -1,9 +1,11 @@
+import type { ReactNode } from "react";
+
 import { Known, Unknown } from "../measurements/bits";
 import { cite, type FloorView, grouped, money, when } from "../measurements/view";
 import { WarningsSummary } from "../measurements/WarningsSummary";
 import { VersionActions } from "./VersionActions";
 import { StatePills } from "./VersionList";
-import { BACK_SOLVED_BASIS, type DocumentLineView, FLOOR_BASIS, modeText, NOT_APPROVED, noPdfText, personText, shortHash, type VersionDetailData, validFor } from "./view";
+import { BACK_SOLVED_BASIS, CLOSED_TEXT, type DocumentLineView, FLOOR_BASIS, modeText, NOT_APPROVED, noPdfText, personText, shortHash, type VersionDetailData, validFor } from "./view";
 
 /**
  * One version: what the customer will see (the exact lines of the PDF, from the stored document once approved),
@@ -169,9 +171,15 @@ function Record({ detail }: { detail: VersionDetailData }) {
             <dd>{personText(v.approved, when)}</dd>
           </div>
         ) : null}
+        {v.issued ? (
+          <div>
+            <dt>Issued</dt>
+            <dd>{personText(v.issued, when)}</dd>
+          </div>
+        ) : null}
         {v.closed ? (
           <div>
-            <dt>{v.state === "returned" ? "Returned" : "Voided"}</dt>
+            <dt>{CLOSED_TEXT[v.state] ?? "Closed"}</dt>
             <dd>{personText(v.closed, when)}</dd>
           </div>
         ) : null}
@@ -225,12 +233,14 @@ interface DetailProps {
   onDone: () => void;
   /** After a 409 on one of this version's actions: reload with this version still shown (review F10). */
   onConflict: () => void;
+  /** T13: the version's sending panel (its sent history and, for Owner/Admin, the send form), under the actions. */
+  sending?: ReactNode;
 }
 
-export function VersionDetail({ detail, canApprove, canAccept, onDone, onConflict }: DetailProps) {
+export function VersionDetail({ detail, canApprove, canAccept, onDone, onConflict, sending }: DetailProps) {
   const v = detail.version;
   const preview = detail.customerPreview;
-  const hasPdf = (v.state === "approved" || v.state === "accepted") && v.documentSha256 !== null;
+  const hasPdf = (v.state === "approved" || v.state === "issued" || v.state === "accepted") && v.documentSha256 !== null;
   return (
     <section className="stack version-detail" aria-labelledby="version-h" data-testid="version-detail" data-version={v.number}>
       <div className="version-head">
@@ -257,10 +267,10 @@ export function VersionDetail({ detail, canApprove, canAccept, onDone, onConflic
           <dd>{validFor(v)}</dd>
         </div>
       </dl>
-      {v.state === "returned" || v.state === "voided" ? (
+      {v.state === "returned" || v.state === "voided" || v.state === "declined" ? (
         <div className="notice" data-testid="closed-note">
           <div>
-            <b>{v.state === "returned" ? "Returned to the estimator" : "Voided"}</b>
+            <b>{v.state === "returned" ? "Returned to the estimator" : v.state === "declined" ? "Declined by the customer" : "Voided"}</b>
             <p>
               {v.stateReason}
               {v.closed ? ` (${personText(v.closed, when)})` : ""}
@@ -280,6 +290,7 @@ export function VersionDetail({ detail, canApprove, canAccept, onDone, onConflic
               Owner/Admin approves every version before it goes to the customer, and records the customer's acceptance.
             </p>
           )}
+          {sending}
         </aside>
         <div className="stack version-main">
           <section className="panel" aria-labelledby="preview-h">

@@ -157,6 +157,8 @@ A deploy uploads the code, rebuilds the containers and health-checks the app. It
    ssh -i ~/.ssh/oracle_siouxfalls ubuntu@YOUR_PUBLIC_IP 'mkdir -p /opt/siouxfallsapp/deploy && umask 077 && printf "POSTGRES_PASSWORD=%s\nBETTER_AUTH_SECRET=%s\nROOFTEC_DB_LOGIN_SECRET=%s\nBETTER_AUTH_URL=http://YOUR_PUBLIC_IP\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > /opt/siouxfallsapp/deploy/.env'
    ```
 
+   `BETTER_AUTH_URL` must be exactly the address people type into the browser, scheme and host (`http://YOUR_PUBLIC_IP` now, `https://app.therooftec.com` after Step 6). The app refuses every change request from a page at any other address (403 `cross_origin`, T13), so a mismatch shows up as nothing saving.
+
    If `deploy/.env` already exists from an earlier setup, add only the login secret (the app refuses to start without it):
 
    ```bash
@@ -189,6 +191,28 @@ Until `ORACLE_HOST` is set, the workflow skips itself instead of failing.
    ```
 
 Caddy gets and renews free Let's Encrypt certificates automatically. `deploy/.env` lives only on the server, and deploys never overwrite it; keep every server secret there.
+
+### Check that customer links stay out of the logs (T13 F-C; run at T10)
+
+Run this once after the first deploy on your domain, and again after any change to `deploy/Caddyfile`. It uses a made-up token shaped like a real one, so the app answers 404 `link_unavailable` and no customer is involved.
+
+1. On your computer:
+
+   ```bash
+   curl -s -o /dev/null -D - -H 'X-Rooftec-Link: CHECKCHECKCHECKCHECK01' https://app.therooftec.com/api/public/link
+   ```
+
+   The headers it prints include `referrer-policy: no-referrer`, `content-security-policy: frame-ancestors 'none'` and `x-frame-options: DENY`.
+
+2. If your computer's curl supports HTTP/3 (`curl --version` lists `HTTP3`), run the same command once more with `--http3` added and check the same three headers.
+
+3. On the server, the made-up token is in no log line. This prints `0`:
+
+   ```bash
+   cd /opt/siouxfallsapp/deploy && docker compose logs caddy | grep -c CHECKCHECKCHECKCHECK01
+   ```
+
+If a header is missing or the count is not `0`, send no customer links until it is fixed. The fallback recorded with decision F-C is moving the token into a POST body.
 
 ## Step 7: Create your owner account
 

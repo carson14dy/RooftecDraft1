@@ -1,3 +1,11 @@
+import {
+  CONTRACT_SCHEMA,
+  type ContractDocument,
+  EXECUTION_SCHEMA,
+  type ExecutionRecord,
+  NOTICE_SCHEMA,
+  type NoticeDocument,
+} from "./agreement-document";
 import { COUNT_KINDS, EDGE_KINDS, ROOF_SYSTEMS } from "./measurement";
 import { PACKAGE_UNITS, RECIPE_LINE_KEYS } from "./recipe";
 import { CUSTOMER_SCHEMA, CUSTOMER_UNKNOWN, type CustomerFacing, type QuoteSnapshot, SNAPSHOT_SCHEMA, frozenCopy } from "./quote";
@@ -363,6 +371,53 @@ const document = obj({
   terms: listOf(str),
 });
 
+// The agreement's documents (T13): exact keys, the schema tag, and every hash in lowercase hex.
+const sha: Check = (v, p) => {
+  if (typeof v !== "string" || !/^[0-9a-f]{64}$/.test(v)) fail(p, "not a SHA-256 in lowercase hex");
+};
+const contractor = obj({ legalName: str, address: str, cityLicense: str, exciseLicense: str });
+const contract = obj({
+  schema: oneOf(CONTRACT_SCHEMA),
+  contractor,
+  heading: obj({ title: str, agreementId: id, versionNumber: str, quoteSha256: sha, rulesPack: str }),
+  parties: obj({ property: str, signers: listOf(obj({ name: str, relationship: str })), ownerCheck: str }),
+  scope: obj({ sections: listOf(str), extras: listOf(str), roof: nullable(str), price: str, workNotIncluded: listOf(str) }),
+  terms: listOf(str),
+  footer: str,
+});
+const notice = obj({
+  schema: oneOf(NOTICE_SCHEMA),
+  contractor,
+  agreementId: id,
+  versionNumber: str,
+  clauses: listOf(str),
+  statutory: str,
+  rulesPack: str,
+  footer: str,
+});
+const executionSigner = obj({
+  name: str,
+  relationship: str,
+  method: str,
+  mode: oneOf("manual", "live"),
+  signedAt: str,
+  acknowledgedAt: str,
+  returnedFile: str,
+  eRecordsConsent: str,
+});
+const execution = obj({
+  schema: oneOf(EXECUTION_SCHEMA),
+  contractor,
+  reference: obj({ agreementId: id, versionNumber: str, quoteSha256: sha, contractSha256: sha, noticeSha256: sha, paperOfRecord: str }),
+  signers: listOf(executionSigner),
+  oralNotice: str,
+  countersigner: str,
+  executedAt: str,
+  clocks: listOf(str),
+  rulesPack: str,
+  footer: str,
+});
+
 /** Decodes stored text strictly: its shape, then that it is exactly the canonical text of what it decodes to. */
 function decode(text: string, check: Check, what: string): unknown {
   const value = fromCanonical(text);
@@ -398,4 +453,34 @@ export function documentToCanonical(d: CustomerDocument): string {
 /** The stored document, decoded strictly and branded again: only a document this module checked becomes one. */
 export function documentFromCanonical(text: string): CustomerDocument {
   return decode(text, document, "document") as CustomerDocument;
+}
+
+export function contractToCanonical(d: ContractDocument): string {
+  if (d.schema !== CONTRACT_SCHEMA) throw new TypeError(`Not a contract: ${String(d.schema)}`);
+  return canonicalJson(d);
+}
+
+/** The stored contract, decoded strictly and branded again. */
+export function contractFromCanonical(text: string): ContractDocument {
+  return decode(text, contract, "contract") as ContractDocument;
+}
+
+export function noticeToCanonical(d: NoticeDocument): string {
+  if (d.schema !== NOTICE_SCHEMA) throw new TypeError(`Not a notice of cancellation: ${String(d.schema)}`);
+  return canonicalJson(d);
+}
+
+/** The stored notice of cancellation, decoded strictly and branded again. */
+export function noticeFromCanonical(text: string): NoticeDocument {
+  return decode(text, notice, "notice") as NoticeDocument;
+}
+
+export function executionRecordToCanonical(d: ExecutionRecord): string {
+  if (d.schema !== EXECUTION_SCHEMA) throw new TypeError(`Not an execution record: ${String(d.schema)}`);
+  return canonicalJson(d);
+}
+
+/** The stored execution record, decoded strictly and branded again. */
+export function executionRecordFromCanonical(text: string): ExecutionRecord {
+  return decode(text, execution, "execution record") as ExecutionRecord;
 }

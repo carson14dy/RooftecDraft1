@@ -52,6 +52,9 @@ export const ACTIONS = [
   "cost.read", // internal costs: labor amounts, supplier prices, materials, D, overhead, margin and the floor
   "pricebook.read", // the pricebook's products and price states; prices only with cost.read
   "pricebook.manage", // products and manual prices: Owner/Admin
+  "agreement.read", // agreements, their clocks, signatures, deliveries and the order gate (T13): Owner/Admin and Estimator
+  "agreement.manage", // preparing (and so approving), recording signatures, executing, the hold and cancellations: Owner/Admin
+  "delivery.send", // queueing, reviewing and handing deliveries to Carson's phone or mailbox, and revoking links: Owner/Admin
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -74,6 +77,7 @@ const MATRIX: Record<Role, ReadonlySet<Action>> = {
     "estimate.read",
     "estimate.prepare",
     "pricebook.read",
+    "agreement.read",
   ]),
   // Crew: assigned work, with photos (permissions.md). Which job and which photo is checked in the route.
   crew: new Set<Action>(["company.read", "evidence.append", "job.read", "photo.upload"]),

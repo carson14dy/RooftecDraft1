@@ -30,6 +30,8 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
   let photoId = "";
   let photoProject = "";
   let quoteVersion = "";
+  let agreementId = "";
+  let returnSha = "";
   beforeAll(async () => {
     w = await createWorld();
     const u = new URL(ADMIN_URL!);
@@ -71,6 +73,32 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
     quoteVersion = version.body.version.id;
     const approved = await w.request(w.ownerA, "POST", `/api/quote-versions/${quoteVersion}/approve`, { revision: version.body.version.revision, snapshotSha256: version.body.hashes.snapshotSha256 });
     expect(approved.status).toBe(200);
+    // T13: an agreement with its contract and notice, a returned file, e-records consent and an SMS handed off with a
+    // link, so the new tables carry rows and agreements/ carries files.
+    const company = await w.request(w.ownerA, "GET", "/api/company");
+    expect((await w.request(w.ownerA, "PATCH", "/api/company", { name: company.body.name, revision: company.body.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" })).status).toBe(200);
+    const pc = (await w.pool.query<{ id: string; contact_id: string; point: string }>(
+      "select pc.id, pc.contact_id, cp.id as point from project_contact pc join contact_point cp on cp.contact_id = pc.contact_id where pc.project_id = $1 and cp.kind = 'phone'",
+      [photoProject],
+    )).rows[0]!;
+    await w.pool.query("update contact_point set consent_text = true where id = $1", [pc.point]);
+    const agreement = await w.request(w.ownerA, "POST", `/api/quote-versions/${quoteVersion}/agreements`, {
+      idempotencyKey: randomUUID(), signers: [{ projectContactId: pc.id, relationship: "owner" }], paperOfRecord: "rooftec_pdf",
+    });
+    expect(agreement.status, JSON.stringify(agreement.body)).toBe(201);
+    agreementId = agreement.body.agreement.id;
+    const paper = Buffer.from("%PDF-1.4\n% synthetic signed return\n%%EOF\n", "latin1");
+    returnSha = createHash("sha256").update(paper).digest("hex");
+    expect((await w.send(w.ownerA, "POST", `/api/agreements/${agreementId}/returns?purpose=signature`, paper, { "content-type": "application/pdf", "x-rooftec-sha256": returnSha })).status).toBe(201);
+    expect((await w.request(w.ownerA, "POST", `/api/contacts/${pc.contact_id}/erecords-consent`, { idempotencyKey: `t9-consent-${Date.now()}`, projectId: photoProject, channel: "sms", consentedAt: new Date(Date.now() - 60_000).toISOString(), method: "in_writing" })).status).toBe(201);
+    const expiry = (await w.pool.query<{ d: string }>("select to_char((now() at time zone 'America/Chicago')::date + 3, 'YYYY-MM-DD') as d")).rows[0]!.d;
+    const queued = await w.request(w.ownerA, "POST", "/api/deliveries", {
+      idempotencyKey: randomUUID(), purpose: "agreement", versionId: quoteVersion, agreementId, mode: "manual", linkExpiresOn: expiry,
+      recipients: [{ projectContactId: pc.id, channel: "sms_carson_phone", contactPointId: pc.point }],
+    });
+    expect(queued.status, JSON.stringify(queued.body)).toBe(201);
+    const handed = await w.request(w.ownerA, "POST", `/api/deliveries/${queued.body.deliveries[0].id}/handoff`, {});
+    expect(handed.body.status, JSON.stringify(handed.body)).toBe("handed");
   });
   afterAll(async () => w?.close());
 
@@ -128,6 +156,31 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(strFromU8(files["README.txt"]!)).toContain("quotes/");
     });
 
+    it("carries each agreement document and returned file byte for byte, with its SHA-256; never a link token's hash (T13)", async () => {
+      const { rows } = await w.pool.query<{ project_id: string; kind: string; pdf: Buffer; sha256: string }>(
+        "select a.project_id, d.kind, d.pdf, d.sha256 from agreement_document d join agreement a on a.id = d.agreement_id where a.id = $1 order by d.kind",
+        [agreementId],
+      );
+      expect(rows.map((r) => r.kind)).toEqual(["contract", "notice"]);
+      for (const d of rows) {
+        const path = `agreements/${d.project_id}/${agreementId}-${d.kind}.pdf`;
+        expect(Buffer.from(files[path]!).equals(d.pdf), path).toBe(true);
+        expect(manifest.files).toContainEqual({ path, agreementId, bytes: d.pdf.length, sha256: d.sha256 });
+        expect(strFromU8(files.SHA256SUMS!)).toContain(`${d.sha256}  ${path}`);
+      }
+      const returnPath = `agreements/${rows[0]!.project_id}/${agreementId}-return-signature-${returnSha.slice(0, 12)}.pdf`;
+      expect(createHash("sha256").update(files[returnPath]!).digest("hex")).toBe(returnSha);
+      expect(manifest.leftOut).toContainEqual(expect.objectContaining({ what: "signed-link token hashes (signed_link.token_sha256)" }));
+      expect(manifest.units.agreements).toMatch(/^agreements\//);
+      expect(strFromU8(files["README.txt"]!)).toContain("agreements/");
+      const hash = (await w.pool.query<{ h: string }>("select token_sha256 as h from signed_link")).rows[0]!.h;
+      for (const [path, bytes] of Object.entries(files)) {
+        if (path.endsWith(".pdf") || path.startsWith("photos/")) continue;
+        expect(strFromU8(bytes).includes(hash), path).toBe(false);
+      }
+      expect(strFromU8(files["csv/signed_link.csv"]!).split("\r\n").length).toBeGreaterThanOrEqual(2);
+    });
+
     it("answers 404 for a part that does not exist", async () => {
       const res = await fetch(`${w.baseURL}/api/exports?part=2`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
       expect(res.status).toBe(404);
@@ -142,9 +195,13 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(rows.map((r) => r.t).filter((t) => !exported.has(t))).toEqual([]);
     });
 
-    it("exports every column of the tables T11 and T12 touched, so a new column cannot be dropped silently", async () => {
+    it("exports every column of the tables T11, T12 and T13 touched, so a new column cannot be dropped silently", async () => {
       const tables = ["structure", "roof_section", "membership", "measurement", "section_draft_value", "product", "price_event",
-        "estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document"];
+        "estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document",
+        "company", "audit_event", "agreement", "agreement_signer", "agreement_document", "agreement_return_file", "agreement_signature",
+        "deadline_clock", "signed_link", "delivery"];
+      // Stored bytes go in quotes/ and agreements/ as files; a link token's hash never leaves the server.
+      const asFiles: Record<string, string> = { estimate_document: "pdf", agreement_document: "pdf", agreement_return_file: "bytes", signed_link: "token_sha256" };
       for (const table of tables) {
         const { rows } = await w.pool.query<{ column_name: string }>(
           "select column_name from information_schema.columns where table_schema = 'public' and table_name = $1 order by ordinal_position",
@@ -152,10 +209,10 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
         );
         expect(rows.length, table).toBeGreaterThan(3);
         const header = strFromU8(files[`csv/${table}.csv`]!).split("\r\n")[0]!.split(",");
-        // The PDF bytes go in quotes/ as files, not into the CSV.
-        const columns = rows.map((r) => r.column_name).filter((c) => !(table === "estimate_document" && c === "pdf"));
+        const columns = rows.map((r) => r.column_name).filter((c) => asFiles[table] !== c);
         expect(columns.filter((c) => !header.includes(c)), table).toEqual([]);
         expect(header, table).not.toContain("pdf");
+        if (asFiles[table]) expect(header, table).not.toContain(asFiles[table]);
       }
       // Money in integer cents, areas in sq ft, lengths in inches; the SKU keeps its leading zeros.
       expect(manifest.units).toMatchObject({ money: "integer cents (price_event.price_cents; estimate_version.base_cents, extras_cents and total_cents)" });
@@ -249,7 +306,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(pinned.headers.get("x-rooftec-export-part")).toBe("1 of 1");
       const zipped = unzipSync(new Uint8Array(await pinned.arrayBuffer()));
       expect(Object.keys(zipped).filter((f) => f.startsWith("photos/"))).toEqual([`photos/${photoProject}/before_work/${photoId}.jpg`]);
-      expect(JSON.parse(strFromU8(zipped["manifest.json"]!)).part).toEqual({ number: 1, of: 1, photosSyncedBy: parts.body.asOf, photoIds: [photoId] });
+      expect(JSON.parse(strFromU8(zipped["manifest.json"]!)).part).toEqual({ number: 1, of: 1, photosSyncedBy: parts.body.asOf, photoIds: [photoId], returnedFileIds: [expect.any(String)] }); // the agreement's returned paper, in part 1
       // Without asOf, the export takes everything synced now.
       const now = unzipSync((await download(w.ownerA)).bytes);
       expect(Object.keys(now).filter((f) => f.startsWith("photos/"))).toHaveLength(2);
@@ -315,7 +372,8 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
     });
 
     it("catches a restore that lost a row", async () => {
-      await restored.query("delete from project_contact where id = (select min(id::text)::uuid from project_contact)");
+      // Company B's contact link: company A's is now a T13 agreement's signer, which a delete cannot orphan.
+      await restored.query("delete from project_contact where id = (select min(id::text)::uuid from project_contact where company_id = $1)", [w.companyB]);
       const report = await reconcile(w.pool, restored);
       expect(report.ok).toBe(false);
       expect(report.problems.some((p) => p.startsWith("project_contact: "))).toBe(true);

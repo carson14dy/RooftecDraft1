@@ -6,11 +6,13 @@ import { authOptionsFromEnv, createAuth, inviteUser } from "./auth";
 import { type BackupOutcome, finishBackupRun, holdSnapshot, markDurable, startBackupRun } from "./backups";
 import { createPool, getOwnerPool } from "./db";
 import { loginSecretFromEnv, parseDatabaseUrl } from "./db-logins";
+import { frameGuard } from "./frame-guard";
 import { checkHealth, type Queryable } from "./health";
 import { migrate, type MigrationResult } from "./migrate";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
 import { type Runtime, startRuntime } from "./runtime";
 
+export { frameGuard } from "./frame-guard";
 export { startJobs } from "./jobs";
 
 let api: Promise<express.Router | null> | null = null;
@@ -152,6 +154,9 @@ export async function markPhotosDurable(ids: string[]): Promise<number> {
 
 
 export const app = express();
+
+// No answer of this app is ever framed by another page (T13 anti-framing): first, before every route below.
+app.use(frameGuard);
 
 /** Stands in for the request pool before the API is built: reported as "unavailable". */
 const notReady: Queryable = { query: () => Promise.reject(new Error("the request login is not ready")) };

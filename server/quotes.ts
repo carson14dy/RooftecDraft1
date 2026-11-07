@@ -25,6 +25,7 @@ import {
   QuoteInputError,
   acceptCheck,
   customerDocument,
+  declineCheck,
   customerFromCanonical,
   customerToCanonical,
   documentFromCanonical,
@@ -101,7 +102,7 @@ async function withProjectOptionsLock(c: pg.PoolClient, projectId: string): Prom
 // ---------- request parsing ----------
 
 /** Typed text, composed (NFC) as the PDF prints it; refused, naming the characters, when the PDF cannot print it. */
-function printable(value: string, key: string): string {
+export function printable(value: string, key: string): string {
   const text = value.normalize("NFC");
   const bad = unprintableCharacters(text);
   if (bad.length > 0) {
@@ -148,7 +149,7 @@ function list(body: Record<string, unknown>, key: string, max: number): unknown[
   return v;
 }
 
-function idempotency(body: Record<string, unknown>, key = "idempotencyKey"): string {
+export function idempotency(body: Record<string, unknown>, key = "idempotencyKey"): string {
   const v = body[key];
   if (typeof v !== "string" || v.length < 8 || v.length > 200) throw new HttpError(400, "invalid", `${key} must be 8 to 200 characters.`);
   return v;
@@ -299,7 +300,7 @@ export function versionView(r: QuoteVersionResult, options: { costs: boolean; pi
   };
 }
 
-interface VersionRow {
+export interface VersionRow {
   id: string;
   project_id: string;
   option_id: string;
@@ -334,6 +335,10 @@ interface VersionRow {
   accepted_name: string | null;
   accepted_at: Date | null;
   accepted_evidence_id: string | null;
+  issued_by: string | null;
+  issued_name: string | null;
+  issued_at: Date | null;
+  issued_delivery_id: string | null;
   revision: number;
   superseded: boolean;
   today: string;
@@ -347,14 +352,16 @@ const VERSION_SELECT = `
          v.approved_by, (select n.name from company_member_names() n where n.user_id = v.approved_by) as approved_name, v.approved_at,
          v.closed_by, (select n.name from company_member_names() n where n.user_id = v.closed_by) as closed_name, v.closed_at,
          v.accepted_by, (select n.name from company_member_names() n where n.user_id = v.accepted_by) as accepted_name, v.accepted_at,
-         v.accepted_evidence_id, v.revision, to_char((v.approved_at at time zone c.time_zone)::date, 'YYYY-MM-DD') as approved_day,
+         v.accepted_evidence_id, v.issued_by, (select n.name from company_member_names() n where n.user_id = v.issued_by) as issued_name,
+         v.issued_at, v.issued_delivery_id,
+         v.revision, to_char((v.approved_at at time zone c.time_zone)::date, 'YYYY-MM-DD') as approved_day,
          exists (select 1 from estimate_version s where s.company_id = v.company_id and s.supersedes_id = v.id) as superseded,
          to_char((now() at time zone c.time_zone)::date, 'YYYY-MM-DD') as today
     from estimate_version v
     join estimate_option o on o.company_id = v.company_id and o.id = v.option_id
     join company c on c.id = v.company_id`;
 
-async function getVersion(c: pg.PoolClient, id: string): Promise<VersionRow> {
+export async function getVersion(c: pg.PoolClient, id: string): Promise<VersionRow> {
   const { rows } = await c.query<VersionRow>(`${VERSION_SELECT} where v.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
   return rows[0];
@@ -402,6 +409,7 @@ export function versionHeader(r: VersionRow) {
     pricedAt: r.priced_at.toISOString(),
     prepared: who(r.prepared_by, r.prepared_name, r.created_at),
     approved: who(r.approved_by, r.approved_name, r.approved_at),
+    issued: who(r.issued_by, r.issued_name, r.issued_at),
     closed: who(r.closed_by, r.closed_name, r.closed_at),
     accepted: who(r.accepted_by, r.accepted_name, r.accepted_at),
     revision: r.revision,
@@ -452,6 +460,26 @@ export async function customerContext(
   };
 }
 
+/**
+ * Reads the version, takes its project's and option's locks, and reads it again: every check after it sees the locked
+ * state. Every route whose transaction may move a version (T12, T13) calls it before its first write.
+ */
+export async function lockedVersion(c: pg.PoolClient, id: string): Promise<VersionRow> {
+  const before = await getVersion(c, id);
+  await withProjectLock(c, before.project_id);
+  await withOptionLock(c, before.option_id);
+  return getVersion(c, id);
+}
+
+/**
+ * F-A (Carson-delegated, 2026-11-07): whether a version of the project other than `exceptId` (null: any version) is
+ * accepted. The database's own rule, project_has_accepted_version(), which every database check calls too.
+ */
+export async function projectHasAcceptedVersion(c: pg.PoolClient, projectId: string, exceptId: string | null): Promise<boolean> {
+  const { rows } = await c.query<{ accepted: boolean }>("select project_has_accepted_version(app_company_id(), $1, $2) as accepted", [projectId, exceptId]);
+  return rows[0]?.accepted === true;
+}
+
 // ---------- the routes ----------
 
 export function registerQuoteRoutes(api: express.Router, route: Route, options: { settings: EngineSettings; db: pg.Pool; auth: Auth }): void {
@@ -474,6 +502,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
           approve: can(actor, "estimate.approve"),
           accept: can(actor, "estimate.accept"),
           costs: can(actor, "cost.read"),
+          // T13: sending the quote (a delivery handed to Carson's phone or mailbox, or in person) is Owner/Admin's.
+          send: can(actor, "delivery.send"),
         },
         ...(can(actor, "cost.read") ? { adjustments: { overheadOverride: overheadOverrideState(settings) } } : {}),
         options: opts.map((o) => ({ id: o.id, position: o.position, name: o.name, createdAt: o.created_at.toISOString() })),
@@ -578,8 +608,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     if ((head?.number ?? 0) >= MAX_VERSIONS) {
       throw new HttpError(409, "version_limit", `An option holds at most ${MAX_VERSIONS} versions; start another option.`);
     }
-    const { rows: accepted } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted'", [project.id]);
-    if (accepted.length > 0) {
+    if (await projectHasAcceptedVersion(c, project.id, null)) {
       throw new HttpError(409, "version_accepted", "This project has an accepted version; changes go through a change order (T15).");
     }
 
@@ -741,14 +770,6 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
 
   api.get("/quote-versions/:id", route("estimate.read", async (req, actor, c) => ({ body: await detail(c, actor, idParam(req)) })));
 
-  /** Reads the version, takes its project's and option's locks, and reads it again: every check below sees the locked state. */
-  async function lockedVersion(c: pg.PoolClient, id: string): Promise<VersionRow> {
-    const before = await getVersion(c, id);
-    await withProjectLock(c, before.project_id);
-    await withOptionLock(c, before.option_id);
-    return getVersion(c, id);
-  }
-
   // Approve: Owner/Admin only. Renders the customer PDF once, stores its bytes, binds document_sha256. Never accepts.
   api.post("/quote-versions/:id/approve", route("estimate.approve", async (req, actor, c) => {
     const id = idParam(req);
@@ -760,8 +781,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     if (v.state !== "draft") throw new HttpError(409, "not_draft", `Version ${v.number} is ${v.state}; only a draft is approved.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version; approve the latest one.`);
     // Once a version of the project is accepted, no other version gets a sendable customer document (CG3, review F2).
-    const { rows: acceptedInProject } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted'", [v.project_id]);
-    if (acceptedInProject.length > 0) {
+    if (await projectHasAcceptedVersion(c, v.project_id, null)) {
       throw new HttpError(409, "version_accepted", "This project has an accepted version; changes go through a change order (T15).");
     }
     if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
@@ -830,7 +850,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       const v = await lockedVersion(c, id);
       if (v.state === "accepted") throw new HttpError(409, "already_accepted", "An accepted version never changes; changes come as change orders.");
       if (to === "returned" && v.state !== "draft") throw new HttpError(409, "not_draft", `Version ${v.number} is ${v.state}; only a draft is returned to the estimator.`);
-      if (to === "voided" && v.state !== "draft" && v.state !== "approved") throw new HttpError(409, "not_voidable", `Version ${v.number} is ${v.state}, which is final.`);
+      if (to === "voided" && v.state !== "draft" && v.state !== "approved" && v.state !== "issued") throw new HttpError(409, "not_voidable", `Version ${v.number} is ${v.state}, which is final.`);
       if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
       const { rows } = await c.query("update estimate_version set state = $1, state_reason = $2 where id = $3 and revision = $4 returning id", [to, reason, id, rev]);
       if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
@@ -878,12 +898,11 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       return respond(keyed[0].accepted_evidence_id);
     }
     if (v.state === "accepted") throw new HttpError(409, "already_accepted", `Version ${v.number} is already accepted.`);
-    const { rows: other } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted' and id <> $2", [v.project_id, id]);
-    if (other.length > 0) throw new HttpError(409, "another_version_accepted", "Another version of this project is already accepted (CG3).");
+    if (await projectHasAcceptedVersion(c, v.project_id, id)) throw new HttpError(409, "another_version_accepted", "Another version of this project is already accepted (CG3).");
     const check = acceptCheck({ state: v.state, superseded: v.superseded, validUntil: v.valid_until, today: v.today });
     if (!check.ok) {
       const messages = {
-        not_approved: `Version ${v.number} is ${v.state}; only an approved version can be accepted.`,
+        not_approved: `Version ${v.number} is ${v.state}; only an approved or issued version can be accepted.`,
         superseded: `Version ${v.number} has a newer version; it cannot be accepted.`,
         validity_unknown: "Price-hold days are unset (CLK-10), so no version can be accepted yet.",
         expired: `The price was valid until ${v.valid_until ?? "unknown"}; this version has expired.`,
@@ -911,7 +930,24 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     return respond(evidenceId);
   }));
 
-  // The customer PDF, as stored at approval. Approved and accepted versions only; never cached (FX02).
+  // Decline (T13): the customer's no, recorded by Owner/Admin with a reason, from approved or issued. The version's live
+  // agreement is voided in the same transaction, so nothing more is signed or sent for it.
+  api.post("/quote-versions/:id/decline", route("estimate.accept", async (req, _actor, c) => {
+    const id = idParam(req);
+    const b = obj(req.body);
+    const rev = revision(b);
+    const reason = printable(text(b, "reason", 450), "reason");
+    const v = await lockedVersion(c, id);
+    const check = declineCheck({ state: v.state, reason });
+    if (!check.ok) throw new HttpError(409, check.code === "not_approved" ? "not_declinable" : "invalid", `Version ${v.number} is ${v.state}; only an approved or issued version is declined.`);
+    if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
+    await c.query("update agreement set state = 'voided', void_reason = $2 where version_id = $1 and state = 'approved'", [id, `The customer declined quote version ${v.number}: ${reason}`]);
+    const { rows } = await c.query("update estimate_version set state = 'declined', state_reason = $1 where id = $2 and revision = $3 returning id", [reason, id, rev]);
+    if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
+    return { body: { version: versionHeader(await getVersion(c, id)) } };
+  }));
+
+  // The customer PDF, as stored at approval. Approved, issued and accepted versions only; never cached (FX02).
   api.get("/quote-versions/:id/document.pdf", async (req: Request, res: Response, next: NextFunction) => {
     try {
       const actor = authorize(await resolveActor(auth, db, headersOf(req)), "estimate.read");
@@ -926,7 +962,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         return rows[0];
       });
       if (!row) throw new HttpError(404, "not_found", "Not found.");
-      if ((row.state !== "approved" && row.state !== "accepted") || row.pdf === null || row.sha256 === null) {
+      if ((row.state !== "approved" && row.state !== "issued" && row.state !== "accepted") || row.pdf === null || row.sha256 === null) {
         throw new HttpError(404, "no_document", "No customer document until Owner/Admin approves it.");
       }
       res.status(200);

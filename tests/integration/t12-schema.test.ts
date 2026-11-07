@@ -23,8 +23,12 @@ const CONTENT = [
 const LIFECYCLE = [
   "state", "state_reason", "approved_by", "approved_at", "approved_snapshot_sha256", "document_sha256", "valid_until", "accepted_by",
   "accepted_at", "accepted_evidence_id", "acceptance_key", "closed_by", "closed_at", "revision", "updated_at",
+  // T13 (migration 014): a version issued by a confirmed manual delivery.
+  "issued_by", "issued_at", "issued_delivery_id",
 ];
-const APP_UPDATABLE = ["state", "state_reason", "approved_snapshot_sha256", "document_sha256", "valid_until", "accepted_evidence_id", "acceptance_key"];
+const APP_UPDATABLE = [
+  "state", "state_reason", "approved_snapshot_sha256", "document_sha256", "valid_until", "accepted_evidence_id", "acceptance_key", "issued_delivery_id",
+];
 const T12_TABLES = ["estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document"];
 
 /** The columns a raw copy of a version names; the trigger sets the rest. */

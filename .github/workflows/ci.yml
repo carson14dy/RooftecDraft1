@@ -130,6 +130,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+      # T13 F-C: the production Caddyfile (link token masked in every log, Referrer-Policy only as a default) validates
+      # on the image deploy/docker-compose.yml pins; tests/unit/caddyfile.test.ts checks what it says.
+      - name: deploy/Caddyfile validates on the pinned Caddy image
+        run: docker run --rm -e SITE_ADDRESS=:80 -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: npm run stack
         run: npm run stack -- --wait-timeout 300
       - name: App reports the database and PostGIS

@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-07 with T12: versioned, immutable quotes. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-07 with T12 (versioned, immutable quotes) and F12 (database logins, then its review: the signed tenant context). Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -51,6 +51,7 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T12: versioned, immutable quo
     - acceptance recorded by Owner/Admin as manual evidence bound to the PDF's hash;
     - the Quote page, and quote PDFs in the export;
     - with today's unset settings, no version can be accepted until CLK-10 is set, and a job at or above 7/12 can be approved only with a typed price;
+  - database logins ([F12](docs/tasks/F12-db-logins.md), T12 review): requests log in as `rooftec_web` (a member of `rooftec_app` only, with no rights of its own) and sign-in as `rooftec_auth` (the four auth tables only). The owner keeps migrations, pg-boss, backups and the CLI. The server derives both passwords from `ROOFTEC_DB_LOGIN_SECRET`, checks each login's rights at start (PUBLIC's, parameter privileges and role settings included) and refuses to start if either holds more; a connection PostgreSQL ends is logged, never fatal. After the F12 review the tenant context is signed (migration 011): request SQL can act neither as another member nor as another company, a membership changes only by an active Owner/Admin, and an audit row always names the signed user. Accepted-quote immutability and the quote role checks now hold for any SQL reaching a request connection;
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack. The database job takes age and rclone from pinned, hash-checked release binaries, the versions the server's apt installs ([record](docs/tasks/ci-backup-tools.md)).
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
   - the Sioux quartzite palette and Plus Jakarta Sans;
@@ -67,7 +68,14 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T12: versioned, immutable quo
 
 - `npm run stack` has not run in this cloud environment, which has no Docker daemon. CI runs it on every pull request.
 - Local database tests ran on PostgreSQL 16 with PostGIS 3.4; CI runs them on PostgreSQL 18 from `ops/postgis`.
-- The production server now needs `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` in `deploy/.env` (infra/oracle/README.md, step 4). The owner account comes from `node server/cli.js bootstrap` (step 7).
+- The production server now needs `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `ROOFTEC_DB_LOGIN_SECRET` in `deploy/.env` (infra/oracle/README.md, step 4); without the last, the app and every `compose exec` refuse to start. The owner account comes from `node server/cli.js bootstrap` (step 7).
+- F12's limits ([record](docs/tasks/F12-db-logins.md)):
+  - the two logins are cluster-wide, so servers and tests sharing one PostgreSQL must use one `ROOFTEC_DB_LOGIN_SECRET`;
+  - migration 010 needs PostgreSQL 16 or newer;
+  - a restore onto a rebuilt server needs the app started once first (ops/backup/README.md §3);
+  - pg-boss stays on the owner until a queue exists;
+  - a login can still change its own password or role settings until the next restart, which undoes both and logs it;
+  - request SQL can still do, inside its own company, anything `rooftec_app` may do that no trigger checks by role (authorize() alone limits those by role).
 - **Milestone P01 is complete:** T1–T5, T7 and T9's records part. FX01's nonvisual parts, FX02 for Owner and Crew, FX03–FX05, retry and concurrency proof, and an isolated restore of records all pass.
 - The backup scripts (`ops/backup/`) run end to end in CI's database job, against PostgreSQL 18 through `docker exec`, with a local rclone remote. Their production defaults (`docker compose exec …` on the host) first run on the Oracle server (T10).
 - Backups stay local-only until Carson makes the backup key (its public key on the server) and the R2 and B2 accounts. Until then no photo is durable and the phones keep them; the app tells the Owner. Photos and backups live in `/var/lib/rooftec`, outside the folder each deploy mirrors from git.
@@ -94,7 +102,7 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T12: versioned, immutable quo
 | T12 settings: CLK-10 (price-hold days), CLK-11 (escalation wording), PRC-10 (hidden-condition prices and cap), PRC-8 (overhead maximum), PRC-5 to PRC-7 (overhead, margin, floor) and MNY-4 (excise) | Carson, with counsel (CLK-10, CLK-11, PRC-10) and the CPA (PRC-5, MNY-4) | Unset (MNY-4 is provisional in its table row but null in the block). No version can be accepted until CLK-10 is set; overhead overrides are refused while PRC-8 is unset; the cost-derived total and the floor stay unknown while PRC-5 to PRC-7 are; the PDF prints the price-hold, escalation, hidden-condition and excise terms as pending |
 | T12 decisions: version states, PRC-11 Owner/Admin only, unknown totals never approved, acceptance while CLK-10 is unset, the floor formula, what prints, the document hash, manual acceptance, F8 supersession, F20 contact name for Estimators, "Dated:" wording, the 100-version cap (26 items) | Carson, with counsel and the CPA where named | Open; listed in [T12.md](docs/tasks/T12.md) |
 | The two proposed T12 fixtures: fx07-version-chain and fx06-finalized | Carson | To confirm on the CHANGELOG line |
-| F12: app requests on a separate database login that is only a member of `rooftec_app`, with its own password in `deploy/.env` | Carson (the password on the host); the implementer builds it | Proposed; due before T10's first deploy |
+| F12: requests and sign-in on logins that own nothing (`rooftec_web`, `rooftec_auth`) | Carson: one line in `deploy/.env` on the host, `ROOFTEC_DB_LOGIN_SECRET` from `openssl rand -hex 32`, before T10's first deploy | Built, and its review's findings fixed (signed tenant context, migration 011) ([F12](docs/tasks/F12-db-logins.md)); its open questions for Carson, and CLAUDE.md wording he may want, are listed there |
 | Password, MFA, recovery and session-length policy (permissions.md open items 1, 2 and 4) | Carson | Better Auth defaults for now (8-character minimum, 7-day sessions); invite links last 24 hours |
 | The eight stage names, the lead-source list, the work types and the retirement reasons (data-model.md open items 1, 2 and 5; S44) | Carson | Proposed values in use, marked PROPOSED in migration 002 and packages/domain ([T7](docs/tasks/T7.md)) |
 | Rules for merging and unmerging duplicates (A9/S42) | Carson | Not built; duplicates warn and never block |
@@ -110,7 +118,7 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T12: versioned, immutable quo
 ## Next
 
 1. **T13 (Stage C, P04):** agreements, cancellation clocks, the order hold and $0 signing. The design is done and the plan is written; the build starts after PR 16 merges.
-2. **T10** still waits for Carson's Oracle host (deploy, the first real backup night, the 3 GB drill, A10 on both phones). F12's separate database login comes before its first deploy.
+2. **T10** still waits for Carson's Oracle host (deploy, the first real backup night, the 3 GB drill, A10 on both phones). F12 is built; its first deploy needs `ROOFTEC_DB_LOGIN_SECRET` in `deploy/.env`.
 3. **Then the rest in plan order:**
    - Stage C: T14 and T15;
    - T16 and T17.

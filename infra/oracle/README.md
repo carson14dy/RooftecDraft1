@@ -151,10 +151,16 @@ A deploy uploads the code, rebuilds the containers and health-checks the app. It
    | `ORACLE_SSH_PRIVATE_KEY` | the whole contents of `~/.ssh/siouxfalls_deploy` (the file *without* `.pub`) |
    | `ORACLE_SSH_KNOWN_HOSTS` | the output of the `ssh-keyscan` command |
 
-4. Create the server's secrets on the server, where they stay: the database password, the sign-in secret, and the address people use to reach the app. Replace YOUR_PUBLIC_IP in both places:
+4. Create the server's secrets on the server, where they stay: the database password, the sign-in secret, the secret the app's two database logins come from, and the address people use to reach the app. Replace YOUR_PUBLIC_IP in both places:
 
    ```bash
-   ssh -i ~/.ssh/oracle_siouxfalls ubuntu@YOUR_PUBLIC_IP 'mkdir -p /opt/siouxfallsapp/deploy && umask 077 && printf "POSTGRES_PASSWORD=%s\nBETTER_AUTH_SECRET=%s\nBETTER_AUTH_URL=http://YOUR_PUBLIC_IP\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > /opt/siouxfallsapp/deploy/.env'
+   ssh -i ~/.ssh/oracle_siouxfalls ubuntu@YOUR_PUBLIC_IP 'mkdir -p /opt/siouxfallsapp/deploy && umask 077 && printf "POSTGRES_PASSWORD=%s\nBETTER_AUTH_SECRET=%s\nROOFTEC_DB_LOGIN_SECRET=%s\nBETTER_AUTH_URL=http://YOUR_PUBLIC_IP\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > /opt/siouxfallsapp/deploy/.env'
+   ```
+
+   If `deploy/.env` already exists from an earlier setup, add only the login secret (the app refuses to start without it):
+
+   ```bash
+   ssh -i ~/.ssh/oracle_siouxfalls ubuntu@YOUR_PUBLIC_IP 'umask 077 && printf "ROOFTEC_DB_LOGIN_SECRET=%s\n" "$(openssl rand -hex 32)" >> /opt/siouxfallsapp/deploy/.env'
    ```
 
 5. Run it: **Actions → Deploy to Oracle Cloud → Run workflow**.
@@ -214,7 +220,12 @@ Then run `sudo systemctl start rooftec-backup` once. It should end `backup ok`. 
 ## The app
 
 - **One app (G1).** The root `Dockerfile` builds the single Rooftec process: React Router served by Express, plus the pg-boss workers. It listens on port 3000 and answers `GET /healthz` with the database and PostGIS state.
-- **Database.** `deploy/docker-compose.yml` runs PostgreSQL 18 with PostGIS, built from `ops/postgis/` on the multi-arch official PostgreSQL image, with its password from `deploy/.env`. Backups follow `docs/spec/backup-restore.md` (built in T9).
+- **Database.** `deploy/docker-compose.yml` runs PostgreSQL 18 with PostGIS, built from `ops/postgis/` on the multi-arch official PostgreSQL image, with its password from `deploy/.env`. Backups follow `docs/spec/backup-restore.md` (built in T9). The app uses three logins:
+  - `rooftec`, the owner (`POSTGRES_PASSWORD`), for migrations, jobs, backups and the CLI;
+  - `rooftec_web`, which owns nothing, for every request;
+  - `rooftec_auth`, which may use only the sign-in tables, for sign-in.
+
+  The app sets the last two passwords at each start from `ROOFTEC_DB_LOGIN_SECRET` and refuses to start if either login holds more than it should (T12 review F12).
 - **arm64.** The A1 server is arm64. The workflow builds on the server, and both base images (Node and PostgreSQL) publish arm64 builds.
 
 ## Day-to-day

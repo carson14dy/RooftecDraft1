@@ -3,6 +3,9 @@
 #   npm run stack:down   stop them
 # The database password default below is for this local container only; it is not a
 # credential. Production reads its password from deploy/.env on the server.
+# DATABASE_URL is the database owner (migrations, jobs, the CLI). The app logs requests in as
+# rooftec_web and sign-in as rooftec_auth, with passwords it derives at start from
+# ROOFTEC_DB_LOGIN_SECRET; the default below is for this local stack only, not a credential.
 name: rooftec-dev
 
 services:
@@ -31,6 +34,7 @@ services:
       # Development-only sign-in settings for this local stack; production sets its own in deploy/.env.
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-rooftec-local-stack-only-never-for-production-use}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      ROOFTEC_DB_LOGIN_SECRET: ${ROOFTEC_DB_LOGIN_SECRET:-rooftec-local-stack-only-database-logins}
     volumes:
       - photos:/app/data # photo originals (T8)
     ports:

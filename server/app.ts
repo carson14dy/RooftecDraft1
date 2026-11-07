@@ -1,28 +1,38 @@
 import { createRequestHandler } from "@react-router/express";
 import express from "express";
+import type pg from "pg";
 
-import { createApi } from "./api";
 import { authOptionsFromEnv, createAuth, inviteUser } from "./auth";
 import { type BackupOutcome, finishBackupRun, holdSnapshot, markDurable, startBackupRun } from "./backups";
-import { getPool } from "./db";
-import { checkHealth } from "./health";
-import { migrate } from "./migrate";
+import { createPool, getOwnerPool } from "./db";
+import { loginSecretFromEnv, parseDatabaseUrl } from "./db-logins";
+import { checkHealth, type Queryable } from "./health";
+import { migrate, type MigrationResult } from "./migrate";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
+import { type Runtime, startRuntime } from "./runtime";
 
 export { startJobs } from "./jobs";
 
 let api: Promise<express.Router | null> | null = null;
+/** The request and sign-in logins' pools, Better Auth and the API (T12 review F12), once built. */
+let runtime: Runtime | null = null;
 
 /**
  * The API, built once the schema exists: Better Auth checks its tables when it is created and keeps the
- * answer, so it must come after the migrations. A failed attempt is forgotten, so the next request retries.
+ * answer, so it must come after the migrations. The owner migrates and prepares the runtime logins; requests then run
+ * on rooftec_web and Better Auth on rooftec_auth, each checked before use (server/runtime.ts, server/db-logins.ts). A
+ * failed attempt is forgotten, so the next request retries. It migrates again itself, so a Vite reload of this module
+ * rebuilds correctly.
  */
 function ensureApi(): Promise<express.Router | null> {
   api ??= (async () => {
-    const pool = getPool();
-    if (!pool) return null;
-    await migrate(pool);
-    return createApi(pool, createAuth(pool, authOptionsFromEnv()));
+    const owner = getOwnerPool();
+    if (!owner) return null;
+    const secret = loginSecretFromEnv();
+    const authOptions = authOptionsFromEnv();
+    await migrate(owner);
+    runtime = await startRuntime(owner, process.env.DATABASE_URL!, secret, authOptions);
+    return runtime.router;
   })().catch((error: unknown) => {
     api = null;
     throw error;
@@ -30,13 +40,28 @@ function ensureApi(): Promise<express.Router | null> {
   return api;
 }
 
-/** Applies pending migrations (db/migrations), then builds the API. The server runs this before it listens. */
+const migrationSummary = (result: MigrationResult) =>
+  result.applied.length ? `applied ${result.applied.join(", ")}` : `up to date (${result.skipped.length} migrations)`;
+
+/**
+ * Applies pending migrations (db/migrations), then builds the API on the runtime logins. The server runs this before
+ * it listens. In production, a missing or unsafe ROOFTEC_DB_LOGIN_SECRET stops it before any database contact, and
+ * a runtime login that holds more than it should stops it after the check (T12 review F12).
+ */
 export async function prepareDatabase(): Promise<string> {
-  const pool = getPool();
-  if (!pool) return "no database configured";
-  const result = await migrate(pool);
+  const owner = getOwnerPool();
+  if (!owner) return "no database configured";
+  loginSecretFromEnv();
+  const result = await migrate(owner);
   await ensureApi();
-  return result.applied.length ? `applied ${result.applied.join(", ")}` : `up to date (${result.skipped.length} migrations)`;
+  return `${migrationSummary(result)}; requests as rooftec_web, sign-in as rooftec_auth`;
+}
+
+/** Applies pending migrations as the owner, and nothing else: `node server/cli.js migrate`. */
+export async function migrateDatabase(): Promise<string> {
+  const owner = getOwnerPool();
+  if (!owner) return "no database configured";
+  return migrationSummary(await migrate(owner));
 }
 
 /**
@@ -44,7 +69,7 @@ export async function prepareDatabase(): Promise<string> {
  * set-password token for the owner; there is no public sign-up (G11).
  */
 export async function bootstrapOwner(input: { company: string; email: string; name: string }) {
-  const pool = getPool();
+  const pool = getOwnerPool();
   if (!pool) throw new Error("Set DATABASE_URL first.");
   await migrate(pool);
   const auth = createAuth(pool, authOptionsFromEnv());
@@ -70,15 +95,14 @@ function databaseUrl(target: string): string {
   const source = process.env.DATABASE_URL;
   if (!source) throw new Error("Set DATABASE_URL first.");
   if (target.includes("://")) return target;
-  const u = new URL(source);
+  const u = parseDatabaseUrl(source);
   u.pathname = `/${target}`;
   return u.toString();
 }
 
 /** Runs `fn` with a one-connection pool on another database (a restored copy). */
-async function withDatabase<T>(target: string, fn: (pool: import("pg").Pool) => Promise<T>): Promise<T> {
-  const { default: pg } = await import("pg");
-  const pool = new pg.Pool({ connectionString: databaseUrl(target), max: 1 });
+async function withDatabase<T>(target: string, fn: (pool: pg.Pool) => Promise<T>): Promise<T> {
+  const pool = createPool(databaseUrl(target), { name: "rooftec-restore-check", max: 1 });
   try {
     return await fn(pool);
   } finally {
@@ -91,7 +115,7 @@ async function withDatabase<T>(target: string, fn: (pool: import("pg").Pool) => 
  * same server as DATABASE_URL, or a full connection URL.
  */
 export async function reconcileDatabases(target: string) {
-  const source = getPool();
+  const source = getOwnerPool();
   if (!source) throw new Error("Set DATABASE_URL first.");
   return withDatabase(target, (restored) => reconcile(source, restored));
 }
@@ -104,7 +128,7 @@ export async function reconcileWithFacts(facts: DatabaseFacts, target: string) {
 
 // ---------- the nightly backup's steps (ops/backup/backup.sh, through server/cli.js) ----------
 function livePool() {
-  const pool = getPool();
+  const pool = getOwnerPool();
   if (!pool) throw new Error("Set DATABASE_URL first.");
   return pool;
 }
@@ -129,10 +153,19 @@ export async function markPhotosDurable(ids: string[]): Promise<number> {
 
 export const app = express();
 
-// Liveness and database check. Reports the database and PostGIS state; never a secret.
+/** Stands in for the request pool before the API is built: reported as "unavailable". */
+const notReady: Queryable = { query: () => Promise.reject(new Error("the request login is not ready")) };
+
+// Liveness and database check. Reports the database and PostGIS state; never a secret. The query runs on the request
+// login (rooftec_web, Runtime.health), so "db":"ok" also proves that login connects with its derived password;
+// tests/e2e/f12-wiring.spec.ts checks which login ran it.
 app.get("/healthz", async (_req, res) => {
-  const health = await checkHealth(getPool());
-  res.status(200).json(health);
+  if (!getOwnerPool()) {
+    res.status(200).json(await checkHealth(null));
+    return;
+  }
+  await ensureApi().catch(() => undefined);
+  res.status(200).json(runtime ? await runtime.health() : await checkHealth(notReady));
 });
 
 app.use("/api", async (req, res, next) => {

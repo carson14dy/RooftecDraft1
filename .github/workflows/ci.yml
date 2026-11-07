@@ -55,6 +55,8 @@ jobs:
           for i in $(seq 1 90); do docker logs pg 2>&1 | grep -q "init process complete" && break; sleep 1; done
           for i in $(seq 1 30); do docker exec pg pg_isready -U rooftec -d rooftec && break; sleep 1; done
           echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          # The production server logs requests and sign-in in with passwords derived from this (T12 review F12).
+          echo "ROOFTEC_DB_LOGIN_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       # Browser only, no --with-deps: the runner already has Chromium's libraries, and --with-deps pulled
       # about 22 MB of optional CJK and Thai fonts from a mirror that stalled for minutes on 2026-11-06.
       # The cap fails a stalled download fast, by name.
@@ -136,6 +138,30 @@ jobs:
           echo "$body"
           echo "$body" | grep -q '"db":"ok"'
           echo "$body" | grep -q '"postgis":"3\.'
+      # T12 review F12: requests and sign-in run on logins that own nothing; "db":"ok" above came through rooftec_web.
+      - name: Requests and sign-in log in as rooftec_web and rooftec_auth, which own nothing
+        run: |
+          q() { docker compose -f ops/compose.yaml exec -T db psql -U rooftec -d rooftec -Atc "$1"; }
+          roles=$(q "select rolname, rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication from pg_roles where rolname in ('rooftec_auth','rooftec_web') order by 1" | tr '\n' ' ')
+          echo "$roles"
+          test "$roles" = "rooftec_auth|t|f|f|f|f|f rooftec_web|t|f|f|f|f|f "
+          test "$(q "select count(*) from pg_class where relowner in (select oid from pg_roles where rolname in ('rooftec_auth','rooftec_web'))")" = 0
+          docker compose -f ops/compose.yaml logs app | grep -q 'requests as rooftec_web, sign-in as rooftec_auth'
+      # F12 review, tests-2: which login ran the health check and a sign-in. A pooled connection keeps the last statement
+      # it ran, visible in pg_stat_activity, for about ten seconds after use.
+      - name: The health check runs on rooftec_web and sign-in on rooftec_auth
+        run: |
+          q() { docker compose -f ops/compose.yaml exec -T db psql -U rooftec -d rooftec -Atc "$1"; }
+          ran() { q "select coalesce(string_agg(distinct usename || '/' || application_name, ','), 'nobody') from pg_stat_activity where datname = 'rooftec' and pid <> pg_backend_pid() and query like '$1'"; }
+          curl -fsS http://127.0.0.1:3000/healthz > /dev/null
+          health=$(ran '%postgis_lib_version%')
+          echo "health check: $health"
+          test "$health" = "rooftec_web/rooftec-web"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3000/api/auth/sign-in/email -H 'content-type: application/json' -H 'origin: http://localhost:3000' \
+            -d '{"email":"nobody@example.org","password":"not-a-member-f12"}')" = 401  # secret-scan: allow (a sign-in that must be refused)
+          signin=$(ran '%"auth_user"%')
+          echo "sign-in: $signin"
+          test "$signin" = "rooftec_auth/rooftec-auth"
       - name: Home page renders
         run: curl -fsS http://127.0.0.1:3000/ | grep -q '<h1>Rooftec</h1>'
       - name: API needs a session and public sign-up is closed

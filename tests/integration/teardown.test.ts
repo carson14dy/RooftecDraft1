@@ -48,9 +48,9 @@ describe("every test that drops a database WITH (FORCE) ends its pools through e
   it.each(files)("%s", (file) => {
     // endPool()'s own body is the one place a pool's .end() is called directly.
     const src = readFileSync(join(dir, file), "utf8").replace(/export async function endPool\([\s\S]*?\n\}\n/, "");
-    if (!/with \(force\)/i.test(src) || !/new pg\.Pool\(/.test(src)) return;
+    if (!/with \(force\)/i.test(src) || !/(?:new pg\.Pool|createPool)\(/.test(src)) return;
     // Each pool variable created in the file is ended through endPool(), never with a bare .end().
-    const pools = [...src.matchAll(/(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*new pg\.Pool\(|(\w+)\s*=\s*new pg\.Pool\(/g)].map((m) => m[1] ?? m[2]);
+    const pools = [...src.matchAll(/(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*(?:new pg\.Pool|createPool)\(|(\w+)\s*=\s*(?:new pg\.Pool|createPool)\(/g)].map((m) => m[1] ?? m[2]);
     for (const name of pools) {
       expect(new RegExp(`\\b${name}\\??\\.end\\(`).test(src), `${file}: ${name}.end() bypasses endPool()`).toBe(false);
       expect(new RegExp(`endPool\\(${name}\\)`).test(src), `${file}: ${name} is not ended through endPool()`).toBe(true);

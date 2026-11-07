@@ -1,6 +1,13 @@
+import { randomBytes } from "node:crypto";
+
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = 3100;
+
+// The webServer runs in production mode, which needs ROOFTEC_DB_LOGIN_SECRET whenever DATABASE_URL is set (T12 review
+// F12). Unless one is set, a random one is made for this run, before the webServer starts (it and the workers inherit
+// it). The logins are cluster-wide: a server on the same PostgreSQL with another secret loses its new connections.
+process.env.ROOFTEC_DB_LOGIN_SECRET ??= randomBytes(32).toString("hex");
 
 export default defineConfig({
   testDir: "tests/e2e",

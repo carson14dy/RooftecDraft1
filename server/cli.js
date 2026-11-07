@@ -14,6 +14,9 @@
 //
 // bootstrap creates the first company and its Owner/Admin and prints a one-time set-password token.
 // There is no public sign-up (G11); everyone else is invited by an Owner/Admin.
+//
+// Every command runs as the database owner (DATABASE_URL). The CLI never reads ROOFTEC_DB_LOGIN_SECRET: only the
+// server sets and uses the runtime logins (server/db-logins.ts).
 const [command, ...rest] = process.argv.slice(2);
 const flag = (name) => {
   const i = rest.indexOf(`--${name}`);
@@ -60,7 +63,7 @@ function printReport(report) {
 const mod = await load();
 try {
   if (command === "migrate") {
-    console.log(`migrations: ${await mod.prepareDatabase()}`);
+    console.log(`migrations: ${await mod.migrateDatabase()}`);
   } else if (command === "reconcile") {
     if (!rest[0]) {
       console.error("reconcile needs the restored database name or URL");

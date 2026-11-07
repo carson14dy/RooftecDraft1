@@ -2,6 +2,24 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-07: F12 review, the tenant context signed and the start-up check tested
+
+- **Signed tenant context (escape-1, migration 011):** request SQL could overwrite `app.user_id`, and `company_member_names()` lists every member's id, so a Crew member's request SQL could act as the Owner/Admin in every database-layer role check (void, approve, record an acceptance) with a forged audit actor. withTenant now signs company, user, backend and transaction start with a key only the owner reads (`tenant_key`); `app_company_id()` and `app_user_id()` refuse a context that does not match, so request SQL can act neither as another member nor as another company, and a tag from another transaction never matches. Tenant policies read the company once per statement. A membership is added or changed only by an active Owner/Admin, and an audit row always names the signed user.
+- **The start-up check (escape-3, escape-4, escape-5):** it now reads what PUBLIC holds (a SECURITY DEFINER function left at the default EXECUTE-to-PUBLIC, table, column and large-object grants, CREATE), server-parameter privileges and role settings. At every start the owner clears the logins' own role settings, restores their passwords and takes over large objects they made, each logged, so nothing a login sets on itself outlives a restart or stops the server.
+- **No password in errors (escape-2):** a DATABASE_URL the URL parser rejects (a host in the query) once printed the owner's URL, password included, after the migrations had run. It now stops the start before any database contact in production, and no error repeats it.
+- **Two starts at once (tests-4):** the password step locks `pg_authid` and skips a password that is already current, so two starts on one cluster no longer fail with "tuple concurrently updated".
+- **Tests (tests-1, -2, -3, -5, -6, -7):** the refusal itself, the server's wiring (`server/runtime.ts`, shared with the test worlds; a Playwright check of which login ran the health check and a sign-in; the same check in CI's stack job), every branch of the facts query, the export's schema version from the database again (`schema_version()`), revokeSessions' company scope, and `set_config('role', …)` in the role scan.
+- **Docs (ops-1, ops-2, ops-3):** `.env.example` says the tests do not read `.env`; Playwright makes a login secret for its run when none is set; the restore runbook names the roles a dump's grants really name.
+- No product rule, golden fixture or constant changed. No new dependency. CLAUDE.md is unchanged.
+
+## 2026-11-07: F12, requests and sign-in on logins that own nothing (T12 review)
+
+- **Logins (migration 010):** requests log in as `rooftec_web`, a member of `rooftec_app` only (INHERIT FALSE, SET TRUE) with no rights of its own, and Better Auth as `rooftec_auth`, with the four auth tables and `auth_first_company_id()` only. The owner keeps migrations, pg-boss, the CLI and backups. A role reset on a request connection now leaves PUBLIC's rights, so accepted quotes, the guard triggers and forced row-level security hold for any SQL reaching it.
+- **Fail closed:** the server derives both passwords from `ROOFTEC_DB_LOGIN_SECRET` and sends them as SCRAM verifiers. In production a missing, short or reused secret stops the start before any database contact; in every mode the server checks each login's own rights and refuses to start if either holds more.
+- **Ended connections:** every pool has pool and per-client `'error'` listeners. A connection PostgreSQL ends is logged and dropped; it no longer crashes the process.
+- **Carson at T10:** add `ROOFTEC_DB_LOGIN_SECRET` (`openssl rand -hex 32`) to `deploy/.env` before the first deploy (infra/oracle/README.md step 4).
+- No product rule, golden fixture or constant changed. No new dependency. CLAUDE.md is unchanged; wording for its Commands table is offered in docs/tasks/F12-db-logins.md.
+
 ## 2026-11-07: T12, versioned, immutable quotes (P04)
 
 - **Quote versions:**

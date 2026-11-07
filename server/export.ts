@@ -207,9 +207,10 @@ export async function exportParts(c: pg.PoolClient, asOf: Date): Promise<{ asOf:
 }
 
 /**
- * Plans the export inside a tenant transaction: every record, the summary and this part's photos. The schema
- * version and member names come from outside it: the runtime role has no rights on schema_migrations or the
- * auth tables, by design.
+ * Plans the export inside a tenant transaction: every record, the summary and this part's photos. The runtime role has
+ * no rights on schema_migrations or the auth tables, by design, so the caller supplies both: the schema version comes
+ * from schema_version() (migration 011), the database's own newest migration, and the member names from
+ * company_member_names(), which returns only this company's members, on the same tenant connection.
  */
 export async function planExport(
   c: pg.PoolClient,

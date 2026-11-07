@@ -6,7 +6,7 @@ import express from "express";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { localDiskStore } from "../../server/blob";
-import { withTenant } from "../../server/db";
+import { withLinkTenant, withTenant } from "../../server/db";
 import { startRuntime } from "../../server/runtime";
 import {
   approvedProject,
@@ -23,9 +23,10 @@ import {
   seedContact,
   sendAgreementSms,
   setS49,
+  sha256,
 } from "./agreement-helpers";
 import { createWorld, endPool, hasDatabase, type Member, signIn, TEST_LOGIN_SECRET, type World } from "./helpers";
-import { CASH, ODD_PRICES, accept, addPrices, approved, fixture, key, newOption, prepared, syntheticFull } from "./quote-helpers";
+import { CASH, ODD_PRICES, accept, addPrices, approved, fixture, key, newOption, prepare, prepared, syntheticFull } from "./quote-helpers";
 
 // FX15, communications (T13; invariants 4, 9 and 10, CG5): approval revoked after queueing suppresses the send; a
 // duplicate completion sends once; a simulated message satisfies no gate; a reminder waits for review; opted-out,
@@ -254,6 +255,134 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
       expect(h.body.error).toBe("version_accepted");
       expect((await w.pool.query("select status from delivery where id = $1", [d!.id])).rows[0].status).toBe("queued");
       expect((await w.pool.query("select state, issued_delivery_id from estimate_version where id = $1", [q.versionId])).rows[0]).toEqual({ state: "approved", issued_delivery_id: null });
+    });
+  });
+
+  // F-A (Carson-delegated, 2026-11-07): once a version of the project is accepted, no other version is queued, handed
+  // off, sent or reached through a link; changes go through a change order (T15). The accepted version's own documents
+  // still go, and a cancelled agreement does not lift the block: another option becomes a new Project on the Property.
+  describe("F-A: once a version of the project is accepted, no other version goes out", () => {
+    /** Another option of the project, prepared, approved and accepted; returns its version id. */
+    async function acceptAnother(projectId: string): Promise<string> {
+      const option = await newOption(w, w.ownerA, projectId, "Synthetic option 2");
+      const other = await prepared(w, w.ownerA, projectId, { pricing: CASH, optionId: option });
+      await approved(w, w.ownerA, other.version.id);
+      const acc = await accept(w, w.ownerA, other.version.id);
+      expect(acc.status, JSON.stringify(acc.body)).toBe(200);
+      return other.version.id as string;
+    }
+    const deliveriesOf = async (versionId: string) => (await w.pool.query("select count(*)::int as n from delivery where version_id = $1", [versionId])).rows[0].n as number;
+
+    it("queueing another version's quote or agreement answers 409 version_accepted and writes no row; the accepted version's own quote still goes", async () => {
+      const q = await approvedProject(w, false);
+      await erecordsConsent(w, q.owner, q.projectId, "sms");
+      const agreement = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+      const acceptedId = await acceptAnother(q.projectId);
+      for (const body of [
+        { purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "sms_carson_phone", contactPointId: q.owner.phonePointId }], linkExpiresOn: await localDay(w, 3) },
+        { purpose: "agreement", versionId: q.versionId, agreementId: agreement.id, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] },
+      ]) {
+        const r = await w.request(w.ownerA, "POST", "/api/deliveries", { idempotencyKey: key("d"), mode: "manual", ...body });
+        expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "version_accepted"]);
+      }
+      expect(await deliveriesOf(q.versionId)).toBe(0);
+      const [own] = await queue(w, { purpose: "quote", versionId: acceptedId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] });
+      const h = await handoff(own!.id);
+      expect([h.status, h.body.status], JSON.stringify(h.body)).toEqual([200, "sent"]);
+    });
+
+    it("handing off another version's queued SMS answers 409 and leaves it queued with no link; the database refuses a raw insert, handoff and send", async () => {
+      const q = await approvedProject(w, false);
+      await erecordsConsent(w, q.owner, q.projectId, "sms");
+      const [sms] = await queue(w, { purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "sms_carson_phone", contactPointId: q.owner.phonePointId }], linkExpiresOn: null });
+      const [paper] = await queue(w, { purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] });
+      await acceptAnother(q.projectId);
+      const h = await handoff(sms!.id);
+      expect([h.status, h.body.error], JSON.stringify(h.body)).toEqual([409, "version_accepted"]);
+      expect(h.body.uri).toBeUndefined();
+      expect((await w.pool.query("select status from delivery where id = $1", [sms!.id])).rows[0].status).toBe("queued");
+      expect(await linksFor(sms!.id)).toBe(0);
+      expect((await w.pool.query("select count(*)::int as n from signed_link where version_id = $1", [q.versionId])).rows[0].n).toBe(0);
+      // Raw SQL as the Owner/Admin on the request login: the database's own check, rolled back each time.
+      const raw = await withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, async (c) => ({
+        insert: await attemptWithMessage(
+          c,
+          `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
+             recipient_snapshot, files, status, idempotency_key, request_sha256)
+           values (app_company_id(), $1, $2, null, 'quote', 'in_person', 'manual', $3, null, '-', delivery_bound_files(app_company_id(), 'quote', $2, null), 'queued', $4, $5)`,
+          [q.projectId, q.versionId, q.owner.projectContactId, key("raw-delivery"), "d".repeat(64)],
+        ),
+        handed: await attemptWithMessage(c, "update delivery set status = 'handed', message_text = 'x', message_sha256 = encode(sha256('x'::bytea), 'hex') where id = $1", [sms!.id]),
+        sent: await attemptWithMessage(c, "update delivery set status = 'sent' where id = $1", [paper!.id]),
+      }));
+      expect(raw.insert).toMatch(/^RT409: version_accepted: /);
+      expect(raw.handed).toMatch(/^RT409: version_accepted: /);
+      expect(raw.sent).toMatch(/^RT409: version_accepted: /);
+      expect(await deliveriesOf(q.versionId)).toBe(2);
+      expect((await w.pool.query("select status from delivery where id = $1", [paper!.id])).rows[0].status).toBe("queued");
+    });
+
+    it("another version's links handed out before the acceptance close: the page, its files, consent and sign answer 410 link_closed; a raw link signature is refused", async () => {
+      const q = await approvedProject(w, false);
+      await erecordsConsent(w, q.owner, q.projectId, "sms");
+      const agreement = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+      const sent = await sendAgreementSms(w, { versionId: q.versionId, agreementId: agreement.id, contact: q.owner, linkExpiresOn: await localDay(w, 7) });
+      expect((await publicLink(w, sent.token, "GET")).status).toBe(200);
+      expect((await publicLink(w, sent.token, "POST", "/consent", {})).status).toBe(201);
+      expect((await publicLink(w, sent.token, "GET", `/files/${agreement.hashes.contract}`)).status).toBe(200);
+      await acceptAnother(q.projectId);
+      const sign = { typedName: "Pat Example", shownDocumentSha256: agreement.hashes.contract, idempotencyKey: key("sign") };
+      const answers = [
+        await publicLink(w, sent.token, "GET"),
+        await publicLink(w, sent.token, "GET", `/files/${agreement.hashes.contract}`),
+        await publicLink(w, sent.token, "POST", "/consent", {}),
+        await publicLink(w, sent.token, "POST", "/sign", sign),
+      ];
+      expect(answers.map((a) => [a.status, a.body?.error])).toEqual(Array(4).fill([410, "link_closed"]));
+      expect((await w.pool.query("select count(*)::int as n from agreement_signature where agreement_id = $1", [agreement.id])).rows[0].n).toBe(0);
+      // The database refuses the same signature written in the link's own context (rolled back).
+      const raw = await withLinkTenant(w.requests, sha256(sent.token), { readOnly: false }, (c) =>
+        attemptWithMessage(
+          c,
+          `insert into agreement_signature (company_id, agreement_id, version_id, project_contact_id, contract_sha256, notice_sha256, method, capability_mode,
+             signed_at_stated, typed_name, link_id, idempotency_key, request_sha256, created_xact)
+           values (app_company_id(), $1, $2, $3, $4, $5, 'signing_page', 'simulated', now(), 'Pat Example', app_link_id(), 'link:' || app_link_id()::text || ':raw-12345678', $6, 0)`,
+          [agreement.id, q.versionId, q.owner.projectContactId, agreement.hashes.contract, agreement.hashes.notice, "e".repeat(64)],
+        ),
+      );
+      expect(raw.status === "live" && raw.value).toMatch(/^RT409: version_accepted: /);
+    });
+
+    it("a cancelled agreement does not lift the block; another Project on the same Property is made by retiring the first (T7)", async () => {
+      const r = await readyToExecute(w);
+      const ran = await execute(w, r.agreement, r.owner);
+      expect(ran.status, JSON.stringify(ran.body)).toBe(200);
+      const cancelled = await w.request(w.ownerA, "POST", `/api/agreements/${r.agreement.id}/cancellation`, {
+        customerSentAt: new Date(Date.now() - 600_000).toISOString(),
+        receivedAt: new Date(Date.now() - 300_000).toISOString(),
+        method: "hand_delivery",
+        revision: ran.body.agreement.revision,
+      });
+      expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+      expect((await w.pool.query("select state from estimate_version where id = $1", [r.versionId])).rows[0].state).toBe("accepted");
+      const option = await newOption(w, w.ownerA, r.projectId, "Synthetic cheaper option");
+      for (const optionId of [undefined, option]) {
+        const again = await prepare(w, w.ownerA, r.projectId, { pricing: CASH, ...(optionId ? { optionId } : {}) });
+        expect([again.status, again.body.error], JSON.stringify(again.body)).toEqual([409, "version_accepted"]);
+      }
+      // T7 (DUP-1): while the first Project is open, a create on its Property opens it; once it is retired, a create makes a new one.
+      const create = () =>
+        w.request(w.ownerA, "POST", "/api/projects", { idempotencyKey: key("project"), workType: "replacement", leadSource: "phone_call", nextAction: "Quote the other option", nextActionDue: "2026-11-20", property: { id: r.propertyId } });
+      const opened = await create();
+      expect([opened.status, opened.body.reason, opened.body.project.id]).toEqual([200, "open_project_exists", r.projectId]);
+      const first = (await w.request(w.ownerA, "GET", `/api/projects/${r.projectId}`)).body;
+      const retired = await w.request(w.ownerA, "POST", `/api/projects/${r.projectId}/retire`, { reason: "not_interested", revision: first.revision });
+      expect(retired.status, JSON.stringify(retired.body)).toBe(200);
+      const made = await create();
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      expect(made.body.project.id).not.toBe(r.projectId);
+      expect(made.body.project.property_id).toBe(r.propertyId);
+      expect((await w.pool.query("select project_has_accepted_version(company_id, id, null) as blocked from project where id = $1", [made.body.project.id])).rows[0].blocked).toBe(false);
     });
   });
 

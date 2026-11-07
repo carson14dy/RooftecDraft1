@@ -190,6 +190,18 @@ create function local_midnight_after(p_day date, p_tz text) returns timestamptz
   language sql stable set search_path = public, pg_temp
   as $$ select ((p_day + 1)::timestamp at time zone p_tz) $$;
 
+-- F-A (Carson-delegated, 2026-11-07): once a version of a project is accepted, no other version of it is prepared,
+-- approved, issued, contracted, queued, handed off, sent or signed through a link; changes go through a change order
+-- (T15), and a cancelled agreement does not lift this. Every database check of the rule calls this one function (the
+-- server's checks call it too), so a later rule changes only its body. It runs as its caller, under row-level security.
+-- p_except is the version asking (null: any accepted version counts).
+create function project_has_accepted_version(p_company uuid, p_project uuid, p_except uuid) returns boolean
+  language sql stable set search_path = public, pg_temp
+  as $$ select exists (select 1 from estimate_version a
+                        where a.company_id = p_company and a.project_id = p_project and a.state = 'accepted' and a.id is distinct from p_except) $$;
+revoke all on function project_has_accepted_version(uuid, uuid, uuid) from public;
+grant execute on function project_has_accepted_version(uuid, uuid, uuid) to rooftec_app;
+
 -- ---------- agreement ----------
 create table agreement (
   id uuid primary key default gen_random_uuid(),
@@ -347,8 +359,7 @@ begin
     if exists (select 1 from estimate_version s where s.company_id = ver.company_id and s.supersedes_id = ver.id) then
       raise exception 'superseded: a newer version of this option exists' using errcode = 'RT409';
     end if;
-    if exists (select 1 from estimate_version a where a.company_id = ver.company_id and a.project_id = ver.project_id
-                and a.state = 'accepted' and a.id <> ver.id) then
+    if project_has_accepted_version(ver.company_id, ver.project_id, ver.id) then
       raise exception 'version_accepted: another version of this project is accepted; changes go through a change order (T15)' using errcode = 'RT409';
     end if;
     if new.quote_document_sha256 is distinct from ver.document_sha256 then
@@ -822,6 +833,10 @@ begin
     end if;
     if left(new.idempotency_key, 42) is distinct from ('link:' || ctx.link_id::text || ':') then
       raise exception 'a link''s signature key names its link' using errcode = 'insufficient_privilege';
+    end if;
+    -- F-A: another version of the project accepted closes this version's links (the route answers 410 link_closed).
+    if project_has_accepted_version(new.company_id, a.project_id, new.version_id) then
+      raise exception 'version_accepted: another version of this project is accepted; changes go through a change order (T15)' using errcode = 'RT409';
     end if;
     if new.returned_file_id is not null or new.notice_acknowledged_at is not null or new.ack_returned_file_id is not null then
       raise exception 'a signing-page signature carries no file and no acknowledgment' using errcode = 'insufficient_privilege';

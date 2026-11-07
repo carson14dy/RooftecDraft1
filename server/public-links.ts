@@ -13,8 +13,10 @@ import type { RequestPool } from "./db-logins";
  * The customer's public link (T13; FX15-f): /l#t=<token> in the browser, the token sent only in the X-Rooftec-Link
  * header, never in a path (proxies log paths). The server hashes it and resolve_signed_link() names the company, the
  * link and its state; only a live link gets a signed link context (withLinkTenant), and every read is then under
- * row-level security. Unknown answers 404, expired or revoked 410, a closed version or voided agreement 410; a file
- * the link was not issued with 403, a review link's file or signature before this link's own consent 403.
+ * row-level security. Unknown answers 404, expired or revoked 410, a closed version, a voided agreement or another
+ * version of the project accepted (F-A) 410; a file the link was not issued with 403, a review link's file or
+ * signature before this link's own consent 403. What a link reads is left to these routes for the pilot (F-D):
+ * tests/unit/public-link-sql.test.ts holds their SQL to the tables they read today.
  *
  * The signing page is simulated until counsel approves it: consent and a typed name are recorded as simulated evidence
  * and never move the agreement or the version (CG4, invariant 10). GETs run read-only. Responses are no-store,
@@ -50,6 +52,7 @@ interface LinkRead {
   option_id: string;
   time_zone: string;
   consented: boolean;
+  other_accepted: boolean;
 }
 
 async function readLink(c: pg.PoolClient, link: LinkTenant): Promise<LinkRead> {
@@ -61,7 +64,8 @@ async function readLink(c: pg.PoolClient, link: LinkTenant): Promise<LinkRead> {
             to_char(v.valid_until, 'YYYY-MM-DD') as valid_until, to_char((now() at time zone co.time_zone)::date, 'YYYY-MM-DD') as today,
             a.state as agreement_state, a.contract_sha256, a.notice_sha256, co.time_zone,
             exists (select 1 from evidence e where e.kind = 'e_records_consent' and e.subject_table = 'project_contact'
-                      and e.subject_id = l.project_contact_id::text and (e.detail ->> 'link_id') = l.id::text) as consented
+                      and e.subject_id = l.project_contact_id::text and (e.detail ->> 'link_id') = l.id::text) as consented,
+            project_has_accepted_version(l.company_id, l.project_id, l.version_id) as other_accepted
        from signed_link l
        join estimate_version v on v.company_id = l.company_id and v.id = l.version_id
        join company co on co.id = l.company_id
@@ -74,7 +78,7 @@ async function readLink(c: pg.PoolClient, link: LinkTenant): Promise<LinkRead> {
 }
 
 const closedOf = (l: LinkRead) =>
-  linkClosed({ versionState: l.version_state, superseded: l.superseded, validUntil: l.valid_until, today: l.today, agreementState: l.agreement_state });
+  linkClosed({ versionState: l.version_state, superseded: l.superseded, validUntil: l.valid_until, today: l.today, agreementState: l.agreement_state, otherAccepted: l.other_accepted });
 
 function refuse(access: ReturnType<typeof linkAccess>): void {
   if (access.ok) return;

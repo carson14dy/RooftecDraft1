@@ -263,7 +263,8 @@ export type LinkAccess =
 
 /**
  * Whether a public link may do `action` (FX15-f). Unknown: 404. Expired or revoked (revoked wins): 410. A
- * version superseded, voided, returned, declined or expired, or a voided agreement, closes the link: 410. Only a
+ * version superseded, voided, returned, declined or expired, a voided agreement, or another version of the project
+ * accepted, closes the link (linkClosed()): 410. Only a
  * review_and_sign link consents or signs (403 wrong_purpose); a file must be one the link was issued with (403
  * wrong_audience); a review_and_sign file opens only after this link's own consent (403 consent_required).
  */
@@ -285,14 +286,21 @@ export function linkAccess(i: {
   return { ok: true };
 }
 
-/** A version or agreement state that closes every link to it (410 link_closed). */
+/**
+ * A version or agreement state that closes every link to it (410 link_closed). Once another version of the project is
+ * accepted, every link of this version closes too, whatever its own state (F-A, Carson-delegated 2026-11-07): changes
+ * go through a change order (T15), and a cancelled agreement does not reopen them.
+ */
 export function linkClosed(i: {
   readonly versionState: VersionState;
   readonly superseded: boolean;
   readonly validUntil: IsoDay | null;
   readonly today: IsoDay;
   readonly agreementState: AgreementStoredState | null;
+  /** Another version of the same project is accepted (the database's project_has_accepted_version()). */
+  readonly otherAccepted: boolean;
 }): boolean {
+  if (i.otherAccepted === true) return true;
   if (!OPEN_VERSION.includes(i.versionState) || i.superseded) return true;
   if (i.versionState !== "accepted" && i.validUntil !== null && i.today > i.validUntil) return true;
   return i.agreementState === "voided";

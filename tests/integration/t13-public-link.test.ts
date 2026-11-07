@@ -169,6 +169,46 @@ describe.skipIf(!hasDatabase)("T13: the public link", () => {
     expect(entry.recipient).toMatch(/^phone ending \d{4}$/);
   });
 
+  // F-D (Carson-delegated, 2026-11-07): link reads are left to the public routes for the pilot (no link role, no
+  // restrictive policies), so the routes themselves keep a link to its own project inside one company.
+  it("F-D: in one company, a link for project 1 shows only project 1; project 2's file answers wrong_audience and its contract document_mismatch", async () => {
+    const one = await approvedProject(w, false);
+    const two = await approvedProject(w, false);
+    const agreementOne = await prepareAgreement(w, one.versionId, [{ projectContactId: one.owner.projectContactId }]);
+    const agreementTwo = await prepareAgreement(w, two.versionId, [{ projectContactId: two.owner.projectContactId }]);
+    await erecordsConsent(w, one.owner, one.projectId, "sms");
+    const [d] = await queue(w, {
+      purpose: "agreement",
+      versionId: one.versionId,
+      agreementId: agreementOne.id,
+      recipients: [{ projectContactId: one.owner.projectContactId, channel: "sms_carson_phone", contactPointId: one.owner.phonePointId }],
+      linkExpiresOn: await localDay(w, 3),
+    });
+    const token = tokenOf((await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, {})).body);
+    const address = async (projectId: string) =>
+      (await w.pool.query<{ a: string }>("select pr.address_line as a from project p join property pr on pr.id = p.property_id where p.id = $1", [projectId])).rows[0]!.a;
+    const [addressOne, addressTwo] = [await address(one.projectId), await address(two.projectId)];
+    expect(addressOne).not.toBe(addressTwo);
+    const quoteTwo = (await w.pool.query<{ s: string }>("select document_sha256 as s from estimate_version where id = $1", [two.versionId])).rows[0]!.s;
+
+    const page = await publicLink(w, token, "GET");
+    expect(page.status, JSON.stringify(page.body)).toBe(200);
+    expect(page.body.property).toContain(addressOne);
+    const shown = JSON.stringify(page.body);
+    for (const leak of [addressTwo, quoteTwo, agreementTwo.hashes.contract, agreementTwo.hashes.notice, two.owner.name, two.owner.phone, two.owner.email]) expect(shown).not.toContain(leak);
+    expect(page.body.files.map((f: { sha256: string }) => f.sha256)).toEqual([agreementOne.hashes.contract, agreementOne.hashes.notice]);
+
+    expect((await publicLink(w, token, "POST", "/consent", {})).status).toBe(201);
+    for (const sha of [quoteTwo, agreementTwo.hashes.contract, agreementTwo.hashes.notice]) {
+      const file = await publicLink(w, token, "GET", `/files/${sha}`);
+      expect([file.status, file.body?.error], sha).toEqual([403, "wrong_audience"]);
+    }
+    const sign = await publicLink(w, token, "POST", "/sign", { typedName: "Pat Example", shownDocumentSha256: agreementTwo.hashes.contract, idempotencyKey: key("s") });
+    expect([sign.status, sign.body.error]).toEqual([409, "document_mismatch"]);
+    const { rows } = await w.pool.query("select count(*)::int as n from agreement_signature where agreement_id = any($1)", [[agreementOne.id, agreementTwo.id]]);
+    expect(rows[0].n).toBe(0);
+  });
+
   it("FX15-f4: a documents link (a quote) cannot consent or sign; company B's link reads only B", async () => {
     const p = await approvedProject(w, false);
     await erecordsConsent(w, p.owner, p.projectId, "email");

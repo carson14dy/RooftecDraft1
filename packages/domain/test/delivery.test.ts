@@ -264,11 +264,23 @@ describe("public link access (FX15-f)", () => {
   });
 
   it("closes on a superseded, voided, returned, declined or expired version, or a voided agreement", () => {
-    const v = { versionState: "approved" as const, superseded: false, validUntil: null, today: "2026-11-07", agreementState: "approved" as const };
+    const v = { versionState: "approved" as const, superseded: false, validUntil: null, today: "2026-11-07", agreementState: "approved" as const, otherAccepted: false };
     expect(linkClosed(v)).toBe(false);
     expect(linkClosed({ ...v, superseded: true })).toBe(true);
     for (const versionState of ["voided", "returned", "declined", "draft"] as const) expect(linkClosed({ ...v, versionState })).toBe(true);
     expect(linkClosed({ ...v, validUntil: "2026-11-06" })).toBe(true);
     expect(linkClosed({ ...v, versionState: "accepted", validUntil: "2026-11-06", agreementState: "executed" })).toBe(false);
+  });
+
+  // F-A (Carson-delegated, 2026-11-07): once a version of the project is accepted, every other version's links close,
+  // whatever their own state; a cancelled agreement on the accepted version does not reopen them.
+  it("closes every link of another version once a version of the project is accepted; the accepted version's own stay open", () => {
+    const v = { versionState: "approved" as const, superseded: false, validUntil: null, today: "2026-11-07", agreementState: "approved" as const, otherAccepted: true };
+    expect(linkClosed(v)).toBe(true);
+    expect(linkClosed({ ...v, versionState: "issued" })).toBe(true);
+    expect(linkClosed({ ...v, agreementState: null })).toBe(true);
+    expect(linkClosed({ ...v, otherAccepted: false })).toBe(false);
+    expect(linkClosed({ ...v, versionState: "accepted", agreementState: "executed", otherAccepted: false })).toBe(false);
+    expect(linkAccess({ state: "live", purpose: "review_and_sign", action: "sign", closed: linkClosed(v), consented: true })).toEqual({ ok: false, status: 410, code: "link_closed" });
   });
 });

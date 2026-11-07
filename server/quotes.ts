@@ -471,6 +471,15 @@ export async function lockedVersion(c: pg.PoolClient, id: string): Promise<Versi
   return getVersion(c, id);
 }
 
+/**
+ * F-A (Carson-delegated, 2026-11-07): whether a version of the project other than `exceptId` (null: any version) is
+ * accepted. The database's own rule, project_has_accepted_version(), which every database check calls too.
+ */
+export async function projectHasAcceptedVersion(c: pg.PoolClient, projectId: string, exceptId: string | null): Promise<boolean> {
+  const { rows } = await c.query<{ accepted: boolean }>("select project_has_accepted_version(app_company_id(), $1, $2) as accepted", [projectId, exceptId]);
+  return rows[0]?.accepted === true;
+}
+
 // ---------- the routes ----------
 
 export function registerQuoteRoutes(api: express.Router, route: Route, options: { settings: EngineSettings; db: pg.Pool; auth: Auth }): void {
@@ -599,8 +608,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     if ((head?.number ?? 0) >= MAX_VERSIONS) {
       throw new HttpError(409, "version_limit", `An option holds at most ${MAX_VERSIONS} versions; start another option.`);
     }
-    const { rows: accepted } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted'", [project.id]);
-    if (accepted.length > 0) {
+    if (await projectHasAcceptedVersion(c, project.id, null)) {
       throw new HttpError(409, "version_accepted", "This project has an accepted version; changes go through a change order (T15).");
     }
 
@@ -773,8 +781,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     if (v.state !== "draft") throw new HttpError(409, "not_draft", `Version ${v.number} is ${v.state}; only a draft is approved.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version; approve the latest one.`);
     // Once a version of the project is accepted, no other version gets a sendable customer document (CG3, review F2).
-    const { rows: acceptedInProject } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted'", [v.project_id]);
-    if (acceptedInProject.length > 0) {
+    if (await projectHasAcceptedVersion(c, v.project_id, null)) {
       throw new HttpError(409, "version_accepted", "This project has an accepted version; changes go through a change order (T15).");
     }
     if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
@@ -891,8 +898,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       return respond(keyed[0].accepted_evidence_id);
     }
     if (v.state === "accepted") throw new HttpError(409, "already_accepted", `Version ${v.number} is already accepted.`);
-    const { rows: other } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted' and id <> $2", [v.project_id, id]);
-    if (other.length > 0) throw new HttpError(409, "another_version_accepted", "Another version of this project is already accepted (CG3).");
+    if (await projectHasAcceptedVersion(c, v.project_id, id)) throw new HttpError(409, "another_version_accepted", "Another version of this project is already accepted (CG3).");
     const check = acceptCheck({ state: v.state, superseded: v.superseded, validUntil: v.valid_until, today: v.today });
     if (!check.ok) {
       const messages = {

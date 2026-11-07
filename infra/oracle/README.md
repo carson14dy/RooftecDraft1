@@ -190,6 +190,28 @@ Until `ORACLE_HOST` is set, the workflow skips itself instead of failing.
 
 Caddy gets and renews free Let's Encrypt certificates automatically. `deploy/.env` lives only on the server, and deploys never overwrite it; keep every server secret there.
 
+### Check that customer links stay out of the logs (T13 F-C; run at T10)
+
+Run this once after the first deploy on your domain, and again after any change to `deploy/Caddyfile`. It uses a made-up token shaped like a real one, so the app answers 404 `link_unavailable` and no customer is involved.
+
+1. On your computer:
+
+   ```bash
+   curl -s -o /dev/null -D - -H 'X-Rooftec-Link: CHECKCHECKCHECKCHECK01' https://app.therooftec.com/api/public/link
+   ```
+
+   The headers it prints include `referrer-policy: no-referrer`, `content-security-policy: frame-ancestors 'none'` and `x-frame-options: DENY`.
+
+2. If your computer's curl supports HTTP/3 (`curl --version` lists `HTTP3`), run the same command once more with `--http3` added and check the same three headers.
+
+3. On the server, the made-up token is in no log line. This prints `0`:
+
+   ```bash
+   cd /opt/siouxfallsapp/deploy && docker compose logs caddy | grep -c CHECKCHECKCHECKCHECK01
+   ```
+
+If a header is missing or the count is not `0`, send no customer links until it is fixed. The fallback recorded with decision F-C is moving the token into a POST body.
+
 ## Step 7: Create your owner account
 
 There is no public sign-up. On the server, create the company and your Owner/Admin account once:

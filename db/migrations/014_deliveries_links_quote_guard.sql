@@ -259,6 +259,11 @@ begin
     if ver.state not in ('approved', 'issued', 'accepted') then
       raise exception 'version_closed: quote version % is %; only an approved, issued or accepted version is sent', ver.number, ver.state using errcode = 'RT409';
     end if;
+    -- F-A: once another version of the project is accepted, this one is never queued (an executed copy is the accepted
+    -- version's own, so it is never refused here).
+    if new.purpose <> 'executed_copy' and project_has_accepted_version(new.company_id, ver.project_id, ver.id) then
+      raise exception 'version_accepted: another version of this project is accepted; changes go through a change order (T15)' using errcode = 'RT409';
+    end if;
     if new.purpose <> 'quote' then
       select * into a from agreement x where x.company_id = new.company_id and x.id = new.agreement_id;
       if not found then
@@ -355,6 +360,10 @@ begin
     if v_reason is not null then
       raise exception '%: the pre-send check failed (CG5), so this delivery is not handed off', v_reason using errcode = 'RT409';
     end if;
+    -- F-A: not handed off once another version of the project is accepted; the row stays queued.
+    if old.purpose <> 'executed_copy' and project_has_accepted_version(old.company_id, ver.project_id, old.version_id) then
+      raise exception 'version_accepted: another version of this project is accepted; changes go through a change order (T15)' using errcode = 'RT409';
+    end if;
     select * into l from signed_link s where s.company_id = old.company_id and s.id = new.link_id;
     if not found or l.created_xact <> current_xact() or l.revoked_at is not null or l.project_contact_id <> old.project_contact_id
        or l.files is distinct from old.files or l.version_id <> old.version_id or l.agreement_id is distinct from old.agreement_id then
@@ -372,6 +381,11 @@ begin
       v_reason := delivery_recheck(new);
       if v_reason is not null then
         raise exception '%: the pre-send check failed (CG5), so this delivery is not sent', v_reason using errcode = 'RT409';
+      end if;
+      -- F-A: not sent in person (or simulated) once another version of the project is accepted. A handed SMS or email
+      -- confirmed as sent below already left Carson's phone, so its outcome is recorded as it happened.
+      if old.purpose <> 'executed_copy' and project_has_accepted_version(old.company_id, ver.project_id, old.version_id) then
+        raise exception 'version_accepted: another version of this project is accepted; changes go through a change order (T15)' using errcode = 'RT409';
       end if;
       new.sent_at := now();
     elsif new.sent_at is null or new.sent_at < old.handed_at or new.sent_at > now() then
@@ -592,7 +606,7 @@ begin
     elsif new.number <> head_number + 1 or new.supersedes_id is distinct from head_id then
       raise exception 'head_moved: the option''s latest version is now version %', head_number using errcode = 'RT409';
     end if;
-    if exists (select 1 from estimate_version v where v.company_id = new.company_id and v.project_id = new.project_id and v.state = 'accepted') then
+    if project_has_accepted_version(new.company_id, new.project_id, null) then
       raise exception 'version_accepted: this project has an accepted version; changes go through a change order (T15)' using errcode = 'RT409';
     end if;
     if not exists (select 1 from project p where p.company_id = new.company_id and p.id = new.project_id and p.property_id = new.property_id) then
@@ -643,8 +657,7 @@ begin
     if exists (select 1 from estimate_version s where s.company_id = old.company_id and s.supersedes_id = old.id) then
       raise exception 'superseded: a newer version of this option exists' using errcode = 'RT409';
     end if;
-    if exists (select 1 from estimate_version a where a.company_id = old.company_id and a.project_id = old.project_id
-                and a.state = 'accepted' and a.id <> old.id) then
+    if project_has_accepted_version(old.company_id, old.project_id, old.id) then
       raise exception '%: another version of this project is accepted; changes go through a change order (T15)',
         case when new.state = 'accepted' then 'another_version_accepted' else 'version_accepted' end using errcode = 'RT409';
     end if;

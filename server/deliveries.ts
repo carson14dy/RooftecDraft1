@@ -27,7 +27,7 @@ import type { RequestPool } from "./db-logins";
 import { type Handler, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef } from "./measurements";
 import { sha256Hex } from "./quote-pdf";
-import { getVersion, idempotency, lockedVersion, printable, type VersionRow } from "./quotes";
+import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, type VersionRow } from "./quotes";
 
 /**
  * Deliveries at $0 (T13; S4, CG5, N18-1, N18-7, invariants 4, 9 and 10). Nothing is sent by the app: an SMS or email
@@ -36,8 +36,12 @@ import { getVersion, idempotency, lockedVersion, printable, type VersionRow } fr
  * satisfies no gate. Each recipient gets one row. Before anything leaves, the pre-send check (CG5) runs again on
  * facts re-read under the quote-chain locks; a failed check suppresses the row with its reason and hands out nothing.
  * A link is a 256-bit token in the URL's fragment (never a path, which proxies log); only its SHA-256 is stored, and
- * the stored message has the link replaced by "[link]".
+ * the stored message has the link replaced by "[link]". Once another version of the project is accepted, a version is
+ * never queued, handed off or sent in person (409 version_accepted, F-A); a handed SMS or email Carson confirms as sent
+ * already left his phone, so its outcome is recorded as it happened.
  */
+
+const VERSION_ACCEPTED = "Another version of this project is accepted; changes go through a change order (T15).";
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 
@@ -248,6 +252,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     }
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
+    if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
     if (a !== null && a.state !== "approved") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; it is no longer sent for signing.`);
     const files = await filesFor(c, purpose, v, agreementId);
     if (files === null) throw new HttpError(409, "no_document", "There is no stored document to send.");
@@ -293,6 +298,8 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     const d = await getDelivery(c, id);
     if (d.status === "draft") throw new HttpError(409, "not_reviewed", "A reminder is reviewed by Owner/Admin before it is handed off.");
     if (d.status !== "queued") throw new HttpError(409, d.status === "suppressed" ? "suppressed" : "already_handed", `This delivery is ${d.status}; it is never handed off again.`);
+    // F-A: refused before any link exists; the row stays queued (an executed copy is the accepted version's own).
+    if (d.purpose !== "executed_copy" && (await projectHasAcceptedVersion(c, v.project_id, v.id))) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
     const check = await recheckFacts(c, d, v, a);
     if (!check.ok) {
       await c.query("update delivery set status = 'suppressed', suppressed_reason = $1 where id = $2", [check.reason, id]);
@@ -374,8 +381,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     // issued only while that move is still allowed: approved, with no newer version and no other version of the project
     // accepted since the handoff (estimate_version_guard refuses the rest, which would roll the true outcome back).
     if (outcome === "sent" && d.capability_mode === "manual" && v.state === "approved" && !v.superseded) {
-      const { rows: accepted } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted' and id <> $2", [v.project_id, v.id]);
-      if (accepted.length === 0) {
+      if (!(await projectHasAcceptedVersion(c, v.project_id, v.id))) {
         await c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2 and revision = $3", [id, v.id, v.revision]);
       }
     }

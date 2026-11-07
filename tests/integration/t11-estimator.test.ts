@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { COST_KEYS } from "../../server/draft-quote";
@@ -114,6 +116,12 @@ describe.skipIf(!hasDatabase)("T11: the Estimator", () => {
       ["GET", "/api/audit"],
       ["GET", "/api/system/backups"],
       ["GET", `/api/projects/${roof.projectId}/photos`],
+      // T12: an Estimator prepares quote versions but never types a final price, approves, returns, voids or accepts.
+      ["POST", `/api/projects/${roof.projectId}/quote-versions`, { idempotencyKey: "estimator-typed-1", pricing: { mode: "final-entered", total: "9999.99" }, expectedHeadVersionId: null }],
+      ["POST", `/api/quote-versions/${randomUUID()}/approve`, { revision: 1, snapshotSha256: "0".repeat(64) }],
+      ["POST", `/api/quote-versions/${randomUUID()}/return`, { revision: 1, reason: "x" }],
+      ["POST", `/api/quote-versions/${randomUUID()}/void`, { revision: 1, reason: "x" }],
+      ["POST", `/api/quote-versions/${randomUUID()}/accept`, { revision: 1, documentSha256: "0".repeat(64), idempotencyKey: "estimator-accept-1", method: "other", note: "x" }],
     ];
     for (const [method, path, body] of denied) {
       expect((await w.request(w.estimatorA, method, path, body)).status, `${method} ${path}`).toBe(403);

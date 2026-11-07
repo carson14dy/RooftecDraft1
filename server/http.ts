@@ -18,7 +18,8 @@ export type RevisedTable =
   | "appointment"
   | "structure"
   | "roof_section"
-  | "product";
+  | "product"
+  | "estimate_version";
 
 export type Handler = (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown }>;
 
@@ -70,6 +71,9 @@ export async function staleOrMissing(db: pg.PoolClient, table: RevisedTable, id:
 
 export function pgError(error: unknown): HttpError | null {
   const code = (error as { code?: string }).code;
+  // A trigger's conflict with the current state of a quote chain (T12). The message is the trigger's own text,
+  // written for people; it names no SQL.
+  if (code === "RT409") return new HttpError(409, "conflict", String((error as { message?: string }).message ?? "That conflicts with the record's current state."));
   if (code === "23503") return new HttpError(404, "not_found", "A referenced record was not found in your company.");
   if (code === "23505") return new HttpError(409, "duplicate", "That record already exists.");
   if (code === "23514" || code === "22P02") return new HttpError(400, "invalid", "That value is not allowed.");

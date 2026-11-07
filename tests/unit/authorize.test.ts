@@ -40,9 +40,17 @@ const CREW_DENIED: Action[] = [
   "cost.read",
   "pricebook.read",
   "pricebook.manage",
+  // T12: no quote versions, typed prices, approvals or acceptances for Crew (FX02)
+  "estimate.prepare",
+  "estimate.price_final",
+  "estimate.approve",
+  "estimate.accept",
 ];
 
-/** The Estimator's cells (permissions.md, Dec. 10, Dec. 15; T11 plan D8): measurements and drafts, no approval. */
+/** T12's quote-version actions, in ACTIONS order right after estimate.read. */
+const T12_ACTIONS: Action[] = ["estimate.prepare", "estimate.price_final", "estimate.approve", "estimate.accept"];
+
+/** The Estimator's cells (permissions.md, Dec. 10, Dec. 15; T11 plan D8; T12): measurements, drafts and preparing versions, no approval. */
 const ESTIMATOR_ALLOWED: Action[] = [
   "company.read",
   "source.read",
@@ -52,6 +60,7 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "measurement.read",
   "measurement.write",
   "estimate.read",
+  "estimate.prepare",
   "pricebook.read",
 ];
 
@@ -70,6 +79,16 @@ describe("authorize()", () => {
     for (const a of ["rates.read", "cost.read", "member.manage", "pricebook.manage", "project.read", "project.manage", "property.manage", "history.confirm", "export.create", "crew.assign"] as const) {
       expect(can(actor("estimator"), a), a).toBe(false);
     }
+  });
+
+  it("places T12's actions right after estimate.read, gives the Estimator only estimate.prepare, and Owner/Admin all four", () => {
+    const at = ACTIONS.indexOf("estimate.read");
+    expect(ACTIONS.slice(at + 1, at + 5)).toEqual(T12_ACTIONS);
+    expect(T12_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(["estimate.prepare"]);
+    expect(T12_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(T12_ACTIONS);
+    // No grant opens a typed price, an approval or an acceptance (Dec. 15).
+    const granted = actor("estimator", { internalCostGrant: true, historyConfirmGrant: true, readinessGrant: true });
+    expect(T12_ACTIONS.filter((a) => can(granted, a))).toEqual(["estimate.prepare"]);
   });
 
   it("lets an Estimator's grants add internal costs and roof-history confirmation, and nothing else", () => {

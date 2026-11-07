@@ -3,11 +3,13 @@ import type pg from "pg";
 
 import {
   type Cents,
+  HUNDRED_PERCENT,
   type DraftQuote,
   type DraftQuoteInput,
   type EngineSettings,
   type Maybe,
   type Percent,
+  type PriceEvent,
   type RecipeLineKey,
   draftQuote,
   formatDollars,
@@ -38,27 +40,72 @@ export function resolveEngineSettings(given: EngineSettings | undefined, env: No
   if (given === undefined) return settingsFromConstants();
   if (env.NODE_ENV === "production") throw new Error("engineSettings is a test seam and is refused under NODE_ENV=production (D9)");
   if (!given.version.startsWith("synthetic-")) throw new Error(`engineSettings must carry a "synthetic-" version, not "${given.version}" (D9)`);
+  // PRC-9 holds for synthetic settings too, as settingsFromConstants() holds it for the constants page (T12).
+  if (given.margin !== null && given.margin >= HUNDRED_PERCENT) throw new RangeError("A margin of 100% or more is rejected (PRC-9)");
   return given;
+}
+
+/** The live inputs a draft or a quote version is priced from, with the revisions a version freezes beside them. */
+export interface PricingInputs {
+  readonly input: DraftQuoteInput;
+  /** Each section's and structure's revision at the time of reading (a version pins the pitch by its section's revision). */
+  readonly sectionRevisions: ReadonlyMap<string, number>;
+  readonly structureRevisions: ReadonlyMap<string, number>;
+  /** The active product on each recipe line: its revision and every price event, each with its row id. */
+  readonly products: Partial<Record<RecipeLineKey, { readonly revision: number; readonly events: readonly (PriceEvent & { readonly id: string })[] }>>;
+}
+
+/** One query for the roof, one for the active products and their price events (with their ids, T12). */
+export async function loadPricingInputs(c: pg.PoolClient, propertyId: string, nowMs: bigint): Promise<PricingInputs> {
+  const stored = await loadRoof(c, propertyId);
+  const roof = roofToDraftInput(stored);
+  const products: DraftQuoteInput["products"] = {};
+  const productPins: PricingInputs["products"] = {};
+  for (const p of await loadProducts(c, { activeOnly: true })) {
+    const events = priceEvents(p.events);
+    products[p.recipeLine] = { ...conversionOf(p), events };
+    productPins[p.recipeLine] = { revision: p.revision, events };
+  }
+  return {
+    input: { sections: roof.sections, structures: roof.structures, products, nowMs },
+    sectionRevisions: new Map(stored.sections.map((s) => [s.id, s.revision])),
+    structureRevisions: new Map(stored.structures.map((s) => [s.id, s.revision])),
+    products: productPins,
+  };
 }
 
 /** One query for the roof, one for the active products and their price events. */
 export async function loadDraftInput(c: pg.PoolClient, propertyId: string, nowMs: bigint): Promise<DraftQuoteInput> {
-  const roof = roofToDraftInput(await loadRoof(c, propertyId));
-  const products: DraftQuoteInput["products"] = {};
-  for (const p of await loadProducts(c, { activeOnly: true })) {
-    products[p.recipeLine] = { ...conversionOf(p), events: priceEvents(p.events) };
-  }
-  return { sections: roof.sections, structures: roof.structures, products, nowMs };
+  return (await loadPricingInputs(c, propertyId, nowMs)).input;
 }
 
 /** The keys that carry internal costs; absent without cost.read (the unit tests scan for them). */
 export const COST_KEYS = ["labor", "unitPrice", "extended", "materials", "directCost", "overhead", "margin", "floor"] as const;
 
-const money = (m: Maybe<Cents>) => maybeView(m, formatDollars);
+/**
+ * The keys that carry a quote version's internal figures (T12): the draft's, plus the back-solved margin, the
+ * excise, the overhead override and percentages, the LAB-6/LAB-7 entries, the floor check and the pinned price
+ * events. Absent at any depth without cost.read, and never on the customer document (C.2).
+ */
+export const VERSION_COST_KEYS = [
+  ...COST_KEYS,
+  "impliedMargin",
+  "impliedMarginNetOfExcise",
+  "excise",
+  "overheadOverride",
+  "overheadPct",
+  "marginPct",
+  "laborOverrides",
+  "steepAddOns",
+  "floorCheck",
+  "priceEventIds",
+] as const;
+
+export const money = (m: Maybe<Cents>) => maybeView(m, formatDollars);
 const sq = (m: Maybe<bigint>) => maybeView(m, formatSquares);
 
 /** A setting as a value or an unknown naming its constant: an unset line is never 0. */
-const percentSetting = (p: Percent | null, id: string) => {
+export const percentSetting = (p: Percent | null, id: string) => {
   if (p === null) return { known: false as const, reason: `unset (${id})` };
   const whole = p / 10_000n;
   const frac = (p % 10_000n).toString().padStart(4, "0");

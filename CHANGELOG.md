@@ -30,6 +30,13 @@ Newest first, with one dated entry per session or change. A change to a golden f
   - the PDF's fourth line reads "Dated:" rather than "Date:", forced by the purity rule (review F26);
   - limits not in the plan: 100 versions per option, and quote writes only under READ COMMITTED;
   - the 26 open items in docs/tasks/T12.md, among them F8 (supersession), F12 (the database login, before T10's first deploy) and F20 (the contact name for Estimators).
+## 2026-11-07: CI installs age and rclone from pinned release binaries
+
+- **Why:** on 2026-11-06 the database job's apt step timed out on PR 13 and PR 14. The runner's Ubuntu mirror served about 35–50 KB/s, so rclone's 17 MB package never finished inside the 5-minute cap. A re-run passed both times.
+- **Now:** the step downloads age v1.1.1 and rclone v1.60.1 from their GitHub releases (`curl --fail --retry 3`, 60 s per attempt). It checks each archive against a SHA-256 written in `ci.yml` before installing anything into `/usr/local/bin`, with a 3-minute cap. rclone's hash also matches its signed `SHA256SUMS`; age v1.1.1 publishes no sums, so its hash was taken from the first download.
+- **Same versions as production:** Ubuntu 24.04's apt installs these two versions on the server. `deploy.yml` and `infra/oracle/cloud-init.yaml` still install from apt, unchanged.
+- **Checked here:** the step ran in 1.3 s, and with one hash altered it stopped before installing anything. The T9 backup tests passed 13 of 13 with only the pinned binaries on PATH ([record](docs/tasks/ci-backup-tools.md)).
+- No product rule, fixture or constant changed.
 
 ## 2026-11-06: T11, measurements, sections, recipe and manual pricebook (P03)
 

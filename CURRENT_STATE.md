@@ -51,7 +51,7 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T12: versioned, immutable quo
     - acceptance recorded by Owner/Admin as manual evidence bound to the PDF's hash;
     - the Quote page, and quote PDFs in the export;
     - with today's unset settings, no version can be accepted until CLK-10 is set, and a job at or above 7/12 can be approved only with a typed price;
-  - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack.
+  - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack. The database job takes age and rclone from pinned, hash-checked release binaries, the versions the server's apt installs ([record](docs/tasks/ci-backup-tools.md)).
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
   - the Sioux quartzite palette and Plus Jakarta Sans;
   - **Carson's own logo** replaced the draft's 7/12-gable mark on 2026-11-06 ([record](docs/tasks/logo-carson.md));

@@ -51,7 +51,21 @@ const TITLES: Record<WarningCode, string> = {
   "tax-not-added": "No tax line added",
 };
 
-export function WarningsSummary({ warnings }: { warnings: WarningView[] }) {
+/**
+ * `title`, `note` and `testId` let the Quote screen show a version's frozen warnings with the same rows (T12); the
+ * defaults are the Measurements screen's open warnings.
+ */
+export function WarningsSummary({
+  warnings,
+  title = "Open warnings",
+  note = "None blocks the quote.",
+  testId = "warnings",
+}: {
+  warnings: WarningView[];
+  title?: string;
+  note?: string;
+  testId?: string;
+}) {
   // One row per kind, in the server's stable order, each with every place it applies to.
   const groups: { code: WarningCode; items: WarningView[] }[] = [];
   for (const w of warnings) {
@@ -60,14 +74,14 @@ export function WarningsSummary({ warnings }: { warnings: WarningView[] }) {
     else groups.push({ code: w.code, items: [w] });
   }
   return (
-    <section className="panel" aria-labelledby="warnings-h" data-testid="warnings">
+    <section className="panel" aria-labelledby={`${testId}-h`} data-testid={testId}>
       <details open className="fold">
         <summary>
-          <h2 id="warnings-h">Open warnings</h2>
+          <h2 id={`${testId}-h`}>{title}</h2>
           <span className="pill warn">{warnings.length}</span>
           <span className="muted fold-note">
             {warnings.length} {warnings.length === 1 ? "warning" : "warnings"}
-            {groups.length > 1 ? ` of ${groups.length} kinds` : ""}. None blocks the quote.
+            {groups.length > 1 ? ` of ${groups.length} kinds` : ""}. {note}
           </span>
         </summary>
         {warnings.length === 0 ? (

@@ -186,7 +186,10 @@ function Detail({ id, isOwner, canConfirm }: { id: string; isOwner: boolean; can
                     <b>{x.work_type}{x.repeat_of ? " (repeat)" : ""}</b>
                     <span className="r">{x.status}</span>
                     {x.next_action ? <p>{x.next_action} · due {x.next_action_due}</p> : null}
-                    <Link className="btn row-link" to={`/projects/${x.id}/measurements`}>Measurements</Link>
+                    <div className="row-links">
+                      <Link className="btn" to={`/projects/${x.id}/measurements`}>Measurements</Link>
+                      <Link className="btn" to={`/projects/${x.id}/quote`}>Quote</Link>
+                    </div>
                     {isOwner && x.status === "open" ? (
                       <div style={{ gridColumn: "1 / -1", marginTop: 8 }}>
                         <ProjectCrew projectId={x.id} />

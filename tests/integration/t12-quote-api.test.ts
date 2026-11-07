@@ -69,6 +69,8 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
         [2, false],
       ]);
       expect(page.body.can).toEqual({ prepare: true, priceFinal: true, approve: true, accept: true, costs: true });
+      // The Quote screen's form: an overhead override is refused while PRC-8 is unset, and says so.
+      expect(page.body.adjustments).toEqual({ overheadOverride: { allowed: false, reason: "Company maximum unset (PRC-8): overrides are refused" } });
     });
 
     it("refuses to approve the 25-square case at 7.00/12 (PRC-3 unset): 409 total_unknown naming PRC-3", async () => {
@@ -204,6 +206,7 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       expect(v.view.showsCosts).toBe(false);
       const page = await w.request(w.estimatorA, "GET", `/api/projects/${built.projectId}/quote`);
       expect(page.body.can).toEqual({ prepare: true, priceFinal: false, approve: false, accept: false, costs: false });
+      expect(page.body).not.toHaveProperty("adjustments");
       const id = v.version.id;
       const est = (method: string, path: string, body?: unknown) => w.request(w.estimatorA, method, path, body);
       expect((await approve(w, w.estimatorA, id)).status).toBe(403);
@@ -297,6 +300,8 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       const noReason = await prepare(w, w.ownerA, built.projectId, { pricing: { mode: "cost-derived" }, overheadOverride: { percent: "12" } });
       expect(noReason.status).toBe(400);
       expect(noReason.body.message).toContain("PRC-8");
+      const page = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/quote`);
+      expect(page.body.adjustments).toEqual({ overheadOverride: { allowed: true, reason: null, max: "15.0000" } });
     });
 
     it("freezes the cost-derived total from the version's own D, h and m, and shows it beside the internal figures", async () => {

@@ -1,0 +1,231 @@
+import { type FormEvent, useState } from "react";
+
+import { api } from "../../lib/api";
+import { FormError, useFormKey, useSubmit } from "../measurements/bits";
+import { grouped, when } from "../measurements/view";
+import { personText, shortHash, type VersionDetailData, validText } from "./view";
+
+/**
+ * What Owner/Admin does with a version (Dec. 15): approve it, return it to the estimator, void it, and record the
+ * customer's acceptance. The API refuses everyone else; the screen shows these only to Owner/Admin. Approval has
+ * no acknowledgment control (FX06): a version that cannot be approved says why, and the button stays disabled.
+ * Acceptance is recorded with manual evidence bound to the approved PDF's SHA-256; sending is never acceptance.
+ */
+
+const FLOOR_NOTE = { "floor not checked": "not checked", "at or above floor": "at or above the floor", "below floor": "below the floor" } as const;
+
+interface Props {
+  detail: VersionDetailData;
+  canApprove: boolean;
+  canAccept: boolean;
+  onDone: () => void;
+}
+
+type ApproveNote = { floorCheck: { known: true; value: keyof typeof FLOOR_NOTE } | { known: false; reason: string }; impliedMargin: { known: true; value: string } | { known: false; reason: string } };
+
+export function VersionActions({ detail, canApprove, canAccept, onDone }: Props) {
+  const v = detail.version;
+  const [approvedNote, setApprovedNote] = useState<{ number: number; note: ApproveNote | null } | null>(null);
+  return (
+    <section className="panel stack" aria-labelledby="actions-h" data-testid="version-actions">
+      <header>
+        <div>
+          <h2 id="actions-h">Owner/Admin</h2>
+          <p>Every version is approved by Owner/Admin before it goes to the customer.</p>
+        </div>
+      </header>
+      {approvedNote && approvedNote.number === v.number ? (
+        <p className="ok-note" role="status" data-testid="approved-note">
+          Version {v.number} approved. The customer PDF is stored and its SHA-256 is bound to this version.
+          {approvedNote.note ? (
+            <>
+              {" "}
+              Margin floor: {approvedNote.note.floorCheck.known ? FLOOR_NOTE[approvedNote.note.floorCheck.value] : `unknown (${approvedNote.note.floorCheck.reason})`}; back-solved margin:{" "}
+              {approvedNote.note.impliedMargin.known ? `${grouped(approvedNote.note.impliedMargin.value)}%` : `unknown (${approvedNote.note.impliedMargin.reason})`}. A note, never a block.
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      {v.state === "accepted" ? (
+        <div className="notice accepted-banner" data-testid="accepted-banner">
+          <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z" />
+          </svg>
+          <div>
+            <b>Accepted versions never change; changes come as change orders.</b>
+            {v.accepted ? <p>Recorded by {personText(v.accepted, when)}, bound to PDF {shortHash(v.documentSha256 ?? "")}.</p> : null}
+          </div>
+        </div>
+      ) : null}
+      {v.state === "returned" || v.state === "voided" ? (
+        <div className="notice" data-testid="closed-note">
+          <div>
+            <b>{v.state === "returned" ? "Returned to the estimator" : "Voided"}</b>
+            <p>
+              {v.stateReason}
+              {v.closed ? ` (${personText(v.closed, when)})` : ""}
+            </p>
+            <p className="muted">This version is final. A new version is prepared from the current inputs.</p>
+          </div>
+        </div>
+      ) : null}
+      {v.state === "draft" && canApprove ? <Approve detail={detail} onDone={onDone} onApproved={(note) => setApprovedNote({ number: v.number, note })} /> : null}
+      {v.state === "approved" && canAccept ? <RecordAcceptance detail={detail} onDone={onDone} /> : null}
+      {v.state === "draft" && canApprove ? <Close detail={detail} to="returned" onDone={onDone} /> : null}
+      {(v.state === "draft" || v.state === "approved") && canApprove ? <Close detail={detail} to="voided" onDone={onDone} /> : null}
+    </section>
+  );
+}
+
+/** Runs `submit` only when nothing blocks; a blocked button says why beside it instead. */
+const unlessBlocked = (blocked: readonly string[], submit: (e: FormEvent<HTMLFormElement>) => void) => (e: FormEvent<HTMLFormElement>) => {
+  if (blocked.length > 0) e.preventDefault();
+  else submit(e);
+};
+
+function Approve({ detail, onDone, onApproved }: { detail: VersionDetailData; onDone: () => void; onApproved: (note: ApproveNote | null) => void }) {
+  const v = detail.version;
+  const { error, busy, run } = useSubmit(onDone, onDone);
+  const blocked = [
+    ...(v.superseded ? [`Version ${v.number} has a newer version; approve the latest one.`] : []),
+    ...(detail.approvable.ok ? [] : [`Cannot approve: ${detail.approvable.reasons.join("; ")}.`]),
+    ...(detail.customerPreview.unprintable.length > 0 ? [`The PDF cannot print: ${detail.customerPreview.unprintable.join(", ")}.`] : []),
+  ];
+  let note: ApproveNote | null = null;
+  const submit = run(async () => {
+    const r = await api<{ note?: ApproveNote }>("POST", `/api/quote-versions/${v.id}/approve`, { revision: v.revision, snapshotSha256: detail.hashes.snapshotSha256 });
+    note = r.note ?? null;
+  }, () => onApproved(note));
+  return (
+    <form className="stack tight" aria-label={`Approve version ${v.number}`} onSubmit={unlessBlocked(blocked, submit)}>
+      <div>
+        <button className="btn primary" type="submit" disabled={busy} aria-disabled={blocked.length > 0 ? "true" : undefined} aria-describedby="approve-why">
+          Approve version {v.number}
+        </button>
+      </div>
+      <div id="approve-why" className="stack tight">
+        {blocked.length > 0 ? (
+          <ul className="plain-list" data-testid="approve-blocked">
+            {blocked.map((b) => (
+              <li className="why" key={b}>
+                {b}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <p className="hint">Approval renders the customer PDF once, stores it and binds its SHA-256. Approval needs a connection.</p>
+      </div>
+      <FormError error={error} />
+    </form>
+  );
+}
+
+function Close({ detail, to, onDone }: { detail: VersionDetailData; to: "returned" | "voided"; onDone: () => void }) {
+  const v = detail.version;
+  const { error, busy, run } = useSubmit(onDone, onDone);
+  const verb = to === "returned" ? "Return" : "Void";
+  const id = `${to}-reason`;
+  return (
+    <details className="fold">
+      <summary>
+        <span className="btn-like">{to === "returned" ? "Return to the estimator" : `Void version ${v.number}`}</span>
+      </summary>
+      <form
+        className="form inset"
+        aria-label={to === "returned" ? `Return version ${v.number} to the estimator` : `Void version ${v.number}`}
+        onSubmit={run((f) => {
+          const reason = (f.elements.namedItem("reason") as HTMLTextAreaElement).value.trim();
+          return api("POST", `/api/quote-versions/${v.id}/${to === "returned" ? "return" : "void"}`, { revision: v.revision, reason });
+        })}
+      >
+        <div className="field">
+          <label htmlFor={id}>Why</label>
+          <textarea className="input" id={id} name="reason" required maxLength={500} rows={2} />
+          <span className="hint">
+            {to === "returned" ? "The estimator sees this reason and prepares a new version." : "A voided version stays in the record and never changes again."}
+          </span>
+        </div>
+        <FormError error={error} />
+        <div>
+          <button className="btn" type="submit" disabled={busy}>
+            {verb} version {v.number}
+          </button>
+        </div>
+      </form>
+    </details>
+  );
+}
+
+const METHODS = [
+  ["signed_paper", "Signed paper copy"],
+  ["signed_pdf_returned", "Signed PDF returned"],
+  ["other", "Other evidence"],
+] as const;
+
+function RecordAcceptance({ detail, onDone }: { detail: VersionDetailData; onDone: () => void }) {
+  const v = detail.version;
+  const [key, renew] = useFormKey();
+  const { error, busy, run } = useSubmit(onDone, onDone);
+  const blocked = [
+    ...(v.superseded ? [`Version ${v.number} has a newer version; it cannot be accepted.`] : []),
+    ...(!v.validUntil.known && v.validUntil.reason === "unset (CLK-10)" ? ["Price-hold days are unset (CLK-10), so no version can be accepted yet."] : []),
+    ...(v.expired.known && v.expired.value ? [`The price was valid until ${validText(v.validUntil)}; this version has expired.`] : []),
+  ];
+  const submit = run((f) => {
+    const value = (name: string) => (f.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).value.trim();
+    const on = value("accepted-on");
+    return api("POST", `/api/quote-versions/${v.id}/accept`, {
+      revision: v.revision,
+      documentSha256: v.documentSha256,
+      idempotencyKey: key,
+      method: value("method"),
+      note: value("note"),
+      ...(on ? { customerAcceptedOn: on } : {}),
+    });
+  }, renew);
+  return (
+    <form className="form accept-form" aria-label={`Record acceptance of version ${v.number}`} onSubmit={unlessBlocked(blocked, submit)} data-testid="accept-form">
+      <h3 className="sub-head">Record acceptance</h3>
+      <p className="notice warn">Sending is never acceptance. Record it only with the customer's signed copy or other evidence in hand.</p>
+      {blocked.length > 0 ? (
+        <ul className="plain-list" id="accept-why" data-testid="accept-blocked">
+          {blocked.map((b) => (
+            <li className="why" key={b}>
+              {b}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="field">
+        <span className="label">The document the customer accepted</span>
+        <code className="hash full" data-testid="bound-hash">
+          PDF SHA-256 {v.documentSha256}
+        </code>
+      </div>
+      <div className="field">
+        <label htmlFor="accept-method">Evidence</label>
+        <select className="input" id="accept-method" name="method" defaultValue="signed_paper">
+          {METHODS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="accept-note">Note</label>
+        <textarea className="input" id="accept-note" name="note" required maxLength={500} rows={2} placeholder="Where the signed copy is, and who handed it over" />
+      </div>
+      <div className="field">
+        <label htmlFor="accept-on">Day the customer accepted (optional)</label>
+        <input className="input" id="accept-on" name="accepted-on" type="date" />
+      </div>
+      <FormError error={error} />
+      <div>
+        <button className="btn primary" type="submit" disabled={busy} aria-disabled={blocked.length > 0 ? "true" : undefined} aria-describedby={blocked.length > 0 ? "accept-why" : undefined}>
+          Record acceptance
+        </button>
+      </div>
+    </form>
+  );
+}

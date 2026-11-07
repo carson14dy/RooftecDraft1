@@ -351,6 +351,16 @@ function validity(r: VersionRow) {
 
 const who = (userId: string | null, name: string | null, at: Date | null) => (userId === null || at === null ? null : { userId, name, at: at.toISOString() });
 
+/**
+ * Whether a version may carry an overhead override (PRC-8), for the Quote screen's form: refused while the company
+ * maximum (PRC-8) or the overhead itself (PRC-5) is unset, as freezeQuote() refuses it. Sent only with cost.read.
+ */
+function overheadOverrideState(s: EngineSettings) {
+  if (s.overheadOverrideMax === null) return { allowed: false as const, reason: "Company maximum unset (PRC-8): overrides are refused" };
+  if (s.overhead === null) return { allowed: false as const, reason: "Overhead unset (PRC-5): nothing to override" };
+  return { allowed: true as const, reason: null, max: percentValue(s.overheadOverrideMax) };
+}
+
 /** The version's header: its state (with superseded and expired derived, never written), mode, total and people. */
 export function versionHeader(r: VersionRow) {
   const valid = validity(r);
@@ -445,6 +455,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
           accept: can(actor, "estimate.accept"),
           costs: can(actor, "cost.read"),
         },
+        ...(can(actor, "cost.read") ? { adjustments: { overheadOverride: overheadOverrideState(settings) } } : {}),
         options: opts.map((o) => ({ id: o.id, position: o.position, name: o.name, createdAt: o.created_at.toISOString() })),
         versions: rows.map(versionHeader),
       },

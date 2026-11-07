@@ -7,6 +7,7 @@ export default [
   route("map", "routes/map.tsx"),
   route("properties/:id", "routes/property.tsx"),
   route("projects/:id/measurements", "routes/project-measurements.tsx"),
+  route("projects/:id/quote", "routes/project-quote.tsx"),
   route("pricebook", "routes/pricebook.tsx"),
   route("crew", "routes/crew.tsx"),
 ] satisfies RouteConfig;

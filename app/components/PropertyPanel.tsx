@@ -99,7 +99,10 @@ export function PropertyPanel({ id }: { id: string }) {
                 <b>{x.work_type}{x.repeat_of ? " (repeat job)" : ""}</b>
                 {x.next_action_due ? <span className="r">due {x.next_action_due}</span> : null}
                 {x.next_action ? <p>{x.next_action}</p> : null}
-                <Link className="btn row-link" to={`/projects/${x.id}/measurements`}>Measurements</Link>
+                <div className="row-links">
+                  <Link className="btn" to={`/projects/${x.id}/measurements`}>Measurements</Link>
+                  <Link className="btn" to={`/projects/${x.id}/quote`}>Quote</Link>
+                </div>
               </div>
             ))}
           </div>

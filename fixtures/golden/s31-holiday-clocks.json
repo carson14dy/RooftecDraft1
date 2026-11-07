@@ -1,0 +1,622 @@
+{
+  "id": "S31",
+  "title": "Holiday clocks: a Friday 5 p.m. signing before a Monday holiday yields the correct SD and FTC deadlines",
+  "source": "docs/spec/acceptance-pack.md (Holiday clocks, S31); docs/spec/constants.md CLK-1 to CLK-8 and the Rules pack section; c-asphalt.md open item 16; T13 plan section 1",
+  "status": "proposed, awaiting Carson's dated sign-off; counsel confirms the rules and the arithmetic",
+  "constantsVersion": "0.5",
+  "rulesPack": {
+    "version": "0.1",
+    "counsel": "pending counsel",
+    "sha256": "642e08547e0e782bd465a320e44f83ebf06153c8b72e769d25df2b83d0659484"
+  },
+  "note": "Synthetic. Instants are UTC (CLK-2); local text is America/Chicago (CLK-1). SD (CLK-3) is executed_at plus 72 elapsed hours. FTC (CLK-4) starts from the local transaction day (day 0, whatever the time), counts Saturdays, skips Sundays and the rules pack's holidays (observed days included in pack 0.1), and ends at local midnight starting the day after the third business day. The hold (CLK-7) releases at the later window end plus CLK-6 mail grace; CLK-6 is unset, so the release is unknown and the order action stays disabled. holdSyntheticGrace48h uses a test-only pack (version synthetic-..., CLK-6 graceHours 48) and never ships. Every value was recomputed by the domain code and independently with Python zoneinfo and a 5 U.S.C. 6103 derivation of the holidays.",
+  "vectors": [
+    {
+      "id": "S31-V1",
+      "name": "Friday 5 p.m. before Memorial Day 2027 (primary): Memorial Day is Monday 2027-05-31",
+      "primary": true,
+      "packChange": null,
+      "executedLocal": "Friday, May 28, 2027, 5:00 p.m. CDT",
+      "executedAt": "2027-05-28T22:00:00Z",
+      "transactionDay": "2027-05-28",
+      "expect": {
+        "sd": {
+          "endsAt": "2027-05-31T22:00:00Z",
+          "local": "Monday, May 31, 2027, 5:00 p.m. CDT"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2027-05-29", "kind": "business", "n": 1 },
+            { "day": "2027-05-30", "kind": "sunday", "n": null },
+            { "day": "2027-05-31", "kind": "holiday", "n": null },
+            { "day": "2027-06-01", "kind": "business", "n": 2 },
+            { "day": "2027-06-02", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2027-06-02",
+          "endsAtStartOf": "2027-06-03",
+          "endsAt": "2027-06-03T05:00:00Z",
+          "endsLocal": "Thursday, June 3, 2027, 12:00 a.m. CDT"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2027-06-05T05:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "S31-N1",
+      "name": "Negative control: S31-V1 with Memorial Day removed from the table ends one day early, which proves the table is read",
+      "packChange": {
+        "version": "synthetic-s31-n1",
+        "removeActual": [
+          "2027-05-31"
+        ]
+      },
+      "executedLocal": "Friday, May 28, 2027, 5:00 p.m. CDT",
+      "executedAt": "2027-05-28T22:00:00Z",
+      "transactionDay": "2027-05-28",
+      "expect": {
+        "sd": {
+          "endsAt": "2027-05-31T22:00:00Z",
+          "local": "Monday, May 31, 2027, 5:00 p.m. CDT"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2027-05-29", "kind": "business", "n": 1 },
+            { "day": "2027-05-30", "kind": "sunday", "n": null },
+            { "day": "2027-05-31", "kind": "business", "n": 2 },
+            { "day": "2027-06-01", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2027-06-01",
+          "endsAtStartOf": "2027-06-02",
+          "endsAt": "2027-06-02T05:00:00Z",
+          "endsLocal": "Wednesday, June 2, 2027, 12:00 a.m. CDT"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2027-06-04T05:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "S31-V2",
+      "name": "Friday 5 p.m. before Labor Day 2026",
+      "packChange": null,
+      "executedLocal": "Friday, September 4, 2026, 5:00 p.m. CDT",
+      "executedAt": "2026-09-04T22:00:00Z",
+      "transactionDay": "2026-09-04",
+      "expect": {
+        "sd": {
+          "endsAt": "2026-09-07T22:00:00Z",
+          "local": "Monday, September 7, 2026, 5:00 p.m. CDT"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2026-09-05", "kind": "business", "n": 1 },
+            { "day": "2026-09-06", "kind": "sunday", "n": null },
+            { "day": "2026-09-07", "kind": "holiday", "n": null },
+            { "day": "2026-09-08", "kind": "business", "n": 2 },
+            { "day": "2026-09-09", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2026-09-09",
+          "endsAtStartOf": "2026-09-10",
+          "endsAt": "2026-09-10T05:00:00Z",
+          "endsLocal": "Thursday, September 10, 2026, 12:00 a.m. CDT"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2026-09-12T05:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "S31-V3",
+      "name": "Friday 5 p.m. before Labor Day 2027",
+      "packChange": null,
+      "executedLocal": "Friday, September 3, 2027, 5:00 p.m. CDT",
+      "executedAt": "2027-09-03T22:00:00Z",
+      "transactionDay": "2027-09-03",
+      "expect": {
+        "sd": {
+          "endsAt": "2027-09-06T22:00:00Z",
+          "local": "Monday, September 6, 2027, 5:00 p.m. CDT"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2027-09-04", "kind": "business", "n": 1 },
+            { "day": "2027-09-05", "kind": "sunday", "n": null },
+            { "day": "2027-09-06", "kind": "holiday", "n": null },
+            { "day": "2027-09-07", "kind": "business", "n": 2 },
+            { "day": "2027-09-08", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2027-09-08",
+          "endsAtStartOf": "2027-09-09",
+          "endsAt": "2027-09-09T05:00:00Z",
+          "endsLocal": "Thursday, September 9, 2027, 12:00 a.m. CDT"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2027-09-11T05:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "S31-V4",
+      "name": "Friday 5 p.m. before Martin Luther King, Jr. Day 2027 (CST)",
+      "packChange": null,
+      "executedLocal": "Friday, January 15, 2027, 5:00 p.m. CST",
+      "executedAt": "2027-01-15T23:00:00Z",
+      "transactionDay": "2027-01-15",
+      "expect": {
+        "sd": {
+          "endsAt": "2027-01-18T23:00:00Z",
+          "local": "Monday, January 18, 2027, 5:00 p.m. CST"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2027-01-16", "kind": "business", "n": 1 },
+            { "day": "2027-01-17", "kind": "sunday", "n": null },
+            { "day": "2027-01-18", "kind": "holiday", "n": null },
+            { "day": "2027-01-19", "kind": "business", "n": 2 },
+            { "day": "2027-01-20", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2027-01-20",
+          "endsAtStartOf": "2027-01-21",
+          "endsAt": "2027-01-21T06:00:00Z",
+          "endsLocal": "Thursday, January 21, 2027, 12:00 a.m. CST"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2027-01-23T06:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "S31-V5",
+      "name": "Friday 5 p.m. before Independence Day 2027, which falls on a Sunday and is observed Monday 2027-07-05",
+      "packChange": null,
+      "executedLocal": "Friday, July 2, 2027, 5:00 p.m. CDT",
+      "executedAt": "2027-07-02T22:00:00Z",
+      "transactionDay": "2027-07-02",
+      "expect": {
+        "sd": {
+          "endsAt": "2027-07-05T22:00:00Z",
+          "local": "Monday, July 5, 2027, 5:00 p.m. CDT"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2027-07-03", "kind": "business", "n": 1 },
+            { "day": "2027-07-04", "kind": "sunday", "n": null },
+            { "day": "2027-07-05", "kind": "observed_holiday", "n": null },
+            { "day": "2027-07-06", "kind": "business", "n": 2 },
+            { "day": "2027-07-07", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2027-07-07",
+          "endsAtStartOf": "2027-07-08",
+          "endsAt": "2027-07-08T05:00:00Z",
+          "endsLocal": "Thursday, July 8, 2027, 12:00 a.m. CDT"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2027-07-10T05:00:00Z"
+        }
+      },
+      "alternatives": {
+        "actualOnly": {
+          "packChange": {
+            "version": "synthetic-s31-actual-only",
+            "countObserved": false
+          },
+          "days": [
+            { "day": "2027-07-03", "kind": "business", "n": 1 },
+            { "day": "2027-07-04", "kind": "sunday", "n": null },
+            { "day": "2027-07-05", "kind": "business", "n": 2 },
+            { "day": "2027-07-06", "kind": "business", "n": 3 }
+          ],
+          "ftcEndsAt": "2027-07-07T05:00:00Z",
+          "note": "Observed days not counted: the earlier end. Rules pack 0.1 counts them (the later end); counsel decides."
+        }
+      }
+    },
+    {
+      "id": "S31-V6",
+      "name": "Friday 5 p.m. CDT before the fall daylight-saving change 2026: SD ends 4:00 p.m. CST",
+      "packChange": null,
+      "executedLocal": "Friday, October 30, 2026, 5:00 p.m. CDT",
+      "executedAt": "2026-10-30T22:00:00Z",
+      "transactionDay": "2026-10-30",
+      "expect": {
+        "sd": {
+          "endsAt": "2026-11-02T22:00:00Z",
+          "local": "Monday, November 2, 2026, 4:00 p.m. CST"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2026-10-31", "kind": "business", "n": 1 },
+            { "day": "2026-11-01", "kind": "sunday", "n": null },
+            { "day": "2026-11-02", "kind": "business", "n": 2 },
+            { "day": "2026-11-03", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2026-11-03",
+          "endsAtStartOf": "2026-11-04",
+          "endsAt": "2026-11-04T06:00:00Z",
+          "endsLocal": "Wednesday, November 4, 2026, 12:00 a.m. CST"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2026-11-06T06:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "S31-V7",
+      "name": "Friday 5 p.m. CST before the spring daylight-saving change 2027: SD ends 6:00 p.m. CDT",
+      "packChange": null,
+      "executedLocal": "Friday, March 12, 2027, 5:00 p.m. CST",
+      "executedAt": "2027-03-12T23:00:00Z",
+      "transactionDay": "2027-03-12",
+      "expect": {
+        "sd": {
+          "endsAt": "2027-03-15T23:00:00Z",
+          "local": "Monday, March 15, 2027, 6:00 p.m. CDT"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2027-03-13", "kind": "business", "n": 1 },
+            { "day": "2027-03-14", "kind": "sunday", "n": null },
+            { "day": "2027-03-15", "kind": "business", "n": 2 },
+            { "day": "2027-03-16", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2027-03-16",
+          "endsAtStartOf": "2027-03-17",
+          "endsAt": "2027-03-17T05:00:00Z",
+          "endsLocal": "Wednesday, March 17, 2027, 12:00 a.m. CDT"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2027-03-19T05:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "S31-V8",
+      "name": "The UTC-day trap: Friday 11:30 p.m. CST is already Saturday in UTC; the walk starts from the local day",
+      "packChange": null,
+      "executedLocal": "Friday, November 6, 2026, 11:30 p.m. CST",
+      "executedAt": "2026-11-07T05:30:00Z",
+      "transactionDay": "2026-11-06",
+      "expect": {
+        "sd": {
+          "endsAt": "2026-11-10T05:30:00Z",
+          "local": "Monday, November 9, 2026, 11:30 p.m. CST"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2026-11-07", "kind": "business", "n": 1 },
+            { "day": "2026-11-08", "kind": "sunday", "n": null },
+            { "day": "2026-11-09", "kind": "business", "n": 2 },
+            { "day": "2026-11-10", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2026-11-10",
+          "endsAtStartOf": "2026-11-11",
+          "endsAt": "2026-11-11T06:00:00Z",
+          "endsLocal": "Wednesday, November 11, 2026, 12:00 a.m. CST"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2026-11-13T06:00:00Z"
+        }
+      },
+      "utcDayTrap": {
+        "wrongTransactionDay": "2026-11-07",
+        "wrongLastDay": "2026-11-12",
+        "wrongEndsAt": "2026-11-13T06:00:00Z"
+      }
+    },
+    {
+      "id": "S31-V9",
+      "name": "Thanksgiving eve 2026: the holiday is the first day walked",
+      "packChange": null,
+      "executedLocal": "Wednesday, November 25, 2026, 5:00 p.m. CST",
+      "executedAt": "2026-11-25T23:00:00Z",
+      "transactionDay": "2026-11-25",
+      "expect": {
+        "sd": {
+          "endsAt": "2026-11-28T23:00:00Z",
+          "local": "Saturday, November 28, 2026, 5:00 p.m. CST"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2026-11-26", "kind": "holiday", "n": null },
+            { "day": "2026-11-27", "kind": "business", "n": 1 },
+            { "day": "2026-11-28", "kind": "business", "n": 2 },
+            { "day": "2026-11-29", "kind": "sunday", "n": null },
+            { "day": "2026-11-30", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2026-11-30",
+          "endsAtStartOf": "2026-12-01",
+          "endsAt": "2026-12-01T06:00:00Z",
+          "endsLocal": "Tuesday, December 1, 2026, 12:00 a.m. CST"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2026-12-03T06:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "S31-V10",
+      "name": "New Year's Day 2028 falls on a Saturday and is observed Friday 2027-12-31",
+      "packChange": null,
+      "executedLocal": "Thursday, December 30, 2027, 5:00 p.m. CST",
+      "executedAt": "2027-12-30T23:00:00Z",
+      "transactionDay": "2027-12-30",
+      "expect": {
+        "sd": {
+          "endsAt": "2028-01-02T23:00:00Z",
+          "local": "Sunday, January 2, 2028, 5:00 p.m. CST"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2027-12-31", "kind": "observed_holiday", "n": null },
+            { "day": "2028-01-01", "kind": "holiday", "n": null },
+            { "day": "2028-01-02", "kind": "sunday", "n": null },
+            { "day": "2028-01-03", "kind": "business", "n": 1 },
+            { "day": "2028-01-04", "kind": "business", "n": 2 },
+            { "day": "2028-01-05", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2028-01-05",
+          "endsAtStartOf": "2028-01-06",
+          "endsAt": "2028-01-06T06:00:00Z",
+          "endsLocal": "Thursday, January 6, 2028, 12:00 a.m. CST"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2028-01-08T06:00:00Z"
+        }
+      },
+      "alternatives": {
+        "actualOnly": {
+          "packChange": {
+            "version": "synthetic-s31-actual-only",
+            "countObserved": false
+          },
+          "days": [
+            { "day": "2027-12-31", "kind": "business", "n": 1 },
+            { "day": "2028-01-01", "kind": "holiday", "n": null },
+            { "day": "2028-01-02", "kind": "sunday", "n": null },
+            { "day": "2028-01-03", "kind": "business", "n": 2 },
+            { "day": "2028-01-04", "kind": "business", "n": 3 }
+          ],
+          "ftcEndsAt": "2028-01-05T06:00:00Z",
+          "note": "Observed days not counted: the earlier end. Rules pack 0.1 counts them (the later end); counsel decides."
+        }
+      }
+    },
+    {
+      "id": "S31-V11",
+      "name": "End of the holiday table: the walk reaches 2029-01-01, outside the table, so FTC and the hold are unknown, never assumed",
+      "packChange": null,
+      "executedLocal": "Friday, December 29, 2028, 5:00 p.m. CST",
+      "executedAt": "2028-12-29T23:00:00Z",
+      "transactionDay": "2028-12-29",
+      "expect": {
+        "sd": {
+          "endsAt": "2029-01-01T23:00:00Z",
+          "local": "Monday, January 1, 2029, 5:00 p.m. CST"
+        },
+        "ftc": {
+          "known": false,
+          "reasonIncludes": "is outside the holiday table (CLK-5)",
+          "outsideFrom": "2029-01-01",
+          "daysBeforeGap": [
+            { "day": "2028-12-30", "kind": "business", "n": 1 },
+            { "day": "2028-12-31", "kind": "sunday", "n": null }
+          ]
+        },
+        "hold": {
+          "known": false,
+          "reason": "a cancellation window is unknown (CLK-5 holiday table)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": false,
+          "reason": "a cancellation window is unknown (CLK-5 holiday table)"
+        }
+      }
+    },
+    {
+      "id": "S31-V12",
+      "name": "Friday 5 p.m. before Memorial Day 2026",
+      "packChange": null,
+      "executedLocal": "Friday, May 22, 2026, 5:00 p.m. CDT",
+      "executedAt": "2026-05-22T22:00:00Z",
+      "transactionDay": "2026-05-22",
+      "expect": {
+        "sd": {
+          "endsAt": "2026-05-25T22:00:00Z",
+          "local": "Monday, May 25, 2026, 5:00 p.m. CDT"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2026-05-23", "kind": "business", "n": 1 },
+            { "day": "2026-05-24", "kind": "sunday", "n": null },
+            { "day": "2026-05-25", "kind": "holiday", "n": null },
+            { "day": "2026-05-26", "kind": "business", "n": 2 },
+            { "day": "2026-05-27", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2026-05-27",
+          "endsAtStartOf": "2026-05-28",
+          "endsAt": "2026-05-28T05:00:00Z",
+          "endsLocal": "Thursday, May 28, 2026, 12:00 a.m. CDT"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2026-05-30T05:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "S31-V13",
+      "name": "Friday 5 p.m. CDT before the fall daylight-saving change 2027: SD ends 4:00 p.m. CST",
+      "packChange": null,
+      "executedLocal": "Friday, November 5, 2027, 5:00 p.m. CDT",
+      "executedAt": "2027-11-05T22:00:00Z",
+      "transactionDay": "2027-11-05",
+      "expect": {
+        "sd": {
+          "endsAt": "2027-11-08T22:00:00Z",
+          "local": "Monday, November 8, 2027, 4:00 p.m. CST"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2027-11-06", "kind": "business", "n": 1 },
+            { "day": "2027-11-07", "kind": "sunday", "n": null },
+            { "day": "2027-11-08", "kind": "business", "n": 2 },
+            { "day": "2027-11-09", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2027-11-09",
+          "endsAtStartOf": "2027-11-10",
+          "endsAt": "2027-11-10T06:00:00Z",
+          "endsLocal": "Wednesday, November 10, 2027, 12:00 a.m. CST"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2027-11-12T06:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "S31-M1",
+      "name": "The design mock's timeline: Thursday 2026-11-05, 4:20 p.m. CST",
+      "packChange": null,
+      "executedLocal": "Thursday, November 5, 2026, 4:20 p.m. CST",
+      "executedAt": "2026-11-05T22:20:00Z",
+      "transactionDay": "2026-11-05",
+      "expect": {
+        "sd": {
+          "endsAt": "2026-11-08T22:20:00Z",
+          "local": "Sunday, November 8, 2026, 4:20 p.m. CST"
+        },
+        "ftc": {
+          "known": true,
+          "days": [
+            { "day": "2026-11-06", "kind": "business", "n": 1 },
+            { "day": "2026-11-07", "kind": "business", "n": 2 },
+            { "day": "2026-11-08", "kind": "sunday", "n": null },
+            { "day": "2026-11-09", "kind": "business", "n": 3 }
+          ],
+          "lastDay": "2026-11-09",
+          "endsAtStartOf": "2026-11-10",
+          "endsAt": "2026-11-10T06:00:00Z",
+          "endsLocal": "Tuesday, November 10, 2026, 12:00 a.m. CST"
+        },
+        "hold": {
+          "known": false,
+          "reason": "mail grace is not set (CLK-6)"
+        },
+        "holdSyntheticGrace48h": {
+          "known": true,
+          "releaseAt": "2026-11-12T06:00:00Z"
+        }
+      }
+    }
+  ],
+  "refund": [
+    {
+      "id": "S31-R1",
+      "name": "A day-2 cancellation of S31-V1, received Tuesday 2027-06-01: refund_due_by on the CLK-4 calendar (CLK-8, 10 business days)",
+      "receivedDay": "2027-06-01",
+      "expect": {
+        "refundDueBy": "2027-06-12",
+        "days": [
+          { "day": "2027-06-02", "kind": "business", "n": 1 },
+          { "day": "2027-06-03", "kind": "business", "n": 2 },
+          { "day": "2027-06-04", "kind": "business", "n": 3 },
+          { "day": "2027-06-05", "kind": "business", "n": 4 },
+          { "day": "2027-06-06", "kind": "sunday", "n": null },
+          { "day": "2027-06-07", "kind": "business", "n": 5 },
+          { "day": "2027-06-08", "kind": "business", "n": 6 },
+          { "day": "2027-06-09", "kind": "business", "n": 7 },
+          { "day": "2027-06-10", "kind": "business", "n": 8 },
+          { "day": "2027-06-11", "kind": "business", "n": 9 },
+          { "day": "2027-06-12", "kind": "business", "n": 10 }
+        ]
+      },
+      "counselAlternatives": {
+        "mondayToFriday": "2027-06-15",
+        "calendarTenDays": "2027-06-11"
+      }
+    }
+  ],
+  "localMidnightAfter": {
+    "2027-06-02": "2027-06-03T05:00:00Z",
+    "2026-10-31": "2026-11-01T05:00:00Z",
+    "2026-03-07": "2026-03-08T06:00:00Z",
+    "2027-11-06": "2027-11-07T05:00:00Z"
+  }
+}

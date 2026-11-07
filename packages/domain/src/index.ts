@@ -2,9 +2,15 @@
 //
 // app/ imports this index, so everything it reaches ships in public client bundles. It never reaches the full
 // constants page (Carson's rates, customer prices, supplier lines): those, recorded.ts and settingsFromConstants()
-// are exported from @rooftec/domain/server only (FX02; tests/unit/client-bundle.test.ts).
+// are exported from @rooftec/domain/server only (FX02; tests/unit/client-bundle.test.ts). The same holds for the
+// rules pack's data (rules-pack.generated.ts, RULES_PACK): this index carries only its decoder and the pure clock
+// arithmetic, which hold no data of their own.
 export { CONSTANTS_VERSION } from "./constants.client.generated";
+export * from "./agreement";
+export * from "./agreement-document";
 export * from "./canonical";
+export * from "./clocks";
+export * from "./delivery";
 export * from "./draft";
 export * from "./evidence";
 export * from "./labels";
@@ -19,6 +25,7 @@ export * from "./quantity";
 export * from "./quote";
 export * from "./quote-document";
 export * from "./recipe";
+export * from "./rules-pack";
 export type { ConstantsInput, EngineSettings } from "./settings";
 export * from "./slope";
 export * from "./units";

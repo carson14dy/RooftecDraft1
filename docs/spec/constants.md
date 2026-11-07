@@ -86,7 +86,7 @@ The page is signed before migration 001.
 | CLK-2 | Timestamp storage | Stored in UTC, shown in CLK-1 | Provisional | Counsel | S31 |
 | CLK-3 | SD storm-contract cancellation | 72 elapsed hours from `executed_at`, or from the insurer's denial: two separate triggers, with no universal 72-hour timer | Provisional | Counsel | S31, S24 |
 | CLK-4 | FTC cooling-off | Ends at midnight of the third business day after the transaction. Saturday counts; Sundays and federal holidays don't | Provisional | Counsel | S31; 16 CFR 429.0(f), 429.1(a) |
-| CLK-5 | Holiday table | Every current federal holiday, Juneteenth included, none left out; entered as rules-pack data | Confirmed 2026-11-06; counsel signs | Carson; counsel | S31, N18-5 |
+| CLK-5 | Holiday table | Every current federal holiday, Juneteenth included, none left out; entered as rules-pack data (the dates are in "Rules pack" below) | Confirmed 2026-11-06; counsel signs | Carson; counsel | S31, N18-5 |
 | CLK-6 | Mail grace added to the hold | — | Unset | Counsel; Carson | S32 |
 | CLK-7 | Order and dispatch hold | Blocked until the cancellation window ends plus CLK-6, unless a written emergency waiver exists; an Owner override records a reason | Provisional | Counsel; Carson | S32 |
 | CLK-8 | Refund deadline after a cancellation | 10 business days (`refund_due_by`) | Provisional | Counsel | S24 |
@@ -173,5 +173,78 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "PHO-2": { "maxDataLossHours": "24" },
   "PHO-3": { "maxBytes": "50000000" },
   "PHO-4": { "warnBelowBytes": "600000000" }
+}
+```
+
+## Rules pack (CLK-1 to CLK-8 data, N18-5)
+
+The cancellation clocks read their rules from this block, not from code branches (N18-5). `npm run constants` copies it into `packages/domain/src/rules-pack.generated.ts`, which only `@rooftec/domain/server` exports, and CI fails when that copy is stale. Each Agreement stores the pack version it used and the SHA-256 of the decoded pack, and shows both. A second state, or any change below, is a new pack version.
+
+- **Status.** Version 0.1, **pending counsel**. Counsel signs a version before any clock is used with a customer (constants CLK-1 to CLK-8, "Counsel" in Signing above). Nothing in this block changes a value in the tables above; it holds the same rules as data.
+- **CLK-1.** The time zone is America/Chicago. The domain knows only CST and CDT, so another zone needs code work first.
+- **CLK-3.** 72 elapsed hours, from either trigger, as two separate clocks.
+- **CLK-4.** 3 business days after the transaction day. Saturday counts; Sundays and the holidays below do not. "Midnight" is read as 00:00 at the start of the day after the third business day, in CLK-1 (pending counsel).
+- **CLK-5.** The 11 holidays of 5 U.S.C. 6103 for each year from 2026 to 2028, Juneteenth included: 33 dates. Inauguration Day (5 U.S.C. 6103(c)) falls outside this coverage; whether it counts is for counsel. `observed` lists the weekday on which a Saturday or Sunday holiday is observed; with `countObserved` true, an observed day is also not a business day, which gives the later end (pending counsel). A day outside `coversFrom` to `coversThrough` is unknown, never assumed: the table must be extended before 2029.
+- **CLK-6.** Unset (null): the hold's release time stays unknown. Only a pack whose version starts with "synthetic-", used in tests, may set it.
+- **CLK-8.** 10 business days on the CLK-4 calendar (Saturday counts), ending on the tenth business day after the day the cancellation is received (pending counsel; Monday-to-Friday and calendar-day readings are listed for counsel in the T13 task record).
+
+```json
+{
+  "version": "0.1",
+  "counsel": "pending counsel",
+  "signedBy": null,
+  "CLK-1": { "timeZone": "America/Chicago" },
+  "CLK-3": { "elapsedHours": "72", "triggers": ["executed_at", "insurer_denial"] },
+  "CLK-4": { "businessDays": "3", "saturdayCounts": true, "ends": "midnight ending the last business day" },
+  "CLK-5": {
+    "coversFrom": "2026-01-01",
+    "coversThrough": "2028-12-31",
+    "countObserved": true,
+    "actual": [
+      { "day": "2026-01-01", "name": "New Year's Day" },
+      { "day": "2026-01-19", "name": "Birthday of Martin Luther King, Jr." },
+      { "day": "2026-02-16", "name": "Washington's Birthday" },
+      { "day": "2026-05-25", "name": "Memorial Day" },
+      { "day": "2026-06-19", "name": "Juneteenth National Independence Day" },
+      { "day": "2026-07-04", "name": "Independence Day" },
+      { "day": "2026-09-07", "name": "Labor Day" },
+      { "day": "2026-10-12", "name": "Columbus Day" },
+      { "day": "2026-11-11", "name": "Veterans Day" },
+      { "day": "2026-11-26", "name": "Thanksgiving Day" },
+      { "day": "2026-12-25", "name": "Christmas Day" },
+      { "day": "2027-01-01", "name": "New Year's Day" },
+      { "day": "2027-01-18", "name": "Birthday of Martin Luther King, Jr." },
+      { "day": "2027-02-15", "name": "Washington's Birthday" },
+      { "day": "2027-05-31", "name": "Memorial Day" },
+      { "day": "2027-06-19", "name": "Juneteenth National Independence Day" },
+      { "day": "2027-07-04", "name": "Independence Day" },
+      { "day": "2027-09-06", "name": "Labor Day" },
+      { "day": "2027-10-11", "name": "Columbus Day" },
+      { "day": "2027-11-11", "name": "Veterans Day" },
+      { "day": "2027-11-25", "name": "Thanksgiving Day" },
+      { "day": "2027-12-25", "name": "Christmas Day" },
+      { "day": "2028-01-01", "name": "New Year's Day" },
+      { "day": "2028-01-17", "name": "Birthday of Martin Luther King, Jr." },
+      { "day": "2028-02-21", "name": "Washington's Birthday" },
+      { "day": "2028-05-29", "name": "Memorial Day" },
+      { "day": "2028-06-19", "name": "Juneteenth National Independence Day" },
+      { "day": "2028-07-04", "name": "Independence Day" },
+      { "day": "2028-09-04", "name": "Labor Day" },
+      { "day": "2028-10-09", "name": "Columbus Day" },
+      { "day": "2028-11-11", "name": "Veterans Day" },
+      { "day": "2028-11-23", "name": "Thanksgiving Day" },
+      { "day": "2028-12-25", "name": "Christmas Day" }
+    ],
+    "observed": [
+      { "day": "2026-07-03", "name": "Independence Day (observed)" },
+      { "day": "2027-06-18", "name": "Juneteenth National Independence Day (observed)" },
+      { "day": "2027-07-05", "name": "Independence Day (observed)" },
+      { "day": "2027-12-24", "name": "Christmas Day (observed)" },
+      { "day": "2027-12-31", "name": "New Year's Day 2028 (observed)" },
+      { "day": "2028-11-10", "name": "Veterans Day (observed)" }
+    ]
+  },
+  "CLK-6": null,
+  "CLK-8": { "businessDays": "10", "calendar": "CLK-4" }
 }
 ```

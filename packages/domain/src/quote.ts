@@ -106,15 +106,20 @@ export interface QuoteSnapshot {
 
 export type QuoteSnapshotInput = Omit<QuoteSnapshot, "schema" | "recipe">;
 
-/** Written states. "Superseded" and "expired" are derived on read and never written. */
-export type VersionState = "draft" | "returned" | "approved" | "accepted" | "voided";
+/**
+ * Written states. "Superseded" and "expired" are derived on read and never written. "Issued" is an approved
+ * version Carson confirmed as sent through a manual delivery (T13); "declined" records the customer's no.
+ */
+export type VersionState = "draft" | "returned" | "approved" | "issued" | "accepted" | "declined" | "voided";
 
-/** The only moves a version makes; the database trigger holds the same table (T12). */
+/** The only moves a version makes; the database trigger holds the same table (T12, T13). Sending is never acceptance. */
 export const VERSION_TRANSITIONS = {
   draft: ["approved", "returned", "voided"],
   returned: [],
-  approved: ["accepted", "voided"],
+  approved: ["issued", "accepted", "declined", "voided"],
+  issued: ["accepted", "declined", "voided"],
   accepted: [],
+  declined: [],
   voided: [],
 } as const;
 
@@ -551,14 +556,24 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 export type AcceptCheck = { readonly ok: true } | { readonly ok: false; readonly code: "not_approved" | "superseded" | "validity_unknown" | "expired" };
 
 /**
- * Whether an approved version may be accepted today. `validUntil` and `today` are local days in CLK-1 as
- * "YYYY-MM-DD", from SQL; they compare as text. A version past valid_until, or with none (CLK-10 unset), cannot be accepted.
+ * Whether an approved or issued version may be accepted today. `validUntil` and `today` are local days in CLK-1
+ * as "YYYY-MM-DD", from SQL; they compare as text. A version past valid_until, or with none (CLK-10 unset),
+ * cannot be accepted.
  */
 export function acceptCheck(input: { readonly state: VersionState; readonly superseded: boolean; readonly validUntil: string | null; readonly today: string }): AcceptCheck {
   if (!ISO_DAY.test(input.today) || (input.validUntil !== null && !ISO_DAY.test(input.validUntil))) throw new RangeError("Days are YYYY-MM-DD");
-  if (input.state !== "approved") return { ok: false, code: "not_approved" };
+  if (input.state !== "approved" && input.state !== "issued") return { ok: false, code: "not_approved" };
   if (input.superseded) return { ok: false, code: "superseded" };
   if (input.validUntil === null) return { ok: false, code: "validity_unknown" };
   if (input.today > input.validUntil) return { ok: false, code: "expired" };
+  return { ok: true };
+}
+
+export type DeclineCheck = { readonly ok: true } | { readonly ok: false; readonly code: "not_approved" | "reason_required" };
+
+/** Whether a customer's decline may be recorded: only on an approved or issued version, and only with a reason (T13). */
+export function declineCheck(input: { readonly state: VersionState; readonly reason: string }): DeclineCheck {
+  if (input.state !== "approved" && input.state !== "issued") return { ok: false, code: "not_approved" };
+  if (input.reason.trim() === "") return { ok: false, code: "reason_required" };
   return { ok: true };
 }

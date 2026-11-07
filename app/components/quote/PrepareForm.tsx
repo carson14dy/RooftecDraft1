@@ -20,6 +20,8 @@ interface Props {
   page: QuotePageData;
   draft: DraftQuoteData | null;
   headId: string | null;
+  /** The head's number when it is approved: it may be with the customer, and a new version supersedes it for good (review F8). */
+  approvedHead: number | null;
   nextNumber: number;
   onPrepared: (id: string) => void;
   onDone: () => void;
@@ -39,7 +41,7 @@ const val = (f: HTMLFormElement, name: string): string => {
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? el.value.trim() : "";
 };
 
-function PrepareFields({ page, draft, headId, nextNumber, onPrepared, onDone }: Props) {
+function PrepareFields({ page, draft, headId, approvedHead, nextNumber, onPrepared, onDone }: Props) {
   const [key, renew] = useFormKey();
   const { error, busy, run } = useSubmit(onDone, onDone);
   const [mode, setMode] = useState<Mode>("cash");
@@ -239,6 +241,12 @@ function PrepareFields({ page, draft, headId, nextNumber, onPrepared, onDone }: 
         </div>
       ) : null}
 
+      {approvedHead !== null ? (
+        <p className="notice warn" role="note" data-testid="supersede-warning">
+          Version {approvedHead} is approved and may already be with the customer. Preparing version {nextNumber} means version {approvedHead} can
+          no longer be accepted, even if version {nextNumber} is later returned or voided.
+        </p>
+      ) : null}
       <FormError error={error} />
       <div className="actions-left">
         <button className="btn primary" type="submit" disabled={busy}>

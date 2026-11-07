@@ -95,10 +95,13 @@ export function can(actor: Actor, action: Action): boolean {
 export class HttpError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string, message: string) {
+  /** Further fields for the error's JSON body, beside error and message (for example a 409's current head). */
+  readonly extra: Readonly<Record<string, unknown>>;
+  constructor(status: number, code: string, message: string, extra: Readonly<Record<string, unknown>> = {}) {
     super(message);
     this.status = status;
     this.code = code;
+    this.extra = extra;
   }
 }
 

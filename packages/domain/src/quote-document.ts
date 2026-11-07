@@ -70,6 +70,11 @@ export interface DocumentContext {
   readonly dated: string | null;
   /** valid_until, "YYYY-MM-DD"; null while CLK-10 is unset or before approval. */
   readonly validUntil: string | null;
+  /**
+   * The version's frozen price-hold days (CLK-10), for a preview before approval: the terms then say how long the
+   * price holds from approval, rather than "pending" (review F24). Absent or null while CLK-10 is unset.
+   */
+  readonly holdDays?: number | null;
 }
 
 /** The same shape as the server's PdfLine. */
@@ -154,6 +159,20 @@ const PENDING_TERMS = [
 ] as const;
 
 /**
+ * The price-hold term: the day once approval sets it; before approval, the frozen hold days when CLK-10 is set;
+ * otherwise pending. An approved document always has its day, or pending with CLK-10 unset.
+ */
+function validUntilTerm(ctx: DocumentContext): string {
+  if (ctx.validUntil !== null) return `Price valid until: ${formatLongDay(ctx.validUntil)}`;
+  const days = ctx.holdDays ?? null;
+  if (ctx.dated === null && days !== null) {
+    if (!Number.isSafeInteger(days) || days < 1) throw new RangeError("Price-hold days are a whole number from 1");
+    return `Price valid until: ${days.toString()} ${days === 1 ? "day" : "days"} after the quote is approved`;
+  }
+  return "Price valid until: not yet set (price-hold days pending)";
+}
+
+/**
  * The customer document for a version. Only CustomerFacing and the header facts go in; every printed value
  * is measured or entered, or derived from such values. Unknown values stay unknown ("not set").
  */
@@ -183,10 +202,7 @@ export function customerDocument(customer: CustomerFacing, ctx: DocumentContext)
       ...customer.excluded.map((e) => nfc(`${e.name}: ${e.reason}`)),
       ...customer.workNotIncluded.map((w) => nfc(customerLine("work not included", w).value)),
     ],
-    terms: [
-      ctx.validUntil === null ? "Price valid until: not yet set (price-hold days pending)" : `Price valid until: ${formatLongDay(ctx.validUntil)}`,
-      ...PENDING_TERMS,
-    ],
+    terms: [validUntilTerm(ctx), ...PENDING_TERMS],
   };
   return doc as CustomerDocument;
 }

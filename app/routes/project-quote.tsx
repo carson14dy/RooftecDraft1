@@ -141,6 +141,7 @@ function Quote({ id }: { id: string }) {
                 page={page}
                 draft={draft}
                 headId={head?.id ?? null}
+                approvedHead={head?.state === "approved" ? head.number : null}
                 nextNumber={(head?.number ?? 0) + 1}
                 onPrepared={(vid) => setParams({ version: vid })}
                 onDone={load}

@@ -276,7 +276,7 @@ export function createApi(
   api.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const known = error instanceof HttpError ? error : pgError(error);
     if (known) {
-      res.status(known.status).json({ error: known.code, message: known.message });
+      res.status(known.status).json({ ...known.extra, error: known.code, message: known.message });
       return;
     }
     if ((error as { type?: string }).type === "entity.parse.failed") {

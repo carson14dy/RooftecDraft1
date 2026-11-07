@@ -349,6 +349,19 @@ describe("the document's contents and order (plan section 4)", () => {
     ]);
   });
 
+  it("before approval names the frozen price-hold days when CLK-10 is set; once dated, only the day prints (review F24)", () => {
+    const r = quoteFromSnapshot(freeze({ sections: [MAIN], structures: [ZEROS], settings: real }, choices({ mode: "direct-rate", basis: "cash" })));
+    const term = (more: Partial<DocumentContext>) => textOf(r, more).find((l) => l.startsWith("Price valid until:"));
+    expect(term({ dated: null, validUntil: null, holdDays: 30 })).toBe("Price valid until: 30 days after the quote is approved");
+    expect(term({ dated: null, validUntil: null, holdDays: 1 })).toBe("Price valid until: 1 day after the quote is approved");
+    expect(term({ dated: null, validUntil: null, holdDays: null })).toBe("Price valid until: not yet set (price-hold days pending)");
+    expect(term({ dated: null, validUntil: null })).toBe("Price valid until: not yet set (price-hold days pending)");
+    // A dated document prints the day, or pending with CLK-10 unset; never the hold days.
+    expect(term({ dated: "2026-11-07", validUntil: "2026-12-07", holdDays: 30 })).toBe("Price valid until: December 7, 2026");
+    expect(term({ dated: "2026-11-07", validUntil: null, holdDays: 30 })).toBe("Price valid until: not yet set (price-hold days pending)");
+    expect(() => term({ dated: null, validUntil: null, holdDays: 0 })).toThrow(RangeError);
+  });
+
   it("prints no warning text: the frozen warnings stay off the document (fx06-warning-only.json)", () => {
     const f = fixture<{ structures: FixtureStructure[]; sections: FixtureSection[] }>("fx06-warning-only.json");
     const r = quoteFromSnapshot(freeze({ sections: f.sections, structures: f.structures, settings: real }, choices({ mode: "final-entered", total: typed(dollars("12500.00")) })));

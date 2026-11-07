@@ -52,6 +52,7 @@ import { isUuid, withTenant } from "./db";
 import { loadPricingInputs, money, percentSetting, shapeDraftQuote } from "./draft-quote";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef, maybeView } from "./measurements";
+import { pdfLines } from "./pdf";
 import { renderQuotePdf, sha256Hex } from "./quote-pdf";
 
 /**
@@ -61,7 +62,8 @@ import { renderQuotePdf, sha256Hex } from "./quote-pdf";
  * the customer PDF once, stores its bytes and binds document_sha256. Acceptance is Owner/Admin's record of
  * manual evidence bound to that hash (T13's signing replaces it). An accepted version never changes; a change
  * makes a new version (invariant 2), and the database's trigger holds every rule here as well. Each route checks
- * under the option's advisory lock and answers 409 for a conflict; the trigger is the backstop (RT409 → 409).
+ * under the project's and then the option's advisory lock and answers 409 for a conflict; the trigger is the
+ * backstop (RT409 → 409, with the trigger's own code).
  * Internal figures (VERSION_COST_KEYS) go out only with cost.read and never reach the customer document (C.2).
  */
 
@@ -73,10 +75,20 @@ const HEX64 = /^[0-9a-f]{64}$/;
 /** The largest amount a request may carry: $1,000,000,000.00 in cents. */
 const MAX_CENTS = 100_000_000_000n;
 const LIMITS = { extras: 20, workNotIncluded: 20, adjustments: 100 } as const;
+/** The most versions one option holds; the database's check on estimate_version.number holds the same bound. */
+const MAX_VERSIONS = 100;
 
 // ---------- locks ----------
+// Every prepare, approval, return, void and acceptance takes the project's quote lock, then the option's: the same
+// keys, in the same order, as the database's lock_quote_chain() (re-entrant). So a check for an accepted version
+// anywhere in the project, or for a successor in the option, sees every move committed before it (review F2).
 
-/** The option's advisory lock, the same key the database's insert and accept triggers take (re-entrant). */
+/** The project's quote lock. */
+export async function withProjectLock(c: pg.PoolClient, projectId: string): Promise<void> {
+  await c.query("select pg_advisory_xact_lock(hashtextextended('estimate_project:' || $1::uuid::text, 0))", [projectId]);
+}
+
+/** The option's advisory lock, taken after the project's. */
 export async function withOptionLock(c: pg.PoolClient, optionId: string): Promise<void> {
   await c.query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))", [optionId]);
 }
@@ -313,6 +325,8 @@ interface VersionRow {
   approved_by: string | null;
   approved_name: string | null;
   approved_at: Date | null;
+  /** The approval day in CLK-1, "YYYY-MM-DD"; the customer document's date. */
+  approved_day: string | null;
   closed_by: string | null;
   closed_name: string | null;
   closed_at: Date | null;
@@ -333,7 +347,7 @@ const VERSION_SELECT = `
          v.approved_by, (select n.name from company_member_names() n where n.user_id = v.approved_by) as approved_name, v.approved_at,
          v.closed_by, (select n.name from company_member_names() n where n.user_id = v.closed_by) as closed_name, v.closed_at,
          v.accepted_by, (select n.name from company_member_names() n where n.user_id = v.accepted_by) as accepted_name, v.accepted_at,
-         v.accepted_evidence_id, v.revision,
+         v.accepted_evidence_id, v.revision, to_char((v.approved_at at time zone c.time_zone)::date, 'YYYY-MM-DD') as approved_day,
          exists (select 1 from estimate_version s where s.company_id = v.company_id and s.supersedes_id = v.id) as superseded,
          to_char((now() at time zone c.time_zone)::date, 'YYYY-MM-DD') as today
     from estimate_version v
@@ -400,6 +414,7 @@ export async function customerContext(
   version: { readonly id: string; readonly number: number; readonly project_id: string },
   dated: string | null,
   validUntil: string | null,
+  holdDays: number | null = null,
 ): Promise<DocumentContext> {
   const { rows } = await c.query<{
     company_name: string;
@@ -433,6 +448,7 @@ export async function customerContext(
     reference: version.id,
     dated,
     validUntil,
+    holdDays,
   };
 }
 
@@ -526,7 +542,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     }
     const requestSha256 = sha256Hex(requestFingerprint(r));
 
-    // (1) The option, under its lock.
+    // (1) The option, under the project's lock and then its own.
+    await withProjectLock(c, project.id);
     let optionId: string;
     if (r.optionId === null) optionId = await firstOption(c, project.id);
     else {
@@ -553,11 +570,13 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       [optionId],
     );
     const head = heads[0] ?? null;
+    // Thrown, not returned, so the transaction rolls back: a refused first prepare leaves no option 1 behind (review F14).
     if ((head?.id ?? null) !== r.expectedHeadVersionId) {
-      return {
-        status: 409,
-        body: { error: "head_moved", message: "A newer version of this option exists; reload and prepare from it.", headVersionId: head?.id ?? null },
-      };
+      throw new HttpError(409, "head_moved", "A newer version of this option exists; reload and prepare from it.", { headVersionId: head?.id ?? null });
+    }
+    // Every version stays forever (invariant 2), so an option holds a bounded number of them (review F21).
+    if ((head?.number ?? 0) >= MAX_VERSIONS) {
+      throw new HttpError(409, "version_limit", `An option holds at most ${MAX_VERSIONS} versions; start another option.`);
     }
     const { rows: accepted } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted'", [project.id]);
     if (accepted.length > 0) {
@@ -679,8 +698,10 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       [id],
     );
     const doc = docs[0] ?? null;
-    const shown = doc !== null ? documentFromCanonical(doc.document_json) : customerDocument(customerFromCanonical(row.customer_json), await customerContext(c, v, null, null));
-    const lines: readonly DocumentLine[] = documentLines(shown);
+    // A draft shows what approval would print, with the frozen price-hold days (review F24). An approved version
+    // shows its stored PDF, read back from the bytes its SHA-256 binds, never re-laid out by today's code (review F23).
+    const shown = doc !== null ? documentFromCanonical(doc.document_json) : customerDocument(customerFromCanonical(row.customer_json), await customerContext(c, v, null, null, v.hold_days));
+    const lines: readonly DocumentLine[] = doc !== null ? pdfLines(doc.pdf) : documentLines(shown);
     const snapshot = snapshotFromCanonical(row.snapshot_json);
     const { rows: measured } = await c.query<{ id: string }>("select measurement_id as id from estimate_version_measurement where version_id = $1 order by measurement_id", [id]);
     const { rows: events } = costs
@@ -713,9 +734,10 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
 
   api.get("/quote-versions/:id", route("estimate.read", async (req, actor, c) => ({ body: await detail(c, actor, idParam(req)) })));
 
-  /** Reads the version, takes its option's lock, and reads it again: every check below sees the locked state. */
+  /** Reads the version, takes its project's and option's locks, and reads it again: every check below sees the locked state. */
   async function lockedVersion(c: pg.PoolClient, id: string): Promise<VersionRow> {
     const before = await getVersion(c, id);
+    await withProjectLock(c, before.project_id);
     await withOptionLock(c, before.option_id);
     return getVersion(c, id);
   }
@@ -730,6 +752,11 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     const v = await lockedVersion(c, id);
     if (v.state !== "draft") throw new HttpError(409, "not_draft", `Version ${v.number} is ${v.state}; only a draft is approved.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version; approve the latest one.`);
+    // Once a version of the project is accepted, no other version gets a sendable customer document (CG3, review F2).
+    const { rows: acceptedInProject } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted'", [v.project_id]);
+    if (acceptedInProject.length > 0) {
+      throw new HttpError(409, "version_accepted", "This project has an accepted version; changes go through a change order (T15).");
+    }
     if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
     if (snapshotSha256 !== v.snapshot_sha256) throw new HttpError(409, "snapshot_changed", "This is not the snapshot you reviewed.");
     const { rows: stored } = await c.query<{ customer_json: string; view_internal: { approvable: { reasons: string[] }; internal: Record<string, unknown> } }>(
@@ -859,6 +886,10 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
     if (documentSha256 !== v.document_sha256) throw new HttpError(409, "document_mismatch", "That is not the hash of this version's customer document.");
     if (customerAcceptedOn !== null && customerAcceptedOn > v.today) throw new HttpError(400, "invalid", "customerAcceptedOn cannot be in the future.");
+    // The customer accepts a document that exists: not before the day it was approved and dated (review F22).
+    if (customerAcceptedOn !== null && v.approved_day !== null && customerAcceptedOn < v.approved_day) {
+      throw new HttpError(400, "invalid", `customerAcceptedOn cannot be before ${v.approved_day}, the day this version was approved.`);
+    }
     const { rows: ev } = await c.query<{ id: string }>(
       `insert into evidence (company_id, kind, capability_mode, captured_by, subject_table, subject_id, detail)
        values (app_company_id(), 'quote_acceptance', 'manual', $1, 'estimate_version', $2, $3) returning id`,

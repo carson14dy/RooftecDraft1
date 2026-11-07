@@ -186,7 +186,10 @@ describe.skipIf(!hasDatabase)("T12: the quote-version schema refuses what the ru
         const ev = await rawEvidence(c, { subjectId: b.version.id, documentSha256: bDoc });
         return code(rawAccept(c, b.version.id, ev.rows[0]!.id));
       });
-      expect(err).toBe("23505");
+      // The trigger refuses it under the project's lock (review F2); the partial unique index stays behind it.
+      expect(err).toBe("RT409");
+      const { rows: index } = await w.pool.query("select indexdef from pg_indexes where indexname = 'estimate_version_one_accepted'");
+      expect(index[0]?.indexdef).toMatch(/UNIQUE INDEX .* \(company_id, project_id\) WHERE \(state = 'accepted'::quote_version_state\)/);
       // A fork: a second version 2 superseding the same version 1.
       const d = await draft();
       await prepared(w, w.ownerA, d.projectId, { pricing: CASH });

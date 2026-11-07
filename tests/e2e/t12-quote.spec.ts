@@ -192,6 +192,9 @@ test("FX06: an unknown total reads unknown and cannot be approved; a typed price
     await expect(page.getByRole("button", { name: /dismiss|acknowledge/i })).toHaveCount(0);
     await expect(page.locator("main")).not.toContainText("$0.00");
 
+    // A draft head carries no supersede warning (review F8).
+    await expect(form.getByTestId("supersede-warning")).toHaveCount(0);
+
     // A typed final price (PRC-11) can be approved, with no acknowledgment control anywhere.
     await form.locator('[data-mode="final-entered"]').click();
     await form.getByLabel("Typed final price, dollars").fill("12500.00");
@@ -204,6 +207,9 @@ test("FX06: an unknown total reads unknown and cannot be approved; a typed price
     await page.getByRole("button", { name: "Approve version 2" }).click();
     await expect(page.getByTestId("approved-note")).toContainText("Version 2 approved");
     await expect(detail.locator('.state-pill[data-state="approved"]')).toHaveText("Approved");
+    // Preparing on top of an approved version warns that it can then no longer be accepted (review F8).
+    await expect(form.getByTestId("supersede-warning")).toContainText("Version 2 is approved");
+    await expect(form.getByTestId("supersede-warning")).toContainText("version 2 can no longer be accepted, even if version 3 is later returned or voided");
     await expect(warnings).toContainText("Typed final price");
     await expect(warnings).toContainText("Area not measured");
     await expect(preview).toContainText("Total: $12,500.00");

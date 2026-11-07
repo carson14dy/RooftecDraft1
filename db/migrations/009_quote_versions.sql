@@ -13,7 +13,9 @@
 --     project has at most one accepted version (CG3; T15 replaces the index for change orders);
 --   * the actor and time columns are set by the triggers, never by the request; the runtime role may update
 --     only the lifecycle columns a move names (column grants below);
---   * nothing here is deleted or truncated; transitions audit as 'update', without the large frozen texts.
+--   * nothing here is deleted or truncated; transitions audit as 'update', without the large frozen texts;
+--   * a prepare, approval or acceptance takes the project's quote lock, then the option's (lock_quote_chain), and
+--     runs under READ COMMITTED, so its checks of the rest of the chain see every move committed before it.
 --
 -- estimate_version columns:
 --   CONTENT (frozen from insert): id, company_id, project_id, property_id, option_id, number, supersedes_id,
@@ -80,7 +82,26 @@ begin
 end
 $$;
 
-grant execute on function is_active_member(uuid, member_role[]), current_xact(), estimate_version_transitions() to rooftec_app;
+-- The locks a chain check runs under, in this order: the project's quote lock, then the option's (the server takes
+-- the same keys first, in the same order; both are re-entrant). Every prepare, approval and acceptance in a project
+-- takes both, so a check for an accepted version anywhere in the project, or for a successor in the option, sees
+-- every move committed before it (review F2, F3). The checks read with each statement's fresh snapshot, which only
+-- READ COMMITTED gives once a lock is held, so a write under REPEATABLE READ or SERIALIZABLE is refused.
+create function lock_quote_chain(p_project uuid, p_option uuid) returns void
+  language plpgsql
+  as $$
+begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'quote versions change only under READ COMMITTED isolation, where each check sees the latest committed moves'
+      using errcode = 'insufficient_privilege';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('estimate_project:' || p_project::text, 0));
+  perform pg_advisory_xact_lock(hashtextextended(p_option::text, 0));
+end
+$$;
+
+grant execute on function is_active_member(uuid, member_role[]), current_xact(), estimate_version_transitions(),
+  lock_quote_chain(uuid, uuid) to rooftec_app;
 
 -- ---------- estimate_option (CG3): append-only ----------
 create table estimate_option (
@@ -124,7 +145,7 @@ create table estimate_version (
   project_id uuid not null,
   property_id uuid not null,
   option_id uuid not null,
-  number integer not null check (number >= 1),
+  number integer not null check (number between 1 and 100),  -- an option holds at most 100 versions (review F21)
   supersedes_id uuid,
   idempotency_key text not null check (length(idempotency_key) between 8 and 200),
   request_sha256 text not null check (request_sha256 ~ '^[0-9a-f]{64}$'),
@@ -234,8 +255,9 @@ begin
   end if;
 
   if tg_op = 'INSERT' then
-    -- One prepare at a time per option; the server takes the same lock first (re-entrant).
-    perform pg_advisory_xact_lock(hashtextextended(new.option_id::text, 0));
+    -- One prepare, approval or acceptance at a time per project, then per option; the server takes the same locks
+    -- first (re-entrant).
+    perform lock_quote_chain(new.project_id, new.option_id);
     if new.state <> 'draft' or new.state_reason is not null or new.approved_by is not null or new.approved_at is not null
        or new.approved_snapshot_sha256 is not null or new.document_sha256 is not null or new.valid_until is not null
        or new.accepted_by is not null or new.accepted_at is not null or new.accepted_evidence_id is not null
@@ -247,6 +269,18 @@ begin
     end if;
     if new.pricing_mode = 'final-entered' and not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
       raise exception 'a typed final price is entered by Owner/Admin (PRC-11)' using errcode = 'insufficient_privilege';
+    end if;
+    -- LAB-6, LAB-7 and PRC-8 adjustments are typed internal costs: Owner/Admin, or an Estimator with the internal-cost
+    -- grant (D8, Dec. 9), as the route's cost.read check (review F34).
+    if (new.overhead_override_reason is not null
+        or jsonb_array_length(coalesce(new.snapshot_json::jsonb #> '{choices,laborOverrides}', '[]')) > 0
+        or jsonb_array_length(coalesce(new.snapshot_json::jsonb #> '{choices,steepAddOns}', '[]')) > 0)
+       and not is_active_member(new.company_id, array['owner_admin']::member_role[])
+       and not exists (select 1 from membership m
+                        where m.company_id = new.company_id and m.user_id = app_user_id() and m.revoked_at is null
+                          and m.role = 'estimator' and m.internal_cost_grant) then
+      raise exception 'labor overrides, steep add-ons and overhead overrides need permission to see internal costs'
+        using errcode = 'insufficient_privilege';
     end if;
     new.prepared_by := app_user_id();
     new.created_at := now();
@@ -304,9 +338,18 @@ begin
     raise exception 'a move to % changes only its own fields', new.state using errcode = 'insufficient_privilege';
   end if;
 
-  if new.state in ('approved', 'accepted') and exists (
-       select 1 from estimate_version s where s.company_id = old.company_id and s.supersedes_id = old.id) then
-    raise exception 'superseded: a newer version of this option exists' using errcode = 'RT409';
+  -- Approval and acceptance check the rest of the chain, so they take its locks first: a successor's insert or
+  -- another option's acceptance either committed before these checks, or waits for this move to commit.
+  if new.state in ('approved', 'accepted') then
+    perform lock_quote_chain(old.project_id, old.option_id);
+    if exists (select 1 from estimate_version s where s.company_id = old.company_id and s.supersedes_id = old.id) then
+      raise exception 'superseded: a newer version of this option exists' using errcode = 'RT409';
+    end if;
+    if exists (select 1 from estimate_version a where a.company_id = old.company_id and a.project_id = old.project_id
+                and a.state = 'accepted' and a.id <> old.id) then
+      raise exception '%: another version of this project is accepted; changes go through a change order (T15)',
+        case when new.state = 'approved' then 'version_accepted' else 'another_version_accepted' end using errcode = 'RT409';
+    end if;
   end if;
 
   if new.state = 'approved' then
@@ -331,7 +374,6 @@ begin
     new.approved_by := app_user_id();
     new.approved_at := now();
   elsif new.state = 'accepted' then
-    perform pg_advisory_xact_lock(hashtextextended(old.option_id::text, 0));
     if not is_active_member(old.company_id, array['owner_admin']::member_role[]) then
       raise exception 'only an active Owner/Admin records an acceptance' using errcode = 'insufficient_privilege';
     end if;

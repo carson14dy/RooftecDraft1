@@ -346,6 +346,16 @@ export async function buildRoof(world: World, measurer: Member, addressLine: str
   return { projectId, propertyId, structures, sections };
 }
 
+/**
+ * A response body as JSON text with every UUID replaced by "<id>", for the checks that match a number or a word against
+ * the whole body ("no price reaches Crew"). Ids are random hex and can spell a decimal number: on 2026-11-07 a section
+ * id beginning 412405e2 matched /1240/ in the crew job view test, with nothing wrong in the code. Only ids are taken
+ * out, so every name, label and number in the body is still checked.
+ */
+export function jsonWithoutIds(body: unknown): string {
+  return JSON.stringify(body).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>");
+}
+
 /** Every key anywhere in a JSON value. */
 export function keysOf(value: unknown, out = new Set<string>()): Set<string> {
   if (Array.isArray(value)) for (const v of value) keysOf(v, out);

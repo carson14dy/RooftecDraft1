@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { COST_KEYS } from "../../server/draft-quote";
-import { type BuiltRoof, buildRoof, createWorld, hasDatabase, keysOf, newProject, type World } from "./helpers";
+import { type BuiltRoof, buildRoof, createWorld, hasDatabase, jsonWithoutIds, keysOf, newProject, type World } from "./helpers";
 
 // The Estimator's cells (permissions.md, Dec. 1, Dec. 9, Dec. 10, Dec. 15; T11 plan D8; FX02 for Stage C,
 // exit lines B1.3, B1.5 and F.3): measurements and draft quotes by default, no approval and no management;
@@ -75,7 +75,7 @@ describe.skipIf(!hasDatabase)("T11: the Estimator", () => {
     expect(q.body.directRate.cash.baseKnownPart).toBe("11203.60");
     expect(q.body.directRate.billableSquares.total).toEqual({ known: true, value: "30.28" });
     expect(q.body.takeoff.lines.find((l: { key: string }) => l.key === "shingles").price).toMatchObject({ state: "freshness-unknown" });
-    expect(JSON.stringify(q.body)).not.toMatch(/47\.39|4739/);
+    expect(jsonWithoutIds(q.body)).not.toMatch(/47\.39|4739/);
     expect(q.body.warnings.length).toBeGreaterThan(0);
     const owner = await w.request(w.ownerA, "GET", `/api/projects/${roof.projectId}/draft-quote`);
     expect(COST_KEYS.filter((k) => !keysOf(owner.body).has(k))).toEqual([]);
@@ -89,7 +89,7 @@ describe.skipIf(!hasDatabase)("T11: the Estimator", () => {
     expect(shingles.state).toBe("freshness-unknown");
     expect(shingles).not.toHaveProperty("lastGood");
     expect(shingles).not.toHaveProperty("history");
-    expect(JSON.stringify(p.body)).not.toMatch(/47\.39|4739/);
+    expect(jsonWithoutIds(p.body)).not.toMatch(/47\.39|4739/);
   });
 
   it("is denied rates, the pricebook's management, members, exports, crew, Projects and history confirmation (403)", async () => {

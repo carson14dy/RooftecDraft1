@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { buildRoof, createWorld, hasDatabase, newProject, type World } from "./helpers";
+import { buildRoof, createWorld, hasDatabase, jsonWithoutIds, newProject, type World } from "./helpers";
 
 // T11 measurements through the API (D1–D4): structures and sections with labelled pitches, append-only
 // measurements with corrections and retractions, idempotent creates (invariant 4), revisions (invariant 7,
@@ -299,7 +299,12 @@ describe.skipIf(!hasDatabase)("T11: structures, sections and measurements", () =
       const job = jobs.body.find((j: { id: string }) => j.id === projectId);
       expect(Object.keys(job).sort()).toEqual(["address", "city", "id", "point", "sections", "stages", "workType"]);
       for (const s of job.sections) expect(Object.keys(s).sort()).toEqual(["id", "name"]);
-      expect(JSON.stringify(jobs.body)).not.toMatch(/pitch|sq ft|squares|price|1240/i);
+      // Without the ids: a random id's hex digits can spell 1240 (a section id beginning 412405e2 did on 2026-11-07),
+      // while a leak in a name is still caught.
+      const leaks = /pitch|sq ft|squares|price|1240/i;
+      expect(jsonWithoutIds(jobs.body)).not.toMatch(leaks);
+      expect(jsonWithoutIds([{ id: "412405e2-6a5b-4c3d-8e1f-0a9b8c7d6e5f", sections: [{ id: "00000000-0000-4000-8000-000000001240", name: "House: Main" }] }])).not.toMatch(leaks);
+      expect(jsonWithoutIds([{ id: "00000000-0000-4000-8000-000000000000", sections: [{ name: "House: Main, 1240 sq ft" }] }])).toMatch(leaks);
     });
   });
 

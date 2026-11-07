@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -60,7 +60,10 @@ describe.skipIf(!hasDatabase)("T13: the public link", () => {
       expect(found, t).toBe(0);
       if (t !== "signed_link") expect((await w.pool.query(`select count(*)::int as n from "${t}" x where x::text like '%' || $1 || '%'`, [hash])).rows[0].n, `${t} (hash)`).toBe(0);
     }
-    const dump = execFileSync(process.env.PG_DUMP ?? "pg_dump", ["--no-owner", "--data-only", w.dbUrl], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+    // PG_DUMP may be a command line, not a file (CI: "docker exec pg pg_dump"), so it runs through the shell as the T9 tests do.
+    const dumped = spawnSync("sh", ["-c", `${process.env.PG_DUMP ?? "pg_dump"} --no-owner --data-only --dbname='${w.dbUrl}'`], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+    expect(dumped.status, dumped.stderr).toBe(0);
+    const dump = dumped.stdout;
     expect(dump.length).toBeGreaterThan(1000);
     expect(dump.includes(r.token)).toBe(false);
   });

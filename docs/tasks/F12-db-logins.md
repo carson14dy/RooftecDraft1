@@ -147,7 +147,7 @@ A review of the two commits above found eight confirmed and seven low findings. 
 
 | Field | Value |
 |---|---|
-| Wall clock | Build, from the first write to the last check: 07:32–07:55 UTC on 2026-11-07 (about 23 minutes), after the design workflow. Review fixes: about 09:10–09:45 UTC (the first red test run 09:14), including three database-suite runs of 213 s, 205 s and 209 s, two Playwright runs of 30 s, and 14 mutation runs. The whole database suite took 200 s and 198 s on its two runs; Playwright 29 s and 31 s. The design phase's time was not measured here |
+| Wall clock | Build, from the first write to the last check: 07:32–07:55 UTC on 2026-11-07 (about 23 minutes), after the design workflow. Review fixes: about 09:10–09:45 UTC (the first red test run 09:14), including three database-suite runs of 213 s, 205 s and 209 s, two Playwright runs of 30 s, and 14 mutation runs. The whole database suite took 200 s and 198 s on its two runs; Playwright 29 s and 31 s. The whole workflow (map, two designs and a judge, build with an independent check, a review with 3 finders and 10 reproducers, the fixes and a final recheck) ran 06:48–09:55 UTC: 11,238,851 ms, 20 agents, 832 tool calls |
 | Provider wait | Not measured |
 | User wait | Not measured |
-| Cost | $0 new spend: no paid service, account or dependency. Model usage: not measured |
+| Cost | $0 new spend: no paid service, account or dependency. Model usage: 4,004,833 tokens across the workflow's 20 agents (the main session's own tokens not measured); its dollar cost not measured |

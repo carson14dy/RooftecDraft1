@@ -2,27 +2,27 @@ import { createRequestHandler } from "@react-router/express";
 import express from "express";
 import type pg from "pg";
 
-import { createApi } from "./api";
 import { authOptionsFromEnv, createAuth, inviteUser } from "./auth";
 import { type BackupOutcome, finishBackupRun, holdSnapshot, markDurable, startBackupRun } from "./backups";
 import { createPool, getOwnerPool } from "./db";
-import { loginSecretFromEnv, openRuntimePools, type RequestPool } from "./db-logins";
+import { loginSecretFromEnv, parseDatabaseUrl } from "./db-logins";
 import { checkHealth, type Queryable } from "./health";
 import { migrate, type MigrationResult } from "./migrate";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
+import { type Runtime, startRuntime } from "./runtime";
 
 export { startJobs } from "./jobs";
 
 let api: Promise<express.Router | null> | null = null;
-/** The request and sign-in pools (T12 review F12), once the API is built. */
-let runtime: { requests: RequestPool; auth: pg.Pool } | null = null;
+/** The request and sign-in logins' pools, Better Auth and the API (T12 review F12), once built. */
+let runtime: Runtime | null = null;
 
 /**
  * The API, built once the schema exists: Better Auth checks its tables when it is created and keeps the
- * answer, so it must come after the migrations. The owner migrates and sets the runtime logins' passwords; requests
- * then run on rooftec_web and Better Auth on rooftec_auth, each checked before use (server/db-logins.ts). A failed
- * attempt is forgotten, so the next request retries. It migrates again itself, so a Vite reload of this module rebuilds
- * correctly.
+ * answer, so it must come after the migrations. The owner migrates and prepares the runtime logins; requests then run
+ * on rooftec_web and Better Auth on rooftec_auth, each checked before use (server/runtime.ts, server/db-logins.ts). A
+ * failed attempt is forgotten, so the next request retries. It migrates again itself, so a Vite reload of this module
+ * rebuilds correctly.
  */
 function ensureApi(): Promise<express.Router | null> {
   api ??= (async () => {
@@ -31,15 +31,8 @@ function ensureApi(): Promise<express.Router | null> {
     const secret = loginSecretFromEnv();
     const authOptions = authOptionsFromEnv();
     await migrate(owner);
-    const pools = await openRuntimePools(owner, process.env.DATABASE_URL!, secret);
-    try {
-      const router = createApi(pools.requests, createAuth(pools.auth, authOptions));
-      runtime = pools;
-      return router;
-    } catch (error) {
-      await Promise.allSettled([pools.requests.end(), pools.auth.end()]);
-      throw error;
-    }
+    runtime = await startRuntime(owner, process.env.DATABASE_URL!, secret, authOptions);
+    return runtime.router;
   })().catch((error: unknown) => {
     api = null;
     throw error;
@@ -102,7 +95,7 @@ function databaseUrl(target: string): string {
   const source = process.env.DATABASE_URL;
   if (!source) throw new Error("Set DATABASE_URL first.");
   if (target.includes("://")) return target;
-  const u = new URL(source);
+  const u = parseDatabaseUrl(source);
   u.pathname = `/${target}`;
   return u.toString();
 }
@@ -164,14 +157,15 @@ export const app = express();
 const notReady: Queryable = { query: () => Promise.reject(new Error("the request login is not ready")) };
 
 // Liveness and database check. Reports the database and PostGIS state; never a secret. The query runs on the request
-// login (rooftec_web), so "db":"ok" also proves that login connects with its derived password.
+// login (rooftec_web, Runtime.health), so "db":"ok" also proves that login connects with its derived password;
+// tests/e2e/f12-wiring.spec.ts checks which login ran it.
 app.get("/healthz", async (_req, res) => {
   if (!getOwnerPool()) {
     res.status(200).json(await checkHealth(null));
     return;
   }
   await ensureApi().catch(() => undefined);
-  res.status(200).json(await checkHealth(runtime?.requests ?? notReady));
+  res.status(200).json(runtime ? await runtime.health() : await checkHealth(notReady));
 });
 
 app.use("/api", async (req, res, next) => {

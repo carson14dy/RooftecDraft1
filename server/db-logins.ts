@@ -2,7 +2,7 @@ import { createHash, createHmac, hkdfSync, pbkdf2Sync, randomBytes } from "node:
 
 import pg from "pg";
 
-import { createPool } from "./db";
+import { createPool, signTenantsOn, withTenant } from "./db";
 
 /**
  * The runtime logins (T12 review F12). The database owner (DATABASE_URL) is a superuser that owns every table, so SQL
@@ -15,7 +15,8 @@ import { createPool } from "./db";
  *   nothing else. It cannot reach a company table.
  * Migration 010 creates both roles without LOGIN. At every server start the owner gives them LOGIN and a password
  * derived from ROOFTEC_DB_LOGIN_SECRET, sent as a SCRAM verifier so the plaintext never reaches PostgreSQL or its
- * logs; then each login's own connection is checked, and the server refuses to start if either holds more.
+ * logs, and undoes what a login can do to itself (its role settings, its large objects); then each login's own
+ * connection is checked, and the server refuses to start if either holds more.
  */
 
 export const REQUEST_LOGIN = "rooftec_web";
@@ -28,29 +29,52 @@ export type RequestPool = pg.Pool & { readonly [requestLogin]: true };
 const SECRET_HELP =
   "Set ROOFTEC_DB_LOGIN_SECRET (openssl rand -hex 32, in deploy/.env) before starting in production: requests and sign-in log in as rooftec_web and rooftec_auth, never as the database owner.";
 
+/**
+ * A database URL as a URL, or an error that never repeats it: it holds the owner's password. The URL parser's own
+ * error carries the whole input (F12 review, escape-2), so it is dropped, not rethrown or attached as a cause. pg
+ * accepts more forms than this (an empty host part with the host in the query, a Unix socket); the runtime logins need
+ * a host name to log in to, so those are refused here, before any database contact in production.
+ */
+export function parseDatabaseUrl(value: string, name = "DATABASE_URL"): URL {
+  let url: URL | null = null;
+  try {
+    url = new URL(value);
+  } catch {
+    // Dropped on purpose: its `input` is the whole URL.
+  }
+  if (!url || !["postgres:", "postgresql:"].includes(url.protocol) || !url.hostname) {
+    throw new Error(
+      `${name} must be a postgres:// URL with a host name (postgres://user:password@host:port/database); the runtime logins log in to that host. The value is not repeated here: it holds a password.`,
+    );
+  }
+  return url;
+}
+
 function urlPassword(url: string | undefined): string | null {
   if (!url) return null;
+  const raw = parseDatabaseUrl(url).password;
   try {
-    return decodeURIComponent(new URL(url).password) || null;
+    return decodeURIComponent(raw) || null;
   } catch {
-    return null;
+    return raw || null;
   }
 }
 
 /**
  * The secret both login passwords come from. In production it must be set, at least 32 characters, and different from
- * the owner's password and BETTER_AUTH_SECRET; this runs before any database contact, so a bad value stops the start
- * with nothing changed. Elsewhere a missing secret becomes one random value, written back to `env` so a reload in the
- * same process (Vite) reuses it.
+ * the owner's password and BETTER_AUTH_SECRET, and DATABASE_URL must be a URL with a host name; this runs before any
+ * database contact, so a bad value stops the start with nothing changed. Elsewhere a missing secret becomes one random
+ * value, written back to `env` so a reload in the same process (Vite) reuses it.
  */
 export function loginSecretFromEnv(env: NodeJS.ProcessEnv = process.env): string {
   const secret = env.ROOFTEC_DB_LOGIN_SECRET;
   if (env.NODE_ENV === "production") {
+    const ownerPassword = urlPassword(env.DATABASE_URL); // refuses a DATABASE_URL it cannot read, without repeating it
     const problem = !secret
       ? "missing"
       : secret.length < 32
         ? "shorter than 32 characters"
-        : secret === urlPassword(env.DATABASE_URL)
+        : secret === ownerPassword
           ? "the same as DATABASE_URL's password"
           : secret === env.BETTER_AUTH_SECRET
             ? "the same as BETTER_AUTH_SECRET"
@@ -79,30 +103,88 @@ export function scramVerifier(password: string, salt: Buffer = randomBytes(16), 
 
 /** The owner's URL with another user and password; host, port, database and options stay. */
 export function loginUrl(ownerUrl: string, login: string, password: string): string {
-  const url = new URL(ownerUrl);
+  const url = parseDatabaseUrl(ownerUrl);
   url.username = login;
   url.password = password;
-  if (!url.hostname || url.username !== login) {
-    throw new Error("DATABASE_URL needs a host name (postgres://user:password@host:port/database) to log in as the runtime logins.");
-  }
+  if (url.username !== login || url.password !== password) throw new Error(`internal: could not put ${login} on DATABASE_URL`);
   return url.toString();
 }
 
 const VERIFIER = /^SCRAM-SHA-256\$\d+:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/;
 
-/** As the owner: gives both logins LOGIN and their current password, as SCRAM verifiers. */
-export async function setLoginPasswords(owner: pg.Pool, secret: string): Promise<void> {
+const STORED = /^SCRAM-SHA-256\$(\d+):([A-Za-z0-9+/=]+)\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/;
+
+/**
+ * Whether `stored` (pg_authid.rolpassword) is the kind of SCRAM verifier this server writes (4096 iterations) for
+ * `password`. Any other iteration count reads as different and is rewritten: a login may set its own verifier, and a
+ * huge count would otherwise stall the start in PBKDF2.
+ */
+export function verifierMatches(stored: string | null, password: string): boolean {
+  const m = stored ? STORED.exec(stored) : null;
+  if (!m || m[1] !== "4096") return false;
+  return scramVerifier(password, Buffer.from(m[2]!, "base64"), 4096) === stored;
+}
+
+/**
+ * As the owner, in one transaction: gives both logins LOGIN and their current password (as a SCRAM verifier), and
+ * undoes what a login can do to itself, each undoing returned as a note to log:
+ * - role settings (ALTER ROLE … SET, in any database): any role may set its own, so request SQL that resets the role could
+ *   leave one that outlives a restart, such as a 1 ms statement_timeout (F12 review, escape-4);
+ * - its password: restored to the derived one whenever it differs;
+ * - large objects it created: any role may create them, outside row-level security; the owner takes them over and keeps
+ *   them for a look (escape-5).
+ * pg_authid is cluster-wide, so its lock serializes every start's role changes across all databases: two starts at once
+ * no longer fail with "tuple concurrently updated" (tests-4). A start whose passwords are already current changes
+ * nothing in pg_authid.
+ */
+export async function prepareLogins(owner: pg.Pool, secret: string): Promise<string[]> {
+  const notes: string[] = [];
   const client = await owner.connect();
   try {
+    await client.query("begin");
+    await client.query("lock table pg_catalog.pg_authid in share row exclusive mode");
     for (const login of [REQUEST_LOGIN, AUTH_LOGIN]) {
-      const verifier = scramVerifier(loginPassword(secret, login));
-      if (!VERIFIER.test(verifier)) throw new Error("internal: malformed SCRAM verifier");
-      // ALTER ROLE takes no bind parameters; the role name is a constant and the verifier is base64 and checked above.
-      await client.query(`alter role ${login} with login password ${pg.escapeLiteral(verifier)}`);
+      const password = loginPassword(secret, login);
+      const { rows } = await client.query<{ canlogin: boolean; stored: string | null }>(
+        "select rolcanlogin as canlogin, rolpassword as stored from pg_authid where rolname = $1",
+        [login],
+      );
+      if (!rows[0]) throw new Error(`the role ${login} does not exist; migration 010 makes it`);
+      if (!rows[0].canlogin || !verifierMatches(rows[0].stored, password)) {
+        const verifier = scramVerifier(password);
+        if (!VERIFIER.test(verifier)) throw new Error("internal: malformed SCRAM verifier");
+        // ALTER ROLE takes no bind parameters; the role name is a constant and the verifier is base64 and checked above.
+        await client.query(`alter role ${login} with login password ${pg.escapeLiteral(verifier)}`);
+      }
+      const { rows: settings } = await client.query<{ global: boolean; datname: string | null; config: string[] }>(
+        `select s.setdatabase = 0 as global, d.datname, s.setconfig as config
+           from pg_db_role_setting s left join pg_database d on d.oid = s.setdatabase
+          where s.setrole = (select oid from pg_roles where rolname = $1) order by d.datname nulls first`,
+        [login],
+      );
+      for (const set of settings) {
+        if (!set.global && !set.datname) continue;
+        await client.query(set.global ? `alter role ${login} reset all` : `alter role ${login} in database ${pg.escapeIdentifier(set.datname!)} reset all`);
+        notes.push(`cleared role settings on ${login}: ${set.config.join(", ")}${set.global ? "" : ` (in database ${set.datname})`}`);
+      }
+      const { rows: objects } = await client.query<{ oid: string }>(
+        "select oid::text from pg_largeobject_metadata where lomowner = (select oid from pg_roles where rolname = $1) order by oid",
+        [login],
+      );
+      for (const { oid } of objects) {
+        if (!/^\d+$/.test(oid)) throw new Error("internal: malformed large object id");
+        await client.query(`alter large object ${oid} owner to current_user`);
+        notes.push(`took ownership of large object ${oid} from ${login}`);
+      }
     }
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
   } finally {
     client.release();
   }
+  return notes;
 }
 
 /** What a role can reach and do in this database, as loginFacts() reads it. */
@@ -124,6 +206,16 @@ export interface LoginFacts {
   createPublic: boolean;
   createDb: boolean;
   canSetApp: boolean;
+  /**
+   * Rights PUBLIC holds, which every login inherits, beyond PostgreSQL's harmless defaults (F12 review, escape-3): any
+   * table, column or large-object right (PostGIS's own SELECT on its reference tables apart), EXECUTE on a SECURITY
+   * DEFINER function (a new function's default), CREATE on a schema, a database right other than CONNECT and TEMPORARY.
+   */
+  publicRights: readonly string[];
+  /** Server-parameter privileges (GRANT SET or ALTER SYSTEM ON PARAMETER) to it, a role it reaches, or PUBLIC (escape-5). */
+  parameters: readonly string[];
+  /** Its role settings (ALTER ROLE … SET), in any database (escape-4). */
+  settings: readonly string[];
 }
 
 /** One query, run on the login's own connection (session_user), or for a named role in tests. */
@@ -136,20 +228,46 @@ grants as (
   union all select 'function '||p.oid::regprocedure||' '||a.privilege_type from pg_proc p, aclexplode(p.proacl) a, me where a.grantee = me.oid
   union all select 'schema '||n.nspname||' '||a.privilege_type from pg_namespace n, aclexplode(n.nspacl) a, me where a.grantee = me.oid
   union all select 'database '||d.datname||' '||a.privilege_type from pg_database d, aclexplode(d.datacl) a, me where d.datname = current_database() and a.grantee = me.oid
-  union all select 'type '||t.oid::regtype||' '||a.privilege_type from pg_type t, aclexplode(t.typacl) a, me where a.grantee = me.oid)
+  union all select 'type '||t.oid::regtype||' '||a.privilege_type from pg_type t, aclexplode(t.typacl) a, me where a.grantee = me.oid
+  union all select 'large object '||l.oid||' '||a.privilege_type from pg_largeobject_metadata l, aclexplode(l.lomacl) a, me where a.grantee = me.oid),
+public_rights as (
+  select 'table '||c.oid::regclass||' '||a.privilege_type g
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace, aclexplode(c.relacl) a
+   where a.grantee = 0 and n.nspname not in ('pg_catalog', 'information_schema')
+     and not (a.privilege_type = 'SELECT' and exists (select from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e'))
+  union all select 'column '||c.oid::regclass||'.'||t.attname||' '||a.privilege_type
+    from pg_attribute t join pg_class c on c.oid = t.attrelid join pg_namespace n on n.oid = c.relnamespace, aclexplode(t.attacl) a
+   where a.grantee = 0 and n.nspname not in ('pg_catalog', 'information_schema')
+  union all select 'function '||p.oid::regprocedure||' '||a.privilege_type
+    from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where p.prosecdef and a.grantee = 0
+  union all select 'schema '||n.nspname||' '||a.privilege_type from pg_namespace n, aclexplode(n.nspacl) a where a.grantee = 0 and a.privilege_type <> 'USAGE'
+  union all select 'database '||d.datname||' '||a.privilege_type from pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+   where d.datname = current_database() and a.grantee = 0 and a.privilege_type not in ('CONNECT', 'TEMPORARY')
+  union all select 'large object '||l.oid||' '||a.privilege_type from pg_largeobject_metadata l, aclexplode(l.lomacl) a where a.grantee = 0),
+parameters as (
+  select 'parameter '||p.parname||' '||a.privilege_type
+         ||case when a.grantee = me.oid then '' when a.grantee = 0 then ' (PUBLIC)' else ' ('||pg_get_userbyid(a.grantee)||')' end g
+    from pg_parameter_acl p, aclexplode(p.paracl) a, me where a.grantee = 0 or a.grantee in (select oid from reach)),
+settings as (
+  select c||case when s.setdatabase = 0 then '' else ' (in database '||coalesce(d.datname, s.setdatabase::text)||')' end g
+    from pg_db_role_setting s left join pg_database d on d.oid = s.setdatabase, unnest(s.setconfig) c, me where s.setrole = me.oid)
 select (select rolname::text from me) as login,
   coalesce((select array_agg(rolname::text order by rolname) from reach where rolname <> (select rolname from me)), '{}') as roles,
   exists(select from reach where rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication) as strong,
   exists(select from reach where rolcanlogin and rolname <> (select rolname from me)) as "otherLogin",
   (exists(select from pg_class where relowner in (select oid from reach)) or exists(select from pg_proc where proowner in (select oid from reach))
    or exists(select from pg_namespace where nspowner in (select oid from reach)) or exists(select from pg_type where typowner in (select oid from reach))
+   or exists(select from pg_largeobject_metadata where lomowner in (select oid from reach))
    or exists(select from pg_database where datname = current_database() and datdba in (select oid from reach))) as owns,
   coalesce((select array_agg(g order by g) from grants), '{}') as grants,
   coalesce((select array_agg(r.rolname||':inherit='||m.inherit_option||':set='||m.set_option||':admin='||m.admin_option order by r.rolname)
             from pg_auth_members m join pg_roles r on r.oid = m.roleid, me where m.member = me.oid), '{}') as direct,
   coalesce(has_schema_privilege((select oid from me), 'public', 'CREATE'), false) as "createPublic",
   coalesce(has_database_privilege((select oid from me), current_database(), 'CREATE'), false) as "createDb",
-  coalesce(pg_has_role((select oid from me), 'rooftec_app', 'SET'), false) as "canSetApp"`;
+  coalesce(pg_has_role((select oid from me), 'rooftec_app', 'SET'), false) as "canSetApp",
+  coalesce((select array_agg(g order by g) from public_rights), '{}') as "publicRights",
+  coalesce((select array_agg(g order by g) from parameters), '{}') as parameters,
+  coalesce((select array_agg(g order by g) from settings), '{}') as settings`;
 
 /** The facts for the connection's own login (session_user), or for `role` (tests, inside a rolled-back transaction). */
 export async function loginFacts(db: pg.Pool | pg.PoolClient, role: string | null = null): Promise<LoginFacts> {
@@ -180,6 +298,9 @@ export function loginProblems(facts: LoginFacts, kind: "requests" | "auth"): str
   if (facts.otherLogin) problems.push("reaches another login role");
   if (facts.createPublic) problems.push("may create objects in schema public");
   if (facts.createDb) problems.push("may create schemas in this database");
+  if (facts.publicRights.length) problems.push(`PUBLIC, which every login inherits, holds ${list(facts.publicRights)}`);
+  if (facts.parameters.length) problems.push(`may set server parameters: ${list(facts.parameters)}`);
+  if (facts.settings.length) problems.push(`has role settings: ${list(facts.settings)}`);
   if (kind === "requests") {
     if (facts.login !== REQUEST_LOGIN) problems.push(`logs in as ${facts.login}, not ${REQUEST_LOGIN}`);
     const others = facts.roles.filter((r) => r !== "rooftec_app");
@@ -201,16 +322,31 @@ export function loginProblems(facts: LoginFacts, kind: "requests" | "auth"): str
 }
 
 /**
- * The server's two runtime pools, after the owner sets their passwords and each login's own connection passes
- * loginProblems(). Any problem, or a login that cannot connect, ends both pools and stops the start, in every mode.
+ * The server's two runtime pools, after the owner prepares the logins (prepareLogins: passwords, and what a login did to
+ * itself, each undoing logged) and each login's own connection passes loginProblems(). The request pool signs every
+ * tenant context with the database's tenant_key (migration 011), and a signed context must round-trip through the
+ * database before the start goes on. Any problem, or a login that cannot connect, ends both pools and stops the start,
+ * in every mode.
  */
 export async function openRuntimePools(owner: pg.Pool, ownerUrl: string, secret: string): Promise<{ requests: RequestPool; auth: pg.Pool }> {
-  await setLoginPasswords(owner, secret);
-  const requests = createPool(loginUrl(ownerUrl, REQUEST_LOGIN, loginPassword(secret, REQUEST_LOGIN)), { name: "rooftec-web", max: 5 });
-  const auth = createPool(loginUrl(ownerUrl, AUTH_LOGIN, loginPassword(secret, AUTH_LOGIN)), { name: "rooftec-auth", max: 5 });
+  const requestsUrl = loginUrl(ownerUrl, REQUEST_LOGIN, loginPassword(secret, REQUEST_LOGIN));
+  const authUrl = loginUrl(ownerUrl, AUTH_LOGIN, loginPassword(secret, AUTH_LOGIN));
+  for (const note of await prepareLogins(owner, secret)) console.warn(`database: ${note} (F12 review)`);
+  const key = (await owner.query<{ key: Buffer }>("select key from tenant_key")).rows[0]?.key;
+  if (!key) throw new Error("Refusing to start: the database has no tenant_key; migration 011 makes it (F12 review).");
+  const requests = createPool(requestsUrl, { name: "rooftec-web", max: 5 });
+  const auth = createPool(authUrl, { name: "rooftec-auth", max: 5 });
+  signTenantsOn(requests, key);
   const check = async (pool: pg.Pool, kind: "requests" | "auth") => {
     try {
-      return loginProblems(await loginFacts(pool), kind);
+      const problems = loginProblems(await loginFacts(pool), kind);
+      if (kind === "requests" && !problems.length) {
+        // A signed context, made here, read back through the database's own check.
+        const probe = { companyId: "00000000-0000-4000-8000-000000000000", userId: "start-up-check" };
+        const seen = await withTenant(pool, probe, async (c) => (await c.query<{ c: string; u: string }>("select app_company_id()::text as c, app_user_id() as u")).rows[0]);
+        if (seen?.c !== probe.companyId || seen?.u !== probe.userId) problems.push("its signed tenant context does not read back");
+      }
+      return problems;
     } catch (error) {
       return [`could not connect or read its rights: ${(error as Error).message}`];
     }

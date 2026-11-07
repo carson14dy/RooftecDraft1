@@ -41,9 +41,13 @@ describe("no trigger bypass and no hand-made customer document", () => {
 
   // T12 review F12: request SQL runs on rooftec_web, which a role reset leaves no stronger than rooftec_app. No code
   // that runs against the database steps outside that: it never resets the role, switches the session's user, sets a
-  // role other than rooftec_app, or lifts forced row-level security. `set role = $1` (a membership column) is legal.
+  // role other than rooftec_app (by SET or by set_config), or lifts forced row-level security. `set role = $1` (a
+  // membership column) is legal.
   it("server/, scripts/, ops/, db/, deploy/ and infra/ never reset the role, switch the session user or lift forced RLS", () => {
-    const escape = /\breset\s+role\b|\bsession\s+authorization\b|\bset\s+(?:session\s+|local\s+)?role(?!\s*=)\s+(?!rooftec_app\b)\w|\bno\s+force\s+row\s+level\b|\bdisable\s+row\s+level\b/i;
+    // set_config('role', …) and set_config('session_authorization', …) are the same switches as SET ROLE and SET SESSION
+    // AUTHORIZATION, and a quoted role name is still a role (F12 review, tests-7).
+    const escape =
+      /\breset\s+role\b|\bsession\s+authorization\b|\bset\s+(?:session\s+|local\s+)?role(?!\s*=)\s+(?!rooftec_app\b)["'\w]|\bset_config\s*\(\s*'(?:role|session_authorization)'|\bno\s+force\s+row\s+level\b|\bdisable\s+row\s+level\b/i;
     const scanned = ["server", "scripts", "ops", "db", "deploy", "infra"].flatMap((d) => {
       try {
         return files(join(ROOT, d), CODE);
@@ -60,10 +64,31 @@ describe("no trigger bypass and no hand-made customer document", () => {
     const found = scanned.filter((f) => escape.test(statements(f))).map((f) => relative(ROOT, f));
     expect(found).toEqual([]);
     // The pattern catches what it names and lets the legal forms through, so the scan is not vacuous.
-    for (const bad of ["reset role", "RESET  ROLE", "set role rooftec", "set local role postgres", "set session role x", "set session authorization rooftec", "alter table t no force row level security", "alter table t disable row level security"]) {
+    for (const bad of [
+      "reset role",
+      "RESET  ROLE",
+      "set role rooftec",
+      "set local role postgres",
+      "set session role x",
+      "set session authorization rooftec",
+      "alter table t no force row level security",
+      "alter table t disable row level security",
+      // tests-7: the same switches through set_config() or a quoted name.
+      "select set_config('role', 'rooftec', true)",
+      "select set_config( 'ROLE' , 'none', true)",
+      "select set_config('session_authorization', 'rooftec', false)",
+      'set local role "rooftec"',
+      "set role 'rooftec'",
+    ]) {
       expect(escape.test(bad), bad).toBe(true);
     }
-    for (const ok of ["set local role rooftec_app", "update membership set role = $1, readiness_grant = $2", "set role=$1"]) {
+    for (const ok of [
+      "set local role rooftec_app",
+      "update membership set role = $1, readiness_grant = $2",
+      "set role=$1",
+      "select set_config('app.company_id', $1, true), set_config('app.user_id', $2, true)",
+      "select set_config('app.tenant_tag', $1, true)",
+    ]) {
       expect(escape.test(ok), ok).toBe(false);
     }
     expect(scanned.filter((f) => /set local role rooftec_app/.test(readFileSync(f, "utf8"))).length).toBeGreaterThanOrEqual(2);

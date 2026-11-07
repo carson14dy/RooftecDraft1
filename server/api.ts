@@ -12,7 +12,6 @@ import type { RequestPool } from "./db-logins";
 import { registerDraftQuoteRoutes, resolveEngineSettings } from "./draft-quote";
 import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
 import { exportParts, NoSuchPartError, planExport, streamExport } from "./export";
-import { listMigrations } from "./migrate";
 import { registerMeasurementRoutes } from "./measurements";
 import { registerPhotoRoutes } from "./photos";
 import { registerPricebookRoutes } from "./pricebook";
@@ -30,21 +29,16 @@ import { registerQuoteRoutes } from "./quotes";
  * withTenant SQL runs on it (T12 review F12). Better Auth (`auth`) has its own pool, which logs in as rooftec_auth.
  */
 
-export function createApi(
-  db: RequestPool,
-  auth: Auth,
-  options: {
-    blobs?: BlobStore;
-    /** Tests only: synthetic engine settings ("synthetic-" version), refused under NODE_ENV=production (D9). */
-    engineSettings?: EngineSettings;
-  } = {},
-): express.Router {
+export interface ApiOptions {
+  blobs?: BlobStore;
+  /** Tests only: synthetic engine settings ("synthetic-" version), refused under NODE_ENV=production (D9). */
+  engineSettings?: EngineSettings;
+}
+
+export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {}): express.Router {
   // First, so a test seam that reaches production fails before anything is built.
   const settings = resolveEngineSettings(options.engineSettings);
   const blobs = options.blobs ?? blobStoreFromEnv();
-  // The export's schema version: the newest migration this build has. The server migrates before it builds the API,
-  // and migrate() refuses a database ahead of the build, so the database is at exactly this version.
-  const schemaVersion = listMigrations().at(-1)?.version ?? "unknown";
   const api = express.Router();
   // Better Auth's own routes (sign-in, sign-out, reset-password, sessions). It joins the mount path and the
   // request path itself, and it must come before the JSON body parser.
@@ -235,9 +229,11 @@ export function createApi(
       if (!Number.isInteger(part) || part < 1) throw new HttpError(400, "invalid", "part must be a whole number, 1 or more.");
       const asOf = asOfParam(req.query.asOf);
       const plan = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+        // The database's own schema version (migration 011's schema_version(): rooftec_app cannot read schema_migrations).
+        const { rows: version } = await c.query<{ v: string | null }>("select schema_version() as v");
         const built = await planExport(c, {
           userId: actor.userId,
-          schemaVersion,
+          schemaVersion: version[0]?.v ?? "unknown",
           part,
           asOf,
           // Member names for the readable summary, on the same tenant connection: company_member_names() returns this

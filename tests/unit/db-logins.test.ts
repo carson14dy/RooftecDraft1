@@ -1,7 +1,10 @@
+import { createHmac } from "node:crypto";
+import { inspect } from "node:util";
+
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 
-import { createPool } from "../../server/db";
+import { createPool, tenantTag } from "../../server/db";
 import {
   AUTH_GRANTS,
   AUTH_LOGIN,
@@ -10,8 +13,10 @@ import {
   loginProblems,
   loginSecretFromEnv,
   loginUrl,
+  parseDatabaseUrl,
   REQUEST_LOGIN,
   scramVerifier,
+  verifierMatches,
 } from "../../server/db-logins";
 
 // T12 review F12: requests and sign-in log in as rooftec_web and rooftec_auth, logins that own nothing. These are the
@@ -48,6 +53,19 @@ describe("loginSecretFromEnv", () => {
     expect(() => loginSecretFromEnv(encoded)).toThrow(/same as DATABASE_URL's password/);
     expect(() => loginSecretFromEnv(production({ ROOFTEC_DB_LOGIN_SECRET: hex(64, "b") }))).toThrow(/ROOFTEC_DB_LOGIN_SECRET is the same as BETTER_AUTH_SECRET/);
     expect(loginSecretFromEnv(production({ ROOFTEC_DB_LOGIN_SECRET: goodSecret }))).toBe(goodSecret);
+  });
+
+  it("in production, refuses a DATABASE_URL it cannot read before any database contact, without repeating it (escape-2)", () => {
+    const ownerPassword = hex(40, "f");
+    const env = production({ DATABASE_URL: `postgres://rooftec:${ownerPassword}@/rooftec?host=127.0.0.1`, ROOFTEC_DB_LOGIN_SECRET: goodSecret });
+    let caught: unknown = null;
+    try {
+      loginSecretFromEnv(env);
+    } catch (error) {
+      caught = error;
+    }
+    expect(String(caught)).toMatch(/DATABASE_URL must be a postgres:\/\/ URL with a host name/);
+    expect(inspect(caught, { showHidden: true })).not.toContain(ownerPassword);
   });
 
   it("elsewhere, makes one random secret per process and writes it back, so a reload reuses it", () => {
@@ -92,6 +110,22 @@ describe("scramVerifier", () => {
   });
 });
 
+// tests-4: a start whose password is already current changes nothing in pg_authid.
+describe("verifierMatches", () => {
+  it("recognizes this server's verifier for the password, and nothing else", () => {
+    const pw = loginPassword(goodSecret, REQUEST_LOGIN);
+    const stored = scramVerifier(pw);
+    expect(verifierMatches(stored, pw)).toBe(true);
+    expect(verifierMatches(stored, loginPassword(goodSecret, AUTH_LOGIN))).toBe(false);
+    expect(verifierMatches(null, pw)).toBe(false);
+    expect(verifierMatches("md5" + hex(32, "0"), pw)).toBe(false);
+    // Another iteration count is rewritten, never computed: a login could set one large enough to stall the start.
+    const salt = Buffer.alloc(16, 1);
+    expect(verifierMatches(scramVerifier(pw, salt, 4097), pw)).toBe(false);
+    expect(verifierMatches(scramVerifier(pw, salt, 4096).replace("$4096:", "$999999999:"), pw)).toBe(false);
+  });
+});
+
 describe("loginUrl", () => {
   it("swaps only the user and password, keeping host, port, database and query", () => {
     const owner = `postgres://rooftec:${hex(24, "c")}@db.internal:6543/rooftec?sslmode=disable&application_name=x`;
@@ -117,6 +151,38 @@ describe("loginUrl", () => {
   it("refuses an owner URL with no host to put a login on", () => {
     expect(() => loginUrl("postgres:///rooftec?host=/var/run/postgresql", REQUEST_LOGIN, "x")).toThrow(/host/);
   });
+
+  // escape-2: the URL parser's own error carries the whole input (`input`), and Node prints it: the owner's password
+  // reached stderr for a URL pg accepts but the URL parser does not (an empty host part, the host in the query).
+  it("never repeats the owner's URL or password in its error, for URLs the URL parser rejects", () => {
+    const ownerPassword = hex(40, "f");
+    for (const bad of [
+      `postgres://rooftec:${ownerPassword}@/rooftec?host=127.0.0.1`,
+      `postgres://rooftec:${ownerPassword}@:5432/rooftec`,
+      `not a url ${ownerPassword}`,
+      `mysql://rooftec:${ownerPassword}@db/rooftec`,
+    ]) {
+      let caught: unknown = null;
+      try {
+        loginUrl(bad, REQUEST_LOGIN, "x");
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught, bad).toBeInstanceOf(Error);
+      const printed = `${inspect(caught, { depth: 5, showHidden: true })} ${(caught as Error).stack ?? ""}`;
+      expect(printed).not.toContain(ownerPassword);
+      expect(printed).toMatch(/DATABASE_URL must be a postgres:\/\/ URL with a host name/);
+      expect(caught).not.toHaveProperty("input");
+      expect((caught as Error).cause).toBeUndefined();
+    }
+  });
+});
+
+describe("parseDatabaseUrl", () => {
+  it("returns the URL for postgres:// and postgresql:// URLs with a host, and names the variable it was given otherwise", () => {
+    expect(parseDatabaseUrl("postgresql://u:p@h:1/d").hostname).toBe("h");
+    expect(() => parseDatabaseUrl("postgres://u:p@/d?host=h", "TEST_DATABASE_URL")).toThrow(/^TEST_DATABASE_URL must be a postgres:\/\/ URL with a host name/);
+  });
 });
 
 describe("loginProblems: the start-up check's rules", () => {
@@ -131,6 +197,9 @@ describe("loginProblems: the start-up check's rules", () => {
     createPublic: false,
     createDb: false,
     canSetApp: true,
+    publicRights: [],
+    parameters: [],
+    settings: [],
   };
   const auth: LoginFacts = { ...web, login: "rooftec_auth", roles: [], direct: [], grants: [...AUTH_GRANTS], canSetApp: false };
 
@@ -148,6 +217,9 @@ describe("loginProblems: the start-up check's rules", () => {
     ["another login reached", { otherLogin: true }, /another login/],
     ["CREATE on public", { createPublic: true }, /schema public/],
     ["CREATE on the database", { createDb: true }, /create schemas/],
+    ["a right PUBLIC holds", { publicRights: ["function f() EXECUTE"] }, /PUBLIC, which every login inherits, holds function f\(\) EXECUTE/],
+    ["a parameter privilege", { parameters: ["parameter session_replication_role SET"] }, /may set server parameters: parameter session_replication_role SET/],
+    ["a role setting", { settings: ["statement_timeout=1ms"] }, /has role settings: statement_timeout=1ms/],
   ] as const)("both kinds refuse %s", (_name, over, message) => {
     expect(loginProblems({ ...web, ...over }, "requests").join("; ")).toMatch(message);
     expect(loginProblems({ ...auth, ...over }, "auth").join("; ")).toMatch(message);
@@ -179,6 +251,20 @@ describe("loginProblems: the start-up check's rules", () => {
   it("reports every problem at once", () => {
     const owner = { ...web, login: "rooftec", strong: true, owns: true, roles: ["pg_read_all_data", "rooftec_app"] };
     expect(loginProblems(owner, "requests")).toHaveLength(4);
+  });
+});
+
+// escape-1: withTenant signs the tenant context it sets; the database checks the tag (migration 011).
+describe("tenantTag", () => {
+  it("is HMAC-SHA-256 over company|pid|transaction start|user, lowercase company, as migration 011 checks it", () => {
+    const key = Buffer.alloc(32, 7);
+    const company = "E68AD0FD-5161-45A7-BDFC-9120DBB90680";
+    const tag = tenantTag(key, { companyId: company, userId: "u1" }, { pid: "42", at: "1794000000123456" });
+    expect(tag).toBe(createHmac("sha256", key).update(`${company.toLowerCase()}|42|1794000000123456|u1`, "utf8").digest("hex"));
+    expect(tenantTag(key, { companyId: company, userId: "u2" }, { pid: "42", at: "1794000000123456" })).not.toBe(tag);
+    expect(tenantTag(key, { companyId: company, userId: "u1" }, { pid: "43", at: "1794000000123456" })).not.toBe(tag);
+    expect(tenantTag(key, { companyId: company, userId: "u1" }, { pid: "42", at: "1794000000123457" })).not.toBe(tag);
+    expect(tenantTag(Buffer.alloc(32, 8), { companyId: company, userId: "u1" }, { pid: "42", at: "1794000000123456" })).not.toBe(tag);
   });
 });
 

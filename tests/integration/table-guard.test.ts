@@ -15,6 +15,7 @@ const GLOBAL_TABLES: Record<string, string> = {
   auth_verification: "Better Auth one-time tokens",
   spatial_ref_sys: "PostGIS reference data",
   backup_run: "installation-wide nightly backup runs (T9); written by the backup command, read by Owner/Admin",
+  tenant_key: "the key the server signs each request's tenant context with (F12 review, migration 011); only the owner reads it",
 };
 
 describe.skipIf(!hasDatabase)("table guard", () => {
@@ -120,13 +121,45 @@ describe.skipIf(!hasDatabase)("table guard", () => {
     expect(member).toEqual([]);
   });
 
-  it("every SECURITY DEFINER function in public searches public, then pg_temp", async () => {
-    const { rows } = await db.pool.query<{ fn: string; config: string[] | null }>(
-      `select p.oid::regprocedure::text as fn, p.proconfig as config from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  it("every SECURITY DEFINER function in public searches public, then pg_temp, and PUBLIC may not run it", async () => {
+    const { rows } = await db.pool.query<{ fn: string; config: string[] | null; runners: string[] }>(
+      `select p.oid::regprocedure::text as fn, p.proconfig as config,
+              array(select coalesce(r.rolname, 'PUBLIC')::text from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                      left join pg_roles r on r.oid = a.grantee where a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner order by 1) as runners
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'public' and p.prosecdef order by 1`,
     );
-    expect(rows.map((r) => r.fn)).toEqual(["auth_first_company_id(text)", "company_member_names()"]);
+    expect(rows.map((r) => r.fn)).toEqual(["app_tenant_context()", "auth_first_company_id(text)", "company_member_names()", "schema_version()"]);
     for (const r of rows) expect(r.config, r.fn).toEqual(["search_path=public, pg_temp"]);
+    // escape-3: a new function's default is EXECUTE to PUBLIC, which every login inherits.
+    expect(Object.fromEntries(rows.map((r) => [r.fn, r.runners]))).toEqual({
+      "app_tenant_context()": ["rooftec_app"],
+      "auth_first_company_id(text)": ["rooftec_auth"],
+      "company_member_names()": ["rooftec_app"],
+      "schema_version()": ["rooftec_app"],
+    });
+  });
+
+  // F12 review, escape-1: the key that signs each tenant context is the owner's alone, and every tenant policy reads the
+  // (now signature-checking) company through a scalar subquery, once per statement.
+  it("only the owner may read tenant_key, and every tenant policy reads app_company_id() once per statement", async () => {
+    const { rows: acl } = await db.pool.query(
+      `select distinct a.grantee = c.relowner as owner from pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+        where c.oid = 'tenant_key'::regclass`,
+    );
+    expect(acl).toEqual([{ owner: true }]);
+    expect((await db.pool.query("select count(*)::int as n from tenant_key")).rows[0].n).toBe(1);
+    const { rows } = await db.pool.query<{ t: string; qual: string; chk: string }>(
+      `select c.relname as t, pg_get_expr(p.polqual, p.polrelid) as qual, pg_get_expr(p.polwithcheck, p.polrelid) as chk
+         from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public'`,
+    );
+    expect(rows.length).toBeGreaterThanOrEqual(30);
+    const shape = (col: string) => `(${col} = ( SELECT app_company_id() AS app_company_id))`;
+    const bad = rows.filter((r) => {
+      const col = r.t === "company" ? "id" : "company_id";
+      return r.qual !== shape(col) || r.chk !== shape(col);
+    });
+    expect(bad.map((r) => `${r.t}: ${r.qual} / ${r.chk}`)).toEqual([]);
   });
 
   it("the runtime role may only read and add audit and evidence rows", async () => {

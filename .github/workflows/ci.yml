@@ -147,6 +147,21 @@ jobs:
           test "$roles" = "rooftec_auth|t|f|f|f|f|f rooftec_web|t|f|f|f|f|f "
           test "$(q "select count(*) from pg_class where relowner in (select oid from pg_roles where rolname in ('rooftec_auth','rooftec_web'))")" = 0
           docker compose -f ops/compose.yaml logs app | grep -q 'requests as rooftec_web, sign-in as rooftec_auth'
+      # F12 review, tests-2: which login ran the health check and a sign-in. A pooled connection keeps the last statement
+      # it ran, visible in pg_stat_activity, for about ten seconds after use.
+      - name: The health check runs on rooftec_web and sign-in on rooftec_auth
+        run: |
+          q() { docker compose -f ops/compose.yaml exec -T db psql -U rooftec -d rooftec -Atc "$1"; }
+          ran() { q "select coalesce(string_agg(distinct usename || '/' || application_name, ','), 'nobody') from pg_stat_activity where datname = 'rooftec' and pid <> pg_backend_pid() and query like '$1'"; }
+          curl -fsS http://127.0.0.1:3000/healthz > /dev/null
+          health=$(ran '%postgis_lib_version%')
+          echo "health check: $health"
+          test "$health" = "rooftec_web/rooftec-web"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3000/api/auth/sign-in/email -H 'content-type: application/json' -H 'origin: http://localhost:3000' \
+            -d '{"email":"nobody@example.org","password":"not-a-member-f12"}')" = 401  # secret-scan: allow (a sign-in that must be refused)
+          signin=$(ran '%"auth_user"%')
+          echo "sign-in: $signin"
+          test "$signin" = "rooftec_auth/rooftec-auth"
       - name: Home page renders
         run: curl -fsS http://127.0.0.1:3000/ | grep -q '<h1>Rooftec</h1>'
       - name: API needs a session and public sign-up is closed

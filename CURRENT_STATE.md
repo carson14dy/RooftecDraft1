@@ -19,7 +19,7 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T13 (agreements, the cancella
   - PR 5 (housekeeping) is merged, and PR 3 (the City letter) with it;
   - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7), PR 9 (T9, records part), PR 10 (T6) and PR 11 (T8) are merged;
   - PR 12 (T9, backup part), PR 13 (Carson's logo) and PR 14 (T11) are merged;
-  - PR 15 (CI backup tools), PR 16 (T12), PR 17 (F12 review) and PR <<PR>> (T13) are merged.
+  - PR 15 (CI backup tools), PR 16 (T12), PR 17 (F12 review) and PR 19 (T13) are merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));

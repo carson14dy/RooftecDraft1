@@ -1,0 +1,945 @@
+import type express from "express";
+import type { NextFunction, Request, Response } from "express";
+import type pg from "pg";
+
+import {
+  type Cents,
+  type DocumentContext,
+  type DocumentLine,
+  type EngineSettings,
+  type Entered,
+  type ExtraLine,
+  type LaborOverride,
+  type OverheadOverride,
+  type Percent,
+  type QuoteChoices,
+  type QuoteSnapshot,
+  type QuoteVersionResult,
+  type RecipeLineKey,
+  type SnapshotProduct,
+  type SnapshotSection,
+  type SnapshotStructure,
+  type SteepAddOn,
+  type VersionPricing,
+  type VersionState,
+  QuoteInputError,
+  acceptCheck,
+  customerDocument,
+  customerFromCanonical,
+  customerToCanonical,
+  documentFromCanonical,
+  documentLines,
+  documentToCanonical,
+  dollars,
+  entered,
+  formatDollars,
+  formatLongDay,
+  freezeQuote,
+  percent,
+  pinnedIds,
+  quoteFromSnapshot,
+  requestFingerprint,
+  snapshotFromCanonical,
+  snapshotToCanonical,
+  unprintable,
+  unprintableAdvice,
+  unprintableCharacters,
+} from "@rooftec/domain";
+
+import { type Auth, resolveActor } from "./auth";
+import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import { isUuid, withTenant } from "./db";
+import { loadPricingInputs, money, percentSetting, shapeDraftQuote } from "./draft-quote";
+import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
+import { getProjectRef, maybeView } from "./measurements";
+import { pdfLines } from "./pdf";
+import { renderQuotePdf, sha256Hex } from "./quote-pdf";
+
+/**
+ * Quote versions (T12, P04). A version freezes the live inputs once, at prepare: the canonical snapshot (with
+ * every measurement and price event it was priced from pinned by id), the customer view, the stored views and
+ * the warnings. Nothing is re-priced on read. Owner/Admin approves every version (Dec. 15); approval renders
+ * the customer PDF once, stores its bytes and binds document_sha256. Acceptance is Owner/Admin's record of
+ * manual evidence bound to that hash (T13's signing replaces it). An accepted version never changes; a change
+ * makes a new version (invariant 2), and the database's trigger holds every rule here as well. Each route checks
+ * under the project's and then the option's advisory lock and answers 409 for a conflict; the trigger is the
+ * backstop (RT409 → 409, with the trigger's own code).
+ * Internal figures (VERSION_COST_KEYS) go out only with cost.read and never reach the customer document (C.2).
+ */
+
+type Route = (action: Action, handler: Handler) => express.RequestHandler;
+
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+const HEX64 = /^[0-9a-f]{64}$/;
+/** The largest amount a request may carry: $1,000,000,000.00 in cents. */
+const MAX_CENTS = 100_000_000_000n;
+const LIMITS = { extras: 20, workNotIncluded: 20, adjustments: 100 } as const;
+/** The most versions one option holds; the database's check on estimate_version.number holds the same bound. */
+const MAX_VERSIONS = 100;
+
+// ---------- locks ----------
+// Every prepare, approval, return, void and acceptance takes the project's quote lock, then the option's: the same
+// keys, in the same order, as the database's lock_quote_chain() (re-entrant). So a check for an accepted version
+// anywhere in the project, or for a successor in the option, sees every move committed before it (review F2).
+
+/** The project's quote lock. */
+export async function withProjectLock(c: pg.PoolClient, projectId: string): Promise<void> {
+  await c.query("select pg_advisory_xact_lock(hashtextextended('estimate_project:' || $1::uuid::text, 0))", [projectId]);
+}
+
+/** The option's advisory lock, taken after the project's. */
+export async function withOptionLock(c: pg.PoolClient, optionId: string): Promise<void> {
+  await c.query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))", [optionId]);
+}
+
+/** A project's option list changes one request at a time. */
+async function withProjectOptionsLock(c: pg.PoolClient, projectId: string): Promise<void> {
+  await c.query("select pg_advisory_xact_lock(hashtextextended('estimate_option:' || $1::uuid::text, 0))", [projectId]);
+}
+
+// ---------- request parsing ----------
+
+/** Typed text, composed (NFC) as the PDF prints it; refused, naming the characters, when the PDF cannot print it. */
+function printable(value: string, key: string): string {
+  const text = value.normalize("NFC");
+  const bad = unprintableCharacters(text);
+  if (bad.length > 0) {
+    throw new HttpError(400, "invalid", `${key} holds ${bad.join(", ")}, which the customer PDF cannot print. Use letters, digits and ordinary punctuation.`);
+  }
+  return text;
+}
+
+/** Trimmed, 1 to max characters, printable. */
+function line(body: unknown, key: string, max: number, label = key): string {
+  const v = obj(body)[key];
+  if (typeof v !== "string" || !v.trim() || v.trim().length > max) throw new HttpError(400, "invalid", `${label} is text of 1 to ${max} characters.`);
+  return printable(v.trim(), label);
+}
+
+function cents(value: unknown, key: string): Cents {
+  if (typeof value !== "string") throw new HttpError(400, "invalid", `${key} is dollars as text, for example "9250.00".`);
+  let parsed: Cents;
+  try {
+    parsed = dollars(value);
+  } catch {
+    throw new HttpError(400, "invalid", `${key} is dollars with at most 2 decimals; it is never rounded.`);
+  }
+  if (parsed > MAX_CENTS) throw new HttpError(400, "invalid", `${key} is too large.`);
+  return parsed;
+}
+
+function percentText(value: unknown, key: string): Percent {
+  if (typeof value !== "string") throw new HttpError(400, "invalid", `${key} is a percentage as text, for example "12.5".`);
+  let parsed: Percent;
+  try {
+    parsed = percent(value);
+  } catch {
+    throw new HttpError(400, "invalid", `${key} is a percentage with at most 4 decimals.`);
+  }
+  if (parsed >= 10_000_000n) throw new HttpError(400, "invalid", `${key} is too large.`);
+  return parsed;
+}
+
+function list(body: Record<string, unknown>, key: string, max: number): unknown[] {
+  const v = body[key];
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > max) throw new HttpError(400, "invalid", `${key} is a list of at most ${max} entries.`);
+  return v;
+}
+
+function idempotency(body: Record<string, unknown>, key = "idempotencyKey"): string {
+  const v = body[key];
+  if (typeof v !== "string" || v.length < 8 || v.length > 200) throw new HttpError(400, "invalid", `${key} must be 8 to 200 characters.`);
+  return v;
+}
+
+function sectionRef(v: unknown, key: string): string {
+  if (!isUuid(v)) throw new HttpError(400, "invalid", `${key} must be a section id.`);
+  return v.toLowerCase();
+}
+
+/** A version request, validated and normalised: the same request always has the same fingerprint. */
+interface PrepareRequest {
+  readonly projectId: string;
+  readonly optionId: string | null;
+  readonly expectedHeadVersionId: string | null;
+  readonly pricing: { mode: "direct-rate"; basis: "cash" | "insurance" } | { mode: "cost-derived" } | { mode: "final-entered"; total: Cents };
+  readonly extras: readonly { description: string; amount: Cents }[];
+  readonly workNotIncluded: readonly string[];
+  readonly laborOverrides: readonly { sectionId: string; amount: Cents; reason: string }[];
+  readonly steepAddOns: readonly { sectionId: string; perSquare: Cents; reason: string }[];
+  readonly overheadOverride: { percent: Percent; reason: string } | null;
+}
+
+function parsePrepare(projectId: string, raw: unknown): PrepareRequest {
+  const b = obj(raw);
+  if (b.optionId !== undefined && b.optionId !== null && !isUuid(b.optionId)) throw new HttpError(400, "invalid", "optionId must be an option id.");
+  if (!("expectedHeadVersionId" in b)) {
+    throw new HttpError(400, "invalid", "expectedHeadVersionId is required: the latest version you read on this option, or null for the first.");
+  }
+  const head = b.expectedHeadVersionId;
+  if (head !== null && !isUuid(head)) throw new HttpError(400, "invalid", "expectedHeadVersionId must be a version id or null.");
+  const p = obj(b.pricing);
+  const mode = oneOf(p, "mode", ["direct-rate", "cost-derived", "final-entered"] as const);
+  const pricing: PrepareRequest["pricing"] =
+    mode === "direct-rate"
+      ? { mode, basis: oneOf(p, "basis", ["cash", "insurance"] as const) }
+      : mode === "cost-derived"
+        ? { mode }
+        : { mode, total: cents(p.total, "pricing.total") };
+  const extras = list(b, "extras", LIMITS.extras).map((e, i) => ({
+    description: line(e, "description", 120, `extras[${i}].description`),
+    amount: cents(obj(e).amount, `extras[${i}].amount`),
+  }));
+  const workNotIncluded = list(b, "workNotIncluded", LIMITS.workNotIncluded).map((w, i) => {
+    if (typeof w !== "string" || !w.trim() || w.trim().length > 300) throw new HttpError(400, "invalid", `workNotIncluded[${i}] is text of 1 to 300 characters.`);
+    return printable(w.trim(), `workNotIncluded[${i}]`);
+  });
+  const laborOverrides = list(b, "laborOverrides", LIMITS.adjustments).map((o, i) => ({
+    sectionId: sectionRef(obj(o).sectionId, `laborOverrides[${i}].sectionId`),
+    amount: cents(obj(o).amount, `laborOverrides[${i}].amount`),
+    reason: line(o, "reason", 500, `laborOverrides[${i}].reason`),
+  }));
+  const steepAddOns = list(b, "steepAddOns", LIMITS.adjustments).map((a, i) => ({
+    sectionId: sectionRef(obj(a).sectionId, `steepAddOns[${i}].sectionId`),
+    perSquare: cents(obj(a).perSquare, `steepAddOns[${i}].perSquare`),
+    reason: line(a, "reason", 500, `steepAddOns[${i}].reason`),
+  }));
+  let overheadOverride: PrepareRequest["overheadOverride"] = null;
+  if (b.overheadOverride !== undefined && b.overheadOverride !== null) {
+    const o = obj(b.overheadOverride);
+    const reason = o.reason === undefined || o.reason === null ? "" : o.reason;
+    if (typeof reason !== "string" || reason.trim().length > 500) throw new HttpError(400, "invalid", "overheadOverride.reason is text of at most 500 characters.");
+    // A missing reason is the domain's refusal (PRC-8), named as such.
+    overheadOverride = { percent: percentText(o.percent, "overheadOverride.percent"), reason: printable(reason.trim(), "overheadOverride.reason") };
+  }
+  return {
+    projectId,
+    optionId: b.optionId === undefined || b.optionId === null ? null : String(b.optionId).toLowerCase(),
+    expectedHeadVersionId: head === null ? null : String(head).toLowerCase(),
+    pricing,
+    extras,
+    workNotIncluded,
+    laborOverrides,
+    steepAddOns,
+    overheadOverride,
+  };
+}
+
+/** The request's choices as the domain takes them: every value typed by a person (entered). */
+function choicesOf(r: PrepareRequest, actor: Actor, at: string): QuoteChoices {
+  const typed = <T>(value: T): Entered<T> => entered(value, `typed on the quote version by ${actor.userId}`, at);
+  const pricing: VersionPricing =
+    r.pricing.mode === "final-entered" ? { mode: "final-entered", total: typed(r.pricing.total) } : r.pricing;
+  return {
+    pricing,
+    laborOverrides: r.laborOverrides.map((o): LaborOverride => ({ sectionId: o.sectionId, amount: typed(o.amount), reason: o.reason })),
+    steepAddOns: r.steepAddOns.map((a): SteepAddOn => ({ sectionId: a.sectionId, perSquare: typed(a.perSquare), reason: a.reason })),
+    overheadOverride: r.overheadOverride === null ? null : ({ percent: typed(r.overheadOverride.percent), reason: r.overheadOverride.reason } satisfies OverheadOverride),
+    extras: r.extras.map((e): ExtraLine => ({ description: typed(e.description), amount: typed(e.amount) })),
+    workNotIncluded: r.workNotIncluded.map((w) => typed(w)),
+  };
+}
+
+// ---------- views ----------
+
+/** A Percent (4 decimals, signed) as text: "20.0000", "-10.0000". */
+function percentValue(p: bigint): string {
+  const negative = p < 0n;
+  const v = negative ? -p : p;
+  return `${negative ? "-" : ""}${(v / 10_000n).toString()}.${(v % 10_000n).toString().padStart(4, "0")}`;
+}
+
+/** numeric(7,4) text for a percentage column, or null. */
+const percentColumn = (p: Percent | null): string | null => (p === null ? null : percentValue(p));
+
+/**
+ * The JSON view of a version, stored twice at prepare: without costs (view_estimate) and with them
+ * (view_internal). Without costs every VERSION_COST_KEYS key is absent at any depth. Bigints go out as strings
+ * and an unknown as {known: false, reason}: never 0, "0.00" or null.
+ */
+export function versionView(r: QuoteVersionResult, options: { costs: boolean; pins: { readonly measurementIds: readonly string[]; readonly priceEventIds: readonly string[] } }) {
+  const { costs, pins } = options;
+  const i = r.internal;
+  const p = r.pricing;
+  return {
+    schema: "rooftec.quote-version-view/1",
+    showsCosts: costs,
+    pricing: p.mode === "final-entered" ? { mode: p.mode, total: formatDollars(p.total.value) } : p.mode === "direct-rate" ? { mode: p.mode, basis: p.basis } : { mode: p.mode },
+    note: "one pricing mode per version, never stacked (PRC-4)",
+    base: money(r.base),
+    extras: r.customer.extras.map((e) => ({ description: e.description.value, amount: formatDollars(e.amount.value) })),
+    extrasTotal: formatDollars(r.extrasTotal),
+    total: money(r.total),
+    workNotIncluded: { excluded: r.customer.excluded, typed: r.customer.workNotIncluded.map((w) => w.value) },
+    approvable: r.approvable,
+    warnings: r.warnings,
+    draft: shapeDraftQuote(r.draft, { costs }),
+    pins: { measurementIds: [...pins.measurementIds], ...(costs ? { priceEventIds: [...pins.priceEventIds] } : {}) },
+    ...(costs
+      ? {
+          internal: {
+            labor: money(i.labor),
+            materials: money(i.materials),
+            directCost: money(i.directCost),
+            overheadPct: percentSetting(i.overhead.pct, "PRC-5"),
+            overheadOverride: i.overhead.source === "override" ? { reason: i.overhead.reason } : null,
+            marginPct: percentSetting(i.margin, "PRC-6"),
+            costDerivedTotal: money(i.costDerivedTotal),
+            impliedMargin: maybeView(i.impliedMargin, percentValue),
+            excise: money(i.excise),
+            impliedMarginNetOfExcise: maybeView(i.impliedMarginNetOfExcise, percentValue),
+            floorCheck: maybeView(i.floor, (f) => f),
+            laborOverrides: i.laborOverrides.map((o) => ({ sectionId: o.sectionId, amount: formatDollars(o.amount.value), reason: o.reason })),
+            steepAddOns: i.steepAddOns.map((a) => ({ sectionId: a.sectionId, perSquare: formatDollars(a.perSquare.value), reason: a.reason })),
+          },
+        }
+      : {}),
+  };
+}
+
+interface VersionRow {
+  id: string;
+  project_id: string;
+  option_id: string;
+  option_position: number;
+  option_name: string;
+  number: number;
+  supersedes_id: string | null;
+  state: VersionState;
+  state_reason: string | null;
+  pricing_mode: VersionPricing["mode"];
+  price_basis: "cash" | "insurance" | null;
+  total_cents: string | null;
+  total_unknown_reason: string | null;
+  hold_days: number | null;
+  valid_until: string | null;
+  document_sha256: string | null;
+  snapshot_sha256: string;
+  constants_version: string;
+  priced_at: Date;
+  prepared_by: string;
+  prepared_name: string | null;
+  created_at: Date;
+  approved_by: string | null;
+  approved_name: string | null;
+  approved_at: Date | null;
+  /** The approval day in CLK-1, "YYYY-MM-DD"; the customer document's date. */
+  approved_day: string | null;
+  closed_by: string | null;
+  closed_name: string | null;
+  closed_at: Date | null;
+  accepted_by: string | null;
+  accepted_name: string | null;
+  accepted_at: Date | null;
+  accepted_evidence_id: string | null;
+  revision: number;
+  superseded: boolean;
+  today: string;
+}
+
+const VERSION_SELECT = `
+  select v.id, v.project_id, v.option_id, o.position as option_position, o.name as option_name, v.number, v.supersedes_id, v.state,
+         v.state_reason, v.pricing_mode, v.price_basis, v.total_cents::text as total_cents, v.total_unknown_reason, v.hold_days,
+         to_char(v.valid_until, 'YYYY-MM-DD') as valid_until, v.document_sha256, v.snapshot_sha256, v.constants_version, v.priced_at,
+         v.prepared_by, (select n.name from company_member_names() n where n.user_id = v.prepared_by) as prepared_name, v.created_at,
+         v.approved_by, (select n.name from company_member_names() n where n.user_id = v.approved_by) as approved_name, v.approved_at,
+         v.closed_by, (select n.name from company_member_names() n where n.user_id = v.closed_by) as closed_name, v.closed_at,
+         v.accepted_by, (select n.name from company_member_names() n where n.user_id = v.accepted_by) as accepted_name, v.accepted_at,
+         v.accepted_evidence_id, v.revision, to_char((v.approved_at at time zone c.time_zone)::date, 'YYYY-MM-DD') as approved_day,
+         exists (select 1 from estimate_version s where s.company_id = v.company_id and s.supersedes_id = v.id) as superseded,
+         to_char((now() at time zone c.time_zone)::date, 'YYYY-MM-DD') as today
+    from estimate_version v
+    join estimate_option o on o.company_id = v.company_id and o.id = v.option_id
+    join company c on c.id = v.company_id`;
+
+async function getVersion(c: pg.PoolClient, id: string): Promise<VersionRow> {
+  const { rows } = await c.query<VersionRow>(`${VERSION_SELECT} where v.id = $1`, [id]);
+  if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
+  return rows[0];
+}
+
+/** valid_until as a value, or an unknown naming why: CLK-10 unset, or not approved yet. */
+function validity(r: VersionRow) {
+  if (r.valid_until !== null) return { known: true as const, value: r.valid_until };
+  if (r.hold_days === null) return { known: false as const, reason: "unset (CLK-10)" };
+  return { known: false as const, reason: "set when Owner/Admin approves" };
+}
+
+const who = (userId: string | null, name: string | null, at: Date | null) => (userId === null || at === null ? null : { userId, name, at: at.toISOString() });
+
+/**
+ * Whether a version may carry an overhead override (PRC-8), for the Quote screen's form: refused while the company
+ * maximum (PRC-8) or the overhead itself (PRC-5) is unset, as freezeQuote() refuses it. Sent only with cost.read.
+ */
+function overheadOverrideState(s: EngineSettings) {
+  if (s.overheadOverrideMax === null) return { allowed: false as const, reason: "Company maximum unset (PRC-8): overrides are refused" };
+  if (s.overhead === null) return { allowed: false as const, reason: "Overhead unset (PRC-5): nothing to override" };
+  return { allowed: true as const, reason: null, max: percentValue(s.overheadOverrideMax) };
+}
+
+/** The version's header: its state (with superseded and expired derived, never written), mode, total and people. */
+export function versionHeader(r: VersionRow) {
+  const valid = validity(r);
+  return {
+    id: r.id,
+    optionId: r.option_id,
+    optionPosition: r.option_position,
+    optionName: r.option_name,
+    number: r.number,
+    supersedesId: r.supersedes_id,
+    state: r.state,
+    stateReason: r.state_reason,
+    superseded: r.superseded,
+    expired: valid.known ? { known: true as const, value: r.today > valid.value } : valid,
+    pricing: { mode: r.pricing_mode, basis: r.price_basis },
+    total: r.total_cents === null ? { known: false as const, reason: r.total_unknown_reason ?? "unknown" } : { known: true as const, value: formatDollars(BigInt(r.total_cents)) },
+    validUntil: valid,
+    documentSha256: r.document_sha256,
+    snapshotSha256: r.snapshot_sha256,
+    constantsVersion: r.constants_version,
+    pricedAt: r.priced_at.toISOString(),
+    prepared: who(r.prepared_by, r.prepared_name, r.created_at),
+    approved: who(r.approved_by, r.approved_name, r.approved_at),
+    closed: who(r.closed_by, r.closed_name, r.closed_at),
+    accepted: who(r.accepted_by, r.accepted_name, r.accepted_at),
+    revision: r.revision,
+  };
+}
+
+/** The header facts the customer document prints: company name, the property's address and the primary contact. */
+export async function customerContext(
+  c: pg.PoolClient,
+  version: { readonly id: string; readonly number: number; readonly project_id: string },
+  dated: string | null,
+  validUntil: string | null,
+  holdDays: number | null = null,
+): Promise<DocumentContext> {
+  const { rows } = await c.query<{
+    company_name: string;
+    address_line: string | null;
+    unit: string | null;
+    city: string | null;
+    state: string | null;
+    postal_code: string | null;
+    contact_name: string | null;
+  }>(
+    `select co.name as company_name, pr.address_line, pr.unit, pr.city, pr.state, pr.postal_code,
+            (select ct.name from project_contact pc join contact ct on ct.company_id = pc.company_id and ct.id = pc.contact_id
+              where pc.company_id = p.company_id and pc.project_id = p.id and pc.is_primary order by pc.created_at, pc.id limit 1) as contact_name
+       from project p
+       join property pr on pr.company_id = p.company_id and pr.id = p.property_id
+       join company co on co.id = p.company_id
+      where p.id = $1`,
+    [version.project_id],
+  );
+  const r = rows[0];
+  if (!r) throw new HttpError(404, "not_found", "Not found.");
+  const record = <T>(value: T, source: string): Entered<T> => entered(value, source, "");
+  const street = [r.address_line, r.unit].filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim());
+  const region = [r.state, r.postal_code].filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim()).join(" ");
+  const address = r.address_line === null || !r.address_line.trim() ? null : [street.join(", "), r.city?.trim() ?? "", region].filter((x) => x !== "").join(", ");
+  return {
+    companyName: record(r.company_name, "company record"),
+    propertyText: address === null ? null : record(address, "property record"),
+    preparedFor: r.contact_name === null ? null : record(r.contact_name, "primary project contact"),
+    versionNumber: version.number,
+    reference: version.id,
+    dated,
+    validUntil,
+    holdDays,
+  };
+}
+
+// ---------- the routes ----------
+
+export function registerQuoteRoutes(api: express.Router, route: Route, options: { settings: EngineSettings; db: pg.Pool; auth: Auth }): void {
+  const { settings, db, auth } = options;
+
+  // The Quote page's data: the options and every version in order, with what this person may do. Always 200.
+  api.get("/projects/:id/quote", route("estimate.read", async (req, actor, c) => {
+    const project = await getProjectRef(c, idParam(req));
+    const { rows: opts } = await c.query<{ id: string; position: number; name: string; created_at: Date }>(
+      "select id, position, name, created_at from estimate_option where project_id = $1 order by position",
+      [project.id],
+    );
+    const { rows } = await c.query<VersionRow>(`${VERSION_SELECT} where v.project_id = $1 order by o.position, v.number`, [project.id]);
+    return {
+      body: {
+        project: { id: project.id, propertyId: project.property_id, addressLine: project.address_line, unit: project.unit, city: project.city },
+        can: {
+          prepare: can(actor, "estimate.prepare"),
+          priceFinal: can(actor, "estimate.price_final"),
+          approve: can(actor, "estimate.approve"),
+          accept: can(actor, "estimate.accept"),
+          costs: can(actor, "cost.read"),
+        },
+        ...(can(actor, "cost.read") ? { adjustments: { overheadOverride: overheadOverrideState(settings) } } : {}),
+        options: opts.map((o) => ({ id: o.id, position: o.position, name: o.name, createdAt: o.created_at.toISOString() })),
+        versions: rows.map(versionHeader),
+      },
+    };
+  }));
+
+  /** The project's option 1, made by the first prepare that needs it (the screens show option 1 only, N18-4). */
+  async function firstOption(c: pg.PoolClient, projectId: string): Promise<string> {
+    await withProjectOptionsLock(c, projectId);
+    await c.query(
+      "insert into estimate_option (company_id, project_id, position, name) values (app_company_id(), $1, 1, 'Option 1') on conflict do nothing",
+      [projectId],
+    );
+    const { rows } = await c.query<{ id: string }>("select id from estimate_option where project_id = $1 and position = 1", [projectId]);
+    return rows[0]!.id;
+  }
+
+  // Another option (CG3). The next position, up to 20; a retry with the same key gets the option it made.
+  api.post("/projects/:id/estimate-options", route("estimate.prepare", async (req, _actor, c) => {
+    const project = await getProjectRef(c, idParam(req));
+    const b = obj(req.body);
+    const key = idempotency(b);
+    const name = line(b, "name", 80);
+    await withProjectOptionsLock(c, project.id);
+    const view = (o: { id: string; position: number; name: string; created_at: Date }) => ({ id: o.id, position: o.position, name: o.name, createdAt: o.created_at.toISOString() });
+    const replayOption = async () => {
+      const { rows } = await c.query<{ id: string; project_id: string; position: number; name: string; created_at: Date }>(
+        "select id, project_id, position, name, created_at from estimate_option where idempotency_key = $1",
+        [key],
+      );
+      const row = rows[0];
+      if (!row) return null;
+      if (row.project_id !== project.id || row.name !== name) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+      return row;
+    };
+    const again = await replayOption();
+    if (again) return { body: { option: view(again) } };
+    const { rows: next } = await c.query<{ position: number }>("select coalesce(max(position), 0) + 1 as position from estimate_option where project_id = $1", [project.id]);
+    const position = next[0]!.position;
+    if (position > 20) throw new HttpError(409, "option_limit", "A project holds at most 20 options.");
+    const { rows } = await c.query<{ id: string; position: number; name: string; created_at: Date }>(
+      `insert into estimate_option (company_id, project_id, position, name, idempotency_key) values (app_company_id(), $1, $2, $3, $4)
+       on conflict do nothing returning id, position, name, created_at`,
+      [project.id, position, name, key],
+    );
+    if (rows[0]) return { status: 201, body: { option: view(rows[0]) } };
+    const raced = await replayOption();
+    if (raced) return { body: { option: view(raced) } };
+    throw new HttpError(409, "duplicate", "That option was just taken by another request.");
+  }));
+
+  // Prepare: freeze the live inputs and the choices into a new version. One transaction; a refused choice writes
+  // nothing. A version with an unknown total is still created: finalizing needs no acknowledgment (FX06).
+  api.post("/projects/:id/quote-versions", route("estimate.prepare", async (req, actor, c) => {
+    const project = await getProjectRef(c, idParam(req));
+    const body = obj(req.body);
+    const key = idempotency(body);
+    const r = parsePrepare(project.id, body);
+    if (r.pricing.mode === "final-entered" && !can(actor, "estimate.price_final")) {
+      throw new HttpError(403, "forbidden", "A typed final price is entered by Owner/Admin (PRC-11).");
+    }
+    if ((r.laborOverrides.length > 0 || r.steepAddOns.length > 0 || r.overheadOverride !== null) && !can(actor, "cost.read")) {
+      throw new HttpError(403, "forbidden", "Labor overrides, steep add-ons and overhead overrides need permission to see internal costs.");
+    }
+    const requestSha256 = sha256Hex(requestFingerprint(r));
+
+    // (1) The option, under the project's lock and then its own.
+    await withProjectLock(c, project.id);
+    let optionId: string;
+    if (r.optionId === null) optionId = await firstOption(c, project.id);
+    else {
+      const { rows } = await c.query<{ id: string }>("select id from estimate_option where id = $1 and project_id = $2", [r.optionId, project.id]);
+      if (!rows[0]) throw new HttpError(404, "not_found", "That option is not on this Project.");
+      optionId = rows[0].id;
+    }
+    await withOptionLock(c, optionId);
+
+    // (2) A retry with the same key and request gets the version it made; another request with that key is refused.
+    const replayVersion = async (): Promise<{ status: number; body: unknown } | null> => {
+      const { rows } = await c.query<{ id: string; request_sha256: string }>("select id, request_sha256 from estimate_version where idempotency_key = $1", [key]);
+      const row = rows[0];
+      if (!row) return null;
+      if (row.request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+      return { status: 200, body: await detail(c, actor, row.id) };
+    };
+    const first = await replayVersion();
+    if (first) return first;
+
+    // (3) The head the person read, and no accepted version in the project.
+    const { rows: heads } = await c.query<{ id: string; number: number }>(
+      "select id, number from estimate_version where option_id = $1 order by number desc limit 1",
+      [optionId],
+    );
+    const head = heads[0] ?? null;
+    // Thrown, not returned, so the transaction rolls back: a refused first prepare leaves no option 1 behind (review F14).
+    if ((head?.id ?? null) !== r.expectedHeadVersionId) {
+      throw new HttpError(409, "head_moved", "A newer version of this option exists; reload and prepare from it.", { headVersionId: head?.id ?? null });
+    }
+    // Every version stays forever (invariant 2), so an option holds a bounded number of them (review F21).
+    if ((head?.number ?? 0) >= MAX_VERSIONS) {
+      throw new HttpError(409, "version_limit", `An option holds at most ${MAX_VERSIONS} versions; start another option.`);
+    }
+    const { rows: accepted } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted'", [project.id]);
+    if (accepted.length > 0) {
+      throw new HttpError(409, "version_accepted", "This project has an accepted version; changes go through a change order (T15).");
+    }
+
+    // (4) Freeze and price from the snapshot alone.
+    const nowMs = BigInt(Date.now());
+    const at = new Date(Number(nowMs)).toISOString();
+    const live = await loadPricingInputs(c, project.property_id, nowMs);
+    const sections: SnapshotSection[] = live.input.sections.map(({ draft: _draft, ...rest }) => ({ ...rest, revision: live.sectionRevisions.get(rest.id) ?? 1 }));
+    const structures: SnapshotStructure[] = live.input.structures.map((st) => ({ ...st, revision: live.structureRevisions.get(st.id) ?? 1 }));
+    const products: Partial<Record<RecipeLineKey, SnapshotProduct>> = {};
+    for (const [line_, p] of Object.entries(live.input.products) as [RecipeLineKey, NonNullable<(typeof live.input.products)[RecipeLineKey]>][]) {
+      const pin = live.products[line_]!;
+      const { events: _events, ...conversion } = p;
+      products[line_] = { ...conversion, revision: pin.revision, events: pin.events };
+    }
+    let snapshot: QuoteSnapshot;
+    let result: QuoteVersionResult;
+    try {
+      snapshot = freezeQuote({
+        meta: { projectId: project.id, propertyId: project.property_id, optionId, number: (head?.number ?? 0) + 1, supersedesId: head?.id ?? null },
+        settings,
+        pricedAtMs: nowMs,
+        sections,
+        structures,
+        products,
+        choices: choicesOf(r, actor, at),
+      });
+      result = quoteFromSnapshot(snapshot);
+    } catch (error) {
+      if (error instanceof QuoteInputError || error instanceof RangeError) throw new HttpError(400, "invalid", error.message);
+      throw error;
+    }
+    const snapshotJson = snapshotToCanonical(snapshot);
+    const customerJson = customerToCanonical(result.customer);
+    // The stored texts must decode strictly, or a later read could not re-derive them.
+    snapshotFromCanonical(snapshotJson);
+    customerFromCanonical(customerJson);
+    const pins = pinnedIds(snapshot);
+
+    const base = result.base.known && result.base.value > 0n ? result.base.value : null;
+    const total = base !== null && result.total.known && result.total.value > 0n ? result.total.value : null;
+    // An unknown total names the constant behind it ("customer pitch add-on unknown (PRC-3)"), so every screen that
+    // shows the stored reason cites it (review F28).
+    const unsetIds = [...new Set(result.warnings.filter((w) => w.code === "addon-unset" && w.constant).map((w) => w.constant!))];
+    const citing = (reason: string) => {
+      const missing = unsetIds.filter((id) => !reason.includes(id));
+      return reason.includes("pitch add-on") && missing.length > 0 ? `${reason} (${missing.join(", ")})` : reason;
+    };
+    const totalReason = total !== null ? null : !result.total.known ? citing(result.total.reason) : "the roof price is not more than zero";
+    const i = result.internal;
+    const { rows } = await c.query<{ id: string }>(
+      `insert into estimate_version (company_id, project_id, property_id, option_id, number, supersedes_id, idempotency_key, request_sha256,
+         pricing_mode, price_basis, base_cents, extras_cents, total_cents, total_unknown_reason, overhead_pct, overhead_override_reason,
+         overhead_max_pct, margin_pct, floor_check, constants_version, recipe_id, recipe_version, priced_at, hold_days, snapshot_json,
+         snapshot_sha256, customer_json, view_estimate, view_internal, warnings)
+       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
+               $24, $25, $26, $27, $28, $29)
+       on conflict (company_id, idempotency_key) do nothing returning id`,
+      [
+        project.id,
+        project.property_id,
+        optionId,
+        snapshot.meta.number,
+        snapshot.meta.supersedesId,
+        key,
+        requestSha256,
+        r.pricing.mode,
+        r.pricing.mode === "direct-rate" ? r.pricing.basis : null,
+        base?.toString() ?? null,
+        result.extrasTotal.toString(),
+        total?.toString() ?? null,
+        totalReason,
+        percentColumn(i.overhead.pct),
+        i.overhead.source === "override" ? i.overhead.reason : null,
+        percentColumn(settings.overheadOverrideMax),
+        percentColumn(settings.margin),
+        i.floor.known ? i.floor.value : null,
+        settings.version,
+        snapshot.recipe.id,
+        snapshot.recipe.version,
+        new Date(Number(nowMs)),
+        settings.priceHoldDays === null ? null : Number(settings.priceHoldDays),
+        snapshotJson,
+        sha256Hex(snapshotJson),
+        customerJson,
+        JSON.stringify(versionView(result, { costs: false, pins })),
+        JSON.stringify(versionView(result, { costs: true, pins })),
+        JSON.stringify(result.warnings),
+      ],
+    );
+    if (!rows[0]) {
+      // A concurrent request took the key (on another option): the same request gets its version back.
+      const raced = await replayVersion();
+      if (raced) return raced;
+      throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+    }
+    const id = rows[0].id;
+    // (5) The pins, written only with their version (the database refuses them later).
+    await c.query(
+      "insert into estimate_version_measurement (company_id, version_id, measurement_id) select app_company_id(), $1, m from unnest($2::uuid[]) as m",
+      [id, pins.measurementIds],
+    );
+    await c.query(
+      "insert into estimate_version_price_event (company_id, version_id, price_event_id) select app_company_id(), $1, e from unnest($2::uuid[]) as e",
+      [id, pins.priceEventIds],
+    );
+    return { status: 201, body: await detail(c, actor, id) };
+  }));
+
+  /** One version as GET /quote-versions/:id answers it. */
+  async function detail(c: pg.PoolClient, actor: Actor, id: string) {
+    const v = await getVersion(c, id);
+    const costs = can(actor, "cost.read");
+    const { rows } = await c.query<{
+      view: Record<string, unknown> & { approvable: { ok: boolean; reasons: string[] } };
+      warnings: unknown[];
+      snapshot_json: string;
+      customer_json: string;
+    }>(`select ${costs ? "view_internal" : "view_estimate"} as view, warnings, snapshot_json, customer_json from estimate_version where id = $1`, [id]);
+    const row = rows[0]!;
+    const { rows: docs } = await c.query<{ document_json: string; pdf: Buffer; sha256: string }>(
+      "select document_json, pdf, sha256 from estimate_document where version_id = $1",
+      [id],
+    );
+    const doc = docs[0] ?? null;
+    // A draft shows what approval would print, with the frozen price-hold days (review F24). An approved version
+    // shows its stored PDF, read back from the bytes its SHA-256 binds, never re-laid out by today's code (review F23).
+    const shown = doc !== null ? documentFromCanonical(doc.document_json) : customerDocument(customerFromCanonical(row.customer_json), await customerContext(c, v, null, null, v.hold_days));
+    const lines: readonly DocumentLine[] = doc !== null ? pdfLines(doc.pdf) : documentLines(shown);
+    const snapshot = snapshotFromCanonical(row.snapshot_json);
+    const { rows: measured } = await c.query<{ id: string }>("select measurement_id as id from estimate_version_measurement where version_id = $1 order by measurement_id", [id]);
+    const { rows: events } = costs
+      ? await c.query<{ id: string }>("select price_event_id as id from estimate_version_price_event where version_id = $1 order by price_event_id", [id])
+      : { rows: [] };
+    const totalKnown = v.total_cents !== null;
+    return {
+      version: versionHeader(v),
+      view: row.view,
+      warnings: row.warnings,
+      approvable: {
+        ok: row.view.approvable.ok && totalKnown,
+        reasons: totalKnown ? row.view.approvable.reasons : row.view.approvable.reasons.length > 0 ? row.view.approvable.reasons : [v.total_unknown_reason ?? "the total is unknown"],
+      },
+      // What the PDF cannot print, by field, and for each what to correct and where (approval refuses it).
+      customerPreview: { fromStoredDocument: doc !== null, lines, unprintable: unprintable(shown), advice: unprintableAdvice(shown) },
+      pins: {
+        measurementIds: measured.map((m) => m.id),
+        sectionRevisions: Object.fromEntries(snapshot.sections.map((s) => [s.id, s.revision])),
+        ...(costs ? { priceEventIds: events.map((e) => e.id) } : {}),
+      },
+      hashes: {
+        snapshotSha256: v.snapshot_sha256,
+        snapshotVerified: sha256Hex(row.snapshot_json) === v.snapshot_sha256,
+        documentSha256: v.document_sha256,
+        documentVerified: doc === null ? null : sha256Hex(doc.pdf) === v.document_sha256 && doc.sha256 === v.document_sha256,
+      },
+    };
+  }
+
+  api.get("/quote-versions/:id", route("estimate.read", async (req, actor, c) => ({ body: await detail(c, actor, idParam(req)) })));
+
+  /** Reads the version, takes its project's and option's locks, and reads it again: every check below sees the locked state. */
+  async function lockedVersion(c: pg.PoolClient, id: string): Promise<VersionRow> {
+    const before = await getVersion(c, id);
+    await withProjectLock(c, before.project_id);
+    await withOptionLock(c, before.option_id);
+    return getVersion(c, id);
+  }
+
+  // Approve: Owner/Admin only. Renders the customer PDF once, stores its bytes, binds document_sha256. Never accepts.
+  api.post("/quote-versions/:id/approve", route("estimate.approve", async (req, actor, c) => {
+    const id = idParam(req);
+    const b = obj(req.body);
+    const rev = revision(b);
+    const snapshotSha256 = b.snapshotSha256;
+    if (typeof snapshotSha256 !== "string" || !HEX64.test(snapshotSha256)) throw new HttpError(400, "invalid", "snapshotSha256 is required: the hash of the version you reviewed.");
+    const v = await lockedVersion(c, id);
+    if (v.state !== "draft") throw new HttpError(409, "not_draft", `Version ${v.number} is ${v.state}; only a draft is approved.`);
+    if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version; approve the latest one.`);
+    // Once a version of the project is accepted, no other version gets a sendable customer document (CG3, review F2).
+    const { rows: acceptedInProject } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted'", [v.project_id]);
+    if (acceptedInProject.length > 0) {
+      throw new HttpError(409, "version_accepted", "This project has an accepted version; changes go through a change order (T15).");
+    }
+    if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
+    if (snapshotSha256 !== v.snapshot_sha256) throw new HttpError(409, "snapshot_changed", "This is not the snapshot you reviewed.");
+    const { rows: stored } = await c.query<{ customer_json: string; view_internal: { approvable: { reasons: string[] }; internal: Record<string, unknown> } }>(
+      "select customer_json, view_internal from estimate_version where id = $1",
+      [id],
+    );
+    const s = stored[0]!;
+    if (v.total_cents === null) {
+      const reasons = s.view_internal.approvable.reasons.length > 0 ? s.view_internal.approvable.reasons : [v.total_unknown_reason ?? "the total is unknown"];
+      return {
+        status: 409,
+        body: { error: "total_unknown", message: `A version with an unknown total cannot be approved: ${reasons.join("; ")}.`, reasons },
+      };
+    }
+    const { rows: days } = await c.query<{ dated: string; valid_until: string | null }>(
+      `select to_char(d, 'YYYY-MM-DD') as dated, case when $1::int is null then null else to_char(d + $1::int, 'YYYY-MM-DD') end as valid_until
+         from (select (now() at time zone time_zone)::date as d from company where id = app_company_id()) x`,
+      [v.hold_days],
+    );
+    const { dated, valid_until: validUntil } = days[0]!;
+    const doc = customerDocument(customerFromCanonical(s.customer_json), await customerContext(c, v, dated, validUntil));
+    const fields = unprintable(doc);
+    if (fields.length > 0) {
+      // Each field says where to correct it: a heading record, then approve again; a frozen line, then a new version.
+      const advice = unprintableAdvice(doc);
+      return {
+        status: 409,
+        body: { error: "unprintable_text", message: `The customer PDF cannot print some of this version's text. ${advice.join(" ")}`, fields, advice },
+      };
+    }
+    const pdf = renderQuotePdf(doc);
+    const documentJson = documentToCanonical(doc);
+    const documentSha256 = sha256Hex(pdf);
+    await c.query(
+      `insert into estimate_document (company_id, version_id, document_json, document_json_sha256, pdf, byte_size, sha256)
+       values (app_company_id(), $1, $2, $3, $4, $5, $6)`,
+      [id, documentJson, sha256Hex(documentJson), Buffer.from(pdf), pdf.length, documentSha256],
+    );
+    const { rows } = await c.query(
+      `update estimate_version set state = 'approved', approved_snapshot_sha256 = $1, document_sha256 = $2, valid_until = $3::date
+        where id = $4 and revision = $5 returning id`,
+      [v.snapshot_sha256, documentSha256, validUntil, id, rev],
+    );
+    if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
+    const internal = s.view_internal.internal;
+    return {
+      body: {
+        version: versionHeader(await getVersion(c, id)),
+        documentSha256,
+        validUntil: validUntil === null ? { known: false, reason: "unset (CLK-10)" } : { known: true, value: validUntil },
+        // A5: the floor and the back-solved margin are a note at approval in every mode, never a block.
+        ...(can(actor, "cost.read") ? { note: { floorCheck: internal.floorCheck, impliedMargin: internal.impliedMargin, nonblocking: true } } : {}),
+      },
+    };
+  }));
+
+  /** Return to the estimator, or void: a reason, Owner/Admin, the revision read. */
+  const close = (to: "returned" | "voided") =>
+    route("estimate.approve", async (req, _actor, c) => {
+      const id = idParam(req);
+      const b = obj(req.body);
+      const rev = revision(b);
+      const reason = text(b, "reason", 500);
+      const v = await lockedVersion(c, id);
+      if (v.state === "accepted") throw new HttpError(409, "already_accepted", "An accepted version never changes; changes come as change orders.");
+      if (to === "returned" && v.state !== "draft") throw new HttpError(409, "not_draft", `Version ${v.number} is ${v.state}; only a draft is returned to the estimator.`);
+      if (to === "voided" && v.state !== "draft" && v.state !== "approved") throw new HttpError(409, "not_voidable", `Version ${v.number} is ${v.state}, which is final.`);
+      if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
+      const { rows } = await c.query("update estimate_version set state = $1, state_reason = $2 where id = $3 and revision = $4 returning id", [to, reason, id, rev]);
+      if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
+      return { body: { version: versionHeader(await getVersion(c, id)) } };
+    });
+  api.post("/quote-versions/:id/return", close("returned"));
+  api.post("/quote-versions/:id/void", close("voided"));
+
+  // Accept: Owner/Admin records the customer's acceptance with manual evidence bound to the document hash. One
+  // transaction: the evidence row and the move. A retry with the same key gets the same result and writes nothing.
+  const METHODS = ["signed_paper", "signed_pdf_returned", "other"] as const;
+  api.post("/quote-versions/:id/accept", route("estimate.accept", async (req, actor, c) => {
+    const id = idParam(req);
+    const b = obj(req.body);
+    const rev = revision(b);
+    const key = idempotency(b);
+    const documentSha256 = b.documentSha256;
+    if (typeof documentSha256 !== "string" || !HEX64.test(documentSha256)) throw new HttpError(400, "invalid", "documentSha256 is required: the hash of the document the customer accepted.");
+    const method = oneOf(b, "method", METHODS);
+    const note = text(b, "note", 500);
+    let customerAcceptedOn: string | null = null;
+    if (b.customerAcceptedOn !== undefined && b.customerAcceptedOn !== null) {
+      try {
+        if (typeof b.customerAcceptedOn !== "string") throw new RangeError("not text");
+        formatLongDay(b.customerAcceptedOn);
+      } catch {
+        throw new HttpError(400, "invalid", "customerAcceptedOn is a day, YYYY-MM-DD.");
+      }
+      customerAcceptedOn = b.customerAcceptedOn as string;
+    }
+    const detailOf = { documentSha256, method, note, customerAcceptedOn };
+
+    const v = await lockedVersion(c, id);
+    const respond = async (evidenceId: string) => ({ body: { version: versionHeader(await getVersion(c, id)), evidenceId } });
+    // A retry: the key already on this version, with the same detail, gets the same result.
+    const { rows: keyed } = await c.query<{ id: string; accepted_evidence_id: string; detail: Record<string, unknown> }>(
+      `select v.id, v.accepted_evidence_id, e.detail from estimate_version v
+         left join evidence e on e.company_id = v.company_id and e.id = v.accepted_evidence_id
+        where v.acceptance_key = $1`,
+      [key],
+    );
+    if (keyed[0]) {
+      const same = keyed[0].id === id && Object.entries(detailOf).every(([k, value]) => (keyed[0]!.detail[k] ?? null) === value);
+      if (!same) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+      return respond(keyed[0].accepted_evidence_id);
+    }
+    if (v.state === "accepted") throw new HttpError(409, "already_accepted", `Version ${v.number} is already accepted.`);
+    const { rows: other } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted' and id <> $2", [v.project_id, id]);
+    if (other.length > 0) throw new HttpError(409, "another_version_accepted", "Another version of this project is already accepted (CG3).");
+    const check = acceptCheck({ state: v.state, superseded: v.superseded, validUntil: v.valid_until, today: v.today });
+    if (!check.ok) {
+      const messages = {
+        not_approved: `Version ${v.number} is ${v.state}; only an approved version can be accepted.`,
+        superseded: `Version ${v.number} has a newer version; it cannot be accepted.`,
+        validity_unknown: "Price-hold days are unset (CLK-10), so no version can be accepted yet.",
+        expired: `The price was valid until ${v.valid_until ?? "unknown"}; this version has expired.`,
+      } as const;
+      throw new HttpError(409, check.code, messages[check.code]);
+    }
+    if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
+    if (documentSha256 !== v.document_sha256) throw new HttpError(409, "document_mismatch", "That is not the hash of this version's customer document.");
+    if (customerAcceptedOn !== null && customerAcceptedOn > v.today) throw new HttpError(400, "invalid", "customerAcceptedOn cannot be in the future.");
+    // The customer accepts a document that exists: not before the day it was approved and dated (review F22).
+    if (customerAcceptedOn !== null && v.approved_day !== null && customerAcceptedOn < v.approved_day) {
+      throw new HttpError(400, "invalid", `customerAcceptedOn cannot be before ${v.approved_day}, the day this version was approved.`);
+    }
+    const { rows: ev } = await c.query<{ id: string }>(
+      `insert into evidence (company_id, kind, capability_mode, captured_by, subject_table, subject_id, detail)
+       values (app_company_id(), 'quote_acceptance', 'manual', $1, 'estimate_version', $2, $3) returning id`,
+      [actor.userId, id, JSON.stringify(detailOf)],
+    );
+    const evidenceId = ev[0]!.id;
+    const { rows } = await c.query(
+      "update estimate_version set state = 'accepted', accepted_evidence_id = $1, acceptance_key = $2 where id = $3 and revision = $4 returning id",
+      [evidenceId, key, id, rev],
+    );
+    if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
+    return respond(evidenceId);
+  }));
+
+  // The customer PDF, as stored at approval. Approved and accepted versions only; never cached (FX02).
+  api.get("/quote-versions/:id/document.pdf", async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "estimate.read");
+      const id = idParam(req);
+      const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+        const { rows } = await c.query<{ number: number; state: VersionState; pdf: Buffer | null; sha256: string | null }>(
+          `select v.number, v.state, d.pdf, d.sha256 from estimate_version v
+             left join estimate_document d on d.company_id = v.company_id and d.version_id = v.id
+            where v.id = $1`,
+          [id],
+        );
+        return rows[0];
+      });
+      if (!row) throw new HttpError(404, "not_found", "Not found.");
+      if ((row.state !== "approved" && row.state !== "accepted") || row.pdf === null || row.sha256 === null) {
+        throw new HttpError(404, "no_document", "No customer document until Owner/Admin approves it.");
+      }
+      res.status(200);
+      res.setHeader("content-type", "application/pdf");
+      res.setHeader("content-length", String(row.pdf.length));
+      res.setHeader("content-disposition", `inline; filename="quote-v${row.number}.pdf"`);
+      res.setHeader("cache-control", "private, no-store");
+      res.setHeader("etag", `"${row.sha256}"`);
+      res.setHeader("x-rooftec-document-sha256", row.sha256);
+      res.setHeader("x-content-type-options", "nosniff");
+      res.end(row.pdf);
+    } catch (error) {
+      next(error);
+    }
+  });
+}

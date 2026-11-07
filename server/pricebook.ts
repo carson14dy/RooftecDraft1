@@ -97,15 +97,16 @@ export async function loadProducts(c: pg.PoolClient, options: { activeOnly: bool
   }));
 }
 
-/** The engine's price events from the stored rows (exact milliseconds and cents). */
-export function priceEvents(rows: readonly EventRow[]): PriceEvent[] {
-  return rows.map((e): PriceEvent => {
+/** The engine's price events from the stored rows (exact milliseconds and cents), each with its row id (T12 pins it). */
+export function priceEvents(rows: readonly EventRow[]): (PriceEvent & { readonly id: string })[] {
+  return rows.map((e): PriceEvent & { readonly id: string } => {
     const seq = BigInt(e.seq);
+    const id = e.id;
     if (e.kind === "observed") {
-      return { seq, kind: "observed", cents: BigInt(e.cents!), source: e.source!, observedAtMs: BigInt(e.observedAtMs!), storeRef: e.storeRef };
+      return { id, seq, kind: "observed", cents: BigInt(e.cents!), source: e.source!, observedAtMs: BigInt(e.observedAtMs!), storeRef: e.storeRef };
     }
-    if (e.kind === "refresh_attempt") return { seq, kind: "refresh_attempt", outcome: e.outcome!, enteredAtMs: BigInt(e.enteredAtMs) };
-    return { seq, kind: e.kind, reason: e.reason!, enteredAtMs: BigInt(e.enteredAtMs) };
+    if (e.kind === "refresh_attempt") return { id, seq, kind: "refresh_attempt", outcome: e.outcome!, enteredAtMs: BigInt(e.enteredAtMs) };
+    return { id, seq, kind: e.kind, reason: e.reason!, enteredAtMs: BigInt(e.enteredAtMs) };
   });
 }
 

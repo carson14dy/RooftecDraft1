@@ -32,6 +32,12 @@ describe("the engine-settings seam (D9)", () => {
     expect(() => createApi({} as never, {} as never, { engineSettings: { ...synthetic, version: "real" } })).toThrow(/synthetic-/);
   });
 
+  it("refuses a synthetic margin below 0% or of 100% or more, as the constants page and freezeQuote() do (PRC-6, PRC-9)", () => {
+    expect(() => resolveEngineSettings({ ...synthetic, margin: -1n }, { NODE_ENV: "test" })).toThrow(new RangeError("A margin below 0% is rejected (PRC-6)"));
+    expect(() => resolveEngineSettings({ ...synthetic, margin: percent("100") }, { NODE_ENV: "test" })).toThrow(/PRC-9/);
+    expect(resolveEngineSettings({ ...synthetic, margin: 0n }, { NODE_ENV: "test" }).margin).toBe(0n);
+  });
+
   it("takes synthetic settings outside production, and the constants page otherwise", () => {
     expect(resolveEngineSettings(synthetic, { NODE_ENV: "test" })).toBe(synthetic);
     expect(resolveEngineSettings(undefined, { NODE_ENV: "production" })).toEqual(real);

@@ -30,9 +30,13 @@ export const measured = make("measured");
 export const illustrative = make("illustrative");
 export const entered = make("entered");
 
+/** Type-only: a customer line cannot be written as an object literal, only built by customerLine() or derivedLine(). */
+declare const customerLineBrand: unique symbol;
+
 export interface CustomerLine<T> {
   readonly name: string;
   readonly value: T;
+  readonly [customerLineBrand]: true;
 }
 
 /** Builds a customer-document line. The type allows only measured or entered values; the runtime check backs it up. */
@@ -40,5 +44,20 @@ export function customerLine<T>(name: string, value: CustomerValue<T>): Customer
   if (value.label !== "measured" && value.label !== "entered") {
     throw new TypeError(`A ${String((value as { label: unknown }).label)} value cannot appear on a customer document (R8)`);
   }
-  return { name, value: value.value };
+  return { name, value: value.value } as CustomerLine<T>;
+}
+
+/**
+ * Builds a customer-document line for money or an area computed only from measured or entered inputs (T12),
+ * such as squares from a measured roof or a price from measured squares. `from` names those inputs: it may
+ * not be empty, and a draft, inferred or illustrative input is refused here as customerLine() refuses it (R8).
+ */
+export function derivedLine<T>(name: string, value: T, from: readonly CustomerValue<unknown>[]): CustomerLine<T> {
+  if (from.length === 0) throw new TypeError(`${name}: a derived customer line needs the measured or entered values it comes from (R8)`);
+  for (const input of from) {
+    if (input.label !== "measured" && input.label !== "entered") {
+      throw new TypeError(`A ${String((input as { label: unknown }).label)} value cannot derive a customer line (R8)`);
+    }
+  }
+  return { name, value } as CustomerLine<T>;
 }

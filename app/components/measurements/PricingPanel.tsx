@@ -1,3 +1,5 @@
+import { Link } from "react-router";
+
 import { Known, Unknown } from "./bits";
 import { cite, type DraftQuoteData, type FloorView, grouped, knownMoney, knownSquares, money } from "./view";
 
@@ -5,7 +7,7 @@ import { cite, type DraftQuoteData, type FloorView, grouped, knownMoney, knownSq
  * The draft quote's two pricing modes (PRC-4): direct-rate on cash and insurance bases, and cost-derived as a
  * separate alternative that is never added to it. Internal costs (labor, materials, D, overhead, margin and the
  * margin floor) show only with cost.read; the cost-derived selling price S shows to everyone who may read
- * estimates. Nothing is approved here: approval and the customer document come with T12.
+ * estimates. Nothing is approved here: a version is frozen, approved and printed on the Quote page (T12).
  */
 
 const FLOOR_TEXT = { "floor not checked": "Floor not checked", "at or above floor": "✓ At or above the floor", "below floor": "! Below the floor" } as const;
@@ -19,7 +21,7 @@ function Percent({ m }: { m: { known: true; value: string } | { known: false; re
   return <Known m={m} show={(v) => `${grouped(v)}%`} />;
 }
 
-export function PricingPanel({ quote }: { quote: DraftQuoteData }) {
+export function PricingPanel({ quote, projectId }: { quote: DraftQuoteData; projectId: string }) {
   const dr = quote.directRate;
   const costs = quote.showsCosts;
   // A total held back by the customer pitch add-on names the constant it waits on.
@@ -30,7 +32,13 @@ export function PricingPanel({ quote }: { quote: DraftQuoteData }) {
       <header>
         <div>
           <h2 id="pricing-h">Pricing</h2>
-          <p>A draft, computed from the current measurements and prices on every read. Approval and the customer document come with T12.</p>
+          <p>
+            A live draft: it moves with the measurements and prices. Freeze it for approval on the{" "}
+            <Link className="inline-link" to={`/projects/${projectId}/quote`}>
+              Quote page
+            </Link>
+            .
+          </p>
         </div>
         <span className={`pill${quote.complete ? " pos" : " warn"}`}>{quote.complete ? "✓ Complete" : "! Incomplete"}</span>
       </header>

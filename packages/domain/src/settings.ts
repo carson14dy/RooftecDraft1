@@ -37,9 +37,19 @@ export interface EngineSettings {
   readonly overhead: Percent | null;
   readonly margin: Percent | null;
   readonly marginFloor: Percent | null;
+  /** PRC-8: the company maximum for a per-job overhead override; null while unset, and then every override is refused. */
+  readonly overheadOverrideMax: Percent | null;
+  /** MNY-4: the contractor's excise line; null while unset (no rate ships in code, G10). */
+  readonly excise: { readonly rate: Percent; readonly includeInBase: boolean } | null;
+  /** CLK-10: price-hold days, which set valid_until; null while unset. */
+  readonly priceHoldDays: bigint | null;
+  /** CLK-11: the material-escalation rule; unset (counsel and Carson), so always null until its shape is wired. */
+  readonly escalationRule: null;
+  /** PRC-10: hidden-condition unit prices and the pre-authorized cap; unset, so always null until its shape is wired. */
+  readonly hiddenConditions: null;
 }
 
-/** The constants-page lines T11 reads, typed wide enough that a test can pass a changed copy. */
+/** The constants-page lines T11 and T12 read, typed wide enough that a test can pass a changed copy. */
 export interface ConstantsInput {
   readonly version: string;
   readonly "LAB-1": string;
@@ -52,6 +62,9 @@ export interface ConstantsInput {
   readonly "PRC-5": string | null;
   readonly "PRC-6": string | null;
   readonly "PRC-7": string | null;
+  readonly "PRC-8": string | null;
+  /** Not on the page's machine-readable block yet: absent means unset (T12). */
+  readonly "PRC-10"?: unknown;
   readonly "QTY-1": string;
   readonly "QTY-3": string | null;
   readonly "QTY-6": unknown;
@@ -60,6 +73,10 @@ export interface ConstantsInput {
   readonly "MAT-3": string;
   readonly "MAT-4": string | null;
   readonly "MAT-7": unknown;
+  readonly "MNY-4": unknown;
+  /** Not on the page's machine-readable block yet: absent means unset (T12). */
+  readonly "CLK-10"?: unknown;
+  readonly "CLK-11"?: unknown;
 }
 
 /** A line whose shape no reader handles yet fails closed instead of being guessed. */
@@ -79,7 +96,10 @@ function firstBandUpper(value: unknown): FirstBandUpper | null {
 
 const orNull = <T>(value: string | null, read: (text: string) => T): T | null => (value === null ? null : read(value));
 
-/** The only reader of the constants T11 uses. Unset lines come back null. */
+/**
+ * The only reader of the constants T11 and T12 use. Unset lines come back null. MNY-4, CLK-10, CLK-11 and
+ * PRC-10 have no reader yet: once Carson (or the CPA or counsel) sets one, this throws until its shape is wired.
+ */
 export function settingsFromConstants(c: ConstantsInput = CONSTANTS): EngineSettings {
   if (c["QTY-1"] !== "net-2dp") throw new Error(`Unknown billable basis on the constants page: ${c["QTY-1"]} (QTY-1)`);
   const margin = orNull(c["PRC-6"], percent);
@@ -107,5 +127,10 @@ export function settingsFromConstants(c: ConstantsInput = CONSTANTS): EngineSett
     overhead: orNull(c["PRC-5"], percent),
     margin,
     marginFloor: orNull(c["PRC-7"], percent),
+    overheadOverrideMax: orNull(c["PRC-8"], percent),
+    excise: unsetOnly("MNY-4", c["MNY-4"]),
+    priceHoldDays: unsetOnly("CLK-10", c["CLK-10"] ?? null),
+    escalationRule: unsetOnly("CLK-11", c["CLK-11"] ?? null),
+    hiddenConditions: unsetOnly("PRC-10", c["PRC-10"] ?? null),
   };
 }

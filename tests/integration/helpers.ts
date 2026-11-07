@@ -75,12 +75,26 @@ async function createDatabase(): Promise<{ url: string; dbName: string; drop: ()
   };
 }
 
+/**
+ * Ends a pool whose database is about to be dropped WITH (FORCE). Ending a pool resolves before every backend has exited,
+ * and the FORCE drop terminates the rest (57P01); an idle client reports that as an 'error' on the pool, expected
+ * here, never an uncaught exception (T12 review F13). Every test that drops a database ends its pools through this.
+ */
+export async function endPool(pool: pg.Pool): Promise<void> {
+  pool.on("error", () => {});
+  await pool.end();
+}
+
 /** A fresh, migrated database and its pool. */
 export async function freshDatabase(options: { max?: number } = {}) {
   const db = await createDatabase();
   const pool = new pg.Pool({ connectionString: db.url, max: options.max ?? 5 });
   await migrate(pool);
-  return { pool, dbName: db.dbName, url: db.url, drop: async () => { await pool.end(); await db.drop(); } };
+  const drop = async () => {
+    await endPool(pool);
+    await db.drop();
+  };
+  return { pool, dbName: db.dbName, url: db.url, drop };
 }
 
 function cookieFrom(res: Response): string {

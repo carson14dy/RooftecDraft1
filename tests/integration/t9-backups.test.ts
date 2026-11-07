@@ -7,7 +7,7 @@ import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { ADMIN_URL, createWorld, hasDatabase, type Member, type World } from "./helpers";
+import { ADMIN_URL, createWorld, endPool, hasDatabase, type Member, type World } from "./helpers";
 
 // T9's backup part (backup-restore.md, photo-contract.md item 3): the real ops/backup scripts, end to end.
 // A nightly run encrypts the dump and the photo originals to an age public key, copies them offsite (here an
@@ -315,7 +315,7 @@ describe.skipIf(!hasDatabase || !tools)("T9: nightly backups, offsite copies and
       expect(Number((await copy.query("select count(*) as n from photo where state = 'synced'")).rows[0].n)).toBe(3);
       expect(Number((await copy.query("select count(*) as n from photo where durable_at is not null")).rows[0].n)).toBe(0);
     } finally {
-      await copy.end();
+      await endPool(copy);
     }
     expect(readFileSync(join(tmp, "restore", "blobs", (await w.pool.query("select blob_key from photo where id = $1", [b1.id])).rows[0].blob_key)).length).toBe(40_000);
   }, 120_000);

@@ -13,7 +13,7 @@ import { CONSTANTS_VERSION } from "@rooftec/domain";
 import { withTenant } from "../../server/db";
 import { listMigrations } from "../../server/migrate";
 import { reconcile } from "../../server/reconcile";
-import { ADMIN_URL, createWorld, hasDatabase, type Member, type World } from "./helpers";
+import { ADMIN_URL, createWorld, endPool, hasDatabase, type Member, type World } from "./helpers";
 
 // T9, records part (P01): the record export opens without the app (FX13), and a restore into an isolated
 // database reconciles counts, hashes and relationships and proves tenant access afterward.
@@ -29,6 +29,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
   const photoBytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(30_000, 7)]);
   let photoId = "";
   let photoProject = "";
+  let quoteVersion = "";
   beforeAll(async () => {
     w = await createWorld();
     const u = new URL(ADMIN_URL!);
@@ -62,6 +63,14 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
     await w.pool.query("insert into section_draft_value (company_id, section_id, kind, value, label, source, produced_at) values ($1, $2, 'roof_area', 1300, 'draft', 'synthetic draft', now())", [w.companyA, sec.body.id]);
     const product = await w.request(w.ownerA, "POST", "/api/pricebook/products", { recipeLine: "underlayment", packageUnit: "roll", name: "Synthetic underlayment", sku: "00042", coverage: "1000", coverageSource: "synthetic label" });
     expect((await w.request(w.ownerA, "POST", `/api/pricebook/products/${product.body.id}/prices`, { price: "37.13", source: "synthetic shelf tag" })).status).toBe(201);
+    // T12: an approved quote version with its pins and its customer PDF, so the new tables carry rows.
+    const version = await w.request(w.ownerA, "POST", `/api/projects/${photoProject}/quote-versions`, {
+      idempotencyKey: randomUUID(), pricing: { mode: "final-entered", total: "12345.67" }, expectedHeadVersionId: null,
+    });
+    expect(version.status).toBe(201);
+    quoteVersion = version.body.version.id;
+    const approved = await w.request(w.ownerA, "POST", `/api/quote-versions/${quoteVersion}/approve`, { revision: version.body.version.revision, snapshotSha256: version.body.hashes.snapshotSha256 });
+    expect(approved.status).toBe(200);
   });
   afterAll(async () => w?.close());
 
@@ -102,6 +111,23 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(Object.keys(files).filter((f) => f.startsWith("photos/"))).toEqual([path]);
     });
 
+    it("carries each approved customer quote PDF byte for byte, its SHA-256 in the manifest, SHA256SUMS and the database (T12)", async () => {
+      const { rows } = await w.pool.query<{ project_id: string; number: number; pdf: Buffer; sha256: string; document_sha256: string }>(
+        `select v.project_id, v.number, d.pdf, d.sha256, v.document_sha256 from estimate_document d join estimate_version v on v.id = d.version_id where v.id = $1`,
+        [quoteVersion],
+      );
+      const q = rows[0]!;
+      const path = `quotes/${q.project_id}/v${q.number}-${quoteVersion}.pdf`;
+      expect(Buffer.from(files[path]!).equals(q.pdf)).toBe(true);
+      const hash = createHash("sha256").update(files[path]!).digest("hex");
+      expect(hash).toBe(q.sha256);
+      expect(hash).toBe(q.document_sha256);
+      expect(manifest.files).toContainEqual({ path, versionId: quoteVersion, bytes: q.pdf.length, sha256: hash });
+      expect(strFromU8(files.SHA256SUMS!)).toContain(`${hash}  ${path}`);
+      expect(Object.keys(files).filter((f) => f.startsWith("quotes/"))).toEqual([path]);
+      expect(strFromU8(files["README.txt"]!)).toContain("quotes/");
+    });
+
     it("answers 404 for a part that does not exist", async () => {
       const res = await fetch(`${w.baseURL}/api/exports?part=2`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
       expect(res.status).toBe(404);
@@ -116,18 +142,25 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(rows.map((r) => r.t).filter((t) => !exported.has(t))).toEqual([]);
     });
 
-    it("exports every column of the tables T11 touched, so a new column cannot be dropped silently", async () => {
-      for (const table of ["structure", "roof_section", "membership", "measurement", "section_draft_value", "product", "price_event"]) {
+    it("exports every column of the tables T11 and T12 touched, so a new column cannot be dropped silently", async () => {
+      const tables = ["structure", "roof_section", "membership", "measurement", "section_draft_value", "product", "price_event",
+        "estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document"];
+      for (const table of tables) {
         const { rows } = await w.pool.query<{ column_name: string }>(
           "select column_name from information_schema.columns where table_schema = 'public' and table_name = $1 order by ordinal_position",
           [table],
         );
         expect(rows.length, table).toBeGreaterThan(3);
         const header = strFromU8(files[`csv/${table}.csv`]!).split("\r\n")[0]!.split(",");
-        expect(rows.map((r) => r.column_name).filter((c) => !header.includes(c)), table).toEqual([]);
+        // The PDF bytes go in quotes/ as files, not into the CSV.
+        const columns = rows.map((r) => r.column_name).filter((c) => !(table === "estimate_document" && c === "pdf"));
+        expect(columns.filter((c) => !header.includes(c)), table).toEqual([]);
+        expect(header, table).not.toContain("pdf");
       }
       // Money in integer cents, areas in sq ft, lengths in inches; the SKU keeps its leading zeros.
-      expect(manifest.units).toMatchObject({ money: "integer cents (price_event.price_cents)" });
+      expect(manifest.units).toMatchObject({ money: "integer cents (price_event.price_cents; estimate_version.base_cents, extras_cents and total_cents)" });
+      expect(manifest.units.percent).toMatch(/numeric\(7,4\)/);
+      expect(strFromU8(files["csv/estimate_version.csv"]!)).toContain(",1234567,");
       expect(manifest.units.area).toMatch(/square feet/);
       expect(manifest.units.length).toMatch(/inches/);
       expect(strFromU8(files["csv/price_event.csv"]!)).toContain(",3713,");
@@ -245,7 +278,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       restored = new pg.Pool({ connectionString: restoredUrl, max: 2 });
     });
     afterAll(async () => {
-      await restored?.end();
+      if (restored) await endPool(restored);
       if (restoreName) {
         const admin = new pg.Client({ connectionString: ADMIN_URL });
         await admin.connect();
@@ -259,6 +292,15 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(report.problems).toEqual([]);
       expect(report.ok).toBe(true);
       expect(report.tables.find((t) => t.table === "project")?.restoredRows).toBe(2);
+      // F.5 for T12: the quote tables and the PDF bytes restore and reconcile with the rest.
+      for (const table of ["estimate_option", "estimate_version", "estimate_version_measurement", "estimate_document"]) {
+        expect(report.tables.find((t) => t.table === table)?.restoredRows, table).toBeGreaterThanOrEqual(1);
+      }
+      const restoredPdf = await restored.query<{ sha256: string; same: boolean }>(
+        "select sha256, encode(sha256(pdf), 'hex') = sha256 as same from estimate_document where version_id = $1",
+        [quoteVersion],
+      );
+      expect(restoredPdf.rows[0]).toEqual({ sha256: (await w.pool.query("select sha256 from estimate_document where version_id = $1", [quoteVersion])).rows[0].sha256, same: true });
       expect(report.foreignKeys.restored).toBe(report.foreignKeys.source);
       expect(report.foreignKeys.notValidated).toEqual([]);
       // A, B and a stranger, across every company table

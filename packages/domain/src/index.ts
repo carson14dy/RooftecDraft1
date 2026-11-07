@@ -4,6 +4,7 @@
 // constants page (Carson's rates, customer prices, supplier lines): those, recorded.ts and settingsFromConstants()
 // are exported from @rooftec/domain/server only (FX02; tests/unit/client-bundle.test.ts).
 export { CONSTANTS_VERSION } from "./constants.client.generated";
+export * from "./canonical";
 export * from "./draft";
 export * from "./evidence";
 export * from "./labels";
@@ -15,6 +16,8 @@ export * from "./pitch";
 export * from "./pricebook";
 export * from "./pricing";
 export * from "./quantity";
+export * from "./quote";
+export * from "./quote-document";
 export * from "./recipe";
 export type { ConstantsInput, EngineSettings } from "./settings";
 export * from "./slope";

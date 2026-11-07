@@ -45,6 +45,10 @@ export const ACTIONS = [
   "measurement.read", // structures, sections and their measurements (T11): no money
   "measurement.write", // structures, sections and measurements: Owner/Admin and Estimator edit by default (Dec. 10)
   "estimate.read", // the draft quote (T11): customer prices, quantities and warnings; costs only with cost.read
+  "estimate.prepare", // freezing a quote version for approval (T12): Owner/Admin and Estimator (Dec. 15: Estimators prepare)
+  "estimate.price_final", // typing the final selling price (PRC-11): Owner/Admin for now (provisional, T12)
+  "estimate.approve", // approving, returning or voiding a quote version (Dec. 15): Owner/Admin
+  "estimate.accept", // recording a customer's acceptance with its evidence (T12, before T13's signing): Owner/Admin
   "cost.read", // internal costs: labor amounts, supplier prices, materials, D, overhead, margin and the floor
   "pricebook.read", // the pricebook's products and price states; prices only with cost.read
   "pricebook.manage", // products and manual prices: Owner/Admin
@@ -54,8 +58,8 @@ export type Action = (typeof ACTIONS)[number];
 
 /**
  * The starting matrix. Owner/Admin and Crew arrive in Stage B. The Estimator (Stage C, P03) edits measurements
- * and prepares draft quotes, approves nothing (Dec. 15), and sees internal costs or confirms roof-history
- * conflicts only through an explicit grant (Dec. 9, D8).
+ * and prepares draft quotes and quote versions (T12), approves, types a final price or accepts nothing (Dec. 15),
+ * and sees internal costs or confirms roof-history conflicts only through an explicit grant (Dec. 9, D8).
  */
 const MATRIX: Record<Role, ReadonlySet<Action>> = {
   owner_admin: new Set<Action>(ACTIONS),
@@ -68,6 +72,7 @@ const MATRIX: Record<Role, ReadonlySet<Action>> = {
     "measurement.read",
     "measurement.write",
     "estimate.read",
+    "estimate.prepare",
     "pricebook.read",
   ]),
   // Crew: assigned work, with photos (permissions.md). Which job and which photo is checked in the route.
@@ -90,10 +95,13 @@ export function can(actor: Actor, action: Action): boolean {
 export class HttpError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string, message: string) {
+  /** Further fields for the error's JSON body, beside error and message (for example a 409's current head). */
+  readonly extra: Readonly<Record<string, unknown>>;
+  constructor(status: number, code: string, message: string, extra: Readonly<Record<string, unknown>> = {}) {
     super(message);
     this.status = status;
     this.code = code;
+    this.extra = extra;
   }
 }
 

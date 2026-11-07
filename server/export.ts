@@ -100,6 +100,27 @@ const TABLES: TableSpec[] = [
     sql: `select row_number() over (order by seq) as seq, id, company_id, product_id, kind, price_cents, source, observed_at, store_label, store_ref,
             reason, outcome, idempotency_key, entered_by, entered_at from price_event order by seq`,
   },
+  // Quote versions (T12): options, versions with every frozen and lifecycle column, their pins and the customer
+  // documents. Money in integer cents, percentages numeric(7,4). The PDF bytes go in quotes/ beside the CSV, each
+  // with its SHA-256; csv/estimate_document.csv holds every other column.
+  { table: "estimate_option", sql: "select id, company_id, project_id, position, name, idempotency_key, created_by, created_at from estimate_option order by created_at, id" },
+  {
+    table: "estimate_version",
+    sql: `select id, company_id, project_id, property_id, option_id, number, supersedes_id, idempotency_key, request_sha256, pricing_mode,
+            price_basis, base_cents, extras_cents, total_cents, total_unknown_reason, overhead_pct, overhead_override_reason, overhead_max_pct,
+            margin_pct, floor_check, constants_version, recipe_id, recipe_version, priced_at, hold_days, snapshot_json, snapshot_sha256,
+            customer_json, view_estimate, view_internal, warnings, prepared_by, created_at, created_xact, state, state_reason, approved_by,
+            approved_at, approved_snapshot_sha256, document_sha256, to_char(valid_until, 'YYYY-MM-DD') as valid_until, accepted_by, accepted_at,
+            accepted_evidence_id, acceptance_key, closed_by, closed_at, revision, updated_at
+          from estimate_version order by created_at, id`,
+  },
+  { table: "estimate_version_measurement", sql: "select id, company_id, version_id, measurement_id, created_at from estimate_version_measurement order by created_at, id" },
+  { table: "estimate_version_price_event", sql: "select id, company_id, version_id, price_event_id, created_at from estimate_version_price_event order by created_at, id" },
+  {
+    table: "estimate_document",
+    sql: `select id, company_id, version_id, kind, media_type, renderer, document_json, document_json_sha256, byte_size, sha256, created_by,
+            created_at, created_xact from estimate_document order by created_at, id`,
+  },
   { table: "source_definition", sql: "select id, company_id, namespace, name, publisher, product_version, urls, reviewed_on, rights, attribution, capability_mode, enabled, revision from source_definition order by namespace" },
   { table: "source_record", sql: "select id, company_id, source_definition_id, raw_key, payload_hash, retrieved_at, capability_mode from source_record order by retrieved_at, id" },
   { table: "evidence", sql: "select id, company_id, kind, capability_mode, captured_at, captured_by, subject_table, subject_id, detail from evidence order by captured_at, id" },
@@ -131,6 +152,8 @@ interface FileEntry {
   bytes: number;
   sha256: string;
   photoId?: string;
+  /** A customer quote PDF (T12): the version it was approved for. */
+  versionId?: string;
 }
 
 export interface ExportPlan {
@@ -260,6 +283,19 @@ export async function planExport(
   files.push({ path: "records-summary.pdf", bytes: pdf });
   fileEntries.push({ path: "records-summary.pdf", bytes: pdf.length, sha256: sha256(pdf) });
 
+  // The customer quote PDFs (T12), byte for byte as stored at approval, hashed again as they are written.
+  const { rows: quotes } = await c.query<{ project_id: string; number: number; version_id: string; pdf: Buffer }>(
+    `select v.project_id, v.number, v.id as version_id, d.pdf from estimate_document d
+       join estimate_version v on v.company_id = d.company_id and v.id = d.version_id
+      order by v.project_id, v.number, v.id`,
+  );
+  for (const q of quotes) {
+    const bytes = new Uint8Array(q.pdf);
+    const path = `quotes/${q.project_id}/v${q.number}-${q.version_id}.pdf`;
+    files.push({ path, bytes });
+    fileEntries.push({ path, versionId: q.version_id, bytes: bytes.length, sha256: sha256(bytes) });
+  }
+
   // Photos in parts below the zip format's 4 GiB, in capture order; the records go in every part. The set is
   // pinned by asOf, so the parts of one export neither overlap nor miss a photo synced between downloads.
   const asOf = meta.asOf ?? createdAt;
@@ -306,7 +342,10 @@ export async function planExport(
     units: {
       time: "ISO 8601 in UTC; shown to people in the company time zone",
       location: "WGS 84 latitude and longitude, decimal degrees",
-      money: "integer cents (price_event.price_cents)",
+      money: "integer cents (price_event.price_cents; estimate_version.base_cents, extras_cents and total_cents)",
+      percent: "percent with 4 decimals, numeric(7,4) (estimate_version.overhead_pct, overhead_max_pct and margin_pct)",
+      quotes:
+        "quotes/<project id>/v<number>-<version id>.pdf: each approved customer quote PDF byte for byte; estimate_version.document_sha256 and estimate_document.sha256 are its SHA-256",
       area: "square feet (measurement.value for roof_area and plan_area; section_draft_value.value for areas)",
       length: "inches (measurement.value for eave, rake, hip, ridge and valley; roof_section.eave_overhang_in)",
       counts: "whole numbers (measurement.value for roof_vent and pipe_boot)",
@@ -440,6 +479,7 @@ export async function streamExport(
         "  - records-summary.pdf opens in any PDF reader.",
         "  - csv/*.csv open in any spreadsheet. One file per kind of record; ids link the files (see manifest.json, relationships).",
         "  - photos/ holds the photo originals by Project and stage; csv/photo.csv has each photo's record.",
+        "  - quotes/ holds each approved customer quote PDF by Project and version; csv/estimate_version.csv has each version's record.",
         "Check it:",
         "  - On Linux or macOS, in this folder: sha256sum -c SHA256SUMS  (or: shasum -a 256 -c SHA256SUMS)",
         "  - manifest.json lists every file's size, row count and SHA-256 hash, and what was left out and why.",

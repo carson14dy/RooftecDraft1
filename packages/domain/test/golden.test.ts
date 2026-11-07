@@ -200,3 +200,15 @@ describe("FX05 Pricing", () => {
     });
   }
 });
+
+describe("T12 version fixtures (proposed)", () => {
+  // fx07-version-chain.json and fx06-finalized.json are exercised by quote.test.ts here and by the T12 database
+  // tests; this checks their stamp, so a constants change cannot leave them behind.
+  for (const name of ["fx07-version-chain.json", "fx06-finalized.json"]) {
+    it(`${name} is a proposed fixture on the current constants version`, () => {
+      const f = fixture<{ constantsVersion: string; status: string }>(name);
+      expect(f.constantsVersion).toBe(CONSTANTS_VERSION);
+      expect(f.status).toBe("proposed: awaiting Carson's sign-off");
+    });
+  }
+});

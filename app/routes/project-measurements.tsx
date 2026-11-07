@@ -125,7 +125,7 @@ function Measurements({ id }: { id: string }) {
         </div>
 
         {q ? <TakeoffTable quote={q} /> : null}
-        {q ? <PricingPanel quote={q} /> : null}
+        {q ? <PricingPanel quote={q} projectId={m.project.id} /> : null}
 
         <h2 className="section-title" id="measure">
           Measure

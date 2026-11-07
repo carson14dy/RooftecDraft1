@@ -17,6 +17,7 @@ import { registerPhotoRoutes } from "./photos";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
+import { registerQuoteRoutes } from "./quotes";
 
 /**
  * The JSON API (T4). Every route resolves the actor from the session, authorizes the action, then runs
@@ -201,6 +202,9 @@ export function createApi(
   registerPricebookRoutes(api, route, { settings });
   registerDraftQuoteRoutes(api, route, { settings });
 
+  // ---------- quote versions, approval, the customer PDF and acceptance (T12) ----------
+  registerQuoteRoutes(api, route, { settings, db, auth });
+
   // ---------- backups (T9): what Owner/Admin should know; the runs themselves are installation-wide ----------
   api.get("/system/backups", route("backup.read", async (_req, _a, c) => {
     const runs = await recentBackups(c);
@@ -272,7 +276,7 @@ export function createApi(
   api.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const known = error instanceof HttpError ? error : pgError(error);
     if (known) {
-      res.status(known.status).json({ error: known.code, message: known.message });
+      res.status(known.status).json({ ...known.extra, error: known.code, message: known.message });
       return;
     }
     if ((error as { type?: string }).type === "entity.parse.failed") {

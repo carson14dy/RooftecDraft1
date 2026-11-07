@@ -37,10 +37,12 @@ export function PricePill({ price, hasProduct }: { price: PriceView | null; hasP
 
 /**
  * Runs a form's submit: shows the server's message inline on failure, resets the form and reloads on success. On a
- * conflict (409) it also calls `onConflict`, which reloads the screen with the form left open, so the next try uses
- * the current revision or head instead of failing the same way again (invariant 7, review F9).
+ * conflict (409) it also calls `onConflict` with the message, which reloads the screen with the form left open, so
+ * the next try uses the current revision or head instead of failing the same way again (invariant 7, review F9).
+ * With `conflictShownByCaller`, the caller shows a 409's message itself, where it outlives this form (T12 review
+ * F10: a reload can unmount the form that was refused).
  */
-export function useSubmit(onDone: () => void, onConflict?: () => void) {
+export function useSubmit(onDone: () => void, onConflict?: (message: string) => void, options: { conflictShownByCaller?: boolean } = {}) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = (fn: (form: HTMLFormElement) => Promise<unknown>, after?: () => void) => async (e: FormEvent<HTMLFormElement>) => {
@@ -54,8 +56,9 @@ export function useSubmit(onDone: () => void, onConflict?: () => void) {
       after?.();
       onDone();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "That did not save.");
-      if (err instanceof ApiError && err.status === 409) onConflict?.();
+      const conflict = err instanceof ApiError && err.status === 409;
+      if (!(conflict && options.conflictShownByCaller)) setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "That did not save.");
+      if (conflict) onConflict?.(err.message);
     } finally {
       setBusy(false);
     }

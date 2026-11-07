@@ -43,6 +43,11 @@ describe("settingsFromConstants: the only reader of T11's constants", () => {
       overhead: s.overhead,
       margin: s.margin,
       marginFloor: s.marginFloor,
+      overheadOverrideMax: s.overheadOverrideMax,
+      excise: s.excise,
+      priceHoldDays: s.priceHoldDays,
+      escalationRule: s.escalationRule,
+      hiddenConditions: s.hiddenConditions,
     }).toEqual({
       firstBandUpper: null,
       pitchAddOnPerSquare: null,
@@ -53,7 +58,29 @@ describe("settingsFromConstants: the only reader of T11's constants", () => {
       overhead: null,
       margin: null,
       marginFloor: null,
+      overheadOverrideMax: null,
+      excise: null,
+      priceHoldDays: null,
+      escalationRule: null,
+      hiddenConditions: null,
     });
+  });
+
+  it("reads T12's lines: PRC-8 and MNY-4 from the page as null, and CLK-10, CLK-11 and PRC-10 absent as unset", () => {
+    expect([CONSTANTS["PRC-8"], CONSTANTS["MNY-4"]]).toEqual([null, null]);
+    for (const id of ["CLK-10", "CLK-11", "PRC-10"]) expect(id in CONSTANTS, id).toBe(false);
+    // Absent and null read the same.
+    expect(settingsFromConstants({ ...CONSTANTS, "CLK-10": null, "CLK-11": null, "PRC-10": null })).toEqual(s);
+  });
+
+  it("fails closed when MNY-4, CLK-10, CLK-11 or PRC-10 is set before a reader is written, and reads PRC-8 as a percentage", () => {
+    expect(() => settingsFromConstants({ ...CONSTANTS, "MNY-4": "2.041" })).toThrow("MNY-4 is set");
+    expect(() => settingsFromConstants({ ...CONSTANTS, "MNY-4": { rate: "2.041", includeInBase: false } })).toThrow("MNY-4 is set");
+    expect(() => settingsFromConstants({ ...CONSTANTS, "CLK-10": "30" })).toThrow("CLK-10 is set");
+    expect(() => settingsFromConstants({ ...CONSTANTS, "CLK-11": "none" })).toThrow("CLK-11 is set");
+    expect(() => settingsFromConstants({ ...CONSTANTS, "PRC-10": { deckSheet: "80.00" } })).toThrow("PRC-10 is set");
+    expect(settingsFromConstants({ ...CONSTANTS, version: "synthetic-prc8", "PRC-8": "15" }).overheadOverrideMax).toBe(150_000n);
+    expect(() => settingsFromConstants({ ...CONSTANTS, "PRC-8": "15.00001" })).toThrow(RangeError);
   });
 
   it("fails closed when QTY-6 or MAT-7 is set before a reader is written", () => {

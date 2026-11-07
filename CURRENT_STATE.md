@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-06 with T11: measurements, sections, the recipe and the manual pricebook. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-07 with T12: versioned, immutable quotes. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -17,7 +17,8 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T11: measurements, sections, 
   - PR 1 (planning and session 1), PR 2 (Oracle hosting, deploys on demand) and PR 4 (session 2: T2 + T3) are merged;
   - PR 5 (housekeeping) is merged, and PR 3 (the City letter) with it;
   - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7), PR 9 (T9, records part), PR 10 (T6) and PR 11 (T8) are merged;
-  - PR 12 (T9, backup part), PR 13 (Carson's logo) and PR 14 (T11) are merged.
+  - PR 12 (T9, backup part), PR 13 (Carson's logo) and PR 14 (T11) are merged;
+  - PR 15 (CI backup tools) and PR 16 (T12) are merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -43,6 +44,13 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T11: measurements, sections, 
     - the Measurements and Pricebook screens;
     - most numbers read "unknown", naming the setting each waits for, until Carson sets QTY-3, QTY-6, MAT-4, MAT-7, LAB-4, PRC-3 and PRC-5 to PRC-7 and enters prices;
   - browser code carries no rate or price: a client-only constants module holds the PHO values, and a build test guards it (T11 review F1; the leak dated from T8, and no deploy had run);
+  - quotes ([T12](docs/tasks/T12.md)):
+    - versions frozen at Prepare, with their inputs pinned and hashed, and an accepted version refused any change even in SQL;
+    - Owner/Admin approval with no acknowledgment; an unknown total is never approved;
+    - the customer PDF rendered once at approval and stored with its SHA-256, with no internal figure;
+    - acceptance recorded by Owner/Admin as manual evidence bound to the PDF's hash;
+    - the Quote page, and quote PDFs in the export;
+    - with today's unset settings, no version can be accepted until CLK-10 is set, and a job at or above 7/12 can be approved only with a typed price;
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack. The database job takes age and rclone from pinned, hash-checked release binaries, the versions the server's apt installs ([record](docs/tasks/ci-backup-tools.md)).
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
   - the Sioux quartzite palette and Plus Jakarta Sans;
@@ -83,6 +91,10 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T11: measurements, sections, 
 | Duration SKUs and prices, entered in the app's Pricebook (never in git) | Carson | Not entered |
 | A qualified takeoff on a synthetic or consented roof, for the A3 line-for-line check | Carson arranges | Not done; the test is a todo until `fixtures/golden/a3-takeoff.json` exists |
 | Constants block 0.5 and the golden stamps 0.4 to 0.5; the four proposed T11 fixtures | Carson | To confirm on the CHANGELOG line |
+| T12 settings: CLK-10 (price-hold days), CLK-11 (escalation wording), PRC-10 (hidden-condition prices and cap), PRC-8 (overhead maximum), PRC-5 to PRC-7 (overhead, margin, floor) and MNY-4 (excise) | Carson, with counsel (CLK-10, CLK-11, PRC-10) and the CPA (PRC-5, MNY-4) | Unset (MNY-4 is provisional in its table row but null in the block). No version can be accepted until CLK-10 is set; overhead overrides are refused while PRC-8 is unset; the cost-derived total and the floor stay unknown while PRC-5 to PRC-7 are; the PDF prints the price-hold, escalation, hidden-condition and excise terms as pending |
+| T12 decisions: version states, PRC-11 Owner/Admin only, unknown totals never approved, acceptance while CLK-10 is unset, the floor formula, what prints, the document hash, manual acceptance, F8 supersession, F20 contact name for Estimators, "Dated:" wording, the 100-version cap (26 items) | Carson, with counsel and the CPA where named | Open; listed in [T12.md](docs/tasks/T12.md) |
+| The two proposed T12 fixtures: fx07-version-chain and fx06-finalized | Carson | To confirm on the CHANGELOG line |
+| F12: app requests on a separate database login that is only a member of `rooftec_app`, with its own password in `deploy/.env` | Carson (the password on the host); the implementer builds it | Proposed; due before T10's first deploy |
 | Password, MFA, recovery and session-length policy (permissions.md open items 1, 2 and 4) | Carson | Better Auth defaults for now (8-character minimum, 7-day sessions); invite links last 24 hours |
 | The eight stage names, the lead-source list, the work types and the retirement reasons (data-model.md open items 1, 2 and 5; S44) | Carson | Proposed values in use, marked PROPOSED in migration 002 and packages/domain ([T7](docs/tasks/T7.md)) |
 | Rules for merging and unmerging duplicates (A9/S42) | Carson | Not built; duplicates warn and never block |
@@ -97,8 +109,8 @@ Rooftec, plan revision 19. Updated 2026-11-06 with T11: measurements, sections, 
 
 ## Next
 
-1. **T12 (Stage C, P04):** versioned, immutable quotes from the T11 draft. Owner/Admin approval, a customer PDF with no internal figures, a 100% margin rejected, and FX06 and FX07 on finalized quotes.
-2. **Then the rest in plan order:**
-   - T10 when the Oracle host exists (deploy, the first real backup night, the 3 GB drill, A10 on both phones);
-   - Stage C: T12–T15;
+1. **T13 (Stage C, P04):** agreements, cancellation clocks, the order hold and $0 signing. The design is done and the plan is written; the build starts after PR 16 merges.
+2. **T10** still waits for Carson's Oracle host (deploy, the first real backup night, the 3 GB drill, A10 on both phones). F12's separate database login comes before its first deploy.
+3. **Then the rest in plan order:**
+   - Stage C: T14 and T15;
    - T16 and T17.

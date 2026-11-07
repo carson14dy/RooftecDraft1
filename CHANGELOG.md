@@ -2,6 +2,34 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-07: T12, versioned, immutable quotes (P04)
+
+- **Quote versions:**
+  - Prepare freezes the live draft's inputs into a version: a canonical snapshot with its SHA-256, pins to the measurement and price rows it read, and stored views. Nothing is re-priced on read;
+  - states are draft, returned, approved, accepted and voided; superseded and expired are worked out when read;
+  - one pricing mode per version, never stacked, and each version stores the constants version it used (0.5).
+- **Immutable in SQL (P04):** migration 009. The guard trigger refuses every UPDATE of an accepted version, a no-op included, and every DELETE and TRUNCATE. The app role may update only the seven lifecycle columns; content is frozen from insert in every state.
+- **Approval:**
+  - Owner/Admin only, and never with an acknowledgment;
+  - an unknown total cannot be approved, and the 409 names what is missing (for example PRC-3);
+  - the margin floor is a note that never blocks, in every mode;
+  - a typed final price (PRC-11) is Owner/Admin only for now.
+- **Customer PDF:**
+  - rendered once at approval, stored with its SHA-256 (checked in SQL) and served as stored;
+  - no internal figure, warning, constant ID or pricing mode;
+  - "Work not included" always prints, and unset terms print as pending.
+- **Acceptance:** Owner/Admin records manual evidence bound to the PDF's hash. It is refused while CLK-10 is unset, and for superseded or expired versions. One accepted version per project.
+- **Margin:** 100% or more is refused in five places, SQL included (PRC-9); below 0% is refused too.
+- **Screens:** the Quote page (`/projects/:id/quote`), linked from Measurements, the property page and the map panel.
+- **Export:** the five new tables, and each approved quote PDF with its SHA-256.
+- **Review:** 42 unique findings from seven lenses. 11 were confirmed by reproduction, and the fixers reproduced the 31 low ones first. 38 were fixed, each with a test that failed first. The biggest: the PDF cut words off at the page edge, and is now measured and wrapped; a project-wide quote lock closes cross-option races; phone punctuation prints; a decimal comma is refused in money fields. CI then caught a test-teardown race outside the shared helper, fixed in the same PR (docs/tasks/T12.md).
+- constants.md is unchanged (0.5). No golden expected value or stamp changed. No new dependency.
+- **For Carson's confirmation:**
+  - two new proposed fixtures: fx07-version-chain (v1 $9,250.00 at 25.00 sq; live $9,620.00 cash and $10,920.00 insurance at 26.00 sq) and fx06-finalized (typed $12,500.00);
+  - the provisional choices: the version states; PRC-11 Owner/Admin only; acceptance refused while CLK-10 is unset; the document hash is the SHA-256 of the stored PDF bytes;
+  - the PDF's fourth line reads "Dated:" rather than "Date:", forced by the purity rule (review F26);
+  - limits not in the plan: 100 versions per option, and quote writes only under READ COMMITTED;
+  - the 26 open items in docs/tasks/T12.md, among them F8 (supersession), F12 (the database login, before T10's first deploy) and F20 (the contact name for Estimators).
 ## 2026-11-07: CI installs age and rclone from pinned release binaries
 
 - **Why:** on 2026-11-06 the database job's apt step timed out on PR 13 and PR 14. The runner's Ubuntu mirror served about 35–50 KB/s, so rclone's 17 MB package never finished inside the 5-minute cap. A re-run passed both times.

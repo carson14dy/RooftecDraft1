@@ -18,7 +18,8 @@ export type RevisedTable =
   | "appointment"
   | "structure"
   | "roof_section"
-  | "product";
+  | "product"
+  | "estimate_version";
 
 export type Handler = (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown }>;
 
@@ -55,10 +56,11 @@ export function oneOf<T extends string>(body: unknown, key: string, values: read
   return v as T;
 }
 
+/** The :id of a route, in lower case as the database writes a uuid as text (review F18). */
 export function idParam(req: Request): string {
   const id = req.params.id;
   if (!isUuid(id)) throw new HttpError(404, "not_found", "Not found.");
-  return id;
+  return id.toLowerCase();
 }
 
 /** An update that matched nothing: either the record is not ours (404) or its revision moved on (409). */
@@ -70,6 +72,16 @@ export async function staleOrMissing(db: pg.PoolClient, table: RevisedTable, id:
 
 export function pgError(error: unknown): HttpError | null {
   const code = (error as { code?: string }).code;
+  // A trigger's conflict with the current state of a quote chain (T12). The trigger's text starts with the code the
+  // route answers for the same conflict ("version_accepted: ..."), which becomes the error code; the rest is the
+  // message, written for people, naming no SQL (review F17).
+  if (code === "RT409") {
+    const text = String((error as { message?: string }).message ?? "That conflicts with the record's current state.");
+    const coded = /^([a-z][a-z_]*): (.+)$/s.exec(text);
+    if (!coded) return new HttpError(409, "conflict", text);
+    const rest = coded[2]!;
+    return new HttpError(409, coded[1]!, rest.charAt(0).toUpperCase() + rest.slice(1));
+  }
   if (code === "23503") return new HttpError(404, "not_found", "A referenced record was not found in your company.");
   if (code === "23505") return new HttpError(409, "duplicate", "That record already exists.");
   if (code === "23514" || code === "22P02") return new HttpError(400, "invalid", "That value is not allowed.");

@@ -29,6 +29,12 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   return data as T;
 }
 
+/** True when fetch got no answer at all (offline, or the connection dropped): it rejects with a TypeError. */
+export const noAnswer = (e: unknown): boolean => e instanceof TypeError;
+
+/** Whether the browser says it is offline. */
+export const offline = (): boolean => typeof navigator !== "undefined" && navigator.onLine === false;
+
 /** A new idempotency key for one create intent (invariant 4). */
 export const newKey = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;

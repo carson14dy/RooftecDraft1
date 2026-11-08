@@ -28,7 +28,7 @@ interface Notice {
 /**
  * The Settings hub (template 20), from reads that exist: the company record, the backup notice (Owner/Admin) and links.
  * Nothing here is editable: the identity block is set on a project's Agreement page. The export is the one shared
- * flow (ExportRecords), also under Account in the sidebar. The templates' Role permissions table, workspace readiness and "Add record" are not built.
+ * flow (ExportRecords), also at the foot of the sidebar. The templates' Role permissions table, workspace readiness and "Add record" are not built.
  */
 export default function SettingsPage() {
   return (
@@ -141,7 +141,7 @@ function Hub({ owner }: { owner: boolean }) {
             )}
             <p className="st-line">
               <Icon name="info" size={20} />
-              <span>Every record, and every photo synced by the moment you ask; a large export comes in parts. The same export is under Account in the sidebar.</span>
+              <span>Every record, and every photo synced by the moment you ask; a large export comes in parts. The same export is at the foot of the sidebar.</span>
             </p>
             <div className="st-export">
               <ExportRecords variant="page" />

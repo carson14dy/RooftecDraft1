@@ -383,9 +383,7 @@ for (const w of [0, 1, 2]) {
   });
 }
 
-// lead fix F3 pending: form inputs in the opened folds reach 328 px at 320 px; the fix is in components.css (the lead's).
-test.fixme("F3: prepared and executed agreements, every fold open, have no sideways scroll at 320 px", async ({ browser }) => {
-  // lead fix F3 pending: the min-width fix lives in components.css, which is not this worker's file.
+test("F3: prepared and executed agreements, every fold open, have no sideways scroll at 320 px", async ({ browser }) => {
   const own = await signedIn(browser, owner, 13, vp(2));
   try {
     for (const id of [preparedProject, executedProject]) {

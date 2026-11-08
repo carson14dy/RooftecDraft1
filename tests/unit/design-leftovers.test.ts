@@ -7,13 +7,14 @@ import { describe, expect, it } from "vitest";
 // name, the bell, the "Satellite" layer and the two accents that are not the app's (the old quartzite #983e55 and the
 // Blue variant #064cff) must never reach the app. This greps every source file under app/.
 
-const root = join(process.cwd(), "app");
+// The roots: the app's source, and public/ (the manifest and the service worker carry words too). Text files only.
+const roots = [join(process.cwd(), "app"), join(process.cwd(), "public")];
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return files(path);
-    return /\.(tsx?|css|html|json|svg)$/.test(name) ? [path] : [];
+    return /\.(tsx?|css|html|json|svg|webmanifest|js)$/.test(name) ? [path] : [];
   });
 }
 
@@ -28,9 +29,12 @@ const forbidden: [string, RegExp][] = [
   ["bell markup (no notification feature)", /\bbell\b|🔔|notifications?["'`]/i],
   ["the superseded quartzite accent", /#983e55/i],
   ["the Blue variant's accent", /#064cff/i],
+  ["typed company name other than Rooftec (F33: the manifest and the rest of public/)", /deyoung/i],
 ];
 
-const sources = files(root).map((path) => ({ path: relative(process.cwd(), path), text: readFileSync(path, "utf8") }));
+const sources = roots
+  .flatMap(files)
+  .map((path) => ({ path: relative(process.cwd(), path), text: readFileSync(path, "utf8") }));
 
 describe("no template leftovers in app/", () => {
   it("finds the app's source files", () => {
@@ -51,7 +55,7 @@ describe("no template leftovers in app/", () => {
   });
 
   it("would catch a leftover (the patterns are live)", () => {
-    for (const sample of ["Design template · Example data · Proposed layout", "DeYoung Contracting", "Satellite", '<svg className="bell">', "color: #983E55", "#064CFF"]) {
+    for (const sample of ["Design template · Example data · Proposed layout", "DeYoung Contracting", "DeYoung Roofing's job files", "Satellite", '<svg className="bell">', "color: #983E55", "#064CFF"]) {
       expect(forbidden.some(([, p]) => p.test(sample)), sample).toBe(true);
     }
   });

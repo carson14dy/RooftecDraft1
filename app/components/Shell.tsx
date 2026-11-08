@@ -23,7 +23,13 @@ interface NavEntry {
   icon: IconName;
   planned: boolean;
   current: (path: string) => boolean;
+  /** Only the Owner/Admin opens it (the server's project.read); for anyone else it is a muted line with its reason. */
+  ownerOnly?: boolean;
 }
+
+/** The Planned pages reached from inside a section (the Settings hub, the project hub) mark that section current. */
+const SETTINGS_PLANNED = new Set(["/planned/team"]);
+const PROJECT_PLANNED = new Set(["/planned/inspection", "/planned/materials", "/planned/production", "/planned/closeout"]);
 
 const plannedEntry = (key: (typeof PLANNED_NAV)[number]): NavEntry => {
   const p = plannedItem(key)!;
@@ -37,14 +43,22 @@ const plannedEntry = (key: (typeof PLANNED_NAV)[number]): NavEntry => {
  */
 export const NAV: readonly NavEntry[] = [
   plannedEntry("dashboard"),
-  { key: "pipeline", to: "/pipeline", label: "Pipeline", icon: "kanban", planned: false, current: (p) => p === "/pipeline" || p.startsWith("/projects/") || p === "/projects" },
+  {
+    key: "pipeline",
+    to: "/pipeline",
+    label: "Pipeline",
+    icon: "kanban",
+    planned: false,
+    ownerOnly: true,
+    current: (p) => p === "/pipeline" || p.startsWith("/projects/") || p === "/projects" || PROJECT_PLANNED.has(p),
+  },
   { key: "maps", to: "/map", label: "Maps", icon: "map", planned: false, current: (p) => p === "/map" || p.startsWith("/properties/") },
   plannedEntry("calendar"),
   plannedEntry("planner"),
   plannedEntry("aerial"),
   plannedEntry("documents"),
   plannedEntry("productivity"),
-  { key: "settings", to: "/settings", label: "Settings", icon: "gear", planned: false, current: (p) => p === "/settings" || p === "/pricebook" || p.startsWith("/pricebook/") },
+  { key: "settings", to: "/settings", label: "Settings", icon: "gear", planned: false, current: (p) => p === "/settings" || p === "/pricebook" || p.startsWith("/pricebook/") || SETTINGS_PLANNED.has(p) },
 ];
 
 const ROLE_NAME: Record<Me["role"], string> = { owner_admin: "Owner/Admin", estimator: "Estimator", crew: "Crew" };
@@ -123,10 +137,18 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
 
   // The phone sheet closes on a new page, on Escape and on any link in it; focus goes back to the menu button.
   useEffect(() => setOpen(false), [location.pathname]);
+  // The page column is inert while the sheet is open (F2), so the menu button takes focus only once the sheet has
+  // closed and the column is live again: the effect below runs after that render.
+  const refocusMenu = useRef(false);
   const closeSheet = useCallback((refocus: boolean) => {
+    refocusMenu.current = refocus;
     setOpen(false);
-    if (refocus) menuButton.current?.focus();
   }, []);
+  useEffect(() => {
+    if (open || !refocusMenu.current) return;
+    refocusMenu.current = false;
+    menuButton.current?.focus();
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     closeButton.current?.focus();
@@ -143,8 +165,10 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
   };
 
   const path = location.pathname;
-  // "+ Project" is on every office page except the pricebook (template 18) and the new-project page itself.
-  const showNewProject = !(path === "/pricebook" || path === "/projects/new");
+  const isOwner = me?.role === "owner_admin";
+  // "+ Project" is on every office page except the pricebook (template 18) and the new-project page itself, and only
+  // for the Owner/Admin: starting a project is theirs, so nobody else is shown a control that can only refuse (F6).
+  const showNewProject = isOwner && !(path === "/pricebook" || path === "/projects/new");
   const backupNote = backup && backup.level !== "ok" ? backup : null;
   const newProject = (
     <Link className="btn primary new-project" to="/projects/new" aria-label="+ Project" onClick={() => closeSheet(false)}>
@@ -157,7 +181,7 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
     <div className={`app${collapsed ? " collapsed" : ""}`}>
       <nav className={`sidebar${open ? " open" : ""}`} id="sidebar" aria-label="Main">
         <div className="side-top">
-          <Link className="brand" to="/pipeline" aria-label="Rooftec home" onClick={() => closeSheet(false)}>
+          <Link className="brand" to={me && !isOwner ? "/map" : "/pipeline"} aria-label="Rooftec home" onClick={() => closeSheet(false)}>
             <img className="brand-full" src="/brand/rooftec-logo.png" alt="Rooftec" width={108} height={44} />
             <img className="brand-mark" src="/brand/icon-192.png" alt="Rooftec" width={40} height={40} />
           </Link>
@@ -182,6 +206,24 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
         <ul className="nav-items" id="nav-items">
           {NAV.map((n) => {
             const current = n.current(path);
+            // Until the session is known, and for the Owner/Admin, every live item is a link. For the Estimator the
+            // Pipeline is a muted line that says whose it is, not a link into a refusal (F1).
+            if (n.ownerOnly && me && !isOwner) {
+              return (
+                <li key={n.key}>
+                  <span
+                    className="nav-item planned owner-only"
+                    aria-current={current ? "page" : undefined}
+                    data-nav={n.key}
+                    title={collapsed ? `${n.label} (Owner/Admin only)` : undefined}
+                  >
+                    <Icon name={n.icon} />
+                    <span className="nav-label">{n.label}</span>
+                    <span className="chip planned-chip">Owner/Admin</span>
+                  </span>
+                </li>
+              );
+            }
             return (
               <li key={n.key}>
                 <Link
@@ -207,7 +249,7 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
           </div>
         ) : null}
         <div className="bottom">
-          <details className="account">
+          <details className="account sheet-only">
             <summary className="nav-item" title={collapsed ? "Account" : undefined}>
               <Icon name="user" />
               <span className="nav-label">Account</span>
@@ -228,7 +270,8 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
           </button>
         </div>
       </nav>
-      <div className="col" role="region" aria-label={where}>
+      {/* While the phone sheet is open it covers the page, so the page is inert: Tab stays in the sheet (F2). */}
+      <div className="col" role="region" aria-label={where} inert={open || undefined}>
         <header className="topbar" id="topbar">
           <button
             className="icon-btn plain"
@@ -249,7 +292,25 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
         </header>
         <header className="app-head">
           <p className="company">{company}</p>
-          {showNewProject ? newProject : null}
+          <div className="head-actions">
+            {showNewProject ? newProject : null}
+            {/* The account chip (templates 2-27): /api/me carries no name, so it shows the role, not initials. */}
+            <details className="account-chip">
+              <summary aria-label={`Account, ${me ? ROLE_NAME[me.role] : "loading"}`}>
+                <Icon name="user" size={20} />
+                <span>{me ? ROLE_NAME[me.role] : "…"}</span>
+                <Icon name="chevronDown" size={16} />
+              </summary>
+              <div className="account-menu">
+                <small>Signed in as</small>
+                <b>{me ? ROLE_NAME[me.role] : "…"}</b>
+                <button className="btn" type="button" onClick={signOut}>
+                  <Icon name="signOut" size={20} />
+                  Sign out
+                </button>
+              </div>
+            </details>
+          </div>
         </header>
         {backupNote ? (
           // On a phone, or with the rail collapsed, the sidebar's notice is out of sight, so it also shows here.

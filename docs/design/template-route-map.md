@@ -14,7 +14,7 @@ The restyle pull request (PR) has three actions:
 
 | # | Template | App route | Exists today | Backed by | Restyle PR |
 |---|---|---|---|---|---|
-| 1 | Dashboard | `/` (proposed; today `home.tsx` is a welcome panel) | Appointments, next actions and due dates in data (T7); no dashboard screen | Not a named task. Drive time and routing are not in the plan and would need a paid or licensed service | **Planned.** `/` sends a signed-in office user to `/pipeline` and a signed-out visitor to `/sign-in`. Crew still goes to `/crew` |
+| 1 | Dashboard | `/` (proposed; today `home.tsx` is a welcome panel) | Appointments, next actions and due dates in data (T7); no dashboard screen | Not a named task. Drive time and routing are not in the plan and would need a paid or licensed service | **Planned.** `/` sends a signed-in Owner/Admin to `/pipeline`, an Estimator to `/map` and a signed-out visitor to `/sign-in`. Crew still goes to `/crew` |
 | 2 | Pipeline | `/pipeline` (new) | `GET /api/projects` returns open Projects with address, accountable person, next action and due date; `GET /api/projects/:id` returns stage statuses | A18/S13 and the plan's Leads and Projects screens. A board is post-pilot ("no configurable boards", plan row on post-pilot lead tools) | **Build now from existing data:** the "All projects" list only. Each row shows the address, next action and due date ("unknown" when missing) and lead source, and opens `/projects/:id`. Stage and the person's name are not in the list response; they appear only if an existing read gives them without one request per row (no new endpoint in this PR). The Board tab, the stat counts ("Needs attention" has no defined rule) and the later-stage strip are left out |
 | 3 | Maps | `/map` | `map.tsx`, `MapView`, `PropertyPanel`, `NewLeadForm` (T6, T7) | T6 | **Restyle now.** Search row, results list with selected card, map canvas, summary bar, hint line. The real canvas shows OpenFreeMap; the template's empty canvas is the sources-down state. "Satellite" is left out (no licensed source loaded; NAIP comes with T16). "Screening range" is left out (T11 pricing screen is not a map feature) |
 | 4 | Property record | `/properties/:id` | `property.tsx` with roof history, sources, evidence, structures and projects (T6, migration 004) | T6 | **Restyle now.** Breadcrumb "Maps / Property record", fact cards (Roof age unknown with its reason; evidence count; project count), the history timeline, the evidence card, the related-projects card, and the weather notice. The "Example property" badge is left out |
@@ -50,6 +50,27 @@ Planned: 1, 5, 6, 7, 8, 9, 11, 15, 16 and 24.
 
 Left out: 25.
 
+## Review fixes (2026-11-08)
+
+The review of the restyle found these; the fixes keep every rule word, route and test hook.
+
+**The Estimator's screens.** The project list and the project overview are Owner/Admin only on the server (`project.read`), so:
+- sign-in and `/` send an Estimator to Maps, Crew to `/crew` and the Owner/Admin to the Pipeline;
+- the sidebar's Pipeline item is a muted line with an "Owner/Admin" chip for the Estimator, not a link (all nine items still show);
+- "+ Project", the Overview tab and the Pipeline and project breadcrumbs show only for the Owner/Admin; for the Estimator the crumbs are plain text.
+
+**Page titles now follow the templates:** "Projects at a glance" (2), "Company & workspace" under a Settings crumb (20), "Create a project" with "Pipeline / Create project" (27), and the sign-in headline "Your workday, organized." with "Projects, plans and paperwork in one place." (21). The header's `where` names and the document titles are unchanged.
+
+**Added from the templates:** the Takeoff cards on Measurements (12: Eaves, Rakes, Ridge, Valleys, each "Unknown" with "Not entered" when a value is missing); the two columns of the customer document page from 861 px (23, consent first in reading order); the "Balance and closeout are separate" notice on Payments, with "Record a payment" in the ledger card's header (17); the account chip (above); "Capture photo" on the crew page (19).
+
+**Left out, with the reason:**
+- Template 10's "Before the next step" rail (Verify pitch, Review takeoff, Confirm pricebook sources): a computed readiness check is a new rule; the measurements page's readiness bar already says what blocks pricing.
+- Template 17's Payment path, Payment evidence and Source links: no stored data backs them.
+- Template 4's "Overview | Roof History" tabs and its "Maps / Property record" crumb: the property page shows both in one page, and the crumb names the address.
+- Template 3's "Search" button and the "Layers / Street" toolbar: the saved-property search filters as you type, and only the one street style is loaded.
+- Template 20's "Workspace readiness" and "Role permissions" cards: no read backs a readiness score, and the roles are fixed in permissions.md with no editing screen.
+- Template 2's house icon in the breadcrumb.
+
 ## The sidebar after the restyle PR
 
 | # | Item | State | Goes to |
@@ -65,7 +86,7 @@ Left out: 25.
 | 9 | Settings | **Live** | `/settings` (selected on `/pricebook`) |
 
 Then, under a divider:
-- Account opens a small menu with the signed-in role (`GET /api/me` carries no name). It is not a page yet.
+- Account opens a small menu with the signed-in role (`GET /api/me` carries no name). It is not a page yet. At desktop width it is the header's account chip beside "+ Project" (the role and a chevron, no initials); the phone sheet keeps it here (review F15).
 - Export records and photos is shown to Owner/Admin only.
 - Sign out.
 

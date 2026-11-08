@@ -1,7 +1,7 @@
 {
   "name": "Rooftec",
   "short_name": "Rooftec",
-  "description": "DeYoung Roofing's job files. The crew page works offline.",
+  "description": "Rooftec job files. The crew page works offline.",
   "start_url": "/crew",
   "scope": "/",
   "display": "standalone",

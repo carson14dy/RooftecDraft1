@@ -4,6 +4,8 @@
 .app { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 100svh; }
 .app.collapsed { grid-template-columns: var(--rail-collapsed) minmax(0, 1fr); }
 .sidebar { position: sticky; top: 0; height: 100svh; display: flex; flex-direction: column; gap: 4px; padding: 16px 8px 16px 10px; overflow: auto; border-right: 1px solid var(--border); background: var(--ground); }
+/* a focused item scrolls in with room for its 2 px ring at a 2 px offset, never cut at the scroll edge (F24) */
+.sidebar { scroll-padding-block: 8px; }
 
 /* top: the house-and-wordmark logo and the collapse button */
 .side-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; margin-bottom: 16px; }
@@ -29,6 +31,10 @@
 /* Planned items: muted, with a neutral chip; still real links to the page that names their task */
 .nav-item.planned { color: var(--muted); }
 .nav-item.planned[aria-current="page"] { color: var(--accent-ink); }
+/* the Owner/Admin-only Pipeline line for other roles: not a link, so no hover; its chip says whose it is (F1) */
+.nav-item.owner-only { cursor: default; }
+.nav-item.owner-only:hover { background: transparent; }
+.nav-item.owner-only[aria-current="page"] { background: var(--accent-soft); }
 .nav-item .planned-chip { margin-left: auto; display: inline-flex; align-items: center; min-height: 24px; padding: 2px 6px; border-radius: var(--radius-chip); background: var(--pill-neutral-bg); color: var(--muted); font-size: var(--fs-floor); font-weight: 600; white-space: nowrap; flex: none; }
 
 /* bottom: a divider, Account, Export (Owner/Admin) and Sign out */
@@ -48,6 +54,14 @@
 .app-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 80px; padding: 16px var(--pad) 0; }
 .app-head .company { min-width: 0; font-size: var(--fs-company); line-height: 1.15; font-weight: 800; letter-spacing: -0.015em; overflow-wrap: anywhere; }
 .new-project { flex: none; }
+/* the header's account chip (design-system.md section 4): the role and a chevron; it opens the account menu (F15) */
+.head-actions { display: flex; align-items: center; gap: 12px; flex: none; }
+.account-chip { position: relative; }
+.account-chip > summary { list-style: none; display: inline-flex; align-items: center; gap: 8px; min-height: var(--touch); padding: 0 12px; border: 1px solid var(--control); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.account-chip > summary::-webkit-details-marker { display: none; }
+.account-chip > summary:hover { background: var(--raised); }
+.account-chip .account-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 220px; margin: 0; gap: 4px; }
+.account-chip .account-menu .btn { margin-top: 8px; justify-content: flex-start; }
 
 /* the collapsed rail (template 26): icons only; every item keeps its accessible name */
 .app.collapsed .sidebar { padding: 16px 11px; overflow: visible; }

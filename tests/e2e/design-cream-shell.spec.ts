@@ -103,7 +103,7 @@ async function layout(page: Page, scope: string) {
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
+  await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: process.env.DESIGN_SHOTS_FULL !== "0" });
 }
 
 // The sidebar is in the page (on a phone it waits, hidden, as the sheet)

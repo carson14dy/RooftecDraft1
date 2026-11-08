@@ -246,7 +246,7 @@ async function contrast(page: Page) {
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
+  await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: process.env.DESIGN_SHOTS_FULL !== "0" });
 }
 
 /** Crew sees no money: no "$", and no price, cost or balance word, anywhere on the page. */
@@ -380,6 +380,9 @@ for (const [i, viewport] of VIEWPORTS.entries()) {
       expect((await ownerApi.delete(`/api/projects/${extra.id}/crew/${encodeURIComponent(crew.userId!)}`)).ok()).toBe(true);
       const [file] = await drawnJpegs(page, 1, "Finished roof");
       await page.getByLabel("Stage for the next photo").selectOption("finished_cleanup");
+      // The stage select is never clipped: on the narrowest phones the photo bar wraps to two rows (final check, 2026-11-08).
+      const stageBox = await page.getByLabel("Stage for the next photo").boundingBox();
+      expect(stageBox?.width ?? 0, `stage select width at ${w}`).toBeGreaterThanOrEqual(w <= 360 ? 240 : 140);
       await page.locator("#take-photo").setInputFiles(file!);
       await expect(page.getByTestId("count-failed")).toContainText("1", {
         timeout: 30_000,

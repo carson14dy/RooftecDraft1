@@ -79,7 +79,7 @@ async function signedIn(browser: Browser, who: Login, n: number, viewport = WIDT
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
+  await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: process.env.DESIGN_SHOTS_FULL !== "0" });
 }
 
 async function ready(page: Page) {
@@ -279,5 +279,26 @@ test("F26: the source-down panel names the source and says what failed in its me
     await shot(page, "R3-map-down-1440");
   } finally {
     await ctx.close();
+  }
+});
+
+test("the Planned page's back link leads to the role's home (final check, 2026-11-08)", async ({ browser }) => {
+  // An Estimator is refused on /pipeline, so "Back to Pipeline" would send them to a locked panel.
+  for (const [who, n, href, name] of [
+    [estimator, 14, "/map", "Back to Maps"],
+    [owner, 15, "/pipeline", "Back to Pipeline"],
+  ] as const) {
+    const { ctx, page } = await signedIn(browser, who, n);
+    try {
+      await page.goto("/planned/dashboard");
+      await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+      const back = page.getByTestId("planned-back");
+      await expect(back).toHaveAttribute("href", href);
+      await expect(back).toHaveText(name);
+      await page.goto("/planned/no-such-item");
+      await expect(page.getByTestId("planned-back")).toHaveAttribute("href", href);
+    } finally {
+      await ctx.close();
+    }
   }
 });

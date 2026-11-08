@@ -128,7 +128,7 @@ async function signedIn(browser: Browser, who: Login, n: number, viewport = VIEW
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
+  await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: process.env.DESIGN_SHOTS_FULL !== "0" });
 }
 
 /** Sideways scroll, and every visible control in main under 48 x 48 (a radio or checkbox counts by its label). */

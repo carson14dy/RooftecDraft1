@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router";
 import { Icon } from "../components/Icon";
 import { PageHead } from "../components/PageHead";
 import { backing, plannedItem } from "../components/Planned";
-import { Shell } from "../components/Shell";
+import { type Me, Shell } from "../components/Shell";
 import { StatePanel } from "../components/StatePanel";
 
 export function meta({ params }: { params: { item?: string } }) {
@@ -16,12 +16,16 @@ export function meta({ params }: { params: { item?: string } }) {
  * name, what it will hold, and the task that backs it, or "Not in the plan: Carson decides". No mock data, no empty
  * table and no control that looks usable.
  */
+/** Where "Back" leads: the office home for Owner/Admin, the map for an Estimator (Pipeline is Owner/Admin-only). */
+const homeOf = (me: Me): string => (me.role === "estimator" ? "/map" : "/pipeline");
+const homeNameOf = (me: Me): string => (me.role === "estimator" ? "Maps" : "Pipeline");
+
 export default function PlannedPage() {
   const { item } = useParams();
   const p = plannedItem(item);
   return (
     <Shell where={p ? p.label : "Not found"}>
-      {() => (
+      {(me) => (
         <main className="canvas planned-page">
           {p ? (
             <>
@@ -37,9 +41,9 @@ export default function PlannedPage() {
                     <span className="pill">{backing(p)}</span>
                   </p>
                   <p className="muted">{p.note}</p>
-                  <Link className="text-link" to="/pipeline">
+                  <Link className="text-link" to={homeOf(me)} data-testid="planned-back">
                     <Icon name="arrowLeft" size={20} />
-                    Back to Pipeline
+                    Back to {homeNameOf(me)}
                   </Link>
                 </div>
               </section>
@@ -52,8 +56,8 @@ export default function PlannedPage() {
               title="Not found"
               message="There is no planned item with this name."
               actions={
-                <Link className="btn" to="/pipeline">
-                  Back to Pipeline
+                <Link className="btn" to={homeOf(me)} data-testid="planned-back">
+                  Back to {homeNameOf(me)}
                 </Link>
               }
             />

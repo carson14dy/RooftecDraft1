@@ -94,6 +94,12 @@
 .shoot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border); display: flex; gap: 12px; align-items: center; justify-content: center; }
 .shoot .btn { min-height: 56px; font-size: 17px; flex: 1; max-width: 360px; }
 .shoot select.input { min-height: 56px; flex: 1; max-width: 360px; min-width: 0; }
+/* the narrowest phones (320 px): side by side, the stage select was clipped to "1. Befc"; the bar wraps to two rows */
+@media (max-width: 360px) {
+  .shoot { flex-wrap: wrap; row-gap: 8px; }
+  .shoot select.input, .shoot .btn { flex: 1 1 100%; max-width: none; }
+  .crew-main { padding-bottom: 176px; }
+}
 
 /* phone: one column; the list stands alone until a job is picked */
 @media (max-width: 859px) {

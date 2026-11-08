@@ -340,7 +340,7 @@ test("F19 and F28: Payments has the closeout rule line, the record fold in the l
       expect(sw[0], `payments at ${vp(w).width}`).toBeLessThanOrEqual(sw[1]!);
       if (SHOTS) {
         mkdirSync(SHOTS, { recursive: true });
-        await own.page.screenshot({ path: join(SHOTS, `r1-payments-${vp(w).width}.png`), fullPage: true });
+        await own.page.screenshot({ path: join(SHOTS, `r1-payments-${vp(w).width}.png`), fullPage: process.env.DESIGN_SHOTS_FULL !== "0" });
       }
     }
   } finally {
@@ -375,7 +375,7 @@ for (const w of [0, 1, 2]) {
       expect(r.doc[0]).toBeLessThanOrEqual(r.doc[1]!);
       if (SHOTS) {
         mkdirSync(SHOTS, { recursive: true });
-        await own.page.screenshot({ path: join(SHOTS, `r1-agreement-${vp(w).width}.png`), fullPage: true });
+        await own.page.screenshot({ path: join(SHOTS, `r1-agreement-${vp(w).width}.png`), fullPage: process.env.DESIGN_SHOTS_FULL !== "0" });
       }
     } finally {
       await own.ctx.close();

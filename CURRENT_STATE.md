@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-07 with T13 (agreements, the cancellation clocks, the order hold and $0 deliveries), which also closed F12 escape-6, and a database-test fix (an id is never read as a number). Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and installments, the money documents and the Payments page). Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -19,7 +19,8 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T13 (agreements, the cancella
   - PR 5 (housekeeping) is merged, and PR 3 (the City letter) with it;
   - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7), PR 9 (T9, records part), PR 10 (T6) and PR 11 (T8) are merged;
   - PR 12 (T9, backup part), PR 13 (Carson's logo) and PR 14 (T11) are merged;
-  - PR 15 (CI backup tools), PR 16 (T12), PR 17 (F12), PR 18 (database tests: an id is never read as a number) and PR 19 (T13) are merged.
+  - PR 15 (CI backup tools), PR 16 (T12), PR 17 (F12), PR 18 (database tests: an id is never read as a number) and PR 19 (T13) are merged;
+  - PR 20 (T14) is merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -64,6 +65,14 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T13 (agreements, the cancella
     - Carson's delegated decisions, chosen from what AccuLynx and Roofr do ([memo](docs/research/t13-competitor-decisions.md)): once a version is accepted no other version goes out (F-A); Caddy masks the link header in its logs and every page refuses framing (F-C); link reads stay with the public routes for the pilot (F-D);
     - **F12 escape-6 closed:** TEMPORARY revoked from PUBLIC, every function's search path pinned, and each request connection reset, so a signed Crew session can no longer shadow `membership` with a temporary table. Nothing had been deployed;
     - with today's unset settings nothing executes in production (CLK-10), the hold's release is unknown (CLK-6) and preparing needs the S49 legal name and address; every block is shown with its constant ID;
+  - payments ([T14](docs/tasks/T14.md)):
+    - installment schedules bound to an executed agreement: three entered amounts that sum to the contract to the cent, each with its milestone and lien-waiver point; a change is a new schedule, and a schedule with an invoice is never replaced; while MNY-7 is unset the deposit cap is "not checked" and the page says so, and when it is set the cap is the lesser of the percent and the dollar cap, refused rather than overridden;
+    - the append-only ledger: every delivered event is an inbound event identified by company, source, event id and payload hash, then one payment row that applies it once in its own transaction with its receipt; rows are pending, settled, failed, held by the mortgagee, released, refund or reversal, each relating to the row it resolves; collected counts only manual settled rows less refunds and reversals; a restart mid-transition resumes at the next start or by the Resume button, never twice; a payment received while the agreement was executed still applies once after a cancellation;
+    - invoices (a running balance), receipts and credit memos built by the domain, rendered once and stored byte for byte, with the database recomputing every figure and refusing a forged one, a number while NUM-1 is unset, and any internal figure, reference, mode, constant ID or the word "simulated"; a credit memo lowers what is owed in every layer (the build-around for the open P18 decision);
+    - money hand-overs in person only, as drafts for Owner/Admin review, suppressed `already_paid` for a paid installment (the receipt exempt);
+    - the contractor's work days and the lien deadline (the last work day plus CLK-9, unknown while CLK-9 is unset);
+    - the Payments page, the Payments button on the Agreement, Quote and Measurements pages, and the Agreement page's summary line; Owner/Admin only (`payment.read`, `payment.manage`), an Estimator sees a notice, Crew is redirected and its bundle carries no money text;
+    - with today's unset settings every installment amount, the deposit cap, the lien deadline and every document number read "unknown" or "not assigned" with their constant IDs (MNY-7, CLK-9, NUM-1), and no live payment link exists (MNY-8 off);
   - the database tests' leak checks (no price reaches Crew, no cost reaches an Estimator) run on the response with every id replaced by `<id>`, since a random id's hex digits can spell a number; a section id did on 2026-11-07 ([record](docs/tasks/test-uuid-digits.md));
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack. The database job takes age and rclone from pinned, hash-checked release binaries, the versions the server's apt installs ([record](docs/tasks/ci-backup-tools.md)).
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
@@ -95,6 +104,13 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T13 (agreements, the cancella
   - a request session can still create a PostgreSQL large object; no route uses them, and the start-up takes over every one a login or `rooftec_app` owns (review F20);
   - `BETTER_AUTH_URL` must be exactly the app's public origin: every state-changing request from a page whose origin differs is refused (403 `cross_origin`);
   - the holiday table ends 2028-12-31; a clock past it is unknown, and the hold stays closed until a newer rules pack covers the dates.
+- T14's limits ([record](docs/tasks/T14.md)):
+  - the ledger is manual: no provider, no live link, no payout (MNY-8 off); invoices and receipts are handed over in person, and their link delivery is the first follow-up;
+  - the in-process resumer is not a durable queue: an event the process dies on is resumed at the next start or by the Resume button, never lost and never applied twice; the pg-boss queue lands with CG16 (T17);
+  - inside their own company, request SQL as Crew, an Estimator or a live customer link session can read the six payment tables (row-level security separates companies only); every write is refused in SQL and the API answers 403, so "Crew sees no money" rests on the API layer, as it does for prices;
+  - the resumer's start-up query reads waiting rows across companies on the owner login, which bypasses row-level security as the migration owner; the server checks that right at start and says "skipped" rather than reporting a false all-clear;
+  - a pending or held payment that clears after a cancellation cannot be recorded as settled (the plan's rule; counsel decides the right record), and a credit memo lowers what is owed rather than deferring it (the P18 decision is open);
+  - with CLK-10 unset no real agreement executes, so nothing reaches the ledger in production until Carson sets it.
 - The T10 host also runs the Caddy log check in infra/oracle/README.md step 6 (the link header masked in the access and error logs).
 - **Milestone P01 is complete:** T1–T5, T7 and T9's records part. FX01's nonvisual parts, FX02 for Owner and Crew, FX03–FX05, retry and concurrency proof, and an isolated restore of records all pass.
 - The backup scripts (`ops/backup/`) run end to end in CI's database job, against PostgreSQL 18 through `docker exec`, with a local rclone remote. Their production defaults (`docker compose exec …` on the host) first run on the Oracle server (T10).
@@ -127,7 +143,11 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T13 (agreements, the cancella
 | Rules pack 0.1 (constants.md): the 2026–2028 holidays with observed days counted, Inauguration Day left out, CLK-8 on the CLK-4 calendar; counsel's signature | Carson arranges counsel | Pending counsel; to confirm on the CHANGELOG line |
 | The two proposed T13 fixtures, s31-holiday-clocks (S31-V1 primary) and fx15-communications; the `suppressed` delivery status; the S49 company columns | Carson | To confirm on the CHANGELOG line |
 | T13 decisions: version and agreement states, confirmation of SMS and email sends, link expiry with no default lifetime, Estimators read-only, required S49 fields, "conversion to a job" as the hold release, the notice's hand-filled dates, returned files in PostgreSQL, the executed-copy re-queue, the override's verification, F-A after a cancellation, the F-D read half as a pilot risk, F-B wording, F-F, and the review's deferrals (34 items) | Carson, with counsel where named | Open; listed in [T13.md](docs/tasks/T13.md) |
-| Counsel and CPA review of the contract, notice and clocks: the first non-$0 spend (about $1,000–$2,000) | Carson approves | Not approved; nothing is used with a customer until then |
+| T14 settings: MNY-7 (installment amounts, milestones, due dates and the deposit cap), CLK-9 (lien deadline days), NUM-1 (document numbering), the restocking and emergency-repair refund amounts, the S39 lien-waiver templates | Carson, with counsel (CLK-9, S39, the refund amounts) and the CPA | Unset. Schedules may be entered with the cap "not checked"; the lien deadline is unknown; every document number reads "not assigned"; the refund owed on a cancelled agreement with money collected is unknown |
+| The three proposed T14 fixtures (fx09-installments, t14-named-cases, the fx15 change) and the data-model values (installment kinds, event kinds, sources, document kinds, payer types, the money delivery purposes, `already_paid`) | Carson | To confirm on the CHANGELOG line |
+| T14 decisions: entered schedules while MNY-7 is unset, the cap reading, in-person-only money documents, no queue yet, the 12-digit rule, Owner/Admin-only money, the credit-memo rule (P18), a pending payment that clears after a cancellation, a bound on settled amounts, installment paid by attribution, Crew, Estimator and link SQL reads (25 items) | Carson, with counsel where named | Open; listed in [T14.md](docs/tasks/T14.md) |
+| Live payment links and a provider (MNY-8): card and ACH fees | Carson | Not approved; the pilot runs the manual ledger |
+| Counsel and CPA review of the contract, notice and clocks, the invoice, receipt and credit memo wording, the lien-waiver templates and the refund amounts: the first non-$0 spend (about $1,000–$2,000) | Carson approves | Not approved; nothing is used with a customer until then |
 | The live-dependency checklist ([docs/reference/live-dependency-checklist.md](docs/reference/live-dependency-checklist.md)) | Carson confirms | Written 2026-11-07 |
 | Password, MFA, recovery and session-length policy (permissions.md open items 1, 2 and 4) | Carson | Better Auth defaults for now (8-character minimum, 7-day sessions); invite links last 24 hours |
 | The eight stage names, the lead-source list, the work types and the retirement reasons (data-model.md open items 1, 2 and 5; S44) | Carson | Proposed values in use, marked PROPOSED in migration 002 and packages/domain ([T7](docs/tasks/T7.md)) |
@@ -143,6 +163,7 @@ Rooftec, plan revision 19. Updated 2026-11-07 with T13 (agreements, the cancella
 
 ## Next
 
-1. **T14 (Stage C, P04):** the payment ledger and installments (FX09), InboundEvent and the outbox worker, refund money, the lien clock (CLK-9), S49 on invoices and receipts (quote/2).
-2. **T10** still waits for Carson's Oracle host (deploy, the first real backup night, the 3 GB drill, A10 on both phones, the Caddy log check). Its first deploy needs `ROOFTEC_DB_LOGIN_SECRET` and the exact `BETTER_AUTH_URL` in `deploy/.env`.
-3. **Then the rest in plan order:** T15; T16 and T17.
+1. **Design draft #1 from Carson's templates (Cream):** the restyle of every screen to the 27 Rooftec templates Carson uploaded on 2026-11-08 (his hand-drawn house-and-wordmark logo; the ochre, charcoal and ivory palette; nine navigation items, six of them "Planned"), under the release-freeze rule (no pilot job is between Agreement and Closeout).
+2. **T15 (Stage C, P05):** readiness, change orders and closeout (FX08, FX10, FX11): `installmentPaid` and `ledgerSummary` for readiness, adjustment invoices with change orders, the Crew entity and per-party last work, FX09-e2's readiness half. T14 left to it: the outbox worker (with CG16, T17), customer-quote/2 and link delivery of invoices and receipts as follow-ups.
+3. **T10** still waits for Carson's Oracle host (deploy, the first real backup night, the 3 GB drill, A10 on both phones, the Caddy log check). Its first deploy needs `ROOFTEC_DB_LOGIN_SECRET` and the exact `BETTER_AUTH_URL` in `deploy/.env`.
+4. **Then T16 and T17.**

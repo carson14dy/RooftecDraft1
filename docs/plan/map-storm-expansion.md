@@ -64,17 +64,17 @@ Status: **Working** (in the app now) · **Build now** (permitted data, no money,
 | Live warnings and forecast outlooks | Live forecast | Push alerts | §15 | **Build now** | NWS alerts with polygons (kept only seven days by NWS, so Rooftec stores what it shows); SPC day-1 outlooks |
 | Storm date and severity filters; several storms at once | Yes | "Storm Stack" | §15 | **Build now** | On Rooftec's stored events |
 | A property's storm history | Impacted assets | Hail impact | T16 (five-year list), §15 | **Build now** | Reports within a set distance, and the MESH cell value, each labelled |
-| Select properties inside a storm footprint or drawn area | Canvassing regions | Find hail in map | — | **Build now** | Selection only; it never creates leads |
-| Canvassing statuses, notes, activity | Custom pins, pipeline | Status filters, leaderboard | "Leave alone" (§3) | **Build now** (scope changed today) | Company-scoped; "Do not knock" and no-soliciting are permanent (LP3) |
-| Assignments and territories | Regions | Sales territories | — | **Build now** | Owner/Admin assigns; no live location tracking |
+| Select properties inside a storm footprint or drawn area | Canvassing regions | Find hail in map | — | **Built (MX4)** | Selection only; it never creates leads. By the map's view, a territory, or within 0.5 to 3 km of a storm day's reports; a radar-area selection waits for the hail bins (WX-1) |
+| Canvassing statuses, notes, activity | Custom pins, pipeline | Status filters, leaderboard | "Leave alone" (§3) | **Built (MX4)** | Company-scoped; "Do not knock" and no-soliciting are permanent (LP3); a door-knock outcome needs a peddler licence on file (W6) |
+| Assignments and territories | Regions | Sales territories | — | **Built (MX4)** | Owner/Admin assigns; territories are a map view's box for now (no free drawing); no live location tracking |
 | Live team tracking, leaderboard | — | Leaderboard | — | **Needs decision** | Employee location tracking raises privacy questions |
-| Navigation to an address | Apps | Apps | — | **Build now** | A link to the phone's own maps app; no paid routing |
+| Navigation to an address | Apps | Apps | — | **Built (MX4)** | Apple Maps and Google Maps links with the building's position only; no paid routing |
 | Address monitoring alerts (email or push) | Yes | "Within 15 minutes" | W12, P08, owner's own addresses only | **Foundation only** | Email needs a sender service (**Needs decision**: account and cost); browser push needs no paid service but is not built until Carson asks |
 | Branded storm report for a property | $40–$1,000 reports | Hail impact reports | W5/W11 | **Foundation only** | Never called expert or certified; radar values never print on a customer document |
 | Homeowner names, phones, emails | Via OneClick Code | "Contact data on-demand" | Ruled out (§6) | **Not built** | Rule kept; would need a licensed provider, money and Carson's decision |
 | Year built, owner, roof age from vendors | Cole data | — | YEARBUILT is never roof age | **Not built** | Owner fields never requested |
 | Roof age from permits | — | — | LP2/LP3 (City permits) | **Rule built, inactive** | City permit rights unresolved (§6) |
-| Bulk export of lists | Lead lists | — | — | **Build now** for company records | Index data exported only where its licence allows (§4.1) |
+| Bulk export of lists | Lead lists | — | — | **Built (MX4)** for company records | The canvass CSV: positions from the index with its CC BY credit, no address or contact |
 | Native phone apps | iOS, Android | iOS, Android, Mac | Web app (PWA) | **Not planned** | The web app works on phones |
 | Roof measurement or pricing from imagery | RoofTrace | — | §16, licensed only | **Not feasible yet** | NAIP can check an outline, never a pitch (plan §5) |
 

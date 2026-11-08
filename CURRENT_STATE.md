@@ -26,7 +26,8 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - PR 25 (MX0, the map and storm expansion plan) is merged;
   - PR 26 (MX3 data: NOAA storm reports and radar hail estimates) is merged;
   - PR 27 (MX1: the shared building index) is merged;
-  - PR 28 (MX2: dots, the building drawer, storms on the map and Full screen) is merged.
+  - PR 28 (MX2: dots, the building drawer, storms on the map and Full screen) is merged;
+  - PR 29 (MX4: canvassing) is open.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -79,6 +80,10 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
     - the contractor's work days and the lien deadline (the last work day plus CLK-9, unknown while CLK-9 is unset);
     - the Payments page, the Payments button on the Agreement, Quote and Measurements pages, and the Agreement page's summary line; Owner/Admin only (`payment.read`, `payment.manage`), an Estimator sees a notice, Crew is redirected and its bundle carries no money text;
     - with today's unset settings every installment amount, the deposit cap, the lien deadline and every document number read "unknown" or "not assigned" with their constant IDs (MNY-7, CLK-9, NUM-1), and no live payment link exists (MNY-8 off);
+  - canvassing ([MX4 record](docs/tasks/mx4-canvass.md)):
+    - statuses, notes, history and assignments per building, with Do not knock permanent and a peddler licence needed before a door-knock outcome (migration 024);
+    - status colours on the dots;
+    - the Canvass tab: selections by view, territory or storm day, territories, licences and the canvass CSV;
   - the Maps screen ([MX2 record](docs/tasks/mx2-map-screen.md)):
     - building dots and the building drawer beside the map, checked on the real import (103,437 structures);
     - radar values read only "above zero, any size" until the hail bins (WX-1) are set;

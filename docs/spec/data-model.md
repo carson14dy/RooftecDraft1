@@ -216,6 +216,18 @@ This file is entity-level. Column names, types and value lists the plan does not
 - **Company properties** stay in `property` under row-level security. A building shows a company only its own properties: those started from it, or with a pin inside its footprint or within 15 m.
 - **Property.building_id** (MX2, migration 023): the index building a property was started from. There is one property per building per company, so a lead from the same dot, a retry or two taps at once open the first property. A same-address property gains the link if it has none. The shared index row never changes.
 
+### Canvassing (MX4, migration 024)
+Company tables under row-level security. They point at the shared building index, which never changes; no owner, phone, email or occupancy column exists in any of them (plan §6; LP3).
+- **CanvassEvent** (`canvass_event`): an append-only history per building of three kinds:
+  - a status: Not visited, No answer, Not interested, Interested, Inspection booked or Do not knock;
+  - a note (1 to 1,000 characters);
+  - an assignment to an active Owner/Admin or Estimator, or a cleared one.
+
+  Each row has an actor, a time, an order (`seq`) and an idempotency key with the request's SHA-256. The current status and assignment are the latest row of each kind. The database guard refuses a status after Do not knock (LP3), and a door-knock outcome when the recorder has no current peddler licence (W6). Statuses on one building are taken one at a time under a lock.
+- **CanvasserLicence** (`canvasser_licence`): a member's City peddler licence number and optional end date, append-only; the latest row counts, and a row with no number withdraws it. Owner/Admin records it.
+- **Territory** (`territory`): a named polygon (today a map view's box), optionally assigned. Owner/Admin draws, renames, reassigns or retires one. The area never changes, a retired territory stays as it was, and an active name is unique per company.
+- **Selections** are queries, not rows: residential buildings in a box, a territory, or within a distance of a storm day's reports. They never create a lead.
+
 ### Permits (LP2)
 - **PermitRecord:** source rows with namespace `sf-building-permits` and raw key `PERMITNUMBER`, holding only the ten allowlisted attributes.
 - **Storage:** rows are stored only if the City's answer to question 3 allows it. Otherwise only the permit number and the query time are kept, as a source record.

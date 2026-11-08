@@ -23,6 +23,18 @@ const IVORY = "#FFFCF6";
 /** Storm kinds: hail blue, wind olive, tornado red; each also named in words. */
 export const STORM_COLOURS = { hail: "#1F5F8B", wind: "#5F6B23", tornado: "#B42318" } as const;
 export const RADAR_FILL = "#5B3A8E";
+/**
+ * Canvass statuses on the dots (MX4): the company's own, set as feature state, never in the shared tiles. Each is also
+ * named in words in the drawer, the list and the legend, so colour is never the only signal.
+ */
+export const CANVASS_COLOURS = {
+  not_visited: OCHRE,
+  no_answer: "#8A8172",
+  not_interested: "#7A3E2E",
+  interested: "#2F7D4F",
+  inspection_booked: "#14706A",
+  do_not_knock: CHARCOAL,
+} as const;
 
 /** The building index's map tiles: the app's own address, so the session cookie goes with each request. */
 export function buildingTilesUrl(origin: string) {
@@ -32,7 +44,15 @@ export function buildingTilesUrl(origin: string) {
 /** Adds the building dots: counted clusters to zoom 13, one dot per residential building from zoom 14. */
 export function addBuildingLayers(map: any, origin: string) {
   if (map.getSource(BUILDINGS)) return;
-  map.addSource(BUILDINGS, { type: "vector", tiles: [buildingTilesUrl(origin)], minzoom: 10, maxzoom: 16, attribution: "Buildings: USA Structures, ORNL / FEMA (CC BY 4.0)" });
+  map.addSource(BUILDINGS, {
+    type: "vector",
+    tiles: [buildingTilesUrl(origin)],
+    minzoom: 10,
+    maxzoom: 16,
+    // Each dot's id becomes its feature id, so the company's canvass status can be set on it in the browser.
+    promoteId: { buildings: "id" },
+    attribution: "Buildings: USA Structures, ORNL / FEMA (CC BY 4.0)",
+  });
   map.addLayer({
     id: BUILDING_LAYERS.clusters,
     type: "circle",
@@ -66,9 +86,18 @@ export function addBuildingLayers(map: any, origin: string) {
     minzoom: 14,
     filter: ["==", ["get", "r"], 1],
     paint: {
-      "circle-color": OCHRE,
+      "circle-color": [
+        "match",
+        ["coalesce", ["feature-state", "status"], "not_visited"],
+        "no_answer", CANVASS_COLOURS.no_answer,
+        "not_interested", CANVASS_COLOURS.not_interested,
+        "interested", CANVASS_COLOURS.interested,
+        "inspection_booked", CANVASS_COLOURS.inspection_booked,
+        "do_not_knock", CANVASS_COLOURS.do_not_knock,
+        OCHRE,
+      ],
       "circle-radius": ["interpolate", ["linear"], ["zoom"], 14, 3, 16, 5, 18, 7],
-      "circle-stroke-color": CHARCOAL,
+      "circle-stroke-color": ["case", ["==", ["feature-state", "status"], "do_not_knock"], IVORY, CHARCOAL],
       "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 14, 0.5, 17, 1.25],
     },
   });
@@ -90,6 +119,16 @@ export function setBuildingsVisible(map: any, on: boolean, clusters = true) {
     const show = on && (clusters || (id !== BUILDING_LAYERS.clusters && id !== BUILDING_LAYERS.counts));
     if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", show ? "visible" : "none");
   }
+}
+
+/** Puts the company's canvass statuses on the dots and clears the ones no longer given. Returns the ids now set. */
+export function setCanvassStatuses(map: any, statuses: Record<string, string>, previous: ReadonlySet<string>): Set<string> {
+  if (!map.getSource(BUILDINGS)) return new Set(previous);
+  for (const id of previous) {
+    if (!(id in statuses)) map.removeFeatureState({ source: BUILDINGS, sourceLayer: "buildings", id }, "status");
+  }
+  for (const [id, status] of Object.entries(statuses)) map.setFeatureState({ source: BUILDINGS, sourceLayer: "buildings", id }, { status });
+  return new Set(Object.keys(statuses));
 }
 
 export function setSelectedBuilding(map: any, id: string | null) {

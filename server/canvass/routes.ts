@@ -1,0 +1,410 @@
+import type express from "express";
+import type pg from "pg";
+
+import {
+  BUILDING_INDEX_WORDS,
+  CANVASS_STATUS_WORDS,
+  CANVASS_STATUSES,
+  CANVASS_WORDS,
+  type CanvassExportRow,
+  type CanvassStatus,
+  canonicalJson,
+  canvassCsv,
+  checkStatusChange,
+  directionsLinks,
+  isCanvassStatus,
+} from "@rooftec/domain";
+
+import { obj } from "../agreements";
+import { type Action, can, HttpError } from "../authorize";
+import { USA_STRUCTURES_CREDIT } from "../buildings/import";
+import type { BinaryHandler } from "../buildings/routes";
+import { isUuid } from "../db";
+import { type Handler, idParam } from "../http";
+import { sha256Hex } from "../quote-pdf";
+import { idempotency, printable } from "../quotes";
+
+/**
+ * Canvassing (MX4): the company's statuses, notes and assignments on buildings of the shared index, territories,
+ * selections and the export. Every row is the company's own, under row-level security; the index stays shared.
+ * The database guards the rules too (migration 024): roles, Do not knock is permanent, and a knock needs a licence.
+ */
+
+type Route = (action: Action, handler: Handler) => express.RequestHandler;
+type BinaryRoute = (action: Action, handler: BinaryHandler) => express.RequestHandler;
+
+/** The most buildings one selection lists, and one bulk assignment touches. */
+export const SELECTION_LIMIT = 500;
+/** The largest box a selection or the map's canvass layer reads: 0.2° each way, as the building list. */
+const MAX_BOX = 0.2;
+
+/** The latest status and assignment of each building, for this company (row-level security keeps it so). */
+const CURRENT = `
+  status as (select distinct on (building_id) building_id, status, at from canvass_event where kind = 'status' order by building_id, seq desc),
+  assigned as (select distinct on (building_id) building_id, assigned_to, at from canvass_event where kind = 'assign' order by building_id, seq desc),
+  notes as (select building_id, count(*)::int as n from canvass_event where kind = 'note' group by building_id),
+  last as (select building_id, max(at) as at from canvass_event group by building_id)`;
+
+function box(q: Record<string, unknown>): [number, number, number, number] {
+  const v = ["west", "south", "east", "north"].map((k) => Number(q[k]));
+  if (v.some((n) => !Number.isFinite(n))) throw new HttpError(400, "invalid", "west, south, east and north are needed.");
+  const [west, south, east, north] = v as [number, number, number, number];
+  if (west >= east || south >= north || east - west > MAX_BOX || north - south > MAX_BOX) {
+    throw new HttpError(400, "invalid", `The box must be west < east, south < north, at most ${MAX_BOX} degrees each way.`);
+  }
+  return [west, south, east, north];
+}
+
+function statusFilter(q: Record<string, unknown>): CanvassStatus[] | null {
+  if (q.status === undefined || q.status === "") return null;
+  const list = String(q.status).split(",");
+  if (!list.every(isCanvassStatus)) throw new HttpError(400, "invalid", `status is a comma list of ${CANVASS_STATUSES.join(", ")}.`);
+  return list as CanvassStatus[];
+}
+
+/** Active Owner/Admin and Estimator members with their names: who can be assigned, and who may hold a licence. */
+async function canvassers(c: pg.PoolClient) {
+  const { rows } = await c.query<{ id: string; role: string; name: string; licence_number: string | null; expires_on: string | null }>(
+    `select m.id, m.role, coalesce(n.name, 'Member') as name, l.licence_number, to_char(l.expires_on, 'YYYY-MM-DD') as expires_on
+       from membership m
+       left join company_member_names() n on n.user_id = m.user_id
+       left join lateral (select licence_number, expires_on from canvasser_licence x
+                           where x.membership_id = m.id order by x.seq desc limit 1) l on true
+      where m.revoked_at is null and m.role in ('owner_admin', 'estimator')
+      order by n.name, m.id`,
+  );
+  return rows;
+}
+
+/** Whether the caller has a current peddler licence on file, in the company's own time zone. */
+async function myLicence(c: pg.PoolClient): Promise<{ onFile: boolean; number: string | null; expiresOn: string | null }> {
+  const { rows } = await c.query<{ licence_number: string | null; expires_on: string | null; current: boolean }>(
+    `select l.licence_number, to_char(l.expires_on, 'YYYY-MM-DD') as expires_on,
+            l.licence_number is not null and (l.expires_on is null or l.expires_on >= (now() at time zone co.time_zone)::date) as current
+       from membership m join company co on co.id = m.company_id
+       join lateral (select licence_number, expires_on from canvasser_licence x where x.membership_id = m.id order by x.seq desc limit 1) l on true
+      where m.user_id = app_user_id() and m.revoked_at is null`,
+  );
+  const r = rows[0];
+  return { onFile: r?.current ?? false, number: r?.licence_number ?? null, expiresOn: r?.expires_on ?? null };
+}
+
+async function buildingCanvass(c: pg.PoolClient, buildingId: string) {
+  const b = await c.query<{ id: string; lat: number; lng: number; gone: boolean }>(
+    "select id, st_y(location) as lat, st_x(location) as lng, gone_at is not null as gone from building_index where id = $1",
+    [buildingId],
+  );
+  if (!b.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+  const events = await c.query<{ id: string; kind: string; status: CanvassStatus | null; note: string | null; assigned_to: string | null; assigned_name: string | null; actor_name: string | null; at: string }>(
+    `select e.id, e.kind, e.status, e.note, e.assigned_to, an.name as assigned_name, n.name as actor_name, e.at
+       from canvass_event e
+       left join company_member_names() n on n.user_id = e.actor
+       left join membership am on am.id = e.assigned_to
+       left join company_member_names() an on an.user_id = am.user_id
+      where e.building_id = $1 order by e.seq desc limit 50`,
+    [buildingId],
+  );
+  const status = events.rows.find((e) => e.kind === "status") ?? null;
+  const assign = events.rows.find((e) => e.kind === "assign") ?? null;
+  return {
+    buildingId,
+    gone: b.rows[0].gone,
+    status: status?.status ?? null,
+    statusWords: status?.status ? CANVASS_STATUS_WORDS[status.status] : "Not visited",
+    statusAt: status?.at ?? null,
+    assignedTo: assign?.assigned_to ?? null,
+    assignedName: assign?.assigned_to ? assign.assigned_name : null,
+    history: events.rows.map((e) => ({
+      id: e.id,
+      kind: e.kind,
+      status: e.status,
+      statusWords: e.status ? CANVASS_STATUS_WORDS[e.status] : null,
+      note: e.note,
+      assignedTo: e.assigned_to,
+      assignedName: e.assigned_to ? e.assigned_name : null,
+      by: e.actor_name ?? "A member",
+      at: e.at,
+    })),
+    directions: directionsLinks(b.rows[0].lat, b.rows[0].lng),
+  };
+}
+
+/** A residential selection: inside a box, a territory, or near a storm day's reports. Never a lead list. */
+async function selection(c: pg.PoolClient, q: Record<string, unknown>) {
+  const statuses = statusFilter(q);
+  let where: string;
+  let params: unknown[];
+  let label: string;
+  if (q.territory !== undefined) {
+    if (!isUuid(q.territory)) throw new HttpError(400, "invalid", "territory is a territory id.");
+    const t = await c.query<{ name: string }>("select name from territory where id = $1", [q.territory]);
+    if (!t.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    where = "st_intersects(b.location, (select area from territory where id = $1))";
+    params = [String(q.territory).toLowerCase()];
+    label = `Territory ${t.rows[0].name}`;
+  } else if (q.stormDay !== undefined) {
+    const day = String(q.stormDay);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, "invalid", "stormDay is YYYY-MM-DD.");
+    const km = q.km === undefined ? 1 : Number(q.km);
+    if (!(km > 0 && km <= 5)) throw new HttpError(400, "invalid", "km is a distance from 0 to 5.");
+    const kinds = String(q.kinds ?? "hail").split(",");
+    if (!kinds.every((k) => ["hail", "wind", "tornado"].includes(k))) throw new HttpError(400, "invalid", "kinds is a comma list of hail, wind and tornado.");
+    // Buildings within km of any of that storm day's reports of those kinds (a storm day runs 12:00 to 12:00 UTC).
+    where = `exists (select 1 from storm_report r
+                      where ((r.occurred_at at time zone 'UTC') - interval '12 hours')::date = $1::date and r.kind = any($3)
+                        and st_dwithin(r.location, b.location::geography, $2))`;
+    params = [day, km * 1000, kinds];
+    label = `Within ${km} km of the ${kinds.join(", ")} reports of storm day ${day}`;
+  } else {
+    const [west, south, east, north] = box(q);
+    where = "b.location && st_makeenvelope($1, $2, $3, $4, 4326)";
+    params = [west, south, east, north];
+    label = "The map's view";
+  }
+  const n = params.length;
+  const statusClause = statuses ? `and coalesce(s.status, 'not_visited') = any($${n + 1})` : "";
+  const all = statuses ? [...params, statuses] : params;
+  const base = `with ${CURRENT}
+    select b.id, st_y(b.location) as lat, st_x(b.location) as lng, b.primary_use as "primaryUse", b.sq_feet as "sqFeet",
+           s.status, s.at as "statusAt", a.assigned_to as "assignedTo", nt.n as notes
+      from building_index b
+      left join status s on s.building_id = b.id
+      left join assigned a on a.building_id = b.id
+      left join notes nt on nt.building_id = b.id
+     where b.gone_at is null and b.residential and ${where} ${statusClause}`;
+  const rows = await c.query(`${base} order by b.id limit ${SELECTION_LIMIT}`, all);
+  const counts = await c.query<{ status: string; n: number }>(
+    `with ${CURRENT}
+     select coalesce(s.status, 'not_visited') as status, count(*)::int as n
+       from building_index b left join status s on s.building_id = b.id
+      where b.gone_at is null and b.residential and ${where}
+      group by 1`,
+    params,
+  );
+  const byStatus = Object.fromEntries(CANVASS_STATUSES.map((st) => [st, counts.rows.find((r) => r.status === st)?.n ?? 0]));
+  const total = statuses ? statuses.reduce((t, st) => t + (byStatus[st] ?? 0), 0) : counts.rows.reduce((t, r) => t + r.n, 0);
+  return {
+    label,
+    buildings: rows.rows.map((r) => ({ ...r, statusWords: r.status ? CANVASS_STATUS_WORDS[r.status as CanvassStatus] : "Not visited", notes: r.notes ?? 0 })),
+    shown: rows.rows.length,
+    total,
+    byStatus,
+    limit: SELECTION_LIMIT,
+    words: { selection: CANVASS_WORDS.selection, notALead: BUILDING_INDEX_WORDS.notALead },
+    credit: USA_STRUCTURES_CREDIT,
+  };
+}
+
+/** Replays a request whose key was used before, or refuses a key reused for a different request. */
+async function priorEvent(c: pg.PoolClient, key: string, requestSha256: string): Promise<boolean> {
+  const { rows } = await c.query<{ request_sha256: string }>("select request_sha256 from canvass_event where idempotency_key = $1", [key]);
+  if (!rows[0]) return false;
+  if (rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+  return true;
+}
+
+function membershipField(v: unknown, key: string): string | null {
+  if (v === null) return null;
+  if (!isUuid(v)) throw new HttpError(400, "invalid", `${key} is a member id or null.`);
+  return String(v).toLowerCase();
+}
+
+export function registerCanvassRoutes(api: express.Router, route: Route, binary: BinaryRoute): void {
+  // The company's canvassed buildings in a map box: statuses for the dots.
+  api.get("/canvass", route("canvass.read", async (req, _a, c) => {
+    const [west, south, east, north] = box(req.query);
+    const { rows } = await c.query(
+      `with ${CURRENT}
+       select b.id, s.status, a.assigned_to as "assignedTo"
+         from building_index b
+         left join status s on s.building_id = b.id
+         left join assigned a on a.building_id = b.id
+        where b.location && st_makeenvelope($1, $2, $3, $4, 4326) and (s.status is not null or a.assigned_to is not null)
+        limit 5000`,
+      [west, south, east, north],
+    );
+    return { body: { buildings: rows } };
+  }));
+
+  api.get("/canvass/buildings/:id", route("canvass.read", async (req, a, c) => {
+    const id = idParam(req);
+    return {
+      body: {
+        ...(await buildingCanvass(c, id)),
+        me: { licence: await myLicence(c), canManage: can(a, "canvass.manage") },
+        canvassers: can(a, "canvass.manage") ? (await canvassers(c)).map((m) => ({ id: m.id, name: m.name, role: m.role })) : [],
+        statuses: CANVASS_STATUSES.map((s) => ({ id: s, words: CANVASS_STATUS_WORDS[s] })),
+        words: CANVASS_WORDS,
+      },
+    };
+  }));
+
+  // One status, note or assignment on a building. Assigning needs canvass.manage.
+  api.post("/canvass/buildings/:id/events", route("canvass.record", async (req, a, c) => {
+    const buildingId = idParam(req);
+    const b = obj(req.body);
+    const key = idempotency(b);
+    const kind = b.kind;
+    let status: CanvassStatus | null = null;
+    let note: string | null = null;
+    let assignedTo: string | null = null;
+    if (kind === "status") {
+      if (!isCanvassStatus(b.status)) throw new HttpError(400, "invalid", `status must be one of ${CANVASS_STATUSES.join(", ")}.`);
+      status = b.status;
+    } else if (kind === "note") {
+      if (typeof b.note !== "string" || !b.note.trim() || b.note.length > 1000) throw new HttpError(400, "invalid", "note is 1 to 1000 characters.");
+      note = printable(b.note.trim(), "note");
+    } else if (kind === "assign") {
+      if (!can(a, "canvass.manage")) throw new HttpError(403, "forbidden", "Only an Owner/Admin assigns buildings.");
+      assignedTo = membershipField(b.assignedTo ?? null, "assignedTo");
+    } else {
+      throw new HttpError(400, "invalid", "kind must be status, note or assign.");
+    }
+    const requestSha256 = sha256Hex(canonicalJson({ buildingId, kind, status, note, assignedTo }));
+    if (await priorEvent(c, key, requestSha256)) return { status: 200, body: { replayed: true, canvass: await buildingCanvass(c, buildingId) } };
+    const exists = await c.query("select 1 from building_index where id = $1 and gone_at is null", [buildingId]);
+    if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    if (status !== null) {
+      // The domain's words first; the database's guard (migration 024) holds the same rules under a lock.
+      const cur = await c.query<{ status: CanvassStatus }>(
+        "select status from canvass_event where building_id = $1 and kind = 'status' order by seq desc limit 1",
+        [buildingId],
+      );
+      const check = checkStatusChange(cur.rows[0]?.status ?? null, status, (await myLicence(c)).onFile);
+      if (!check.ok) throw new HttpError(409, check.code, check.message);
+    }
+    await c.query(
+      `insert into canvass_event (company_id, building_id, kind, status, note, assigned_to, idempotency_key, request_sha256, actor)
+       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, app_user_id())`,
+      [buildingId, kind, status, note, assignedTo, key, requestSha256],
+    );
+    return { status: 201, body: { replayed: false, canvass: await buildingCanvass(c, buildingId) } };
+  }));
+
+  // Assign many buildings at once (a selection), each as its own event. Owner/Admin.
+  api.post("/canvass/assign", route("canvass.manage", async (req, _a, c) => {
+    const b = obj(req.body);
+    const key = idempotency(b);
+    if (key.length > 150) throw new HttpError(400, "invalid", "idempotencyKey must be 8 to 150 characters for a bulk assignment.");
+    const ids = b.buildingIds;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > SELECTION_LIMIT || !ids.every(isUuid)) {
+      throw new HttpError(400, "invalid", `buildingIds is a list of 1 to ${SELECTION_LIMIT} building ids.`);
+    }
+    const buildingIds = [...new Set(ids.map((x) => String(x).toLowerCase()))].sort();
+    const assignedTo = membershipField(b.assignedTo ?? null, "assignedTo");
+    const requestSha256 = sha256Hex(canonicalJson({ buildingIds, assignedTo }));
+    const first = `${key}:${buildingIds[0]}`;
+    if (await priorEvent(c, first, requestSha256)) return { status: 200, body: { replayed: true, assigned: buildingIds.length } };
+    const known = await c.query<{ n: number }>("select count(*)::int as n from building_index where id = any($1) and gone_at is null", [buildingIds]);
+    if (known.rows[0]!.n !== buildingIds.length) throw new HttpError(400, "invalid", "Every building id must be a building in the index.");
+    await c.query(
+      `insert into canvass_event (company_id, building_id, kind, assigned_to, idempotency_key, request_sha256, actor)
+       select app_company_id(), id, 'assign', $2, $3 || ':' || id::text, $4, app_user_id() from unnest($1::uuid[]) as id`,
+      [buildingIds, assignedTo, key, requestSha256],
+    );
+    return { status: 201, body: { replayed: false, assigned: buildingIds.length } };
+  }));
+
+  api.get("/canvass/selection", route("canvass.read", async (req, _a, c) => ({ body: await selection(c, req.query) })));
+
+  // Territories.
+  api.get("/territories", route("canvass.read", async (_req, _a, c) => {
+    const { rows } = await c.query(
+      `select t.id, t.name, st_asgeojson(t.area, 6)::json as area, t.assigned_to as "assignedTo", an.name as "assignedName",
+              t.created_at as "createdAt", t.revision,
+              (select count(*)::int from building_index b where b.gone_at is null and b.residential and st_intersects(b.location, t.area)) as buildings
+         from territory t
+         left join membership am on am.id = t.assigned_to
+         left join company_member_names() an on an.user_id = am.user_id
+        where t.retired_at is null order by lower(t.name)`,
+    );
+    return { body: { territories: rows } };
+  }));
+
+  api.post("/territories", route("canvass.manage", async (req, _a, c) => {
+    const b = obj(req.body);
+    if (typeof b.name !== "string" || !b.name.trim() || b.name.trim().length > 80) throw new HttpError(400, "invalid", "name is 1 to 80 characters.");
+    const name = printable(b.name.trim(), "name");
+    const [west, south, east, north] = box(b);
+    const assignedTo = membershipField(b.assignedTo ?? null, "assignedTo");
+    const taken = await c.query("select 1 from territory where lower(name) = lower($1) and retired_at is null", [name]);
+    if (taken.rows[0]) throw new HttpError(409, "name_taken", "A territory with that name already exists.");
+    const { rows } = await c.query<{ id: string }>(
+      `insert into territory (company_id, name, area, assigned_to, created_by)
+       values (app_company_id(), $1, st_makeenvelope($2, $3, $4, $5, 4326), $6, app_user_id()) returning id`,
+      [name, west, south, east, north, assignedTo],
+    );
+    return { status: 201, body: { id: rows[0]!.id } };
+  }));
+
+  api.patch("/territories/:id", route("canvass.manage", async (req, _a, c) => {
+    const id = idParam(req);
+    const b = obj(req.body);
+    if (!Number.isInteger(b.revision)) throw new HttpError(400, "invalid", "revision is required: the revision you read.");
+    const cur = await c.query<{ name: string; assigned_to: string | null; revision: number; retired_at: string | null }>(
+      "select name, assigned_to, revision, retired_at from territory where id = $1",
+      [id],
+    );
+    const t = cur.rows[0];
+    if (!t) throw new HttpError(404, "not_found", "Not found.");
+    if (t.retired_at) throw new HttpError(409, "territory_retired", "A retired territory stays as it was.");
+    if (t.revision !== b.revision) throw new HttpError(409, "stale_revision", `This territory changed since you read it; it is now at revision ${t.revision}.`);
+    const name = b.name === undefined ? t.name : typeof b.name === "string" && b.name.trim() && b.name.trim().length <= 80 ? printable(b.name.trim(), "name") : null;
+    if (name === null) throw new HttpError(400, "invalid", "name is 1 to 80 characters.");
+    const assignedTo = b.assignedTo === undefined ? t.assigned_to : membershipField(b.assignedTo, "assignedTo");
+    const retire = b.retired === true;
+    await c.query("update territory set name = $2, assigned_to = $3, retired_at = case when $4 then now() else null end where id = $1", [id, name, assignedTo, retire]);
+    return { body: { id, retired: retire } };
+  }));
+
+  // Canvassers' City peddler licences (W6). Owner/Admin.
+  api.get("/canvass/licences", route("canvass.manage", async (_req, _a, c) => {
+    const rows = await canvassers(c);
+    return { body: { canvassers: rows.map((m) => ({ id: m.id, name: m.name, role: m.role, licenceNumber: m.licence_number, expiresOn: m.expires_on })), words: CANVASS_WORDS.licence } };
+  }));
+
+  api.post("/canvass/licences", route("canvass.manage", async (req, _a, c) => {
+    const b = obj(req.body);
+    const membershipId = membershipField(b.membershipId ?? null, "membershipId");
+    if (membershipId === null) throw new HttpError(400, "invalid", "membershipId is a member id.");
+    const number = b.licenceNumber === null ? null : typeof b.licenceNumber === "string" ? b.licenceNumber.trim() : undefined;
+    if (number === undefined || (number !== null && !/^[A-Za-z0-9][A-Za-z0-9 ./-]{1,39}$/.test(number))) {
+      throw new HttpError(400, "invalid", "licenceNumber is 2 to 40 letters, digits, spaces, dots, slashes or dashes, or null to withdraw it.");
+    }
+    const expiresOn = b.expiresOn === undefined || b.expiresOn === null ? null : String(b.expiresOn);
+    if (expiresOn !== null && !/^\d{4}-\d{2}-\d{2}$/.test(expiresOn)) throw new HttpError(400, "invalid", "expiresOn is YYYY-MM-DD or null.");
+    if (number === null && expiresOn !== null) throw new HttpError(400, "invalid", "A withdrawn licence has no end date.");
+    await c.query(
+      "insert into canvasser_licence (company_id, membership_id, licence_number, expires_on, recorded_by) values (app_company_id(), $1, $2, $3, app_user_id())",
+      [membershipId, number, expiresOn],
+    );
+    return { status: 201, body: { membershipId, licenceNumber: number, expiresOn } };
+  }));
+
+  // The company's canvass rows as CSV, with the index's credit. Owner/Admin.
+  api.get("/canvass/export.csv", binary("canvass.manage", async (_req, _a, c) => {
+    const { rows } = await c.query<{ id: string; lat: number; lng: number; status: CanvassStatus | null; status_at: Date | null; assigned_name: string | null; notes: number | null; last_at: Date | null }>(
+      `with ${CURRENT}
+       select b.id, st_y(b.location) as lat, st_x(b.location) as lng, s.status, s.at as status_at, an.name as assigned_name, nt.n as notes, l.at as last_at
+         from last l
+         join building_index b on b.id = l.building_id
+         left join status s on s.building_id = l.building_id
+         left join assigned a on a.building_id = l.building_id
+         left join membership am on am.id = a.assigned_to
+         left join company_member_names() an on an.user_id = am.user_id
+         left join notes nt on nt.building_id = l.building_id
+        order by l.at desc, b.id`,
+    );
+    const out: CanvassExportRow[] = rows.map((r) => ({
+      buildingId: r.id,
+      lat: r.lat,
+      lng: r.lng,
+      status: r.status,
+      statusAt: r.status_at ? new Date(r.status_at).toISOString() : null,
+      assignedTo: r.assigned_name,
+      notes: r.notes ?? 0,
+      lastActivityAt: r.last_at ? new Date(r.last_at).toISOString() : null,
+    }));
+    return { body: Buffer.from(canvassCsv(out, USA_STRUCTURES_CREDIT), "utf8"), contentType: "text/csv; charset=utf-8", cacheControl: "no-store" };
+  }));
+}

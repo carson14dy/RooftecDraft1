@@ -57,6 +57,7 @@ export const ACTIONS = [
   "delivery.send", // queueing, reviewing and handing deliveries to Carson's phone or mailbox, and revoking links: Owner/Admin
   "payment.read", // the payment ledger, schedule, payment documents, waiting events and work days (T14): Owner/Admin only, never Crew or an Estimator
   "payment.manage", // entering schedules, recording payments, resuming events, invoices, credit memos and work days: Owner/Admin
+  "storm.read", // NOAA storm reports and radar estimates, shared by every company (MX3): Owner/Admin and Estimator; never Crew
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -80,6 +81,7 @@ const MATRIX: Record<Role, ReadonlySet<Action>> = {
     "estimate.prepare",
     "pricebook.read",
     "agreement.read",
+    "storm.read",
   ]),
   // Crew: assigned work, with photos (permissions.md). Which job and which photo is checked in the route.
   crew: new Set<Action>(["company.read", "evidence.append", "job.read", "photo.upload"]),

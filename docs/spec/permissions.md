@@ -21,6 +21,8 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 | Estimator | C | Measurements (edit by default, Dec. 10), inspection evidence and estimate drafts | No quote or change approval by role name: estimators prepare only (Dec. 15). Internal costs and roof-history conflict confirmation only with an explicit permission (Dec. 9) |
 | Authorized PM: a grant, not a role | C | Readiness sign-off, once Owner/Admin grants it to a named Estimator (Carson, 2026-11-06) | Not quote approval, financial authority or a safety certification. Never granted to Crew, because readiness covers the pre-start payment and Crew sees no money |
 
+**Storm data (MX3, 2026-11-08):** `storm.read` lets Owner/Admin and Estimators read the shared NOAA storm reports, radar estimates and source checks. Crew have no Maps access and are refused. The data holds no person and no company record, so every company reads the same rows. Writing is the import command's alone.
+
 ## Enforcement
 
 - **Where permissions apply.** Each permission is an action on a resource within a scope. It is enforced on records, fields, files, links and exports (A8).

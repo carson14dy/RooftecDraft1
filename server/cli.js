@@ -12,6 +12,9 @@
 //   node server/cli.js backup-finish <run id> --status ok|local_only|failed [--detail …] [more, below]
 //   node server/cli.js reconcile-facts <facts.json, or - for stdin> <restored database name or URL>
 //
+// Storm data (MX3), public NOAA files into the shared storm tables, Sioux Falls service area only:
+//   node server/cli.js storms-import --from 2025-04-01 --to 2025-09-30 [--sources spc_daily,mesh] [--years 2023,2024,2025]
+//
 // bootstrap creates the first company and its Owner/Admin and prints a one-time set-password token.
 // There is no public sign-up (G11); everyone else is invited by an Owner/Admin.
 //
@@ -23,7 +26,7 @@ const flag = (name) => {
   return i >= 0 ? rest[i + 1] : undefined;
 };
 
-const COMMANDS = ["migrate", "bootstrap", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts"];
+const COMMANDS = ["migrate", "bootstrap", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import"];
 
 async function load() {
   if (process.env.NODE_ENV === "production") return import("../build/server/index.js");
@@ -64,6 +67,14 @@ const mod = await load();
 try {
   if (command === "migrate") {
     console.log(`migrations: ${await mod.migrateDatabase()}`);
+  } else if (command === "storms-import") {
+    const years = (flag("years") ?? "").split(",").filter(Boolean).map(Number);
+    const sources = (flag("sources") ?? "spc_daily,mesh").split(",");
+    if (years.some((y) => !Number.isInteger(y) || y < 1950) || ((flag("from") === undefined) !== (flag("to") === undefined))) {
+      console.error("storms-import needs --from and --to (YYYY-MM-DD) together, and/or --years 2024,2025");
+      process.exit(2);
+    }
+    await mod.importStorms({ from: flag("from"), to: flag("to"), years, sources }, (line) => console.log(line));
   } else if (command === "reconcile") {
     if (!rest[0]) {
       console.error("reconcile needs the restored database name or URL");

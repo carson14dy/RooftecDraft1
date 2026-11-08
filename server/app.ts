@@ -12,6 +12,7 @@ import { checkHealth, type Queryable } from "./health";
 import { migrate, type MigrationResult } from "./migrate";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
 import { resumePayments } from "./payments";
+import { daysBetween, importMeshDay, importSpcDay, importSpcYear } from "./storm/import";
 import { type Runtime, startRuntime } from "./runtime";
 
 export { frameGuard } from "./frame-guard";
@@ -173,6 +174,30 @@ export async function backupFinish(id: string, outcome: BackupOutcome): Promise<
 
 export async function markPhotosDurable(ids: string[]): Promise<number> {
   return markDurable(livePool(), ids);
+}
+
+/**
+ * Storm imports (MX3; server/cli.js storms-import): NOAA SPC daily reports and MRMS MESH daily maxima for each day
+ * from `from` to `to`, and SPC database years, into the shared storm tables. One line per source and day.
+ */
+export async function importStorms(input: { from?: string; to?: string; years?: number[]; sources: string[] }, emit: (line: string) => void): Promise<void> {
+  const pool = livePool();
+  await migrate(pool);
+  for (const year of input.years ?? []) {
+    const r = await importSpcYear(pool, year);
+    emit(`${r.source} ${r.day}: ${r.ok ? `${r.stored} reports in the service area` : `unavailable (${r.reason})`}`);
+  }
+  if (!input.from || !input.to) return;
+  for (const day of daysBetween(input.from, input.to)) {
+    if (input.sources.includes("spc_daily")) {
+      const r = await importSpcDay(pool, day);
+      emit(`${r.source} ${r.day}: ${r.ok ? `${r.stored} reports in the service area` : `unavailable (${r.reason})`}`);
+    }
+    if (input.sources.includes("mesh")) {
+      const r = await importMeshDay(pool, day);
+      emit(`${r.source} ${r.day}: ${r.ok ? "stored" : `unavailable (${r.reason})`}`);
+    }
+  }
 }
 
 

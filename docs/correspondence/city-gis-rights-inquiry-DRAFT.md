@@ -46,6 +46,8 @@ The layer descriptions for the map layers above name the "Creative Commons Attri
 14. Using the two geocoding services for address search in the tool, and storing their results.
 15. Caching tiles from the City's older orthoimagery services for display in the tool.
 
+15a. We see the City's address points republished in the U.S. Department of Transportation's National Address Database, which names the City as the address authority and describes itself as public domain, and the City's address points and building footprints shared through Esri's Community Maps program under CC BY 4.0, credited to the City. Does the City regard those published copies as reusable on those terms, including storage and display inside software sold to contractors? If not, which terms govern them?
+
 **Access and refresh**
 
 16. What access route do you prefer for ongoing use: the REST services, a bulk download, or a data-use agreement? The services return at most 1,000 records per query.

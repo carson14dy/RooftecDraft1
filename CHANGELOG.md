@@ -2,6 +2,22 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-08: the map and storm expansion plan (MX0)
+
+- **Carson's decisions of 2026-11-08** (his "Build the Rooftec storm and property map" message, recorded in [docs/plan/map-storm-expansion.md](docs/plan/map-storm-expansion.md)):
+  - **Canvassing is in scope.** Statuses, notes, assignments, area selection and territories on the map. This reverses plan §3's "leave alone: … canvassing kits". There is still no contact data, owner enrichment or autonomous outreach (plan §6, kept).
+  - **Storm layers and a property's storm history** are confirmed for contractor screens, on their own track beside the pilot. NOAA radar estimates are allowed with the "radar-estimated" label, kept apart from reports. This answers weather research question 4 and confirms T16's hail list.
+  - **LP3's threshold is 10 years.** The age is estimated only from the most recent matched Finaled re-shingle permit, and no permit means unknown. The second signal becomes an optional filter. LP3 stays inactive until the City's permit rights are settled.
+  - **Full-screen map:** a button that switches the map to full screen and back.
+- **Sources reviewed** (ledger rows added):
+  - USA Structures (FEMA/ORNL, CC BY 4.0) is proposed as the building-dot source: 62,949 residential buildings in the Sioux Falls box, without its City-derived address fields.
+  - The NAD, Overture, OpenAddresses and Esri Community Maps addresses for Sioux Falls are the City's own data and stay out.
+  - Microsoft's footprints (CDLA-Permissive-2.0) are the coverage check.
+  - NOAA SPC reports and MRMS radar hail are cleared for use.
+- **The City letter (still unsent)** gains question 15a, on the City's data already republished by the NAD and Esri.
+- **Sequencing:** MX0 to MX5 run beside the pilot and never delay T15, T10, T16 or T17. MX2 and MX4 change the Maps screen, so they merge before the first pilot job reaches Agreement or wait until every pilot job is closed out (release freeze).
+- No code, constant or fixture changed.
+
 ## 2026-11-08: design draft 1 (Cream), from Carson's templates
 
 - Carson chose the Cream variant of his Rooftec templates as design draft 1 ("Use the Rooftec one"). The app is restyled to it; the quartzite palette of 2026-11-06 is superseded. No product rule or golden fixture changed.

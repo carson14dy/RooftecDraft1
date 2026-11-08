@@ -498,7 +498,7 @@ export default function CrewPage() {
           />
           <button className="btn primary" type="button" onClick={() => fileRef.current?.click()} disabled={busy}>
             <Icon name="image" size={20} />
-            {busy ? "Saving…" : "Take photo"}
+            {busy ? "Saving…" : "Capture photo"}
           </button>
         </div>
       ) : null}
@@ -559,7 +559,7 @@ function CrewFrame({
         <img className="crew-logo" src="/brand/rooftec-logo.png" alt="Rooftec" width={132} height={44} />
         <ul className="crew-rail-items">
           <li>
-            <a className="rail-item" href={target} aria-current="page">
+            <a className="rail-item" href={target}>
               <Icon name="folder" />
               <span>Assigned jobs</span>
             </a>

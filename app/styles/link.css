@@ -18,6 +18,11 @@
 .link-files b { font-weight: 700; }
 .link-files .hash { display: block; overflow-wrap: anywhere; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-small); padding: 8px 12px; border-radius: var(--radius-chip); background: var(--raised); color: var(--text); }
 .link-failure-card { display: flex; align-items: center; gap: 16px; }
+.link-failure-text { display: grid; gap: 8px; min-width: 0; }
+.link-failure-text h1 { font-size: var(--fs-title); line-height: 1.15; font-weight: 800; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.link-grid { display: grid; gap: 16px; align-content: start; align-items: start; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.link-grid > * { min-width: 0; }
+.locked-hint { margin: 0; }
 .link-failure { font-size: 18px; font-weight: 700; line-height: 1.35; }
 .link-loading { color: var(--muted); }
 .contractor dd { white-space: normal; text-align: right; overflow-wrap: anywhere; }
@@ -31,4 +36,18 @@
 }
 @media (max-width: 480px) {
   .link-title .icon-tile { display: none; }
+}
+
+/* from 861 px: the documents card on the left, the consent, typed-name and signed-note cards on the right. The markup keeps
+   the consent card first (reading and tab order); the columns are placed here, not by reordering. */
+@media (min-width: 861px) {
+  .link-col { max-width: 1120px; }
+  .link-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+  .link-docs { grid-column: 1; grid-row: 1 / span 3; }
+  .link-consent, .link-sign { grid-column: 2; grid-row: 1; }
+  .link-aside { grid-column: 2; }
+  .link-grid > .notice.link-aside { grid-row: 2; }
+  .link-grid > .error.link-aside { grid-row: 3; }
+  .link-files li { grid-template-columns: minmax(0, 1fr); }
+  .link-files .btn { justify-self: start; }
 }

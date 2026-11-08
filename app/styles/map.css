@@ -36,12 +36,18 @@
 .map-note.caution { background: var(--pill-warning-bg); color: var(--pill-warning-ink); border-color: var(--pill-warning-border); top: auto; bottom: 16px; }
 .map-down { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 16px; background: var(--surface); overflow: auto; }
 .map-down .state-panel { border: 0; max-width: 520px; }
+/* source down: the card grows with the panel, so its actions never fall outside it (320 x 568) */
+.map-card:has(.map-down) { height: auto; min-height: var(--map-h); display: grid; }
+.map-card:has(.map-down) .map-wrap { position: relative; inset: auto; display: grid; min-height: var(--map-h); }
+.map-card:has(.map-down) .map-wrap > .map { display: none; }
+.map-card:has(.map-down) .map-down { position: static; inset: auto; overflow: visible; }
 /* MapLibre's zoom buttons at the 48 px touch target; its attribution links grown to match where the library lets us */
 .maplibregl-ctrl-bottom-right { margin: 0 8px 8px 0; }
 .maplibregl-ctrl-group { border-radius: var(--radius-control); overflow: hidden; border: 1px solid var(--control); box-shadow: none; }
 .map-card .maplibregl-ctrl-group button { width: var(--touch); height: var(--touch); background-color: var(--surface); }
 .map-card .maplibregl-ctrl-group button + button { border-top: 1px solid var(--rule); }
 .maplibregl-ctrl button:focus-visible, .maplibregl-ctrl button:focus:focus-visible, .map-card .maplibregl-ctrl-attrib-button:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; border-radius: 0; box-shadow: none; }
+.maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib a { font-size: var(--fs-floor); }
 .maplibregl-ctrl-attrib { display: flex; flex-wrap: wrap; align-items: center; min-height: var(--touch); }
 .map-card .maplibregl-ctrl-attrib-button { width: var(--touch); height: var(--touch); background-repeat: no-repeat; background-position: center; background-size: 24px 24px; }
 .map-card .maplibregl-ctrl-attrib.maplibregl-compact { min-width: var(--touch); }

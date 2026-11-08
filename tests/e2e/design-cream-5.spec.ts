@@ -163,7 +163,7 @@ async function layout(page: Page, scope: string) {
     for (const area of document.querySelectorAll(scope)) {
       for (const el of area.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, summary, [role=tab]")) {
         if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
-        // the hidden file input is opened by the "Take photo" button; it is not a target
+        // the hidden file input is opened by the "Capture photo" button; it is not a target
         if (el.getAttribute("aria-hidden") === "true") continue;
         const target = el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio") ? (el.closest("label") ?? el) : el;
         const r = target.getBoundingClientRect();
@@ -433,6 +433,13 @@ test("the rail at 1440 px has Assigned jobs, Photos, Sync status and Sign out, a
     await expect(rail.getByRole("link", { name: "Sync status" })).toHaveAttribute("href", "#sync");
     await expect(rail.getByRole("button", { name: "Sign out" })).toBeVisible();
     await expect(rail.getByRole("link").or(rail.getByRole("button"))).toHaveCount(4);
+    // the rail's logo keeps its natural ratio (it is not stretched by the flex column), and no in-page anchor claims to be the page
+    const ratio = await rail.locator(".crew-logo").evaluate((el: HTMLImageElement) => {
+      const b = el.getBoundingClientRect();
+      return (b.width / b.height) / (el.naturalWidth / el.naturalHeight);
+    });
+    expect(Math.abs(ratio - 1)).toBeLessThan(0.02);
+    await expect(rail.locator('a[aria-current="page"]')).toHaveCount(0);
     await expect(page.locator(".crew-company")).toHaveText(COMPANY);
     await expect(page.locator(".crew-pill")).toHaveText("Crew view");
     await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);

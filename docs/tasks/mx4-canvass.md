@@ -66,7 +66,9 @@ Local runs used PostgreSQL 16.15 with PostGIS 3.4.2, Node 24 and Playwright 1.63
 | `table-guard`, `t9-export-restore` (29) | Pass: the three tables have company_id, forced row-level security and a policy, and the record export covers them |
 | `tests/e2e/mx4-canvass.spec.ts` (3), software WebGL | Pass. The Owner/Admin sees the knock tiles disabled with the licence words; after a licence, Interested and a note show in the history. The map asks for the company's statuses in view. The Canvass tab's Interested filter lists the house, and tapping it opens the drawer. An Estimator records Do not knock without a licence, the tiles give way to "permanent", the API refuses a change, and no Assigned-to select shows. On a 390 × 844 phone the tab's tiles are at least 48 px and the page has no sideways scroll |
 | `npm run typecheck`; `npm test`; secret scan, licence list and constants checks | Pass: 1,159 tests in 82 files (one skipped file needs a database); no credentials found; 147 production packages, no copyleft; constants match |
-| The whole local database suite | See below |
+| The whole local database suite | 791 pass, 13 skipped, 1 fails: `t14-work-day` test 1, which expects CI's database owner `rooftec` and reads the local owner `postgres` (as before MX4; it passes in CI) |
+| Speed on the real import (103,437 buildings) | A storm-day selection, written first as a scan, took 1.4 s; rewritten to start from the day's reports and the spatial index, it takes 68 ms for the same 4,473 buildings. The largest view (0.2° each way, 60,104 buildings) counts by status in 37 ms |
+| Screenshots on the real import, 1440 × 900 and 390 × 844 | The drawer's Canvassing section with six synthetic statuses on neighbouring houses, the dots in their colours, the Canvass tab with counts, and the phone's section |
 
 ## Limits
 
@@ -80,7 +82,7 @@ Local runs used PostgreSQL 16.15 with PostGIS 3.4.2, Node 24 and Playwright 1.63
 
 | Field | Value |
 |---|---|
-| Wall clock | 17:53 UTC (reading the plan's MX4 scope) to the end of the local checks, recorded in the pull request |
+| Wall clock | 17:53 UTC (reading the plan's MX4 scope) to 18:18 UTC (last local checks and screenshots), alongside MX2's pull request |
 | Provider wait | Not measured |
 | User wait | Not measured |
 | Cost | Not measured; Carson to fill in from usage |

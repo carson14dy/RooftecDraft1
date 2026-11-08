@@ -61,3 +61,65 @@
   .property-page .struct-add { grid-template-columns: minmax(0, 1fr); }
   .property-page .prop-title .icon-tile { display: none; }
 }
+
+
+/* ---------- the project tab bar (design-system.md section 5; templates 17 and 24) ---------- */
+.project-tabs { position: relative; display: flex; gap: 4px; overflow-x: auto; max-width: 100%; border-bottom: 1px solid var(--rule); scrollbar-width: thin; }
+.project-tab { display: inline-flex; align-items: center; justify-content: center; flex: none; min-height: var(--touch); min-width: var(--touch); padding: 0 16px; border-bottom: 2px solid transparent; border-radius: var(--radius-control) var(--radius-control) 0 0; color: var(--text); font-size: var(--fs-body); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.project-tab:hover { background: var(--raised); }
+.project-tab.current { background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; border-bottom-color: var(--accent-ink); }
+.project-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+
+/* ---------- the Project overview hub (template 10) ---------- */
+.hub-page .hub-workflow > header { align-items: baseline; justify-content: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 24px; }
+.hub-page .hub-note { font-size: var(--fs-small); }
+
+/* the stage tracker: eight steps on one line joined by a 2 px line; a vertical list on a phone */
+.tracker { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.tracker .step { position: relative; display: grid; justify-items: center; align-content: start; gap: 8px; text-align: center; }
+.tracker .step::before { content: ""; position: absolute; top: 13px; right: 50%; width: 100%; height: 2px; background: var(--border); }
+.tracker .step:first-child::before { display: none; }
+.tracker .step.lit::before { background: var(--accent); }
+.tracker .dot { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; box-sizing: border-box; border-radius: 50%; background: var(--surface); border: 2px solid var(--control); }
+.tracker .done .dot { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.tracker .in_progress .dot { border: 3px solid var(--accent-ink); }
+.tracker .in_progress .dot i { width: 10px; height: 10px; border-radius: 50%; background: var(--accent-ink); }
+.tracker .held .dot { border-style: dashed; }
+.tracker .step-text { display: grid; gap: 2px; min-width: 0; padding: 0 4px; }
+.tracker .step-label { font-size: var(--fs-small); font-weight: 500; overflow-wrap: anywhere; }
+.tracker .in_progress .step-label { font-weight: 800; }
+.tracker .step-state { color: var(--muted); font-size: var(--fs-floor); }
+
+.hub-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); }
+.hub-stat { display: flex; align-items: center; gap: 16px; padding: var(--card-pad); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); min-width: 0; }
+.hub-stat-text { min-width: 0; }
+.hub-stat .stat-label { color: var(--muted); font-size: var(--fs-small); font-weight: 500; }
+.hub-stat .stat-value { font-size: var(--fs-kpi); line-height: 1.15; font-weight: 800; overflow-wrap: anywhere; }
+.hub-stat .stat-note { color: var(--muted); font-size: var(--fs-small); margin-top: 2px; }
+
+.hub-workspace { display: grid; gap: 16px; }
+.hub-workspace h2 { font-size: var(--fs-section); line-height: 1.25; font-weight: 700; }
+.hub-workspace .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.nav-tile { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); color: var(--text); text-decoration: none; min-width: 0; }
+.nav-tile:hover { background: var(--raised); }
+.nav-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.nav-tile .tile-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.nav-tile .tile-title { font-weight: 700; font-size: var(--fs-body); }
+.nav-tile .tile-sub { color: var(--muted); font-size: var(--fs-small); }
+.nav-tile .tile-chevron { flex: none; color: var(--muted); }
+.nav-tile .planned-chip { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 8px; border-radius: var(--radius-chip); background: var(--pill-neutral-bg); color: var(--muted); font-size: var(--fs-floor); font-weight: 600; flex: none; }
+.nav-tile.planned { background: transparent; }
+.nav-tile.planned .tile-title { color: var(--muted); }
+.nav-tile.planned .icon-tile { background: var(--pill-neutral-bg); color: var(--muted); }
+
+@media (max-width: 1100px) {
+  .hub-workspace .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .hub-stats { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .hub-workspace .tiles { grid-template-columns: minmax(0, 1fr); }
+  .tracker { grid-auto-flow: row; gap: 0; }
+  .tracker .step { grid-template-columns: 28px minmax(0, 1fr); justify-items: start; align-items: center; gap: 16px; text-align: left; min-height: 44px; padding: 8px 0; }
+  .tracker .step::before { top: -50%; right: auto; left: 13px; width: 2px; height: 100%; }
+  .tracker .step-text { grid-auto-flow: column; justify-content: space-between; align-items: baseline; gap: 12px; padding: 0; }
+}

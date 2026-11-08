@@ -12,6 +12,7 @@ import { ModeTiles, TwoModePanel } from "../components/measurements/TwoModePanel
 import { type DraftQuoteData, firstCause, type MeasurementsData } from "../components/measurements/view";
 import { WarningsSummary } from "../components/measurements/WarningsSummary";
 import { PaymentsButton, canReadPayments } from "../components/payments/PaymentsEntry";
+import { ProjectTabs } from "../components/ProjectTabs";
 import { type Me, Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
@@ -87,7 +88,7 @@ function Measurements({ id, me }: { id: string; me: Me }) {
             </>
           }
         />
-        {/* project tab bar (stage 7) */}
+        <ProjectTabs projectId={id} current="measurements" me={me} />
         {q && !q.complete ? (
           <p className="notice caution" data-testid="finding">
             <Icon name="warning" size={20} />

@@ -2,6 +2,7 @@
 // GET /api/projects/:id/payments body (server/payments.ts, payment-documents.ts, payment-inbound.ts, lien.ts).
 // Money is the server's dollar text or bigint cents; never a float.
 import { dollars, formatDollars } from "@rooftec/domain";
+import type { IconName } from "../Icon";
 import type { MaybeView } from "../measurements/view";
 
 export type { MaybeView };
@@ -169,6 +170,39 @@ export const CAP_CHECK_TEXT: Record<"passed" | "no_cap" | "not_checked_mny7_unse
   not_checked_mny7_unset: "Deposit cap not checked (MNY-7 not set)",
 };
 export const DOC_KIND_TEXT: Record<PaymentDocumentView["kind"], string> = { invoice: "Invoice", receipt: "Receipt", credit_memo: "Credit memo" };
+
+/**
+ * The chip a ledger entry wears (design draft 1, template 17). The chip's word is always the app's own word for the
+ * kind (KIND_TEXT); only its colour and glyph are chosen here, by meaning: money received is positive, a pending entry
+ * is sand, a held entry is the warning pair, a failure is negative, and corrections are neutral. Presentation only.
+ */
+export const KIND_CHIP: Record<PaymentEventKind, { cls: string; icon: IconName }> = {
+  settled: { cls: "pill money-paid", icon: "check" },
+  pending: { cls: "pill money-open", icon: "loader" },
+  failed: { cls: "pill neg", icon: "alert" },
+  held_by_mortgagee: { cls: "pill money-held", icon: "lock" },
+  released_by_mortgagee: { cls: "pill money-recorded", icon: "check" },
+  refund: { cls: "pill money-reconciliation", icon: "refresh" },
+  reversal: { cls: "pill money-reconciliation", icon: "refresh" },
+};
+
+/** The icon beside each money figure's label (decoration; the label carries the meaning). */
+export const FIGURE_ICON: Record<(typeof MONEY_FIGURES)[number]["key"], IconName> = {
+  contract: "documents",
+  collected: "check",
+  pending: "loader",
+  failed: "alert",
+  heldByMortgagee: "lock",
+  refunded: "refresh",
+  reversed: "refresh",
+  invoiced: "list",
+  receivable: "bars",
+  remainingNotInvoiced: "folder",
+  outstanding: "clipboard",
+  overpaid: "warning",
+  simulated: "info",
+  payout: "export",
+};
 
 export function lienWaiverChip(w: InstallmentView["lienWaiver"]): string | null {
   return w === "none" ? null : "Lien waiver: to be attached - pending counsel";

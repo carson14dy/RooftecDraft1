@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { api } from "../../lib/api";
+import { Icon } from "../Icon";
 import { FormError, useFormKey, useSubmit } from "../measurements/bits";
 import { money } from "../measurements/view";
 import { amountText, DOC_KIND_TEXT, INSTALLMENT_TEXT, INSTALLMENTS, type InstallmentKind, type PayerContact, type PaymentDocumentView, type ScheduleView } from "./payments-view";
@@ -54,31 +55,36 @@ function DocumentRow({ d, documents, payers, manage, canCredit, onDone, onConfli
   const corrects = d.correctsDocumentId ? documents.find((x) => x.id === d.correctsDocumentId) : undefined;
   return (
     <li className="doc-row" data-testid="document" data-kind={d.kind}>
-      <div className="stack tight">
-        <b>
-          {DOC_KIND_TEXT[d.kind]} - {INSTALLMENT_TEXT[d.installment]} - {d.issuedOn}
-        </b>
-        {d.kind === "invoice" ? (
-          <>
-            {d.dueNow !== null ? <span>Due now {money(d.dueNow)}</span> : null}
-            {d.paidToDate !== null ? <span>Paid to date {money(d.paidToDate)}</span> : null}
-            {d.credited !== null && d.credited !== "0.00" ? <span>Credited {money(d.credited)}</span> : null}
-          </>
-        ) : null}
-        {d.kind === "receipt" && d.amount !== null ? <span>Amount {money(d.amount)}</span> : null}
-        {d.kind === "credit_memo" ? (
-          <>
-            {d.amount !== null ? <span>Credit {money(d.amount)}</span> : null}
-            {corrects ? <span>Corrects the {INSTALLMENT_TEXT[corrects.installment].toLowerCase()} invoice</span> : null}
-          </>
-        ) : null}
-        <span className="muted">
-          Number: not yet assigned <span className="why">{d.numberUnknownReason}</span>
+      <div className="doc-head">
+        <span className="icon-tile sm">
+          <Icon name="documents" size={20} />
         </span>
-        <div>
-          <a className="btn" href={d.pdfUrl} target="_blank" rel="noopener">
-            Open PDF
-          </a>
+        <div className="stack tight doc-facts">
+          <b>
+            {DOC_KIND_TEXT[d.kind]} - {INSTALLMENT_TEXT[d.installment]} - {d.issuedOn}
+          </b>
+          {d.kind === "invoice" ? (
+            <>
+              {d.dueNow !== null ? <span>Due now {money(d.dueNow)}</span> : null}
+              {d.paidToDate !== null ? <span>Paid to date {money(d.paidToDate)}</span> : null}
+              {d.credited !== null && d.credited !== "0.00" ? <span>Credited {money(d.credited)}</span> : null}
+            </>
+          ) : null}
+          {d.kind === "receipt" && d.amount !== null ? <span>Amount {money(d.amount)}</span> : null}
+          {d.kind === "credit_memo" ? (
+            <>
+              {d.amount !== null ? <span>Credit {money(d.amount)}</span> : null}
+              {corrects ? <span>Corrects the {INSTALLMENT_TEXT[corrects.installment].toLowerCase()} invoice</span> : null}
+            </>
+          ) : null}
+          <span className="muted">
+            Number: not yet assigned <span className="why">{d.numberUnknownReason}</span>
+          </span>
+          <div>
+            <a className="btn" href={d.pdfUrl} target="_blank" rel="noopener">
+              Open PDF
+            </a>
+          </div>
         </div>
       </div>
       {canCredit && d.kind === "invoice" ? <CreditMemoForm d={d} onDone={onDone} onConflict={onConflict} /> : null}

@@ -14,6 +14,9 @@ import { type PaymentsData, payerContacts } from "../components/payments/payment
 import { RefundCard } from "../components/payments/RefundCard";
 import { ScheduleCard } from "../components/payments/ScheduleCard";
 import { WaitingCard } from "../components/payments/WaitingCard";
+import { Icon } from "../components/Icon";
+import { PageHead } from "../components/PageHead";
+import { ProjectTabs } from "../components/ProjectTabs";
 import { Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
@@ -29,15 +32,20 @@ export function meta() {
  */
 export default function PaymentsPage() {
   const { id = "" } = useParams();
-  return <Shell where="Payments">{(me) => (canReadPayments(me) ? <Payments id={id} /> : <Denied />)}</Shell>;
+  return <Shell where="Payments">{(me) => (canReadPayments(me) ? <Payments id={id} /> : <Denied id={id} />)}</Shell>;
 }
 
-function Denied() {
+/** An Estimator: the notice and the way back, and no request (the project's address is not read here). */
+function Denied({ id }: { id: string }) {
   return (
     <main className="canvas">
-      <p className="notice" data-testid="payments-denied">
-        Payments are Owner/Admin only.
-      </p>
+      <div className="page payments-page">
+        <PageHead crumbs={[{ label: "Pipeline", to: "/pipeline" }, { label: "Project", to: `/projects/${id}` }, { label: "Payments" }]} title="Payments" />
+        <p className="notice info" data-testid="payments-denied">
+          <Icon name="lock" size={20} />
+          Payments are Owner/Admin only.
+        </p>
+      </div>
     </main>
   );
 }
@@ -115,34 +123,39 @@ export function PaymentsBody(props: {
   return (
     <main className="canvas">
       <div className="page payments-page">
-        <div className="crumbs">
-          <Link to="/map">Map</Link>
-          <span aria-hidden="true">/</span>
-          <span>{address}</span>
-          <span aria-hidden="true">/</span>
-          <span>Payments</span>
-        </div>
-        <div className="title-row">
-          <div>
-            <h1>{address}</h1>
-            <p className="sub">{sub}</p>
-          </div>
-          <div className="actions">
-            <Link className="btn" to={`/projects/${projectId}/measurements`}>
-              Measurements
-            </Link>
-            <Link className="btn" to={`/projects/${projectId}/quote`}>
-              Quote
-            </Link>
-            <Link className="btn" to={`/projects/${projectId}/agreement`}>
-              Agreement
-            </Link>
-          </div>
-        </div>
-        <div className="pill-row">
-          <span className="pill">Manual ledger: no card or bank provider ($0)</span>
-          <span className="pill">Times are local time ({agreementPage.company.timeZone})</span>
-        </div>
+        <PageHead
+          crumbs={[{ label: "Pipeline", to: "/pipeline" }, { label: address, to: `/projects/${projectId}` }, { label: "Payments" }]}
+          title={address}
+          sub={
+            <>
+              {sub}{" "}
+              <span className="pill accent" data-testid="owner-only-chip">
+                Owner/Admin only
+              </span>
+            </>
+          }
+          actions={
+            <>
+              <Link className="btn" to={`/projects/${projectId}/measurements`}>
+                Measurements
+              </Link>
+              <Link className="btn" to={`/projects/${projectId}/quote`}>
+                Quote
+              </Link>
+              <Link className="btn" to={`/projects/${projectId}/agreement`}>
+                Agreement
+              </Link>
+            </>
+          }
+        />
+        {/* PaymentsBody renders only for the Owner/Admin (canReadPayments), so the tab bar shows Payments. */}
+        <ProjectTabs projectId={projectId} current="payments" me={{ role: "owner_admin" }} />
+        <p className="notice info" data-testid="manual-ledger-note">
+          <Icon name="info" size={20} />
+          <span>
+            Manual ledger: no card or bank provider ($0). Times are local time ({agreementPage.company.timeZone}).
+          </span>
+        </p>
         {refused ? (
           <p className="error" role="alert" data-testid="refused" ref={refusedRef} tabIndex={-1}>
             {refused}
@@ -155,12 +168,19 @@ export function PaymentsBody(props: {
         ) : null}
 
         {data.agreement === null ? (
-          <section className="panel" data-testid="no-agreement">
-            <p>{data.reason}</p>
-            <p>Payments are recorded once the agreement is executed.</p>
-            <Link className="btn" to={`/projects/${projectId}/agreement`}>
-              Agreement
-            </Link>
+          <section className="panel no-agreement" data-testid="no-agreement">
+            <span className="icon-tile">
+              <Icon name="documents" />
+            </span>
+            <div className="stack tight">
+              <p>{data.reason}</p>
+              <p>Payments are recorded once the agreement is executed.</p>
+              <div>
+                <Link className="btn primary" to={`/projects/${projectId}/agreement`}>
+                  Agreement
+                </Link>
+              </div>
+            </div>
           </section>
         ) : (
           <div className="payments-grid">

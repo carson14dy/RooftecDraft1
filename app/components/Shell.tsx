@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router";
 
 import { api, ApiError } from "../lib/api";
+import { ExportRecords } from "./ExportRecords";
 import { Icon, type IconName } from "./Icon";
 import { PLANNED_NAV, plannedItem } from "./Planned";
 import { StatePanel } from "./StatePanel";
@@ -77,7 +78,6 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [backup, setBackup] = useState<{ level: "ok" | "warn" | "alert"; message: string } | null>(null);
-  const [exportPlan, setExportPlan] = useState<{ asOf: string; parts: number } | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -136,24 +136,6 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, closeSheet]);
-
-  // The export is planned when the Owner asks for it, so it holds every photo synced up to that moment. One part
-  // downloads at once; more parts (4 GB each) get one button each, all pinned to that same plan.
-  const exportForm = useRef<HTMLFormElement>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
-  const startExport = async () => {
-    setExportError(null);
-    const x = await api<{ asOf: string; parts: number }>("GET", "/api/exports/parts").catch(() => null);
-    if (!x) {
-      setExportError("The export could not be planned. Try again.");
-      return;
-    }
-    setExportPlan(x);
-    if (x.parts === 1 && exportForm.current) {
-      exportForm.current.action = `/api/exports?${new URLSearchParams({ part: "1", asOf: x.asOf }).toString()}`;
-      exportForm.current.submit();
-    }
-  };
 
   const signOut = async () => {
     await api("POST", "/api/auth/sign-out", {}).catch(() => undefined);
@@ -237,29 +219,7 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
           </details>
           {me?.role === "owner_admin" ? (
             <>
-              {/* Plain form posts: the browser streams each zip to disk, however large the photos make it. */}
-              <form ref={exportForm} method="post" action="/api/exports" hidden />
-              <button className="nav-item" type="button" onClick={() => void startExport()} title={collapsed ? "Export records and photos" : undefined}>
-                <Icon name="export" />
-                <span className="nav-label">Export records and photos</span>
-              </button>
-              {exportPlan && exportPlan.parts > 1
-                ? Array.from({ length: exportPlan.parts }, (_, i) => (
-                    <form key={`${exportPlan.asOf}-${i}`} method="post" action={`/api/exports?${new URLSearchParams({ part: String(i + 1), asOf: exportPlan.asOf }).toString()}`}>
-                      <button className="nav-item" type="submit">
-                        <Icon name="export" />
-                        <span className="nav-label">
-                          Download part {i + 1} of {exportPlan.parts}
-                        </span>
-                      </button>
-                    </form>
-                  ))
-                : null}
-              {exportError ? (
-                <p className="hint export-error" role="alert">
-                  {exportError}
-                </p>
-              ) : null}
+              <ExportRecords variant="nav" collapsed={collapsed} />
             </>
           ) : null}
           <button className="nav-item" type="button" onClick={signOut} title={collapsed ? "Sign out" : undefined}>

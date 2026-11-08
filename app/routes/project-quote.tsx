@@ -12,6 +12,7 @@ import { type QuotePageData, type VersionDetailData, quoteFinding } from "../com
 import { PaymentsButton, canReadPayments } from "../components/payments/PaymentsEntry";
 import { Icon } from "../components/Icon";
 import { PageHead } from "../components/PageHead";
+import { ProjectTabs } from "../components/ProjectTabs";
 import { type Me, Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
@@ -133,7 +134,7 @@ function Quote({ id, me }: { id: string; me: Me }) {
             </>
           }
         />
-        {/* project tab bar (stage 7) */}
+        <ProjectTabs projectId={id} current="quote" me={me} />
         <p className={`finding-line${f.tone === "ok" ? " ok" : f.tone === "plain" ? " plain" : ""}`} data-testid="finding">
           <Icon name={f.tone === "ok" ? "check" : f.tone === "warn" ? "warning" : "info"} size={20} />
           <span>{f.text}</span>

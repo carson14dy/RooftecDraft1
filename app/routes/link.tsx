@@ -1,5 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
+import { Icon } from "../components/Icon";
+
 /**
  * The customer's link (T13; FX15-f): /l#t=<token>. The token is read from the address's fragment, which browsers never
  * send to a server, kept in memory only, cleared from the address bar at once, and sent only in the X-Rooftec-Link
@@ -180,50 +182,98 @@ export default function LinkPage() {
   // An executed copy (it carries the execution record) is for keeping; a quote's documents are for signing and returning.
   const executedCopy = data?.purpose === "documents" && data.files.some((f) => f.kind === "execution_record");
 
+  const locked = data?.purpose === "review_and_sign" && !data.consented;
+  const title = !data ? "" : data.purpose === "review_and_sign" ? "Your agreement to review" : executedCopy ? "Your signed agreement" : "Your documents";
+
   return (
     <main className="link-page">
-      <div className="panel stack link-panel">
+      <div className="link-col">
+        <header className="link-brand">
+          <img className="link-logo" src="/brand/rooftec-logo.png" alt="Rooftec" width={192} height={78} />
+          {data ? <p className="link-company">{data.contractor.legalName}</p> : null}
+        </header>
         {failure ? (
-          <p className="link-failure" role="alert" data-testid="link-failure">
-            {failure}
-          </p>
+          <div className="panel link-card link-failure-card">
+            <span className="icon-tile">
+              <Icon name="info" />
+            </span>
+            <p className="link-failure" role="alert" data-testid="link-failure">
+              {failure}
+            </p>
+          </div>
         ) : !data ? (
-          <p className="loading">Opening your documents.</p>
+          <p className="loading link-loading">Opening your documents.</p>
         ) : (
           <>
             {data.simulated ? (
-              <p className="notice warn sim-banner" role="note" data-testid="simulated-banner">
-                <b>SIMULATED SIGNING: this page does not sign anything.</b> Wording {data.wording}. Your contractor will send the paper to sign and return.
+              <p className="link-banner" role="note" data-testid="simulated-banner">
+                <span className="icon-tile">
+                  <Icon name="lock" />
+                </span>
+                <span>
+                  <b>SIMULATED SIGNING: this page does not sign anything.</b> Wording {data.wording}. Your contractor will send the paper to sign and return.
+                </span>
               </p>
             ) : null}
-            <header className="stack tight">
-              <h1>{data.purpose === "review_and_sign" ? "Your agreement to review" : executedCopy ? "Your signed agreement" : "Your documents"}</h1>
-              <p className="muted">For {data.property}</p>
-            </header>
-            <dl className="kv compact wrap contractor" data-testid="contractor">
-              <div>
-                <dt>Contractor</dt>
-                <dd>{data.contractor.legalName}</dd>
+            <section className="panel link-card stack" aria-labelledby="files-h">
+              <div className="link-title">
+                <span className="icon-tile">
+                  <Icon name="documents" />
+                </span>
+                <div className="link-title-text">
+                  <h1>{title}</h1>
+                  <p className="muted">For {data.property}</p>
+                </div>
               </div>
-              <div>
-                <dt>Address</dt>
-                <dd>{data.contractor.address}</dd>
-              </div>
-              <div>
-                <dt>City contractor licence no.</dt>
-                <dd>{data.contractor.cityLicenseNo}</dd>
-              </div>
-              <div>
-                <dt>SD excise tax licence no.</dt>
-                <dd>{data.contractor.exciseLicenseNo}</dd>
-              </div>
-            </dl>
-            <p className="muted" data-testid="link-expiry">
-              {data.expires.text}.
-            </p>
+              <dl className="kv compact wrap contractor" data-testid="contractor">
+                <div>
+                  <dt>Contractor</dt>
+                  <dd>{data.contractor.legalName}</dd>
+                </div>
+                <div>
+                  <dt>Address</dt>
+                  <dd>{data.contractor.address}</dd>
+                </div>
+                <div>
+                  <dt>City contractor licence no.</dt>
+                  <dd>{data.contractor.cityLicenseNo}</dd>
+                </div>
+                <div>
+                  <dt>SD excise tax licence no.</dt>
+                  <dd>{data.contractor.exciseLicenseNo}</dd>
+                </div>
+              </dl>
+              <p className="muted" data-testid="link-expiry">
+                {data.expires.text}.
+              </p>
+              <h2 id="files-h">Documents</h2>
+              <ul className="link-files">
+                {data.files.map((f) => (
+                  <li key={f.sha256} data-kind={f.kind}>
+                    <div>
+                      <b>{f.title}</b>
+                      <span className="hash full" data-testid={`fingerprint-${f.kind}`}>
+                        {f.sha256}
+                      </span>
+                      <span className="muted small">Fingerprint (SHA-256): it matches the copy your contractor keeps.</span>
+                    </div>
+                    <button className="btn primary" type="button" disabled={busy} aria-disabled={locked ? "true" : undefined} onClick={() => (locked ? undefined : void view(f.sha256))}>
+                      View PDF
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {data.purpose === "documents" ? (
+                executedCopy ? (
+                  <p className="muted">Your copy of the signed agreement. Keep it for your records - {data.wording}.</p>
+                ) : (
+                  <p className="muted">Print, sign and return as your contractor asks - {data.wording}.</p>
+                )
+              ) : null}
+            </section>
 
             {data.purpose === "review_and_sign" && !data.consented ? (
-              <section className="stack tight consent-step" aria-labelledby="consent-h">
+              <section className="panel link-card stack tight consent-step" aria-labelledby="consent-h">
                 <h2 id="consent-h">Electronic records</h2>
                 <p>
                   [{data.wording}] I agree to receive and review these documents electronically. Wording not yet written - {data.wording}.
@@ -236,43 +286,15 @@ export default function LinkPage() {
               </section>
             ) : null}
 
-            <section className="stack tight" aria-labelledby="files-h">
-              <h2 id="files-h">Documents</h2>
-              <ul className="link-files">
-                {data.files.map((f) => {
-                  const locked = data.purpose === "review_and_sign" && !data.consented;
-                  return (
-                    <li key={f.sha256} data-kind={f.kind}>
-                      <div>
-                        <b>{f.title}</b>
-                        <span className="hash full" data-testid={`fingerprint-${f.kind}`}>
-                          {f.sha256}
-                        </span>
-                        <span className="muted small">Fingerprint (SHA-256): it matches the copy your contractor keeps.</span>
-                      </div>
-                      <button className="btn" type="button" disabled={busy} aria-disabled={locked ? "true" : undefined} onClick={() => (locked ? undefined : void view(f.sha256))}>
-                        View PDF
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              {data.purpose === "documents" ? (
-                executedCopy ? (
-                  <p className="muted">Your copy of the signed agreement. Keep it for your records - {data.wording}.</p>
-                ) : (
-                  <p className="muted">Print, sign and return as your contractor asks - {data.wording}.</p>
-                )
-              ) : null}
-            </section>
-
             {data.purpose === "review_and_sign" && data.consented ? (
               signed || data.signed ? (
-                <p className="ok-note" role="status" data-testid="signed-note">
-                  {signed ?? `Recorded as a simulated signature (${data.signed!.typedName}, ${data.signed!.at}). It does not sign the agreement.`}
-                </p>
+                <section className="panel link-card">
+                  <p className="ok-note" role="status" data-testid="signed-note">
+                    {signed ?? `Recorded as a simulated signature (${data.signed!.typedName}, ${data.signed!.at}). It does not sign the agreement.`}
+                  </p>
+                </section>
               ) : (
-                <form className="form" aria-label="Type your name" onSubmit={sign}>
+                <form className="panel link-card form" aria-label="Type your name" onSubmit={sign}>
                   <h2 className="sub-head">Typed name (simulated)</h2>
                   <p className="muted">This records a simulated signature only. It does not sign the agreement; your contractor will send the paper to sign.</p>
                   <div className="field">

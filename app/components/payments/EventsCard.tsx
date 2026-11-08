@@ -1,4 +1,5 @@
 import { api } from "../../lib/api";
+import { Icon } from "../Icon";
 import { FormError, FormNotice, Notice, useFormKey, useSubmit } from "../measurements/bits";
 import { money } from "../measurements/view";
 import {
@@ -6,6 +7,7 @@ import {
   type EventView,
   INSTALLMENT_TEXT,
   INSTALLMENTS,
+  KIND_CHIP,
   KIND_TEXT,
   newPaymentBody,
   PAYER_TEXT,
@@ -121,7 +123,7 @@ function RecordForm({ agreementId, payers, today, onDone, onConflict }: Shared &
   const { error, notice, busy, run } = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
   const [key, renew] = useFormKey();
   return (
-    <details className="fold">
+    <details className="fold fold-primary">
       <summary>
         <span className="btn-like">Record a payment</span>
       </summary>
@@ -249,13 +251,16 @@ export function EventsCard(props: Props) {
             const actions = canManage ? rowActions(e, events) : [];
             return (
               <li key={e.id} className="event-row" data-testid="event" data-kind={e.kind} data-mode={e.mode}>
-                <div>
-                  <b>
-                    {e.occurredOn} - {kindText(e.kind)} {money(e.amount)}
-                  </b>{" "}
+                <div className="ev-head">
+                  <time className="ev-date">{e.occurredOn}</time>
+                  <span className={KIND_CHIP[e.kind].cls}>
+                    <Icon name={KIND_CHIP[e.kind].icon} size={16} />
+                    {kindText(e.kind)}
+                  </span>
                   <span className={e.mode === "manual" ? "pill" : "pill warn"} data-testid="mode-badge">
                     {e.modeLabel}
                   </span>
+                  <b className="ev-amount">{money(e.amount)}</b>
                 </div>
                 <p className="muted">
                   {INSTALLMENT_TEXT[e.installment]}. Paid by {PAYER_TEXT[e.payerType]}

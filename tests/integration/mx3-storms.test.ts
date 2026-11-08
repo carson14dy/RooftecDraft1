@@ -83,7 +83,7 @@ describe.skipIf(!hasDatabase)("the storm API (MX3)", () => {
   it("returns a stored radar grid with −1 and −3 as written, its 24-hour window and the radar words", async () => {
     const r = await w.request(w.ownerA, "GET", "/api/storms/radar?validAt=2025-07-10T12:00:00Z");
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ evidence: "radar_estimated", words: "radar-estimated hail likely near here on this date", rows: 3, cols: 3 });
+    expect(r.body).toMatchObject({ evidence: "radar_estimated", words: "radar estimate above zero: any size, even a trace", binned: false, rows: 3, cols: 3 });
     expect(r.body.values).toEqual([34.4, 0, -1, -3, 12.5, 0, 0, 0, 0]);
     expect(r.body.window).toEqual({ from: "2025-07-09T12:00:00.000Z", to: "2025-07-10T12:00:00.000Z" });
     expect(JSON.stringify(r.body).toLowerCase()).not.toContain("this roof was hit");

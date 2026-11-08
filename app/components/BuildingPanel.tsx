@@ -30,8 +30,9 @@ interface BuildingDetail {
 }
 
 interface History {
+  from: string;
   reports: { withinKm: number; rows: Array<{ id: string; kind: "hail" | "wind" | "tornado"; magnitude: number | null; fScale: string | null; stormDay: string; metres: number; place: string | null; preliminary: boolean }> };
-  radar: { words: string; storedDays: number; estimates: Array<{ stormDay: string; mm: number }>; noCoverage: string[]; noEstimateDays: number; archiveStart: string; gap: string };
+  radar: { words: string; binned: boolean; note: string | null; storedDays: number; estimates: Array<{ stormDay: string; mm: number }>; noCoverage: string[]; noEstimateDays: number; archiveStart: string; gap: string };
   sources: Array<{ source: string; ok: boolean; reason: string | null }>;
   credit: string;
 }
@@ -97,7 +98,7 @@ export function BuildingPanel(props: {
       </div>
       <dl className="sum-facts">
         <div><dt>Address</dt><dd>Not in the index</dd></div>
-        <div><dt>Footprint</dt><dd>{b.words.size}</dd></div>
+        <div><dt>Footprint</dt><dd>{b.words.size.replace(/^Footprint /, "").replace(/^./, (c) => c.toUpperCase())}</dd></div>
         <div><dt>Imagery date</dt><dd>{b.imageDate ?? "Not given"}</dd></div>
         <div><dt>Class</dt><dd>{b.words.classCheck}</dd></div>
       </dl>
@@ -161,18 +162,22 @@ function StormHistory({ h }: { h: History }) {
         )}
       </div>
       <div>
-        <h4>Radar-estimated hail at this spot</h4>
+        <h4>Radar estimates at this spot</h4>
         {h.radar.storedDays === 0 ? (
           <p className="muted">No radar estimates stored yet.</p>
         ) : h.radar.estimates.length ? (
-          <ul className="history-list">
-            {h.radar.estimates.slice(0, 6).map((d) => (
-              <li key={d.stormDay}>
-                <b>{h.radar.words}</b>
-                <span>{stormDayWords(d.stormDay)} · size not shown until the hail bins are set (WX-1)</span>
-              </li>
-            ))}
-          </ul>
+          <>
+            {h.radar.note ? <p className="muted small" data-testid="radar-note">{h.radar.note}</p> : null}
+            <ul className="history-list">
+              {h.radar.estimates.slice(0, 6).map((d) => (
+                <li key={d.stormDay}>
+                  <b>{stormDayWords(d.stormDay)}</b>
+                  <span>{h.radar.words}</span>
+                </li>
+              ))}
+            </ul>
+            {h.radar.estimates.length > 6 ? <p className="muted small">{h.radar.estimates.length} storm days in all since {h.from}.</p> : null}
+          </>
         ) : (
           <p className="muted">No radar estimate above zero on the {h.radar.storedDays} stored storm days.</p>
         )}

@@ -255,9 +255,10 @@ export function MapView(props: {
   useEffect(() => {
     const m = map.current;
     if (!m || !layersReady) return;
-    setBuildingsVisible(m, layers.buildings);
+    const stormShown = (props.storms?.reports.length ?? 0) > 0 || !!props.storms?.radar;
+    setBuildingsVisible(m, layers.buildings, !stormShown);
     setSelectedBuilding(m, props.buildings?.selectedId ?? null);
-  }, [layersReady, layers.buildings, props.buildings?.selectedId]);
+  }, [layersReady, layers.buildings, props.buildings?.selectedId, props.storms?.reports, props.storms?.radar]);
 
   // The chosen storm day: reports and the radar grid, each shown or hidden.
   useEffect(() => {
@@ -265,7 +266,8 @@ export function MapView(props: {
     if (!m || !layersReady) return;
     m.getSource(STORM_REPORTS)?.setData(reportFeatures(props.storms?.reports ?? []));
     m.getSource(STORM_RADAR)?.setData(props.storms?.radar ? radarCells(props.storms.radar) : { type: "FeatureCollection", features: [] });
-    setStormVisible(m, { reports: layers.reports, radar: layers.radar });
+    // A layer with nothing to show stays hidden, so its source's credit leaves the map's corner until a storm day is chosen.
+    setStormVisible(m, { reports: layers.reports && (props.storms?.reports.length ?? 0) > 0, radar: layers.radar && !!props.storms?.radar });
   }, [layersReady, props.storms?.reports, props.storms?.radar, layers.reports, layers.radar]);
 
   // Full screen and back: the browser's full screen where it has one for a page element; otherwise the map fills the
@@ -378,7 +380,7 @@ export function MapView(props: {
                   </label>
                   <label className="check">
                     <input type="checkbox" checked={layers.radar} onChange={(e) => setLayers({ ...layers, radar: e.target.checked })} />
-                    Radar-estimated hail
+                    Radar estimates
                   </label>
                 </fieldset>
               ) : null}

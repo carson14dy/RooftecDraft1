@@ -80,7 +80,8 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
     - the Payments page, the Payments button on the Agreement, Quote and Measurements pages, and the Agreement page's summary line; Owner/Admin only (`payment.read`, `payment.manage`), an Estimator sees a notice, Crew is redirected and its bundle carries no money text;
     - with today's unset settings every installment amount, the deposit cap, the lien deadline and every document number read "unknown" or "not assigned" with their constant IDs (MNY-7, CLK-9, NUM-1), and no live payment link exists (MNY-8 off);
   - the Maps screen ([MX2 record](docs/tasks/mx2-map-screen.md)):
-    - building dots and the building drawer;
+    - building dots and the building drawer beside the map, checked on the real import (103,437 structures);
+    - radar values read only "above zero, any size" until the hail bins (WX-1) are set;
     - create-or-open from a dot without duplicates (migration 023);
     - the Storms tab with storm days;
     - Layers, Full screen and back, and Locate me;

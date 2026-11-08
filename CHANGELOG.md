@@ -5,8 +5,8 @@ Newest first, with one dated entry per session or change. A change to a golden f
 ## 2026-11-08: MX2, dots, the building drawer, storms on the map and Full screen (PR 28)
 
 - **The Maps screen** (Cream) gains:
-  - **building dots**: counted clusters to zoom 13, one dot per residential building from 14, tapped within a finger's width;
-  - **the building drawer**: the source's class, no address, footprint not roof area, the caller's own properties, nearby storms labelled, the index words and credit;
+  - **building dots**: counted clusters (8 × 8 per tile) to zoom 13, one dot per residential building from 14, tapped within a finger's width. The counts step aside while a storm day is shown;
+  - **the building drawer**, in the column beside the map with Back to the list: the source's class, no address, footprint not roof area, the caller's own properties, nearby storms labelled, the index words and credit. An opened building link brings the map to the building;
   - **New lead at this building** (Owner/Admin), or **Open your property**;
   - a **Storms** tab with tiles for kind, period and reported hail size, a list of storm days, reports and radar squares on the map, a legend in words and each source's freshness;
   - **Layers**;
@@ -14,6 +14,8 @@ Newest first, with one dated entry per session or change. A change to a golden f
   - **Locate me**, which the browser asks for first and which nothing stores.
 - **No duplicates from a dot** (migration 023): `property.building_id`, one per building per company. The same dot, a retry or two taps open the first property, and a same-address property gains the link.
 - **Storm days** now run 12:00 to 12:00 UTC, as SPC and MRMS do, named by the day they start (fixes MX3's calendar days, which split an evening storm from its overnight grid).
+- **Radar words corrected on real data.** MRMS gives a value above zero in many ordinary storms: one Sioux Falls house had 12 storm days above zero in 2025, only one (July 9, 34.4 mm) over 1 in. Until the hail bins (WX-1) are set, a radar value now reads "radar estimate above zero: any size, even a trace", with a note that a trace and a large estimate read the same. W11's "radar-estimated hail likely near here on this date" waits for a bin.
+- **Credits:** NOAA's credits show in the map's corner only while a storm day is on the map.
 - Radar sizes stay hidden until Carson confirms the hail bins (WX-1). No golden fixture, constant or dependency changed ([record](docs/tasks/mx2-map-screen.md)).
 
 ## 2026-11-08: MX1, the shared building index (PR 27)

@@ -158,7 +158,7 @@ export function StormPanel(props: { onShow: (storm: { reports: ReportPoint[]; ra
                 <b>{stormDayWords(d.day)}</b>
                 <span>
                   {[d.hail ? `${d.hail} hail${d.largestHail ? ` (largest ${d.largestHail.toFixed(2)} in reported)` : ""}` : "", d.wind ? `${d.wind} wind` : "", d.tornado ? `${d.tornado} tornado` : ""].filter(Boolean).join(" · ") || "No reports"}
-                  {d.radarMaxMm ? " · radar-estimated hail" : ""}
+                  {d.radarMaxMm ? " · radar estimate above zero" : ""}
                 </span>
               </button>
             </li>
@@ -168,7 +168,7 @@ export function StormPanel(props: { onShow: (storm: { reports: ReportPoint[]; ra
 
       {day ? (
         <div className="storm-chosen" role="status">
-          <b>{stormDayWords(day.day)}:</b> {reports.length} {reports.length === 1 ? "report" : "reports"} shown{radarNote ? `. ${radarNote}` : "; radar-estimated hail shaded, size not shown until the hail bins are set (WX-1)."}
+          <b>{stormDayWords(day.day)}:</b> {reports.length} {reports.length === 1 ? "report" : "reports"} shown{radarNote ? `. ${radarNote}` : "; radar estimates above zero shaded, any size, even a trace, until the hail bins are set (WX-1)."} Building counts step aside while a storm day is shown; zoom in for single buildings.
         </div>
       ) : null}
       {selected ? (
@@ -182,7 +182,7 @@ export function StormPanel(props: { onShow: (storm: { reports: ReportPoint[]; ra
         {KINDS.map((k) => (
           <li key={k.id}><span className="swatch round" style={{ background: STORM_COLOURS[k.id] }} aria-hidden="true" />{k.words} report (a spotter or the NWS)</li>
         ))}
-        <li><span className="swatch" style={{ background: RADAR_FILL, opacity: 0.5 }} aria-hidden="true" />Radar-estimated hail likely near here on this date (NOAA MRMS)</li>
+        <li><span className="swatch" style={{ background: RADAR_FILL, opacity: 0.5 }} aria-hidden="true" />Radar estimate above zero (NOAA MRMS): any size, even a trace, until the hail bins are set (WX-1). Not a hail report</li>
         <li><span className="swatch" style={{ background: "#8A8172", opacity: 0.5 }} aria-hidden="true" />Outside radar coverage: no estimate, not "no hail"</li>
       </ul>
       {sources ? (

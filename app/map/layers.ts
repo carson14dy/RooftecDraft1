@@ -83,8 +83,13 @@ export function addBuildingLayers(map: any, origin: string) {
   });
 }
 
-export function setBuildingsVisible(map: any, on: boolean) {
-  for (const id of Object.values(BUILDING_LAYERS)) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+/** Shows or hides the building layers. While a storm day is on the map the counted clusters step aside, so the reports
+ * and radar shade can be read; single dots from zoom 14 stay. */
+export function setBuildingsVisible(map: any, on: boolean, clusters = true) {
+  for (const id of Object.values(BUILDING_LAYERS)) {
+    const show = on && (clusters || (id !== BUILDING_LAYERS.clusters && id !== BUILDING_LAYERS.counts));
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", show ? "visible" : "none");
+  }
 }
 
 export function setSelectedBuilding(map: any, id: string | null) {
@@ -133,8 +138,8 @@ export interface RadarGrid {
 
 /**
  * The radar grid as squares: cells with an estimate above zero, and cells outside radar coverage (−3). Cells with no
- * estimate computed (−1) and zeros are not drawn. While the size bins (WX-1) are unset, every estimate is one shade:
- * "radar-estimated hail likely near here on this date", with no size.
+ * estimate computed (−1) and zeros are not drawn. While the size bins (WX-1) are unset, every estimate is one shade
+ * that says only "above zero: any size, even a trace", with no size; W11's "hail likely" waits for a bin.
  */
 export function radarCells(grid: RadarGrid) {
   const features: unknown[] = [];

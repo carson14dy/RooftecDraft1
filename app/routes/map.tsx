@@ -135,7 +135,7 @@ function Workspace({ userId, canCreate }: { userId: string; canCreate: boolean }
           />
         </div>
       )}
-      <div className={`map-grid${creating ? " creating" : ""}`}>
+      <div className={`map-grid${creating ? " creating" : ""}${building && !creating ? " has-building" : ""}`}>
         <section className="map-results" aria-label="Properties">
           {creating ? (
             <div className="panel">
@@ -161,16 +161,37 @@ function Workspace({ userId, canCreate }: { userId: string; canCreate: boolean }
           ) : (
             <div className="panel results-panel">
               <div className="map-tabs" role="tablist" aria-label="Map panel">
-                <button type="button" role="tab" aria-selected={tab === "properties"} onClick={() => setParams(selected ? { property: selected } : building ? { building } : {})}>
+                <button type="button" role="tab" aria-selected={tab === "properties" && !building} onClick={() => setParams(selected ? { property: selected } : {})}>
                   Properties
                 </button>
-                <button type="button" role="tab" aria-selected={tab === "storms"} onClick={() => setParams({ tab: "storms", ...(selected ? { property: selected } : building ? { building } : {}) })}>
+                <button type="button" role="tab" aria-selected={tab === "storms" && !building} onClick={() => setParams({ tab: "storms", ...(selected ? { property: selected } : {}) })}>
                   Storms
                 </button>
               </div>
-              {tab === "storms" ? (
+              {building ? (
+                <div className="building-side">
+                  <button type="button" className="text-link back-link" onClick={() => keep({})}>
+                    <span aria-hidden="true">←</span> Back to {tab === "storms" ? "storms" : "the list"}
+                  </button>
+                  <BuildingPanel
+                    key={building}
+                    id={building}
+                    canCreate={canCreate}
+                    onLocated={setFocus}
+                    onNewLead={(b) => {
+                      setBuildingAt(b);
+                      setPin({ lat: b.lat, lng: b.lng });
+                      setPreview({ lat: b.lat, lng: b.lng });
+                      keep({ new: "1", building: b.id });
+                    }}
+                  />
+                </div>
+              ) : null}
+              {/* The Storms tab stays mounted under an open building, so the chosen storm day stays on the map. */}
+              <div hidden={!!building || tab !== "storms"}>
                 <StormPanel onShow={setStorm} selectedReportId={report} />
-              ) : (
+              </div>
+              {building || tab === "storms" ? null : (
               <>
               <h2 className="results-head" ref={listHead} tabIndex={-1}>Property results ({shown.length})</h2>
               {list.length === 0 && loaded ? (
@@ -232,19 +253,6 @@ function Workspace({ userId, canCreate }: { userId: string; canCreate: boolean }
         <section className="map-summary panel" aria-label="Selected property">
           {selected ? (
             <PropertyPanel key={selected} id={selected} />
-          ) : building && !creating ? (
-            <BuildingPanel
-              key={building}
-              id={building}
-              canCreate={canCreate}
-              onLocated={setFocus}
-              onNewLead={(b) => {
-                setBuildingAt(b);
-                setPin({ lat: b.lat, lng: b.lng });
-                setPreview({ lat: b.lat, lng: b.lng });
-                keep({ new: "1", building: b.id });
-              }}
-            />
           ) : (
             <div className="sum-none">
               <span className="icon-tile"><Icon name="pin" /></span>

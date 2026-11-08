@@ -174,4 +174,4 @@ Each is built around and listed; none blocks the rest.
 7. **Esri imagery:** needs an ArcGIS account and approval of possible charges.
 8. **Live team tracking and a leaderboard:** not built until Carson decides.
 9. **The NWS User-Agent:** NWS asks for contact details. Rooftec sends its name and app address, with no personal email, unless Carson chooses one.
-10. **Radar hail bins (WX-1):** coarse edges for radar estimates, proposed at 1 in and 2 in. They are provisional until Carson confirms, and no bin is drawn while they are unset.
+10. **Radar hail bins (WX-1):** coarse edges for radar estimates, proposed at 1 in and 2 in. They are provisional until Carson confirms, and no bin is drawn while they are unset. **Found on real data (MX2):** without bins, a radar value can only say "above zero", and that is most storm days. One Sioux Falls house had 12 storm days above zero in 2025: 0.9 to 17.2 mm on eleven of them, and only July 9 (34.4 mm, about 1.35 in) over 1 in. On July 9 the whole city is above zero, so a single shade covers every house. Until the bins are set, the screens say "radar estimate above zero: any size, even a trace" and never "hail likely".

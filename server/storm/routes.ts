@@ -1,6 +1,9 @@
 import type express from "express";
 
-import { MESH_ARCHIVE_START, MESH_GAP_WORDS, meshWindow, outageFor, RADAR_HAIL_WORDS, STORM_CREDIT } from "@rooftec/domain";
+import { MESH_ARCHIVE_START, MESH_GAP_WORDS, meshWindow, outageFor, radarWords, STORM_CREDIT } from "@rooftec/domain";
+
+/** The hail-size bins (WX-1) are unset in docs/spec/constants.md, so a radar value is only "above zero". */
+const RADAR = radarWords(null);
 
 import { type Action, HttpError } from "../authorize";
 import type { Handler } from "../http";
@@ -127,7 +130,7 @@ export function registerStormRoutes(api: express.Router, route: Route): void {
     return {
       body: {
         evidence: "radar_estimated",
-        words: RADAR_HAIL_WORDS,
+        ...RADAR,
         source: "NOAA MRMS MESH, 24-hour maximum",
         window: meshWindow(end),
         resolution: "about 1 km (0.01°)",
@@ -180,7 +183,7 @@ export function registerStormRoutes(api: express.Router, route: Route): void {
         reports: { evidence: "reported", withinKm: km, rows: reports.rows },
         radar: {
           evidence: "radar_estimated",
-          words: RADAR_HAIL_WORDS,
+          ...RADAR,
           storedDays: radar.rows.length,
           estimates,
           noCoverage,

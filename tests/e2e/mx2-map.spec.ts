@@ -152,10 +152,17 @@ test.describe("building dots (MX2)", () => {
       await expect(panel).toContainText("Not in the index");
       await expect(panel).toContainText("not a lead and not a damage report");
       await expect(page).toHaveURL(new RegExp(`building=${houseId}`));
+      // The drawer opens in the column beside the map, and Back returns to the list.
+      await expect(page.locator(".map-results").getByTestId("building-panel")).toBeVisible();
       // Storms near the building: the seeded report, as reported, and the radar estimate, labelled.
       await expect(panel).toContainText("Hail 1.25 in reported");
-      await expect(panel).toContainText("radar-estimated hail likely near here on this date");
+      await expect(panel).toContainText("radar estimate above zero: any size, even a trace");
+      await expect(panel.getByTestId("radar-note")).toContainText("a trace estimate and a large one read the same");
+      await expect(panel).not.toContainText("hail likely");
       await expect(panel).not.toContainText("roof was hit");
+      await page.getByRole("button", { name: /Back to the list/ }).click();
+      await expect(page.getByTestId("building-panel")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: /Property results/ })).toBeVisible();
     });
   });
 
@@ -208,12 +215,17 @@ test.describe("storms and full screen (MX2)", () => {
       await page.getByRole("tab", { name: "Storms" }).click();
       const panel = page.getByTestId("storm-panel");
       // Each worker start seeds one report, so the count is not pinned; the largest reported size is.
-      const day = panel.getByRole("button", { name: /Storm day .* \d+ hail \(largest 1\.25 in reported\) · radar-estimated hail/ });
+      const day = panel.getByRole("button", { name: /Storm day .* \d+ hail \(largest 1\.25 in reported\) · radar estimate above zero/ });
       await expect(day).toBeVisible();
+      // NOAA's credits join the map's corner only once a storm day is on the map.
+      const credits = page.locator(".maplibregl-ctrl-attrib-inner");
+      await expect(credits).not.toContainText("NOAA");
       const reports = page.waitForResponse((r) => r.url().includes("/api/storms/reports") && r.status() === 200);
       await day.click();
       await reports;
-      await expect(panel.getByRole("status").filter({ hasText: /\d+ reports? shown; radar-estimated hail shaded/ })).toBeVisible();
+      await expect(credits).toContainText("Storm reports: NOAA/NWS SPC");
+      await expect(credits).toContainText("Radar hail: derived from NOAA MRMS");
+      await expect(panel.getByRole("status").filter({ hasText: /\d+ reports? shown; radar estimates above zero shaded/ })).toBeVisible();
       await expect(panel).toContainText("Outside radar coverage: no estimate, not \"no hail\"");
       await expect(panel).toContainText("Not endorsed by NOAA");
       for (const k of ["Hail", "Wind", "Tornado"]) {

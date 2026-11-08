@@ -24,6 +24,8 @@ interface Props {
 
 export function DocumentsCard({ agreementId, agreementState, schedule, documents, payers, canManage, onDone, onConflict }: Props) {
   const manage = canManage && agreementState === "executed";
+  // A correction to a sent invoice goes by credit memo, which the server also accepts on a cancelled agreement (P18).
+  const canCredit = canManage && (agreementState === "executed" || agreementState === "cancelled");
   return (
     <section className="panel stack" aria-labelledby="docs-h" data-testid="documents">
       <header>
@@ -39,7 +41,7 @@ export function DocumentsCard({ agreementId, agreementState, schedule, documents
       ) : (
         <ul className="doc-list">
           {documents.map((d) => (
-            <DocumentRow key={d.id} d={d} documents={documents} payers={payers} manage={manage} onDone={onDone} onConflict={onConflict} />
+            <DocumentRow key={d.id} d={d} documents={documents} payers={payers} manage={manage} canCredit={canCredit} onDone={onDone} onConflict={onConflict} />
           ))}
         </ul>
       )}
@@ -48,7 +50,7 @@ export function DocumentsCard({ agreementId, agreementState, schedule, documents
   );
 }
 
-function DocumentRow({ d, documents, payers, manage, onDone, onConflict }: { d: PaymentDocumentView; documents: PaymentDocumentView[]; payers: PayerContact[]; manage: boolean; onDone: () => void; onConflict: (m: string) => void }) {
+function DocumentRow({ d, documents, payers, manage, canCredit, onDone, onConflict }: { d: PaymentDocumentView; documents: PaymentDocumentView[]; payers: PayerContact[]; manage: boolean; canCredit: boolean; onDone: () => void; onConflict: (m: string) => void }) {
   const corrects = d.correctsDocumentId ? documents.find((x) => x.id === d.correctsDocumentId) : undefined;
   return (
     <li className="doc-row" data-testid="document" data-kind={d.kind}>
@@ -79,12 +81,8 @@ function DocumentRow({ d, documents, payers, manage, onDone, onConflict }: { d: 
           </a>
         </div>
       </div>
-      {manage && d.kind === "invoice" ? (
-        <>
-          <CreditMemoForm d={d} onDone={onDone} onConflict={onConflict} />
-          <HandOverForm d={d} payers={payers} onDone={onDone} onConflict={onConflict} />
-        </>
-      ) : null}
+      {canCredit && d.kind === "invoice" ? <CreditMemoForm d={d} onDone={onDone} onConflict={onConflict} /> : null}
+      {manage && d.kind === "invoice" ? <HandOverForm d={d} payers={payers} onDone={onDone} onConflict={onConflict} /> : null}
     </li>
   );
 }

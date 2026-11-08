@@ -3,7 +3,7 @@ import { type FormEvent, useState } from "react";
 import { api } from "../../lib/api";
 import { Known, FormError, Unknown, useFormKey, useSubmit } from "../measurements/bits";
 import { money } from "../measurements/view";
-import { CAP_CHECK_TEXT, INSTALLMENT_TEXT, INSTALLMENTS, type InstallmentKind, lienWaiverChip, type ScheduleView, scheduleSum, type SummaryView } from "./payments-view";
+import { amountText, CAP_CHECK_TEXT, INSTALLMENT_TEXT, INSTALLMENTS, type InstallmentKind, lienWaiverChip, type ScheduleView, scheduleSum, type SummaryView } from "./payments-view";
 
 /**
  * The installment schedule (T14 plan section 9): three rows with the amount Owner/Admin entered (or unknown, never
@@ -11,7 +11,17 @@ import { CAP_CHECK_TEXT, INSTALLMENT_TEXT, INSTALLMENTS, type InstallmentKind, l
  */
 
 const PLACEHOLDER: Record<InstallmentKind, string> = { deposit: "Signing", progress: "Tear-off complete", final: "Completion" };
-const clean = (t: string) => t.trim().replace(/^\$/, "").replace(/,/g, "");
+
+/** The three amounts as the server's dollar text, read exactly as the live sum line reads them; null when any is refused. */
+export function scheduleAmounts(raw: Record<InstallmentKind, string>): Record<InstallmentKind, string> | null {
+  const out = {} as Record<InstallmentKind, string>;
+  for (const k of INSTALLMENTS) {
+    const t = amountText(raw[k]);
+    if (t === null) return null;
+    out[k] = t;
+  }
+  return out;
+}
 
 export function ScheduleCard({
   agreementId,
@@ -43,8 +53,10 @@ export function ScheduleCard({
     const body: Record<string, unknown> = { idempotencyKey: key };
     const dueUpon: Record<string, string> = {};
     const dueOn: Record<string, string> = {};
+    const read = scheduleAmounts({ deposit: v("sched-deposit-amount"), progress: v("sched-progress-amount"), final: v("sched-final-amount") });
+    if (!read) throw new Error("Enter each amount like 925.00 or 2,775.00.");
     for (const k of INSTALLMENTS) {
-      body[k] = clean(v(`sched-${k}-amount`));
+      body[k] = read[k];
       dueUpon[k] = v(`sched-${k}-upon`);
       if (v(`sched-${k}-on`)) dueOn[k] = v(`sched-${k}-on`);
     }
@@ -94,12 +106,12 @@ export function ScheduleCard({
                 <th scope="row">{INSTALLMENT_TEXT[kind]}</th>
                 {i ? (
                   <>
-                    <td className="amount">{money(i.amount)}</td>
-                    <td>
+                    <td className="amount" data-label="Amount">{money(i.amount)}</td>
+                    <td data-label="Due upon">
                       {i.dueUpon}
                       {i.dueOn ? ` (due ${i.dueOn})` : ""}
                     </td>
-                    <td>
+                    <td data-label="Paid">
                       {money(i.paid)}
                       {i.isPaid.known ? (
                         i.isPaid.value ? " - paid in full" : " - not paid in full"
@@ -110,16 +122,16 @@ export function ScheduleCard({
                         </>
                       )}
                     </td>
-                    <td>{chip ? <span className="chip">{chip}</span> : "-"}</td>
+                    <td data-label="Lien waiver">{chip ? <span className="chip">{chip}</span> : "no lien waiver"}</td>
                   </>
                 ) : (
                   <>
-                    <td>
+                    <td data-label="Amount">
                       <Unknown why={schedule.known ? "" : schedule.reason} />
                     </td>
-                    <td>not set</td>
-                    <td>{money(summary.perInstallment[kind].paid)}</td>
-                    <td>-</td>
+                    <td data-label="Due upon">not set</td>
+                    <td data-label="Paid">{money(summary.perInstallment[kind].paid)}</td>
+                    <td data-label="Lien waiver">no lien waiver</td>
                   </>
                 )}
               </tr>

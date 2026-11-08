@@ -38,14 +38,14 @@ describe("entry components", () => {
     expect(out).toContain(">Payments<");
   });
   it("PaymentsLine shows dollars when known", () => {
-    const out = html(createElement(PaymentsLine, { payments: { collected: "925.00", outstanding: "8325.00" } }));
+    const out = html(createElement(PaymentsLine, { payments: { collected: "925.00", outstanding: "8325.00", state: "executed" } }));
     expect(out).toContain("$925.00 collected");
     expect(out).toContain("$8,325.00 outstanding");
   });
   it("PaymentsLine words a recorded zero, so the Agreement page never prints $0.00 (T13 page rule)", () => {
-    const none = html(createElement(PaymentsLine, { payments: { collected: "0.00", outstanding: "9250.00" } }));
+    const none = html(createElement(PaymentsLine, { payments: { collected: "0.00", outstanding: "9250.00", state: "executed" } }));
     expect(none).toContain("Payments: nothing collected yet, $9,250.00 outstanding");
-    const paid = html(createElement(PaymentsLine, { payments: { collected: "9250.00", outstanding: "0.00" } }));
+    const paid = html(createElement(PaymentsLine, { payments: { collected: "9250.00", outstanding: "0.00", state: "executed" } }));
     expect(paid).toContain("Payments: $9,250.00 collected, nothing outstanding");
     for (const out of [none, paid]) expect(out).not.toContain("$0.00");
   });

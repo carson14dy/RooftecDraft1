@@ -26,11 +26,20 @@ const ZERO = /^0+(\.0+)?$/;
  * One line on the Agreement page. No executed agreement reads unknown, never $0.00; a recorded zero is worded
  * ("nothing collected yet", "nothing outstanding"), so the Agreement page keeps its rule of never printing $0.00.
  */
-export function PaymentsLine({ payments }: { payments: { collected: string; outstanding: string } | null }) {
+export function PaymentsLine({ payments }: { payments: { collected: string; outstanding: string; state: "executed" | "cancelled" } | null }) {
   if (!payments) {
     return (
       <p className="sub" data-testid="payments-summary">
         Payments: <Unknown why="no executed agreement yet" />
+      </p>
+    );
+  }
+  if (payments.state === "cancelled") {
+    return (
+      <p className="sub" data-testid="payments-summary">
+        {ZERO.test(payments.collected)
+          ? "Payments: nothing collected. Agreement cancelled: nothing more is owed."
+          : `Payments: ${money(payments.collected)} collected. Agreement cancelled: nothing more is owed; the refund is on the Payments page.`}
       </p>
     );
   }

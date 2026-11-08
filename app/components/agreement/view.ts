@@ -155,7 +155,7 @@ export interface AgreementPageData {
   history: { id: string; state: AgreementStoredState; versionNumber: number }[];
   orderGate: { allowed: boolean; releaseAt: string; reasons: HoldReason[] };
   /** Collected and outstanding dollars; null unless the user may read payments and the agreement is executed or cancelled. */
-  payments: { collected: string; outstanding: string } | null;
+  payments: { collected: string; outstanding: string; state: "executed" | "cancelled" } | null;
 }
 
 export interface DeliveryView {

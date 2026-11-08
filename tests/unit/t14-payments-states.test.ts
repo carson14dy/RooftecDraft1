@@ -10,7 +10,7 @@ import { summary } from "./t14-payments-fixtures";
 // T14 stage 4 (S4-O6): the money-states grid (plan section 9: each figure stands alone, none summed into another)
 // and the refund card (shown only after a cancellation). Synthetic values only.
 
-const grid = (s: SummaryView) => renderToStaticMarkup(createElement(MoneyStates, { summary: s }));
+const grid = (s: SummaryView) => renderToStaticMarkup(createElement(MoneyStates, { summary: s, agreementState: "executed" }));
 
 /** The markup of one figure: from its testid to the next figure (or the end of the grid). */
 function figure(html: string, key: string): string {

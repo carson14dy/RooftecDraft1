@@ -1,6 +1,6 @@
 import { api } from "../../lib/api";
 import { FormError, useSubmit } from "../measurements/bits";
-import { money } from "../measurements/view";
+import { money, when } from "../measurements/view";
 import { type InboundView, KIND_TEXT, waitText } from "./payments-view";
 
 /**
@@ -14,7 +14,7 @@ type Props = { waiting: InboundView[]; conflicts: InboundView[]; canManage: bool
 function Facts({ r }: { r: InboundView }) {
   return (
     <>
-      <b>{KIND_TEXT[r.kind]}</b> {money(r.amount)} <span className="muted">Received {r.receivedAt}</span>{" "}
+      <b>{KIND_TEXT[r.kind]}</b> {money(r.amount)} <span className="muted">Received {when(r.receivedAt)}</span>{" "}
       {r.mode === "simulated" ? <span className="pill warn">Simulated - not money</span> : <span className="pill">Manual</span>}
       <span className="why">{waitText(r.reason)}</span>
     </>

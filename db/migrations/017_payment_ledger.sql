@@ -71,7 +71,7 @@ begin
   end if;
   if new.conflicts_with_id is not null then
     select * into o from inbound_event x where x.company_id = new.company_id and x.id = new.conflicts_with_id;
-    if not found or o.source <> new.source or o.event_id <> new.event_id or o.payload_sha256 = new.payload_sha256 or o.conflicts_with_id is not null then
+    if not found or o.source <> new.source or o.event_id <> new.event_id or o.payload_sha256 = new.payload_sha256 or o.conflicts_with_id is not null or o.agreement_id <> new.agreement_id then
       raise exception 'a conflict names the original delivery of the same event with a different payload' using errcode = 'check_violation';
     end if;
   end if;

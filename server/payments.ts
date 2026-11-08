@@ -172,6 +172,16 @@ async function receiptOf(c: pg.PoolClient, agreementId: string, paymentEventId: 
 
 /** The fields a schedule body may carry; any other top-level key is refused (the manual-payment decoder does the same). */
 const SCHEDULE_FIELDS = new Set(["idempotencyKey", "deposit", "progress", "final", "dueUpon", "dueOn", "expectedCurrentScheduleId"]);
+const INVOICE_FIELDS = new Set(["idempotencyKey", "installment"]);
+const CREDIT_MEMO_FIELDS = new Set(["idempotencyKey", "amount", "reason"]);
+const WORK_DAY_FIELDS = new Set(["idempotencyKey", "day", "correctsId", "note"]);
+
+/** A strict body: a field the route does not read is refused, so a misspelt field is never silently dropped. */
+function onlyFields(b: Record<string, unknown>, allowed: Set<string>): void {
+  for (const k of Object.keys(b)) {
+    if (!allowed.has(k)) throw new HttpError(400, "invalid", `Unexpected field: ${k}.`);
+  }
+}
 
 /** An optional object field: absent or null is empty; a string, number or array is refused with the field's own message. */
 function scheduleObject(v: unknown, message: string): Record<string, unknown> {
@@ -283,9 +293,7 @@ export function registerPaymentRoutes(
   api.post("/agreements/:id/payment-schedules", route("payment.manage", async (req, _actor, c) => {
     const agreementId = idParam(req);
     const b = obj(req.body);
-    for (const k of Object.keys(b)) {
-      if (!SCHEDULE_FIELDS.has(k)) throw new HttpError(400, "invalid", `Unexpected field: ${k}.`);
-    }
+    onlyFields(b, SCHEDULE_FIELDS);
     const key = idempotency(b);
     const amounts: InstallmentAmounts = { deposit: amountField(b, "deposit"), progress: amountField(b, "progress"), final: amountField(b, "final") };
     const upon = scheduleObject(b.dueUpon, "dueUpon is an object with deposit, progress and final text.");
@@ -394,6 +402,7 @@ export function registerPaymentRoutes(
   api.post("/agreements/:id/invoices", route("payment.manage", async (req, _actor, c) => {
     const agreementId = idParam(req);
     const b = obj(req.body);
+    onlyFields(b, INVOICE_FIELDS);
     const key = idempotency(b);
     const installment = oneOf(b, "installment", INSTALLMENT_KINDS);
     const requestSha256 = sha256Hex(canonicalJson({ agreementId, installment }));
@@ -405,6 +414,7 @@ export function registerPaymentRoutes(
   api.post("/payment-documents/:id/credit-memos", route("payment.manage", async (req, _actor, c) => {
     const invoiceId = idParam(req);
     const b = obj(req.body);
+    onlyFields(b, CREDIT_MEMO_FIELDS);
     const key = idempotency(b);
     const amount = amountField(b, "amount");
     if (amount <= 0n) throw new HttpError(400, "invalid", "amount is more than $0.00.", { field: "amount" });
@@ -437,6 +447,7 @@ export function registerPaymentRoutes(
     if (!can(actor, "payment.read")) throw new HttpError(403, "forbidden", "Your role does not allow this.");
     const agreementId = idParam(req);
     const b = obj(req.body);
+    onlyFields(b, WORK_DAY_FIELDS);
     const key = idempotency(b);
     const day = dayField(b, "day") as IsoDay;
     const correctsId = b.correctsId === undefined || b.correctsId === null ? null : isUuid(b.correctsId) ? b.correctsId.toLowerCase() : null;

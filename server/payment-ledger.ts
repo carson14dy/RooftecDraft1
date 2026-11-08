@@ -12,7 +12,7 @@ import {
   type PaymentSettings,
   checkSchedule,
   depositCap,
-  formatDollars,
+  formatDocumentBalance,
   known,
   ledgerSummary,
   unknown,
@@ -160,11 +160,11 @@ export async function createSchedule(
     if (checked.reason === "not_positive") throw new HttpError(400, "invalid", "Each installment is more than $0.00.");
     if (checked.reason === "sum_mismatch") {
       const sum = input.amounts.deposit + input.amounts.progress + input.amounts.final;
-      throw new HttpError(400, "sum_mismatch", `The installments add up to $${formatDollars(sum)}; the contract is $${formatDollars(contract)}. They must add up to the contract to the cent.`);
+      throw new HttpError(400, "sum_mismatch", `The installments add up to ${formatDocumentBalance(sum)}; the contract is ${formatDocumentBalance(contract)}. They must add up to the contract to the cent.`);
     }
     const cap = depositCap(contract, settings.depositRule);
-    const capText = cap.known && cap.value !== "no_cap" ? formatDollars(cap.value) : "";
-    throw new HttpError(409, "deposit_over_cap", `The deposit is more than the cap of $${capText} (the lesser of the percent and the dollar cap).`);
+    const capText = cap.known && cap.value !== "no_cap" ? formatDocumentBalance(cap.value) : "$";
+    throw new HttpError(409, "deposit_over_cap", `The deposit is more than the cap of ${capText} (the lesser of the percent and the dollar cap).`);
   }
 
   const current = await currentSchedule(c, a.id);

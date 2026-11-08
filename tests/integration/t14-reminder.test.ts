@@ -166,11 +166,11 @@ describe.skipIf(!hasDatabase)("T14: money deliveries and the payment reminder", 
     const { ea } = await setup();
     const before = await w.request(w.ownerA, "GET", `/api/projects/${ea.projectId}/agreement`);
     expect(before.body.can.payment).toBe(true);
-    expect(before.body.payments).toEqual({ collected: "0.00", outstanding: "10000.00" });
+    expect(before.body.payments).toEqual({ collected: "0.00", outstanding: "10000.00", state: "executed" });
     await payDeposit(ea);
     const owner = await w.request(w.ownerA, "GET", `/api/projects/${ea.projectId}/agreement`);
     expect(owner.body.can.payment).toBe(true);
-    expect(owner.body.payments).toEqual({ collected: "3000.00", outstanding: "7000.00" });
+    expect(owner.body.payments).toEqual({ collected: "3000.00", outstanding: "7000.00", state: "executed" });
     const est = await w.request(w.estimatorA, "GET", `/api/projects/${ea.projectId}/agreement`);
     expect(est.status, JSON.stringify(est.body)).toBe(200);
     expect(est.body.can.payment).toBe(false);

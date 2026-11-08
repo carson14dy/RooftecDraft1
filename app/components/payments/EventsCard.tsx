@@ -67,7 +67,17 @@ function RowActionForm({ e, a, agreementId, today, onDone, onConflict }: Shared 
       >
         <div className="field">
           <label htmlFor={`${id}-amount`}>Amount ($)</label>
-          <input className="input" id={`${id}-amount`} name={`${id}-amount`} type="text" inputMode="decimal" autoComplete="off" required readOnly={a.fixedAmount} defaultValue={a.amount} />
+          {/* A fixed amount (the whole remaining amount) is controlled, so it follows the server after a refund without a reload. */}
+          <input
+            className="input"
+            id={`${id}-amount`}
+            name={`${id}-amount`}
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            required
+            {...(a.fixedAmount ? { readOnly: true, value: a.amount } : { defaultValue: a.amount })}
+          />
           {a.max !== null ? <p className="hint">At most {money(a.max)}</p> : null}
         </div>
         <div className="field">

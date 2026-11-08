@@ -10,6 +10,7 @@ import {
   buildReceipt,
   canonicalJson,
   entered,
+  formatDocumentBalance,
   formatDollars,
   invoiceDue,
   invoiceFromJson,
@@ -337,13 +338,13 @@ export async function createCreditMemo(
   if (input.amount <= 0n) throw new HttpError(400, "invalid", "The credit amount is more than zero.");
   const due = BigInt(inv.due_now_cents ?? "0");
   const credits = BigInt((await c.query<{ v: string }>("select coalesce(sum(amount_cents), 0)::text as v from payment_document where corrects_document_id = $1 and kind = 'credit_memo'", [inv.id])).rows[0]!.v);
-  if (credits + input.amount > due) throw new HttpError(409, "exceeds_due", `Credits would pass the invoice's amount due ($${formatDollars(due)}).`);
+  if (credits + input.amount > due) throw new HttpError(409, "exceeds_due", `Credits would pass the invoice's amount due (${formatDocumentBalance(due)}).`);
   // The credit rule: the schedule's credits never pass the installments through this invoice's, so a running-balance
   // invoice cannot credit an earlier installment a second time (the 018 guard checks the same).
   const through = BigInt((await c.query<{ v: string }>("select coalesce(sum(amount_cents), 0)::text as v from installment where schedule_id = $1 and kind <= $2::installment_kind", [inv.schedule_id, inv.installment_kind])).rows[0]!.v);
   const onSchedule = await scheduleCredits(c, inv.schedule_id);
   if (onSchedule + input.amount > through) {
-    throw new HttpError(409, "exceeds_due", `Credits on this schedule would pass the installments through this invoice ($${formatDollars(through)}).`);
+    throw new HttpError(409, "exceeds_due", `Credits on this schedule would pass the installments through this invoice (${formatDocumentBalance(through)}).`);
   }
   const reason = documentText(input.reason, "reason");
   if (reason.length > 200) throw new HttpError(400, "invalid", "reason is text of 1 to 200 characters.");

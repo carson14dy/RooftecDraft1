@@ -73,7 +73,7 @@ describe.skipIf(!hasDatabase)("T14 review: core misc", () => {
     expect(page.status).toBe(200);
     const pay = await ledger(w, built.projectId);
     expect(pay.body.agreement.id).toBe(signed[0]!.id);
-    expect(page.body.payments, JSON.stringify(page.body.payments)).toEqual({ collected: pay.body.summary.collected, outstanding: pay.body.summary.outstanding });
+    expect(page.body.payments, JSON.stringify(page.body.payments)).toEqual({ collected: pay.body.summary.collected, outstanding: pay.body.summary.outstanding, state: "executed" });
     expect(page.body.payments.outstanding).toBe("10000.00");
     const crew = await w.request(w.crewA, "GET", `/api/projects/${built.projectId}/agreement`);
     expect(crew.status).toBe(403);

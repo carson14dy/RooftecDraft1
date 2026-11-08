@@ -711,7 +711,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         )).rows[0] ?? null
       : null;
     const summary = paid !== null ? (await loadLedger(c, paid)).summary : null;
-    const payments = summary === null ? null : { collected: formatDollars(summary.collected), outstanding: formatDollars(summary.outstanding) };
+    const payments = summary === null ? null : { collected: formatDollars(summary.collected), outstanding: formatDollars(summary.outstanding), state: paid!.state as "executed" | "cancelled" };
     return {
       body: {
         project: { id: project.id, addressLine: project.address_line, unit: project.unit, city: project.city },

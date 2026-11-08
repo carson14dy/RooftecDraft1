@@ -201,7 +201,7 @@ export function PaymentsBody(props: {
               </section>
             </div>
             <aside className="stack payments-rail" aria-label="Money states, documents and deadlines">
-              <MoneyStates summary={data.summary} />
+              <MoneyStates summary={data.summary} agreementState={data.agreement.state} />
               <DocumentsCard
                 agreementId={data.agreement.id}
                 agreementState={data.agreement.state}

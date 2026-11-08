@@ -25,6 +25,7 @@ import { companyIdentity, lockedAgreement, s49Block } from "./agreements";
 import { type Tenant, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { HttpError } from "./authorize";
+import { assertDocumentFacts } from "./payment-documents";
 import { sha256Hex } from "./quote-pdf";
 
 /** Test seams. Refused under NODE_ENV=production (D9). */
@@ -130,15 +131,19 @@ export async function recordManualInbound(c: pg.PoolClient, agreementId: string,
   const payload = canonicalJson(input);
   const sha = sha256Hex(payload);
 
-  const replay = await c.query<{ id: string; agreement_id: string; payload_sha256: string }>(
-    "select id, agreement_id, payload_sha256 from inbound_event where source = 'manual' and event_id = $1 and conflicts_with_id is null",
-    [key],
-  );
-  if (replay.rows[0]) {
-    const r = replay.rows[0];
+  // The same key already stored: the same request again is a replay, anything else is a reused key.
+  const replayOf = async (): Promise<{ inboundId: string; replayed: true } | null> => {
+    const found = await c.query<{ id: string; agreement_id: string; payload_sha256: string }>(
+      "select id, agreement_id, payload_sha256 from inbound_event where source = 'manual' and event_id = $1 and conflicts_with_id is null",
+      [key],
+    );
+    const r = found.rows[0];
+    if (!r) return null;
     if (r.agreement_id === agreementId && r.payload_sha256 === sha) return { inboundId: r.id, replayed: true };
     throw new HttpError(409, "key_reused", "This key was already used for a different request.");
-  }
+  };
+  const first = await replayOf();
+  if (first) return first;
 
   const moneyBack = input.kind === "refund" || input.kind === "reversal";
   if (!(a.state === "executed" || (a.state === "cancelled" && moneyBack))) {
@@ -167,6 +172,8 @@ export async function recordManualInbound(c: pg.PoolClient, agreementId: string,
     if ((addr.rows[0]?.address_line ?? "").trim() === "") {
       throw new HttpError(409, "required_fields", "A settled payment's receipt needs the property's address on the Project.", { missing: ["property address"] });
     }
+    // Text that would print on the receipt and trip the document backstop is refused now, before anything is stored.
+    await assertDocumentFacts(c, agreementId);
   }
 
   const applied = await appliedRows(c, agreementId);
@@ -200,12 +207,33 @@ export async function recordManualInbound(c: pg.PoolClient, agreementId: string,
     }
   }
 
-  const ins = await c.query<{ id: string }>(
-    `insert into inbound_event (company_id, project_id, agreement_id, source, event_id, payload_canonical, payload_sha256, capability_mode, conflicts_with_id, received_by, received_xact)
-     values (app_company_id(), $1, $2, 'manual', $3, $4, $5, 'manual', null, app_user_id(), 0) returning id`,
-    [a.project_id, agreementId, key, payload, sha],
-  );
-  return { inboundId: ins.rows[0]!.id, replayed: false };
+  await c.query("savepoint inbound_insert");
+  try {
+    const ins = await c.query<{ id: string }>(
+      `insert into inbound_event (company_id, project_id, agreement_id, source, event_id, payload_canonical, payload_sha256, capability_mode, conflicts_with_id, received_by, received_xact)
+       values (app_company_id(), $1, $2, 'manual', $3, $4, $5, 'manual', null, app_user_id(), 0) returning id`,
+      [a.project_id, agreementId, key, payload, sha],
+    );
+    await c.query("release savepoint inbound_insert");
+    return { inboundId: ins.rows[0]!.id, replayed: false };
+  } catch (error) {
+    if (!isOriginalClash(error)) throw error;
+    // Another request stored this key between the check above and the insert (a different agreement's, or ours): answer
+    // as the check would have.
+    await c.query("rollback to savepoint inbound_insert");
+    const again = await replayOf();
+    if (again) return again;
+    throw error;
+  }
+}
+
+/**
+ * An insert that lost to another request storing the same source and event id: the partial unique index that holds one
+ * original per event id, or (when the two requests carry the same payload) the unique over event id and payload hash.
+ */
+function isOriginalClash(error: unknown): boolean {
+  const e = error as { code?: string; constraint?: string };
+  return e.code === "23505" && (e.constraint === "inbound_event_one_original" || e.constraint === "inbound_event_company_id_source_event_id_payload_sha256_key");
 }
 
 /** tx1 for a simulated provider delivery: recorded as received without the in-flight check; the apply decides. */
@@ -219,6 +247,7 @@ export async function recordSimulatedInbound(
   const payload = canonicalJson(input);
   const sha = sha256Hex(payload);
 
+  type Out = { inboundId: string; outcome: "new" | "duplicate" | "conflict"; conflictsWith: string | null };
   const insert = async (conflictsWith: string | null): Promise<string> => {
     const { rows } = await c.query<{ id: string }>(
       `insert into inbound_event (company_id, project_id, agreement_id, source, event_id, payload_canonical, payload_sha256, capability_mode, conflicts_with_id, received_by, received_xact)
@@ -228,20 +257,52 @@ export async function recordSimulatedInbound(
     return rows[0]!.id;
   };
 
-  const { rows: orig } = await c.query<{ id: string; agreement_id: string; payload_sha256: string }>(
-    "select id, agreement_id, payload_sha256 from inbound_event where source = 'simulated_provider' and event_id = $1 and conflicts_with_id is null",
-    [input.eventId],
-  );
-  const original = orig[0];
-  if (!original) return { inboundId: await insert(null), outcome: "new", conflictsWith: null };
-  if (original.agreement_id !== agreementId) throw new HttpError(409, "event_reused", "This event id belongs to another agreement.");
-  if (original.payload_sha256 === sha) return { inboundId: original.id, outcome: "duplicate", conflictsWith: null };
-  const { rows: same } = await c.query<{ id: string }>(
-    "select id from inbound_event where source = 'simulated_provider' and event_id = $1 and payload_sha256 = $2 and conflicts_with_id is not null",
-    [input.eventId, sha],
-  );
-  if (same[0]) return { inboundId: same[0].id, outcome: "conflict", conflictsWith: original.id };
-  return { inboundId: await insert(original.id), outcome: "conflict", conflictsWith: original.id };
+  // The read and its outcome; `raced` is true after an insert lost to another request, so it never inserts a new original.
+  const decide = async (raced: boolean): Promise<Out | null> => {
+    const { rows: orig } = await c.query<{ id: string; agreement_id: string; payload_sha256: string }>(
+      "select id, agreement_id, payload_sha256 from inbound_event where source = 'simulated_provider' and event_id = $1 and conflicts_with_id is null",
+      [input.eventId],
+    );
+    const original = orig[0];
+    if (!original) return raced ? null : { inboundId: await guarded(null), outcome: "new", conflictsWith: null };
+    if (original.agreement_id !== agreementId) throw new HttpError(409, "event_reused", "This event id belongs to another agreement.");
+    if (original.payload_sha256 === sha) return { inboundId: original.id, outcome: "duplicate", conflictsWith: null };
+    const { rows: same } = await c.query<{ id: string }>(
+      "select id from inbound_event where source = 'simulated_provider' and event_id = $1 and payload_sha256 = $2 and conflicts_with_id is not null",
+      [input.eventId, sha],
+    );
+    if (same[0]) return { inboundId: same[0].id, outcome: "conflict", conflictsWith: original.id };
+    return { inboundId: await insert(original.id), outcome: "conflict", conflictsWith: original.id };
+  };
+
+  // A new original is inserted under a savepoint: losing the race to the unique index re-reads and answers as the check would.
+  const guarded = async (conflictsWith: string | null): Promise<string> => {
+    await c.query("savepoint inbound_insert");
+    try {
+      const id = await insert(conflictsWith);
+      await c.query("release savepoint inbound_insert");
+      return id;
+    } catch (error) {
+      if (!isOriginalClash(error)) throw error;
+      await c.query("rollback to savepoint inbound_insert");
+      throw new RacedInsert(error);
+    }
+  };
+
+  try {
+    return (await decide(false))!;
+  } catch (error) {
+    if (!(error instanceof RacedInsert)) throw error;
+    const settledOut = await decide(true);
+    if (settledOut) return settledOut;
+    throw error.inner;
+  }
+}
+
+class RacedInsert extends Error {
+  constructor(readonly inner: unknown) {
+    super("raced insert");
+  }
 }
 
 interface InboundRow {
@@ -299,6 +360,9 @@ export async function applyInboundEvent(db: RequestPool, tenant: Tenant, inbound
     }
     if (error instanceof HttpError && error.status === 409) return { status: "waiting", reason: error.code };
     if (error instanceof PaymentDocumentError) return { status: "waiting", reason: "required_fields" };
+    // The database's document backstop (internal_figure) refused owner text that would print: wait, nothing applied.
+    const pgErr = error as { code?: string; message?: string };
+    if (pgErr.code === "42501" && String(pgErr.message ?? "").startsWith("internal_figure:")) return { status: "waiting", reason: "internal_figure" };
     throw error;
   }
 }
@@ -373,6 +437,8 @@ export interface InboundState {
   receivedBy: string;
   conflictsWith: string | null;
   reason: string;
+  /** One sentence saying what to do, or null when the reason needs none. */
+  detail: string | null;
 }
 
 /** Every inbound row of the agreement that no payment row applies, with why it waits. */
@@ -386,9 +452,10 @@ export async function unappliedInbound(c: pg.PoolClient, agreementId: string): P
     received_at: Date;
     received_by: string;
     conflicts_with_id: string | null;
+    received_while_executed: boolean;
     active: boolean;
   }>(
-    `select i.id, i.source, i.event_id, i.capability_mode, i.payload_canonical, i.received_at, i.received_by, i.conflicts_with_id,
+    `select i.id, i.source, i.event_id, i.capability_mode, i.payload_canonical, i.received_at, i.received_by, i.conflicts_with_id, i.received_while_executed,
             exists (select 1 from membership m where m.user_id = i.received_by and m.role = 'owner_admin' and m.revoked_at is null) as active
        from inbound_event i
       where i.agreement_id = $1 and not exists (select 1 from payment_event p where p.inbound_event_id = i.id)
@@ -397,20 +464,53 @@ export async function unappliedInbound(c: pg.PoolClient, agreementId: string): P
   );
   if (rows.length === 0) return [];
   const applied = await appliedRows(c, agreementId);
-  return rows.map((r) => {
+  const hasSchedule = (await currentSchedule(c, agreementId)) !== null;
+  const state = (await c.query<{ state: string }>("select state from agreement where id = $1", [agreementId])).rows[0]?.state ?? null;
+  // The document facts, computed once for the call (only a manual settled row's receipt needs them).
+  let facts: { reason: string; detail: string } | null | undefined;
+  const documentFacts = async () => {
+    if (facts !== undefined) return facts;
+    try {
+      await assertDocumentFacts(c, agreementId);
+      facts = null;
+    } catch (error) {
+      facts = error instanceof HttpError ? { reason: error.code, detail: error.message } : null;
+    }
+    return facts;
+  };
+  const out: InboundState[] = [];
+  for (const r of rows) {
     const e = ledgerOfPayload(r.id, r.payload_canonical, r.capability_mode);
     let reason: string;
+    let detail: string | null = null;
     if (r.conflicts_with_id !== null) reason = "conflict: needs reconciliation";
     else if (!r.active) reason = "recorder_not_active";
     else {
+      reason = "not_yet_applied";
       try {
         const v = applicability(e, applied);
-        reason = v.ok ? "not_yet_applied" : v.waitingFor;
+        if (!v.ok) reason = v.waitingFor;
       } catch {
         reason = "not_yet_applied";
       }
+      if (reason === "not_yet_applied") {
+        const moneyBack = e.kind === "refund" || e.kind === "reversal";
+        if (!hasSchedule) {
+          reason = "no_schedule";
+          detail = "Enter the installment schedule first.";
+        } else if (!(state === "executed" || (state === "cancelled" && (moneyBack || r.received_while_executed)))) {
+          reason = "not_executed";
+          detail = "Payments are recorded on an executed agreement.";
+        } else if (r.capability_mode === "manual" && e.kind === "settled") {
+          const f = await documentFacts();
+          if (f) {
+            reason = f.reason;
+            detail = f.detail;
+          }
+        }
+      }
     }
-    return {
+    out.push({
       inboundId: r.id,
       source: r.source,
       eventId: r.event_id,
@@ -421,6 +521,8 @@ export async function unappliedInbound(c: pg.PoolClient, agreementId: string): P
       receivedBy: r.received_by,
       conflictsWith: r.conflicts_with_id,
       reason,
-    };
-  });
+      detail,
+    });
+  }
+  return out;
 }

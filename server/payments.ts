@@ -20,7 +20,7 @@ import type express from "express";
 import type { NextFunction, Request, Response } from "express";
 import type pg from "pg";
 
-import { AGREEMENT_SELECT, type AgreementRow, getAgreement, memberNames, obj, dayField, uuidField } from "./agreements";
+import { AGREEMENT_SELECT, type AgreementRow, getAgreement, lockedAgreement, memberNames, obj, dayField, uuidField } from "./agreements";
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
 import { isUuid, withTenant } from "./db";
@@ -30,7 +30,7 @@ import { lienView, recordWorkDay } from "./lien";
 import { type MaybeView, getProjectRef, maybeView } from "./measurements";
 import { createCreditMemo, createInvoice, documentText, type PaymentDocumentView, paymentDocumentPdf, paymentDocumentsView, receiptAfterApply } from "./payment-documents";
 import { applyInboundEvent, type PaymentSeams, recordManualInbound, recordSimulatedInbound, resumeAgreement, resumeInboundEvents, unappliedInbound } from "./payment-inbound";
-import { createSchedule, type LedgerFacts, loadLedger, type PaymentEventRow, type ScheduleRow } from "./payment-ledger";
+import { createSchedule, type LedgerFacts, loadLedger, lockPayments, type PaymentEventRow, type ScheduleRow } from "./payment-ledger";
 import { idempotency } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
 import type { ResolvedRulesPack } from "./rules-pack";
@@ -141,9 +141,9 @@ function scheduleView(s: ScheduleRow, facts: LedgerFacts) {
 
 function summaryView(facts: LedgerFacts) {
   const s = facts.summary;
-  const per = {} as Record<InstallmentKind, { amount: MaybeView<string>; paid: string; isPaid: MaybeView<boolean> }>;
+  const per = {} as Record<InstallmentKind, { amount: MaybeView<string>; paid: string; credited: string; isPaid: MaybeView<boolean> }>;
   for (const k of INSTALLMENT_KINDS) {
-    per[k] = { amount: maybeView(s.perInstallment[k].amount, formatDollars), paid: formatDollars(s.perInstallment[k].paid), isPaid: maybeView(s.perInstallment[k].isPaid, (b) => b) };
+    per[k] = { amount: maybeView(s.perInstallment[k].amount, formatDollars), paid: formatDollars(s.perInstallment[k].paid), credited: formatDollars(s.perInstallment[k].credited), isPaid: maybeView(s.perInstallment[k].isPaid, (b) => b) };
   }
   return {
     contract: formatDollars(s.contract),
@@ -155,6 +155,7 @@ function summaryView(facts: LedgerFacts) {
     reversed: formatDollars(s.reversed),
     simulated: formatDollars(s.simulated),
     invoiced: formatDollars(s.invoiced),
+    credited: formatDollars(s.credited),
     receivable: formatDollars(s.receivable),
     outstanding: formatDollars(s.outstanding),
     overpaid: formatDollars(s.overpaid),
@@ -167,6 +168,54 @@ function summaryView(facts: LedgerFacts) {
 async function receiptOf(c: pg.PoolClient, agreementId: string, paymentEventId: string): Promise<PaymentDocumentView | null> {
   const docs = await paymentDocumentsView(c, agreementId);
   return docs.find((d) => d.kind === "receipt" && d.paymentEventId === paymentEventId) ?? null;
+}
+
+/** The fields a schedule body may carry; any other top-level key is refused (the manual-payment decoder does the same). */
+const SCHEDULE_FIELDS = new Set(["idempotencyKey", "deposit", "progress", "final", "dueUpon", "dueOn", "expectedCurrentScheduleId"]);
+
+/** An optional object field: absent or null is empty; a string, number or array is refused with the field's own message. */
+function scheduleObject(v: unknown, message: string): Record<string, unknown> {
+  if (v === undefined || v === null) return {};
+  if (typeof v !== "object" || Array.isArray(v)) throw new HttpError(400, "invalid", message);
+  return v as Record<string, unknown>;
+}
+
+/** The schedule the client is replacing: undefined (no check), null (no schedule yet) or a schedule id. */
+function expectedScheduleField(b: Record<string, unknown>): string | null | undefined {
+  const v = b.expectedCurrentScheduleId;
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  if (!isUuid(v)) throw new HttpError(400, "invalid", "expectedCurrentScheduleId must be a schedule id or null.");
+  return v.toLowerCase();
+}
+
+/**
+ * The concurrency token for a schedule: under the same locks createSchedule takes, the current schedule must be the one
+ * the client saw. A replay of this key skips the check (createSchedule answers it from the stored row).
+ */
+async function assertScheduleUnchanged(c: pg.PoolClient, agreementId: string, key: string, expected: string | null): Promise<void> {
+  const replay = await c.query("select 1 from payment_schedule where idempotency_key = $1", [key]);
+  if (replay.rowCount) return;
+  await lockedAgreement(c, agreementId);
+  await lockPayments(c, agreementId);
+  const { rows } = await c.query<{ id: string }>("select id from payment_schedule where agreement_id = $1 order by schedule_number desc limit 1", [agreementId]);
+  const current = rows[0]?.id ?? null;
+  if (current !== expected) throw new HttpError(409, "schedule_moved", "The schedule changed since this page was loaded. Reload and enter it again.");
+}
+
+/** A manual payment's day is no later than today and no earlier than the agreement's first day, in the agreement's time zone (CLK-1). */
+async function assertOccurredOnInRange(c: pg.PoolClient, agreementId: string, occurredOn: string): Promise<void> {
+  const { rows } = await c.query<{ today: string; first: string }>(
+    `select to_char((now() at time zone a.time_zone)::date, 'YYYY-MM-DD') as today,
+            to_char((a.created_at at time zone a.time_zone)::date, 'YYYY-MM-DD') as first
+       from agreement a where a.id = $1`,
+    [agreementId],
+  );
+  const row = rows[0];
+  if (!row) return;
+  if (occurredOn > row.today || occurredOn < row.first) {
+    throw new HttpError(400, "invalid", `occurredOn is a day between the agreement's first day (${row.first}) and today (${row.today}).`);
+  }
 }
 
 // ---------- the routes ----------
@@ -209,6 +258,9 @@ export function registerPaymentRoutes(
       collected: facts.summary.collected,
       refunded: facts.summary.refunded,
       refundDueBy: a.refund_due_by ? known(a.refund_due_by as IsoDay) : unknown("refund due day not recorded"),
+      unappliedSettled: inbound.some((r) => r.conflictsWith === null && r.mode === "manual" && r.kind === "settled"),
+      pending: facts.summary.pending,
+      heldByMortgagee: facts.summary.heldByMortgagee,
     });
     return {
       body: {
@@ -231,13 +283,18 @@ export function registerPaymentRoutes(
   api.post("/agreements/:id/payment-schedules", route("payment.manage", async (req, _actor, c) => {
     const agreementId = idParam(req);
     const b = obj(req.body);
+    for (const k of Object.keys(b)) {
+      if (!SCHEDULE_FIELDS.has(k)) throw new HttpError(400, "invalid", `Unexpected field: ${k}.`);
+    }
     const key = idempotency(b);
     const amounts: InstallmentAmounts = { deposit: amountField(b, "deposit"), progress: amountField(b, "progress"), final: amountField(b, "final") };
-    const upon = obj(b.dueUpon);
+    const upon = scheduleObject(b.dueUpon, "dueUpon is an object with deposit, progress and final text.");
     const dueUpon = { deposit: dueUponField(upon, "deposit"), progress: dueUponField(upon, "progress"), final: dueUponField(upon, "final") };
-    const days = obj(b.dueOn);
+    const days = scheduleObject(b.dueOn, "dueOn is an object with deposit, progress and final days.");
     const dueOn = { deposit: dayField(days, "deposit", true), progress: dayField(days, "progress", true), final: dayField(days, "final", true) };
+    const expected = expectedScheduleField(b);
     const requestSha256 = sha256Hex(canonicalJson({ agreementId, amounts, dueUpon, dueOn }));
+    if (expected !== undefined) await assertScheduleUnchanged(c, agreementId, key, expected);
     const { schedule, replayed } = await createSchedule(c, agreementId, { amounts, dueUpon, dueOn }, { key, requestSha256 }, settings);
     const facts = await loadLedger(c, await getAgreement(c, agreementId));
     return { status: replayed ? 200 : 201, body: { schedule: scheduleView(schedule, facts), replayed } };
@@ -251,7 +308,10 @@ export function registerPaymentRoutes(
     const { idempotencyKey: _key, ...rest } = b;
     const decodedInput = decoded(() => manualPaymentFromData(rest));
     const input = decodedInput.tender === null ? decodedInput : Object.freeze({ ...decodedInput, tender: documentText(decodedInput.tender, "tender") });
-    const rec = await withTenant(db, tenant, (c) => recordManualInbound(c, agreementId, key, input));
+    const rec = await withTenant(db, tenant, async (c) => {
+      await assertOccurredOnInRange(c, agreementId, input.occurredOn);
+      return recordManualInbound(c, agreementId, key, input);
+    });
     if (seams.stopAfter === "received") {
       res.status(202).json({ status: "received", inboundId: rec.inboundId });
       return;

@@ -18,6 +18,7 @@ create table inbound_event (
   received_by text not null references auth_user ("id"),
   received_at timestamptz not null default now(),
   received_xact bigint not null,
+  received_while_executed boolean not null default false,                       -- set by the guard from the agreement's state; never the client's
   unique (company_id, id),
   unique (company_id, source, event_id, payload_sha256),
   foreign key (company_id, project_id) references project (company_id, id),
@@ -77,6 +78,8 @@ begin
   new.received_by := app_user_id();
   new.received_at := now();
   new.received_xact := current_xact();
+  -- Recorded on the row: a payment received while the agreement was executed still applies after a cancellation.
+  new.received_while_executed := (a.state = 'executed');
   return new;
 end
 $$;
@@ -226,7 +229,7 @@ begin
   perform lock_quote_chain(a.project_id, a.option_id);
   perform pg_advisory_xact_lock(hashtextextended('pay:' || a.id::text, 0));
   select * into a from agreement x where x.company_id = new.company_id and x.id = new.agreement_id;
-  if not (a.state = 'executed' or (a.state = 'cancelled' and new.kind in ('refund', 'reversal'))) then
+  if not (a.state = 'executed' or (a.state = 'cancelled' and (new.kind in ('refund', 'reversal') or ib.received_while_executed))) then
     raise exception 'not_executed: payments are recorded on an executed agreement' using errcode = 'RT409';
   end if;
 

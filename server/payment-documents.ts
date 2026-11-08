@@ -11,6 +11,7 @@ import {
   canonicalJson,
   entered,
   formatDollars,
+  invoiceDue,
   invoiceFromJson,
   missingS49,
   paymentDocumentToCanonical,
@@ -144,6 +145,21 @@ const payLock = async (c: pg.PoolClient, agreementId: string) => {
   await c.query("select pg_advisory_xact_lock(hashtextextended('pay:' || $1::uuid::text, 0))", [agreementId]);
 };
 
+/** Why a text cannot print on a customer document (the database backstop's two text rules), or null when it can. */
+function backstopProblem(text: string): string | null {
+  if (/simulated/i.test(text)) return 'the word "simulated"';
+  if (/(MNY|CLK|NUM|PRC|LAB|QTY|MAT)-[0-9]/.test(text)) return "a constant ID such as MNY-7";
+  return null;
+}
+
+/** Owner-entered text that would print on a payment document: a 409 naming the field, never the database's bare 403. */
+function assertPrintableText(value: string | null | undefined, subject: string, field: string): void {
+  if (value === null || value === undefined) return;
+  const problem = backstopProblem(value);
+  if (problem === null) return;
+  throw new HttpError(409, "required_fields", `${subject} cannot contain ${problem}: it would print on a customer document. Change it there, then try again.`, { missing: [field] });
+}
+
 interface Facts {
   s49: ReturnType<typeof s49Block>;
   customer: Entered<string>;
@@ -154,8 +170,16 @@ async function baseFacts(c: pg.PoolClient, agreementId: string): Promise<Facts> 
   const s49 = s49Block(await companyIdentity(c));
   const missing = missingS49(s49);
   if (missing.length > 0) throw new HttpError(409, "required_fields", "A payment document needs the contractor's legal name and address (S49) on the company record.", { missing });
+  assertPrintableText(s49.legalName?.value, "The legal name on the company record", "legal name");
+  assertPrintableText(s49.address?.value, "The address on the company record", "address");
+  assertPrintableText(s49.cityLicense?.value, "The City license no. on the company record", "City license no.");
+  assertPrintableText(s49.exciseLicense?.value, "The SD excise license no. on the company record", "SD excise license no.");
   const { rows } = await c.query<{ names: string | null }>("select string_agg(display_name, ' and ' order by position) as names from agreement_signer where agreement_id = $1", [agreementId]);
   const names = rows[0]?.names ?? null;
+  if (names !== null) {
+    const each = await c.query<{ display_name: string }>("select display_name from agreement_signer where agreement_id = $1 order by position", [agreementId]);
+    each.rows.forEach((r, n) => assertPrintableText(r.display_name, `The name of signer ${n + 1}`, `signer ${n + 1} name`));
+  }
   if (names === null) throw new HttpError(409, "required_fields", "A payment document needs the customer's name.", { missing: ["customer"] });
   return { s49, customer: entered(names, "agreement signers", "") };
 }
@@ -163,7 +187,20 @@ async function baseFacts(c: pg.PoolClient, agreementId: string): Promise<Facts> 
 async function propertyText(c: pg.PoolClient, a: { version_id: string; version_number: number; project_id: string }): Promise<Entered<string>> {
   const p = (await customerContext(c, { id: a.version_id, number: a.version_number, project_id: a.project_id }, null, null)).propertyText;
   if (p === null) throw new HttpError(409, "required_fields", "A payment document needs the property's address.", { missing: ["property address"] });
+  assertPrintableText(p.value, "The property address on the Project", "property address");
   return p;
+}
+
+/**
+ * Refuses, with the same 409 required_fields the documents use, a company record, signer name or property address whose
+ * text would trip the database's internal_figure backstop. Read-only; the inbound worker calls it before a settled
+ * payment is stored, so nothing is stranded.
+ */
+export async function assertDocumentFacts(c: pg.PoolClient, agreementId: string): Promise<void> {
+  const a = (await c.query<{ version_id: string; version_number: number; project_id: string }>("select version_id, version_number, project_id from agreement where id = $1", [agreementId])).rows[0];
+  if (!a) throw new HttpError(404, "not_found", "Not found.");
+  await baseFacts(c, agreementId);
+  await propertyText(c, a);
 }
 
 async function companyDay(c: pg.PoolClient, timeZone: string): Promise<string> {
@@ -227,6 +264,19 @@ async function insertDocument(c: pg.PoolClient, i: InsertDoc): Promise<string> {
 
 // ---------- invoice ----------
 
+/** Credit memos on the invoices of one schedule (the credit rule: they lower what is owed, the database computes the same). */
+async function scheduleCredits(c: pg.PoolClient, scheduleId: string): Promise<bigint> {
+  const { rows } = await c.query<{ v: string }>("select schedule_credit_cents(app_company_id(), $1)::text as v", [scheduleId]);
+  return BigInt(rows[0]!.v);
+}
+
+async function installmentAmounts(c: pg.PoolClient, scheduleId: string): Promise<Record<InstallmentKind, bigint>> {
+  const { rows } = await c.query<{ kind: InstallmentKind; amount_cents: string }>("select kind, amount_cents::text from installment where schedule_id = $1", [scheduleId]);
+  const out: Record<InstallmentKind, bigint> = { deposit: 0n, progress: 0n, final: 0n };
+  for (const r of rows) out[r.kind] = BigInt(r.amount_cents);
+  return out;
+}
+
 export async function createInvoice(
   c: pg.PoolClient,
   agreementId: string,
@@ -243,10 +293,12 @@ export async function createInvoice(
   if (existing.rows[0]) throw new HttpError(409, "already_invoiced", "This installment already has an invoice.", { documentId: existing.rows[0].id });
   const inst = (await c.query<{ due_upon: string; lien_waiver_point: "none" | "progress" | "final" }>("select due_upon, lien_waiver_point from installment where schedule_id = $1 and kind = $2::installment_kind", [sched.id, input.installment])).rows[0];
   if (!inst) throw new HttpError(409, "no_schedule", "The schedule has no such installment.");
-  const cum = BigInt((await c.query<{ v: string }>("select coalesce(sum(amount_cents), 0)::text as v from installment where schedule_id = $1 and kind <= $2::installment_kind", [sched.id, input.installment])).rows[0]!.v);
   const collected = BigInt((await c.query<{ v: string }>("select money_collected(app_company_id(), $1)::text as v", [a.id])).rows[0]!.v);
-  const due = cum - collected;
-  if (due <= 0n) throw new HttpError(409, "nothing_due", "Nothing is due on this installment: it is paid.");
+  const credits = await scheduleCredits(c, sched.id);
+  const amounts = await installmentAmounts(c, sched.id);
+  const dueOrUnknown = invoiceDue({ through: input.installment, installments: amounts, collected, credits });
+  if (!dueOrUnknown.known) throw new HttpError(409, "nothing_due", "Nothing is due on this installment: it is paid.");
+  const due = dueOrUnknown.value;
   const facts = await baseFacts(c, a.id);
   const property = await propertyText(c, a);
   const issuedDay = await companyDay(c, a.time_zone);
@@ -254,7 +306,7 @@ export async function createInvoice(
   const doc = building(() =>
     buildInvoice({
       s49: facts.s49, customer: facts.customer, property, issuedDay, installment: input.installment, dueUpon: entered(inst.due_upon, "installment schedule", ""),
-      contract, paidToDate: collected, dueNow: due, lienWaiver: inst.lien_waiver_point,
+      contract, paidToDate: collected, dueNow: due, credits, lienWaiver: inst.lien_waiver_point,
     }),
   );
   const id = await insertDocument(c, {
@@ -286,6 +338,13 @@ export async function createCreditMemo(
   const due = BigInt(inv.due_now_cents ?? "0");
   const credits = BigInt((await c.query<{ v: string }>("select coalesce(sum(amount_cents), 0)::text as v from payment_document where corrects_document_id = $1 and kind = 'credit_memo'", [inv.id])).rows[0]!.v);
   if (credits + input.amount > due) throw new HttpError(409, "exceeds_due", `Credits would pass the invoice's amount due ($${formatDollars(due)}).`);
+  // The credit rule: the schedule's credits never pass the installments through this invoice's, so a running-balance
+  // invoice cannot credit an earlier installment a second time (the 018 guard checks the same).
+  const through = BigInt((await c.query<{ v: string }>("select coalesce(sum(amount_cents), 0)::text as v from installment where schedule_id = $1 and kind <= $2::installment_kind", [inv.schedule_id, inv.installment_kind])).rows[0]!.v);
+  const onSchedule = await scheduleCredits(c, inv.schedule_id);
+  if (onSchedule + input.amount > through) {
+    throw new HttpError(409, "exceeds_due", `Credits on this schedule would pass the installments through this invoice ($${formatDollars(through)}).`);
+  }
   const reason = documentText(input.reason, "reason");
   if (reason.length > 200) throw new HttpError(400, "invalid", "reason is text of 1 to 200 characters.");
   const facts = await baseFacts(c, a.id);
@@ -325,7 +384,9 @@ export async function createReceipt(c: pg.PoolClient, paymentEventId: string): P
     const sched = (await c.query<{ id: string; contract_cents: string }>("select id, contract_cents::text from payment_schedule where agreement_id = $1 order by schedule_number desc limit 1", [a.id])).rows[0];
     if (!sched) throw new HttpError(409, "no_schedule", "Enter the installment schedule first.");
     const contract = BigInt(sched.contract_cents);
-    const remaining = contract > collected ? contract - collected : 0n;
+    const credits = await scheduleCredits(c, sched.id);
+    const remaining = contract - credits - collected > 0n ? contract - credits - collected : 0n;
+    const overpaid = collected + credits - contract > 0n ? collected + credits - contract : 0n;
     const facts = await baseFacts(c, a.id);
     const property = await propertyText(c, a);
     const amount = BigInt(ev.amount_cents!);
@@ -333,7 +394,7 @@ export async function createReceipt(c: pg.PoolClient, paymentEventId: string): P
       buildReceipt({
         s49: facts.s49, customer: facts.customer, property,
         payment: { amount, receivedOn: ev.occurred_on, tender: ev.tender === null ? null : entered(ev.tender, "entered by Owner/Admin", ""), installment },
-        paidToDate: collected, remaining,
+        paidToDate: collected, remaining, credits, overpaid,
       }),
     );
     documentId = await insertDocument(c, {
@@ -342,13 +403,15 @@ export async function createReceipt(c: pg.PoolClient, paymentEventId: string): P
     });
     docSha = (await c.query<{ sha256: string }>("select sha256 from payment_document where id = $1", [documentId])).rows[0]!.sha256;
   }
-  // Draft in-person deliveries: to the payer when they are an owner, signer or payer on the project, else to the signers.
+  // Draft in-person deliveries go only on an executed agreement: the delivery guard refuses a money document on any other
+  // state, and a payment received before a cancellation must still apply. On a cancelled agreement the receipt is stored
+  // and the Owner hands it over himself.
   let recipients: string[] = [];
-  if (ev.payer_contact_id !== null) {
+  if (a.state === "executed" && ev.payer_contact_id !== null) {
     const r = await c.query<{ id: string }>("select id from project_contact where id = $1 and role in ('owner', 'signer', 'payer')", [ev.payer_contact_id]);
     recipients = r.rows.map((x) => x.id);
   }
-  if (recipients.length === 0) {
+  if (a.state === "executed" && recipients.length === 0) {
     const r = await c.query<{ project_contact_id: string }>("select project_contact_id from agreement_signer where agreement_id = $1 order by position", [a.id]);
     recipients = r.rows.map((x) => x.project_contact_id);
   }

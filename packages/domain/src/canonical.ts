@@ -454,14 +454,14 @@ const invoiceShape = obj({
   installment,
   dueUpon: str,
   lienWaiver,
-  amounts: obj({ contract: positiveCents, paidToDate: nonNegativeCents, dueNow: positiveCents }),
+  amounts: obj({ contract: positiveCents, paidToDate: nonNegativeCents, dueNow: positiveCents }, { credits: positiveCents }),
   terms: listOf(str),
 });
 const invoice: Check = (v, p) => {
   invoiceShape(v, p);
   const d = v as InvoiceDocument;
   const a = d.amounts;
-  if (a.paidToDate + a.dueNow > a.contract) fail(`${p}.amounts`, "paid to date plus due now exceed the contract");
+  if (a.paidToDate + (a.credits ?? 0n) + a.dueNow > a.contract) fail(`${p}.amounts`, "paid to date, credits and due now exceed the contract");
   // The same rule as buildInvoice: a waiver point fits its installment, and the terms follow from the point.
   const fits = d.lienWaiver === "none" || (d.installment === "progress" && d.lienWaiver === "progress") || (d.installment === "final" && d.lienWaiver === "final");
   if (!fits) fail(`${p}.lienWaiver`, "lien waiver point does not fit the installment");
@@ -477,12 +477,13 @@ const receiptShape = obj({
   property: str,
   installment,
   tender: nullable(str),
-  amounts: obj({ received: positiveCents, paidToDate: nonNegativeCents, remaining: nonNegativeCents }),
+  amounts: obj({ received: positiveCents, paidToDate: nonNegativeCents, remaining: nonNegativeCents }, { credits: positiveCents, overpaid: positiveCents }),
 });
 const receipt: Check = (v, p) => {
   receiptShape(v, p);
   const a = (v as ReceiptDocument).amounts;
   if (a.received > a.paidToDate) fail(`${p}.amounts`, "received exceeds paid to date");
+  if (a.remaining > 0n && a.overpaid !== undefined) fail(`${p}.amounts`, "remaining and overpaid are both positive");
 };
 const creditMemo = obj({
   schema: oneOf(CREDIT_MEMO_SCHEMA),

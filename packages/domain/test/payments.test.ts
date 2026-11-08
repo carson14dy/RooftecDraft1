@@ -185,7 +185,7 @@ describe("ledgerSummary", () => {
     let s = sum([], o);
     expect(s.receivable).toBe(300_000n);
     expect(s.collected).toBe(0n);
-    s = sum([], { ...o, credits: 50_000n });
+    s = sum([], { ...o, credits: 50_000n, installmentCredits: { deposit: 50_000n, progress: 0n, final: 0n } });
     expect(s.receivable).toBe(250_000n);
   });
   it("overpaid", () => {

@@ -93,7 +93,13 @@ export function pgError(error: unknown): HttpError | null {
   // A zone offset or name PostgreSQL cannot read (T13 review F34).
   if (code === "22009") return new HttpError(400, "invalid", "That time zone offset is not valid.");
   if (code === "22023") return new HttpError(400, "invalid", "That value is not valid.");
-  if (code === "42501") return new HttpError(403, "forbidden", "Not allowed.");
+  // The document backstop (018) refused owner text that would print on a customer document: a conflict the owner can fix.
+  if (code === "42501") {
+    const text = String((error as { message?: string }).message ?? "");
+    const m = /^internal_figure: (.+)$/s.exec(text);
+    if (m) return new HttpError(409, "internal_figure", m[1]!.charAt(0).toUpperCase() + m[1]!.slice(1));
+    return new HttpError(403, "forbidden", "Not allowed.");
+  }
   return null;
 }
 

@@ -31,7 +31,7 @@ export interface InvoiceDocument {
   readonly installment: InstallmentKind;
   readonly dueUpon: string;
   readonly lienWaiver: LienWaiverPoint;
-  readonly amounts: { readonly contract: Cents; readonly paidToDate: Cents; readonly dueNow: Cents };
+  readonly amounts: { readonly contract: Cents; readonly paidToDate: Cents; readonly dueNow: Cents; readonly credits?: Cents };
   readonly terms: readonly string[];
 }
 
@@ -44,7 +44,13 @@ export interface ReceiptDocument {
   readonly property: string;
   readonly installment: InstallmentKind;
   readonly tender: string | null;
-  readonly amounts: { readonly received: Cents; readonly paidToDate: Cents; readonly remaining: Cents };
+  readonly amounts: {
+    readonly received: Cents;
+    readonly paidToDate: Cents;
+    readonly remaining: Cents;
+    readonly credits?: Cents;
+    readonly overpaid?: Cents;
+  };
 }
 
 export interface CreditMemoDocument {
@@ -134,6 +140,7 @@ export function buildInvoice(i: {
   readonly contract: Cents;
   readonly paidToDate: Cents;
   readonly dueNow: Cents;
+  readonly credits?: Cents;
   readonly lienWaiver: LienWaiverPoint;
 }): InvoiceDocument {
   const contractor = requireS49(i.s49);
@@ -145,7 +152,9 @@ export function buildInvoice(i: {
   if (i.contract <= 0n) throw new RangeError("The contract total is more than zero");
   if (i.paidToDate < 0n) throw new RangeError("Paid to date is zero or more");
   if (i.dueNow <= 0n) throw new RangeError("The amount due now is more than zero");
-  if (i.paidToDate + i.dueNow > i.contract) throw new RangeError("Paid to date plus due now is more than the contract total");
+  const credits = i.credits ?? 0n;
+  if (credits < 0n) throw new RangeError("Credits are zero or more");
+  if (i.paidToDate + credits + i.dueNow > i.contract) throw new RangeError("Paid to date, credits and due now are more than the contract total");
   if (!lienAllowed(kind, i.lienWaiver)) throw new RangeError("That lien waiver point does not fit this installment");
   return {
     schema: INVOICE_SCHEMA,
@@ -157,7 +166,7 @@ export function buildInvoice(i: {
     installment: kind,
     dueUpon,
     lienWaiver: i.lienWaiver,
-    amounts: { contract: i.contract, paidToDate: i.paidToDate, dueNow: i.dueNow },
+    amounts: { contract: i.contract, paidToDate: i.paidToDate, dueNow: i.dueNow, ...(credits > 0n ? { credits } : {}) },
     terms: i.lienWaiver === "none" ? [TAXES_TERM] : [TAXES_TERM, LIEN_WAIVER_LINE],
   };
 }
@@ -175,6 +184,8 @@ export function buildReceipt(i: {
   };
   readonly paidToDate: Cents;
   readonly remaining: Cents;
+  readonly credits?: Cents;
+  readonly overpaid?: Cents;
 }): ReceiptDocument {
   const contractor = requireS49(i.s49);
   const customer = text("customer", i.customer);
@@ -185,6 +196,11 @@ export function buildReceipt(i: {
   if (i.payment.amount <= 0n) throw new RangeError("The amount received is more than zero");
   if (i.paidToDate < i.payment.amount) throw new RangeError("Paid to date is at least the amount received");
   if (i.remaining < 0n) throw new RangeError("The remaining balance is zero or more");
+  const credits = i.credits ?? 0n;
+  const overpaid = i.overpaid ?? 0n;
+  if (credits < 0n) throw new RangeError("Credits are zero or more");
+  if (overpaid < 0n) throw new RangeError("The overpaid amount is zero or more");
+  if (i.remaining > 0n && overpaid > 0n) throw new RangeError("A balance remaining and an overpayment cannot both be shown");
   return {
     schema: RECEIPT_SCHEMA,
     contractor,
@@ -194,7 +210,13 @@ export function buildReceipt(i: {
     property,
     installment: kind,
     tender,
-    amounts: { received: i.payment.amount, paidToDate: i.paidToDate, remaining: i.remaining },
+    amounts: {
+      received: i.payment.amount,
+      paidToDate: i.paidToDate,
+      remaining: i.remaining,
+      ...(credits > 0n ? { credits } : {}),
+      ...(overpaid > 0n ? { overpaid } : {}),
+    },
   };
 }
 
@@ -226,6 +248,10 @@ export function buildCreditMemo(i: {
   };
 }
 
+function creditsLine(c: Cents | undefined): readonly AgreementLine[] {
+  return c !== undefined && c > 0n ? [{ text: `Credits applied: ${formatDocumentMoney(known(c))}` }] : [];
+}
+
 /** The invoice as printed lines. */
 export function invoiceLines(d: InvoiceDocument): readonly AgreementLine[] {
   const lines: AgreementLine[] = [
@@ -238,6 +264,7 @@ export function invoiceLines(d: InvoiceDocument): readonly AgreementLine[] {
     { text: `Installment: ${INSTALLMENT_TEXT[d.installment]}, due upon ${d.dueUpon}` },
     { text: `Contract total: ${formatDocumentMoney(known(d.amounts.contract))}` },
     { text: `Paid to date: ${formatDocumentBalance(d.amounts.paidToDate)}` },
+    ...creditsLine(d.amounts.credits),
     { text: `Due now: ${formatDocumentMoney(known(d.amounts.dueNow))}`, size: 11, bold: true },
     { text: "Terms", size: 12, bold: true, gap: 12 },
     ...d.terms.map((t): AgreementLine => ({ text: t })),
@@ -261,8 +288,10 @@ export function receiptLines(d: ReceiptDocument): readonly AgreementLine[] {
   lines.push(
     { text: `Applied to: ${INSTALLMENT_TEXT[d.installment]}` },
     { text: `Paid to date: ${formatDocumentBalance(d.amounts.paidToDate)}` },
+    ...creditsLine(d.amounts.credits),
     { text: `Remaining: ${formatDocumentBalance(d.amounts.remaining)}` },
   );
+  if (d.amounts.overpaid !== undefined) lines.push({ text: `Paid over the contract total: ${formatDocumentMoney(known(d.amounts.overpaid))}` });
   return lines;
 }
 
@@ -276,6 +305,7 @@ export function creditMemoLines(d: CreditMemoDocument): readonly AgreementLine[]
     { text: `Customer: ${d.customer}` },
     { text: `Corrects: the ${INSTALLMENT_TEXT[d.corrects.installment]} invoice issued ${formatLongDay(d.corrects.issuedOn)}` },
     { text: `Credit: ${formatDocumentMoney(known(d.amount))}`, bold: true },
+    { text: "This credit lowers the balance owed." },
     { text: `Reason: ${d.reason}` },
   ];
 }

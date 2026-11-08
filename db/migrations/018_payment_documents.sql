@@ -56,6 +56,31 @@ create unique index payment_document_one_invoice on payment_document (company_id
 create unique index payment_document_one_receipt on payment_document (company_id, payment_event_id) where kind = 'receipt';
 create index payment_document_agreement_idx on payment_document (company_id, agreement_id);
 
+-- Credit memos on the schedule's invoices (the credit rule: a credit lowers what the customer owes on later invoices
+-- and what a receipt shows as remaining). Counted per schedule, and per installment kind for a paid-ness check.
+create function schedule_credit_cents(p_company uuid, p_schedule uuid) returns bigint
+  language sql stable set search_path = public, pg_temp
+  as $$
+    select coalesce(sum(m.amount_cents), 0)::bigint
+      from payment_document m
+      join payment_document i on i.company_id = m.company_id and i.id = m.corrects_document_id
+     where m.company_id = p_company and m.kind = 'credit_memo' and i.kind = 'invoice' and i.schedule_id = p_schedule
+  $$;
+revoke all on function schedule_credit_cents(uuid, uuid) from public;
+grant execute on function schedule_credit_cents(uuid, uuid) to rooftec_app;
+
+create function installment_credit_cents(p_company uuid, p_schedule uuid, p_kind installment_kind) returns bigint
+  language sql stable set search_path = public, pg_temp
+  as $$
+    select coalesce(sum(m.amount_cents), 0)::bigint
+      from payment_document m
+      join payment_document i on i.company_id = m.company_id and i.id = m.corrects_document_id
+     where m.company_id = p_company and m.kind = 'credit_memo' and i.kind = 'invoice'
+       and i.schedule_id = p_schedule and i.installment_kind = p_kind
+  $$;
+revoke all on function installment_credit_cents(uuid, uuid, installment_kind) from public;
+grant execute on function installment_credit_cents(uuid, uuid, installment_kind) to rooftec_app;
+
 -- Every figure and field in the stored JSON is recomputed here. A bigint in the JSON is {"$n":"<decimal>"}.
 create function payment_document_guard() returns trigger
   language plpgsql set search_path = public, pg_temp
@@ -71,6 +96,8 @@ declare
   v_cum bigint;
   v_due bigint;
   v_credits bigint;
+  v_cr bigint;
+  v_over bigint;
 begin
   if not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
     raise exception 'only an active Owner/Admin renders a payment document' using errcode = 'insufficient_privilege';
@@ -132,7 +159,8 @@ begin
     v_collected := money_collected(new.company_id, a.id);
     select coalesce(sum(x.amount_cents), 0) into v_cum from installment x
      where x.company_id = new.company_id and x.schedule_id = s.id and x.kind <= new.installment_kind;
-    v_due := v_cum - v_collected;
+    v_cr := schedule_credit_cents(new.company_id, s.id);
+    v_due := v_cum - v_cr - v_collected;
     if v_due <= 0 then
       raise exception 'nothing_due: nothing is due on this installment' using errcode = 'RT409';
     end if;
@@ -146,6 +174,13 @@ begin
        or d #>> '{amounts,paidToDate,$n}' is distinct from new.paid_to_date_cents::text
        or d #>> '{amounts,dueNow,$n}' is distinct from new.due_now_cents::text then
       raise exception 'the stored document''s amounts are the ones the database computes' using errcode = 'insufficient_privilege';
+    end if;
+    if v_cr > 0 then
+      if d #>> '{amounts,credits,$n}' is distinct from v_cr::text then
+        raise exception 'the stored document''s credits are the ones the database computes' using errcode = 'insufficient_privilege';
+      end if;
+    elsif d #> '{amounts,credits}' is not null then
+      raise exception 'the stored document''s credits are the ones the database computes' using errcode = 'insufficient_privilege';
     end if;
     if d ->> 'installment' is distinct from new.installment_kind::text
        or d ->> 'dueUpon' is distinct from i.due_upon
@@ -168,13 +203,21 @@ begin
       raise exception 'the stored installment is the one the database computes' using errcode = 'insufficient_privilege';
     end if;
     v_collected := money_collected(new.company_id, a.id);
+    v_cr := schedule_credit_cents(new.company_id, s.id);
     if new.paid_to_date_cents is distinct from v_collected then
       raise exception 'the stored paid to date is the one the database computes' using errcode = 'insufficient_privilege';
     end if;
     if d #>> '{amounts,received,$n}' is distinct from new.amount_cents::text
        or d #>> '{amounts,paidToDate,$n}' is distinct from new.paid_to_date_cents::text
-       or d #>> '{amounts,remaining,$n}' is distinct from greatest(new.contract_cents - new.paid_to_date_cents, 0)::text then
+       or d #>> '{amounts,remaining,$n}' is distinct from greatest(new.contract_cents - v_cr - new.paid_to_date_cents, 0)::text then
       raise exception 'the stored document''s amounts are the ones the database computes' using errcode = 'insufficient_privilege';
+    end if;
+    v_over := greatest(new.paid_to_date_cents + v_cr - new.contract_cents, 0);
+    if (v_cr > 0 and d #>> '{amounts,credits,$n}' is distinct from v_cr::text)
+       or (v_cr = 0 and d #> '{amounts,credits}' is not null)
+       or (v_over > 0 and d #>> '{amounts,overpaid,$n}' is distinct from v_over::text)
+       or (v_over = 0 and d #> '{amounts,overpaid}' is not null) then
+      raise exception 'the stored document''s credits and overpaid amount are the ones the database computes' using errcode = 'insufficient_privilege';
     end if;
     if d ->> 'installment' is distinct from new.installment_kind::text
        or d ->> 'receivedOn' is distinct from to_char(e.occurred_on, 'YYYY-MM-DD') then
@@ -196,6 +239,12 @@ begin
      where x.company_id = new.company_id and x.corrects_document_id = inv.id and x.kind = 'credit_memo';
     if v_credits + new.amount_cents > inv.due_now_cents then
       raise exception 'exceeds_due: credits would exceed the invoice''s amount due' using errcode = 'RT409';
+    end if;
+    -- The credit rule: the schedule's credits never pass the installments through the corrected invoice's kind.
+    select coalesce(sum(x.amount_cents), 0) into v_cum from installment x
+     where x.company_id = new.company_id and x.schedule_id = inv.schedule_id and x.kind <= inv.installment_kind;
+    if schedule_credit_cents(new.company_id, inv.schedule_id) + new.amount_cents > v_cum then
+      raise exception 'exceeds_due: credits would exceed the installments invoiced' using errcode = 'RT409';
     end if;
     if d #>> '{amount,$n}' is distinct from new.amount_cents::text
        or d #>> '{corrects,installment}' is distinct from new.installment_kind::text

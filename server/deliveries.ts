@@ -212,7 +212,8 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
   let payment: { installmentPaid: boolean } | undefined;
   if (d.purpose === "invoice" || d.purpose === "payment_reminder") {
     const { rows: paid } = await c.query<{ paid: boolean }>(
-      `select installment_paid_cents(app_company_id(), pd.schedule_id, pd.installment_kind) >= i.amount_cents as paid
+      `select installment_paid_cents(app_company_id(), pd.schedule_id, pd.installment_kind)
+              + installment_credit_cents(app_company_id(), pd.schedule_id, pd.installment_kind) >= i.amount_cents as paid
          from payment_document pd join installment i on i.company_id = pd.company_id and i.schedule_id = pd.schedule_id and i.kind = pd.installment_kind
         where pd.id = $1`,
       [d.payment_document_id],

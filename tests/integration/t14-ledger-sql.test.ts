@@ -325,14 +325,13 @@ describe.skipIf(!hasDatabase)("T14: inbound_event and payment_event", () => {
     await record(s, { kind: "refund", amount: 1000n, relatesTo: settled });
     expect(await tryRecord(s, { kind: "settled", amount: s.amounts.progress, installment: "progress" })).toMatch(/^RT409: not_executed: /);
     await asMember(w, w.ownerA, async (c) => {
-      // Each layer on its own: the inbound guard refuses a new settled delivery, and the payment guard refuses to apply
-      // the one that arrived before the cancellation.
+      // Each layer on its own: the inbound guard refuses a new settled delivery after the cancellation. The row that arrived
+      // while the agreement was executed still applies (received_while_executed), once.
       expect(await attemptWithMessage(c, () => rawInbound(c, { agreementId: s.e.agreementId, projectId: s.e.projectId, payload: payloadOf(progressPay) }))).toMatch(/^RT409: not_executed: /);
-      const apply = () => rawPayment(c, { inboundId: early, agreementId: s.e.agreementId, projectId: s.e.projectId, scheduleId: s.sid, ...progressPay });
-      expect(await attemptWithMessage(c, apply)).toMatch(/^RT409: not_executed: /);
+      await rawPayment(c, { inboundId: early, agreementId: s.e.agreementId, projectId: s.e.projectId, scheduleId: s.sid, ...progressPay });
     });
     await record(s, { kind: "reversal", amount: S - 1000n, relatesTo: settled });
-    expect(await collected(s)).toBe(0n);
+    expect(await collected(s)).toBe(s.amounts.progress);
   });
 
   it("14. the deposit cap: a settled deposit at the cap is accepted, one cent more is not; with the cap off it is", async () => {

@@ -87,6 +87,7 @@ begin
       if d.purpose <> 'receipt' then
         select * into pd from payment_document x where x.company_id = d.company_id and x.id = d.payment_document_id;
         if installment_paid_cents(d.company_id, pd.schedule_id, pd.installment_kind)
+             + installment_credit_cents(d.company_id, pd.schedule_id, pd.installment_kind)
              >= (select i.amount_cents from installment i where i.company_id = d.company_id and i.schedule_id = pd.schedule_id and i.kind = pd.installment_kind) then
           return 'already_paid';
         end if;

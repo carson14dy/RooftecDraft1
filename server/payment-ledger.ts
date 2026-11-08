@@ -267,6 +267,7 @@ export interface LedgerFacts {
   invoicedThrough: InstallmentKind | null;
   invoicedDue: bigint;
   credits: bigint;
+  installmentCredits: Record<InstallmentKind, bigint>;
   summary: LedgerSummary;
 }
 
@@ -281,32 +282,43 @@ export async function loadLedger(c: pg.PoolClient, agreement: { id: string; vers
   let invoicedThrough: InstallmentKind | null = null;
   let invoicedDue = 0n;
   let credits = 0n;
+  const installmentCredits: Record<InstallmentKind, bigint> = { deposit: 0n, progress: 0n, final: 0n };
   if (schedule) {
-    const inv = await c.query<{ installment_kind: InstallmentKind; due_now_cents: string }>(
-      "select installment_kind, due_now_cents::text as due_now_cents from payment_document where kind = 'invoice' and schedule_id = $1",
+    const inv = await c.query<{ installment_kind: InstallmentKind }>(
+      "select installment_kind from payment_document where kind = 'invoice' and schedule_id = $1",
       [schedule.id],
     );
     for (const r of inv.rows) {
-      invoicedDue += BigInt(r.due_now_cents);
       if (invoicedThrough === null || INSTALLMENT_KINDS.indexOf(r.installment_kind) > INSTALLMENT_KINDS.indexOf(invoicedThrough)) invoicedThrough = r.installment_kind;
     }
-    const cr = await c.query<{ s: string }>(
-      `select coalesce(sum(m.amount_cents), 0)::text as s from payment_document m
-        where m.kind = 'credit_memo' and m.corrects_document_id in (select i.id from payment_document i where i.kind = 'invoice' and i.schedule_id = $1)`,
+    const cr = await c.query<{ installment_kind: InstallmentKind; s: string }>(
+      `select i.installment_kind, coalesce(sum(m.amount_cents), 0)::text as s
+         from payment_document m join payment_document i on i.id = m.corrects_document_id
+        where m.kind = 'credit_memo' and i.kind = 'invoice' and i.schedule_id = $1
+        group by i.installment_kind`,
       [schedule.id],
     );
-    credits = BigInt(cr.rows[0]!.s);
+    for (const r of cr.rows) installmentCredits[r.installment_kind] += BigInt(r.s);
+    credits = installmentCredits.deposit + installmentCredits.progress + installmentCredits.final;
   }
   const amounts: InstallmentAmounts | null = schedule
     ? { deposit: schedule.installments.deposit.amountCents, progress: schedule.installments.progress.amountCents, final: schedule.installments.final.amountCents }
     : null;
+  // invoicedDue now holds the cumulative installments through the latest invoice (not a sum of running balances).
+  if (amounts && invoicedThrough !== null) {
+    for (const k of INSTALLMENT_KINDS) {
+      invoicedDue += amounts[k];
+      if (k === invoicedThrough) break;
+    }
+  }
   const summary = ledgerSummary({
     contract: contractCents,
     installments: amounts ? known(amounts) : unknown(MNY7_UNSET),
     invoicedThrough,
     invoicedDue,
     credits,
+    installmentCredits,
     events: events.map(toLedgerEvent),
   });
-  return { contractCents, schedule, events, invoicedThrough, invoicedDue, credits, summary };
+  return { contractCents, schedule, events, invoicedThrough, invoicedDue, credits, installmentCredits, summary };
 }

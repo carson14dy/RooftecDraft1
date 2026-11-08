@@ -2,7 +2,7 @@ import type { IsoDay } from "@rooftec/domain";
 import { lastWorkDay, lienDeadline } from "@rooftec/domain";
 import type pg from "pg";
 
-import { getAgreement, memberNames } from "./agreements";
+import { lockedAgreement, memberNames } from "./agreements";
 import { HttpError } from "./authorize";
 import { type MaybeView, maybeView } from "./measurements";
 import { printable } from "./quotes";
@@ -71,7 +71,7 @@ export async function recordWorkDay(
   input: { day: IsoDay; correctsId: string | null; note: string | null; key: string; requestSha256: string },
   lien: LienInput,
 ): Promise<{ workDay: WorkDayView; replayed: boolean; lien: LienView }> {
-  const a = await getAgreement(c, agreementId);
+  const { a } = await lockedAgreement(c, agreementId);
   const prior = await c.query<{ id: string; request_sha256: string; agreement_id: string }>(
     "select id, request_sha256, agreement_id from work_day where idempotency_key = $1",
     [input.key],

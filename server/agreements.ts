@@ -703,7 +703,14 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       : { rows: [] as { user_id: string; name: string }[] };
     const { rows: today } = await c.query<{ day: string }>("select to_char((now() at time zone $1)::date, 'YYYY-MM-DD') as day", [co.time_zone]);
     // The Payments line: collected and outstanding, for payment.read on an executed or cancelled agreement (T14).
-    const summary = can(actor, "payment.read") && live !== null && (live.state === "executed" || live.state === "cancelled") ? (await loadLedger(c, live)).summary : null;
+    // The agreement is the one the Payments page shows (at most one per project), not the newest row on this page.
+    const paid = can(actor, "payment.read")
+      ? (await c.query<AgreementRow>(
+          `${AGREEMENT_SELECT} where a.project_id = $1 and a.state in ('executed', 'cancelled') order by a.executed_at desc nulls last, a.created_at desc limit 1`,
+          [project.id],
+        )).rows[0] ?? null
+      : null;
+    const summary = paid !== null ? (await loadLedger(c, paid)).summary : null;
     const payments = summary === null ? null : { collected: formatDollars(summary.collected), outstanding: formatDollars(summary.outstanding) };
     return {
       body: {

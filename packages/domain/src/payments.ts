@@ -48,9 +48,13 @@ export const NOTHING_DUE = "nothing due";
 export const REFUND_AMOUNT_UNSET = "restocking and emergency-repair amounts not set; pending counsel";
 /** Reason shown when a refund question is asked of an agreement that is not cancelled. */
 export const NOT_CANCELLED = "the agreement is not cancelled";
+/** Reason shown while a manual settled payment is recorded but not yet applied to the ledger. */
+export const REFUND_UNAPPLIED_PAYMENT = "a payment entered before the cancellation is not yet applied";
+/** Reason shown while a pending or held payment is not resolved. */
+export const REFUND_UNRESOLVED_PAYMENT = "a pending or held payment is not resolved";
 
 /** One installment's figures: amount, money paid against it, and whether it is paid. */
-export interface InstallmentState { readonly amount: Maybe<Cents>; readonly paid: Cents; readonly isPaid: Maybe<boolean> }
+export interface InstallmentState { readonly amount: Maybe<Cents>; readonly paid: Cents; readonly credited: Cents; readonly isPaid: Maybe<boolean> }
 /** The ledger's figures for one agreement. */
 export interface LedgerSummary {
   readonly contract: Cents;
@@ -62,6 +66,7 @@ export interface LedgerSummary {
   readonly reversed: Cents;
   readonly simulated: Cents;
   readonly invoiced: Cents;
+  readonly credited: Cents;
   readonly receivable: Cents;
   readonly remainingNotInvoiced: Maybe<Cents>;
   readonly outstanding: Cents;
@@ -133,15 +138,19 @@ export function splitByCumulative(contract: Cents, cum: readonly [bigint, bigint
 
 /**
  * The amount due now on an invoice through an installment: the cumulative
- * installments minus what is collected. Unknown (nothing due) at or below zero.
+ * installments minus the credits (credit memos permanently lower what is owed)
+ * minus what is collected. Unknown (nothing due) at or below zero.
  */
 export function invoiceDue(i: {
   readonly through: InstallmentKind;
   readonly installments: InstallmentAmounts;
   readonly collected: Cents;
+  readonly credits?: Cents;
 }): Maybe<Cents> {
+  const credits = i.credits ?? 0n;
   if (i.collected < 0n) throw new RangeError("collected must not be negative");
-  const due = cumulative(i.installments, i.through) - i.collected;
+  if (credits < 0n) throw new RangeError("credits must not be negative");
+  const due = cumulative(i.installments, i.through) - credits - i.collected;
   return due <= 0n ? unknown(NOTHING_DUE) : known(due);
 }
 
@@ -149,7 +158,20 @@ export function invoiceDue(i: {
  * Summarise the ledger. Only manual rows count; simulated rows count only in
  * `simulated`. `invoicedThrough` is the latest installment kind with an invoice
  * (null when none): each invoice's due_now already nets earlier collections, so
- * receivable is taken from the cumulative installments, not by summing invoices.
+ * every figure is taken from the cumulative installments, not by summing invoices.
+ * `invoicedDue` is validated but no figure uses it any more.
+ *
+ * A credit memo permanently lowers what the customer owes on the installment of
+ * the invoice it corrects. `credits` is their total and `installmentCredits` the
+ * same by installment kind (required when credits > 0, and summing to credits):
+ *   invoiced = cumulative installments through invoicedThrough (gross)
+ *   credited = credits
+ *   receivable = max(0, invoiced - credited - collected)
+ *   outstanding = max(0, contract - credited - collected)
+ *   overpaid = max(0, collected + credited - contract)
+ *   remainingNotInvoiced = max(0, contract - max(invoiced, collected + credited))
+ *   isPaid(k) = paid(k) + credits(k) >= amount(k)
+ * so outstanding = receivable + remainingNotInvoiced whenever it is known.
  */
 export function ledgerSummary(i: {
   readonly contract: Cents;
@@ -157,13 +179,21 @@ export function ledgerSummary(i: {
   readonly invoicedThrough: InstallmentKind | null;
   readonly invoicedDue: Cents;
   readonly credits: Cents;
+  readonly installmentCredits?: Readonly<Record<InstallmentKind, Cents>>;
   readonly events: readonly LedgerEvent[];
 }): LedgerSummary {
   const { contract, installments, invoicedThrough, invoicedDue, credits, events } = i;
+  const instCredits: Record<InstallmentKind, Cents> = i.installmentCredits
+    ? { deposit: i.installmentCredits.deposit, progress: i.installmentCredits.progress, final: i.installmentCredits.final }
+    : { deposit: 0n, progress: 0n, final: 0n };
   if (contract <= 0n) throw new RangeError("contract must be positive");
   if (invoicedDue < 0n || credits < 0n) throw new RangeError("invoicedDue and credits must not be negative");
   if (installments.known && INSTALLMENT_KINDS.some((k) => installments.value[k] <= 0n)) {
     throw new RangeError("installment amounts must be positive");
+  }
+  if (INSTALLMENT_KINDS.some((k) => instCredits[k] < 0n)) throw new RangeError("installment credits must not be negative");
+  if (INSTALLMENT_KINDS.reduce((s, k) => s + instCredits[k], 0n) !== credits) {
+    throw new TypeError(i.installmentCredits ? "installment credits must add up to credits" : "credits need installmentCredits");
   }
   if (invoicedThrough !== null && !installments.known) throw new TypeError("an invoice exists but the installment amounts are unset");
 
@@ -217,10 +247,12 @@ export function ledgerSummary(i: {
   const state = (k: InstallmentKind): InstallmentState => ({
     amount: amounts ? known(amounts[k]) : unknown(MNY7_UNSET),
     paid: paid[k],
-    isPaid: amounts ? known(paid[k] >= amounts[k]) : unknown(MNY7_UNSET),
+    credited: instCredits[k],
+    isPaid: amounts ? known(paid[k] + instCredits[k] >= amounts[k]) : unknown(MNY7_UNSET),
   });
 
   const cumThrough = amounts && invoicedThrough !== null ? cumulative(amounts, invoicedThrough) : 0n;
+  if (credits > cumThrough) throw new RangeError("credits exceed the invoiced installments");
   return {
     contract,
     collected,
@@ -230,11 +262,12 @@ export function ledgerSummary(i: {
     refunded,
     reversed,
     simulated,
-    invoiced: invoicedDue,
+    invoiced: cumThrough,
+    credited: credits,
     receivable: nonNeg(cumThrough - credits - collected),
-    remainingNotInvoiced: amounts ? known(nonNeg(contract - maxOf(cumThrough - credits, collected))) : unknown(MNY7_UNSET),
-    outstanding: nonNeg(contract - collected),
-    overpaid: nonNeg(collected - contract),
+    remainingNotInvoiced: amounts ? known(nonNeg(contract - maxOf(cumThrough, collected + credits))) : unknown(MNY7_UNSET),
+    outstanding: nonNeg(contract - credits - collected),
+    overpaid: nonNeg(collected + credits - contract),
     payout: unknown(NO_PAYOUT),
     perInstallment: { deposit: state("deposit"), progress: state("progress"), final: state("final") },
   };
@@ -255,9 +288,18 @@ export function refundObligation(i: {
   readonly collected: Cents;
   readonly refunded: Cents;
   readonly refundDueBy: Maybe<IsoDay>;
+  /** A manual settled entry is recorded but not yet applied to the ledger. */
+  readonly unappliedSettled?: boolean;
+  readonly pending?: Cents;
+  readonly heldByMortgagee?: Cents;
 }): { readonly owed: Maybe<Cents>; readonly dueBy: Maybe<IsoDay> } {
+  const pending = i.pending ?? 0n;
+  const held = i.heldByMortgagee ?? 0n;
   if (i.collected < 0n || i.refunded < 0n) throw new RangeError("collected and refunded must not be negative");
+  if (pending < 0n || held < 0n) throw new RangeError("pending and held must not be negative");
   if (i.state !== "cancelled") return { owed: known(0n), dueBy: unknown(NOT_CANCELLED) };
   if (i.collected > 0n) return { owed: unknown(REFUND_AMOUNT_UNSET), dueBy: i.refundDueBy };
+  if (i.unappliedSettled === true) return { owed: unknown(REFUND_UNAPPLIED_PAYMENT), dueBy: i.refundDueBy };
+  if (pending + held > 0n) return { owed: unknown(REFUND_UNRESOLVED_PAYMENT), dueBy: i.refundDueBy };
   return { owed: known(0n), dueBy: i.refundDueBy };
 }

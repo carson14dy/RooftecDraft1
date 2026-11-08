@@ -1,23 +1,13 @@
-import { Link } from "react-router";
-
 import { Unknown } from "../measurements/bits";
 import { money } from "../measurements/view";
 
 /**
  * Whether the signed-in user may open the Payments page. Mirrors server/authorize.ts: payment.read is Owner/Admin
- * only, with no Estimator grant. Pinned to the server's can() by tests/unit/t14-payments-entry.test.ts. The Quote
- * and Measurements pages carry no payment capability from the server, so they gate on this.
+ * only, with no Estimator grant. Pinned to the server's can() by tests/unit/t14-payments-entry.test.ts. The project
+ * tab bar (ProjectTabs) gates its Payments tab on this on every project page.
  */
 export function canReadPayments(me: { role: "owner_admin" | "estimator" | "crew" }): boolean {
   return me.role === "owner_admin";
-}
-
-export function PaymentsButton({ projectId }: { projectId: string }) {
-  return (
-    <Link className="btn" to={`/projects/${projectId}/payments`} data-testid="payments-link">
-      Payments
-    </Link>
-  );
 }
 
 const ZERO = /^0+(\.0+)?$/;

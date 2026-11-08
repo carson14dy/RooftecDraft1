@@ -1,4 +1,5 @@
 import { api } from "../../lib/api";
+import { Icon } from "../Icon";
 import { FormError, FormNotice, Notice, useFormKey, useSubmit } from "../measurements/bits";
 import { money } from "../measurements/view";
 import {
@@ -6,6 +7,7 @@ import {
   type EventView,
   INSTALLMENT_TEXT,
   INSTALLMENTS,
+  KIND_CHIP,
   KIND_TEXT,
   newPaymentBody,
   PAYER_TEXT,
@@ -121,7 +123,7 @@ function RecordForm({ agreementId, payers, today, onDone, onConflict }: Shared &
   const { error, notice, busy, run } = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
   const [key, renew] = useFormKey();
   return (
-    <details className="fold">
+    <details className="fold fold-primary">
       <summary>
         <span className="btn-like">Record a payment</span>
       </summary>
@@ -230,11 +232,12 @@ export function EventsCard(props: Props) {
   const kindText = (k: PaymentEventKind) => KIND_TEXT[k];
   return (
     <section className="panel stack" aria-labelledby="events-h" data-testid="events">
-      <header>
+      <header className="events-head">
         <div>
           <h2 id="events-h">Payments recorded</h2>
           <p>Every entry stays as recorded. A correction is a new entry: a refund, a reversal, or the settled or failed result of a pending one.</p>
         </div>
+        {canManage && agreementState === "executed" ? <RecordForm payers={payers} {...shared} /> : null}
       </header>
       {events.length === 0 ? (
         <div className="empty" data-testid="events-empty">
@@ -249,13 +252,16 @@ export function EventsCard(props: Props) {
             const actions = canManage ? rowActions(e, events) : [];
             return (
               <li key={e.id} className="event-row" data-testid="event" data-kind={e.kind} data-mode={e.mode}>
-                <div>
-                  <b>
-                    {e.occurredOn} - {kindText(e.kind)} {money(e.amount)}
-                  </b>{" "}
+                <div className="ev-head">
+                  <time className="ev-date">{e.occurredOn}</time>
+                  <span className={KIND_CHIP[e.kind].cls}>
+                    <Icon name={KIND_CHIP[e.kind].icon} size={16} />
+                    {kindText(e.kind)}
+                  </span>
                   <span className={e.mode === "manual" ? "pill" : "pill warn"} data-testid="mode-badge">
                     {e.modeLabel}
                   </span>
+                  <b className="ev-amount">{money(e.amount)}</b>
                 </div>
                 <p className="muted">
                   {INSTALLMENT_TEXT[e.installment]}. Paid by {PAYER_TEXT[e.payerType]}
@@ -289,10 +295,7 @@ export function EventsCard(props: Props) {
         </ul>
       )}
       {canManage && agreementState === "executed" ? (
-        <>
-          <RecordForm payers={payers} {...shared} />
-          <p className="hint">Manual entries only: no card or bank provider is connected ($0).</p>
-        </>
+        <p className="hint">Manual entries only: no card or bank provider is connected ($0).</p>
       ) : null}
     </section>
   );

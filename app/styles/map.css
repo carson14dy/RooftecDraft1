@@ -1,0 +1,124 @@
+/* ---------- Maps (template 3): search row, results cards, the map, a summary bar and the hint line ---------- */
+.map-page { display: grid; gap: var(--gap); align-content: start; --map-h: clamp(440px, calc(100svh - 380px), 720px); }
+.map-page .page-head { margin-bottom: 0; }
+
+.map-search { display: flex; align-items: center; gap: 12px; min-height: var(--touch); padding: 0 16px; border: 1px solid var(--control); border-radius: var(--radius-control); background: var(--surface); color: var(--muted); }
+.map-search input { flex: 1; min-width: 0; min-height: 48px; border: 0; background: transparent; color: var(--text); }
+.map-search input::placeholder { color: var(--muted); opacity: 1; }
+
+.map-grid { display: grid; grid-template-columns: 400px minmax(0, 1fr); grid-template-rows: minmax(var(--map-h), auto) auto; gap: var(--gap); align-items: stretch; }
+.map-results { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; display: grid; }
+.map-card { grid-column: 2; grid-row: 1; position: relative; min-width: 0; min-height: var(--map-h); border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; background: var(--surface); }
+.map-summary { grid-column: 1 / -1; grid-row: 2; }
+.map-results > .panel { min-height: 0; }
+.map-grid:not(.creating) .results-panel { max-height: var(--map-h); overflow: auto; }
+.results-head { font-size: var(--fs-section); line-height: 1.25; font-weight: 700; margin-bottom: 16px; }
+.results-head:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+
+/* result cards: the selected one is sand with a 4 px accent bar on its left edge */
+.prop-cards { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.prop-card { position: relative; display: grid; gap: 4px; padding: 12px 16px 4px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
+.prop-card:hover { background: var(--raised); }
+.prop-card.selected { background: var(--accent-soft); border-color: var(--accent-track); }
+.prop-card.selected::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--accent); }
+.prop-select { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: start; width: 100%; min-height: var(--touch); padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.prop-select .icon-tile { background: var(--surface); border: 1px solid var(--border); }
+.prop-card.selected .prop-select .icon-tile { background: var(--surface); }
+.prop-text { display: grid; gap: 4px; min-width: 0; }
+.prop-text b { font-size: var(--fs-body); font-weight: 700; overflow-wrap: anywhere; }
+.prop-text .fact { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-small); }
+.prop-card .text-link { justify-self: start; margin-left: 52px; }
+
+/* the map canvas */
+.map-wrap { position: absolute; inset: 0; background: var(--raised); }
+.map-wrap > .map { position: absolute; inset: 0; }
+.map-note { position: absolute; left: 16px; top: 16px; right: 80px; z-index: 2; width: fit-content; max-width: calc(100% - 32px); padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid var(--border); font-weight: 600; }
+.map-note.caution { background: var(--pill-warning-bg); color: var(--pill-warning-ink); border-color: var(--pill-warning-border); top: auto; bottom: 16px; }
+/* The map's own controls and notes, top left, clear of the zoom buttons; the map stays draggable around them
+   (the Street / Aerial photo switch and the aerial caption came with PRs 22 and 23). */
+.map-overlay { position: absolute; left: 16px; top: 16px; right: 80px; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
+.map-overlay > * { pointer-events: auto; }
+.map-overlay .map-note { position: static; max-width: 100%; }
+.map-mode { display: inline-flex; border: 1px solid var(--control); border-radius: var(--radius-control); overflow: hidden; background: var(--surface); }
+.map-mode button { min-height: var(--touch); min-width: var(--touch); padding: 0 16px; border: 0; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.map-mode button + button { border-left: 1px solid var(--control); }
+.map-mode button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.map-mode button:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+.map-caption { max-width: 440px; padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid var(--border); font-size: var(--fs-small); line-height: var(--lh-body); }
+.map-down { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 16px; background: var(--surface); overflow: auto; }
+.map-down .state-panel { border: 0; max-width: 520px; }
+/* source down: the card grows with the panel, so its actions never fall outside it (320 x 568) */
+.map-card:has(.map-down) { height: auto; min-height: var(--map-h); display: grid; }
+.map-card:has(.map-down) .map-wrap { position: relative; inset: auto; display: grid; min-height: var(--map-h); }
+.map-card:has(.map-down) .map-wrap > .map { display: none; }
+.map-card:has(.map-down) .map-down { position: static; inset: auto; overflow: visible; }
+/* MapLibre's zoom buttons at the 48 px touch target; its attribution links grown to match where the library lets us */
+.maplibregl-ctrl-bottom-right { margin: 0 8px 8px 0; }
+.maplibregl-ctrl-group { border-radius: var(--radius-control); overflow: hidden; border: 1px solid var(--control); box-shadow: none; }
+.map-card .maplibregl-ctrl-group button { width: var(--touch); height: var(--touch); background-color: var(--surface); }
+.map-card .maplibregl-ctrl-group button + button { border-top: 1px solid var(--rule); }
+.maplibregl-ctrl button:focus-visible, .maplibregl-ctrl button:focus:focus-visible, .map-card .maplibregl-ctrl-attrib-button:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; border-radius: 0; box-shadow: none; }
+.maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib a { font-size: var(--fs-floor); }
+.maplibregl-ctrl-attrib { display: flex; flex-wrap: wrap; align-items: center; min-height: var(--touch); }
+.map-card .maplibregl-ctrl-attrib-button { width: var(--touch); height: var(--touch); background-repeat: no-repeat; background-position: center; background-size: 24px 24px; }
+.map-card .maplibregl-ctrl-attrib.maplibregl-compact { min-width: var(--touch); }
+.maplibregl-ctrl-attrib a { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0 6px; color: var(--accent-ink); text-decoration: underline; }
+.maplibregl-ctrl-attrib.maplibregl-compact { min-height: var(--touch); }
+
+/* markers: a 48 px hit area around the dot */
+.marker { position: relative; display: grid; place-items: center; width: var(--touch); height: var(--touch); padding: 0; border: 0; background: transparent; cursor: pointer; }
+.marker::before { content: ""; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 0 0 1px var(--control); }
+.marker.draft::before { background: #fff; border: 3px dashed var(--accent-ink); }
+.marker[aria-current="true"]::before { width: 30px; height: 30px; box-shadow: 0 0 0 3px var(--accent-ink); }
+.marker:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 50%; }
+.marker.pin { pointer-events: none; }
+.marker.pin::before { background: var(--accent-ink); }
+
+/* the summary bar */
+.map-summary { padding: var(--card-pad); }
+.sum-none { display: flex; align-items: center; gap: 16px; }
+.sum-none b { font-size: var(--fs-section); font-weight: 700; line-height: 1.25; }
+.sum-panel { display: grid; gap: 16px; }
+.sum-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.sum-title { flex: 1; min-width: 200px; }
+.sum-title h2 { font-size: var(--fs-section); line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; }
+.sum-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 0; }
+.sum-facts > div { display: grid; gap: 2px; align-content: start; padding-left: 16px; border-left: 1px solid var(--border); min-width: 0; }
+.sum-facts > div:first-child { padding-left: 0; border-left: 0; }
+.sum-facts dt { color: var(--muted); font-size: var(--fs-small); }
+.sum-facts dd { font-weight: 600; overflow-wrap: anywhere; }
+.sum-projects { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--rule); padding-top: 8px; }
+.sum-projects li { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; min-height: var(--row-height); }
+.sum-project-text { display: grid; gap: 2px; min-width: 0; }
+.sum-project-text span { color: var(--muted); font-size: var(--fs-small); }
+.sum-projects .row-links { margin: 0; }
+
+.map-hint { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.loading { color: var(--muted); }
+.kv dd .label { font-weight: 500; color: var(--muted); }
+
+/* ---------- phone: search, the map, the summary, then the list ---------- */
+@media (max-width: 1100px) {
+  .map-grid { grid-template-columns: 340px minmax(0, 1fr); }
+  .sum-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sum-facts > div:nth-child(odd) { padding-left: 0; border-left: 0; }
+}
+@media (max-width: 860px) {
+  .map-page { --map-h: 56svh; }
+  .map-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .map-card { grid-column: 1; grid-row: 1; min-height: 360px; height: var(--map-h); }
+  .map-summary { grid-column: 1; grid-row: 2; }
+  .map-results { grid-column: 1; grid-row: 3; }
+  .map-grid:not(.creating) .results-panel { max-height: none; }
+  .prop-card .text-link { margin-left: 52px; }
+  .sum-none { align-items: flex-start; }
+}
+@media (max-width: 340px) {
+  .sum-facts { grid-template-columns: minmax(0, 1fr); }
+  .sum-facts > div, .sum-facts > div:nth-child(odd) { padding-left: 0; border-left: 0; }
+}
+
+/* the New lead form (NewLeadForm, not restyled here) in the narrow results column: one field per row, nothing wider than its card */
+.map-results .row2 { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.map-results .form .row2 > *, .map-results .field { min-width: 0; }
+.map-results input[type="date"] { max-width: 100%; }

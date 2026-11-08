@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and installments, the money documents and the Payments page) the map fix, the street map style, the aerial photo view and the map and storm expansion plan (MX0). Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and installments, the money documents and the Payments page), the map fix, the street map style and the aerial photo view, design draft 1 (Cream): every screen restyled to Carson's templates, and the map and storm expansion plan (MX0). Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -20,9 +20,10 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7), PR 9 (T9, records part), PR 10 (T6) and PR 11 (T8) are merged;
   - PR 12 (T9, backup part), PR 13 (Carson's logo) and PR 14 (T11) are merged;
   - PR 15 (CI backup tools), PR 16 (T12), PR 17 (F12), PR 18 (database tests: an id is never read as a number) and PR 19 (T13) are merged;
-  - PR 20 (T14) is merged.
-  - PR 21 (the map fills its panel), PR 22 (Rooftec's street map style) and PR 23 (the aerial photo view) are merged.
-  - MX0 (the map and storm expansion plan) is merged.
+  - PR 20 (T14) is merged;
+  - PR 21 (the map fills its panel), PR 22 (Rooftec's street map style) and PR 23 (the aerial photo view) are merged;
+  - PR 24 (design draft 1, Cream) is merged;
+  - PR 25 (MX0, the map and storm expansion plan) is merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -84,13 +85,10 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
     - the flight date for the place in view and a check-the-building reminder;
     - the date unknown, never guessed, when the service does not answer;
   - the map fills its panel on desktop and phone screens; MapLibre's stylesheet had shrunk it to 0 px since T6, and a browser test with software WebGL now checks its size ([record](docs/tasks/map-height.md));
+  - the Cream restyle ([record](docs/tasks/design-cream.md)): every screen to Carson's templates of 2026-11-08; the nine-item sidebar with six Planned items and their honest pages; the office home at `/pipeline`, the Project overview hub with a tab bar on every project page, the Settings hub and New project, all from existing reads and writes; Pricebook under Settings and Crew view reachable from it; presentation only, every rule string, hook and behaviour kept;
   - the database tests' leak checks (no price reaches Crew, no cost reaches an Estimator) run on the response with every id replaced by `<id>`, since a random id's hex digits can spell a number; a section id did on 2026-11-07 ([record](docs/tasks/test-uuid-digits.md));
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack. The database job takes age and rclone from pinned, hash-checked release binaries, the versions the server's apt installs ([record](docs/tasks/ci-backup-tools.md)).
-- **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):
-  - the Sioux quartzite palette and Plus Jakarta Sans;
-  - **Carson's own logo** replaced the draft's 7/12-gable mark on 2026-11-06 ([record](docs/tasks/logo-carson.md));
-  - five mock screens: Project overview with the paperwork clock, Roof history, Measurements, Leads and the crew job view;
-  - Carson changes it as he likes; the eight stage names in it are proposals.
+- **Design draft 1 (Cream)** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-cream.md)): Carson's 27 Rooftec templates of 2026-11-08 (the Cream variant; "Use the Rooftec one"), their reduced copies under docs/design/templates/cream/, the design system and the page map; his house-and-wordmark logo everywhere; the ochre split into fills (#C38A29) and text (#7A4F10) for contrast; the quartzite draft of 2026-11-06 superseded and kept as a record. Carson confirms the 16 decisions and the 25 open items in the record (the Planned items shown, the logo on sign-in, the words pinned by specs, the manifest text).
 - **Domain:** therooftec.com (Carson's). The app's address is **app.therooftec.com**; it needs a DNS A record once the Oracle server exists.
 - **City GIS letter (G4):**
   - [docs/correspondence/city-gis-rights-inquiry-DRAFT.md](docs/correspondence/city-gis-rights-inquiry-DRAFT.md), with DeYoung Roofing as sender and Carson signing;
@@ -140,8 +138,8 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 | DNS A record for app.therooftec.com | Carson | After the server exists |
 | §2 rows 3, 4 and 6 signatures; row 7 values (overhead, margin, margin floor) | Carson | Provisional or unset. Carson let T4 go ahead before signing (2026-11-06) |
 | Constants signatures: money (CPA), pitch and sections (roofing reviewer), clocks (counsel) | Carson arranges | Not yet |
-| Design draft #1 (layout, palette) and the eight stage names | Claude drafted; Carson changes | Drafted 2026-11-06; Carson's logo is in (2026-11-06) |
-| Palette to match the logo: the quartzite accent (#983e55) or the logo's charcoal and amber on cream | Carson | Open; the app keeps the quartzite until he says |
+| Design draft 1 (Cream): the 16 decisions and 25 open items in [design-cream.md](docs/tasks/design-cream.md) (the darker ochre for text, the Planned items shown, the house logo on sign-in, the words pinned by specs, the manifest text) | Carson | Built to his templates on 2026-11-08; to confirm |
+| The eight stage names | Carson | Proposed values in use, shown with "stage names proposed" on the Project overview hub |
 | The street map's look: the warm-neutral palette, Liberty as the base, no 3D buildings ([record](docs/tasks/map-style.md)) | Carson | Built 2026-11-08 as the session chose; each is a small change in `app/map/rooftec-style.ts` |
 | T11 settings and decisions: QTY-6, MAT-4 (from a receipt), MAT-7, QTY-3, the recipe mapping, coverages, QTY-1 reading, which area prices, labor conditions, Estimator scope, typed report totals, footprint edge (18 items) | Carson, with the roofing reviewer and CPA where named | Open; listed in [T11.md](docs/tasks/T11.md). Unknowns stay unknown until set |
 | Duration SKUs and prices, entered in the app's Pricebook (never in git) | Carson | Not entered |
@@ -176,10 +174,8 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 
 ## Next
 
-**Map and storm expansion (MX, Carson 2026-11-08; [plan](docs/plan/map-storm-expansion.md)):** MX1 shared building index (USA Structures), MX2 dots, drawer, create-or-open and the full-screen button (after PR 24), MX3 storm data and layers, MX4 canvassing, MX5 the roof-age rule (inactive) and alert and report foundations. The track runs beside the list below and never delays it; MX2 and MX4 merge before the first pilot job reaches Agreement or wait for closeout.
+**Map and storm expansion (MX, Carson 2026-11-08; [plan](docs/plan/map-storm-expansion.md)):** MX1 shared building index (USA Structures), MX2 dots, drawer, create-or-open and the full-screen button (on the Cream Maps screen), MX3 storm data and layers, MX4 canvassing, MX5 the roof-age rule (inactive) and alert and report foundations. The track runs beside the list below and never delays it; MX2 and MX4 merge before the first pilot job reaches Agreement or wait for closeout.
 
-
-1. **Design draft #1 from Carson's templates (Cream):** the restyle of every screen to the 27 Rooftec templates Carson uploaded on 2026-11-08 (his hand-drawn house-and-wordmark logo; the ochre, charcoal and ivory palette; nine navigation items, six of them "Planned"), under the release-freeze rule (no pilot job is between Agreement and Closeout).
-2. **T15 (Stage C, P05):** readiness, change orders and closeout (FX08, FX10, FX11): `installmentPaid` and `ledgerSummary` for readiness, adjustment invoices with change orders, the Crew entity and per-party last work, FX09-e2's readiness half. T14 left to it: the outbox worker (with CG16, T17), customer-quote/2 and link delivery of invoices and receipts as follow-ups.
-3. **T10** still waits for Carson's Oracle host (deploy, the first real backup night, the 3 GB drill, A10 on both phones, the Caddy log check). Its first deploy needs `ROOFTEC_DB_LOGIN_SECRET` and the exact `BETTER_AUTH_URL` in `deploy/.env`.
-4. **Then T16 and T17.**
+1. **T15 (Stage C, P05):** readiness, change orders and closeout (FX08, FX10, FX11): `installmentPaid` and `ledgerSummary` for readiness, adjustment invoices with change orders, the Crew entity and per-party last work, FX09-e2's readiness half; it also fills the Project overview hub's Physical work, Paperwork and Balance trio and its Inspection, Materials, Production and Closeout tiles. T14 left to it: the outbox worker (with CG16, T17), customer-quote/2 and link delivery of invoices and receipts as follow-ups.
+2. **T10** still waits for Carson's Oracle host (deploy, the first real backup night, the 3 GB drill, A10 on both phones, the Caddy log check). Its first deploy needs `ROOFTEC_DB_LOGIN_SECRET` and the exact `BETTER_AUTH_URL` in `deploy/.env`.
+3. **Then T16 and T17.**

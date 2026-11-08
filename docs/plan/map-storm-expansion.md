@@ -41,7 +41,7 @@ Carson asked for a storm-and-property map that matches the useful parts of HailT
 - **Company properties:** one dot per company property, as one DOM marker each (`app/components/MapView.tsx`); this does not scale to a citywide layer and is replaced for the index (§8, MX2).
 - **Create-or-open:** `POST /api/projects` is idempotent, with duplicate warnings (DUP-1, DUP-2 within 15 m, same phone or email); Owner/Admin only (T7).
 - **Property record:** structures, sections, roof history with sources, and projects (T6).
-- **The Cream restyle** of every screen to Carson's templates is PR 24, open and driven by another session. MX's screens are built on it after it merges (§8).
+- **The Cream restyle** of every screen to Carson's templates (PR 24) merged on 2026-11-08 at 16:30 UTC. MX's screens are built on it (§8).
 
 ## 3. Feature matrix
 
@@ -144,13 +144,13 @@ Attribution line for every storm layer: "Source: NOAA/NWS Storm Prediction Cente
 
 ## 8. Sequencing
 
-The five-job pilot and its milestones stay as they are: Cream restyle (PR 24), then T15, T10, T16 and T17 before job 1 (CURRENT_STATE "Next"). MX runs beside them, as bounded tasks, one pull request each:
+The five-job pilot and its milestones stay as they are: T15, T10, T16 and T17 before job 1 (CURRENT_STATE "Next"; the Cream restyle, PR 24, is merged). MX runs beside them, as bounded tasks, one pull request each:
 
 | Task | What | Depends on | Pilot effect |
 |---|---|---|---|
 | MX0 | This addendum, the ledger rows and the decisions record | — | None |
 | MX1 | Shared building index: source adapter, import, coverage audit, viewport query, tests at city scale | MX0 | Feeds T16's footprint step |
-| MX2 | Dot layer, property drawer, create-or-open from a dot, manual pin fallback, the full-screen button | MX1, PR 24 merged | Changes the Maps screen |
+| MX2 | Dot layer, property drawer, create-or-open from a dot, manual pin fallback, the full-screen button | MX1 (PR 24, the Cream Maps screen, is merged) | Changes the Maps screen |
 | MX3 | Storm adapters (SPC reports and database, MRMS MESH, NWS alerts, SPC outlooks), storm layers, filters, property storm history | MX0 | Feeds T16's hail list |
 | MX4 | Canvassing: statuses, notes, activity, assignments, territories, area and storm selection, map and list, navigation link, export of company rows | MX2 | Changes the Maps screen |
 | MX5 | Roof-age candidate rule (inactive until permit rights clear); alert and report foundations | MX3 | None |

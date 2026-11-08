@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Icon } from "../Icon";
 import { Known, Unknown } from "../measurements/bits";
 import { cite, type FloorView, grouped, money, when } from "../measurements/view";
 import { WarningsSummary } from "../measurements/WarningsSummary";
@@ -37,6 +38,61 @@ function DocPreview({ lines }: { lines: DocumentLineView[] }) {
   );
 }
 
+/** The customer-facing lines of the version: the base price, each extra line and the total, from the frozen view. */
+function QuoteLines({ detail }: { detail: VersionDetailData }) {
+  const v = detail.version;
+  const view = detail.view;
+  return (
+    <section className="panel" aria-labelledby="lines-h" data-testid="quote-lines">
+      <header>
+        <div>
+          <h2 id="lines-h">{v.state === "draft" ? "Draft quote" : "Quote lines"}</h2>
+          <p>Version {v.number}. Customer amounts only.{view.internal ? " Internal figures stay in the fold below." : ""}</p>
+        </div>
+      </header>
+      <div className="lines-wrap">
+        <table className="lines-table">
+          <thead>
+            <tr>
+              <th>Line</th>
+              <th>Basis</th>
+              <th className="n">Customer amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                <b>Base price</b>
+              </td>
+              <td>{modeText(v.pricing)}</td>
+              <td className="n">
+                <Known m={view.base} show={money} />
+              </td>
+            </tr>
+            {view.extras.map((e, i) => (
+              <tr key={`${i}-${e.description}`}>
+                <td>
+                  <b>{e.description}</b>
+                </td>
+                <td>Extra line</td>
+                <td className="n">{money(e.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={2}>Total customer price</td>
+              <td className="n">
+                <Known m={view.total} show={money} />
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function Internal({ detail }: { detail: VersionDetailData }) {
   const i = detail.view.internal;
   if (!i) return null;
@@ -46,13 +102,17 @@ function Internal({ detail }: { detail: VersionDetailData }) {
   const addOnIds = detail.warnings.filter((w) => w.code === "addon-unset").map((w) => w.constant);
   const why = (reason: string) => (reason.includes("pitch add-on") ? cite(reason, addOnIds) : reason);
   return (
-    <section className="panel internal-box" aria-labelledby="internal-h" data-testid="version-internal">
-      <header>
-        <div>
+    <details className="panel internal-fold" data-testid="version-internal">
+      <summary>
+        <span className="icon-tile sm">
+          <Icon name="lock" size={20} />
+        </span>
+        <span className="fold-text">
           <h2 id="internal-h">Internal figures</h2>
-          <p>Frozen with this version. Never printed.</p>
-        </div>
-      </header>
+          <span>Internal cost review. Frozen with this version; cost basis and margin are never printed.</span>
+        </span>
+        <span className="fold-chevron" aria-hidden="true" />
+      </summary>
       <dl className="kv compact">
         <div>
           <dt>Labor</dt>
@@ -142,7 +202,7 @@ function Internal({ detail }: { detail: VersionDetailData }) {
           ))}
         </ul>
       ) : null}
-    </section>
+    </details>
   );
 }
 
@@ -240,7 +300,6 @@ interface DetailProps {
 export function VersionDetail({ detail, canApprove, canAccept, onDone, onConflict, sending }: DetailProps) {
   const v = detail.version;
   const preview = detail.customerPreview;
-  const hasPdf = (v.state === "approved" || v.state === "issued" || v.state === "accepted") && v.documentSha256 !== null;
   return (
     <section className="stack version-detail" aria-labelledby="version-h" data-testid="version-detail" data-version={v.number}>
       <div className="version-head">
@@ -250,6 +309,12 @@ export function VersionDetail({ detail, canApprove, canAccept, onDone, onConflic
           </h2>
         </div>
         <StatePills v={v} />
+        {v.approved ? (
+          <p className="approved-line" data-testid="approved-line">
+            <Icon name="check" size={16} />
+            Approved by Owner/Admin: {personText(v.approved, when)}
+          </p>
+        ) : null}
       </div>
       <dl className="version-facts">
         <div>
@@ -293,6 +358,8 @@ export function VersionDetail({ detail, canApprove, canAccept, onDone, onConflic
           {sending}
         </aside>
         <div className="stack version-main">
+          <QuoteLines detail={detail} />
+          <Internal detail={detail} />
           <section className="panel" aria-labelledby="preview-h">
             <header>
               <div>
@@ -305,11 +372,6 @@ export function VersionDetail({ detail, canApprove, canAccept, onDone, onConflic
                       : "Exactly the lines the PDF will print. The date and the price-valid-until day are set when Owner/Admin approves."}
                 </p>
               </div>
-              {hasPdf ? (
-                <a className="btn" href={`/api/quote-versions/${v.id}/document.pdf`} target="_blank" rel="noopener" data-testid="open-pdf">
-                  Open PDF
-                </a>
-              ) : null}
             </header>
             {preview.advice.length > 0 ? (
               <p className="error" role="alert" data-testid="unprintable">
@@ -326,7 +388,6 @@ export function VersionDetail({ detail, canApprove, canAccept, onDone, onConflic
           />
         </div>
         <aside className="stack version-rail-record" aria-label={`Version ${v.number}: internal figures and record`}>
-          <Internal detail={detail} />
           <Record detail={detail} />
         </aside>
       </div>

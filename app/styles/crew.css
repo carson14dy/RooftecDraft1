@@ -1,0 +1,144 @@
+/* ---------- crew app (T8): design draft 1 (Cream), template 19; design-system.md section 4 "Crew shell". Prices never shown ----------
+   From 860 px: a 256 px rail on the ivory ground (logo and four items) and a header with the company name and a "Crew view"
+   pill. Under 860 px: the crew bar (logo, online state, Sign out) and one column, phone first. */
+.crew-app { --fs-body: 16px; min-height: 100svh; background: var(--ground); font-size: var(--fs-body); }
+.crew-frame { min-width: 0; }
+.crew-rail { display: none; }
+.crew-head-text { display: none; }
+.hint { color: var(--muted); font-size: var(--fs-small); }
+
+/* the crew bar (phones) */
+.crew-bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 16px; padding-top: max(8px, env(safe-area-inset-top)); background: var(--ground); border-bottom: 1px solid var(--border); }
+.crew-bar img { height: 36px; width: auto; }
+.crew-bar .where { font-weight: 700; font-size: 18px; }
+.crew-bar .net { margin-left: auto; }
+@media (max-width: 600px) {
+  .crew-bar { flex-wrap: wrap; row-gap: 8px; }
+  .crew-bar .where { margin-right: auto; }
+  .crew-bar .net { order: 9; margin-left: 0; }
+}
+
+.crew-main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 128px; display: grid; gap: var(--gap); }
+.crew-grid { display: grid; gap: var(--gap); align-items: start; grid-template-columns: minmax(0, 1fr); }
+.crew-grid.single { max-width: 820px; }
+.crew-detail { min-width: 0; }
+.crew-h1 { font-size: var(--fs-title); line-height: 1.15; font-weight: 800; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.crew-app [id] { scroll-margin-top: 80px; }
+
+/* the job list: cards, the selected one in sand with a 4 px ochre bar */
+.crew-jobs .job-cards { display: grid; gap: 8px; }
+.job-card { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 8px 12px 8px 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); text-align: left; cursor: pointer; overflow: hidden; }
+.job-card:hover { background: var(--raised); }
+.job-card.selected { background: var(--accent-soft); border-color: var(--accent-soft); }
+.job-card.selected::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--accent); }
+.job-card .job-card-text { display: grid; min-width: 0; flex: 1; }
+.job-card .job-card-text b { font-weight: 700; overflow-wrap: anywhere; }
+.job-card .job-card-text span { color: var(--muted); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.job-card.selected .job-card-text span { color: var(--text); }
+.job-card > .ico { color: var(--muted); flex: none; }
+
+/* the job header card */
+.crew-detail .job { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.crew-detail .job .job-text { min-width: 0; flex: 1 1 200px; }
+.crew-detail .job .muted { margin-top: 4px; }
+.crew-detail .job .all-jobs { padding-left: 0; }
+
+/* the sync counts */
+.sync { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.sync div { padding: 12px; border-radius: var(--radius-control); background: var(--ground); border: 1px solid var(--rule); }
+.sync b { display: block; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.sync span { color: var(--muted); font-size: var(--fs-small); }
+.s-synced b { color: var(--positive); } .s-failed b { color: var(--negative); }
+.sync-note { margin-top: 12px; color: var(--muted); font-size: var(--fs-small); }
+.sync-note:empty { display: none; }
+.sync-note + .error { margin-top: 12px; }
+
+/* required photos, four stages */
+.stage-block + .stage-block { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--rule); }
+.stage-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.stage-head h3 { font-size: var(--fs-body); font-weight: 700; }
+.stage-head span { color: var(--muted); font-size: var(--fs-small); }
+.stage-add { margin-bottom: 12px; white-space: normal; text-align: left; justify-content: flex-start; height: auto; padding-top: 8px; padding-bottom: 8px; }
+.none-yet { padding: 16px; border: 1px dashed var(--control); border-radius: var(--radius-control); color: var(--muted); }
+
+/* the photo queue: a table of the photo and its state; a list on a phone */
+.queue { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; }
+.queue th { padding: 8px 12px; text-align: left; font-size: var(--fs-small); font-weight: 600; background: var(--raised); color: var(--text); }
+.queue td { padding: 12px; vertical-align: top; border-top: 1px solid var(--rule); }
+.queue .shot-file { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.queue .shot-file img, .queue .shot-blank { width: 64px; height: 48px; flex: none; border-radius: 6px; object-fit: cover; background: var(--raised); }
+.queue .cap { display: grid; min-width: 0; font-size: var(--fs-small); }
+.queue .cap b { font-weight: 600; overflow-wrap: anywhere; }
+.queue .cap span { color: var(--muted); }
+.queue .shot-state { display: grid; gap: 8px; justify-items: start; }
+.queue .pill.state { white-space: normal; padding-top: 4px; padding-bottom: 4px; }
+.queue .pill.state .ico { flex: none; }
+.queue .pill.uploading .ico { animation: crew-spin 1.2s linear infinite; }
+@keyframes crew-spin { to { transform: rotate(360deg); } }
+.shot-error { font-size: var(--fs-small); color: var(--pill-negative-ink); }
+.prog { width: 100%; height: 4px; border-radius: 2px; background: var(--accent-track); overflow: hidden; }
+.prog i { display: block; height: 100%; background: var(--accent); }
+.retry { width: auto; }
+@media (max-width: 859px) {
+  .queue, .queue tbody { display: block; }
+  .queue thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .queue tr { display: grid; gap: 8px; padding: 12px; border-top: 1px solid var(--rule); }
+  .queue tr:first-child { border-top: 0; }
+  .queue td { display: block; padding: 0; border: 0; }
+  .queue .shot-state { justify-items: stretch; }
+  .queue .shot-state .pill { justify-self: start; }
+  .queue .retry { width: 100%; }
+}
+
+/* the photo bar: stage and the primary button, always in reach */
+.shoot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border); display: flex; gap: 12px; align-items: center; justify-content: center; }
+.shoot .btn { min-height: 56px; font-size: 17px; flex: 1; max-width: 360px; }
+.shoot select.input { min-height: 56px; flex: 1; max-width: 360px; min-width: 0; }
+/* the narrowest phones (320 px): side by side, the stage select was clipped to "1. Befc"; the bar wraps to two rows */
+@media (max-width: 360px) {
+  .shoot { flex-wrap: wrap; row-gap: 8px; }
+  .shoot select.input, .shoot .btn { flex: 1 1 100%; max-width: none; }
+  .crew-main { padding-bottom: 176px; }
+}
+
+/* phone: one column; the list stands alone until a job is picked */
+@media (max-width: 859px) {
+  .crew-jobs.has-job { display: none; }
+  .sync { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* from 860 px: the rail, the header and the list beside the job */
+@media (min-width: 860px) {
+  .crew-app { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
+  .crew-rail { position: sticky; top: 0; height: 100svh; display: flex; flex-direction: column; gap: 16px; padding: 16px 8px 16px 10px; overflow: auto; border-right: 1px solid var(--border); background: var(--ground); }
+  .crew-logo { align-self: flex-start; width: 108px; height: auto; margin: 8px 4px 8px; }
+  .crew-rail-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .rail-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--touch); padding: 0 10px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
+  .rail-item:hover { background: var(--raised); }
+  .rail-item[aria-current="page"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; }
+  /* the header row replaces the phone bar */
+  .crew-bar { position: static; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; min-height: 80px; padding: 16px var(--pad) 0; background: transparent; border-bottom: 0; }
+  .crew-bar > img, .crew-bar .where, .crew-bar .bar-signout { display: none; }
+  .crew-head-text { display: grid; gap: 8px; justify-items: start; min-width: 0; flex: 1; }
+  .crew-company { font-size: var(--fs-company); line-height: 1.15; font-weight: 800; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+  .crew-pill { min-height: 40px; padding: 0 16px; border-radius: var(--radius-control); font-size: 17px; }
+  .crew-bar .net { margin-left: auto; order: 2; align-self: center; }
+  .crew-bar .office { order: 3; }
+  .crew-main { margin: 0; max-width: 1280px; padding: 24px var(--pad) 128px; }
+  .crew-grid.has-job { grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); }
+  .crew-jobs { position: sticky; top: 16px; }
+  .shoot { left: var(--sidebar-width); }
+}
+
+/* ---------- the project's crew panel, on the property page (T8): a card; "Open crew view" for Owner/Admin ---------- */
+.project-crew { display: grid; gap: 16px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); min-width: 0; }
+.project-crew .pc-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.project-crew .pc-head h3 { flex: 1 1 auto; font-size: var(--fs-body); font-weight: 700; min-width: 0; }
+.project-crew .pc-open { margin-left: auto; }
+.project-crew .pc-block { display: grid; gap: 8px; min-width: 0; }
+.project-crew h4 { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--muted); }
+.project-crew .pc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.project-crew .pc-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; min-height: var(--touch); border-top: 1px solid var(--rule); }
+.project-crew .pc-list li:first-child { border-top: 0; }
+.project-crew .pc-assign { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+@media (max-width: 480px) { .project-crew .pc-assign { grid-template-columns: minmax(0, 1fr); } }

@@ -1,5 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
+import { Icon } from "../components/Icon";
+import { StatePanel } from "../components/StatePanel";
+
 /**
  * The customer's link (T13; FX15-f): /l#t=<token>. The token is read from the address's fragment, which browsers never
  * send to a server, kept in memory only, cleared from the address bar at once, and sent only in the X-Rooftec-Link
@@ -9,22 +12,27 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
  */
 
 export function meta() {
-  return [
-    { title: "Your documents" },
-    { name: "robots", content: "noindex, nofollow" },
-    { name: "referrer", content: "no-referrer" },
-  ];
+  return [{ title: "Your documents" }, { name: "robots", content: "noindex, nofollow" }, { name: "referrer", content: "no-referrer" }];
 }
 
 /** The page itself is never cached or indexed, and leaks no referrer. */
 export function headers() {
-  return { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" };
+  return {
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Robots-Tag": "noindex",
+  };
 }
 
 interface LinkData {
   purpose: "documents" | "review_and_sign";
   simulated: boolean;
-  contractor: { legalName: string; address: string; cityLicenseNo: string; exciseLicenseNo: string };
+  contractor: {
+    legalName: string;
+    address: string;
+    cityLicenseNo: string;
+    exciseLicenseNo: string;
+  };
   property: string;
   files: { kind: string; title: string; sha256: string }[];
   expires: { day: string; text: string };
@@ -58,7 +66,11 @@ async function call<T>(token: string, method: "GET" | "POST", path: string, body
     cache: "no-store",
     credentials: "omit",
     referrerPolicy: "no-referrer",
-    headers: { "x-rooftec-link": token, accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    headers: {
+      "x-rooftec-link": token,
+      accept: "application/json",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => null);
@@ -150,7 +162,12 @@ export default function LinkPage() {
 
   const view = (sha256: string) =>
     act(async (mine) => {
-      const res = await fetch(`/api/public/link/files/${sha256}`, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", headers: { "x-rooftec-link": mine } });
+      const res = await fetch(`/api/public/link/files/${sha256}`, {
+        cache: "no-store",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        headers: { "x-rooftec-link": mine },
+      });
       if (!res.ok) {
         const d = await res.json().catch(() => null);
         throw new LinkError(res.status, d?.error ?? "error", PLAIN[d?.error] ?? d?.message ?? "The document could not be opened.");
@@ -172,7 +189,11 @@ export default function LinkPage() {
     const typed = (e.currentTarget.elements.namedItem("typed-name") as HTMLInputElement).value.trim();
     const contract = data?.files.find((f) => f.kind === "contract");
     void act(async (mine) => {
-      const r = await call<{ message: string }>(mine, "POST", "/sign", { typedName: typed, shownDocumentSha256: contract?.sha256 ?? "", idempotencyKey: signKey.current });
+      const r = await call<{ message: string }>(mine, "POST", "/sign", {
+        typedName: typed,
+        shownDocumentSha256: contract?.sha256 ?? "",
+        idempotencyKey: signKey.current,
+      });
       if (token.current === mine) setSigned(r.message);
     });
   };
@@ -180,68 +201,91 @@ export default function LinkPage() {
   // An executed copy (it carries the execution record) is for keeping; a quote's documents are for signing and returning.
   const executedCopy = data?.purpose === "documents" && data.files.some((f) => f.kind === "execution_record");
 
+  const locked = data?.purpose === "review_and_sign" && !data.consented;
+  const title = !data ? "" : data.purpose === "review_and_sign" ? "Your agreement to review" : executedCopy ? "Your signed agreement" : "Your documents";
+
   return (
     <main className="link-page">
-      <div className="panel stack link-panel">
+      <div className="link-col">
+        <header className="link-brand">
+          <img className="link-logo" src="/brand/rooftec-logo.png" alt="Rooftec" width={192} height={78} />
+          {data ? <p className="link-company">{data.contractor.legalName}</p> : null}
+        </header>
         {failure ? (
-          <p className="link-failure" role="alert" data-testid="link-failure">
-            {failure}
-          </p>
+          <div className="panel link-card link-failure-card">
+            <span className="icon-tile">
+              <Icon name="info" />
+            </span>
+            <div className="link-failure-text">
+              <h1>Your documents</h1>
+              <p className="link-failure" role="alert" data-testid="link-failure">
+                {failure}
+              </p>
+            </div>
+          </div>
         ) : !data ? (
-          <p className="loading">Opening your documents.</p>
+          <StatePanel kind="loading" title="Your documents" headingLevel={1} message="Opening your documents." />
         ) : (
           <>
             {data.simulated ? (
-              <p className="notice warn sim-banner" role="note" data-testid="simulated-banner">
-                <b>SIMULATED SIGNING: this page does not sign anything.</b> Wording {data.wording}. Your contractor will send the paper to sign and return.
+              <p className="link-banner" role="note" data-testid="simulated-banner">
+                <span className="icon-tile">
+                  <Icon name="lock" />
+                </span>
+                <span>
+                  <b>SIMULATED SIGNING: this page does not sign anything.</b> Wording {data.wording}. Your contractor will send the paper to sign and return.
+                </span>
               </p>
             ) : null}
-            <header className="stack tight">
-              <h1>{data.purpose === "review_and_sign" ? "Your agreement to review" : executedCopy ? "Your signed agreement" : "Your documents"}</h1>
-              <p className="muted">For {data.property}</p>
-            </header>
-            <dl className="kv compact wrap contractor" data-testid="contractor">
-              <div>
-                <dt>Contractor</dt>
-                <dd>{data.contractor.legalName}</dd>
-              </div>
-              <div>
-                <dt>Address</dt>
-                <dd>{data.contractor.address}</dd>
-              </div>
-              <div>
-                <dt>City contractor licence no.</dt>
-                <dd>{data.contractor.cityLicenseNo}</dd>
-              </div>
-              <div>
-                <dt>SD excise tax licence no.</dt>
-                <dd>{data.contractor.exciseLicenseNo}</dd>
-              </div>
-            </dl>
-            <p className="muted" data-testid="link-expiry">
-              {data.expires.text}.
-            </p>
+            <div className="link-grid">
+              {data.purpose === "review_and_sign" && !data.consented ? (
+                <section className="panel link-card stack tight consent-step link-consent" aria-labelledby="consent-h">
+                  <h2 id="consent-h">Electronic records</h2>
+                  <p>
+                    [{data.wording}] I agree to receive and review these documents electronically. Wording not yet written - {data.wording}.
+                  </p>
+                  <div>
+                    <button className="btn primary" type="button" disabled={busy} onClick={() => void consent()} data-testid="consent">
+                      I agree
+                    </button>
+                  </div>
+                </section>
+              ) : null}
 
-            {data.purpose === "review_and_sign" && !data.consented ? (
-              <section className="stack tight consent-step" aria-labelledby="consent-h">
-                <h2 id="consent-h">Electronic records</h2>
-                <p>
-                  [{data.wording}] I agree to receive and review these documents electronically. Wording not yet written - {data.wording}.
-                </p>
-                <div>
-                  <button className="btn primary" type="button" disabled={busy} onClick={() => void consent()} data-testid="consent">
-                    I agree
-                  </button>
+              <section className="panel link-card stack link-docs" aria-labelledby="files-h">
+                <div className="link-title">
+                  <span className="icon-tile">
+                    <Icon name="documents" />
+                  </span>
+                  <div className="link-title-text">
+                    <h1>{title}</h1>
+                    <p className="muted">For {data.property}</p>
+                  </div>
                 </div>
-              </section>
-            ) : null}
-
-            <section className="stack tight" aria-labelledby="files-h">
-              <h2 id="files-h">Documents</h2>
-              <ul className="link-files">
-                {data.files.map((f) => {
-                  const locked = data.purpose === "review_and_sign" && !data.consented;
-                  return (
+                <dl className="kv compact wrap contractor" data-testid="contractor">
+                  <div>
+                    <dt>Contractor</dt>
+                    <dd>{data.contractor.legalName}</dd>
+                  </div>
+                  <div>
+                    <dt>Address</dt>
+                    <dd>{data.contractor.address}</dd>
+                  </div>
+                  <div>
+                    <dt>City contractor licence no.</dt>
+                    <dd>{data.contractor.cityLicenseNo}</dd>
+                  </div>
+                  <div>
+                    <dt>SD excise tax licence no.</dt>
+                    <dd>{data.contractor.exciseLicenseNo}</dd>
+                  </div>
+                </dl>
+                <p className="muted" data-testid="link-expiry">
+                  {data.expires.text}.
+                </p>
+                <h2 id="files-h">Documents</h2>
+                <ul className="link-files">
+                  {data.files.map((f) => (
                     <li key={f.sha256} data-kind={f.kind}>
                       <div>
                         <b>{f.title}</b>
@@ -250,49 +294,65 @@ export default function LinkPage() {
                         </span>
                         <span className="muted small">Fingerprint (SHA-256): it matches the copy your contractor keeps.</span>
                       </div>
-                      <button className="btn" type="button" disabled={busy} aria-disabled={locked ? "true" : undefined} onClick={() => (locked ? undefined : void view(f.sha256))}>
+                      <button
+                        className={locked ? "btn" : "btn primary"}
+                        type="button"
+                        disabled={busy}
+                        aria-disabled={locked ? "true" : undefined}
+                        aria-describedby={locked ? "locked-hint" : undefined}
+                        onClick={() => (locked ? undefined : void view(f.sha256))}
+                      >
                         View PDF
                       </button>
                     </li>
-                  );
-                })}
-              </ul>
-              {data.purpose === "documents" ? (
-                executedCopy ? (
-                  <p className="muted">Your copy of the signed agreement. Keep it for your records - {data.wording}.</p>
+                  ))}
+                </ul>
+                {locked ? (
+                  <p className="muted locked-hint" id="locked-hint">
+                    Agree to electronic records above to open the documents.
+                  </p>
+                ) : null}
+                {data.purpose === "documents" ? (
+                  executedCopy ? (
+                    <p className="muted">Your copy of the signed agreement. Keep it for your records - {data.wording}.</p>
+                  ) : (
+                    <p className="muted">Print, sign and return as your contractor asks - {data.wording}.</p>
+                  )
+                ) : null}
+              </section>
+
+              {data.purpose === "review_and_sign" && data.consented ? (
+                signed || data.signed ? (
+                  <section className="panel link-card link-sign">
+                    <p className="ok-note" role="status" data-testid="signed-note">
+                      {signed ?? `Recorded as a simulated signature (${data.signed!.typedName}, ${data.signed!.at}). It does not sign the agreement.`}
+                    </p>
+                  </section>
                 ) : (
-                  <p className="muted">Print, sign and return as your contractor asks - {data.wording}.</p>
+                  <form className="panel link-card form link-sign" aria-label="Type your name" onSubmit={sign}>
+                    <h2 className="sub-head">Typed name (simulated)</h2>
+                    <p className="muted">
+                      This records a simulated signature only. It does not sign the agreement; your contractor will send the paper to sign.
+                    </p>
+                    <div className="field">
+                      <label htmlFor="typed-name">Your full name</label>
+                      <input className="input" id="typed-name" name="typed-name" required maxLength={120} autoComplete="name" />
+                    </div>
+                    <div>
+                      <button className="btn primary" type="submit" disabled={busy}>
+                        Record my typed name
+                      </button>
+                    </div>
+                  </form>
                 )
               ) : null}
-            </section>
-
-            {data.purpose === "review_and_sign" && data.consented ? (
-              signed || data.signed ? (
-                <p className="ok-note" role="status" data-testid="signed-note">
-                  {signed ?? `Recorded as a simulated signature (${data.signed!.typedName}, ${data.signed!.at}). It does not sign the agreement.`}
+              {notice ? <p className="notice link-aside">{notice}</p> : null}
+              {actionError ? (
+                <p className="error link-aside" role="alert">
+                  {actionError}
                 </p>
-              ) : (
-                <form className="form" aria-label="Type your name" onSubmit={sign}>
-                  <h2 className="sub-head">Typed name (simulated)</h2>
-                  <p className="muted">This records a simulated signature only. It does not sign the agreement; your contractor will send the paper to sign.</p>
-                  <div className="field">
-                    <label htmlFor="typed-name">Your full name</label>
-                    <input className="input" id="typed-name" name="typed-name" required maxLength={120} autoComplete="name" />
-                  </div>
-                  <div>
-                    <button className="btn primary" type="submit" disabled={busy}>
-                      Record my typed name
-                    </button>
-                  </div>
-                </form>
-              )
-            ) : null}
-            {notice ? <p className="notice">{notice}</p> : null}
-            {actionError ? (
-              <p className="error" role="alert">
-                {actionError}
-              </p>
-            ) : null}
+              ) : null}
+            </div>
           </>
         )}
       </div>

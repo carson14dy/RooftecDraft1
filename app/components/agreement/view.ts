@@ -394,3 +394,41 @@ export const addressOf = (p: { addressLine: string | null; unit: string | null }
  * deliveries (invoice, receipt, payment reminder) to the Payments page (T14 stage 4 decision).
  */
 export const isAgreementDelivery = (d: Pick<DeliveryView, "purpose">): boolean => d.purpose !== "quote" && !isMoneyPurpose(d.purpose);
+
+/**
+ * The order hold's inputs as the card shows them, one row each, with the constant ID beside every value that is
+ * unknown or unset. Presentation only: it reads the record and computes nothing. An unknown stays unknown; the mail
+ * grace (CLK-6) reads "Unset (CLK-6)" until the server sends an hours value in the hold row's rule, which it does only
+ * once the agreement is executed. Before then the page has no field for it, so the row states what constants.md
+ * records (unset) and names the constant.
+ */
+export interface HoldFact {
+  label: string;
+  value: string;
+  /** True when the value is unknown, unset or not recorded: the row draws it as a chip. */
+  open: boolean;
+}
+
+/** A window's end, or "Unknown" with the clock's constant ID and why: not started until execution, or the server's reason. */
+const deadline = (end: { known: boolean; text: string } | null, id: string): string =>
+  end === null ? `Unknown until executed (${id})` : end.known ? end.text : `Unknown (${id})${end.text.startsWith("unknown: ") ? `: ${end.text.slice(9)}` : ""}`;
+
+export function holdFacts(a: AgreementView | null): HoldFact[] {
+  const live = a && a.state !== "voided" ? a : null;
+  const clocks = live?.clocks.started ? live.clocks : null;
+  const sd = clocks ? endText(clocks.sd) : null;
+  const ftc = clocks?.ftc?.dueLocalDay ? { known: true, text: midnightEnding(clocks.ftc.dueLocalDay) } : clocks ? endText(clocks.ftc) : null;
+  const grace = clocks?.hold?.rule.mailGraceHours;
+  const acknowledged = live ? live.signers.filter((s) => s.acknowledged).length : 0;
+  return [
+    { label: "Agreement executed", value: live?.executed ? (live.executed.at ?? "Executed") : "Not recorded", open: !live?.executed },
+    {
+      label: "Required notices",
+      value: live ? `Oral notice ${live.oralNotice ? "recorded" : "not recorded"}; acknowledgments ${acknowledged} of ${live.signers.length}` : "Not recorded",
+      open: !live || !live.oralNotice || acknowledged < live.signers.length,
+    },
+    { label: "Cancellation deadline, SD", value: deadline(sd, "CLK-3"), open: !sd?.known },
+    { label: "Cancellation deadline, FTC", value: deadline(ftc, "CLK-4"), open: !ftc?.known },
+    { label: "Mail grace", value: typeof grace === "string" ? `${grace} hours (CLK-6)` : "Unset (CLK-6)", open: typeof grace !== "string" },
+  ];
+}

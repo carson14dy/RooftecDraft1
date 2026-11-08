@@ -4,7 +4,7 @@
    Grid at 1440: sidebar 232 + canvas 1208; canvas padding 32 + 32, so content is 1144.
    Overview: main 736 + gap 24 + rail 384 = 1144. Stage strip: 8 x 137.5 + 7 x 4 = 1128 plus 2 x 8 padding = 1144. */
 
-@import url("../tokens.css");
+@import url("tokens-quartzite.css"); /* the superseded quartzite tokens of 2026-11-06, kept with this mock */
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }

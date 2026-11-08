@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { AgreementPanel } from "../components/agreement/AgreementPanel";
 import { CancellationForm } from "../components/agreement/CancellationForm";
@@ -12,7 +12,11 @@ import { PrepareForm } from "../components/agreement/PrepareForm";
 import { SendForm } from "../components/agreement/SendForm";
 import { ErecordsConsents, SignersPanel } from "../components/agreement/SignersPanel";
 import { addressOf, type AgreementPageData, agreementFinding, type DeliveryView, isAgreementDelivery, PENDING } from "../components/agreement/view";
-import { PaymentsButton, PaymentsLine } from "../components/payments/PaymentsEntry";
+import { Icon } from "../components/Icon";
+import { PageHead } from "../components/PageHead";
+import { PaymentsLine } from "../components/payments/PaymentsEntry";
+import { ProjectTabs } from "../components/ProjectTabs";
+import { StatePanel } from "../components/StatePanel";
 import { type Me, Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
@@ -79,7 +83,7 @@ function Agreement({ id, me }: { id: string; me: Me }) {
   }, [refusals]);
 
   if (!page) {
-    return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <p className="loading">Loading the agreement.</p>}</main>;
+    return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <StatePanel kind="loading" message="Loading the agreement." />}</main>;
   }
   const p = page.project;
   const address = addressOf(p);
@@ -92,38 +96,17 @@ function Agreement({ id, me }: { id: string; me: Me }) {
   return (
     <main className="canvas">
       <div className="page agreement-page">
-        <div className="crumbs">
-          <Link to="/map">Map</Link>
-          <span aria-hidden="true">/</span>
-          <span>{address}</span>
-          <span aria-hidden="true">/</span>
-          <span>Agreement</span>
-        </div>
-        <div className="title-row">
-          <div>
-            <h1>{address}</h1>
-            <p className="sub">
-              Agreement{shownAgreement ? `, quote version ${shownAgreement.versionNumber}` : ""}
-              {page.history.length > 1 ? `, ${page.history.length} prepared in all` : ""}
-            </p>
-            <p className={`finding-line${f.tone === "ok" ? " ok" : f.tone === "plain" ? " plain" : ""}`} data-testid="finding">
-              <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d={f.tone === "ok" ? "m5 12 5 5L20 7" : f.tone === "warn" ? "M12 3 2 20h20zM12 10v4M12 17.5v.01" : "M12 8v.01M12 11v6M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"} />
-              </svg>
-              <span>{f.text}</span>
-            </p>
-            {page.can.payment ? <PaymentsLine payments={page.payments} /> : null}
-          </div>
-          <div className="actions">
-            <Link className="btn" to={`/projects/${p.id}/measurements`}>
-              Measurements
-            </Link>
-            <Link className="btn" to={`/projects/${p.id}/quote`}>
-              Quote
-            </Link>
-            {page.can.payment ? <PaymentsButton projectId={p.id} /> : null}
-          </div>
-        </div>
+        <PageHead
+          crumbs={[{ label: "Pipeline", to: me.role === "owner_admin" ? "/pipeline" : undefined }, { label: address, to: me.role === "owner_admin" ? `/projects/${p.id}` : undefined }, { label: "Agreement" }]}
+          title={address}
+          sub={`Agreement${shownAgreement ? `, quote version ${shownAgreement.versionNumber}` : ""}${page.history.length > 1 ? `, ${page.history.length} prepared in all` : ""}`}
+        />
+        <ProjectTabs projectId={id} current="agreement" me={me} />
+        <p className={`finding-line${f.tone === "ok" ? " ok" : f.tone === "plain" ? " plain" : ""}`} data-testid="finding">
+          <Icon name={f.tone === "ok" ? "check" : f.tone === "warn" ? "warning" : "info"} size={20} />
+          <span>{f.text}</span>
+        </p>
+        {page.can.payment ? <PaymentsLine payments={page.payments} /> : null}
         <div className="pill-row">
           <span className="pill">Times are local time ({page.company.timeZone})</span>
           <span className="pill">Messages go out only from Carson's own phone or mailbox ($0)</span>
@@ -140,32 +123,45 @@ function Agreement({ id, me }: { id: string; me: Me }) {
         ) : null}
 
         <div className="agreement-grid">
+          <HoldActions agreement={shownAgreement} gateReasons={page.orderGate.reasons} canManage={manage} onDone={done} onConflict={conflict} />
           <div className="stack agreement-main">
             <ClockPanel agreement={shownAgreement} packLine={page.rulesPack.line} />
-            <HoldActions agreement={shownAgreement} gateReasons={page.orderGate.reasons} canManage={manage} onDone={done} onConflict={conflict} />
             {a ? (
               <>
                 <SignersPanel agreement={a} canManage={manage} onDone={done} onConflict={conflict} />
+                <section className="panel" aria-label="E-records consents">
+                  <ErecordsConsents projectId={p.id} contacts={page.contacts} timeZone={page.company.timeZone} canManage={manage} onDone={done} />
+                </section>
                 {a.state !== "cancelled" ? <ExecutePanel agreement={a} page={page} canManage={manage} meId={me.userId} onDone={done} onConflict={conflict} /> : null}
                 <CancellationForm agreement={a} canManage={manage} onDone={done} onConflict={conflict} />
               </>
             ) : (
-              <section className="panel stack" aria-labelledby="prepare-h" id="prepare">
-                <header>
-                  <div>
-                    <h2 id="prepare-h">Prepare the agreement</h2>
-                    <p>From an approved quote version: the contract and the two-copy notice of cancellation, each line not reviewed by counsel marked "{PENDING}".</p>
-                  </div>
-                </header>
-                {manage ? (
-                  <PrepareForm page={page} onDone={done} />
-                ) : (
-                  <p className="notice" data-testid="estimator-note">
-                    Owner/Admin prepares and approves the agreement, records signatures and executes it.
-                  </p>
-                )}
-              </section>
+              <>
+                <section className="panel stack" aria-labelledby="prepare-h" id="prepare">
+                  <header>
+                    <div>
+                      <h2 id="prepare-h">Prepare the agreement</h2>
+                      <p>From an approved quote version: the contract and the two-copy notice of cancellation, each line not reviewed by counsel marked "{PENDING}".</p>
+                    </div>
+                  </header>
+                  {manage ? (
+                    <PrepareForm page={page} onDone={done} />
+                  ) : (
+                    <p className="notice" data-testid="estimator-note">
+                      Owner/Admin prepares and approves the agreement, records signatures and executes it.
+                    </p>
+                  )}
+                </section>
+                <section className="panel" aria-label="E-records consents">
+                  <ErecordsConsents projectId={p.id} contacts={page.contacts} timeZone={page.company.timeZone} canManage={manage} onDone={done} />
+                </section>
+              </>
             )}
+            {/* The company's printed identity is set once, so it sits after the agreement's own work. */}
+            <IdentityForm canEdit={me.role === "owner_admin"} onDone={load} />
+          </div>
+          <aside className="stack agreement-rail" aria-label="Agreement record and company identity">
+            {shownAgreement ? <AgreementPanel agreement={shownAgreement} canManage={manage} onDone={done} onConflict={conflict} /> : null}
             <section className="panel stack" aria-labelledby="deliveries-h" data-testid="deliveries-panel">
               <header>
                 <div>
@@ -191,12 +187,7 @@ function Agreement({ id, me }: { id: string; me: Me }) {
                 </details>
               ) : null}
               <DeliveriesLog deliveries={deliveries} filter={isAgreementDelivery} versionNumber={numberOf} canSend={page.can.send} timeZone={page.company.timeZone} onDone={done} onConflict={conflict} />
-              <ErecordsConsents projectId={p.id} contacts={page.contacts} timeZone={page.company.timeZone} canManage={manage} onDone={done} />
             </section>
-          </div>
-          <aside className="stack agreement-rail" aria-label="Agreement record and company identity">
-            {shownAgreement ? <AgreementPanel agreement={shownAgreement} canManage={manage} onDone={done} onConflict={conflict} /> : null}
-            <IdentityForm canEdit={me.role === "owner_admin"} onDone={load} />
           </aside>
         </div>
       </div>

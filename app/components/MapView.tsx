@@ -3,9 +3,10 @@ import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre 6 runs its tile work in a module worker; the build emits it as an asset and MapLibre is told where.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { AERIAL_LAYER_ID, flightWords, photoQueryUrl, readPhotoAnswer, type PhotoFlight } from "../map/aerial";
+import { StatePanel } from "./StatePanel";
 
 /**
  * The map (Dec. 3): MapLibre with OpenFreeMap streets, in Rooftec's own style (app/map/rooftec-style.ts, built on
@@ -13,7 +14,8 @@ import { AERIAL_LAYER_ID, flightWords, photoQueryUrl, readPhotoAnswer, type Phot
  * shows in its corner (§18).
  * The Aerial photo view (app/map/aerial.ts) shows USDA NAIP 2023 for viewing only, with its flight date for the place
  * in view and a reminder to check the building (Dec. 3). Nothing is traced, measured or stored from it.
- * MapLibre and the style load only in the browser. If WebGL is missing, the screen says so and pins can be typed in.
+ * MapLibre and the style load only in the browser. If WebGL is missing, or the tile source cannot be reached, the
+ * screen says so and the property list and typed pins keep working.
  */
 const SIOUX_FALLS: [number, number] = [-96.73, 43.545];
 
@@ -56,6 +58,10 @@ export function MapView(props: {
   onPick: (at: { lat: number; lng: number }) => void;
   /** A point shown but not stored: a new pin, or a City match's display location. */
   preview: { lat: number; lng: number } | null;
+  /** "Use property list" in the source-down panel: the page moves focus to its list. */
+  onUseList?: () => void;
+  /** Shown over the canvas (the page's own notes). */
+  children?: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<any>(null);
@@ -65,7 +71,9 @@ export function MapView(props: {
   const onPick = useRef(props.onPick);
   const picking = useRef(props.picking);
   const [ready, setReady] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<null | "style" | "device">(null);
+  const [attempt, setAttempt] = useState(0);
+  const [tileTrouble, setTileTrouble] = useState(false);
   const [aerial, setAerial] = useState(false);
   const [flight, setFlight] = useState<Flight>({ status: "checking" });
   onPick.current = props.onPick;
@@ -73,6 +81,11 @@ export function MapView(props: {
 
   useEffect(() => {
     let disposed = false;
+    let loaded = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let observer: ResizeObserver | undefined;
+    setFailed(null);
+    setTileTrouble(false);
     Promise.all([import("maplibre-gl"), import("../map/rooftec-style"), import("../map/aerial")])
       .then(([m, { rooftecStreetStyle }, { withAerial }]) => {
         if (disposed || !box.current) return;
@@ -81,23 +94,50 @@ export function MapView(props: {
         lib.current = maplibre;
         try {
           const instance = new maplibre.Map({ container: box.current, style: withAerial(rooftecStreetStyle()), center: SIOUX_FALLS, zoom: 11.5 });
-          instance.addControl(new maplibre.NavigationControl({ showCompass: false }), "top-right");
+          instance.addControl(new maplibre.NavigationControl({ showCompass: false }), "bottom-right");
           instance.on("click", (e: any) => {
             if (picking.current) onPick.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });
           });
+          // The style is built in; its tile source is the map's source. If that source cannot be reached (blocked,
+          // down, offline) or WebGL is missing, the page says so and the list stays usable. Tiles that fail later
+          // leave the pins and the list working, with a note. Sprite and font errors never take the map down.
+          instance.on("load", () => {
+            loaded = true;
+            if (timer) clearTimeout(timer);
+          });
+          instance.on("error", (e: any) => {
+            if (disposed) return;
+            const text = String(e?.error?.message ?? e?.message ?? "");
+            if (/webgl/i.test(text)) setFailed("device");
+            else if (!loaded && e?.sourceId && !e?.tile) setFailed("style");
+            else if (loaded && e?.tile) setTileTrouble(true);
+          });
+          timer = setTimeout(() => {
+            if (!loaded && !disposed) setFailed("style");
+          }, 15000);
+          // The canvas follows its box (the sidebar folding, the window turning), not just the window.
+          if (typeof ResizeObserver !== "undefined") {
+            observer = new ResizeObserver(() => instance.resize());
+            observer.observe(box.current);
+          }
           map.current = instance;
           setReady(true);
         } catch {
-          setFailed(true);
+          setFailed("device");
         }
       })
-      .catch(() => setFailed(true));
+      .catch(() => setFailed("device"));
     return () => {
       disposed = true;
+      if (timer) clearTimeout(timer);
+      observer?.disconnect();
       map.current?.remove();
       map.current = null;
+      previewMarker.current = null;
+      markers.current.clear();
+      setReady(false);
     };
-  }, []);
+  }, [attempt]);
 
   // One marker per stored point; the selected one stands out.
   useEffect(() => {
@@ -202,9 +242,35 @@ export function MapView(props: {
           </div>
         ) : null}
         {aerial && !failed ? <AerialCaption flight={flight} /> : null}
-        {failed ? <p className="map-note">The map could not start on this device. Type the pin's coordinates instead.</p> : null}
         {props.picking && !failed ? <p className="map-note">Tap the roof to place the pin.</p> : null}
       </div>
+      {tileTrouble && !failed ? <p className="map-note caution">Some map tiles did not load. The pins and the property list still work.</p> : null}
+      {props.children}
+      {failed ? (
+        <div className="map-down">
+          <StatePanel
+            kind="unavailable"
+            title="Source unavailable"
+            message="Map preview unavailable"
+            actions={
+              <>
+                <button className="btn primary" type="button" onClick={() => setAttempt((a) => a + 1)}>
+                  Retry
+                </button>
+                <button className="btn" type="button" onClick={() => props.onUseList?.()}>
+                  Use property list
+                </button>
+              </>
+            }
+          >
+            <p className="map-down-detail">
+              {failed === "device"
+                ? "The map could not start on this device. Type the pin's coordinates instead."
+                : "The map did not load. The property list still works, and a pin's coordinates can be typed in."}
+            </p>
+          </StatePanel>
+        </div>
+      ) : null}
     </div>
   );
 }

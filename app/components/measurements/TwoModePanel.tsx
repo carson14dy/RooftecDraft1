@@ -1,3 +1,6 @@
+import { Link } from "react-router";
+
+import { Icon } from "../Icon";
 import { Known, Unknown } from "./bits";
 import { grouped, type MeasuredSection, signed, sqFt } from "./view";
 
@@ -105,5 +108,45 @@ export function TwoModePanel({ sections }: { sections: MeasuredSection[] }) {
         </ul>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * The entry modes as tiles (template 12): the two T11 already has, each with how many sections use it, and the aerial
+ * draft as a Planned tile that leads to the page naming its task (T16). The tiles describe; they are not a switch,
+ * because each section's slots offer both ways. An imported report is not a mode (C3: no vendor files).
+ */
+export function ModeTiles({ sections }: { sections: MeasuredSection[] }) {
+  const inScope = sections.filter((s) => !s.excluded);
+  const onRoof = inScope.filter((s) => s.area.method === "sloped_area_on_roof" || s.area.method === "typed_report_total").length;
+  const footprint = inScope.filter((s) => s.area.method === "footprint").length;
+  const count = (n: number) => `${n} ${n === 1 ? "section" : "sections"} entered this way`;
+  return (
+    <ul className="mode-tiles" aria-label="How areas are entered" data-testid="mode-tiles">
+      <li className={`mode-tile${onRoof ? " on" : ""}`}>
+        <span className="icon-tile sm"><Icon name="clipboard" size={22} /></span>
+        <span className="mode-text">
+          <b>Sloped area on the roof</b>
+          <span>{count(onRoof)}</span>
+        </span>
+      </li>
+      <li className={`mode-tile${footprint ? " on" : ""}`}>
+        <span className="icon-tile sm"><Icon name="map" size={22} /></span>
+        <span className="mode-text">
+          <b>Footprint</b>
+          <span>{count(footprint)}</span>
+        </span>
+      </li>
+      <li className="mode-tile planned">
+        <Link className="mode-link" to="/planned/aerial">
+          <span className="icon-tile sm"><Icon name="drone" size={22} /></span>
+          <span className="mode-text">
+            <b>Aerial draft</b>
+            <span>Draft only, internal</span>
+          </span>
+          <span className="pill">Planned</span>
+        </Link>
+      </li>
+    </ul>
   );
 }

@@ -5,6 +5,7 @@ import { FormError, PricePill, Unknown, useFormKey, useSubmit } from "../compone
 import { ageText, grouped, money, type PriceView, when } from "../components/measurements/view";
 import { Icon } from "../components/Icon";
 import { PageHead } from "../components/PageHead";
+import { StatePanel } from "../components/StatePanel";
 import { Shell } from "../components/Shell";
 import { api } from "../lib/api";
 
@@ -85,7 +86,7 @@ function Pricebook({ isOwner }: { isOwner: boolean }) {
   }, []);
   useEffect(load, [load]);
 
-  if (!data) return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <p className="loading">Loading the pricebook…</p>}</main>;
+  if (!data) return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <StatePanel kind="loading" title="Loading" message="Loading the pricebook…" />}</main>;
   // "+ Add product" opens the add form of the first recipe line that has no active product (the form is per line).
   const emptyLine = data.lines.find((l) => !l.products.some((p) => p.active));
   const openAdd = () => {

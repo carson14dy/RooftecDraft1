@@ -27,10 +27,10 @@ export function useFormKey(): [string, () => void] {
 
 /** The price state as a pill: a glyph and words, never colour alone. A missing price is unknown, never $0. */
 export function PricePill({ price, hasProduct }: { price: PriceView | null; hasProduct: boolean }) {
-  if (!hasProduct || price === null) return <span className="pill warn" data-state="no-product">No product: unknown</span>;
-  if (price.state === "missing") return <span className="pill warn" data-state="missing">No price: unknown</span>;
+  if (!hasProduct || price === null) return <span className="pill accent" data-state="no-product">No product: unknown</span>;
+  if (price.state === "missing") return <span className="pill accent" data-state="missing">No price: unknown</span>;
   if (price.state === "unavailable") return <span className="pill neg" data-state="unavailable">✕ Unavailable</span>;
-  if (price.state === "stale") return <span className="pill warn" data-state="stale">! Stale · {ageText(price.ageHours)}</span>;
+  if (price.state === "stale") return <span className="pill" data-state="stale">! Stale · {ageText(price.ageHours)}</span>;
   if (price.state === "freshness-unknown") return <span className="pill" data-state="freshness-unknown">? Freshness unknown (MAT-7)</span>;
   return <span className="pill pos" data-state="current">✓ Current · {ageText(price.ageHours)}</span>;
 }

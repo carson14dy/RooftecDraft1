@@ -3,15 +3,16 @@ import { Link, useParams } from "react-router";
 
 import { Icon } from "../components/Icon";
 import { PageHead } from "../components/PageHead";
+import { StatePanel } from "../components/StatePanel";
 
 import { AddStructureForm, StructureEntry } from "../components/measurements/MeasureForm";
 import { PricingPanel, ReadinessBar } from "../components/measurements/PricingPanel";
 import { SectionsTable } from "../components/measurements/SectionsTable";
+import { TakeoffCards } from "../components/measurements/TakeoffCards";
 import { TakeoffTable } from "../components/measurements/TakeoffTable";
 import { ModeTiles, TwoModePanel } from "../components/measurements/TwoModePanel";
 import { type DraftQuoteData, firstCause, type MeasurementsData } from "../components/measurements/view";
 import { WarningsSummary } from "../components/measurements/WarningsSummary";
-import { PaymentsButton, canReadPayments } from "../components/payments/PaymentsEntry";
 import { ProjectTabs } from "../components/ProjectTabs";
 import { type Me, Shell } from "../components/Shell";
 import { api } from "../lib/api";
@@ -55,8 +56,10 @@ function Measurements({ id, me }: { id: string; me: Me }) {
   useEffect(load, [load]);
 
   if (!m) {
-    return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <p className="loading">Loading the measurements…</p>}</main>;
+    return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <StatePanel kind="loading" title="Loading" message="Loading the measurements…" />}</main>;
   }
+  // The Pipeline and the Project overview are Owner/Admin pages: the Estimator's crumbs are plain text (review F6, F1).
+  const isOwner = me.role === "owner_admin";
   const address = m.property.addressLine ? [m.property.addressLine, m.property.unit].filter(Boolean).join(", ") : "Property without an address";
   const sections = m.structures.flatMap((s) => s.sections);
   const cause = q ? firstCause(q) : null;
@@ -69,7 +72,11 @@ function Measurements({ id, me }: { id: string; me: Me }) {
     <main className="canvas">
       <div className="page measure-page">
         <PageHead
-          crumbs={[{ label: "Pipeline", to: "/pipeline" }, { label: address, to: `/projects/${m.project.id}` }, { label: "Measurements" }]}
+          crumbs={[
+            { label: "Pipeline", ...(isOwner ? { to: "/pipeline" } : {}) },
+            { label: address, ...(isOwner ? { to: `/projects/${m.project.id}` } : {}) },
+            { label: "Measurements" },
+          ]}
           title={address}
           sub={
             <>
@@ -81,7 +88,6 @@ function Measurements({ id, me }: { id: string; me: Me }) {
               <Link className="btn" to="/pricebook">
                 Pricebook
               </Link>
-              {canReadPayments(me) ? <PaymentsButton projectId={m.project.id} /> : null}
               <a className="btn primary" href="#measure">
                 Measure
               </a>
@@ -133,6 +139,7 @@ function Measurements({ id, me }: { id: string; me: Me }) {
           <WarningsSummary warnings={q?.warnings ?? m.warnings} />
         </div>
 
+        <TakeoffCards structures={m.structures} />
         {q ? <TakeoffTable quote={q} /> : null}
         {q ? <PricingPanel quote={q} projectId={m.project.id} /> : null}
         {q ? <ReadinessBar quote={q} projectId={m.project.id} /> : null}

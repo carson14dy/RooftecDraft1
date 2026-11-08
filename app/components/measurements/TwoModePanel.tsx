@@ -120,7 +120,7 @@ export function ModeTiles({ sections }: { sections: MeasuredSection[] }) {
   const inScope = sections.filter((s) => !s.excluded);
   const onRoof = inScope.filter((s) => s.area.method === "sloped_area_on_roof" || s.area.method === "typed_report_total").length;
   const footprint = inScope.filter((s) => s.area.method === "footprint").length;
-  const count = (n: number) => `${n} ${n === 1 ? "section" : "sections"} priced this way`;
+  const count = (n: number) => `${n} ${n === 1 ? "section" : "sections"} entered this way`;
   return (
     <ul className="mode-tiles" aria-label="How areas are entered" data-testid="mode-tiles">
       <li className={`mode-tile${onRoof ? " on" : ""}`}>

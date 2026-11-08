@@ -35,6 +35,15 @@
 .mode-tile .icon-tile { background: var(--accent-soft); }
 .mode-tile.on .icon-tile { background: var(--surface); }
 
+/* the Takeoff stat cards (template 12): a row of four, 2 x 2 on a phone, stacked on the narrowest */
+.takeoff-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.takeoff-cards .stat-card { display: grid; gap: 8px; align-content: start; justify-items: start; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+.takeoff-cards .stat-label { color: var(--muted); font-size: var(--fs-small); font-weight: 500; }
+.takeoff-cards .stat-value { font-size: var(--fs-kpi); line-height: 1.15; font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.takeoff-cards .stat-value.unknown { font-weight: 800; }
+@media (max-width: 860px) { .takeoff-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+@media (max-width: 340px) { .takeoff-cards { grid-template-columns: minmax(0, 1fr); } }
+
 /* the hard-block notice and the pricing readiness bar */
 .notice.hard-block { background: var(--pill-negative-bg); color: var(--pill-negative-ink); border-radius: var(--radius-control); }
 .notice.hard-block b { font-weight: 700; }

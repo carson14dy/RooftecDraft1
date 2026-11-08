@@ -2,6 +2,26 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-08: MX1, the shared building index (PR 27)
+
+- **A dot for every residential building the source knows** (Carson, 2026-11-08). FEMA / ORNL USA Structures (CC BY 4.0) is imported for the service area into a shared reference table (migration 022). It is the same for every company, read-only to requests, and kept apart from each company's leads and projects.
+- **The real import:** 103,437 structures, 90,313 of them residential, none refused. Esri-style `{…}` UUIDs, 5% of rows, are read as the same ids. Named fields only: the source's address fields are the City of Sioux Falls' data via the NAD and are never requested, and neither are population estimates.
+- **Coverage audit against Microsoft's footprints** (CDLA-Permissive-2.0, release 2026-08-13), city box:
+  - 89.2% of residential buildings are confirmed by an independent footprint;
+  - 6,813 residential buildings (10.8%) have none and are candidates to check;
+  - 816 larger Microsoft footprints have no USA Structures building;
+  - there are no duplicate records.
+
+  The layer stays labelled incomplete.
+- **API** (`property.read`: Owner/Admin and Estimator; Crew refused):
+  - Mapbox Vector Tiles from PostGIS: counted clusters to zoom 13, one point per building from zoom 14;
+  - the buildings in a map box;
+  - one building's facts in words: the source's class and how it was checked, a footprint size that is not roof area, and no address;
+  - the caller's own properties at that building.
+
+  At 100,000 synthetic buildings a cluster tile takes 95 ms and a point tile 11 ms.
+- **Import:** `node server/cli.js buildings-import --release "…"`. No golden fixture, constant or dependency changed ([record](docs/tasks/mx1-building-index.md)).
+
 ## 2026-11-08: MX3 (data), NOAA storm reports and radar hail estimates (PR 26)
 
 - **Storm data for the Sioux Falls service area** (Carson, 2026-11-08), from free NOAA sources with no account:

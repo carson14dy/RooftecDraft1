@@ -12,7 +12,8 @@ import { checkHealth, type Queryable } from "./health";
 import { migrate, type MigrationResult } from "./migrate";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
 import { resumePayments } from "./payments";
-import { daysBetween, importMeshDay, importSpcDay, importSpcYear } from "./storm/import";
+import { daysBetween, importMeshDay, importSpcDay, importSpcYear, SERVICE_AREA } from "./storm/import";
+import { importStructures } from "./buildings/import";
 import { type Runtime, startRuntime } from "./runtime";
 
 export { frameGuard } from "./frame-guard";
@@ -174,6 +175,16 @@ export async function backupFinish(id: string, outcome: BackupOutcome): Promise<
 
 export async function markPhotosDurable(ids: string[]): Promise<number> {
   return markDurable(livePool(), ids);
+}
+
+/**
+ * The shared building index (MX1; server/cli.js buildings-import): every USA Structures building in the service area,
+ * named fields only, page by page. `release` names the source's data date, shown with the dots.
+ */
+export async function importBuildings(release: string, emit: (line: string) => void) {
+  const pool = livePool();
+  await migrate(pool);
+  return importStructures(pool, SERVICE_AREA, release, fetch, emit);
 }
 
 /**

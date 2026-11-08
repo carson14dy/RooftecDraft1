@@ -198,6 +198,22 @@ This file is entity-level. Column names, types and value lists the plan does not
   - a radar value never prints on a customer document (R8);
   - unknown is never zero (invariant 6).
 
+### Buildings (MX1, migration 022)
+- **A shared reference table, not a company table** (Carson, 2026-11-08; [map-storm-expansion.md §4.1](../plan/map-storm-expansion.md#41-buildings-and-addresses)): one row per structure from FEMA / ORNL USA Structures (CC BY 4.0), the same for every company. The import command writes it; request SQL only reads it.
+- **BuildingIndex** (`building_index`):
+  - the source's own ids: UUID and BUILD_ID;
+  - its occupancy class and uses, and a stored `residential` flag;
+  - footprint size, imagery and production dates, and the validation method;
+  - a point, the same point in Web Mercator for map tiles, and the footprint;
+  - the release, and `gone_at` when a later import no longer finds the building. The row is kept, so links still resolve, but no longer drawn.
+- **What it never holds:**
+  - an address: the source's address fields are the City's data via the NAD, not cleared;
+  - an owner, a contact or a population figure;
+  - a roof age.
+- **The footprint** is the structure's outline, not a roof outline or a measurement. One structure may hold several units, and one parcel several structures. None of this is inferred.
+- **BuildingSource** (`building_source`): the release, the time it was read, the stored and refused counts, and the credit line shown with the dots.
+- **Company properties** stay in `property` under row-level security. A building shows a company only its own properties within its footprint or 15 m. MX2 adds the link that makes create-or-open from a dot exact.
+
 ### Permits (LP2)
 - **PermitRecord:** source rows with namespace `sf-building-permits` and raw key `PERMITNUMBER`, holding only the ten allowlisted attributes.
 - **Storage:** rows are stored only if the City's answer to question 3 allows it. Otherwise only the permit number and the query time are kept, as a source record.

@@ -361,7 +361,7 @@
           "installmentPaid": true
         }
       },
-      "integration": "a draft payment_reminder for an invoice whose installment is paid in full by manual settled rows answers 200 suppressed 'already_paid' at its handoff, by the route and by delivery_recheck(); a reversal re-opens it (T14)",
+      "integration": "a draft payment_reminder for an invoice whose installment is paid in full by manual settled rows answers 200 suppressed 'already_paid' at its handoff, by the route and by delivery_recheck(); after a full reversal the installment is unpaid again: the recheck returns null and a new payment_reminder can be sent; the suppressed one stays suppressed (T14)",
       "expect": {
         "suppressed": "already_paid"
       }

@@ -416,7 +416,7 @@
           "waitingFor": "already_reversed"
         }
       ],
-      "integration": "a second or partial reversal is refused by the route and by the payment_event guard; a reversal re-opens a payment_reminder that was suppressed already_paid",
+      "integration": "a second or partial reversal is refused by the route and by the payment_event guard; after a full reversal the installment is unpaid again: the recheck returns null and a new payment_reminder can be sent (a suppressed delivery stays suppressed)",
       "expect": {
         "collected": "0"
       }

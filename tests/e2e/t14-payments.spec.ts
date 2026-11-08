@@ -332,6 +332,34 @@ test("Owner: the Payments page from the Agreement page through a schedule, payme
     await expect(page.getByTestId("installment-final")).toContainText("$5,550.00");
     await expect(page.getByTestId("installment-progress")).toContainText("Lien waiver: to be attached - pending counsel");
 
+    // T14 review F17: another device replaces the schedule first. This screen still shows schedule 1, so its own
+    // replacement carries schedule 1 as the one it saw and is refused (409 schedule_moved, focused banner) instead of
+    // superseding the other Owner's schedule in silence; the reload then shows schedule 2.
+    await expect(page.getByTestId("cap-check")).toContainText("Schedule 1");
+    await ok("POST", `/api/agreements/${agreementId}/payment-schedules`, {
+      idempotencyKey: randomUUID(),
+      deposit: "925.00",
+      progress: "2775.00",
+      final: "5550.00",
+      dueUpon: { deposit: "Signing", progress: "Tear-off complete", final: "Completion" },
+      dueOn: {},
+    });
+    await openFold(page, "Replace the schedule");
+    const replace = page.getByRole("form", { name: "Enter the installment schedule" });
+    await replace.getByLabel("Deposit amount ($)").fill("1000.00");
+    await replace.getByLabel("Progress amount ($)").fill("2700.00");
+    await replace.getByLabel("Final amount ($)").fill("5550.00");
+    await replace.getByLabel("Deposit due upon").fill("Signing");
+    await replace.getByLabel("Progress due upon").fill("Tear-off complete");
+    await replace.getByLabel("Final due upon").fill("Completion");
+    await replace.getByRole("button", { name: "Save the schedule" }).click();
+    await expect(page.getByTestId("refused")).toBeVisible();
+    await expect(page.getByTestId("refused")).toBeFocused();
+    await expect(page.getByTestId("refused")).toContainText("The schedule changed since this page was loaded.");
+    await expect(page.getByTestId("cap-check")).toContainText("Schedule 2 (replaces an earlier schedule)");
+    await expect(page.getByTestId("installment-deposit")).toContainText("$925.00");
+    expect(((await ok("GET", `/api/projects/${projectId}/payments`, undefined, 200)).schedule as { number: number }).number).toBe(2);
+
     // A settled deposit: the receipt PDF, collected $925.00.
     await recordPayment(page, { kind: "settled", installment: "deposit", amount: "925", tender: "check", reference: "chk 7781", contact: true });
     const settled = page.locator('[data-testid="event"][data-kind="settled"]');

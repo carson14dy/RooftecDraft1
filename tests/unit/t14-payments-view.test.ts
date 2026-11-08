@@ -125,8 +125,9 @@ describe("waitText and payerContacts", () => {
     expect(waitText("related_event")).toBe("Waiting for the entry it relates to");
     expect(waitText("conflict: needs reconciliation")).toBe("Conflicts with an earlier entry: needs reconciliation");
     expect(waitText("mode_mismatch")).toBe("Refused: manual and simulated entries never mix");
-    expect(waitText("something new")).toBe("something new");
-    expect(waitText("toString")).toBe("toString");
+    // T14 review F4: a reason without words is spelt out, never shown as a bare code.
+    expect(waitText("something_new")).toBe("Not applied: something new");
+    expect(waitText("toString")).toBe("Not applied: toString");
   });
   it("payerContacts drops the tenant", () => {
     expect(payerContacts(fx.contacts)).toEqual([{ projectContactId: fx.OWNER_CONTACT_ID, name: "Pat Example", role: "owner" }]);

@@ -3,11 +3,13 @@ import { type FormEvent, useState } from "react";
 import { api } from "../../lib/api";
 import { Known, FormError, Unknown, useFormKey, useSubmit } from "../measurements/bits";
 import { money } from "../measurements/view";
-import { amountText, CAP_CHECK_TEXT, INSTALLMENT_TEXT, INSTALLMENTS, type InstallmentKind, lienWaiverChip, type ScheduleView, scheduleSum, type SummaryView } from "./payments-view";
+import { amountText, CAP_CHECK_TEXT, INSTALLMENT_TEXT, INSTALLMENTS, type InstallmentKind, lienWaiverChip, scheduleRequest, type ScheduleView, scheduleSum, type SummaryView } from "./payments-view";
 
 /**
  * The installment schedule (T14 plan section 9): three rows with the amount Owner/Admin entered (or unknown, never
  * $0.00), due-upon, paid status and the lien-waiver chip, and the Owner/Admin entry form. Money is the server's text.
+ * The form sends the schedule this screen saw, so a schedule another Owner/Admin entered meanwhile is refused
+ * (409 schedule_moved, shown in the banner) instead of superseded in silence (T14 review F17).
  */
 
 const PLACEHOLDER: Record<InstallmentKind, string> = { deposit: "Signing", progress: "Tear-off complete", final: "Completion" };
@@ -50,19 +52,15 @@ export function ScheduleCard({
 
   const submit = run(async (f) => {
     const v = (n: string) => (f.elements.namedItem(n) as HTMLInputElement).value.trim();
-    const body: Record<string, unknown> = { idempotencyKey: key };
     const dueUpon: Record<string, string> = {};
     const dueOn: Record<string, string> = {};
     const read = scheduleAmounts({ deposit: v("sched-deposit-amount"), progress: v("sched-progress-amount"), final: v("sched-final-amount") });
     if (!read) throw new Error("Enter each amount like 925.00 or 2,775.00.");
     for (const k of INSTALLMENTS) {
-      body[k] = read[k];
       dueUpon[k] = v(`sched-${k}-upon`);
       if (v(`sched-${k}-on`)) dueOn[k] = v(`sched-${k}-on`);
     }
-    body.dueUpon = dueUpon;
-    body.dueOn = dueOn;
-    await api("POST", `/api/agreements/${agreementId}/payment-schedules`, body);
+    await api("POST", `/api/agreements/${agreementId}/payment-schedules`, scheduleRequest(key, read, dueUpon, dueOn, schedule));
   }, () => {
     renew();
     setAmounts({ deposit: "", progress: "", final: "" });

@@ -40,20 +40,25 @@ export function PricePill({ price, hasProduct }: { price: PriceView | null; hasP
  * conflict (409) it also calls `onConflict` with the message, which reloads the screen with the form left open, so
  * the next try uses the current revision or head instead of failing the same way again (invariant 7, review F9).
  * With `conflictShownByCaller`, the caller shows a 409's message itself, where it outlives this form (T12 review
- * F10: a reload can unmount the form that was refused).
+ * F10: a reload can unmount the form that was refused). When `fn` resolves to a `Notice`, the server accepted the
+ * request but did not finish it (a 2xx "waiting"): the form still resets and the screen reloads, and the notice's
+ * words stay by the form, so a request that did not do what was asked never passes in silence (T14 review F4).
  */
 export function useSubmit(onDone: () => void, onConflict?: (message: string) => void, options: { conflictShownByCaller?: boolean } = {}) {
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = (fn: (form: HTMLFormElement) => Promise<unknown>, after?: () => void) => async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
     setError(null);
+    setNotice(null);
     setBusy(true);
     try {
-      await fn(form);
+      const outcome = await fn(form);
       form.reset();
       after?.();
+      if (outcome instanceof Notice) setNotice(outcome.text);
       onDone();
     } catch (err) {
       const conflict = err instanceof ApiError && err.status === 409;
@@ -63,13 +68,27 @@ export function useSubmit(onDone: () => void, onConflict?: (message: string) => 
       setBusy(false);
     }
   };
-  return { error, busy, run };
+  return { error, notice, busy, run };
+}
+
+/** What a form's submit returns when the server took the request but did not finish it: the words to leave by the form. */
+export class Notice {
+  constructor(readonly text: string) {}
 }
 
 export function FormError({ error }: { error: string | null }) {
   return error ? (
     <p className="error" role="alert">
       {error}
+    </p>
+  ) : null;
+}
+
+/** The words left by a form after a submit the server accepted but did not finish (see useSubmit). */
+export function FormNotice({ notice }: { notice: string | null }) {
+  return notice ? (
+    <p className="notice warn" role="status" data-testid="form-notice">
+      {notice}
     </p>
   ) : null;
 }

@@ -163,8 +163,8 @@ export async function createSchedule(
       throw new HttpError(400, "sum_mismatch", `The installments add up to ${formatDocumentBalance(sum)}; the contract is ${formatDocumentBalance(contract)}. They must add up to the contract to the cent.`);
     }
     const cap = depositCap(contract, settings.depositRule);
-    const capText = cap.known && cap.value !== "no_cap" ? formatDocumentBalance(cap.value) : "$";
-    throw new HttpError(409, "deposit_over_cap", `The deposit is more than the cap of ${capText} (the lesser of the percent and the dollar cap).`);
+    const capText = cap.known && cap.value !== "no_cap" ? ` of ${formatDocumentBalance(cap.value)}` : "";
+    throw new HttpError(409, "deposit_over_cap", `The deposit is more than the cap${capText} (the lesser of the percent and the dollar cap).`);
   }
 
   const current = await currentSchedule(c, a.id);

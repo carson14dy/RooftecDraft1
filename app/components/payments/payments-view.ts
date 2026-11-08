@@ -78,6 +78,8 @@ export interface InboundView {
   receivedBy: string;
   conflictsWith: string | null;
   reason: string;
+  /** The server's one sentence saying what to do, or null when the reason needs none. */
+  detail: string | null;
 }
 export interface PaymentDocumentView {
   id: string;
@@ -172,11 +174,19 @@ export function lienWaiverChip(w: InstallmentView["lienWaiver"]): string | null 
   return w === "none" ? null : "Lien waiver: to be attached - pending counsel";
 }
 
+/** Words for every reason the server gives a waiting row or a 2xx "waiting" answer (payment-inbound.ts, T14 review F4). */
 const WAIT_TEXT: Record<string, string> = {
   related_event: "Waiting for the entry it relates to",
   recorder_not_active: "The person who recorded it is no longer an active Owner/Admin: another Owner/Admin can resume it",
   "conflict: needs reconciliation": "Conflicts with an earlier entry: needs reconciliation",
   not_yet_applied: "Not yet applied: resume it",
+  no_schedule: "Waiting for the installment schedule: enter it, then resume",
+  required_fields: "Waiting for details its receipt needs on the company or Project record: add them, then resume",
+  internal_figure: "Waiting: a company or Project text would print an internal reference on the receipt; correct it, then resume",
+  not_executed: "Not applied: payments apply only on an executed agreement",
+  deposit_over_cap: "Refused: the deposit would pass the cap",
+  event_reused: "Refused: this event id belongs to another agreement",
+  key_reused: "Refused: this key was already used for a different request",
   exceeds_settled: "Refused: more than the settled amount",
   already_resolved: "Refused: that entry is already settled or failed",
   already_reversed: "Refused: that payment was already reversed",
@@ -185,8 +195,61 @@ const WAIT_TEXT: Record<string, string> = {
   amount_mismatch: "Refused: the amount must match the entry it resolves",
   mode_mismatch: "Refused: manual and simulated entries never mix",
 };
+/** Reasons Resume can never move: the entry is refused for good (a conflict has its own list and no Resume). */
+const FINAL_REASONS: ReadonlySet<string> = new Set([
+  "exceeds_settled",
+  "already_resolved",
+  "already_reversed",
+  "reversal_not_full",
+  "wrong_related_kind",
+  "amount_mismatch",
+  "mode_mismatch",
+  "event_reused",
+  "key_reused",
+  "deposit_over_cap",
+  "not_executed",
+]);
+/**
+ * A waiting row's words: the reason's text with the server's detail as its own sentence; a reason without text shows
+ * the detail instead, or is spelt out. Never the bare code (T14 review F4).
+ */
+export function waitLine(reason: string, detail: string | null = null): { label: string; detail: string | null } {
+  if (Object.hasOwn(WAIT_TEXT, reason)) return { label: WAIT_TEXT[reason] as string, detail };
+  if (detail) return { label: detail, detail: null };
+  return { label: `Not applied: ${reason.replace(/_/g, " ")}`, detail: null };
+}
 export function waitText(reason: string): string {
-  return Object.hasOwn(WAIT_TEXT, reason) ? (WAIT_TEXT[reason] as string) : reason;
+  return waitLine(reason).label;
+}
+/** Whether Resume can still move a waiting row with this reason. */
+export function canResume(reason: string): boolean {
+  return !FINAL_REASONS.has(reason);
+}
+const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+/** What the Record form says after a 2xx answer that did not apply the entry; null when it applied (T14 review F4). */
+export function recordOutcome(body: { status?: string; waitingFor?: string; [k: string]: unknown } | null | undefined): string | null {
+  if (!body || body.status === "applied") return null;
+  if (body.status === "waiting") return `Recorded, but not applied: ${lowerFirst(waitText(body.waitingFor ?? "not_yet_applied"))}. It is listed under Waiting entries.`;
+  return "Recorded, but not applied yet. It is listed under Waiting entries.";
+}
+/** What the Resume form says after the server's answer; null when the entry applied (T14 review F4). */
+export function resumeOutcome(body: { status?: string; reason?: string; [k: string]: unknown } | null | undefined): string | null {
+  if (!body || body.status === "applied") return null;
+  if (body.status === "conflict") return "Not applied: it conflicts with an earlier entry and needs reconciliation.";
+  return `Not applied: ${lowerFirst(waitText(body.reason ?? "not_yet_applied"))}.`;
+}
+/**
+ * The schedule form's body. `expectedCurrentScheduleId` is the schedule this screen saw (null before the first), so
+ * the server answers 409 schedule_moved when another Owner/Admin entered one meanwhile (T14 review F17).
+ */
+export function scheduleRequest(
+  idempotencyKey: string,
+  amounts: Record<InstallmentKind, string>,
+  dueUpon: Record<string, string>,
+  dueOn: Record<string, string>,
+  schedule: { known: false } | { known: true; id: string },
+): Record<string, unknown> {
+  return { idempotencyKey, ...amounts, dueUpon, dueOn, expectedCurrentScheduleId: schedule.known ? schedule.id : null };
 }
 
 /** Each figure is shown separately; none is summed into another (plan section 9). */

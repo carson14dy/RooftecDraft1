@@ -1,5 +1,5 @@
 import { api } from "../../lib/api";
-import { FormError, useFormKey, useSubmit } from "../measurements/bits";
+import { FormError, FormNotice, Notice, useFormKey, useSubmit } from "../measurements/bits";
 import { money } from "../measurements/view";
 import {
   amountText,
@@ -13,6 +13,7 @@ import {
   type PayerContact,
   type PaymentDocumentView,
   type PaymentEventKind,
+  recordOutcome,
   type RowAction,
   relatedPaymentBody,
   rowActions,
@@ -22,8 +23,15 @@ import {
  * The append-only payment ledger (T14, plan section 9): every entry stays as recorded, and a correction is a new entry
  * (a refund, a reversal, or the settled or failed result of a pending one). Manual entries only: no provider is
  * connected. The reference is for the Owner/Admin and never prints on a customer document; the tender prints on the
- * receipt as entered.
+ * receipt as entered. A 2xx answer that recorded the entry without applying it ("waiting") is said in words by the
+ * form, and the entry shows under Waiting entries (T14 review F4).
  */
+
+/** A payment POST's answer as the form's outcome: silent when applied, a Notice when recorded but not applied. */
+const recorded = (answer: { status?: string; waitingFor?: string }): Notice | undefined => {
+  const text = recordOutcome(answer);
+  return text === null ? undefined : new Notice(text);
+};
 
 type Props = {
   agreementId: string;
@@ -40,7 +48,7 @@ type Props = {
 type Shared = Pick<Props, "agreementId" | "today" | "onDone" | "onConflict">;
 
 function RowActionForm({ e, a, agreementId, today, onDone, onConflict }: Shared & { e: EventView; a: RowAction }) {
-  const { error, busy, run } = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
+  const { error, notice, busy, run } = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
   const [key, renew] = useFormKey();
   const id = `act-${e.id}-${a.kind}`;
   return (
@@ -54,7 +62,7 @@ function RowActionForm({ e, a, agreementId, today, onDone, onConflict }: Shared 
         onSubmit={run(async (f) => {
           const v = (n: string) => (f.elements.namedItem(n) as HTMLInputElement).value.trim();
           const raw = v(`${id}-amount`);
-          await api("POST", `/api/agreements/${agreementId}/payments`, {
+          const answer = await api<{ status?: string; waitingFor?: string }>("POST", `/api/agreements/${agreementId}/payments`, {
             idempotencyKey: key,
             ...relatedPaymentBody(e, a.kind, {
               amount: amountText(raw) ?? raw,
@@ -63,6 +71,7 @@ function RowActionForm({ e, a, agreementId, today, onDone, onConflict }: Shared 
               reference: a.kind === "refund" ? v(`${id}-reference`) || null : null,
             }),
           });
+          return recorded(answer);
         }, renew)}
       >
         <div className="field">
@@ -97,6 +106,7 @@ function RowActionForm({ e, a, agreementId, today, onDone, onConflict }: Shared 
           </div>
         ) : null}
         <FormError error={error} />
+        <FormNotice notice={notice} />
         <div>
           <button className="btn primary" type="submit" disabled={busy}>
             {a.submit}
@@ -108,7 +118,7 @@ function RowActionForm({ e, a, agreementId, today, onDone, onConflict }: Shared 
 }
 
 function RecordForm({ agreementId, payers, today, onDone, onConflict }: Shared & { payers: PayerContact[] }) {
-  const { error, busy, run } = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
+  const { error, notice, busy, run } = useSubmit(onDone, onConflict, { conflictShownByCaller: true });
   const [key, renew] = useFormKey();
   return (
     <details className="fold">
@@ -121,7 +131,7 @@ function RecordForm({ agreementId, payers, today, onDone, onConflict }: Shared &
         onSubmit={run(async (f) => {
           const v = (n: string) => (f.elements.namedItem(n) as HTMLInputElement | HTMLSelectElement).value.trim();
           const raw = v("pay-amount");
-          await api("POST", `/api/agreements/${agreementId}/payments`, {
+          const answer = await api<{ status?: string; waitingFor?: string }>("POST", `/api/agreements/${agreementId}/payments`, {
             idempotencyKey: key,
             ...newPaymentBody({
               kind: v("pay-kind") as "settled" | "pending" | "held_by_mortgagee",
@@ -134,6 +144,7 @@ function RecordForm({ agreementId, payers, today, onDone, onConflict }: Shared &
               reference: v("pay-reference") || null,
             }),
           });
+          return recorded(answer);
         }, renew)}
       >
         <div className="row2">
@@ -200,6 +211,7 @@ function RecordForm({ agreementId, payers, today, onDone, onConflict }: Shared &
           </div>
         </div>
         <FormError error={error} />
+        <FormNotice notice={notice} />
         <div>
           <button className="btn primary" type="submit" disabled={busy}>
             Record it

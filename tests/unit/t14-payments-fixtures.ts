@@ -98,11 +98,11 @@ export function unsetSchedule(): ScheduleView {
 }
 
 export function waiting(): InboundView[] {
-  return [{ inboundId: "f0000001-0000-4000-8000-000000000001", source: "manual", eventId: "evt-wait-1", mode: "manual", kind: "settled", amount: "2775.00", receivedAt: "2026-11-06T17:00:00.000Z", receivedBy: USER_ID, conflictsWith: null, reason: "related_event" }];
+  return [{ inboundId: "f0000001-0000-4000-8000-000000000001", source: "manual", eventId: "evt-wait-1", mode: "manual", kind: "settled", amount: "2775.00", receivedAt: "2026-11-06T17:00:00.000Z", receivedBy: USER_ID, conflictsWith: null, reason: "related_event", detail: null }];
 }
 
 export function conflicts(): InboundView[] {
-  return [{ inboundId: "f0000002-0000-4000-8000-000000000002", source: "manual", eventId: "evt-conflict-1", mode: "manual", kind: "settled", amount: "925.00", receivedAt: "2026-11-06T18:00:00.000Z", receivedBy: USER_ID, conflictsWith: "f0000001-0000-4000-8000-000000000001", reason: "conflict: needs reconciliation" }];
+  return [{ inboundId: "f0000002-0000-4000-8000-000000000002", source: "manual", eventId: "evt-conflict-1", mode: "manual", kind: "settled", amount: "925.00", receivedAt: "2026-11-06T18:00:00.000Z", receivedBy: USER_ID, conflictsWith: "f0000001-0000-4000-8000-000000000001", reason: "conflict: needs reconciliation", detail: null }];
 }
 
 export function lien(known: boolean): LienView {

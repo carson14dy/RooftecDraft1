@@ -242,11 +242,15 @@ describe.skipIf(!hasDatabase)("T14: payment_document", () => {
     });
   });
 
-  it("6. a number is refused while NUM-1 is unset (42501); no number and no reason is a check violation", async () => {
+  it("6. a number is refused while NUM-1 is unset (42501), in the column and in the stored JSON; no number and no reason is a check violation", async () => {
     const s = await fresh();
     await asOwner(async (c) => {
       expect(await attemptWithMessage(c, () => invoice(c, s, "deposit", 0n, { number: "1001", reason: null }))).toMatch(/^42501: .*NUM-1/);
       expect(await attemptWithMessage(c, () => invoice(c, s, "deposit", 0n, { number: null, reason: null }))).toMatch(/^23514: .*number_or_reason/);
+      // the stored customer document carries no number either: "number":"1001" in the JSON (hash recomputed), column null
+      const numbered = (j: string) => JSON.stringify({ ...JSON.parse(j), number: "1001" });
+      expect(await attemptWithMessage(c, () => invoice(c, s, "deposit", 0n, { rewrite: numbered }))).toMatch(/^42501: /);
+      expect(await attemptWithMessage(c, () => invoice(c, s, "deposit"))).toBe("no error");
     });
   });
 

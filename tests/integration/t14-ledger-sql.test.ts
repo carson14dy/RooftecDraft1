@@ -178,6 +178,18 @@ describe.skipIf(!hasDatabase)("T14: inbound_event and payment_event", () => {
     });
   });
 
+  it("3b. invariant 9: an inbound event is applied once; a second payment row naming the same inbound event is refused (23505)", async () => {
+    const s = await fresh();
+    const eventId = evt();
+    await asMember(w, w.ownerA, async (c) => {
+      const inboundId = await rawInbound(c, { agreementId: s.e.agreementId, projectId: s.e.projectId, eventId, payload: payloadOf(dep(s)) });
+      const again = () => rawPayment(c, { inboundId, agreementId: s.e.agreementId, projectId: s.e.projectId, scheduleId: s.sid, ...dep(s) });
+      await again();
+      expect(await attemptWithMessage(c, again)).toMatch(/^23505: .*payment_event_company_id_inbound_event_id_key/);
+    });
+    expect(await collected(s)).toBe(s.amounts.deposit);
+  });
+
   it("4. card-like digits are refused in the tender, reference and eventId only; the payment columns carry the same check; a UUID ending in 12 digits is fine", async () => {
     const s = await fresh();
     await asMember(w, w.ownerA, async (c) => {

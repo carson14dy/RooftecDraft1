@@ -113,13 +113,14 @@ begin
     raise exception 'the stored schema and number are the ones the database computes' using errcode = 'insufficient_privilege';
   end if;
   -- Nothing internal prints on a customer document (R8, C.2): no cost or margin key, no reference or mode, no simulated
-  -- marker and no constant ID. The domain builders never write them; this is the backstop.
+  -- marker and no constant ID. The domain builders never write them; this is the backstop. The word "simulated" is refused
+  -- anywhere in the text, owner-entered fields included: it fails closed, and the message says so.
   if new.document_json ~ ('"(labor|unitPrice|extended|materials|directCost|overhead|margin|floor|impliedMargin|impliedMarginNetOfExcise'
                           '|excise|overheadOverride|overheadPct|marginPct|laborOverrides|steepAddOns|floorCheck|priceEventIds'
                           '|reference|capabilityMode|capability_mode|mode)"[[:space:]]*:')
      or new.document_json ~* 'simulated'
      or new.document_json ~ '(MNY|CLK|NUM|PRC|LAB|QTY|MAT)-[0-9]' then
-    raise exception 'internal_figure: a customer document carries no cost, margin, reference, mode, simulated marker or constant ID'
+    raise exception 'internal_figure: a customer document carries no cost, margin, reference, mode, constant ID or the word "simulated" anywhere (owner text included)'
       using errcode = 'insufficient_privilege';
   end if;
 

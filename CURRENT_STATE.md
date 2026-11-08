@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and installments, the money documents and the Payments page). Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and installments, the money documents and the Payments page) and the map fix. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -21,6 +21,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - PR 12 (T9, backup part), PR 13 (Carson's logo) and PR 14 (T11) are merged;
   - PR 15 (CI backup tools), PR 16 (T12), PR 17 (F12), PR 18 (database tests: an id is never read as a number) and PR 19 (T13) are merged;
   - PR 20 (T14) is merged.
+  - PR 21 (the map fills its panel) is merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -73,6 +74,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
     - the contractor's work days and the lien deadline (the last work day plus CLK-9, unknown while CLK-9 is unset);
     - the Payments page, the Payments button on the Agreement, Quote and Measurements pages, and the Agreement page's summary line; Owner/Admin only (`payment.read`, `payment.manage`), an Estimator sees a notice, Crew is redirected and its bundle carries no money text;
     - with today's unset settings every installment amount, the deposit cap, the lien deadline and every document number read "unknown" or "not assigned" with their constant IDs (MNY-7, CLK-9, NUM-1), and no live payment link exists (MNY-8 off);
+  - the map fills its panel on desktop and phone screens; MapLibre's stylesheet had shrunk it to 0 px since T6, and a browser test with software WebGL now checks its size ([record](docs/tasks/map-height.md));
   - the database tests' leak checks (no price reaches Crew, no cost reaches an Estimator) run on the response with every id replaced by `<id>`, since a random id's hex digits can spell a number; a section id did on 2026-11-07 ([record](docs/tasks/test-uuid-digits.md));
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack. The database job takes age and rclone from pinned, hash-checked release binaries, the versions the server's apt installs ([record](docs/tasks/ci-backup-tools.md)).
 - **Design draft #1** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-draft-1.md)):

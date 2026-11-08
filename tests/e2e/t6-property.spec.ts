@@ -115,3 +115,39 @@ test("a City match keeps only its source id, and the Census point is stored as a
   const detail = await (await page.request.get(`/api/properties/${id}`)).json();
   expect(detail).toMatchObject({ city_source_id: "77001", location_source: "census_geocoder", location_label: "draft", lat: 43.5401, lng: -96.7401 });
 });
+
+// The map fills its panel (fixed 2026-11-08). MapLibre's stylesheet loads after app.css, and its
+// `.maplibregl-map { position: relative }` undid `.map { position: absolute; inset: 0 }`, so the map was 0 px tall
+// on every screen while every other test passed.
+test.describe("the map fills its panel", () => {
+  const screens = [
+    { name: "a desktop", viewport: { width: 1280, height: 800 } },
+    { name: "a phone", viewport: { width: 390, height: 844 } },
+  ];
+  // Each browser gets its own client address, as behind the production proxy, so the sign-in rate limit never couples
+  // these sign-ins to the ones above.
+  const RUN = 1 + Math.floor(Math.random() * 250);
+  for (const [n, screen] of screens.entries()) {
+    test(`on ${screen.name} screen`, async ({ playwright, baseURL }) => {
+      // Software WebGL, so MapLibre starts here as it does on a phone; when WebGL is missing, MapLibre takes its class
+      // back off and the bug cannot show. A browser of its own: launch options in test.use would force a new worker.
+      const browser = await playwright.chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+      try {
+        const page = await (await browser.newContext({ baseURL, viewport: screen.viewport, extraHTTPHeaders: { "x-forwarded-for": `10.86.${n}.${RUN}` } })).newPage();
+        await signIn(page);
+        const map = page.getByTestId("map");
+        // MapLibre has started: its class stays on only when it could draw.
+        await expect(map).toHaveClass(/maplibregl-map/);
+        await expect(page.getByText("The map could not start")).toHaveCount(0);
+        const panel = (await page.locator(".map-wrap").boundingBox())!;
+        expect(panel.height).toBeGreaterThanOrEqual(320);
+        // The map, and the canvas MapLibre draws on, take the whole panel.
+        await expect.poll(async () => (await map.boundingBox())?.height ?? 0).toBeCloseTo(panel.height, 0);
+        expect((await map.boundingBox())!.width).toBeCloseTo(panel.width, 0);
+        await expect.poll(async () => (await page.locator(".maplibregl-canvas").boundingBox())?.height ?? 0).toBeCloseTo(panel.height, 0);
+      } finally {
+        await browser.close();
+      }
+    });
+  }
+});

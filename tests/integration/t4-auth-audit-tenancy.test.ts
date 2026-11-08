@@ -188,10 +188,12 @@ describe.skipIf(!hasDatabase)("T4: authentication, audit and tenancy", () => {
         select table_name, is_nullable from information_schema.columns
         where table_schema = 'public' and column_name = 'capability_mode' order by table_name`);
       expect(rows).toEqual([
-        // T13: a signature and a delivery carry the mode of their evidence (invariant 10).
+        // T13: a signature and a delivery carry the mode of their evidence; T14: an inbound event and a payment row carry theirs (invariant 10).
         { table_name: "agreement_signature", is_nullable: "NO" },
         { table_name: "delivery", is_nullable: "NO" },
         { table_name: "evidence", is_nullable: "NO" },
+        { table_name: "inbound_event", is_nullable: "NO" },
+        { table_name: "payment_event", is_nullable: "NO" },
         { table_name: "source_definition", is_nullable: "NO" },
         { table_name: "source_record", is_nullable: "NO" },
       ]);

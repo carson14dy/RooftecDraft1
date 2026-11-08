@@ -173,7 +173,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
           and not exists (select from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = f.oid and d.deptype = 'e')
         order by 1`,
     );
-    expect(rows.length).toBeGreaterThanOrEqual(40);
+    expect(rows.length).toBeGreaterThanOrEqual(63); // T14: six payment tables
     expect(rows.filter((r) => JSON.stringify(r.config) !== JSON.stringify(["search_path=public, pg_temp"])).map((r) => r.fn)).toEqual([]);
   });
 
@@ -188,7 +188,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
          from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity order by 1`,
     );
-    expect(rows.length).toBeGreaterThanOrEqual(35);
+    expect(rows.length).toBeGreaterThanOrEqual(45); // T14: six payment tables
     const exempt = ["agreement_signature", "audit_event", "evidence"];
     expect(rows.filter((r) => !exempt.includes(r.t) && !r.trigger).map((r) => r.t)).toEqual([]);
     expect(rows.filter((r) => exempt.includes(r.t)).map((r) => `${r.t}:${r.trigger}`)).toEqual(exempt.map((t) => `${t}:false`));
@@ -207,7 +207,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       `select c.relname as t, pg_get_expr(p.polqual, p.polrelid) as qual, pg_get_expr(p.polwithcheck, p.polrelid) as chk
          from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public'`,
     );
-    expect(rows.length).toBeGreaterThanOrEqual(30);
+    expect(rows.length).toBeGreaterThanOrEqual(45); // T14: six payment tables
     const shape = (col: string) => `(${col} = ( SELECT app_company_id() AS app_company_id))`;
     const bad = rows.filter((r) => {
       const col = r.t === "company" ? "id" : "company_id";

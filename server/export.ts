@@ -170,12 +170,21 @@ const TABLES: TableSpec[] = [
   },
   {
     table: "delivery",
-    sql: `select id, company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
+    sql: `select id, company_id, project_id, version_id, agreement_id, payment_document_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
             recipient_snapshot, files, to_char(link_expires_on, 'YYYY-MM-DD') as link_expires_on, link_id, message_text, message_sha256, status,
             suppressed_reason, failed_reason, idempotency_key, request_sha256, created_by, created_at, created_xact, approved_by, approved_at,
             handed_by, handed_at, sent_at, sent_xact, outcome_by, outcome_at, revision, updated_at
           from delivery order by created_at, id`,
   },
+  // Payments (T14): the schedule and its installments, each inbound event and the payment row that applied it, the money
+  // documents and the contractor's work days. Money in integer cents; days as YYYY-MM-DD. The document PDFs go in payments/
+  // beside the CSV, each with its SHA-256.
+  { table: "payment_schedule", sql: `select id, company_id, project_id, agreement_id, version_id, schedule_number, supersedes_id, contract_cents, deposit_rule, cap_check, settings_version, idempotency_key, request_sha256, created_by, created_at, created_xact from payment_schedule order by created_at, id` },
+  { table: "installment", sql: `select id, company_id, schedule_id, agreement_id, kind, amount_cents, due_upon, to_char(due_on, 'YYYY-MM-DD') as due_on, lien_waiver_point, created_by, created_at, created_xact from installment order by created_at, id` },
+  { table: "inbound_event", sql: `select id, company_id, project_id, agreement_id, source, event_id, payload_canonical, payload_sha256, capability_mode, conflicts_with_id, received_by, received_at, received_xact from inbound_event order by received_at, id` },
+  { table: "payment_event", sql: `select id, company_id, project_id, agreement_id, schedule_id, inbound_event_id, kind, amount_cents, installment_kind, relates_to_id, payer_type, payer_contact_id, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, tender, reference, capability_mode, recorded_by, recorded_at, recorded_xact from payment_event order by recorded_at, id` },
+  { table: "payment_document", sql: `select id, company_id, project_id, agreement_id, schedule_id, kind, installment_kind, payment_event_id, corrects_document_id, schema, media_type, renderer, contract_cents, paid_to_date_cents, due_now_cents, amount_cents, number, number_unknown_reason, document_json, document_json_sha256, byte_size, sha256, idempotency_key, request_sha256, created_by, created_at, created_xact from payment_document order by created_at, id` },
+  { table: "work_day", sql: `select id, company_id, agreement_id, party, to_char(work_day, 'YYYY-MM-DD') as work_day, corrects_id, note, idempotency_key, request_sha256, entered_by, entered_at, entered_xact from work_day order by entered_at, id` },
   { table: "source_definition", sql: "select id, company_id, namespace, name, publisher, product_version, urls, reviewed_on, rights, attribution, capability_mode, enabled, revision from source_definition order by namespace" },
   { table: "source_record", sql: "select id, company_id, source_definition_id, raw_key, payload_hash, retrieved_at, capability_mode from source_record order by retrieved_at, id" },
   { table: "evidence", sql: "select id, company_id, kind, capability_mode, captured_at, captured_by, subject_table, subject_id, detail from evidence order by captured_at, id" },
@@ -377,6 +386,16 @@ export async function planExport(
     files.push({ path, bytes });
     fileEntries.push({ path, agreementId: d.agreement_id, bytes: bytes.length, sha256: sha256(bytes) });
   }
+  // The payment documents (T14): each invoice, receipt and credit memo byte for byte as stored, hashed as it is written.
+  const { rows: paymentDocs } = await c.query<{ project_id: string; agreement_id: string; kind: string; id: string; pdf: Buffer }>(
+    `select d.project_id, d.agreement_id, d.kind, d.id, d.pdf from payment_document d order by d.project_id, d.agreement_id, d.created_at, d.id`,
+  );
+  for (const d of paymentDocs) {
+    const bytes = new Uint8Array(d.pdf);
+    const path = `payments/${d.project_id}/${d.agreement_id}-${d.kind}-${d.id}.pdf`;
+    files.push({ path, bytes });
+    fileEntries.push({ path, agreementId: d.agreement_id, bytes: bytes.length, sha256: sha256(bytes) });
+  }
   // Returned files and photos in parts below the zip format's 4 GiB: the returned files first, then the photos in capture
   // order; the records go in every part. The set is pinned by asOf, so the parts of one export neither overlap nor miss a
   // file uploaded or a photo synced between downloads. Returned files are listed here and read while the zip streams.
@@ -441,12 +460,15 @@ export async function planExport(
     units: {
       time: "ISO 8601 in UTC; shown to people in the company time zone",
       location: "WGS 84 latitude and longitude, decimal degrees",
-      money: "integer cents (price_event.price_cents; estimate_version.base_cents, extras_cents and total_cents)",
+      money:
+        "integer cents (price_event.price_cents; estimate_version.base_cents, extras_cents and total_cents; payment_schedule.contract_cents; installment.amount_cents; payment_event.amount_cents; payment_document.contract_cents, paid_to_date_cents, due_now_cents and amount_cents)",
       percent: "percent with 4 decimals, numeric(7,4) (estimate_version.overhead_pct, overhead_max_pct and margin_pct)",
       quotes:
         "quotes/<project id>/v<number>-<version id>.pdf: each approved customer quote PDF byte for byte; estimate_version.document_sha256 and estimate_document.sha256 are its SHA-256",
       agreements:
         "agreements/<project id>/<agreement id>-<contract|notice|execution_record>.pdf: each agreement document byte for byte (agreement_document.sha256); agreements/<project id>/<agreement id>-return-<signature|acknowledgment|cancellation>-<first 12 of its SHA-256>.<pdf|jpg|png>: each returned file (agreement_return_file.sha256), in one part with the photos",
+      payments:
+        "payments/<project id>/<agreement id>-<invoice|receipt|credit_memo>-<document id>.pdf: each invoice, receipt and credit memo byte for byte (payment_document.sha256)",
       clocks: "deadline_clock.starts_at and due_at in UTC; start_local_day, due_local_day and agreement.refund_due_by are days in agreement.time_zone (CLK-1)",
       area: "square feet (measurement.value for roof_area and plan_area; section_draft_value.value for areas)",
       length: "inches (measurement.value for eave, rake, hip, ridge and valley; roof_section.eave_overhang_in)",
@@ -601,6 +623,7 @@ export async function streamExport(
         "  - photos/ holds the photo originals by Project and stage; csv/photo.csv has each photo's record.",
         "  - quotes/ holds each approved customer quote PDF by Project and version; csv/estimate_version.csv has each version's record.",
         "  - agreements/ holds each agreement's contract, notice and execution record, and the returned signed files, by Project; csv/agreement.csv has each agreement's record.",
+        "  - payments/ holds each invoice, receipt and credit memo, by Project; csv/payment_document.csv has each one's record, and csv/payment_event.csv the ledger.",
         "Check it:",
         "  - On Linux or macOS, in this folder: sha256sum -c SHA256SUMS  (or: shasum -a 256 -c SHA256SUMS)",
         "  - manifest.json lists every file's size, row count and SHA-256 hash, and what was left out and why.",

@@ -21,7 +21,9 @@ const VIEWPORTS = [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
 ];
-const BLANK_STYLE = { version: 8, sources: {}, layers: [{ id: "ground", type: "background", paint: { "background-color": "#eef0f2" } }] };
+// The street style is built into the app (app/map/); only its tile source's TileJSON, tiles, sprites and fonts go to the
+// network. "Source down" is that TileJSON failing (blocked, offline, or the server erroring).
+const TILEJSON = { tilejson: "2.2.0", tiles: ["https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"], minzoom: 0, maxzoom: 14 };
 
 interface Login {
   email: string;
@@ -89,11 +91,17 @@ async function signedIn(browser: Browser, n: number, viewport = VIEWPORTS[0]!, s
 }
 
 async function routeTiles(page: Page, style: "ok" | "fail" | "error") {
-  await page.unroute("https://tiles.openfreemap.org/styles/**").catch(() => undefined);
-  await page.route("https://tiles.openfreemap.org/styles/**", (r) =>
-    style === "fail" ? r.abort() : style === "error" ? r.fulfill({ status: 500, body: "down" }) : r.fulfill({ json: BLANK_STYLE }),
+  for (const pattern of ["https://tiles.openfreemap.org/planet", "https://tiles.openfreemap.org/planet/**", "https://tiles.openfreemap.org/natural_earth/**", "https://tiles.openfreemap.org/sprites/**", "https://tiles.openfreemap.org/fonts/**"]) {
+    await page.unroute(pattern).catch(() => undefined);
+  }
+  await page.route("https://tiles.openfreemap.org/planet", (r) =>
+    style === "fail" ? r.abort() : style === "error" ? r.fulfill({ status: 500, body: "down" }) : r.fulfill({ json: TILEJSON }),
   );
-  await page.route("https://tiles.openfreemap.org/planet/**", (r) => r.abort());
+  // Tiles answer 404, which MapLibre draws as an empty tile without an error; sprites and fonts are not fetched.
+  await page.route("https://tiles.openfreemap.org/planet/**", (r) => r.fulfill({ status: 404, body: "" }));
+  await page.route("https://tiles.openfreemap.org/natural_earth/**", (r) => r.fulfill({ status: 404, body: "" }));
+  await page.route("https://tiles.openfreemap.org/sprites/**", (r) => r.abort());
+  await page.route("https://tiles.openfreemap.org/fonts/**", (r) => r.abort());
 }
 
 /** Sideways scroll, and every visible control in `scope` under 48 x 48 (a radio or checkbox counts by its label). */

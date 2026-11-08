@@ -215,7 +215,7 @@ test("map: the source-down actions stay inside the card at 320 x 568; attributio
   for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 1440, height: 900 }]) {
     const { ctx, page } = await signedIn(browser, owner, 30 + viewport.width % 7, viewport);
     try {
-      await page.route("https://tiles.openfreemap.org/styles/**", (r) => r.abort());
+      await page.route("https://tiles.openfreemap.org/planet", (r) => r.abort()); // the built-in style's tile source (its TileJSON) cannot be reached
       await page.route("https://tiles.openfreemap.org/planet/**", (r) => r.abort());
       await page.goto("/map");
       const card = page.locator(".map-card");

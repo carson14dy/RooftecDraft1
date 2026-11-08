@@ -34,6 +34,17 @@
 .map-wrap > .map { position: absolute; inset: 0; }
 .map-note { position: absolute; left: 16px; top: 16px; right: 80px; z-index: 2; width: fit-content; max-width: calc(100% - 32px); padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid var(--border); font-weight: 600; }
 .map-note.caution { background: var(--pill-warning-bg); color: var(--pill-warning-ink); border-color: var(--pill-warning-border); top: auto; bottom: 16px; }
+/* The map's own controls and notes, top left, clear of the zoom buttons; the map stays draggable around them
+   (the Street / Aerial photo switch and the aerial caption came with PRs 22 and 23). */
+.map-overlay { position: absolute; left: 16px; top: 16px; right: 80px; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
+.map-overlay > * { pointer-events: auto; }
+.map-overlay .map-note { position: static; max-width: 100%; }
+.map-mode { display: inline-flex; border: 1px solid var(--control); border-radius: var(--radius-control); overflow: hidden; background: var(--surface); }
+.map-mode button { min-height: var(--touch); min-width: var(--touch); padding: 0 16px; border: 0; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.map-mode button + button { border-left: 1px solid var(--control); }
+.map-mode button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.map-mode button:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+.map-caption { max-width: 440px; padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid var(--border); font-size: var(--fs-small); line-height: var(--lh-body); }
 .map-down { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 16px; background: var(--surface); overflow: auto; }
 .map-down .state-panel { border: 0; max-width: 520px; }
 /* source down: the card grows with the panel, so its actions never fall outside it (320 x 568) */

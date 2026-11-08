@@ -1,13 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, type PlaywrightWorkerArgs, test } from "@playwright/test";
 
 // T6 (§19): the correct property survives a reload; no stale cross-property data under delayed answers;
 // a pin-only property saves; the geocoder down still works (FX01, B1.1, A23). Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const BLANK_STYLE = { version: 8, sources: {}, layers: [{ id: "ground", type: "background", paint: { "background-color": "#eef0f2" } }] };
+const TILEJSON = { tilejson: "2.2.0", tiles: ["https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"], minzoom: 0, maxzoom: 14 };
 let email = "";
 const password = `E2e-${randomUUID().slice(0, 8)}-pass`;
 
@@ -23,8 +23,12 @@ test.beforeAll(async ({ request, baseURL }) => {
 });
 
 async function signIn(page: Page) {
-  // Map tiles are not fetched in tests: a blank style keeps the map working without the network.
-  await page.route("https://tiles.openfreemap.org/styles/**", (r) => r.fulfill({ json: BLANK_STYLE }));
+  // The style itself is built into the app (app/map/). Its tile source's TileJSON is answered here, tiles answer 404
+  // (an empty tile, no error) and sprites and fonts are not fetched, so the map starts without the network and the
+  // source-down panel (shown when that TileJSON cannot be reached) stays away.
+  await page.route("https://tiles.openfreemap.org/planet", (r) => r.fulfill({ json: TILEJSON }));
+  await page.route("https://tiles.openfreemap.org/planet/**", (r) => r.fulfill({ status: 404, body: "" }));
+  await page.route("https://tiles.openfreemap.org/natural_earth/**", (r) => r.fulfill({ status: 404, body: "" }));
   await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
@@ -116,4 +120,120 @@ test("a City match keeps only its source id, and the Census point is stored as a
   const id = new URL(page.url()).searchParams.get("property")!;
   const detail = await (await page.request.get(`/api/properties/${id}`)).json();
   expect(detail).toMatchObject({ city_source_id: "77001", location_source: "census_geocoder", location_label: "draft", lat: 43.5401, lng: -96.7401 });
+});
+
+// Software WebGL, so MapLibre starts here as it does on a phone: when WebGL is missing, MapLibre takes its class back
+// off and draws nothing. Each of these tests opens a browser of its own (launch options in test.use would force a new
+// worker), with its own client address, as behind the production proxy, so the sign-in rate limit never couples these
+// sign-ins to the ones above.
+const RUN = 1 + Math.floor(Math.random() * 250);
+async function withWebGL(
+  { playwright, baseURL }: { playwright: PlaywrightWorkerArgs["playwright"]; baseURL: string | undefined },
+  n: number,
+  viewport: { width: number; height: number },
+  body: (page: Page) => Promise<void>,
+) {
+  const browser = await playwright.chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const context = await browser.newContext({ baseURL, viewport, extraHTTPHeaders: { "x-forwarded-for": `10.86.${n}.${RUN}` } });
+    await body(await context.newPage());
+  } finally {
+    await browser.close();
+  }
+}
+
+// The map fills its panel (fixed 2026-11-08). MapLibre's stylesheet loads after app.css, and its
+// `.maplibregl-map { position: relative }` undid `.map { position: absolute; inset: 0 }`, so the map was 0 px tall
+// on every screen while every other test passed.
+test.describe("the map fills its panel", () => {
+  const screens = [
+    { name: "a desktop", viewport: { width: 1280, height: 800 } },
+    { name: "a phone", viewport: { width: 390, height: 844 } },
+  ];
+  for (const [n, screen] of screens.entries()) {
+    test(`on ${screen.name} screen`, async ({ playwright, baseURL }) => {
+      await withWebGL({ playwright, baseURL }, n, screen.viewport, async (page) => {
+        await signIn(page);
+        const map = page.getByTestId("map");
+        // MapLibre has started: its class stays on only when it could draw.
+        await expect(map).toHaveClass(/maplibregl-map/);
+        await expect(page.getByText("The map could not start")).toHaveCount(0);
+        const panel = (await page.locator(".map-wrap").boundingBox())!;
+        expect(panel.height).toBeGreaterThanOrEqual(320);
+        // The map, and the canvas MapLibre draws on, take the whole panel.
+        await expect.poll(async () => (await map.boundingBox())?.height ?? 0).toBeCloseTo(panel.height, 0);
+        expect((await map.boundingBox())!.width).toBeCloseTo(panel.width, 0);
+        await expect.poll(async () => (await page.locator(".maplibregl-canvas").boundingBox())?.height ?? 0).toBeCloseTo(panel.height, 0);
+      });
+    });
+  }
+});
+
+// The aerial view (2026-11-08, Dec. 3): USDA NAIP 2023 for viewing only. No photo is fetched until Aerial photo is
+// picked; then the flight date for the place in view shows with a reminder to check the building, and USDA is credited.
+// The photo service is answered here, never reached.
+test.describe("the aerial photo view", () => {
+  const NAIP = "https://imagery.geoplatform.gov/iipp/rest/services/NAIP/NAIP2023_CONUS/ImageServer";
+
+  test("shows the photo only when picked, with its flight date, the building check and the USDA credit", async ({ playwright, baseURL }) => {
+    await withWebGL({ playwright, baseURL }, 2, { width: 1280, height: 800 }, async (page) => {
+      const images: string[] = [];
+      const queries: URL[] = [];
+      await page.route(`${NAIP}/exportImage**`, (r) => {
+        images.push(r.request().url());
+        return r.abort();
+      });
+      await page.route(`${NAIP}/query**`, (r) => {
+        queries.push(new URL(r.request().url()));
+        return r.fulfill({ json: { features: [{ attributes: { name: "CRF_SD_2023", resolution: 9.6 } }, { attributes: { name: "m_4309627_sw_14_060_20230919_20231127", resolution: 0.6 } }] } });
+      });
+      await signIn(page);
+      await expect(page.getByTestId("map")).toHaveClass(/maplibregl-map/);
+      const street = page.getByRole("button", { name: "Street" });
+      const aerial = page.getByRole("button", { name: "Aerial photo" });
+      await expect(street).toHaveAttribute("aria-pressed", "true");
+      for (const button of [street, aerial]) {
+        const box = (await button.boundingBox())!;
+        expect(box.height).toBeGreaterThanOrEqual(48);
+        expect(box.width).toBeGreaterThanOrEqual(48);
+      }
+      await page.waitForTimeout(1500);
+      expect(images).toEqual([]);
+      expect(queries).toEqual([]);
+
+      await aerial.click();
+      await expect(aerial).toHaveAttribute("aria-pressed", "true");
+      const caption = page.getByTestId("aerial-caption");
+      await expect(caption).toContainText("Aerial photo flown September 19, 2023");
+      await expect(caption).toContainText("about 2 ft per pixel");
+      await expect(caption).toContainText("Check the pin is on the right building");
+      await expect.poll(() => images.length).toBeGreaterThan(0);
+      await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("Aerial photo: USDA NAIP 2023");
+      // Named fields only (plan §5): each photo's name and resolution, nothing else.
+      expect(queries.length).toBeGreaterThan(0);
+      for (const q of queries) {
+        expect(q.searchParams.get("outFields")).toBe("name,resolution");
+        expect(q.toString()).not.toContain("*");
+      }
+
+      await street.click();
+      await expect(street).toHaveAttribute("aria-pressed", "true");
+      await expect(caption).toHaveCount(0);
+      await expect(page.locator(".maplibregl-ctrl-attrib")).not.toContainText("USDA NAIP");
+    });
+  });
+
+  test("says the flight date is unknown when the photo service does not answer, and never guesses one", async ({ playwright, baseURL }) => {
+    await withWebGL({ playwright, baseURL }, 3, { width: 390, height: 844 }, async (page) => {
+      await page.route(`${NAIP}/**`, (r) => r.abort());
+      await signIn(page);
+      await expect(page.getByTestId("map")).toHaveClass(/maplibregl-map/);
+      await page.getByRole("button", { name: "Aerial photo" }).click();
+      const caption = page.getByTestId("aerial-caption");
+      await expect(caption).toContainText("When it was flown here is unknown");
+      await expect(caption).toContainText("Check the pin is on the right building");
+      await expect(caption).not.toContainText("2023-");
+      await expect(caption).not.toContainText("flown September");
+    });
+  });
 });

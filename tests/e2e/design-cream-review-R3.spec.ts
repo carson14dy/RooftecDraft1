@@ -268,7 +268,7 @@ test("F27: a tracker connector is lit into a step that is done or in progress", 
 test("F26: the source-down panel names the source and says what failed in its message", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 13);
   try {
-    await page.route("https://tiles.openfreemap.org/styles/**", (r) => r.abort());
+    await page.route("https://tiles.openfreemap.org/planet", (r) => r.abort()); // the built-in style's tile source (its TileJSON) cannot be reached
     await page.goto("/map");
     const down = page.locator(".map-down");
     await expect(down.getByRole("heading", { name: "Source unavailable" })).toBeVisible({ timeout: 20000 });

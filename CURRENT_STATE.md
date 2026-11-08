@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and installments, the money documents and the Payments page) and design draft 1 (Cream): every screen restyled to Carson's templates. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and installments, the money documents and the Payments page), the map fix, the street map style and the aerial photo view, and design draft 1 (Cream): every screen restyled to Carson's templates. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -20,7 +20,9 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - PR 6 (design draft #1), PR 7 (session 3: T4 + T5), PR 8 (T7), PR 9 (T9, records part), PR 10 (T6) and PR 11 (T8) are merged;
   - PR 12 (T9, backup part), PR 13 (Carson's logo) and PR 14 (T11) are merged;
   - PR 15 (CI backup tools), PR 16 (T12), PR 17 (F12), PR 18 (database tests: an id is never read as a number) and PR 19 (T13) are merged;
-  - PR 20 (T14) and PR 24 (design draft 1, Cream) are merged.
+  - PR 20 (T14) is merged;
+  - PR 21 (the map fills its panel), PR 22 (Rooftec's street map style) and PR 23 (the aerial photo view) are merged;
+  - PR 24 (design draft 1, Cream) is merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -73,6 +75,15 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
     - the contractor's work days and the lien deadline (the last work day plus CLK-9, unknown while CLK-9 is unset);
     - the Payments page, the Payments button on the Agreement, Quote and Measurements pages, and the Agreement page's summary line; Owner/Admin only (`payment.read`, `payment.manage`), an Estimator sees a notice, Crew is redirected and its bundle carries no money text;
     - with today's unset settings every installment amount, the deposit cap, the lien deadline and every document number read "unknown" or "not assigned" with their constant IDs (MNY-7, CLK-9, NUM-1), and no live payment link exists (MNY-8 off);
+  - the street map in Rooftec's own style ([record](docs/tasks/map-style.md)):
+    - OpenFreeMap's Liberty, pinned unchanged in `app/map/`, recoloured in `app/map/rooftec-style.ts`;
+    - a quiet warm-neutral palette, flat buildings with outlines and house numbers at roof zoom;
+    - no 3D buildings;
+  - the map's Street / Aerial photo switch ([record](docs/tasks/map-aerial.md)):
+    - USDA NAIP 2023 photos for viewing only, from the federal image service, at $0;
+    - the flight date for the place in view and a check-the-building reminder;
+    - the date unknown, never guessed, when the service does not answer;
+  - the map fills its panel on desktop and phone screens; MapLibre's stylesheet had shrunk it to 0 px since T6, and a browser test with software WebGL now checks its size ([record](docs/tasks/map-height.md));
   - the Cream restyle ([record](docs/tasks/design-cream.md)): every screen to Carson's templates of 2026-11-08; the nine-item sidebar with six Planned items and their honest pages; the office home at `/pipeline`, the Project overview hub with a tab bar on every project page, the Settings hub and New project, all from existing reads and writes; Pricebook under Settings and Crew view reachable from it; presentation only, every rule string, hook and behaviour kept;
   - the database tests' leak checks (no price reaches Crew, no cost reaches an Estimator) run on the response with every id replaced by `<id>`, since a random id's hex digits can spell a number; a section id did on 2026-11-07 ([record](docs/tasks/test-uuid-digits.md));
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack. The database job takes age and rclone from pinned, hash-checked release binaries, the versions the server's apt installs ([record](docs/tasks/ci-backup-tools.md)).
@@ -128,6 +139,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 | Constants signatures: money (CPA), pitch and sections (roofing reviewer), clocks (counsel) | Carson arranges | Not yet |
 | Design draft 1 (Cream): the 16 decisions and 25 open items in [design-cream.md](docs/tasks/design-cream.md) (the darker ochre for text, the Planned items shown, the house logo on sign-in, the words pinned by specs, the manifest text) | Carson | Built to his templates on 2026-11-08; to confirm |
 | The eight stage names | Carson | Proposed values in use, shown with "stage names proposed" on the Project overview hub |
+| The street map's look: the warm-neutral palette, Liberty as the base, no 3D buildings ([record](docs/tasks/map-style.md)) | Carson | Built 2026-11-08 as the session chose; each is a small change in `app/map/rooftec-style.ts` |
 | T11 settings and decisions: QTY-6, MAT-4 (from a receipt), MAT-7, QTY-3, the recipe mapping, coverages, QTY-1 reading, which area prices, labor conditions, Estimator scope, typed report totals, footprint edge (18 items) | Carson, with the roofing reviewer and CPA where named | Open; listed in [T11.md](docs/tasks/T11.md). Unknowns stay unknown until set |
 | Duration SKUs and prices, entered in the app's Pricebook (never in git) | Carson | Not entered |
 | A qualified takeoff on a synthetic or consented roof, for the A3 line-for-line check | Carson arranges | Not done; the test is a todo until `fixtures/golden/a3-takeoff.json` exists |

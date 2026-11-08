@@ -11,6 +11,29 @@ Newest first, with one dated entry per session or change. A change to a golden f
 - **In the repository:** the 27 Cream templates as reduced JPEGs under `docs/design/templates/cream/` with the inventory and hashes of the originals in `docs/design/template-route-map.md`; `docs/design/design-system.md`; screenshots of the restyled screens under `docs/design/screens/cream/`; the quartzite draft's README text kept under "Superseded 2026-11-08".
 - **Awaiting Carson's confirmation:** the 16 decisions and the open items in the record, among them the darker ochre for text, the Planned items shown, the house logo on sign-in, the "Approved" and "Take photo" words kept for their specs, and the Blue variant left out.
 
+## 2026-11-08: the map's Aerial photo view (PR 23)
+
+- **Street / Aerial photo switch (Carson, 2026-11-08: "Both"):** the map can show USDA NAIP 2023 aerial photos from the federal image service the plan names (§5, §23). It needs no key or account and costs nothing. Nothing is fetched from the service until Aerial photo is picked.
+- **View only (Dec. 3):** the photo sits over the street map's shapes and under the street names and house numbers. Nothing is traced, measured or stored from it.
+- **Caption:** gives the flight date for the place in view, read from each photo's name (September 19, 2023 over Sioux Falls), with "Check the pin is on the right building: roofs changed since then will not show." The date is asked with named fields only. When the service does not answer, the date reads unknown, never guessed.
+- **Credit:** "Aerial photo: USDA NAIP 2023" shows in aerial mode ([record](docs/tasks/map-aerial.md)).
+- **Bot block:** the photo service turns away headless test browsers (403 to "HeadlessChrome"). Real Chrome and Safari get the photos, and the browser tests answer the service themselves.
+- No golden fixture, constant or dependency changed. F2 (NAIP for tracing and textures) stays Carson's decision.
+
+## 2026-11-08: Rooftec's street map style (PR 22)
+
+- **The look (Carson, 2026-11-08: "Both", the custom style and the aerial view, which follows in its own pull request):** the street map now uses Rooftec's own MapLibre style, built on OpenFreeMap's Liberty and still drawing OpenFreeMap's free tiles. It has a quiet warm-neutral palette that leaves colour to the pins, pale amber highways, flat buildings with outlines from zoom 15, and house numbers from zoom 17 where OpenStreetMap has them.
+- **No 3D buildings:** Liberty's are left out, since their heights are OpenStreetMap tags or a default guess, and a 3D height is never a measurement.
+- **Files:** Liberty is pinned unchanged in `app/map/openfreemap-liberty.json` with its licence texts (BSD-3-Clause code, CC BY 4.0 design, MIT, CC0 icons). Rooftec's changes are in `app/map/rooftec-style.ts`.
+- **Licence list:** `npm run licenses` now lists vendored files as well, with the same copyleft check ([record](docs/tasks/map-style.md)).
+- No golden fixture, constant or npm dependency changed.
+
+## 2026-11-08: the map fills its panel
+
+- **Fix:** the map on "Map and properties" was 0 px tall on every screen since T6, so the map area showed nothing. MapLibre's stylesheet loads after app.css and its `.maplibregl-map { position: relative }` overrode `.map { position: absolute; inset: 0 }` on the same element. The rule is now `.map-wrap > .map`, which outranks it whatever the load order. No deploy had run.
+- **Test (PR 21):** "the map fills its panel" in `tests/e2e/t6-property.spec.ts`, on a desktop and a phone screen, with software WebGL so MapLibre starts as on a phone; both failed before the fix (0 px against 800 and 379.8 px) and pass with it ([record](docs/tasks/map-height.md)).
+- No golden fixture, constant or dependency changed.
+
 ## 2026-11-08: T14, the payment ledger and installments (P04)
 
 - **Installment schedules (migration 016):** three entered amounts (deposit, progress, final) that must sum to the contract to the cent, each with its due-upon milestone, an optional due day and its lien-waiver point; bound to an executed agreement and its accepted version's total; a change is a new schedule that supersedes the current one, and a schedule with an invoice is never replaced (adjustment invoices come with T15's change orders). While MNY-7 is unset the deposit cap is "not checked" and the page says so; when it is set, the cap is the lesser of the percent and the dollar cap, refused rather than overridden, at the schedule and again when a deposit settles.

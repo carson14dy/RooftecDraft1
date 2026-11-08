@@ -6,11 +6,11 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef, useState } from "react";
 
 /**
- * The map (Dec. 3): MapLibre with OpenFreeMap streets. The style carries the OpenStreetMap and OpenMapTiles
- * attribution, which MapLibre shows in its corner (§18). No imagery, tracing or extraction here.
- * MapLibre loads only in the browser. If WebGL is missing, the screen says so and pins can be typed in.
+ * The map (Dec. 3): MapLibre with OpenFreeMap streets, in Rooftec's own style (app/map/rooftec-style.ts, built on
+ * OpenFreeMap's Liberty). OpenFreeMap's tiles carry the OpenStreetMap and OpenMapTiles attribution, which MapLibre
+ * shows in its corner (§18). No imagery, tracing or extraction here.
+ * MapLibre and the style load only in the browser. If WebGL is missing, the screen says so and pins can be typed in.
  */
-export const MAP_STYLE = "https://tiles.openfreemap.org/styles/positron";
 const SIOUX_FALLS: [number, number] = [-96.73, 43.545];
 
 export interface MapPoint {
@@ -44,14 +44,14 @@ export function MapView(props: {
 
   useEffect(() => {
     let disposed = false;
-    import("maplibre-gl")
-      .then((m) => {
+    Promise.all([import("maplibre-gl"), import("../map/rooftec-style")])
+      .then(([m, { rooftecStreetStyle }]) => {
         if (disposed || !box.current) return;
         const maplibre = (m as any).default ?? m;
         maplibre.setWorkerUrl(workerUrl);
         lib.current = maplibre;
         try {
-          const instance = new maplibre.Map({ container: box.current, style: MAP_STYLE, center: SIOUX_FALLS, zoom: 11.5 });
+          const instance = new maplibre.Map({ container: box.current, style: rooftecStreetStyle(), center: SIOUX_FALLS, zoom: 11.5 });
           instance.addControl(new maplibre.NavigationControl({ showCompass: false }), "top-right");
           instance.on("click", (e: any) => {
             if (picking.current) onPick.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });

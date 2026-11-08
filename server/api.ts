@@ -24,6 +24,7 @@ import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
 import { type BinaryHandler, registerBuildingRoutes } from "./buildings/routes";
+import { registerCanvassRoutes } from "./canvass/routes";
 import { registerPublicLinkRoutes } from "./public-links";
 import { printable, registerQuoteRoutes } from "./quotes";
 import { resolveRulesPack } from "./rules-pack";
@@ -270,6 +271,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- the shared building index: map tiles, a building, the list (MX1) ----------
   registerBuildingRoutes(api, route, binaryRoute);
+  registerCanvassRoutes(api, route, binaryRoute);
 
   // ---------- photos and crew assignments (T8) ----------
   registerPhotoRoutes(api, route, { db, auth, blobs });

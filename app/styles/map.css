@@ -189,3 +189,29 @@ body.map-filling-window { overflow: hidden; }
   .history-cols { grid-template-columns: minmax(0, 1fr); }
   .storm-days { max-height: none; }
 }
+
+/* ---------- canvassing (MX4): the drawer's section and the Canvass tab ---------- */
+.canvass, .canvass-panel { display: grid; gap: 12px; }
+.canvass h3, .canvass-manage h3 { font-size: var(--fs-body); font-weight: 700; margin: 0; }
+.canvass-now { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; }
+.status-chip { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: var(--radius-chip); background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; font-size: var(--fs-small); }
+.status-chip.s-do_not_knock { background: #302D27; color: #FFFCF6; }
+.status-chip.s-interested, .status-chip.s-inspection_booked { background: #DDEFE3; color: #1E5634; }
+.swatch.s-not_visited { background: #C38A29; } .swatch.s-no_answer { background: #8A8172; } .swatch.s-not_interested { background: #7A3E2E; }
+.swatch.s-interested { background: #2F7D4F; } .swatch.s-inspection_booked { background: #14706A; } .swatch.s-do_not_knock { background: #302D27; }
+.tile-choice[aria-disabled="true"] { background: var(--disabled-bg); color: var(--disabled-ink); border-color: var(--disabled-bg); cursor: not-allowed; }
+.canvass-note { display: grid; gap: 8px; justify-items: start; }
+.canvass-note .field, .canvass-note textarea { width: 100%; }
+.note-line { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; }
+.directions { margin: 0; }
+.tile-fieldset { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.tile-fieldset legend { padding: 0 0 6px; font-weight: 700; }
+.row-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row-inline .input { flex: 1 1 140px; min-width: 0; }
+.canvass-count { margin: 0; }
+.canvass-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; max-height: 360px; overflow: auto; }
+.canvass-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--touch); padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.canvass-row:hover { background: var(--raised); }
+.canvass-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.canvass-manage { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.canvass-licences summary { min-height: var(--touch); display: flex; align-items: center; font-weight: 600; cursor: pointer; }

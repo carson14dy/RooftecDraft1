@@ -10,6 +10,7 @@ export * from "./agreement";
 export * from "./agreement-document";
 export * from "./buildings";
 export * from "./canonical";
+export * from "./canvass";
 export * from "./clocks";
 export * from "./delivery";
 export * from "./draft";

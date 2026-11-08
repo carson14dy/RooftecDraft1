@@ -41,7 +41,7 @@ const TABLES: TableSpec[] = [
     table: "property",
     sql: `select id, company_id, address_line, unit, city, state, postal_code, normalized_address, normalized_unit,
             st_y(location::geometry) as latitude, st_x(location::geometry) as longitude, location_source, location_label,
-            city_source_id, city_source_at, revision, created_at, updated_at, retain_until
+            city_source_id, city_source_at, building_id, revision, created_at, updated_at, retain_until
           from property order by created_at, id`,
   },
   { table: "structure", sql: "select id, company_id, property_id, name, kind, idempotency_key, revision, created_at, updated_at from structure order by created_at, id" },
@@ -185,6 +185,11 @@ const TABLES: TableSpec[] = [
   { table: "payment_event", sql: `select id, company_id, project_id, agreement_id, schedule_id, inbound_event_id, kind, amount_cents, installment_kind, relates_to_id, payer_type, payer_contact_id, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, tender, reference, capability_mode, recorded_by, recorded_at, recorded_xact from payment_event order by recorded_at, id` },
   { table: "payment_document", sql: `select id, company_id, project_id, agreement_id, schedule_id, kind, installment_kind, payment_event_id, corrects_document_id, schema, media_type, renderer, contract_cents, paid_to_date_cents, due_now_cents, amount_cents, number, number_unknown_reason, document_json, document_json_sha256, byte_size, sha256, idempotency_key, request_sha256, created_by, created_at, created_xact from payment_document order by created_at, id` },
   { table: "work_day", sql: `select id, company_id, agreement_id, party, to_char(work_day, 'YYYY-MM-DD') as work_day, corrects_id, note, idempotency_key, request_sha256, entered_by, entered_at, entered_xact from work_day order by entered_at, id` },
+  // Canvassing (MX4): statuses, notes and assignments per building of the shared index, canvassers' peddler licences
+  // (W6) and territories. Coordinates come from the shared index, credited in the canvass CSV; no contact data exists.
+  { table: "canvass_event", sql: `select id, company_id, building_id, kind, status, note, assigned_to, idempotency_key, request_sha256, actor, at, seq from canvass_event order by seq` },
+  { table: "canvasser_licence", sql: `select id, company_id, membership_id, licence_number, to_char(expires_on, 'YYYY-MM-DD') as expires_on, recorded_by, recorded_at, seq from canvasser_licence order by seq` },
+  { table: "territory", sql: `select id, company_id, name, st_asgeojson(area, 6) as area, assigned_to, created_by, created_at, retired_at, revision, updated_at from territory order by created_at, id` },
   { table: "source_definition", sql: "select id, company_id, namespace, name, publisher, product_version, urls, reviewed_on, rights, attribution, capability_mode, enabled, revision from source_definition order by namespace" },
   { table: "source_record", sql: "select id, company_id, source_definition_id, raw_key, payload_hash, retrieved_at, capability_mode from source_record order by retrieved_at, id" },
   { table: "evidence", sql: "select id, company_id, kind, capability_mode, captured_at, captured_by, subject_table, subject_id, detail from evidence order by captured_at, id" },

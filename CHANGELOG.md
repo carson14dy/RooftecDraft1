@@ -7,7 +7,24 @@ Newest first, with one dated entry per session or change. A change to a golden f
 - **Carson asked** (2026-11-08): "So everything else works as the plan states it should? Double check and get back to me." The answer and its evidence are in [docs/tasks/audit-2026-11-08.md](docs/tasks/audit-2026-11-08.md): every check green on main at 3f694bf (unit 1,114 tests, database 771, browser 140) and again at 381b8ef after the MX merges (unit 1,143, database 791, browser 140); eleven audit slices over every plan row, exit line and fixture of T1–T9, T11–T14, F12, the map PRs and design draft 1, with two independent skeptics on every gap or deviation.
 - **Found:** three unowned pilot rows (S6 permanent delete, the offline crew notes row of P13, and the G7 cross-task comparison), twelve wording deviations (CLK-9 provisional in the constants table but unset in the machine block; the P15 duplicate warning after save rather than before; no Device record; the constants heading at 0.2; a research file naming model versions; records without a defects line; an in-house PDF writer instead of pdf-lib; T12's extras beyond the plan) and one unclear owner (S12 company defaults). No product rule, golden fixture, constant or line of code changed.
 - **Records corrected here:** the constants page heading (0.5); docs/research/devops-cost.md reworded to tier words; T1 (the model-identifier check and the A12 ledger), T5 (the bypass test's coverage), T8 (the offline matrix), T13 (open item 30: without the oral notice the hold is never releasable; the F32 wording), T14 (CLK-9), T9 (S46 and the S3 adapter) and a defects line in ten records. CURRENT_STATE gains the C9, D1/S21, W6 and C5 inputs and the unowned rows, proposed as one small task after T15.
-- **Not audited:** PRs 25–28 (MX0, MX3, MX1, MX2), merged from another session while the audit ran and just after it; CI was green on each.
+- **Not audited:** PRs 25–28 and 30 (MX0, MX3, MX1, MX2, MX4), merged from another session while the audit ran and just after it; CI was green on each.
+
+## 2026-11-08: MX4, canvassing (PR 30)
+
+- **Built as proposed** (plan §9, decisions 3 and 4):
+  - Owner/Admin and Estimators record a building's canvass status (Not visited, No answer, Not interested, Interested, Inspection booked, Do not knock) and notes;
+  - Owner/Admin alone assigns buildings, draws territories, keeps canvassers' peddler licences and downloads the canvass CSV;
+  - Crew have no Maps access.
+- **Two rules held by the database** (migration 024):
+  - Do not knock is permanent for the company's building (LP3);
+  - a door-knock outcome needs the recorder's current City peddler licence on file (W6).
+
+  Not visited and Do not knock need no licence.
+- **The building drawer** gains a Canvassing section: status tiles, a note, the history with who and when, the assignment (Owner/Admin), and Apple Maps and Google Maps links with only the building's position.
+- **The map:** dots take the company's status colour, set in the browser and never in the shared tiles.
+- **A Canvass tab** selects residential buildings in the map's view, a territory or within 0.5, 1 or 3 km of a storm day's hail reports. It filters by status with counts, lists them, and opens one. For Owner/Admin it also assigns the selection, saves the view as a territory, keeps licences and offers the CSV. A selection never creates a lead.
+- **The canvass CSV** holds building id, position, status, assignee, note count and times, ending with the index's CC BY credit. It has no address or contact column. The company record export gains the three new tables and, fixing MX2, `property.building_id`.
+- No golden fixture, constant or dependency changed ([record](docs/tasks/mx4-canvass.md)).
 
 ## 2026-11-08: MX2, dots, the building drawer, storms on the map and Full screen (PR 28)
 

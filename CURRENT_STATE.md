@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and installments, the money documents and the Payments page) and the map fix and the street map style. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and installments, the money documents and the Payments page) the map fix, the street map style and the aerial photo view. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -21,7 +21,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - PR 12 (T9, backup part), PR 13 (Carson's logo) and PR 14 (T11) are merged;
   - PR 15 (CI backup tools), PR 16 (T12), PR 17 (F12), PR 18 (database tests: an id is never read as a number) and PR 19 (T13) are merged;
   - PR 20 (T14) is merged.
-  - PR 21 (the map fills its panel) and PR 22 (Rooftec's street map style) are merged.
+  - PR 21 (the map fills its panel), PR 22 (Rooftec's street map style) and PR 23 (the aerial photo view) are merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -78,6 +78,10 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
     - OpenFreeMap's Liberty, pinned unchanged in `app/map/`, recoloured in `app/map/rooftec-style.ts`;
     - a quiet warm-neutral palette, flat buildings with outlines and house numbers at roof zoom;
     - no 3D buildings;
+  - the map's Street / Aerial photo switch ([record](docs/tasks/map-aerial.md)):
+    - USDA NAIP 2023 photos for viewing only, from the federal image service, at $0;
+    - the flight date for the place in view and a check-the-building reminder;
+    - the date unknown, never guessed, when the service does not answer;
   - the map fills its panel on desktop and phone screens; MapLibre's stylesheet had shrunk it to 0 px since T6, and a browser test with software WebGL now checks its size ([record](docs/tasks/map-height.md));
   - the database tests' leak checks (no price reaches Crew, no cost reaches an Estimator) run on the response with every id replaced by `<id>`, since a random id's hex digits can spell a number; a section id did on 2026-11-07 ([record](docs/tasks/test-uuid-digits.md));
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack. The database job takes age and rclone from pinned, hash-checked release binaries, the versions the server's apt installs ([record](docs/tasks/ci-backup-tools.md)).

@@ -300,7 +300,15 @@ textarea.input { min-height: 96px; resize: vertical; }
 .map-wrap > .map { position: absolute; inset: 0; }
 /* MapLibre's zoom buttons, grown to the 48 px touch target for gloves */
 .maplibregl-ctrl-group button { width: var(--touch); height: var(--touch); }
-.map-note { position: absolute; left: 16px; top: 16px; z-index: 2; padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid var(--border); font-weight: 600; }
+/* The map's own controls and notes, top left, clear of the zoom buttons; the map stays draggable around them. */
+.map-overlay { position: absolute; left: 16px; top: 16px; right: 80px; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
+.map-overlay > * { pointer-events: auto; }
+.map-note { padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid var(--border); font-weight: 600; }
+.map-mode { display: inline-flex; border: 1px solid var(--control); border-radius: var(--radius-control); overflow: hidden; background: var(--surface); }
+.map-mode button { min-height: var(--touch); min-width: var(--touch); padding: 0 16px; border: 0; background: var(--surface); font-weight: 600; cursor: pointer; }
+.map-mode button + button { border-left: 1px solid var(--control); }
+.map-mode button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.map-caption { max-width: 440px; padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid var(--border); font-size: var(--fs-small); line-height: var(--lh-body); }
 .side { overflow: auto; border-left: 1px solid var(--border); background: var(--ground); padding: 24px; display: grid; gap: 24px; align-content: start; }
 .side h1 { font-size: var(--fs-title); line-height: 1.2; letter-spacing: -0.015em; }
 .marker { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; cursor: pointer; padding: 0; }

@@ -80,6 +80,6 @@ The City's Building Permits layer covers City limits only. Facts from read-only 
 |---|---|---|---|
 | 1 | Send the one City inquiry, with these four questions and the four licence questions in §5 (W10/F5) | Carson's call; no build session contacts the City | Carson |
 | 2 | Whether LP2 goes ahead (§2 row 29) | After the City answers, or at Stage C exit on counsel's advice | Carson |
-| 3 | Whether LP3 goes ahead (§2 row 30), and its age threshold in years | Post-pilot | Carson |
+| 3 | Whether LP3 goes ahead (§2 row 30), and its age threshold in years | **Threshold decided 2026-11-08: 10 years** (Carson: "roofs over 10 years old should be lead candidates"). The age comes only from the most recent matched Finaled re-shingle permit; no permit means unknown, not old ([reconciliation](../plan/map-storm-expansion.md#6-the-roof-age-candidate-rule-reconciled)). Whether LP3 goes live still waits on the City's permit rights | Carson |
 | 4 | Whether Repair and Remodel rows show as "possible roof work, unreviewed" | Before LP2 | Carson |
-| 5 | Which second signal LP3 uses | Before LP3 | Carson |
+| 5 | Which second signal LP3 uses | **Reconciled 2026-11-08:** with the age taken only from a matched completed permit, the second signal is an optional filter, not a gate ([map-storm-expansion.md §6](../plan/map-storm-expansion.md#6-the-roof-age-candidate-rule-reconciled)). Carson confirms | Carson |

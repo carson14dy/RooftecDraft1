@@ -1,6 +1,6 @@
 # CURRENT_STATE
 
-Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and installments, the money documents and the Payments page) the map fix, the street map style and the aerial photo view. Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
+Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and installments, the money documents and the Payments page) the map fix, the street map style, the aerial photo view and the map and storm expansion plan (MX0). Keep this file short; history lives in git. Session 1's P00 record and the revision 16 wording check are in commit f813097.
 
 ## Where things stand
 
@@ -22,6 +22,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - PR 15 (CI backup tools), PR 16 (T12), PR 17 (F12), PR 18 (database tests: an id is never read as a number) and PR 19 (T13) are merged;
   - PR 20 (T14) is merged.
   - PR 21 (the map fills its panel), PR 22 (Rooftec's street map style) and PR 23 (the aerial photo view) are merged.
+  - MX0 (the map and storm expansion plan) is merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -144,6 +145,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 | The street map's look: the warm-neutral palette, Liberty as the base, no 3D buildings ([record](docs/tasks/map-style.md)) | Carson | Built 2026-11-08 as the session chose; each is a small change in `app/map/rooftec-style.ts` |
 | T11 settings and decisions: QTY-6, MAT-4 (from a receipt), MAT-7, QTY-3, the recipe mapping, coverages, QTY-1 reading, which area prices, labor conditions, Estimator scope, typed report totals, footprint edge (18 items) | Carson, with the roofing reviewer and CPA where named | Open; listed in [T11.md](docs/tasks/T11.md). Unknowns stay unknown until set |
 | Duration SKUs and prices, entered in the app's Pricebook (never in git) | Carson | Not entered |
+| MX decisions ([map-storm-expansion.md §9](docs/plan/map-storm-expansion.md#9-decisions-for-carson)): the building source (USA Structures, CC BY 4.0, no addresses), who may canvass, canvass statuses, NCEI Storm Events terms, email alerts (a paid sender), Esri imagery, team tracking, the NWS User-Agent contact, radar hail bins (WX-1) | Carson | Built around as proposed; each listed in the plan |
 | A qualified takeoff on a synthetic or consented roof, for the A3 line-for-line check | Carson arranges | Not done; the test is a todo until `fixtures/golden/a3-takeoff.json` exists |
 | Constants block 0.5 and the golden stamps 0.4 to 0.5; the four proposed T11 fixtures | Carson | To confirm on the CHANGELOG line |
 | T12 settings: CLK-10 (price-hold days), CLK-11 (escalation wording), PRC-10 (hidden-condition prices and cap), PRC-8 (overhead maximum), PRC-5 to PRC-7 (overhead, margin, floor) and MNY-4 (excise) | Carson, with counsel (CLK-10, CLK-11, PRC-10) and the CPA (PRC-5, MNY-4) | Unset (MNY-4 is provisional in its table row but null in the block). No version can be accepted until CLK-10 is set; overhead overrides are refused while PRC-8 is unset; the cost-derived total and the floor stay unknown while PRC-5 to PRC-7 are; the PDF prints the price-hold, escalation, hidden-condition and excise terms as pending |
@@ -173,6 +175,9 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 | Backup decisions: age encryption; durable only after a verified offsite copy; data in `/var/lib/rooftec` | Carson | Built as described in [T9-backups.md](docs/tasks/T9-backups.md); to confirm |
 
 ## Next
+
+**Map and storm expansion (MX, Carson 2026-11-08; [plan](docs/plan/map-storm-expansion.md)):** MX1 shared building index (USA Structures), MX2 dots, drawer, create-or-open and the full-screen button (after PR 24), MX3 storm data and layers, MX4 canvassing, MX5 the roof-age rule (inactive) and alert and report foundations. The track runs beside the list below and never delays it; MX2 and MX4 merge before the first pilot job reaches Agreement or wait for closeout.
+
 
 1. **Design draft #1 from Carson's templates (Cream):** the restyle of every screen to the 27 Rooftec templates Carson uploaded on 2026-11-08 (his hand-drawn house-and-wordmark logo; the ochre, charcoal and ivory palette; nine navigation items, six of them "Planned"), under the release-freeze rule (no pilot job is between Agreement and Closeout).
 2. **T15 (Stage C, P05):** readiness, change orders and closeout (FX08, FX10, FX11): `installmentPaid` and `ledgerSummary` for readiness, adjustment invoices with change orders, the Crew entity and per-party last work, FX09-e2's readiness half. T14 left to it: the outbox worker (with CG16, T17), customer-quote/2 and link delivery of invoices and receipts as follow-ups.

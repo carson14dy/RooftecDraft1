@@ -2,6 +2,14 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-08: Rooftec's street map style (PR 22)
+
+- **The look (Carson, 2026-11-08: "Both", the custom style and the aerial view, which follows in its own pull request):** the street map now uses Rooftec's own MapLibre style, built on OpenFreeMap's Liberty and still drawing OpenFreeMap's free tiles. It has a quiet warm-neutral palette that leaves colour to the pins, pale amber highways, flat buildings with outlines from zoom 15, and house numbers from zoom 17 where OpenStreetMap has them.
+- **No 3D buildings:** Liberty's are left out, since their heights are OpenStreetMap tags or a default guess, and a 3D height is never a measurement.
+- **Files:** Liberty is pinned unchanged in `app/map/openfreemap-liberty.json` with its licence texts (BSD-3-Clause code, CC BY 4.0 design, MIT, CC0 icons). Rooftec's changes are in `app/map/rooftec-style.ts`.
+- **Licence list:** `npm run licenses` now lists vendored files as well, with the same copyleft check ([record](docs/tasks/map-style.md)).
+- No golden fixture, constant or npm dependency changed.
+
 ## 2026-11-08: the map fills its panel
 
 - **Fix:** the map on "Map and properties" was 0 px tall on every screen since T6, so the map area showed nothing. MapLibre's stylesheet loads after app.css and its `.maplibregl-map { position: relative }` overrode `.map { position: absolute; inset: 0 }` on the same element. The rule is now `.map-wrap > .map`, which outranks it whatever the load order. No deploy had run.

@@ -7,7 +7,6 @@ import { expect, type Page, test } from "@playwright/test";
 // a pin-only property saves; the geocoder down still works (FX01, B1.1, A23). Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const BLANK_STYLE = { version: 8, sources: {}, layers: [{ id: "ground", type: "background", paint: { "background-color": "#eef0f2" } }] };
 let email = "";
 const password = `E2e-${randomUUID().slice(0, 8)}-pass`;
 
@@ -23,8 +22,7 @@ test.beforeAll(async ({ request, baseURL }) => {
 });
 
 async function signIn(page: Page) {
-  // Map tiles are not fetched in tests: a blank style keeps the map working without the network.
-  await page.route("https://tiles.openfreemap.org/styles/**", (r) => r.fulfill({ json: BLANK_STYLE }));
+  // Map tiles, sprites and fonts are not fetched in tests; the style itself is built into the app (app/map/).
   await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);

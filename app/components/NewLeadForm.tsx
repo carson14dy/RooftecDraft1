@@ -165,10 +165,12 @@ export function NewLeadForm(props: {
   setPreview: (p: { lat: number; lng: number } | null) => void;
   onDone: (propertyId: string, message: string) => void;
   onCancel: () => void;
+  /** A building from the shared index (MX2): the pin starts at it, and its id goes with the property. */
+  building?: { id: string; lat: number; lng: number; label: string } | null;
 }) {
   const [key] = useState(newKey);
   const { query, setQuery, geo, searching, error: searchError, setError: setSearchError, search } = useAddressSearch();
-  const [place, setPlace] = useState<Place | null>(null);
+  const [place, setPlace] = useState<Place | null>(props.building ? { kind: "pin" } : null);
   const [typed, setTyped] = useState({ lat: "", lng: "" });
   const [formError, setError] = useState<string | null>(null);
   const error = formError ?? searchError;
@@ -192,6 +194,7 @@ export function NewLeadForm(props: {
       setError("Choose an address from the search, or place a pin.");
       return;
     }
+    if (props.building) property.buildingId = props.building.id;
     setBusy(true);
     try {
       const out = await api<CreateOut>("POST", "/api/projects", projectBody(key, f, props.userId, property));
@@ -213,6 +216,11 @@ export function NewLeadForm(props: {
       <div className="title-row">
         <h2 className="section-title">New lead</h2>
       </div>
+      {props.building ? (
+        <p className="hint" data-testid="lead-building">
+          From the building index: {props.building.label}. The index has no address: search for one, or save with the building's pin.
+        </p>
+      ) : null}
       <div className="field">
         <label htmlFor="q">Address</label>
         <div style={{ display: "flex", gap: 8 }}>

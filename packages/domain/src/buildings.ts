@@ -43,9 +43,10 @@ export function sizeWords(sqFeet: number | null): string {
 }
 
 /** How a company's own property relates to an index building. */
-export type PropertyMatch = "inside_footprint" | "within_15_m" | "none";
+export type PropertyMatch = "linked" | "inside_footprint" | "within_15_m" | "none";
 
 export function matchWords(match: PropertyMatch): string {
+  if (match === "linked") return "Your property was started from this building";
   if (match === "inside_footprint") return "Your property's pin sits inside this building's footprint";
   if (match === "within_15_m") return "Your property's pin is within 15 m of this building: check it is the same one";
   return "None of your properties is at this building";

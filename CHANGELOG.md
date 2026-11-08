@@ -2,6 +2,20 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-08: MX2, dots, the building drawer, storms on the map and Full screen (PR 28)
+
+- **The Maps screen** (Cream) gains:
+  - **building dots**: counted clusters to zoom 13, one dot per residential building from 14, tapped within a finger's width;
+  - **the building drawer**: the source's class, no address, footprint not roof area, the caller's own properties, nearby storms labelled, the index words and credit;
+  - **New lead at this building** (Owner/Admin), or **Open your property**;
+  - a **Storms** tab with tiles for kind, period and reported hail size, a list of storm days, reports and radar squares on the map, a legend in words and each source's freshness;
+  - **Layers**;
+  - **Full screen** and back (Carson, 2026-11-08), filling the window where the browser has no element full screen, with Esc or the same button returning;
+  - **Locate me**, which the browser asks for first and which nothing stores.
+- **No duplicates from a dot** (migration 023): `property.building_id`, one per building per company. The same dot, a retry or two taps open the first property, and a same-address property gains the link.
+- **Storm days** now run 12:00 to 12:00 UTC, as SPC and MRMS do, named by the day they start (fixes MX3's calendar days, which split an evening storm from its overnight grid).
+- Radar sizes stay hidden until Carson confirms the hail bins (WX-1). No golden fixture, constant or dependency changed ([record](docs/tasks/mx2-map-screen.md)).
+
 ## 2026-11-08: MX1, the shared building index (PR 27)
 
 - **A dot for every residential building the source knows** (Carson, 2026-11-08). FEMA / ORNL USA Structures (CC BY 4.0) is imported for the service area into a shared reference table (migration 022). It is the same for every company, read-only to requests, and kept apart from each company's leads and projects.

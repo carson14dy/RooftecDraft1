@@ -113,12 +113,15 @@ export function registerBuildingRoutes(api: express.Router, route: Route, binary
     // Row-level security leaves only the caller's company's properties.
     const mine = await c.query<{ id: string; address_line: string | null; match: PropertyMatch; open_projects: number }>(
       `select p.id, p.address_line,
-              case when st_intersects(p.location::geometry, bi.footprint) then 'inside_footprint' else 'within_15_m' end as match,
+              case when p.building_id = bi.id then 'linked'
+                   when st_intersects(p.location::geometry, bi.footprint) then 'inside_footprint' else 'within_15_m' end as match,
               (select count(*)::int from project pj where pj.property_id = p.id and pj.status = 'open') as open_projects
        from property p, building_index bi
-       where bi.id = $1 and p.location is not null
-         and (st_intersects(p.location::geometry, bi.footprint) or st_dwithin(p.location, bi.location::geography, 15))
-       order by match, p.created_at limit 10`,
+       where bi.id = $1
+         and (p.building_id = bi.id or (p.location is not null
+              and (st_intersects(p.location::geometry, bi.footprint) or st_dwithin(p.location, bi.location::geography, 15))))
+       order by case when p.building_id = bi.id then 0 when st_intersects(p.location::geometry, bi.footprint) then 1 else 2 end,
+                p.created_at limit 10`,
       [id],
     );
     return {

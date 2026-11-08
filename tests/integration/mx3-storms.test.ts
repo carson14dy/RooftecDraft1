@@ -53,14 +53,15 @@ describe.skipIf(!hasDatabase)("the storm API (MX3)", () => {
     expect(all.body.reports.map((r: { kind: string }) => r.kind).sort()).toEqual(["hail", "hail", "tornado", "wind"]);
     const big = await w.request(w.ownerA, "GET", `/api/storms/reports?${box}&from=2025-01-01&to=2026-12-31&kinds=hail&minHail=1.5`);
     expect(big.body.reports).toHaveLength(1);
-    expect(big.body.reports[0]).toMatchObject({ magnitude: 1.75, unit: "in", localDay: "2025-07-10", preliminary: true });
+    expect(big.body.reports[0]).toMatchObject({ magnitude: 1.75, unit: "in", stormDay: "2025-07-09", preliminary: true });
     const torn = await w.request(w.ownerA, "GET", `/api/storms/reports?${box}&from=2026-05-10&to=2026-05-10&kinds=tornado`);
     expect(torn.body.reports[0]).toMatchObject({ fScale: "F1", magnitude: null });
   });
 
-  it("dates reports by the local day in Sioux Falls: 05:42 UTC on July 10 is July 10, 00:42 CDT", async () => {
-    const r = await w.request(w.ownerA, "GET", `/api/storms/reports?${box}&from=2025-07-10&to=2025-07-10&kinds=hail`);
+  it("dates reports by storm day, 12:00 to 12:00 UTC named by its start: 05:42 UTC on July 10 is storm day July 9", async () => {
+    const r = await w.request(w.ownerA, "GET", `/api/storms/reports?${box}&from=2025-07-09&to=2025-07-09&kinds=hail`);
     expect(r.body.reports).toHaveLength(2);
+    expect((await w.request(w.ownerA, "GET", `/api/storms/reports?${box}&from=2025-07-10&to=2025-07-10&kinds=hail`)).body.reports).toHaveLength(0);
   });
 
   it("refuses a bad box or date rather than guessing", async () => {
@@ -72,10 +73,11 @@ describe.skipIf(!hasDatabase)("the storm API (MX3)", () => {
   it("lists storm days with report counts and the stored radar maximum, and leaves out a day with nothing", async () => {
     const r = await w.request(w.ownerA, "GET", "/api/storms/days?from=2025-01-01&to=2026-12-31");
     expect(r.status).toBe(200);
-    const july10 = r.body.days.find((d: { day: string }) => d.day === "2025-07-10");
-    expect(july10).toMatchObject({ hail: 2, largestHail: 1.75, radarMaxMm: 34.4 });
-    // The grid ending 2025-07-11 12Z holds only zeros and no report fell that day: not a storm day.
-    expect(r.body.days.find((d: { day: string }) => d.day === "2025-07-11")).toBeUndefined();
+    // The overnight reports and the grid ending 12:00 UTC on July 10 are one storm day: July 9.
+    const july9 = r.body.days.find((d: { day: string }) => d.day === "2025-07-09");
+    expect(july9).toMatchObject({ hail: 2, largestHail: 1.75, radarMaxMm: 34.4, radarValidAt: "2025-07-10T12:00:00.000Z" });
+    // The grid ending 2025-07-11 12Z (storm day July 10) holds only zeros and no report fell then: not a storm day.
+    expect(r.body.days.find((d: { day: string }) => d.day === "2025-07-10")).toBeUndefined();
   });
 
   it("returns a stored radar grid with −1 and −3 as written, its 24-hour window and the radar words", async () => {
@@ -95,12 +97,12 @@ describe.skipIf(!hasDatabase)("the storm API (MX3)", () => {
     expect(nw.body.reports.rows.map((r: { kind: string; magnitude: number }) => [r.kind, r.magnitude])).toEqual([["hail", 1.75]]);
     expect(nw.body.radar.storedDays).toBe(2);
     expect(nw.body.radar.estimates).toHaveLength(1);
-    expect(nw.body.radar.estimates[0].mm).toBe(34.4);
+    expect(nw.body.radar.estimates[0]).toMatchObject({ mm: 34.4, stormDay: "2025-07-09" });
     expect(nw.body.radar).toMatchObject({ zeroDays: 1, noEstimateDays: 0, noCoverage: [], outsideStoredArea: 0 });
     expect(nw.body.radar.gap).toContain("2012");
     // The cell holding −3 (no coverage) is listed as a gap, never as zero or as no hail.
     const sw = await w.request(w.ownerA, "GET", "/api/storms/history?lat=43.55&lng=-96.74&km=1&from=2025-01-01");
-    expect(sw.body.radar).toMatchObject({ estimates: [], noCoverage: ["2025-07-10T12:00:00.000Z"], zeroDays: 1 });
+    expect(sw.body.radar).toMatchObject({ estimates: [], noCoverage: ["2025-07-09"], zeroDays: 1 });
     // The cell holding −1 (no estimate computed) is counted, not listed and not read as zero.
     const ne = await w.request(w.ownerA, "GET", "/api/storms/history?lat=43.56&lng=-96.72&km=1&from=2025-01-01");
     expect(ne.body.radar).toMatchObject({ estimates: [], noEstimateDays: 1, zeroDays: 1 });
@@ -112,14 +114,14 @@ describe.skipIf(!hasDatabase)("the storm API (MX3)", () => {
   });
 
   it("uses SPC's final database for the years it holds and leaves out the preliminary daily copies", async () => {
-    const before = await w.request(w.ownerA, "GET", `/api/storms/reports?${box}&from=2025-07-10&to=2025-07-10&kinds=hail`);
+    const before = await w.request(w.ownerA, "GET", `/api/storms/reports?${box}&from=2025-07-09&to=2025-07-09&kinds=hail`);
     expect(before.body.reports.map((r: { source: string }) => r.source)).toEqual(["spc_daily", "spc_daily"]);
     await w.pool.query(
       `insert into storm_report (source, source_key, kind, occurred_at, magnitude, unit, location, preliminary)
        values ('spc_database', 'spc_database:hail:2025:1', 'hail', '2025-07-10T05:42:00Z', 1.0, 'in', st_setsrid(st_makepoint(-96.84, 43.53), 4326)::geography, false)`,
     );
     await w.pool.query(`insert into storm_source_check (source, checked_at, ok, holds_from, holds_to) values ('spc_database', now(), true, '2025-01-01', '2025-12-31')`);
-    const after = await w.request(w.ownerA, "GET", `/api/storms/reports?${box}&from=2025-07-10&to=2025-07-10&kinds=hail`);
+    const after = await w.request(w.ownerA, "GET", `/api/storms/reports?${box}&from=2025-07-09&to=2025-07-09&kinds=hail`);
     expect(after.body.reports.map((r: { source: string; preliminary: boolean }) => [r.source, r.preliminary])).toEqual([["spc_database", false]]);
     // 2026 is after the database's last year: the daily rows still stand there.
     const later = await w.request(w.ownerA, "GET", `/api/storms/reports?${box}&from=2026-01-01&to=2026-12-31`);

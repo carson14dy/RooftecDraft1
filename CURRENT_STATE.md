@@ -25,7 +25,8 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - PR 24 (design draft 1, Cream) is merged;
   - PR 25 (MX0, the map and storm expansion plan) is merged;
   - PR 26 (MX3 data: NOAA storm reports and radar hail estimates) is merged;
-  - PR 27 (MX1: the shared building index) is merged.
+  - PR 27 (MX1: the shared building index) is merged;
+  - PR 28 (MX2: dots, the building drawer, storms on the map and Full screen) is merged.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -78,17 +79,23 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
     - the contractor's work days and the lien deadline (the last work day plus CLK-9, unknown while CLK-9 is unset);
     - the Payments page, the Payments button on the Agreement, Quote and Measurements pages, and the Agreement page's summary line; Owner/Admin only (`payment.read`, `payment.manage`), an Estimator sees a notice, Crew is redirected and its bundle carries no money text;
     - with today's unset settings every installment amount, the deposit cap, the lien deadline and every document number read "unknown" or "not assigned" with their constant IDs (MNY-7, CLK-9, NUM-1), and no live payment link exists (MNY-8 off);
+  - the Maps screen ([MX2 record](docs/tasks/mx2-map-screen.md)):
+    - building dots and the building drawer;
+    - create-or-open from a dot without duplicates (migration 023);
+    - the Storms tab with storm days;
+    - Layers, Full screen and back, and Locate me;
+    - storm days running 12:00 to 12:00 UTC;
   - the shared building index ([MX1 record](docs/tasks/mx1-building-index.md)):
     - USA Structures (ORNL / FEMA, CC BY 4.0) for the service area, in shared read-only tables (migration 022): 103,437 structures, 90,313 residential, with no address;
     - vector tiles, the list and a building's facts for Owner/Admin and Estimators;
     - 89.2% of residential buildings confirmed by Microsoft's footprints;
-    - imported by command. No dots on the map yet (MX2).
+    - imported by command.
   - storm data ([MX3 record](docs/tasks/mx3-storm-data.md)):
     - SPC reports and MRMS radar hail for the service area, in shared read-only tables (migration 021);
     - the `storm.read` API for Owner/Admin and Estimators;
     - `storms-import` by command (no schedule yet).
 
-    Reports, radar estimates and missing coverage are kept apart. No layer is on the map yet (MX2).
+    Reports, radar estimates and missing coverage are kept apart.
   - the street map in Rooftec's own style ([record](docs/tasks/map-style.md)):
     - OpenFreeMap's Liberty, pinned unchanged in `app/map/`, recoloured in `app/map/rooftec-style.ts`;
     - a quiet warm-neutral palette, flat buildings with outlines and house numbers at roof zoom;

@@ -191,6 +191,7 @@ This file is entity-level. Column names, types and value lists the plan does not
   - place words, county, state and NWS office.
 
   No comment or narrative is stored, because those can name people. SPC's database replaces the daily rows for every year it holds.
+- **Storm day** (MX2): 12:00 to 12:00 UTC (6 or 7 a.m. in Sioux Falls), as SPC's report files and MRMS's daily grids run, named by the day it starts. An evening storm, its overnight reports and the grid ending the next morning are one storm day.
 - **StormGrid** (`storm_grid`): one MRMS MESH 24-hour maximum ending at its valid time, cropped to the service area. Values are in millimetres, with −1 (no estimate computed) and −3 (outside radar coverage) kept as written. It also keeps the NOAA object key it came from.
 - **StormSourceCheck** (`storm_source_check`): when each source was last checked, whether it answered, why not, and the dates it holds. A failed source reads "unavailable", never "no storms".
 - **Rules:**
@@ -212,7 +213,8 @@ This file is entity-level. Column names, types and value lists the plan does not
   - a roof age.
 - **The footprint** is the structure's outline, not a roof outline or a measurement. One structure may hold several units, and one parcel several structures. None of this is inferred.
 - **BuildingSource** (`building_source`): the release, the time it was read, the stored and refused counts, and the credit line shown with the dots.
-- **Company properties** stay in `property` under row-level security. A building shows a company only its own properties within its footprint or 15 m. MX2 adds the link that makes create-or-open from a dot exact.
+- **Company properties** stay in `property` under row-level security. A building shows a company only its own properties: those started from it, or with a pin inside its footprint or within 15 m.
+- **Property.building_id** (MX2, migration 023): the index building a property was started from. There is one property per building per company, so a lead from the same dot, a retry or two taps at once open the first property. A same-address property gains the link if it has none. The shared index row never changes.
 
 ### Permits (LP2)
 - **PermitRecord:** source rows with namespace `sf-building-permits` and raw key `PERMITNUMBER`, holding only the ten allowlisted attributes.

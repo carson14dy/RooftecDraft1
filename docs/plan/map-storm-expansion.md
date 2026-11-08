@@ -118,7 +118,8 @@ Attribution line for every storm layer: "Source: NOAA/NWS Storm Prediction Cente
    - *radar-estimated*: an MRMS grid value, "radar-estimated hail likely near here on this date";
    - *forecast*: an SPC outlook or NWS warning.
    Each value shows its source, valid time, resolution and freshness.
-2. **Missing is shown as missing:** an MRMS cell of −1 or −3, a date outside a source's archive, or a fetch that failed reads "no data" with the reason, never "no hail".
+   A storm day runs 12:00 to 12:00 UTC (6 or 7 a.m. in Sioux Falls), as SPC's report files and MRMS's daily grids do, and is named by the day it starts.
+2. **Missing is shown as missing:** a cell outside radar coverage (MRMS −3), a date outside a source's archive, or a fetch that failed reads "no data" with the reason, never "no hail". MRMS −1 means no estimate was computed there (no qualifying radar echo); it is counted, and never read as "no hail" or as missing coverage (found on the real grids, MX3).
 3. **A dot is an index entry, not a lead:** it shows its source, source id, release date and match confidence. A building footprint may be a garage or a duplex, and an address may have several buildings. The drawer says so, and nothing is inferred to fill a gap.
 4. **Nothing reaches a customer document** from MX except entered or measured values.
 5. **Company isolation:** the building and storm indexes are shared reference tables that any signed-in member may read. Canvass statuses, notes, assignments and leads are company rows under row-level security.

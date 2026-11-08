@@ -29,7 +29,7 @@ interface TableSpec {
 const TABLES: TableSpec[] = [
   {
     table: "company",
-    sql: "select id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, revision, created_at, updated_at, retain_until from company",
+    sql: "select id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, revision, created_at, updated_at, retain_until, labor_warranty_years from company",
   },
   {
     table: "membership",
@@ -74,7 +74,7 @@ const TABLES: TableSpec[] = [
     table: "project",
     sql: `select id, company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other, status, lead_class,
             lead_class_reason, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due,
-            inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until
+            inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id
           from project order by created_at, id`,
   },
   { table: "project_contact", sql: "select id, company_id, project_id, contact_id, role, is_primary, created_at from project_contact order by created_at, id" },
@@ -109,7 +109,7 @@ const TABLES: TableSpec[] = [
   { table: "estimate_option", sql: "select id, company_id, project_id, position, name, idempotency_key, created_by, created_at from estimate_option order by created_at, id" },
   {
     table: "estimate_version",
-    sql: `select id, company_id, project_id, property_id, option_id, number, supersedes_id, idempotency_key, request_sha256, pricing_mode,
+    sql: `select id, company_id, project_id, property_id, option_id, number, supersedes_id, amends_id, idempotency_key, request_sha256, pricing_mode,
             price_basis, base_cents, extras_cents, total_cents, total_unknown_reason, overhead_pct, overhead_override_reason, overhead_max_pct,
             margin_pct, floor_check, constants_version, recipe_id, recipe_version, priced_at, hold_days, snapshot_json, snapshot_sha256,
             customer_json, view_estimate, view_internal, warnings, prepared_by, created_at, created_xact, state, state_reason, approved_by,
@@ -173,7 +173,7 @@ const TABLES: TableSpec[] = [
     sql: `select id, company_id, project_id, version_id, agreement_id, payment_document_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
             recipient_snapshot, files, to_char(link_expires_on, 'YYYY-MM-DD') as link_expires_on, link_id, message_text, message_sha256, status,
             suppressed_reason, failed_reason, idempotency_key, request_sha256, created_by, created_at, created_xact, approved_by, approved_at,
-            handed_by, handed_at, sent_at, sent_xact, outcome_by, outcome_at, revision, updated_at
+            handed_by, handed_at, sent_at, sent_xact, outcome_by, outcome_at, revision, updated_at, closeout_document_id
           from delivery order by created_at, id`,
   },
   // Payments (T14): the schedule and its installments, each inbound event and the payment row that applied it, the money
@@ -184,7 +184,31 @@ const TABLES: TableSpec[] = [
   { table: "inbound_event", sql: `select id, company_id, project_id, agreement_id, source, event_id, payload_canonical, payload_sha256, capability_mode, conflicts_with_id, received_by, received_at, received_xact, received_while_executed from inbound_event order by received_at, id` },
   { table: "payment_event", sql: `select id, company_id, project_id, agreement_id, schedule_id, inbound_event_id, kind, amount_cents, installment_kind, relates_to_id, payer_type, payer_contact_id, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, tender, reference, capability_mode, recorded_by, recorded_at, recorded_xact from payment_event order by recorded_at, id` },
   { table: "payment_document", sql: `select id, company_id, project_id, agreement_id, schedule_id, kind, installment_kind, payment_event_id, corrects_document_id, schema, media_type, renderer, contract_cents, paid_to_date_cents, due_now_cents, amount_cents, number, number_unknown_reason, document_json, document_json_sha256, byte_size, sha256, idempotency_key, request_sha256, created_by, created_at, created_xact from payment_document order by created_at, id` },
-  { table: "work_day", sql: `select id, company_id, agreement_id, party, to_char(work_day, 'YYYY-MM-DD') as work_day, corrects_id, note, idempotency_key, request_sha256, entered_by, entered_at, entered_xact from work_day order by entered_at, id` },
+  { table: "work_day", sql: `select id, company_id, agreement_id, party, crew_member_id, to_char(work_day, 'YYYY-MM-DD') as work_day, corrects_id, note, idempotency_key, request_sha256, entered_by, entered_at, entered_xact from work_day order by entered_at, id` },
+  // T15: change orders, the crew and its documents, production, materials and costs, readiness, closeout and warranty.
+  // The change-order return bytes and the closeout PDF are binary: they go in files of their own (stage 3), not in these rows.
+  { table: "change_order", sql: `select id, company_id, project_id, option_id, version_id, root_version_id, base_version_id, kind, reason, mid_install, old_total_cents, new_total_cents, change_cents, change_lines, created_by, created_at, created_xact from change_order order by created_at, id` },
+  { table: "change_order_return_file", sql: `select id, company_id, version_id, method, media_type, byte_size, sha256, document_sha256, idempotency_key, request_sha256, created_by, created_at, created_xact from change_order_return_file order by created_at, id` },
+  { table: "job_document", sql: `select id, company_id, project_id, crew_member_id, kind, blob_key, sha256, media_type, byte_size, idempotency_key, request_sha256, created_by, created_at, created_xact from job_document order by created_at, id` },
+  { table: "crew_member", sql: `select id, company_id, display_name, trades, user_id, pay_to, payment_terms, rate_override_cents, form_1099, active, revision, idempotency_key, request_sha256, created_by, created_at, updated_at from crew_member order by created_at, id` },
+  { table: "crew_document", sql: `select id, company_id, crew_member_id, kind, job_document_id, to_char(expires_on, 'YYYY-MM-DD') as expires_on, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from crew_document order by created_at, id` },
+  { table: "schedule_entry", sql: `select id, company_id, project_id, kind, to_char(starts_on, 'YYYY-MM-DD') as starts_on, to_char(ends_on, 'YYYY-MM-DD') as ends_on, status, crew_member_id, supersedes_id, reschedule_reason, move_group, confirmation_note, confirmation_document_id, idempotency_key, request_sha256, created_by, created_at, created_xact from schedule_entry order by created_at, id` },
+  { table: "permit", sql: `select id, company_id, project_id, permit_required, status, authority, permit_number, fee_cents, to_char(applied_on, 'YYYY-MM-DD') as applied_on, to_char(issued_on, 'YYYY-MM-DD') as issued_on, to_char(finaled_on, 'YYYY-MM-DD') as finaled_on, idempotency_key, request_sha256, created_by, created_at, created_xact from permit order by created_at, id` },
+  { table: "site_review", sql: `select id, company_id, project_id, schedule_entry_id, weather_ok, site_ok, safety_note, idempotency_key, request_sha256, created_by, created_at, created_xact from site_review order by created_at, id` },
+  { table: "work_order_version", sql: `select id, company_id, project_id, agreement_id, number, supersedes_id, contract_version_id, schema, content_json, content_sha256, idempotency_key, request_sha256, created_by, created_at, created_xact from work_order_version order by created_at, id` },
+  { table: "work_order_acceptance", sql: `select id, company_id, work_order_version_id, crew_member_id, decision, typed_name, reason, on_behalf, idempotency_key, request_sha256, created_by, created_at, created_xact from work_order_acceptance order by created_at, id` },
+  { table: "supplier", sql: `select id, company_id, name, kind, store_ref, phone, email, address_line, note, active, revision, idempotency_key, request_sha256, created_by, created_at, created_xact, updated_at from supplier order by created_at, id` },
+  { table: "material_order", sql: `select id, company_id, project_id, agreement_id, contract_version_id, supplier_id, fulfilment, source, change_version_id, warnings, idempotency_key, request_sha256, created_by, created_at, created_xact from material_order order by created_at, id` },
+  { table: "material_order_line", sql: `select id, company_id, order_id, line_key, product_id, sku, label, unit, ordered_units, quantity_unknown_reason, unit_cents, price_unknown_reason, price_event_id, reorder_of_line_id, created_by, created_at, created_xact from material_order_line order by created_at, id` },
+  { table: "material_event", sql: `select id, company_id, line_id, kind, units, job_document_id, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, note, idempotency_key, request_sha256, created_by, created_at, created_xact from material_event order by created_at, id` },
+  { table: "supplier_cost_event", sql: `select id, company_id, order_id, kind, amount_cents, invoice_id, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, job_document_id, idempotency_key, request_sha256, created_by, created_at, created_xact from supplier_cost_event order by created_at, id` },
+  { table: "cost_entry", sql: `select id, company_id, project_id, posts_to_project_id, line_key, state, amount_cents, unknown_reason, crew_member_id, material_order_id, paid_reference, note, idempotency_key, request_sha256, created_by, created_at, created_xact from cost_entry order by created_at, id` },
+  { table: "readiness_signoff", sql: `select id, company_id, project_id, agreement_id, contract_version_id, work_order_version_id, schedule_entry_id, schema, facts_json, facts_sha256, signed_by, signed_at, signed_xact, idempotency_key, request_sha256 from readiness_signoff order by signed_at, id` },
+  { table: "punch_item", sql: `select id, company_id, project_id, text, status, photo_id, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from punch_item order by created_at, id` },
+  { table: "closeout_check", sql: `select id, company_id, project_id, line_key, done, evidence_table, evidence_id, note, idempotency_key, request_sha256, created_by, created_at, created_xact from closeout_check order by created_at, id` },
+  { table: "completion_record", sql: `select id, company_id, project_id, kind, idempotency_key, request_sha256, created_by, created_at, created_xact from completion_record order by created_at, id` },
+  { table: "closeout_document", sql: `select id, company_id, project_id, agreement_id, kind, schema, contract_version_id, media_type, canonical_json, canonical_sha256, byte_size, sha256, number, number_unknown_reason, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from closeout_document order by created_at, id` },
+  { table: "warranty_record", sql: `select id, company_id, project_id, labor_years, manufacturer_registration_number, product, color, to_char(starts_on, 'YYYY-MM-DD') as starts_on, shift_code_document_id, receipt_document_id, registration_document_id, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from warranty_record order by created_at, id` },
   // Canvassing (MX4): statuses, notes and assignments per building of the shared index, canvassers' peddler licences
   // (W6) and territories. Coordinates come from the shared index, credited in the canvass CSV; no contact data exists.
   { table: "canvass_event", sql: `select id, company_id, building_id, kind, status, note, assigned_to, idempotency_key, request_sha256, actor, at, seq from canvass_event order by seq` },

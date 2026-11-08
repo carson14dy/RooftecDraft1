@@ -195,15 +195,19 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(rows.map((r) => r.t).filter((t) => !exported.has(t))).toEqual([]);
     });
 
-    it("exports every column of the tables T11, T12, T13 and T14 touched, so a new column cannot be dropped silently", async () => {
+    it("exports every column of the tables T11 to T15 touched, so a new column cannot be dropped silently", async () => {
       const tables = ["structure", "roof_section", "membership", "measurement", "section_draft_value", "product", "price_event",
         "estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document",
         "company", "audit_event", "agreement", "agreement_signer", "agreement_document", "agreement_return_file", "agreement_signature",
         "deadline_clock", "signed_link", "delivery", "payment_schedule", "installment", "inbound_event", "payment_event",
-        "payment_document", "work_day"];
+        "payment_document", "work_day", "change_order", "change_order_return_file", "job_document", "crew_member", "crew_document",
+        "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "supplier", "material_order",
+        "material_order_line", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff", "punch_item", "closeout_check",
+        "completion_record", "closeout_document", "warranty_record"];
       // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
       const asFiles: Record<string, string> = {
         estimate_document: "pdf", agreement_document: "pdf", agreement_return_file: "bytes", signed_link: "token_sha256", payment_document: "pdf",
+        change_order_return_file: "bytes", closeout_document: "pdf",
       };
       for (const table of tables) {
         const { rows } = await w.pool.query<{ column_name: string }>(

@@ -19,6 +19,8 @@ const CONTENT = [
   "overhead_override_reason", "overhead_max_pct", "margin_pct", "floor_check", "constants_version", "recipe_id", "recipe_version",
   "priced_at", "hold_days", "snapshot_json", "snapshot_sha256", "customer_json", "view_estimate", "view_internal", "warnings",
   "prepared_by", "created_at", "created_xact",
+  // T15 (migration 026): a change order names its accepted root.
+  "amends_id",
 ];
 const LIFECYCLE = [
   "state", "state_reason", "approved_by", "approved_at", "approved_snapshot_sha256", "document_sha256", "valid_until", "accepted_by",
@@ -191,9 +193,10 @@ describe.skipIf(!hasDatabase)("T12: the quote-version schema refuses what the ru
         return code(rawAccept(c, b.version.id, ev.rows[0]!.id));
       });
       // The trigger refuses it under the project's lock (review F2); the partial unique index stays behind it.
+      // Since T15 (migration 026) the index is per accepted root: an amendment (amends_id set) is not counted.
       expect(err).toBe("RT409");
-      const { rows: index } = await w.pool.query("select indexdef from pg_indexes where indexname = 'estimate_version_one_accepted'");
-      expect(index[0]?.indexdef).toMatch(/UNIQUE INDEX .* \(company_id, project_id\) WHERE \(state = 'accepted'::quote_version_state\)/);
+      const { rows: index } = await w.pool.query("select indexdef from pg_indexes where indexname = 'estimate_version_one_accepted_root'");
+      expect(index[0]?.indexdef).toMatch(/UNIQUE INDEX .* \(company_id, project_id\) WHERE \(\(state = 'accepted'::quote_version_state\) AND \(amends_id IS NULL\)\)/);
       // A fork: a second version 2 superseding the same version 1.
       const d = await draft();
       await prepared(w, w.ownerA, d.projectId, { pricing: CASH });

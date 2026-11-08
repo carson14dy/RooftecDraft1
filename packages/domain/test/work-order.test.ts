@@ -48,7 +48,7 @@ describe("work order content", () => {
   });
 
   it("encode refuses money keys, a dollar sign and any bigint", () => {
-    for (const extra of [{ unitPrice: 1 }, { totalCents: 5 }, { rate: "x" }]) {
+    for (const extra of [{ unitPrice: 1 }, { totalCents: 5 }, { rate: "x" }, { paid: "yes" }, { amountDue: "x" }, { due: "x" }, { cost: "x" }, { margin: "x" }, { balance: "x" }]) {
       expect(() => encodeWorkOrder(cast(extra))).toThrow(WorkOrderMoneyError);
     }
     try {

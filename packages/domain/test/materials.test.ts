@@ -95,6 +95,33 @@ describe("fulfilment", () => {
     }
   });
   it("FX08-3r: a return reopens 4", () => checkExpect(fulfil("FX08-3r"), c("FX08-3r").expect));
+  for (const id of ["FX08-3r", "FX08-3s"]) {
+    it(`${id}: reopened units are not a dead end: a redelivery closes them, or a short makes them reorderable`, () => {
+      const k = c(id);
+      checkExpect(fulfil(id), k.expect);
+      checkExpect(fulfil(id, k.redeliver.events), k.redeliver.expect);
+      const shorted = fulfil(id, k.shortThenReorder.events);
+      checkExpect(shorted, k.shortThenReorder.expect);
+      for (const r of k.shortThenReorder.reorder) {
+        expect(reorderAllowed(shorted, BigInt(r.units))).toEqual(r.ok ? { ok: true } : { ok: false, code: r.code });
+      }
+      for (const r of k.refused) expect(lineFulfilment(84n, evts(r.events), 0n)).toEqual({ ok: false, code: r.code });
+    });
+  }
+  it("outstanding never goes negative across reopen and refill", () => {
+    const kinds: MaterialEventKind[] = ["delivered", "delivered_wrong", "shorted", "cancelled_by_supplier", "substitution_accepted", "substitution_refused", "returned"];
+    let seed = 7;
+    const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
+    for (let t = 0; t < 2000; t++) {
+      const events: MaterialEventInput[] = [];
+      for (let j = 0; j < 1 + rnd(6); j++) events.push({ kind: kinds[rnd(kinds.length)] as MaterialEventKind, units: BigInt(1 + rnd(12)) });
+      const r = lineFulfilment(20n, events, 0n);
+      if (!r.ok) continue;
+      const f = r.fulfilment;
+      expect(f.outstanding >= 0n && f.fulfilled >= 0n && f.pendingSubstitution >= 0n && f.reorderable >= 0n).toBe(true);
+      expect(f.fulfilled + f.outstanding + f.shorted + f.cancelled).toBe(20n);
+    }
+  });
   it("reorders beyond shorted and cancelled are refused; purchase and ack do not count", () => {
     expect(lineFulfilment(84n, evts([{ kind: "shorted", units: "4" }]), 5n)).toEqual({ ok: false, code: "reorders_exceed_reorderable" });
     const r = lineFulfilment(84n, evts([{ kind: "purchase", units: "84" }, { kind: "supplier_ack", units: "84" }, { kind: "cancelled_by_supplier", units: "6" }]), 2n);
@@ -188,6 +215,11 @@ describe("pick list", () => {
     expect(pickListCsv(pickList(odd, [], { includePrices: false }))).toContain('"Ridge, ""cap""",SKU-1');
     const noId = [{ ...under, quantity: unknown("coverage not entered") }] as unknown as PickListSource[];
     expect(pickListCsv(pickList(noId, [], { includePrices: false }))).toContain(",unknown\r\n");
+    for (const bad of ["=HYPERLINK(1)", "+1", "-1", "@SUM(A1)", "\tx"]) {
+      const inj = [{ ...shingles, label: bad }] as unknown as PickListSource[];
+      const row = pickListCsv(pickList(inj, [], { includePrices: false })).split("\r\n")[1] as string;
+      expect(row.startsWith("'") || row.startsWith(`"'`)).toBe(true);
+    }
   });
 });
 

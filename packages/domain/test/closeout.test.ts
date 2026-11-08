@@ -47,6 +47,16 @@ describe("T15-C5 complete but unpaid", () => {
     expect(s.outstanding).toBe(0n);
     expect(completionFlags({ physical: null, paperwork: null, ledger: s }).paid).toEqual(known(false));
   });
+  it("money held by the mortgagee is not paid", () => {
+    const ev: LedgerEvent[] = [
+      { id: "s1", kind: "settled", amount: 700_000n, installment: "deposit", relatesTo: null, mode: "manual", payer: "homeowner" },
+      { id: "h1", kind: "held_by_mortgagee", amount: 420_000n, installment: "final", relatesTo: null, mode: "manual", payer: "mortgagee" }];
+    const s = summary(ev, { credits: 420_000n, installmentCredits: { deposit: 0n, progress: 0n, final: 420_000n } });
+    expect(s.outstanding).toBe(0n);
+    expect(s.pending).toBe(0n);
+    expect(s.heldByMortgagee).toBe(420_000n);
+    expect(completionFlags({ physical: null, paperwork: null, ledger: s }).paid).toEqual(known(false));
+  });
   it("no ledger: paid unknown", () => {
     const flags = completionFlags({ ...marks, ledger: null });
     expect(flags.paid).toEqual(unknown(PAID_UNKNOWN_NO_LEDGER));

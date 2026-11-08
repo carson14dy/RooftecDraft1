@@ -33,7 +33,11 @@ export interface ReadinessInput {
   readonly agreement: (Row & { readonly state: AgreementStoredState; readonly manualSignature: boolean }) | null;
   readonly hold: { readonly allows: boolean; readonly agreementId: string; readonly at: string };
   readonly permit: (Row & { readonly required: "yes" | "no" | "unknown"; readonly status: PermitStatus | null }) | null;
-  readonly deposit: { readonly summary: LedgerSummary | null; readonly scheduleId: string | null; readonly lastSettled: Row | null };
+  /**
+   * schedule: the current payment schedule row (who wrote it, when). lastEvent: the latest ledger row on the deposit
+   * installment, whatever its kind (settled, refund or reversal), so a reversal that clears the line is its source.
+   */
+  readonly deposit: { readonly summary: LedgerSummary | null; readonly schedule: Row | null; readonly lastEvent: Row | null };
   readonly materials: { readonly orders: readonly (Row & { readonly outstandingUnits: bigint | null; readonly pendingSubstitution: bigint })[] };
   readonly crew: {
     readonly assignedCrewMemberId: string | null;
@@ -114,8 +118,8 @@ export function readinessFacts(i: ReadinessInput): readonly ReadinessFact[] {
   // pre_start_payment: the deposit installment, from the ledger
   const payment = ((): ReadinessFact => {
     const dep = i.deposit;
-    const schedule = dep.scheduleId === null ? null : src("payment_schedule", dep.scheduleId, "system", i.hold.at);
-    const source = dep.lastSettled === null ? schedule : row("payment_event", dep.lastSettled);
+    const schedule = dep.schedule === null ? null : row("payment_schedule", dep.schedule);
+    const source = dep.lastEvent === null ? schedule : row("payment_event", dep.lastEvent);
     if (dep.summary === null) return fact("pre_start_payment", "unknown", "payment_unknown", schedule, { constantId: MNY7 });
     const state = dep.summary.perInstallment.deposit;
     const detail = state.amount.known ? { required: state.amount.value, paid: state.paid } : undefined;
@@ -229,9 +233,13 @@ export function staleLines(stamped: readonly ReadinessFact[], current: readonly 
   });
 }
 
-/** The canonical text of the facts in line order; the server hashes it. */
+/**
+ * The canonical text of the facts in line order; the server hashes it and stores it on the sign-off. It holds no
+ * money: the deposit detail (cents) is left out, since staleLines never reads it and a stamp must not carry cents.
+ */
 export function factsCanonical(facts: readonly ReadinessFact[]): string {
-  return canonicalJson([...facts].sort((a, b) => READINESS_LINES.indexOf(a.line) - READINESS_LINES.indexOf(b.line)));
+  const stamp = facts.map(({ detail: _detail, ...f }) => f);
+  return canonicalJson(stamp.sort((a, b) => READINESS_LINES.indexOf(a.line) - READINESS_LINES.indexOf(b.line)));
 }
 
 /** What a viewer may see: Crew sees none; money detail only for Owner/Admin or a payment reader. */

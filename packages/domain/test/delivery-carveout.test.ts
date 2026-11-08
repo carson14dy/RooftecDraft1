@@ -4,11 +4,17 @@ import { type RecheckInput, deliveryRecheck, versionIsSuperseded } from "../src/
 
 // The domain twin of SQL version_is_superseded (T15): a change order does not supersede the contract it amends.
 
-const v = (id: string, state: "accepted" | "approved", amendsId: string | null) => ({ id, state, amendsId });
+const v = (id: string, state: "accepted" | "approved" | "draft" | "issued", amendsId: string | null) => ({ id, state, amendsId });
 const s = (supersedesId: string, amendsId: string | null) => ({ supersedesId, amendsId });
 
 describe("versionIsSuperseded", () => {
   it("is false with no successors", () => expect(versionIsSuperseded(v("v1", "accepted", null), [])).toBe(false));
+  it("is false with no successors for a version that is not accepted", () => {
+    for (const state of ["draft", "approved", "issued"] as const) {
+      expect(versionIsSuperseded(v("v1", state, null), [])).toBe(false);
+      expect(versionIsSuperseded(v("v2", state, "v1"), [s("other", null)])).toBe(false);
+    }
+  });
   it("is false for an accepted root whose successor is its change order", () =>
     expect(versionIsSuperseded(v("v1", "accepted", null), [s("v1", "v1")])).toBe(false));
   it("is true for an accepted version with a non-change successor", () =>

@@ -62,6 +62,8 @@ export type FulfilmentResult =
 /**
  * One line's fulfilment. Purchase and supplier acknowledgement carry units but do not count. A reorder
  * covers only units the supplier shorted or cancelled, never fulfilled or still-outstanding units.
+ * Delivered + delivered wrong + shorted + cancelled may reach ordered + returned + substitution refused:
+ * a return or a refused substitution reopens its units, which a redelivery closes or a short makes reorderable.
  */
 export function lineFulfilment(ordered: bigint, events: readonly MaterialEventInput[], reordered: bigint): FulfilmentResult {
   if (ordered <= 0n) throw new RangeError("ordered units must be positive");
@@ -88,7 +90,9 @@ export function lineFulfilment(ordered: bigint, events: readonly MaterialEventIn
   const A = sum.substitution_accepted;
   const R = sum.substitution_refused;
   const T = sum.returned;
-  if (D + W + S + C > ordered) return { ok: false, code: "over_fulfilled" };
+  // A returned good unit and a refused wrong unit reopen on the original line, so a later delivery may refill
+  // them, or a short or cancellation may make them reorderable. Without this they would stay outstanding for good.
+  if (D + W + S + C > ordered + T + R) return { ok: false, code: "over_fulfilled" };
   if (A + R > W) return { ok: false, code: "substitution_exceeds_wrong" };
   if (T > D + A) return { ok: false, code: "return_exceeds_delivered" };
   if (reordered > S + C) return { ok: false, code: "reorders_exceed_reorderable" };
@@ -246,7 +250,11 @@ export function pickList(source: readonly PickListSource[], warnings: readonly W
   return { number: NUMBER_NOT_ASSIGNED, lines, warnings: orderWarnings(warnings) };
 }
 
-const csvField = (v: string): string => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+/** A field a spreadsheet will not run as a formula: a leading = + - @ tab or carriage return gets a quote mark. */
+const csvField = (raw: string): string => {
+  const v = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+};
 
 /** Quantities only, never prices. */
 export function pickListCsv(p: PickList): string {

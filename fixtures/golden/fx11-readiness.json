@@ -4,7 +4,7 @@
   "source": "docs/spec/acceptance-pack.md (FX11; FX09 e2; FX10); c-asphalt.md (Readiness, CG8, C.6, C.7); T15 plan sections 1, 5, 7 and 10",
   "status": "proposed, awaiting Carson's dated sign-off",
   "constantsVersion": "0.5",
-  "note": "Synthetic. Cents and units as decimal strings. Each case applies its patch to base as a JSON merge (objects merge key by key, arrays and null replace) and lists exactly the lines whose fact changes against base (staleLines), in READINESS_LINES order, with the new code of each. The deposit ledger is run through ledgerSummary (invoicedThrough null, invoicedDue 0, credits 0); installments null means unset (MNY-7). Unknown blocks sign-off; there is no measurement line (C.7).",
+  "note": "Synthetic. Cents and units as decimal strings. Each case applies its patch to base as a JSON merge (objects merge key by key, arrays and null replace) and lists exactly the lines whose fact changes against base (staleLines), in READINESS_LINES order, with the new code of each. The deposit ledger is run through ledgerSummary (invoicedThrough null, invoicedDue 0, credits 0); installments null means unset (MNY-7). deposit.schedule is the current payment schedule row and deposit.lastEvent the latest ledger row on the deposit (a settlement, refund or reversal), so a reversal that clears the line names the reversal and its actor. Unknown blocks sign-off; there is no measurement line (C.7).",
   "base": {
     "contractVersionId": "v1",
     "agreement": { "id": "agr-1", "state": "executed", "manualSignature": true, "actorId": "u-owner", "at": "2027-05-01T15:00:00Z" },
@@ -18,8 +18,8 @@
           { "id": "s1", "kind": "settled", "amount": "300000", "installment": "deposit", "relatesTo": null, "mode": "manual", "payer": "homeowner" }
         ]
       },
-      "scheduleId": "sch-1",
-      "lastSettled": { "id": "s1", "actorId": "u-owner", "at": "2027-05-02T15:00:00Z" }
+      "schedule": { "id": "sch-1", "actorId": "u-owner", "at": "2027-05-01T16:00:00Z" },
+      "lastEvent": { "id": "s1", "actorId": "u-owner", "at": "2027-05-02T15:00:00Z" }
     },
     "materials": {
       "orders": [
@@ -90,7 +90,7 @@
       "patch": { "deposit": { "ledger": { "events": [
         { "id": "s1", "kind": "settled", "amount": "300000", "installment": "deposit", "relatesTo": null, "mode": "manual", "payer": "homeowner" },
         { "id": "rv1", "kind": "reversal", "amount": "300000", "installment": null, "relatesTo": "s1", "mode": "manual", "payer": "homeowner" }
-      ] } } },
+      ] }, "lastEvent": { "id": "rv1", "actorId": "u-owner", "at": "2027-05-05T15:00:00Z" } } },
       "expect": { "cleared": ["pre_start_payment"], "codes": { "pre_start_payment": "deposit_not_paid" }, "signoff": false }
     },
     {
@@ -103,7 +103,7 @@
           { "id": "s1", "kind": "settled", "amount": "300000", "installment": "deposit", "relatesTo": null, "mode": "manual", "payer": "homeowner" },
           { "id": "s2", "kind": "settled", "amount": "400000", "installment": "progress", "relatesTo": null, "mode": "manual", "payer": "homeowner" },
           { "id": "r1", "kind": "refund", "amount": "50000", "installment": null, "relatesTo": "s2", "mode": "manual", "payer": "homeowner" }
-        ] }, "scheduleId": "sch-2" } },
+        ] }, "schedule": { "id": "sch-2", "actorId": "u-owner", "at": "2027-06-03T15:00:00Z" } } },
       "expect": { "cleared": [], "codes": { "pre_start_payment": "ok" }, "signoff": true }
     },
     {
@@ -115,7 +115,7 @@
     {
       "id": "MNY7-2",
       "name": "No payment schedule yet: unknown and blocks",
-      "patch": { "deposit": { "ledger": null, "scheduleId": null, "lastSettled": null } },
+      "patch": { "deposit": { "ledger": null, "schedule": null, "lastEvent": null } },
       "expect": { "cleared": ["pre_start_payment"], "codes": { "pre_start_payment": "payment_unknown" }, "constantId": "MNY-7", "status": "unknown", "signoff": false }
     },
     {

@@ -63,7 +63,7 @@ function toInput(j: Json): ReadinessInput {
   const m = j.materials as { orders: Json[] };
   return {
     ...(j as object),
-    deposit: { summary, scheduleId: d.scheduleId, lastSettled: d.lastSettled },
+    deposit: { summary, schedule: d.schedule, lastEvent: d.lastEvent },
     materials: {
       orders: m.orders.map((o) => ({
         ...o,
@@ -164,8 +164,24 @@ describe("canonical, role view, guards", () => {
     expect(factsCanonical(baseFacts)).toBe(a);
     expect(factsCanonical([...baseFacts].reverse())).toBe(a);
     expect(a).not.toContain("undefined");
-    expect(a).toContain('{"$n":"300000"}');
-    expect(a).toBe(canonicalJson(baseFacts));
+    expect(a).toBe(canonicalJson(baseFacts.map(({ detail: _d, ...f }) => f)));
+  });
+  it("factsCanonical holds no money: the stamp carries status, code and source, never cents", () => {
+    const a = factsCanonical(baseFacts);
+    expect(byLine(baseFacts, "pre_start_payment").detail).toBeDefined();
+    expect(a).not.toContain("$n");
+    expect(a).not.toContain("detail");
+    expect(a).not.toContain("300000");
+  });
+  it("FX09-e2r: the reversal that clears pre-start payment is the fact's source, with its actor and time", () => {
+    const f = byLine(caseFacts(fx.cases.find((x) => x.id === "FX09-e2r") as Case), "pre_start_payment");
+    expect(f.source).toEqual({ table: "payment_event", id: "rv1", actorId: "u-owner", at: "2027-05-05T15:00:00Z", versionId: "v1" });
+  });
+  it("the payment schedule source names its own actor and time, never 'system' or the hold's time", () => {
+    const j = mergePatch(structuredClone(base), { deposit: { ledger: null, lastEvent: null } }) as Json;
+    const f = byLine(readinessFacts(toInput(j)), "pre_start_payment");
+    expect(f.code).toBe("payment_unknown");
+    expect(f.source).toEqual({ table: "payment_schedule", id: "sch-1", actorId: "u-owner", at: "2027-05-01T16:00:00Z", versionId: "v1" });
   });
   it("factsForRole", () => {
     expect(factsForRole(baseFacts, { role: "crew", paymentRead: true })).toEqual([]);
@@ -177,6 +193,12 @@ describe("canonical, role view, guards", () => {
     expect(byLine(own, "pre_start_payment").detail).toEqual({ required: 300000n, paid: 300000n });
     expect(byLine(factsForRole(baseFacts, { role: "estimator", paymentRead: true }), "pre_start_payment").detail).toBeDefined();
     expect(byLine(baseFacts, "pre_start_payment").detail).toBeDefined();
+  });
+  it("staleLines marks a line whose code changes on the same source record and status", () => {
+    const moved = baseFacts.map((f) => (f.line === "agreement" ? { ...f, status: "not_ready" as const, code: "agreement_not_executed" } : f));
+    const cancelled = moved.map((f) => (f.line === "agreement" ? { ...f, code: "agreement_cancelled" } : f));
+    expect(staleLines(moved, cancelled)).toEqual(["agreement"]);
+    expect(staleLines(moved, moved)).toEqual([]);
   });
   it("signoffAllowed and staleLines reject incomplete or duplicate sets", () => {
     const missing = baseFacts.slice(1);

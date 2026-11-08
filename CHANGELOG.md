@@ -2,7 +2,7 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
-## 2026-11-08: MX4, canvassing (PR 29)
+## 2026-11-08: MX4, canvassing (PR 30)
 
 - **Built as proposed** (plan §9, decisions 3 and 4):
   - Owner/Admin and Estimators record a building's canvass status (Not visited, No answer, Not interested, Interested, Inspection booked, Do not knock) and notes;

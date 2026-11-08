@@ -27,7 +27,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - PR 26 (MX3 data: NOAA storm reports and radar hail estimates) is merged;
   - PR 27 (MX1: the shared building index) is merged;
   - PR 28 (MX2: dots, the building drawer, storms on the map and Full screen) is merged;
-  - PR 29 (MX4: canvassing) is open.
+  - PR 30 (MX4: canvassing) is open.
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));

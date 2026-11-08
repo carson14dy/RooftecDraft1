@@ -22,6 +22,7 @@ import { registerPhotoRoutes } from "./photos";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
+import { registerStormRoutes } from "./storm/routes";
 import { registerPublicLinkRoutes } from "./public-links";
 import { printable, registerQuoteRoutes } from "./quotes";
 import { resolveRulesPack } from "./rules-pack";
@@ -247,6 +248,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- properties, the map and address search (T6) ----------
   registerPropertyRoutes(api, route);
+
+  // ---------- storms: NOAA reports and radar estimates, read-only (MX3) ----------
+  registerStormRoutes(api, route);
 
   // ---------- photos and crew assignments (T8) ----------
   registerPhotoRoutes(api, route, { db, auth, blobs });

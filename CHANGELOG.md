@@ -2,6 +2,23 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-08: MX3 (data), NOAA storm reports and radar hail estimates (PR 26)
+
+- **Storm data for the Sioux Falls service area** (Carson, 2026-11-08), from free NOAA sources with no account:
+  - SPC daily storm reports and the SPC severe weather database (hail, wind, tornado);
+  - the MRMS MESH 24-hour radar hail maximum, read by a plain TypeScript GRIB2 reader (no native library).
+- **Storage** (migration 021): three shared reference tables (`storm_report`, `storm_grid`, `storm_source_check`), read-only to requests. Reports, radar estimates and source checks are kept apart. No comment or narrative is stored, since those can name people. MRMS −1 (no estimate computed) and −3 (outside coverage) are stored as written.
+- **API** (`storm.read`: Owner/Admin and Estimator; Crew refused):
+  - reports by box, local date, kind and least hail size;
+  - storm days;
+  - one radar grid with its window, outage flag and W11 words;
+  - a point's storm history: reports within a distance, plus the radar estimates at its cell. No-coverage days are listed, and no-estimate, zero and not-stored days are counted, never read as "no hail";
+  - each source's freshness.
+
+  SPC's final database replaces its preliminary daily rows for the years it holds.
+- **Import:** `node server/cli.js storms-import`. A real import of 2025-07-09 to 07-11 stored 31 database reports for 2025, 5 daily reports and three grids. The grid ending 2025-07-10 12Z peaks at 34.4 mm (1.35 in) at 43.545, −96.805, matching the spotters' 1.00 in that night.
+- No golden fixture, constant or dependency changed. WX-1 (radar hail bins) stays unset; no bin is drawn until Carson confirms. The map layers come with MX2's screen work ([record](docs/tasks/mx3-storm-data.md)).
+
 ## 2026-11-08: the map and storm expansion plan (MX0)
 
 - **Carson's decisions of 2026-11-08** (his "Build the Rooftec storm and property map" message, recorded in [docs/plan/map-storm-expansion.md](docs/plan/map-storm-expansion.md)):

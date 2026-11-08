@@ -181,6 +181,23 @@ This file is entity-level. Column names, types and value lists the plan does not
   - an unknown right disables only that use;
   - source and evidence tables carry capability modes from T4 (invariant 10).
 
+### Storms (MX3, migration 021)
+- **Shared reference tables, not company tables** (Carson, 2026-11-08; [map-storm-expansion.md](../plan/map-storm-expansion.md)): public NOAA data, the same for every company. The import command (the migration owner) writes them; request SQL may only read them (granted to `rooftec_app`).
+- **StormReport** (`storm_report`): an SPC report. Fields:
+  - source (`spc_daily` preliminary, `spc_database` final) and a stable source key;
+  - kind (hail, wind, tornado) and UTC time;
+  - magnitude (hail in inches, wind in mph, null when the source says UNK) and F-scale;
+  - point, and a tornado's end point;
+  - place words, county, state and NWS office.
+
+  No comment or narrative is stored, because those can name people. SPC's database replaces the daily rows for every year it holds.
+- **StormGrid** (`storm_grid`): one MRMS MESH 24-hour maximum ending at its valid time, cropped to the service area. Values are in millimetres, with −1 (no estimate computed) and −3 (outside radar coverage) kept as written. It also keeps the NOAA object key it came from.
+- **StormSourceCheck** (`storm_source_check`): when each source was last checked, whether it answered, why not, and the dates it holds. A failed source reads "unavailable", never "no storms".
+- **Rules:**
+  - reported and radar-estimated values are never mixed (W11);
+  - a radar value never prints on a customer document (R8);
+  - unknown is never zero (invariant 6).
+
 ### Permits (LP2)
 - **PermitRecord:** source rows with namespace `sf-building-permits` and raw key `PERMITNUMBER`, holding only the ten allowlisted attributes.
 - **Storage:** rows are stored only if the City's answer to question 3 allows it. Otherwise only the permit number and the query time are kept, as a source record.

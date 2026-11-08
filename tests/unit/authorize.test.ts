@@ -54,10 +54,13 @@ const CREW_DENIED: Action[] = [
   "payment.manage",
 ];
 
-/** T14's actions, at the end of ACTIONS. */
+/** MX3's action, at the end of ACTIONS (2026-11-08): the shared NOAA storm data. */
+const MX3_ACTIONS: Action[] = ["storm.read"];
+
+/** T14's actions, right before MX3's. */
 const T14_ACTIONS: Action[] = ["payment.read", "payment.manage"];
 
-/** T13's actions, at the end of ACTIONS. */
+/** T13's actions, right before T14's. */
 const T13_ACTIONS: Action[] = ["agreement.read", "agreement.manage", "delivery.send"];
 
 /** T12's quote-version actions, in ACTIONS order right after estimate.read. */
@@ -76,6 +79,7 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "estimate.prepare",
   "pricebook.read",
   "agreement.read",
+  "storm.read",
 ];
 
 describe("authorize()", () => {
@@ -106,7 +110,7 @@ describe("authorize()", () => {
   });
 
   it("places T13's actions at the end; the Estimator reads agreements only, Crew gets none, and no grant adds one", () => {
-    expect(ACTIONS.slice(-5, -2)).toEqual(T13_ACTIONS);
+    expect(ACTIONS.slice(-6, -3)).toEqual(T13_ACTIONS);
     expect(T13_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(T13_ACTIONS);
     expect(T13_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(["agreement.read"]);
     expect(T13_ACTIONS.filter((a) => can(actor("crew"), a))).toEqual([]);
@@ -115,12 +119,21 @@ describe("authorize()", () => {
   });
 
   it("places T14's actions at the end; Owner/Admin has both, an Estimator and Crew none, and no grant adds one", () => {
-    expect(ACTIONS.slice(-2)).toEqual(T14_ACTIONS);
+    expect(ACTIONS.slice(-3, -1)).toEqual(T14_ACTIONS);
     expect(T14_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(T14_ACTIONS);
     expect(T14_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual([]);
     expect(T14_ACTIONS.filter((a) => can(actor("crew"), a))).toEqual([]);
     const granted = actor("estimator", { internalCostGrant: true, historyConfirmGrant: true, readinessGrant: true });
     expect(T14_ACTIONS.filter((a) => can(granted, a))).toEqual([]);
+  });
+
+  it("places MX3's storm.read at the end; Owner/Admin and the Estimator have it, Crew never, and no grant gives it to Crew", () => {
+    expect(ACTIONS.slice(-1)).toEqual(MX3_ACTIONS);
+    expect(MX3_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(MX3_ACTIONS);
+    expect(MX3_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(MX3_ACTIONS);
+    expect(MX3_ACTIONS.filter((a) => can(actor("crew"), a))).toEqual([]);
+    const crewGranted = actor("crew", { internalCostGrant: true, historyConfirmGrant: true, readinessGrant: true });
+    expect(MX3_ACTIONS.filter((a) => can(crewGranted, a))).toEqual([]);
   });
 
   it("lets an Estimator's grants add internal costs and roof-history confirmation, and nothing else", () => {

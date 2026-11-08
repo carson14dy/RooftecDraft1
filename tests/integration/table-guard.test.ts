@@ -16,6 +16,9 @@ const GLOBAL_TABLES: Record<string, string> = {
   spatial_ref_sys: "PostGIS reference data",
   backup_run: "installation-wide nightly backup runs (T9); written by the backup command, read by Owner/Admin",
   tenant_key: "the key the server signs each request's tenant context with (F12 review, migration 011); only the owner reads it",
+  storm_report: "public NOAA storm reports, the same for every company (MX3, migration 021); written by the import, read-only to requests",
+  storm_grid: "public NOAA MRMS radar hail estimates, the same for every company (MX3, migration 021); written by the import, read-only to requests",
+  storm_source_check: "when each public storm source was last checked and what it held (MX3, migration 021); read-only to requests",
 };
 
 describe.skipIf(!hasDatabase)("table guard", () => {

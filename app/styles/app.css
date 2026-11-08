@@ -295,7 +295,9 @@ textarea.input { min-height: 96px; resize: vertical; }
 /* ---------- the map workspace ---------- */
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 440px; height: 100svh; }
 .map-wrap { position: relative; min-height: 320px; background: var(--raised); }
-.map { position: absolute; inset: 0; }
+/* Two classes, so MapLibre's own stylesheet (loaded after this one, `.maplibregl-map { position: relative }` on the
+   same element) cannot shrink the map to 0 px tall. */
+.map-wrap > .map { position: absolute; inset: 0; }
 /* MapLibre's zoom buttons, grown to the 48 px touch target for gloves */
 .maplibregl-ctrl-group button { width: var(--touch); height: var(--touch); }
 .map-note { position: absolute; left: 16px; top: 16px; z-index: 2; padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid var(--border); font-weight: 600; }

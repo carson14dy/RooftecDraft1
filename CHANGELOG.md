@@ -2,6 +2,12 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-08: the map fills its panel
+
+- **Fix:** the map on "Map and properties" was 0 px tall on every screen since T6, so the map area showed nothing. MapLibre's stylesheet loads after app.css and its `.maplibregl-map { position: relative }` overrode `.map { position: absolute; inset: 0 }` on the same element. The rule is now `.map-wrap > .map`, which outranks it whatever the load order. No deploy had run.
+- **Test (PR 21):** "the map fills its panel" in `tests/e2e/t6-property.spec.ts`, on a desktop and a phone screen, with software WebGL so MapLibre starts as on a phone; both failed before the fix (0 px against 800 and 379.8 px) and pass with it ([record](docs/tasks/map-height.md)).
+- No golden fixture, constant or dependency changed.
+
 ## 2026-11-08: T14, the payment ledger and installments (P04)
 
 - **Installment schedules (migration 016):** three entered amounts (deposit, progress, final) that must sum to the contract to the cent, each with its due-upon milestone, an optional due day and its lien-waiver point; bound to an executed agreement and its accepted version's total; a change is a new schedule that supersedes the current one, and a schedule with an invoice is never replaced (adjustment invoices come with T15's change orders). While MNY-7 is unset the deposit cap is "not checked" and the page says so; when it is set, the cap is the lesser of the percent and the dollar cap, refused rather than overridden, at the schedule and again when a deposit settles.

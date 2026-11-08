@@ -404,3 +404,21 @@ export function linkClosed(i: {
   if (i.purpose === "review_and_sign") return i.agreementState !== "approved";
   return i.agreementState === "voided";
 }
+
+export interface SupersedeVersion {
+  readonly id: string;
+  readonly state: VersionState;
+  readonly amendsId: string | null;
+}
+
+/**
+ * The domain twin of SQL version_is_superseded (T15): a version is superseded once a successor exists, except where
+ * it is accepted and every successor amends its root (coalesce(amendsId, id)), so an executed copy, invoice, receipt
+ * or payment reminder of the contract survives a change order. The server computes RecheckInput.version.superseded with it.
+ */
+export function versionIsSuperseded(v: SupersedeVersion, successors: readonly { readonly supersedesId: string; readonly amendsId: string | null }[]): boolean {
+  const direct = successors.filter((s) => s.supersedesId === v.id);
+  if (direct.length === 0) return false;
+  const root = v.amendsId ?? v.id;
+  return !(v.state === "accepted" && direct.every((s) => s.amendsId === root));
+}

@@ -1,0 +1,140 @@
+{
+  "id": "FX11",
+  "title": "Crew and readiness: each change clears only the facts it affects, with who and the next action",
+  "source": "docs/spec/acceptance-pack.md (FX11; FX09 e2; FX10); c-asphalt.md (Readiness, CG8, C.6, C.7); T15 plan sections 1, 5, 7 and 10",
+  "status": "proposed, awaiting Carson's dated sign-off",
+  "constantsVersion": "0.5",
+  "note": "Synthetic. Cents and units as decimal strings. Each case applies its patch to base as a JSON merge (objects merge key by key, arrays and null replace) and lists exactly the lines whose fact changes against base (staleLines), in READINESS_LINES order, with the new code of each. The deposit ledger is run through ledgerSummary (invoicedThrough null, invoicedDue 0, credits 0); installments null means unset (MNY-7). Unknown blocks sign-off; there is no measurement line (C.7).",
+  "base": {
+    "contractVersionId": "v1",
+    "agreement": { "id": "agr-1", "state": "executed", "manualSignature": true, "actorId": "u-owner", "at": "2027-05-01T15:00:00Z" },
+    "hold": { "allows": true, "agreementId": "agr-1", "at": "2027-05-04T15:00:00Z" },
+    "permit": { "id": "per-1", "required": "yes", "status": "pulled", "actorId": "u-owner", "at": "2027-05-10T15:00:00Z" },
+    "deposit": {
+      "ledger": {
+        "contract": "1000000",
+        "installments": { "deposit": "300000", "progress": "400000", "final": "300000" },
+        "events": [
+          { "id": "s1", "kind": "settled", "amount": "300000", "installment": "deposit", "relatesTo": null, "mode": "manual", "payer": "homeowner" }
+        ]
+      },
+      "scheduleId": "sch-1",
+      "lastSettled": { "id": "s1", "actorId": "u-owner", "at": "2027-05-02T15:00:00Z" }
+    },
+    "materials": {
+      "orders": [
+        { "id": "mo-1", "outstandingUnits": "0", "pendingSubstitution": "0", "actorId": "u-owner", "at": "2027-05-20T15:00:00Z" }
+      ]
+    },
+    "crew": {
+      "assignedCrewMemberId": "cm-1",
+      "workOrder": { "id": "wo-1", "number": 1, "actorId": "u-owner", "at": "2027-05-15T15:00:00Z" },
+      "acceptance": { "id": "woa-1", "workOrderVersionId": "wo-1", "crewMemberId": "cm-1", "decision": "accepted", "actorId": "u-crew1", "at": "2027-05-16T15:00:00Z" }
+    },
+    "crewDocuments": {
+      "crewMemberId": "cm-1",
+      "insurance": { "id": "cd-1", "expiresOn": "2027-12-31", "actorId": "u-owner", "at": "2027-04-01T15:00:00Z" },
+      "w9": { "id": "cd-2", "actorId": "u-owner", "at": "2027-04-01T15:00:00Z" },
+      "form1099": true
+    },
+    "installEntry": { "id": "se-1", "status": "confirmed", "startsOn": "2027-06-01", "endsOn": "2027-06-02", "confirmationNote": "Customer confirmed by phone", "actorId": "u-owner", "at": "2027-05-18T15:00:00Z" },
+    "siteReview": { "id": "sr-1", "scheduleEntryId": "se-1", "weatherOk": true, "siteOk": true, "actorId": "u-owner", "at": "2027-05-31T15:00:00Z" }
+  },
+  "cases": [
+    {
+      "id": "FX11-1",
+      "name": "A tentative reschedule clears schedule and the site review tied to the old entry",
+      "patch": { "installEntry": { "id": "se-2", "status": "tentative", "startsOn": "2027-06-08", "endsOn": "2027-06-09", "confirmationNote": null, "at": "2027-05-30T15:00:00Z" } },
+      "expect": { "cleared": ["schedule", "site_weather_safety"], "codes": { "schedule": "schedule_tentative", "site_weather_safety": "site_review_missing" }, "signoff": false }
+    },
+    {
+      "id": "FX11-2",
+      "name": "A crew decline of the new work order clears crew only",
+      "patch": { "crew": { "workOrder": { "id": "wo-2", "number": 2, "at": "2027-05-17T15:00:00Z" }, "acceptance": { "id": "woa-2", "workOrderVersionId": "wo-2", "decision": "rejected", "at": "2027-05-17T18:00:00Z" } } },
+      "expect": { "cleared": ["crew"], "codes": { "crew": "work_order_declined" }, "signoff": false }
+    },
+    {
+      "id": "FX11-3",
+      "name": "A reassignment clears crew and crew documents",
+      "patch": { "crew": { "assignedCrewMemberId": "cm-2" }, "crewDocuments": { "crewMemberId": "cm-2", "insurance": { "id": "cd-3", "expiresOn": "2027-09-30" }, "w9": { "id": "cd-4" } } },
+      "expect": { "cleared": ["crew", "crew_documents"], "codes": { "crew": "work_order_not_accepted", "crew_documents": "ok" }, "signoff": false }
+    },
+    {
+      "id": "FX11-4",
+      "name": "A partial delivery (70 of 84) clears materials only",
+      "patch": { "materials": { "orders": [ { "id": "mo-1", "outstandingUnits": "14", "pendingSubstitution": "0", "actorId": "u-owner", "at": "2027-05-20T15:00:00Z" } ] } },
+      "expect": { "cleared": ["materials"], "codes": { "materials": "materials_outstanding" }, "signoff": false }
+    },
+    {
+      "id": "FX11-5",
+      "name": "An accepted change with added units clears materials and crew",
+      "patch": {
+        "contractVersionId": "v2",
+        "crew": { "workOrder": { "id": "wo-2", "number": 2, "at": "2027-05-25T15:00:00Z" }, "acceptance": null },
+        "materials": { "orders": [
+          { "id": "mo-1", "outstandingUnits": "0", "pendingSubstitution": "0", "actorId": "u-owner", "at": "2027-05-20T15:00:00Z" },
+          { "id": "mo-2", "outstandingUnits": "4", "pendingSubstitution": "0", "actorId": "u-owner", "at": "2027-05-25T15:00:00Z" }
+        ] }
+      },
+      "expect": { "cleared": ["materials", "crew"], "codes": { "materials": "materials_outstanding", "crew": "work_order_not_accepted" }, "signoff": false }
+    },
+    {
+      "id": "FX11-6",
+      "name": "Confirmation needs evidence, not a calendar colour",
+      "patch": { "installEntry": { "confirmationNote": null } },
+      "expect": { "cleared": ["schedule"], "codes": { "schedule": "schedule_confirmation_missing" }, "signoff": false }
+    },
+    {
+      "id": "FX09-e2r",
+      "name": "A 3,000 reversal of the deposit clears pre-start payment only",
+      "patch": { "deposit": { "ledger": { "events": [
+        { "id": "s1", "kind": "settled", "amount": "300000", "installment": "deposit", "relatesTo": null, "mode": "manual", "payer": "homeowner" },
+        { "id": "rv1", "kind": "reversal", "amount": "300000", "installment": null, "relatesTo": "s1", "mode": "manual", "payer": "homeowner" }
+      ] } } },
+      "expect": { "cleared": ["pre_start_payment"], "codes": { "pre_start_payment": "deposit_not_paid" }, "signoff": false }
+    },
+    {
+      "id": "FX10-r",
+      "name": "FX10's world: the deposit is paid; the progress shortfall (350,000 of 400,000) is not a readiness line",
+      "patch": { "contractVersionId": "v2", "deposit": { "ledger": {
+        "contract": "1120000",
+        "installments": { "deposit": "300000", "progress": "400000", "final": "420000" },
+        "events": [
+          { "id": "s1", "kind": "settled", "amount": "300000", "installment": "deposit", "relatesTo": null, "mode": "manual", "payer": "homeowner" },
+          { "id": "s2", "kind": "settled", "amount": "400000", "installment": "progress", "relatesTo": null, "mode": "manual", "payer": "homeowner" },
+          { "id": "r1", "kind": "refund", "amount": "50000", "installment": null, "relatesTo": "s2", "mode": "manual", "payer": "homeowner" }
+        ] }, "scheduleId": "sch-2" } },
+      "expect": { "cleared": [], "codes": { "pre_start_payment": "ok" }, "signoff": true }
+    },
+    {
+      "id": "MNY7-1",
+      "name": "Installment amounts unset: pre-start payment is unknown and blocks",
+      "patch": { "deposit": { "ledger": { "installments": null } } },
+      "expect": { "cleared": ["pre_start_payment"], "codes": { "pre_start_payment": "payment_unknown" }, "constantId": "MNY-7", "status": "unknown", "signoff": false }
+    },
+    {
+      "id": "MNY7-2",
+      "name": "No payment schedule yet: unknown and blocks",
+      "patch": { "deposit": { "ledger": null, "scheduleId": null, "lastSettled": null } },
+      "expect": { "cleared": ["pre_start_payment"], "codes": { "pre_start_payment": "payment_unknown" }, "constantId": "MNY-7", "status": "unknown", "signoff": false }
+    },
+    {
+      "id": "PERMIT-U",
+      "name": "Permit requirement unknown blocks",
+      "patch": { "permit": { "required": "unknown", "status": null } },
+      "expect": { "cleared": ["permits_holds"], "codes": { "permits_holds": "permit_unknown" }, "status": "unknown", "signoff": false }
+    },
+    {
+      "id": "HOLD-1",
+      "name": "The order hold blocks",
+      "patch": { "hold": { "allows": false } },
+      "expect": { "cleared": ["permits_holds"], "codes": { "permits_holds": "order_hold" }, "signoff": false }
+    },
+    {
+      "id": "C7-1",
+      "name": "No measurement line: a draft measurement changes nothing",
+      "patch": { "measurement": { "label": "draft", "roofSqFt": "2750" } },
+      "expect": { "cleared": [], "codes": {}, "signoff": true }
+    }
+  ]
+}

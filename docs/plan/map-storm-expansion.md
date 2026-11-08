@@ -118,7 +118,8 @@ Attribution line for every storm layer: "Source: NOAA/NWS Storm Prediction Cente
    - *radar-estimated*: an MRMS grid value, "radar-estimated hail likely near here on this date";
    - *forecast*: an SPC outlook or NWS warning.
    Each value shows its source, valid time, resolution and freshness.
-2. **Missing is shown as missing:** an MRMS cell of −1 or −3, a date outside a source's archive, or a fetch that failed reads "no data" with the reason, never "no hail".
+   A storm day runs 12:00 to 12:00 UTC (6 or 7 a.m. in Sioux Falls), as SPC's report files and MRMS's daily grids do, and is named by the day it starts.
+2. **Missing is shown as missing:** a cell outside radar coverage (MRMS −3), a date outside a source's archive, or a fetch that failed reads "no data" with the reason, never "no hail". MRMS −1 means no estimate was computed there (no qualifying radar echo); it is counted, and never read as "no hail" or as missing coverage (found on the real grids, MX3).
 3. **A dot is an index entry, not a lead:** it shows its source, source id, release date and match confidence. A building footprint may be a garage or a duplex, and an address may have several buildings. The drawer says so, and nothing is inferred to fill a gap.
 4. **Nothing reaches a customer document** from MX except entered or measured values.
 5. **Company isolation:** the building and storm indexes are shared reference tables that any signed-in member may read. Canvass statuses, notes, assignments and leads are company rows under row-level security.
@@ -173,4 +174,4 @@ Each is built around and listed; none blocks the rest.
 7. **Esri imagery:** needs an ArcGIS account and approval of possible charges.
 8. **Live team tracking and a leaderboard:** not built until Carson decides.
 9. **The NWS User-Agent:** NWS asks for contact details. Rooftec sends its name and app address, with no personal email, unless Carson chooses one.
-10. **Radar hail bins (WX-1):** coarse edges for radar estimates, proposed at 1 in and 2 in. They are provisional until Carson confirms, and no bin is drawn while they are unset.
+10. **Radar hail bins (WX-1):** coarse edges for radar estimates, proposed at 1 in and 2 in. They are provisional until Carson confirms, and no bin is drawn while they are unset. **Found on real data (MX2):** without bins, a radar value can only say "above zero", and that is most storm days. One Sioux Falls house had 12 storm days above zero in 2025: 0.9 to 17.2 mm on eleven of them, and only July 9 (34.4 mm, about 1.35 in) over 1 in. On July 9 the whole city is above zero, so a single shade covers every house. Until the bins are set, the screens say "radar estimate above zero: any size, even a trace" and never "hail likely".

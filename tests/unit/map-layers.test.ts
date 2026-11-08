@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+
+import { stormDayWords } from "../../app/components/StormPanel";
+import { buildingTilesUrl, radarCells, reportFeatures } from "../../app/map/layers";
+
+// MX2 (2026-11-08): the map's layer data, built in the browser from the storm and building APIs.
+
+describe("the radar squares", () => {
+  const grid = { north: 43.56, west: -96.74, rows: 2, cols: 3, di: 0.01, dj: 0.01, values: [34.4, 0, -1, -3, 12.5, 0] };
+  const cells = radarCells(grid).features as Array<{ properties: { kind: string }; geometry: { coordinates: number[][][] } }>;
+
+  it("draws estimates above zero and outside-coverage cells, and nothing for zero or no estimate computed (−1)", () => {
+    expect(cells.map((c) => c.properties.kind)).toEqual(["estimate", "no_coverage", "estimate"]);
+  });
+
+  it("carries no size while the hail bins are unset: one shade, no value on the feature", () => {
+    for (const c of cells) expect(Object.keys(c.properties)).toEqual(["kind"]);
+  });
+
+  it("centres each square on its cell: half a cell either side of the cell's centre", () => {
+    const first = cells[0]!.geometry.coordinates[0]!;
+    expect(first[0]![0]).toBeCloseTo(-96.745, 6);
+    expect(first[0]![1]).toBeCloseTo(43.555, 6);
+    expect(first[2]![0]).toBeCloseTo(-96.735, 6);
+    expect(first[2]![1]).toBeCloseTo(43.565, 6);
+  });
+});
+
+describe("the other layer data", () => {
+  it("turns reports into points by kind, with no size or place on the map feature", () => {
+    const f = reportFeatures([{ id: "a", kind: "hail", lat: 43.5, lon: -96.7, magnitude: 1, fScale: null, occurredAt: "2025-07-10T05:42:00Z", place: "x", preliminary: true }]);
+    expect(f.features).toEqual([{ type: "Feature", properties: { id: "a", kind: "hail" }, geometry: { type: "Point", coordinates: [-96.7, 43.5] } }]);
+  });
+
+  it("asks the app's own address for building tiles, so the session goes with them", () => {
+    expect(buildingTilesUrl("https://app.therooftec.com")).toBe("https://app.therooftec.com/api/buildings/tiles/{z}/{x}/{y}");
+  });
+
+  it("names a storm day by the day it starts", () => {
+    expect(stormDayWords("2025-07-09")).toBe("Storm day Jul 9, 2025");
+  });
+});

@@ -165,19 +165,40 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
     const normalized = normalizeAddress(line, city);
     const normalizedUnit = normalizeUnit(unit);
     at = point(p);
+    // A lead from a dot (MX2): the shared index building it was started from. One property per building per company
+    // (migration 023), so a second tap, a retry or a second tab opens the first property instead of making another.
+    const buildingId = p.buildingId === undefined || p.buildingId === null ? null : p.buildingId;
+    if (buildingId !== null && !isUuid(buildingId)) throw new HttpError(400, "invalid", "buildingId must be a building id.");
+    if (buildingId !== null) {
+      const known = await c.query("select 1 from building_index where id = $1 and gone_at is null", [buildingId]);
+      if (!known.rows[0]) throw new HttpError(400, "invalid", "That building is not in the building index.");
+    }
+    const byBuilding = async () =>
+      buildingId === null
+        ? null
+        : (await c.query<{ id: string; lat: number | null; lng: number | null }>(
+            "select id, st_y(location::geometry) as lat, st_x(location::geometry) as lng from property where building_id = $1",
+            [buildingId],
+          )).rows[0] ?? null;
+    const linked = await byBuilding();
     const citySourceId = optionalText(p, "citySourceId", 100) ?? null;
     if (!normalized && !at) throw new HttpError(400, "invalid", "A Property needs an address or a pin.");
     if (p.locationSource === "city_locator" && at) throw new HttpError(400, "invalid", "City coordinates are a display value and are not stored (F1).");
     const source = at ? oneOf({ s: p.locationSource ?? "manual_pin" }, "s", POINT_SOURCES) : citySourceId ? "city_locator" : "none";
     const label = at ? (source === "census_geocoder" ? "draft" : "entered") : null;
     const values = [line ?? null, unit ?? null, city ?? null, optionalText(p, "state", 40) ?? null, optionalText(p, "postalCode", 20) ?? null,
-      normalized, normalizedUnit, at?.lng ?? null, at?.lat ?? null, source, label, citySourceId];
+      normalized, normalizedUnit, at?.lng ?? null, at?.lat ?? null, source, label, citySourceId, buildingId];
     const insertSql = `insert into property (company_id, address_line, unit, city, state, postal_code, normalized_address, normalized_unit, location,
-        location_source, location_label, city_source_id, city_source_at)
+        location_source, location_label, city_source_id, city_source_at, building_id)
       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7,
               case when $8::float8 is null then null else st_setsrid(st_makepoint($8::float8, $9::float8), 4326)::geography end,
-              $10, $11, $12, case when $12::text is null then null else now() end)`;
-    if (normalized) {
+              $10, $11, $12, case when $12::text is null then null else now() end, $13)`;
+    if (linked) {
+      // The building already has this company's property: open it, as the same address would.
+      propertyId = linked.id;
+      at = linked.lat === null || linked.lng === null ? null : { lat: linked.lat, lng: linked.lng };
+      propertyReused = true;
+    } else if (normalized) {
       const inserted = await c.query<{ id: string }>(
         `${insertSql} on conflict (company_id, normalized_address, coalesce(normalized_unit, '')) where normalized_address is not null do nothing returning id`,
         values,
@@ -189,6 +210,18 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
           [normalized, normalizedUnit],
         );
         propertyId = existing.rows[0]!.id;
+        propertyReused = true;
+        // The same address already has a property: link it to the building if it has none yet.
+        if (buildingId !== null) await c.query("update property set building_id = $1 where id = $2 and building_id is null", [buildingId, propertyId]);
+      }
+    } else if (buildingId !== null) {
+      // Two taps at once: the second insert meets the first's building and opens it.
+      const inserted = await c.query<{ id: string }>(`${insertSql} on conflict (company_id, building_id) where building_id is not null do nothing returning id`, values);
+      if (inserted.rows[0]) propertyId = inserted.rows[0].id;
+      else {
+        const again = await byBuilding();
+        propertyId = again!.id;
+        at = again!.lat === null || again!.lng === null ? null : { lat: again!.lat, lng: again!.lng };
         propertyReused = true;
       }
     } else {

@@ -6,6 +6,22 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { AERIAL_LAYER_ID, flightWords, photoQueryUrl, readPhotoAnswer, type PhotoFlight } from "../map/aerial";
+import {
+  addBuildingLayers,
+  addStormLayers,
+  BUILDING_LAYERS,
+  nearestFeature,
+  radarCells,
+  type RadarGrid,
+  reportFeatures,
+  type ReportPoint,
+  setBuildingsVisible,
+  setSelectedBuilding,
+  setStormVisible,
+  STORM_LAYERS,
+  STORM_RADAR,
+  STORM_REPORTS,
+} from "../map/layers";
 import { StatePanel } from "./StatePanel";
 
 /**
@@ -16,6 +32,10 @@ import { StatePanel } from "./StatePanel";
  * in view and a reminder to check the building (Dec. 3). Nothing is traced, measured or stored from it.
  * MapLibre and the style load only in the browser. If WebGL is missing, or the tile source cannot be reached, the
  * screen says so and the property list and typed pins keep working.
+ * MX2 (2026-11-08): the shared building index as dots (clusters to zoom 13, one dot per residential building from 14),
+ * tapped within a finger's width; storm reports and the radar estimate for a chosen storm day; a Layers menu; Locate
+ * me (the browser's own permission, nothing stored); and Full screen, with a fill-the-window mode where the browser has
+ * no full screen for a page element (iPhone Safari). Esc or the same button returns to the normal screen.
  */
 const SIOUX_FALLS: [number, number] = [-96.73, 43.545];
 
@@ -62,6 +82,12 @@ export function MapView(props: {
   onUseList?: () => void;
   /** Shown over the canvas (the page's own notes). */
   children?: ReactNode;
+  /** The shared building index (MX2): the selected building, and what a tap on a dot does. */
+  buildings?: { selectedId: string | null; onSelect: (b: { id: string; lat: number; lng: number }) => void };
+  /** The chosen storm day's reports and radar grid (MX2/MX3), and what a tap on a report does. */
+  storms?: { reports: ReportPoint[]; radar: RadarGrid | null; onSelectReport?: (id: string) => void };
+  /** A place to bring into view at roof zoom (an opened building link). */
+  focus?: { lat: number; lng: number } | null;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<any>(null);
@@ -76,8 +102,17 @@ export function MapView(props: {
   const [tileTrouble, setTileTrouble] = useState(false);
   const [aerial, setAerial] = useState(false);
   const [flight, setFlight] = useState<Flight>({ status: "checking" });
+  const [layers, setLayers] = useState({ buildings: true, reports: true, radar: true });
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [layersReady, setLayersReady] = useState(0);
+  const [full, setFull] = useState<"off" | "screen" | "window">("off");
+  const wrap = useRef<HTMLDivElement>(null);
+  const onBuilding = useRef(props.buildings?.onSelect);
+  const onReport = useRef(props.storms?.onSelectReport);
   onPick.current = props.onPick;
   picking.current = props.picking;
+  onBuilding.current = props.buildings?.onSelect;
+  onReport.current = props.storms?.onSelectReport;
 
   useEffect(() => {
     let disposed = false;
@@ -95,8 +130,25 @@ export function MapView(props: {
         try {
           const instance = new maplibre.Map({ container: box.current, style: withAerial(rooftecStreetStyle()), center: SIOUX_FALLS, zoom: 11.5 });
           instance.addControl(new maplibre.NavigationControl({ showCompass: false }), "bottom-right");
+          // Locate me: the browser asks first; the position is shown, never stored or sent.
+          instance.addControl(new maplibre.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: false }), "bottom-right");
           instance.on("click", (e: any) => {
-            if (picking.current) onPick.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+            if (picking.current) {
+              onPick.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+              return;
+            }
+            // A tap picks the nearest dot, cluster or report within a finger's width.
+            const hit = nearestFeature(instance, e.point, [STORM_LAYERS.reports, BUILDING_LAYERS.dots, BUILDING_LAYERS.clusters]);
+            if (!hit) return;
+            const [lng, lat] = hit.geometry.coordinates as [number, number];
+            if (hit.layer.id === BUILDING_LAYERS.clusters) instance.easeTo({ center: [lng, lat], zoom: Math.min(instance.getZoom() + 2, 15), duration: 300 });
+            else if (hit.layer.id === BUILDING_LAYERS.dots) onBuilding.current?.({ id: String(hit.properties.id), lat, lng });
+            else if (hit.layer.id === STORM_LAYERS.reports) onReport.current?.(String(hit.properties.id));
+          });
+          instance.on("mousemove", (e: any) => {
+            if (picking.current) return;
+            const hit = nearestFeature(instance, e.point, [STORM_LAYERS.reports, BUILDING_LAYERS.dots, BUILDING_LAYERS.clusters], 10);
+            instance.getCanvas().style.cursor = hit ? "pointer" : "";
           });
           // The style is built in; its tile source is the map's source. If that source cannot be reached (blocked,
           // down, offline) or WebGL is missing, the page says so and the list stays usable. Tiles that fail later
@@ -104,6 +156,9 @@ export function MapView(props: {
           instance.on("load", () => {
             loaded = true;
             if (timer) clearTimeout(timer);
+            addStormLayers(instance);
+            addBuildingLayers(instance, window.location.origin);
+            setLayersReady((n) => n + 1);
           });
           instance.on("error", (e: any) => {
             if (disposed) return;
@@ -189,6 +244,72 @@ export function MapView(props: {
     if (map.current) map.current.getCanvas().style.cursor = props.picking ? "crosshair" : "";
   }, [props.picking, ready]);
 
+  // An opened building link: bring it into view at roof zoom, so a reload or a shared link lands on it.
+  useEffect(() => {
+    const m = map.current;
+    if (!ready || !m || !props.focus) return;
+    m.easeTo({ center: [props.focus.lng, props.focus.lat], zoom: Math.max(m.getZoom(), 16), duration: 0 });
+  }, [ready, props.focus?.lat, props.focus?.lng]);
+
+  // The building dots: shown or hidden, and the selected one ringed.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !layersReady) return;
+    const stormShown = (props.storms?.reports.length ?? 0) > 0 || !!props.storms?.radar;
+    setBuildingsVisible(m, layers.buildings, !stormShown);
+    setSelectedBuilding(m, props.buildings?.selectedId ?? null);
+  }, [layersReady, layers.buildings, props.buildings?.selectedId, props.storms?.reports, props.storms?.radar]);
+
+  // The chosen storm day: reports and the radar grid, each shown or hidden.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !layersReady) return;
+    m.getSource(STORM_REPORTS)?.setData(reportFeatures(props.storms?.reports ?? []));
+    m.getSource(STORM_RADAR)?.setData(props.storms?.radar ? radarCells(props.storms.radar) : { type: "FeatureCollection", features: [] });
+    // A layer with nothing to show stays hidden, so its source's credit leaves the map's corner until a storm day is chosen.
+    setStormVisible(m, { reports: layers.reports && (props.storms?.reports.length ?? 0) > 0, radar: layers.radar && !!props.storms?.radar });
+  }, [layersReady, props.storms?.reports, props.storms?.radar, layers.reports, layers.radar]);
+
+  // Full screen and back: the browser's full screen where it has one for a page element; otherwise the map fills the
+  // window (iPhone Safari). Esc or the button returns; the canvas follows its box.
+  useEffect(() => {
+    const sync = () => setFull((f) => (document.fullscreenElement ? "screen" : f === "screen" ? "off" : f));
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  useEffect(() => {
+    if (full !== "window") return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setFull("off");
+    document.addEventListener("keydown", esc);
+    document.body.classList.add("map-filling-window");
+    return () => {
+      document.removeEventListener("keydown", esc);
+      document.body.classList.remove("map-filling-window");
+    };
+  }, [full]);
+  const toggleFull = async () => {
+    if (full === "screen") {
+      await document.exitFullscreen?.().catch(() => {});
+      setFull("off");
+      return;
+    }
+    if (full === "window") {
+      setFull("off");
+      return;
+    }
+    const el = wrap.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> }) | null;
+    try {
+      if (el?.requestFullscreen) {
+        await el.requestFullscreen();
+        setFull("screen");
+        return;
+      }
+    } catch {
+      // Refused or unsupported: fill the window instead.
+    }
+    setFull("window");
+  };
+
   // The aerial photo shows only while Aerial photo is picked; its flight date is asked for the place in view, again
   // after each move, and an answer for an earlier place is dropped (as B1.1 drops a late property).
   useEffect(() => {
@@ -227,17 +348,45 @@ export function MapView(props: {
     };
   }, [ready, aerial]);
 
+  const fullLabel = full === "off" ? "Full screen" : "Exit full screen";
   return (
-    <div className="map-wrap">
+    <div ref={wrap} className={`map-wrap${full === "window" ? " fill-window" : ""}${full !== "off" ? " is-full" : ""}`}>
       <div ref={box} className="map" data-testid="map" />
       <div className="map-overlay">
         {ready && !failed ? (
-          <div className="map-mode" role="group" aria-label="Map view">
-            <button type="button" aria-pressed={!aerial} onClick={() => setAerial(false)}>
-              Street
-            </button>
-            <button type="button" aria-pressed={aerial} onClick={() => setAerial(true)}>
-              Aerial photo
+          <div className="map-tools">
+            <div className="map-mode" role="group" aria-label="Map view">
+              <button type="button" aria-pressed={!aerial} onClick={() => setAerial(false)}>
+                Street
+              </button>
+              <button type="button" aria-pressed={aerial} onClick={() => setAerial(true)}>
+                Aerial photo
+              </button>
+            </div>
+            <div className="map-layers">
+              <button type="button" className="map-tool" aria-expanded={layersOpen} aria-controls="map-layers-menu" onClick={() => setLayersOpen((o) => !o)}>
+                Layers
+              </button>
+              {layersOpen ? (
+                <fieldset id="map-layers-menu" className="map-layers-menu">
+                  <legend>Show on the map</legend>
+                  <label className="check">
+                    <input type="checkbox" checked={layers.buildings} onChange={(e) => setLayers({ ...layers, buildings: e.target.checked })} />
+                    Building dots (residential)
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" checked={layers.reports} onChange={(e) => setLayers({ ...layers, reports: e.target.checked })} />
+                    Storm reports
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" checked={layers.radar} onChange={(e) => setLayers({ ...layers, radar: e.target.checked })} />
+                    Radar estimates
+                  </label>
+                </fieldset>
+              ) : null}
+            </div>
+            <button type="button" className="map-tool" aria-pressed={full !== "off"} onClick={() => void toggleFull()}>
+              {fullLabel}
             </button>
           </div>
         ) : null}

@@ -109,6 +109,9 @@
   .map-card { grid-column: 1; grid-row: 1; min-height: 360px; height: var(--map-h); }
   .map-summary { grid-column: 1; grid-row: 2; }
   .map-results { grid-column: 1; grid-row: 3; }
+  /* an open building comes straight after the map */
+  .map-grid.has-building .map-results { grid-row: 2; }
+  .map-grid.has-building .map-summary { grid-row: 3; }
   .map-grid:not(.creating) .results-panel { max-height: none; }
   .prop-card .text-link { margin-left: 52px; }
   .sum-none { align-items: flex-start; }
@@ -122,3 +125,67 @@
 .map-results .row2 { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .map-results .form .row2 > *, .map-results .field { min-width: 0; }
 .map-results input[type="date"] { max-width: 100%; }
+
+/* ---------- MX2: the map's tools (Layers, Full screen), its layers menu, and the two full-screen modes ---------- */
+.map-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.map-tool { min-height: var(--touch); min-width: var(--touch); padding: 0 16px; border: 1px solid var(--control); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.map-tool[aria-pressed="true"], .map-tool[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent-ink); }
+.map-tool:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.map-layers { position: relative; }
+.map-layers-menu { position: absolute; top: calc(100% + 8px); left: 0; z-index: 4; display: grid; gap: 0; min-width: 260px; margin: 0; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); box-shadow: 0 6px 20px rgba(48, 45, 39, 0.14); }
+.map-layers-menu legend { float: left; width: 100%; padding: 0 0 4px; font-weight: 700; }
+/* The browser's own full screen for the map, or, where a page element cannot go full screen, the map over the window. */
+.map-wrap:fullscreen { background: var(--raised); }
+.map-wrap.fill-window { position: fixed; inset: 0; z-index: 60; }
+body.map-filling-window { overflow: hidden; }
+@media (max-width: 860px) {
+  .map-tools { gap: 6px; }
+  .map-tool, .map-mode button { padding: 0 12px; }
+}
+
+/* ---------- MX2: the left column's tabs, the storm panel and the building panel (template 9's tiles and icon cards) ---------- */
+.map-tabs { display: flex; gap: 4px; margin-bottom: 16px; padding: 4px; border-radius: var(--radius-control); background: var(--raised); }
+.map-tabs [role="tab"] { flex: 1; min-height: var(--touch); border: 0; border-radius: calc(var(--radius-control) - 2px); background: transparent; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.map-tabs [role="tab"][aria-selected="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--border); color: var(--accent-ink); }
+.map-tabs [role="tab"]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+.storm-panel { display: grid; gap: 16px; }
+.tile-group { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
+.tile-group legend { width: 100%; padding: 0 0 6px; color: var(--muted); font-size: var(--fs-small); font-weight: 600; }
+.tile-choice { display: inline-flex; align-items: center; gap: 8px; min-height: var(--touch); padding: 0 14px; border: 1px solid var(--control); border-radius: var(--radius-chip); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.tile-choice[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-ink); color: var(--accent-ink); }
+.tile-choice:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.swatch { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(48, 45, 39, 0.35); }
+.swatch.round { border-radius: 50%; }
+.storm-days-head { font-size: var(--fs-body); font-weight: 700; }
+.storm-days { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; max-height: 320px; overflow: auto; }
+.storm-day { display: grid; gap: 2px; width: 100%; min-height: var(--row-height); padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.storm-day span { color: var(--muted); font-size: var(--fs-small); }
+.storm-day[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-track); box-shadow: inset 4px 0 0 var(--accent); }
+.storm-day:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.storm-chosen, .storm-report { display: grid; gap: 2px; padding: 10px 14px; border-radius: var(--radius-control); background: var(--accent-soft); font-size: var(--fs-small); }
+.storm-report b { font-size: var(--fs-body); }
+.storm-legend, .storm-sources, .building-words { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-small); }
+.storm-legend li, .building-words li { display: flex; align-items: center; gap: 8px; }
+.credit { color: var(--muted); font-size: var(--fs-floor); }
+
+.building-panel h3 { font-size: var(--fs-body); font-weight: 700; margin-bottom: 8px; }
+.building-panel h4 { font-size: var(--fs-small); font-weight: 700; margin-bottom: 6px; }
+.building-mine, .building-storms { border-top: 1px solid var(--rule); padding-top: 12px; }
+.history-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+/* the building drawer in the column beside the map: one column of facts, the button under the title */
+.building-side { display: grid; gap: 12px; }
+.back-link { justify-self: start; min-height: var(--touch); padding: 0; border: 0; background: transparent; font: inherit; font-weight: 600; cursor: pointer; }
+.building-side .sum-head { align-items: flex-start; }
+.building-side .sum-title { min-width: 0; flex-basis: 100%; }
+.building-side .sum-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.building-side .sum-facts > div:nth-child(odd) { padding-left: 0; border-left: 0; }
+.building-side .history-cols { grid-template-columns: minmax(0, 1fr); }
+.history-cols > .muted, .history-cols > .credit { grid-column: 1 / -1; }
+.history-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.history-list li { display: grid; gap: 2px; }
+.history-list span, .muted.small { color: var(--muted); font-size: var(--fs-small); }
+@media (max-width: 860px) {
+  .history-cols { grid-template-columns: minmax(0, 1fr); }
+  .storm-days { max-height: none; }
+}

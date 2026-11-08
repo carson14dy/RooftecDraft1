@@ -190,7 +190,7 @@ describe.skipIf(!hasDatabase)("the shared building index (MX1)", () => {
         const t = await tileXY(w, w.ownerA, 10, x, y);
         const clusters = t.vt?.layers.clusters;
         if (!clusters) continue;
-        expect(clusters.length).toBeLessThanOrEqual(32 * 32);
+        expect(clusters.length).toBeLessThanOrEqual(8 * 8);
         for (let i = 0; i < clusters.length; i++) total += (clusters.feature(i).properties as { n: number }).n;
       }
     }

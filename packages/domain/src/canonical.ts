@@ -13,6 +13,7 @@ import {
   type CreditMemoDocument,
   INVOICE_SCHEMA,
   type InvoiceDocument,
+  LIEN_WAIVER_LINE,
   type PaymentDocument,
   RECEIPT_SCHEMA,
   type ReceiptDocument,
@@ -20,7 +21,7 @@ import {
 import { INSTALLMENT_KINDS } from "./payments";
 import { PACKAGE_UNITS, RECIPE_LINE_KEYS } from "./recipe";
 import { CUSTOMER_SCHEMA, CUSTOMER_UNKNOWN, type CustomerFacing, type QuoteSnapshot, SNAPSHOT_SCHEMA, frozenCopy } from "./quote";
-import { type CustomerDocument, DOCUMENT_SCHEMA } from "./quote-document";
+import { type CustomerDocument, DOCUMENT_SCHEMA, TAXES_TERM } from "./quote-document";
 
 // Canonical JSON (T12): the stored text of a version's snapshot, customer view and document, and the input to
 // the server's SHA-256 (the domain never hashes; it imports nothing outside itself). Keys are sorted by UTF-16
@@ -458,8 +459,14 @@ const invoiceShape = obj({
 });
 const invoice: Check = (v, p) => {
   invoiceShape(v, p);
-  const a = (v as InvoiceDocument).amounts;
+  const d = v as InvoiceDocument;
+  const a = d.amounts;
   if (a.paidToDate + a.dueNow > a.contract) fail(`${p}.amounts`, "paid to date plus due now exceed the contract");
+  // The same rule as buildInvoice: a waiver point fits its installment, and the terms follow from the point.
+  const fits = d.lienWaiver === "none" || (d.installment === "progress" && d.lienWaiver === "progress") || (d.installment === "final" && d.lienWaiver === "final");
+  if (!fits) fail(`${p}.lienWaiver`, "lien waiver point does not fit the installment");
+  const terms = d.lienWaiver === "none" ? [TAXES_TERM] : [TAXES_TERM, LIEN_WAIVER_LINE];
+  if (d.terms.length !== terms.length || d.terms.some((t, i) => t !== terms[i])) fail(`${p}.terms`, "terms do not match the lien waiver point");
 };
 const receiptShape = obj({
   schema: oneOf(RECEIPT_SCHEMA),

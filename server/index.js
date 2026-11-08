@@ -22,6 +22,8 @@ server.disable("x-powered-by");
 let startJobs;
 /** @type {() => Promise<string>} */
 let prepareDatabase;
+/** @type {() => Promise<string>} */
+let resumePaymentsAtStart;
 
 // Every answer, static files included, carries the anti-framing headers (T13, server/frame-guard.ts): mounted first.
 if (DEVELOPMENT) {
@@ -44,7 +46,7 @@ if (DEVELOPMENT) {
       next(error);
     }
   });
-  ({ startJobs, prepareDatabase } = await viteDevServer.ssrLoadModule("./server/app.ts"));
+  ({ startJobs, prepareDatabase, resumePaymentsAtStart } = await viteDevServer.ssrLoadModule("./server/app.ts"));
 } else {
   const mod = await import("../build/server/index.js");
   server.use(mod.frameGuard);
@@ -59,7 +61,7 @@ if (DEVELOPMENT) {
     }),
   );
   server.use(mod.app);
-  ({ startJobs, prepareDatabase } = mod);
+  ({ startJobs, prepareDatabase, resumePaymentsAtStart } = mod);
 }
 
 // Migrations first: a failure stops the process before it serves anything.
@@ -67,6 +69,11 @@ const database = await prepareDatabase();
 const jobs = await startJobs();
 const listener = server.listen(PORT, () => {
   console.log(`Rooftec listening on http://localhost:${PORT} (${process.env.NODE_ENV}; database ${database}; jobs ${jobs.status})`);
+  // After listening, so a resume that waits on a lock never stops the server serving (T14, plan section 7).
+  resumePaymentsAtStart().then(
+    (summary) => console.log(`payments resume: ${summary}`),
+    (error) => console.error("payments resume failed", error),
+  );
 });
 
 for (const signal of ["SIGTERM", "SIGINT"]) {

@@ -51,4 +51,8 @@ describe("lastWorkDay and lienDeadline (C11, contractor only)", () => {
     expect(lienDeadline.length).toBe(1);
     expect(readFileSync(new URL("../src/lien.ts", import.meta.url), "utf8")).not.toMatch(/\bDate\b|\btoday\b|commenced/);
   });
+
+  it("a deadline landing exactly on the last day of the holiday table is known", () => {
+    expect(lienDeadline({ last: known("2027-06-03"), days: 120n, coversThrough: "2027-10-01" })).toEqual(known("2027-10-01"));
+  });
 });

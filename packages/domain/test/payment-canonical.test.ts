@@ -7,7 +7,8 @@ import {
   receiptFromJson,
 } from "../src/canonical";
 import { entered } from "../src/labels";
-import { buildCreditMemo, buildInvoice, buildReceipt } from "../src/payment-document";
+import { LIEN_WAIVER_LINE, buildCreditMemo, buildInvoice, buildReceipt } from "../src/payment-document";
+import { TAXES_TERM } from "../src/quote-document";
 import { AT } from "./fixture-input";
 
 const e = (v: string) => entered(v, "company record", AT);
@@ -72,6 +73,30 @@ describe("payment document canonical form (T14)", () => {
     expect(() => invoiceFromJson(inv.replace("2026-11-07", "Nov 7"))).toThrow(/YYYY-MM-DD/);
     expect(() => invoiceFromJson(inv.replace('"number":null', '"number":"INV-1"'))).toThrow(/not one of/);
     expect(() => invoiceFromJson(inv.replace('"installment":"progress"', '"installment":"retainage"'))).toThrow(/not one of/);
+  });
+
+  it("refuses a lien waiver point that does not fit the installment, and terms that do not match it", () => {
+    const base = { s49: S49, customer: e("Pat Example"), property: e("2 Example Street, Sioux Falls, SD 57104"), issuedDay: "2026-11-07", dueUpon: e("start of tear-off"), contract: 925_000n, paidToDate: 0n, dueNow: 277_500n };
+    const enc = (installment: "deposit" | "progress" | "final", lienWaiver: "none" | "progress" | "final") => paymentDocumentToCanonical(buildInvoice({ ...base, installment, lienWaiver }));
+    // every built combination round-trips
+    for (const [k, w] of [["deposit", "none"], ["progress", "none"], ["progress", "progress"], ["final", "none"], ["final", "final"]] as const) {
+      const built = buildInvoice({ ...base, installment: k, lienWaiver: w });
+      expect(invoiceFromJson(paymentDocumentToCanonical(built))).toEqual(built);
+    }
+    const dep = enc("deposit", "none");
+    expect(() => invoiceFromJson(dep.replace('"lienWaiver":"none"', '"lienWaiver":"progress"'))).toThrow(/lien waiver/);
+    const prog = enc("progress", "progress");
+    expect(() => invoiceFromJson(prog.replace('"lienWaiver":"progress"', '"lienWaiver":"final"'))).toThrow(/lien waiver/);
+    const fin = enc("final", "final");
+    expect(() => invoiceFromJson(fin.replace('"lienWaiver":"final"', '"lienWaiver":"progress"'))).toThrow(/lien waiver/);
+    const taxes = JSON.stringify(TAXES_TERM);
+    const line = JSON.stringify(LIEN_WAIVER_LINE);
+    expect(prog).toContain(`"terms":[${taxes},${line}]`);
+    expect(() => invoiceFromJson(prog.replace(`"terms":[${taxes},${line}]`, `"terms":[${taxes}]`))).toThrow(/terms/);
+    expect(() => invoiceFromJson(prog.replace(`"terms":[${taxes},${line}]`, `"terms":[${line},${taxes}]`))).toThrow(/terms/);
+    expect(() => invoiceFromJson(prog.replace(`"terms":[${taxes},${line}]`, `"terms":[${taxes},${line},"Extra"]`))).toThrow(/terms/);
+    expect(() => invoiceFromJson(dep.replace(`"terms":[${taxes}]`, `"terms":[${taxes},${line}]`))).toThrow(/terms/);
+    expect(() => invoiceFromJson(dep.replace(`"terms":[${taxes}]`, `"terms":[]`))).toThrow(/terms/);
   });
 
   it("refuses another document's text and a receipt that received more than was paid", () => {

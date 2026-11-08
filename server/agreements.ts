@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   type AgreementStoredState,
+  formatDollars,
   type ExecutionSigner,
   type HoldInput,
   type HoldReason,
@@ -56,6 +57,7 @@ import { isUuid, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef } from "./measurements";
+import { loadLedger } from "./payment-ledger";
 import { sha256Hex } from "./quote-pdf";
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, type VersionRow, versionHeader } from "./quotes";
 import type { ResolvedRulesPack } from "./rules-pack";
@@ -700,10 +702,13 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         )
       : { rows: [] as { user_id: string; name: string }[] };
     const { rows: today } = await c.query<{ day: string }>("select to_char((now() at time zone $1)::date, 'YYYY-MM-DD') as day", [co.time_zone]);
+    // The Payments line: collected and outstanding, for payment.read on an executed or cancelled agreement (T14).
+    const summary = can(actor, "payment.read") && live !== null && (live.state === "executed" || live.state === "cancelled") ? (await loadLedger(c, live)).summary : null;
+    const payments = summary === null ? null : { collected: formatDollars(summary.collected), outstanding: formatDollars(summary.outstanding) };
     return {
       body: {
         project: { id: project.id, addressLine: project.address_line, unit: project.unit, city: project.city },
-        can: { manage: can(actor, "agreement.manage"), send: can(actor, "delivery.send") },
+        can: { manage: can(actor, "agreement.manage"), send: can(actor, "delivery.send"), payment: can(actor, "payment.read") },
         rulesPack: { version: pack.version, counsel: pack.counsel, line: rulesPackLine(pack), sha256: resolved.sha256 },
         company: { ...s49View(co), timeZone: co.time_zone, timeZoneMatches: co.time_zone === pack.timeZone },
         eligibleVersions: versions
@@ -727,6 +732,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         agreement: live ? await agreementView(c, live, resolved) : null,
         history: all.map((x) => ({ id: x.id, state: x.state, versionNumber: x.version_number })),
         orderGate: gate,
+        payments,
       },
     };
   }));

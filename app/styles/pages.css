@@ -1,0 +1,18 @@
+/* ---------- property page ---------- */
+.page { max-width: 1144px; display: grid; gap: var(--gap); }
+.two-col { display: grid; grid-template-columns: minmax(0, 1fr) var(--rail-width); gap: var(--gap); align-items: start; }
+.claim { border: 1px solid var(--border); border-radius: var(--radius-card); padding: 16px; display: grid; gap: 8px; align-content: start; }
+.claim.picked { border-color: var(--accent); background: var(--accent-soft); }
+.claims { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+
+/* ---------- phone ---------- */
+@media (max-width: 860px) {
+  .two-col, .claims { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- the Planned page (design-system.md 4.3): one card naming the task; no mock data ---------- */
+.planned-card { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 16px 24px; max-width: 720px; }
+.planned-text { display: grid; gap: 12px; justify-items: start; }
+.planned-text h2 { font-size: var(--fs-section); }
+.planned-task .pill { background: var(--accent-soft); color: var(--accent-ink); font-size: var(--fs-body); min-height: 32px; padding: 4px 12px; white-space: normal; }
+@media (max-width: 480px) { .planned-card { grid-template-columns: minmax(0, 1fr); } }

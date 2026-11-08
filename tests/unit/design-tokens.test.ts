@@ -2,15 +2,24 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Design draft #1 (b1-slice.md, Design): text contrast 4.5:1 and controls 3:1, and the CSS tokens
-// must match tokens.json, the one source the contrast pairs are checked against.
+// Design draft 1, Cream (docs/design/design-system.md section 1; b1-slice.md, Design): text contrast 4.5:1 (3:1 for
+// large text), controls and the focus ring 3:1. The CSS tokens (docs/design/tokens.css and the app's copy in
+// app/styles/tokens.css) must match tokens.json, the one source the contrast pairs are checked against. Every
+// text-on-background pair the design system names is listed there, so a colour change that fails one fails here.
 
-type Pair = { fg: string; bg: string; min: number; use: string };
-type Tokens = { color: Record<string, string>; contrastPairs: Pair[]; touch: { minTarget: number } };
+type Pair = { fg: string; bg: string; min: number; large?: boolean; use: string };
+type Tokens = {
+  color: Record<string, string>;
+  contrastPairs: Pair[];
+  notTextPairs: { fg: string; bg: string; why: string }[];
+  touch: { minTarget: number };
+  layout: { sidebar: number };
+};
 
 const dir = join(process.cwd(), "docs", "design");
 const tokens = JSON.parse(readFileSync(join(dir, "tokens.json"), "utf8")) as Tokens;
 const css = readFileSync(join(dir, "tokens.css"), "utf8");
+const appCss = readFileSync(join(process.cwd(), "app", "styles", "tokens.css"), "utf8");
 
 function channel(v: number): number {
   const s = v / 255;
@@ -56,27 +65,61 @@ describe("design tokens", () => {
     expect(contrast(f as string, b as string)).toBeGreaterThanOrEqual(min);
   });
 
-  it("checks every text role against 4.5:1 and every control role against 3:1", () => {
-    const floors = new Map(tokens.contrastPairs.map((p) => [`${p.fg}/${p.bg}`, p.min]));
-    for (const role of ["text", "muted", "accent", "positive", "negative", "warning"]) {
-      expect(floors.get(`${role}/surface`), `${role} on surface is listed`).toBe(4.5);
+  it("holds text pairs to 4.5:1, and only large text, controls and marks to 3:1", () => {
+    const marks = new Set(["control", "focus", "pill-warning-border", "logo-accent-on-dark"]);
+    for (const p of tokens.contrastPairs) {
+      if (marks.has(p.fg)) expect(p.min, `${p.fg} on ${p.bg}`).toBeGreaterThanOrEqual(3);
+      else expect(p.min, `${p.fg} on ${p.bg}${p.large ? " (large)" : ""}`).toBe(p.large ? 3 : 4.5);
     }
-    expect(floors.get("control/surface")).toBe(3);
-    expect(floors.get("control/ground")).toBe(3);
   });
 
-  it("keeps tokens.css in step with tokens.json", () => {
-    const props = rootProperties(css);
+  it("lists every text-on-background pair design-system.md section 1 names", () => {
+    const text = new Set(tokens.contrastPairs.filter((p) => p.min === 4.5).map((p) => `${p.fg}/${p.bg}`));
+    const named = [
+      ...["ground", "surface", "accent-soft", "raised"].map((bg) => `text/${bg}`),
+      ...["ground", "surface", "accent-soft"].map((bg) => `muted/${bg}`),
+      ...["ground", "surface", "accent-soft"].map((bg) => `accent-ink/${bg}`),
+      "on-accent/accent",
+      ...["positive", "negative", "warning", "neutral"].map((k) => `pill-${k}-ink/pill-${k}-bg`),
+      "negative/pill-negative-bg",
+      "disabled-ink/disabled-bg",
+      // every text role on cards
+      ...["text", "muted", "accent-ink", "positive", "negative", "warning"].map((fg) => `${fg}/surface`),
+    ];
+    for (const pair of named) expect(text.has(pair), `${pair} is listed at 4.5:1`).toBe(true);
+    const marks = new Set(tokens.contrastPairs.filter((p) => p.min === 3 && !p.large).map((p) => `${p.fg}/${p.bg}`));
+    for (const pair of ["control/ground", "control/surface", "focus/ground"]) expect(marks.has(pair), `${pair} is listed at 3:1`).toBe(true);
+  });
+
+  it("never lists the ochre fill as text on a light ground: it fails, which is why accent-ink exists", () => {
+    for (const p of tokens.contrastPairs) expect(p.fg, `${p.fg} on ${p.bg}`).not.toBe("accent");
+    for (const p of tokens.notTextPairs) {
+      expect(contrast(tokens.color[p.fg] as string, tokens.color[p.bg] as string), `${p.fg} on ${p.bg}`).toBeLessThan(4.5);
+    }
+    expect(tokens.color.accent?.toLowerCase()).toBe("#c38a29");
+    expect(tokens.color["accent-ink"]?.toLowerCase()).toBe("#7a4f10");
+  });
+
+  it.each([
+    ["docs/design/tokens.css", css],
+    ["app/styles/tokens.css", appCss],
+  ])("keeps %s in step with tokens.json", (_name, source) => {
+    const props = rootProperties(source);
     // The dark logo colours live only in tokens.json and the logo files.
     const jsonOnly = new Set(["logo-dark-ground", "logo-accent-on-dark"]);
     for (const [name, value] of Object.entries(tokens.color)) {
       if (jsonOnly.has(name)) continue;
-      expect(props.get(name)?.toLowerCase(), `--${name} in tokens.css`).toBe(value.toLowerCase());
+      expect(props.get(name)?.toLowerCase(), `--${name}`).toBe(value.toLowerCase());
     }
   });
 
-  it("sets touch targets at 48 px", () => {
+  it("keeps the app's token block identical to the design copy", () => {
+    expect([...rootProperties(appCss)]).toEqual([...rootProperties(css)]);
+  });
+
+  it("sets touch targets at 48 px and the sidebar at 256 px", () => {
     expect(tokens.touch.minTarget).toBe(48);
     expect(rootProperties(css).get("touch")).toBe("48px");
+    expect(rootProperties(css).get("sidebar-width")).toBe(`${tokens.layout.sidebar}px`);
   });
 });

@@ -1,0 +1,27 @@
+/* ---------- the map workspace ---------- */
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 440px; height: 100svh; }
+.map-wrap { position: relative; min-height: 320px; background: var(--raised); }
+.map { position: absolute; inset: 0; }
+/* MapLibre's zoom buttons, grown to the 48 px touch target for gloves */
+.maplibregl-ctrl-group button { width: var(--touch); height: var(--touch); }
+.map-note { position: absolute; left: 16px; top: 16px; z-index: 2; padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid var(--border); font-weight: 600; }
+.side { overflow: auto; border-left: 1px solid var(--border); background: var(--ground); padding: 24px; display: grid; gap: 24px; align-content: start; }
+.side h1 { font-size: var(--fs-title); line-height: 1.2; letter-spacing: -0.015em; }
+.marker { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; cursor: pointer; padding: 0; }
+.marker.draft { background: #fff; border: 3px dashed var(--accent); }
+.marker[aria-current="true"] { width: 30px; height: 30px; outline: 3px solid var(--accent-ink); }
+.marker.pin { background: var(--accent-ink); }
+.list-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; width: 100%; min-height: var(--row-height); padding: 12px; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; text-align: left; cursor: pointer; }
+.list-item:hover { background: var(--raised); }
+.list-item[aria-current="true"] { background: var(--accent-soft); border-color: var(--accent-track); }
+.list-item b { font-weight: 600; }
+.list-item span { color: var(--muted); font-size: var(--fs-small); }
+.kv dd .label { font-weight: 500; color: var(--muted); }
+.loading { color: var(--muted); }
+
+/* ---------- phone ---------- */
+@media (max-width: 860px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .map-wrap { height: 45svh; }
+  .side { border-left: 0; padding: 16px; }
+}

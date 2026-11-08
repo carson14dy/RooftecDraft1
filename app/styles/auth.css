@@ -1,0 +1,5 @@
+/* ---------- sign-in ---------- */
+.auth { min-height: 100svh; display: grid; place-items: center; padding: 24px 16px; }
+.auth .panel { width: 100%; max-width: 420px; }
+.auth h1 { font-size: var(--fs-title); line-height: 1.2; margin: 24px 0 8px; }
+.auth .brand-mark { height: 120px; width: auto; max-width: 100%; }

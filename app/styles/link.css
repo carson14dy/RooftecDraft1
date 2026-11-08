@@ -1,0 +1,19 @@
+/* the customer's link page: no shell, one column */
+.link-page { min-height: 100svh; display: grid; justify-items: center; align-content: start; padding: 24px 16px; }
+.link-panel { width: 100%; max-width: 720px; }
+.link-panel > header { display: grid; gap: 4px; margin: 0; }
+.link-panel h1 { font-size: var(--fs-title); line-height: 1.2; }
+.link-panel h2 { font-size: var(--fs-section); font-weight: 600; }
+.link-files { display: grid; gap: 16px; }
+.link-files li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; }
+.link-files li > div { display: grid; gap: 4px; min-width: 0; }
+.link-files b { font-weight: 600; }
+.link-failure { font-size: var(--fs-section); font-weight: 600; }
+.sim-banner { display: block; }
+.contractor dd { white-space: normal; text-align: right; }
+@media (max-width: 860px) {
+  .link-files li { grid-template-columns: minmax(0, 1fr); }
+  .link-files .btn { justify-self: start; }
+  .contractor > div { flex-direction: column; align-items: stretch; gap: 2px; }
+  .contractor dd { text-align: left; }
+}

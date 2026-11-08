@@ -1,0 +1,113 @@
+/* ---------- measurements and pricebook (T11): the Measurements mock's own styles, ported and scoped ----------
+   The mock's bare ".warn" row is scoped as ".warns > .warn", so .pill.warn, .notice.warn and .backup-note.warn
+   keep their look. Below 640 px a phone list replaces each wide table on these screens. */
+.pill-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.pill-row .pill { white-space: normal; flex: 0 1 auto; }
+.sections-panel th, .sections-panel td, [data-testid="takeoff"] th, [data-testid="takeoff"] td { padding-left: 8px; padding-right: 8px; }
+.drivers { display: block; }
+.finding-line { margin-top: 8px; color: var(--warning); font-weight: 600; display: flex; gap: 8px; align-items: flex-start; }
+.finding-line .icon { margin-top: 1px; flex: none; }
+.trio { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
+.trio.stacked { grid-template-columns: minmax(0, 1fr); }
+.why { display: block; font-size: var(--fs-small); color: var(--warning); font-style: normal; margin-top: 2px; }
+.sec { font-weight: 600; }
+tr.excluded td { color: var(--muted); background: var(--raised); }
+.sub-head { font-size: var(--fs-body); font-weight: 600; line-height: 1.4; }
+.section-title { font-size: var(--fs-section); font-weight: 600; scroll-margin-top: 72px; }
+.stack.tight { gap: 8px; }
+.plain-list { display: grid; gap: 8px; }
+.inline-link { display: inline-flex; align-items: center; min-height: var(--touch); text-decoration: underline; text-underline-offset: 3px; }
+
+/* two-mode bars: the sloped area and the footprint × slope factor, side by side */
+.bars { display: grid; gap: 16px; }
+.bars .lab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; margin-bottom: 6px; }
+.bars .lab b { font-weight: 600; }
+.bars .lab span { color: var(--muted); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.bars-pair { display: grid; gap: 4px; margin-bottom: 8px; }
+.bars-pair .bar { display: block; height: 10px; border-radius: 2px; min-width: 2px; }
+.bar.measured, .sw-bar.measured { background: var(--accent); }
+.bar.footprint, .sw-bar.footprint { background: var(--pill-neutral-ink); }
+.sw-bar { display: inline-block; width: 24px; height: 8px; border-radius: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--muted); font-size: var(--fs-small); }
+.legend span { display: inline-flex; gap: 8px; align-items: center; }
+.kv.compact > div { min-height: 0; }
+.kv.wrap dd { white-space: normal; }
+.kv.compact dd { white-space: normal; max-width: 62%; }
+.kv.compact dd .unknown { font-weight: 400; }
+.floor-line { display: block; }
+
+/* open warnings, folded under a 48 px summary; no dismiss control */
+.fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: var(--touch); cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "▸"; color: var(--muted); width: 12px; }
+.fold[open] > summary::before { content: "▾"; }
+.fold[open] > summary { margin-bottom: 16px; }
+.fold-note { flex-basis: 100%; padding-left: 24px; }
+.btn-like { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--control); }
+.warns { display: grid; }
+.warns > .warn { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; padding: 12px 0; }
+.warns > .warn + .warn { border-top: 1px solid var(--rule); }
+.warns > .warn:first-child { padding-top: 0; }
+.warns > .warn .icon { color: var(--warning); stroke-width: 2; margin-top: 1px; }
+.warns > .warn b { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
+.warns > .warn p { color: var(--muted); font-size: var(--fs-small); margin-top: 2px; overflow-wrap: anywhere; }
+
+/* the phone list that replaces a table below 640 px */
+.phone-list { display: none; }
+.phone-list .item { padding: 14px 0; }
+.phone-list .item + .item { border-top: 1px solid var(--rule); }
+.phone-list .l1 { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 4px; }
+.phone-list .l1 > span:last-child { text-align: right; }
+.phone-list .l1 b { font-weight: 600; }
+.phone-list .l2 { color: var(--muted); font-size: var(--fs-small); margin-top: 4px; overflow-wrap: anywhere; }
+.phone-list .sub { display: block; font-size: var(--fs-small); color: var(--muted); }
+.phone-list .item .l1.money[data-price="unknown"] > span:last-child { color: var(--warning); }
+.phone-list .item.excluded { color: var(--muted); }
+.phone-list .total { border-top: 1px solid var(--border); padding-top: 14px; font-weight: 600; }
+
+/* pricing: the cost-derived alternative boxed apart, never added to direct-rate */
+.alt-box { border: 1px dashed var(--control); border-radius: var(--radius-card); padding: 16px; min-width: 0; }
+.not-included { margin-top: var(--gap); }
+
+/* entry: sections, their two area chains, and each structure's edges and counts */
+.section-card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-card); min-width: 0; }
+.section-card.excluded { background: var(--raised); }
+.slot-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.slot-head > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.slot-head .sub { font-size: var(--fs-small); color: var(--muted); overflow-wrap: anywhere; }
+.slot-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.slots { display: grid; gap: 12px; }
+.slot { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.form.inset { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--ground); }
+.actions-left { display: flex; flex-wrap: wrap; gap: 8px; }
+.row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.edge-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.edge-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.edge-row legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+.edge-row > input:only-of-type { grid-column: 1 / -1; }
+.row-links { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.section-lines { display: grid; gap: 4px; }
+/* the property page's narrow rail stacks the add-section fields */
+.two-col aside .form .row2, .two-col aside .row3 { grid-template-columns: minmax(0, 1fr); }
+
+/* the pricebook: one row per recipe line, cells that wrap on a phone */
+.store-banner p { overflow-wrap: anywhere; }
+.pb-lines { display: grid; }
+.pb-line { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 16px; padding: 16px 0; align-items: start; }
+.pb-line + .pb-line { border-top: 1px solid var(--rule); }
+.pb-cell { display: grid; gap: 2px; min-width: 0; align-content: start; overflow-wrap: anywhere; }
+.pb-cell .sub { font-size: var(--fs-small); color: var(--muted); }
+.pb-cell .pill { justify-self: start; white-space: normal; }
+.pb-label { font-size: var(--fs-small); color: var(--muted); }
+.pb-actions { grid-column: 1 / -1; display: grid; gap: 8px; }
+.pb-actions:empty { display: none; }
+.pb-actions > .btn { justify-self: start; }
+
+@media (max-width: 960px) { .trio { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 860px) { .row3 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .measure-page .table-wrap { display: none; }
+  .measure-page .phone-list { display: block; }
+  .kv.compact > div { flex-wrap: wrap; }
+  .kv.compact dd { max-width: 100%; text-align: left; }
+}

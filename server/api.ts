@@ -23,6 +23,7 @@ import { registerPricebookRoutes } from "./pricebook";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
+import { type BinaryHandler, registerBuildingRoutes } from "./buildings/routes";
 import { registerPublicLinkRoutes } from "./public-links";
 import { printable, registerQuoteRoutes } from "./quotes";
 import { resolveRulesPack } from "./rules-pack";
@@ -85,6 +86,21 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
         const actor = authorize(await resolveActor(auth, db, headersOf(req)), action);
         const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => handler(req, actor, c));
         res.status(out.status ?? 200).json(out.body);
+      } catch (error) {
+        next(error);
+      }
+    };
+
+  // The same check for a route that answers bytes (map tiles, MX1): authorized, run in the caller's tenant context.
+  const binaryRoute =
+    (action: Action, handler: BinaryHandler) =>
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const actor = authorize(await resolveActor(auth, db, headersOf(req)), action);
+        const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => handler(req, actor, c));
+        res.status(200).type(out.contentType);
+        if (out.cacheControl) res.setHeader("Cache-Control", out.cacheControl);
+        res.send(out.body);
       } catch (error) {
         next(error);
       }
@@ -251,6 +267,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- storms: NOAA reports and radar estimates, read-only (MX3) ----------
   registerStormRoutes(api, route);
+
+  // ---------- the shared building index: map tiles, a building, the list (MX1) ----------
+  registerBuildingRoutes(api, route, binaryRoute);
 
   // ---------- photos and crew assignments (T8) ----------
   registerPhotoRoutes(api, route, { db, auth, blobs });

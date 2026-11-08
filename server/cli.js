@@ -15,6 +15,9 @@
 // Storm data (MX3), public NOAA files into the shared storm tables, Sioux Falls service area only:
 //   node server/cli.js storms-import --from 2025-04-01 --to 2025-09-30 [--sources spc_daily,mesh] [--years 2023,2024,2025]
 //
+// The shared building index (MX1), FEMA / ORNL USA Structures for the service area, named fields only:
+//   node server/cli.js buildings-import --release "USA Structures Phase 3, data current to 2026-09-13"
+//
 // bootstrap creates the first company and its Owner/Admin and prints a one-time set-password token.
 // There is no public sign-up (G11); everyone else is invited by an Owner/Admin.
 //
@@ -26,7 +29,7 @@ const flag = (name) => {
   return i >= 0 ? rest[i + 1] : undefined;
 };
 
-const COMMANDS = ["migrate", "bootstrap", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import"];
+const COMMANDS = ["migrate", "bootstrap", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import", "buildings-import"];
 
 async function load() {
   if (process.env.NODE_ENV === "production") return import("../build/server/index.js");
@@ -67,6 +70,14 @@ const mod = await load();
 try {
   if (command === "migrate") {
     console.log(`migrations: ${await mod.migrateDatabase()}`);
+  } else if (command === "buildings-import") {
+    const release = flag("release");
+    if (!release || release.length < 4) {
+      console.error('buildings-import needs --release "<the source\'s release and data date>"');
+      process.exit(2);
+    }
+    const out = await mod.importBuildings(release, (line) => console.log(line));
+    console.log(`buildings: ${out.stored} stored, ${out.refused} refused, ${out.gone} no longer in the source`);
   } else if (command === "storms-import") {
     const years = (flag("years") ?? "").split(",").filter(Boolean).map(Number);
     const sources = (flag("sources") ?? "spc_daily,mesh").split(",");

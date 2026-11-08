@@ -8,6 +8,7 @@ import {
   formatShortDay,
   formatWeekdayDay,
   type HoldReason,
+  isMoneyPurpose,
   type OwnerCheckSource,
   type PaperOfRecord,
   type SignatureMethod,
@@ -142,7 +143,7 @@ export interface ContactView {
 
 export interface AgreementPageData {
   project: { id: string; addressLine: string | null; unit: string | null; city: string | null };
-  can: { manage: boolean; send: boolean };
+  can: { manage: boolean; send: boolean; payment: boolean };
   rulesPack: { version: string; counsel: string; line: string; sha256: string };
   company: { legalName: string; legalAddress: string; cityLicenseNo: string; exciseLicenseNo: string; notSet: string[]; timeZone: string; timeZoneMatches: boolean };
   eligibleVersions: { id: string; number: number; state: string; documentSha256: string | null; validUntil: MaybeView<string> }[];
@@ -153,6 +154,8 @@ export interface AgreementPageData {
   agreement: AgreementView | null;
   history: { id: string; state: AgreementStoredState; versionNumber: number }[];
   orderGate: { allowed: boolean; releaseAt: string; reasons: HoldReason[] };
+  /** Collected and outstanding dollars; null unless the user may read payments and the agreement is executed or cancelled. */
+  payments: { collected: string; outstanding: string } | null;
 }
 
 export interface DeliveryView {
@@ -167,6 +170,7 @@ export interface DeliveryView {
   recipient: string;
   versionId: string;
   agreementId: string | null;
+  paymentDocumentId?: string | null;
   files: { kind: string; sha256: string }[];
   status: DeliveryStatus;
   suppressedReason: SuppressReason | null;
@@ -384,3 +388,9 @@ export function zonedToIso(local: string, timeZone: string, fold?: "earlier" | "
 /** The address line the page heads with. */
 export const addressOf = (p: { addressLine: string | null; unit: string | null }): string =>
   p.addressLine ? [p.addressLine, p.unit].filter(Boolean).join(", ") : "Property without an address";
+
+/**
+ * The Agreement delivery log shows agreement deliveries only. Quote deliveries belong to the Quote page and money
+ * deliveries (invoice, receipt, payment reminder) to the Payments page (T14 stage 4 decision).
+ */
+export const isAgreementDelivery = (d: Pick<DeliveryView, "purpose">): boolean => d.purpose !== "quote" && !isMoneyPurpose(d.purpose);

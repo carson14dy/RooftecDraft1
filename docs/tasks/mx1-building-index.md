@@ -80,7 +80,8 @@ Local runs used PostgreSQL 16.15 with PostGIS 3.4.2 and Node 24. CI runs the dat
 | City scale: 100,000 synthetic buildings over 0.4° × 0.3° | z10 cluster tile 95 ms, z12 26 ms, z14 point tile 11 ms, z16 7 ms, the list over 0.02° 11 ms. Every building is counted once across the zoom-10 tiles, with at most 32 × 32 clusters a tile |
 | Table guard with the two new tables | Pass |
 | `npm run typecheck`; `npm test` (whole unit suite) | Pass; 80 files pass, 1 skipped; 1,143 tests pass, 1 todo |
-| Whole database suite, secret scan, licence and constants checks | Database suite: see the line added after the run (it was running at commit time); secret, licence and constants checks pass |
+| `npm run test:integration`, whole database suite (10 min 41 s) | 73 files pass, 1 skipped; 777 tests pass. One fails locally only: `t14-work-day` test 1 hard-codes CI's owner role `rooftec`, where the owner here is `postgres`. It predates MX work and passes in CI |
+| Secret scan, licence and constants checks | Pass |
 
 Exit lines: none changes meaning. Invariant 1 (company isolation) holds: the index is shared, and a company's own properties stay under row-level security.
 

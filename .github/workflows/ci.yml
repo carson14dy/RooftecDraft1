@@ -166,7 +166,7 @@ jobs:
           signin=$(ran '%"auth_user"%')
           echo "sign-in: $signin"
           test "$signin" = "rooftec_auth/rooftec-auth"
-      - name: Home page renders (the front door: the title, the loading panel, then each role's own home)
+      - name: "Home page renders (the front door: the title, the loading panel, then each role's own home)"
         run: |
           body=$(curl -fsS http://127.0.0.1:3000/)
           echo "$body" | grep -q '<title>Rooftec</title>'

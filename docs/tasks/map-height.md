@@ -38,6 +38,7 @@ Local runs used PostgreSQL 16.15 with PostGIS 3.4.2 and Node 24 (the project's f
 | `npm run typecheck` | Pass |
 | `npm test` | 73 files pass, 1 skipped; 1,055 tests pass, 1 todo |
 | Secret scan (484 tracked files), licence check (147 production packages, no copyleft), constants check (rules pack 0.1) | Pass |
+| CI on PR 21, first run (head 8b262cb, run 42478337810) | All five jobs green: Checks on Node 26 and 24, End-to-end (Playwright), Integration (PostgreSQL 18 + PostGIS) and the one-command stack. The end-to-end job ran 60 tests, all passed, the two new map tests among them (1.2 s and 1.1 s), from 12:03:32 to 12:05:47 UTC. No review threads |
 
 Exit lines: none changes meaning. B1.1 (the correct property survives navigation and reload) still passes in the same file. The design requirements in T6's record (48 px targets, spacing, contrast) are untouched; the map simply has its intended size.
 
@@ -49,7 +50,7 @@ None for Carson's decision.
 
 | Field | Value |
 |---|---|
-| Wall clock | 11:55 UTC (branch restarted from main) to 12:00 UTC for the fix, the local checks and the screenshots; records after |
+| Wall clock | 11:55 UTC (branch restarted from main) to 12:00 UTC for the fix, the local checks and the screenshots; records and the push by 12:02 UTC; CI 12:02 to 12:09 UTC; this CI line written at 12:10 UTC |
 | Provider wait | Not measured |
 | User wait | Not measured |
 | Cost | Not measured; Carson to fill in from usage |

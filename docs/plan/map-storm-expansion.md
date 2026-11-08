@@ -51,30 +51,30 @@ Status: **Working** (in the app now) · **Build now** (permitted data, no money,
 |---|---|---|---|---|---|
 | Street map and address search | Yes | Yes | T6 | **Working** | City first (display only), Census fallback, manual pin |
 | Aerial view with imagery date | Yes | Yes | T16 (NAIP) | **Working** | NAIP 2023 (flown 2023-09-19 over Sioux Falls), view only. Sharper Esri imagery: **Needs decision** (ArcGIS account, possible charges) |
-| Locate me | Yes (apps) | Yes (apps) | — | **Build now** | Browser location, only after the user allows it; never stored |
-| Full-screen map, and back (Carson, 2026-11-08) | Apps | Apps | — | **Build now** (MX2) | The browser's full screen where it allows one; iPhone Safari has no full screen for a page element, so there the map fills the window. The same button, or Esc, returns to the normal screen |
-| A dot for every residential building | Property data from Cole (licensed) | Address markers | T16 footprints (internal) | **Build now** (§4.1) | USA Structures: 62,949 residential buildings in the Sioux Falls box, without addresses (the free address sources are the City's data). Labelled incomplete until audited against Microsoft's footprints; manual pin stays |
-| Property drawer from a dot | Yes | Yes | T6 panel | **Build now** | Shows what is known and says what is unknown |
-| Create or open a lead from a dot, no duplicates | Lead lists | — | T7 | **Build now** | Through the existing T7 path and its duplicate checks |
-| Hail and wind spotter reports | Ground-truth reports | Spotter reports | §15 (P08) | **Build now** | NOAA SPC daily reports (raw from 2004), SPC database 1955–2025; preliminary until NCEI publishes |
-| Radar hail estimate (swath) | Meteorologist-drawn maps | 10-level radar swaths | §15 (P08) | **Build now** | NOAA MRMS MESH daily maximum from 2020-10-14, ~1 km cells, labelled radar-estimated; −1 missing and −3 no coverage carried as such |
+| Locate me | Yes (apps) | Yes (apps) | — | **Built (MX2)** | Browser location, only after the user allows it; never stored |
+| Full-screen map, and back (Carson, 2026-11-08) | Apps | Apps | — | **Built (MX2)** | The browser's full screen where it allows one; iPhone Safari has no full screen for a page element, so there the map fills the window. The same button, or Esc, returns to the normal screen |
+| A dot for every residential building | Property data from Cole (licensed) | Address markers | T16 footprints (internal) | **Built (MX1, MX2)** | USA Structures: 90,313 residential buildings in the service area (62,939 in the city box), without addresses (the free address sources are the City's data). 89.2% confirmed by Microsoft's footprints; 6,813 residential without one are candidates to check; manual pin stays |
+| Property drawer from a dot | Yes | Yes | T6 panel | **Built (MX2)** | Shows what is known and says what is unknown |
+| Create or open a lead from a dot, no duplicates | Lead lists | — | T7 | **Built (MX2)** | Through the existing T7 path and its duplicate checks, plus one property per building per company |
+| Hail and wind spotter reports | Ground-truth reports | Spotter reports | §15 (P08) | **Built (MX3)** | NOAA SPC daily reports (raw from 2004), SPC database 1955–2025; preliminary until NCEI publishes |
+| Radar hail estimate (swath) | Meteorologist-drawn maps | 10-level radar swaths | §15 (P08) | **Partial (MX3)** | NOAA MRMS MESH daily maximum from 2020-10-14, ~1 km cells; −1 and −3 carried as such. One shade, "above zero", until the hail bins (WX-1) are set |
 | Meteorologist-drawn swaths, star ratings, certified reports | Yes ($150 reviewed, $1,000 certified) | Forensic-level claims | Plan leaves meteorologist QC alone | **Not feasible yet** | Needs a meteorologist; never claimed |
 | Hail history before Oct 2020 as grids | To 2010 | "Over four years" | — | **Partial** | Reports go back to 1955. Gridded MESH: MYRORSS 1998–2011 only; 2012 to Oct 2020 has no public NOAA grid archive (W11's disclosed gap) |
-| Tornado paths | Yes | — | §15 | **Build now** (SPC database start and end points) | NCEI Storm Events tracks: **Needs decision** (ledger row unresolved; NCEI asks for a citation) |
+| Tornado paths | Yes | — | §15 | **Partial (MX3)**: start points shown as reports; end points stored, path lines not yet drawn | NCEI Storm Events tracks: **Needs decision** (ledger row unresolved; NCEI asks for a citation) |
 | Live warnings and forecast outlooks | Live forecast | Push alerts | §15 | **Build now** | NWS alerts with polygons (kept only seven days by NWS, so Rooftec stores what it shows); SPC day-1 outlooks |
-| Storm date and severity filters; several storms at once | Yes | "Storm Stack" | §15 | **Build now** | On Rooftec's stored events |
-| A property's storm history | Impacted assets | Hail impact | T16 (five-year list), §15 | **Build now** | Reports within a set distance, and the MESH cell value, each labelled |
-| Select properties inside a storm footprint or drawn area | Canvassing regions | Find hail in map | — | **Build now** | Selection only; it never creates leads |
-| Canvassing statuses, notes, activity | Custom pins, pipeline | Status filters, leaderboard | "Leave alone" (§3) | **Build now** (scope changed today) | Company-scoped; "Do not knock" and no-soliciting are permanent (LP3) |
-| Assignments and territories | Regions | Sales territories | — | **Build now** | Owner/Admin assigns; no live location tracking |
+| Storm date and severity filters; several storms at once | Yes | "Storm Stack" | §15 | **Partial (MX2)** | Kind, period and reported hail size on the stored events; one storm day at a time (several at once not built) |
+| A property's storm history | Impacted assets | Hail impact | T16 (five-year list), §15 | **Built (MX2)** | Reports within a set distance, and the MESH cell value, each labelled |
+| Select properties inside a storm footprint or drawn area | Canvassing regions | Find hail in map | — | **Built (MX4)** | Selection only; it never creates leads. By the map's view, a territory, or within 0.5 to 3 km of a storm day's reports; a radar-area selection waits for the hail bins (WX-1) |
+| Canvassing statuses, notes, activity | Custom pins, pipeline | Status filters, leaderboard | "Leave alone" (§3) | **Built (MX4)** | Company-scoped; "Do not knock" and no-soliciting are permanent (LP3); a door-knock outcome needs a peddler licence on file (W6) |
+| Assignments and territories | Regions | Sales territories | — | **Built (MX4)** | Owner/Admin assigns; territories are a map view's box for now (no free drawing); no live location tracking |
 | Live team tracking, leaderboard | — | Leaderboard | — | **Needs decision** | Employee location tracking raises privacy questions |
-| Navigation to an address | Apps | Apps | — | **Build now** | A link to the phone's own maps app; no paid routing |
+| Navigation to an address | Apps | Apps | — | **Built (MX4)** | Apple Maps and Google Maps links with the building's position only; no paid routing |
 | Address monitoring alerts (email or push) | Yes | "Within 15 minutes" | W12, P08, owner's own addresses only | **Foundation only** | Email needs a sender service (**Needs decision**: account and cost); browser push needs no paid service but is not built until Carson asks |
 | Branded storm report for a property | $40–$1,000 reports | Hail impact reports | W5/W11 | **Foundation only** | Never called expert or certified; radar values never print on a customer document |
 | Homeowner names, phones, emails | Via OneClick Code | "Contact data on-demand" | Ruled out (§6) | **Not built** | Rule kept; would need a licensed provider, money and Carson's decision |
 | Year built, owner, roof age from vendors | Cole data | — | YEARBUILT is never roof age | **Not built** | Owner fields never requested |
 | Roof age from permits | — | — | LP2/LP3 (City permits) | **Rule built, inactive** | City permit rights unresolved (§6) |
-| Bulk export of lists | Lead lists | — | — | **Build now** for company records | Index data exported only where its licence allows (§4.1) |
+| Bulk export of lists | Lead lists | — | — | **Built (MX4)** for company records | The canvass CSV: positions from the index with its CC BY credit, no address or contact |
 | Native phone apps | iOS, Android | iOS, Android, Mac | Web app (PWA) | **Not planned** | The web app works on phones |
 | Roof measurement or pricing from imagery | RoofTrace | — | §16, licensed only | **Not feasible yet** | NAIP can check an outline, never a pitch (plan §5) |
 

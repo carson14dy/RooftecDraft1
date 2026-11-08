@@ -3,6 +3,7 @@ import { Link } from "react-router";
 
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
+import { CanvassSection } from "./CanvassSection";
 import { Icon } from "./Icon";
 import { stormDayWords } from "./StormPanel";
 
@@ -51,6 +52,8 @@ export function BuildingPanel(props: {
   onNewLead: (b: { id: string; lat: number; lng: number; label: string }) => void;
   /** Where the building is, once loaded, so the map can bring it into view. */
   onLocated?: (at: { lat: number; lng: number }) => void;
+  /** A canvass status, note or assignment was saved (MX4): the map's dots refresh. */
+  onCanvassChange?: () => void;
 }) {
   const [b, setB] = useState<BuildingDetail | null>(null);
   const [history, setHistory] = useState<History | null | "unavailable">(null);
@@ -120,6 +123,7 @@ export function BuildingPanel(props: {
           <p className="muted">None of your properties is at this building.</p>
         )}
       </div>
+      <CanvassSection buildingId={b.id} onChange={props.onCanvassChange} />
       <div className="building-storms">
         <h3>Storms near here</h3>
         {history === null ? (

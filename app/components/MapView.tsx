@@ -16,6 +16,7 @@ import {
   reportFeatures,
   type ReportPoint,
   setBuildingsVisible,
+  setCanvassStatuses,
   setSelectedBuilding,
   setStormVisible,
   STORM_LAYERS,
@@ -88,6 +89,10 @@ export function MapView(props: {
   storms?: { reports: ReportPoint[]; radar: RadarGrid | null; onSelectReport?: (id: string) => void };
   /** A place to bring into view at roof zoom (an opened building link). */
   focus?: { lat: number; lng: number } | null;
+  /** The company's canvass status per building id, drawn on the dots (MX4). */
+  canvass?: Record<string, string>;
+  /** The map's view after each move: its box and zoom (MX4: the canvass layer and "this view" selections). */
+  onView?: (v: { west: number; south: number; east: number; north: number; zoom: number }) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<any>(null);
@@ -109,6 +114,9 @@ export function MapView(props: {
   const wrap = useRef<HTMLDivElement>(null);
   const onBuilding = useRef(props.buildings?.onSelect);
   const onReport = useRef(props.storms?.onSelectReport);
+  const onView = useRef(props.onView);
+  const canvassSet = useRef<Set<string>>(new Set());
+  onView.current = props.onView;
   onPick.current = props.onPick;
   picking.current = props.picking;
   onBuilding.current = props.buildings?.onSelect;
@@ -158,8 +166,15 @@ export function MapView(props: {
             if (timer) clearTimeout(timer);
             addStormLayers(instance);
             addBuildingLayers(instance, window.location.origin);
+            canvassSet.current = new Set();
             setLayersReady((n) => n + 1);
+            reportView();
           });
+          const reportView = () => {
+            const b = instance.getBounds();
+            onView.current?.({ west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth(), zoom: instance.getZoom() });
+          };
+          instance.on("moveend", reportView);
           instance.on("error", (e: any) => {
             if (disposed) return;
             const text = String(e?.error?.message ?? e?.message ?? "");
@@ -243,6 +258,13 @@ export function MapView(props: {
   useEffect(() => {
     if (map.current) map.current.getCanvas().style.cursor = props.picking ? "crosshair" : "";
   }, [props.picking, ready]);
+
+  // The company's canvass statuses on the dots.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !layersReady) return;
+    canvassSet.current = setCanvassStatuses(m, props.canvass ?? {}, canvassSet.current);
+  }, [layersReady, props.canvass]);
 
   // An opened building link: bring it into view at roof zoom, so a reload or a shared link lands on it.
   useEffect(() => {

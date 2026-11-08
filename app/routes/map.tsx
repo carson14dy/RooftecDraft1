@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { BuildingPanel } from "../components/BuildingPanel";
+import { CanvassPanel, type MapViewBox } from "../components/CanvassPanel";
 import { Icon } from "../components/Icon";
 import { MapView, type MapPoint } from "../components/MapView";
 import { NewLeadForm } from "../components/NewLeadForm";
@@ -46,18 +47,38 @@ function Workspace({ userId, canCreate }: { userId: string; canCreate: boolean }
   const selected = params.get("property");
   const building = params.get("building");
   const creating = params.get("new") === "1";
-  const tab = params.get("tab") === "storms" ? "storms" : "properties";
+  const tabParam = params.get("tab");
+  const tab = tabParam === "storms" ? "storms" : tabParam === "canvass" ? "canvass" : "properties";
   const [buildingAt, setBuildingAt] = useState<{ id: string; lat: number; lng: number; label: string } | null>(null);
   const [storm, setStorm] = useState<{ reports: ReportPoint[]; radar: RadarGrid | null }>({ reports: [], radar: null });
   const [report, setReport] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
+  // MX4: the map's view, the company's canvass statuses on the dots in it, and a counter that refreshes both.
+  const [view, setView] = useState<MapViewBox | null>(null);
+  const [canvass, setCanvass] = useState<Record<string, string>>({});
+  const [canvassTick, setCanvassTick] = useState(0);
+  const canvassChanged = useCallback(() => setCanvassTick((n) => n + 1), []);
+  useEffect(() => {
+    // Dots show from zoom 14; below that there is nothing to colour.
+    if (!view || view.zoom < 14 || view.east - view.west > 0.2 || view.north - view.south > 0.2) return;
+    const ctl = new AbortController();
+    api<{ buildings: Array<{ id: string; status: string | null }> }>(
+      "GET",
+      `/api/canvass?west=${view.west}&south=${view.south}&east=${view.east}&north=${view.north}`,
+      undefined,
+      ctl.signal,
+    )
+      .then((r) => setCanvass(Object.fromEntries(r.buildings.filter((b) => b.status).map((b) => [b.id, b.status!]))))
+      .catch(() => {});
+    return () => ctl.abort();
+  }, [view?.west, view?.south, view?.east, view?.north, view?.zoom, canvassTick]);
   const [index, setIndex] = useState<IndexSource["sources"][number] | null | "none">(null);
   useEffect(() => {
     api<IndexSource>("GET", "/api/buildings-source")
       .then((s) => setIndex(s.sources[0] ?? "none"))
       .catch(() => setIndex("none"));
   }, []);
-  const keep = (next: Record<string, string>) => setParams({ ...(tab === "storms" ? { tab: "storms" } : {}), ...next });
+  const keep = (next: Record<string, string>) => setParams({ ...(tab !== "properties" ? { tab } : {}), ...next });
   const [list, setList] = useState<ListedProperty[]>([]);
   const [picking, setPicking] = useState(false);
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
@@ -167,17 +188,21 @@ function Workspace({ userId, canCreate }: { userId: string; canCreate: boolean }
                 <button type="button" role="tab" aria-selected={tab === "storms" && !building} onClick={() => setParams({ tab: "storms", ...(selected ? { property: selected } : {}) })}>
                   Storms
                 </button>
+                <button type="button" role="tab" aria-selected={tab === "canvass" && !building} onClick={() => setParams({ tab: "canvass", ...(selected ? { property: selected } : {}) })}>
+                  Canvass
+                </button>
               </div>
               {building ? (
                 <div className="building-side">
                   <button type="button" className="text-link back-link" onClick={() => keep({})}>
-                    <span aria-hidden="true">←</span> Back to {tab === "storms" ? "storms" : "the list"}
+                    <span aria-hidden="true">←</span> Back to {tab === "storms" ? "storms" : tab === "canvass" ? "canvassing" : "the list"}
                   </button>
                   <BuildingPanel
                     key={building}
                     id={building}
                     canCreate={canCreate}
                     onLocated={setFocus}
+                    onCanvassChange={canvassChanged}
                     onNewLead={(b) => {
                       setBuildingAt(b);
                       setPin({ lat: b.lat, lng: b.lng });
@@ -191,7 +216,12 @@ function Workspace({ userId, canCreate }: { userId: string; canCreate: boolean }
               <div hidden={!!building || tab !== "storms"}>
                 <StormPanel onShow={setStorm} selectedReportId={report} />
               </div>
-              {building || tab === "storms" ? null : (
+              <div hidden={!!building || tab !== "canvass"}>
+                {tab === "canvass" ? (
+                  <CanvassPanel view={view} canManage={canCreate} onOpenBuilding={(id) => keep({ building: id })} refreshKey={canvassTick} onChange={canvassChanged} />
+                ) : null}
+              </div>
+              {building || tab !== "properties" ? null : (
               <>
               <h2 className="results-head" ref={listHead} tabIndex={-1}>Property results ({shown.length})</h2>
               {list.length === 0 && loaded ? (
@@ -247,6 +277,8 @@ function Workspace({ userId, canCreate }: { userId: string; canCreate: boolean }
             onUseList={() => listHead.current?.focus()}
             buildings={{ selectedId: building, onSelect: selectBuilding }}
             focus={focus}
+            canvass={canvass}
+            onView={setView}
             storms={{ reports: tab === "storms" ? storm.reports : [], radar: tab === "storms" ? storm.radar : null, onSelectReport: setReport }}
           />
         </div>

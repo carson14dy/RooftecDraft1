@@ -2,6 +2,23 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-08: MX4, canvassing (PR 30)
+
+- **Built as proposed** (plan §9, decisions 3 and 4):
+  - Owner/Admin and Estimators record a building's canvass status (Not visited, No answer, Not interested, Interested, Inspection booked, Do not knock) and notes;
+  - Owner/Admin alone assigns buildings, draws territories, keeps canvassers' peddler licences and downloads the canvass CSV;
+  - Crew have no Maps access.
+- **Two rules held by the database** (migration 024):
+  - Do not knock is permanent for the company's building (LP3);
+  - a door-knock outcome needs the recorder's current City peddler licence on file (W6).
+
+  Not visited and Do not knock need no licence.
+- **The building drawer** gains a Canvassing section: status tiles, a note, the history with who and when, the assignment (Owner/Admin), and Apple Maps and Google Maps links with only the building's position.
+- **The map:** dots take the company's status colour, set in the browser and never in the shared tiles.
+- **A Canvass tab** selects residential buildings in the map's view, a territory or within 0.5, 1 or 3 km of a storm day's hail reports. It filters by status with counts, lists them, and opens one. For Owner/Admin it also assigns the selection, saves the view as a territory, keeps licences and offers the CSV. A selection never creates a lead.
+- **The canvass CSV** holds building id, position, status, assignee, note count and times, ending with the index's CC BY credit. It has no address or contact column. The company record export gains the three new tables and, fixing MX2, `property.building_id`.
+- No golden fixture, constant or dependency changed ([record](docs/tasks/mx4-canvass.md)).
+
 ## 2026-11-08: MX2, dots, the building drawer, storms on the map and Full screen (PR 28)
 
 - **The Maps screen** (Cream) gains:

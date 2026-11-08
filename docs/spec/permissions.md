@@ -25,6 +25,15 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 **Storm data (MX3, 2026-11-08):** `storm.read` lets Owner/Admin and Estimators read the shared NOAA storm reports, radar estimates and source checks. Crew have no Maps access and are refused. The data holds no person and no company record, so every company reads the same rows. Writing is the import command's alone.
 
+**Canvassing (MX4, 2026-11-08; [map-storm-expansion.md §9](../plan/map-storm-expansion.md#9-decisions-for-carson), decisions 3 and 4, built as proposed):**
+- `canvass.read` and `canvass.record`: Owner/Admin and Estimators see the company's canvass statuses, notes, assignments and territories, and record a status or note on a building.
+- `canvass.manage`: Owner/Admin alone assigns buildings, draws, renames, reassigns and retires territories, records each canvasser's City peddler licence (W6) and downloads the canvass export.
+- Crew have no Maps access and are refused.
+- The database enforces two rules besides the role check:
+  - Do not knock is permanent for the company's building (LP3);
+  - a door-knock outcome (No answer, Not interested, Interested, Inspection booked) needs the recorder's current peddler licence on file (W6).
+- A canvass status never creates a lead: creating stays Owner/Admin through T7.
+
 ## Enforcement
 
 - **Where permissions apply.** Each permission is an action on a resource within a scope. It is enforced on records, fields, files, links and exports (A8).

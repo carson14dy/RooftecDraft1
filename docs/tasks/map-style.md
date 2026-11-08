@@ -46,6 +46,8 @@ Carson can change any of these. A colour is one line in `PALETTE`.
 
 ## Checks
 
+Defects: none found by these checks. (Line added 2026-11-08 for the G7 record fields.)
+
 Local runs used PostgreSQL 16.15 with PostGIS 3.4.2, Node 24 and Playwright 1.63.0 against the production build. CI runs the same tests on PostgreSQL 18 from `ops/postgis`.
 
 | Check | Result |

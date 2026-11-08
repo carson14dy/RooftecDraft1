@@ -2,6 +2,13 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-08: the double check of every delivered task against plan revision 19
+
+- **Carson asked** (2026-11-08): "So everything else works as the plan states it should? Double check and get back to me." The answer and its evidence are in [docs/tasks/audit-2026-11-08.md](docs/tasks/audit-2026-11-08.md): every check green on main at 3f694bf (unit 1,114 tests, database 771, browser 140) and again at 381b8ef after the MX merges (unit 1,143, database 791, browser 140); eleven audit slices over every plan row, exit line and fixture of T1–T9, T11–T14, F12, the map PRs and design draft 1, with two independent skeptics on every gap or deviation.
+- **Found:** three unowned pilot rows (S6 permanent delete, the offline crew notes row of P13, and the G7 cross-task comparison), twelve wording deviations (CLK-9 provisional in the constants table but unset in the machine block; the P15 duplicate warning after save rather than before; no Device record; the constants heading at 0.2; a research file naming model versions; records without a defects line; an in-house PDF writer instead of pdf-lib; T12's extras beyond the plan) and one unclear owner (S12 company defaults). No product rule, golden fixture, constant or line of code changed.
+- **Records corrected here:** the constants page heading (0.5); docs/research/devops-cost.md reworded to tier words; T1 (the model-identifier check and the A12 ledger), T5 (the bypass test's coverage), T8 (the offline matrix), T13 (open item 30: without the oral notice the hold is never releasable; the F32 wording), T14 (CLK-9), T9 (S46 and the S3 adapter) and a defects line in ten records. CURRENT_STATE gains the C9, D1/S21, W6 and C5 inputs and the unowned rows, proposed as one small task after T15.
+- **Not audited:** PRs 25–27 (MX0, MX3, MX1), merged from another session while the audit ran; CI was green on each.
+
 ## 2026-11-08: MX1, the shared building index (PR 27)
 
 - **A dot for every residential building the source knows** (Carson, 2026-11-08). FEMA / ORNL USA Structures (CC BY 4.0) is imported for the service area into a shared reference table (migration 022). It is the same for every company, read-only to requests, and kept apart from each company's leads and projects.

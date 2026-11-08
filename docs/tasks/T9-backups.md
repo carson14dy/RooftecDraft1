@@ -122,6 +122,9 @@ On the scripts as they stood before the second round, 6 of the new backup tests 
 3. The golden fixtures' constants-version stamp moved from 0.3 to 0.4 (PHO-2 made machine-readable); no expected value changed.
 4. Unchanged: the R2 and B2 accounts, the second operator, the third-copy device, and who runs the monthly export test.
 
+- **S46, numbering across a restore** (added 2026-11-08): acceptance-pack.md assigns the no-reuse-across-a-restore check to T9, but no document number exists while NUM-1 is unset (T14); the test joins the task that sets NUM-1.
+- **The S3-compatible blob adapter** (added 2026-11-08): photos still use the local-disk adapter; the S3 adapter waits on Carson's R2 and B2 accounts, as T8's record and the changelog state.
+
 ## Time and cost
 
 | Field | Value |

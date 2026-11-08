@@ -25,6 +25,8 @@ type BinaryRoute = (action: Action, handler: BinaryHandler) => express.RequestHa
 export const TILE_MIN_ZOOM = 10;
 export const POINT_ZOOM = 14;
 export const TILE_MAX_ZOOM = 16;
+/** Cluster cells per tile side. */
+export const CLUSTER_GRID = 8;
 
 function tileParams(req: express.Request) {
   const z = Number(req.params.z);
@@ -44,10 +46,12 @@ export function registerBuildingRoutes(api: express.Router, route: Route, binary
     const headers = { contentType: "application/vnd.mapbox-vector-tile", cacheControl: "private, max-age=3600" };
     if (z < TILE_MIN_ZOOM || z > TILE_MAX_ZOOM) return { body: EMPTY, ...headers };
     if (z < POINT_ZOOM) {
-      // Clusters: buildings counted per cell of a 32 × 32 grid over the tile, drawn at their own centroid.
+      // Clusters: buildings counted per cell of an 8 × 8 grid over the tile, drawn at their own centroid. A cell is then
+      // 64 px of a 512 px tile, room for the largest circle (28 px radius); 32 × 32 made a wall of overlapping counts on
+      // the real city (MX2).
       const { rows } = await c.query<{ mvt: Buffer }>(
         `with env as (select st_tileenvelope($1, $2, $3) as e),
-              cell as (select (st_xmax(e) - st_xmin(e)) / 32 as size, e from env),
+              cell as (select (st_xmax(e) - st_xmin(e)) / ${CLUSTER_GRID} as size, e from env),
               b as (select location_3857 as g, residential from building_index, env where gone_at is null and location_3857 && env.e),
               grouped as (
                 select st_centroid(st_collect(b.g)) as g, count(*)::int as n, count(*) filter (where b.residential)::int as nr
@@ -113,12 +117,15 @@ export function registerBuildingRoutes(api: express.Router, route: Route, binary
     // Row-level security leaves only the caller's company's properties.
     const mine = await c.query<{ id: string; address_line: string | null; match: PropertyMatch; open_projects: number }>(
       `select p.id, p.address_line,
-              case when st_intersects(p.location::geometry, bi.footprint) then 'inside_footprint' else 'within_15_m' end as match,
+              case when p.building_id = bi.id then 'linked'
+                   when st_intersects(p.location::geometry, bi.footprint) then 'inside_footprint' else 'within_15_m' end as match,
               (select count(*)::int from project pj where pj.property_id = p.id and pj.status = 'open') as open_projects
        from property p, building_index bi
-       where bi.id = $1 and p.location is not null
-         and (st_intersects(p.location::geometry, bi.footprint) or st_dwithin(p.location, bi.location::geography, 15))
-       order by match, p.created_at limit 10`,
+       where bi.id = $1
+         and (p.building_id = bi.id or (p.location is not null
+              and (st_intersects(p.location::geometry, bi.footprint) or st_dwithin(p.location, bi.location::geography, 15))))
+       order by case when p.building_id = bi.id then 0 when st_intersects(p.location::geometry, bi.footprint) then 1 else 2 end,
+                p.created_at limit 10`,
       [id],
     );
     return {

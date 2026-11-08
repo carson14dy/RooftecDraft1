@@ -7,7 +7,23 @@ Newest first, with one dated entry per session or change. A change to a golden f
 - **Carson asked** (2026-11-08): "So everything else works as the plan states it should? Double check and get back to me." The answer and its evidence are in [docs/tasks/audit-2026-11-08.md](docs/tasks/audit-2026-11-08.md): every check green on main at 3f694bf (unit 1,114 tests, database 771, browser 140) and again at 381b8ef after the MX merges (unit 1,143, database 791, browser 140); eleven audit slices over every plan row, exit line and fixture of T1–T9, T11–T14, F12, the map PRs and design draft 1, with two independent skeptics on every gap or deviation.
 - **Found:** three unowned pilot rows (S6 permanent delete, the offline crew notes row of P13, and the G7 cross-task comparison), twelve wording deviations (CLK-9 provisional in the constants table but unset in the machine block; the P15 duplicate warning after save rather than before; no Device record; the constants heading at 0.2; a research file naming model versions; records without a defects line; an in-house PDF writer instead of pdf-lib; T12's extras beyond the plan) and one unclear owner (S12 company defaults). No product rule, golden fixture, constant or line of code changed.
 - **Records corrected here:** the constants page heading (0.5); docs/research/devops-cost.md reworded to tier words; T1 (the model-identifier check and the A12 ledger), T5 (the bypass test's coverage), T8 (the offline matrix), T13 (open item 30: without the oral notice the hold is never releasable; the F32 wording), T14 (CLK-9), T9 (S46 and the S3 adapter) and a defects line in ten records. CURRENT_STATE gains the C9, D1/S21, W6 and C5 inputs and the unowned rows, proposed as one small task after T15.
-- **Not audited:** PRs 25–27 (MX0, MX3, MX1), merged from another session while the audit ran; CI was green on each.
+- **Not audited:** PRs 25–28 (MX0, MX3, MX1, MX2), merged from another session while the audit ran and just after it; CI was green on each.
+
+## 2026-11-08: MX2, dots, the building drawer, storms on the map and Full screen (PR 28)
+
+- **The Maps screen** (Cream) gains:
+  - **building dots**: counted clusters (8 × 8 per tile) to zoom 13, one dot per residential building from 14, tapped within a finger's width. The counts step aside while a storm day is shown;
+  - **the building drawer**, in the column beside the map with Back to the list: the source's class, no address, footprint not roof area, the caller's own properties, nearby storms labelled, the index words and credit. An opened building link brings the map to the building;
+  - **New lead at this building** (Owner/Admin), or **Open your property**;
+  - a **Storms** tab with tiles for kind, period and reported hail size, a list of storm days, reports and radar squares on the map, a legend in words and each source's freshness;
+  - **Layers**;
+  - **Full screen** and back (Carson, 2026-11-08), filling the window where the browser has no element full screen, with Esc or the same button returning;
+  - **Locate me**, which the browser asks for first and which nothing stores.
+- **No duplicates from a dot** (migration 023): `property.building_id`, one per building per company. The same dot, a retry or two taps open the first property, and a same-address property gains the link.
+- **Storm days** now run 12:00 to 12:00 UTC, as SPC and MRMS do, named by the day they start (fixes MX3's calendar days, which split an evening storm from its overnight grid).
+- **Radar words corrected on real data.** MRMS gives a value above zero in many ordinary storms: one Sioux Falls house had 12 storm days above zero in 2025, only one (July 9, 34.4 mm) over 1 in. Until the hail bins (WX-1) are set, a radar value now reads "radar estimate above zero: any size, even a trace", with a note that a trace and a large estimate read the same. W11's "radar-estimated hail likely near here on this date" waits for a bin.
+- **Credits:** NOAA's credits show in the map's corner only while a storm day is on the map.
+- Radar sizes stay hidden until Carson confirms the hail bins (WX-1). No golden fixture, constant or dependency changed ([record](docs/tasks/mx2-map-screen.md)).
 
 ## 2026-11-08: MX1, the shared building index (PR 27)
 

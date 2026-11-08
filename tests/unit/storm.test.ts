@@ -10,6 +10,9 @@ import {
   parseSpcDaily,
   parseSpcDatabase,
   RADAR_HAIL_WORDS,
+  RADAR_UNBINNED_NOTE,
+  RADAR_UNBINNED_WORDS,
+  radarWords,
   reportWords,
   StormParseError,
 } from "../../packages/domain/src/storm";
@@ -105,6 +108,14 @@ describe("radar-estimated hail (MRMS MESH)", () => {
     expect(outageFor("2026-07-01")).toBeNull();
     expect(RADAR_HAIL_WORDS).toBe("radar-estimated hail likely near here on this date");
     for (const words of NEVER_SAY) expect(RADAR_HAIL_WORDS.toLowerCase()).not.toContain(words);
+  });
+
+  it("says only \"above zero\" while the hail bins are unset, and W11's words once they are set (MX2)", () => {
+    expect(radarWords(null)).toEqual({ words: "radar estimate above zero: any size, even a trace", binned: false, note: RADAR_UNBINNED_NOTE });
+    expect(radarWords([])).toMatchObject({ binned: false });
+    expect(radarWords([1, 2])).toEqual({ words: RADAR_HAIL_WORDS, binned: true, note: null });
+    expect(RADAR_UNBINNED_WORDS).not.toMatch(/likely|hail damage|roof/i);
+    for (const words of NEVER_SAY) expect(RADAR_UNBINNED_NOTE.toLowerCase()).not.toContain(words);
   });
 
   it("measures distance on the sphere: 0.01° of latitude is about 1.11 km", () => {

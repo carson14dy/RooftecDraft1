@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
+import { BuildingPanel } from "../components/BuildingPanel";
 import { Icon } from "../components/Icon";
 import { MapView, type MapPoint } from "../components/MapView";
 import { NewLeadForm } from "../components/NewLeadForm";
@@ -8,7 +9,9 @@ import { PageHead } from "../components/PageHead";
 import { addressOf, PropertyPanel } from "../components/PropertyPanel";
 import { Shell } from "../components/Shell";
 import { StatePanel } from "../components/StatePanel";
+import { StormPanel } from "../components/StormPanel";
 import { api } from "../lib/api";
+import type { RadarGrid, ReportPoint } from "../map/layers";
 
 export function meta() {
   return [{ title: "Map and properties · Rooftec" }];
@@ -26,17 +29,35 @@ interface ListedProperty {
 }
 
 /**
- * The map workspace (T6). The selected property lives in the address bar (?property=…), so it survives a
- * reload; ?new=1 opens the new-lead form.
+ * The map workspace (T6; MX2). The selected property (?property=…) or index building (?building=…) lives in the
+ * address bar, so it survives a reload; ?new=1 opens the new-lead form, from a building with ?new=1&building=….
+ * The left column holds the saved properties or the storm panel; the shared building index shows as dots on the map.
  */
 export default function MapPage() {
-  return <Shell where="Map and properties">{(me) => <Workspace userId={me.userId} />}</Shell>;
+  return <Shell where="Map and properties">{(me) => <Workspace userId={me.userId} canCreate={me.role === "owner_admin"} />}</Shell>;
 }
 
-function Workspace({ userId }: { userId: string }) {
+interface IndexSource {
+  sources: Array<{ release: string; shown: number; residential: number; credit: string }>;
+}
+
+function Workspace({ userId, canCreate }: { userId: string; canCreate: boolean }) {
   const [params, setParams] = useSearchParams();
   const selected = params.get("property");
+  const building = params.get("building");
   const creating = params.get("new") === "1";
+  const tab = params.get("tab") === "storms" ? "storms" : "properties";
+  const [buildingAt, setBuildingAt] = useState<{ id: string; lat: number; lng: number; label: string } | null>(null);
+  const [storm, setStorm] = useState<{ reports: ReportPoint[]; radar: RadarGrid | null }>({ reports: [], radar: null });
+  const [report, setReport] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
+  const [index, setIndex] = useState<IndexSource["sources"][number] | null | "none">(null);
+  useEffect(() => {
+    api<IndexSource>("GET", "/api/buildings-source")
+      .then((s) => setIndex(s.sources[0] ?? "none"))
+      .catch(() => setIndex("none"));
+  }, []);
+  const keep = (next: Record<string, string>) => setParams({ ...(tab === "storms" ? { tab: "storms" } : {}), ...next });
   const [list, setList] = useState<ListedProperty[]>([]);
   const [picking, setPicking] = useState(false);
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
@@ -60,9 +81,16 @@ function Workspace({ userId }: { userId: string }) {
   const select = useCallback(
     (id: string) => {
       setMessage(null);
-      setParams({ property: id });
+      setParams({ ...(params.get("tab") === "storms" ? { tab: "storms" } : {}), property: id });
     },
-    [setParams],
+    [setParams, params],
+  );
+  const selectBuilding = useCallback(
+    (b: { id: string; lat: number; lng: number }) => {
+      setMessage(null);
+      setParams({ ...(params.get("tab") === "storms" ? { tab: "storms" } : {}), building: b.id });
+    },
+    [setParams, params],
   );
 
   const points: MapPoint[] = useMemo(
@@ -89,7 +117,7 @@ function Workspace({ userId }: { userId: string }) {
         title="Map and properties"
         actions={
           creating ? null : (
-            <button className="btn" type="button" onClick={() => setParams({ new: "1" })}>New lead</button>
+            <button className="btn" type="button" onClick={() => keep({ new: "1" })}>New lead</button>
           )
         }
       />
@@ -107,7 +135,7 @@ function Workspace({ userId }: { userId: string }) {
           />
         </div>
       )}
-      <div className={`map-grid${creating ? " creating" : ""}`}>
+      <div className={`map-grid${creating ? " creating" : ""}${building && !creating ? " has-building" : ""}`}>
         <section className="map-results" aria-label="Properties">
           {creating ? (
             <div className="panel">
@@ -117,7 +145,11 @@ function Workspace({ userId }: { userId: string }) {
                 picking={picking}
                 setPicking={setPicking}
                 setPreview={setPreview}
-                onCancel={() => setParams({})}
+                building={building && buildingAt?.id === building ? buildingAt : null}
+                onCancel={() => {
+                  setPin(null);
+                  keep(building ? { building } : {});
+                }}
                 onDone={(propertyId, msg) => {
                   setPin(null);
                   load();
@@ -128,6 +160,39 @@ function Workspace({ userId }: { userId: string }) {
             </div>
           ) : (
             <div className="panel results-panel">
+              <div className="map-tabs" role="tablist" aria-label="Map panel">
+                <button type="button" role="tab" aria-selected={tab === "properties" && !building} onClick={() => setParams(selected ? { property: selected } : {})}>
+                  Properties
+                </button>
+                <button type="button" role="tab" aria-selected={tab === "storms" && !building} onClick={() => setParams({ tab: "storms", ...(selected ? { property: selected } : {}) })}>
+                  Storms
+                </button>
+              </div>
+              {building ? (
+                <div className="building-side">
+                  <button type="button" className="text-link back-link" onClick={() => keep({})}>
+                    <span aria-hidden="true">←</span> Back to {tab === "storms" ? "storms" : "the list"}
+                  </button>
+                  <BuildingPanel
+                    key={building}
+                    id={building}
+                    canCreate={canCreate}
+                    onLocated={setFocus}
+                    onNewLead={(b) => {
+                      setBuildingAt(b);
+                      setPin({ lat: b.lat, lng: b.lng });
+                      setPreview({ lat: b.lat, lng: b.lng });
+                      keep({ new: "1", building: b.id });
+                    }}
+                  />
+                </div>
+              ) : null}
+              {/* The Storms tab stays mounted under an open building, so the chosen storm day stays on the map. */}
+              <div hidden={!!building || tab !== "storms"}>
+                <StormPanel onShow={setStorm} selectedReportId={report} />
+              </div>
+              {building || tab === "storms" ? null : (
+              <>
               <h2 className="results-head" ref={listHead} tabIndex={-1}>Property results ({shown.length})</h2>
               {list.length === 0 && loaded ? (
                 <StatePanel
@@ -163,6 +228,8 @@ function Workspace({ userId }: { userId: string }) {
                   </ul>
                 </nav>
               )}
+              </>
+              )}
             </div>
           )}
         </section>
@@ -178,6 +245,9 @@ function Workspace({ userId }: { userId: string }) {
             }}
             preview={preview}
             onUseList={() => listHead.current?.focus()}
+            buildings={{ selectedId: building, onSelect: selectBuilding }}
+            focus={focus}
+            storms={{ reports: tab === "storms" ? storm.reports : [], radar: tab === "storms" ? storm.radar : null, onSelectReport: setReport }}
           />
         </div>
         <section className="map-summary panel" aria-label="Selected property">
@@ -195,6 +265,14 @@ function Workspace({ userId }: { userId: string }) {
         </section>
       </div>
       <p className="map-hint"><Icon name="info" size={20} />A map pin is not a verified building match.</p>
+      <p className="map-hint" data-testid="index-line">
+        <Icon name="house" size={20} />
+        {index === null
+          ? "Loading the building index…"
+          : index === "none"
+            ? "The building index has not been imported yet: properties and pins still work."
+            : `Dots: ${index.residential.toLocaleString("en-US")} residential buildings from ${index.release}, incomplete and without addresses. Zoom in to see them one by one. ${index.credit}`}
+      </p>
     </main>
   );
 }

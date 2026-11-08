@@ -3,7 +3,8 @@
  *
  * Three kinds of evidence, never mixed (W11):
  *  - reported: a spotter or NWS report (SPC), preliminary until NCEI publishes;
- *  - radar_estimated: an NOAA MRMS MESH grid value, "radar-estimated hail likely near here on this date";
+ *  - radar_estimated: an NOAA MRMS MESH grid value, "radar-estimated hail likely near here on this date" once it has a
+ *    size bin (WX-1), and only "above zero" until then;
  *  - forecast: an SPC outlook or an NWS warning.
  * A missing value stays missing: MRMS −1 is "no MESH", −3 is "no coverage", and neither is ever read as "no hail".
  * Pure code: no I/O. The GRIB2 file reader is server-side (server/storm/grib2.ts).
@@ -15,6 +16,21 @@ export type StormEvidence = "reported" | "radar_estimated" | "forecast";
 
 export const STORM_CREDIT = "Source: NOAA/NWS Storm Prediction Center; NOAA MRMS. Not endorsed by NOAA.";
 export const RADAR_HAIL_WORDS = "radar-estimated hail likely near here on this date";
+/**
+ * While the hail-size bins (WX-1) are unset, a radar value can only be said to be above zero. MESH gives small values in
+ * many ordinary storms (on the real 2025 grids, one Sioux Falls house had 12 storm days above zero, only one of them
+ * over 1 in), so W11's "hail likely" goes with a bin, never with a bare "above zero" (MX2, found on real data).
+ */
+export const RADAR_UNBINNED_WORDS = "radar estimate above zero: any size, even a trace";
+export const RADAR_UNBINNED_NOTE =
+  "Until the hail-size bins are set (WX-1), a trace estimate and a large one read the same here. Neither is a hail report.";
+
+/** The words for a radar value: W11's words once the bins are set, otherwise only "above zero". */
+export function radarWords(edgesInches: readonly number[] | null): { words: string; binned: boolean; note: string | null } {
+  return edgesInches && edgesInches.length > 0
+    ? { words: RADAR_HAIL_WORDS, binned: true, note: null }
+    : { words: RADAR_UNBINNED_WORDS, binned: false, note: RADAR_UNBINNED_NOTE };
+}
 /** W11: the radar estimate never says a roof was hit, and no screen may say it either. */
 export const NEVER_SAY = ["this roof was hit", "confirmed hail", "hail damage confirmed"] as const;
 

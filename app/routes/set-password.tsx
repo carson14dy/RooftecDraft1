@@ -20,6 +20,8 @@ function Rule({ met, children }: { met: boolean; children: string }) {
   );
 }
 
+const MISMATCH = "The two passwords differ.";
+
 /** The invite's one-time link (T4): the member sets their own password; nobody else ever sees it. */
 export default function SetPassword() {
   const [params] = useSearchParams();
@@ -34,7 +36,7 @@ export default function SetPassword() {
     const f = new FormData(e.currentTarget);
     const a = String(f.get("password") ?? "");
     if (a !== String(f.get("again") ?? "")) {
-      setError("The two passwords differ.");
+      setError(MISMATCH);
       return;
     }
     setError(null);
@@ -80,13 +82,13 @@ export default function SetPassword() {
             </div>
             <div className="field">
               <label htmlFor="again">The same password again</label>
-              <input id="again" name="again" className="input" type="password" autoComplete="new-password" minLength={8} required onInput={(e) => setAgain(e.currentTarget.value)} />
+              <input id="again" name="again" className="input" type="password" autoComplete="new-password" minLength={8} required aria-invalid={error === MISMATCH ? true : undefined} aria-describedby={error === MISMATCH ? "again-error" : undefined} onInput={(e) => setAgain(e.currentTarget.value)} />
             </div>
             <ul className="checklist" aria-live="polite" aria-label="Password checks">
               <Rule met={lengthMet}>At least 8 characters</Rule>
               <Rule met={matchMet}>Passwords match</Rule>
             </ul>
-            {error ? <p className="error" role="alert">{error}</p> : null}
+            {error ? <p id={error === MISMATCH ? "again-error" : undefined} className="error" role="alert">{error}</p> : null}
             <div className="auth-actions">
               <button className="btn primary" type="submit" disabled={!token}>Save password</button>
               <Link className="btn text" to="/sign-in">Back to sign in</Link>

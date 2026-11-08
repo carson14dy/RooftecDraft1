@@ -244,7 +244,7 @@ test("Pipeline: the list, an unknown due date, and the empty company", async ({ 
       });
       await page.goto("/pipeline");
       await ready(page);
-      await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Projects at a glance" })).toBeVisible(); // h1 follows Carson's template (review F14)
       await expect(page.getByRole("heading", { level: 2, name: "All projects" })).toBeVisible();
       const rows = viewport.width > 860 ? page.getByTestId("pipeline-row") : page.getByTestId("pipeline-card");
       await expect(rows).toHaveCount(2);
@@ -304,8 +304,8 @@ test("Settings: the hub for the Owner and for the Estimator", async ({ browser }
       await o.page.goto("/settings");
       await ready(o.page);
       const main = o.page.locator("main");
-      await expect(main.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
-      await expect(main.getByRole("heading", { name: "Company" })).toBeVisible();
+      await expect(main.getByRole("heading", { level: 1, name: "Company & workspace" })).toBeVisible(); // h1 follows Carson's template (review F14)
+      await expect(main.getByRole("heading", { name: "Company", exact: true })).toBeVisible(); // the h1 now also contains "Company" (review F14)
       await expect(main.getByText(COMPANY, { exact: true })).toBeVisible();
       // read-only: no input, an unset legal field says "Not completed"
       await expect(main.locator("input, textarea, select")).toHaveCount(0);
@@ -324,7 +324,7 @@ test("Settings: the hub for the Owner and for the Estimator", async ({ browser }
       await e.page.goto("/settings");
       await ready(e.page);
       const main = e.page.locator("main");
-      await expect(main.getByRole("heading", { name: "Company" })).toBeVisible();
+      await expect(main.getByRole("heading", { name: "Company", exact: true })).toBeVisible(); // the h1 now also contains "Company" (review F14)
       await expect(main.getByRole("heading", { name: "Backup and export" })).toHaveCount(0);
       await expect(main.getByRole("link", { name: /Crew view/ })).toHaveCount(0);
       await expect(main.getByRole("link", { name: /Pricebook/ })).toHaveCount(1);
@@ -342,7 +342,7 @@ test("New project: each source, Create waits and says why, a duplicate warning, 
       await page.goto("/projects/new");
       await ready(page);
       const main = page.locator("main");
-      await expect(main.getByRole("heading", { level: 1, name: "New project" })).toBeVisible();
+      await expect(main.getByRole("heading", { level: 1, name: "Create a project" })).toBeVisible(); // h1 follows Carson's template (review F14)
       await expect(main.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Pipeline" })).toHaveAttribute("href", "/pipeline");
       expect(await main.innerText()).not.toMatch(/Save draft|Board|Needs attention/);
       const create = main.getByRole("button", { name: "Create project" });

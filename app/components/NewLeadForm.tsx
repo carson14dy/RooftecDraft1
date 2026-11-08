@@ -211,7 +211,7 @@ export function NewLeadForm(props: {
   return (
     <form className="form" onSubmit={submit} aria-label="New lead">
       <div className="title-row">
-        <h1>New lead</h1>
+        <h2 className="section-title">New lead</h2>
       </div>
       <div className="field">
         <label htmlFor="q">Address</label>
@@ -327,6 +327,8 @@ export function NewProjectForm(props: { userId: string; roleLabel: string; onCre
   const pinPoint = typed.lat.trim() && typed.lng.trim() ? { lat: Number(typed.lat), lng: Number(typed.lng) } : null;
   const pinOk = !!pinPoint && Number.isFinite(pinPoint.lat) && Number.isFinite(pinPoint.lng) && Math.abs(pinPoint.lat) <= 90 && Math.abs(pinPoint.lng) <= 180;
   const existing = saved?.find((p) => p.id === existingId) ?? null;
+  const pinBad = !!(typed.lat.trim() && typed.lng.trim() && !pinOk);
+  const pinProps = pinBad ? ({ "aria-invalid": true, "aria-describedby": "np-pin-error" } as const) : {};
   const propertyChosen = source === "search" ? place !== null && place.kind !== "pin" : source === "existing" ? existing !== null : pinOk;
   const reason = !propertyChosen
     ? source === "existing"
@@ -524,18 +526,18 @@ export function NewProjectForm(props: { userId: string; roleLabel: string; onCre
               <div className="row2">
                 <div className="field">
                   <label htmlFor="np-lat">Latitude</label>
-                  <input id="np-lat" className="input" inputMode="decimal" value={typed.lat} onChange={(e) => setTyped({ ...typed, lat: e.target.value })} />
+                  <input id="np-lat" className="input" inputMode="decimal" {...pinProps} value={typed.lat} onChange={(e) => setTyped({ ...typed, lat: e.target.value })} />
                 </div>
                 <div className="field">
                   <label htmlFor="np-lng">Longitude</label>
-                  <input id="np-lng" className="input" inputMode="decimal" value={typed.lng} onChange={(e) => setTyped({ ...typed, lng: e.target.value })} />
+                  <input id="np-lng" className="input" inputMode="decimal" {...pinProps} value={typed.lng} onChange={(e) => setTyped({ ...typed, lng: e.target.value })} />
                 </div>
               </div>
               <div className="field">
                 <label htmlFor="np-addr">Address (optional)</label>
                 <input id="np-addr" className="input" value={typed.address} onChange={(e) => setTyped({ ...typed, address: e.target.value })} autoComplete="off" />
               </div>
-              {typed.lat.trim() && typed.lng.trim() && !pinOk ? <p className="field-error-line" role="alert"><Icon name="alert" size={16} /> Latitude is between -90 and 90 and longitude between -180 and 180.</p> : null}
+              {pinBad ? <p id="np-pin-error" className="field-error-line" role="alert"><Icon name="alert" size={16} /> Latitude is between -90 and 90 and longitude between -180 and 180.</p> : null}
             </div>
           ) : null}
 

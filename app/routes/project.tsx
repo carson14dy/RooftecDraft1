@@ -106,6 +106,7 @@ function Hub({ id, me }: { id: string; me: Me }) {
       <main className="canvas">
         <StatePanel
           kind="permission"
+          headingLevel={1}
           title="Permission needed"
           message="Your role does not open the project overview."
           actions={
@@ -122,6 +123,7 @@ function Hub({ id, me }: { id: string; me: Me }) {
       <main className="canvas">
         <StatePanel
           kind="unavailable"
+          headingLevel={1}
           icon="folder"
           title={load.kind === "missing" ? "Project not found" : "Could not load"}
           message={load.kind === "missing" ? "This project does not exist, or it belongs to another company." : load.message}
@@ -154,7 +156,7 @@ function Hub({ id, me }: { id: string; me: Me }) {
     <main className="canvas">
       <div className="page hub-page">
         <PageHead
-          crumbs={[{ label: "Pipeline", to: "/pipeline" }, { label: address }]}
+          crumbs={[{ label: "Pipeline", to: me.role === "estimator" ? undefined : "/pipeline" }, { label: address }]}
           title={address}
           sub={`${titleCase(p.work_type)} · ${titleCase(p.lead_source)}`}
         />
@@ -167,7 +169,7 @@ function Hub({ id, me }: { id: string; me: Me }) {
           </header>
           <ol className="tracker" data-testid="stage-tracker">
             {stages.map((s, i) => (
-              <li key={s.key} className={`step ${s.state}${i > 0 && stages[i - 1]!.state === "done" ? " lit" : ""}`} data-stage={s.key} data-state={s.state}>
+              <li key={s.key} className={`step ${s.state}${i > 0 && (s.state === "done" || s.state === "in_progress") ? " lit" : ""}`} data-stage={s.key} data-state={s.state}>
                 <span className="dot" aria-hidden="true">
                   {s.state === "done" ? <Icon name="check" size={16} /> : s.state === "in_progress" ? <i /> : null}
                 </span>

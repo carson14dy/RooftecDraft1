@@ -80,7 +80,7 @@ function Pipeline({ me }: { me: Me }) {
 
   const head = (
     <PageHead
-      title="Pipeline"
+      title="Projects at a glance"
       sub="One property. One project folder."
       actions={null}
     />

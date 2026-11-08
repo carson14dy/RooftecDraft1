@@ -35,7 +35,7 @@ export default function SettingsPage() {
     <Shell where="Settings">
       {(me) => (
         <main className="canvas">
-          <PageHead title="Settings" sub="Company, pricebook, backups and the crew view." />
+          <PageHead crumbs={[{ label: "Settings" }]} title="Company & workspace" sub="Company, pricebook, backups and the crew view." />
           <Hub owner={me.role === "owner_admin"} />
         </main>
       )}

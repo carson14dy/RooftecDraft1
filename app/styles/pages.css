@@ -123,3 +123,6 @@
   .tracker .step::before { top: -50%; right: auto; left: 13px; width: 2px; height: 100%; }
   .tracker .step-text { grid-auto-flow: column; justify-content: space-between; align-items: baseline; gap: 12px; padding: 0; }
 }
+
+/* the map's source-down panel: the explanation under the message line, in body weight (review F26) */
+.map-down .map-down-detail { margin: 0; font-size: var(--fs-body); font-weight: 400; line-height: 1.5; color: var(--text); }

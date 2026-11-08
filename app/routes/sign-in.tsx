@@ -33,9 +33,9 @@ export default function SignIn() {
       if (next && next.startsWith("/") && !next.startsWith("//")) {
         navigate(next, { replace: true });
       } else {
-        // Crew land on today's jobs; everyone else on the Pipeline, the office home.
+        // Crew land on today's jobs, an Estimator on Maps (the project list is for owners), the Owner/Admin on the Pipeline.
         const me = await api<{ role: string }>("GET", "/api/me").catch(() => null);
-        navigate(me?.role === "crew" ? "/crew" : "/pipeline", { replace: true });
+        navigate(me?.role === "crew" ? "/crew" : me?.role === "estimator" ? "/map" : "/pipeline", { replace: true });
       }
     } catch (err) {
       setError(err instanceof ApiError && err.status < 500 ? "That email and password do not match a member." : "Sign-in is unavailable. Try again.");
@@ -49,8 +49,8 @@ export default function SignIn() {
         <div className="auth-brand">
           <img className="auth-logo" src="/brand/rooftec-logo.png" alt="Rooftec" width={192} height={78} />
           <div className="auth-head">
-            <p className="display">One file for every roof job.</p>
-            <p className="lede">Measurements, quotes and paperwork for Sioux Falls re-roofers.</p>
+            <p className="display">Your workday, organized.</p>
+            <p className="lede">Projects, plans and paperwork in one place.</p>
           </div>
           <ul className="benefits">
             {BENEFITS.map((b) => (

@@ -167,12 +167,8 @@ export function MapView(props: {
         <div className="map-down">
           <StatePanel
             kind="unavailable"
-            title="Map preview unavailable"
-            message={
-              failed === "device"
-                ? "The map could not start on this device. Type the pin's coordinates instead."
-                : "The map did not load. The property list still works, and a pin's coordinates can be typed in."
-            }
+            title="Source unavailable"
+            message="Map preview unavailable"
             actions={
               <>
                 <button className="btn primary" type="button" onClick={() => setAttempt((a) => a + 1)}>
@@ -183,7 +179,13 @@ export function MapView(props: {
                 </button>
               </>
             }
-          />
+          >
+            <p className="map-down-detail">
+              {failed === "device"
+                ? "The map could not start on this device. Type the pin's coordinates instead."
+                : "The map did not load. The property list still works, and a pin's coordinates can be typed in."}
+            </p>
+          </StatePanel>
         </div>
       ) : null}
     </div>

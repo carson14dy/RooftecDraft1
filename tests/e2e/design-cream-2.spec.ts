@@ -269,7 +269,7 @@ test("Maps: the source-down state keeps the list usable, and Retry brings the ma
         await page.goto("/map");
         await ready(page);
         const down = page.locator(".map-down");
-        await expect(down.getByRole("heading", { name: "Map preview unavailable" })).toBeVisible({ timeout: 20000 });
+        await expect(down.getByText("Map preview unavailable")).toBeVisible({ timeout: 20000 }); // the panel names the source in its heading and the failure in its message (review F26)
         await expect(down.getByRole("button", { name: "Retry" })).toBeVisible();
         await expect(down.getByRole("button", { name: "Use property list" })).toBeVisible();
         if (style === "fail") {

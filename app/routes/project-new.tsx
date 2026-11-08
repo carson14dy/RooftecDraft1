@@ -22,7 +22,7 @@ export default function NewProjectPage() {
     <Shell where="New project">
       {(me) => (
         <main className="canvas">
-          <PageHead crumbs={[{ label: "Pipeline", to: "/pipeline" }, { label: "New project" }]} title="New project" sub="Keep every job connected to its property record." />
+          <PageHead crumbs={[{ label: "Pipeline", to: "/pipeline" }, { label: "Create project" }]} title="Create a project" sub="Keep every job connected to its property record." />
           {me.role === "owner_admin" ? (
             <NewProjectForm userId={me.userId} roleLabel={ROLE_LABEL[me.role]} onCreated={(id) => navigate(`/projects/${id}`)} />
           ) : (

@@ -8,13 +8,13 @@ export function meta() {
   return [{ title: "Rooftec" }];
 }
 
-/** The front door: a visitor goes to sign-in, Crew to today's jobs, everyone else to the Pipeline (the office home). */
+/** The front door: a visitor goes to sign-in, Crew to today's jobs, an Estimator to Maps (no project list), the Owner/Admin to the Pipeline. */
 export default function Home() {
   const navigate = useNavigate();
   useEffect(() => {
     let live = true;
     api<{ role: string }>("GET", "/api/me")
-      .then((me) => live && navigate(me.role === "crew" ? "/crew" : "/pipeline", { replace: true }))
+      .then((me) => live && navigate(me.role === "crew" ? "/crew" : me.role === "estimator" ? "/map" : "/pipeline", { replace: true }))
       .catch(() => live && navigate("/sign-in", { replace: true }));
     return () => {
       live = false;

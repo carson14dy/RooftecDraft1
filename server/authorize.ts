@@ -55,6 +55,8 @@ export const ACTIONS = [
   "agreement.read", // agreements, their clocks, signatures, deliveries and the order gate (T13): Owner/Admin and Estimator
   "agreement.manage", // preparing (and so approving), recording signatures, executing, the hold and cancellations: Owner/Admin
   "delivery.send", // queueing, reviewing and handing deliveries to Carson's phone or mailbox, and revoking links: Owner/Admin
+  "payment.read", // the payment ledger, schedule, payment documents, waiting events and work days (T14): Owner/Admin only, never Crew or an Estimator
+  "payment.manage", // entering schedules, recording payments, resuming events, invoices, credit memos and work days: Owner/Admin
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];

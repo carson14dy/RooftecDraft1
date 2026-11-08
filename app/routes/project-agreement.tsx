@@ -11,7 +11,8 @@ import { IdentityForm } from "../components/agreement/IdentityForm";
 import { PrepareForm } from "../components/agreement/PrepareForm";
 import { SendForm } from "../components/agreement/SendForm";
 import { ErecordsConsents, SignersPanel } from "../components/agreement/SignersPanel";
-import { addressOf, type AgreementPageData, agreementFinding, type DeliveryView, PENDING } from "../components/agreement/view";
+import { addressOf, type AgreementPageData, agreementFinding, type DeliveryView, isAgreementDelivery, PENDING } from "../components/agreement/view";
+import { PaymentsButton, PaymentsLine } from "../components/payments/PaymentsEntry";
 import { type Me, Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
@@ -87,7 +88,6 @@ function Agreement({ id, me }: { id: string; me: Me }) {
   const f = agreementFinding(page);
   const manage = page.can.manage;
   const numberOf = (versionId: string) => page.eligibleVersions.find((v) => v.id === versionId)?.number ?? (page.agreement?.versionId === versionId ? page.agreement.versionNumber : null);
-  const agreementDeliveries = (d: DeliveryView) => d.purpose !== "quote";
 
   return (
     <main className="canvas">
@@ -112,6 +112,7 @@ function Agreement({ id, me }: { id: string; me: Me }) {
               </svg>
               <span>{f.text}</span>
             </p>
+            {page.can.payment ? <PaymentsLine payments={page.payments} /> : null}
           </div>
           <div className="actions">
             <Link className="btn" to={`/projects/${p.id}/measurements`}>
@@ -120,6 +121,7 @@ function Agreement({ id, me }: { id: string; me: Me }) {
             <Link className="btn" to={`/projects/${p.id}/quote`}>
               Quote
             </Link>
+            {page.can.payment ? <PaymentsButton projectId={p.id} /> : null}
           </div>
         </div>
         <div className="pill-row">
@@ -188,7 +190,7 @@ function Agreement({ id, me }: { id: string; me: Me }) {
                   />
                 </details>
               ) : null}
-              <DeliveriesLog deliveries={deliveries} filter={agreementDeliveries} versionNumber={numberOf} canSend={page.can.send} timeZone={page.company.timeZone} onDone={done} onConflict={conflict} />
+              <DeliveriesLog deliveries={deliveries} filter={isAgreementDelivery} versionNumber={numberOf} canSend={page.can.send} timeZone={page.company.timeZone} onDone={done} onConflict={conflict} />
               <ErecordsConsents projectId={p.id} contacts={page.contacts} timeZone={page.company.timeZone} canManage={manage} onDone={done} />
             </section>
           </div>

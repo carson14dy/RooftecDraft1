@@ -27,6 +27,9 @@ interface Props {
   filter?: (d: DeliveryView) => boolean;
 }
 
+/** What an Owner/Admin approves, by purpose: money documents are handed over, a payment reminder is its own thing. */
+const approveNoun = (p: DeliveryView["purpose"]): string => (p === "payment_reminder" ? "payment reminder" : p === "invoice" || p === "receipt" ? "hand-over" : "reminder");
+
 const PILL: Record<DeliveryView["status"], string> = { draft: "warn", queued: "", handed: "warn", sent: "pos", failed: "neg", suppressed: "neg" };
 
 export function DeliveriesLog({ deliveries, versionNumber, canSend, timeZone, onDone, onConflict, filter }: Props) {
@@ -151,9 +154,9 @@ function Actions({
   return (
     <div className="stack tight delivery-actions">
       {d.status === "draft" ? (
-        <form aria-label="Approve this reminder" onSubmit={act.run(() => api("POST", `/api/deliveries/${d.id}/approve`, {}))}>
+        <form aria-label={`Approve this ${approveNoun(d.purpose)}`} onSubmit={act.run(() => api("POST", `/api/deliveries/${d.id}/approve`, {}))}>
           <button className="btn" type="submit" disabled={act.busy}>
-            Approve the reminder
+            Approve the {approveNoun(d.purpose)}
           </button>
         </form>
       ) : null}

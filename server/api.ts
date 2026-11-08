@@ -1,5 +1,5 @@
 import { toNodeHandler } from "better-auth/node";
-import type { EngineSettings, RulesPack } from "@rooftec/domain";
+import type { EngineSettings, PaymentSettings, RulesPack } from "@rooftec/domain";
 import express, { type NextFunction, type Request, type Response } from "express";
 
 import { RECORDED_RATES } from "./rates";
@@ -15,6 +15,9 @@ import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLE
 import { registerDeliveryRoutes } from "./deliveries";
 import { exportParts, NoSuchPartError, planExport, streamExport } from "./export";
 import { registerMeasurementRoutes } from "./measurements";
+import { resolvePaymentSettings } from "./payment-ledger";
+import { resolvePaymentSeams, type PaymentSeams } from "./payment-inbound";
+import { registerPaymentRoutes } from "./payments";
 import { registerPhotoRoutes } from "./photos";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerProjectRoutes } from "./projects";
@@ -39,12 +42,18 @@ export interface ApiOptions {
   engineSettings?: EngineSettings;
   /** Tests only: a synthetic rules pack ("synthetic-" version, T13), refused under NODE_ENV=production (D9). */
   rulesPack?: RulesPack;
+  /** Tests only: synthetic payment settings ("synthetic-" version, T14), refused under NODE_ENV=production (D9). */
+  paymentSettings?: PaymentSettings;
+  /** Tests only: the simulated provider route, stopping after the received row, a failure after the payment insert (T14); refused under NODE_ENV=production (D9). */
+  paymentSeams?: PaymentSeams;
 }
 
 export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {}): express.Router {
   // First, so a test seam that reaches production fails before anything is built.
   const settings = resolveEngineSettings(options.engineSettings);
   const rulesPack = resolveRulesPack(options.rulesPack);
+  const paymentSettings = resolvePaymentSettings(options.paymentSettings);
+  const paymentSeams = resolvePaymentSeams(options.paymentSeams);
   const blobs = options.blobs ?? blobStoreFromEnv();
   const api = express.Router();
   // Better Auth's own routes (sign-in, sign-out, reset-password, sessions). It joins the mount path and the
@@ -253,6 +262,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- agreements, clocks, the order hold and deliveries at $0 (T13) ----------
   registerAgreementRoutes(api, route, { db, auth, rulesPack });
   registerDeliveryRoutes(api, route, { db, linkOrigin });
+
+  // ---------- the payment ledger, installment schedule, receipts, invoices, credit memos and work days (T14) ----------
+  registerPaymentRoutes(api, route, { db, auth, settings: paymentSettings, seams: paymentSeams, rulesPack });
 
   // ---------- backups (T9): what Owner/Admin should know; the runs themselves are installation-wide ----------
   api.get("/system/backups", route("backup.read", async (_req, _a, c) => {

@@ -8,7 +8,8 @@ import { TakeoffTable } from "../components/measurements/TakeoffTable";
 import { TwoModePanel } from "../components/measurements/TwoModePanel";
 import { type DraftQuoteData, firstCause, type MeasurementsData } from "../components/measurements/view";
 import { WarningsSummary } from "../components/measurements/WarningsSummary";
-import { Shell } from "../components/Shell";
+import { PaymentsButton, canReadPayments } from "../components/payments/PaymentsEntry";
+import { type Me, Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
 
@@ -23,12 +24,12 @@ export function meta() {
  */
 export default function MeasurementsPage() {
   const { id = "" } = useParams();
-  return <Shell where="Measurements">{() => <Measurements id={id} />}</Shell>;
+  return <Shell where="Measurements">{(me) => <Measurements id={id} me={me} />}</Shell>;
 }
 
 const titleCase = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1).replaceAll("_", " ") : s);
 
-function Measurements({ id }: { id: string }) {
+function Measurements({ id, me }: { id: string; me: Me }) {
   const [m, setM] = useState<MeasurementsData | null>(null);
   const [q, setQ] = useState<DraftQuoteData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +91,7 @@ function Measurements({ id }: { id: string }) {
             <Link className="btn" to="/pricebook">
               Pricebook
             </Link>
+            {canReadPayments(me) ? <PaymentsButton projectId={m.project.id} /> : null}
             <a className="btn primary" href="#measure">
               Measure
             </a>

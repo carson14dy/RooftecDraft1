@@ -1,0 +1,438 @@
+import {
+  type Cents,
+  type Entered,
+  type InstallmentKind,
+  type InvoiceDocument,
+  type PaymentDocument,
+  PaymentDocumentError,
+  buildCreditMemo,
+  buildInvoice,
+  buildReceipt,
+  canonicalJson,
+  entered,
+  formatDocumentBalance,
+  formatDollars,
+  invoiceDue,
+  invoiceFromJson,
+  missingS49,
+  paymentDocumentToCanonical,
+} from "@rooftec/domain";
+import type pg from "pg";
+
+import { companyIdentity, lockedAgreement, s49Block } from "./agreements";
+import { HttpError } from "./authorize";
+import { ISO_US } from "./clocks";
+import { renderPaymentPdf } from "./payment-pdf";
+import { customerContext, printable } from "./quotes";
+import { sha256Hex } from "./quote-pdf";
+
+/**
+ * The payment documents (T14, P4, P18, S49): an invoice, a receipt and a credit memo, each built by the domain from
+ * entered text, days and integer cents read from SQL, rendered once and stored byte for byte. The database recomputes
+ * every figure (payment_document_guard), so these functions only gather the facts. No route lives here. Every function
+ * takes the agreement's quote-chain locks first, then the payment lock, the same order as the SQL guards (both locks
+ * are re-entrant inside one transaction). Nothing internal prints: no reference, mode, cost or constant ID.
+ */
+
+/** Stored in number_unknown_reason (a column, never in the document): the document number waits for NUM-1's format. */
+export const NUMBER_UNSET_REASON = "NUM-1 format unset";
+
+/** The same refusals as the database's internal_figure backstop, raised early so a payment never sticks at receipt time. */
+export function documentText(value: string, field: string): string {
+  const v = printable(value.normalize("NFC").trim(), field);
+  if (v === "") throw new HttpError(400, "invalid", `${field} is required.`);
+  if (/simulated/i.test(v)) throw new HttpError(400, "invalid", `${field} cannot contain the word "simulated": it would print on a customer document.`);
+  if (/(MNY|CLK|NUM|PRC|LAB|QTY|MAT)-[0-9]/.test(v)) {
+    throw new HttpError(400, "invalid", `${field} cannot contain a constant ID such as MNY-7: it would print on a customer document.`);
+  }
+  return v;
+}
+
+export interface PaymentDocumentView {
+  id: string;
+  kind: "invoice" | "receipt" | "credit_memo";
+  schema: string;
+  installment: InstallmentKind;
+  issuedOn: string;
+  contract: string;
+  paidToDate: string | null;
+  dueNow: string | null;
+  amount: string | null;
+  credited: string | null;
+  number: null;
+  numberUnknownReason: string;
+  paymentEventId: string | null;
+  correctsDocumentId: string | null;
+  sha256: string;
+  byteSize: number;
+  createdAt: string;
+  pdfUrl: string;
+}
+
+// ---------- reading ----------
+
+interface DocRow {
+  id: string;
+  kind: "invoice" | "receipt" | "credit_memo";
+  schema: string;
+  installment_kind: InstallmentKind;
+  contract_cents: string;
+  paid_to_date_cents: string | null;
+  due_now_cents: string | null;
+  amount_cents: string | null;
+  credited: string | null;
+  number_unknown_reason: string | null;
+  payment_event_id: string | null;
+  corrects_document_id: string | null;
+  document_json: string;
+  sha256: string;
+  byte_size: number;
+  created_at: string;
+}
+
+const DOC_SELECT = `
+  select d.id, d.kind, d.schema, d.installment_kind, d.contract_cents::text, d.paid_to_date_cents::text, d.due_now_cents::text, d.amount_cents::text,
+         (select coalesce(sum(m.amount_cents), 0)::text from payment_document m where m.company_id = d.company_id and m.corrects_document_id = d.id and m.kind = 'credit_memo') as credited,
+         d.number_unknown_reason, d.payment_event_id, d.corrects_document_id, d.document_json, d.sha256, d.byte_size, ${ISO_US("d.created_at")} as created_at
+    from payment_document d`;
+
+const dollarText = (v: string | null): string | null => (v === null ? null : formatDollars(BigInt(v)));
+
+function viewOf(r: DocRow): PaymentDocumentView {
+  const json = JSON.parse(r.document_json) as { issuedOn?: string; receivedOn?: string };
+  return {
+    id: r.id,
+    kind: r.kind,
+    schema: r.schema,
+    installment: r.installment_kind,
+    issuedOn: (r.kind === "receipt" ? json.receivedOn : json.issuedOn) ?? "",
+    contract: formatDollars(BigInt(r.contract_cents)),
+    paidToDate: dollarText(r.paid_to_date_cents),
+    dueNow: dollarText(r.due_now_cents),
+    amount: dollarText(r.amount_cents),
+    credited: r.kind === "invoice" ? formatDollars(BigInt(r.credited ?? "0")) : null,
+    number: null,
+    numberUnknownReason: r.number_unknown_reason ?? NUMBER_UNSET_REASON,
+    paymentEventId: r.payment_event_id,
+    correctsDocumentId: r.corrects_document_id,
+    sha256: r.sha256,
+    byteSize: r.byte_size,
+    createdAt: r.created_at,
+    pdfUrl: `/api/payment-documents/${r.id}/pdf`,
+  };
+}
+
+async function viewById(c: pg.PoolClient, id: string): Promise<PaymentDocumentView> {
+  const { rows } = await c.query<DocRow>(`${DOC_SELECT} where d.id = $1`, [id]);
+  if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
+  return viewOf(rows[0]);
+}
+
+export async function paymentDocumentsView(c: pg.PoolClient, agreementId: string): Promise<PaymentDocumentView[]> {
+  const { rows } = await c.query<DocRow>(`${DOC_SELECT} where d.agreement_id = $1 order by d.created_at, d.id`, [agreementId]);
+  return rows.map(viewOf);
+}
+
+export async function paymentDocumentPdf(c: pg.PoolClient, id: string): Promise<{ bytes: Buffer; sha256: string; name: string }> {
+  const { rows } = await c.query<{ pdf: Buffer; sha256: string; kind: string }>("select pdf, sha256, kind from payment_document where id = $1", [id]);
+  const r = rows[0];
+  if (!r) throw new HttpError(404, "not_found", "Not found.");
+  return { bytes: r.pdf, sha256: r.sha256, name: `${r.kind.replace("_", "-")}-${id.slice(0, 8)}.pdf` };
+}
+
+// ---------- shared steps ----------
+
+const payLock = async (c: pg.PoolClient, agreementId: string) => {
+  await c.query("select pg_advisory_xact_lock(hashtextextended('pay:' || $1::uuid::text, 0))", [agreementId]);
+};
+
+/** Why a text cannot print on a customer document (the database backstop's two text rules), or null when it can. */
+function backstopProblem(text: string): string | null {
+  if (/simulated/i.test(text)) return 'the word "simulated"';
+  if (/(MNY|CLK|NUM|PRC|LAB|QTY|MAT)-[0-9]/.test(text)) return "a constant ID such as MNY-7";
+  return null;
+}
+
+/** Owner-entered text that would print on a payment document: a 409 naming the field, never the database's bare 403. */
+function assertPrintableText(value: string | null | undefined, subject: string, field: string): void {
+  if (value === null || value === undefined) return;
+  const problem = backstopProblem(value);
+  if (problem === null) return;
+  throw new HttpError(409, "required_fields", `${subject} cannot contain ${problem}: it would print on a customer document. Change it there, then try again.`, { missing: [field] });
+}
+
+interface Facts {
+  s49: ReturnType<typeof s49Block>;
+  customer: Entered<string>;
+}
+
+/** The S49 block and the customer's names, or a 409 naming what is missing. */
+async function baseFacts(c: pg.PoolClient, agreementId: string): Promise<Facts> {
+  const s49 = s49Block(await companyIdentity(c));
+  const missing = missingS49(s49);
+  if (missing.length > 0) throw new HttpError(409, "required_fields", "A payment document needs the contractor's legal name and address (S49) on the company record.", { missing });
+  assertPrintableText(s49.legalName?.value, "The legal name on the company record", "legal name");
+  assertPrintableText(s49.address?.value, "The address on the company record", "address");
+  assertPrintableText(s49.cityLicense?.value, "The City license no. on the company record", "City license no.");
+  assertPrintableText(s49.exciseLicense?.value, "The SD excise license no. on the company record", "SD excise license no.");
+  const { rows } = await c.query<{ names: string | null }>("select string_agg(display_name, ' and ' order by position) as names from agreement_signer where agreement_id = $1", [agreementId]);
+  const names = rows[0]?.names ?? null;
+  if (names !== null) {
+    const each = await c.query<{ display_name: string }>("select display_name from agreement_signer where agreement_id = $1 order by position", [agreementId]);
+    each.rows.forEach((r, n) => assertPrintableText(r.display_name, `The name of signer ${n + 1}`, `signer ${n + 1} name`));
+  }
+  if (names === null) throw new HttpError(409, "required_fields", "A payment document needs the customer's name.", { missing: ["customer"] });
+  return { s49, customer: entered(names, "agreement signers", "") };
+}
+
+async function propertyText(c: pg.PoolClient, a: { version_id: string; version_number: number; project_id: string }): Promise<Entered<string>> {
+  const p = (await customerContext(c, { id: a.version_id, number: a.version_number, project_id: a.project_id }, null, null)).propertyText;
+  if (p === null) throw new HttpError(409, "required_fields", "A payment document needs the property's address.", { missing: ["property address"] });
+  assertPrintableText(p.value, "The property address on the Project", "property address");
+  return p;
+}
+
+/**
+ * Refuses, with the same 409 required_fields the documents use, a company record, signer name or property address whose
+ * text would trip the database's internal_figure backstop. Read-only; the inbound worker calls it before a settled
+ * payment is stored, so nothing is stranded.
+ */
+export async function assertDocumentFacts(c: pg.PoolClient, agreementId: string): Promise<void> {
+  const a = (await c.query<{ version_id: string; version_number: number; project_id: string }>("select version_id, version_number, project_id from agreement where id = $1", [agreementId])).rows[0];
+  if (!a) throw new HttpError(404, "not_found", "Not found.");
+  await baseFacts(c, agreementId);
+  await propertyText(c, a);
+}
+
+async function companyDay(c: pg.PoolClient, timeZone: string): Promise<string> {
+  const { rows } = await c.query<{ d: string }>("select to_char((now() at time zone $1)::date, 'YYYY-MM-DD') as d", [timeZone]);
+  return rows[0]!.d;
+}
+
+/** A domain builder's incomplete-S49 refusal becomes a 409 naming the missing fields. */
+function building<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof PaymentDocumentError) {
+      throw new HttpError(409, "required_fields", "A payment document needs the contractor's legal name and address (S49) on the company record.", { missing: err.missing });
+    }
+    throw err;
+  }
+}
+
+async function replayOf(c: pg.PoolClient, key: string, requestSha256: string): Promise<PaymentDocumentView | null> {
+  const { rows } = await c.query<{ id: string; request_sha256: string }>("select id, request_sha256 from payment_document where idempotency_key = $1", [key]);
+  if (!rows[0]) return null;
+  if (rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+  return viewById(c, rows[0].id);
+}
+
+interface InsertDoc {
+  projectId: string;
+  agreementId: string;
+  scheduleId: string;
+  kind: "invoice" | "receipt" | "credit_memo";
+  installment: InstallmentKind;
+  schema: string;
+  contract: bigint;
+  paidToDate: bigint | null;
+  dueNow: bigint | null;
+  amount: bigint | null;
+  paymentEventId: string | null;
+  correctsId: string | null;
+  doc: PaymentDocument;
+  key: string;
+  requestSha256: string;
+}
+
+/** Renders once and stores the JSON and the PDF; the guard recomputes every figure and refuses a forged one. */
+async function insertDocument(c: pg.PoolClient, i: InsertDoc): Promise<string> {
+  const json = paymentDocumentToCanonical(i.doc);
+  const pdf = Buffer.from(renderPaymentPdf(i.doc));
+  const text = (v: bigint | null) => (v === null ? null : v.toString());
+  const { rows } = await c.query<{ id: string }>(
+    `insert into payment_document (company_id, project_id, agreement_id, schedule_id, kind, installment_kind, payment_event_id, corrects_document_id, schema,
+        contract_cents, paid_to_date_cents, due_now_cents, amount_cents, number, number_unknown_reason, document_json, document_json_sha256, pdf, byte_size,
+        sha256, idempotency_key, request_sha256, created_by, created_xact)
+     values (app_company_id(), $1, $2, $3, $4::payment_document_kind, $5::installment_kind, $6, $7, $8, $9::bigint, $10::bigint, $11::bigint, $12::bigint, null, $13,
+        $14, $15, $16, $17, $18, $19, $20, app_user_id(), 0) returning id`,
+    [i.projectId, i.agreementId, i.scheduleId, i.kind, i.installment, i.paymentEventId, i.correctsId, i.schema, i.contract.toString(), text(i.paidToDate), text(i.dueNow),
+     text(i.amount), NUMBER_UNSET_REASON, json, sha256Hex(json), pdf, pdf.length, sha256Hex(pdf), i.key, i.requestSha256],
+  );
+  return rows[0]!.id;
+}
+
+// ---------- invoice ----------
+
+/** Credit memos on the invoices of one schedule (the credit rule: they lower what is owed, the database computes the same). */
+async function scheduleCredits(c: pg.PoolClient, scheduleId: string): Promise<bigint> {
+  const { rows } = await c.query<{ v: string }>("select schedule_credit_cents(app_company_id(), $1)::text as v", [scheduleId]);
+  return BigInt(rows[0]!.v);
+}
+
+async function installmentAmounts(c: pg.PoolClient, scheduleId: string): Promise<Record<InstallmentKind, bigint>> {
+  const { rows } = await c.query<{ kind: InstallmentKind; amount_cents: string }>("select kind, amount_cents::text from installment where schedule_id = $1", [scheduleId]);
+  const out: Record<InstallmentKind, bigint> = { deposit: 0n, progress: 0n, final: 0n };
+  for (const r of rows) out[r.kind] = BigInt(r.amount_cents);
+  return out;
+}
+
+export async function createInvoice(
+  c: pg.PoolClient,
+  agreementId: string,
+  input: { installment: InstallmentKind; key: string; requestSha256: string },
+): Promise<{ document: PaymentDocumentView; replayed: boolean }> {
+  const { a } = await lockedAgreement(c, agreementId);
+  await payLock(c, a.id);
+  const replay = await replayOf(c, input.key, input.requestSha256);
+  if (replay) return { document: replay, replayed: true };
+  if (a.state !== "executed") throw new HttpError(409, "not_executed", "An invoice is written on an executed agreement.");
+  const sched = (await c.query<{ id: string; contract_cents: string }>("select id, contract_cents::text from payment_schedule where agreement_id = $1 order by schedule_number desc limit 1", [a.id])).rows[0];
+  if (!sched) throw new HttpError(409, "no_schedule", "Enter the installment schedule first.");
+  const existing = await c.query<{ id: string }>("select id from payment_document where schedule_id = $1 and kind = 'invoice' and installment_kind = $2::installment_kind", [sched.id, input.installment]);
+  if (existing.rows[0]) throw new HttpError(409, "already_invoiced", "This installment already has an invoice.", { documentId: existing.rows[0].id });
+  const inst = (await c.query<{ due_upon: string; lien_waiver_point: "none" | "progress" | "final" }>("select due_upon, lien_waiver_point from installment where schedule_id = $1 and kind = $2::installment_kind", [sched.id, input.installment])).rows[0];
+  if (!inst) throw new HttpError(409, "no_schedule", "The schedule has no such installment.");
+  const collected = BigInt((await c.query<{ v: string }>("select money_collected(app_company_id(), $1)::text as v", [a.id])).rows[0]!.v);
+  const credits = await scheduleCredits(c, sched.id);
+  const amounts = await installmentAmounts(c, sched.id);
+  const dueOrUnknown = invoiceDue({ through: input.installment, installments: amounts, collected, credits });
+  if (!dueOrUnknown.known) throw new HttpError(409, "nothing_due", "Nothing is due on this installment: it is paid.");
+  const due = dueOrUnknown.value;
+  const facts = await baseFacts(c, a.id);
+  const property = await propertyText(c, a);
+  const issuedDay = await companyDay(c, a.time_zone);
+  const contract = BigInt(sched.contract_cents);
+  const doc = building(() =>
+    buildInvoice({
+      s49: facts.s49, customer: facts.customer, property, issuedDay, installment: input.installment, dueUpon: entered(inst.due_upon, "installment schedule", ""),
+      contract, paidToDate: collected, dueNow: due, credits, lienWaiver: inst.lien_waiver_point,
+    }),
+  );
+  const id = await insertDocument(c, {
+    projectId: a.project_id, agreementId: a.id, scheduleId: sched.id, kind: "invoice", installment: input.installment, schema: "rooftec.invoice/1",
+    contract, paidToDate: collected, dueNow: due, amount: null, paymentEventId: null, correctsId: null, doc, key: input.key, requestSha256: input.requestSha256,
+  });
+  return { document: await viewById(c, id), replayed: false };
+}
+
+// ---------- credit memo ----------
+
+export async function createCreditMemo(
+  c: pg.PoolClient,
+  invoiceId: string,
+  input: { amount: Cents; reason: string; key: string; requestSha256: string },
+): Promise<{ document: PaymentDocumentView; replayed: boolean }> {
+  const first = (await c.query<{ agreement_id: string }>("select agreement_id from payment_document where id = $1", [invoiceId])).rows[0];
+  if (!first) throw new HttpError(404, "not_found", "Not found.");
+  const { a } = await lockedAgreement(c, first.agreement_id);
+  await payLock(c, a.id);
+  const replay = await replayOf(c, input.key, input.requestSha256);
+  if (replay) return { document: replay, replayed: true };
+  const inv = (await c.query<{ id: string; kind: string; schedule_id: string; installment_kind: InstallmentKind; contract_cents: string; due_now_cents: string | null; document_json: string }>(
+    "select id, kind, schedule_id, installment_kind, contract_cents::text, due_now_cents::text, document_json from payment_document where id = $1", [invoiceId])).rows[0];
+  if (!inv) throw new HttpError(404, "not_found", "Not found.");
+  if (inv.kind !== "invoice") throw new HttpError(409, "not_invoice", "A credit memo corrects an invoice.");
+  if (a.state !== "executed" && a.state !== "cancelled") throw new HttpError(409, "not_executed", "A credit memo is written on an executed or cancelled agreement.");
+  if (input.amount <= 0n) throw new HttpError(400, "invalid", "The credit amount is more than zero.");
+  const due = BigInt(inv.due_now_cents ?? "0");
+  const credits = BigInt((await c.query<{ v: string }>("select coalesce(sum(amount_cents), 0)::text as v from payment_document where corrects_document_id = $1 and kind = 'credit_memo'", [inv.id])).rows[0]!.v);
+  if (credits + input.amount > due) throw new HttpError(409, "exceeds_due", `Credits would pass the invoice's amount due (${formatDocumentBalance(due)}).`);
+  // The credit rule: the schedule's credits never pass the installments through this invoice's, so a running-balance
+  // invoice cannot credit an earlier installment a second time (the 018 guard checks the same).
+  const through = BigInt((await c.query<{ v: string }>("select coalesce(sum(amount_cents), 0)::text as v from installment where schedule_id = $1 and kind <= $2::installment_kind", [inv.schedule_id, inv.installment_kind])).rows[0]!.v);
+  const onSchedule = await scheduleCredits(c, inv.schedule_id);
+  if (onSchedule + input.amount > through) {
+    throw new HttpError(409, "exceeds_due", `Credits on this schedule would pass the installments through this invoice (${formatDocumentBalance(through)}).`);
+  }
+  const reason = documentText(input.reason, "reason");
+  if (reason.length > 200) throw new HttpError(400, "invalid", "reason is text of 1 to 200 characters.");
+  const facts = await baseFacts(c, a.id);
+  const issuedDay = await companyDay(c, a.time_zone);
+  const invoice: InvoiceDocument = invoiceFromJson(inv.document_json);
+  const doc = building(() =>
+    buildCreditMemo({
+      s49: facts.s49, customer: facts.customer, issuedDay, invoiceRef: { issuedOn: invoice.issuedOn, installment: inv.installment_kind },
+      amount: input.amount, reason: entered(reason, "entered by Owner/Admin", ""),
+    }),
+  );
+  const id = await insertDocument(c, {
+    projectId: a.project_id, agreementId: a.id, scheduleId: inv.schedule_id, kind: "credit_memo", installment: inv.installment_kind, schema: "rooftec.credit-memo/1",
+    contract: BigInt(inv.contract_cents), paidToDate: null, dueNow: null, amount: input.amount, paymentEventId: null, correctsId: inv.id, doc, key: input.key, requestSha256: input.requestSha256,
+  });
+  return { document: await viewById(c, id), replayed: false };
+}
+
+// ---------- receipt ----------
+
+export async function createReceipt(c: pg.PoolClient, paymentEventId: string): Promise<{ document: PaymentDocumentView; deliveryIds: string[] } | null> {
+  const ev = (await c.query<{ agreement_id: string; kind: string; capability_mode: string; amount_cents: string | null; occurred_on: string; tender: string | null; payer_contact_id: string | null }>(
+    "select agreement_id, kind, capability_mode, amount_cents::text, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, tender, payer_contact_id from payment_event where id = $1", [paymentEventId])).rows[0];
+  if (!ev) throw new HttpError(404, "not_found", "Not found.");
+  if (ev.kind !== "settled" || ev.capability_mode !== "manual") return null;
+  const { a } = await lockedAgreement(c, ev.agreement_id);
+  await payLock(c, a.id);
+  const found = (await c.query<{ id: string; sha256: string }>("select id, sha256 from payment_document where kind = 'receipt' and payment_event_id = $1", [paymentEventId])).rows[0];
+  let documentId: string;
+  let docSha: string;
+  if (found) {
+    documentId = found.id;
+    docSha = found.sha256;
+  } else {
+    const installment = (await c.query<{ k: InstallmentKind }>("select payment_event_installment(app_company_id(), $1) as k", [paymentEventId])).rows[0]!.k;
+    const collected = BigInt((await c.query<{ v: string }>("select money_collected(app_company_id(), $1)::text as v", [a.id])).rows[0]!.v);
+    const sched = (await c.query<{ id: string; contract_cents: string }>("select id, contract_cents::text from payment_schedule where agreement_id = $1 order by schedule_number desc limit 1", [a.id])).rows[0];
+    if (!sched) throw new HttpError(409, "no_schedule", "Enter the installment schedule first.");
+    const contract = BigInt(sched.contract_cents);
+    const credits = await scheduleCredits(c, sched.id);
+    const remaining = contract - credits - collected > 0n ? contract - credits - collected : 0n;
+    const overpaid = collected + credits - contract > 0n ? collected + credits - contract : 0n;
+    const facts = await baseFacts(c, a.id);
+    const property = await propertyText(c, a);
+    const amount = BigInt(ev.amount_cents!);
+    const doc = building(() =>
+      buildReceipt({
+        s49: facts.s49, customer: facts.customer, property,
+        payment: { amount, receivedOn: ev.occurred_on, tender: ev.tender === null ? null : entered(ev.tender, "entered by Owner/Admin", ""), installment },
+        paidToDate: collected, remaining, credits, overpaid,
+      }),
+    );
+    documentId = await insertDocument(c, {
+      projectId: a.project_id, agreementId: a.id, scheduleId: sched.id, kind: "receipt", installment, schema: "rooftec.receipt/1", contract, paidToDate: collected, dueNow: null,
+      amount, paymentEventId, correctsId: null, doc, key: `receipt:${paymentEventId}`, requestSha256: sha256Hex(canonicalJson({ receiptFor: paymentEventId })),
+    });
+    docSha = (await c.query<{ sha256: string }>("select sha256 from payment_document where id = $1", [documentId])).rows[0]!.sha256;
+  }
+  // Draft in-person deliveries go only on an executed agreement: the delivery guard refuses a money document on any other
+  // state, and a payment received before a cancellation must still apply. On a cancelled agreement the receipt is stored
+  // and the Owner hands it over himself.
+  let recipients: string[] = [];
+  if (a.state === "executed" && ev.payer_contact_id !== null) {
+    const r = await c.query<{ id: string }>("select id from project_contact where id = $1 and role in ('owner', 'signer', 'payer')", [ev.payer_contact_id]);
+    recipients = r.rows.map((x) => x.id);
+  }
+  if (a.state === "executed" && recipients.length === 0) {
+    const r = await c.query<{ project_contact_id: string }>("select project_contact_id from agreement_signer where agreement_id = $1 order by position", [a.id]);
+    recipients = r.rows.map((x) => x.project_contact_id);
+  }
+  for (const pcId of recipients) {
+    const key = `receipt:${paymentEventId}:${pcId}`;
+    const dup = await c.query("select 1 from delivery where idempotency_key = $1", [key]);
+    if (dup.rowCount) continue;
+    await c.query(
+      `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
+         recipient_snapshot, files, link_expires_on, status, idempotency_key, request_sha256, payment_document_id)
+       values (app_company_id(), $1, $2, $3, 'receipt', 'in_person', 'manual', $4, null, '-', $5::jsonb, null, 'draft', $6, $7, $8)`,
+      [a.project_id, a.version_id, a.id, pcId, JSON.stringify([{ kind: "receipt", sha256: docSha }]), key, sha256Hex(canonicalJson({ receipt: paymentEventId, projectContactId: pcId })), documentId],
+    );
+  }
+  const ids = await c.query<{ id: string }>("select id from delivery where purpose = 'receipt' and payment_document_id = $1 order by idempotency_key", [documentId]);
+  return { document: await viewById(c, documentId), deliveryIds: ids.rows.map((r) => r.id) };
+}
+
+/** A manual settled payment gets its receipt in the same transaction; any other applied row gets nothing. */
+export async function receiptAfterApply(c: pg.PoolClient, p: { paymentEventId: string; kind: string; mode: string }): Promise<void> {
+  if (p.kind === "settled" && p.mode === "manual") await createReceipt(c, p.paymentEventId);
+}
+

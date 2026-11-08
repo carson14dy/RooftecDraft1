@@ -42,6 +42,9 @@ const FILE_TITLES: Record<DeliveryFile["kind"], string> = {
   contract: "Roof replacement agreement",
   notice: "Notice of cancellation (two copies)",
   execution_record: "Execution record",
+  // T14: money documents go in person only, so no link carries these yet; the titles keep the map total.
+  invoice: "Invoice",
+  receipt: "Payment receipt",
 };
 
 interface LinkRead {

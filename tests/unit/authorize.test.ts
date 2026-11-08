@@ -49,7 +49,13 @@ const CREW_DENIED: Action[] = [
   "agreement.read",
   "agreement.manage",
   "delivery.send",
+  // T14: no payment ledger, schedule, payment documents or work days for Crew (FX02)
+  "payment.read",
+  "payment.manage",
 ];
+
+/** T14's actions, at the end of ACTIONS. */
+const T14_ACTIONS: Action[] = ["payment.read", "payment.manage"];
 
 /** T13's actions, at the end of ACTIONS. */
 const T13_ACTIONS: Action[] = ["agreement.read", "agreement.manage", "delivery.send"];
@@ -100,12 +106,21 @@ describe("authorize()", () => {
   });
 
   it("places T13's actions at the end; the Estimator reads agreements only, Crew gets none, and no grant adds one", () => {
-    expect(ACTIONS.slice(-3)).toEqual(T13_ACTIONS);
+    expect(ACTIONS.slice(-5, -2)).toEqual(T13_ACTIONS);
     expect(T13_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(T13_ACTIONS);
     expect(T13_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(["agreement.read"]);
     expect(T13_ACTIONS.filter((a) => can(actor("crew"), a))).toEqual([]);
     const granted = actor("estimator", { internalCostGrant: true, historyConfirmGrant: true, readinessGrant: true });
     expect(T13_ACTIONS.filter((a) => can(granted, a))).toEqual(["agreement.read"]);
+  });
+
+  it("places T14's actions at the end; Owner/Admin has both, an Estimator and Crew none, and no grant adds one", () => {
+    expect(ACTIONS.slice(-2)).toEqual(T14_ACTIONS);
+    expect(T14_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(T14_ACTIONS);
+    expect(T14_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual([]);
+    expect(T14_ACTIONS.filter((a) => can(actor("crew"), a))).toEqual([]);
+    const granted = actor("estimator", { internalCostGrant: true, historyConfirmGrant: true, readinessGrant: true });
+    expect(T14_ACTIONS.filter((a) => can(granted, a))).toEqual([]);
   });
 
   it("lets an Estimator's grants add internal costs and roof-history confirmation, and nothing else", () => {

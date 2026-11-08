@@ -25,7 +25,7 @@ export const PENDING_COUNSEL = "pending counsel";
 const PENDING = ` - ${PENDING_COUNSEL}`;
 const NOT_WRITTEN = `wording not yet written${PENDING}`;
 /** The label's meaning, printed on the contract, on each notice copy and on the execution record (review F33). */
-const FOOTNOTE = "Lines marked pending counsel are not reviewed by counsel and are not final terms.";
+export const FOOTNOTE = "Lines marked pending counsel are not reviewed by counsel and are not final terms.";
 
 /** S49: the contractor identity block, from the Company record. A null value prints "not set". */
 export interface S49Block {
@@ -154,7 +154,7 @@ function enteredOrNotSet(name: string, value: Entered<string> | null): string {
   return text === "" ? "not set" : text;
 }
 
-function contractorText(c: S49Block): ContractorText {
+export function contractorText(c: S49Block): ContractorText {
   return {
     legalName: enteredOrNotSet("legal name", c.legalName),
     address: enteredOrNotSet("address", c.address),
@@ -443,7 +443,7 @@ const HEADING_GAP = 12;
 const heading = (text: string): AgreementLine => ({ text, size: 12, bold: true, gap: HEADING_GAP });
 const BLANK = "____________________";
 
-function contractorLines(c: ContractorText): AgreementLine[] {
+export function contractorLines(c: ContractorText): AgreementLine[] {
   return [
     { text: c.legalName === "not set" ? "Contractor: legal name not set" : c.legalName, size: 14, bold: true },
     { text: `Address: ${c.address}` },

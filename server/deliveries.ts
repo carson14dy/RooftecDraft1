@@ -16,6 +16,7 @@ import {
   formatLongDay,
   initialDeliveryStatus,
   isElectronic,
+  isMoneyPurpose,
   linkExpiryDay,
   redactLink,
 } from "@rooftec/domain";
@@ -23,7 +24,7 @@ import type express from "express";
 import type pg from "pg";
 
 import { type AgreementRow, companyIdentity, dayField, getAgreement, instantField, memberNames, obj, uuidField } from "./agreements";
-import { type Action, HttpError } from "./authorize";
+import { type Action, can, HttpError } from "./authorize";
 import { ISO_US } from "./clocks";
 import type { RequestPool } from "./db-logins";
 import { type Handler, idParam, oneOf, revision, staleOrMissing, text } from "./http";
@@ -81,6 +82,7 @@ interface DeliveryRow {
   link_expires_at: string | null;
   link_revoked_at: string | null;
   contact_name: string;
+  payment_document_id: string | null;
 }
 
 const DELIVERY_SELECT = `
@@ -89,7 +91,7 @@ const DELIVERY_SELECT = `
          d.status, d.suppressed_reason, d.failed_reason, d.idempotency_key, d.request_sha256, d.created_by, ${ISO_US("d.created_at")} as created_at,
          d.approved_by, ${ISO_US("d.approved_at")} as approved_at, d.handed_by, ${ISO_US("d.handed_at")} as handed_at,
          ${ISO_US("d.sent_at")} as sent_at, d.outcome_by, ${ISO_US("d.outcome_at")} as outcome_at, d.revision,
-         ${ISO_US("l.expires_at")} as link_expires_at, ${ISO_US("l.revoked_at")} as link_revoked_at, ct.name as contact_name
+         ${ISO_US("l.expires_at")} as link_expires_at, ${ISO_US("l.revoked_at")} as link_revoked_at, ct.name as contact_name, d.payment_document_id
     from delivery d
     left join signed_link l on l.company_id = d.company_id and l.id = d.link_id
     join project_contact pc on pc.company_id = d.company_id and pc.id = d.project_contact_id
@@ -130,6 +132,7 @@ function deliveryView(d: DeliveryRow, names: Map<string, string>) {
     recipient: maskRecipient(d.channel, d.recipient_snapshot),
     versionId: d.version_id,
     agreementId: d.agreement_id,
+    paymentDocumentId: d.payment_document_id,
     files: d.files,
     status: d.status,
     suppressedReason: d.suppressed_reason,
@@ -157,9 +160,18 @@ async function viewsOf(c: pg.PoolClient, rows: DeliveryRow[]) {
 }
 
 /** The files a delivery carries, from the stored documents only (never the request). */
-async function filesFor(c: pg.PoolClient, purpose: DeliveryPurpose, v: VersionRow, agreementId: string | null): Promise<DeliveryFile[] | null> {
-  const docs = { quoteSha256: v.document_sha256, contractSha256: null as string | null, noticeSha256: null as string | null, executionRecordSha256: null as string | null };
-  if (agreementId !== null) {
+async function filesFor(c: pg.PoolClient, purpose: DeliveryPurpose, v: VersionRow, agreementId: string | null, paymentDocumentId: string | null = null): Promise<DeliveryFile[] | null> {
+  const docs = {
+    quoteSha256: v.document_sha256,
+    contractSha256: null as string | null,
+    noticeSha256: null as string | null,
+    executionRecordSha256: null as string | null,
+    paymentDocument: null as { kind: "invoice" | "receipt"; sha256: string } | null,
+  };
+  if (isMoneyPurpose(purpose)) {
+    const { rows } = await c.query<{ kind: "invoice" | "receipt"; sha256: string }>("select kind, sha256 from payment_document where id = $1", [paymentDocumentId]);
+    docs.paymentDocument = rows[0] ?? null;
+  } else if (agreementId !== null) {
     const { rows } = await c.query<{ kind: string; sha256: string }>("select kind, sha256 from agreement_document where agreement_id = $1", [agreementId]);
     for (const r of rows) {
       if (r.kind === "contract") docs.contractSha256 = r.sha256;
@@ -183,8 +195,8 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
     erecords: boolean;
   }>(
     `select exists (select 1 from membership m where m.user_id = $1 and m.revoked_at is null and m.role = 'owner_admin') as approver_active,
-            exists (select 1 from project_contact pc where pc.id = $2 and pc.project_id = $3 and pc.role in ('owner', 'signer'))
-              and ($4::uuid is null or exists (select 1 from agreement_signer s where s.agreement_id = $4 and s.project_contact_id = $2)) as on_project,
+            exists (select 1 from project_contact pc where pc.id = $2 and pc.project_id = $3 and pc.role in ('owner', 'signer', 'payer'))
+              and ($7 or $4::uuid is null or exists (select 1 from agreement_signer s where s.agreement_id = $4 and s.project_contact_id = $2)) as on_project,
             cp.normalized as current, cp.consent_text, cp.consent_email,
             exists (select 1 from encounter_outcome e where e.project_id = $3 and e.kind = 'opt_out') as opted_out,
             exists (select 1 from evidence e where e.kind = 'e_records_consent' and e.capability_mode in ('manual', 'live') and e.subject_table = 'project_contact'
@@ -193,10 +205,21 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
                       and (e.detail ->> 'channel') = $6) as erecords
        from (select 1) one
        left join contact_point cp on cp.id = $5 and cp.contact_id = (select contact_id from project_contact where id = $2)`,
-    [d.approved_by, d.project_contact_id, d.project_id, d.agreement_id, d.contact_point_id, d.channel === "sms_carson_phone" ? "sms" : "email"],
+    [d.approved_by, d.project_contact_id, d.project_id, d.agreement_id, d.contact_point_id, d.channel === "sms_carson_phone" ? "sms" : "email", isMoneyPurpose(d.purpose)],
   );
   const f = rows[0]!;
-  const bound = (await filesFor(c, d.purpose, v, d.agreement_id)) ?? [];
+  const bound = (await filesFor(c, d.purpose, v, d.agreement_id, d.payment_document_id)) ?? [];
+  let payment: { installmentPaid: boolean } | undefined;
+  if (d.purpose === "invoice" || d.purpose === "payment_reminder") {
+    const { rows: paid } = await c.query<{ paid: boolean }>(
+      `select installment_paid_cents(app_company_id(), pd.schedule_id, pd.installment_kind)
+              + installment_credit_cents(app_company_id(), pd.schedule_id, pd.installment_kind) >= i.amount_cents as paid
+         from payment_document pd join installment i on i.company_id = pd.company_id and i.schedule_id = pd.schedule_id and i.kind = pd.installment_kind
+        where pd.id = $1`,
+      [d.payment_document_id],
+    );
+    payment = { installmentPaid: paid[0]?.paid === true };
+  }
   return deliveryRecheck({
     purpose: d.purpose,
     channel: d.channel,
@@ -211,6 +234,7 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
     optedOut: f.opted_out,
     eRecordsConsent: f.erecords,
     linkExpiresOn: d.link_expires_on,
+    ...(payment ? { payment } : {}),
   });
 }
 
@@ -302,13 +326,64 @@ async function lockedBinding(c: pg.PoolClient, versionId: string, agreementId: s
 export function registerDeliveryRoutes(api: express.Router, route: Route, options: { db: RequestPool; linkOrigin: string }): void {
   const { linkOrigin } = options;
 
+  // A money document (invoice, receipt, payment reminder): in person only, a draft for Owner/Admin review, bound to one
+  // stored payment document on an executed agreement. Nothing here is a link, a message or an issue of a version.
+  async function moneyDelivery(
+    c: pg.PoolClient,
+    i: { key: string; purpose: DeliveryPurpose; paymentDocumentId: string; mode: "manual" | "simulated"; recipients: Array<{ projectContactId: string; channel: DeliveryChannel }> },
+  ) {
+    const { rows: found } = await c.query<{ id: string; kind: "invoice" | "receipt" | "credit_memo"; agreement_id: string; sha256: string }>(
+      "select id, kind, agreement_id, sha256 from payment_document where id = $1",
+      [i.paymentDocumentId],
+    );
+    const doc = found[0];
+    if (!doc) throw new HttpError(404, "not_found", "Not found.");
+    const wants = i.purpose === "receipt" ? "receipt" : "invoice";
+    if (doc.kind !== wants) throw new HttpError(400, "invalid", `A ${i.purpose.replace("_", " ")} carries ${wants === "receipt" ? "a receipt" : "an invoice"}, not ${doc.kind === "invoice" ? "an invoice" : `a ${doc.kind.replace("_", " ")}`}.`);
+    const a = await getAgreement(c, doc.agreement_id);
+    const { v } = await lockedBinding(c, a.version_id, a.id);
+    const requestSha256 = sha256Hex(canonicalJson({ purpose: i.purpose, paymentDocumentId: i.paymentDocumentId, mode: i.mode, recipients: i.recipients }));
+    const keys = i.recipients.map((_r, n) => `${i.key}:${n}`);
+    const { rows: replay } = await c.query<{ id: string; idempotency_key: string; request_sha256: string }>(
+      "select id, idempotency_key, request_sha256 from delivery where idempotency_key = any($1)",
+      [keys],
+    );
+    if (replay.length > 0) {
+      if (replay.length !== keys.length || replay.some((r) => r.request_sha256 !== requestSha256)) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+      const { rows } = await c.query<DeliveryRow>(`${DELIVERY_SELECT} where d.idempotency_key = any($1) order by d.idempotency_key`, [keys]);
+      return { body: { deliveries: await viewsOf(c, rows) } };
+    }
+    if (a.state !== "executed") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; money documents go only on an executed agreement.`);
+    const { rows: ok } = await c.query<{ id: string }>(
+      "select id from project_contact where project_id = $1 and id = any($2::uuid[]) and role in ('owner', 'signer', 'payer')",
+      [a.project_id, i.recipients.map((r) => r.projectContactId)],
+    );
+    if (new Set(i.recipients.map((r) => r.projectContactId)).size !== ok.length) throw new HttpError(400, "invalid", "A money document goes to an owner, signer or payer contact on the project.");
+    const files = await filesFor(c, i.purpose, v, a.id, doc.id);
+    if (files === null) throw new HttpError(409, "no_document", "There is no stored document to send.");
+    const ids: string[] = [];
+    for (const [n, r] of i.recipients.entries()) {
+      const { rows } = await c.query<{ id: string }>(
+        `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
+           recipient_snapshot, files, link_expires_on, status, idempotency_key, request_sha256, payment_document_id)
+         values (app_company_id(), $1, $2, $3, $4, 'in_person', 'manual', $5, null, '-', $6, null, $7, $8, $9, $10) returning id`,
+        [a.project_id, v.id, a.id, i.purpose, r.projectContactId, JSON.stringify(files), initialDeliveryStatus(i.purpose), keys[n], requestSha256, doc.id],
+      );
+      ids.push(rows[0]!.id);
+    }
+    const { rows } = await c.query<DeliveryRow>(`${DELIVERY_SELECT} where d.id = any($1) order by d.idempotency_key`, [ids]);
+    return { status: 201, body: { deliveries: await viewsOf(c, rows) } };
+  }
+
   // Queue a delivery, one row per recipient. Files come from the bound documents; a reminder starts as a draft.
   api.post("/deliveries", route("delivery.send", async (req, _actor, c) => {
     const b = obj(req.body);
     const key = idempotency(b);
-    const purpose = oneOf(b, "purpose", ["quote", "agreement", "reminder"] as const);
-    const versionId = uuidField(b, "versionId");
-    const agreementId = purpose === "quote" ? null : uuidField(b, "agreementId");
+    const purpose = oneOf(b, "purpose", ["quote", "agreement", "reminder", "invoice", "receipt", "payment_reminder"] as const);
+    const money = isMoneyPurpose(purpose);
+    const paymentDocumentId = money ? uuidField(b, "paymentDocumentId") : null;
+    const versionId = money ? null : uuidField(b, "versionId");
+    const agreementId = money || purpose === "quote" ? null : uuidField(b, "agreementId");
     const mode = oneOf(b, "mode", ["manual", "simulated"] as const);
     const enteredExpiry = dayField(b, "linkExpiresOn", true);
     const list = b.recipients;
@@ -318,8 +393,13 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       const channel = oneOf(o, "channel", DELIVERY_CHANNELS);
       return { projectContactId: uuidField(o, "projectContactId"), channel, contactPointId: channel === "in_person" ? null : uuidField(o, "contactPointId") };
     });
+    if (money) {
+      if (mode !== "manual") throw new HttpError(400, "invalid", "A money document is a recorded handover; it is never simulated.");
+      if (recipients.some((r) => r.channel !== "in_person")) throw new HttpError(400, "invalid", "A money document is handed over in person only (T14).");
+      return moneyDelivery(c, { key, purpose, paymentDocumentId: paymentDocumentId!, mode, recipients });
+    }
     const requestSha256 = sha256Hex(canonicalJson({ purpose, versionId, agreementId, mode, enteredExpiry, recipients }));
-    const { v, a } = await lockedBinding(c, versionId, agreementId);
+    const { v, a } = await lockedBinding(c, versionId!, agreementId);
     const keys = recipients.map((_r, i) => `${key}:${i}`);
     const { rows: replay } = await c.query<{ id: string; idempotency_key: string; request_sha256: string }>(
       "select id, idempotency_key, request_sha256 from delivery where idempotency_key = any($1)",
@@ -536,9 +616,11 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
   }));
 
   // The project's delivery log: masked recipients, never a token or its hash.
-  api.get("/projects/:id/deliveries", route("agreement.read", async (req, _actor, c) => {
+  api.get("/projects/:id/deliveries", route("agreement.read", async (req, actor, c) => {
     const project = await getProjectRef(c, idParam(req));
     const { rows } = await c.query<DeliveryRow>(`${DELIVERY_SELECT} where d.project_id = $1 order by d.created_at, d.idempotency_key`, [project.id]);
-    return { body: { deliveries: await viewsOf(c, rows) } };
+    // Money rows (invoice, receipt, payment reminder) are for payment.read only (T14).
+    const shown = can(actor, "payment.read") ? rows : rows.filter((d) => !isMoneyPurpose(d.purpose));
+    return { body: { deliveries: await viewsOf(c, shown) } };
   }));
 }

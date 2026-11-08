@@ -9,7 +9,8 @@ import { PrepareForm } from "../components/quote/PrepareForm";
 import { VersionDetail } from "../components/quote/VersionDetail";
 import { VersionList } from "../components/quote/VersionList";
 import { type QuotePageData, type VersionDetailData, quoteFinding } from "../components/quote/view";
-import { Shell } from "../components/Shell";
+import { PaymentsButton, canReadPayments } from "../components/payments/PaymentsEntry";
+import { type Me, Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
 
@@ -26,10 +27,10 @@ export function meta() {
  */
 export default function QuotePage() {
   const { id = "" } = useParams();
-  return <Shell where="Quote">{() => <Quote id={id} />}</Shell>;
+  return <Shell where="Quote">{(me) => <Quote id={id} me={me} />}</Shell>;
 }
 
-function Quote({ id }: { id: string }) {
+function Quote({ id, me }: { id: string; me: Me }) {
   const [params, setParams] = useSearchParams();
   const selected = params.get("version");
   const [page, setPage] = useState<QuotePageData | null>(null);
@@ -122,6 +123,7 @@ function Quote({ id }: { id: string }) {
             <Link className="btn" to={`/projects/${p.id}/agreement`} data-testid="agreement-link">
               Agreement
             </Link>
+            {canReadPayments(me) ? <PaymentsButton projectId={p.id} /> : null}
             {page.can.prepare && !accepted ? (
               <a className="btn primary" href="#prepare">
                 Prepare a version

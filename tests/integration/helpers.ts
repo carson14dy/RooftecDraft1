@@ -4,11 +4,13 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { EngineSettings, RulesPack } from "@rooftec/domain";
+import type { EngineSettings, PaymentSettings, RulesPack } from "@rooftec/domain";
 import express from "express";
 import pg from "pg";
 
+import type { ApiOptions } from "../../server/api";
 import type { RequestPool } from "../../server/db-logins";
+import type { PaymentSeams } from "../../server/payment-inbound";
 import { type Auth, inviteUser } from "../../server/auth";
 import { localDiskStore } from "../../server/blob";
 import { migrate } from "../../server/migrate";
@@ -24,7 +26,7 @@ if (!ADMIN_URL && process.env.CI) throw new Error("TEST_DATABASE_URL is required
 export const hasDatabase = Boolean(ADMIN_URL);
 
 // Built at runtime so no literal looks like a credential.
-const TEST_AUTH_SECRET = randomBytes(32).toString("hex");
+export const TEST_AUTH_SECRET = randomBytes(32).toString("hex");
 // The runtime logins' secret (T12 review F12). The logins are cluster-wide and every world resets their passwords, so a
 // server sharing this cluster keeps working only when both use the same value: set ROOFTEC_DB_LOGIN_SECRET for both.
 export const TEST_LOGIN_SECRET = process.env.ROOFTEC_DB_LOGIN_SECRET ?? randomBytes(32).toString("hex");
@@ -118,9 +120,10 @@ function cookieFrom(res: Response): string {
 
 /**
  * Two companies: A with an Owner/Admin, a Crew member and an Estimator, B with an Owner/Admin, all signed in.
- * engineSettings is the test seam for synthetic settings (T11, D9); rulesPack, for a synthetic rules pack (T13).
+ * engineSettings is the test seam for synthetic settings (T11, D9); rulesPack, for a synthetic rules pack (T13);
+ * paymentSettings and paymentSeams, for synthetic payment settings and the payment test seams (T14).
  */
-export async function createWorld(options: { engineSettings?: EngineSettings; rulesPack?: RulesPack } = {}): Promise<World> {
+export async function createWorld(options: { engineSettings?: EngineSettings; rulesPack?: RulesPack; paymentSettings?: PaymentSettings; paymentSeams?: PaymentSeams } = {}): Promise<World> {
   const db = await freshDatabase();
   const { pool } = db;
   const app = express();
@@ -134,6 +137,8 @@ export async function createWorld(options: { engineSettings?: EngineSettings; ru
     blobs: localDiskStore(blobDir),
     ...(options.engineSettings ? { engineSettings: options.engineSettings } : {}),
     ...(options.rulesPack ? { rulesPack: options.rulesPack } : {}),
+    ...(options.paymentSettings ? { paymentSettings: options.paymentSettings } : {}),
+    ...(options.paymentSeams ? { paymentSeams: options.paymentSeams } : {}),
   });
   const { auth } = runtime;
   app.use("/api", runtime.router);
@@ -223,6 +228,58 @@ export async function createWorld(options: { engineSettings?: EngineSettings; ru
       await endPool(runtime.authPool);
       await db.drop();
       rmSync(blobDir, { recursive: true, force: true });
+    },
+  };
+}
+
+/**
+ * A second runtime on the same database (a restart, or a different seam set): its own listener on port 0, API pools and
+ * Better Auth. request() signs the member in on that runtime once and sends its own origin. close() ends its listener and pools.
+ */
+export async function runtimeOn(w: World, apiOptions: ApiOptions = {}) {
+  const app = express();
+  const listener = app.listen(0);
+  await new Promise<void>((resolve) => listener.once("listening", () => resolve()));
+  const baseURL = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
+  const runtime = await startRuntime(w.pool, w.dbUrl, TEST_LOGIN_SECRET, { secret: TEST_AUTH_SECRET, baseURL }, { blobs: localDiskStore(w.blobDir), ...apiOptions });
+  app.use("/api", runtime.router);
+  const cookies = new Map<string, string>();
+  const cookieOf = async (m: Member): Promise<string> => {
+    const cached = cookies.get(m.email);
+    if (cached) return cached;
+    const res = await fetch(`${baseURL}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: baseURL },
+      body: JSON.stringify({ email: m.email, password: m.password }),
+    });
+    if (res.status !== 200) throw new Error(`sign-in on the second runtime failed: ${res.status}`);
+    const cookie = cookieFrom(res);
+    cookies.set(m.email, cookie);
+    return cookie;
+  };
+  return {
+    baseURL,
+    runtime,
+    async request(m: Member | null, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
+      const cookie = m ? await cookieOf(m) : null;
+      const res = await fetch(`${baseURL}${path}`, {
+        method,
+        headers: { "content-type": "application/json", origin: baseURL, ...(cookie ? { cookie } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const textBody = await res.text();
+      let parsed: unknown = textBody;
+      try {
+        parsed = textBody ? JSON.parse(textBody) : null;
+      } catch {
+        /* keep text */
+      }
+      return { status: res.status, body: parsed as any };
+    },
+    async close(): Promise<void> {
+      await new Promise<void>((resolve) => listener.close(() => resolve()));
+      await endPool(runtime.requests);
+      await endPool(runtime.authPool);
     },
   };
 }

@@ -5,11 +5,13 @@ import type pg from "pg";
 import { authOptionsFromEnv, createAuth, inviteUser } from "./auth";
 import { type BackupOutcome, finishBackupRun, holdSnapshot, markDurable, startBackupRun } from "./backups";
 import { createPool, getOwnerPool } from "./db";
+import { ownerReadsAllCompanies } from "./owner-reach";
 import { loginSecretFromEnv, parseDatabaseUrl } from "./db-logins";
 import { frameGuard } from "./frame-guard";
 import { checkHealth, type Queryable } from "./health";
 import { migrate, type MigrationResult } from "./migrate";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
+import { resumePayments } from "./payments";
 import { type Runtime, startRuntime } from "./runtime";
 
 export { frameGuard } from "./frame-guard";
@@ -57,6 +59,27 @@ export async function prepareDatabase(): Promise<string> {
   const result = await migrate(owner);
   await ensureApi();
   return `${migrationSummary(result)}; requests as rooftec_web, sign-in as rooftec_auth`;
+}
+
+/**
+ * The start-up resume (T14, plan section 7): every inbound payment row that was received but not applied (a stop, a
+ * crash or a killed backend between the two transactions) is applied now, through the signed request role as its
+ * recorder. The server runs this after it listens, so a resume that waits on a lock never stops it serving. No queue
+ * and no new login: the owner pool only finds the rows.
+ */
+export async function resumePaymentsAtStart(): Promise<string> {
+  const owner = getOwnerPool();
+  if (!owner) return "no database configured";
+  await ensureApi();
+  if (!runtime) return "not ready";
+  if (!(await ownerReadsAllCompanies(owner))) {
+    const message =
+      "payments resume skipped: the owner login is neither superuser nor BYPASSRLS, so it cannot list waiting payments across companies; open each Payments page and press Resume";
+    console.error(message);
+    return message;
+  }
+  const r = await resumePayments(owner, runtime.requests);
+  return `applied ${r.applied}, waiting ${r.waiting}`;
 }
 
 /** Applies pending migrations as the owner, and nothing else: `node server/cli.js migrate`. */

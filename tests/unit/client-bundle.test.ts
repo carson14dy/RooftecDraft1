@@ -74,6 +74,30 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
     for (const re of bad) expect([...sources].filter(([, text]) => re.test(text)).map(([file]) => file), String(re)).toEqual([]);
   });
 
+  // T14 stage 4: Crew loads the entry, the root and the /crew route with their imports. None of them may carry the
+  // Payments page, its components or any money screen text; the Payments chunks load only on /projects/:id/payments.
+  it("the bundle Crew loads carries no payments UI and no MNY- key (T14, FX02)", () => {
+    const manifestFile = [...sources.keys()].find((f) => /assets\/manifest-[^/]+\.js$/.test(f));
+    expect(manifestFile, "the route manifest is built").toBeDefined();
+    const json = sources.get(manifestFile!)!.replace(/^window\.__reactRouterManifest=/, "").replace(/;\s*$/, "");
+    const manifest = JSON.parse(json) as { entry: { module: string; imports: string[] }; routes: Record<string, { module: string; imports?: string[] }> };
+    const graph = (r: { module: string; imports?: string[] }) => [r.module, ...(r.imports ?? [])];
+    const payments = manifest.routes["routes/project-payments"];
+    expect(payments, "the Payments route is in the manifest").toBeDefined();
+    const crew = new Set([...graph(manifest.entry), ...graph(manifest.routes.root!), ...graph(manifest.routes["routes/crew"]!)]);
+    expect(crew.has(payments!.module)).toBe(false);
+    const crewText = [...crew].map((url) => {
+      const text = sources.get(join(CLIENT, url));
+      expect(text, url).toBeDefined();
+      return [url, text!] as const;
+    });
+    const screen = /Record a payment|Money states|payment-schedules|\/api\/agreements\/[^"'`]*\/payments|Installment schedule|Lien deadline/;
+    expect(crewText.filter(([, t]) => screen.test(t)).map(([u]) => u)).toEqual([]);
+    expect(crewText.filter(([, t]) => /["'`]MNY-\d+["'`]\s*:/.test(t)).map(([u]) => u)).toEqual([]);
+    // The Payments screens do exist in the bundle, so the check above is looking at real text.
+    expect([...sources].some(([, t]) => t.includes("Record a payment"))).toBe(true);
+  });
+
   it("the supplier lines (MAT-1 product, MAT-3 store) appear in no client file", () => {
     for (const id of ["MAT-1", "MAT-3"]) {
       const value = page[id];

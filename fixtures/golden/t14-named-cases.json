@@ -1,0 +1,88 @@
+{
+  "id": "T14-NAMED",
+  "title": "T14 named cases: the lien deadline, a progress invoice, and the CPA export (not run)",
+  "source": "T14 plan sections 1 and 10; docs/spec/constants.md CLK-9 (provisional), MNY-7 (unset), S47",
+  "status": "proposed, awaiting Carson's dated sign-off",
+  "constantsVersion": "0.5",
+  "note": "Synthetic. CLK-9 is provisional on the constants page and not in its machine-readable block, so production reads it as unset and the lien deadline is unknown; the 120 days here are a synthetic test value. The deadline is the last contractor work day (the latest row not superseded by a correction) plus CLK-9 calendar days, and unknown past the rules pack's holiday table. The progress split by cumulative percent is a test vector until MNY-7 is set (open item 4); percent is in units of 1/10000 of a percent.",
+  "cases": [
+    {
+      "id": "T14-LIEN-1",
+      "name": "Lien deadline: the last contractor work day 2027-06-03 plus 120 days is 2027-10-01",
+      "layer": "domain+integration",
+      "lien": {
+        "workDays": [
+          {
+            "id": "w1",
+            "day": "2027-05-28",
+            "correctsId": null
+          },
+          {
+            "id": "w2",
+            "day": "2027-06-01",
+            "correctsId": null
+          },
+          {
+            "id": "w3",
+            "day": "2027-06-03",
+            "correctsId": "w2"
+          }
+        ],
+        "days": "120",
+        "coversThrough": "2028-12-31"
+      },
+      "arithmetic": "27 days to June 30, +31 = 58 (July 31), +31 = 89 (August 31), +30 = 119 (September 30), +1 = 120: 2027-10-01",
+      "integration": "POST /api/agreements/:id/work-days returns lienDeadline '2027-10-01' with the synthetic setting, and unknown naming CLK-9 in production",
+      "expect": {
+        "lastWorkDay": "2027-06-03",
+        "deadline": "2027-10-01",
+        "unsetReason": "lien deadline days not set (CLK-9)",
+        "unknownWhenCoversThrough": "2027-09-30"
+      }
+    },
+    {
+      "id": "T14-PROG-1",
+      "name": "Progress invoice: a 9,250 contract at 10% and 40% cumulative; 925 paid; 2,775 due now",
+      "layer": "domain+integration",
+      "progress": {
+        "contract": "925000",
+        "cumulative": [
+          "100000",
+          "400000",
+          "1000000"
+        ],
+        "collected": "92500",
+        "through": "progress"
+      },
+      "arithmetic": "10%: (2 x 925,000 x 100,000 + 1,000,000) div 2,000,000 = 92,500; 40%: (2 x 925,000 x 400,000 + 1,000,000) div 2,000,000 = 370,000; due now 370,000 - 92,500 = 277,500; final 925,000 - 370,000 = 555,000",
+      "integration": "POST /api/agreements/:id/invoices {installment: 'progress'} stores due_now_cents 277500; the PDF text contains $9,250.00, $925.00 and $2,775.00",
+      "expect": {
+        "split": [
+          "92500",
+          "277500",
+          "555000"
+        ],
+        "dueNow": "277500",
+        "printed": [
+          "$9,250.00",
+          "$925.00",
+          "$2,775.00"
+        ],
+        "roundingCheck": {
+          "contract": "999999",
+          "percent": "100000",
+          "cents": "100000"
+        }
+      }
+    },
+    {
+      "id": "T14-CPA-1",
+      "name": "CPA export (S47)",
+      "layer": "not_run",
+      "integration": "not run: T17, with CPA input",
+      "expect": {
+        "notRun": "the CPA export arrives in T17"
+      }
+    }
+  ]
+}

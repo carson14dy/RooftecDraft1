@@ -152,6 +152,7 @@ function list(body: Record<string, unknown>, key: string, max: number): unknown[
 export function idempotency(body: Record<string, unknown>, key = "idempotencyKey"): string {
   const v = body[key];
   if (typeof v !== "string" || v.length < 8 || v.length > 200) throw new HttpError(400, "invalid", `${key} must be 8 to 200 characters.`);
+  if (v.startsWith("receipt:")) throw new HttpError(400, "invalid", `${key} cannot start with "receipt:": that prefix is reserved for receipts.`);
   return v;
 }
 

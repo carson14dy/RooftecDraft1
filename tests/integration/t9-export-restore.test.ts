@@ -195,13 +195,16 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(rows.map((r) => r.t).filter((t) => !exported.has(t))).toEqual([]);
     });
 
-    it("exports every column of the tables T11, T12 and T13 touched, so a new column cannot be dropped silently", async () => {
+    it("exports every column of the tables T11, T12, T13 and T14 touched, so a new column cannot be dropped silently", async () => {
       const tables = ["structure", "roof_section", "membership", "measurement", "section_draft_value", "product", "price_event",
         "estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document",
         "company", "audit_event", "agreement", "agreement_signer", "agreement_document", "agreement_return_file", "agreement_signature",
-        "deadline_clock", "signed_link", "delivery"];
-      // Stored bytes go in quotes/ and agreements/ as files; a link token's hash never leaves the server.
-      const asFiles: Record<string, string> = { estimate_document: "pdf", agreement_document: "pdf", agreement_return_file: "bytes", signed_link: "token_sha256" };
+        "deadline_clock", "signed_link", "delivery", "payment_schedule", "installment", "inbound_event", "payment_event",
+        "payment_document", "work_day"];
+      // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
+      const asFiles: Record<string, string> = {
+        estimate_document: "pdf", agreement_document: "pdf", agreement_return_file: "bytes", signed_link: "token_sha256", payment_document: "pdf",
+      };
       for (const table of tables) {
         const { rows } = await w.pool.query<{ column_name: string }>(
           "select column_name from information_schema.columns where table_schema = 'public' and table_name = $1 order by ordinal_position",
@@ -215,7 +218,9 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
         if (asFiles[table]) expect(header, table).not.toContain(asFiles[table]);
       }
       // Money in integer cents, areas in sq ft, lengths in inches; the SKU keeps its leading zeros.
-      expect(manifest.units).toMatchObject({ money: "integer cents (price_event.price_cents; estimate_version.base_cents, extras_cents and total_cents)" });
+      expect(manifest.units).toMatchObject({
+        money: "integer cents (price_event.price_cents; estimate_version.base_cents, extras_cents and total_cents; payment_schedule.contract_cents; installment.amount_cents; payment_event.amount_cents; payment_document.contract_cents, paid_to_date_cents, due_now_cents and amount_cents)",
+      });
       expect(manifest.units.percent).toMatch(/numeric\(7,4\)/);
       expect(strFromU8(files["csv/estimate_version.csv"]!)).toContain(",1234567,");
       expect(manifest.units.area).toMatch(/square feet/);

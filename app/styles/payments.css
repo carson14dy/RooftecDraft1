@@ -25,3 +25,15 @@
   .ledger-table td[data-label]::before { content: attr(data-label) ': '; font-weight: 600; color: var(--muted); }
 }
 @media (max-width: 480px) { .money-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- money and ledger chips (design draft 1, Cream) ----------
+   Built on the shared .pill: the word always stands with the colour, and each chip leaves room for a 16 px leading glyph.
+   Paid and Recorded: the positive pair. Open: sand. Reconciliation pending: neutral. Held: the warning pair with its border.
+   Colours are token pairs checked by design-tokens.test.ts. These classes add no figure and no component. */
+.pill.money-paid, .pill.money-open, .pill.money-recorded, .pill.money-reconciliation, .pill.money-held { gap: 6px; }
+.pill.money-paid > .ico, .pill.money-open > .ico, .pill.money-recorded > .ico, .pill.money-reconciliation > .ico, .pill.money-held > .ico { width: 16px; height: 16px; flex: none; }
+.pill.money-paid { background: var(--pill-positive-bg); color: var(--pill-positive-ink); }
+.pill.money-open { background: var(--accent-soft); color: var(--accent-ink); }
+.pill.money-recorded { background: var(--pill-positive-bg); color: var(--pill-positive-ink); }
+.pill.money-reconciliation { background: var(--pill-neutral-bg); color: var(--pill-neutral-ink); }
+.pill.money-held { background: var(--pill-warning-bg); color: var(--pill-warning-ink); border: 1px solid var(--pill-warning-border); }

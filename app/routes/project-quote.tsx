@@ -10,6 +10,8 @@ import { VersionDetail } from "../components/quote/VersionDetail";
 import { VersionList } from "../components/quote/VersionList";
 import { type QuotePageData, type VersionDetailData, quoteFinding } from "../components/quote/view";
 import { PaymentsButton, canReadPayments } from "../components/payments/PaymentsEntry";
+import { Icon } from "../components/Icon";
+import { PageHead } from "../components/PageHead";
 import { type Me, Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
@@ -93,44 +95,49 @@ function Quote({ id, me }: { id: string; me: Me }) {
   const f = quoteFinding(head, detail);
   const hrefFor = (vid: string) => `?version=${vid}`;
 
+  const pdfReady = detail !== null && (detail.version.state === "approved" || detail.version.state === "issued" || detail.version.state === "accepted") && detail.version.documentSha256 !== null;
+  const goApprove = page.can.approve && detail?.version.state === "draft" && !detail.version.superseded;
+
   return (
     <main className="canvas">
       <div className="page quote-page">
-        <div className="crumbs">
-          <Link to={`/map?property=${p.propertyId}`}>Map</Link>
-          <span aria-hidden="true">/</span>
-          <Link to={`/properties/${p.propertyId}`}>{address}</Link>
-          <span aria-hidden="true">/</span>
-          <span>Quote</span>
-        </div>
-        <div className="title-row">
-          <div>
-            <h1>{address}</h1>
-            <p className="sub">
-              Quote, {option?.name ?? "Option 1"}, {versions.length} {versions.length === 1 ? "version" : "versions"}
-            </p>
-            <p className={`finding-line${f.tone === "ok" ? " ok" : f.tone === "plain" ? " plain" : ""}`} data-testid="finding">
-              <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d={f.tone === "ok" ? "m5 12 5 5L20 7" : f.tone === "warn" ? "M12 3 2 20h20zM12 10v4M12 17.5v.01" : "M12 8v.01M12 11v6M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"} />
-              </svg>
-              <span>{f.text}</span>
-            </p>
-          </div>
-          <div className="actions">
-            <Link className="btn" to={`/projects/${p.id}/measurements`}>
-              Measurements
-            </Link>
-            <Link className="btn" to={`/projects/${p.id}/agreement`} data-testid="agreement-link">
-              Agreement
-            </Link>
-            {canReadPayments(me) ? <PaymentsButton projectId={p.id} /> : null}
-            {page.can.prepare && !accepted ? (
-              <a className="btn primary" href="#prepare">
-                Prepare a version
-              </a>
-            ) : null}
-          </div>
-        </div>
+        <PageHead
+          crumbs={[{ label: "Pipeline", to: "/pipeline" }, { label: address, to: `/projects/${p.id}` }, { label: "Quote" }]}
+          title={address}
+          sub={`Quote, ${option?.name ?? "Option 1"}, ${versions.length} ${versions.length === 1 ? "version" : "versions"}`}
+          actions={
+            <>
+              <Link className="btn" to={`/projects/${p.id}/measurements`}>
+                Measurements
+              </Link>
+              <Link className="btn" to={`/projects/${p.id}/agreement`} data-testid="agreement-link">
+                Agreement
+              </Link>
+              {canReadPayments(me) ? <PaymentsButton projectId={p.id} /> : null}
+              {pdfReady && detail ? (
+                <a className="btn" href={`/api/quote-versions/${detail.version.id}/document.pdf`} target="_blank" rel="noopener" data-testid="open-pdf">
+                  <Icon name="documents" size={20} />
+                  Open PDF
+                </a>
+              ) : null}
+              {goApprove ? (
+                <a className="btn primary" href="#approval">
+                  Go to approval
+                </a>
+              ) : null}
+              {page.can.prepare && !accepted ? (
+                <a className={`btn${goApprove ? "" : " primary"}`} href="#prepare">
+                  Prepare a version
+                </a>
+              ) : null}
+            </>
+          }
+        />
+        {/* project tab bar (stage 7) */}
+        <p className={`finding-line${f.tone === "ok" ? " ok" : f.tone === "plain" ? " plain" : ""}`} data-testid="finding">
+          <Icon name={f.tone === "ok" ? "check" : f.tone === "warn" ? "warning" : "info"} size={20} />
+          <span>{f.text}</span>
+        </p>
         <div className="pill-row">
           {draft ? <span className="pill">Live draft: constants v{draft.constantsVersion}</span> : null}
           <span className="pill">One pricing mode per version (PRC-4)</span>
@@ -140,16 +147,6 @@ function Quote({ id, me }: { id: string; me: Me }) {
             {error}
           </p>
         ) : null}
-
-        <section className="panel" aria-labelledby="versions-h">
-          <header>
-            <div>
-              <h2 id="versions-h">Versions</h2>
-              <p>Each version froze its inputs when it was prepared and never changes. Superseded and expired are read from the record.</p>
-            </div>
-          </header>
-          <VersionList versions={versions} selectedId={detail?.version.id ?? null} hrefFor={hrefFor} />
-        </section>
 
         {detail ? (
           <VersionDetail
@@ -177,6 +174,16 @@ function Quote({ id, me }: { id: string; me: Me }) {
             }
           />
         ) : null}
+
+        <section className="panel" aria-labelledby="versions-h" data-testid="version-history">
+          <header>
+            <div>
+              <h2 id="versions-h">Version history</h2>
+              <p>Each version froze its inputs when it was prepared and never changes. Superseded and expired are read from the record.</p>
+            </div>
+          </header>
+          <VersionList versions={versions} selectedId={detail?.version.id ?? null} hrefFor={hrefFor} />
+        </section>
 
         {page.can.prepare ? (
           <section className="panel" aria-labelledby="prepare-h" id="prepare">

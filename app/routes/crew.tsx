@@ -2,6 +2,7 @@ import { LOW_STORAGE_WARN_BYTES, PHOTO_MAX_BYTES, PHOTO_STAGES, type PhotoStage,
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
+import { Icon } from "../components/Icon";
 import { api, ApiError } from "../lib/api";
 import { registerServiceWorker, saveShell, type StorageState, storageState } from "../lib/offline";
 import { getMeta, type LocalPhoto, listPhotos, savePhoto, setMeta } from "../lib/photo-store";
@@ -27,8 +28,19 @@ interface Saved {
 }
 
 const STAGES = Object.keys(PHOTO_STAGES) as PhotoStage[];
-const STATE_WORD = { queued: "Queued", uploading: "Uploading", failed: "Failed", synced: "Synced" } as const;
-const time = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
+const STATE_WORD = {
+  queued: "Queued",
+  uploading: "Uploading",
+  failed: "Failed",
+  synced: "Synced",
+} as const;
+const time = (iso: string | null | undefined) =>
+  iso
+    ? new Date(iso).toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+      })
+    : "";
 const mb = (bytes: number) => `${Math.round(bytes / 1_000_000).toLocaleString()} MB`;
 
 /**
@@ -45,7 +57,10 @@ export default function CrewPage() {
   const [online, setOnline] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
-  const [storage, setStorage] = useState<StorageState>({ persisted: null, free: null });
+  const [storage, setStorage] = useState<StorageState>({
+    persisted: null,
+    free: null,
+  });
   const [shellSaved, setShellSaved] = useState(false);
   const [stage, setStage] = useState<PhotoStage>("before_work");
   const [section, setSection] = useState<string>("");
@@ -78,7 +93,9 @@ export default function CrewPage() {
       } catch (e) {
         if (!live) return;
         if (e instanceof ApiError && e.status === 401) {
-          navigate(`/sign-in?next=${encodeURIComponent("/crew")}`, { replace: true });
+          navigate(`/sign-in?next=${encodeURIComponent("/crew")}`, {
+            replace: true,
+          });
           return;
         }
         if (e instanceof ApiError && e.status === 403) {
@@ -224,7 +241,7 @@ export default function CrewPage() {
 
   if (!me) {
     return (
-      <CrewFrame online={online} waiting={0}>
+      <CrewFrame online={online} waiting={0} target="#sync" photosTarget="#sync">
         <main className="crew-main">
           {notice ? (
             <p className="error" role="alert">
@@ -242,7 +259,7 @@ export default function CrewPage() {
 
   // Shown on every view, so queued, failed and kept photos are always in sight (photo-contract.md item 2).
   const syncPanel = (
-    <section className="panel" aria-labelledby="sync-h">
+    <section className="panel" id="sync" aria-labelledby="sync-h">
       <header>
         <div>
           <h2 id="sync-h">Photos on this phone</h2>
@@ -258,7 +275,6 @@ export default function CrewPage() {
         ))}
       </div>
       <p className="sync-note">
-        {shellSaved ? "This page opens offline on this phone. " : "Open this page once with a connection so it opens offline. "}
         {saved ? `Jobs saved at ${time(saved.savedAt)}. ` : ""}
         {lastSync ? `Last upload check ${time(lastSync)}.` : ""}
       </p>
@@ -272,6 +288,7 @@ export default function CrewPage() {
       ) : null}
       <div className="actions" style={{ justifyContent: "flex-start", marginTop: 12 }}>
         <button className="btn" type="button" onClick={() => void syncPhotos(me, jobIds)} disabled={!online}>
+          <Icon name="refresh" size={20} />
           Upload now
         </button>
       </div>
@@ -280,23 +297,75 @@ export default function CrewPage() {
   // Photos for jobs no longer on this member's list (access ended, or the job closed): kept for recovery.
   const kept = mine.filter((p) => !jobIds.has(p.projectId));
   const keptPanel = kept.length ? (
-    <section className="panel" aria-labelledby="kept-h">
+    <section className="panel" id="kept" aria-labelledby="kept-h">
       <header>
         <div>
           <h2 id="kept-h">Kept on this phone</h2>
           <p>Photos for jobs that are no longer on your list. They stay here until the Owner recovers them or a backup holds them.</p>
         </div>
       </header>
-      <div className="shots">
-        {kept.map((p) => (
-          <Shot key={p.id} photo={p} onRetry={() => void retryPhoto(me, p.id, jobIds)} canRetry={online} />
-        ))}
-      </div>
+      <PhotoQueue photos={kept} onRetry={(id) => void retryPhoto(me, id, jobIds)} canRetry={online} />
     </section>
   ) : null;
 
+  // The template's offline notice, in the app's words: the page opens offline once saved; uploads wait for a connection.
+  const offlineNotice = (
+    <div className="notice info" data-testid="offline-notice">
+      <Icon name="info" size={24} />
+      <p>
+        {shellSaved ? "This page opens offline on this phone. " : "Open this page once with a connection so it opens offline. "}
+        {online ? "Uploads resume when connected." : "You are offline: photos are queued on this device and upload when you are back online."}
+      </p>
+    </div>
+  );
+
+  // The job list: a card per job, the selected one in sand with a 4 px ochre bar. On a phone it stands alone until a job is picked.
+  const jobList = (
+    <section className={`panel crew-jobs${job ? " has-job" : ""}`} id="jobs" aria-labelledby="jobs-h">
+      <header>
+        <div>
+          {job ? (
+            <h2 id="jobs-h">Today's assigned jobs</h2>
+          ) : (
+            <h1 id="jobs-h" className="crew-h1">
+              Your jobs
+            </h1>
+          )}
+          <p>{saved ? `Saved on this phone at ${time(saved.savedAt)}.` : "No jobs saved on this phone yet."}</p>
+        </div>
+      </header>
+      {jobs.length ? (
+        <nav aria-label="Jobs" className="job-cards">
+          {jobs.map((j) => (
+            <button
+              key={j.id}
+              type="button"
+              className={`job-card${j.id === job?.id ? " selected" : ""}`}
+              aria-current={j.id === job?.id ? "true" : undefined}
+              onClick={() => setParams({ job: j.id })}
+            >
+              <span className="icon-tile sm">
+                <Icon name="house" size={22} />
+              </span>
+              <span className="job-card-text">
+                <b>{j.address}</b>
+                <span>{j.workType}</span>
+              </span>
+              <Icon name="chevronRight" size={20} />
+            </button>
+          ))}
+        </nav>
+      ) : (
+        <div className="empty">
+          <b>No jobs assigned</b>
+          <span>The Owner assigns jobs. Pull this page down, or reopen it, once you have a connection.</span>
+        </div>
+      )}
+    </section>
+  );
+
   return (
-    <CrewFrame online={online} waiting={waiting} me={me}>
+    <CrewFrame online={online} waiting={waiting} me={me} target="#jobs" photosTarget={job ? "#photos" : kept.length ? "#kept" : "#sync"}>
       <main className="crew-main">
         {signedOut ? (
           <p className="error" role="alert">
@@ -310,97 +379,34 @@ export default function CrewPage() {
         ) : null}
         {!job ? (
           <div className="crew-grid single">
-            <section className="panel" aria-labelledby="jobs-h">
-              <header>
-                <div>
-                  <h1 id="jobs-h" className="crew-h1">
-                    Your jobs
-                  </h1>
-                  <p>{saved ? `Saved on this phone at ${time(saved.savedAt)}.` : "No jobs saved on this phone yet."}</p>
-                </div>
-              </header>
-              {jobs.length ? (
-                <nav aria-label="Jobs" className="stack" style={{ gap: 4 }}>
-                  {jobs.map((j) => (
-                    <button key={j.id} type="button" className="list-item" onClick={() => setParams({ job: j.id })}>
-                      <b>{j.address}</b>
-                      <span>{j.workType}</span>
-                    </button>
-                  ))}
-                </nav>
-              ) : (
-                <div className="empty">
-                  <b>No jobs assigned</b>
-                  <span>The Owner assigns jobs. Pull this page down, or reopen it, once you have a connection.</span>
-                </div>
-              )}
-            </section>
+            {offlineNotice}
+            {jobList}
             {syncPanel}
             {keptPanel}
           </div>
         ) : (
-          <div className={job.sections.length ? "crew-grid" : "crew-grid single"}>
-            <div className="stack">
-              <section className="job" aria-labelledby="job-h">
-                <h1 id="job-h" className="crew-h1">
-                  {job.address}
-                </h1>
-                <p className="muted">{[job.city, job.workType].filter(Boolean).join(" · ")}</p>
+          <div className="crew-grid has-job">
+            {jobList}
+            <div className="stack crew-detail">
+              <section className="job panel" aria-labelledby="job-h">
+                <span className="icon-tile">
+                  <Icon name="house" size={24} />
+                </span>
+                <div className="job-text">
+                  <h1 id="job-h" className="crew-h1">
+                    {job.address}
+                  </h1>
+                  <p className="muted">{[job.city, job.workType].filter(Boolean).join(" · ")}</p>
+                </div>
                 {jobs.length > 1 ? (
-                  <button className="btn text" type="button" onClick={() => setParams({})} style={{ paddingLeft: 0 }}>
+                  <button className="btn text all-jobs" type="button" onClick={() => setParams({})}>
                     All jobs ({jobs.length})
                   </button>
                 ) : null}
               </section>
-              {syncPanel}
+              {offlineNotice}
 
-              <section className="panel" aria-labelledby="req-h">
-                <header>
-                  <div>
-                    <h2 id="req-h">Required photos</h2>
-                    <p>Four stages for every job. Shoot each before it gets covered.</p>
-                  </div>
-                </header>
-                {job.stages.map((s, i) => {
-                  const shots = forJob.filter((p) => p.stage === s.stage);
-                  return (
-                    <div className="stage-block" key={s.stage} data-testid={`stage-${s.stage}`}>
-                      <div className="stage-head">
-                        <h3>
-                          {i + 1}. {s.label}
-                        </h3>
-                        <span>
-                          {s.synced} on the server{shots.length ? ` · ${shots.length} on this phone` : ""}
-                        </span>
-                      </div>
-                      <button
-                        className="btn stage-add"
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          setStage(s.stage);
-                          fileRef.current?.click();
-                        }}
-                      >
-                        Add a photo: {s.label.split(",")[0]}
-                      </button>
-                      {shots.length ? (
-                        <div className="shots">
-                          {shots.map((p) => (
-                            <Shot key={p.id} photo={p} onRetry={() => void retryPhoto(me, p.id, jobIds)} canRetry={online} />
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="none-yet">No photos on this phone for this stage.</p>
-                      )}
-                    </div>
-                  );
-                })}
-              </section>
-              {keptPanel}
-            </div>
-            {job.sections.length ? (
-              <aside className="stack" aria-label="Roof section">
+              {job.sections.length ? (
                 <section className="panel" aria-labelledby="next-h">
                   <header>
                     <div>
@@ -420,8 +426,52 @@ export default function CrewPage() {
                     </select>
                   </div>
                 </section>
-              </aside>
-            ) : null}
+              ) : null}
+
+              <section className="panel" id="photos" aria-labelledby="req-h">
+                <header>
+                  <div>
+                    <h2 id="req-h">Required photos</h2>
+                    <p>Four stages for every job. Shoot each before it gets covered.</p>
+                  </div>
+                </header>
+                {job.stages.map((s, i) => {
+                  const shots = forJob.filter((p) => p.stage === s.stage);
+                  return (
+                    <div className="stage-block" key={s.stage} data-testid={`stage-${s.stage}`}>
+                      <div className="stage-head">
+                        <h3>
+                          {i + 1}. {s.label}
+                        </h3>
+                        <span>
+                          {s.synced} on the server
+                          {shots.length ? ` · ${shots.length} on this phone` : ""}
+                        </span>
+                      </div>
+                      <button
+                        className="btn stage-add"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setStage(s.stage);
+                          fileRef.current?.click();
+                        }}
+                      >
+                        <Icon name="image" size={20} />
+                        Add a photo: {s.label.split(",")[0]}
+                      </button>
+                      {shots.length ? (
+                        <PhotoQueue photos={shots} onRetry={(id) => void retryPhoto(me, id, jobIds)} canRetry={online} />
+                      ) : (
+                        <p className="none-yet">No photos on this phone for this stage.</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </section>
+              {syncPanel}
+              {keptPanel}
+            </div>
           </div>
         )}
       </main>
@@ -447,6 +497,7 @@ export default function CrewPage() {
             onChange={(e) => void capture(e)}
           />
           <button className="btn primary" type="button" onClick={() => fileRef.current?.click()} disabled={busy}>
+            <Icon name="image" size={20} />
             {busy ? "Saving…" : "Take photo"}
           </button>
         </div>
@@ -455,36 +506,148 @@ export default function CrewPage() {
   );
 }
 
-function CrewFrame({ online, waiting, me, children }: { online: boolean; waiting: number; me?: Me; children: ReactNode }) {
+/**
+ * The crew shell (template 19). From 860 px: a 256 px rail on the ivory ground (logo and four items) and a header with
+ * the company name and a "Crew view" pill. Under 860 px: the crew bar (logo, online state, Sign out) and one column.
+ * No money and no "+ Project" here (permissions.md: Crew sees no money).
+ */
+function CrewFrame({
+  online,
+  waiting,
+  me,
+  target,
+  photosTarget,
+  children,
+}: {
+  online: boolean;
+  waiting: number;
+  me?: Me;
+  target: string;
+  photosTarget: string;
+  children: ReactNode;
+}) {
   const navigate = useNavigate();
+  const [company, setCompany] = useState<string | null>(null);
+  // The company name comes only from the company record (never typed here); the last one read is kept for offline.
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const cached = await getMeta<string>("company").catch(() => undefined);
+      if (live && cached) setCompany(cached);
+      try {
+        const c = await api<{ name: string }>("GET", "/api/company");
+        if (!live || !c?.name) return;
+        setCompany(c.name);
+        await setMeta("company", c.name);
+      } catch {
+        /* no name shown when the read fails */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [me?.userId]);
   // Signing out leaves every photo on the phone: queued ones upload after the next sign-in, or the Owner recovers them.
   const signOut = async () => {
     await api("POST", "/api/auth/sign-out", {}).catch(() => undefined);
     navigate("/sign-in?next=%2Fcrew", { replace: true });
   };
+  const canSignOut = Boolean(me && online);
   return (
     <div className="crew-app">
-      <header className="crew-bar">
-        <img src="/brand/rooftec-logo.png" alt="Rooftec" width={88} height={36} />
-        <span className="where">Today</span>
-        <span className={`pill ${online ? "pos" : "warn"} net`} role="status" data-testid="net">
-          {online ? "Online" : "Offline"} · {waiting} waiting
-        </span>
-        {me?.role === "owner_admin" ? (
-          <Link className="btn text" to="/map">
-            Office
-          </Link>
-        ) : null}
-        {me && online ? (
-          <button className="btn text" type="button" onClick={() => void signOut()}>
-            Sign out
-          </button>
-        ) : null}
-      </header>
-      {children}
+      <nav className="crew-rail" aria-label="Crew">
+        <img className="crew-logo" src="/brand/rooftec-logo.png" alt="Rooftec" width={132} height={44} />
+        <ul className="crew-rail-items">
+          <li>
+            <a className="rail-item" href={target} aria-current="page">
+              <Icon name="folder" />
+              <span>Assigned jobs</span>
+            </a>
+          </li>
+          <li>
+            <a className="rail-item" href={photosTarget}>
+              <Icon name="image" />
+              <span>Photos</span>
+            </a>
+          </li>
+          <li>
+            <a className="rail-item" href="#sync">
+              <Icon name="refresh" />
+              <span>Sync status</span>
+            </a>
+          </li>
+          {canSignOut ? (
+            <li>
+              <button className="rail-item" type="button" onClick={() => void signOut()}>
+                <Icon name="export" />
+                <span>Sign out</span>
+              </button>
+            </li>
+          ) : null}
+        </ul>
+      </nav>
+      <div className="crew-frame">
+        <header className="crew-bar">
+          <img src="/brand/rooftec-logo.png" alt="Rooftec" width={88} height={36} />
+          <span className="where">Today</span>
+          <div className="crew-head-text">
+            {company ? <p className="crew-company">{company}</p> : null}
+            <span className="pill accent crew-pill">
+              <Icon name="user" size={20} />
+              Crew view
+            </span>
+          </div>
+          <span className={`pill ${online ? "pos" : "warn"} net`} role="status" data-testid="net">
+            {online ? "Online" : "Offline"} · {waiting} waiting
+          </span>
+          {me?.role === "owner_admin" ? (
+            <Link className="btn text office" to="/pipeline">
+              Office
+            </Link>
+          ) : null}
+          {canSignOut ? (
+            <button className="btn text bar-signout" type="button" onClick={() => void signOut()}>
+              Sign out
+            </button>
+          ) : null}
+        </header>
+        {children}
+      </div>
     </div>
   );
 }
+
+/** The photo queue (template 19): a table of filename and state, a list on a phone. One row per photo. */
+function PhotoQueue({ photos, onRetry, canRetry }: { photos: LocalPhoto[]; onRetry: (id: string) => void; canRetry: boolean }) {
+  return (
+    <table className="queue">
+      <thead>
+        <tr>
+          <th scope="col">Photo</th>
+          <th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {photos.map((p) => (
+          <Shot key={p.id} photo={p} onRetry={() => onRetry(p.id)} canRetry={canRetry} />
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const STATE_PILL = {
+  queued: "",
+  uploading: "accent",
+  failed: "neg",
+  synced: "pos",
+} as const;
+const STATE_ICON = {
+  queued: "refresh",
+  uploading: "loader",
+  failed: "alert",
+  synced: "check",
+} as const;
 
 function Shot({ photo, onRetry, canRetry }: { photo: LocalPhoto; onRetry: () => void; canRetry: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -497,34 +660,45 @@ function Shot({ photo, onRetry, canRetry }: { photo: LocalPhoto; onRetry: () => 
   const pct = photo.size ? Math.floor((photo.sent / photo.size) * 100) : 0;
   const label = `${PHOTO_STAGES[photo.stage]}, ${time(photo.capturedAt)}`;
   return (
-    <figure className="shot" data-testid="shot" data-state={photo.state} data-photo-id={photo.id}>
-      {url ? <img src={url} alt={label} /> : <div className="shot-blank" role="img" aria-label={label} />}
-      <div className="cap">
-        <b>{photo.name || "Photo"}</b>
-        <span>{time(photo.capturedAt)}</span>
-      </div>
-      <span className={`state ${photo.state}`}>
-        {STATE_WORD[photo.state]}
-        {photo.state === "uploading" ? ` ${pct}%` : ""}
-        {photo.state === "synced" ? ", waiting for backup" : ""}
-      </span>
-      {photo.state === "uploading" ? (
-        <div className="prog" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`Uploading ${label}`}>
-          <i style={{ width: `${pct}%` }} />
+    <tr className="shot" data-testid="shot" data-state={photo.state} data-photo-id={photo.id}>
+      <td>
+        <div className="shot-file">
+          {url ? <img src={url} alt={label} /> : <div className="shot-blank" role="img" aria-label={label} />}
+          <div className="cap">
+            <b>{photo.name || "Photo"}</b>
+            <span>
+              {PHOTO_STAGES[photo.stage]} · {time(photo.capturedAt)}
+            </span>
+          </div>
         </div>
-      ) : null}
-      {photo.state === "failed" && photo.error ? (
-        <>
-          <p className="shot-error">
-            {photo.error.message}
-            {photo.error.next === "retry" ? " It tries again on its own." : ""}
-          </p>
-          <button className="btn retry" type="button" onClick={onRetry} disabled={!canRetry}>
-            Retry
-          </button>
-        </>
-      ) : null}
-    </figure>
+      </td>
+      <td>
+        <div className="shot-state">
+          <span className={`pill state ${STATE_PILL[photo.state]} ${photo.state}`.replace(/\s+/g, " ")}>
+            <Icon name={STATE_ICON[photo.state]} size={16} />
+            {STATE_WORD[photo.state]}
+            {photo.state === "uploading" ? ` ${pct}%` : ""}
+            {photo.state === "synced" ? ", waiting for backup" : ""}
+          </span>
+          {photo.state === "uploading" ? (
+            <div className="prog" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`Uploading ${label}`}>
+              <i style={{ width: `${pct}%` }} />
+            </div>
+          ) : null}
+          {photo.state === "failed" && photo.error ? (
+            <>
+              <p className="shot-error">
+                {photo.error.message}
+                {photo.error.next === "retry" ? " It tries again on its own." : ""}
+              </p>
+              <button className="btn retry" type="button" onClick={onRetry} disabled={!canRetry}>
+                Retry
+              </button>
+            </>
+          ) : null}
+        </div>
+      </td>
+    </tr>
   );
 }
 

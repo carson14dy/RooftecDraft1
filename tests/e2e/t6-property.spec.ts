@@ -30,7 +30,9 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/map/);
+  // Changed in design draft 1: sign-in now lands on /pipeline (approved decision 6); these tests need the map.
+  await expect(page).toHaveURL(/\/pipeline/);
+  await page.goto("/map");
 }
 
 test("a pin-only lead saves with address search down, and the property survives a reload", async ({ page }) => {

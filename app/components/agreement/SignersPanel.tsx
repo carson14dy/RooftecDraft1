@@ -236,7 +236,7 @@ export function ErecordsConsents({ projectId, contacts, timeZone, canManage, onD
   const { error, busy, run } = useSubmit(onDone);
   return (
     <div className="stack tight consents" data-testid="erecords">
-      <h3 className="sub-head">E-records consent (N18-7)</h3>
+      <h2 className="sub-head">E-records consent (N18-7)</h2>
       <ul className="plain-list">
         {contacts.map((c) => (
           <li key={c.contactId} className="muted">

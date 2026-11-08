@@ -37,7 +37,7 @@ export function VersionActions({ detail, canApprove, canAccept, onDone, onConfli
   };
   const current = v.state === "draft" && !v.superseded;
   return (
-    <section className="panel stack" aria-labelledby="actions-h" data-testid="version-actions">
+    <section className="panel stack" aria-labelledby="actions-h" id="approval" data-testid="version-actions">
       <header>
         <div>
           <h2 id="actions-h">Owner/Admin</h2>

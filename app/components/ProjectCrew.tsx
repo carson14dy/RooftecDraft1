@@ -1,7 +1,9 @@
 import { PHOTO_STAGES, type PhotoStage } from "@rooftec/domain";
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router";
 
 import { api, ApiError } from "../lib/api";
+import { Icon } from "./Icon";
 
 interface CrewList {
   assigned: Array<{ userId: string; name: string; assignedAt: string }>;
@@ -19,7 +21,13 @@ interface PhotoRow {
   durableAt: string | null;
 }
 
-const when = (iso: string) => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const when = (iso: string) =>
+  new Date(iso).toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 
 /**
  * One Project's crew and photos, for Owner/Admin (T8): who is assigned (Crew see only assigned jobs), and every
@@ -30,10 +38,25 @@ export function ProjectCrew({ projectId }: { projectId: string }) {
   const [photos, setPhotos] = useState<PhotoRow[]>([]);
   const [pick, setPick] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // "Open crew view" is for Owner/Admin only (decision 14): the role comes from the existing GET /api/me.
+  const [isOwner, setIsOwner] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api<{ role: string }>("GET", "/api/me")
+      .then((me) => live && setIsOwner(me.role === "owner_admin"))
+      .catch(() => live && setIsOwner(false));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const load = useCallback(() => {
-    api<CrewList>("GET", `/api/projects/${projectId}/crew`).then(setCrew).catch(() => setCrew(null));
-    api<PhotoRow[]>("GET", `/api/projects/${projectId}/photos`).then(setPhotos).catch(() => setPhotos([]));
+    api<CrewList>("GET", `/api/projects/${projectId}/crew`)
+      .then(setCrew)
+      .catch(() => setCrew(null));
+    api<PhotoRow[]>("GET", `/api/projects/${projectId}/photos`)
+      .then(setPhotos)
+      .catch(() => setPhotos([]));
   }, [projectId]);
   useEffect(load, [load]);
 
@@ -50,15 +73,30 @@ export function ProjectCrew({ projectId }: { projectId: string }) {
 
   const stages = Object.keys(PHOTO_STAGES) as PhotoStage[];
   return (
-    <div className="stack" style={{ gap: 12 }}>
-      <div>
-        <b>Crew</b>
+    <section className="project-crew" aria-label="Crew and photos">
+      <div className="pc-head">
+        <span className="icon-tile sm">
+          <Icon name="user" size={22} />
+        </span>
+        <h3>Crew and photos</h3>
+        {isOwner ? (
+          <Link className="text-link pc-open" to="/crew">
+            Open crew view <span aria-hidden="true">→</span>
+          </Link>
+        ) : null}
+      </div>
+      <div className="pc-block">
+        <h4>Crew</h4>
         {crew?.assigned.length ? (
-          <ul className="stack" style={{ gap: 4, marginTop: 4 }}>
+          <ul className="pc-list">
             {crew.assigned.map((c) => (
-              <li key={c.userId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <li key={c.userId}>
                 <span>{c.name}</span>
-                <button className="btn text" type="button" onClick={() => run(() => api("DELETE", `/api/projects/${projectId}/crew/${encodeURIComponent(c.userId)}`))}>
+                <button
+                  className="btn text"
+                  type="button"
+                  onClick={() => run(() => api("DELETE", `/api/projects/${projectId}/crew/${encodeURIComponent(c.userId)}`))}
+                >
                   End assignment
                 </button>
               </li>
@@ -68,7 +106,7 @@ export function ProjectCrew({ projectId }: { projectId: string }) {
           <p className="muted">No crew assigned.</p>
         )}
         {crew?.available.length ? (
-          <div className="row2" style={{ marginTop: 8 }}>
+          <div className="pc-assign">
             <select className="input" aria-label="Crew member to assign" value={pick} onChange={(e) => setPick(e.target.value)}>
               <option value="">Crew member</option>
               {crew.available.map((c) => (
@@ -77,24 +115,37 @@ export function ProjectCrew({ projectId }: { projectId: string }) {
                 </option>
               ))}
             </select>
-            <button className="btn" type="button" disabled={!pick} onClick={() => run(() => api("POST", `/api/projects/${projectId}/crew`, { userId: pick }))}>
+            <button
+              className="btn"
+              type="button"
+              disabled={!pick}
+              onClick={() =>
+                run(() =>
+                  api("POST", `/api/projects/${projectId}/crew`, {
+                    userId: pick,
+                  }),
+                )
+              }
+            >
               Assign
             </button>
           </div>
         ) : null}
       </div>
-      <div>
-        <b>Photos</b>
-        <p className="muted">
-          {stages.map((s) => `${PHOTO_STAGES[s]}: ${photos.filter((p) => p.stage === s && p.state === "synced").length}`).join(" · ")}
-        </p>
+      <div className="pc-block">
+        <h4>Photos</h4>
+        <p className="muted">{stages.map((s) => `${PHOTO_STAGES[s]}: ${photos.filter((p) => p.stage === s && p.state === "synced").length}`).join(" · ")}</p>
         {photos.length ? (
-          <ul className="stack" style={{ gap: 4, marginTop: 4 }}>
+          <ul className="pc-list">
             {photos.map((p) => (
-              <li key={p.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <li key={p.id}>
                 <span className="hint">
                   {PHOTO_STAGES[p.stage]} · {when(p.capturedAt)} · {p.capturedBy} ·{" "}
-                  {p.state === "pending" ? `uploading (${Math.floor((p.bytesReceived / p.sizeBytes) * 100)}%)` : p.durableAt ? "backed up" : "synced, waiting for backup"}
+                  {p.state === "pending"
+                    ? `uploading (${Math.floor((p.bytesReceived / p.sizeBytes) * 100)}%)`
+                    : p.durableAt
+                      ? "backed up"
+                      : "synced, waiting for backup"}
                   {p.state === "synced" && p.originalStored === false ? " · original missing on the server; the phone resends it" : null}
                 </span>
                 {p.state === "synced" && p.originalStored ? (
@@ -107,7 +158,11 @@ export function ProjectCrew({ projectId }: { projectId: string }) {
           </ul>
         ) : null}
       </div>
-      {error ? <p className="error" role="alert">{error}</p> : null}
-    </div>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
   );
 }

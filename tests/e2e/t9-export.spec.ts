@@ -34,7 +34,8 @@ test("the Owner sees the backup notice and downloads the records with the photo 
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page).toHaveURL(/\/map/);
+    // Changed in design draft 1: sign-in now lands on /pipeline (approved decision 6); the backup note is in the shell.
+    await expect(page).toHaveURL(/\/pipeline/);
     // No backup has run on this test server: the Owner is told, and that photos stay on the phones.
     await expect(page.getByTestId("backup-note")).toContainText("No backup has run on this server yet");
     await expect(page.getByTestId("backup-note")).toContainText("Photos stay on the crew phones");

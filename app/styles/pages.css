@@ -1,13 +1,10 @@
 /* ---------- property page ---------- */
 .page { max-width: 1144px; display: grid; gap: var(--gap); }
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr) var(--rail-width); gap: var(--gap); align-items: start; }
-.claim { border: 1px solid var(--border); border-radius: var(--radius-card); padding: 16px; display: grid; gap: 8px; align-content: start; }
-.claim.picked { border-color: var(--accent); background: var(--accent-soft); }
-.claims { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 
 /* ---------- phone ---------- */
 @media (max-width: 860px) {
-  .two-col, .claims { grid-template-columns: minmax(0, 1fr); }
+  .two-col { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ---------- the Planned page (design-system.md 4.3): one card naming the task; no mock data ---------- */
@@ -16,3 +13,51 @@
 .planned-text h2 { font-size: var(--fs-section); }
 .planned-task .pill { background: var(--accent-soft); color: var(--accent-ink); font-size: var(--fs-body); min-height: 32px; padding: 4px 12px; white-space: normal; }
 @media (max-width: 480px) { .planned-card { grid-template-columns: minmax(0, 1fr); } }
+
+
+/* ---------- the property record (template 4) ---------- */
+.property-page .prop-title { display: inline-flex; align-items: center; gap: 16px; }
+.property-page .prop-title [data-testid] { min-width: 0; }
+.property-page .stat-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); }
+.property-page .stat { display: flex; align-items: center; gap: 16px; padding: var(--card-pad); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); min-width: 0; }
+.property-page .stat-label { color: var(--muted); font-size: var(--fs-small); font-weight: 500; }
+.property-page .stat-value { font-size: var(--fs-kpi); line-height: 1.15; font-weight: 800; font-variant-numeric: tabular-nums; }
+.property-page .stat-note { color: var(--muted); font-size: var(--fs-small); margin-top: 2px; }
+.property-page .panel > h2 { margin-bottom: 16px; }
+.property-page .panel .kv { margin-bottom: 16px; }
+.property-page .panel .kv:last-child { margin-bottom: 0; }
+.property-page .wide { width: 100%; }
+
+/* the roof history as a timeline: 12 px ochre dots on a 2 px line */
+.property-page .timeline { position: relative; display: grid; gap: 24px; margin: 0; padding: 0; list-style: none; }
+.property-page .tl-item { position: relative; padding-left: 36px; }
+.property-page .tl-item::before { content: ""; position: absolute; left: 5px; top: 8px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+.property-page .tl-item::after { content: ""; position: absolute; left: 10px; top: 24px; bottom: -24px; width: 2px; background: var(--border); }
+.property-page .tl-item:last-child::after { display: none; }
+.property-page .tl-title { font-size: var(--fs-body); font-weight: 700; line-height: 1.5; }
+.property-page .claims { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.property-page .claim { position: relative; display: grid; gap: 8px; align-content: start; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); overflow: hidden; }
+.property-page .claim.picked { background: var(--accent-soft); border-color: var(--accent-track); }
+.property-page .claim.picked::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--accent); }
+.property-page .fold { border-top: 1px solid var(--rule); padding-top: 4px; }
+.property-page .fold .form { margin-bottom: 8px; }
+.property-page .struct { display: grid; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
+.property-page .struct-add { align-items: center; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+
+/* related projects */
+.property-page .rel-projects { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.property-page .rel-projects li { display: grid; gap: 8px; }
+.property-page .rel-projects li + li { padding-top: 16px; border-top: 1px solid var(--rule); }
+.property-page .rel-head { display: flex; align-items: flex-start; gap: 12px; }
+.property-page .rel-text { display: grid; gap: 2px; min-width: 0; }
+.property-page .rel-text span { color: var(--muted); font-size: var(--fs-small); }
+.property-page .row-links { align-items: center; margin-top: 0; }
+.property-page .rel-crew { padding-top: 8px; border-top: 1px dashed var(--rule); }
+.property-page .notice p { margin: 0; }
+
+@media (max-width: 860px) {
+  .property-page .stat-row { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .property-page .claims { grid-template-columns: minmax(0, 1fr); }
+  .property-page .struct-add { grid-template-columns: minmax(0, 1fr); }
+  .property-page .prop-title .icon-tile { display: none; }
+}

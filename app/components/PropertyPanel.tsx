@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
+import { Icon } from "./Icon";
 
 export interface PropertyDetail {
   id: string;
@@ -77,38 +78,37 @@ export function PropertyPanel({ id }: { id: string }) {
   const p = state.data;
   const open = p.projects.filter((x) => x.status === "open");
   return (
-    <section aria-labelledby="property-h" className="stack">
-      <div>
-        <h1 id="property-h" data-testid="property-address">{addressOf(p)}</h1>
-        <p className="muted">{p.city ?? ""}</p>
-      </div>
-      <div className="panel">
-        <dl className="kv wrap">
-          <div><dt>Location</dt><dd>{locationText(p)}</dd></div>
-          <div><dt>Open projects</dt><dd>{open.length}</dd></div>
-          <div><dt>Structures</dt><dd>{p.structures.length ? p.structures.map((s) => `${s.name} (${s.sections.length} sections)`).join(", ") : "None yet"}</dd></div>
-          <div><dt>Roof history</dt><dd>{p.history.length} entries</dd></div>
-        </dl>
-      </div>
-      {open.length ? (
-        <div className="panel">
-          <h2 className="rail-head">Open projects</h2>
-          <div className="rows">
-            {open.map((x) => (
-              <div className="row" key={x.id}>
-                <b>{x.work_type}{x.repeat_of ? " (repeat job)" : ""}</b>
-                {x.next_action_due ? <span className="r">due {x.next_action_due}</span> : null}
-                {x.next_action ? <p>{x.next_action}</p> : null}
-                <div className="row-links">
-                  <Link className="btn" to={`/projects/${x.id}/measurements`}>Measurements</Link>
-                  <Link className="btn" to={`/projects/${x.id}/quote`}>Quote</Link>
-                </div>
-              </div>
-            ))}
-          </div>
+    <section aria-labelledby="property-h" className="sum-panel">
+      <div className="sum-head">
+        <span className="icon-tile"><Icon name="house" /></span>
+        <div className="sum-title">
+          <h2 id="property-h" data-testid="property-address">{addressOf(p)}</h2>
+          {p.city ? <p className="muted">{p.city}</p> : null}
         </div>
+        <Link className="btn" to={`/properties/${p.id}`}>Open property</Link>
+      </div>
+      <dl className="sum-facts">
+        <div><dt>Location</dt><dd>{locationText(p)}</dd></div>
+        <div><dt>Open projects</dt><dd>{open.length}</dd></div>
+        <div><dt>Structures</dt><dd>{p.structures.length ? p.structures.map((s) => `${s.name} (${s.sections.length} sections)`).join(", ") : "None yet"}</dd></div>
+        <div><dt>Roof history</dt><dd>{p.history.length} entries</dd></div>
+      </dl>
+      {open.length ? (
+        <ul className="sum-projects" aria-label="Open projects">
+          {open.map((x) => (
+            <li key={x.id}>
+              <div className="sum-project-text">
+                <b>{x.work_type}{x.repeat_of ? " (repeat job)" : ""}</b>
+                {x.next_action ? <span>{x.next_action}{x.next_action_due ? `, due ${x.next_action_due}` : ""}</span> : x.next_action_due ? <span>due {x.next_action_due}</span> : null}
+              </div>
+              <div className="row-links">
+                <Link className="btn" to={`/projects/${x.id}/measurements`}>Measurements</Link>
+                <Link className="btn" to={`/projects/${x.id}/quote`}>Quote</Link>
+              </div>
+            </li>
+          ))}
+        </ul>
       ) : null}
-      <Link className="btn" to={`/properties/${p.id}`}>Open the property</Link>
     </section>
   );
 }

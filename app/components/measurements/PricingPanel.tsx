@@ -1,7 +1,8 @@
 import { Link } from "react-router";
 
+import { Icon } from "../Icon";
 import { Known, Unknown } from "./bits";
-import { cite, type DraftQuoteData, type FloorView, grouped, knownMoney, knownSquares, money } from "./view";
+import { cite, type DraftQuoteData, type FloorView, firstCause, grouped, knownMoney, knownSquares, money } from "./view";
 
 /**
  * The draft quote's two pricing modes (PRC-4): direct-rate on cash and insurance bases, and cost-derived as a
@@ -174,6 +175,41 @@ export function PricingPanel({ quote, projectId }: { quote: DraftQuoteData; proj
               </li>
             ))}
           </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The pricing readiness bar (template 12): whether the draft is complete enough to take to the Quote page. While any
+ * total is unknown the action is disabled and the cause stands beside it, in words (invariant 6). The draft quote
+ * itself is never hidden; the Quote page link in the Pricing panel stays.
+ */
+export function ReadinessBar({ quote, projectId }: { quote: DraftQuoteData; projectId: string }) {
+  const cause = firstCause(quote);
+  return (
+    <section className="panel readiness" aria-labelledby="readiness-h" data-testid="readiness">
+      <h2 id="readiness-h">Pricing readiness</h2>
+      <div className="readiness-body">
+        {quote.complete ? (
+          <p className="pill" data-testid="readiness-state">Ready: every total is known</p>
+        ) : (
+          <p className="notice hard-block" id="readiness-reason" data-testid="readiness-state">
+            <Icon name="warning" size={20} />
+            <span>
+              <b>Not ready:</b> {cause ?? "a total is unknown"}
+            </span>
+          </p>
+        )}
+        {quote.complete ? (
+          <Link className="btn primary" to={`/projects/${projectId}/quote`}>
+            Use in quote
+          </Link>
+        ) : (
+          <button className="btn" type="button" aria-disabled="true" aria-describedby="readiness-reason" onClick={(e) => e.preventDefault()}>
+            Use in quote
+          </button>
         )}
       </div>
     </section>

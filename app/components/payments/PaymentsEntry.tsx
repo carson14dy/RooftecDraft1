@@ -14,7 +14,7 @@ export function canReadPayments(me: { role: "owner_admin" | "estimator" | "crew"
 
 export function PaymentsButton({ projectId }: { projectId: string }) {
   return (
-    <Link className="btn" to={`/projects/${projectId}/payments`} data-testid="payments-link">
+    <Link className="btn" to={`/projects/${projectId}/payments`}>
       Payments
     </Link>
   );

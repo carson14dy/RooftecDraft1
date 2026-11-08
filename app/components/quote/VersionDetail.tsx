@@ -47,7 +47,7 @@ function QuoteLines({ detail }: { detail: VersionDetailData }) {
       <header>
         <div>
           <h2 id="lines-h">{v.state === "draft" ? "Draft quote" : "Quote lines"}</h2>
-          <p>Version {v.number}. Customer amounts only; internal figures stay in the fold below.</p>
+          <p>Version {v.number}. Customer amounts only.{view.internal ? " Internal figures stay in the fold below." : ""}</p>
         </div>
       </header>
       <div className="lines-wrap">

@@ -17,6 +17,7 @@ import { WaitingCard } from "../components/payments/WaitingCard";
 import { Icon } from "../components/Icon";
 import { PageHead } from "../components/PageHead";
 import { ProjectTabs } from "../components/ProjectTabs";
+import { StatePanel } from "../components/StatePanel";
 import { Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
@@ -40,10 +41,18 @@ function Denied({ id }: { id: string }) {
   return (
     <main className="canvas">
       <div className="page payments-page">
-        <PageHead crumbs={[{ label: "Pipeline", to: "/pipeline" }, { label: "Project", to: `/projects/${id}` }, { label: "Payments" }]} title="Payments" />
+        <PageHead crumbs={[{ label: "Pipeline" }, { label: "Project" }, { label: "Payments" }]} title="Payments" />
         <p className="notice info" data-testid="payments-denied">
           <Icon name="lock" size={20} />
           Payments are Owner/Admin only.
+        </p>
+        <p className="pill-row">
+          <Link className="btn" to={`/projects/${id}/quote`}>
+            Back to the quote
+          </Link>
+          <Link className="btn" to={`/projects/${id}/measurements`}>
+            Measurements
+          </Link>
         </p>
       </div>
     </main>
@@ -98,7 +107,7 @@ function Payments({ id }: { id: string }) {
   }, [refusals]);
 
   if (!data || !agreementPage) {
-    return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <p className="loading">Loading the payments.</p>}</main>;
+    return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <StatePanel kind="loading" message="Loading the payments." />}</main>;
   }
   return <PaymentsBody data={data} agreementPage={agreementPage} deliveries={deliveries} refused={refused} refusedRef={refusedRef} error={error} onDone={done} onConflict={conflict} />;
 }
@@ -129,22 +138,9 @@ export function PaymentsBody(props: {
           sub={
             <>
               {sub}{" "}
-              <span className="pill accent" data-testid="owner-only-chip">
+              <span className="pill" data-testid="owner-only-chip">
                 Owner/Admin only
               </span>
-            </>
-          }
-          actions={
-            <>
-              <Link className="btn" to={`/projects/${projectId}/measurements`}>
-                Measurements
-              </Link>
-              <Link className="btn" to={`/projects/${projectId}/quote`}>
-                Quote
-              </Link>
-              <Link className="btn" to={`/projects/${projectId}/agreement`}>
-                Agreement
-              </Link>
             </>
           }
         />
@@ -154,6 +150,12 @@ export function PaymentsBody(props: {
           <Icon name="info" size={20} />
           <span>
             Manual ledger: no card or bank provider ($0). Times are local time ({agreementPage.company.timeZone}).
+          </span>
+        </p>
+        <p className="notice info" data-testid="closeout-note">
+          <Icon name="info" size={20} />
+          <span>
+            <b>Balance and closeout are separate.</b> Finishing the work and being paid are tracked apart: a collected balance never closes the job, and a closed job never means the balance is paid.
           </span>
         </p>
         {refused ? (

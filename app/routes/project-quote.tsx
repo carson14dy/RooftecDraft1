@@ -9,9 +9,9 @@ import { PrepareForm } from "../components/quote/PrepareForm";
 import { VersionDetail } from "../components/quote/VersionDetail";
 import { VersionList } from "../components/quote/VersionList";
 import { type QuotePageData, type VersionDetailData, quoteFinding } from "../components/quote/view";
-import { PaymentsButton, canReadPayments } from "../components/payments/PaymentsEntry";
 import { Icon } from "../components/Icon";
 import { PageHead } from "../components/PageHead";
+import { StatePanel } from "../components/StatePanel";
 import { ProjectTabs } from "../components/ProjectTabs";
 import { type Me, Shell } from "../components/Shell";
 import { api } from "../lib/api";
@@ -84,7 +84,7 @@ function Quote({ id, me }: { id: string; me: Me }) {
   );
 
   if (!page) {
-    return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <p className="loading">Loading the quote.</p>}</main>;
+    return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <StatePanel kind="loading" message="Loading the quote." />}</main>;
   }
   const p = page.project;
   const address = p.addressLine ? [p.addressLine, p.unit].filter(Boolean).join(", ") : "Property without an address";
@@ -96,6 +96,8 @@ function Quote({ id, me }: { id: string; me: Me }) {
   const f = quoteFinding(head, detail);
   const hrefFor = (vid: string) => `?version=${vid}`;
 
+  // The Pipeline and project crumbs lead to Owner/Admin screens: for the Estimator they are plain text (F6).
+  const crumbTo = (to: string) => (me.role === "owner_admin" ? to : undefined);
   const pdfReady = detail !== null && (detail.version.state === "approved" || detail.version.state === "issued" || detail.version.state === "accepted") && detail.version.documentSha256 !== null;
   const goApprove = page.can.approve && detail?.version.state === "draft" && !detail.version.superseded;
 
@@ -103,18 +105,11 @@ function Quote({ id, me }: { id: string; me: Me }) {
     <main className="canvas">
       <div className="page quote-page">
         <PageHead
-          crumbs={[{ label: "Pipeline", to: "/pipeline" }, { label: address, to: `/projects/${p.id}` }, { label: "Quote" }]}
+          crumbs={[{ label: "Pipeline", to: crumbTo("/pipeline") }, { label: address, to: crumbTo(`/projects/${p.id}`) }, { label: "Quote" }]}
           title={address}
           sub={`Quote, ${option?.name ?? "Option 1"}, ${versions.length} ${versions.length === 1 ? "version" : "versions"}`}
           actions={
             <>
-              <Link className="btn" to={`/projects/${p.id}/measurements`}>
-                Measurements
-              </Link>
-              <Link className="btn" to={`/projects/${p.id}/agreement`} data-testid="agreement-link">
-                Agreement
-              </Link>
-              {canReadPayments(me) ? <PaymentsButton projectId={p.id} /> : null}
               {pdfReady && detail ? (
                 <a className="btn" href={`/api/quote-versions/${detail.version.id}/document.pdf`} target="_blank" rel="noopener" data-testid="open-pdf">
                   <Icon name="documents" size={20} />

@@ -11,10 +11,14 @@ export type ProjectTab = "overview" | "measurements" | "quote" | "agreement" | "
  * Payments appears only for the role that may read it. No Planned or empty tabs. The current tab carries
  * aria-current="page", a sand fill and an ink underline; on a phone the row scrolls inside itself, never the page.
  */
+/** The hooks the e2e specs use to find the Agreement and Payments links (they live on the tab bar, F30). */
+const HOOKS: Partial<Record<ProjectTab, string>> = { agreement: "agreement-link", payments: "payments-link" };
+
 export function ProjectTabs({ projectId, current, me }: { projectId: string; current: ProjectTab; me: Pick<Me, "role"> }) {
   const base = `/projects/${projectId}`;
+  // The Overview hub is Owner/Admin only (F6): an Estimator would land on a screen the API refuses.
   const tabs: { key: ProjectTab; label: string; to: string }[] = [
-    { key: "overview", label: "Overview", to: base },
+    ...(me.role === "owner_admin" ? [{ key: "overview" as const, label: "Overview", to: base }] : []),
     { key: "measurements", label: "Measurements", to: `${base}/measurements` },
     { key: "quote", label: "Quote", to: `${base}/quote` },
     { key: "agreement", label: "Agreement", to: `${base}/agreement` },
@@ -29,9 +33,12 @@ export function ProjectTabs({ projectId, current, me }: { projectId: string; cur
     if (tab.offsetLeft + tab.offsetWidth > nav.scrollLeft + nav.clientWidth || tab.offsetLeft < nav.scrollLeft) nav.scrollLeft = tab.offsetLeft - 16;
   }, [current]);
   return (
-    <nav className="project-tabs" aria-label="Project sections" ref={row}>
+    <nav className="project-tabs" aria-label="Project sections" ref={row} style={{ scrollPaddingInline: 16 }}>
       {tabs.map((t) => (
-        <Link key={t.key} to={t.to} className={t.key === current ? "project-tab current" : "project-tab"} aria-current={t.key === current ? "page" : undefined}>
+        <Link key={t.key} to={t.to} className={t.key === current ? "project-tab current" : "project-tab"} aria-current={t.key === current ? "page" : undefined}
+          data-testid={HOOKS[t.key]}
+          onFocus={(e) => e.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest" })}
+        >
           {t.label}
         </Link>
       ))}

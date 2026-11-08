@@ -232,11 +232,12 @@ export function EventsCard(props: Props) {
   const kindText = (k: PaymentEventKind) => KIND_TEXT[k];
   return (
     <section className="panel stack" aria-labelledby="events-h" data-testid="events">
-      <header>
+      <header className="events-head">
         <div>
           <h2 id="events-h">Payments recorded</h2>
           <p>Every entry stays as recorded. A correction is a new entry: a refund, a reversal, or the settled or failed result of a pending one.</p>
         </div>
+        {canManage && agreementState === "executed" ? <RecordForm payers={payers} {...shared} /> : null}
       </header>
       {events.length === 0 ? (
         <div className="empty" data-testid="events-empty">
@@ -294,10 +295,7 @@ export function EventsCard(props: Props) {
         </ul>
       )}
       {canManage && agreementState === "executed" ? (
-        <>
-          <RecordForm payers={payers} {...shared} />
-          <p className="hint">Manual entries only: no card or bank provider is connected ($0).</p>
-        </>
+        <p className="hint">Manual entries only: no card or bank provider is connected ($0).</p>
       ) : null}
     </section>
   );

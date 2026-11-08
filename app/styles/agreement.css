@@ -37,8 +37,8 @@
 .lane-head .rule { display: block; color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
 .lane-head .end { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .lane-head .end.unknown-end { color: var(--warning); }
-.lane .cell { display: grid; place-items: center; min-height: 28px; border-radius: 2px; background: var(--raised); }
-.lane .cell small { font-size: 11px; font-weight: 600; color: var(--accent-ink); white-space: nowrap; }
+.lane .cell { display: grid; place-items: center; min-width: 0; min-height: 28px; border-radius: 2px; background: var(--raised); }
+.lane .cell small { font-size: var(--fs-floor); font-weight: 600; line-height: 1.2; text-align: center; color: var(--accent-ink); white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .lane .cell.run { background: var(--accent-track); }
 .lane .cell.last { box-shadow: inset -3px 0 0 var(--text); }
 .lane .cell.start small { color: var(--muted); }

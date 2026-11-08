@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { AgreementPanel } from "../components/agreement/AgreementPanel";
 import { CancellationForm } from "../components/agreement/CancellationForm";
@@ -14,8 +14,9 @@ import { ErecordsConsents, SignersPanel } from "../components/agreement/SignersP
 import { addressOf, type AgreementPageData, agreementFinding, type DeliveryView, isAgreementDelivery, PENDING } from "../components/agreement/view";
 import { Icon } from "../components/Icon";
 import { PageHead } from "../components/PageHead";
-import { PaymentsButton, PaymentsLine } from "../components/payments/PaymentsEntry";
+import { PaymentsLine } from "../components/payments/PaymentsEntry";
 import { ProjectTabs } from "../components/ProjectTabs";
+import { StatePanel } from "../components/StatePanel";
 import { type Me, Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
@@ -82,7 +83,7 @@ function Agreement({ id, me }: { id: string; me: Me }) {
   }, [refusals]);
 
   if (!page) {
-    return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <p className="loading">Loading the agreement.</p>}</main>;
+    return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <StatePanel kind="loading" message="Loading the agreement." />}</main>;
   }
   const p = page.project;
   const address = addressOf(p);
@@ -96,20 +97,9 @@ function Agreement({ id, me }: { id: string; me: Me }) {
     <main className="canvas">
       <div className="page agreement-page">
         <PageHead
-          crumbs={[{ label: "Pipeline", to: "/pipeline" }, { label: address, to: `/projects/${p.id}` }, { label: "Agreement" }]}
+          crumbs={[{ label: "Pipeline", to: me.role === "owner_admin" ? "/pipeline" : undefined }, { label: address, to: me.role === "owner_admin" ? `/projects/${p.id}` : undefined }, { label: "Agreement" }]}
           title={address}
           sub={`Agreement${shownAgreement ? `, quote version ${shownAgreement.versionNumber}` : ""}${page.history.length > 1 ? `, ${page.history.length} prepared in all` : ""}`}
-          actions={
-            <>
-              <Link className="btn" to={`/projects/${p.id}/measurements`}>
-                Measurements
-              </Link>
-              <Link className="btn" to={`/projects/${p.id}/quote`}>
-                Quote
-              </Link>
-              {page.can.payment ? <PaymentsButton projectId={p.id} /> : null}
-            </>
-          }
         />
         <ProjectTabs projectId={id} current="agreement" me={me} />
         <p className={`finding-line${f.tone === "ok" ? " ok" : f.tone === "plain" ? " plain" : ""}`} data-testid="finding">

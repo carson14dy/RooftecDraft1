@@ -119,3 +119,9 @@
 
 /* a date field takes keyboard focus on its inner parts, so :focus-visible does not reach it: the ring follows :focus-within */
 .payments-page input[type="date"]:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* the record form sits in the ledger card's header: the fold takes the whole row once it is open (F19) */
+.payments-page .events-head { flex-wrap: wrap; }
+.payments-page .events-head > div { flex: 1 1 280px; min-width: 0; }
+.payments-page .events-head > .fold { flex: 0 1 auto; max-width: 100%; }
+.payments-page .events-head > .fold[open] { flex: 1 1 100%; }

@@ -56,6 +56,7 @@ Local runs used PostgreSQL 16.15 with PostGIS 3.4.2, Node 24 and Playwright 1.63
 | `npm run test:e2e`, whole suite | 60 of 60 pass, 1.4 min. The map tests ("the map fills its panel", desktop and phone) start MapLibre with the new style |
 | The real app on the synthetic demo data, production build, software WebGL, live OpenFreeMap tiles | Drawn at the city view, a neighbourhood and roof level, with no console errors. House numbers show where OpenStreetMap has them, which in Sioux Falls is sparse (screenshots sent to Carson in the session; not committed) |
 | Secret scan (485 tracked files), licence check (147 production packages, 1 vendored file, no copyleft), constants check (rules pack 0.1) | Pass |
+| CI on PR 22 (head 74262a5, run 42481004153) | All five jobs green: Checks on Node 26 and 24, End-to-end (Playwright), Integration (PostgreSQL 18 + PostGIS) and the one-command stack, 12:35 to 12:43 UTC. No review threads. Merged as 51d2c2e. This line was added with the aerial view (PR 23), to save a CI run |
 
 Exit lines: none changes meaning. B1.1 (the correct property survives navigation and reload) still passes in `t6-property.spec.ts`. B2.4 (attribution behaviour) is untouched: OpenFreeMap's attribution still shows in the map's corner.
 

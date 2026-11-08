@@ -2,6 +2,15 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-08: the map's Aerial photo view (PR 23)
+
+- **Street / Aerial photo switch (Carson, 2026-11-08: "Both"):** the map can show USDA NAIP 2023 aerial photos from the federal image service the plan names (§5, §23). It needs no key or account and costs nothing. Nothing is fetched from the service until Aerial photo is picked.
+- **View only (Dec. 3):** the photo sits over the street map's shapes and under the street names and house numbers. Nothing is traced, measured or stored from it.
+- **Caption:** gives the flight date for the place in view, read from each photo's name (September 19, 2023 over Sioux Falls), with "Check the pin is on the right building: roofs changed since then will not show." The date is asked with named fields only. When the service does not answer, the date reads unknown, never guessed.
+- **Credit:** "Aerial photo: USDA NAIP 2023" shows in aerial mode ([record](docs/tasks/map-aerial.md)).
+- **Bot block:** the photo service turns away headless test browsers (403 to "HeadlessChrome"). Real Chrome and Safari get the photos, and the browser tests answer the service themselves.
+- No golden fixture, constant or dependency changed. F2 (NAIP for tracing and textures) stays Carson's decision.
+
 ## 2026-11-08: Rooftec's street map style (PR 22)
 
 - **The look (Carson, 2026-11-08: "Both", the custom style and the aerial view, which follows in its own pull request):** the street map now uses Rooftec's own MapLibre style, built on OpenFreeMap's Liberty and still drawing OpenFreeMap's free tiles. It has a quiet warm-neutral palette that leaves colour to the pins, pale amber highways, flat buildings with outlines from zoom 15, and house numbers from zoom 17 where OpenStreetMap has them.

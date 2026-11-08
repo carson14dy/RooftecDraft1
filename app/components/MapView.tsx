@@ -5,10 +5,14 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 
 import { useEffect, useRef, useState } from "react";
 
+import { AERIAL_LAYER_ID, flightWords, photoQueryUrl, readPhotoAnswer, type PhotoFlight } from "../map/aerial";
+
 /**
  * The map (Dec. 3): MapLibre with OpenFreeMap streets, in Rooftec's own style (app/map/rooftec-style.ts, built on
  * OpenFreeMap's Liberty). OpenFreeMap's tiles carry the OpenStreetMap and OpenMapTiles attribution, which MapLibre
- * shows in its corner (§18). No imagery, tracing or extraction here.
+ * shows in its corner (§18).
+ * The Aerial photo view (app/map/aerial.ts) shows USDA NAIP 2023 for viewing only, with its flight date for the place
+ * in view and a reminder to check the building (Dec. 3). Nothing is traced, measured or stored from it.
  * MapLibre and the style load only in the browser. If WebGL is missing, the screen says so and pins can be typed in.
  */
 const SIOUX_FALLS: [number, number] = [-96.73, 43.545];
@@ -19,6 +23,29 @@ export interface MapPoint {
   lng: number;
   label: string;
   draft: boolean;
+}
+
+/** The aerial photo's flight date for the place in view: still being asked, known, or unknown. */
+type Flight = { status: "checking" } | { status: "known"; flight: PhotoFlight } | { status: "unknown" };
+
+const feet = (metres: number) => Math.max(1, Math.round(metres * 3.28084));
+
+function AerialCaption({ flight }: { flight: Flight }) {
+  const check = "Check the pin is on the right building: roofs changed since then will not show.";
+  if (flight.status === "known") {
+    const size = flight.flight.metresPerPixel;
+    return (
+      <p className="map-caption" role="status" data-testid="aerial-caption">
+        <strong>Aerial photo flown {flightWords(flight.flight)}</strong> (USDA NAIP{size ? `, about ${feet(size)} ft per pixel` : ""}). {check}
+      </p>
+    );
+  }
+  return (
+    <p className="map-caption" role="status" data-testid="aerial-caption">
+      <strong>Aerial photo, USDA NAIP 2023.</strong>{" "}
+      {flight.status === "checking" ? "Checking when it was flown here." : "When it was flown here is unknown: the photo service did not answer."} {check}
+    </p>
+  );
 }
 
 export function MapView(props: {
@@ -39,19 +66,21 @@ export function MapView(props: {
   const picking = useRef(props.picking);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [aerial, setAerial] = useState(false);
+  const [flight, setFlight] = useState<Flight>({ status: "checking" });
   onPick.current = props.onPick;
   picking.current = props.picking;
 
   useEffect(() => {
     let disposed = false;
-    Promise.all([import("maplibre-gl"), import("../map/rooftec-style")])
-      .then(([m, { rooftecStreetStyle }]) => {
+    Promise.all([import("maplibre-gl"), import("../map/rooftec-style"), import("../map/aerial")])
+      .then(([m, { rooftecStreetStyle }, { withAerial }]) => {
         if (disposed || !box.current) return;
         const maplibre = (m as any).default ?? m;
         maplibre.setWorkerUrl(workerUrl);
         lib.current = maplibre;
         try {
-          const instance = new maplibre.Map({ container: box.current, style: rooftecStreetStyle(), center: SIOUX_FALLS, zoom: 11.5 });
+          const instance = new maplibre.Map({ container: box.current, style: withAerial(rooftecStreetStyle()), center: SIOUX_FALLS, zoom: 11.5 });
           instance.addControl(new maplibre.NavigationControl({ showCompass: false }), "top-right");
           instance.on("click", (e: any) => {
             if (picking.current) onPick.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });
@@ -120,11 +149,62 @@ export function MapView(props: {
     if (map.current) map.current.getCanvas().style.cursor = props.picking ? "crosshair" : "";
   }, [props.picking, ready]);
 
+  // The aerial photo shows only while Aerial photo is picked; its flight date is asked for the place in view, again
+  // after each move, and an answer for an earlier place is dropped (as B1.1 drops a late property).
+  useEffect(() => {
+    const m = map.current;
+    if (!ready || !m) return;
+    const show = () => m.setLayoutProperty(AERIAL_LAYER_ID, "visibility", aerial ? "visible" : "none");
+    if (m.getLayer(AERIAL_LAYER_ID)) show();
+    else m.once("style.load", show);
+    if (!aerial) return;
+    let asked = 0;
+    let live: AbortController | null = null;
+    const ask = () => {
+      const turn = ++asked;
+      live?.abort();
+      live = new AbortController();
+      const timeout = setTimeout(() => live?.abort(), 8000);
+      setFlight({ status: "checking" });
+      const { lat, lng } = m.getCenter();
+      fetch(photoQueryUrl({ lat, lng }), { signal: live.signal })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((body) => {
+          const read = body ? readPhotoAnswer(body) : null;
+          if (turn === asked) setFlight(read ? { status: "known", flight: read } : { status: "unknown" });
+        })
+        .catch(() => {
+          if (turn === asked) setFlight({ status: "unknown" });
+        })
+        .finally(() => clearTimeout(timeout));
+    };
+    ask();
+    m.on("moveend", ask);
+    return () => {
+      asked++;
+      live?.abort();
+      m.off("moveend", ask);
+    };
+  }, [ready, aerial]);
+
   return (
     <div className="map-wrap">
       <div ref={box} className="map" data-testid="map" />
-      {failed ? <p className="map-note">The map could not start on this device. Type the pin's coordinates instead.</p> : null}
-      {props.picking && !failed ? <p className="map-note">Tap the roof to place the pin.</p> : null}
+      <div className="map-overlay">
+        {ready && !failed ? (
+          <div className="map-mode" role="group" aria-label="Map view">
+            <button type="button" aria-pressed={!aerial} onClick={() => setAerial(false)}>
+              Street
+            </button>
+            <button type="button" aria-pressed={aerial} onClick={() => setAerial(true)}>
+              Aerial photo
+            </button>
+          </div>
+        ) : null}
+        {aerial && !failed ? <AerialCaption flight={flight} /> : null}
+        {failed ? <p className="map-note">The map could not start on this device. Type the pin's coordinates instead.</p> : null}
+        {props.picking && !failed ? <p className="map-note">Tap the roof to place the pin.</p> : null}
+      </div>
     </div>
   );
 }

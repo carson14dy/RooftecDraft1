@@ -26,10 +26,11 @@ async function signIn(page: Page) {
   // The style itself is built into the app (app/map/). Its tile source's TileJSON is answered here, tiles answer 404
   // (an empty tile, no error) and sprites and fonts are not fetched, so the map starts without the network and the
   // source-down panel (shown when that TileJSON cannot be reached) stays away.
+  // Playwright runs the last-registered route first, so the catch-all comes first and the specific answers after it.
+  await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
   await page.route("https://tiles.openfreemap.org/planet", (r) => r.fulfill({ json: TILEJSON }));
   await page.route("https://tiles.openfreemap.org/planet/**", (r) => r.fulfill({ status: 404, body: "" }));
   await page.route("https://tiles.openfreemap.org/natural_earth/**", (r) => r.fulfill({ status: 404, body: "" }));
-  await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);

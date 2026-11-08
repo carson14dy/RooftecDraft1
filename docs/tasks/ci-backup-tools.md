@@ -35,6 +35,8 @@ On 2026-11-06 the step `sudo apt-get install -y age rclone` timed out on PR 13 a
 
 ## Checks
 
+Defects: none found by these checks. (Line added 2026-11-08 for the G7 record fields.)
+
 | Check | Result |
 |---|---|
 | The step's own `run` block, taken from `ci.yml` with PyYAML and run with its `env`, with no age or rclone on PATH (apt's age removed first) | Pass in 1.3 s: both archives `OK`; `/usr/local/bin/age`, `age-keygen` and `rclone`; `age` v1.1.1, `rclone v1.60.1` (go1.19.3, static) |

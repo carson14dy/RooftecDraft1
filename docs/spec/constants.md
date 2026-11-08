@@ -1,6 +1,6 @@
 # Constants page
 
-**Constants version 0.2 (2026-11-06).** Carson approved this page with the spec packet on 2026-11-06 and confirmed the lines marked Confirmed. Lines marked Provisional or Unset still wait for their signer.
+**Constants version 0.5 (first approved 2026-11-06 as 0.2; the machine-readable block below carries the version of record, stamped on every golden fixture).** Carson approved this page with the spec packet on 2026-11-06 and confirmed the lines marked Confirmed. Lines marked Provisional or Unset still wait for their signer.
 
 The one versioned table of rates, thresholds, clocks and settings (B8). Every migration imports it, and every quote stores the constants version it used. Code reads values from here and never invents one. An unset line stays unset, and the app shows "unknown".
 

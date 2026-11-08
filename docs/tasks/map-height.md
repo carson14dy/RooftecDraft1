@@ -28,6 +28,8 @@ No test caught it. The T6 tests use the map's list and pins, not its size. Their
 
 ## Checks
 
+Defects: none found by these checks. (Line added 2026-11-08 for the G7 record fields.)
+
 Local runs used PostgreSQL 16.15 with PostGIS 3.4.2 and Node 24 (the project's fallback). Playwright 1.63.0 ran the production build, as CI does. CI runs the same tests on PostgreSQL 18 from `ops/postgis`.
 
 | Check | Result |

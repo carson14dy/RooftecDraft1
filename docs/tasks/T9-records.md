@@ -33,6 +33,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 ## Checks
 
+Defects: none found by these checks. (Line added 2026-11-08 for the G7 record fields.)
+
 | Check | Result |
 |---|---|
 | T9 database tests, locally on PostgreSQL 16.15 | 10 of 10 pass. All database tests: 65 of 65 |

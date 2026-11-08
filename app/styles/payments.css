@@ -1,0 +1,127 @@
+/* ---------- T14 payments, restyled to template 17 (design draft 1, Cream) ----------
+   The page keeps its structure: a main stack and a rail. The money states (the first card of the rail in the markup)
+   are drawn across the top as stat cards, so the rail's children are placed on the page grid directly. Presentation only. */
+.payments-grid { display: grid; grid-template-columns: minmax(0, 1fr) var(--rail-width); grid-template-rows: auto auto auto auto auto minmax(0, 1fr); gap: var(--gap); align-items: start; }
+.payments-rail { display: contents; }
+.payments-grid > .payments-main { grid-column: 1; grid-row: 2 / -1; }
+.payments-rail > [data-testid="money-states"] { grid-column: 1 / -1; grid-row: 1; }
+.payments-rail > :not([data-testid="money-states"]) { grid-column: 2; }
+.payments-page textarea.input { font: inherit; }
+.payments-page .page-title .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.payments-page .notice.info { align-items: center; margin: 0; }
+.payments-page .notice.info > span { min-width: 0; }
+.payments-page .page-sub .pill { margin-left: 8px; vertical-align: 2px; }
+
+/* the money states: one stat card per figure, none added into another */
+.payments-page [data-testid="money-states"] { background: none; border: 0; padding: 0; gap: 8px; }
+.payments-page [data-testid="money-states"] h2 + p { margin-top: 0; }
+.money-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 8px 0 0; }
+.money-figure { display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 16px; row-gap: 2px; align-content: center; align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 16px; min-width: 0; min-height: 96px; }
+.money-figure > .icon-tile { grid-row: 1 / span 2; align-self: center; }
+.money-figure dt { font-size: var(--fs-small); font-weight: 500; line-height: 1.35; color: var(--muted); align-self: end; }
+.money-figure dd { margin: 0; align-self: start; font-size: var(--fs-kpi); font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+.money-figure dd.fig-words { font-size: 18px; font-weight: 700; line-height: 1.3; letter-spacing: 0; }
+.money-figure dd .unknown { font-weight: 800; }
+.money-figure dd .why { display: block; margin-top: 2px; font-size: var(--fs-small); font-weight: 400; line-height: 1.4; letter-spacing: 0; color: var(--muted); font-style: normal; }
+
+/* tables: the installment schedule */
+.ledger-table { width: 100%; border-collapse: collapse; }
+.ledger-table th, .ledger-table td { padding: 14px 12px; text-align: left; overflow-wrap: break-word; vertical-align: top; }
+.ledger-table > thead th { height: 44px; padding-top: 0; padding-bottom: 0; background: var(--raised); color: var(--text); font-weight: 600; border-bottom: 0; vertical-align: middle; }
+.ledger-table > thead th:first-child { border-radius: 8px 0 0 8px; }
+.ledger-table > thead th:last-child { border-radius: 0 8px 8px 0; }
+.ledger-table tbody th { height: auto; font-size: var(--fs-body); font-weight: 600; color: var(--text); white-space: normal; border-bottom: 1px solid var(--rule); }
+.ledger-table tbody tr:last-child th { border-bottom: 0; }
+.ledger-table td.amount { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
+.ledger-table td .pill { margin-left: 8px; vertical-align: 1px; }
+.ledger-table td .why { margin-top: 2px; }
+.ledger-table .paid-amount { font-variant-numeric: tabular-nums; }
+.ledger-table td[data-label="Paid"] { white-space: normal; }
+
+/* the ledger and the document lists: ruled rows, a chip for each state, each row's own actions */
+.event-list, .doc-list, .work-day-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0; min-width: 0; }
+.event-row, .doc-row { border-top: 1px solid var(--rule); padding: 16px 0; display: grid; gap: 6px; min-width: 0; }
+.event-row:first-child, .doc-row:first-child { border-top: 0; padding-top: 4px; }
+.event-row > p, .doc-row p { margin: 0; }
+.ev-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ev-date { min-width: 6.5rem; color: var(--muted); font-size: var(--fs-small); font-weight: 500; font-variant-numeric: tabular-nums; }
+.ev-amount { margin-left: auto; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ev-head .pill { white-space: normal; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.row-actions > details { min-width: 0; }
+.row-actions > details[open] { flex-basis: 100%; }
+.doc-head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.doc-facts { flex: 1; min-width: 0; gap: 4px; }
+.doc-facts > b { font-weight: 600; }
+.doc-facts .why { display: block; }
+.chip { display: inline-block; min-height: 24px; padding: 2px 10px; border-radius: var(--radius-chip); font-size: var(--fs-small); font-weight: 600; background: var(--accent-soft); color: var(--accent-ink); white-space: normal; }
+
+/* folds drawn as buttons: the main action is the primary one, the rest are secondary */
+.payments-page .fold > summary { width: fit-content; max-width: 100%; flex-wrap: nowrap; padding: 0 16px; border: 1px solid var(--control); border-radius: var(--radius-control); background: var(--surface); }
+.payments-page .fold > summary::before { content: none; }
+.payments-page .fold > summary:hover { background: var(--raised); }
+.payments-page .fold > summary .btn-like { text-decoration: none; }
+.payments-page .fold-primary > summary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.payments-page .fold-primary > summary::before { content: "+"; width: auto; margin-right: 8px; color: inherit; font-size: 20px; font-weight: 600; line-height: 1; }
+.payments-page .fold-primary > summary:hover { background: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-ink); }
+.payments-page .fold > summary:focus-visible { border-radius: var(--radius-control); }
+
+/* the rail: waiting entries on sand with their reason, the lien deadline as two plain facts */
+.payments-page [data-testid="waiting"], .payments-page [data-testid="conflict"] { display: grid; gap: 6px; padding: 12px 16px; background: var(--accent-soft); border-left: 4px solid var(--accent); border-radius: var(--radius-control); }
+.payments-page [data-testid="waiting"] .why, .payments-page [data-testid="conflict"] .why { color: var(--text); font-weight: 600; margin-top: 0; }
+.payments-page [data-testid="waiting"] p, .payments-page [data-testid="conflict"] p { margin: 0; }
+.payments-page [data-testid="lien-panel"] > p[data-testid] { margin: 0; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--ground); }
+.payments-page [data-testid="lien-panel"] > p[data-testid] > b { display: block; font-size: var(--fs-small); font-weight: 500; color: var(--muted); }
+.payments-page [data-testid="lien-panel"] > p[data-testid] .unknown { font-weight: 700; }
+.work-day-list > li { padding: 12px 0; border-top: 1px solid var(--rule); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.work-day-list > li:first-child { border-top: 0; }
+.work-day-list > li > details { flex-basis: 100%; }
+.payments-page [data-testid="refund-panel"] { background: var(--pill-warning-bg); border-color: var(--pill-warning-border); }
+.payments-page [data-testid="refund-panel"] .muted { color: var(--pill-warning-ink); }
+.payments-page .no-agreement { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 16px; align-items: start; max-width: 720px; }
+.payments-page .no-agreement p { margin: 0; }
+.payments-page [data-testid="money-deliveries"] > p.muted { margin: 0; }
+
+@media (max-width: 1100px) {
+  .payments-grid { grid-template-columns: minmax(0, 1fr) 320px; }
+  .money-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .payments-grid { grid-template-columns: minmax(0, 1fr); }
+  .payments-grid { grid-template-rows: none; }
+  .payments-grid > .payments-main, .payments-rail > :not([data-testid="money-states"]), .payments-rail > [data-testid="money-states"] { grid-column: auto; grid-row: auto; }
+  .payments-rail > [data-testid="money-states"] { order: -1; }
+  .payments-grid > .payments-main { order: 0; }
+  .payments-rail > :not([data-testid="money-states"]) { order: 1; }
+  .ledger-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  .ledger-table, .ledger-table tbody, .ledger-table tr, .ledger-table td, .ledger-table tbody th { display: block; }
+  .ledger-table tr { padding: 12px 16px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--ground); }
+  .ledger-table tbody tr:last-child { margin-bottom: 0; }
+  .ledger-table tbody th, .ledger-table tbody tr:last-child th { padding: 0 0 4px; border-bottom: 0; }
+  .ledger-table td { padding: 4px 0; border-bottom: 0; }
+  .ledger-table td[data-label]::before { content: attr(data-label) ': '; font-weight: 600; color: var(--muted); }
+  .ev-amount { margin-left: 0; flex-basis: 100%; }
+  .ev-date { min-width: 0; flex-basis: 100%; }
+}
+@media (max-width: 600px) { .money-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- money and ledger chips (design draft 1, Cream) ----------
+   Built on the shared .pill: the word always stands with the colour, and each chip leaves room for a 16 px leading glyph.
+   Paid and Recorded: the positive pair. Open: sand. Reconciliation pending: neutral. Held: the warning pair with its border.
+   Colours are token pairs checked by design-tokens.test.ts. These classes add no figure and no component. */
+.pill.money-paid, .pill.money-open, .pill.money-recorded, .pill.money-reconciliation, .pill.money-held { gap: 6px; }
+.pill.money-paid > .ico, .pill.money-open > .ico, .pill.money-recorded > .ico, .pill.money-reconciliation > .ico, .pill.money-held > .ico { width: 16px; height: 16px; flex: none; }
+.pill.money-paid { background: var(--pill-positive-bg); color: var(--pill-positive-ink); }
+.pill.money-open { background: var(--accent-soft); color: var(--accent-ink); }
+.pill.money-recorded { background: var(--pill-positive-bg); color: var(--pill-positive-ink); }
+.pill.money-reconciliation { background: var(--pill-neutral-bg); color: var(--pill-neutral-ink); }
+.pill.money-held { background: var(--pill-warning-bg); color: var(--pill-warning-ink); border: 1px solid var(--pill-warning-border); }
+
+/* a date field takes keyboard focus on its inner parts, so :focus-visible does not reach it: the ring follows :focus-within */
+.payments-page input[type="date"]:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* the record form sits in the ledger card's header: the fold takes the whole row once it is open (F19) */
+.payments-page .events-head { flex-wrap: wrap; }
+.payments-page .events-head > div { flex: 1 1 280px; min-width: 0; }
+.payments-page .events-head > .fold { flex: 0 1 auto; max-width: 100%; }
+.payments-page .events-head > .fold[open] { flex: 1 1 100%; }

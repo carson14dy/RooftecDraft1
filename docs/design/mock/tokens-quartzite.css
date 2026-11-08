@@ -1,0 +1,74 @@
+/* Superseded 2026-11-08 by the Cream theme (docs/design/tokens.css). Rooftec design draft #1: tokens (2026-11-06), kept so the quartzite mock still renders as it was.
+   The values match tokens.json; tests/unit/design-tokens.test.ts checks that they agree and that
+   every pair listed there meets its contrast floor (text 4.5:1, controls 3:1).
+   Light theme only, for phones in sunlight. Spacing is on an 8 px unit; touch targets are 48 px. */
+
+@font-face { font-family: "Plus Jakarta Sans"; font-weight: 400; font-display: swap; src: url("fonts/plus-jakarta-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plus Jakarta Sans"; font-weight: 500; font-display: swap; src: url("fonts/plus-jakarta-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plus Jakarta Sans"; font-weight: 600; font-display: swap; src: url("fonts/plus-jakarta-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plus Jakarta Sans"; font-weight: 700; font-display: swap; src: url("fonts/plus-jakarta-sans-latin-700-normal.woff2") format("woff2"); }
+
+:root {
+  /* grounds and lines */
+  --ground: #f9fafb;
+  --surface: #ffffff;
+  --raised: #f3f4f6;
+  --border: #e5e7eb;          /* panel edges: quiet, they are not controls */
+  --rule: #eef0f2;            /* row rules inside lists and tables */
+  --control: #80868f;         /* input and outlined-button borders: 3.7:1 on white */
+
+  /* text */
+  --text: #111827;
+  --muted: #5f6672;           /* 5.5:1 on the ground; the lightest grey used for words */
+
+  /* the quartzite ladder: full hue on small marks, its tints on areas */
+  --accent: #983e55;
+  --accent-soft: #fbf1f4;
+  --accent-track: #f0d6dd;
+  --accent-ink: #581d2c;
+  --on-accent: #ffffff;
+
+  /* status: never colour alone; each comes with a glyph and words */
+  --positive: #247b50;
+  --negative: #c4242a;
+  --warning: #92400e;
+  --pill-positive-bg: #dcfce7;  --pill-positive-ink: #14532d;
+  --pill-negative-bg: #ffedea;  --pill-negative-ink: #831c1e;
+  --pill-warning-bg: #fffbeb;   --pill-warning-ink: #92400e;  --pill-warning-border: #fde68a;
+  --pill-neutral-bg: #f3f4f6;   --pill-neutral-ink: #374151;
+
+  /* type */
+  --font: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fs-title: 32px;
+  --fs-answer: 32px;
+  --fs-section: 18px;
+  --fs-kpi: 24px;
+  --fs-body: 14px;
+  --fs-small: 13px;            /* 13 px, not the sheet's 12, for reading in sunlight */
+  --lh-body: 1.45;
+
+  /* space, radius, touch */
+  --unit: 8px;
+  --gap: 24px;
+  --pad: 32px;
+  --card-pad: 24px;
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --touch: 48px;               /* every control and nav row: 48 x 48 or larger (b1-slice.md) */
+  --row-height: 56px;
+  --sidebar-width: 232px;
+  --rail-width: 384px;
+}
+
+@media (max-width: 860px) {
+  :root {
+    --fs-title: 24px;
+    --fs-answer: 28px;
+    --fs-kpi: 22px;
+    --fs-body: 16px;          /* larger body on phones, for sunlight */
+    --fs-small: 13px;
+    --pad: 16px;
+    --gap: 16px;
+    --card-pad: 16px;
+  }
+}

@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 
+import { Icon } from "../components/Icon";
+import { PageHead } from "../components/PageHead";
+import { StatePanel } from "../components/StatePanel";
+
 import { AddStructureForm, StructureEntry } from "../components/measurements/MeasureForm";
-import { PricingPanel } from "../components/measurements/PricingPanel";
+import { PricingPanel, ReadinessBar } from "../components/measurements/PricingPanel";
 import { SectionsTable } from "../components/measurements/SectionsTable";
+import { TakeoffCards } from "../components/measurements/TakeoffCards";
 import { TakeoffTable } from "../components/measurements/TakeoffTable";
-import { TwoModePanel } from "../components/measurements/TwoModePanel";
+import { ModeTiles, TwoModePanel } from "../components/measurements/TwoModePanel";
 import { type DraftQuoteData, firstCause, type MeasurementsData } from "../components/measurements/view";
 import { WarningsSummary } from "../components/measurements/WarningsSummary";
-import { PaymentsButton, canReadPayments } from "../components/payments/PaymentsEntry";
+import { ProjectTabs } from "../components/ProjectTabs";
 import { type Me, Shell } from "../components/Shell";
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
@@ -51,52 +56,53 @@ function Measurements({ id, me }: { id: string; me: Me }) {
   useEffect(load, [load]);
 
   if (!m) {
-    return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <p className="loading">Loading the measurements…</p>}</main>;
+    return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <StatePanel kind="loading" title="Loading" message="Loading the measurements…" />}</main>;
   }
+  // The Pipeline and the Project overview are Owner/Admin pages: the Estimator's crumbs are plain text (review F6, F1).
+  const isOwner = me.role === "owner_admin";
   const address = m.property.addressLine ? [m.property.addressLine, m.property.unit].filter(Boolean).join(", ") : "Property without an address";
   const sections = m.structures.flatMap((s) => s.sections);
   const cause = q ? firstCause(q) : null;
   // A long warnings list stacks under the two-mode panel instead of leaving an empty column beside it (review F29).
   const warningCount = (q?.warnings ?? m.warnings).length;
   const recipe = q?.recipe;
+  const hasDraft = sections.some((s) => !s.excluded && s.draftBeside.draft !== null);
 
   return (
     <main className="canvas">
       <div className="page measure-page">
-        <div className="crumbs">
-          <Link to={`/map?property=${m.property.id}`}>Map</Link>
-          <span aria-hidden="true">/</span>
-          <Link to={`/properties/${m.property.id}`}>{address}</Link>
-          <span aria-hidden="true">/</span>
-          <span>Measurements</span>
-        </div>
-        <div className="title-row">
-          <div>
-            <h1>{address}</h1>
-            <p className="sub">
+        <PageHead
+          crumbs={[
+            { label: "Pipeline", ...(isOwner ? { to: "/pipeline" } : {}) },
+            { label: address, ...(isOwner ? { to: `/projects/${m.project.id}` } : {}) },
+            { label: "Measurements" },
+          ]}
+          title={address}
+          sub={
+            <>
               {titleCase(m.project.workType)} · {m.project.status} · {sections.length} {sections.length === 1 ? "section" : "sections"}
-            </p>
-            {q && !q.complete ? (
-              <p className="finding-line" data-testid="finding">
-                <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 3 2 20h20zM12 10v4M12 17.5v.01" />
-                </svg>
-                <span>
-                  The draft quote is incomplete.{cause ? ` First cause: ${cause}.` : ""}
-                </span>
-              </p>
-            ) : null}
-          </div>
-          <div className="actions">
-            <Link className="btn" to="/pricebook">
-              Pricebook
-            </Link>
-            {canReadPayments(me) ? <PaymentsButton projectId={m.project.id} /> : null}
-            <a className="btn primary" href="#measure">
-              Measure
-            </a>
-          </div>
-        </div>
+            </>
+          }
+          actions={
+            <>
+              <Link className="btn" to="/pricebook">
+                Pricebook
+              </Link>
+              <a className="btn primary" href="#measure">
+                Measure
+              </a>
+            </>
+          }
+        />
+        <ProjectTabs projectId={id} current="measurements" me={me} />
+        {q && !q.complete ? (
+          <p className="notice caution" data-testid="finding">
+            <Icon name="warning" size={20} />
+            <span>
+              The draft quote is incomplete.{cause ? ` First cause: ${cause}.` : ""}
+            </span>
+          </p>
+        ) : null}
         <div className="pill-row">
           <span className="pill">Constants v{m.constantsVersion}</span>
           {recipe ? (
@@ -105,6 +111,13 @@ function Measurements({ id, me }: { id: string; me: Me }) {
             </span>
           ) : null}
         </div>
+        <ModeTiles sections={sections} />
+        {hasDraft ? (
+          <p className="notice caution" data-testid="draft-note">
+            <Icon name="warning" size={20} />
+            <span>Draft values are internal only. Verify before pricing.</span>
+          </p>
+        ) : null}
         {error ? (
           <p className="error" role="alert">
             {error}
@@ -126,8 +139,10 @@ function Measurements({ id, me }: { id: string; me: Me }) {
           <WarningsSummary warnings={q?.warnings ?? m.warnings} />
         </div>
 
+        <TakeoffCards structures={m.structures} />
         {q ? <TakeoffTable quote={q} /> : null}
         {q ? <PricingPanel quote={q} projectId={m.project.id} /> : null}
+        {q ? <ReadinessBar quote={q} projectId={m.project.id} /> : null}
 
         <h2 className="section-title" id="measure">
           Measure

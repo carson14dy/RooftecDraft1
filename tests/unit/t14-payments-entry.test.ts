@@ -6,7 +6,8 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { isAgreementDelivery } from "../../app/components/agreement/view";
-import { canReadPayments, PaymentsButton, PaymentsLine } from "../../app/components/payments/PaymentsEntry";
+import { canReadPayments, PaymentsLine } from "../../app/components/payments/PaymentsEntry";
+import { ProjectTabs } from "../../app/components/ProjectTabs";
 import { type Actor, can, type Role } from "../../server/authorize";
 
 // T14 stage 4 (S4-O2): the Payments entry points. The client mirror of payment.read is pinned to the server's
@@ -32,10 +33,18 @@ describe("canReadPayments parity with server can()", () => {
 });
 
 describe("entry components", () => {
-  it("PaymentsButton links to the ledger", () => {
-    const out = html(createElement(PaymentsButton, { projectId: "p1" }));
+  // Design draft 1 (Cream), review F30: the Payments entry is the project tab bar's Payments tab (the title-row button
+  // it replaces duplicated the tab). It shows for the role that may read payments, and for no one else.
+  it("the project tab bar links to the ledger for the Owner/Admin only", () => {
+    const out = html(createElement(ProjectTabs, { projectId: "p1", current: "quote", me: { role: "owner_admin" } }));
     expect(out).toContain('href="/projects/p1/payments"');
+    expect(out).toContain('data-testid="payments-link"');
     expect(out).toContain(">Payments<");
+    for (const role of ["estimator", "crew"] as const) {
+      const other = html(createElement(ProjectTabs, { projectId: "p1", current: "quote", me: { role } }));
+      expect(other, role).not.toContain("/payments");
+      expect(other, role).not.toContain(">Payments<");
+    }
   });
   it("PaymentsLine shows dollars when known", () => {
     const out = html(createElement(PaymentsLine, { payments: { collected: "925.00", outstanding: "8325.00", state: "executed" } }));
@@ -67,12 +76,13 @@ describe("isAgreementDelivery", () => {
 describe("route wiring", () => {
   it("agreement page", () => {
     const s = read("app/routes/project-agreement.tsx");
-    expect(s).toContain("page.can.payment ? <PaymentsButton");
     expect(s).toContain("page.can.payment ? <PaymentsLine");
     expect(s).not.toContain('d.purpose !== "quote"');
   });
-  it("quote and measurements pages gate on the mirror", () => {
-    expect(read("app/routes/project-quote.tsx")).toContain("canReadPayments(me) ? <PaymentsButton");
-    expect(read("app/routes/project-measurements.tsx")).toContain("canReadPayments(me) ? <PaymentsButton");
+  it("the tab bar gates Payments on the mirror, and every project page passes the signed-in role to it (review F30)", () => {
+    expect(read("app/components/ProjectTabs.tsx")).toContain("if (canReadPayments(me)) tabs.push({ key: \"payments\"");
+    for (const page of ["project-quote", "project-measurements", "project-agreement"]) {
+      expect(read(`app/routes/${page}.tsx`), page).toMatch(/<ProjectTabs projectId=\{id\} current="[a-z]+" me=\{me\} \/>/);
+    }
   });
 });

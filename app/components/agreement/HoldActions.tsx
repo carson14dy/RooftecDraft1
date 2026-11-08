@@ -1,8 +1,9 @@
 import { useState } from "react";
 
 import { api } from "../../lib/api";
+import { Icon } from "../Icon";
 import { FormError, useSubmit } from "../measurements/bits";
-import { type AgreementView, holdReasonText, PENDING } from "./view";
+import { type AgreementView, holdFacts, holdReasonText, PENDING } from "./view";
 
 /**
  * The order hold (S32, CLK-7): "Order materials" stays disabled, with every reason listed beside it, until the hold can
@@ -57,13 +58,33 @@ export function HoldActions({ agreement, gateReasons, canManage, onDone, onConfl
               : null;
 
   return (
-    <section className="panel stack tight hold-panel" aria-labelledby="hold-h" data-testid="hold-actions">
-      <header>
+    <section className="panel stack tight hold-panel hold-card" aria-labelledby="hold-h" data-testid="hold-actions">
+      <header className="hold-head">
+        <span className="icon-tile">
+          <Icon name="lock" size={24} />
+        </span>
         <div>
           <h2 id="hold-h">Order hold</h2>
           <p>Material orders and dispatch wait for the hold's release.</p>
         </div>
+        <span className={`pill ${released ? "pos" : releasable ? "accent" : "warn"}`} data-testid="hold-chip">
+          {released ? "Hold released" : releasable ? "Can be released" : hold?.status === "cancelled" ? "Blocked: cancelled" : "On hold"}
+        </span>
       </header>
+      <dl className="kv hold-facts" data-testid="hold-facts">
+        {holdFacts(agreement).map((f) => (
+          <div key={f.label}>
+            <dt>{f.label}</dt>
+            <dd>{f.open ? <span className={`pill accent${f.value.length > 28 ? " long" : ""}`}>{f.value}</span> : f.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {!released && !releasable ? (
+        <p className="notice caution hold-warning">
+          <Icon name="info" size={20} />
+          <span>Do not order until the hold is resolved.</span>
+        </p>
+      ) : null}
       {note ? (
         <p className="ok-note" role="status" data-testid="hold-note">
           {note}

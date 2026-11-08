@@ -104,6 +104,21 @@ const hasUnknown = (r: Row, costs: boolean): boolean =>
   !r.m.excluded &&
   (!r.m.area.squares.known || (r.q?.customer ? !r.q.customer.cash.total.known : false) || (costs && r.q?.labor ? !r.q.labor.known : false));
 
+/** The source chip: how the area was taken, in the words the entry form already uses. "Not entered" is sand. */
+function SourceChip({ m }: { m: MeasuredSection }) {
+  const label = m.area.method === "sloped_area_on_roof" ? "Measured on the roof" : m.area.method === "typed_report_total" ? "Typed report total" : m.area.method === "footprint" ? "Footprint" : null;
+  return label ? <span className="pill">{label}</span> : <span className="pill accent">Not entered</span>;
+}
+
+/** The review chip: sand for a state that needs a look (never green; nothing here is a recorded approval). */
+function ReviewChip({ r, costs }: { r: Row; costs: boolean }) {
+  if (r.m.excluded) return <span className="pill">Not in scope</span>;
+  if (!r.m.area.squares.known) return <span className="pill accent">Unknown: area</span>;
+  if (r.m.pitch.kind === "unknown") return <span className="pill accent">Unknown: pitch</span>;
+  if (hasUnknown(r, costs)) return <span className="pill accent">Needs review</span>;
+  return <span className="pill">All values known</span>;
+}
+
 export function SectionsTable({ structures, quote }: { structures: MeasuredStructure[]; quote: DraftQuoteData | null }) {
   const costs = quote?.showsCosts === true;
   const bySection = new Map((quote?.sections ?? []).map((s) => [s.id, s]));
@@ -156,6 +171,10 @@ export function SectionsTable({ structures, quote }: { structures: MeasuredStruc
                     <span className="sec">{r.m.name}</span>
                     <span className="sub">{r.structure.name}</span>
                     {r.m.excluded ? <span className="sub">Not in this scope: {r.m.exclusionReason}</span> : null}
+                    <span className="chip-stack">
+                      <SourceChip m={r.m} />
+                      <ReviewChip r={r} costs={costs} />
+                    </span>
                   </td>
                   <td>
                     {r.m.pitch.kind === "unknown" ? <Unknown why="pitch not recorded" /> : pitchText(r.m.pitch)}
@@ -246,6 +265,10 @@ export function SectionsTable({ structures, quote }: { structures: MeasuredStruc
                 {r.structure.name} · {r.m.pitch.kind === "unknown" ? "pitch unknown" : pitchText(r.m.pitch)} · draft {r.m.draftBeside.draft ?? "none yet"} ·{" "}
                 {method.main}
                 {method.sub ? ` ${method.sub}` : ""}
+              </div>
+              <div className="l2 chip-stack">
+                <SourceChip m={r.m} />
+                <ReviewChip r={r} costs={costs} />
               </div>
               {r.m.excluded ? (
                 <div className="l2">Not in this scope: {r.m.exclusionReason}</div>

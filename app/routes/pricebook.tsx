@@ -3,6 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 
 import { FormError, PricePill, Unknown, useFormKey, useSubmit } from "../components/measurements/bits";
 import { ageText, grouped, money, type PriceView, when } from "../components/measurements/view";
+import { Icon } from "../components/Icon";
+import { PageHead } from "../components/PageHead";
+import { StatePanel } from "../components/StatePanel";
 import { Shell } from "../components/Shell";
 import { api } from "../lib/api";
 
@@ -72,6 +75,7 @@ const field = (form: HTMLFormElement, name: string): string => String(new FormDa
 function Pricebook({ isOwner }: { isOwner: boolean }) {
   const [data, setData] = useState<PricebookData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [addKey, setAddKey] = useState<string | null>(null);
   const load = useCallback(() => {
     api<PricebookData>("GET", "/api/pricebook")
       .then((d) => {
@@ -82,22 +86,50 @@ function Pricebook({ isOwner }: { isOwner: boolean }) {
   }, []);
   useEffect(load, [load]);
 
-  if (!data) return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <p className="loading">Loading the pricebook…</p>}</main>;
+  if (!data) return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <StatePanel kind="loading" title="Loading" message="Loading the pricebook…" />}</main>;
+  // "+ Add product" opens the add form of the first recipe line that has no active product (the form is per line).
+  const emptyLine = data.lines.find((l) => !l.products.some((p) => p.active));
+  const openAdd = () => {
+    if (!emptyLine) return;
+    setAddKey(emptyLine.key);
+    setTimeout(() => {
+      const row = document.querySelector(`article[data-line="${emptyLine.key}"]`);
+      row?.scrollIntoView({ block: "center" });
+      row?.querySelector<HTMLInputElement>("form input")?.focus();
+    }, 0);
+  };
   return (
     <main className="canvas">
-      <div className="page measure-page">
-        <div className="title-row">
-          <div>
-            <h1>Pricebook</h1>
-            <p className="sub">
+      <div className="page measure-page pricebook-page">
+        <PageHead
+          crumbs={[{ label: "Settings", to: "/settings" }, { label: "Pricebook" }]}
+          title="Pricebook"
+          sub={
+            <>
               {data.recipe.productLine} (MAT-1) · one product per recipe line · prices entered by hand
-            </p>
-          </div>
-        </div>
-        <div className="notice warn store-banner" role="note" data-testid="store-banner">
-          <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 3 2 20h20zM12 10v4M12 17.5v.01" />
-          </svg>
+            </>
+          }
+          actions={
+            isOwner ? (
+              emptyLine ? (
+                <button className="btn primary" type="button" onClick={openAdd}>
+                  <Icon name="plus" size={20} />
+                  Add product
+                </button>
+              ) : (
+                <>
+                  <span className="btn-note" id="add-product-note">Every recipe line has a product.</span>
+                  <button className="btn" type="button" aria-disabled="true" aria-describedby="add-product-note" onClick={(e) => e.preventDefault()}>
+                    <Icon name="plus" size={20} />
+                    Add product
+                  </button>
+                </>
+              )
+            ) : null
+          }
+        />
+        <div className="notice caution store-banner" role="note" data-testid="store-banner">
+          <Icon name="warning" size={20} />
           <p>
             <b>{data.store.label} (MAT-3)</b>
             {data.store.notices.map((n) => (
@@ -115,7 +147,10 @@ function Pricebook({ isOwner }: { isOwner: boolean }) {
           </span>
         </div>
         {!data.showsCosts ? (
-          <p className="notice">Prices are internal costs: you see each product's state here, not its price.</p>
+          <p className="notice info">
+            <Icon name="info" size={20} />
+            <span>Prices are internal costs: you see each product's state here, not its price.</span>
+          </p>
         ) : null}
         {error ? (
           <p className="error" role="alert">
@@ -129,9 +164,17 @@ function Pricebook({ isOwner }: { isOwner: boolean }) {
               <p>Only the products the recipe uses. A price is kept with its time; re-entering adds a new one.</p>
             </div>
           </header>
-          <div className="pb-lines">
+          <div className={`pb-lines${data.showsCosts ? " costs" : ""}`}>
+            <div className="pb-head" aria-hidden="true">
+              <span>Recipe line</span>
+              <span>Product</span>
+              <span>Coverage</span>
+              {data.showsCosts ? <span>Last good price · source · checked</span> : null}
+              {data.showsCosts ? <span>Last refresh attempt</span> : null}
+              <span>Status</span>
+            </div>
             {data.lines.map((line) => (
-              <Line key={line.key} line={line} costs={data.showsCosts} isOwner={isOwner} onDone={load} />
+              <Line key={line.key} line={line} costs={data.showsCosts} isOwner={isOwner} onDone={load} adding={addKey === line.key} setAdding={(v) => setAddKey(v ? line.key : null)} />
             ))}
           </div>
         </section>
@@ -172,10 +215,9 @@ function LastGood({ product }: { product: ProductView }) {
   );
 }
 
-function Line({ line, costs, isOwner, onDone }: { line: LineView; costs: boolean; isOwner: boolean; onDone: () => void }) {
+function Line({ line, costs, isOwner, onDone, adding, setAdding }: { line: LineView; costs: boolean; isOwner: boolean; onDone: () => void; adding: boolean; setAdding: (open: boolean) => void }) {
   const active = line.products.find((p) => p.active) ?? null;
   const inactive = line.products.filter((p) => !p.active);
-  const [adding, setAdding] = useState(false);
   return (
     <article className="pb-line" data-line={line.key}>
       <div className="pb-cell pb-name">
@@ -219,44 +261,48 @@ function Line({ line, costs, isOwner, onDone }: { line: LineView; costs: boolean
         {isOwner && active ? <ProductActions line={line} product={active} onDone={onDone} /> : null}
         {isOwner && !active ? (
           adding ? (
-            <AddProduct line={line} onDone={onDone} onCancel={() => setAdding(false)} />
+            <AddProduct line={line} onDone={() => { setAdding(false); onDone(); }} onCancel={() => setAdding(false)} />
           ) : (
             <button className="btn" type="button" onClick={() => setAdding(true)}>
               Add product
             </button>
           )
         ) : null}
-        {costs && active?.history?.length ? (
-          <details className="fold history">
-            <summary>
-              <span>Price history ({active.history.length})</span>
-            </summary>
-            <ul className="plain-list">
-              {active.history.map((e) => (
-                <li key={e.id}>
-                  {e.kind === "observed"
-                    ? `${money(e.price ?? "")} · ${e.source ?? ""} · observed ${when(e.observedAt ?? e.enteredAt)}`
-                    : e.kind === "refresh_attempt"
-                      ? `Refresh attempt: ${e.outcome ?? ""} · ${when(e.enteredAt)}`
-                      : `Marked ${e.kind === "marked_stale" ? "stale" : "unavailable"}: ${e.reason ?? ""} · ${when(e.enteredAt)}`}
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-        {inactive.length ? (
-          <details className="fold history">
-            <summary>
-              <span>Inactive products ({inactive.length})</span>
-            </summary>
-            <ul className="plain-list">
-              {inactive.map((p) => (
-                <li key={p.id}>
-                  {p.skuLabel} · {p.name}
-                </li>
-              ))}
-            </ul>
-          </details>
+        {(costs && active?.history?.length) || inactive.length ? (
+          <div className="pb-side">
+          {costs && active?.history?.length ? (
+            <details className="fold history">
+              <summary>
+                <span>Price history ({active.history.length})</span>
+              </summary>
+              <ul className="plain-list">
+                {active.history.map((e) => (
+                  <li key={e.id}>
+                    {e.kind === "observed"
+                      ? `${money(e.price ?? "")} · ${e.source ?? ""} · observed ${when(e.observedAt ?? e.enteredAt)}`
+                      : e.kind === "refresh_attempt"
+                        ? `Refresh attempt: ${e.outcome ?? ""} · ${when(e.enteredAt)}`
+                        : `Marked ${e.kind === "marked_stale" ? "stale" : "unavailable"}: ${e.reason ?? ""} · ${when(e.enteredAt)}`}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+          {inactive.length ? (
+            <details className="fold history">
+              <summary>
+                <span>Inactive products ({inactive.length})</span>
+              </summary>
+              <ul className="plain-list">
+                {inactive.map((p) => (
+                  <li key={p.id}>
+                    {p.skuLabel} · {p.name}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+          </div>
         ) : null}
       </div>
     </article>

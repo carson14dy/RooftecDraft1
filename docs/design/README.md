@@ -1,10 +1,53 @@
-# Design draft #1
+# Design draft 1 (Cream), from Carson's templates of 2026-11-08
+
+Carson drew 27 pages for Rooftec and chose the Cream variant on 2026-11-08 ("This is my design I want for draft 1. Use the Rooftec one."). The app is restyled to them; the task record is [docs/tasks/design-cream.md](../tasks/design-cream.md). The quartzite draft of 2026-11-06 is superseded; its text is kept at the end of this file and its files stay as the record.
+
+## What is here
+
+| Path | What it is |
+|---|---|
+| [design-system.md](design-system.md) | The look: tokens, type, components, the states, and the words that never reach the app |
+| [template-route-map.md](template-route-map.md) | What happens to each of the 27 pages and the sidebar: built, restyled, Planned or left out, and why; the inventory of the originals with their SHA-256 |
+| [templates/cream/](templates/cream/) | Carson's 27 Cream pages as reduced JPEG copies (1200 px wide), with their original numbering. The full-size PNGs and the Blue set stay out of the repository; their names and hashes are in the route map |
+| [tokens.css](tokens.css), [tokens.json](tokens.json) | The Cream tokens: colour roles, type, spacing, radii and the 48 px targets. `tests/unit/design-tokens.test.ts` checks every text-on-background pair the system names (4.5:1, or 3:1 for large text) and that the two files agree. `app/styles/tokens.css` mirrors them |
+| [screens/cream/](screens/cream/) | Screenshots of the restyled screens at 390 and 1440 px, one state per screen, reduced to JPEG (one representative state per screen, viewport-sized at 1440 × 900 and 390 × 844 (320 × 568 for the crew job), JPEG quality 78, 38 files and 2.4 MB in all; the full set of 210 captures stays in the session) |
+| [logo/carson/](logo/carson/) | Carson's logo (supplied 2026-11-06): the full version with mountains and the house-only version. The app uses the house-and-wordmark version everywhere |
+| [mock/](mock/), [screens/](screens/)`*.png`, [logo/](logo/)`*.svg` | The quartzite draft's mocks, first screens and mark, kept as the record; the mock has its own copy of the old tokens so it still renders |
+
+## The decisions in short
+
+The sixteen decisions are in the task record with their reasons; the ones a reader of the screens notices first:
+
+- **The ochre is split** for contrast: fills and marks are Carson's `#C38A29` with charcoal text on them; links, the selected navigation label and chip text are the darker `#7A4F10`, because the templates' ochre text on ivory is 2.6:1 and the rule is 4.5:1.
+- **Plus Jakarta Sans** stays, with the 800 weight added for the company name and page titles.
+- **Nine sidebar items**, as the templates show; the six not yet built (Dashboard, Calendar, Planner, Aerial Imagery, Documents, Productivity) are muted with a "Planned" chip and lead to a page that names their task. Pricebook sits under Settings; "Crew view" left the office navigation and is reachable from Settings and the project's crew panel.
+- **Four small office screens** came with the templates, each from reads and writes that already existed: the Pipeline list (the office home), the Project overview hub with a tab bar on every project page, the Settings hub and New project. No board, counts, drafts or new fields.
+- **The house-and-wordmark logo** everywhere; no bell; the company name only from the company record; no "Forgot password?" flow.
+- **Nothing behind the screens changed:** every route, read and write; the rule strings (unknown stays unknown with its constant ID, "pending counsel", the delivery words, Crew sees no money, the Estimator's costs only with the grant); the session check, the Crew redirect, the backup notice, the export flow, the crew service worker and the offline queue.
+
+## Tokens
+
+The values are in [tokens.json](tokens.json); the contrast pairs the test checks are listed there under `colorNotes`. In short: ground `#FFF4E2`, cards `#FFFCF6`, text `#302D27`, accent `#C38A29` (fills) and `#7A4F10` (text), selection `#F1E2C8`, borders `#D9CDBB`, focus a 2 px outline in `#7A4F10`; body text 16 px; radii 12 px for cards, 10 px for controls, 8 px for chips; a 256 px sidebar and a 72 px rail; every control 48 × 48 px or larger.
+
+## Checks
+
+`design-tokens.test.ts` (contrast), `design-leftovers.test.ts` (none of the templates' example words, badges or colours reach `app/`), `tests/e2e/design-cream-shell.spec.ts` and one `design-cream-<stage>.spec.ts` per page stage (no sideways scroll at 320, 390 and 1440; 48 px controls; the navigation state per route; the focus outline; the rule strings on each screen), beside the whole existing suite. The record lists the runs and their results.
+
+## Open items
+
+Listed in the task record for Carson: the darker ochre for text, the Planned items shown, the house logo on sign-in, the words kept because specs pin them ("Approved", "Take photo", the price pill), the manifest text, the consent card's place on the customer page, and the duplicated head buttons on project pages.
+
+---
+
+## Superseded 2026-11-08: the quartzite draft (2026-11-06)
+
+The text below is the README as it stood before the Cream restyle, kept as the record of draft #1's first direction. Its files are listed above.
 
 Drafted by Claude on 2026-11-06. Carson asked for it after session 2 and will change it later.
 - **Replaces:** the earlier approved mock and the ivory, sepia and terracotta direction (b1-slice.md, Design).
 - **Needed by:** T6.
 
-## What is here
+### What is here
 
 | Path | What it is |
 |---|---|
@@ -20,7 +63,7 @@ To open the mocks, serve this folder and visit `http://localhost:8765/mock/`. Br
 python3 -m http.server 8765 --directory docs/design
 ```
 
-## Decisions in this draft
+### Decisions in this draft
 
 - **Style.** The "accent ladder" style from the design skill (app sheet seed 717564358, kind smb-admin, light):
   - one hue at full strength on small marks only;
@@ -61,7 +104,7 @@ python3 -m http.server 8765 --directory docs/design
 
 - **Light theme only.** A dark theme can follow if Carson wants one for evenings; the logo already has dark versions.
 
-## The five screens
+### The five screens
 
 | Screen | File | The one question | The finding it leads with |
 |---|---|---|---|
@@ -71,7 +114,7 @@ python3 -m http.server 8765 --directory docs/design
 | Leads | [mock/leads.html](mock/leads.html) | Who needs a call today? | 1 overdue and 3 due today, out of 9 open |
 | Crew job view | [mock/crew.html](mock/crew.html) | What do I shoot today, and is it saved? | 16 photos: 11 synced, 1 uploading, 3 queued, 1 failed with Retry; no prices anywhere (FX02) |
 
-## Coverage
+### Coverage
 
 What the draft covers and what it leaves out.
 
@@ -97,7 +140,7 @@ What the draft covers and what it leaves out.
   - Lead, Inspection, Quote, Agreement, Materials, Install, Closeout, Paid;
   - the eight names are Carson's decision (data-model.md open item 1).
 
-## Checks
+### Checks
 
 | Check | Result |
 |---|---|
@@ -108,7 +151,7 @@ What the draft covers and what it leaves out.
 | Hover-only information | None: no tooltips; hover changes only fills and colours |
 | The data adds up (`console.assert` in `mock/data.js`) | All pass, including the 25.00 sq contract of $9,250.00 at PRC-1 and the clock ends: Sun Nov 8, 4:20 p.m. and midnight ending Mon Nov 9 |
 
-## Sample data to replace
+### Sample data to replace
 
 Everything in [mock/data.js](mock/data.js) is invented. None of it is a decision.
 - **Names:**
@@ -119,7 +162,7 @@ Everything in [mock/data.js](mock/data.js) is invented. None of it is a decision
 - **Measurements:** the 2207 Example Ave sections and their draft values. The lidar draft comes with T16.
 - **Constants:** the values are the real constants.md v0.2 values. The unset ones show as unknown, as the app will show them.
 
-## Open items for Carson
+### Open items for Carson
 
 1. Change anything: hue, logo, typeface, layout or wording.
 2. The eight stage names (data-model.md open item 1).

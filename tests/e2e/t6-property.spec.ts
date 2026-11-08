@@ -7,6 +7,7 @@ import { expect, type Page, type PlaywrightWorkerArgs, test } from "@playwright/
 // a pin-only property saves; the geocoder down still works (FX01, B1.1, A23). Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
+const TILEJSON = { tilejson: "2.2.0", tiles: ["https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"], minzoom: 0, maxzoom: 14 };
 let email = "";
 const password = `E2e-${randomUUID().slice(0, 8)}-pass`;
 
@@ -22,13 +23,21 @@ test.beforeAll(async ({ request, baseURL }) => {
 });
 
 async function signIn(page: Page) {
-  // Map tiles, sprites and fonts are not fetched in tests; the style itself is built into the app (app/map/).
+  // The style itself is built into the app (app/map/). Its tile source's TileJSON is answered here, tiles answer 404
+  // (an empty tile, no error) and sprites and fonts are not fetched, so the map starts without the network and the
+  // source-down panel (shown when that TileJSON cannot be reached) stays away.
+  // Playwright runs the last-registered route first, so the catch-all comes first and the specific answers after it.
   await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
+  await page.route("https://tiles.openfreemap.org/planet", (r) => r.fulfill({ json: TILEJSON }));
+  await page.route("https://tiles.openfreemap.org/planet/**", (r) => r.fulfill({ status: 404, body: "" }));
+  await page.route("https://tiles.openfreemap.org/natural_earth/**", (r) => r.fulfill({ status: 404, body: "" }));
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/map/);
+  // Changed in design draft 1: sign-in now lands on /pipeline (approved decision 6); these tests need the map.
+  await expect(page).toHaveURL(/\/pipeline/);
+  await page.goto("/map");
 }
 
 test("a pin-only lead saves with address search down, and the property survives a reload", async ({ page }) => {

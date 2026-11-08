@@ -180,7 +180,7 @@ export function labelled(message: string, labels: Readonly<Record<string, string
   return path === undefined ? message : `${labels[path]}${message.slice(path.length)}`;
 }
 
-/** The person and time on a record line: "Carson DeYoung, Nov 7, 2026, 2:15 PM". */
+/** The person and time on a record line: "Sam Example, Nov 7, 2026, 2:15 PM". */
 export const personText = (p: Person, when: (iso: string) => string): string => `${p.name ?? "a former member"}, ${when(p.at)}`;
 
 /** The leading finding: the newest version's state and what holds it. `detail` counts only when it is that version's. */

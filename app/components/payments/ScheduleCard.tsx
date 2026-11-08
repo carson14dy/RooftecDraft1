@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 
 import { api } from "../../lib/api";
+import { Icon } from "../Icon";
 import { Known, FormError, Unknown, useFormKey, useSubmit } from "../measurements/bits";
 import { money } from "../measurements/view";
 import { amountText, CAP_CHECK_TEXT, INSTALLMENT_TEXT, INSTALLMENTS, type InstallmentKind, lienWaiverChip, scheduleRequest, type ScheduleView, scheduleSum, type SummaryView } from "./payments-view";
@@ -110,9 +111,16 @@ export function ScheduleCard({
                       {i.dueOn ? ` (due ${i.dueOn})` : ""}
                     </td>
                     <td data-label="Paid">
-                      {money(i.paid)}
+                      <span className="paid-amount">{money(i.paid)}</span>
                       {i.isPaid.known ? (
-                        i.isPaid.value ? " - paid in full" : " - not paid in full"
+                        i.isPaid.value ? (
+                          <span className="pill money-paid">
+                            <Icon name="check" size={16} />
+                            paid in full
+                          </span>
+                        ) : (
+                          <span className="pill money-open">not paid in full</span>
+                        )
                       ) : (
                         <>
                           {" "}
@@ -138,7 +146,7 @@ export function ScheduleCard({
         </tbody>
       </table>
       {canManage && agreementState === "executed" ? (
-        <details className="fold">
+        <details className={schedule.known ? "fold" : "fold fold-primary"}>
           <summary>
             <span className="btn-like">{schedule.known ? "Replace the schedule" : "Enter the schedule"}</span>
           </summary>

@@ -4,6 +4,7 @@ import type pg from "pg";
 
 import { sha256 } from "./agreement-helpers";
 import { paymentsWorld } from "./payment-sql-helpers";
+import type { World } from "./helpers";
 import { key } from "./quote-helpers";
 
 // T15 SQL test helpers (change orders). Each takes a client inside the caller's withTenant transaction, acting as an
@@ -175,4 +176,30 @@ export async function acceptChange(c: pg.PoolClient, versionId: string): Promise
 export async function md5Rows(c: pg.PoolClient, sql: string, params: unknown[] = []): Promise<string> {
   const { rows } = await c.query<{ h: string }>(`select md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by t.id::text), '')) as h from (${sql}) t`, params);
   return rows[0]!.h;
+}
+
+/**
+ * Removes the execution draft material order that the agreement execute route writes (T15 stage 3), with its lines, so a
+ * raw-SQL test can write its own draft under the same one-per-agreement rule. Test database only: the triggers are set
+ * aside for this one transaction (replica role, a test-only tool that tests/unit/no-trigger-bypass.test.ts allows in tests/).
+ * Returns how many drafts were removed: exactly 1 for an agreement executed through the route.
+ */
+export async function dropExecutionDraft(w: World, agreementId: string): Promise<number> {
+  const c = await w.pool.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local session_replication_role = replica");
+    await c.query(
+      "delete from material_order_line where order_id in (select id from material_order where agreement_id = $1 and source = 'execution_draft')",
+      [agreementId],
+    );
+    const { rowCount } = await c.query("delete from material_order where agreement_id = $1 and source = 'execution_draft'", [agreementId]);
+    await c.query("commit");
+    return rowCount ?? 0;
+  } catch (error) {
+    await c.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    c.release();
+  }
 }

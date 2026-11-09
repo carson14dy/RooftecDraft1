@@ -12,6 +12,8 @@ import { textPdf, type PdfLine } from "./pdf";
  *   * csv/<table>.csv: every company record, ids kept, times in UTC, consent flags as stored;
  *   * records-summary.pdf: a readable summary of the open Projects;
  *   * photos/<project>/<stage>/<photo id>.<ext>: the photo originals, hashed again as they are written;
+ *   * closeout/, change-orders/ and job-documents/ (T15): the certificate and warranty PDFs, the returned signed change
+ *     orders, and the job documents from the blob store, each hashed in the manifest;
  *   * manifest.json: ids, relationships, versions, units, counts, sizes and SHA-256 hashes, and what was left out;
  *   * SHA256SUMS: the same hashes in the format `sha256sum -c` checks;
  *   * README.txt: how to open and check it with ordinary tools.
@@ -249,6 +251,8 @@ interface FileEntry {
   versionId?: string;
   /** An agreement's stored document or returned file (T13). */
   agreementId?: string;
+  /** A job document read from the blob store (T15). */
+  jobDocumentId?: string;
 }
 
 export interface ExportPlan {
@@ -267,6 +271,11 @@ export interface ExportPlan {
    * the records (T13 review F31).
    */
   returned?: Array<{ id: string; path: string; size: number; sha256: string; agreementId: string }>;
+  /**
+   * This part's job documents (T15), from the blob store the photos use: up to PHO-3 each, sliced into parts with the
+   * photos and streamed from the store one at a time.
+   */
+  jobDocuments?: Array<{ id: string; path: string; blobKey: string; size: number; sha256: string }>;
   manifest: Record<string, unknown>;
 }
 
@@ -304,12 +313,20 @@ const EXPORT_PHOTOS_SQL = `select id, project_id, stage, blob_key, size_bytes, s
 const EXPORT_RETURNS_SQL = `select f.id, a.project_id, f.agreement_id, f.purpose, f.media_type, f.sha256, f.byte_size from agreement_return_file f
   join agreement a on a.company_id = f.company_id and a.id = f.agreement_id where f.created_at <= $1 order by a.project_id, f.agreement_id, f.created_at, f.id`;
 
+/** The job documents an export holds (T15): filed by `asOf`, sliced into parts with the photos, after the returned files. */
+const EXPORT_JOB_DOCUMENTS_SQL = `select id, project_id, crew_member_id, blob_key, sha256, media_type, byte_size from job_document
+  where created_at <= $1 order by created_at, id`;
+
+/** The file extension of a stored PDF or image (T13, T15). */
+const RETURN_EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
+
 /** How many parts an export as of `asOf` has, for the Owner's export buttons. Inside a tenant transaction. */
 export async function exportParts(c: pg.PoolClient, asOf: Date): Promise<{ asOf: string; parts: number; photos: number; bytes: number }> {
   const { rows } = await c.query<{ id: string; size_bytes: string }>(EXPORT_PHOTOS_SQL, [asOf]);
   const { rows: returned } = await c.query<{ id: string; byte_size: number }>(EXPORT_RETURNS_SQL, [asOf]);
+  const { rows: jobDocuments } = await c.query<{ id: string; byte_size: number }>(EXPORT_JOB_DOCUMENTS_SQL, [asOf]);
   const photos = rows.map((r) => ({ id: r.id, size: Number(r.size_bytes) }));
-  const items = [...returned.map((r) => ({ id: r.id, size: Number(r.byte_size) })), ...photos];
+  const items = [...returned.map((r) => ({ id: r.id, size: Number(r.byte_size) })), ...jobDocuments.map((r) => ({ id: r.id, size: Number(r.byte_size) })), ...photos];
   return { asOf: asOf.toISOString(), parts: slicePhotos(items).length, photos: photos.length, bytes: photos.reduce((n, p) => n + p.size, 0) };
 }
 
@@ -392,14 +409,15 @@ export async function planExport(
   fileEntries.push({ path: "records-summary.pdf", bytes: pdf.length, sha256: sha256(pdf) });
 
   // The customer quote PDFs (T12), byte for byte as stored at approval, hashed again as they are written.
-  const { rows: quotes } = await c.query<{ project_id: string; number: number; version_id: string; pdf: Buffer }>(
-    `select v.project_id, v.number, v.id as version_id, d.pdf from estimate_document d
+  const { rows: quotes } = await c.query<{ project_id: string; number: number; version_id: string; kind: string; pdf: Buffer }>(
+    `select v.project_id, v.number, v.id as version_id, d.kind, d.pdf from estimate_document d
        join estimate_version v on v.company_id = d.company_id and v.id = d.version_id
       order by v.project_id, v.number, v.id`,
   );
   for (const q of quotes) {
     const bytes = new Uint8Array(q.pdf);
-    const path = `quotes/${q.project_id}/v${q.number}-${q.version_id}.pdf`;
+    // A change order's document (T15) sits beside the quotes under its version id.
+    const path = q.kind === "change_order" ? `quotes/${q.project_id}/${q.version_id}-change-order.pdf` : `quotes/${q.project_id}/v${q.number}-${q.version_id}.pdf`;
     files.push({ path, bytes });
     fileEntries.push({ path, versionId: q.version_id, bytes: bytes.length, sha256: sha256(bytes) });
   }
@@ -425,6 +443,29 @@ export async function planExport(
     files.push({ path, bytes });
     fileEntries.push({ path, agreementId: d.agreement_id, bytes: bytes.length, sha256: sha256(bytes) });
   }
+  // The completion certificates and warranties (T15), byte for byte as stored, hashed again as they are written.
+  const { rows: closeoutDocs } = await c.query<{ project_id: string; agreement_id: string; kind: string; id: string; pdf: Buffer }>(
+    `select d.project_id, d.agreement_id, d.kind, d.id, d.pdf from closeout_document d order by d.project_id, d.created_at, d.id`,
+  );
+  for (const d of closeoutDocs) {
+    const bytes = new Uint8Array(d.pdf);
+    const path = `closeout/${d.project_id}/${d.id}-${d.kind}.pdf`;
+    files.push({ path, bytes });
+    fileEntries.push({ path, agreementId: d.agreement_id, bytes: bytes.length, sha256: sha256(bytes) });
+  }
+  // The returned signed change orders (T15). The streaming callback the server passes reads only agreement returns, so
+  // these are read here, one row at a time through the cursor-free query below; each is at most PHO-3.
+  const { rows: changeFiles } = await c.query<{ id: string; project_id: string; version_id: string; media_type: string }>(
+    `select f.id, v.project_id, f.version_id, f.media_type from change_order_return_file f
+       join estimate_version v on v.company_id = f.company_id and v.id = f.version_id order by v.project_id, f.version_id, f.created_at, f.id`,
+  );
+  for (const f of changeFiles) {
+    const { rows } = await c.query<{ bytes: Buffer }>("select bytes from change_order_return_file where id = $1", [f.id]);
+    const bytes = new Uint8Array(rows[0]!.bytes);
+    const path = `change-orders/${f.project_id}/${f.version_id}-returned-${f.id}.${RETURN_EXT[f.media_type] ?? "bin"}`;
+    files.push({ path, bytes });
+    fileEntries.push({ path, versionId: f.version_id, bytes: bytes.length, sha256: sha256(bytes) });
+  }
   // Returned files and photos in parts below the zip format's 4 GiB: the returned files first, then the photos in capture
   // order; the records go in every part. The set is pinned by asOf, so the parts of one export neither overlap nor miss a
   // file uploaded or a photo synced between downloads. Returned files are listed here and read while the zip streams.
@@ -433,7 +474,6 @@ export async function planExport(
     EXPORT_RETURNS_SQL,
     [asOf],
   );
-  const RETURN_EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
   const returnedItems = returnedRows.map((f) => ({
     kind: "return" as const,
     id: f.id,
@@ -441,6 +481,18 @@ export async function planExport(
     sha256: f.sha256,
     agreementId: f.agreement_id,
     path: `agreements/${f.project_id}/${f.agreement_id}-return-${f.purpose}-${f.sha256.slice(0, 12)}.${RETURN_EXT[f.media_type] ?? "bin"}`,
+  }));
+  const { rows: jobDocRows } = await c.query<{ id: string; project_id: string | null; crew_member_id: string | null; blob_key: string; sha256: string; media_type: string; byte_size: number }>(
+    EXPORT_JOB_DOCUMENTS_SQL,
+    [asOf],
+  );
+  const jobDocItems = jobDocRows.map((d) => ({
+    kind: "jobdoc" as const,
+    id: d.id,
+    size: Number(d.byte_size),
+    sha256: d.sha256,
+    blobKey: d.blob_key,
+    path: `job-documents/${d.project_id ?? `crew/${d.crew_member_id}`}/${d.id}.${RETURN_EXT[d.media_type] ?? "bin"}`,
   }));
   const { rows: photoRows } = await c.query<{
     id: string;
@@ -462,13 +514,21 @@ export async function planExport(
     mime: p.mime,
     durable: p.durable_at !== null,
   }));
-  const slices = slicePhotos<{ id: string; size: number } & ({ kind: "return"; sha256: string; agreementId: string; path: string } | ({ kind: "photo" } & (typeof synced)[number]))>([
+  const slices = slicePhotos<
+    { id: string; size: number } & (
+      | { kind: "return"; sha256: string; agreementId: string; path: string }
+      | ({ kind: "jobdoc" } & (typeof jobDocItems)[number])
+      | ({ kind: "photo" } & (typeof synced)[number])
+    )
+  >([
     ...returnedItems,
+    ...jobDocItems,
     ...synced.map((p) => ({ ...p, kind: "photo" as const })),
   ]);
   const part = meta.part ?? 1;
   if (!Number.isInteger(part) || part < 1 || part > slices.length) throw new NoSuchPartError(`This export has ${slices.length} part(s).`);
   const returned = slices[part - 1]!.flatMap((r) => (r.kind === "return" ? [{ id: r.id, path: r.path, size: r.size, sha256: r.sha256, agreementId: r.agreementId }] : []));
+  const jobDocuments = slices[part - 1]!.flatMap((d) => (d.kind === "jobdoc" ? [{ id: d.id, path: d.path, blobKey: d.blobKey, size: d.size, sha256: d.sha256 }] : []));
   const photos = slices[part - 1]!.flatMap((p) => (p.kind === "photo" ? [p] : [])).map((p) => ({
     id: p.id,
     path: `photos/${p.projectId}/${p.stage}/${p.id}.${EXTENSIONS[p.mime] ?? "bin"}`,
@@ -484,7 +544,7 @@ export async function planExport(
     createdAt: createdAt.toISOString(),
     createdBy: meta.userId,
     company: { id: company.id, name: company.name },
-    part: { number: part, of: slices.length, photosSyncedBy: asOf.toISOString(), photoIds: photos.map((p) => p.id), returnedFileIds: returned.map((r) => r.id) },
+    part: { number: part, of: slices.length, photosSyncedBy: asOf.toISOString(), photoIds: photos.map((p) => p.id), returnedFileIds: returned.map((r) => r.id), jobDocumentIds: jobDocuments.map((d) => d.id) },
     versions: { schema: meta.schemaVersion, constants: CONSTANTS_VERSION },
     units: {
       time: "ISO 8601 in UTC; shown to people in the company time zone",
@@ -498,6 +558,12 @@ export async function planExport(
         "agreements/<project id>/<agreement id>-<contract|notice|execution_record>.pdf: each agreement document byte for byte (agreement_document.sha256); agreements/<project id>/<agreement id>-return-<signature|acknowledgment|cancellation>-<first 12 of its SHA-256>.<pdf|jpg|png>: each returned file (agreement_return_file.sha256), in one part with the photos",
       payments:
         "payments/<project id>/<agreement id>-<invoice|receipt|credit_memo>-<document id>.pdf: each invoice, receipt and credit memo byte for byte (payment_document.sha256)",
+      closeout:
+        "closeout/<project id>/<document id>-<completion_certificate|warranty>.pdf: each completion certificate and warranty byte for byte (closeout_document.sha256)",
+      changeOrders:
+        "quotes/<project id>/<version id>-change-order.pdf: each change order's customer document (estimate_document.sha256); change-orders/<project id>/<version id>-returned-<file id>.<pdf|jpg|png>: each returned signed file (change_order_return_file.sha256)",
+      jobDocuments:
+        "job-documents/<project id>/<document id>.<pdf|jpg|png> and job-documents/crew/<crew member id>/<document id>.<pdf|jpg|png>: each job document byte for byte from the file store (job_document.sha256), in one part with the photos",
       clocks: "deadline_clock.starts_at and due_at in UTC; start_local_day, due_local_day and agreement.refund_due_by are days in agreement.time_zone (CLK-1)",
       area: "square feet (measurement.value for roof_area and plan_area; section_draft_value.value for areas)",
       length: "inches (measurement.value for eave, rake, hip, ridge and valley; roof_section.eave_overhang_in)",
@@ -522,6 +588,7 @@ export async function planExport(
     fileEntries,
     photos,
     returned,
+    jobDocuments,
     manifest,
   };
 }
@@ -616,7 +683,31 @@ export async function streamExport(
     photoEntries.push({ path: p.path, photoId: p.id, bytes: p.size, sha256: actual });
   }
 
-  const files = [...plan.fileEntries, ...returnedEntries, ...photoEntries];
+  // Job documents (T15), streamed from the store like photos; one missing or not whole is named in the manifest.
+  const jobDocEntries: FileEntry[] = [];
+  const jobDocMissing: string[] = [];
+  const jobDocChanged: string[] = [];
+  for (const d of plan.jobDocuments ?? []) {
+    if ((await store.size(d.blobKey)) !== d.size) {
+      jobDocMissing.push(d.id);
+      continue;
+    }
+    const f = new ZipPassThrough(d.path);
+    f.mtime = plan.createdAt;
+    zip.add(f);
+    const hash = createHash("sha256");
+    for await (const chunk of store.read(d.blobKey)) {
+      hash.update(chunk as Buffer);
+      f.push(chunk as Buffer);
+      await drain();
+    }
+    f.push(new Uint8Array(0), true);
+    const actual = hash.digest("hex");
+    if (actual !== d.sha256) jobDocChanged.push(d.id);
+    jobDocEntries.push({ path: d.path, jobDocumentId: d.id, bytes: d.size, sha256: actual });
+  }
+
+  const files = [...plan.fileEntries, ...returnedEntries, ...jobDocEntries, ...photoEntries];
   const leftOut = [
     ...(missingKept.length
       ? [{ what: `${missingKept.length} photo original(s): ${missingKept.join(", ")}`, why: "missing on the server, or not whole; not yet backed up, so the phone that took each one still keeps it" }]
@@ -625,8 +716,11 @@ export async function streamExport(
       ? [{ what: `${missingBackedUp.length} photo original(s): ${missingBackedUp.join(", ")}`, why: "missing on the server, or not whole; each is in the offsite backups: restore it from there (ops/backup/README.md)" }]
       : []),
     ...(returnedMissing.length ? [{ what: `${returnedMissing.length} returned file(s): ${returnedMissing.join(", ")}`, why: "not readable as stored when this export was written" }] : []),
+    ...(jobDocMissing.length
+      ? [{ what: `${jobDocMissing.length} job document(s): ${jobDocMissing.join(", ")}`, why: "missing on the server, or not whole; each is in the offsite backups: restore it from there (ops/backup/README.md)" }]
+      : []),
     ...(plan.parts > 1
-      ? [{ what: `the photos and returned files of the other part(s)`, why: `this is part ${plan.part} of ${plan.parts}: a zip stops at 4 GB; each part holds every record` }]
+      ? [{ what: `the photos, returned files and job documents of the other part(s)`, why: `this is part ${plan.part} of ${plan.parts}: a zip stops at 4 GB; each part holds every record` }]
       : []),
     { what: "passwords, sessions and sign-in tokens", why: "Authentication secrets never leave the server" },
     { what: "signed-link token hashes (signed_link.token_sha256)", why: "A customer link's token never leaves the server, nor does its hash; csv/signed_link.csv holds every other column" },
@@ -636,6 +730,7 @@ export async function streamExport(
     ...plan.manifest,
     files,
     photos: { included: photoEntries.length, bytes: photoEntries.reduce((n, e) => n + e.bytes, 0), changedSinceUpload: changed },
+    jobDocuments: { included: jobDocEntries.length, bytes: jobDocEntries.reduce((n, e) => n + e.bytes, 0), changedSinceUpload: jobDocChanged },
     leftOut,
   };
   await addSmall("manifest.json", strToU8(JSON.stringify(manifest, null, 2) + "\n"));
@@ -652,10 +747,14 @@ export async function streamExport(
         "  - photos/ holds the photo originals by Project and stage; csv/photo.csv has each photo's record.",
         "  - quotes/ holds each approved customer quote PDF by Project and version; csv/estimate_version.csv has each version's record.",
         "  - agreements/ holds each agreement's contract, notice and execution record, and the returned signed files, by Project; csv/agreement.csv has each agreement's record.",
+        "  - closeout/ holds each completion certificate and warranty, by Project; csv/closeout_document.csv has each one's record.",
+        "  - change-orders/ holds each returned signed change order, by Project; the change order's own document is in quotes/ as <version id>-change-order.pdf; csv/change_order.csv has each change's record.",
+        "  - job-documents/ holds each receipt, delivery or return photo, form and crew document, by Project or crew member; csv/job_document.csv has each one's record.",
         "  - payments/ holds each invoice, receipt and credit memo, by Project; csv/payment_document.csv has each one's record, and csv/payment_event.csv the ledger.",
         "Check it:",
         "  - On Linux or macOS, in this folder: sha256sum -c SHA256SUMS  (or: shasum -a 256 -c SHA256SUMS)",
         "  - manifest.json lists every file's size, row count and SHA-256 hash, and what was left out and why.",
+        ...(jobDocChanged.length ? [`  - ${jobDocChanged.length} job document(s) differ from the hash recorded at upload: see manifest.json, jobDocuments.changedSinceUpload.`] : []),
         ...(changed.length ? [`  - ${changed.length} photo(s) differ from the hash recorded at upload: see manifest.json, photos.changedSinceUpload.`] : []),
         "A hash proves the bytes, not a signature.",
         "",

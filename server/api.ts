@@ -124,7 +124,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   });
 
   // ---------- company ----------
-  const companyCols = "id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, revision";
+  const companyCols = "id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, labor_warranty_years, revision";
   api.get("/company", route("company.read", async (_req, _a, c) => {
     const { rows } = await c.query(`select ${companyCols} from company`);
     return { body: rows[0] };
@@ -149,6 +149,15 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
       }
       params.push(v === null ? null : printable(v.trim(), key));
       sets.push(`${column} = $${params.length}::text`);
+    }
+    // The labor warranty term (T15): a whole number of years from 1 to 99, or null to clear it. No default exists.
+    const years = body.laborWarrantyYears;
+    if (years !== undefined) {
+      if (years !== null && (typeof years !== "number" || !Number.isInteger(years) || years < 1 || years > 99)) {
+        throw new HttpError(400, "invalid", "laborWarrantyYears is a whole number of years from 1 to 99, or null to clear it.");
+      }
+      params.push(years);
+      sets.push(`labor_warranty_years = $${params.length}::smallint`);
     }
     const { rows } = await c.query(
       `update company set ${["name = $1", ...sets].join(", ")} where id = app_company_id() and revision = $2 returning ${companyCols}`,

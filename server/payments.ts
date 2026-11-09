@@ -26,6 +26,7 @@ import { type Action, type Actor, authorize, can, HttpError } from "./authorize"
 import { isUuid, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { type Handler, headersOf, idParam, oneOf } from "./http";
+import { registerCloseoutRoutes } from "./closeout";
 import { lienView, recordWorkDay } from "./lien";
 import { type MaybeView, getProjectRef, maybeView } from "./measurements";
 import { createCreditMemo, createInvoice, documentText, type PaymentDocumentView, paymentDocumentPdf, paymentDocumentsView, receiptAfterApply } from "./payment-documents";
@@ -458,6 +459,9 @@ export function registerPaymentRoutes(
     const out = await recordWorkDay(c, agreementId, { day, correctsId, note, key, requestSha256 }, lienInput);
     return { status: out.replayed ? 200 : 201, body: out };
   }));
+
+  // Closeout (T15): the three independent completion facts, the punch list, checks and callbacks.
+  registerCloseoutRoutes(api, route, { db });
 }
 
 /** The resumer (a job): every waiting inbound row of every company, tried again; each apply is its own transaction. */

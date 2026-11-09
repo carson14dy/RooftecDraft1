@@ -264,7 +264,7 @@ export const STATUS_TEXT: Record<DeliveryStatus, string> = {
   suppressed: "Suppressed",
 };
 
-export const PURPOSE_TEXT: Record<DeliveryPurpose, string> = { quote: "Quote", agreement: "Agreement for signing", executed_copy: "Executed copy", reminder: "Reminder", invoice: "Invoice", receipt: "Receipt", payment_reminder: "Payment reminder" };
+export const PURPOSE_TEXT: Record<DeliveryPurpose, string> = { quote: "Quote", agreement: "Agreement for signing", executed_copy: "Executed copy", reminder: "Reminder", invoice: "Invoice", receipt: "Receipt", payment_reminder: "Payment reminder", change_order: "Change order", completion_certificate: "Completion certificate", warranty: "Warranty" };
 
 export const CHANNEL_TEXT: Record<DeliveryChannel, string> = {
   sms_carson_phone: "SMS from Carson's phone",

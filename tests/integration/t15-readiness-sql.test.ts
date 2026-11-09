@@ -8,7 +8,7 @@ import { agreementOf, approvedProject, attemptWithMessage, backdateExecution, pr
 import { hasDatabase, newProject, type Member, type World } from "./helpers";
 import { executedAt, pay, paymentApiWorld, postSchedule, settled, today, type ExecutedAt } from "./payment-api-helpers";
 import { asMember, rawSchedule, splitThree } from "./payment-sql-helpers";
-import { acceptChange, md5Rows, rawApproveChange, rawChangeVersion } from "./t15-sql-helpers";
+import { acceptChange, dropExecutionDraft, md5Rows, rawApproveChange, rawChangeVersion } from "./t15-sql-helpers";
 
 // T15 (CG8, C.6, FX11, FX09-e2, invariant 10): readiness at the database layer, migration 031. readiness_blockers is the
 // derived view of the eight lines; readiness_signoff is the append-only record. Raw SQL as rooftec_app through the signed
@@ -185,6 +185,8 @@ describe.skipIf(!hasDatabase)("T15: readiness in SQL (migration 031)", () => {
   /** An executed agreement with a schedule, the deposit settled by the route and the hold released. */
   async function paidWorld(releaseHold = true): Promise<Base> {
     const e = await executedAt(w, "10000.00");
+    // Execute writes the execution draft since stage 3; these tests layer their own order in raw SQL.
+    expect(await dropExecutionDraft(w, e.agreementId)).toBe(1);
     const s = await postSchedule(w, e.agreementId, SPLIT);
     expect(s.status, JSON.stringify(s.body)).toBe(201);
     const p = await pay(w, e.agreementId, settled("3000.00", "deposit", await today(w)));
@@ -204,6 +206,7 @@ describe.skipIf(!hasDatabase)("T15: readiness in SQL (migration 031)", () => {
     R = await paidWorld();
     X = await paidWorld();
     U = { e: await executedAt(w, "10000.00") };
+    expect(await dropExecutionDraft(w, U.e.agreementId)).toBe(1);
     rIds = await owner((c) => layer(c, R));
     const xIds = await owner((c) => layer(c, X));
     void xIds;

@@ -1,0 +1,301 @@
+import {
+  canonicalJson,
+  completionAllowed,
+  completionFlags,
+  type CompletionKind,
+  type CompletionMark,
+  formatDollars,
+  stagesPresent,
+  type PhotoStage,
+} from "@rooftec/domain";
+import type express from "express";
+import type pg from "pg";
+
+import { AGREEMENT_SELECT, type AgreementRow, memberNames, obj } from "./agreements";
+import { type Action, HttpError } from "./authorize";
+import { isUuid } from "./db";
+import { type Handler, idParam, oneOf, optionalText, text } from "./http";
+import { loadLedger } from "./payment-ledger";
+import { getProjectRef } from "./measurements";
+import { idempotency } from "./quotes";
+import { sha256Hex } from "./quote-pdf";
+
+/**
+ * Closeout (T15, migration 032; C.5, C.6). Physical completion, paperwork completion and closing are three independent,
+ * append-only records, each naming who and when. Paid is never stored: it is read from the ledger (Maybe: unknown when
+ * there is no executed agreement), so a job can be complete and unpaid. Owner/Admin only (closeout.read, closeout.manage).
+ * The database guards are the backstop; each route checks first with the domain rule and answers the same codes.
+ * A callback is a Project on the same property that does work on the original contract: it has no quote and its cost
+ * posts to the original job.
+ */
+
+type Route = (action: Action, handler: Handler) => express.RequestHandler;
+
+const KEY_REUSED = "That idempotency key was already used for a different request.";
+const COMPLETION_KINDS = ["physical", "paperwork", "closed"] as const;
+const CHECK_LINES = ["stage_photos", "punch_list", "cleanup", "inspection_documents", "warranty_packet", "customer_walkthrough"] as const;
+const PUNCH_STATUSES = ["open", "done"] as const;
+const FIELDS = {
+  punch: new Set(["idempotencyKey", "text", "status", "photoId", "supersedesId"]),
+  check: new Set(["idempotencyKey", "lineKey", "done", "evidenceTable", "evidenceId", "note"]),
+  completion: new Set(["idempotencyKey", "kind"]),
+  callback: new Set(["idempotencyKey", "nextAction", "nextActionDue"]),
+};
+
+function onlyFields(b: Record<string, unknown>, allowed: Set<string>): void {
+  for (const k of Object.keys(b)) if (!allowed.has(k)) throw new HttpError(400, "invalid", `Unexpected field: ${k}.`);
+}
+
+function optionalUuid(b: Record<string, unknown>, key: string): string | null {
+  const v = b[key];
+  if (v === undefined || v === null) return null;
+  if (!isUuid(v)) throw new HttpError(400, "invalid", `${key} must be an id.`, { field: key });
+  return v.toLowerCase();
+}
+
+/** A stored row for this key: its id when the request is the same, key_reused when the key carries another request. */
+async function replayOf(c: pg.PoolClient, table: "punch_item" | "closeout_check" | "completion_record", key: string, sha: string): Promise<string | null> {
+  const { rows } = await c.query<{ id: string; request_sha256: string }>(`select id, request_sha256 from ${table} where idempotency_key = $1`, [key]);
+  if (!rows[0]) return null;
+  if (rows[0].request_sha256 !== sha) throw new HttpError(409, "key_reused", KEY_REUSED);
+  return rows[0].id;
+}
+
+const lockCloseout = (c: pg.PoolClient, projectId: string) => c.query("select pg_advisory_xact_lock(hashtextextended('closeout:' || $1::text, 0))", [projectId]);
+
+interface PunchRow { id: string; text: string; status: "open" | "done"; photo_id: string | null; supersedes_id: string | null }
+const punchView = (p: PunchRow) => ({ id: p.id, text: p.text, status: p.status, photoId: p.photo_id });
+const PUNCH_HEAD = "not exists (select 1 from punch_item n where n.company_id = p.company_id and n.supersedes_id = p.id)";
+
+interface CheckRow { id: string; line_key: string; done: boolean; evidence_table: string | null; evidence_id: string | null; note: string | null; created_by: string; created_at: Date }
+const checkView = (r: CheckRow) => ({
+  id: r.id, lineKey: r.line_key, done: r.done, evidenceTable: r.evidence_table, evidenceId: r.evidence_id, note: r.note, by: r.created_by, at: r.created_at.toISOString(),
+});
+
+interface RecordRow { id: string; kind: CompletionKind; created_by: string; created_at: Date }
+const recordView = (r: RecordRow, names: ReadonlyMap<string, string>) => ({
+  id: r.id, kind: r.kind, at: r.created_at.toISOString(), by: r.created_by, name: names.get(r.created_by) ?? null,
+});
+
+async function executedAgreement(c: pg.PoolClient, projectId: string): Promise<AgreementRow | null> {
+  const { rows } = await c.query<AgreementRow>(`${AGREEMENT_SELECT} where a.project_id = $1 and a.state = 'executed' order by a.executed_at desc limit 1`, [projectId]);
+  return rows[0] ?? null;
+}
+
+/** The domain's input for one project, read in the caller's transaction. */
+async function closeoutFacts(c: pg.PoolClient, projectId: string) {
+  const records = (await c.query<RecordRow>("select id, kind, created_by, created_at from completion_record where project_id = $1", [projectId])).rows;
+  const names = await memberNames(c, records.map((r) => r.created_by));
+  const mark = (kind: CompletionKind): CompletionMark | null => {
+    const r = records.find((x) => x.kind === kind);
+    return r ? { at: r.created_at.toISOString(), by: r.created_by } : null;
+  };
+  const agreement = await executedAgreement(c, projectId);
+  const facts = agreement ? await loadLedger(c, agreement) : null;
+  const flags = completionFlags({ physical: mark("physical"), paperwork: mark("paperwork"), ledger: facts?.summary ?? null });
+  const photos = (await c.query<{ stage: PhotoStage; synced: boolean }>("select stage, state = 'synced' as synced from photo where project_id = $1", [projectId])).rows;
+  const open = Number((await c.query<{ n: string }>(
+    `select count(*) as n from punch_item p where p.project_id = $1 and p.status = 'open' and ${PUNCH_HEAD}`, [projectId])).rows[0]!.n);
+  const version = agreement
+    ? (await c.query<{ v: string | null }>("select agreement_contract_version(app_company_id(), $1) as v", [agreement.id])).rows[0]!.v
+    : null;
+  const docs = (await c.query<{ id: string; kind: string; contract_version_id: string; sha256: string; created_at: Date }>(
+    `select d.id, d.kind, d.contract_version_id, d.sha256, d.created_at from closeout_document d
+      where d.project_id = $1 and not exists (select 1 from closeout_document n where n.company_id = d.company_id and n.supersedes_id = d.id) order by d.kind`, [projectId])).rows;
+  const rendered = async (kind: string) =>
+    version !== null && (await c.query("select 1 from closeout_document where project_id = $1 and kind = $2 and contract_version_id = $3", [projectId, kind, version])).rowCount! > 0;
+  return {
+    records, names, flags, photos, open, facts, agreement, docs,
+    documents: { certificate: await rendered("completion_certificate"), warranty: await rendered("warranty") },
+  };
+}
+
+type Facts = Awaited<ReturnType<typeof closeoutFacts>>;
+const domainInput = (f: Facts) => ({ photos: f.photos, openPunchItems: f.open, documents: f.documents, flags: f.flags });
+
+/** One refusal, in the guard's codes and words (the guards in migration 032 are the backstop). */
+function refusal(code: string): HttpError {
+  if (code.startsWith("missing_stage_photo:")) {
+    const stage = code.slice("missing_stage_photo:".length);
+    return new HttpError(409, "missing_stage_photo", `A synced photo of the ${stage} stage is needed.`, { stage });
+  }
+  const words: Record<string, string> = {
+    punch_open: "An open punch item remains.",
+    certificate_missing: "The completion certificate for the contract version is not rendered.",
+    warranty_missing: "The warranty for the contract version is not rendered.",
+    physical_missing: "Physical completion is not recorded.",
+    paperwork_missing: "Paperwork completion is not recorded.",
+    paid_unknown: "Paid status is unknown: there is no executed agreement.",
+    not_paid: "A balance, a pending payment or a held payment remains.",
+  };
+  return new HttpError(409, code, words[code] ?? "That is not allowed yet.");
+}
+const reasons = (codes: readonly string[]) => codes.map((code) => { const e = refusal(code); return { code: e.code, message: e.message, ...e.extra }; });
+
+export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?: unknown): void {
+  api.get("/projects/:id/closeout", route("closeout.read", async (req, _actor, c) => {
+    const project = await getProjectRef(c, idParam(req));
+    const f = await closeoutFacts(c, project.id);
+    const record = (kind: CompletionKind) => {
+      const r = f.records.find((x) => x.kind === kind);
+      return r ? recordView(r, f.names) : null;
+    };
+    const present = stagesPresent(f.photos);
+    const punch = (await c.query<PunchRow>(
+      `select p.id, p.text, p.status, p.photo_id, p.supersedes_id from punch_item p where p.project_id = $1 and ${PUNCH_HEAD} order by p.created_at, p.id`, [project.id])).rows;
+    const checks = (await c.query<CheckRow>(
+      `select distinct on (line_key) id, line_key, done, evidence_table, evidence_id, note, created_by, created_at
+         from closeout_check where project_id = $1 order by line_key, created_at desc, id desc`, [project.id])).rows;
+    const warranty = (await c.query(
+      `select w.id, w.labor_years, w.manufacturer_registration_number, w.product, w.color, to_char(w.starts_on, 'YYYY-MM-DD') as starts_on,
+              w.shift_code_document_id, w.receipt_document_id, w.registration_document_id, w.created_by, w.created_at
+         from warranty_record w where w.project_id = $1 and not exists (select 1 from warranty_record n where n.company_id = w.company_id and n.supersedes_id = w.id)`,
+      [project.id])).rows[0];
+    const callbacks = (await c.query<{ id: string; status: string; next_action: string; created_at: Date }>(
+      "select id, status, next_action, created_at from project where callback_of_project_id = $1 order by created_at, id", [project.id])).rows;
+    const close = completionAllowed("closed", domainInput(f));
+    const s = f.facts?.summary ?? null;
+    return {
+      body: {
+        flags: { physical: f.flags.physical, paperwork: f.flags.paperwork, paid: f.flags.paid.known ? { known: true, value: f.flags.paid.value } : { known: false, reason: f.flags.paid.reason } },
+        records: { physical: record("physical"), paperwork: record("paperwork"), closed: record("closed") },
+        stages: present,
+        punch: punch.map(punchView),
+        checks: checks.map(checkView),
+        documents: f.docs.map((d) => ({ id: d.id, kind: d.kind, contractVersionId: d.contract_version_id, sha256: d.sha256, createdAt: d.created_at.toISOString() })),
+        warranty: warranty
+          ? {
+              id: warranty.id, laborYears: warranty.labor_years, registrationNumber: warranty.manufacturer_registration_number, product: warranty.product, color: warranty.color,
+              startsOn: warranty.starts_on, shiftCodeDocumentId: warranty.shift_code_document_id, receiptDocumentId: warranty.receipt_document_id,
+              registrationDocumentId: warranty.registration_document_id, by: warranty.created_by, at: warranty.created_at.toISOString(),
+            }
+          : null,
+        callbacks: callbacks.map((k) => ({ id: k.id, status: k.status, nextAction: k.next_action, createdAt: k.created_at.toISOString() })),
+        closeAllowed: close.ok ? { ok: true } : { ok: false, reasons: reasons(close.codes) },
+        money: s === null ? null : { contract: formatDollars(s.contract), collected: formatDollars(s.collected), outstanding: formatDollars(s.outstanding) },
+        note: "Paid status is tracked separately.",
+      },
+    };
+  }));
+
+  // A punch item: a new item, or a later row that changes the head of a chain.
+  api.post("/projects/:id/punch-items", route("closeout.manage", async (req, _actor, c) => {
+    const project = await getProjectRef(c, idParam(req));
+    const b = obj(req.body);
+    onlyFields(b, FIELDS.punch);
+    const key = idempotency(b);
+    const body = text(b, "text", 500);
+    const status = oneOf(b, "status", PUNCH_STATUSES);
+    const photoId = optionalUuid(b, "photoId");
+    const supersedesId = optionalUuid(b, "supersedesId");
+    const sha = sha256Hex(canonicalJson({ projectId: project.id, text: body, status, photoId, supersedesId }));
+    const select = "select id, text, status, photo_id, supersedes_id from punch_item where id = $1";
+    const prior = await replayOf(c, "punch_item", key, sha);
+    if (prior) return { status: 200, body: { item: punchView((await c.query<PunchRow>(select, [prior])).rows[0]!), replayed: true } };
+    const { rows } = await c.query<{ id: string }>(
+      `insert into punch_item (company_id, project_id, text, status, photo_id, supersedes_id, idempotency_key, request_sha256)
+       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7) returning id`,
+      [project.id, body, status, photoId, supersedesId, key, sha],
+    );
+    return { status: 201, body: { item: punchView((await c.query<PunchRow>(select, [rows[0]!.id])).rows[0]!) } };
+  }));
+
+  // A closeout checklist line: the latest row per line is current.
+  api.post("/projects/:id/closeout-checks", route("closeout.manage", async (req, _actor, c) => {
+    const project = await getProjectRef(c, idParam(req));
+    const b = obj(req.body);
+    onlyFields(b, FIELDS.check);
+    const key = idempotency(b);
+    const lineKey = oneOf(b, "lineKey", CHECK_LINES);
+    if (typeof b.done !== "boolean") throw new HttpError(400, "invalid", "done is true or false.", { field: "done" });
+    const evidenceTable = b.evidenceTable === undefined || b.evidenceTable === null ? null : text(b, "evidenceTable", 60);
+    const evidenceId = b.evidenceId === undefined || b.evidenceId === null ? null : text(b, "evidenceId", 100);
+    if ((evidenceTable === null) !== (evidenceId === null)) throw new HttpError(400, "invalid", "Evidence needs both evidenceTable and evidenceId, or neither.");
+    const note = optionalText(b, "note", 500) ?? null;
+    const sha = sha256Hex(canonicalJson({ projectId: project.id, lineKey, done: b.done, evidenceTable, evidenceId, note }));
+    const select = "select id, line_key, done, evidence_table, evidence_id, note, created_by, created_at from closeout_check where id = $1";
+    const prior = await replayOf(c, "closeout_check", key, sha);
+    if (prior) return { status: 200, body: { check: checkView((await c.query<CheckRow>(select, [prior])).rows[0]!), replayed: true } };
+    const { rows } = await c.query<{ id: string }>(
+      `insert into closeout_check (company_id, project_id, line_key, done, evidence_table, evidence_id, note, idempotency_key, request_sha256)
+       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+      [project.id, lineKey, b.done, evidenceTable, evidenceId, note, key, sha],
+    );
+    return { status: 201, body: { check: checkView((await c.query<CheckRow>(select, [rows[0]!.id])).rows[0]!) } };
+  }));
+
+  // A completion record: physical, paperwork or closed.
+  api.post("/projects/:id/completion", route("closeout.manage", async (req, _actor, c) => {
+    const project = await getProjectRef(c, idParam(req));
+    const b = obj(req.body);
+    onlyFields(b, FIELDS.completion);
+    const key = idempotency(b);
+    const kind = oneOf(b, "kind", COMPLETION_KINDS);
+    const sha = sha256Hex(canonicalJson({ projectId: project.id, kind }));
+    const select = "select id, kind, created_by, created_at from completion_record where id = $1";
+    const view = async (id: string) => {
+      const row = (await c.query<RecordRow>(select, [id])).rows[0]!;
+      return recordView(row, await memberNames(c, [row.created_by]));
+    };
+    await lockCloseout(c, project.id);
+    const prior = await replayOf(c, "completion_record", key, sha);
+    if (prior) return { status: 200, body: { record: await view(prior), replayed: true } };
+    const have = await c.query("select 1 from completion_record where project_id = $1 and kind = $2", [project.id, kind]);
+    if (have.rowCount) throw new HttpError(409, "already_recorded", "This completion is already recorded.");
+    const verdict = completionAllowed(kind, domainInput(await closeoutFacts(c, project.id)));
+    if (!verdict.ok) throw refusal(verdict.codes[0]!);
+    try {
+      const { rows } = await c.query<{ id: string }>(
+        "insert into completion_record (company_id, project_id, kind, idempotency_key, request_sha256) values (app_company_id(), $1, $2, $3, $4) returning id",
+        [project.id, kind, key, sha],
+      );
+      return { status: 201, body: { record: await view(rows[0]!.id) } };
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505") throw new HttpError(409, "already_recorded", "This completion is already recorded.");
+      throw error;
+    }
+  }));
+
+  // A callback: a Project on the same property, on the original's contract version; it has no quote and no charge.
+  api.post("/projects/:id/callbacks", route("closeout.manage", async (req, actor, c) => {
+    const original = await getProjectRef(c, idParam(req));
+    const b = obj(req.body);
+    onlyFields(b, FIELDS.callback);
+    const key = idempotency(b);
+    const nextAction = text(b, "nextAction", 500);
+    const due = b.nextActionDue === undefined || b.nextActionDue === null ? null : b.nextActionDue;
+    if (due !== null && (typeof due !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(due) || Number.isNaN(Date.parse(due)))) {
+      throw new HttpError(400, "invalid", "nextActionDue is a day such as 2026-12-01.", { field: "nextActionDue" });
+    }
+    const sameRequest = async () => {
+      const { rows } = await c.query<{ id: string; callback_of_project_id: string | null; next_action: string; due: string | null }>(
+        "select id, callback_of_project_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as due from project where idempotency_key = $1", [key]);
+      const p = rows[0];
+      if (!p) return null;
+      if (p.callback_of_project_id !== original.id || p.next_action !== nextAction || (due !== null && p.due !== due)) throw new HttpError(409, "key_reused", KEY_REUSED);
+      return p.id;
+    };
+    const view = (id: string) => ({ id, callbackOfProjectId: original.id });
+    const again = await sameRequest();
+    if (again) return { status: 200, body: { callback: view(again), replayed: true } };
+    await lockCloseout(c, original.id);
+    const done = await c.query("select 1 from completion_record where project_id = $1 and kind = 'physical'", [original.id]);
+    if (!done.rowCount) throw new HttpError(409, "callback_needs_completion", "The original job is not physically complete.");
+    const agreement = await executedAgreement(c, original.id);
+    if (!agreement) throw new HttpError(409, "not_executed", "The original job has no executed agreement.");
+    const version = (await c.query<{ v: string }>("select agreement_contract_version(app_company_id(), $1) as v", [agreement.id])).rows[0]!.v;
+    const { rows } = await c.query<{ id: string }>(
+      `insert into project (company_id, property_id, work_type, idempotency_key, lead_source, lead_source_other, accountable_user_id, next_action, next_action_due,
+                            callback_of_project_id, callback_of_version_id)
+       values (app_company_id(), $1, $2, $3, 'other', 'callback', $4, $5, coalesce($6::date, (now() at time zone $7)::date), $8, $9) returning id`,
+      [original.property_id, original.work_type, key, actor.userId, nextAction, due, agreement.time_zone, original.id, version],
+    );
+    const id = rows[0]!.id;
+    await c.query(
+      `insert into project_stage_status (company_id, project_id, stage_key, state)
+       select app_company_id(), $1, key, case when position = 1 then 'in_progress'::stage_state else 'not_started'::stage_state end from stage_definition`,
+      [id],
+    );
+    return { status: 201, body: { callback: view(id) } };
+  }));
+}

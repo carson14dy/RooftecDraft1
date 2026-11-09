@@ -530,11 +530,12 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       expect(onTime.status, JSON.stringify(onTime.body)).toBe(200);
       expect(onTime.body.version.state).toBe("accepted");
       expect(await headOf(w, w.ownerA, built.projectId)).toBe(v.version.id);
-      // A new option or version on an accepted project is refused (changes go through T15's change orders).
+      // A new option or version on an accepted project is refused (changes go through a change order).
       const optionId = await newOption(w, w.ownerA, built.projectId, "Later");
       const after = await prepare(w, w.ownerA, built.projectId, { pricing: CASH, optionId, expectedHeadVersionId: null });
       expect(after.status).toBe(409);
       expect(after.body.error).toBe("version_accepted");
+      expect(after.body.message).toBe("This project has an accepted version; changes go through a change order.");
     });
   });
 

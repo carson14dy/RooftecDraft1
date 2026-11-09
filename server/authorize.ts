@@ -61,6 +61,15 @@ export const ACTIONS = [
   "canvass.read", // the company's canvass statuses, notes, assignments and territories (MX4): Owner/Admin and Estimator
   "canvass.record", // recording a canvass status or note on a building (MX4, decision 3): Owner/Admin and Estimator
   "canvass.manage", // assigning buildings, territories, canvassers' peddler licences (W6) and the canvass export: Owner/Admin
+  "material.read", // material orders, pick lists and receipts (T15): Owner/Admin, or an Estimator with the internal-cost grant; prices still need cost.read
+  "material.manage", // material orders, events, reorders, supplier costs and suppliers: Owner/Admin
+  "crew.manage", // crew records, their documents and the 1099 view: Owner/Admin
+  "schedule.manage", // schedule entries and work orders: Owner/Admin
+  "readiness.read", // readiness facts and the readiness page: Owner/Admin, or an Estimator with the readiness grant (the authorized PM)
+  "readiness.sign", // permits, site reviews and the readiness sign-off: the same people as readiness.read
+  "workorder.decide", // Crew accepts or declines its own work order; Owner/Admin on its behalf
+  "closeout.read", // the closeout page, certificate and warranty documents: Owner/Admin
+  "closeout.manage", // closeout flags, the certificate, warranty and callbacks: Owner/Admin
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -89,13 +98,14 @@ const MATRIX: Record<Role, ReadonlySet<Action>> = {
     "canvass.record",
   ]),
   // Crew: assigned work, with photos (permissions.md). Which job and which photo is checked in the route.
-  crew: new Set<Action>(["company.read", "evidence.append", "job.read", "photo.upload"]),
+  crew: new Set<Action>(["company.read", "evidence.append", "job.read", "photo.upload", "workorder.decide"]),
 };
 
 /** What an Estimator's grants add (D8). A grant on any other role adds nothing; the database refuses one anyway. */
-const ESTIMATOR_GRANTS: ReadonlyArray<{ grant: "internalCostGrant" | "historyConfirmGrant"; actions: readonly Action[] }> = [
-  { grant: "internalCostGrant", actions: ["cost.read", "rates.read"] },
+const ESTIMATOR_GRANTS: ReadonlyArray<{ grant: "internalCostGrant" | "historyConfirmGrant" | "readinessGrant"; actions: readonly Action[] }> = [
+  { grant: "internalCostGrant", actions: ["cost.read", "rates.read", "material.read"] },
   { grant: "historyConfirmGrant", actions: ["history.confirm"] },
+  { grant: "readinessGrant", actions: ["readiness.read", "readiness.sign"] },
 ];
 
 /** The role's matrix plus, for an Estimator only, what its grants add. */

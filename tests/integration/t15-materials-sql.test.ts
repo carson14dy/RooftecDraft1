@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { approvedProject, attemptWithMessage, backdateExecution, agreementOf, prepareAgreement } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { asMember, executedAgreement, rawSchedule, splitThree, type ExecutedAgreement } from "./payment-sql-helpers";
-import { acceptChange, md5Rows, rawApproveChange, rawChangeVersion, t15World } from "./t15-sql-helpers";
+import { acceptChange, dropExecutionDraft, md5Rows, rawApproveChange, rawChangeVersion, t15World } from "./t15-sql-helpers";
 
 // T15 (C.7, CG6, CG7, CG14; FX06, FX08): materials and costs at the database layer, migration 030. Raw SQL as
 // rooftec_app under the signed tenant context. Expected numbers come from the golden fixtures. Synthetic values only.
@@ -116,6 +116,8 @@ describe.skipIf(!hasDatabase)("T15: materials and costs in SQL (migration 030)",
     relDoc = await owner((c) => mkDoc(c, rel.projectId));
     held = await executedAgreement(w);
     comm = await executedAgreement(w);
+    // Execute writes the one execution draft per agreement since stage 3; these tests write their own drafts in raw SQL.
+    for (const e of [rel, held, comm]) expect(await dropExecutionDraft(w, e.agreementId)).toBe(1);
   }, 240_000);
   afterAll(async () => {
     await w?.close();

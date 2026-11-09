@@ -57,6 +57,7 @@ import { isUuid, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef } from "./measurements";
+import { createExecutionDraftOrder, registerMaterialRoutes } from "./materials";
 import { loadLedger } from "./payment-ledger";
 import { sha256Hex } from "./quote-pdf";
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, type VersionRow, versionHeader } from "./quotes";
@@ -774,7 +775,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     }
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version gets an agreement.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
-    if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", "Another version of this project is accepted; changes go through a change order (T15).");
+    if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", "Another version of this project is accepted; changes go through a change order.");
     if (v.state !== "accepted" && v.valid_until !== null && v.today > v.valid_until) throw new HttpError(409, "expired", `The price was valid until ${v.valid_until}.`);
     const { rows: live } = await c.query("select 1 from agreement where version_id = $1 and state <> 'voided'", [v.id]);
     if (live.length > 0) throw new HttpError(409, "agreement_exists", `Version ${v.number} already has a live agreement; void it first.`);
@@ -1271,6 +1272,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       [key, evidenceId, id, rev],
     );
     if (!moved[0]) return staleOrMissing(c, "agreement", id);
+    // The execution draft order (T15): in this transaction, after the agreement is executed; a replay never reaches here.
+    await createExecutionDraftOrder(c, id);
     for (const row of clocks.rows) {
       await c.query(
         `insert into deadline_clock (company_id, agreement_id, kind, trigger, starts_at, start_local_day, due_at, due_local_day, unknown_reason, rule,
@@ -1330,7 +1333,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       [override === null ? "computed_time" : "owner_override", override?.reason ?? null, id, rev],
     );
     if (!rows[0]) return staleOrMissing(c, "agreement", id);
-    return { body: { agreement: await viewOf(c, id), note: "Hold released; work commenced recorded. Material orders arrive with T15." } };
+    return { body: { agreement: await viewOf(c, id), note: "Hold released; work commenced recorded. Material orders can now be placed." } };
   }));
 
   api.get("/projects/:id/order-gate", route("agreement.read", async (req, _actor, c) => {
@@ -1381,5 +1384,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     );
     return { body: { agreement: await viewOf(c, id) } };
   }));
+
+  registerMaterialRoutes(api, route, { db, auth, orderGate });
 }
 

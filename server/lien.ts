@@ -8,7 +8,7 @@ import { type MaybeView, maybeView } from "./measurements";
 import { printable } from "./quotes";
 
 // T14 (C11, CLK-9): the contractor's work days on an executed agreement and the lien-statement deadline they give.
-// The deadline reads only the recorded work days, the CLK-9 days and the holiday table's end: never today and never
+// Only the contractor's own rows count (crew work days, party 'crew', never move it). The deadline reads only the recorded work days, the CLK-9 days and the holiday table's end: never today and never
 // the start date. CLK-9 is unset in production (days null), so the deadline is unknown there and names it.
 
 export interface WorkDayView {
@@ -54,7 +54,7 @@ async function views(c: pg.PoolClient, rows: readonly Row[]): Promise<WorkDayVie
 }
 
 export async function lienView(c: pg.PoolClient, agreementId: string, lien: LienInput): Promise<LienView> {
-  const { rows } = await c.query<Row>(`${SELECT} where agreement_id = $1 order by entered_at, id`, [agreementId]);
+  const { rows } = await c.query<Row>(`${SELECT} where agreement_id = $1 and party = 'contractor' order by entered_at, id`, [agreementId]);
   const last = lastWorkDay(rows.map((r) => ({ id: r.id, day: r.day, correctsId: r.corrects_id })));
   const deadline = lienDeadline({ last, days: lien.days, coversThrough: lien.coversThrough });
   return {

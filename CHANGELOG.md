@@ -2,6 +2,11 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-15: PostGIS pinned in the database image
+
+- **Fix (Carson, 2026-11-15: "go ahead and fix it"):** the database image failed to start PostGIS (`undefined symbol: heap_datum_check`). The PostgreSQL apt repository now serves PostGIS 3.7.0, built for PostgreSQL 18.7, while the image's base is pinned to 18.6. Both PostGIS packages are now pinned to `3.6.4+dfsg-2.pgdg13+1`, the build for 18.6, on amd64 and arm64 ([record](docs/tasks/postgis-pin.md)).
+- No code, golden fixture, constant or dependency changed.
+
 ## 2026-11-08: the double check of every delivered task against plan revision 19
 
 - **Carson asked** (2026-11-08): "So everything else works as the plan states it should? Double check and get back to me." The answer and its evidence are in [docs/tasks/audit-2026-11-08.md](docs/tasks/audit-2026-11-08.md): every check green on main at 3f694bf (unit 1,114 tests, database 771, browser 140) and again at 381b8ef after the MX merges (unit 1,143, database 791, browser 140); eleven audit slices over every plan row, exit line and fixture of T1–T9, T11–T14, F12, the map PRs and design draft 1, with two independent skeptics on every gap or deviation.

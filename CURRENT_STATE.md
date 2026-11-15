@@ -124,7 +124,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 ## Limits and checks still owed
 
 - `npm run stack` has not run in this cloud environment, which has no Docker daemon. CI runs it on every pull request.
-- Local database tests ran on PostgreSQL 16 with PostGIS 3.4; CI runs them on PostgreSQL 18 from `ops/postgis`.
+- Local database tests ran on PostgreSQL 16 with PostGIS 3.4; CI runs them on PostgreSQL 18 from `ops/postgis`. Its PostGIS is pinned to 3.6.4, the build for its 18.6 base; the base and the pin move together ([record](docs/tasks/postgis-pin.md)).
 - The production server now needs `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `ROOFTEC_DB_LOGIN_SECRET` in `deploy/.env` (infra/oracle/README.md, step 4); without the last, the app and every `compose exec` refuse to start. The owner account comes from `node server/cli.js bootstrap` (step 7).
 - F12's limits ([record](docs/tasks/F12-db-logins.md)):
   - the two logins are cluster-wide, so servers and tests sharing one PostgreSQL must use one `ROOFTEC_DB_LOGIN_SECRET`;

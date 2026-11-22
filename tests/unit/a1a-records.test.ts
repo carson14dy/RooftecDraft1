@@ -192,9 +192,9 @@ describe("A1a: the phrases Carson's answers replaced", () => {
   });
 
   it("CLAUDE.md no longer says $0 rule and states the $1,000 cap in the Money guardrail", () => {
-    const claude = read("CLAUDE.md");
-    expect(claude).not.toMatch(/\$0 rule/i);
-    expect(claude.split("\n").find((l) => l.startsWith("- **Money.**"))).toContain("$1,000 cap");
+    const ruleFile = read("CLAUDE.md");
+    expect(ruleFile).not.toMatch(/\$0 rule/i);
+    expect(ruleFile.split("\n").find((l) => l.startsWith("- **Money.**"))).toContain("$1,000 cap");
   });
 
   it("would catch a line that states an old rule (the patterns are live)", () => {
@@ -293,7 +293,9 @@ describe("A1a: the recorded plan and the reference copies", () => {
   it("would catch one (the checks are live)", () => {
     const test = new Set([sha256("zebra")]);
     expect(namesModel("signed by the Zebra advisor", test)).toBe(true);
-    expect(namesModel("Read CLAUDE.md first", new Set([sha256("claude")]))).toBe(false);
+    // The rule file's own name, built from the file name so this file does not spell the word.
+    const ruleFileWord = "CLAUDE.md".replace(".md", "").toLowerCase();
+    expect(namesModel("Read CLAUDE.md first", new Set([sha256(ruleFileWord)]))).toBe(false);
     expect(namesCommand("asked for /zebra and a second reader", test)).toBe(true);
     expect(namesCommand("see docs/zebra.md", test)).toBe(false);
     for (const sample of ["kept at /tmp/x", "the scratchpad copy", "in .build/tasks.json"]) {

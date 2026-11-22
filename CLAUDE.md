@@ -2,7 +2,7 @@
 
 Rooftec is Carson DeYoung's job-file app for Sioux Falls re-roofers. It keeps one Project per job, prices with Carson's own numbers, runs the South Dakota and FTC paperwork clocks, and keeps every photo and dollar traceable.
 
-- **Active plan:** [docs/plan/rooftec-plan-rev19.md](docs/plan/rooftec-plan-rev19.md).
+- **Active plan:** [docs/plan/rooftec-app-plan.md](docs/plan/rooftec-app-plan.md). The product reference is [docs/plan/rooftec-plan-rev19.md](docs/plan/rooftec-plan-rev19.md).
 - **Build contract:** [docs/spec/](docs/spec/README.md).
 - **Status:** approved by Carson DeYoung on 2026-11-06.
 
@@ -50,7 +50,12 @@ Hard limits. Each names who handles the thing instead.
   - GPL and AGPL tools (roofer, Blender, ODM, Documenso and the like) run unmodified as separate server processes.
   - The crew web app and every shipped client contain only permissively licensed code.
   - Keep the licence list current with each build.
-- **Public data.** Request named fields only, never `outFields=*`. Owner, contractor and contact fields stay unrequested (plan §5, §6).
+- **Public data.**
+  - **The City's permit and parcel layers** are copied whole into two behind-the-scenes stores in the app's database: every field the layers publish, the permit's contractor name and the parcel's owner on record among them (Carson, 2026-11-17). Every other public source is requested by named fields only, never `outFields=*`.
+  - **What the app shows is limited by role.** Owner names on record go to Owner/Admin, the Project manager and Sales. An owner's mailing address and a permit's contractor name go to Owner/Admin only. The General contractor and Crew see none of them ([permissions.md](docs/spec/permissions.md)).
+  - **No phone number or email address** is taken from a public source. No call or text goes to a contact taken from a permit or a parcel. Mail needs Carson's yes. Nothing is resold.
+  - **A person starts every refresh.** A store is filled when Owner/Admin presses the button, never on a timer.
+  - **None of it goes into git or a fixture** (the git guardrail above).
 - **Release freeze (W2/R7).**
   - While any pilot job is between Agreement and Closeout, layouts and workflows stay as they are.
   - A hotfix is only for data loss or a blocking bug. It needs a changelog line, a tested rollback and Carson's approval.
@@ -142,7 +147,7 @@ The full set is in docs/spec/. These five prevent most mistakes:
 `docs/tasks/<task>.md` holds:
 - the task and its approval date;
 - goal and files;
-- model and effort;
+- effort;
 - checks and defects, and exit lines;
 - wall clock;
 - provider wait and user wait;

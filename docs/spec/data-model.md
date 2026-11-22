@@ -29,8 +29,9 @@ This file is entity-level. Column names, types and value lists the plan does not
 ## Entities by area
 
 ### Tenant and people
-- **Company.** Holds company defaults (S12): time zone, venue county, labor-warranty years, review links and one insurance certificate with its expiry. It also holds the contractor identity block printed on customer documents (S49): legal name, address, City license number and excise license number.
+- **Company.** Holds company defaults (S12): time zone, venue county, labor-warranty years, review links and one insurance certificate with its expiry. It also holds the contractor identity block printed on customer documents (S49): business form, legal name, signer's name and signer's title, address, City license number and excise license number. The party line and the signature block of every customer document are read from them, and a document already made keeps what it printed (Carson, 2026-11-18).
 - **User, Session, Device.**
+- **Language and words (Carson, 2026-11-17).** A membership holds the person's language, English or Español, English by default. `WordChange` holds the company's changed words (key, language, text, note, who, when) and is append-only. A job holds its sales language. Paperwork wording is a stored version with a fingerprint for each language.
 - **Membership:**
   - a role: Owner/Admin, Estimator or Crew; custom roles arrive in Stage D;
   - the readiness sign-off grant for an authorized PM ([permissions.md](permissions.md)).
@@ -128,6 +129,8 @@ This file is entity-level. Column names, types and value lists the plan does not
 - **Money states, kept apart (CG12):** contract value, installment, invoice, receivable (invoiced and due), payment request, pending, settled, refunded, reversed and payout. Remaining contract value is not a receivable until it is invoiced.
 - **Cost views (CG14):** estimated, committed, invoiced and paid are states of one line, never added together. An unknown cost keeps profit incomplete.
 - **Payment data (Dec. 16):** provider tokens, references and statuses only; never raw card or bank data.
+- **Payment service (Carson, 2026-11-17).** Square, behind one interface, with Stripe as the fallback. Its status messages arrive as `InboundEvent` rows. A pending payment never counts as paid. Fees, returns, disputes and payouts are rows of their own. Checks and cash stay manual events. Only Owner/Admin sends a pay link, takes a card or records a payment.
+- **Commission (Carson, 2026-11-17 and 2026-11-18).** `CommissionLine` is append-only: job, seller, the payment it follows, kind (payment, reversal or closeout adjustment), lead type and rate, the profit used and whether it came from the estimate or from actual costs, the amount or unknown, and the state (earned, approved, paid out). A line is made only when a payment settles. The job holds its lead type, company lead or found by its seller, with its change history. Commission is paid out of profit: it is not a cost and joins no cost total. The values are COM-1 to COM-7 in [constants.md](constants.md).
 
 ### Materials
 - **Records:**
@@ -147,7 +150,9 @@ This file is entity-level. Column names, types and value lists the plan does not
 - **ScheduleEntry** (A14/P16): tentative or confirmed, with a reschedule reason: weather, crew, materials or customer.
 - **ReadinessChecklist:** actor, time and version. A change clears only the facts it affects (CG8).
 - **Permit** (S2/P12):
-  - fields: `permit_required` (yes, no or unknown), authority, number, fee, and applied, issued and finaled dates;
+  - fields: `permit_required` (yes, no or unknown; a "no" keeps its reason and who recorded it), authority, number, fee and card fee (job costs, never a quote line), applied, issued, finaled and expiry dates, an inspections list, the posted-card photo and the permit's files;
+  - source: each value is typed by a person, or reads "From the City" with the date and who confirmed it;
+  - gates (Carson, 2026-11-18): readiness needs the permit pulled or further, and closing needs it completed. "No permit needed" with a reason, recorded by Owner/Admin, is the only way past;
   - states: drafted, applied, pulled, posted, inspection scheduled, completed.
 - **InspectionChecklist** (S5/P14): the fixed Duration checklist with per-line photos, plus pre-existing damage and access-limitation findings.
 - **Photo:** blob reference, stage, section, capture metadata, hash, sync state and `durable_at`. An original is never overwritten ([photo-contract.md](photo-contract.md)).
@@ -228,10 +233,11 @@ Company tables under row-level security. They point at the shared building index
 - **Territory** (`territory`): a named polygon (today a map view's box), optionally assigned. Owner/Admin draws, renames, reassigns or retires one. The area never changes, a retired territory stays as it was, and an active name is unique per company.
 - **Selections** are queries, not rows: residential buildings in a box, a territory, or within a distance of a storm day's reports. They never create a lead.
 
-### Permits (LP2)
-- **PermitRecord:** source rows with namespace `sf-building-permits` and raw key `PERMITNUMBER`, holding only the ten allowlisted attributes.
-- **Storage:** rows are stored only if the City's answer to question 3 allows it. Otherwise only the permit number and the query time are kept, as a source record.
-- **No contractor or owner field exists in the schema.** Details are in [permits-lead-source.md](permits-lead-source.md).
+### City permits and parcels (LP1, LP2)
+- **PermitRecord (`city_permit`).** A shared reference table, not a company table: one row per permit, namespace `sf-building-permits`, raw key `PERMITNUMBER`. It holds every field the layer publishes in typed columns, contractor_name among them, with the permit's point, the raw record, the raw date values, a description joined from the City's export, the read time, the layer's "data as of" date and a source line.
+- **ParcelRecord (`city_parcel`).** A shared reference table: one row per parcel, with every field the parcel layer publishes, the owner names, the owner's mailing address and the owner-occupied status among them, and with the outline, the raw record, the read time and the "data as of" date. No phone or email column exists.
+- **Storage:** rows are stored (Carson, 2026-11-17). A refresh is started by Owner/Admin and never by a timer. Company tables under row-level security hold each refresh run, each export upload and each tag change (roof, roof related, not roof, unclear; who and when).
+- **Reads:** request SQL reads the two tables only through views that leave out the columns the caller's role may not see ([permissions.md](permissions.md)). The canvassing tables above still hold no owner, phone, email or occupancy column. No row of either store is ever in git or a fixture: fixtures hold synthetic permits and invented owner names. Details are in [permits-lead-source.md](permits-lead-source.md).
 
 ## Open items
 

@@ -133,7 +133,7 @@ This case must pass before anything else ships.
   - A map or public-history outage shows "unavailable".
   - An illustrative Blender value cannot fill a measured field.
   - Imported text cannot run tools or expand permissions.
-  - A permit query that asks for contractor_name or an owner field fails in CI.
+  - A read route that gives a City owner name to the General contractor or Crew, or an owner's mailing address or a contractor name to anyone but Owner/Admin, fails in CI.
 - **FX15 Communications.**
   - Approval revoked after queueing suppresses the send.
   - A duplicate completion event sends once.

@@ -1016,6 +1016,7 @@ Nothing here is legal or tax advice. These are the questions, rules and records 
   - Photos go to Cloudflare R2 (10 GB free, no egress fees).
   - A nightly encrypted pg\_dump goes to R2 under its own credential, is copied to Backblaze B2 (first 10 GB free), and a third copy goes on a second device. Photos are copied to B2 the same night.
   - Five jobs come to about 2–3 GB of photos, so uploads stop at an 8 GB cap.
+- **Dated note, 2026-11-17 and 2026-11-18 (Carson).** The host is one AWS EC2 server (`t4g.small`, arm64) in us-east-2, running the same Compose stack with the database in a container and Caddy for HTTPS ("I approve.", 2026-11-17; "Hosting: AWS, not Oracle.", 2026-11-18). Its setup files are OpenTofu files in `infra/aws/`, which Carson runs himself. The field address is https://app.rooftecstudio.com ("Rooftec uses rooftecstudio.com only", 2026-11-18). Photos go to a private AWS S3 bucket through upload links the server signs with its own role, with no stored key. The nightly encrypted backup goes to an S3 backup bucket, and a second copy goes to a storage account outside AWS ("We can also have a second outside copy.", 2026-11-17). Hosting is not $0: the charge list Carson approved on 2026-11-17 is in the app plan, section 3, under his cap of $1,000 in total. Where §2 rows 22 and 28, N18-18 or this section name another host, a tunnel, another photo store or $0 hosting, this note holds. The 8 GB photo cap and the durability rule do not change.
 
 **Decision: field HTTPS address (Needs Carson decision).**
 

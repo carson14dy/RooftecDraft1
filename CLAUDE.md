@@ -80,14 +80,14 @@ Dockerfile         The one app image (G1)
 app/               React Router route modules and UI (thin loaders and actions)
 server/            Express entry (index.js) and app (app.ts), health, database pool, pg-boss start;
                    later Better Auth, authorize(), upload/download/export routes
-server/blob/       Blob-store interface: local-disk and S3-compatible (R2, B2) adapters
+server/blob/       Blob-store interface: local-disk and S3-compatible (AWS S3) adapters
 packages/domain/   Pure money, pitch, quantity, pricing-mode, deadline-clock and idempotency code
 workers/geo/       Open-source draft jobs calling PDAL, roofer and Blender as separate processes
 db/migrations/     SQL: PostGIS, company_id plus RLS, audit trigger, version-immutability trigger
 fixtures/          Golden inputs and outputs; synthetic only
 tests/             Unit, hook and integration tests (Vitest) and Playwright (tests/e2e)
 ops/               Development Compose (compose.yaml), the PostGIS image (postgis/), and backup/: the nightly backup, the restore drill, their systemd timer and the runbook
-deploy/            Production Compose and Caddy for the Oracle Cloud host
+deploy/            Production Compose and Caddy for the AWS host
 infra/oracle/      Terraform and first-boot setup for the Oracle Cloud server
 scripts/           Secret scan, licence list, constants generator, hook installer
 .githooks/         The pre-commit secret scan

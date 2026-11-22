@@ -115,7 +115,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - the database tests' leak checks (no price reaches Crew, no cost reaches an Estimator) run on the response with every id replaced by `<id>`, since a random id's hex digits can spell a number; a section id did on 2026-11-07 ([record](docs/tasks/test-uuid-digits.md));
   - CI covers checks on Node 26 and 24, Playwright, the database tests on PostgreSQL 18 + PostGIS, and the one-command stack. The database job takes age and rclone from pinned, hash-checked release binaries, the versions the server's apt installs ([record](docs/tasks/ci-backup-tools.md)).
 - **Design draft 1 (Cream)** ([docs/design/](docs/design/README.md), [record](docs/tasks/design-cream.md)): Carson's 27 Rooftec templates of 2026-11-08 (the Cream variant; "Use the Rooftec one"), their reduced copies under docs/design/templates/cream/, the design system and the page map; his house-and-wordmark logo everywhere; the ochre split into fills (#C38A29) and text (#7A4F10) for contrast; the quartzite draft of 2026-11-06 superseded and kept as a record. Carson confirms the 16 decisions and the 25 open items in the record (the Planned items shown, the logo on sign-in, the words pinned by specs, the manifest text).
-- **Domain:** therooftec.com (Carson's). The app's address is **app.therooftec.com**; it needs a DNS A record once the Oracle server exists.
+- **Domain:** rooftecstudio.com (Carson's, in his AWS DNS zone). The app's address is **app.rooftecstudio.com**; it needs a DNS A record once the AWS server exists. Carson no longer owns therooftec.com (2026-11-18).
 - **City GIS letter (G4):**
   - [docs/correspondence/city-gis-rights-inquiry-DRAFT.md](docs/correspondence/city-gis-rights-inquiry-DRAFT.md), with DeYoung Roofing as sender and Carson signing;
   - addressed to cityofsfgis@siouxfalls.gov, the City's "Contact Civic Analytics" address;
@@ -148,20 +148,20 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - with CLK-10 unset no real agreement executes, so nothing reaches the ledger in production until Carson sets it.
 - The T10 host also runs the Caddy log check in infra/oracle/README.md step 6 (the link header masked in the access and error logs).
 - **Milestone P01 is complete:** T1–T5, T7 and T9's records part. FX01's nonvisual parts, FX02 for Owner and Crew, FX03–FX05, retry and concurrency proof, and an isolated restore of records all pass.
-- The backup scripts (`ops/backup/`) run end to end in CI's database job, against PostgreSQL 18 through `docker exec`, with a local rclone remote. Their production defaults (`docker compose exec …` on the host) first run on the Oracle server (T10).
-- Backups stay local-only until Carson makes the backup key (its public key on the server) and the R2 and B2 accounts. Until then no photo is durable and the phones keep them; the app tells the Owner. Photos and backups live in `/var/lib/rooftec`, outside the folder each deploy mirrors from git.
+- The backup scripts (`ops/backup/`) run end to end in CI's database job, against PostgreSQL 18 through `docker exec`, with a local rclone remote. Their production defaults (`docker compose exec …` on the host) first run on the AWS server (the rehearsal, A53b).
+- Backups stay local-only until Carson makes the backup key (its public key on the server) and the AWS stack and the storage account outside AWS exist. Until then no photo is durable and the phones keep them; the app tells the Owner. Until task A52b adds the S3 photo store, photos and backups live in `/var/lib/rooftec`, outside the folder each deploy mirrors from git.
 - S38's 3 GB set has not been backed up and restored at full size (this environment's disk). That runs on the host with the second operator.
-- The PostGIS image (`ops/postgis/`) is built on the multi-arch postgres:18.6 image. Its first arm64 build happens on the Oracle server (T10).
+- The PostGIS image (`ops/postgis/`) is built on the multi-arch postgres:18.6 image. Its base image and its PostGIS package were checked for arm64 on 2026-11-18. Its first arm64 build happens on CI's arm64 runner (A1c) or on the AWS server (A53b).
 - T8 ran in desktop Chromium only. FX12 and A10 on both real pilot phones (low storage, Safari's seven-day eviction, home-screen install) wait for the host (T10).
-- T10 waits for the Oracle Cloud account, server, GitHub deploy secrets and DNS, all Carson's.
+- T10 is replaced by tasks A52 to A55 of the app plan. They wait for the AWS stack, the GitHub deploy settings and DNS, all Carson's.
 
 ## Inputs and owners
 
 | Input | Owner | Status |
 |---|---|---|
 | Gmail connector (claude.ai connector settings), to place the City letter in Carson's drafts | Carson | Failing authentication. Alternatively Carson sends the letter himself |
-| Oracle Cloud account and server; GitHub secrets ORACLE_HOST, ORACLE_SSH_PRIVATE_KEY, ORACLE_SSH_KNOWN_HOSTS (§2 row 22) | Carson | Not set up; steps in infra/oracle/README.md |
-| DNS A record for app.therooftec.com | Carson | After the server exists |
+| AWS stack: Carson runs the OpenTofu files of A52, at A53b and at A54. GitHub deploy settings AWS_ROLE_ARN, AWS_REGION, EC2_INSTANCE_ID and DEPLOY_BUCKET (§2 row 22) | Carson | Not set up; the files come with A52 |
+| DNS A record for app.rooftecstudio.com | Carson | After the server exists |
 | §2 rows 3, 4 and 6 signatures; row 7 values (overhead, margin, margin floor) | Carson | Provisional or unset. Carson let T4 go ahead before signing (2026-11-06) |
 | Constants signatures: money (CPA), pitch and sections (roofing reviewer), clocks (counsel) | Carson arranges | Not yet |
 | Design draft 1 (Cream): the 16 decisions and 25 open items in [design-cream.md](docs/tasks/design-cream.md) (the darker ochre for text, the Planned items shown, the house logo on sign-in, the words pinned by specs, the manifest text) | Carson | Built to his templates on 2026-11-08; to confirm |
@@ -193,7 +193,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 | C9 the pilot window; D1/S21 who runs the five jobs (operating contractor and licences); W6 canvasser peddler licences if anyone door-knocks; C5 the processor list before customer record 1 | Carson, with counsel for C5 and W6 | Needs Carson decision; due before job 1 (added 2026-11-08 by the double check) |
 | Unowned pilot rows found by the double check: S6 permanent delete (Owner/Admin only, logged, blocked once a record is approved or used), the offline crew notes row (P13), the P15 duplicate warning before create, the S5/P14 inspection checklist, the Leads list screen, CG1 reminder suppression on a reschedule, the S47 CPA export (T17 does not name it), customer-quote/2 (S49 on the quote) | Carson may reassign | Proposed: one small task right after T15, before T16 ([record](docs/tasks/audit-2026-11-08.md)) |
 | Second restore operator (§2 row 21) | Carson | Unnamed; due before the first real customer record |
-| Cloudflare R2 and Backblaze B2 accounts (§2 row 28) | Carson | Not created; due before T9's offsite copies |
+| The storage account outside AWS for the second backup copy: Backblaze B2 or Cloudflare R2 (§2 row 28) | Carson | Not created; due at A54 |
 | PHO-3 (largest photo, 50 MB) and PHO-4 (low-storage warning, 600 MB), and PHO-1 read per company | Carson | Provisional, set in T8 ([T8](docs/tasks/T8.md)) |
 | What Crew see of customer contacts on the job screen (permissions.md open item 3) | Carson | Built showing none: address, work type, stages and sections |
 | The golden fixtures' constants-version stamp, 0.2 to 0.3 (T8) and 0.3 to 0.4 (T9), with no expected value changed | Carson | To confirm on the CHANGELOG lines |
@@ -206,5 +206,5 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 
 1. **T15 (Stage C, P05):** readiness, change orders and closeout (FX08, FX10, FX11): `installmentPaid` and `ledgerSummary` for readiness, adjustment invoices with change orders, the Crew entity and per-party last work, FX09-e2's readiness half; it also fills the Project overview hub's Physical work, Paperwork and Balance trio and its Inspection, Materials, Production and Closeout tiles. T14 left to it: the outbox worker (with CG16, T17), customer-quote/2 and link delivery of invoices and receipts as follow-ups.
 2. **After T15, one small task** (proposed): the unowned pilot rows above, each with a test, and the CLK-9 decision applied once Carson and counsel make it.
-3. **T10** still waits for Carson's Oracle host (deploy, the first real backup night, the 3 GB drill, A10 on both phones, the Caddy log check). Its first deploy needs `ROOFTEC_DB_LOGIN_SECRET` and the exact `BETTER_AUTH_URL` in `deploy/.env`.
+3. **T10** is replaced by A52 to A55 and still waits for Carson's AWS stack (deploy, the first real backup night, the 3 GB drill, A10 on both phones, the Caddy log check). Its first deploy needs `ROOFTEC_DB_LOGIN_SECRET` and the exact `BETTER_AUTH_URL`, `https://app.rooftecstudio.com`, in `deploy/.env`.
 4. **Then T16 and T17.**

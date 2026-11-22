@@ -33,7 +33,7 @@ describe("the other layer data", () => {
   });
 
   it("asks the app's own address for building tiles, so the session goes with them", () => {
-    expect(buildingTilesUrl("https://app.therooftec.com")).toBe("https://app.therooftec.com/api/buildings/tiles/{z}/{x}/{y}");
+    expect(buildingTilesUrl("https://app.rooftecstudio.com")).toBe("https://app.rooftecstudio.com/api/buildings/tiles/{z}/{x}/{y}");
   });
 
   it("names a storm day by the day it starts", () => {

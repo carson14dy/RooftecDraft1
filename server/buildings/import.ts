@@ -19,7 +19,7 @@ export const STRUCTURE_FIELDS = [
   "UUID", "BUILD_ID", "OCC_CLS", "PRIM_OCC", "SEC_OCC", "SQFEET", "IMAGE_DATE", "PROD_DATE", "VAL_METHOD", "LATITUDE", "LONGITUDE",
 ] as const;
 const PAGE = 2000;
-const USER_AGENT = "Rooftec building index (app.therooftec.com)";
+const USER_AGENT = "Rooftec building index (app.rooftecstudio.com)";
 
 export interface Box {
   west: number;

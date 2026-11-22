@@ -157,7 +157,7 @@ A deploy uploads the code, rebuilds the containers and health-checks the app. It
    ssh -i ~/.ssh/oracle_siouxfalls ubuntu@YOUR_PUBLIC_IP 'mkdir -p /opt/siouxfallsapp/deploy && umask 077 && printf "POSTGRES_PASSWORD=%s\nBETTER_AUTH_SECRET=%s\nROOFTEC_DB_LOGIN_SECRET=%s\nBETTER_AUTH_URL=http://YOUR_PUBLIC_IP\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > /opt/siouxfallsapp/deploy/.env'
    ```
 
-   `BETTER_AUTH_URL` must be exactly the address people type into the browser, scheme and host (`http://YOUR_PUBLIC_IP` now, `https://app.therooftec.com` after Step 6). The app refuses every change request from a page at any other address (403 `cross_origin`, T13), so a mismatch shows up as nothing saving.
+   `BETTER_AUTH_URL` must be exactly the address people type into the browser, scheme and host (`http://YOUR_PUBLIC_IP` now, `https://app.rooftecstudio.com` after Step 6). The app refuses every change request from a page at any other address (403 `cross_origin`, T13), so a mismatch shows up as nothing saving.
 
    If `deploy/.env` already exists from an earlier setup, add only the login secret (the app refuses to start without it):
 
@@ -173,7 +173,7 @@ Until `ORACLE_HOST` is set, the workflow skips itself instead of failing.
 
 ## Step 6: Use your domain + HTTPS
 
-1. At your domain registrar, add an **A record** for `app` (app.therooftec.com, decided 2026-11-06) pointing to the public IP.
+1. At your domain registrar, add an **A record** for `app` (app.rooftecstudio.com, decided 2026-11-18) pointing to the public IP.
 2. On the server, after the first deploy has copied the files over:
 
    ```bash
@@ -184,7 +184,7 @@ Until `ORACLE_HOST` is set, the workflow skips itself instead of failing.
    cd /opt/siouxfallsapp/deploy && nano .env
    ```
 
-   Add `SITE_ADDRESS=app.therooftec.com`, change `BETTER_AUTH_URL` to `https://app.therooftec.com`, save, then:
+   Add `SITE_ADDRESS=app.rooftecstudio.com`, change `BETTER_AUTH_URL` to `https://app.rooftecstudio.com`, save, then:
 
    ```bash
    docker compose up -d
@@ -199,7 +199,7 @@ Run this once after the first deploy on your domain, and again after any change 
 1. On your computer:
 
    ```bash
-   curl -s -o /dev/null -D - -H 'X-Rooftec-Link: CHECKCHECKCHECKCHECK01' https://app.therooftec.com/api/public/link
+   curl -s -o /dev/null -D - -H 'X-Rooftec-Link: CHECKCHECKCHECKCHECK01' https://app.rooftecstudio.com/api/public/link
    ```
 
    The headers it prints include `referrer-policy: no-referrer`, `content-security-policy: frame-ancestors 'none'` and `x-frame-options: DENY`.
@@ -225,7 +225,7 @@ cd /opt/siouxfallsapp/deploy && docker compose exec app node server/cli.js boots
 It prints a one-time token, valid for 24 hours. The sign-in screens arrive with T6; until then, set your password with:
 
 ```bash
-curl -X POST https://app.therooftec.com/api/auth/reset-password -H 'content-type: application/json' -H 'origin: https://app.therooftec.com' -d '{"token":"THE_TOKEN","newPassword":"YOUR_NEW_PASSWORD"}'
+curl -X POST https://app.rooftecstudio.com/api/auth/reset-password -H 'content-type: application/json' -H 'origin: https://app.rooftecstudio.com' -d '{"token":"THE_TOKEN","newPassword":"YOUR_NEW_PASSWORD"}'
 ```
 
 Everyone else is invited from inside the app by an Owner/Admin.

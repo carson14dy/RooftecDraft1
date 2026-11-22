@@ -269,7 +269,7 @@ describe("A1a: the recorded plan and the reference copies", () => {
   ];
   const lines = copies.flatMap((path) => read(path).split("\n").map((line) => ({ path, line })));
   const show = ({ path, line }: { path: string; line: string }) => `${path}: ${line.trim().slice(0, 140)}`;
-  const workingPath = /\/tmp\/|scratchpad|\bpm\/app\b|(^|[\s`(])\.build\/|handbacks\//i;
+  const workingPath = /\/tmp\/|\/home\/|scratchpad|\bpm\/app\b|(^|[\s`(])\.build\/|handbacks\//i;
 
   it("finds the recorded plan and every copy", () => {
     expect(copies).toContain("docs/reference/legal/research-law.md");
@@ -298,7 +298,7 @@ describe("A1a: the recorded plan and the reference copies", () => {
     expect(namesModel("Read CLAUDE.md first", new Set([sha256(ruleFileWord)]))).toBe(false);
     expect(namesCommand("asked for /zebra and a second reader", test)).toBe(true);
     expect(namesCommand("see docs/zebra.md", test)).toBe(false);
-    for (const sample of ["kept at /tmp/x", "the scratchpad copy", "in .build/tasks.json"]) {
+    for (const sample of ["kept at /tmp/x", "in /home/x/repo", "the scratchpad copy", "in .build/tasks.json"]) {
       expect(workingPath.test(sample), sample).toBe(true);
     }
   });

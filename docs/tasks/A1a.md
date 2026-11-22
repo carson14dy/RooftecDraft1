@@ -9,7 +9,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Goal | Every later session reads the rules Carson set in rounds 1 to 35; the app behaves exactly as before |
 | Files, part 1 | `CLAUDE.md`; `CURRENT_STATE.md`; `CHANGELOG.md`; `docs/plan/rooftec-app-plan.md`; `docs/plan/open-items.md`; `docs/plan/rooftec-plan-rev19.md` (dated notes and edits); `docs/decisions/decision-register.md`; `docs/spec/` (permits-lead-source, data-model, permissions, constants tables, acceptance-pack, photo-contract, c-asphalt, b1-slice, backup-restore); `docs/research/source-rights-ledger.md`; `docs/reference/live-dependency-checklist.md`; `infra/oracle/README.md`; `deploy/docker-compose.yml`; `deploy/.env.example`; `server/buildings/import.ts`, `server/storm/import.ts` and `tests/unit/map-layers.test.ts` (edits 58 to 60, the only code changes); the reference copies `docs/reference/fixture-signoff-2026-11-17.md`, `docs/reference/legal/` (research, outline, review, 24 draft files) and `docs/research/labor-warranty.md`; the tests in `tests/unit/a1a-records.test.ts`; this record |
 | Effort | Not measured |
-| Commits | Six on the task branch: rule-file edits 1 to 34; edits 35 to 57; edits 58 to 83; edits 84 to 87; these records; the tests. None pushed |
+| Commits | Eight on the task branch: rule-file edits 1 to 34; edits 35 to 57; edits 58 to 83; edits 84 to 87; these records; the tests; fix round 1 (register lines for edits 1 to 87, test words, quotes, copies); fix round 2 (a folder path in one copy, the test that finds it, this record). None pushed |
 
 ## Checks (part 1, run 2026-11-22 before the records commit)
 
@@ -25,7 +25,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Store and brand names | A search of the recorded plan for a store name or a brand name found none. In the reference copies the three shingle makers in the warranty research are named Maker A, Maker B and Maker C |
 | `npm run licenses:check` | Not run: no dependency changed |
 | `npm run test:integration`, `npm run test:e2e` | Not run: no database or screen code changed |
-| Exit lines | None touched: not run |
+| Exit lines | A.4: not run. Edits 43 and 44 change `docs/research/source-rights-ledger.md`, which the planning file ties to A.4 |
 
 ## Tests (part 1, run 2026-11-22)
 
@@ -52,11 +52,13 @@ This is the G7 record. Only measured values appear; anything not measured says s
 ## Defects and open items
 
 - **The ten fixture status lines are not changed.** The sign-off file asks for each file's `status` line to say it is signed. Seven unit test lines assert the old status (`packages/domain/test/golden.test.ts` 211, `draft.test.ts` 148 and 199, `measurement.test.ts` 55, `pricebook.test.ts` 70, `quote.test.ts` 460 and 584), and A1a changes no test apart from edit 60. The ten sign-off lines are in `CHANGELOG.md`; the status lines and the seven assertions change together in a later step.
-- **Left out of the reference copies**, because each sentence pointed only at a working copy that is not recorded: in the sign-off, the sentence giving the place of its separate check script; in the review, the two sentences giving the place of the copies of the drafts from before the review and from before its fixes. In the decisions record (register, part B), two sentences giving the line numbers of the planning session's task file. In the review (`docs/reference/legal/REVIEW.md`, line 363, under "Checks run after the fixes"), the pointer to the place of the review's own check script.
+- **Left out of the reference copies**, because each sentence pointed only at a working copy that is not recorded: in the sign-off, the sentence giving the place of its separate check script; in the review, the two sentences giving the place of the copies of the drafts from before the review and from before its fixes. In the decisions record (register, part B), two sentences giving the line numbers of the planning session's task file. In the review (`docs/reference/legal/REVIEW.md`, line 363, under "Checks run after the fixes"), the pointer to the place of the review's own check script. Register part B also drops five "copies from before this round are in ... with the ending ..." sentences and one clause giving the place of the scripts; the recorded plan drops six "with the ending ..." clauses.
 - **Source links that became descriptions with the maker swap:** where a source link named a maker, the copy names the source in words instead (for example "Maker C's own guidance page"): `docs/research/labor-warranty.md` lines 17 and 35 to 37; `docs/reference/legal/research-law.md` lines 146 and 289; `docs/reference/legal/OUTLINE.md` line 480; `docs/reference/legal/drafts/workmanship-warranty.md` line 16. The links themselves stay with the planning session.
 - **Not done here, from the sign-off file's section 7:** closing T11 items 8 and 14, T12 item 18, T13 item 2 and T14's fixture item in those task records.
 - **Signed plan lines that still name the $0 rule** (`docs/plan/rooftec-plan-rev19.md`: the `CLAUDE.md` row of the documents table, "None of these changes the $0 rule.", the kickoff text, the spending-ladder opening and the comparison note). Edit 86 corrects `CLAUDE.md` only, and no edit covers these. The test lists them; whether they get a dated note is Carson's call.
 - **Two new lines name the old domain** to say it is gone: `CURRENT_STATE.md` (the Domain line) and rule 9 of `docs/spec/photo-contract.md` (the Stable hostname rule). They are the new text of edits 66 and 65 as written. The test allows these two lines by their text.
+- **"DeYoung Roofing" is still found outside the history files** (the planning file's section 12, test 3): the signed plan rows (the question 17 pilot row, "What five jobs cannot prove", the tunnel row, "Not in the table", C11 and S39); `server/cli.js` line 5; `infra/oracle/README.md` line 222; the old mock (`docs/design/mock/ui.js` and `history.html`); the City letter draft; and `docs/tasks/design-cream.md`. No edit covers them. Reported, not edited.
+- **One "Oracle" hit outside the allowed list** (the planning file's section 11): edit 83's own dated note in `docs/plan/rooftec-plan-rev19.md`, which quotes Carson ("Hosting: AWS, not Oracle.").
 - **Canvas pin:** next step, after I1.
 
 ## Time and cost

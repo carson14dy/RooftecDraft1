@@ -87,7 +87,7 @@ All read on 2026-11-17. "Re-read" means the drafter read the primary text again 
 - AG-1, the Attorney General's construction guidance, re-read: https://consumer.sd.gov/fastfacts/construction.aspx
 - CITY-3, the Sioux Falls building permit questions page (research step): https://www.siouxfalls.gov/business-permits/permits-licenses-inspections/permits/building-permits/building-permit-faqs
 - DOR-1, the Department of Revenue's Contractor's Excise Tax Guide, July 2025 (research step): https://dor.sd.gov/media/3nzdcy0n/2025-7-contractors-excise-tax-guide.pdf
-- Repository rules (read only): `docs/spec/c-asphalt.md` and `packages/domain/src/agreement-document.ts` in `/home/user/siouxfallsapp`.
+- Repository rules (read only): `docs/spec/c-asphalt.md` and `packages/domain/src/agreement-document.ts`.
 
 ---
 

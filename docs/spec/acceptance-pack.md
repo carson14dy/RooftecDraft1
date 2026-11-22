@@ -155,7 +155,7 @@ These come from the plan. Where Carson has not confirmed a value, it is marked "
 | Lidar reprojection | A synthetic 7/12 plane reads 7/12 whether the input arrives in EPSG:3857 or EPSG:6343, never 5.08/12 | F3 | T16 | Plan value |
 | Lien deadline | Last work June 3, 2027 shows October 1, 2027 | C11 | T14 | Plan value |
 | Progress invoice | After a $925 deposit (10% of $9,250), 40% progress shows $2,775 due | A7 register row | T14 | Plan value |
-| Holiday clocks | A Friday 5 p.m. signing before a Monday holiday yields the correct SD and FTC deadlines | S31 | T13 | Plan value; the date is not named yet |
+| Holiday clocks | A Friday 5 p.m. signing before a Monday holiday yields the correct SD and FTC deadlines: S31-V1, signed Friday 2027-05-28 at 5:00 p.m. CDT before Memorial Day, gives the SD window ending 2027-05-31T22:00:00Z and the FTC window ending 2027-06-03T05:00:00Z, with the hold unknown while CLK-6 is unset | S31 | T13 | Signed 2026-11-17 by the advisor Carson named, as Carson delegated (`fixtures/golden/s31-holiday-clocks.json`); counsel still confirms the rules |
 | Hidden conditions | 4 deck sheets post at the contract price with photos; one over the cap needs change-order evidence | C14 | T12, T15 | Plan value |
 | Double waste | Applying waste twice warns | P10 | T3, T11 | Plan value |
 | Hip plus dormer | Yields the sections the crew prices | S30 | T11 | Plan value |

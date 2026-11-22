@@ -1,6 +1,6 @@
 # CLAUDE.md: Rooftec
 
-Rooftec is Carson DeYoung's job-file app for Sioux Falls re-roofers. It keeps one Project per job, prices with Carson's own numbers, runs the South Dakota and FTC paperwork clocks, and keeps every photo and dollar traceable.
+Rooftec is DeYoung Technologies LLC's job-file app for Sioux Falls re-roofers; DeYoung Technologies LLC is Carson DeYoung's software company. It keeps one Project per job, prices with Carson's own numbers, runs the South Dakota and FTC paperwork clocks, and keeps every photo and dollar traceable.
 
 - **Active plan:** [docs/plan/rooftec-app-plan.md](docs/plan/rooftec-app-plan.md). The product reference is [docs/plan/rooftec-plan-rev19.md](docs/plan/rooftec-plan-rev19.md).
 - **Build contract:** [docs/spec/](docs/spec/README.md).
@@ -31,7 +31,7 @@ Rooftec is Carson DeYoung's job-file app for Sioux Falls re-roofers. It keeps on
 
 Hard limits. Each names who handles the thing instead.
 
-- **Money.** Nothing that costs money without Carson's explicit permission: paid APIs, paid tiers, per-message or per-transaction fees, purchases (Carson, 2026-11-06). Every step on the spending ladder (plan §20) needs that permission. Carson covers his own AI model usage.
+- **Money.** Nothing that costs money without Carson's explicit permission: paid APIs, paid tiers, per-message or per-transaction fees, purchases (Carson, 2026-11-06). Total spending stays under a $1,000 cap until there are testers and revenue, and the aim is near $0; a paid option is recommended only when its value clearly beats the free one (Carson, 2026-11-17, corrected into this file 2026-11-22). Every step on the spending ladder (plan §20) needs that permission. Carson covers his own AI model usage.
 - **Accounts.** Carson creates every account; a session never signs up for a service.
 - **Outside contact.** Allowed (Carson, 2026-11-06): public data services and correspondence. A letter or message in Carson's or the company's name goes to Carson as a draft unless Carson says to send it.
 - **Merges and deploys.** Allowed (Carson, 2026-11-06).
@@ -140,7 +140,7 @@ The full set is in docs/spec/. These five prevent most mistakes:
 - **Task record.** Filed at `docs/tasks/<task>.md` with the fields below.
 - **State files.** CURRENT_STATE.md and CHANGELOG.md are updated, and the licence list is current.
 - **Carson's approval** covers any change to a product rule or a golden fixture value.
-- **Levels of done** (plan §19): local task, real pilot use, commercial release. None of them changes the $0 rule.
+- **Levels of done** (plan §19): local task, real pilot use, commercial release. None of them changes the money rule above: each cost needs Carson's yes first, under the $1,000 cap.
 
 ## Task record (G7)
 

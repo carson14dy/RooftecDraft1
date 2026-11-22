@@ -66,6 +66,7 @@ Nov 5, 2026 · @Carson De Young
 ### Carson's recorded decisions (unchanged in revisions 18 and 19)
 
 - **Identity.** Rooftec; planned DeYoung Technologies LLC and DeYoung Roofing; both logo variants (G8).
+  - Dated note (Carson, 2026-11-22): "DeYoung Technologies LLC is my company name for the software, DeYoung Contracting is the subsidiary company for the contracting part." DeYoung Technologies LLC owns Rooftec. DeYoung Contracting, the contracting subsidiary, is the first company that uses it and, in development, the test company; "DeYoung Roofing" is no longer planned.
 - **Stack and repository.** Stack per G1 (section 17). Repository private before further commits (G2). Approved mock and palette, with the visual checkpoint (G3). One City GIS rights inquiry for Carson to send (G4).
 - **Pricing.** $100 labor per square for one-layer tear-off, install and cleanup. First pitch threshold 7/12 inclusive with a +$20 per square labor add-on. $370 cash and $420 insurance per billable square, materials and labor included. Direct-rate and cost-derived modes are alternatives. Accepted versions are immutable.
 - **Materials.** Owens Corning TruDefinition Duration default. Menards Sioux Falls West pricebook with a 5 a.m. America/Denver daily refresh goal, and rebates tracked separately.

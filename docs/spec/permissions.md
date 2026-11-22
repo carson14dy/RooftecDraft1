@@ -47,6 +47,9 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
   No stored permission gives the General contractor or Crew an owner name, a mailing address or a contractor name.
 - **The permit on a job** (Carson, 2026-11-18, "defaults on all"): Owner/Admin and the General contractor record it and run the City lookup. The Project manager and Sales read it. Only Owner/Admin records "No permit needed", with a reason.
 - **Words and language** (Carson, 2026-11-17): each member sets their own language. Only Owner/Admin changes a word or approves a paperwork version.
+- **Offline** (Carson, 2026-11-17): Crew's offline writes are unchanged and still only append evidence (Dec. 20). Two other phones have dated rows in the offline matrix of [photo-contract.md](photo-contract.md): the canvass phone saves a door result with no signal and sends it later, and the sales phone reads today's appointments, with no amount stored, and an approved quote its user has already opened, with its price. Nothing else is read or written offline.
+- **Claim details** (Carson, 2026-11-17): on an insurance-funded job the insurer, the claim number, the deductible, who pays, the date of loss, the adjuster's name and phone, and the insurer's papers are typed and read by Owner/Admin and the Project manager on every job and by Sales on their own jobs. The General contractor sees only the word "insurance".
+- **Job files** (Carson, 2026-11-17): a file added to a job has a kind. Owner/Admin and the Project manager add one on every job, Sales on their own jobs, and the General contractor on the jobs his work covers. Who opens it, by kind: Permit, everyone who can open the job; Insurance and Other, Owner/Admin, the Project manager, and Sales on their own jobs; Supplier, Owner/Admin. The General contractor opens Permit files and any file he added himself. A file a person may not open is not listed for them.
 
 ## Enforcement
 

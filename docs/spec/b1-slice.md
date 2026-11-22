@@ -43,7 +43,7 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 - **Map (Dec. 3).**
   - MapLibre with OpenFreeMap street display, with OpenStreetMap and OpenMapTiles attribution (§18).
   - Esri imagery is conditional and display-only: no tracing, AI extraction or extra caching.
-- **Parcel queries** request named fields only. Owner-name fields are never requested or stored (§5).
+- **Parcel queries.** The City's parcel layer is kept whole in the app's parcel store, owner names on record included, and shown by role (Carson, 2026-11-17; [permits-lead-source.md](permits-lead-source.md)). Every other public source is requested by named fields only.
 - **Roof history (Dec. 9).**
   - Entries are contractor-entered, and a conflict keeps both sources and the reviewer's selection.
   - Public permit history stays unavailable while rights are unresolved, and a missing permit never means no work.
@@ -75,7 +75,7 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
   - A stage move never creates signature, payment, delivery or readiness evidence.
 - **Retirement (S44).** Retirement reasons and an archive view are part of the pilot. The PII purge job comes after the pilot.
 - **Timers (W1).** Event stamps for "inquiry received" and "first contact".
-- **Customer records (G9).** Entered by hand into private company records, with per-channel consent. No owner enrichment, no private contact data on public maps and no autonomous prospect outreach.
+- **Customer records (G9).** Entered by hand into private company records, with per-channel consent. No private contact data on public maps and no autonomous prospect outreach. The owner on record from the City's parcel layer is kept in the app's parcel store and shown by role (Carson, 2026-11-17). It is not a customer record, and no phone number or email address is taken from a public source.
 
 ### Tenancy, authentication and audit (T4, T5)
 - **Tenancy.** `company_id` is on every company-owned table from the first migration, with one pilot company (G12).

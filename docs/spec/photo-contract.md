@@ -47,7 +47,7 @@ The field app wins by **never losing a photo** and never changing the layout mid
 
 ## Offline matrix (P13, W3, S37)
 
-Offline is crew-only and append-only (Dec. 20). Each row gets one test.
+Offline writes are append-only (Dec. 20). Until 2026-11-17 only the crew phone worked offline; the canvass phone and the sales phone now have the three rows dated 2026-11-17 below (Carson). Every other row stays as signed. Each row gets one test.
 
 | Action | Who | Offline? | Basis |
 |---|---|---|---|
@@ -61,6 +61,9 @@ Offline is crew-only and append-only (Dec. 20). Each row gets one test.
 | Enter sections at the visit | Owner | Needs a connection (offline is crew-only); to confirm | W3, Dec. 20 |
 | Approve the quote | Owner | Needs a connection; to confirm | W3, Dec. 15 |
 | Show the approved PDF on the phone | Owner | Needs a connection; to confirm | W3 |
+| Record a door result or a Do not knock on the canvass phone | Owner/Admin, the Project manager, Sales | Yes: saved on the phone and sent later, append-only. The peddler licence is checked again when a door result arrives; a refused result is held, shown with its reason and not counted. The phone shows how old its Do-not-knock list is | Carson, 2026-11-17 |
+| Read today's appointments, addresses, contacts and notes on the sales phone | Sales | Yes, read-only. What the phone saves for that day list holds no amount. Nothing is written offline | Carson, 2026-11-17 |
+| Read an approved quote the salesman has already opened on the sales phone | Sales | Yes, read-only, with its price | Carson, 2026-11-17 |
 
 ## Acceptance
 

@@ -114,6 +114,7 @@ This file is entity-level. Column names, types and value lists the plan does not
   - insurer, claim number, deductible and `ins_direct_pay`;
   - RCV, ACV and depreciation;
   - payer types: insurer, homeowner, mortgagee.
+  - date of loss, the adjuster's name and phone, and the insurer's papers as job files of the kind Insurance (Carson, 2026-11-17).
 - **Supplement:** requested and approved kept apart, stored as the carrier's totals with the carrier document attached (§12).
 - **Rules:**
   - funds held by a mortgage holder are their own payer state and never count as collected (CG11);
@@ -156,6 +157,7 @@ This file is entity-level. Column names, types and value lists the plan does not
   - states: drafted, applied, pulled, posted, inspection scheduled, completed.
 - **InspectionChecklist** (S5/P14): the fixed Duration checklist with per-line photos, plus pre-existing damage and access-limitation findings.
 - **Photo:** blob reference, stage, section, capture metadata, hash, sync state and `durable_at`. An original is never overwritten ([photo-contract.md](photo-contract.md)).
+- **Job file (Carson, 2026-11-17).** A file added to a job with a kind (Permit, Insurance, Supplier or Other): blob reference, hash, file name, an optional note, who added it and when. It is stored like a photo original and never overwritten; a newer file is a new row. Who opens one depends on its kind ([permissions.md](permissions.md)). No number is read from a file, and no file prints on a customer document. The kind "Outside measurement report" is not offered until the providers' terms are checked.
 
 ### Closeout
 - **PunchItem, CompletionCertificate.**

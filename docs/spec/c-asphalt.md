@@ -186,6 +186,7 @@ Stage C is the manual-evidence core for full asphalt-shingle replacement (Dec. 2
   - the denied-claim path (C2): a linked cash version that needs fresh acceptance;
   - the advocacy boundary (W5);
   - A17's minimum fields (insurer, claim number, deductible, payer).
+  - since 2026-11-17 (Carson): the date of loss, the adjuster's name and phone, and the insurer's papers as attached files, typed and read by the same roles as the four fields. Supplements and check tracking are not added; they stay with A17's full scope.
 - **Mortgage-holder funds (CG11).** Funds held by a mortgage holder show as "held by mortgage company", never as paid.
 - **More insurance jobs.** If 3 or more of the 5 jobs are insurance-funded, A17's full scope joins.
 

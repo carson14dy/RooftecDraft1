@@ -65,6 +65,7 @@ function hits(paths: string[], patterns: RegExp[]): { path: string; line: string
 describe("A1a: the ten golden files signed on 2026-11-17", () => {
   // Section 4 of the recorded sign-off names each file and the SHA-256 it was read at. The status line is the one
   // line the sign-off asks to change; the text it had when signed is kept here so the hash can be checked after it moves.
+  // Section 7 asks for that line to say the file is signed; A1a part 2 changed it to the text in nowStatus.
   const signedStatus: Record<string, string> = {
     "fx06-warning-only.json": "proposed: awaiting Carson's sign-off",
     "hip-dormer.json": "proposed: awaiting Carson's sign-off",
@@ -78,6 +79,11 @@ describe("A1a: the ten golden files signed on 2026-11-17", () => {
     "fx09-installments.json": "proposed, awaiting Carson's dated sign-off",
     "t14-named-cases.json": "proposed, awaiting Carson's dated sign-off",
   };
+  const signed = "signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged";
+  const nowStatus = (file: string) =>
+    file === "s31-holiday-clocks.json"
+      ? `${signed}; counsel still confirms the rules and signs a pack before any clock is used with a customer`
+      : signed;
 
   const signoff = read("docs/reference/fixture-signoff-2026-11-17.md");
   const recorded = [...signoff.matchAll(/^### 4\.\d+ `fixtures\/golden\/([^`]+)`[\s\S]*?File SHA-256 as read: `([0-9a-f]{64})`/gm)].map(
@@ -93,6 +99,7 @@ describe("A1a: the ten golden files signed on 2026-11-17", () => {
     const status = (lines[4] ?? "").match(/^ {2}"status": ("(?:[^"\\]|\\.)*"),$/);
     expect(status, "line 5 is the top-level status line").not.toBeNull();
     expect(namesModel(status![1] ?? ""), "the status line names no model").toBe(false);
+    expect(JSON.parse(status![1] ?? ""), "the status line says the file is signed").toBe(nowStatus(file));
     lines[4] = `  "status": ${JSON.stringify(signedStatus[file])},`;
     expect(sha256(lines.join("\n"))).toBe(hash);
   });

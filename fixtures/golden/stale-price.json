@@ -2,7 +2,7 @@
   "id": "stale-price",
   "title": "A stale price is flagged; a missing price is unknown (A4, CG7)",
   "source": "docs/spec/c-asphalt.md (T11 key acceptance; Manual prices); docs/spec/acceptance-pack.md (FX08 failure shape)",
-  "status": "proposed: awaiting Carson's sign-off",
+  "status": "signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged",
   "constantsVersion": "0.5",
   "note": "Synthetic prices and times. MAT-7 is unset; the 720-hour threshold is a synthetic test value. Times are hours after t0. Stale means the age is greater than the threshold (open for Carson).",
   "t0Ms": "1767225600000",

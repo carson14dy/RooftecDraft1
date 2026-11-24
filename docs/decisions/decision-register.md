@@ -2320,7 +2320,7 @@ The canvas decision list stays with the planning session. Its rows are design de
 
 ### E. The dated lines A1a writes (2026-11-22)
 
-Each line is also in the A1a entry of `CHANGELOG.md`, in the same order. The dated lines of the rule-file edits 1 to 87 come first, word for word as they stand there and grouped the same way.
+Each line is also in `CHANGELOG.md`, in the same order: in the A1a entry, apart from the ten fixture sign-off lines of 2026-11-17, which are in the entry dated 2026-11-17, with the "Holiday clocks" line after them in that entry's first bullet. The dated lines of the rule-file edits 1 to 87 come first, word for word as they stand there and grouped the same way.
 
 - Rule-file edits 1 to 34:
   - 2026-11-17. Public data guardrail. Carson: "We can keep the contractor and owner in the tool. Because it is information that isn't commercialized. It's public record in my local tool", and: "We don't need to be careful about the information into the tools. Just the information being put out on the app". The City's permit and parcel layers are kept whole in two stores in the app's database. What each role is shown is limited instead: owner names to Owner/Admin, the Project manager and Sales; an owner's mailing address and a permit's contractor name to Owner/Admin; none to the General contractor or Crew. Git and fixtures still hold none of it. No calls or texts go to these contacts, mail needs Carson's yes, and nothing is resold.

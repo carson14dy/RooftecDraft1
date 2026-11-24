@@ -7,7 +7,14 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 - **Plan and contract:**
   - the active plan is the [app plan](docs/plan/rooftec-app-plan.md), recorded by A1a on 2026-11-22; [plan revision 19](docs/plan/rooftec-plan-rev19.md) stays the product reference;
   - Carson's decisions of 2026-11-16 to 2026-11-22 are recorded word for word in the [decision register](docs/decisions/decision-register.md), under "The app plan";
-  - **A1a (the app plan's first task), 2026-11-22:** rule edits and records done; canvas pin next, after the canvas sweep (I1). Canvas pin: next step, after I1 ([record](docs/tasks/A1a.md)). The ten fixture sign-off lines of 2026-11-17 are in CHANGELOG.md with the readings each names, which Carson can change with a new dated line; the ten fixture files still carry their old status line, because seven unit test lines assert it and A1a changes no test (record, open items). The [open-items list](docs/plan/open-items.md) is empty;
+  - **A1a (the app plan's first task), 2026-11-22:** rule edits and records done; canvas pin next, after the canvas sweep (I1). Canvas pin: next step, after I1 ([record](docs/tasks/A1a.md)). The ten fixture sign-off lines of 2026-11-17 are in CHANGELOG.md under their own entry of that date ([sign-off copy](docs/reference/fixture-signoff-2026-11-17.md)), and each of the ten files' status line says it is signed. The [open-items list](docs/plan/open-items.md) is empty;
+  - **readings in the fixture sign-off of 2026-11-17**, each part of its fixture's sign-off; Carson can change one with a new dated line:
+    - `hip-dormer`: a footprint area times its slope factor is cut to the whole square foot and never rounded up (QTY-1); the 3.00/12 slope factor is 1.0308;
+    - `two-mode`: a difference exactly at a tolerance agrees; the percent is taken of the area measured on the roof;
+    - `stale-price`: a price is stale when its age is greater than the threshold;
+    - `s31-holiday-clocks`: the sign-off covers the arithmetic under rules pack 0.1; counsel still confirms the rules and signs a pack before any clock is used with a customer;
+    - `fx09-installments`: "10%, at most $1,000" is the lesser of the two; a reversal takes back all that remains of a payment, and a partial return is entered as a refund;
+    - test inputs that set no constant: the tolerances in `two-mode` (QTY-6 unset); the 720-hour threshold and prices in `stale-price` (MAT-7 unset); the $12,500.00 in `fx06-finalized`; the hold days, stale threshold, waste and prices in `fx07-version-chain` (CLK-10, MAT-7 and QTY-3 unset); the 48-hour mail grace in `s31-holiday-clocks` (CLK-6 unset); the in-person channel of case e5 in `fx15-communications`; the deposit rules in `fx09-installments` and the cumulative-percent split in `t14-named-cases` (MNY-7 unset);
   - Carson DeYoung approved CLAUDE.md and [docs/spec/](docs/spec/README.md) on 2026-11-06;
   - Carson's decisions are dated in [CHANGELOG.md](CHANGELOG.md).
 - **Authority (Carson, 2026-11-06):**

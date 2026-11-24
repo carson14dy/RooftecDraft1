@@ -1,5 +1,5 @@
 > **Superseded:** the decisions under the first heading belong to the MERK pilot plan. The active plan is [docs/plan/rooftec-app-plan.md](../plan/rooftec-app-plan.md), with [revision 19](../plan/rooftec-plan-rev19.md) (November 5, 2026) as the product reference.
-> The app plan's decisions of 2026-11-16 to 2026-11-22 are at the end of this file, under "The app plan".
+> The app plan's decisions of 2026-11-16 to 2026-11-24 are at the end of this file, under "The app plan".
 
 # Decision register — MERK Sioux Falls pilot
 
@@ -243,11 +243,11 @@ The plan defers audit, backup and export to Stage F, after Stage B creates the f
 
 ---
 
-## The app plan: Carson's decisions of 2026-11-16 to 2026-11-22
+## The app plan: Carson's decisions of 2026-11-16 to 2026-11-24
 
-Recorded by task A1a on 2026-11-22 for the app plan ([docs/plan/rooftec-app-plan.md](../plan/rooftec-app-plan.md)). Carson's messages are quoted word for word, as his answer to question 24 asks, including the sentences that name a model, because they are his own words. Everywhere else in this part the advisor reads "the advisor Carson named". Planning files that stay with the planning session are named by their role. No price from the price files, no supplier cost and no store name is recorded here.
+Recorded by task A1a on 2026-11-22 for the app plan ([docs/plan/rooftec-app-plan.md](../plan/rooftec-app-plan.md)); rounds 36 and 37 were added on 2026-11-24. Carson's messages are quoted word for word, as his answer to question 24 asks, including the sentences that name a model, because they are his own words. Everywhere else in this part the advisor reads "the advisor Carson named". Planning files that stay with the planning session are named by their role. No price from the price files, no supplier cost and no store name is recorded here.
 
-- **Part A.** Carson's answers, rounds 1 to 35, word for word, with the reading of each (the answers record).
+- **Part A.** Carson's answers, rounds 1 to 37, word for word, with the reading of each (the answers record).
 - **Part B.** The decisions record: how the answers of 2026-11-16 and 2026-11-17 were read, the role table, the T15 decisions and the dated lines each task writes.
 - **Part C.** The mapping record: "recommended on everything" (2026-11-17), question by question, and the rows of the rounds after it.
 - **Part D.** The canvas design decisions, recorded briefly.
@@ -255,7 +255,7 @@ Recorded by task A1a on 2026-11-22 for the app plan ([docs/plan/rooftec-app-plan
 
 Where an earlier part or section differs from a later one, the later one holds. Section numbers inside each part are the record's own.
 
-### A. Carson's answers, rounds 1 to 35, word for word, with the mapping (the answers record)
+### A. Carson's answers, rounds 1 to 37, word for word, with the mapping (the answers record)
 
 Verbatim message:
 
@@ -715,6 +715,25 @@ Reading:
 - "correct": the `CLAUDE.md` "$0 rule" sentence is corrected to the $1,000 cap (the planning file of spec changes, section 12, edits 84 to 86).
 - The two companies: D114 (canvas) and edits 84 and 87 (repository).
 - The money items and the go-live checklist: explained to Carson in plain words in the reply of 2026-11-22.
+
+#### Thirty-sixth round, 2026-11-22 (Carson, this chat)
+
+> I confirm all 3 are correct.
+
+Reading: the three points of the A1a part 1 report are confirmed. (1) "correct" in round 35 was his yes to changing the `CLAUDE.md` "$0 rule" sentence to the $1,000 cap; edits 85 and 86 stay. (2) The $1,000 cap is a total until there are testers and revenue, not a monthly figure. (3) His phone, Gmail address and street address stay in the private repository, inside his quoted messages in the decision register and in the recorded plan, where they print as the company's contact (question 50).
+
+#### Thirty-seventh round, 2026-11-24 (Carson, this chat)
+
+> Go ahead and push
+
+> And go ahead and merge whatever you think needs to be merged
+
+> Okay, keep going with everything.
+
+Reading:
+- "Go ahead and push": the A1a branch was pushed to GitHub unmerged on 2026-11-24. Later commits of A1a go to the same branch. A draft pull request (number 33) was opened so CI runs on Node 24 and 26 with the database and browser tests.
+- "merge whatever you think needs to be merged": merging is left to the session's judgment, inside the repository rule that a session merges its own pull request only when CI is green on the current head. On 2026-11-24 nothing was ready: A1a still had part 2 and the canvas pin to do, and the only other open pull request (31) was titled "WIP, do not merge" and came from another session. A1a merges when it is finished and CI is green.
+- "keep going with everything": the planned order goes on (second pass, I1, A1a part 2 with the canvas pin), with no stop for approval between steps.
 
 ### B. The decisions record: the answers of 2026-11-16 and 2026-11-17, the role table and the T15 decisions
 
@@ -2318,7 +2337,7 @@ The canvas decision list stays with the planning session. Its rows are design de
 
 **D114, 2026-11-22 (thirty-fifth round).** Carson: "DeYoung Technologies LLC is my company name for the software, DeYoung Contracting is the subsidiary company for the contracting part". Where the canvas names who makes the software, it reads "Rooftec by DeYoung Technologies LLC"; a customer paper never names the software company. The contracting company's display name stays "DeYoung Contracting", and its legal name on customer papers stays "DeYoung Contracting LLC", development data and unchecked. The signature block stays "DeYoung Contracting LLC, by Carson DeYoung, Member"; the real signing title is a go-live line for the attorney's review. The repository edits for this round are edits 84 to 87 (`CHANGELOG.md`, 2026-11-22).
 
-### E. The dated lines A1a writes (2026-11-22)
+### E. The dated lines A1a writes (2026-11-22 to 2026-11-24)
 
 Each line is also in `CHANGELOG.md`, in the same order: in the A1a entry, apart from the ten fixture sign-off lines of 2026-11-17, which are in the entry dated 2026-11-17, with the "Holiday clocks" line after them in that entry's first bullet. The dated lines of the rule-file edits 1 to 87 come first, word for word as they stand there and grouped the same way.
 
@@ -2391,6 +2410,8 @@ Each line is also in `CHANGELOG.md`, in the same order: in the A1a entry, apart 
   - Quoting (question 24): the decision register quotes Carson's messages word for word, as his answer to item 29 allows. Every other repository file names no model and says "the advisor Carson named" and "the final check Carson asked for".
 - 2026-11-17, Carson: "recommended on everything". The mapping of this answer to each open question is recorded in the decision register (part C, with part A's mapping lines). No line is added to the layout list of `CLAUDE.md` (question 37, default); an edit to that file needs Carson's own yes. His phone and email stay in the pinned design as the company's printed contact and can be changed in Settings (question 50, default). A recommended answer gives no permission to spend money and supplies no fact only Carson knows.
 - 2026-11-17 to 2026-11-22. Carson's rounds 5 to 35 are recorded word for word in the decision register, each with its reading (part A). Rows W1 to W62 and the rows of the thirty-first round are in part C. Each rule-file edit these rounds need has its own dated line in the A1a entry of `CHANGELOG.md` (edits 1 to 87). The canvas-only rounds, 33 (2026-11-21) and 34 (2026-11-22), are recorded briefly as design decisions (part D).
+- 2026-11-22. Carson: "I confirm all 3 are correct." The three points of the A1a part 1 report are confirmed: "correct" in round 35 was his yes to changing the `CLAUDE.md` "$0 rule" sentence to the $1,000 cap, so edits 85 and 86 stay; the $1,000 cap is a total until there are testers and revenue, not a monthly figure; and his phone, Gmail address and street address stay in the private repository, inside his quoted messages in the decision register and in the recorded plan, where they print as the company's contact (question 50). Recorded in the decision register, part A, thirty-sixth round.
+- 2026-11-24. Carson: "Go ahead and push" and "And go ahead and merge whatever you think needs to be merged". The A1a branch is pushed to GitHub unmerged, and draft pull request 33 runs CI on it; later A1a commits go to the same branch. Merging is left to the session's judgment, inside the rule that a session merges its own pull request only when CI is green on the current head. Nothing was merged on 2026-11-24: A1a still had part 2 and the canvas pin to do, and the only other open pull request (31) is marked "WIP, do not merge" and comes from another session. Then: "Okay, keep going with everything." The planned order goes on with no stop for approval between steps. Recorded in the decision register, part A, thirty-seventh round.
 - The ten fixture sign-off lines of 2026-11-17, from `docs/reference/fixture-signoff-2026-11-17.md`, section 4:
   - 2026-11-17, signed by the advisor Carson named as Carson delegated: `fixtures/golden/fx06-warning-only.json` (FX06 on draft quotes) is golden with its expected values unchanged: labor known $1,500.00 and incomplete, cash base known part $9,250.00, insurance base known part $10,500.00, the direct-rate total unknown, shingles unknown while QTY-3 is unset, and no acknowledgment key anywhere. Stamped constants 0.5.
   - 2026-11-17, signed by the advisor Carson named as Carson delegated: `fixtures/golden/hip-dormer.json` (hip plus dormer, S30) is golden with its expected values unchanged: priced sections A, B, C and G with the low-slope porch listed as work not included; squares 21.46, 0.96, 1.40 and 5.56; slope factors 1.1180, 1.2500, 1.0308 and 1.0541; labor known $2,842.00 and incomplete because the 9/12 dormer waits on LAB-4; billable 29.38 squares; cash base known part $10,870.60 and insurance base known part $12,339.60 with the total unknown while PRC-3 is unset. Part of this sign-off: a footprint area times its slope factor is cut to the whole square foot and never rounded up (QTY-1), and the 3.00/12 slope factor is 1.0308.

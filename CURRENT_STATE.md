@@ -6,8 +6,8 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 
 - **Plan and contract:**
   - the active plan is the [app plan](docs/plan/rooftec-app-plan.md), recorded by A1a on 2026-11-22; [plan revision 19](docs/plan/rooftec-plan-rev19.md) stays the product reference;
-  - Carson's decisions of 2026-11-16 to 2026-11-22 are recorded word for word in the [decision register](docs/decisions/decision-register.md), under "The app plan";
-  - **A1a (the app plan's first task), 2026-11-22:** rule edits and records done; canvas pin next, after the canvas sweep (I1). Canvas pin: next step, after I1 ([record](docs/tasks/A1a.md)). The ten fixture sign-off lines of 2026-11-17 are in CHANGELOG.md under their own entry of that date ([sign-off copy](docs/reference/fixture-signoff-2026-11-17.md)), and each of the ten files' status line says it is signed. The [open-items list](docs/plan/open-items.md) is empty;
+  - Carson's decisions of 2026-11-16 to 2026-11-24 are recorded word for word in the [decision register](docs/decisions/decision-register.md), under "The app plan";
+  - **A1a (the app plan's first task), 2026-11-22 to 2026-11-24:** rule edits, records and fixture sign-off done; canvas pin next, after the canvas sweep (I1). Canvas pin: next step, after I1 ([record](docs/tasks/A1a.md)). Pull request 33 is the A1a draft. The ten fixture sign-off lines of 2026-11-17 are in CHANGELOG.md under their own entry of that date ([sign-off copy](docs/reference/fixture-signoff-2026-11-17.md)), and each of the ten files' status line says it is signed. The [open-items list](docs/plan/open-items.md) is empty;
   - **readings in the fixture sign-off of 2026-11-17**, each part of its fixture's sign-off; Carson can change one with a new dated line:
     - `hip-dormer`: a footprint area times its slope factor is cut to the whole square foot and never rounded up (QTY-1); the 3.00/12 slope factor is 1.0308;
     - `two-mode`: a difference exactly at a tolerance agrees; the percent is taken of the area measured on the roof;
@@ -38,7 +38,8 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - PR 28 (MX2: dots, the building drawer, storms on the map and Full screen) is merged;
   - PR 29 (the double check of 2026-11-08, records) and PR 30 (MX4: canvassing) are merged;
   - PR 32 (PostGIS pinned to the build for PostgreSQL 18.6) is merged;
-  - PR 31 (the T15 draft) is open and is not merged; the app plan's Stage 2 brings its engine forward in five pull requests.
+  - PR 31 (the T15 draft) is open and is not merged; the app plan's Stage 2 brings its engine forward in five pull requests;
+  - PR 33 (the A1a draft) is open and is not merged; it merges when A1a is finished, canvas pin included, and CI is green on its head (Carson, 2026-11-24: "merge whatever you think needs to be merged").
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));

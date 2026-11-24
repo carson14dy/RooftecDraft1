@@ -128,6 +128,85 @@ describe("A1a: the constants page's machine-readable block and version", () => {
   });
 });
 
+// The allowed hits of the searches below are the lists in the planning file of spec changes: section 9 (the replaced
+// phrases and, since section 12, "$0 rule"), section 11 ("therooftec" and "oracle") and section 12 ("DeYoung Roofing"),
+// as fixed on 2026-11-24 in A1a part 2. Each allowed hit is named by its file, a piece of its own text (so a moved line
+// still matches and a changed one does not) and what keeps it: the dated note in the same file, or the planning file's
+// section. Every other hit fails, and so does a listed hit that is no longer found exactly once.
+type Allowed = {
+  path: string;
+  piece: string;
+  keptBy: string;
+  /** The start of the dated note that keeps the line, in the same file. */
+  note?: string;
+  /** The note comes after the line, at most this many lines below it. */
+  within?: number;
+  /** The line is the piece alone, so a longer line with the same words is not covered. */
+  exact?: boolean;
+};
+
+const covers = (a: Allowed, path: string, line: string) =>
+  a.path === path && (a.exact ? line.trim() === a.piece : line.includes(a.piece));
+
+/** A history file keeps its text as a whole (planning file, section 11: "History keeps its text"). */
+type History = { path: string; keptBy: string };
+
+const self = "tests/unit/a1a-records.test.ts";
+
+/** Every line of the tracked files that holds the word, any case, as "path: line"; this file is left out. */
+function grepTracked(word: string, paths: string[] = ["."]): { path: string; line: string }[] {
+  let out = "";
+  try {
+    out = git(["grep", "-n", "-I", "-i", "-F", "-e", word, "--", ...paths, ":!package-lock.json", `:!${self}`]);
+  } catch (error) {
+    if ((error as { status?: number }).status === 1) return []; // no match
+    throw error;
+  }
+  return out
+    .split("\n")
+    .filter(Boolean)
+    .map((row) => {
+      const [path, , ...rest] = row.split(":");
+      return { path: path ?? "", line: rest.join(":") };
+    });
+}
+
+/** The hits that no list allows, as "path: line". */
+function unlisted(found: { path: string; line: string }[], allowed: Allowed[], history: History[] = []): string[] {
+  return found
+    .filter(({ path }) => !history.some((h) => h.path === path))
+    .filter(({ path, line }) => !allowed.some((a) => covers(a, path, line)))
+    .map(({ path, line }) => `${path}: ${line.trim().slice(0, 140)}`);
+}
+
+/** The checks every list gets: no unlisted hit, each listed hit found once, and its dated note where it names one. */
+function checkList(name: string, found: () => { path: string; line: string }[], allowed: Allowed[], history: History[] = []) {
+  it(`finds ${name} only where the planning file's list allows it`, () => {
+    expect(unlisted(found(), allowed, history)).toEqual([]);
+  });
+
+  it.each(allowed)(`still finds the listed ${name} line once: $path, $piece ($keptBy)`, (a) => {
+    expect(found().filter((h) => covers(a, h.path, h.line))).toHaveLength(1);
+  });
+
+  const noted = allowed.filter((a) => a.note);
+  if (noted.length > 0) {
+    it.each(noted)(`finds the dated note that keeps the ${name} line: $path, $piece`, ({ path, piece, note, within }) => {
+      const lines = read(path).split("\n");
+      const at = lines.findIndex((l) => l.includes(piece));
+      expect(lines.filter((l) => l.includes(piece)), "the piece is on one line of the file").toHaveLength(1);
+      expect(at, "the line is in the file").toBeGreaterThanOrEqual(0);
+      const notes = lines.map((l, i) => (l.trimStart().startsWith(note ?? "") ? i : -1)).filter((i) => i >= 0);
+      expect(notes.length, "the dated note is in the same file").toBeGreaterThan(0);
+      if (within !== undefined) {
+        const next = notes.find((i) => i > at);
+        expect(next, "a dated note follows the line").toBeDefined();
+        expect((next ?? Infinity) - at, "the note follows closely").toBeLessThanOrEqual(within);
+      }
+    });
+  }
+}
+
 describe("A1a: the phrases Carson's answers replaced", () => {
   const scope = [
     "CLAUDE.md",
@@ -146,66 +225,54 @@ describe("A1a: the phrases Carson's answers replaced", () => {
     /\$0 rule/i,
   ];
 
-  // The planning file of spec changes keeps these signed lines as they are, each under a dated note that says which
-  // rule holds. Each entry is a piece of the line's own text, so a moved line still matches and a changed one does not.
-  const kept: [string, string][] = [
-    // The two LP2 rows, the data-model row that names PermitRecord, the FX14 line and the kickoff spec list (edit 42).
-    ["docs/plan/rooftec-plan-rev19.md", "| LP2 | Permit-history panel per property: re-shingle permits"],
-    ["docs/plan/rooftec-plan-rev19.md", "| LP2 | Permit-history panel per property, allowlisted fields"],
-    ["docs/plan/rooftec-plan-rev19.md", "| Options, materials and permits (rev 19) |"],
-    ["docs/plan/rooftec-plan-rev19.md", "- **FX14 Rights and provenance.**"],
-    ["docs/plan/rooftec-plan-rev19.md", "permits-lead-source.md (section 6 rules and field allowlist)"],
-    // The three lines that say offline is crew-only (edit 48).
-    ["docs/plan/rooftec-plan-rev19.md", "- **Workflow.** A lead is a stage-1 Project"],
-    ["docs/plan/rooftec-plan-rev19.md", "- Offline is crew-only and append-only."],
-    ["docs/plan/rooftec-plan-rev19.md", "| Dec. 20 / G17 | Recorded: personal and company phones"],
-    // The two dated notes, which quote the phrases (edits 42 and 48).
-    ["docs/plan/rooftec-plan-rev19.md", "- **Dated note, 2026-11-17 and 2026-11-18 (Carson).** Carson answered City question 3"],
-    ["docs/plan/rooftec-plan-rev19.md", "- **Dated note, 2026-11-17 (Carson).** Three offline uses"],
-    // Still Carson's to confirm.
-    ["docs/spec/photo-contract.md", "| Enter sections at the visit | Owner |"],
-    ["docs/spec/photo-contract.md", "| 1 | Confirm that all three Owner on-site rows need a connection."],
-    // Other sources, each still requested by named fields only.
-    ["docs/research/source-rights-ledger.md", "| Minnehaha County Minnemap parcels |"],
-    ["docs/research/source-rights-ledger.md", "| FEMA / ORNL USA Structures"],
-  ];
-
-  // Signed plan lines that still name the $0 rule. Edit 86 corrects the rule in CLAUDE.md only. These keep their
-  // signed text, each under a dated note of 2026-11-22 that says the $0 rule became the $1,000 cap.
-  const reported: [string, string][] = [
-    ["docs/plan/rooftec-plan-rev19.md", "| 2 | CLAUDE.md | Implementer drafts in T1; Carson approves |"],
-    ["docs/plan/rooftec-plan-rev19.md", "- **None of these changes the $0 rule.**"],
-    ["docs/plan/rooftec-plan-rev19.md", "the never-commit list, the $0 rule, the G7 task-record fields and links to"],
-    ["docs/plan/rooftec-plan-rev19.md", "Carson's recorded decision is **$0 additional spending until the app is finished.**"],
-    ["docs/plan/rooftec-plan-rev19.md", "the version that best fits Carson's recorded decisions, the $0 rule and an efficient build"],
-  ];
-
-  // The dated note under each of the five reported lines (2026-11-22), which names the old rule to say what replaced it.
+  const plan = "docs/plan/rooftec-plan-rev19.md";
+  const edit42 = "- **Dated note, 2026-11-17 and 2026-11-18 (Carson).** Carson answered City question 3";
+  const edit48 = "- **Dated note, 2026-11-17 (Carson).** Three offline uses";
+  // The dated note under each signed line that still names the $0 rule (2026-11-22), which names the old rule to say
+  // what replaced it. Edit 86 corrects the rule in CLAUDE.md only.
   const capNote = "- **Dated note, 2026-11-22 (Carson).** The $0 rule became the $1,000 cap";
+  const s9 = "planning file, section 9";
 
-  const found = hits(scope, phrases);
-  const listed = [...kept, ...reported];
+  const allowed: Allowed[] = [
+    // The two LP2 rows, the data-model row that names PermitRecord, the FX14 line and the kickoff spec list (edit 42).
+    { path: plan, piece: "| LP2 | Permit-history panel per property: re-shingle permits", keptBy: "edit 42's dated note", note: edit42 },
+    { path: plan, piece: "| LP2 | Permit-history panel per property, allowlisted fields", keptBy: "edit 42's dated note", note: edit42 },
+    { path: plan, piece: "| Options, materials and permits (rev 19) |", keptBy: "edit 42's dated note", note: edit42 },
+    { path: plan, piece: "- **FX14 Rights and provenance.**", keptBy: "edit 42's dated note", note: edit42 },
+    { path: plan, piece: "permits-lead-source.md (section 6 rules and field allowlist)", keptBy: "edit 42's dated note", note: edit42 },
+    // The three lines that say offline is crew-only (edit 48).
+    { path: plan, piece: "- **Workflow.** A lead is a stage-1 Project", keptBy: "edit 48's dated note", note: edit48 },
+    { path: plan, piece: "- Offline is crew-only and append-only.", keptBy: "edit 48's dated note", note: edit48, within: 1 },
+    { path: plan, piece: "| Dec. 20 / G17 | Recorded: personal and company phones", keptBy: "edit 48's dated note", note: edit48 },
+    // The two dated notes, which quote the phrases.
+    { path: plan, piece: edit42, keptBy: "the dated note itself (edit 42)" },
+    { path: plan, piece: edit48, keptBy: "the dated note itself (edit 48)" },
+    // Still Carson's to confirm.
+    { path: "docs/spec/photo-contract.md", piece: "| Enter sections at the visit | Owner |", keptBy: `${s9}: still Carson's to confirm` },
+    { path: "docs/spec/photo-contract.md", piece: "| 1 | Confirm that all three Owner on-site rows need a connection.", keptBy: `${s9}: still Carson's to confirm` },
+    // Other sources, each still requested by named fields only.
+    { path: "docs/research/source-rights-ledger.md", piece: "| Minnehaha County Minnemap parcels |", keptBy: `${s9}: another source, named fields only` },
+    { path: "docs/research/source-rights-ledger.md", piece: "| FEMA / ORNL USA Structures", keptBy: `${s9}: another source, named fields only` },
+    // The five signed lines that still name the $0 rule, each under its own dated note of 2026-11-22.
+    { path: plan, piece: "| 2 | CLAUDE.md | Implementer drafts in T1; Carson approves |", keptBy: "the cap note of 2026-11-22", note: capNote, within: 30 },
+    { path: plan, piece: "- **None of these changes the $0 rule.**", keptBy: "the cap note of 2026-11-22", note: capNote, within: 30 },
+    { path: plan, piece: "the never-commit list, the $0 rule, the G7 task-record fields and links to", keptBy: "the cap note of 2026-11-22", note: capNote, within: 30 },
+    { path: plan, piece: "Carson's recorded decision is **$0 additional spending until the app is finished.**", keptBy: "the cap note of 2026-11-22", note: capNote, within: 30 },
+    { path: plan, piece: "the version that best fits Carson's recorded decisions, the $0 rule and an efficient build", keptBy: "the cap note of 2026-11-22", note: capNote, within: 30 },
+  ];
+
+  const found = () => hits(scope, phrases);
+  const isCapNote = (h: { path: string; line: string }) => h.path === plan && h.line.startsWith(capNote);
 
   it("finds the rule files", () => {
     expect(scope.length).toBeGreaterThan(10);
   });
 
-  it("finds a phrase only on a kept or reported line", () => {
-    const other = found
-      .filter(({ path, line }) => !listed.some(([p, piece]) => p === path && line.includes(piece)))
-      .filter(({ path, line }) => !(path === "docs/plan/rooftec-plan-rev19.md" && line.startsWith(capNote)))
-      .map(({ path, line }) => `${path}: ${line.trim().slice(0, 140)}`);
-    expect(other).toEqual([]);
-  });
+  // The five cap notes are hits themselves; they are checked by count, once for each signed $0 rule line.
+  checkList("replaced-phrase", () => found().filter((h) => !isCapNote(h)), allowed);
 
-  it("finds the dated cap note once for each reported signed line", () => {
-    expect(found.filter((h) => h.path === "docs/plan/rooftec-plan-rev19.md" && h.line.startsWith(capNote))).toHaveLength(
-      reported.length,
-    );
-  });
-
-  it.each(listed)("still finds the listed line once: %s %s", (path, piece) => {
-    expect(found.filter((h) => h.path === path && h.line.includes(piece))).toHaveLength(1);
+  it("finds the dated cap note once for each signed line that names the $0 rule", () => {
+    expect(found().filter(isCapNote)).toHaveLength(allowed.filter((a) => a.note === capNote).length);
   });
 
   it("CLAUDE.md no longer says $0 rule and states the $1,000 cap in the Money guardrail", () => {
@@ -221,45 +288,39 @@ describe("A1a: the phrases Carson's answers replaced", () => {
   });
 });
 
+describe("A1a: the lists catch a new hit", () => {
+  // A line that is not on a list fails, even in a file that has listed lines, and so does a listed piece that changed.
+  const allowed: Allowed[] = [{ path: "a.md", piece: "kept line", keptBy: "a note" }];
+  it("reports an unlisted hit and leaves a listed one and a history file alone", () => {
+    const found = [
+      { path: "a.md", line: "the kept line, as signed" },
+      { path: "a.md", line: "a new line with the word" },
+      { path: "b.md", line: "history keeps the word" },
+    ];
+    expect(unlisted(found, allowed, [{ path: "b.md", keptBy: "history" }])).toEqual(["a.md: a new line with the word"]);
+  });
+});
+
 describe("A1a: the domain", () => {
   // History keeps the old address: the changelog, the decision register, the recorded app plan and two old task
   // records (planning file of spec changes, section 11). Two new lines of edits 65 and 66 say the old address is gone.
-  const history = [
-    "CHANGELOG.md",
-    "docs/decisions/decision-register.md",
-    "docs/plan/rooftec-app-plan.md",
-    "docs/tasks/T13.md",
-    "docs/tasks/audit-2026-11-08.md",
+  const s11 = "planning file, section 11: history keeps its text";
+  const history: History[] = [
+    { path: "CHANGELOG.md", keptBy: s11 },
+    { path: "docs/decisions/decision-register.md", keptBy: s11 },
+    { path: "docs/plan/rooftec-app-plan.md", keptBy: s11 },
+    { path: "docs/tasks/T13.md", keptBy: s11 },
+    { path: "docs/tasks/audit-2026-11-08.md", keptBy: s11 },
   ];
-  const sayItIsGone: [string, string][] = [
-    ["CURRENT_STATE.md", "Carson no longer owns therooftec.com (2026-11-18)."],
-    ["docs/spec/photo-contract.md", "It replaced app.therooftec.com before any crew used the app"],
+  const sayItIsGone: Allowed[] = [
+    { path: "CURRENT_STATE.md", piece: "Carson no longer owns therooftec.com (2026-11-18).", keptBy: "edit 66, planning file section 11" },
+    { path: "docs/spec/photo-contract.md", piece: "It replaced app.therooftec.com before any crew used the app", keptBy: "edit 65, planning file section 11" },
   ];
-  const self = "tests/unit/a1a-records.test.ts";
 
-  function grep(word: string): { path: string; line: string }[] {
-    let out = "";
-    try {
-      out = git(["grep", "-n", "-I", "-i", "-e", word, "--", ".", ":!package-lock.json", `:!${self}`]);
-    } catch (error) {
-      if ((error as { status?: number }).status === 1) return []; // no match
-      throw error;
-    }
-    return out
-      .split("\n")
-      .filter(Boolean)
-      .map((row) => {
-        const [path, , ...rest] = row.split(":");
-        return { path: path ?? "", line: rest.join(":") };
-      });
-  }
+  checkList('"therooftec"', () => grepTracked("therooftec"), sayItIsGone, history);
 
-  it('finds "therooftec" only in history and in the lines that say it is gone', () => {
-    const other = grep("therooftec")
-      .filter(({ path }) => !history.includes(path))
-      .filter(({ path, line }) => !sayItIsGone.some(([p, piece]) => p === path && line.includes(piece)))
-      .map(({ path, line }) => `${path}: ${line.trim().slice(0, 140)}`);
-    expect(other).toEqual([]);
+  it.each(history)("the history file $path is tracked", ({ path }) => {
+    expect(git(["ls-files", "--", path]).trim()).toBe(path);
   });
 
   it.each([
@@ -274,6 +335,93 @@ describe("A1a: the domain", () => {
   it("the two public-data labels end with the new address", () => {
     expect(read("server/buildings/import.ts")).toContain('"Rooftec building index (app.rooftecstudio.com)"');
     expect(read("server/storm/import.ts")).toContain('"Rooftec storm import (app.rooftecstudio.com)"');
+  });
+});
+
+describe("A1a: the hosting words", () => {
+  // Section 11 searches the files its edits 58 to 83 change for "oracle". The Oracle runbook keeps the word until A52
+  // deletes its folder (part C, C13); the other hits are the one history line, the part C lines and edit 83's note.
+  const edited = [
+    "server/buildings/import.ts",
+    "server/storm/import.ts",
+    "tests/unit/map-layers.test.ts",
+    "deploy/docker-compose.yml",
+    "deploy/.env.example",
+    "docs/spec/b1-slice.md",
+    "docs/spec/photo-contract.md",
+    "CURRENT_STATE.md",
+    "docs/reference/live-dependency-checklist.md",
+    "infra/oracle/README.md",
+    "CLAUDE.md",
+    "docs/spec/backup-restore.md",
+    "docs/plan/rooftec-plan-rev19.md",
+  ];
+  const runbook: History[] = [{ path: "infra/oracle/README.md", keptBy: "part C, C13: A52 deletes the folder" }];
+  const allowed: Allowed[] = [
+    { path: "CURRENT_STATE.md", piece: "PR 2 (Oracle hosting, deploys on demand)", keptBy: "section 11: the one history line" },
+    { path: "CLAUDE.md", piece: "infra/oracle/      Terraform and first-boot setup for the Oracle Cloud server", keptBy: "part C, C1 (A52)" },
+    { path: "CURRENT_STATE.md", piece: "(infra/oracle/README.md, step 4)", keptBy: "part C, C4 (A52)" },
+    { path: "CURRENT_STATE.md", piece: "infra/oracle/README.md step 6 (the link header masked", keptBy: "part C, C4 (A52)" },
+    { path: "docs/reference/live-dependency-checklist.md", piece: "Run the host check in infra/oracle/README.md step 6", keptBy: "part C, C5 (A52)" },
+    { path: "deploy/docker-compose.yml", piece: "# Production stack on the Oracle Cloud server", keptBy: "part C, C8 (A53)" },
+    {
+      path: "docs/plan/rooftec-plan-rev19.md",
+      piece: "- **Dated note, 2026-11-17 and 2026-11-18 (Carson).** The host is one AWS EC2 server",
+      keptBy: "edit 83's dated note itself, which quotes Carson",
+    },
+  ];
+
+  it("searches files that are all tracked", () => {
+    expect(git(["ls-files", "--", ...edited]).split("\n").filter(Boolean).sort()).toEqual([...edited].sort());
+  });
+
+  checkList('"oracle"', () => grepTracked("oracle", edited), allowed, runbook);
+});
+
+describe("A1a: the old company name", () => {
+  // Section 12: "DeYoung Roofing" is replaced by DeYoung Technologies LLC and DeYoung Contracting (2026-11-22). The
+  // whole repository is searched; the hits that may stay are the planning file's list of 2026-11-24.
+  const plan = "docs/plan/rooftec-plan-rev19.md";
+  const companyNote = '- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC';
+  const edit87 = "  - Dated note (Carson, 2026-11-22): \"DeYoung Technologies LLC is my company name for the software";
+  const s12 = "planning file, section 12, list of 2026-11-24";
+  const letter = "docs/correspondence/city-gis-rights-inquiry-DRAFT.md";
+  const allowed: Allowed[] = [
+    // History.
+    { path: "CHANGELOG.md", piece: "PR 3's City GIS letter merged, with DeYoung Roofing as sender", keptBy: `${s12}: history` },
+    { path: "docs/tasks/design-cream.md", piece: "the manifest's description still says \"DeYoung Roofing\"", keptBy: `${s12}: history` },
+    // The signed plan: the Identity line under edit 87's note, six rows under five notes, and the six notes.
+    { path: plan, piece: "- **Identity.** Rooftec; planned DeYoung Technologies LLC and DeYoung Roofing", keptBy: "edit 87's dated note", note: edit87.trimStart(), within: 1 },
+    { path: plan, piece: "| 17 | Who runs the pilot jobs | DeYoung Roofing if licensed in time", keptBy: "the company note of 2026-11-22", note: companyNote, within: 30 },
+    { path: plan, piece: "demand beyond DeYoung Roofing, or app-store standi", keptBy: "the company note of 2026-11-22", note: companyNote, within: 30 },
+    { path: plan, piece: "| Named Cloudflare Tunnel on a company domain (recommended) |", keptBy: "the company note of 2026-11-22", note: companyNote, within: 30 },
+    { path: plan, piece: "**Not in the table:** a company domain for the crew phones' HTTPS address", keptBy: "the company note of 2026-11-22", note: companyNote, within: 30 },
+    { path: plan, piece: "| C11 | Lien dates: work\\_commenced\\_at and last\\_work\\_at per party (DeYoung Roofing", keptBy: "the company note of 2026-11-22", note: companyNote, within: 30 },
+    { path: plan, piece: "| S39 | Conditional and unconditional lien-waiver templates from DeYoung Roofing", keptBy: "the company note of 2026-11-22", note: companyNote, within: 30 },
+    { path: plan, piece: edit87, keptBy: "the dated note itself (edit 87)" },
+    // The City letter draft, in Carson's name, waiting until the company sells to customers, and the line about it.
+    { path: letter, piece: "DeYoung Roofing is a roofing business in Sioux Falls.", keptBy: `${s12}: the letter waits for Carson` },
+    { path: letter, piece: "_Status: in Carson's Gmail drafts, not sent (2026-11-06).", keptBy: `${s12}: the letter waits for Carson` },
+    { path: letter, piece: "DeYoung Roofing", exact: true, keptBy: `${s12}: the letter waits for Carson (its sign-off line)` },
+    { path: "CURRENT_STATE.md", piece: "city-gis-rights-inquiry-DRAFT.md), with DeYoung Roofing as sender", keptBy: `${s12}: the line about the letter` },
+    // The old static mock, replaced by the canvas; A1a changes no code.
+    { path: "docs/design/mock/ui.js", piece: 'aria-label="Company: DeYoung Roofing"', keptBy: `${s12}: the old mock` },
+    { path: "docs/design/mock/history.html", piece: "Entered by DeYoung Ro", keptBy: `${s12}: the old mock` },
+    // The Oracle runbook, deleted by A52 with its folder.
+    { path: "infra/oracle/README.md", piece: 'bootstrap --company "DeYoung Roofing"', keptBy: `${s12}; part C, C13 (A52)` },
+    // A sample the leftover test must still catch.
+    { path: "tests/unit/design-leftovers.test.ts", piece: '"DeYoung Roofing\'s job files"', keptBy: `${s12}: a sample its test bans` },
+    // This task's record, which lists these hits.
+    { path: "docs/tasks/A1a.md", piece: '**"DeYoung Roofing" is found only where the planning file\'s list allows it**', keptBy: `${s12}: this task's record` },
+  ];
+  const isCompanyNote = (h: { path: string; line: string }) => h.path === plan && h.line.startsWith(companyNote);
+  const found = () => grepTracked("DeYoung Roofing");
+
+  // The five company notes name the old company to say what replaced it; they are checked by count.
+  checkList('"DeYoung Roofing"', () => found().filter((h) => !isCompanyNote(h)), allowed);
+
+  it("finds five company notes of 2026-11-22 in the signed plan, one under each group of rows", () => {
+    expect(found().filter(isCompanyNote)).toHaveLength(5);
   });
 });
 

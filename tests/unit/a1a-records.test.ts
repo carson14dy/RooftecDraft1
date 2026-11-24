@@ -479,3 +479,195 @@ describe("A1a: the three price files", () => {
     expect(tracked.filter((path) => priceFiles.includes(basename(path)) || /(^|\/)prices\//.test(path))).toEqual([]);
   });
 });
+
+// ---- A1a part 2: what the follow-up run finished ----------------------------------------------------------------
+// The makers' names are held here by hash, as the model names are: a word is a run of letters, lower-cased, held by
+// its SHA-256. Nothing from the price files is held here, in any form; those searches run outside the repository.
+
+const makerWordHashes = new Set(
+  `
+  060e4334039720a92b1efb304e969086a3611c300a22197adb7e10dba4b82867
+  0963138ab05e5555962cd40480825d2321d90b417a8effd6a93bd78e231d0591
+  0ec14e62e17e8ea53f05dd24cc912bb11888c574cc206d28020c4803755544c2
+  0f3111277421dbcd82531c3e652027885d2a8bec430d31592987af6a4819bbda
+  17793badc9fed1a91cd631353ccd615a6b5b1d419fee35df38601ff49520b6a6
+  17cf089f50ad7a2a4421b9220c3cf09b1ddb0984a27df92e060f362262b11eb8
+  29d1bf5f8c86e110f915ce6367832fbfaf58853376d2f643f3d1bb63cfba9673
+  2ef039a65bed1a966d7c2d83f3b7841c2f637fcc07372e1f5d302fe995e8d298
+  4a108f00446b93b295f95d53f6c77b9b49f9783a43db8997cf6ca46b4ce35004
+  4c3c1a768371ae3329cb3e93955554eb52ba655a40b72c117f4a324945911121
+  4ef0b6cebd67493ec561b5bb1990983437ee7c450f00b5687dffdc91e7df7c8d
+  552bea13044e9696b6bd9e15ef8f543a7949f097d9a54e99239c7127cc7f12bf
+  65144f7ff532584d93e6f3aeb63dd15d8b00ff0e574afb7397f001649fbe2381
+  6ea1b1495b86794c9485e91e4bed0efbf61c7347d2eacee1937dc5644fe05b32
+  71296066d8546277ccdb1f68994bf09147fbd991c2b56cace5cad6d5f8a99f08
+  7a62c1187b4217e70a6661e2182c744a5d8cd555f5f5d5d66ff5fdcadeeda0d7
+  7c82602500857aa6ed0cf38c4c3e4ec645bdcaa82c00b9155eb08be100c778a9
+  81c893172233cf056426a03b72e8668ab5200a0442d8d23482253143074d412f
+  8801a32fb6b154e6d3f2c6754faf5701660d2856f6d3b2e7305250073ef9c9d2
+  91ad0ddb5c2827e4a147dc4a788bf53cf184fa314b1d6fc7c8567d0d5c2fa417
+  92e72c139a1521330694842219383c5beb9cb43a89c531d18b05db37285b2726
+  abe20ef5f9942f85cd239dadfe94738b155f8e27cad9e685ee2b46ce761dfe8e
+  ac46f8ef846b521555bb5416258170b8b170527096c594e9fa3425e92397fa90
+  b043864b7ffb308f63b438a86e60c6d231aae29e020be80c944801e065229e15
+  d2bc24a9161bff036206d74fcc8cebb0983547ae6c7bc5ed6b7fc297eac63335
+  dc87a02e2c493be9dd9dd54d6240d89af7713321abb03ecd6c12bc9c0e905299
+  `
+    .split(/\s+/)
+    .filter(Boolean),
+);
+
+const wordsOf = (line: string) => line.toLowerCase().match(/[a-z]+/g) ?? [];
+const namesWord = (line: string, hashes: Set<string>) => wordsOf(line).some((w) => hashes.has(sha256(w)));
+
+/** A1a part 1 ended at this commit; everything after it is the follow-up run. Absent in a shallow clone. */
+const partOneEnd = "819b075";
+/** The A1a task branch, held by its SHA-256 because its name holds a model word. */
+const taskBranchHash = "29326166eb07dabc838f50af029b46c174e18afd9ce3216647ecdd81217177c9";
+
+/**
+ * The lines added since part 1, or null where the check does not apply: it runs only on the A1a task branch in a
+ * clone that holds the part 1 commit. It skips in CI's shallow clone (no part 1 commit, and a detached checkout) and
+ * on any other branch, so a later task's lines are never held to it.
+ */
+function addedSincePartOne(): { path: string; line: string }[] | null {
+  try {
+    git(["cat-file", "-e", `${partOneEnd}^{commit}`]);
+    if (sha256(git(["rev-parse", "--abbrev-ref", "HEAD"]).trim()) !== taskBranchHash) return null;
+  } catch {
+    return null;
+  }
+  const out = git(["diff", `${partOneEnd}..HEAD`, "-U0", "--no-color", "--diff-filter=AM"]);
+  let path = "";
+  const added: { path: string; line: string }[] = [];
+  for (const line of out.split("\n")) {
+    if (line.startsWith("+++ ")) path = line.slice(4).replace(/^b\//, "");
+    else if (line.startsWith("+")) added.push({ path, line: line.slice(1) });
+  }
+  return added;
+}
+
+describe("A1a part 2: the lists and the records the follow-up run finished", () => {
+  it("leaves the list of open items empty (docs/plan/open-items.md has no byte)", () => {
+    expect(statSync(join(root, "docs/plan/open-items.md")).size).toBe(0);
+  });
+
+  describe("the decision register", () => {
+    const register = read("docs/decisions/decision-register.md");
+    const heads = [...register.matchAll(/^#### (Thirty-\w+ round), (\d{4}-\d{2}-\d{2}) \(Carson, this chat\)$/gm)];
+    const round = (title: string) => {
+      const at = register.indexOf(`#### ${title}, `);
+      const rest = register.slice(at);
+      const end = rest.slice(4).search(/^#{3,4} /m);
+      return end < 0 ? rest : rest.slice(0, end + 4);
+    };
+    const quotes = (block: string) => block.split("\n").filter((l) => l.startsWith("> ")).map((l) => l.slice(2));
+
+    it("lists round 35, 36 and 37 in that order, before part B", () => {
+      const titles = heads.map((m) => m[1]);
+      expect(titles.slice(-3)).toEqual(["Thirty-fifth round", "Thirty-sixth round", "Thirty-seventh round"]);
+      const partB = register.indexOf("### B. ");
+      expect(partB).toBeGreaterThan(register.indexOf("#### Thirty-seventh round"));
+      expect(heads.slice(-2).map((m) => m[2])).toEqual(["2026-11-22", "2026-11-24"]);
+    });
+
+    it("says the register holds rounds 1 to 37", () => {
+      expect(register).toMatch(/rounds 1 to 37/);
+      expect(register).not.toMatch(/rounds 1 to 35/);
+    });
+
+    it("quotes round 36 word for word", () => {
+      expect(quotes(round("Thirty-sixth round"))).toEqual(["I confirm all 3 are correct."]);
+    });
+
+    it("quotes round 37 word for word, three messages", () => {
+      expect(quotes(round("Thirty-seventh round"))).toEqual([
+        "Go ahead and push",
+        "And go ahead and merge whatever you think needs to be merged",
+        "Okay, keep going with everything.",
+      ]);
+    });
+
+    it("reads round 37 as a push with no merge yet, pull request 33", () => {
+      const block = round("Thirty-seventh round");
+      expect(block).toContain("pull request (number 33)");
+      expect(block).toContain("A1a merges when it is finished and CI is green.");
+    });
+  });
+
+  describe("the makers", () => {
+    const copies = [
+      "docs/plan/rooftec-app-plan.md",
+      "docs/reference/fixture-signoff-2026-11-17.md",
+      ...markdownFiles("docs/reference/legal"),
+      "docs/research/labor-warranty.md",
+    ];
+    const lines = copies.flatMap((path) => read(path).split("\n").map((line) => ({ path, line })));
+    const show = ({ path, line }: { path: string; line: string }) => `${path}: ${line.trim().slice(0, 140)}`;
+    const owensCorning = (path: string) => read(path).split("\n").filter((l) => /Owens Corning/.test(l)).length;
+
+    it("names no maker but Owens Corning, which the signed plan and constants.md name", () => {
+      const named = lines.filter((l) => namesWord(l.line, makerWordHashes));
+      expect(named.map(show)).toEqual([]);
+    });
+
+    it("keeps Owens Corning and its warranty link where the research names it, and Maker A and Maker C for the rest", () => {
+      expect(owensCorning("docs/research/labor-warranty.md")).toBe(8);
+      expect(owensCorning("docs/reference/legal/research-law.md")).toBe(2);
+      expect(read("docs/research/labor-warranty.md")).toContain("https://www.owenscorning.com/roofing/warranty");
+      const labor = read("docs/research/labor-warranty.md");
+      expect(labor).toMatch(/Maker A/);
+      expect(labor).toMatch(/Maker C/);
+      expect(lines.filter((l) => /Maker B/.test(l.line)).map(show)).toEqual([]);
+    });
+
+    it("the signed plan and constants.md name Owens Corning (so the name is allowed)", () => {
+      expect(read("docs/plan/rooftec-plan-rev19.md")).toContain("Owens Corning");
+      expect(read("docs/spec/constants.md")).toContain("Owens Corning");
+    });
+  });
+
+  describe("every line the follow-up run added", () => {
+    const added = addedSincePartOne();
+    const show = ({ path, line }: { path: string; line: string }) => `${path}: ${line.trim().slice(0, 140)}`;
+    // Built from pieces so that this line is not itself a hit of the check it defines.
+    const folder = (...parts: string[]) => parts.join("/");
+    const workingPath = new RegExp(
+      [folder("", "tmp", ""), folder("", "home", ""), "scratch" + "pad", "\\b" + folder("pm", "app") + "\\b", "(^|[\\s`(])\\.build/", "hand" + "backs/"].join("|"),
+      "i",
+    );
+    // Runs on the A1a task branch only, in a clone with the part 1 commit. Skips in CI's shallow clone and on any
+    // other branch (see addedSincePartOne); the same checks over the copies above still run everywhere.
+    const run = added === null ? it.skip : it;
+    const lines = added ?? [];
+
+    run("is found, and is not empty", () => {
+      expect(lines.length).toBeGreaterThan(100);
+      expect(new Set(lines.map((l) => l.path)).has("tests/unit/a1a-records.test.ts")).toBe(true);
+    });
+    run("names no model", () => {
+      expect(lines.filter((l) => namesModel(l.line)).map(show)).toEqual([]);
+    });
+    run("names no advisor command", () => {
+      expect(lines.filter((l) => namesCommand(l.line)).map(show)).toEqual([]);
+    });
+    run("holds no planning or working-folder path", () => {
+      expect(lines.filter((l) => workingPath.test(l.line)).map(show)).toEqual([]);
+    });
+    run("names no maker outside the allowed set", () => {
+      expect(lines.filter((l) => namesWord(l.line, makerWordHashes)).map(show)).toEqual([]);
+    });
+  });
+
+  it("would catch a name (the check is live)", () => {
+    const words = new Set([sha256("zebra")]);
+    expect(namesWord("a Zebra roof", words)).toBe(true);
+    expect(namesWord("a zebrafish", words)).toBe(false);
+  });
+
+  it("holds the makers' hashes with no duplicate and only hex", () => {
+    expect([...makerWordHashes].every((h) => /^[0-9a-f]{64}$/.test(h))).toBe(true);
+    expect(makerWordHashes.size).toBe(26);
+    expect(taskBranchHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+});

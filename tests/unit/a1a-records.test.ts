@@ -170,8 +170,8 @@ describe("A1a: the phrases Carson's answers replaced", () => {
     ["docs/research/source-rights-ledger.md", "| FEMA / ORNL USA Structures"],
   ];
 
-  // Signed plan lines that still name the $0 rule. Edit 86 corrects the rule in CLAUDE.md only, and no edit in the
-  // planning file covers these, so they are listed here and reported to Carson, not edited by guess.
+  // Signed plan lines that still name the $0 rule. Edit 86 corrects the rule in CLAUDE.md only. These keep their
+  // signed text, each under a dated note of 2026-11-22 that says the $0 rule became the $1,000 cap.
   const reported: [string, string][] = [
     ["docs/plan/rooftec-plan-rev19.md", "| 2 | CLAUDE.md | Implementer drafts in T1; Carson approves |"],
     ["docs/plan/rooftec-plan-rev19.md", "- **None of these changes the $0 rule.**"],
@@ -179,6 +179,9 @@ describe("A1a: the phrases Carson's answers replaced", () => {
     ["docs/plan/rooftec-plan-rev19.md", "Carson's recorded decision is **$0 additional spending until the app is finished.**"],
     ["docs/plan/rooftec-plan-rev19.md", "the version that best fits Carson's recorded decisions, the $0 rule and an efficient build"],
   ];
+
+  // The dated note under each of the five reported lines (2026-11-22), which names the old rule to say what replaced it.
+  const capNote = "- **Dated note, 2026-11-22 (Carson).** The $0 rule became the $1,000 cap";
 
   const found = hits(scope, phrases);
   const listed = [...kept, ...reported];
@@ -190,8 +193,15 @@ describe("A1a: the phrases Carson's answers replaced", () => {
   it("finds a phrase only on a kept or reported line", () => {
     const other = found
       .filter(({ path, line }) => !listed.some(([p, piece]) => p === path && line.includes(piece)))
+      .filter(({ path, line }) => !(path === "docs/plan/rooftec-plan-rev19.md" && line.startsWith(capNote)))
       .map(({ path, line }) => `${path}: ${line.trim().slice(0, 140)}`);
     expect(other).toEqual([]);
+  });
+
+  it("finds the dated cap note once for each reported signed line", () => {
+    expect(found.filter((h) => h.path === "docs/plan/rooftec-plan-rev19.md" && h.line.startsWith(capNote))).toHaveLength(
+      reported.length,
+    );
   });
 
   it.each(listed)("still finds the listed line once: %s %s", (path, piece) => {

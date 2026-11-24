@@ -2,7 +2,7 @@
 // (through Vite, like `npm run dev`) or against the production build.
 //
 //   node server/cli.js migrate
-//   node server/cli.js bootstrap --company "DeYoung Roofing" --email you@example.org --name "Your Name"
+//   node server/cli.js bootstrap --company "DeYoung Contracting" --email you@example.org --name "Your Name"
 //   node server/cli.js reconcile <restored database name or URL>
 //
 // The nightly backup (ops/backup/backup.sh) and the restore drill (ops/backup/restore-check.sh) use:

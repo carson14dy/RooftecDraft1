@@ -146,7 +146,7 @@ Default labor warranty length (Carson's item 9: "dependent on the company. Do re
 - Maker C: "Contractor workmanship warranties typically are for one to five years." Maker C's own guidance page, read 2026-11-17.
 - Roofing Contractor magazine (published June 6, 2025): many workmanship warranties "require the contractor to guarantee their work for at least two years". https://www.roofingcontractor.com/articles/100894-exploring-warranties-in-roofing, read 2026-11-17.
 - Pro Remodeler (published June 12, 2015, so older): area roofers "may offer a workmanship warranty of two to five years", with a few offering 10 or 15; one re-roof firm offered five years. https://www.proremodeler.com/home-improvement/article/55186823/roofing-warranty-creep, read 2026-11-17.
-- Reading: the typical contractor workmanship warranty on a shingle re-roof is two to five years, with five as the common upper end and ten as a premium offer. Suggested default for the Settings value: 5 years, a number Carson may lower or raise at any time. I picked the top of the typical range because the repository's first job is a pilot and a longer period is easier to explain to customers; a longer warranty is also a longer obligation, and this is Carson's business decision, not a legal figure. I did not find a Maker B workmanship term I could confirm; a search snippet said Maker B's workmanship coverage applies only through its two upper contractor levels, which is not confirmed and is not something DeYoung Contracting is known to be.
+- Reading: the typical contractor workmanship warranty on a shingle re-roof is two to five years, with five as the common upper end and ten as a premium offer. Suggested default for the Settings value: 5 years, a number Carson may lower or raise at any time. I picked the top of the typical range because the repository's first job is a pilot and a longer period is easier to explain to customers; a longer warranty is also a longer obligation, and this is Carson's business decision, not a legal figure. I did not find an Owens Corning workmanship term I could confirm; a search snippet said Owens Corning's workmanship coverage applies only through its Preferred or Platinum contractors, which is not confirmed and is not something DeYoung Contracting is known to be.
 
 ## 7. Contract contents, change orders, invoices, receipts and record keeping
 
@@ -269,7 +269,7 @@ Nothing in this list is planned or switched on. Each costs money or contacts peo
 - Whether helping an owner with an insurance claim is regulated as adjusting or consulting in South Dakota.
 - Whether the homestead exemption blocks a lien on an owner-occupied house.
 - The permit rule that the $40 minimum covers all re-shingle permits, and who may pull the permit (search snippets only).
-- Maker B's current workmanship terms and whether DeYoung Contracting qualifies for them.
+- Owens Corning's current workmanship terms and whether DeYoung Contracting qualifies for them.
 - The federal 1099-NEC reporting threshold for 2026.
 - Whether any federal environmental rule (for example lead-safe work on older homes) applies to a tear-off; I did not research it.
 - Whether "DeYoung Contracting" is a sole proprietorship, which decides the fictitious-name question.

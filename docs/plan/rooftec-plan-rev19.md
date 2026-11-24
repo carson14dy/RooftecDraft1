@@ -112,6 +112,8 @@ Each line gives a recommended default. Carson accepts it, changes it, or leaves 
 | 30 | Aging-roof address list (LP3, §6) | Post-pilot; addresses only, Owner-reviewed, licensed knocking or mail; knocking and postage are spending | LP3 | LP3, W6 |
 | 31 | Effort target for the pilot | Pass mark stays at or below the paper baseline; report against 20% less total task time, counting failed attempts, as a target and not a claim | Exit review | CG23, D17 |
 
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting LLC, the contracting company (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
+
 In §21, rows that change or extend a recorded decision are marked "Needs Carson decision." The constants in rows 3–8 are signed on the constants page in T1.
 
 ### Decision IDs used in this plan
@@ -225,6 +227,8 @@ Without these, a pilot "zero" or "5 minutes" has nothing to compare against.
 | Job summary teach-back (CG13) | Both pilot users explain each job's scope, readiness and money from the Project summary alone |
 
 **What five jobs cannot prove:** superiority over a named competitor, pitch or hail accuracy, insurer acceptance, demand beyond DeYoung Roofing, or app-store standing.
+
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting LLC, the contracting company (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
 
 ### Before job 1
 
@@ -1001,6 +1005,8 @@ Nothing here is legal or tax advice. These are the questions, rules and records 
 | 6 | Design assets (G3) | Carson supplies | Before T6 (P02) | Approved mock, palette and both logos committed, with a coverage statement; they do not block the first commit (§22 row 7) |
 | 7 | Restore drill | Second operator named by Carson | Before the first real customer record | Database and photos restored from the offsite copy within one business day; checksums match |
 
+- **Dated note, 2026-11-22 (Carson).** The $0 rule became the $1,000 cap (Carson's thirty-fifth and thirty-sixth rounds, 2026-11-22): total spending stays under $1,000 until there are testers and revenue, the aim is near $0, and each cost still needs Carson's yes first. The cap is a total for that period, not a monthly figure. `CLAUDE.md` states it in its "Money" guardrail. The signed text here is kept as it was.
+
 ### Development and $0 pilot hosting
 
 - **Development:**
@@ -1028,6 +1034,8 @@ Nothing here is legal or tax advice. These are the questions, rules and records 
 | Tailscale Personal | "only suitable for non-commercial use" (M) | Not allowed for business use; Standard is $8 per user a month |
 
 Checked by the coordinator on November 5, 2026: Cloudflare's Quick Tunnels page (D) and Tailscale's pricing FAQ (M). The $10.46 .com price is a third-party listing (R), not checked on Cloudflare's own page.
+
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting LLC, the contracting company (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
 
 ### Repository layout
 
@@ -1117,6 +1125,7 @@ These are implementation requirements, not results. Amounts Carson has not recor
 - **Real pilot use:** the affected business inputs signed on the constants page; role, device and restore evidence; written operating steps; and counsel, CPA or roofing review for any rule it touches.
 - **Commercial release (later):** its own requirements, retention and support evidence, and an operating budget.
 - **None of these changes the $0 rule.** Every task also meets the checklist below.
+- **Dated note, 2026-11-22 (Carson).** The $0 rule became the $1,000 cap (Carson's thirty-fifth and thirty-sixth rounds, 2026-11-22): total spending stays under $1,000 until there are testers and revenue, the aim is near $0, and each cost still needs Carson's yes first. The cap is a total for that period, not a monthly figure. `CLAUDE.md` states it in its "Money" guardrail. The signed text here is kept as it was.
 
 ### Definition of done (every task)
 
@@ -1184,11 +1193,15 @@ Stop. Report the files written, open questions for Carson and what session 2
 (T2 + T3) needs. Session 2 waits for Carson's approval of CLAUDE.md and docs/spec/.
 ```
 
+- **Dated note, 2026-11-22 (Carson).** The $0 rule became the $1,000 cap (Carson's thirty-fifth and thirty-sixth rounds, 2026-11-22): total spending stays under $1,000 until there are testers and revenue, the aim is near $0, and each cost still needs Carson's yes first. The cap is a total for that period, not a monthly figure. `CLAUDE.md` states it in its "Money" guardrail. The signed text here is kept as it was.
+
 **Session 2 (T2 and T3)** starts after Carson approves session 1's files. It reads CLAUDE.md and docs/spec/, builds the scaffold and the pure domain engine with FX03–FX05 as golden tests, and stops after T3. Each later session names its milestone, tasks, fixtures and stop the same way.
 
 ## 20. Spending ladder
 
 Carson's recorded decision is **$0 additional spending until the app is finished.** The ladder below shows what each later step would cost and what should trigger it. Every step is a recommendation, and each needs Carson's explicit approval. Business costs such as the City license bond, liability insurance and materials are not in this ladder; whether the $0 rule covers them is Carson's call.
+
+- **Dated note, 2026-11-22 (Carson).** The $0 rule became the $1,000 cap (Carson's thirty-fifth and thirty-sixth rounds, 2026-11-22): total spending stays under $1,000 until there are testers and revenue, the aim is near $0, and each cost still needs Carson's yes first. The cap is a total for that period, not a monthly figure. `CLAUDE.md` states it in its "Money" guardrail. The signed text here is kept as it was.
 
 | Step | Trigger | What it buys | Cost |
 | --- | --- | --- | --- |
@@ -1201,6 +1214,8 @@ Carson's recorded decision is **$0 additional spending until the app is finished
 | Never at this size | n/a | A 24/7 meteorologist desk (about $708,000/yr for 5); owner lead lists | Use free NOAA data and attach vendor reports |
 
 **Not in the table:** a company domain for the crew phones' HTTPS address, about $10.46 a year for a .com (third-party listing), needed only if DeYoung Roofing has none (§19).
+
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting LLC, the contracting company (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
 
 **For comparison, "win every strength"** (7 engineers, 5 meteorologists, 3 support reps, plus compliance, legal and vendors) is about $2.0–2.4 million in year one and about $2 million a year after. The scale strengths are still out of reach: JobNimbus's 12,900 ratings, Hover's 10 million homes, Roofr's 12,000 contractors. Those took $44 million (Roofr) to $330 million+ (JobNimbus) of funding.
 
@@ -1375,6 +1390,8 @@ Revision 19 adds 30 rows in the last table of this section: CG1–CG25 from the 
 | N18-11 | Live payment links through the contractor's own processor account; per-transaction fees are spending; manual ledger until approved | Pilot if approved | C | Approval recorded before the first live link | Roofr, Stripe (D/M) | Needs Carson decision |
 | N18-12 | Three completion flags (physical, paperwork, paid) on the Project header | Pilot | I | Complete-but-unpaid shows correctly | — | Adopt |
 
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting LLC, the contracting company (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
+
 ### §14 Warranty and reporting
 
 | ID | Item | Priority | Owner | Acceptance evidence | Competitor source | Rev 18 status |
@@ -1498,6 +1515,8 @@ Revision 19 adds 30 rows in the last table of this section: CG1–CG25 from the 
 ## 22. Merge study: ChatGPT blueprint vs revision 18
 
 **What was compared.** ChatGPT's "Rooftec: Revision 18 Build-Ready Blueprint" (a 17-page PDF dated November 5, 2026) against Claude's revision 18. The blueprint cites a master TXT, a kickoff TXT and three ChatGPT library files that were not attached, so this study rests on the PDF. For each difference, both versions are named, facts are checked at source where one exists (Duration coverage, the City permits layer, the CC licence, every amount), and the pick is the version that best fits Carson's recorded decisions, the $0 rule and an efficient build.
+
+- **Dated note, 2026-11-22 (Carson).** The $0 rule became the $1,000 cap (Carson's thirty-fifth and thirty-sixth rounds, 2026-11-22): total spending stays under $1,000 until there are testers and revenue, the aim is near $0, and each cost still needs Carson's yes first. The cap is a total for that period, not a monthly figure. `CLAUDE.md` states it in its "Money" guardrail. The signed text here is kept as it was.
 
 **Bottom line.** 44 differences: 21 take the blueprint's version, 8 keep revision 18's, 14 merge both and 1 moves to later. The blueprint is stronger on build contracts: concurrency, the outbox, money states, material events, permissions, fixtures and milestones. Revision 18 is stronger on Sioux Falls specifics: open-source drafts in the pilot, verified product coverage, the legal clocks, $0 hosting, the counsel agenda and the spending ladder. Every pick is now in this plan.
 

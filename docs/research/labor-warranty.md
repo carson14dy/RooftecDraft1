@@ -27,12 +27,12 @@ Manufacturer-backed workmanship coverage (the maker stands behind the contractor
 | Maker A, entry tier | 2 years (third-party blog; not confirmed on a Maker A page) | Maker A certified (entry level) |
 | Maker A, middle tier | 10 years (contractor blogs; Maker A chart blocked, not confirmed) | Top level per one source; middle or top level per another (sources conflict) |
 | Maker A, top tier | 25 years; Maker A program guidelines say "25 - 30 years" depending on shingle (as quoted in search results) | Maker A top level only |
-| Maker B, middle tier | "First 10 Years" | Top or middle contractor level |
-| Maker B, top tier | "Limited Lifetime with coverage reduced after 25 years based on the age of the roof" | Top contractor level |
+| Owens Corning Preferred Protection | "First 10 Years" | Platinum or Preferred Contractor |
+| Owens Corning Platinum Protection | "Limited Lifetime with coverage reduced after 25 years based on the age of the roof" | Platinum Contractor |
 | Maker C, top tier (workmanship coverage) | 25 years, non-prorated, per Maker C material in search results | Maker C credentialed (one of its two credential levels, per Maker C's page) |
 
 Sources for the table:
-- Maker B, its own warranty page (read 2026-11-17).
+- Owens Corning, https://www.owenscorning.com/roofing/warranty (read 2026-11-17).
 - Maker A, its program guidelines and its warranty comparison chart (two PDFs on its own site). Both returned HTTP 403 when fetched on 2026-11-17, so the Maker A numbers rest on search-result excerpts and contractor blogs (for example a contractor's blog post comparing the two upper tiers, search result 2026-11-17). Confirm against Maker A before printing any Maker A term on a customer document.
 - Maker C, its own guidance page (read 2026-11-17, says Maker C covers credentialed contractors' workmanship for 25 years) and a Maker C warranty PDF hosted by a third party, seen in search results (2026-11-17).
 
@@ -40,10 +40,10 @@ Sources for the table:
 
 Taken together, the sources show these common conditions. Details differ by maker and tier, so each must be confirmed in the maker's current document.
 
-- Enrolled, certified contractor at the right tier (Maker A's top level for its top tier; Maker B's top level for its top tier; top or middle level for its middle tier; Maker C credentialed contractor). Source: the table above.
+- Enrolled, certified contractor at the right tier (Maker A's top level for its top tier; Owens Corning Platinum for Platinum Protection; Platinum or Preferred for Preferred Protection; Maker C credentialed contractor). Source: the table above.
 - Annual volume and training to keep status. Maker A reportedly requires, from 1 January 2025, 1,000 rewards squares, 500 warranty squares and 10 learning credits a year for its top level (search-result excerpt of Maker A material, 2026-11-17; confirm with Maker A). One third-party source adds a minimum of years in business; two sources disagree on the number, so do not rely on it.
-- A complete roofing system of the maker's products: Maker B's top tier needs at least four Maker B components (one hip and ridge, one underlayment, two others), a ventilated roof deck and code-approved underlayment (contractor-site quotes of Maker B terms, search result 2026-11-17). Maker A's middle and top tiers need qualifying accessories (reported as four and five).
-- Timely registration. Maker B warranties must be registered by the contractor within 60 days of installation or they are not covered (search-result quote, 2026-11-17).
+- A complete roofing system of the maker's products: Owens Corning Platinum Protection needs at least four Owens Corning components (one hip and ridge, one underlayment, two others), a ventilated roof deck and code-approved underlayment (contractor-site quotes of Owens Corning terms, search result 2026-11-17). Maker A's middle and top tiers need qualifying accessories (reported as four and five).
+- Timely registration. Owens Corning warranties must be registered by the contractor within 60 days of installation or they are not covered (search-result quote, 2026-11-17).
 - Installing to the maker's instructions. Pro Remodeler notes that if instructions were not followed, "the product warranty is similarly voided" (2016 article above).
 - A contractor guarantee of at least about two years, which some makers require (Roofing Contractor, 2025 article above).
 - The contractor, not the homeowner, files for the warranty. This means the app should track registration deadlines per job as a clock, the same way it tracks the paperwork clocks.
@@ -64,20 +64,20 @@ Reasons:
 1. Five years sits at the top of the typical 1 to 5 year range in the maker's own guidance and the trade press, so it is competitive without being risky.
 2. Several consumer guides treat five years as the minimum a homeowner should accept, so a lower default would look weak against local competition.
 3. Ten years is rising but is still a marketing move for most firms and is a larger liability on a small company's own balance sheet. Make it a one-click choice, not the default.
-4. Manufacturer programs give a clean upgrade path: 10 years with Maker A's or Maker B's middle tier, 25 years or more with the top tiers. When the job carries one of those, the app should show the maker's term in addition to the company's own term, as two separate lines.
+4. Manufacturer programs give a clean upgrade path: 10 years with Maker A's middle tier or Owens Corning Preferred Protection, 25 years or more with the top tiers. When the job carries one of those, the app should show the maker's term in addition to the company's own term, as two separate lines.
 5. It fits answer 9: the company decides, and the app supplies a researched starting value.
 
 How the app should treat it:
 - Store the term in years as a company setting, with a per-quote override. Leave it unset until the Owner or Admin accepts the default; unset stays unset until then.
 - Print on a customer document only the term the company actually approved for that quote.
 - Show the manufacturer term separately and only when the job has a registered manufacturer warranty.
-- Track the manufacturer registration deadline (for example 60 days for Maker B) as a job clock.
+- Track the manufacturer registration deadline (for example 60 days for Owens Corning) as a job clock.
 
 ## Items needing Carson's yes
 
 - Approve 5 years as the default, or choose another number.
 - Approve whether 10 years is offered as a standard alternative.
-- Any maker program enrollment that has a fee (the makers' top contractor levels and similar programs have annual requirements, and some warranty registrations carry fees). Not planned, not assumed free. Needs his explicit approval before anyone enrolls, and Carson creates any account himself.
+- Any maker program enrollment that has a fee (Maker A's top level, Platinum and similar programs have annual requirements, and some warranty registrations carry fees). Not planned, not assumed free. Needs his explicit approval before anyone enrolls, and Carson creates any account himself.
 - A review by a lawyer or by the advisor Carson named of the written warranty wording and the South Dakota limits above.
 
 ## Limits of this research

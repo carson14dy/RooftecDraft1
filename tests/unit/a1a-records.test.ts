@@ -482,36 +482,23 @@ describe("A1a: the three price files", () => {
 
 // ---- A1a part 2: what the follow-up run finished ----------------------------------------------------------------
 // The makers' names are held here by hash, as the model names are: a word is a run of letters, lower-cased, held by
-// its SHA-256. Nothing from the price files is held here, in any form; those searches run outside the repository.
+// its SHA-256. The list was written without opening the price files: the two makers the warranty research names (Maker A
+// and Maker C in the copies) and other well-known shingle and underlayment makers. The price-file searches run outside
+// the repository.
 
 const makerWordHashes = new Set(
   `
   060e4334039720a92b1efb304e969086a3611c300a22197adb7e10dba4b82867
   0963138ab05e5555962cd40480825d2321d90b417a8effd6a93bd78e231d0591
-  0ec14e62e17e8ea53f05dd24cc912bb11888c574cc206d28020c4803755544c2
-  0f3111277421dbcd82531c3e652027885d2a8bec430d31592987af6a4819bbda
-  17793badc9fed1a91cd631353ccd615a6b5b1d419fee35df38601ff49520b6a6
-  17cf089f50ad7a2a4421b9220c3cf09b1ddb0984a27df92e060f362262b11eb8
-  29d1bf5f8c86e110f915ce6367832fbfaf58853376d2f643f3d1bb63cfba9673
   2ef039a65bed1a966d7c2d83f3b7841c2f637fcc07372e1f5d302fe995e8d298
   4a108f00446b93b295f95d53f6c77b9b49f9783a43db8997cf6ca46b4ce35004
   4c3c1a768371ae3329cb3e93955554eb52ba655a40b72c117f4a324945911121
-  4ef0b6cebd67493ec561b5bb1990983437ee7c450f00b5687dffdc91e7df7c8d
-  552bea13044e9696b6bd9e15ef8f543a7949f097d9a54e99239c7127cc7f12bf
-  65144f7ff532584d93e6f3aeb63dd15d8b00ff0e574afb7397f001649fbe2381
-  6ea1b1495b86794c9485e91e4bed0efbf61c7347d2eacee1937dc5644fe05b32
   71296066d8546277ccdb1f68994bf09147fbd991c2b56cace5cad6d5f8a99f08
   7a62c1187b4217e70a6661e2182c744a5d8cd555f5f5d5d66ff5fdcadeeda0d7
-  7c82602500857aa6ed0cf38c4c3e4ec645bdcaa82c00b9155eb08be100c778a9
   81c893172233cf056426a03b72e8668ab5200a0442d8d23482253143074d412f
-  8801a32fb6b154e6d3f2c6754faf5701660d2856f6d3b2e7305250073ef9c9d2
-  91ad0ddb5c2827e4a147dc4a788bf53cf184fa314b1d6fc7c8567d0d5c2fa417
   92e72c139a1521330694842219383c5beb9cb43a89c531d18b05db37285b2726
   abe20ef5f9942f85cd239dadfe94738b155f8e27cad9e685ee2b46ce761dfe8e
-  ac46f8ef846b521555bb5416258170b8b170527096c594e9fa3425e92397fa90
-  b043864b7ffb308f63b438a86e60c6d231aae29e020be80c944801e065229e15
   d2bc24a9161bff036206d74fcc8cebb0983547ae6c7bc5ed6b7fc297eac63335
-  dc87a02e2c493be9dd9dd54d6240d89af7713321abb03ecd6c12bc9c0e905299
   `
     .split(/\s+/)
     .filter(Boolean),
@@ -667,7 +654,7 @@ describe("A1a part 2: the lists and the records the follow-up run finished", () 
 
   it("holds the makers' hashes with no duplicate and only hex", () => {
     expect([...makerWordHashes].every((h) => /^[0-9a-f]{64}$/.test(h))).toBe(true);
-    expect(makerWordHashes.size).toBe(26);
+    expect(makerWordHashes.size).toBe(11);
     expect(taskBranchHash).toMatch(/^[0-9a-f]{64}$/);
   });
 });

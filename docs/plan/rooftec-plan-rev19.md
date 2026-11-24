@@ -112,7 +112,7 @@ Each line gives a recommended default. Carson accepts it, changes it, or leaves 
 | 30 | Aging-roof address list (LP3, §6) | Post-pilot; addresses only, Owner-reviewed, licensed knocking or mail; knocking and postage are spending | LP3 | LP3, W6 |
 | 31 | Effort target for the pilot | Pass mark stays at or below the paper baseline; report against 20% less total task time, counting failed attempts, as a target and not a claim | Exit review | CG23, D17 |
 
-- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting LLC, the contracting company (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting, the contracting subsidiary (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
 
 In §21, rows that change or extend a recorded decision are marked "Needs Carson decision." The constants in rows 3–8 are signed on the constants page in T1.
 
@@ -228,7 +228,7 @@ Without these, a pilot "zero" or "5 minutes" has nothing to compare against.
 
 **What five jobs cannot prove:** superiority over a named competitor, pitch or hail accuracy, insurer acceptance, demand beyond DeYoung Roofing, or app-store standing.
 
-- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting LLC, the contracting company (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting, the contracting subsidiary (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
 
 ### Before job 1
 
@@ -1035,7 +1035,7 @@ Nothing here is legal or tax advice. These are the questions, rules and records 
 
 Checked by the coordinator on November 5, 2026: Cloudflare's Quick Tunnels page (D) and Tailscale's pricing FAQ (M). The $10.46 .com price is a third-party listing (R), not checked on Cloudflare's own page.
 
-- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting LLC, the contracting company (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting, the contracting subsidiary (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
 
 ### Repository layout
 
@@ -1215,7 +1215,7 @@ Carson's recorded decision is **$0 additional spending until the app is finished
 
 **Not in the table:** a company domain for the crew phones' HTTPS address, about $10.46 a year for a .com (third-party listing), needed only if DeYoung Roofing has none (§19).
 
-- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting LLC, the contracting company (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting, the contracting subsidiary (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
 
 **For comparison, "win every strength"** (7 engineers, 5 meteorologists, 3 support reps, plus compliance, legal and vendors) is about $2.0–2.4 million in year one and about $2 million a year after. The scale strengths are still out of reach: JobNimbus's 12,900 ratings, Hover's 10 million homes, Roofr's 12,000 contractors. Those took $44 million (Roofr) to $330 million+ (JobNimbus) of funding.
 
@@ -1390,7 +1390,7 @@ Revision 19 adds 30 rows in the last table of this section: CG1–CG25 from the 
 | N18-11 | Live payment links through the contractor's own processor account; per-transaction fees are spending; manual ledger until approved | Pilot if approved | C | Approval recorded before the first live link | Roofr, Stripe (D/M) | Needs Carson decision |
 | N18-12 | Three completion flags (physical, paperwork, paid) on the Project header | Pilot | I | Complete-but-unpaid shows correctly | — | Adopt |
 
-- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting LLC, the contracting company (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting, the contracting subsidiary (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
 
 ### §14 Warranty and reporting
 

@@ -6,8 +6,8 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 
 - **Plan and contract:**
   - the active plan is the [app plan](docs/plan/rooftec-app-plan.md), recorded by A1a on 2026-11-22; [plan revision 19](docs/plan/rooftec-plan-rev19.md) stays the product reference;
-  - Carson's decisions of 2026-11-16 to 2026-11-24 are recorded word for word in the [decision register](docs/decisions/decision-register.md), under "The app plan";
-  - **A1a (the app plan's first task), 2026-11-22 to 2026-11-24:** rule edits, records and fixture sign-off done; canvas pin next, after the canvas sweep (I1). Canvas pin: next step, after I1 ([record](docs/tasks/A1a.md)). Pull request 33 is the A1a draft. The ten fixture sign-off lines of 2026-11-17 are in CHANGELOG.md under their own entry of that date ([sign-off copy](docs/reference/fixture-signoff-2026-11-17.md)), and each of the ten files' status line says it is signed. The [open-items list](docs/plan/open-items.md) is empty;
+  - Carson's decisions of 2026-11-16 to 2026-11-25 are recorded word for word in the [decision register](docs/decisions/decision-register.md), under "The app plan";
+  - **A1a (the app plan's first task), 2026-11-22 to 2026-11-25:** rule edits, records, fixture sign-off and the canvas pin done ([record](docs/tasks/A1a.md)). The design is pinned at `design/canvas/v1/` on 2026-11-25 with sample supplier figures (`sample-figures.json`), without the canvas sweep (I1), by Carson's decision that day ("Pin now, build app"): the open canvas gaps go to the open-items list, and each is fixed in the real screen by the task that builds it. Pull request 33 is the A1a draft. The ten fixture sign-off lines of 2026-11-17 are in CHANGELOG.md under their own entry of that date ([sign-off copy](docs/reference/fixture-signoff-2026-11-17.md)), and each of the ten files' status line says it is signed. The [open-items list](docs/plan/open-items.md) takes the canvas gaps of the pin;
   - **readings in the fixture sign-off of 2026-11-17**, each part of its fixture's sign-off; Carson can change one with a new dated line:
     - `hip-dormer`: a footprint area times its slope factor is cut to the whole square foot and never rounded up (QTY-1); the 3.00/12 slope factor is 1.0308;
     - `two-mode`: a difference exactly at a tolerance agrees; the percent is taken of the area measured on the roof;
@@ -39,7 +39,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - PR 29 (the double check of 2026-11-08, records) and PR 30 (MX4: canvassing) are merged;
   - PR 32 (PostGIS pinned to the build for PostgreSQL 18.6) is merged;
   - PR 31 (the T15 draft) is open and is not merged; the app plan's Stage 2 brings its engine forward in five pull requests;
-  - PR 33 (the A1a draft) is open and is not merged; it merges when A1a is finished, canvas pin included, and CI is green on its head (Carson, 2026-11-24: "merge whatever you think needs to be merged").
+  - PR 33 (the A1a draft) is open and is not merged; it merges when A1a is finished, canvas pin included, and CI is green on its head (Carson, 2026-11-24: "merge whatever you think needs to be merged"; 2026-11-25: "Pin now, build app", merge when CI is green).
 - **Code:**
   - the one-process app scaffold (React Router 8 on Express 5, pg-boss, `/healthz`), with `npm run stack` for the app plus PostgreSQL 18/PostGIS ([T2](docs/tasks/T2.md));
   - the pure pricing engine with golden fixtures FX03–FX05 and the 25-square case ([T3](docs/tasks/T3.md));
@@ -213,6 +213,8 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 | Backup decisions: age encryption; durable only after a verified offsite copy; data in `/var/lib/rooftec` | Carson | Built as described in [T9-backups.md](docs/tasks/T9-backups.md); to confirm |
 
 ## Next
+
+**The app plan, Stage 1 (Foundation: the shared shell and tokens; [plan](docs/plan/rooftec-app-plan.md)):** next once PR 33 merges, starting the same day by Carson's decision of 2026-11-25. A1b (the port tool and the regeneration check), A1c (CI minutes), A2 (tokens, fonts, base styles, stage badges), A3 (the first pixel-matched render and the visual gate), A4 (the office frame), A5 (popups, rail mini popups, toasts and Motion) and A6 (the kit and the project frame), each built from the pinned design in `design/canvas/v1/`. A canvas gap on the open-items list is fixed in the real screen by the task that builds it.
 
 **Map and storm expansion (MX, Carson 2026-11-08; [plan](docs/plan/map-storm-expansion.md)):** MX1 shared building index (USA Structures), MX2 dots, drawer, create-or-open and the full-screen button (on the Cream Maps screen), MX3 storm data and layers, MX4 canvassing, MX5 the roof-age rule (inactive) and alert and report foundations. The track runs beside the list below and never delays it; MX2 and MX4 merge before the first pilot job reaches Agreement or wait for closeout.
 

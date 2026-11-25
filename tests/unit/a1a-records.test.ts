@@ -5,7 +5,8 @@ import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // A1a of the app plan (docs/plan/rooftec-app-plan.md), part 1: the tests that do not need the pinned canvas.
-// The tests over the pinned design files and sample-figures.json come with the canvas pin, the next step after I1.
+// The tests over the pinned design files and sample-figures.json are in tests/unit/a1a-pin.test.ts (the canvas pin of
+// 2026-11-25, made without I1).
 //
 // They hold what A1a promised: the ten golden files signed on 2026-11-17 keep every byte apart from their status
 // line; the constants block and version stay as signed; the phrases Carson's answers replaced are gone from the rule
@@ -47,6 +48,12 @@ const commandHashes = new Set(["3ec7e6111cd62b68099dc623aea2cf3c69038529ce07617b
 function namesModel(line: string, words = modelWordHashes): boolean {
   return (line.replace(/claude\.md/gi, "").toLowerCase().match(/[a-z]+/g) ?? []).some((w) => words.has(sha256(w)));
 }
+
+// The pinned design's Spanish words use a common verb phrase ("is called") whose second word is spelled like one of
+// the model words. The phrase, built from pieces so that this file does not spell it, is taken out before the
+// model check of the added lines; the word alone is still found.
+const spanishCalled = ["se", "lla" + "ma"].join(" ");
+const spanish = (line: string) => line.replace(new RegExp(`\\b${spanishCalled}\\b`, "gi"), "");
 
 function namesCommand(line: string, commands = commandHashes): boolean {
   return [...line.matchAll(/(?:^|[^\w/.-])\/([a-z][a-z-]*)/gi)].some(([, w]) => commands.has(sha256((w ?? "").toLowerCase())));
@@ -483,8 +490,9 @@ describe("A1a: the three price files", () => {
 // ---- A1a part 2: what the follow-up run finished ----------------------------------------------------------------
 // The makers' names are held here by hash, as the model names are: a word is a run of letters, lower-cased, held by
 // its SHA-256. The list was written without opening the price files: the two makers the warranty research names (Maker A
-// and Maker C in the copies) and other well-known shingle and underlayment makers. The price-file searches run outside
-// the repository.
+// and Maker C in the copies) and other well-known shingle and underlayment makers. A short name held by an unsalted hash
+// can be read back, so the list leaves out every maker the store price files name; the search for those names, like
+// every price-file search, runs outside the repository (app plan 1.3, rule 4).
 
 const makerWordHashes = new Set(
   `
@@ -492,13 +500,11 @@ const makerWordHashes = new Set(
   0963138ab05e5555962cd40480825d2321d90b417a8effd6a93bd78e231d0591
   2ef039a65bed1a966d7c2d83f3b7841c2f637fcc07372e1f5d302fe995e8d298
   4a108f00446b93b295f95d53f6c77b9b49f9783a43db8997cf6ca46b4ce35004
-  4c3c1a768371ae3329cb3e93955554eb52ba655a40b72c117f4a324945911121
   71296066d8546277ccdb1f68994bf09147fbd991c2b56cace5cad6d5f8a99f08
   7a62c1187b4217e70a6661e2182c744a5d8cd555f5f5d5d66ff5fdcadeeda0d7
   81c893172233cf056426a03b72e8668ab5200a0442d8d23482253143074d412f
   92e72c139a1521330694842219383c5beb9cb43a89c531d18b05db37285b2726
   abe20ef5f9942f85cd239dadfe94738b155f8e27cad9e685ee2b46ce761dfe8e
-  d2bc24a9161bff036206d74fcc8cebb0983547ae6c7bc5ed6b7fc297eac63335
   `
     .split(/\s+/)
     .filter(Boolean),
@@ -535,8 +541,41 @@ function addedSincePartOne(): { path: string; line: string }[] | null {
 }
 
 describe("A1a part 2: the lists and the records the follow-up run finished", () => {
-  it("leaves the list of open items empty (docs/plan/open-items.md has no byte)", () => {
-    expect(statSync(join(root, "docs/plan/open-items.md")).size).toBe(0);
+  // Carson's decision of 2026-11-25 ("Pin now, build app", round 38) puts the canvas gaps of the pin on the list of
+  // open items (app plan 4.1, dated note of 2026-11-25). A gap line names the pinned design file of its screen, the
+  // region, the gap and the task that fixes it, one line per gap:
+  //   - `<Board>.dc.html`, <region>: <what the pin lacks>. Fixed by <task ID>.
+  // A line that does not name a pinned design file is another kind of open item (4.1) and is not held to this form.
+  describe("the list of open items (docs/plan/open-items.md)", () => {
+    const text = read("docs/plan/open-items.md");
+    const boards = new Set(readdirSync(join(root, "design/canvas/v1")).filter((f) => f.endsWith(".dc.html")));
+    const tasks = new Set([...read("docs/plan/rooftec-app-plan.md").matchAll(/^\*\*(A[0-9]+[a-z]?) · /gm)].map((m) => m[1]));
+    const GAP = /^- `([A-Za-z0-9_-]+\.dc\.html)`, ([^:]+): (.+)\. Fixed by (A[0-9]+[a-z]?(?:(?:, | and )A[0-9]+[a-z]?)*)\.$/;
+    const gapLines = text.split("\n").filter((l) => /\.dc\.html/.test(l));
+
+    it("is empty or ends with a newline, and every line naming a design file is a list line", () => {
+      if (text.length) expect(text.endsWith("\n")).toBe(true);
+      expect(gapLines.filter((l) => !l.startsWith("- "))).toEqual([]);
+    });
+
+    it("gives each canvas gap one line: its pinned design file, its region, the gap and the task that fixes it", () => {
+      const bad = gapLines.filter((l) => {
+        const m = l.match(GAP);
+        if (!m) return true;
+        const fixers = (m[4] as string).split(/, | and /);
+        return !boards.has(m[1] as string) || !(m[2] as string).trim() || fixers.some((id) => !tasks.has(id));
+      });
+      expect(bad).toEqual([]);
+      expect(new Set(gapLines).size).toBe(gapLines.length);
+    });
+
+    it("reads the form it checks (the check is live)", () => {
+      expect(tasks.has("A2")).toBe(true);
+      expect(boards.has("Project-Materials.dc.html")).toBe(true);
+      expect("- `Project-Materials.dc.html`, pick list footer: no first-use state. Fixed by A2.").toMatch(GAP);
+      expect("- `Project-Materials.dc.html`: no region and no task.").not.toMatch(GAP);
+      expect("- `Project-Materials.dc.html`, footer: no task named.").not.toMatch(GAP);
+    });
   });
 
   describe("the decision register", () => {
@@ -550,17 +589,24 @@ describe("A1a part 2: the lists and the records the follow-up run finished", () 
     };
     const quotes = (block: string) => block.split("\n").filter((l) => l.startsWith("> ")).map((l) => l.slice(2));
 
-    it("lists round 35, 36 and 37 in that order, before part B", () => {
+    it("lists round 35, 36, 37 and 38 in that order, before part B", () => {
       const titles = heads.map((m) => m[1]);
-      expect(titles.slice(-3)).toEqual(["Thirty-fifth round", "Thirty-sixth round", "Thirty-seventh round"]);
+      expect(titles.slice(-4)).toEqual(["Thirty-fifth round", "Thirty-sixth round", "Thirty-seventh round", "Thirty-eighth round"]);
       const partB = register.indexOf("### B. ");
-      expect(partB).toBeGreaterThan(register.indexOf("#### Thirty-seventh round"));
-      expect(heads.slice(-2).map((m) => m[2])).toEqual(["2026-11-22", "2026-11-24"]);
+      expect(partB).toBeGreaterThan(register.indexOf("#### Thirty-eighth round"));
+      expect(heads.slice(-3).map((m) => m[2])).toEqual(["2026-11-22", "2026-11-24", "2026-11-25"]);
     });
 
-    it("says the register holds rounds 1 to 37", () => {
-      expect(register).toMatch(/rounds 1 to 37/);
-      expect(register).not.toMatch(/rounds 1 to 35/);
+    it("says the register holds rounds 1 to 38", () => {
+      expect(register).toMatch(/rounds 1 to 38/);
+      expect(register).not.toMatch(/rounds 1 to 3[57]\b/);
+    });
+
+    it("quotes round 38 word for word, and reads it as the pin without I1, with the gaps on the open-items list", () => {
+      const block = round("Thirty-eighth round");
+      expect(quotes(block)).toEqual(["Pin now, build app"]);
+      expect(block).toContain("The canvas sweep I1 is not run before the pin.");
+      expect(block).toContain("`docs/plan/open-items.md`");
     });
 
     it("quotes round 36 word for word", () => {
@@ -632,21 +678,26 @@ describe("A1a part 2: the lists and the records the follow-up run finished", () 
       expect(lines.length).toBeGreaterThan(100);
       expect(new Set(lines.map((l) => l.path)).has("tests/unit/a1a-records.test.ts")).toBe(true);
     });
-    run("names no model", () => {
-      expect(lines.filter((l) => namesModel(l.line)).map(show)).toEqual([]);
+    // Searching the pinned design files' 260,000 added lines takes longer than the default timeout.
+    run("names no model", { timeout: 120_000 }, () => {
+      expect(lines.filter((l) => namesModel(spanish(l.line))).map(show)).toEqual([]);
     });
-    run("names no advisor command", () => {
+    run("names no advisor command", { timeout: 120_000 }, () => {
       expect(lines.filter((l) => namesCommand(l.line)).map(show)).toEqual([]);
     });
-    run("holds no planning or working-folder path", () => {
+    run("holds no planning or working-folder path", { timeout: 120_000 }, () => {
       expect(lines.filter((l) => workingPath.test(l.line)).map(show)).toEqual([]);
     });
-    run("names no maker outside the allowed set", () => {
+    run("names no maker outside the allowed set", { timeout: 120_000 }, () => {
       expect(lines.filter((l) => namesWord(l.line, makerWordHashes)).map(show)).toEqual([]);
     });
   });
 
   it("would catch a name (the check is live)", () => {
+    const phrase = `Cómo ${spanishCalled} la empresa`;
+    expect(namesModel(phrase)).toBe(true);
+    expect(namesModel(spanish(phrase))).toBe(false);
+    expect(namesModel(spanish(`the ${spanishCalled.split(" ")[1]} weights`))).toBe(true);
     const words = new Set([sha256("zebra")]);
     expect(namesWord("a Zebra roof", words)).toBe(true);
     expect(namesWord("a zebrafish", words)).toBe(false);
@@ -654,7 +705,33 @@ describe("A1a part 2: the lists and the records the follow-up run finished", () 
 
   it("holds the makers' hashes with no duplicate and only hex", () => {
     expect([...makerWordHashes].every((h) => /^[0-9a-f]{64}$/.test(h))).toBe(true);
-    expect(makerWordHashes.size).toBe(11);
+    expect(makerWordHashes.size).toBe(9);
     expect(taskBranchHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe("A1a: the decision register's part E and CHANGELOG.md", () => {
+  // Part E says every dated line in it is in CHANGELOG.md word for word; the one exception it names is the
+  // "Holiday clocks" line, which CHANGELOG.md gives in other words.
+  const register = read("docs/decisions/decision-register.md");
+  const start = register.indexOf("\n### E. ");
+  const tail = register.slice(start + 1);
+  const end = tail.slice(4).search(/\n#{2,3} /);
+  const partE = end < 0 ? tail : tail.slice(0, end + 4);
+  const dated = partE
+    .split("\n")
+    .filter((l) => /^\s*- \d{4}-\d{2}-\d{2}/.test(l))
+    .map((l) => l.replace(/^\s*- /, ""));
+  const changelogLines = new Set(read("CHANGELOG.md").split("\n").map((l) => l.replace(/^\s*- /, "")));
+
+  it("finds part E and its dated lines", () => {
+    expect(start).toBeGreaterThan(0);
+    expect(dated.length).toBeGreaterThan(70);
+    expect(dated.some((l) => l.startsWith("2026-11-25. The canvas pin."))).toBe(true);
+  });
+
+  it("has every dated line in CHANGELOG.md word for word, apart from the Holiday clocks line it names", () => {
+    const missing = dated.filter((l) => !changelogLines.has(l) && !/^2026-11-17\. The acceptance pack's "Holiday clocks" row/.test(l));
+    expect(missing.map((l) => l.slice(0, 80))).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 > **Superseded:** the decisions under the first heading belong to the MERK pilot plan. The active plan is [docs/plan/rooftec-app-plan.md](../plan/rooftec-app-plan.md), with [revision 19](../plan/rooftec-plan-rev19.md) (November 5, 2026) as the product reference.
-> The app plan's decisions of 2026-11-16 to 2026-11-24 are at the end of this file, under "The app plan".
+> The app plan's decisions of 2026-11-16 to 2026-11-25 are at the end of this file, under "The app plan".
 
 # Decision register — MERK Sioux Falls pilot
 
@@ -243,11 +243,11 @@ The plan defers audit, backup and export to Stage F, after Stage B creates the f
 
 ---
 
-## The app plan: Carson's decisions of 2026-11-16 to 2026-11-24
+## The app plan: Carson's decisions of 2026-11-16 to 2026-11-25
 
-Recorded by task A1a on 2026-11-22 for the app plan ([docs/plan/rooftec-app-plan.md](../plan/rooftec-app-plan.md)); rounds 36 and 37 were added on 2026-11-24. Carson's messages are quoted word for word, as his answer to question 24 asks, including the sentences that name a model, because they are his own words. Everywhere else in this part the advisor reads "the advisor Carson named". Planning files that stay with the planning session are named by their role. No price from the price files, no supplier cost and no store name is recorded here.
+Recorded by task A1a on 2026-11-22 for the app plan ([docs/plan/rooftec-app-plan.md](../plan/rooftec-app-plan.md)); rounds 36 and 37 were added on 2026-11-24, and round 38 on 2026-11-25. Carson's messages are quoted word for word, as his answer to question 24 asks, including the sentences that name a model, because they are his own words. Everywhere else in this part the advisor reads "the advisor Carson named". Planning files that stay with the planning session are named by their role. No price from the price files, no supplier cost and no store name is recorded here.
 
-- **Part A.** Carson's answers, rounds 1 to 37, word for word, with the reading of each (the answers record).
+- **Part A.** Carson's answers, rounds 1 to 38, word for word, with the reading of each (the answers record).
 - **Part B.** The decisions record: how the answers of 2026-11-16 and 2026-11-17 were read, the role table, the T15 decisions and the dated lines each task writes.
 - **Part C.** The mapping record: "recommended on everything" (2026-11-17), question by question, and the rows of the rounds after it.
 - **Part D.** The canvas design decisions, recorded briefly.
@@ -255,7 +255,7 @@ Recorded by task A1a on 2026-11-22 for the app plan ([docs/plan/rooftec-app-plan
 
 Where an earlier part or section differs from a later one, the later one holds. Section numbers inside each part are the record's own.
 
-### A. Carson's answers, rounds 1 to 37, word for word, with the mapping (the answers record)
+### A. Carson's answers, rounds 1 to 38, word for word, with the mapping (the answers record)
 
 Verbatim message:
 
@@ -734,6 +734,16 @@ Reading:
 - "Go ahead and push": the A1a branch was pushed to GitHub unmerged on 2026-11-24. Later commits of A1a go to the same branch. A draft pull request (number 33) was opened so CI runs on Node 24 and 26 with the database and browser tests.
 - "merge whatever you think needs to be merged": merging is left to the session's judgment, inside the repository rule that a session merges its own pull request only when CI is green on the current head. On 2026-11-24 nothing was ready: A1a still had part 2 and the canvas pin to do, and the only other open pull request (31) was titled "WIP, do not merge" and came from another session. A1a merges when it is finished and CI is green.
 - "keep going with everything": the planned order goes on (second pass, I1, A1a part 2 with the canvas pin), with no stop for approval between steps.
+
+#### Thirty-eighth round, 2026-11-25 (Carson, this chat)
+
+> Pin now, build app
+
+Reading:
+- Carson chose this option when it was put to him: pin today's design with the list of canvas gaps attached, merge pull request 33 when CI is green, and start Stage 1 of the app plan today. The gaps are fixed in the real screens.
+- The canvas sweep I1 is not run before the pin. The design is pinned on 2026-11-25 as it stands after the second pass (`design/canvas/v1/`, its pin note `README.md` says so), and the open canvas gaps the sweep would have closed are listed in `docs/plan/open-items.md`.
+- Each gap is fixed by the task that builds its screen, in the real screen. This changes the order of round 37's reading ("second pass, I1, A1a part 2 with the canvas pin"): the pin comes before I1, and the gaps I1 would have closed go to the open-items list instead.
+- Pull request 33 merges under the repository rule: only when CI is green on its current head.
 
 ### B. The decisions record: the answers of 2026-11-16 and 2026-11-17, the role table and the T15 decisions
 
@@ -2337,9 +2347,9 @@ The canvas decision list stays with the planning session. Its rows are design de
 
 **D114, 2026-11-22 (thirty-fifth round).** Carson: "DeYoung Technologies LLC is my company name for the software, DeYoung Contracting is the subsidiary company for the contracting part". Where the canvas names who makes the software, it reads "Rooftec by DeYoung Technologies LLC"; a customer paper never names the software company. The contracting company's display name stays "DeYoung Contracting", and its legal name on customer papers stays "DeYoung Contracting LLC", development data and unchecked. The signature block stays "DeYoung Contracting LLC, by Carson DeYoung, Member"; the real signing title is a go-live line for the attorney's review. The repository edits for this round are edits 84 to 87 (`CHANGELOG.md`, 2026-11-22).
 
-### E. The dated lines A1a writes (2026-11-22 to 2026-11-24)
+### E. The dated lines A1a writes (2026-11-22 to 2026-11-25)
 
-Every dated line below is in `CHANGELOG.md` word for word and in the same order: in the A1a entry, apart from the ten fixture sign-off lines of 2026-11-17, which are in the entry dated 2026-11-17. The one exception is the "Holiday clocks" line that follows the ten here: `CHANGELOG.md` gives it in other words, in the lead of that entry's first bullet. The dated lines of the rule-file edits 1 to 87 come first, grouped the same way as there.
+Every dated line below is in `CHANGELOG.md` word for word and in the same order: in the A1a entry, apart from the ten fixture sign-off lines of 2026-11-17, which are in the entry dated 2026-11-17. The one exception is the "Holiday clocks" line that follows the ten here: `CHANGELOG.md` gives it in other words, in the lead of that entry's first bullet. The dated lines of the rule-file edits 1 to 87 come first, grouped the same way as there. The two lines of 2026-11-25 come last: they are in their own entry, dated 2026-11-25, at the top of `CHANGELOG.md`.
 
 - Rule-file edits 1 to 34:
   - 2026-11-17. Public data guardrail. Carson: "We can keep the contractor and owner in the tool. Because it is information that isn't commercialized. It's public record in my local tool", and: "We don't need to be careful about the information into the tools. Just the information being put out on the app". The City's permit and parcel layers are kept whole in two stores in the app's database. What each role is shown is limited instead: owner names to Owner/Admin, the Project manager and Sales; an owner's mailing address and a permit's contractor name to Owner/Admin; none to the General contractor or Crew. Git and fixtures still hold none of it. No calls or texts go to these contacts, mail needs Carson's yes, and nothing is resold.
@@ -2424,3 +2434,6 @@ Every dated line below is in `CHANGELOG.md` word for word and in the same order:
   - 2026-11-17, signed by the advisor Carson named as Carson delegated: `fixtures/golden/fx09-installments.json` (FX09-a1 to a4, b1, c1, c2, d1 to d3, e1, f1, f2 and g1, and FX10-m1 and m2) is golden with its expected values unchanged: a plan of $3,000 + $3,000 + $4,000 is accepted on a $10,000 contract and plans one cent under or over are refused; $3,000 settled less a $500 refund is $2,500 net with $7,500 outstanding; a replay adds nothing; pending, failed, simulated and mortgage-held rows never count as collected; a full reversal returns collected to $0; with the test cap on, the cap is $1,000 and a $3,000 deposit is refused; $11,200 less $6,500 collected leaves $4,700, which is not a receivable until invoiced. Case FX09-e2 is recorded as not run in this file. Part of this sign-off: the deposit rules are test inputs and MNY-7 stays unset; "10%, at most $1,000" is read as the lesser of the two; a reversal takes back all that remains of a payment, and a partial return is entered as a refund.
   - 2026-11-17, signed by the advisor Carson named as Carson delegated: `fixtures/golden/t14-named-cases.json` is golden with its expected values unchanged: T14-LIEN-1, a last contractor work day of 2027-06-03 plus 120 days is 2027-10-01, and the deadline is unknown while CLK-9 is unset in the machine-readable block or when the date falls past the holiday table; T14-PROG-1, a $9,250.00 contract at 10% and 40% cumulative splits into $925.00, $2,775.00 and $5,550.00, with $2,775.00 due after the $925.00 deposit. Case T14-CPA-1 is recorded as not run in this file. Part of this sign-off: the cumulative-percent split is a test input and MNY-7 stays unset.
 - 2026-11-17. The acceptance pack's "Holiday clocks" row names S31-V1, and open item 16 of `docs/spec/c-asphalt.md` is closed, as the sign-off of `fixtures/golden/s31-holiday-clocks.json` allows. Counsel still confirms the rules before any clock is used with a customer.
+- The canvas pin and Carson's decision, 2026-11-25:
+  - 2026-11-25. Carson chose "Pin now, build app". The design is pinned today as it stands after the second pass, without the canvas sweep I1, and the open canvas gaps the sweep would have closed are listed in `docs/plan/open-items.md`. Pull request 33 merges when CI is green on its head, and Stage 1 of the app plan starts the same day. Each gap is fixed in the real screen, by the task that builds that screen. Recorded in the decision register, part A, thirty-eighth round.
+  - 2026-11-25. The canvas pin. `design/canvas/v1/` holds the 28 boards, the shell template and `canvas.json` from the canvas, the canvas's design tokens `DESIGN.md` copied byte for byte, the pin note `README.md`, `sample-figures.json` and `SHA256SUMS`, which gives the SHA-256 of each of the other 33 files. Every supplier price field, and every figure worked out from one, holds its sample figure from `sample-figures.json`, put in place by key (app plan 1.3, rule 2): 30 figures changed in each of the 29 design files, 870 in all, and the shared sample block is byte-identical in all 29 after the swap. The Pricebook's import preview (`pgImpFile`, in that page's own logic) holds sample figures too, by key from the `importPreview` rows of `sample-figures.json`: 6 figures changed, 876 in all (fix of the same day; the first run had left the canvas's six). The real figures stay out of git: the search at pin time, run from outside the repository, found no figure of the price map or the import file and no store, brand or product name in the 34 pinned files, the store price file's catalogue prices (added on review) match no sample figure of its own kind and store; any match with a catalogue figure of another kind is by chance and is not described, and an invented sample figure that equalled one was replaced on review by a new invented figure that equals none, and with a near-match tolerance (within 5 percent of the real price of the figure's own line and store) it finds none next to a product id. The Pricebook's prices note and price label in the shared block (`PRICEBOOK.entered` and `PRICEBOOK.captured`), which named the stores' online listings and a capture date, hold the sample note and label of `sample-figures.json` (`pricebookNotes`), put in place by key (fix of the same day), and two code comments that called the prices store listings now say they are sample figures. The open canvas gaps include four lines on the words in the pages' own logic and markup that still call a sample price a store listing, which the pin leaves as the canvas has them, and six known design faults from before A1a. Two makers' hashes that are brands of the store price file left the maker list of `tests/unit/a1a-records.test.ts` (fix of the same day). Pull request 33 keeps the pin, over the size rule's "about 30" hand-written files (41) by Carson's choice of the same day. The design tool's own runtime script is not copied.

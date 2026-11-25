@@ -455,9 +455,9 @@ describe("FX07, the domain half (fx07-version-chain.json): v1 never moves while 
   };
   const live: Live = { sections: f.sections, structures: f.structures, products: snapshotProducts(f.products), settings };
 
-  it("is a proposed fixture on the current constants version", () => {
+  it("is a signed fixture on the current constants version", () => {
     expect(f.constantsVersion).toBe(CONSTANTS_VERSION);
-    expect(f.status).toBe("proposed: awaiting Carson's sign-off");
+    expect(f.status).toBe("signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged");
   });
 
   it("prices v1 at $9,250.00, then the live draft moves to $9,620.00 and v1 stays", () => {
@@ -581,7 +581,7 @@ describe("FX06 on finalized quotes (fx06-finalized.json): warnings frozen with e
   };
 
   it("matches the live draft's codes, which the version keeps", () => {
-    expect([f.status, f.constantsVersion]).toEqual(["proposed: awaiting Carson's sign-off", CONSTANTS_VERSION]);
+    expect([f.status, f.constantsVersion]).toEqual(["signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged", CONSTANTS_VERSION]);
     const draftCodes = [...new Set(draftQuote(liveDraftInput(live), real).warnings.map((w) => w.code))];
     expect(draftCodes).toEqual(f.expect.draftCodes);
   });

@@ -36,18 +36,18 @@ The field app wins by **never losing a photo** and never changing the layout mid
    - Personal and company phones are allowed, each with an individual account (G17).
    - On iPhone: home-screen install and a persistent-storage request (A10/A11).
    - Safari can delete a site's storage after seven days without use (WebKit). Morning pre-sync, home-screen install and the durability rule cover that risk; test it on the real pilot phones.
-9. **Stable hostname.** Browsers tie the crew app's offline storage to its hostname, so the field address never changes once crews use it (§19). The address is https://app.therooftec.com (Carson, 2026-11-06).
+9. **Stable hostname.** Browsers tie the crew app's offline storage to its hostname, so the field address never changes once crews use it (§19). The address is https://app.rooftecstudio.com (Carson, 2026-11-18). It replaced app.therooftec.com before any crew used the app, so no phone's stored photos were tied to the old name.
 10. **Storage budget (S38).**
     - Five jobs come to about 2–3 GB: roughly 100 photos per job at 4–6 MB each, plus a copy.
     - Uploads stop at the cap ([constants.md](constants.md) PHO-1).
-    - Photos go to Cloudflare R2 and are copied to Backblaze B2 the same night (§19, [backup-restore.md](backup-restore.md)).
+    - Photos go to a private AWS S3 bucket through upload links that the server signs with its own role, with no stored storage key (Carson, 2026-11-18). They are copied, encrypted, to the S3 backup bucket and to the storage account outside AWS the same night (§19, [backup-restore.md](backup-restore.md)).
 11. **Evidence use.**
     - Insurance evidence is the unaltered vendor PDF or an NCEI-certified copy. Rooftec screens are never sent as evidence (W5).
     - Geometry photos stay separate from evidence photos (§16, post-pilot).
 
 ## Offline matrix (P13, W3, S37)
 
-Offline is crew-only and append-only (Dec. 20). Each row gets one test.
+Offline writes are append-only (Dec. 20). Until 2026-11-17 only the crew phone worked offline; the canvass phone and the sales phone now have the three rows dated 2026-11-17 below (Carson). Every other row stays as signed. Each row gets one test.
 
 | Action | Who | Offline? | Basis |
 |---|---|---|---|
@@ -61,6 +61,9 @@ Offline is crew-only and append-only (Dec. 20). Each row gets one test.
 | Enter sections at the visit | Owner | Needs a connection (offline is crew-only); to confirm | W3, Dec. 20 |
 | Approve the quote | Owner | Needs a connection; to confirm | W3, Dec. 15 |
 | Show the approved PDF on the phone | Owner | Needs a connection; to confirm | W3 |
+| Record a door result or a Do not knock on the canvass phone | Owner/Admin, the Project manager, Sales | Yes: saved on the phone and sent later, append-only. The peddler licence is checked again when a door result arrives; a refused result is held, shown with its reason and not counted. The phone shows how old its Do-not-knock list is | Carson, 2026-11-17 |
+| Read today's appointments, addresses, contacts and notes on the sales phone | Sales | Yes, read-only. What the phone saves for that day list holds no amount. Nothing is written offline | Carson, 2026-11-17 |
+| Read an approved quote the salesman has already opened on the sales phone | Sales | Yes, read-only, with its price | Carson, 2026-11-17 |
 
 ## Acceptance
 

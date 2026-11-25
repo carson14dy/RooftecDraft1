@@ -1,0 +1,169 @@
+{
+ "v": 3,
+ "attachments": {},
+ "boards": {
+  "Artboard-brj7.dc.html": {
+   "h": 900,
+   "handmade": true,
+   "page": "page-1",
+   "title": "Dashboard (Owner)",
+   "w": 1440,
+   "x": 0,
+   "y": 0,
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Pipeline.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "page-pipeline",
+   "title": "Pipeline",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Survey2-Project.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 2314,
+   "page": "page-pipeline",
+   "title": "Survey 2: Project",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Survey2-Quote.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1696,
+   "page": "page-pipeline",
+   "title": "Survey 2: Quote",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Survey2-Crew.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "page": "page-pipeline",
+   "title": "Survey 2: Crew phone",
+   "is_interactive": true
+  },
+  "TeamHub.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1140,
+   "page": "page-teamhub",
+   "title": "Team Hub",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TeamHub-Customers.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1140,
+   "page": "page-teamhub",
+   "title": "Team Hub, Customers tab",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CustomerDrawer.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1030,
+   "page": "page-teamhub",
+   "title": "Customer panel on any page",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Tools.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1100,
+   "page": "page-tools",
+   "title": "Tools",
+   "expand": "fill",
+   "is_interactive": true
+  }
+ },
+ "createdOnFiles": {
+  "at": "2026-11-14T23:18:00Z",
+  "v": 1
+ },
+ "designSystems": [],
+ "launch": {
+  "view": "canvas",
+  "page": "page-1"
+ },
+ "notes": {
+  "teamhub": {
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "page-teamhub",
+   "text": "Rooftec Team Hub: company chat, Customers tab, customer panel on any page",
+   "x": 0,
+   "y": -300
+  },
+  "pipeline": {
+   "kind": "title1",
+   "maxW": 4950,
+   "page": "page-pipeline",
+   "text": "Rooftec Pipeline: pipeline tab, project, quote, crew phone",
+   "x": 0,
+   "y": -300
+  }
+ },
+ "order": [
+  "Artboard-brj7.dc.html",
+  "Pipeline.dc.html",
+  "Survey2-Project.dc.html",
+  "Survey2-Quote.dc.html",
+  "Survey2-Crew.dc.html",
+  "TeamHub.dc.html",
+  "TeamHub-Customers.dc.html",
+  "CustomerDrawer.dc.html",
+  "Tools.dc.html"
+ ],
+ "pages": [
+  {
+   "id": "page-1",
+   "name": "Dashboard"
+  },
+  {
+   "id": "page-pipeline",
+   "name": "Pipeline"
+  },
+  {
+   "id": "page-maps",
+   "name": "Maps"
+  },
+  {
+   "id": "page-canvass",
+   "name": "Canvass"
+  },
+  {
+   "id": "page-pricebook",
+   "name": "Pricebook"
+  },
+  {
+   "id": "page-tools",
+   "name": "Tools"
+  },
+  {
+   "id": "page-teamhub",
+   "name": "Team Hub"
+  },
+  {
+   "id": "page-index",
+   "name": "Index"
+  }
+ ],
+ "title": "Rooftec Dashboard Preview"
+}

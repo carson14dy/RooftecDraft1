@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | Asked by | Carson DeYoung, 2026-11-25: "This session is going to be the main session for the map section … a full toolkit integrated into the map on the desktop first then the mobile app when time comes." Then: "We will work on it on Saturday. But you can do all the setup leading up to it now." |
-| Status | Addendum to [plan revision 19](rooftec-plan-rev19.md) and the [map and storm expansion](map-storm-expansion.md) (MX). Revision 19 stays the active plan; MX's rules hold for every tool here. This file records Carson's choices of 2026-11-25, the design of the tool rail, and the tasks in order |
-| Checked | Every source below was queried live on 2026-11-25 from the session; main at 4fd481d (PR 32) |
-| Build day | Saturday 2026-11-28, on the new three-toolbar layout once Carson has pushed it (§8) |
+| Status | Addendum to the active [app plan](rooftec-app-plan.md), with [plan revision 19](rooftec-plan-rev19.md) as the product reference and the [map and storm expansion](map-storm-expansion.md) (MX), whose rules hold for every tool here. This file records Carson's choices of 2026-11-25, the design of the tool rail, and the tasks in order |
+| Checked | Every source below was queried live on 2026-11-25 from the session; written on main at 4fd481d (PR 32), merged with main at c06a7ac (PR 33, A1a and the canvas pin) the same day |
+| Build day | Saturday 2026-11-28, on the base Carson names (§2.1, §8) |
 
 ## 1. Carson's choices (2026-11-25)
 
@@ -27,6 +27,12 @@ The measure tools change a rule (§4); Carson chose them knowing that, with the 
 - **Canvass** (`server/canvass/`, migration 024): statuses, notes, assignments, territories, selection by view box, territory or distance from a storm day's reports, the CSV.
 - **Territories:** the table already stores **any valid polygon** (`area geometry(polygon, 4326)`, `st_isvalid`, at most 2,500 km²). Only the API builds boxes (`st_makeenvelope`). Freehand territories need an API change, not a migration.
 - The three-toolbar layout and its Maps screen are on Carson's machine, not on GitHub (§8). Carson's design canvas "Rooftec" (2026-11-24) holds the latest Maps screen design; a tool rail mock-up sits beside it on that canvas's Maps page.
+
+### 2.1 Since PR 33 (merged 2026-11-25, after Carson's answers)
+
+- **The app plan is active.** Every screen is built from the pinned design in `design/canvas/v1/`, inside one office shell (`app/routes/_office.tsx`, `app/shell/`). Maps becomes `/maps`, built from `design/canvas/v1/Maps.dc.html`; A41 wires the building History, the owner line and the Dashboard's leads map. The existing `app/map/` code is reused inside the new screens (app plan, the parts table). Stage 1 starts the same day.
+- **The pin holds 28 boards** and does not include the tool rail mock-up, which was added to the canvas after the pin. The pinned folder is read-only: a design change makes a new pinned version.
+- **So the base is Carson's call (§8, item 1):** the app plan's Maps screen in the pinned shell, or the three-toolbar branch. The geometry and tool-state modules work on either, since they hold no layout.
 
 ## 3. The tool rail
 
@@ -138,7 +144,7 @@ Distance and area as §4, drawn with the drawing layer. Built: the geometry and 
 
 ## 8. For Saturday
 
-1. **Carson:** push the three-toolbar branch to GitHub (a draft pull request, nothing merged), so MT1 is built on it.
+1. **Carson:** name the base (§2.1). Either the app plan's Maps screen in the pinned shell, with the tool rail added to the design as its next pinned version, or the three-toolbar branch, pushed as a draft pull request with nothing merged. Carson's answer of 2026-11-25 named the three-toolbar layout; PR 33 merged after it.
 2. **Carson:** confirm or change the measure wording in §4.
 3. **Session:** rebase MT0 onto that branch if it moves `app/map/`; then MT1.
 4. **Session tools:** Node 26 is at `/opt/node26` (`export PATH=/opt/node26/bin:$PATH`); install with `npm ci`, never `npm install`, so the lock file stays as it is. For the database tests, start Docker (`dockerd`), `docker compose -f ops/compose.yaml up --build --wait db`, and set `TEST_DATABASE_URL=postgres://rooftec:rooftec-dev@127.0.0.1:5432/rooftec` with `PG_DUMP`, `PG_RESTORE` and `PSQL` as `docker exec [-i] rooftec-dev-db-1 …` (the session's own `pg_dump` is 16, too old for PostgreSQL 18).

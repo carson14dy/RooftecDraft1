@@ -4,6 +4,8 @@
 
 The one versioned table of rates, thresholds, clocks and settings (B8). Every migration imports it, and every quote stores the constants version it used. Code reads values from here and never invents one. An unset line stays unset, and the app shows "unknown".
 
+**Lines added in the app plan's first task.** The Commission, Permits, Language and Storm map sections, the CLK-10 value and the MNY-8 note come from Carson's answers of 2026-11-17 and 2026-11-18. The machine-readable block and the constants version are unchanged by them.
+
 ## Statuses
 
 | Status | Meaning |
@@ -91,7 +93,7 @@ The page is signed before migration 001.
 | CLK-7 | Order and dispatch hold | Blocked until the cancellation window ends plus CLK-6, unless a written emergency waiver exists; an Owner override records a reason | Provisional | Counsel; Carson | S32 |
 | CLK-8 | Refund deadline after a cancellation | 10 business days (`refund_due_by`) | Provisional | Counsel | S24 |
 | CLK-9 | Lien-statement deadline | 120 days after last work, on the CLK-1 calendar (SDCL 44-9-15) | Provisional | Counsel | C11 |
-| CLK-10 | Price-hold days (equal to `valid_until`) | — | Unset | Carson; counsel | C13, A6 |
+| CLK-10 | Price-hold days (equal to `valid_until`) | 30 days: the Approve sheet starts the valid-until date at the approval day plus 30 days, and the approver can change it on each version | Confirmed 2026-11-17 (Carson); counsel has not signed | Carson; counsel | C13, A6 |
 | CLK-11 | Material-escalation rule (none, capped or re-sign) | — | Unset | Counsel; Carson | C13 |
 
 **Note for counsel on CLK-4 and CLK-5.** 16 CFR 429.0(f) defines a business day as "any calendar day except Sunday or any federal holiday", then lists examples that predate Juneteenth becoming a federal holiday in 2021. Carson confirmed on 2026-11-06 that the table holds every current federal holiday, Juneteenth included; counsel confirms before operational use. (Rule read on Cornell LII's copy of the CFR on 2026-11-06; the eCFR site redirected.)
@@ -107,7 +109,44 @@ The page is signed before migration 001.
 | MNY-5 | Material sales and use tax | Treated as cost; never added twice | Recorded (G10); the CPA confirms | CPA | G10 |
 | MNY-6 | Installments | Three: deposit, progress, final | Recorded | Carson | Dec. 16 |
 | MNY-7 | Installment amounts, milestones and due dates | — Recommended, not adopted: a deposit of 10% capped at $1,000 at signing; progress at material delivery; final at completion | Unset | Carson; counsel checks the deposit against the cancellation window | §2 row 11, N18-10, P5 |
-| MNY-8 | Live payment links | Off: a manual ledger until Carson approves card and ACH fees | Recorded path; approval unset | Carson | Dec. 16, N18-11 |
+| MNY-8 | Live payment links | Off until Carson opens the payment service account himself and says so. Service: Square on its free plan, with Stripe as the fallback. Fees: bank 1%, at most $5 a payment; card 2.9% + $0.30, to be confirmed on the account's pricing screen. Fees come out of customer payments. Checks and cash stay manual | Confirmed 2026-11-17 (Carson); the switch is off | Carson | Dec. 16, N18-11 |
+
+## Commission (Carson, 2026-11-17 and 2026-11-18)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| COM-1 | Commission basis | A share of the job's profit, on each customer payment: payment × (profit ÷ contract price) × rate. Profit is the contract price with applied change orders, less the job's direct costs, before commission. Commission is paid out of profit and is never a cost | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
+| COM-2 | Commission earned when | A payment clears (its ledger entry is settled). A pending payment earns nothing; a refunded payment makes a reversing line | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
+| COM-3 | Rate, company lead or assigned lead | 12% of profit | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
+| COM-4 | Rate, lead found by the rep | 20% of profit | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
+| COM-5 | Commission before costs are final | The approved estimate's profit on each payment; one adjustment line at closeout from actual costs; a negative line is netted against the rep's next commission | Provisional (the plan's reading of Carson's words) | Carson | App plan 1.4h |
+| COM-6 | Excise tax and commission | The contractor's excise tax does not come off before profit. MNY-4's reported profit is unchanged | Confirmed 2026-11-18 | Carson | Carson, 2026-11-18 |
+| COM-7 | A job that loses money | Pays $0 commission; the rep is never charged | Confirmed 2026-11-18 | Carson | Carson, 2026-11-18 |
+
+## Permits (Carson, 2026-11-17 and 2026-11-18)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| PRM-1 | Permit expiry days | — | Unset | Carson | Carson, 2026-11-18 |
+| PRM-2 | Permit expiry warning days | — | Unset | Carson | Carson, 2026-11-18 |
+| PRM-3 | Permit gates | On: readiness needs the permit pulled or further; closing needs it completed. "No permit needed" with a reason, by Owner/Admin, is the only way past | Confirmed 2026-11-18 | Carson | Carson, 2026-11-18 |
+| PRM-4 | City data refresh | By a person's button only; no schedule | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
+
+## Language (Carson, 2026-11-17)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| LNG-1 | Languages | English and Español, set per person; English by default | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
+| LNG-2 | Spanish words | A draft until a person who reads Spanish has checked them; no checker is named | Provisional | Carson | Carson, 2026-11-18 |
+
+## Storm map and pins (Carson, 2026-11-17)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| STM-1 | Hail shading, first step | 1 inch | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
+| STM-2 | Hail shading, second step | 2 inches | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
+| STM-3 | Wind line | 58 mph and over | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
+| STM-4 | Pin warning distance from the nearest building outline | 15 metres | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
 
 ## Duplicates and numbering (S42, S43, P15, S46)
 

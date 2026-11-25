@@ -16,7 +16,7 @@ import { readMrmsGrib2 } from "./grib2";
 
 /** Sioux Falls with a margin (Carson, 2026-11-08: "Start with Sioux Falls"): about 50 by 45 km. */
 export const SERVICE_AREA = { west: -97.05, south: 43.35, east: -96.45, north: 43.75 } as const;
-export const USER_AGENT = "Rooftec storm import (app.therooftec.com)";
+export const USER_AGENT = "Rooftec storm import (app.rooftecstudio.com)";
 
 export const SPC_DAILY = (yymmdd: string, kind: StormKind) =>
   `https://www.spc.noaa.gov/climo/reports/${yymmdd}_rpts_${kind === "tornado" ? "torn" : kind}.csv`;

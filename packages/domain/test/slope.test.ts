@@ -115,7 +115,7 @@ describe("pitch text: never rounded (QTY-4)", () => {
   });
 });
 
-describe("proposed fixtures: slope factors", () => {
+describe("signed fixtures: slope factors", () => {
   interface TwoMode {
     constantsVersion: string;
     cases: { pitch: string; planSqFt: string; expectSlopeFactor: string; expectFromFootprint: string; expectPricedAloneSquares: string }[];

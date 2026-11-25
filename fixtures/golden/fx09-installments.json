@@ -2,7 +2,7 @@
   "id": "FX09",
   "title": "Installments and the payment ledger: an entered plan sums to the contract; refunds, duplicates, pending and failed rows, reversals, the deposit cap and mortgagee holds keep collected exact in integer cents",
   "source": "docs/spec/acceptance-pack.md (FX09; FX10 money bullets); c-asphalt.md (C.3, C.4, C.5, CG11); T14 plan sections 1 and 10",
-  "status": "proposed, awaiting Carson's dated sign-off",
+  "status": "signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged",
   "constantsVersion": "0.5",
   "note": "Synthetic. Amounts are integer cents as decimal strings. MNY-7 is unset on the constants page: the deposit rules here ('cap off', and 'cap on' at 10% capped at $1,000, read as the lesser of the two; percent is in units of 1/10000 of a percent, so 100000 is 10%) are synthetic test values only and never ship. 'schedule' cases run checkSchedule() (and depositCap() when expect.depositCap is given); 'ledger' cases run ledgerSummary() over their events; 'steps' cases apply each step's event in order (each must pass applicability() against the events before it) and compare the summary after it; 'refusals' run applicability() for the event against the listed prior events; 'replay' cases run inboundOutcome(). Only manual rows count toward collected; pending, failed, held and simulated rows never do. Layer 'not_run' items wait for the task named. 'integration' says what the T14 database tests prove through the routes.",
   "cases": [

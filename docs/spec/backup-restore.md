@@ -17,12 +17,12 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 ## Backups at $0 (§19)
 
-- **Database.** A nightly encrypted `pg_dump` goes to Cloudflare R2 under its own credential, then is copied to Backblaze B2. A third copy goes on a second device.
-- **Photos.** Copied to B2 the same night they arrive.
+- **Database.** A nightly encrypted `pg_dump` goes to the AWS S3 backup bucket through the server's own role, which can add and read backups and cannot delete them. It is then copied to a storage account outside AWS that Carson creates (Backblaze B2 or Cloudflare R2; Carson, 2026-11-17). A third copy goes on a second device.
+- **Photos.** Stored in a private AWS S3 bucket as they arrive (Carson, 2026-11-18). Copied, encrypted, to the S3 backup bucket and to the storage account outside AWS the same night.
 - **Cap.** Uploads stop at the cap (PHO-1).
-- **Host.** The pilot runs the same Compose stack on an Oracle Cloud Always Free server (PR 2; Carson, 2026-11-06). T10 confirms its disk is encrypted.
+- **Host.** The pilot runs the same Compose stack on one AWS EC2 server in us-east-2 (Carson, 2026-11-17 and 2026-11-18). The setup files encrypt its disk, and the rehearsal (A53b) confirms it.
 - **Later.** Point-in-time restore is step 1 on the spending ladder, not a pilot requirement. WAL archiving to the offsite copy comes after the pilot (A11/S45).
-- **Accounts.** All accounts are company-owned (Dec. 4). Creating the R2 and B2 accounts is Carson's decision (§2 row 28). A build session never creates accounts.
+- **Accounts.** All accounts are company-owned (Dec. 4). Carson's AWS account holds the photo bucket and the backup bucket. Creating the storage account outside AWS for the second copy is Carson's step (§2 row 28; Carson, 2026-11-17). A build session never creates accounts.
 
 ## Restore drill (A11/S45; setup item 7)
 
@@ -63,9 +63,9 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 | # | Item | Needed before | Owner |
 |---|---|---|---|
 | 1 | Name the second restore operator (§2 row 21) | The restore drill; the first real customer record | Carson |
-| 2 | Company R2 and B2 accounts, and whether either needs a card on file or bills past its free tier (§2 row 28; not verified) | T9 live copies | Carson |
+| 2 | The storage account outside AWS for the second copy (Backblaze B2 or Cloudflare R2), and whether it needs a card on file or bills past its free tier (§2 row 28; not verified) | A54 | Carson |
 | 3 | Encryption method and who holds the keys. T9 built: age to X25519 public keys; Carson makes the key on his own computer and keeps it offline, the second operator gets a copy, and the server holds only public keys (ops/backup/README.md). Carson confirms | T9 | Implementer, with Carson |
 | 4 | Which device holds the third copy | T9 | Carson |
 | 5 | The two retention numbers and the PII purge period | Before production use | Counsel, CPA |
 | 6 | Who runs the monthly export test during the pilot | T9 | Carson |
-| 7 | Disk encryption and reboot behavior on the Oracle host | T10 | Implementer, with Carson |
+| 7 | Disk encryption and reboot behavior on the AWS server | A53b, A54 | Implementer, with Carson |

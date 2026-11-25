@@ -8,7 +8,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Approved | Carson DeYoung, 2026-11-25, in this session ("you can do all the setup leading up to it now") |
 | Goal | One addendum and two pure, tested modules, so MT1 starts on Saturday on the new layout with the design settled and the maths done |
 | Session | Claude Code, cloud session: https://claude.ai/code/session_01P7Y4wrbMegTri3keyk1CGW |
-| Model and effort | Model not written here: this environment keeps model identifiers out of repository files, and the session page shows it. Effort: not measured |
+| Effort | Not measured |
 | Branch | claude/festive-volta-tbryc3, from main at 4fd481d (PR 32 merged) |
 
 ## How it was done
@@ -34,7 +34,7 @@ Run in the session on Node 26.13.1 with PostgreSQL 18 + PostGIS from `ops/postgi
 | Check | Result |
 |---|---|
 | Typecheck | Pass |
-| Unit and golden tests | 1,197 passed, 1 todo (85 files; 38 new) |
+| Unit and golden tests | 1,197 passed, 1 todo (85 files; 38 new) on main at 4fd481d; after merging main at c06a7ac (PR 33): 1,347 passed, 5 skipped, 1 todo (87 files) |
 | Database tests | 787 passed, 18 skipped (805 in 77 files): 786 in the full run, and T9, T13 and T14's dump tests (29 passed) on a re-run with the container's PostgreSQL 18 tools (`PG_DUMP`, `PG_RESTORE`, `PSQL` as CI sets them) |
 | Secret scan, licence check (147 production packages, no copyleft), constants check | Pass |
 | Exit lines | None changes. No test outside the two new files is affected |
@@ -47,7 +47,7 @@ Run in the session on Node 26.13.1 with PostgreSQL 18 + PostGIS from `ops/postgi
 
 ## Open items for Carson
 
-1. Push the three-toolbar branch to GitHub as a draft pull request (plan §8).
+1. Name the base for MT1 (plan §2.1 and §8): the app plan's pinned Maps screen, or the three-toolbar branch pushed as a draft. PR 33 (the canvas pin) merged after Carson's answer, so the choice is asked again.
 2. Confirm or change the measure wording (plan §4).
 3. The rest of plan §9.
 

@@ -50,9 +50,9 @@ describe("two-mode check (S29) against two-mode.json", () => {
   const tolerance = (t: Fixture["cases"][number]["tolerances"][number]["tolerance"]): TwoModeTolerance | null =>
     t === null ? null : "percentOfSloped" in t ? { percentOfSloped: percent(t.percentOfSloped) } : { sqFt: t.sqFt };
 
-  it("is a proposed fixture on the current constants version", () => {
+  it("is a signed fixture on the current constants version", () => {
     expect(f.constantsVersion).toBe(CONSTANTS_VERSION);
-    expect(f.status).toBe("proposed: awaiting Carson's sign-off");
+    expect(f.status).toBe("signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged");
   });
 
   for (const c of f.cases) {

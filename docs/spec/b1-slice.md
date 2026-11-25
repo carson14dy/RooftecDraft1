@@ -43,7 +43,7 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 - **Map (Dec. 3).**
   - MapLibre with OpenFreeMap street display, with OpenStreetMap and OpenMapTiles attribution (§18).
   - Esri imagery is conditional and display-only: no tracing, AI extraction or extra caching.
-- **Parcel queries** request named fields only. Owner-name fields are never requested or stored (§5).
+- **Parcel queries.** The City's parcel layer is kept whole in the app's parcel store, owner names on record included, and shown by role (Carson, 2026-11-17; [permits-lead-source.md](permits-lead-source.md)). Every other public source is requested by named fields only.
 - **Roof history (Dec. 9).**
   - Entries are contractor-entered, and a conflict keeps both sources and the reviewer's selection.
   - Public permit history stays unavailable while rights are unresolved, and a missing permit never means no work.
@@ -75,7 +75,7 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
   - A stage move never creates signature, payment, delivery or readiness evidence.
 - **Retirement (S44).** Retirement reasons and an archive view are part of the pilot. The PII purge job comes after the pilot.
 - **Timers (W1).** Event stamps for "inquiry received" and "first contact".
-- **Customer records (G9).** Entered by hand into private company records, with per-channel consent. No owner enrichment, no private contact data on public maps and no autonomous prospect outreach.
+- **Customer records (G9).** Entered by hand into private company records, with per-channel consent. No private contact data on public maps and no autonomous prospect outreach. The owner on record from the City's parcel layer is kept in the app's parcel store and shown by role (Carson, 2026-11-17). It is not a customer record, and no phone number or email address is taken from a public source.
 
 ### Tenancy, authentication and audit (T4, T5)
 - **Tenancy.** `company_id` is on every company-owned table from the first migration, with one pilot company (G12).
@@ -86,10 +86,10 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 - **Photos:** [photo-contract.md](photo-contract.md).
 - **Export, backup and restore:** [backup-restore.md](backup-restore.md).
 - **Pilot host (§2 row 22, decided by Carson on 2026-11-06):**
-  - an Oracle Cloud Always Free server, set up by PR 2's files (`deploy/`, `infra/oracle/`), runs the same Compose stack as development;
+  - one AWS EC2 server (`t4g.small`, us-east-2), set up by the files in `deploy/` and `infra/aws/` (task A52 of the app plan), runs the same Compose stack as development;
   - deploys run only when Carson presses "Run workflow" in GitHub Actions;
-  - crew phones reach it at https://app.therooftec.com, a stable address that never changes once crews use it ([photo-contract.md](photo-contract.md), point 9);
-  - T10 checks Oracle's free-tier terms, disk encryption and the HTTPS address before the pilot.
+  - crew phones reach it at https://app.rooftecstudio.com, a stable address that never changes once crews use it ([photo-contract.md](photo-contract.md), point 9);
+  - the rehearsal (A53b) and the first deploy (A54) check the AWS charges against the approved list, disk encryption and the HTTPS address before the pilot.
 
 ## Open items
 
@@ -97,8 +97,8 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 |---|---|---|---|
 | 1 | Design draft #1 (layout, palette, logo): Claude drafts it right after session 2, then Carson changes it | T6 | Claude, then Carson |
 | 2 | Geocoder rule F1 | T6 | Carson |
-| 3 | Oracle free-tier terms and disk encryption on the Oracle host. The field address is app.therooftec.com (Carson's domain, decided 2026-11-06); it needs a DNS A record once the server exists (§2 row 22) | T10 | Carson, implementer |
+| 3 | The AWS charges against the approved list, and disk encryption on the AWS server. The field address is app.rooftecstudio.com (Carson's domain, decided 2026-11-18); it needs a DNS A record in Carson's AWS zone once the server exists (§2 row 22) | A53b, A54 | Carson, implementer |
 | 4 | Second restore operator (§2 row 21) | The T9 restore drill | Carson |
-| 5 | Company-owned Cloudflare R2 and Backblaze B2 accounts, including whether either needs a card on file (§2 row 28) | T9 live copies | Carson |
+| 5 | The company-owned storage account outside AWS for the second backup copy (Backblaze B2 or Cloudflare R2), including whether it needs a card on file (§2 row 28) | A54 | Carson |
 | 6 | Lead-source list, the eight stage names and work types ([data-model.md](data-model.md) open items 1, 2 and 5) | T7 | Carson |
 | 7 | Signatures on the duplicate rules (§2 row 6), now provisional | T7 | Carson |

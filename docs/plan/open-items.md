@@ -1,0 +1,239 @@
+# Open items
+
+The list the app plan keeps in 4.1. Carson's decision of 2026-11-25 ("Pin now, build app", the thirty-eighth round) pinned the design in `design/canvas/v1/` after the second pass of 2026-11-25, without the canvas sweep I1. The gaps that pass left open are listed below, one line per gap: the pinned design file, the region, what the pin lacks, and the task that builds that screen. That task closes the gap in the real screen and removes its line ("Screen done", 4.1). A51 waits for the list to be empty.
+
+## Canvas gaps of the pin
+
+Quote versions after v2 (row D1 of the second pass):
+
+- `Document.dc.html`, contract preview: before acceptance it prints quote version 2 when a later version is the approved one; it must print the accepted version, else the latest approved one, with that version's lines and total. Fixed by A32.
+- `Customer-Link.dc.html`, contract preview (the copied document block): prints quote version 2 when a later version is the approved one, as in the document viewer. Fixed by A38.
+- `Field-Sales.dc.html`, contract preview (the copied document block): prints quote version 2 when a later version is the approved one, as in the document viewer. Fixed by A40.
+- `Project-Agreement.dc.html`, practice-copy list: "Extras: not set" stays when the named version has an extra line and is not yet accepted. Fixed by A33.
+- `Artboard-brj7.dc.html`, Sales row under "Sent for approval": says "Quote v2" when a later version was the one approved. Fixed by A26.
+- `Tools.dc.html`, inbox row for the quote approval: says "Pitch add-on set." when the add-on has no amount. Fixed by A23.
+
+Customers and the merged record (rows D2 and E1):
+
+- `TeamHub-Customers.dc.html`, Customers list and Mine pill: after a merge the list keeps the merged-away record, and for the General contractor Mine drops the kept one; the list must follow the merge, as Index does. Fixed by A45.
+- `TeamHub.dc.html`, Customers list (the copied customer panel): keeps the merged-away record after a merge. Fixed by A45.
+- `CustomerDrawer.dc.html`, Switch list (the copied customer panel): keeps the merged-away record after a merge. Fixed by A45.
+- `_Shell.dc.html`, header search: a merged customer gives two hits, or a link to the merged-away record; it must give the kept record once. Fixed by A20b.
+
+Pricebook rates (row D3):
+
+- `Pricebook.dc.html`, rate save: a rate of 0 is taken. Fixed by A43.
+- `Pricebook.dc.html`, rate save: a rate keeps 3 decimals, so the paper's lines do not multiply out. Fixed by A43.
+
+Lead calls (row C1):
+
+- `Project-Lead.dc.html`, call list: a call saved for a job before its earlier stored calls are on the page lands in front, so the first-contact stamp is wrong and Undo drops the wrong row. Fixed by A29.
+
+Money documents (row C2):
+
+- `Index.dc.html`, Documents rows: "No contract yet" on an executed contract. Fixed by A47.
+- `Document.dc.html`, invoice made on a job with no contract in the sample registry: prints "Due: not set", "contract version not recorded" and "Original contract price unknown". Fixed by A32.
+- `Customer-Link.dc.html`, invoice page: Pay now shows on an invoice that asks $0.00. Fixed by A38.
+
+The 12-step track on a cancelled job (row C3):
+
+- `_Shell.dc.html`, project frame track: no "Blocked" word; a cancelled job reads "Materials · Blocked" on Agreement and Overview and "Later" or "Next blocked for good" on the other tabs. Fixed by A17.
+
+Spanish (row C5; the shell and shared sheets are full Spanish by D100, so English here is a gap):
+
+- `_Shell.dc.html`, paper hand-over record line: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, Send sheet consent line: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, New lead sheet next action for a website request: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, Hand-off sheet checks, email channel: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, Send sheet stop lines for a customer marked Do not contact: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, Move to step sheet evidence line: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, "It was sent earlier" and "It was handed over earlier" lines: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, Export result lines: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, Waste sheet with a typed decimal comma: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, Help popover with single-key shortcuts switched off: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, building drawer history after Do not knock with a reason: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, camera sheet toast: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, delivery check-in with one line lowered: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, Website popover site list: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, punch sheet: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, busy label: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, Close label of a sheet whose title has no word row: reads "Cerrar" plus the English title. Fixed by A39a.
+- `_Shell.dc.html`, project frame due line with a typed due: keeps the English label. Fixed by A39a.
+- `_Shell.dc.html`, Overview Activity document rows after a made invoice and credit memo: English in Español. Fixed by A39a.
+- `_Shell.dc.html`, Materials line-events popup on a job with no quantities: English in Español. Fixed by A39a.
+
+Hand-over after access ends (row C6):
+
+- `Project-Closeout.dc.html`, hand-over chain: after a chain of hand-overs the page still names a person whose access ended. Fixed by A37.
+- `_Shell.dc.html`, punch item and callback defaults: a new punch item and a callback default to the General contractor after his access ended. Fixed by A37 and A46.
+
+Sending and dates (row C7):
+
+- `Tools.dc.html`, send state: a failed or only handed-over send reads "handed over". Fixed by A23.
+- `Tools.dc.html`, Activity: a quote handed over on paper gets no Activity row. Fixed by A23.
+- `_Shell.dc.html`, recorded-time line: a typed date and time gets today's date put in front of it. Fixed by A6.
+
+Motion in Spanish (row C8):
+
+- `_Shell.dc.html`, hover motion: the selector uses English control names, so the motion is lost in Español after a re-bind. Fixed by A5.
+
+Beside the rows, found on 2026-11-23 and 2026-11-24 (row E6):
+
+- `_Shell.dc.html`, map pins: Enter or Space on a focused pin never presses it. Fixed by A41.
+- `Maps.dc.html`, empty text under the size tile: blames the kinds when the size tile hid the day. Fixed by A41.
+
+The sample figures of the pin (app plan 1.3, rule 2). The pin puts a sample figure in place of every supplier price, and the sample note and label of `sample-figures.json` (`pricebookNotes`) in place of the Pricebook's prices note and capture label (`PRICEBOOK.entered` and `PRICEBOOK.captured`, in the shared sample block). Words in the pages' own logic and markup that call a price a store listing stay as the canvas has them, and they are not true of the sample figures:
+
+- `Pricebook.dc.html`, price source label and price history: a default price reads "Store web listing · Sample price", "store web listing · the default" and "before mail-in rebates and tax", which names a store listing the sample figures do not come from. Fixed by A43.
+- `Project-Materials.dc.html`, pick list prices note: "Prices come from the stores’ online listings, captured Nov 15, before mail-in rebates and tax." is not true of the sample figures; the real note names the source of the prices it shows. Fixed by A35.
+- `Project-Measure.dc.html`, takeoff prices note: "Unit prices come from the stores’ online listings, captured Nov 15, before mail-in rebates and tax." is not true of the sample figures. Fixed by A30.
+- `Tools.dc.html`, price check notice: its next step reads "Prices stay as captured from the stores’ online listings on Nov 15.", which is not true of the sample figures. Fixed by A20a.
+
+## Known design faults from before A1a
+
+The app plan's "Before A1a can start", item 5, gave the canvas build six faults the port survey found in the design files, to be fixed in the design. Each was checked against the pinned files on 2026-11-25. One is gone: the house card, the 3D model sheet and the website figures have their first-use states ("No model yet.", "No photos yet.", "No website is connected."). One has moved: the shell template and the Dashboard no longer use `--warn`, and two other boards do. The faults still in the pinned files, one line each:
+
+- `Index.dc.html`, balance word "Outstanding" and "Not paid": its colour is `--warn`, which no token block of the pinned files declares (`DESIGN.md` lists it). Fixed by A2.
+- `Settings.dc.html`, warning lines (backup, sources, licence expiry): their left border is `--warn`, which no token block of the pinned files declares (`DESIGN.md` lists it). Fixed by A2.
+- `_Shell.dc.html`, breakpoints: the styles of the pinned files use 840, 601 and 480 beside 1180, 820 and 600, and `DESIGN.md` lists only 1180, 820 and 600; one of the two is corrected. Fixed by A2.
+- `Artboard-brj7.dc.html`, schedule appointment tooltip: built from four values in one title attribute (stage, span, title and sub-line), so it shows nothing. Fixed by A25b.
+- `Survey2-Crew.dc.html`, profile menu: the page carries its own older copy (Settings, the language, offline help and Sign out), not the shell template's profile menu. Fixed by A39.
+- `Survey2-Crew.dc.html`, header logo: the logo image is not in the pinned folder (no pinned board carries its images, which the design tool serves), and the crew phone's logo file was missing from the design files before the pin; it comes from Carson. Fixed by A8b.
+
+## Other items
+
+- Canvas build tools: the second pass left five faults in the canvas build tools (stale four-view check logs on 42 of 84 runs, two guide lines, two pop routes in the checker, stray check servers). The canvas is not edited again after the pin, so none of them reaches the app.
+- Questions for Carson: the second pass recorded 74 points where the design draws one answer and Carson may want another (quote versions, the merged customer, cancelled jobs, hand-overs after access ends, payment states on the homeowner page, permission switches). The drawn state runs meanwhile, and none of them holds a screen back. They are listed below.
+
+## Questions for Carson from the second pass (the drawn state runs meanwhile)
+
+Row D1:
+
+- Typed final price with extra or discount lines: do the lines stay on paper? Drawn: quote and contract print the final price only, "Extras: not set"; Quote tab keeps the lines under the typed total.
+- Pitch add-on typed as $0.00: refuse, or count as set? Drawn: stored "$0.00 per square · Custom"; Quote stays blocked, Total unknown.
+- Measure correction or rate change after v2 is approved: flag v2 out of date and ask for v3? Drawn: no flag.
+- Versions after v2 on the sales phone, homeowner page and frame. Drawn: v3 has no customer copy; phone and homeowner page keep "Version 2".
+- Measure tab scope buttons on an approved version: lock, or set the next version's scope? Drawn: one press changes v2's live map.
+- A section added after v2 was prepared: joins draft v2 or waits for v3? Drawn: joins v2.
+
+Row D2:
+
+- D112.2 names P-1041 as Jaran's job. Registry: no crew, Gabe accountable. Drawn: Morgan Tate not in his list. Is P-1041 his?
+- a customer's bare name on a job tab for Jaran, job not his (Agreement P-1039 Signers; next action "Get Morgan Tate's answer on quote v2"). Drawn: shown.
+- ACCESS "no sent document" for the General contractor vs delta 6 (K8 log read only on own jobs). Drawn: document rows on own jobs, no message row. Which wins? (same as C7 point 2)
+- `#customer=<record not his>` gives Jaran no notice; opens his first customer or the team chat. Drawn.
+- Jaran can assign himself on a job with no crew (Production "Assign crew…"); the customer joins his list. Owner only, or Owner or Jaran? Drawn: both.
+- a permission the Owner adds for Jaran. a. "Customer records: Full": list stays own jobs (9). All 18? b. "New lead, calls, visits: Full": New lead sheet lists all 18 customers. Follow his own-jobs list?
+
+Row D3:
+
+- Allen's proposal reads "Waiting for approval."; a Sales proposal reads "Waiting for Carson or an Admin." on Pricebook (D63). One wording, or two?
+
+Row D4:
+
+- after the mortgage company releases the check, before it settles. Drawn: "Released by the mortgage company: nothing to pay now. It counts once it clears · $6,480.00". (same as C2 point 1)
+- a hold on part of an installment ($3,000.00 of $6,480.00). Drawn: no Pay now for the other $3,480.00, "Amount due now: $0.00".
+- progress invoice hand-over while the payment is held. Drawn: Send by email and text stay on; the reminder is held back.
+
+Row D5:
+
+- invoice made before the cancellation: reminder stays drafted, "Hand over in person…" still lists the invoice and reminder. (same as C2 point 5)
+- pay link sent before the cancellation: withdrawn, or may the customer still pay? Drawn: record line stays; with the pay-page tweak the cancelled job takes a payment.
+- blocker lists on a cancelled job still say "Deposit not invoiced".
+
+Row D6:
+
+- assign lists offer Allen and Carson while not on file, no warning. Warn, block or leave?
+- Owner can add "Canvass · Full" for Jaran; the gate refuses him and he has no license row, so he can never be on file. Bar the permission, or give a row? (same family as E2 point 1)
+
+Row C1:
+
+- job past Leads with no first contact (P-1001 after a move; P-1041, P-1036, P-1039): does the first answered call stamp it? Drawn: only a call at the Leads step.
+- does a replied text or in-person talk count as first contact? Drawn: P-1046 timer stops on Answered, Replied or Talked; other leads on an answered call only.
+
+Row C2:
+
+- homeowner page after release, before settle (see D4).
+- homeowner page for a part-paid or credited installment. Drawn: "Paid · $6,480.00" when $6,230.00 paid and $250.00 credited.
+- homeowner page after a pay-page payment clears or fails. Drawn: stays "payment pending".
+- receipt of a payment later reversed or refunded. Drawn: stays listed, "it has cleared".
+- payment reminder on a cancelled job. Drawn: draft stays.
+- a visit cancelled in Tools Calendar. Drawn: only the calendar entry is struck.
+- invoice on an installment already paid in full. Drawn: allowed, "$0.00 due now".
+- cancelled job after its refund is recorded. Drawn: "Deposit · Invoiced, not paid", Outstanding $8,436.00, "Refund owed $0.00".
+- an installment credited in full with nothing paid. Drawn: "Invoiced, not paid", "$0.00 due now", reminder stays. What does it read?
+
+Row C3:
+
+- Settings "Open" on a Spanish paper when the agreement is stored in English. Drawn: Spanish text under "Stored", same fingerprint.
+- a cancellation notice sent after both windows. Drawn: saved as "Cancelled by the customer". Is a late notice a cancellation?
+- Sales language changed after prepare, before execute. Void and prepare again? Drawn: no prompt.
+- P-1036, P-1032 (windows ended): a notice mailed in the window that arrives later has no place; Pipeline menu still lists "Cancel on the Agreement tab".
+- next-action words on a cancelled job (P-1039 keeps "Review the reply draft").
+- who moves a cancelled job to Lost & Dead. Agreement card: Owner only. Pipeline: Gabe and Allen too.
+- reason on a cancelled job in Lost & Dead reads "not recorded". Should it be the cancellation?
+- may a cancelled job move forward? Step sheet lets the Owner pick Materials to Paid.
+- homeowner page agreement-1041 after a cancellation still reads "How to accept", "Signing".
+- "Record e-records consent" stays on cancelled P-1041.
+
+Row C4:
+
+- "Cancelled" on screens beside "CANCELED" in the federal notice text on paper. One spelling, or both?
+- approval, review and hand-over stamps: full name and date first, like "Recorded <date> by Carson DeYoung"? Drawn: short name, own shapes.
+- older stored versions keep their date shape ("Dec 13", "Nov 30, 2026"). One shape there too? It changes stored paper text on P-1039.
+
+Row C5:
+
+- values the app fills in for a Spanish reader stay English ("Sat Nov 14, 9:15 am", "today"). Should a field show and take Spanish day and month names?
+
+Row C6:
+
+- after a hand-over, which fields move to the taker? Drawn: accountable, strips, tasks, visits, booking type, territories stay the removed person's.
+- a review request already handed to Eli's phone, then Eli removed. Keep, void, or redraft for the taker?
+- Jaran's crew record after his access ends: still assignable?
+- a removed person's own screen: "Access ended" on every page, or at sign-in only?
+- Team Hub after a removal: direct chat keeps its message box; he stays in "Sales team". Read only?
+- small houses labelled "3D model of <address>" on Pipeline rows and Dashboard cards (D19, D90 name P-34 and the house card). Keep?
+- People list for Gabe, Jaran, Allen reads "4 people" over 5 rows; no mark on the removed row. Who may see whose access ended?
+- a removed canvasser's peddler license: keep on show, or drop?
+
+Row C7:
+
+- balance word on a cancelled job ("Outstanding" for Gabe and Allen, "Not paid" for Jaran).
+- sent-document facts for Jaran (see D2).
+- blocker words for Sales and the Project manager ("Deposit not invoiced", "Final not invoiced").
+- may Sales send an inspection report on their own job? Drawn: no Send for Gabe though the record says he sent it.
+
+Row E1:
+
+- phone Customers list length: at 390 the open customer sits under All 18. Recommended: keep "All" as the start pill, give the phone list its own scroll box.
+
+Row E2:
+
+- Jaran with "Maps, Full" or "Canvass, Full" added: does D113.2 still hide Do not knock? Recommended: hide only while he cannot record door results.
+- for Jaran the hidden doors sit under no tile (209 of 212 counted) and read blank. Recommended: keep as drawn.
+- a typed note that names the status ("do not knock sign by the gate") shows in his History. Recommended: leave.
+
+Row E3:
+
+- crew phone day (Wed Nov 18) is drawn with change order v3 applied; with Apply off the office cannot reach it. Keep, or redraw on contract v2?
+- D113.10 names Apply only. "Upload the signed form…" and the homeowner "Your change order" page stay on a practice copy. Off too?
+- "until a real change order is allowed" has no switch. Who allows it, where recorded?
+
+Row E4:
+
+- "I agree" (e-records consent) on the homeowner page through View as: Gabe, Allen, Jaran can press it. Owner view only?
+- installment status words for Gabe and Jaran on the pay card ("Paid", "Due now", "Pending"). Keep, or the balance word alone?
+- permission switches and the papers: papers follow the role, not the "Customer amounts" switch. Should a switch open or close papers? (same family as E5)
+
+Row E5:
+
+- Jaran with "Customer amounts" added: Agreement tab prints him Deposit, Progress, Final. Suggested: never for Jaran.
+- "Customer amounts" off for Sales or the Project manager: Agreement and Production hide amounts; Payments schedule card and contract paper still print them. Suggested: one switch for every page.
+- Overview Activity row "Payment schedule entered: …" is Owner only. Suggested: keep.
+
+Row E6:
+
+- under "1 in or more" Nov 13 keeps its 2 size-unknown points (day passes on its largest).
+- a day the tile takes off the map stays off after "Any size". Come back by itself?
+- at 1.75 the Nov 13 panel keeps the watched-address line, rings and "Select buildings near this day's reports" with 0 hail points. Hide them too?

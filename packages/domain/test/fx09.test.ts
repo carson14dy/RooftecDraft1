@@ -125,8 +125,8 @@ function compare(summary: LedgerSummary, exp: Record<string, unknown>, skip: rea
 const ID_LIST = ["FX09-a1", "FX09-a2", "FX09-a3", "FX09-a4", "FX09-b1", "FX09-c1", "FX09-c2", "FX09-d1", "FX09-d2", "FX09-d3", "FX09-e1", "FX09-e2", "FX09-f1", "FX09-f2", "FX09-g1", "FX10-m1", "FX10-m2"];
 
 describe("FX09 installments and the payment ledger", () => {
-  it("lists the proposed cases in order", () => {
-    expect(fx09.status.startsWith("proposed")).toBe(true);
+  it("lists the signed cases in order", () => {
+    expect(fx09.status).toBe("signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged");
     expect(fx09.cases.map((c) => c.id)).toEqual(ID_LIST);
     for (const c of fx09.cases) expect(c.integration.length, c.id).toBeGreaterThan(0);
   });

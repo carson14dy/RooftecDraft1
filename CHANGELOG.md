@@ -2,6 +2,13 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-25: MT0, the map toolkit plan and its first modules
+
+- **Carson asked** (2026-11-25): a full toolkit integrated into the map, desktop first and the phone later, designed and built in one main session; "We will work on it on Saturday. But you can do all the setup leading up to it now."
+- **Carson's choices** (asked in the session): build on the new three-toolbar layout once he pushes it; all four tool groups first (storm tools, draw and select, filters and heatmap, measure tools); a floating tool rail on the map's left edge. Recorded in [docs/plan/map-toolkit.md](docs/plan/map-toolkit.md) §1.
+- **Rule to confirm:** the measure tools change the Dec. 3 rule that nothing is measured from the aerial view. Carson chose them as "rough and internal only"; the proposed wording (plan §4: a flat map estimate, never in squares, never stored as a measurement, never on a customer document) waits for his confirmation before MT4.
+- **Built:** `app/map/geometry.ts` and `app/map/tools.ts`, pure modules with 38 new unit tests; nothing on a screen changes yet. No product rule, golden fixture, constant, migration or dependency changed ([record](docs/tasks/mt0-map-toolkit.md)).
+
 ## 2026-11-15: PostGIS pinned in the database image
 
 - **Fix (Carson, 2026-11-15: "go ahead and fix it"):** the database image failed to start PostGIS (`undefined symbol: heap_datum_check`). The PostgreSQL apt repository now serves PostGIS 3.7.0, built for PostgreSQL 18.7, while the image's base is pinned to 18.6. Both PostGIS packages are now pinned to `3.6.4+dfsg-2.pgdg13+1`, the build for 18.6, on amd64 and arm64 ([record](docs/tasks/postgis-pin.md)).

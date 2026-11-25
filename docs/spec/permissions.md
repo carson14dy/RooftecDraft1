@@ -34,6 +34,23 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
   - a door-knock outcome (No answer, Not interested, Interested, Inspection booked) needs the recorder's current peddler licence on file (W6).
 - A canvass status never creates a lead: creating stays Owner/Admin through T7.
 
+**Rules from Carson's answers of 2026-11-17 and 2026-11-18.** The roles General contractor, Project manager and Sales arrive with task A14 of the app plan, which writes their rows in the matrix above. These rules are what that task and the tasks named below build.
+- **The payment schedule** (Carson, 2026-11-17: "yes to both, they can see the amounts"): on a quote, an agreement or a contract, the deposit and installment amounts show to Sales on their own jobs and to the Project manager on every job. Recording a payment, the ledger, received payments, receipts, invoices and the outstanding amount stay with Owner/Admin. The General contractor sees no customer amount.
+- **Taking money** (Carson, 2026-11-17: "No door to door, only me or admin take payments"): only Owner/Admin sends a pay link, takes a card or records a payment. No stored permission opens this for another role. Nobody sells, signs or takes a payment at the door.
+- **Commission** (Carson, 2026-11-17): a Sales member reads their own commission lines and amounts on jobs they sold. Owner/Admin reads all and approves a line. The Project manager and the General contractor read none. A commission never shows in a count table, a ranking, a report total or on a phone. Carson accepted that a rep can work out the profit of their own jobs from it; costs, margin and other jobs stay hidden.
+- **The City's records** (Carson, 2026-11-17: "We can keep the contractor and owner in the tool."):
+  - a permit's number, type, status, dates, tag and description: Owner/Admin, the Project manager, Sales and the General contractor;
+  - owner names on record and the owner-occupied status: Owner/Admin, the Project manager and Sales;
+  - an owner's mailing address and a permit's contractor name: Owner/Admin only;
+  - Crew and the crew phone: the job's saved permit line only;
+  - refresh, upload an export, change a tag: Owner/Admin only.
+  No stored permission gives the General contractor or Crew an owner name, a mailing address or a contractor name.
+- **The permit on a job** (Carson, 2026-11-18, "defaults on all"): Owner/Admin and the General contractor record it and run the City lookup. The Project manager and Sales read it. Only Owner/Admin records "No permit needed", with a reason.
+- **Words and language** (Carson, 2026-11-17): each member sets their own language. Only Owner/Admin changes a word or approves a paperwork version.
+- **Offline** (Carson, 2026-11-17): Crew's offline writes are unchanged and still only append evidence (Dec. 20). Two other phones have dated rows in the offline matrix of [photo-contract.md](photo-contract.md): the canvass phone saves a door result with no signal and sends it later, and the sales phone reads today's appointments, with no amount stored, and an approved quote its user has already opened, with its price. Nothing else is read or written offline.
+- **Claim details** (Carson, 2026-11-17): on an insurance-funded job the insurer, the claim number, the deductible, who pays, the date of loss, the adjuster's name and phone, and the insurer's papers are typed and read by Owner/Admin and the Project manager on every job and by Sales on their own jobs. The General contractor sees only the word "insurance".
+- **Job files** (Carson, 2026-11-17): a file added to a job has a kind. Owner/Admin and the Project manager add one on every job, Sales on their own jobs, and the General contractor on the jobs his work covers. Who opens it, by kind: Permit, everyone who can open the job; Insurance and Other, Owner/Admin, the Project manager, and Sales on their own jobs; Supplier, Owner/Admin. The General contractor opens Permit files and any file he added himself. A file a person may not open is not listed for them.
+
 ## Enforcement
 
 - **Where permissions apply.** Each permission is an action on a resource within a scope. It is enforced on records, fields, files, links and exports (A8).

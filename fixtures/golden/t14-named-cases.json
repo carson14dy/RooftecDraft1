@@ -2,7 +2,7 @@
   "id": "T14-NAMED",
   "title": "T14 named cases: the lien deadline, a progress invoice, and the CPA export (not run)",
   "source": "T14 plan sections 1 and 10; docs/spec/constants.md CLK-9 (provisional), MNY-7 (unset), S47",
-  "status": "proposed, awaiting Carson's dated sign-off",
+  "status": "signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged",
   "constantsVersion": "0.5",
   "note": "Synthetic. CLK-9 is provisional on the constants page and not in its machine-readable block, so production reads it as unset and the lien deadline is unknown; the 120 days here are a synthetic test value. The deadline is the last contractor work day (the latest row not superseded by a correction) plus CLK-9 calendar days, and unknown past the rules pack's holiday table. The progress split by cumulative percent is a test vector until MNY-7 is set (open item 4); percent is in units of 1/10000 of a percent.",
   "cases": [

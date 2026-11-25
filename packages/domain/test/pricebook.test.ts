@@ -65,9 +65,9 @@ function toEvent(e: FixtureEvent): PriceEvent {
 }
 
 describe("stale-price.json (A4, CG7)", () => {
-  it("is a proposed fixture on the current constants version", () => {
+  it("is a signed fixture on the current constants version", () => {
     expect(f.constantsVersion).toBe(CONSTANTS_VERSION);
-    expect(f.status).toBe("proposed: awaiting Carson's sign-off");
+    expect(f.status).toBe("signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged");
   });
 
   for (const s of f.scenarios) {

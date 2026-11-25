@@ -1,8 +1,8 @@
 # CLAUDE.md: Rooftec
 
-Rooftec is Carson DeYoung's job-file app for Sioux Falls re-roofers. It keeps one Project per job, prices with Carson's own numbers, runs the South Dakota and FTC paperwork clocks, and keeps every photo and dollar traceable.
+Rooftec is DeYoung Technologies LLC's job-file app for Sioux Falls re-roofers; DeYoung Technologies LLC is Carson DeYoung's software company. It keeps one Project per job, prices with Carson's own numbers, runs the South Dakota and FTC paperwork clocks, and keeps every photo and dollar traceable.
 
-- **Active plan:** [docs/plan/rooftec-plan-rev19.md](docs/plan/rooftec-plan-rev19.md).
+- **Active plan:** [docs/plan/rooftec-app-plan.md](docs/plan/rooftec-app-plan.md). The product reference is [docs/plan/rooftec-plan-rev19.md](docs/plan/rooftec-plan-rev19.md).
 - **Build contract:** [docs/spec/](docs/spec/README.md).
 - **Status:** approved by Carson DeYoung on 2026-11-06.
 
@@ -31,7 +31,7 @@ Rooftec is Carson DeYoung's job-file app for Sioux Falls re-roofers. It keeps on
 
 Hard limits. Each names who handles the thing instead.
 
-- **Money.** Nothing that costs money without Carson's explicit permission: paid APIs, paid tiers, per-message or per-transaction fees, purchases (Carson, 2026-11-06). Every step on the spending ladder (plan §20) needs that permission. Carson covers his own AI model usage.
+- **Money.** Nothing that costs money without Carson's explicit permission: paid APIs, paid tiers, per-message or per-transaction fees, purchases (Carson, 2026-11-06). Total spending stays under a $1,000 cap until there are testers and revenue, and the aim is near $0; a paid option is recommended only when its value clearly beats the free one (Carson, 2026-11-17, corrected into this file 2026-11-22). Every step on the spending ladder (plan §20) needs that permission. Carson covers his own AI model usage.
 - **Accounts.** Carson creates every account; a session never signs up for a service.
 - **Outside contact.** Allowed (Carson, 2026-11-06): public data services and correspondence. A letter or message in Carson's or the company's name goes to Carson as a draft unless Carson says to send it.
 - **Merges and deploys.** Allowed (Carson, 2026-11-06).
@@ -50,7 +50,12 @@ Hard limits. Each names who handles the thing instead.
   - GPL and AGPL tools (roofer, Blender, ODM, Documenso and the like) run unmodified as separate server processes.
   - The crew web app and every shipped client contain only permissively licensed code.
   - Keep the licence list current with each build.
-- **Public data.** Request named fields only, never `outFields=*`. Owner, contractor and contact fields stay unrequested (plan §5, §6).
+- **Public data.**
+  - **The City's permit and parcel layers** are copied whole into two behind-the-scenes stores in the app's database: every field the layers publish, the permit's contractor name and the parcel's owner on record among them (Carson, 2026-11-17). Every other public source is requested by named fields only, never `outFields=*`.
+  - **What the app shows is limited by role.** Owner names on record go to Owner/Admin, the Project manager and Sales. An owner's mailing address and a permit's contractor name go to Owner/Admin only. The General contractor and Crew see none of them ([permissions.md](docs/spec/permissions.md)).
+  - **No phone number or email address** is taken from a public source. No call or text goes to a contact taken from a permit or a parcel. Mail needs Carson's yes. Nothing is resold.
+  - **A person starts every refresh.** A store is filled when Owner/Admin presses the button, never on a timer.
+  - **None of it goes into git or a fixture** (the git guardrail above).
 - **Release freeze (W2/R7).**
   - While any pilot job is between Agreement and Closeout, layouts and workflows stay as they are.
   - A hotfix is only for data loss or a blocking bug. It needs a changelog line, a tested rollback and Carson's approval.
@@ -75,14 +80,14 @@ Dockerfile         The one app image (G1)
 app/               React Router route modules and UI (thin loaders and actions)
 server/            Express entry (index.js) and app (app.ts), health, database pool, pg-boss start;
                    later Better Auth, authorize(), upload/download/export routes
-server/blob/       Blob-store interface: local-disk and S3-compatible (R2, B2) adapters
+server/blob/       Blob-store interface: local-disk and S3-compatible (AWS S3) adapters
 packages/domain/   Pure money, pitch, quantity, pricing-mode, deadline-clock and idempotency code
 workers/geo/       Open-source draft jobs calling PDAL, roofer and Blender as separate processes
 db/migrations/     SQL: PostGIS, company_id plus RLS, audit trigger, version-immutability trigger
 fixtures/          Golden inputs and outputs; synthetic only
 tests/             Unit, hook and integration tests (Vitest) and Playwright (tests/e2e)
 ops/               Development Compose (compose.yaml), the PostGIS image (postgis/), and backup/: the nightly backup, the restore drill, their systemd timer and the runbook
-deploy/            Production Compose and Caddy for the Oracle Cloud host
+deploy/            Production Compose and Caddy for the AWS host
 infra/oracle/      Terraform and first-boot setup for the Oracle Cloud server
 scripts/           Secret scan, licence list, constants generator, hook installer
 .githooks/         The pre-commit secret scan
@@ -135,14 +140,14 @@ The full set is in docs/spec/. These five prevent most mistakes:
 - **Task record.** Filed at `docs/tasks/<task>.md` with the fields below.
 - **State files.** CURRENT_STATE.md and CHANGELOG.md are updated, and the licence list is current.
 - **Carson's approval** covers any change to a product rule or a golden fixture value.
-- **Levels of done** (plan §19): local task, real pilot use, commercial release. None of them changes the $0 rule.
+- **Levels of done** (plan §19): local task, real pilot use, commercial release. None of them changes the money rule above: each cost needs Carson's yes first, under the $1,000 cap.
 
 ## Task record (G7)
 
 `docs/tasks/<task>.md` holds:
 - the task and its approval date;
 - goal and files;
-- model and effort;
+- effort;
 - checks and defects, and exit lines;
 - wall clock;
 - provider wait and user wait;

@@ -14,7 +14,7 @@ services:
       - "443:443"
       - "443:443/udp"
     environment:
-      # The app's address: app.therooftec.com (Carson's domain). Leave unset to serve plain HTTP on the server's IP.
+      # The app's address: app.rooftecstudio.com (Carson's domain). Leave unset to serve plain HTTP on the server's IP.
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

@@ -2,7 +2,7 @@
   "id": "FX06",
   "title": "Warning-only, on draft quotes: the garage measurement is omitted and one pitch is uncertain",
   "source": "docs/spec/acceptance-pack.md (FX06; FX01 shape: a house and a detached garage)",
-  "status": "proposed: awaiting Carson's sign-off",
+  "status": "signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged",
   "constantsVersion": "0.5",
   "note": "Synthetic. Recorded rates only; QTY-3, LAB-4, PRC-3 and PRC-5 to PRC-7 unset. Warnings never block and carry no acknowledgment. Finalized quotes and material orders are T12 and T15. Areas in sq ft, pitch in rise per 12, edges in inches.",
   "structures": [

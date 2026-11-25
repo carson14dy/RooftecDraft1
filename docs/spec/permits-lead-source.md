@@ -17,6 +17,7 @@ The City's Building Permits layer covers City limits only. Facts from read-only 
   - The layer starts in September 2014, and its first re-shingle row is January 6, 2015, so an older replacement shows no record.
   - Some Finaled rows lack a finalize date: 78 at the 2026-11-02 check.
 - **Updates.** The layer changed between November 2 and 5. No refresh cadence is published.
+- **The whole layer (2026-11-17).** 183,341 rows of every permit type and work class, residential and commercial. The layer has no description field. The City's Building Permit Database page shows a description and exports it, for the last five years.
 - **Licence.**
   - The layer's text names "Creative Commons Attribution 4.0 United States" but links to the international CC BY 4.0, and the City's hub lists the international version.
   - Two sentences still need the City's answer: "should not be solely relied upon for any decision making" and "not intended for use in mapping products for resale".
@@ -25,14 +26,14 @@ The City's Building Permits layer covers City limits only. Facts from read-only 
 
 | ID | Step | Stage | Needs | Acceptance |
 |---|---|---|---|---|
-| LP1 | Two lead-source values, "City permit record" and "Neighbor of a Rooftec job". Carson looks permits up on the City's public site; the app stores only what Carson types. The job's own permit stays in the permit record (S2/P12) | Pilot (T7) | Nothing new for tagging; fits G9 and Dec. 9. In the pilot, a permit-sourced address is contacted only by a licensed knock (§2 row 26), and nothing is mailed before §20 step 0b | The pilot report counts leads and jobs per source, including both values |
-| LP2 | Permit-history panel per property, owner use only. Shows re-shingle permits at the matched address: number, status, applied, issued and finaled dates, and valuation. Shows "data as of" the latest issue date, and City credit with a note of changes | B2a (T16), once the City answers; Dec. 9 holds until then | §2 row 29; the permit questions in the one City inquiry (G4). With no answer by Stage C exit, Carson decides on counsel's advice; going ahead would change recorded Dec. 9 | See the LP2 tests below |
+| LP1 | Two lead-source values, "City permit record" and "Neighbor of a Rooftec job". The job's own permit stays in the permit record (S2/P12). It is typed by a person, or looked up in the City's Building Permits data with "Look up at the City" and saved only when Owner/Admin or the General contractor confirms the result with "Use these". A saved value keeps "From the City", the date and who confirmed it | Pilot (T7) | Nothing new for tagging; fits G9 and Dec. 9. In the pilot, a permit-sourced address is contacted only by a licensed knock (§2 row 26), and nothing is mailed before §20 step 0b | The pilot report counts leads and jobs per source, including both values. Nothing from a lookup is saved to a job without a person's confirmation |
+| LP2 | Permit history per property, for the company's own use. Shows the permits at the matched address from the permit store: number, type, status, applied, issued and finaled dates, valuation, the roof tag and the description. Shows "data as of" and the City credit with a note of changes | Built from the permit store (Carson, 2026-11-17). Carson answered City question 3 for his own use, so it no longer waits for the City | §2 row 29. The City inquiry (G4) is deferred until the company sells to customers (Carson, 2026-11-18) | See the LP2 tests below |
 | LP3 | Aging-roof address list. Addresses inside City limits with no re-shingle permit since 2015, or a last permit older than a number of years Carson sets. Each list needs a second signal: a recent wave nearby, a hail date, or building age, which is never read as roof age. Addresses only; the Owner reviews every list | Post-pilot | §2 row 30; LP2; a peddler license for each canvasser (W6); counsel before any version is offered to other contractors | See the LP3 tests below |
 | LP4 | Storm overlay: permit waves and LP3 candidates against NOAA hail dates | Post-pilot, with the weather increment | LP2; plan §15 | The 2015 and 2022 waves are matched to storm dates or flagged as unexplained |
 | LP5 | Coverage outside the City: Harrisburg, Tea, Brandon, and unincorporated Minnehaha and Lincoln counties | Later | A public permit source for each; none found yet | Outside City limits the panel says "no permit source", not "no permit" |
 
 **LP2 tests:**
-- A request for any field outside the allowlist fails in CI.
+- A read route that gives a City owner name to the General contractor or Crew, or an owner's mailing address or a contractor name to anyone but Owner/Admin, fails in CI.
 - A Finaled row with no finalize date shows the issue date and a flag.
 - An address with no permit shows "no City record since 2015".
 - A permit point outside the City extent is flagged, never matched.
@@ -44,11 +45,11 @@ The City's Building Permits layer covers City limits only. Facts from read-only 
 
 ## Rules that always apply
 
-- **Fields.** Request only these ten: PERMITNUMBER, PERMITTYPE, PERMITSTATUS, WORKCLASS, APPLYDATE, ISSUEDATE, FINALIZEDATE, VALUATION, DwellingUnits and MAINADDRESS. Never contractor_name, never `outFields=*`, never a parcel owner field.
+- **Fields.** The permit store and the parcel store take every field the City's Building Permits layer and parcel layer publish, and keep the raw record. That includes contractor_name on a permit, and on a parcel the owner names (OWNNAME1, OWNNAME2), the owner's mailing address (OWNADDRESS, OWNCITY, OWNSTATE, OWNZIP, OWNZIP2) and the owner-occupied status (OWNEROCCSTATUS) (Carson, 2026-11-17). A permit's description comes from the export of the City's Building Permit Database page, joined by PERMITNUMBER. The City publishes no phone number or email address, and none is added from anywhere else. What a role is shown is set in [permissions.md](permissions.md).
 - **Matching.**
-  - WORKCLASS = 'Reshingle' exactly.
+  - The store holds every work class. Roof age reads only rows tagged "Roof" (WORKCLASS = 'Reshingle', or a description that says so), rows tagged "Roof related" that Owner/Admin has marked, and new-home rows as the original roof.
   - Issued, Cancelled, Withdrawn, Expired, Void and Denied rows never show as completed work.
-  - Repair and Remodel rows show as "possible roof work, unreviewed" only if Carson chooses.
+  - Repair and Remodel rows are kept and tagged from their description: Roof, Roof related, Not roof or Unclear. A row with no description reads "Unclear" and never counts toward roof age until Owner/Admin marks it. Each tag change keeps who and when (Carson, 2026-11-17).
   - LP2 matches by normalized address, then checks that the permit point falls in the parcel (PostGIS); a mismatch is flagged.
 - **Dates.**
   - When rows may be stored, keep the raw epochs and the layer's fixed UTC−6 reference. Never shift values to reconcile counts.
@@ -56,30 +57,32 @@ The City's Building Permits layer covers City limits only. Facts from read-only 
   - Year counts come from date predicates, which the layer reads in its UTC−6 reference.
   - A fixture covers both kinds of epoch.
 - **Access.**
-  - ArcGIS REST queries only, displayed per request with "data as of".
-  - Rows are stored per property only if the City's answer to question 3 allows it. Otherwise only the permit number and query time are kept, as a source record ([data-model.md](data-model.md), Permits).
-  - No automated monitoring of City web pages.
+  - ArcGIS REST queries, and the export file a person downloads from the City's Building Permit Database page. Every view shows "data as of".
+  - Rows are stored (Carson, 2026-11-17). The permit store holds every permit in the layer and the parcel store every parcel, each row with its read time, the layer's "data as of" date and a source line ([data-model.md](data-model.md), City permits and parcels). The stores live in the database and its backups, never in git or a fixture.
+  - The job permit lookup reads the stored copy first and then asks the City for that one permit, on a person's request. Nothing is saved to the job without "Use these".
+  - No automated monitoring of City web pages and no timer. A store is refreshed only when Owner/Admin presses "Refresh City permits" or "Refresh City parcels". A schedule is Carson's to add later.
 - **Labels.** A roof age read from a permit is labeled *inferred*, so the print rule keeps it off customer documents (R8). No permit does not mean no work: the work may be unpermitted, pre-2015 or outside the City.
 - **Outreach.**
-  - Human-initiated and logged only, with no calls or texts to permit-derived addresses.
+  - Human-initiated and logged only, with no calls or texts to a contact taken from a permit or from a parcel's owner record.
   - Knocking needs a City peddler license for each canvasser (W6), and mail costs postage; both are spending.
   - A "No soliciting" sign or a do-not-contact request removes an address for good.
-- **Privacy (G9).** The permit layer carries a contractor name and the parcel layer carries owner names; neither is ever requested.
+- **Privacy (G9).** The permit layer's contractor name and the parcel layer's owner names, owner mailing address and owner-occupied status are kept in the two stores, as public record for the company's own use (Carson, 2026-11-17). They are shown by role only: owner names and the owner-occupied status to Owner/Admin, the Project manager and Sales; the mailing address and the contractor name to Owner/Admin; none to the General contractor or Crew. They are never in git, a fixture or a customer document, and nothing is resold. No phone number or email address is collected.
 - **Attribution.** City of Sioux Falls CC BY 4.0 credit plus a note of changes (§18).
 
 ## Questions in the one City inquiry (G4)
 
 1. Is the international CC BY 4.0 the licence for Building Permits, as the hub lists?
 2. Does "not intended for use in mapping products for resale" cover a contractor's own per-property lookups inside software sold to contractors?
-3. May permit rows be stored per property, or only displayed?
+3. May permit rows be stored per property, or only displayed? (Carson answered this for his own use on 2026-11-17: rows are stored. It is still asked of the City when the inquiry is sent.)
 4. How often does the layer refresh?
+5. Can the permit description be added to the data feed?
 
 ## Open items
 
 | # | Item | Settled by | Owner |
 |---|---|---|---|
-| 1 | Send the one City inquiry, with these four questions and the four licence questions in §5 (W10/F5) | Carson's call; no build session contacts the City | Carson |
-| 2 | Whether LP2 goes ahead (§2 row 29) | After the City answers, or at Stage C exit on counsel's advice | Carson |
+| 1 | Send the one City inquiry, with these five questions and the four licence questions in §5 (W10/F5) | Deferred 2026-11-18 until the company sells to customers (Carson: "We dont need to worry about the city until selling to customers"). Carson's call; no build session contacts the City | Carson |
+| 2 | Whether LP2 goes ahead (§2 row 29) | **Decided 2026-11-17: yes, from the permit store** (Carson: "I still want all the permits kept in a tool behind the scenes. So we can pull the data of history for each roof.") | Carson |
 | 3 | Whether LP3 goes ahead (§2 row 30), and its age threshold in years | **Threshold decided 2026-11-08: 10 years** (Carson: "roofs over 10 years old should be lead candidates"). The age comes only from the most recent matched Finaled re-shingle permit; no permit means unknown, not old ([reconciliation](../plan/map-storm-expansion.md#6-the-roof-age-candidate-rule-reconciled)). Whether LP3 goes live still waits on the City's permit rights | Carson |
-| 4 | Whether Repair and Remodel rows show as "possible roof work, unreviewed" | Before LP2 | Carson |
+| 4 | Whether Repair and Remodel rows show as "possible roof work, unreviewed" | **Decided 2026-11-17: they are kept and tagged** (Carson: "I want the repair and remodel permits if it has anything to do with the roof, gutters, solar, anything roof related."). One counts toward roof age only once it is tagged or marked as roof work | Carson |
 | 5 | Which second signal LP3 uses | **Reconciled 2026-11-08:** with the age taken only from a matched completed permit, the second signal is an optional filter, not a gate ([map-storm-expansion.md §6](../plan/map-storm-expansion.md#6-the-roof-age-candidate-rule-reconciled)). Carson confirms | Carson |

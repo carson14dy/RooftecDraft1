@@ -186,6 +186,7 @@ Stage C is the manual-evidence core for full asphalt-shingle replacement (Dec. 2
   - the denied-claim path (C2): a linked cash version that needs fresh acceptance;
   - the advocacy boundary (W5);
   - A17's minimum fields (insurer, claim number, deductible, payer).
+  - since 2026-11-17 (Carson): the date of loss, the adjuster's name and phone, and the insurer's papers as attached files, typed and read by the same roles as the four fields. Supplements and check tracking are not added; they stay with A17's full scope.
 - **Mortgage-holder funds (CG11).** Funds held by a mortgage holder show as "held by mortgage company", never as paid.
 - **More insurance jobs.** If 3 or more of the 5 jobs are insurance-funded, A17's full scope joins.
 
@@ -239,7 +240,7 @@ Stage C is the manual-evidence core for full asphalt-shingle replacement (Dec. 2
 | 13 | Document of record (§2 row 19) | Job 3 | Carson, counsel |
 | 14 | How each recorded delivery path runs at $0, including CG4's signing page (§2 row 10) | Stage C | Carson, counsel |
 | 15 | Counsel and CPA review, the first non-$0 spend (§2 row 9), including rules-pack v1 | T13 and T14 wording; job 1 quote | Carson |
-| 16 | A date for the S31 Friday-5-p.m.-before-a-Monday-holiday test; the plan names none | T13 | Implementer, counsel |
+| 16 | Closed 2026-11-17: the S31 Friday-5-p.m.-before-a-Monday-holiday test is S31-V1, a signing on Friday 2027-05-28 at 5:00 p.m. CDT before Memorial Day. The advisor Carson named signed it, as Carson delegated (`fixtures/golden/s31-holiday-clocks.json`). Counsel still confirms the rules | T13 | Implementer, counsel |
 | 17 | The effort target in the exit review (§2 row 31) | Exit review | Carson |
 | 18 | The paper job and baseline (§2 row 20) | Pilot metrics | Carson |
 | 19 | Who may type a final selling price, and how it shows against costs and the margin floor (PRC-11) | T12 | Carson |

@@ -66,6 +66,7 @@ Nov 5, 2026 · @Carson De Young
 ### Carson's recorded decisions (unchanged in revisions 18 and 19)
 
 - **Identity.** Rooftec; planned DeYoung Technologies LLC and DeYoung Roofing; both logo variants (G8).
+  - Dated note (Carson, 2026-11-22): "DeYoung Technologies LLC is my company name for the software, DeYoung Contracting is the subsidiary company for the contracting part." DeYoung Technologies LLC owns Rooftec. DeYoung Contracting, the contracting subsidiary, is the first company that uses it and, in development, the test company; "DeYoung Roofing" is no longer planned.
 - **Stack and repository.** Stack per G1 (section 17). Repository private before further commits (G2). Approved mock and palette, with the visual checkpoint (G3). One City GIS rights inquiry for Carson to send (G4).
 - **Pricing.** $100 labor per square for one-layer tear-off, install and cleanup. First pitch threshold 7/12 inclusive with a +$20 per square labor add-on. $370 cash and $420 insurance per billable square, materials and labor included. Direct-rate and cost-derived modes are alternatives. Accepted versions are immutable.
 - **Materials.** Owens Corning TruDefinition Duration default. Menards Sioux Falls West pricebook with a 5 a.m. America/Denver daily refresh goal, and rebates tracked separately.
@@ -110,6 +111,8 @@ Each line gives a recommended default. Carson accepts it, changes it, or leaves 
 | 29 | Permit-history panel (LP2, §6) | Owner-use panel in B2a once the City answers the permit questions in the one inquiry (G4); Dec. 9 holds until then. With no answer by Stage C exit, Carson decides on counsel's advice; going ahead would change recorded Dec. 9 | LP2 | LP2, G4, Dec. 9 |
 | 30 | Aging-roof address list (LP3, §6) | Post-pilot; addresses only, Owner-reviewed, licensed knocking or mail; knocking and postage are spending | LP3 | LP3, W6 |
 | 31 | Effort target for the pilot | Pass mark stays at or below the paper baseline; report against 20% less total task time, counting failed attempts, as a target and not a claim | Exit review | CG23, D17 |
+
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting, the contracting subsidiary (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
 
 In §21, rows that change or extend a recorded decision are marked "Needs Carson decision." The constants in rows 3–8 are signed on the constants page in T1.
 
@@ -225,6 +228,8 @@ Without these, a pilot "zero" or "5 minutes" has nothing to compare against.
 
 **What five jobs cannot prove:** superiority over a named competitor, pitch or hail accuracy, insurer acceptance, demand beyond DeYoung Roofing, or app-store standing.
 
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting, the contracting subsidiary (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
+
 ### Before job 1
 
 These gate a real customer, not the build:
@@ -265,8 +270,8 @@ Drafts help the owner prepare, plan the visit and spot surprises. **They never s
 | # | Step | Source (provider) | Tool (licence) | Label | Time observed |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Geocode | City of Sioux Falls address-point locator (Esri ArcGIS Server, public); fallback: Census Geocoder | ArcGIS REST JS (Apache-2.0) or plain fetch | Draft | 0.48 s City; 0.56 s Census. The two points sat 63.5 m apart at City Hall |
-| 2 | Parcel and footprint | City Property layers 0, 1 and 5 (named parcel fields only, never owner names); fallback: Microsoft Global ML footprints (CDLA Permissive 2.0) | ArcGIS REST JS; PostGIS | Draft | 0.42 s per footprint |
-| 2b | Permit history (LP2, once the City answers) | City Building Permits layer (Esri ArcGIS Server, public; CC BY 4.0, pending City question 1), ten allowlisted fields only | ArcGIS REST JS (Apache-2.0); PostGIS point-in-parcel check | Draft (permit dates); inferred (roof age) | Not timed |
+| 2 | Parcel and footprint | City Property layers 0, 1 and 5 (the parcel layer is kept whole in the app's parcel store, the owner on record included, and shown by role; Carson, 2026-11-17); fallback: Microsoft Global ML footprints (CDLA Permissive 2.0) | ArcGIS REST JS; PostGIS | Draft | 0.42 s per footprint |
+| 2b | Permit history (LP2, once the City answers) | City Building Permits layer (Esri ArcGIS Server, public; CC BY 4.0, pending City question 1), every field the layer publishes, kept in the app's permit store (Carson, 2026-11-17) | ArcGIS REST JS (Apache-2.0); PostGIS point-in-parcel check | Draft (permit dates); inferred (roof age) | Not timed |
 | 3 | Lidar points | USGS 3DEP 2020 QL2 lidar, public domain | PDAL (BSD): read EPT, crop to footprint, **reproject to EPSG:6343**, height-above-ground filter | Draft input | About 11 s for one residential block (4.2 MB) |
 | 4 | Plane fit | Points more than 2 m above ground inside the footprint | RANSAC with Open3D (MIT) as primary; roofer 1.0.0 (GPL-3.0, separate process) as cross-check | Inferred | Seconds |
 | 5 | Pitch and area draft | Step 4 planes | rise/12 = 12 × tan(tilt); sloped area per plane | Inferred: "inferred (USGS 2020 lidar)" | Milliseconds |
@@ -296,10 +301,10 @@ After step 9, Rooftec logs draft against measured for every section. That log is
 | F3 | Reprojection fixture: a synthetic 7/12 plane reads 7/12 whether the input arrives in EPSG:3857 or EPSG:6343 | Pilot |
 | W9 | GPL and AGPL tools (roofer, Blender, ODM) run unmodified as separate server processes; never in the client bundle | Pilot (rule) |
 | W10 / F5 | City inquiry (G4) adds: which CC BY version applies; whether footprints and the wireframe are open data; whether old tiles may be cached; what the sign-in-only "Imagery" and "Elevation" folders hold | Post-pilot |
-| — | Parcel queries request named fields only; owner-name fields are never requested or stored | Pilot |
+| — | The City's parcel layer is kept whole in the app's parcel store, owner names on record included; what each role is shown is limited, and none of it goes into git (Carson, 2026-11-17). Every other public source is requested by named fields only | Pilot |
 | F6 | Satellite corroboration deferred; no Earthdata account for the pilot | Later |
 | W8 | Counsel's patent review before any lidar or photo pitch leaves owner use | Post-pilot gate |
-| LP2 | Permit queries name the ten allowlisted fields; contractor\_name and owner fields are never requested or stored; never outFields=\* | Pilot (rule) |
+| LP2 | The City's permit and parcel layers are kept whole in two stores in the app's database, contractor\_name and the owner fields included; what each role is shown is limited, and none of it goes into git (Carson, 2026-11-17) | Pilot (rule) |
 
 **When it runs.** Build task T16 (stage B2a) creates the draft automatically when a Project opens, as an internal panel for the owner only. It runs alongside Stage C, blocks none of its tasks, and must pass before job 1 so every pilot roof has a draft. B2a is the rights-cleared part of rev 17's Stage B2: USGS and NOAA data are stored and derived; City data is shown with source IDs but not stored until the City answers (W10). The hail list moves a read-only slice of the weather increment ahead of the pilot, following Carson's instruction that drafts use NOAA data (Needs Carson decision). The Blender scene is a spike after T16 (section 16).
 
@@ -320,7 +325,7 @@ After step 9, Rooftec logs draft against measured for every section. That log is
 - Roofr's Instant Estimator shows a price on the contractor's website for $149 a month (M). HailTrace and HailRecon sell storm-to-contact lead lists and canvassing kits (M/D).
 - The lesson: speed matters, but the winners' speed comes from automation that Rooftec's rules exclude (autonomous outreach, price before approval). Rooftec would compete on **one clean record per property and a fast, reviewed human reply.**
 
-**Rules kept from revision 17.** A lead is a Project in stage 1. New lead and + Project are one idempotent create-or-open action with duplicate detection; moving stages never creates another Project; a Property can have repeat Projects. Customer details are entered by hand into private company folders, with per-channel consent (G9). There is no owner enrichment, owner-occupancy targeting, private contact data on public maps, or autonomous prospect outreach.
+**Rules kept from revision 17.** A lead is a Project in stage 1. New lead and + Project are one idempotent create-or-open action with duplicate detection; moving stages never creates another Project; a Property can have repeat Projects. Customer details are entered by hand into private company folders, with per-channel consent (G9). There is no owner-occupancy targeting, private contact data on public maps, or autonomous prospect outreach. The owner on record from the City's parcel layer is kept in the app's parcel store and shown by role (Carson, 2026-11-17); no phone number or email address is collected, and no list is built from owner names.
 
 ### Requirements
 
@@ -364,11 +369,11 @@ After step 9, Rooftec logs draft against measured for every section. That log is
 
 **Study: value.** A permit answers the first question on any lead, roof age, for every permitted re-shingle inside the City since 2015. A roof re-shingled in the 2022 wave is about four years old and rarely a replacement lead unless newly damaged. Permits also show where a wave re-roofed most of a block and which neighbors it skipped. On its own, "no permit since 2015" is too broad: 19,867 permit addresses against 83,670 City address points (which include commercial and multi-unit addresses) means it fits roughly three addresses in four. A useful list needs a second signal, such as a recent wave nearby, a hail date or building age.
 
-**Study: limits.** *Rights:* owner use fits CC BY with credit, but showing permit data to other contractors who pay for Rooftec may meet the resale sentence, so that waits for the City or counsel. *Privacy:* the permit layer carries a contractor name and the parcel layer carries owner names; neither is ever requested. *Accuracy:* no permit is not no work (unpermitted, pre-2015 or outside the City). *Outreach:* knocking needs a City peddler license per canvasser (W6) and mail costs postage, both spending; no phone numbers are collected, so there are no calls or texts. Competitors' storm-to-contact lists add owner names and phone numbers, which Rooftec's rules exclude (G9). Permits give Rooftec an address-level lead source that stays inside those rules.
+**Study: limits.** *Rights:* owner use fits CC BY with credit, but showing permit data to other contractors who pay for Rooftec may meet the resale sentence, so that waits for the City or counsel. *Privacy:* the permit layer carries a contractor name and the parcel layer carries owner names; both are kept in the app's own stores as public record and shown by role (Carson, 2026-11-17). *Accuracy:* no permit is not no work (unpermitted, pre-2015 or outside the City). *Outreach:* knocking needs a City peddler license per canvasser (W6) and mail costs postage, both spending; no phone numbers are collected, so there are no calls or texts. Competitors' storm-to-contact lists add owner names and phone numbers, which Rooftec's rules exclude (G9). Permits give Rooftec an address-level lead source that stays inside those rules.
 
 | ID | Step | Stage | Needs | Acceptance test |
 | --- | --- | --- | --- | --- |
-| LP1 | Two lead-source values, "City permit record" and "Neighbor of a Rooftec job." Carson looks permits up on the City's public site himself, and the app stores only what he types. The job's own permit stays in the permit record (S2/P12) | Pilot | Nothing new for tagging; fits G9 and Dec. 9. In the pilot a permit-sourced address is contacted only by a licensed knock (§2 row 26); no mail before §20 step 0b | The pilot report counts leads and jobs per source, including both values |
+| LP1 | Two lead-source values, "City permit record" and "Neighbor of a Rooftec job." The job's own permit stays in the permit record (S2/P12): typed by a person, or looked up in the City's data and saved once a person confirms it (Carson, 2026-11-17) | Pilot | Nothing new for tagging; fits G9 and Dec. 9. In the pilot a permit-sourced address is contacted only by a licensed knock (§2 row 26); no mail before §20 step 0b | The pilot report counts leads and jobs per source, including both values |
 | LP2 | Permit-history panel per property: re-shingle permits at the matched address with number, status, applied, issued and finaled dates and valuation; "data as of" the latest issue date; City credit with a note of changes. Matched by normalized address, then checked by the permit point falling in the parcel; mismatches are flagged. Owner use only. A roof age read from a permit is labeled inferred, so the print rule keeps it off customer documents | B2a, once the City answers (Dec. 9 holds until then) | §2 row 29; the permit questions in the one City inquiry (G4); with no answer by Stage C exit, Carson decides on counsel's advice (going ahead would change recorded Dec. 9) | A request for any field outside the allowlist fails in CI; a Finaled row with no finalize date shows the issue date and a flag; an address with no permit shows "no City record since 2015"; a permit point outside the City extent is flagged, never matched |
 | LP3 | Aging-roof address list: addresses inside City limits with no re-shingle permit since 2015, or a last permit older than a number of years Carson sets, plus a second signal (a recent wave nearby, a hail date, or building age, which is never read as roof age). Addresses only. The Owner reviews every list. Each contact is a logged human action: a licensed knock or mail to "Current Resident." A "No soliciting" sign or a do-not-contact request removes the address for good | Post-pilot | §2 row 30; LP2; a peddler license per canvasser (W6); counsel before any version is offered to other contractors | No list holds an owner, phone, email or occupancy field; a removed address never returns; every contact has an actor, time and outcome |
 | LP4 | Storm overlay: permit waves and LP3 candidates against NOAA hail dates (§15), showing which storms drove permits and which hail-area addresses have no permit since | Post-pilot, with the weather increment | LP2; §15 | The 2015 and 2022 waves are matched to storm dates or flagged as unexplained |
@@ -376,11 +381,12 @@ After step 9, Rooftec logs draft against measured for every section. That log is
 
 **Rules that always apply:**
 
-- **Fields:** PERMITNUMBER, PERMITTYPE, PERMITSTATUS, WORKCLASS, APPLYDATE, ISSUEDATE, FINALIZEDATE, VALUATION, DwellingUnits and MAINADDRESS only. Never contractor\_name, never `outFields=*`, never a parcel owner field.
+- **Fields:** every field the City's permit and parcel layers publish, kept in the app's two stores, contractor\_name and the parcel owner fields included (Carson, 2026-11-17). What each role is shown is limited; see `docs/spec/permits-lead-source.md`.
 - **Matching:** WORKCLASS = 'Reshingle' exactly. Issued, Cancelled, Withdrawn, Expired, Void and Denied rows never show as completed work. Repair and Remodel rows show as "possible roof work, unreviewed" only if Carson chooses.
 - **Dates:** when rows may be stored, keep the raw epochs and the layer's fixed UTC−6 reference, and never shift values to reconcile counts. A value at exactly 00:00 UTC is a date-only value and shows as that date; other values show in UTC−6. Year counts come from date predicates, which the layer reads in its UTC−6 reference. A fixture covers both kinds of epoch.
-- **Access:** ArcGIS REST queries only, displayed per request with "data as of". Rows are stored per property only if the City's answer to question 3 allows it; otherwise only the permit number and query time are kept as a source record. No automated monitoring of City web pages.
+- **Access:** ArcGIS REST queries and the City page's own export, with "data as of" on every view. Rows are stored in the app's database (Carson, 2026-11-17). A person starts each refresh; no timer and no automated monitoring of City web pages.
 - **Outreach:** human-initiated and logged only; no calls or texts to permit-derived addresses.
+- **Dated note, 2026-11-17 and 2026-11-18 (Carson).** Carson answered City question 3 for his own use ("Permits may be stored locally within the website and app.") and asked for the permit history of every roof ("I still want all the permits kept in a tool behind the scenes. So we can pull the data of history for each roof."). So LP2 is read from the app's permit store and no longer waits for the City. Where §2 row 29, Dec. 9 or the LP2 rows of this plan say public permit history stays unavailable until the City answers, this note holds. Repair and Remodel rows are kept and tagged ("I want the repair and remodel permits if it has anything to do with the roof, gutters, solar, anything roof related."). The one City inquiry is deferred until the company sells to customers ("We dont need to worry about the city until selling to customers"). A roof age from a permit is still labelled inferred and kept off customer documents, and a missing permit still never means no work. The same holds for the rows of this plan that still speak of allowlisted fields, of an allowlist test, or of no contractor or owner field in the schema (the two LP2 rows, the data-model row that names PermitRecord, and FX14): the fields are kept in the two stores and shown by role, and the test that replaces the allowlist test is in `docs/spec/permits-lead-source.md`.
 
 **Questions added to the one City inquiry (G4):** (1) Is the international CC BY 4.0 the licence for Building Permits, as the hub lists? (2) Does "not intended for use in mapping products for resale" cover a contractor's own per-property lookups inside software sold to contractors? (3) May permit rows be stored per property, or only displayed? (4) How often does the layer refresh?
 
@@ -583,6 +589,7 @@ This is Rooftec's lead advantage. None of the eight competitors was found comput
 
 - Personal and company phones are allowed, each with an individual account (G17).
 - Offline is crew-only and append-only. Each photo is saved on the device before upload and inherits its job, stage and roof-section context. It shows a queued, uploading, failed or synced state, and its local evidence is kept until confirmed durable. Revocation happens server-side at the next connection.
+- **Dated note, 2026-11-17 (Carson).** Three offline uses are added outside the crew phone: a door result saved on the canvass phone and sent later; today's appointments, addresses, contacts and notes readable on the sales phone, with no amount stored; and an approved quote the salesman has already opened, readable with its price ("Recommended on all"; "6. yes."). Where this plan says offline is crew-only (the Workflow line near the top, the line above and the Dec. 20 row), this note holds for those three uses. Offline writes stay append-only. The rows are in the offline matrix of `docs/spec/photo-contract.md`.
 - Stage photos are required: before work; exposed decking and repairs; underlayment and flashing before covering; finished roof and cleanup.
 - Readiness sign-off by Owner/Admin or an authorized PM covers the agreement, pre-start payment, materials, permits and holds, crew, schedule, and site, weather and safety checks.
 
@@ -998,6 +1005,8 @@ Nothing here is legal or tax advice. These are the questions, rules and records 
 | 6 | Design assets (G3) | Carson supplies | Before T6 (P02) | Approved mock, palette and both logos committed, with a coverage statement; they do not block the first commit (§22 row 7) |
 | 7 | Restore drill | Second operator named by Carson | Before the first real customer record | Database and photos restored from the offsite copy within one business day; checksums match |
 
+- **Dated note, 2026-11-22 (Carson).** The $0 rule became the $1,000 cap (Carson's thirty-fifth and thirty-sixth rounds, 2026-11-22): total spending stays under $1,000 until there are testers and revenue, the aim is near $0, and each cost still needs Carson's yes first. The cap is a total for that period, not a monthly figure. `CLAUDE.md` states it in its "Money" guardrail. The signed text here is kept as it was.
+
 ### Development and $0 pilot hosting
 
 - **Development:**
@@ -1014,6 +1023,7 @@ Nothing here is legal or tax advice. These are the questions, rules and records 
   - Photos go to Cloudflare R2 (10 GB free, no egress fees).
   - A nightly encrypted pg\_dump goes to R2 under its own credential, is copied to Backblaze B2 (first 10 GB free), and a third copy goes on a second device. Photos are copied to B2 the same night.
   - Five jobs come to about 2–3 GB of photos, so uploads stop at an 8 GB cap.
+- **Dated note, 2026-11-17 and 2026-11-18 (Carson).** The host is one AWS EC2 server (`t4g.small`, arm64) in us-east-2, running the same Compose stack with the database in a container and Caddy for HTTPS ("I approve.", 2026-11-17; "Hosting: AWS, not Oracle.", 2026-11-18). Its setup files are OpenTofu files in `infra/aws/`, which Carson runs himself. The field address is https://app.rooftecstudio.com ("Rooftec uses rooftecstudio.com only", 2026-11-18). Photos go to a private AWS S3 bucket through upload links the server signs with its own role, with no stored key. The nightly encrypted backup goes to an S3 backup bucket, and a second copy goes to a storage account outside AWS ("We can also have a second outside copy.", 2026-11-17). Hosting is not $0: the charge list Carson approved on 2026-11-17 is in the app plan, section 3, under his cap of $1,000 in total. Where §2 rows 22 and 28, N18-18 or this section name another host, a tunnel, another photo store or $0 hosting, this note holds. The 8 GB photo cap and the durability rule do not change.
 
 **Decision: field HTTPS address (Needs Carson decision).**
 
@@ -1024,6 +1034,8 @@ Nothing here is legal or tax advice. These are the questions, rules and records 
 | Tailscale Personal | "only suitable for non-commercial use" (M) | Not allowed for business use; Standard is $8 per user a month |
 
 Checked by the coordinator on November 5, 2026: Cloudflare's Quick Tunnels page (D) and Tailscale's pricing FAQ (M). The $10.46 .com price is a third-party listing (R), not checked on Cloudflare's own page.
+
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting, the contracting subsidiary (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
 
 ### Repository layout
 
@@ -1113,6 +1125,7 @@ These are implementation requirements, not results. Amounts Carson has not recor
 - **Real pilot use:** the affected business inputs signed on the constants page; role, device and restore evidence; written operating steps; and counsel, CPA or roofing review for any rule it touches.
 - **Commercial release (later):** its own requirements, retention and support evidence, and an operating budget.
 - **None of these changes the $0 rule.** Every task also meets the checklist below.
+- **Dated note, 2026-11-22 (Carson).** The $0 rule became the $1,000 cap (Carson's thirty-fifth and thirty-sixth rounds, 2026-11-22): total spending stays under $1,000 until there are testers and revenue, the aim is near $0, and each cost still needs Carson's yes first. The cap is a total for that period, not a monthly figure. `CLAUDE.md` states it in its "Money" guardrail. The signed text here is kept as it was.
 
 ### Definition of done (every task)
 
@@ -1180,11 +1193,15 @@ Stop. Report the files written, open questions for Carson and what session 2
 (T2 + T3) needs. Session 2 waits for Carson's approval of CLAUDE.md and docs/spec/.
 ```
 
+- **Dated note, 2026-11-22 (Carson).** The $0 rule became the $1,000 cap (Carson's thirty-fifth and thirty-sixth rounds, 2026-11-22): total spending stays under $1,000 until there are testers and revenue, the aim is near $0, and each cost still needs Carson's yes first. The cap is a total for that period, not a monthly figure. `CLAUDE.md` states it in its "Money" guardrail. The signed text here is kept as it was.
+
 **Session 2 (T2 and T3)** starts after Carson approves session 1's files. It reads CLAUDE.md and docs/spec/, builds the scaffold and the pure domain engine with FX03–FX05 as golden tests, and stops after T3. Each later session names its milestone, tasks, fixtures and stop the same way.
 
 ## 20. Spending ladder
 
 Carson's recorded decision is **$0 additional spending until the app is finished.** The ladder below shows what each later step would cost and what should trigger it. Every step is a recommendation, and each needs Carson's explicit approval. Business costs such as the City license bond, liability insurance and materials are not in this ladder; whether the $0 rule covers them is Carson's call.
+
+- **Dated note, 2026-11-22 (Carson).** The $0 rule became the $1,000 cap (Carson's thirty-fifth and thirty-sixth rounds, 2026-11-22): total spending stays under $1,000 until there are testers and revenue, the aim is near $0, and each cost still needs Carson's yes first. The cap is a total for that period, not a monthly figure. `CLAUDE.md` states it in its "Money" guardrail. The signed text here is kept as it was.
 
 | Step | Trigger | What it buys | Cost |
 | --- | --- | --- | --- |
@@ -1197,6 +1214,8 @@ Carson's recorded decision is **$0 additional spending until the app is finished
 | Never at this size | n/a | A 24/7 meteorologist desk (about $708,000/yr for 5); owner lead lists | Use free NOAA data and attach vendor reports |
 
 **Not in the table:** a company domain for the crew phones' HTTPS address, about $10.46 a year for a .com (third-party listing), needed only if DeYoung Roofing has none (§19).
+
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting, the contracting subsidiary (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
 
 **For comparison, "win every strength"** (7 engineers, 5 meteorologists, 3 support reps, plus compliance, legal and vendors) is about $2.0–2.4 million in year one and about $2 million a year after. The scale strengths are still out of reach: JobNimbus's 12,900 ratings, Hover's 10 million homes, Roofr's 12,000 contractors. Those took $44 million (Roofr) to $330 million+ (JobNimbus) of funding.
 
@@ -1255,7 +1274,7 @@ Revision 19 adds 30 rows in the last table of this section: CG1–CG25 from the 
 | S10 | Calendar interoperability: an ICS attachment on appointment and install-date messages (a pilot-cheap option); two-way Google or Outlook sync later. | Post-pilot | I | Appointment email carries an ICS. | RoofLink two-way sync (D); Roofr (D); ProLine (D); AccuLynx (M) | Later |
 | C7 / W13 | Inbound web form on Carson's site through the idempotent create (S43), recording consent and lead source, never showing a price; Owner alert, reviewed reply template and timer; target median first human reply 30 minutes or less in business hours. | Post-pilot | C, I | A form lead opens the existing Project; timer report over 20 inquiries. | ProLine Web Forms (D); Roofr Instant Estimator (D); ServiceTitan Web Scheduler (D); AccuLynx Lead API (M) | Later |
 | no ID: post-pilot lead tools | Post-pilot lead tools: territories, Organizer automation and configured sequences in Stage D, and quiet hours once SMS exists; no configurable boards until a second contractor shows the preset flow fails. | Post-pilot | C, I | Each gets a bounded task after pilot review. | JobNimbus boards and automations (R/M); JobNimbus Engage texts only 8 a.m.–9 p.m. (D) | Later |
-| no ID: excluded lead practices | Excluded: owner and contact enrichment, owner-occupancy targeting, autonomous prospect outreach, mass messaging, storm lead lists, canvassing leaderboards, automated campaigns, dispatch GPS and call recording. | Excluded | C | Revisit only on pilot evidence. | HailTrace lead lists (D/M); HailRecon kit (M); ProLine campaigns (M); ServiceTitan dispatch (M); RoofLink bulk messaging (D) | Adopt |
+| no ID: excluded lead practices | Excluded: contact enrichment, owner-occupancy targeting, autonomous prospect outreach, mass messaging, storm lead lists, canvassing leaderboards, automated campaigns, dispatch GPS and call recording. The owner on record from the City's parcel layer is no longer excluded (Carson, 2026-11-17): it is kept in the app's parcel store and shown by role. No phone number or email address is taken from a public source. | Excluded | C | Revisit only on pilot evidence. | HailTrace lead lists (D/M); HailRecon kit (M); ProLine campaigns (M); ServiceTitan dispatch (M); RoofLink bulk messaging (D) | Adopt |
 | N18-1 | SMS at $0: Rooftec composes the message and signing link; Carson's own phone sends it; evidence recorded. App-sent SMS (10DLC fees plus per-message) waits for the spending ladder | Pilot | C, I | Every SMS send has a delivery record (who, when, version) | ProLine (M) | Needs Carson decision |
 | N18-2 | Lead source required at create (fixed list plus "other") | Pilot | I | Every Project has a lead source | ServiceTitan (M/R) | Adopt |
 
@@ -1366,10 +1385,12 @@ Revision 19 adds 30 rows in the last table of this section: CG1–CG25 from the 
 | S39 | Conditional and unconditional lien-waiver templates from DeYoung Roofing and the crew, tied to the progress and final payment milestones. | Pilot | L | Templates attached to the payment milestones. | Not found for five products or RoofLink (U) | Needs counsel or CPA |
 | S47 / P6 | Company-period CSV for the CPA: excise gross receipts, sales tax paid on materials, payments by payee, job cost; CPA picks basis (payment or invoice date) and DOR period; owner\_furnished material flag and value; deposits as liability only on accrual. | Pilot | T, I | Month-1 export groups by the CPA's basis and reconciles to the manual books. | ServiceTitan deposit liability account (D) | Needs counsel or CPA |
 | no ID: post-pilot money | Post-pilot money: one processor integrated directly with fee lines in A12; card surcharge pass-through policy settled in the CPA hour; stable external IDs on Invoice and PaymentEvent for accounting sync. | Post-pilot | C, T, I | Each gets a bounded task after pilot review. | JobNimbus surcharge caps (D); RoofLink QuickBooks sync after approval (D) | Later |
-| no ID: excluded money | Excluded: sales commissions and lender financing integrations. | Excluded | C | Revisit only on pilot evidence. | RoofLink commissions and Finti financing (D) | Adopt |
+| no ID: excluded money | Excluded: lender financing integrations. Sales commissions are no longer excluded (Carson, 2026-11-17): the app keeps a commission record, and it moves no money and runs no payroll. | Excluded (financing); commission added | C | Revisit financing only on pilot evidence. | RoofLink commissions and Finti financing (D) | Adopt |
 | N18-10 | Installment default for Carson: deposit 10% capped at $1,000 at signing; progress at material delivery; final at completion | Pilot | C, L | Values on the constants page | ProLine (D) | Needs Carson decision |
 | N18-11 | Live payment links through the contractor's own processor account; per-transaction fees are spending; manual ledger until approved | Pilot if approved | C | Approval recorded before the first live link | Roofr, Stripe (D/M) | Needs Carson decision |
 | N18-12 | Three completion flags (physical, paperwork, paid) on the Project header | Pilot | I | Complete-but-unpaid shows correctly | — | Adopt |
+
+- **Dated note, 2026-11-22 (Carson).** "DeYoung Roofing" is replaced by DeYoung Technologies LLC, the software company that owns Rooftec, and DeYoung Contracting, the contracting subsidiary (Carson's thirty-fifth round, 2026-11-22; the note under "Identity" in Carson's recorded decisions). The signed text here is kept as it was.
 
 ### §14 Warranty and reporting
 
@@ -1494,6 +1515,8 @@ Revision 19 adds 30 rows in the last table of this section: CG1–CG25 from the 
 ## 22. Merge study: ChatGPT blueprint vs revision 18
 
 **What was compared.** ChatGPT's "Rooftec: Revision 18 Build-Ready Blueprint" (a 17-page PDF dated November 5, 2026) against Claude's revision 18. The blueprint cites a master TXT, a kickoff TXT and three ChatGPT library files that were not attached, so this study rests on the PDF. For each difference, both versions are named, facts are checked at source where one exists (Duration coverage, the City permits layer, the CC licence, every amount), and the pick is the version that best fits Carson's recorded decisions, the $0 rule and an efficient build.
+
+- **Dated note, 2026-11-22 (Carson).** The $0 rule became the $1,000 cap (Carson's thirty-fifth and thirty-sixth rounds, 2026-11-22): total spending stays under $1,000 until there are testers and revenue, the aim is near $0, and each cost still needs Carson's yes first. The cap is a total for that period, not a monthly figure. `CLAUDE.md` states it in its "Money" guardrail. The signed text here is kept as it was.
 
 **Bottom line.** 44 differences: 21 take the blueprint's version, 8 keep revision 18's, 14 merge both and 1 moves to later. The blueprint is stronger on build contracts: concurrency, the outbox, money states, material events, permissions, fixtures and milestones. Revision 18 is stronger on Sioux Falls specifics: open-source drafts in the pilot, verified product coverage, the legal clocks, $0 hosting, the counsel agenda and the spending ladder. Every pick is now in this plan.
 

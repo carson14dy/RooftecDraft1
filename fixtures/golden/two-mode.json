@@ -2,7 +2,7 @@
   "id": "two-mode",
   "title": "Two-mode entry agrees (S29): sloped area on the roof against footprint × slope factor",
   "source": "docs/spec/c-asphalt.md (T11 key acceptance); docs/design/mock/measurements.html section A",
-  "status": "proposed: awaiting Carson's sign-off",
+  "status": "signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged",
   "constantsVersion": "0.5",
   "note": "Synthetic. QTY-6 is unset, so the app shows the difference and 'agreement unknown'. The tolerances below are synthetic test values, never a setting.",
   "cases": [

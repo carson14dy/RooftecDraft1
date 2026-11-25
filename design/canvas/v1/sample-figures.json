@@ -1,0 +1,93 @@
+{
+  "about": "Sample figures for every supplier price field the pinned design shows, and for every figure worked out from one. The pin step put these in place of the canvas figures by key. They are sample data, not real supplier costs: real store prices reach the app only through the price import. null is unknown, never zero.",
+  "made": "2026-11-25",
+  "basis": "The design's own sample values (lines, units and unknown lines as the canvas has them; only digits differ). Rows the original sample registry had no figure for (two West rows outside the recipe and the East store rows) carry invented sample figures.",
+  "pricebook": {
+    "shingle": { "store": "West store", "name": "Architectural shingle", "unit": "bundle (32.8 sq ft)", "price": 38.90 },
+    "starter": { "store": "West store", "name": "Starter strip", "unit": "bundle (105 lin ft)", "price": 46.00 },
+    "ridge": { "store": "West store", "name": "Hip and ridge cap", "unit": "bundle (33 lin ft)", "price": 62.50 },
+    "underlayment": { "store": "West store", "name": "Synthetic underlayment", "unit": "roll (1,000 sq ft)", "price": 89.00 },
+    "icewater": { "store": "West store", "name": "Ice and water barrier", "unit": "roll (200 sq ft)", "price": 74.00 },
+    "dripedge": { "store": "West store", "name": "Drip edge, steel", "unit": "10 ft piece", "price": 8.40 },
+    "vent": { "store": "West store", "name": "Roof vent (box)", "unit": "each", "price": null },
+    "nails": { "store": "West store", "name": "Coil nails", "unit": "box", "price": null },
+    "pipeboot": { "store": "West store", "name": "Pipe boot", "unit": "each", "price": null },
+    "ridgevent": { "store": "West store", "name": "Ridge vent", "unit": "20 ft piece", "price": 60.20 },
+    "valley": { "store": "West store", "name": "Valley metal, steel", "unit": "10 ft piece", "price": 29.50 },
+    "e-shingle": { "store": "East store", "name": "Architectural shingle", "unit": "bundle (33.33 sq ft)", "price": 40.15 },
+    "e-starter": { "store": "East store", "name": "Starter strip", "unit": "bundle (120 lin ft)", "price": 47.50 },
+    "e-ridge": { "store": "East store", "name": "Hip and ridge cap", "unit": "bundle (25 lin ft)", "price": 58.80 },
+    "e-underlayment": { "store": "East store", "name": "Synthetic underlayment", "unit": "roll (1,000 sq ft)", "price": 84.00 },
+    "e-icewater": { "store": "East store", "name": "Ice and water barrier", "unit": "roll (200 sq ft)", "price": 79.00 },
+    "e-dripedge": { "store": "East store", "name": "Drip edge, aluminum", "unit": "10 ft piece", "price": 8.10 },
+    "e-ridgevent": { "store": "East store", "name": "Ridge vent", "unit": "20 ft roll", "price": 55.50 },
+    "e-valley": { "store": "East store", "name": "Valley metal, steel", "unit": "10 ft piece", "price": 26.00 }
+  },
+  "picklists": {
+    "P-1036": {
+      "lines": [
+        { "name": "Architectural shingle", "unit": "bundle (32.8 sq ft)", "qty": 94, "price": 38.90, "lineTotal": 3656.60, "product": "shingle", "east": "e-shingle" },
+        { "name": "Starter strip", "unit": "bundle (105 lin ft)", "qty": 4, "price": 46.00, "lineTotal": 184.00, "product": "starter", "east": "e-starter" },
+        { "name": "Hip and ridge cap", "unit": "bundle (33 lin ft)", "qty": 5, "price": 62.50, "lineTotal": 312.50, "product": "ridge", "east": "e-ridge" },
+        { "name": "Synthetic underlayment", "unit": "roll", "qty": 3, "price": 89.00, "lineTotal": 267.00, "product": "underlayment", "east": "e-underlayment" },
+        { "name": "Ice and water barrier", "unit": "roll", "qty": 4, "price": 74.00, "lineTotal": 296.00, "product": "icewater", "east": "e-icewater" },
+        { "name": "Drip edge", "unit": "10 ft piece", "qty": 22, "price": 8.40, "lineTotal": 184.80, "product": "dripedge", "east": "e-dripedge" },
+        { "name": "Roof vent (box)", "unit": "each", "qty": 6, "price": null, "lineTotal": null, "product": "vent", "east": null },
+        { "name": "Coil nails", "unit": "box", "qty": 5, "price": null, "lineTotal": null, "product": "nails", "east": null },
+        { "name": "Pipe boot", "unit": "each", "qty": 3, "price": null, "lineTotal": null, "product": "pipeboot", "east": null }
+      ],
+      "knownSoFar": 4900.90,
+      "knownEast": 5004.30,
+      "total": null
+    },
+    "P-1032": {
+      "costs": { "invoice": 4000.00, "credit": -200.00, "net": 3800.00, "paid": 3800.00 }
+    }
+  },
+  "jobs": {
+    "P-1032": {
+      "supplier": { "invoice": 4000.00, "credit": -200.00, "net": 3800.00, "paid": 3800.00 }
+    }
+  },
+  "importPreview": {
+    "note": "The Pricebook import preview (pgImpFile in Pricebook.dc.html, outside the shared data block): the rows of the sample file prices-nov.csv, by product id, in the canvas's order. A changed row's price is its product's sample price above moved by the change percent and rounded to the cent; a \"same\" row repeats its sample price; null is a row the file leaves blank. Pipe boot has no sample price (unknown), so the file adds one: an invented sample figure. No figure here comes from a store price.",
+    "file": "prices-nov.csv",
+    "rows": [
+      { "product": "shingle", "price": 42.40, "changePercent": 9 },
+      { "product": "e-underlayment", "price": 75.60, "changePercent": -10 },
+      { "product": "icewater", "price": 85.10, "changePercent": 15 },
+      { "product": "e-dripedge", "price": 8.59, "changePercent": 6 },
+      { "product": "starter", "price": 42.32, "changePercent": -8 },
+      { "product": "pipeboot", "price": 14.00, "changePercent": null },
+      { "product": "ridge", "price": "same", "changePercent": null },
+      { "product": "e-starter", "price": "same", "changePercent": null },
+      { "product": "vent", "price": null, "changePercent": null }
+    ]
+  },
+  "derived": {
+    "note": "Figures the boards show that are worked out from the fields above. At pin time the Materials figures and the Measure takeoff were read from the rendered boards; the Reports figures from the page logic.",
+    "Materials P-1036 pick list total": { "value": 4900.90, "shown": "Known so far $4,900.90 (order total unknown)", "from": "sum of the P-1036 line totals that have a price; three lines are unknown" },
+    "Materials P-1036 Costs Estimated": { "value": 4900.90, "shown": "Known so far, not a total: $4,900.90", "from": "the same sum" },
+    "Reports P-1036 materials": { "value": 4900.90, "shown": "$4,900.90", "from": "sum of the P-1036 line totals" },
+    "Materials P-1032 supplier invoice": { "value": 4000.00, "from": "PICKLISTS P-1032 costs.invoice" },
+    "Materials P-1032 supplier credit": { "value": -200.00, "from": "PICKLISTS P-1032 costs.credit" },
+    "Materials P-1032 supplier net": { "value": 3800.00, "from": "invoice plus credit" },
+    "Materials P-1032 supplier paid": { "value": 3800.00, "from": "PICKLISTS P-1032 costs.paid" },
+    "Reports P-1032 materials": { "value": 3800.00, "shown": "$3,800.00, supplier invoice $4,000.00 less a $200.00 credit, paid", "from": "written in the Reports page logic as the P-1032 supplier net; equals PICKLISTS P-1032 costs.net" },
+    "Measure P-1036 takeoff": { "value": null, "shown": "Materials, internal: unknown", "from": "each takeoff line's order quantity times its West store price; unknown while waste for the job (QTY-3) is not entered, as on the canvas" }
+  },
+  "pricebookNotes": {
+    "note": "The two fields of the shared sample block that say where the Pricebook's prices come from (PRICEBOOK.entered and PRICEBOOK.captured), by key. The pin step puts these in place of the canvas's words, which named store listings and a capture date; the figures here are sample figures and have neither.",
+    "entered": "Prices below are sample figures for the design, not store prices. Real prices arrive through the price import. Re-check before quoting.",
+    "captured": "Sample price"
+  },
+  "constants": {
+    "note": "Figures that carry a constant ID are not supplier prices. They stay as the design shows them and must equal docs/spec/constants.md exactly.",
+    "PRC-1": { "value": "370.00", "shown": "$370.00 per square" },
+    "PRC-2": { "value": "420.00", "shown": "$420.00 per square" },
+    "LAB-1": { "value": "100.00", "shown": "$100.00 per square" },
+    "LAB-2": { "value": "7.00", "shown": "7.00/12, inclusive" },
+    "LAB-3": { "value": "20.00", "shown": "$20.00 per square" },
+    "MAT-2": { "value": "32.8", "shown": "32.8 sq ft" }
+  }
+}

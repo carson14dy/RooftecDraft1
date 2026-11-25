@@ -143,9 +143,9 @@ describe("FX06 warning-only on draft quotes (fx06-warning-only.json)", () => {
     noMoneyInWarnings(q);
   };
 
-  it("is a proposed fixture on the current constants version", () => {
+  it("is a signed fixture on the current constants version", () => {
     expect(f.constantsVersion).toBe(CONSTANTS_VERSION);
-    expect(f.status).toBe("proposed: awaiting Carson's sign-off");
+    expect(f.status).toBe("signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged");
   });
 
   it("warns without blocking: known parts, incomplete totals, and no acknowledgment anywhere", () => {
@@ -194,9 +194,9 @@ describe("hip plus dormer (hip-dormer.json, S30)", () => {
   const q = draftQuote(build(f.sections, f.structures), real);
   const section = (id: string) => q.sections.find((s) => s.id === id)!;
 
-  it("is a proposed fixture on the current constants version", () => {
+  it("is a signed fixture on the current constants version", () => {
     expect(f.constantsVersion).toBe(CONSTANTS_VERSION);
-    expect(f.status).toBe("proposed: awaiting Carson's sign-off");
+    expect(f.status).toBe("signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged");
   });
 
   it("prices exactly A, B, C and G, and lists the porch under work not included", () => {

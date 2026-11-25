@@ -15,6 +15,11 @@ import { basename, join, relative } from "node:path";
 
 const OUT = "toolkit/registry.json";
 const FOLDERS = ["03 Tools", "06 Skills and AI"];
+// Names this repository's rules have retired (app plan, planning file section 11: the old company domain is no longer
+// Carson's, 2026-11-18, and is not written in this repository). A brain note written before then may still name it,
+// so the registry says "a retired domain" instead. The pattern is written without the name itself, for the same rule.
+const RETIRED = [[/\b(?:app\.)?the\s?rooftec\.com\b/gi, "a retired domain"]];
+
 const TOOL_FIELDS = ["category", "status", "license", "cost", "trades", "used_in", "url", "verified", "reviewed"];
 
 const args = process.argv.slice(2);
@@ -91,7 +96,8 @@ export function summary(text) {
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/[*_`]/g, "")
     .trim();
-  return plain.length > 240 ? `${plain.slice(0, 237).trimEnd()}…` : plain;
+  const kept = RETIRED.reduce((t, [pattern, words]) => t.replace(pattern, words), plain);
+  return kept.length > 240 ? `${kept.slice(0, 237).trimEnd()}…` : kept;
 }
 
 function walk(dir) {

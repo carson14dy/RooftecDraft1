@@ -1,7 +1,7 @@
 {
   "version": 1,
   "about": "Every outward tool written up in the DYT Brain (03 Tools, 06 Skills and AI), with the app's runtime sources linked to their notes. Built by scripts/toolkit-build.mjs; do not edit by hand. Plan: docs/plan/toolkit.md.",
-  "brain_commit": "7262abc",
+  "brain_commit": "ddc8fce",
   "counts": {
     "tools": 291,
     "skills_and_repos": 84,
@@ -1342,7 +1342,7 @@
         "site protection",
         "dns proxy"
       ],
-      "summary": "DNS, CDN and protection; Free plan added for therooftec.com."
+      "summary": "DNS, CDN and protection; Free plan added for a retired domain."
     },
     {
       "name": "Cloudflare Quick Tunnel",
@@ -6997,7 +6997,7 @@
         "website builder",
         "marketing site"
       ],
-      "summary": "Website builder and registrar; therooftec.com bought there."
+      "summary": "Website builder and registrar; a retired domain bought there."
     },
     {
       "name": "Workbox",

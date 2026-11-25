@@ -26,6 +26,10 @@
     "licenses:check": "node scripts/licenses.mjs --check",
     "constants": "node scripts/gen-constants.mjs --write",
     "constants:check": "node scripts/gen-constants.mjs --check",
+    "port": "node tools/port/port.mjs --write",
+    "port:check": "node tools/port/port.mjs --check",
+    "port:verify-canvas": "node tools/port/verify-canvas.mjs",
+    "port:report": "node tools/port/port.mjs --report",
     "prepare": "node scripts/install-hooks.mjs"
   },
   "dependencies": {
@@ -51,6 +55,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "parse5": "7.3.0",
     "typescript": "6.0.3",
     "vite": "^8.3.6",
     "vitest": "^5.1.0"

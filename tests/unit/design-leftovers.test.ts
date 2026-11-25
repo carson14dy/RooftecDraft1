@@ -32,9 +32,15 @@ const forbidden: [string, RegExp][] = [
   ["typed company name other than Rooftec (F33: the manifest and the rest of public/)", /deyoung/i],
 ];
 
+// The screens generated from the pinned design (A1b, `npm run port`) are left out: they are the pinned design's own
+// words, checked against the pin by port:verify-canvas and port:check, and the task that wires each screen into a
+// route answers for its words (the sample-name sentinel, plan 1.3). The old screens are still scanned.
+const generated = /^(app\/ui\/generated\/|app\/ui\/legacy\/|app\/styles\/pages\/|app\/styles\/canvas-shared\.css$)/;
+
 const sources = roots
   .flatMap(files)
-  .map((path) => ({ path: relative(process.cwd(), path), text: readFileSync(path, "utf8") }));
+  .map((path) => ({ path: relative(process.cwd(), path).split("\\").join("/"), text: readFileSync(path, "utf8") }))
+  .filter((s) => !generated.test(s.path));
 
 describe("no template leftovers in app/", () => {
   it("finds the app's source files", () => {

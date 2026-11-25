@@ -1,5 +1,5 @@
 /**
- * The map tool rail's state (MT0, 2026-11-25; docs/plan/map-toolkit.md §3). One tool is active at a time; the map's
+ * The map tool rail's state (MT0, 2026-11-25; docs/plan/map-toolbar.md §3). One tool is active at a time; the map's
  * taps go to it, and only "select" (the default) passes taps to the dots, reports and pins as the map does today.
  * A pure reducer: the screen sends events, draws the state, and runs a finished shape's action.
  *

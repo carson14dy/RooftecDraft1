@@ -26,7 +26,9 @@
     "licenses:check": "node scripts/licenses.mjs --check",
     "constants": "node scripts/gen-constants.mjs --write",
     "constants:check": "node scripts/gen-constants.mjs --check",
-    "prepare": "node scripts/install-hooks.mjs"
+    "prepare": "node scripts/install-hooks.mjs",
+    "toolkit": "node scripts/toolkit-build.mjs",
+    "toolkit:check": "node scripts/toolkit-build.mjs --check"
   },
   "dependencies": {
     "@fontsource/plus-jakarta-sans": "^5.3.0",

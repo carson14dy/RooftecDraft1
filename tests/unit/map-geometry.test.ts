@@ -15,7 +15,7 @@ import {
   type Position,
 } from "../../app/map/geometry";
 
-// MT0 (2026-11-25): the map toolkit's geometry. Expected values are worked by hand on the sphere, not read back
+// MT0 (2026-11-25): the map toolbar's geometry. Expected values are worked by hand on the sphere, not read back
 // from the code: one degree of latitude is R·π/180 metres.
 
 const DEG_M = (EARTH_RADIUS_M * Math.PI) / 180; // 111,194.9 m

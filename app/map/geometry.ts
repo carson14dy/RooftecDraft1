@@ -1,10 +1,10 @@
 /**
- * Map toolkit geometry (MT0, 2026-11-25): pure functions for the tool rail's measure, lasso, territory and route
+ * Map toolbar geometry (MT0, 2026-11-25): pure functions for the tool rail's measure, lasso, territory and route
  * tools. No I/O, no MapLibre, no DOM: positions in, numbers and shapes out, so each is tested on its own.
  *
  * Positions are [lng, lat] in degrees (WGS 84), as GeoJSON and MapLibre use them. Distances and areas are on a sphere
  * of the WGS 84 mean radius: at Sioux Falls' scale (a few kilometres) that is within about half a percent of the
- * ellipsoid, far finer than a map tap. A map measurement is a rough, internal estimate (docs/plan/map-toolkit.md §4):
+ * ellipsoid, far finer than a map tap. A map measurement is a rough, internal estimate (docs/plan/map-toolbar.md §4):
  * it is never a roof measurement, never has a pitch, and never reaches a customer document (R8, invariant 3).
  */
 

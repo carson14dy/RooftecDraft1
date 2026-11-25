@@ -1,10 +1,10 @@
-# Task record: MT0, the map toolkit plan and its first modules
+# Task record: MT0, the map toolbar plan and its first modules
 
 This is the G7 record. Only measured values appear; anything not measured says so.
 
 | Field | Value |
 |---|---|
-| Task | Carson's map toolkit request (2026-11-25), the setup ahead of Saturday's build: inspect the map code, check the sources live, record Carson's choices, write the plan, and build the layout-independent modules the tools need |
+| Task | Carson's map toolbar request (2026-11-25), the setup ahead of Saturday's build: inspect the map code, check the sources live, record Carson's choices, write the plan, and build the layout-independent modules the tools need |
 | Approved | Carson DeYoung, 2026-11-25, in this session ("you can do all the setup leading up to it now") |
 | Goal | One addendum and two pure, tested modules, so MT1 starts on Saturday on the new layout with the design settled and the maths done |
 | Session | Claude Code, cloud session: https://claude.ai/code/session_01P7Y4wrbMegTri3keyk1CGW |
@@ -20,7 +20,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 ## What changed
 
-- **`docs/plan/map-toolkit.md`** (new): Carson's choices, what works today, the tool rail and its one-tool state, the measure rule for Carson to confirm, the four tool groups with sources and rules, the code layout, MT0–MT5, Saturday's list and the open decisions.
+- **`docs/plan/map-toolbar.md`** (new): Carson's choices, what works today, the tool rail and its one-tool state, the measure rule for Carson to confirm, the four tool groups with sources and rules, the code layout, MT0–MT5, Saturday's list and the open decisions.
 - **`app/map/geometry.ts`** (new): haversine distance, path length, spherical ring area, point in ring, points in ring, self-crossing check, Douglas–Peucker thinning, a walking order (nearest neighbour then 2-opt), and distances and areas in a contractor's words (never "squares").
 - **`app/map/tools.ts`** (new): the rail's reducer (choose, tap, drag, undo, finish, escape, consumed), tool names and hints, measure readings with their caveat, and the drawing layer's GeoJSON.
 - **`tests/unit/map-geometry.test.ts`, `tests/unit/map-tools.test.ts`** (new): 38 tests; expected values worked by hand on the sphere.

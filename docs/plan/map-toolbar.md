@@ -1,8 +1,8 @@
-# Map toolkit (MT): the tool rail, its tools, sources and sequencing
+# Map toolbar (MT): the tool rail, its tools, sources and sequencing
 
 | Field | Value |
 |---|---|
-| Asked by | Carson DeYoung, 2026-11-25: "This session is going to be the main session for the map section … a full toolkit integrated into the map on the desktop first then the mobile app when time comes." Then: "We will work on it on Saturday. But you can do all the setup leading up to it now." |
+| Asked by | Carson DeYoung, 2026-11-25: "This session is going to be the main session for the map section … a full toolkit integrated into the map on the desktop first then the mobile app when time comes." Then: "We will work on it on Saturday. But you can do all the setup leading up to it now." Later the same day Carson said the toolkit he meant is the background registry of outward tools ([toolkit plan](toolkit.md)); he kept this tool rail idea under the name **map toolbar**: "I still like that idea. But we will keep the wording separate. Like toolbar instead of toolkit." |
 | Status | Addendum to the active [app plan](rooftec-app-plan.md), with [plan revision 19](rooftec-plan-rev19.md) as the product reference and the [map and storm expansion](map-storm-expansion.md) (MX), whose rules hold for every tool here. This file records Carson's choices of 2026-11-25, the design of the tool rail, and the tasks in order |
 | Checked | Every source below was queried live on 2026-11-25 from the session; written on main at 4fd481d (PR 32), merged with main at c06a7ac (PR 33, A1a and the canvas pin) the same day |
 | Build day | Saturday 2026-11-28, on the base Carson names (§2.1, §8) |
@@ -13,7 +13,7 @@ Asked in the session and answered by Carson:
 
 | Question | Carson's answer |
 |---|---|
-| Which layout the toolkit is built for | **The new layout first.** Carson pushes the three-toolbar branch (as a draft, nothing merged), and the toolkit is built on it so it is done once |
+| Which layout the toolbar is built for | **The new layout first.** Carson pushes the three-toolbar branch (as a draft, nothing merged), and the toolbar is built on it so it is done once |
 | Which tools first | **All four groups:** storm tools; draw and select; filters and heatmap; measure tools |
 | Where the tools sit on desktop | **A floating tool rail:** a slim vertical bar of tool icons on the map's left edge, one tool active at a time, its options in a small panel |
 

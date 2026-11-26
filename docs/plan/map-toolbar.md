@@ -158,3 +158,37 @@ Each is built around; none blocks the rest.
 3. NWS User-Agent contact (MX decision 9 stands: the app's name and address, no personal email).
 4. The hail size bins (WX-1): without them the stack shows "above zero" only.
 5. Live team tracking and a leaderboard: still not built (MX decision 8).
+
+## 10. Paused 2026-11-26; resume Saturday 2026-11-28
+
+Carson, 2026-11-26: "I want you to pull the maps we talked about earlier in our build plan. Then put the maps toolbar together and make it work", then "Put it into our Rooftec draft 1 artifact maps section", then "Do the research and setup and plan but we will do the build on Saturday", and "Pause this at a good spot and we will resume Saturday".
+
+### 10.1 What Carson decided on 2026-11-26
+
+| Decision | Carson's words |
+|---|---|
+| **The base:** the Maps screen from the build plan (the pinned design as the draft and the app plan build it), not the three-toolbar branch. This answers §2.1 and §8 item 1 | "pull the maps we talked about earlier in our build plan" |
+| **Where it shows first:** the Maps section of the "Rooftec Draft 1" artifact (the static draft build of A1b) | "Put it into our Rooftec draft 1 artifact maps section" |
+| **Build to what was already decided**, in the plan, the design and the brain, not to this session's own proposal | "I think we decided on what everything would say in the map toolbar and how it would work and which base layers and other layers to have", "Or it's in our brain" |
+| **The engine:** GeoLibre rather than MapLibre alone | "I think we should use geolibre instead of maplibre", "Geolibre is better for what I want then just maplibre" |
+| **GeoLibre is trusted:** its code may be built and run | "You can trust geolibre", "It's mit licensed" |
+| **The fully live map** (current tiles, City records, live warnings) comes with the AWS server, and getting it there is the session's job | "Then we might have to wait until we push it to the AWS server", "But that's going to be your role" |
+
+### 10.2 What the research found (full notes: `docs/research/map-toolbar-2026-11-26.md`)
+
+- **GeoLibre** (MIT, v3.10.1, 2026-11-25) is a full GIS app built on MapLibre GL JS, deck.gl and DuckDB-WASM, from the opengeos project. Three packages are on npm, all MIT: `@geolibre/core`, `@geolibre/map` (a headless MapLibre layer engine: `createLayerSync(map)` on a map Rooftec owns) and `@geolibre/embed` (an iframe client). The same author publishes MIT `maplibre-gl-*` plugins (layer control, basemap control, geo editor, swipe, components). There is no published React map component.
+- **The whole GeoLibre app cannot go into the artifact as built:** the web build is 1,533 files and 207 MiB, with three files over 16 MB (two DuckDB wasm files and its processing engine). The artifact allows 511 files per version and 16 MB per text file (15 MB binary). Its full app also bundles a GPL-2.0-or-later package (`@electric-sql/pglite-postgis`), an LGPL one (`gdal3.js`) and proprietary `mapbox-gl`, which W9 keeps out of a shipped client.
+- **`@geolibre/map` catches:** it pins one exact maplibre-gl (6.18.0 published, 6.19.0 at its HEAD; Rooftec resolves 6.16.0) and declares mapbox-gl and Cesium as hard dependencies, so installing it pulls them in even though its headless entry never imports them. `scripts/licenses.mjs` would not flag mapbox-gl's "SEE LICENSE IN LICENSE.txt" as it stands.
+- **The draft artifact cannot call outside servers** (A1b's `npm run draft:check` enforces relative references only, and an artifact page has no capability for map tiles). So the draft's live map needs its map data packed in as files (OpenFreeMap tiles for the city, NAIP aerial for a sample area, USA Structures points, NOAA storm reports), read by MapLibre through `addProtocol`. City data stays out of the packed copy: the City's footprints have no confirmed licence, and its permits and parcels live in behind-the-scenes stores (CLAUDE.md, Public data).
+- **What is already decided** (five of seven readers finished): the pinned design's shared map has a "Map picture" switch (Street, Aerial photo), a "Zoom" pair, the page's own tools, a Layers list ("Building dots", "Canvass status colors", "My properties", "Radar estimates", "Storm reports"), a Map key and a Storm key, and the source wording of the design; the app plan's A41 turns on the live map with each licence's credit lines (questions 12 and 19). The full list, with sources, is in the research notes, section A.
+
+### 10.3 Saturday, in order
+
+1. **Finish the research** (run again; the scripts are in `docs/research/map-toolbar-runs/`): the decisions sweep's `brain-graph` and `artifacts` readers, its reconcile and verify steps; the engine research's `geolibre-features`, `draw-measure-libs`, `data-feasibility`, `offline-spike`, `repo-fit`, options and verify steps; the GeoLibre self-host `run` and `verify` steps.
+2. **Carson picks how GeoLibre is used** (the one decision that shapes the build):
+   - (a) **GeoLibre's parts inside Rooftec's map** (recommended from what is known): the MIT `maplibre-gl-*` plugins and, if its mapbox-gl and version pin can be handled, `@geolibre/map`, under the pinned design's wording and look. Fits W9, the pin and the static artifact.
+   - (b) **A trimmed GeoLibre app in the map area** (iframe): GeoLibre's own toolbar and look; needs a build without the GPL, LGPL and proprietary parts and cut to fit 511 files and 16 MB a file.
+3. **Write the reconciled spec** (every control, label, layer and rule with its source) and have Carson confirm it, with the measure wording (§4).
+4. **Pack the map data** for the draft, within the artifact's limits, with each source's credit line.
+5. **Build** the toolbar on the draft's Maps screen (generated files untouched; mounted beside them), run `draft:build`, `draft:check`, `draft:smoke`, then republish "Rooftec Draft 1" to the same link.
+6. **Record** the brain note for GeoLibre and the dated decision lines.

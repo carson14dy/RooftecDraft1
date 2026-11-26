@@ -116,11 +116,13 @@ npm is the package manager. Node 26 LTS (`.nvmrc`); 24 also works.
 | Constants from docs/spec/constants.md into code | `npm run constants`; `npm run constants:check` verifies |
 | Remote, branch and visibility | `git remote get-url origin`, `git status -sb`, the `gh api` command above |
 
-**CI** (`.github/workflows/ci.yml`) runs on every pull request and every push to main:
-- the checks, on Node 26 and 24;
-- the Playwright tests;
-- the database tests against PostgreSQL 18 + PostGIS built from `ops/postgis`;
-- `npm run stack`, with a database health check.
+**CI** (`.github/workflows/ci.yml`) runs on every pull request and every push to main. Its first job lists the changed files (`scripts/ci-changes.mjs`), and a pull request skips each job whose files did not change (Carson, 2026-11-16: "CI can skip untouched files"):
+- the checks on Node 26: every pull request. One that changes only documents runs only the steps that read documents (constants, unit tests, secret scan, licence list). The port checks run when a design, port-tool, screen or style file or the logo changed;
+- the Playwright tests, then the sample build and its smoke: when an app, `draft/`, server, database, fixture, test or build file changed;
+- the database tests against PostgreSQL 18 + PostGIS built from `ops/postgis`: when a server, database, migration, rule, backup, fixture or database-test file changed;
+- the checks on Node 24, and `npm run stack` with a database health check: main only. The stack also runs on an arm64 runner when a database-image, app-image or package file changed.
+
+Main runs every job. A change to the workflow, its change script or the package files runs every pull-request job. A skipped job reports "skipped", which GitHub counts as passing: a pull request is green when no job failed or was cancelled.
 
 **Deploys** (`.github/workflows/deploy.yml`) run only from "Run workflow" on main; a push never deploys by itself.
 

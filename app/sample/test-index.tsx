@@ -138,10 +138,9 @@ export default function TestIndex() {
                 return (
                   <li key={b.file}>
                     <a href={to}>
-                      <span>{b.title}</span>
-                      <span className="dr-w">
-                        {to} · {b.w === 390 ? "phone, 390 wide" : "1440 wide"}
-                      </span>
+                      <span className="dr-t">{b.title}</span>
+                      <span className="dr-w dr-addr">{to}</span>
+                      <span className="dr-w">{b.w === 390 ? "phone, 390 wide" : "1440 wide"}</span>
                     </a>
                   </li>
                 );

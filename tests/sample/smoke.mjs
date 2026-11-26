@@ -5,26 +5,43 @@
 //   2. design links: a click on a link to another design file loads that file's app address; a design file name
 //      that reaches the server (as the design logic's location.href does) ends at the app address, hash kept;
 //   3. the address and the hash agree: a job, pane, tool or document in the path reaches the screen, and a hash
-//      link inside a screen updates the path.
-// Usage: npm run sample:build, then node tests/sample/smoke.mjs [--port=3459]
+//      link inside a screen updates the path;
+//   4. two boards that share one address (the Overview and the Lead tab at /projects/:job): Payments "Change on the
+//      Lead tab" on P-1032 ends on the Overview (the design's redirect), the Overview's tab=lead link on P-1039 ends on
+//      the Lead tab;
+//   5. every design link visible when each board opens, at 1440 and 390, followed once from a fresh load, ends on
+//      the board the pinned design ends on (tests/sample/links.mjs; the design's ends are in design-links.json).
+// Usage: npm run sample:build, then node tests/sample/smoke.mjs [--port=3459] [--no-links]
+//        [--design=<dir> [--record]]: read the design's ends live from a render of the pinned design in <dir> (a
+//        scratch copy outside the repo), and with --record write them to tests/sample/design-links.json.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright-core";
 
-import { ROUTES } from "../../app/sample/addresses.ts";
+import { addressFor, ROUTES } from "../../app/sample/addresses.ts";
+import { compare, designEnds, followAll, pool, readRecord, settle, writeRecord } from "./links.mjs";
 
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const port = Number(process.argv.find((a) => a.startsWith("--port="))?.slice(7) ?? "3459");
 const base = `http://127.0.0.1:${port}`;
+const designDir = process.argv.find((a) => a.startsWith("--design="))?.slice(9);
+const record = process.argv.includes("--record");
+const linkCheck = !process.argv.includes("--no-links");
+if (record && !designDir) {
+  console.error("sample:smoke: --record needs --design=<dir>");
+  process.exit(2);
+}
 if (!existsSync(new URL("../../.sample-build/server/index.js", import.meta.url))) {
   console.error("sample:smoke: no sample build; run npm run sample:build first");
   process.exit(1);
 }
 
 const env = { ...process.env, PORT: String(port) };
-delete env.DATABASE_URL; // the screens run on the design's sample data; the smoke needs no database
+// The screens run on the design's sample data; the smoke needs no database and gets no database login secret.
+delete env.DATABASE_URL;
+delete env.ROOFTEC_DB_LOGIN_SECRET;
 const server = spawn(process.execPath, ["server/index.js", "--build-dir=.sample-build", `--port=${port}`], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
 let out = "";
 server.stdout.on("data", (d) => (out += d));
@@ -199,6 +216,79 @@ for (const [url, hash] of [
   } catch (e) {
     fail(`${url}: ${e.message.split("\n")[0]}`);
   }
+}
+
+// 4. Two boards at one address: the link names the board, and the board the design ends on is the one that loads.
+const READY = "html[data-dc-mounted] #dc-root div.sc-host";
+for (const [url, pick, wantBoard, wantPath, wantHash] of [
+  ["/projects/P-1032/payments", { text: "Change on the Lead tab" }, "Survey2-Project", "/projects/P-1032", "#job=P-1032"],
+  ["/projects/P-1039", { href: "Project-Lead.dc.html#job=P-1039&tab=lead" }, "Project-Lead", "/projects/P-1039", "#job=P-1039&tab=lead"],
+]) {
+  try {
+    const { page, errs } = await open(ctx, url);
+    const found = await page.evaluate((pick) => {
+      const a = [...document.querySelectorAll("#dc-root a[href]")].find(
+        (x) => x.getBoundingClientRect().width > 0 && (pick.text ? x.textContent.trim() === pick.text : x.getAttribute("href") === pick.href),
+      );
+      if (!a) return false;
+      a.click();
+      return true;
+    }, pick);
+    if (!found) {
+      fail(`${url}: no visible link ${pick.text ?? pick.href}`);
+      continue;
+    }
+    const s = await settle(page, READY);
+    const f = await facts(page);
+    if (s.board !== wantBoard || f.path !== wantPath || !f.hash.startsWith(wantHash))
+      fail(`${url}: ${pick.text ?? pick.href} ended on ${s.board} at ${f.path}${f.hash}, expected ${wantBoard} at ${wantPath}${wantHash}`);
+    if (errs.length) fail(`${url}: page errors: ${errs.slice(0, 3).join(" | ")}`);
+    console.log(`  ${url}: ${pick.text ?? pick.href} -> ${f.path}${f.hash} (${s.board})`);
+    await page.close();
+  } catch (e) {
+    fail(`${url} shared address: ${e.message.split("\n")[0]}`);
+  }
+}
+await ctx.close();
+
+// 5. Every visible design link on every board ends where the pinned design ends.
+if (linkCheck) {
+  const BOARDS = [...new Set(ROUTES.map(([, f]) => f)), "Project-Lead", "CustomerDrawer"].filter((b) => b !== "_Shell").sort();
+  const VPS = [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ];
+  let ends = readRecord();
+  if (designDir) {
+    ends = await designEnds(browser, designDir, port + 1, BOARDS, VPS);
+    if (record) {
+      writeRecord(ends);
+      console.log(`sample:smoke: design ends recorded in tests/sample/design-links.json`);
+    }
+  }
+  let same = 0;
+  let total = 0;
+  for (const vp of VPS) {
+    const w = String(vp.width);
+    const res = await pool(BOARDS, 4, async (b) => {
+      const c = await browser.newContext({ viewport: vp });
+      try {
+        const start = addressFor(b, "") ?? "/";
+        const r = await followAll(c, (page) => page.goto(base + start), READY);
+        return { b, ...r };
+      } finally {
+        await c.close();
+      }
+    });
+    for (const { b, links, errs } of res) {
+      const r = compare(`links ${w} ${b}`, links, ends[w]?.[b]);
+      for (const x of r.fails) fail(x);
+      for (const e of errs) fail(`links ${w} ${b}: page error ${e.split("\n")[0].slice(0, 160)}`);
+      same += r.same;
+      total += r.total;
+    }
+  }
+  console.log(`sample:smoke: ${same}/${total} visible design links end on the board the design ends on (28 boards x 2 sizes)`);
 }
 
 await browser.close();

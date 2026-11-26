@@ -111,7 +111,7 @@ function render(): void {
     for (const b of g.boards) {
       const li = el("li");
       const a = el("a", { href: `./${b.file}.dc.html` });
-      a.appendChild(el("span", {}, b.title));
+      a.appendChild(el("span", { class: "dr-t" }, b.title));
       a.appendChild(el("span", { class: "dr-w" }, b.w === 390 ? "phone, 390 wide" : "1440 wide"));
       li.appendChild(a);
       ul.appendChild(li);

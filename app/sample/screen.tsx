@@ -45,7 +45,29 @@ function syncPath(): void {
   if (to && to !== window.location.pathname + window.location.search) window.history.replaceState(window.history.state, "", to + window.location.hash);
 }
 
-/** Opens a design link: the same file with a hash stays on this page (hash only), any other loads its address. */
+/** The key in history.state that names the board an entry showed, so Back and Forward reopen that board. */
+const STATE_KEY = "rooftecSampleFile";
+
+function stateFile(): string | null {
+  try {
+    const v = (window.history.state as Record<string, unknown> | null)?.[STATE_KEY];
+    return typeof v === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function withFile(file: string): Record<string, unknown> {
+  const s = window.history.state;
+  return { ...(s && typeof s === "object" ? (s as Record<string, unknown>) : {}), [STATE_KEY]: file };
+}
+
+/**
+ * Opens a design link: the same file with a hash stays on this page (hash only), any other file loads its address as
+ * a new page. Two files can share one address (the Overview and the Lead tab at /projects/:job): there a plain
+ * location.assign would only move the hash and keep the old board, so the entry is written first and the page is
+ * reloaded, and the board the link named is the one that loads.
+ */
 function follow(file: string, hash: string): void {
   if (mounted && file === mounted.file && hash) {
     if (hash !== window.location.hash) window.location.hash = hash;
@@ -55,6 +77,11 @@ function follow(file: string, hash: string): void {
   const to = addressFor(file, hash);
   if (!to) return;
   mark(to, file);
+  if (to === window.location.pathname + window.location.search) {
+    window.history.pushState(withFile(file), "", to + hash);
+    window.location.reload();
+    return;
+  }
   window.location.assign(to + hash);
 }
 
@@ -88,13 +115,15 @@ function wire(): void {
 
 async function start(el: HTMLElement, routePath: string, routeFile: string, params: Record<string, string | undefined>): Promise<void> {
   wire();
-  const marked = takeMark(window.location.pathname + window.location.search);
+  // The file a link named (memory.ts), else the file this history entry showed before (Back, Forward, reload).
+  const marked = takeMark(window.location.pathname + window.location.search) ?? stateFile();
   // Only /projects/:job holds two design files (the Overview and the Lead tab); the rule there reads the registry.
   const overview = routePath === "projects/:job" ? await overviewFor(marked) : () => "Survey2-Project" as const;
   const pick = pickBoard(routePath, routeFile, params, window.location.search, window.location.hash, overview);
   if (pick.hash !== null) window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + pick.hash);
   const file = pick.file;
   mounted = { file, el };
+  window.history.replaceState(withFile(file), "", window.location.href);
   const [screen, logic, href] = await Promise.all([
     load(screens, `../ui/generated/${file}.tsx`),
     load(logics, `../ui/legacy/${file}.logic.ts`),

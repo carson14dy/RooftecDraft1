@@ -65,6 +65,29 @@ if (process.argv.includes("--prod")) {
     if (/fonts\.googleapis|fonts\.gstatic|cdn\./.test(s)) fail.push(`${rel}: names a font host or CDN`);
     if (/support\.js|_blob\//.test(s)) fail.push(`${rel}: refers to the design tool's runtime`);
   }
+  // Third-party notices (draft/notices.ts): present, linked from the index, naming every bundled package that
+  // left a mark in the folder, with its licence text, and carrying the repository's notices unchanged.
+  const noticesPath = join(dist, "THIRD_PARTY_NOTICES.txt");
+  if (!existsSync(noticesPath)) fail.push("missing THIRD_PARTY_NOTICES.txt: the notices for the bundled code and fonts");
+  else {
+    const n = readFileSync(noticesPath, "utf8");
+    const repoNotices = readFileSync(join(repo, "THIRD_PARTY_NOTICES.md"), "utf8");
+    if (!n.endsWith(repoNotices)) fail.push("THIRD_PARTY_NOTICES.txt does not end with the current THIRD_PARTY_NOTICES.md: run npm run draft:build");
+    const fonts = new Set(files.map((f) => /(ibm-plex-sans|ibm-plex-mono|plus-jakarta-sans)-[^/]*\.woff2$/.exec(f)?.[1]).filter(Boolean));
+    const js = files.filter((f) => f.endsWith(".js")).map((f) => readFileSync(f, "utf8")).join("\n");
+    // A string each package leaves in minified code: React's element tag, react-dom's fiber key, the scheduler's
+    // entry point, and motion's value class name.
+    const MARKS = { react: "react.transitional.element", "react-dom": "__reactFiber$", scheduler: "unstable_scheduleCallback", motion: "MotionValue" };
+    const need = [...[...fonts].map((f) => "@fontsource/" + f), ...Object.keys(MARKS).filter((p) => js.includes(MARKS[p]))];
+    for (const p of need) {
+      const head = new RegExp(`^={78}\\n${p.replace(/[/.]/g, "\\$&")} \\S+ \\([^)]+\\)\\n={78}\\n\\n\\S`, "m");
+      if (!head.test(n)) fail.push(`THIRD_PARTY_NOTICES.txt: no licence text for bundled ${p}`);
+    }
+    if (fonts.size && !/SIL OPEN FONT LICENSE/.test(n)) fail.push("THIRD_PARTY_NOTICES.txt: no SIL Open Font License text");
+    if (!/MIT License/.test(n)) fail.push("THIRD_PARTY_NOTICES.txt: no MIT License text");
+  }
+  const indexHtml = existsSync(join(dist, "index.html")) ? readFileSync(join(dist, "index.html"), "utf8") : "";
+  if (!/href="\.\/THIRD_PARTY_NOTICES\.txt"/.test(indexHtml)) fail.push("index.html does not link to ./THIRD_PARTY_NOTICES.txt");
   if (!files.some((f) => /\.woff2$/.test(f))) fail.push("no font files in assets");
   if (!files.some((f) => /\.png$/.test(f))) fail.push("no logo file in assets");
   if (total > 64 * 1024 * 1024) fail.push(`folder is ${total} bytes, over 64 MB`);

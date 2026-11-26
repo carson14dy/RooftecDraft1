@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vite";
 
+import { notices } from "./notices.js";
+
 const here = fileURLToPath(new URL(".", import.meta.url));
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const pages = readdirSync(here).filter((f) => f.endsWith(".dc.html"));
@@ -13,6 +15,7 @@ export default defineConfig(({ command }) => ({
   root: here,
   base: command === "build" ? "./" : "/__draft/",
   publicDir: false,
+  plugins: [notices()],
   logLevel: "warn",
   resolve: { dedupe: ["react", "react-dom"] },
   css: { transformer: "postcss", postcss: { plugins: [] } },

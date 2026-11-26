@@ -38,6 +38,8 @@ jobs:
       - run: npm run secrets:check
       - run: npm run licenses:check
       - run: npm run build
+      # Plan 1.3 lock: the production bundle holds no draft page, no design logic and no sample name.
+      - run: npm run draft:check:prod
 
   e2e:
     name: End-to-end (Playwright)

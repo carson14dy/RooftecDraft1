@@ -139,6 +139,49 @@ Each `sc-if` on a first-use value (the panel state "first use" of the tweaks, `p
 - **Tools:** {pgCalFirst.first} (`pgFirst`); {pgNotesFirst.first} (`pgFirst`); Tasks (`pgFirst`); {pgActFirst.first} (`pgFirst`); Website (`pgFirst`).
 - **_Shell:** The kit index is empty. (`pgFirst`).
 
+## Type checking of the generated files
+
+- `npm run typecheck` checks all 43 files under `app/ui/generated/` (no `@ts-nocheck`): literal numeric attributes are number literals, every `sc-for` row and index is typed, and each screen takes `v: Bag` (`app/ui/runtime.ts`). The bag's fields are not named yet, so a field reads as `any` until A3 types each screen's bag.
+- 32 files keep `// @ts-nocheck` and are not typechecked: the design logic in `app/ui/legacy/` (31, plain JavaScript from the pin, retired in Stage 2) and the sample registry `fixtures/canvas/registry.ts` (1, test builds only).
+
+## Template words in the generated files
+
+`tests/unit/design-leftovers.test.ts` keeps the template's words out of the app, and skips the generated files: they are the pin's own words and ship only in test builds. Each hit is a count of lines, named by the word the test looks for (a "DeYoung Contracting" line also counts under "DeYoung"); the test checks this list against the files, and fails when an app file outside the generated folders imports a generated file that still has a hit. The task that wires a screen removes its words.
+
+- `app/ui/generated/Project-Agreement.tsx`: DeYoung 9
+- `app/ui/generated/Project-Materials.tsx`: DeYoung 6
+- `app/ui/generated/Project-Measure.tsx`: DeYoung 7
+- `app/ui/generated/Project-Payments.tsx`: DeYoung 9
+- `app/ui/generated/Project-Production.tsx`: DeYoung 8
+- `app/ui/generated/Reports.tsx`: DeYoung 3
+- `app/ui/generated/Settings.tsx`: bell 8; DeYoung 1
+- `app/ui/generated/SignIn.tsx`: DeYoung Contracting 1; DeYoung 3
+- `app/ui/generated/TeamHub-People.tsx`: DeYoung 7
+- `app/ui/generated/_shell/Header.tsx`: bell 3
+- `app/ui/generated/_shell/Kit.tsx`: DeYoung 1
+- `app/ui/generated/_shell/Sheets.tsx`: DeYoung 1
+- `app/ui/generated/_shell/Symbols.tsx`: bell 1
+- `app/ui/legacy/Artboard-brj7.logic.ts`: DeYoung 2
+- `app/ui/legacy/Canvass.logic.ts`: DeYoung 1
+- `app/ui/legacy/CustomerDrawer.logic.ts`: DeYoung 2
+- `app/ui/legacy/Index.logic.ts`: DeYoung 1
+- `app/ui/legacy/Project-Agreement.logic.ts`: DeYoung 1
+- `app/ui/legacy/Project-Closeout.logic.ts`: DeYoung Contracting 1; DeYoung 2
+- `app/ui/legacy/Project-Lead.logic.ts`: DeYoung Contracting 3; DeYoung 4
+- `app/ui/legacy/Project-Materials.logic.ts`: DeYoung 2
+- `app/ui/legacy/Project-Production.logic.ts`: DeYoung 6
+- `app/ui/legacy/Reports.logic.ts`: DeYoung 7
+- `app/ui/legacy/Settings.logic.ts`: bell 2; DeYoung 6
+- `app/ui/legacy/Survey2-Project.logic.ts`: DeYoung 1
+- `app/ui/legacy/Survey2-Quote.logic.ts`: DeYoung 1
+- `app/ui/legacy/TeamHub-Customers.logic.ts`: DeYoung Contracting 2; DeYoung 5
+- `app/ui/legacy/TeamHub-People.logic.ts`: DeYoung 1
+- `app/ui/legacy/TeamHub.logic.ts`: DeYoung Contracting 2; DeYoung 5
+- `app/ui/legacy/Tools.logic.ts`: DeYoung Contracting 1; DeYoung 13
+- `app/ui/legacy/_Shell.logic.ts`: DeYoung 1
+- `app/ui/legacy/_docs.logic.ts`: Satellite 2; DeYoung 2
+- `app/ui/legacy/_shell.logic.ts`: DeYoung Contracting 2; bell 4; DeYoung 3
+
 ## Fixed sentences that state a legal rule, a number of days or a data credit
 
 Literal sentences in the markup and in the logic's string literals, found by pattern (law, lien, cancel, warranty, licence, consent, notice and similar words; a count of days; a data source or credit). `{name}` is a hole and `{…}` a computed part. Each is tagged legal, days or credit. Shared blocks are listed once, under the block. The list is a finding aid for A1b's question 14 and for A32; whether a sentence matches the approved drafts is decided there.

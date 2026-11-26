@@ -7,6 +7,8 @@ import {
   isToolAttribute,
   isForbiddenAttribute,
   BOOLEAN_PROPS,
+  NUMERIC_PROPS,
+  isPlainNumber,
   CAMEL,
   splitStyle,
   VOID,
@@ -170,7 +172,12 @@ export function convertFragment(text, opts = {}) {
           } catch (e) {
             throw err(e.message);
           }
-          out.push(`style={{${pairs.map(([k, x]) => `${js(k)}: ${js(x)}`).join(", ")}}}`);
+          // A custom property (--name) is not a key of React's CSSProperties; the cast keeps the object as it is.
+          const obj = `{${pairs.map(([k, x]) => `${js(k)}: ${js(x)}`).join(", ")}}`;
+          if (pairs.some(([k]) => k.startsWith("--"))) {
+            uses.add("CSSProperties");
+            out.push(`style={${obj} as CSSProperties}`);
+          } else out.push(`style={${obj}}`);
         } else {
           const e = v.kind === "whole" ? pathExpr(v.path, scope, err) : interpExpr(v.parts, scope, n);
           uses.add("sx");
@@ -197,7 +204,9 @@ export function convertFragment(text, opts = {}) {
           out.push(`defaultChecked={true}`);
           continue;
         }
-        out.push(`${rn}={${js(value)}}`);
+        // React types these as numbers; a literal that is a plain number is written as one (same DOM text).
+        if (NUMERIC_PROPS.has(rn) && isPlainNumber(value)) out.push(`${rn}={${value}}`);
+        else out.push(`${rn}={${js(value)}}`);
         continue;
       }
       if (v.kind === "whole") {
@@ -266,7 +275,7 @@ export function convertFragment(text, opts = {}) {
       loopDepth++;
       const inner = children(n, [...scope, { as: as.value, param, index }]);
       loopDepth--;
-      return `{Array.isArray(${listExpr}) ? (${listExpr}).map((${param}, ${index}) => <Fragment key={${index}}>\n${inner}</Fragment>) : null}`;
+      return `{Array.isArray(${listExpr}) ? (${listExpr}).map((${param}: Bag, ${index}: number) => <Fragment key={${index}}>\n${inner}</Fragment>) : null}`;
     }
     let tag = tag0;
     if (tag.startsWith(RAW_PREFIX)) tag = tag.slice(RAW_PREFIX.length);

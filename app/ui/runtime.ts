@@ -2,6 +2,13 @@
 // so the ported markup renders the same DOM as the design. Real app code: it stays after the design logic is gone.
 import { createElement, isValidElement, type CSSProperties, type ReactNode } from "react";
 
+/**
+ * The bag a generated screen reads: the board's props plus what its logic's renderVals() returns, and one row
+ * of an sc-for list. The fields are not named yet (A3 types them screen by screen), so a field reads as `any`;
+ * the screens themselves are typechecked.
+ */
+export type Bag = Readonly<Record<string, any>>;
+
 /** Rule 1: a text hole. Nothing for null, undefined and booleans; elements and arrays as they are; else a span. */
 export function I(x: unknown): ReactNode {
   if (x === null || x === undefined || typeof x === "boolean") return null;

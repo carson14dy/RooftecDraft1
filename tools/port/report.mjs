@@ -187,7 +187,7 @@ function cssRules(text) {
 const fmt = (n) => n.toLocaleString("en-US");
 const esc = (s) => s.replace(/\|/g, "\\|").replace(/</g, "&lt;");
 
-export function buildReport({ files, by, stats, shellStats, panelStats, regNames, loadTime, verify }) {
+export function buildReport({ files, by, stats, shellStats, panelStats, regNames, loadTime, verify, outputs }) {
   const L = [];
   const boards = files.filter((d) => d.name !== "_Shell");
   const shell = by["_Shell.dc.html"];
@@ -350,6 +350,36 @@ export function buildReport({ files, by, stats, shellStats, panelStats, regNames
   }
   L.push("");
 
+  // Type checking of the outputs
+  L.push("## Type checking of the generated files");
+  L.push("");
+  {
+    const paths = [...outputs.keys()].filter((p) => /\.tsx?$/.test(p));
+    const off = paths.filter((p) => outputs.get(p).includes("// @ts-nocheck"));
+    const gen = paths.filter((p) => p.startsWith("app/ui/generated/"));
+    L.push(
+      `- \`npm run typecheck\` checks all ${gen.length} files under \`app/ui/generated/\` (no \`@ts-nocheck\`): literal numeric attributes are number literals, every \`sc-for\` row and index is typed, and each screen takes \`v: Bag\` (\`app/ui/runtime.ts\`). The bag's fields are not named yet, so a field reads as \`any\` until A3 types each screen's bag.`,
+    );
+    L.push(
+      `- ${off.length} files keep \`// @ts-nocheck\` and are not typechecked: the design logic in \`app/ui/legacy/\` (${off.filter((p) => p.startsWith("app/ui/legacy/")).length}, plain JavaScript from the pin, retired in Stage 2) and the sample registry \`fixtures/canvas/registry.ts\` (${off.filter((p) => p.startsWith("fixtures/")).length}, test builds only).`,
+    );
+  }
+  L.push("");
+
+  // Template words in the outputs
+  L.push("## Template words in the generated files");
+  L.push("");
+  L.push(
+    "`tests/unit/design-leftovers.test.ts` keeps the template's words out of the app, and skips the generated files: they are the pin's own words and ship only in test builds. Each hit is a count of lines, named by the word the test looks for (a \"DeYoung Contracting\" line also counts under \"DeYoung\"); the test checks this list against the files, and fails when an app file outside the generated folders imports a generated file that still has a hit. The task that wires a screen removes its words.",
+  );
+  L.push("");
+  {
+    const rows = leftoverHits(outputs);
+    if (!rows.length) L.push("None found.");
+    for (const r of rows) L.push(`- \`${r.path}\`: ${r.hits.map(([what, n]) => `${what} ${n}`).join("; ")}`);
+  }
+  L.push("");
+
   // Fixed sentences
   L.push("## Fixed sentences that state a legal rule, a number of days or a data credit");
   L.push("");
@@ -402,4 +432,35 @@ function SHELL_SHARED_TEXT(shell) {
     .filter((b) => b.depth === 0 && !b.name.startsWith("PAGE:"))
     .map((b) => b.body)
     .join("\n");
+}
+
+/**
+ * The design-leftovers patterns, in the test's order, with a short name each (tests/unit/design-leftovers.test.ts
+ * checks the report's list against its own patterns, so the two cannot drift apart).
+ */
+export const LEFTOVER_PATTERNS = [
+  ["Design template", /design template/i],
+  ["Example data", /example data/i],
+  ["Proposed layout", /proposed layout/i],
+  ["Illustrative example", /illustrative example/i],
+  ["Example only/property", /example (only|property)\b/i],
+  ["DeYoung Contracting", /deyoung contracting/i],
+  ["Satellite", /satellite/i],
+  ["bell", /\bbell\b|\u{1F514}|notifications?["'`]/iu],
+  ["#983e55", /#983e55/i],
+  ["#064cff", /#064cff/i],
+  ["DeYoung", /deyoung/i],
+];
+
+/** Files the leftovers test skips: the generated screens, the design logic and the canvas styles. */
+export const LEFTOVER_SKIPPED = /^(app\/ui\/generated\/|app\/ui\/legacy\/|app\/styles\/pages\/|app\/styles\/canvas-shared\.css$)/;
+
+function leftoverHits(outputs) {
+  const rows = [];
+  for (const path of [...outputs.keys()].filter((p) => LEFTOVER_SKIPPED.test(p)).sort()) {
+    const lines = outputs.get(path).split("\n");
+    const hits = LEFTOVER_PATTERNS.map(([what, re]) => [what, lines.filter((l) => re.test(l)).length]).filter(([, n]) => n > 0);
+    if (hits.length) rows.push({ path, hits });
+  }
+  return rows;
 }

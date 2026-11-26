@@ -1,0 +1,33 @@
+// Draft build (SPEC 6.1, 6.2): a multi-page Vite build of the index and one page per board, kept apart from the
+// app build. `react-router build` never reads this folder. Output: ../.draft-dist (git-ignored), relative paths.
+import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { defineConfig } from "vite";
+
+const here = fileURLToPath(new URL(".", import.meta.url));
+const repo = fileURLToPath(new URL("..", import.meta.url));
+const pages = readdirSync(here).filter((f) => f.endsWith(".dc.html"));
+
+export default defineConfig(({ command }) => ({
+  root: here,
+  base: command === "build" ? "./" : "/__draft/",
+  publicDir: false,
+  logLevel: "warn",
+  resolve: { dedupe: ["react", "react-dom"] },
+  css: { transformer: "postcss", postcss: { plugins: [] } },
+  define: { "process.env.NODE_ENV": JSON.stringify(command === "build" ? "production" : "development") },
+  build: {
+    outDir: fileURLToPath(new URL("../.draft-dist", import.meta.url)),
+    emptyOutDir: true,
+    cssMinify: false,
+    assetsInlineLimit: 0,
+    target: "es2022",
+    modulePreload: { polyfill: false },
+    chunkSizeWarningLimit: 4096,
+    rolldownOptions: {
+      input: Object.fromEntries([["index", here + "index.html"], ...pages.map((p) => [p.replace(/\.html$/, ""), here + p])]),
+    },
+  },
+  server: { host: "127.0.0.1", port: 5174, strictPort: true, fs: { allow: [repo] } },
+}));

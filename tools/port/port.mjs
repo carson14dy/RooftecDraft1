@@ -57,9 +57,11 @@ const RUNTIME_HELPERS = ["I", "cat", "dv", "dc", "sx", "cssRef"];
 function tsxImports(uses, depth, selfGroup) {
   const up = "../".repeat(depth);
   const lines = [];
-  lines.push(uses.has("Fragment") ? 'import { Fragment, type ReactNode } from "react";' : 'import type { ReactNode } from "react";');
-  const helpers = RUNTIME_HELPERS.filter((h) => uses.has(h));
-  if (helpers.length) lines.push(`import { ${helpers.join(", ")} } from "${up}../runtime";`);
+  const reactTypes = ["type ReactNode", ...(uses.has("CSSProperties") ? ["type CSSProperties"] : [])];
+  lines.push(`import { ${[...(uses.has("Fragment") ? ["Fragment"] : []), ...reactTypes].join(", ")} } from "react";`);
+  // Every screen takes the bag; `type Bag` is its one declared type until A3 names each field.
+  const helpers = [...RUNTIME_HELPERS.filter((h) => uses.has(h)), "type Bag"];
+  lines.push(`import { ${helpers.join(", ")} } from "${up}../runtime";`);
   const shell = SHELL_BLOCKS.map(([, f]) => f).filter((f) => uses.has("call:" + f));
   if (shell.length) lines.push(`import { ${shell.join(", ")} } from "${selfGroup === "_shell" ? "./index" : (depth ? up : "./") + "_shell"}";`);
   for (const f of PANEL_FNS) if (uses.has("call:" + f)) lines.push(`import { ${f} } from "${selfGroup === "_panels" ? "./" + f : (depth ? up : "./") + "_panels/" + f}";`);
@@ -133,9 +135,8 @@ export function generate({ verify = true } = {}) {
     put(
       `${OUT.generated}/_shell/${fn}.tsx`,
       genHeader(shell, `block ${name}`) +
-        "// @ts-nocheck\n" +
         tsxImports(r.uses, 1, "_shell") +
-        `\nexport function ${fn}(v: Record<string, any>): ReactNode {\n  return (\n${r.jsx}\n  );\n}\n`,
+        `\nexport function ${fn}(v: Bag): ReactNode {\n  return (\n${r.jsx}\n  );\n}\n`,
     );
   }
   put(
@@ -155,9 +156,8 @@ export function generate({ verify = true } = {}) {
       put(
         `${OUT.generated}/_panels/${fn}.tsx`,
         genHeader(drawer, `block PANEL:CUSTOMER #${i + 1}`) +
-          "// @ts-nocheck\n" +
           tsxImports(r.uses, 1, "_panels") +
-          `\nexport function ${fn}(v: Record<string, any>): ReactNode {\n  return (\n${r.jsx}\n  );\n}\n`,
+          `\nexport function ${fn}(v: Bag): ReactNode {\n  return (\n${r.jsx}\n  );\n}\n`,
       );
     });
 
@@ -191,10 +191,9 @@ export function generate({ verify = true } = {}) {
     put(
       `${OUT.generated}/${d.name}.tsx`,
       genHeader(d, "the whole board") +
-        "// @ts-nocheck\n" +
         tsxImports(r.uses, 0, null) +
         `\nexport const meta = ${JSON.stringify(meta, null, 2)} as const;\n\n` +
-        `export default function ${fname}(v: Record<string, any>): ReactNode {\n  return (\n${r.jsx}\n  );\n}\n`,
+        `export default function ${fname}(v: Bag): ReactNode {\n  return (\n${r.jsx}\n  );\n}\n`,
     );
     const pageCss = block(d.css, "PAGE:STYLE");
     put(`${OUT.pagesCss}/${d.name}.css`, cssHeader(d, "the PAGE:STYLE block") + d.style.slice(pageCss.from, pageCss.to) + "\n");
@@ -202,7 +201,7 @@ export function generate({ verify = true } = {}) {
     stats[d.name] = { stats: r.stats, layout, docs, calls: r.stats.calls };
   }
 
-  put(OUT.report, buildReport({ files, by, stats, shellStats, panelStats, regNames, loadTime, verify: v }));
+  put(OUT.report, buildReport({ files, by, stats, shellStats, panelStats, regNames, loadTime, verify: v, outputs: out }));
   return { out, files, stats, verify: v };
 }
 

@@ -158,8 +158,26 @@ describe("rule 7: bare boolean attributes", () => {
 describe("rule 8: inline styles", () => {
   it("builds a literal style object at generation time", () => {
     const r = compile('<p style="color:red; --c:#FFF;-webkit-line-clamp:3;background:url(a;b.png)">x</p>');
-    expect(r.jsx).toContain('style={{"color": "red", "--c": "#FFF", "WebkitLineClamp": "3", "background": "url(a;b.png)"}}');
+    // A custom property is not a CSSProperties key: the object is cast, unchanged, so the screen typechecks.
+    expect(r.jsx).toContain('style={{"color": "red", "--c": "#FFF", "WebkitLineClamp": "3", "background": "url(a;b.png)"} as CSSProperties}');
+    expect(compile('<p style="color:red">x</p>').jsx).toContain('style={{"color": "red"}}>');
     expect(html('<p style="color:red; --c:#FFF">x</p>')).toBe('<p style="color:red;--c:#FFF">x</p>');
+  });
+  it("writes a plain-number literal of a numeric prop as a number, with the same attribute text", () => {
+    const tpl = '<h1 tabindex="-1">a</h1><td colspan="3">b</td><input maxlength="500"><div role="progressbar" aria-valuemin="0" aria-valuemax="100">c</div><textarea rows="05"></textarea>';
+    const r = compile(tpl);
+    expect(r.jsx).toContain("tabIndex={-1}");
+    expect(r.jsx).toContain("colSpan={3}");
+    expect(r.jsx).toContain("maxLength={500}");
+    expect(r.jsx).toContain('aria-valuemin={0} aria-valuemax={100}');
+    // Not its own canonical spelling: kept as text, so the DOM keeps "05".
+    expect(r.jsx).toContain('rows={"05"}');
+    expect(html(tpl)).toBe(
+      '<h1 tabindex="-1">a</h1><td colSpan="3">b</td><input maxLength="500"/><div role="progressbar" aria-valuemin="0" aria-valuemax="100">c</div><textarea rows="05"></textarea>',
+    );
+  });
+  it("types every loop row and index", () => {
+    expect(compile('<sc-for list="{{xs}}" as="x"><i>{{x.n}}</i></sc-for>').jsx).toContain("($x: Bag, $$1: number) =>");
   });
   it("splits on semicolons outside quotes and parentheses only", () => {
     expect(splitStyle("content:'a;b';margin:0")).toEqual([

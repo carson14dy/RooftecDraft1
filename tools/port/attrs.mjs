@@ -86,6 +86,23 @@ export const BOOLEAN_PROPS = new Set(
   ).split(/\s+/),
 );
 
+/**
+ * Props React's DOM types declare as numbers. A literal value that is a plain number (its own canonical
+ * spelling, such as "-1" or "500") is emitted as a number literal: React writes the same attribute text.
+ */
+export const NUMERIC_PROPS = new Set(
+  (
+    "tabIndex colSpan rowSpan maxLength minLength rows cols size span start " +
+    "aria-valuemin aria-valuemax aria-valuenow aria-level aria-setsize aria-posinset " +
+    "aria-colcount aria-colindex aria-colspan aria-rowcount aria-rowindex aria-rowspan"
+  ).split(/\s+/),
+);
+
+/** True when `s` is a finite number written exactly as JavaScript prints it, so `{s}` renders the same text. */
+export function isPlainNumber(s) {
+  return /^-?\d+(\.\d+)?$/.test(s) && String(Number(s)) === s;
+}
+
 /** Attributes that only steer the design tool's streaming preview or editor (B10): never emitted. */
 export function isToolAttribute(name) {
   return name === "hint-placeholder-val" || name === "hint-placeholder-count" || name === "hint-size" || name.startsWith("data-dc-") || name === "sc-name";

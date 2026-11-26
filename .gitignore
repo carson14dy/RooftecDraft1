@@ -31,3 +31,7 @@ test-results/
 
 # Photo originals in development and tests (BLOB_DIR defaults to ./data/blobs); never committed
 /data/
+
+# Draft build of the pinned design screens (test builds only; never committed)
+/.draft-dist/
+/draft/*.dc.html

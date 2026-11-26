@@ -15,36 +15,52 @@ export interface BoardMeta {
   props: Record<string, { editor?: string | null; default?: unknown; options?: unknown[] } | unknown>;
 }
 
-/** Base class the legacy logic extends: props, state, setState, forceUpdate, the lifecycle and renderVals. */
+/**
+ * How a logic instance reaches the component that shows it. Kept outside the class, in a module-private
+ * WeakMap, so the logic object carries only the members the design logic itself uses. (Names and shape are
+ * ours, not the design tool's: SPEC 4.1 note.)
+ */
+interface Link {
+  /** Merge a patch into the logic's state now, then ask React for a render; `done` runs after the commit. */
+  merge(patch: Patch, done?: () => void): void;
+  redraw(done?: () => void): void;
+}
+type Patch = DcBag | ((s: DcBag) => DcBag) | null;
+const links = new WeakMap<DCLogic, Link>();
+
+function mergeState(state: DcBag, patch: Patch): DcBag {
+  const p = typeof patch === "function" ? patch(state) : patch;
+  return p ? { ...state, ...p } : state;
+}
+
+/**
+ * Base class the legacy logic extends. Its public surface is exactly what the logic calls: props, state,
+ * setState, forceUpdate, the three lifecycle methods and renderVals.
+ */
 export class DCLogic {
   props: DcBag;
   state: DcBag = {};
-  __host: DcHost | null = null;
   constructor(props?: DcBag) {
     this.props = props ?? {};
   }
-  /** B1: the patch is merged into `this.state` at once; the callback runs after the re-render is committed. */
-  setState(patch: DcBag | ((s: DcBag) => DcBag) | null, cb?: () => void): void {
-    if (this.__host) this.__host.setLogicState(patch, cb);
-    else this.state = mergeState(this.state, patch);
-  }
-  forceUpdate(cb?: () => void): void {
-    this.__host?.forceUpdate(cb);
+  renderVals(): DcBag {
+    return {};
   }
   componentDidMount(): void {}
   componentDidUpdate(_prevProps: DcBag): void {}
   componentWillUnmount(): void {}
-  renderVals(): DcBag {
-    return {};
+  /** B1: the patch is merged into `this.state` at once; the callback runs after the re-render is committed. */
+  setState(patch: Patch, cb?: () => void): void {
+    const link = links.get(this);
+    if (link) link.merge(patch, cb);
+    else this.state = mergeState(this.state, patch);
+  }
+  forceUpdate(cb?: () => void): void {
+    links.get(this)?.redraw(cb);
   }
 }
 
 export type LogicClass = new (props?: DcBag) => DCLogic;
-
-function mergeState(state: DcBag, patch: DcBag | ((s: DcBag) => DcBag) | null): DcBag {
-  const p = typeof patch === "function" ? patch(state) : patch;
-  return p ? { ...state, ...p } : state;
-}
 
 function logError(file: string, where: string, e: unknown): void {
   console.error(`[${file}] ${where}:`, e);
@@ -59,23 +75,25 @@ export interface DcHostProps {
   showErrors?: boolean;
 }
 
-/** Host component: owns one logic instance and renders the generated screen from the bag. */
-export class DcHost extends Component<DcHostProps, { n: number }> {
-  logic: DCLogic;
+/**
+ * Host component: owns one logic instance and renders the generated screen from the bag. It keeps no React
+ * state of its own: the logic's state is the only state, and a change asks React for a render directly.
+ */
+export class DcHost extends Component<DcHostProps> {
+  readonly logic: DCLogic;
   private prevUserProps: DcBag;
 
   constructor(p: DcHostProps) {
     super(p);
     this.logic = new p.Logic(p.props);
-    this.logic.__host = this;
     this.prevUserProps = p.props;
-    this.state = { n: 0 };
-  }
-
-  /** B1: synchronous merge, then a re-render; the callback after the commit. */
-  setLogicState(patch: DcBag | ((s: DcBag) => DcBag) | null, cb?: () => void): void {
-    this.logic.state = mergeState(this.logic.state, patch);
-    this.setState((s) => ({ n: s.n + 1 }), cb);
+    links.set(this.logic, {
+      merge: (patch, done) => {
+        this.logic.state = mergeState(this.logic.state, patch);
+        this.forceUpdate(done);
+      },
+      redraw: (done) => this.forceUpdate(done),
+    });
   }
 
   /** B3: the bag is the props plus renderVals(); a throw renders the template with the props only. */

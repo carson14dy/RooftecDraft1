@@ -1,0 +1,27 @@
+/* The draft index page: our own small sheet in the design's colours (not a design page, not pixel-gated). */
+:root{--ink:#0F1B2A;--ink-2:#3B4A5A;--muted:#4B5968;--line:#E3E7EC;--page:#F6F7F9;--white:#FFFFFF;--select:#E6EDF6;--navy-2:#1E3A5F}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.45 'IBM Plex Sans',system-ui,sans-serif}
+.dr{max-width:1080px;margin:0 auto;padding:32px 16px 64px}
+.dr-head h1{font-size:26px;margin:0 0 6px}
+.dr-head p,.dr-note{color:var(--muted);margin:0 0 16px}
+h2{font-size:17px;margin:0 0 4px}
+.dr-set{background:var(--white);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:20px 0 28px}
+.dr-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.dr-l{min-width:96px;font-weight:600;color:var(--ink-2)}
+.dr-chip{border:1px solid var(--line);background:var(--white);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer;min-height:36px}
+.dr-chip[aria-checked="true"]{background:var(--navy-2);border-color:var(--navy-2);color:var(--white)}
+.dr-chip:focus-visible,.dr-btn:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--navy-2);outline-offset:2px}
+.dr-btn{border:1px solid var(--line);background:var(--white);border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer;min-height:36px}
+.dr-msg{color:var(--muted);font-size:14px}
+.dr-more{margin:12px 0}
+.dr-more summary{cursor:pointer;font-weight:600;color:var(--ink-2)}
+.dr-st{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.dr-st label{min-width:96px;color:var(--ink-2)}
+.dr-st select{font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--white);min-height:32px}
+.dr-grp{margin:0 0 22px}
+.dr-grp h2{margin-bottom:8px}
+.dr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;list-style:none;margin:0;padding:0}
+.dr-grid a{display:flex;justify-content:space-between;gap:8px;background:var(--white);border:1px solid var(--line);border-radius:10px;padding:12px 14px;color:var(--ink);text-decoration:none}
+.dr-grid a:hover{background:var(--select)}
+.dr-w{color:var(--muted);font-size:13px;white-space:nowrap}

@@ -452,8 +452,9 @@ export const LEFTOVER_PATTERNS = [
   ["DeYoung", /deyoung/i],
 ];
 
-/** Files the leftovers test skips: the generated screens, the design logic and the canvas styles. */
-export const LEFTOVER_SKIPPED = /^(app\/ui\/generated\/|app\/ui\/legacy\/|app\/styles\/pages\/|app\/styles\/canvas-shared\.css$)/;
+/** Files the leftovers test skips: the generated screens, the design logic and the page styles. The base sheets
+ * (app/styles/tokens.css, shell.css, kit.css, A2) and the stage sprite are scanned like the app's own files. */
+export const LEFTOVER_SKIPPED = /^(app\/ui\/generated\/|app\/ui\/legacy\/|app\/styles\/pages\/)/;
 
 function leftoverHits(outputs) {
   const rows = [];

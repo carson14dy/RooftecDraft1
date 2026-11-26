@@ -9,7 +9,7 @@ import type { InstallmentView, ScheduleView, SummaryView } from "../../app/compo
 // T14 review F21 (submit path reads amounts like the sum line) and F23 (phone table labels). Synthetic values only.
 
 // The payments rules live in their own file since the stylesheet was split by area (design draft 1, stage 0).
-const css = readFileSync("app/styles/payments.css", "utf8");
+const css = readFileSync("app/styles/old/payments.css", "utf8");
 const media = (() => {
   const start = css.lastIndexOf("@media (max-width: 860px)", css.indexOf(".ledger-table thead"));
   let depth = 0;

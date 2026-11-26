@@ -15,3 +15,5 @@ deploy
 ops
 .env
 *.log
+.draft-dist
+.sample-build

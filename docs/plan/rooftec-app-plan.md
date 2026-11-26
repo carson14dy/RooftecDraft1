@@ -1136,6 +1136,52 @@ Rewritten on 2026-11-18, with no change in count: A1a (it also makes the guardra
 
 "Whole script" means the page file's entire script as it is today, which still includes an older copy of shared shell logic. The page-only part is smaller and is what the 40 KB rule counts.
 
+- **Dated note, 2026-11-26 (A1b, measured at the pin).** A1b measured the page-only logic of all 28 design files at the pin, `design/canvas/v1/`, in UTF-8 bytes: the page's own logic block, without a customer panel nested in it. The full table, with styles, markup and links, is in `docs/tasks/A1b-port-report.md`, which `npm run port` writes and `npm run port:check` keeps current. The table above is kept as it was. The rule's "about 40 KB" is read here as 40,960 bytes. A task's figure is the page logic of the files it ports, divided evenly among the tasks that port the same file, plus a shared block the table above names it for. An even division is an estimate: the real split follows the cards.
+
+| Shared logic, once for all files | Bytes | Rewritten in (table above) |
+|---|---:|---|
+| Shell logic | 81,950 | A5, A13, A16a, A16b, A20a to A20c, A21 to A23 |
+| Kit | 47,060 | A6, A18, then each screen that owns a piece |
+| Shared sheets | 99,831 | the screen that owns each sheet |
+| Project frame | 18,799 | A28 |
+| Paper sheet (kit piece K16) | 4,203 | as the kit row |
+| Map base (kit piece K17) | 20,547 | as the kit row |
+| Document logic shared by `Document`, `Customer-Link` and `Field-Sales` | 73,501 | not named in the table above |
+| Customer panel, shared by `CustomerDrawer`, `TeamHub` and `TeamHub-Customers` | 34,533 | A45 |
+| Sample registry | 531,774 | never shipped; becomes the test seed (A3) |
+
+| Design file | Page logic | Ported by | Per task | Over 40,960 |
+|---|---:|---|---:|---|
+| `Project-Production` | 82,631 | A36a, A36b | 41,316 | yes, by 356 bytes each |
+| `Project-Payments` | 73,242 | A34 | 73,242 | yes |
+| `Settings` | 65,233 | A49, A50 | 32,617 | no |
+| `Tools` | 62,843 | A21, A22, A23 | 20,948 | no |
+| `Survey2-Quote` | 60,718 | A31a, A31b | 30,359 | no |
+| `Project-Agreement` | 58,932 | A33 | 58,932 | yes |
+| `Project-Measure` | 54,836 | A30 | 54,836 | yes |
+| `Project-Materials` | 53,316 | A35 | 53,316 | yes |
+| `Survey2-Project` | 52,252 | A28, with the project frame | 71,051 | yes |
+| `Project-Lead` | 48,757 | A29 | 48,757 | yes |
+| `TeamHub-People` | 46,378 | A46 | 46,378 | yes |
+| `Artboard-brj7` | 43,949 | A25a, A25b, A26 | 14,650 | no |
+| `Field-Sales` | 40,878 | A40 | 40,878 | no, 82 bytes under |
+| `Pricebook` | 38,175 | A43 | 38,175 | no |
+| `Project-Closeout` | 36,617 | A37 | 36,617 | no |
+| `Reports` | 35,533 | A48b | 35,533 | no |
+| `Survey2-Crew` | 33,692 | A39 | 33,692 | no |
+| `Index` | 32,520 | A47 | 32,520 | no |
+| `TeamHub` | 28,084 | A44b | 28,084 | no |
+| `TeamHub-Customers` and `CustomerDrawer` | 28,084 and 4,859 | A45, with the customer panel | 67,476 | yes |
+| `Pipeline` | 25,627 | A27a, A27b | 12,814 | no |
+| `Maps` | 25,556 | A41 | 25,556 | no |
+| `Canvass` and `Canvass-Phone` | 22,756 and 20,745 | A42 | 43,501 | yes |
+| `Customer-Link` | 17,260 | A38 | 17,260 | no |
+| `Document` | 7,250 | A32 | 7,250 | no |
+| `SignIn` | 6,527 | A24 | 6,527 | no |
+
+  - **The splits this measure forces.** Under the size rule, each task marked "yes" is split by card or tab before it starts: A28, A29, A30, A33, A34, A35, A42 (by file: `Canvass`, then `Canvass-Phone`), A45 and A46, and A36a and A36b, which are over by 356 bytes each on an even division. The task that is split names its parts and their cards; the task count at the top of this section changes when it does. `TeamHub` and `TeamHub-Customers` hold the same page logic (only their markup differs), so A44b rewrites it and A45 reuses it.
+  - **Not named yet.** The document logic shared by `Document`, `Customer-Link` and `Field-Sales` (73,501 bytes) is over the line on its own, and no row of the table above names the task that rewrites it. The session head assigns it to a task, which is then split.
+
 ### Stage 1. Foundation: the shared shell and tokens (no backend change)
 
 **A1a · Record the plan, pin the canvas, fix the state files, and make the guardrail and spec edits** — question 18, first part, and question 39 were answered on 2026-11-17, so this task does not wait; question 21, edits (b) and (c), was answered yes on 2026-11-16; question 25 was answered yes by the final check of 2026-11-16, and the rule starts when you name this task's branch
@@ -1174,6 +1220,13 @@ Rewritten on 2026-11-18, with no change in count: A1a (it also makes the guardra
 - Files: `tools/port/` (converter, canvas verifier, regeneration check, port report); `package.json` scripts; `ci.yml` (regeneration step); `THIRD_PARTY_NOTICES.md`; the plan file (the port report table and any task split it forces).
 - Tests: converter unit tests for the twelve runtime rules the survey found; `port:verify-canvas`; standing checks.
 - Done when: the tool converts all 29 files without error; the verifier proves the shell block is identical in all 28; CI regenerates and finds no difference. The port report lists, per design file: page-only logic bytes; every fixed sentence that states a legal rule, a number of days or a data credit; and which regions have a first-use state.
+- **Dated note, 2026-11-26 (Carson).** Carson chose "Real app on sample data" (2026-11-25) as the goal for noon Central on 2026-11-26: a test build of the real app in which all 28 screens run clickable on the design's sample data, at a private link, with the 0-pixel gates A3 to A8 after noon. When the first draft of that build turned out to be a separate static site, Carson wrote: "I thought that is what we have been building the last week" (2026-11-26, UTC). So A1b also adds the sample test build, which is Stage 1 of 1.3 inside the app's own server and router:
+  - `npm run sample:build` builds the app with `ROOFTEC_TEST_BUILD=sample`, which makes `react-router.config.ts` use the app directory `app/sample/` and the output folder `.sample-build/` (git- and docker-ignored). `npm run sample:start` serves it with `server/index.js --build-dir=.sample-build`, the same Express app, API and frame guard as `npm start`. `npm run sample:dev` is the development server.
+  - Every design file has its address from the 1.2 table (`app/sample/addresses.ts`). A link in a screen to another design file loads that file's address, a design file name that reaches the server is sent on to its address, and the job, document, settings pane or tool in the address reaches the screen. `/test` lists every screen with the View as, language and screen-state switches.
+  - Sign-in and saved data are not wired to these screens: they run the design's own logic and sample data, as Stage 1 says. The old screens are not in the test build, and the production build, from `app/`, is unchanged and holds none of it (`tests/unit/port-isolation.test.ts`; `npm run draft:check:prod`).
+  - The static copy in `draft/` (`npm run draft:build`) is kept: it holds the same generated screens as plain files that any static host serves, for a link that has no server behind it. It does not use the 1.2 addresses.
+  - The noon private link is that static draft build: the app's generated screens and bridge on the design's sample data, not the app's server, sign-in or database, because a private artifact link serves static files only. The sample mode runs the same screens at the app's own addresses, locally and in CI. Wiring the screens to sign-in and real data is A13 onward.
+  - CI builds the sample build and runs `npm run sample:smoke` in the end-to-end job.
 
 **A1c · CI minutes: measure, trim, stop line** — question 26(b) answered yes on 2026-11-16; 26(c) was answered no on 2026-11-17 (recommended), so nothing is bought
 - Depends on: A1a. Ports: none.

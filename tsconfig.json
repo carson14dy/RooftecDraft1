@@ -5,6 +5,7 @@
     "packages/*/src/**/*",
     "packages/*/test/**/*",
     "tests/**/*",
+    "draft/**/*.ts",
     "*.ts",
     ".react-router/types/**/*"
   ],

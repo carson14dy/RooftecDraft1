@@ -1,14 +1,14 @@
 {
   "version": 1,
   "about": "Every outward tool written up in the DYT Brain (03 Tools, 06 Skills and AI), with the app's runtime sources linked to their notes. Built by scripts/toolkit-build.mjs; do not edit by hand. Plan: docs/plan/toolkit.md.",
-  "brain_commit": "ddc8fce",
+  "brain_commit": "969ccc3",
   "counts": {
-    "tools": 291,
+    "tools": 292,
     "skills_and_repos": 84,
     "runtime_sources": 12,
     "tools_by_status": {
       "available": 39,
-      "evaluating": 89,
+      "evaluating": 90,
       "idea": 52,
       "rejected": 53,
       "using": 58
@@ -25,7 +25,7 @@
       "Hosting and DevOps": 47,
       "Imagery, lidar and 3D": 36,
       "Learning and reference": 4,
-      "Maps and GIS": 36,
+      "Maps and GIS": 37,
       "Messaging": 3,
       "Payments and e-sign": 6,
       "Supplier pricing": 5,
@@ -2375,6 +2375,35 @@
         "make icons with AI"
       ],
       "summary": "Google model; used through Zapier to make position icons for Gridline."
+    },
+    {
+      "name": "GeoLibre",
+      "note": "03 Tools/GeoLibre.md",
+      "category": "Maps and GIS",
+      "status": "evaluating",
+      "licence": "MIT",
+      "cost": "Free (optional keys only for Cesium ion, ArcGIS basemaps or Mapbox)",
+      "trades": [
+        "construction",
+        "electrical",
+        "pipe laying",
+        "solar",
+        "striping"
+      ],
+      "used_in": [
+        "Rooftec"
+      ],
+      "url": "https://github.com/opengeos/GeoLibre",
+      "verified": "yes, at the official repo and docs, 2026-11-26 (selection gestures and the geometry editor's scope: unchecked)",
+      "reviewed": "2026-11-26",
+      "aliases": [
+        "geolibre",
+        "opengeos geolibre",
+        "web gis",
+        "browser gis",
+        "map toolbar engine"
+      ],
+      "summary": "a free, open-source, cloud-native GIS app that runs in the browser, on desktop, on mobile and in Jupyter. It is built on MapLibre GL JS, deck.gl and DuckDB-WASM Spatial (README: \"built with Tauri v2, React, TypeScript, MapLibre GL JS, Du…"
     },
     {
       "name": "GitHub",

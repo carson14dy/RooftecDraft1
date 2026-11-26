@@ -4,7 +4,8 @@
 //   npm run dev     development, with Vite middleware and hot reload (--dev)
 //   npm start       production, serving build/ (run `npm run build` first)
 //
-// Options: --dev, --port=<n> (or PORT). DATABASE_URL enables the database and jobs.
+// Options: --dev, --port=<n> (or PORT), --build-dir=<folder> (default build; the sample test build is
+// .sample-build, scripts/sample.mjs). DATABASE_URL enables the database and jobs.
 // DATABASE_URL is the database owner, for migrations and jobs. Requests and sign-in log in as rooftec_web and
 // rooftec_auth with passwords derived from ROOFTEC_DB_LOGIN_SECRET, which production requires (server/db-logins.ts).
 import express from "express";
@@ -13,6 +14,7 @@ const args = process.argv.slice(2);
 const DEVELOPMENT = args.includes("--dev");
 const portArg = args.find((a) => a.startsWith("--port="));
 const PORT = Number.parseInt(portArg ? portArg.slice(7) : (process.env.PORT ?? "3000"), 10);
+const BUILD = args.find((a) => a.startsWith("--build-dir="))?.slice(12) || "build";
 process.env.NODE_ENV ??= DEVELOPMENT ? "development" : "production";
 
 const server = express();
@@ -48,11 +50,11 @@ if (DEVELOPMENT) {
   });
   ({ startJobs, prepareDatabase, resumePaymentsAtStart } = await viteDevServer.ssrLoadModule("./server/app.ts"));
 } else {
-  const mod = await import("../build/server/index.js");
+  const mod = await import(new URL(`../${BUILD}/server/index.js`, import.meta.url).href);
   server.use(mod.frameGuard);
-  server.use("/assets", express.static("build/client/assets", { immutable: true, maxAge: "1y" }));
+  server.use("/assets", express.static(`${BUILD}/client/assets`, { immutable: true, maxAge: "1y" }));
   server.use(
-    express.static("build/client", {
+    express.static(`${BUILD}/client`, {
       maxAge: "1h",
       // The service worker and the manifest are checked for updates on every visit (T8).
       setHeaders: (res, file) => {

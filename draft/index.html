@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rooftec draft screens</title>
+<link rel="icon" href="data:,">
+</head>
+<body>
+<main class="dr">
+  <header class="dr-head">
+    <h1>Rooftec draft screens</h1>
+    <p>Every screen of the pinned design, as the app's own generated screen files, run on the design's sample data and the design's own screen logic. This is the static copy of the test build, for a host with no server: the app's own test build serves the same screens at the app's addresses, through the app's server and router. Sign-in and saved data are not wired to these screens yet, and nothing here is a real job, price or customer.</p>
+  </header>
+  <section class="dr-set" aria-labelledby="dr-set-h">
+    <h2 id="dr-set-h">View settings</h2>
+    <p class="dr-note">Applied to every screen you open from here. Each screen keeps its own View as bar too.</p>
+    <div class="dr-row" role="radiogroup" aria-labelledby="dr-who-l" id="dr-who"><span class="dr-l" id="dr-who-l">View as</span></div>
+    <div class="dr-row" role="radiogroup" aria-labelledby="dr-lang-l" id="dr-lang"><span class="dr-l" id="dr-lang-l">Language</span></div>
+    <details class="dr-more">
+      <summary>Screen states</summary>
+      <div id="dr-states"></div>
+    </details>
+    <div class="dr-row"><button type="button" id="dr-clear" class="dr-btn">Clear sample memory</button><span id="dr-msg" class="dr-msg" role="status"></span></div>
+  </section>
+  <nav id="dr-list" aria-label="Screens"></nav>
+  <footer class="dr-foot">
+    <p><a href="./THIRD_PARTY_NOTICES.txt">Third-party notices</a>: the licences and copyright notices of the open-source code and fonts these pages bundle.</p>
+  </footer>
+</main>
+<script type="module" src="./index.ts"></script>
+</body>
+</html>

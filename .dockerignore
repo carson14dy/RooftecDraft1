@@ -17,3 +17,4 @@ ops
 *.log
 .draft-dist
 .sample-build
+design-ref

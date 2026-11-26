@@ -38,3 +38,7 @@ test-results/
 
 # The sample test build (scripts/sample.mjs; test builds only, never committed or shipped)
 /.sample-build/
+
+# The design tool's own runtime for re-making reference pictures (A3; tests/visual/README.md). Not ours: never committed,
+# built or shipped. Carson holds it and hands it to a session when a re-make is needed.
+/design-ref/

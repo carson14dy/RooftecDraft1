@@ -13,6 +13,7 @@ import { parse } from "yaml";
 
 // @ts-expect-error: plain JavaScript module without type declarations
 import { DOCS, EVERY_JOB, GROUPS, matches, outputs, plan } from "../../scripts/ci-changes.mjs";
+import { PINNED } from "../visual/capture";
 
 type Job = {
   name?: string;
@@ -20,6 +21,7 @@ type Job = {
   if?: string;
   "runs-on"?: string;
   "timeout-minutes"?: number;
+  container?: { image: string; options?: string };
   outputs?: Record<string, string>;
   strategy?: { matrix?: Record<string, unknown> };
   env?: Record<string, string>;
@@ -31,6 +33,7 @@ type Plan = {
   port: boolean;
   database: boolean;
   e2e: boolean;
+  visual: boolean;
   stack: boolean;
   stackRunners: { runner: string; arch: string }[];
   reason: string;
@@ -64,7 +67,7 @@ describe("ci.yml: workflow lint", () => {
   });
 
   it("has the change job first and every other job needs it; the graph has no unknown job and no cycle", () => {
-    expect(Object.keys(JOBS)).toEqual(["changes", "checks", "e2e", "integration", "stack"]);
+    expect(Object.keys(JOBS)).toEqual(["changes", "checks", "e2e", "visual", "integration", "stack"]);
     expect(needsOf(JOBS.changes!)).toEqual([]);
     for (const [id, j] of Object.entries(JOBS)) {
       if (id !== "changes") expect(needsOf(j), id).toEqual(["changes"]);
@@ -110,6 +113,7 @@ describe("ci.yml: workflow lint", () => {
     expect(JOBS.checks!.if).toBeUndefined();
     expect(JOBS.e2e!.if).toBe("needs.changes.outputs.e2e == 'true'");
     expect(JOBS.integration!.if).toBe("needs.changes.outputs.database == 'true'");
+    expect(JOBS.visual!.if).toBe("needs.changes.outputs.visual == 'true'");
     expect(JOBS.stack!.if).toBe("needs.changes.outputs.stack == 'true'");
     expect(JOBS.checks!.strategy!.matrix!.node).toBe("${{ fromJSON(needs.changes.outputs.nodes) }}");
     expect(JOBS.stack!.strategy!.matrix!.include).toBe("${{ fromJSON(needs.changes.outputs.stack_runners) }}");
@@ -128,9 +132,17 @@ describe("ci.yml: workflow lint", () => {
     expect(JOBS.checks!.env!.FULL).toBe("${{ needs.changes.outputs.checks == 'full' }}");
   });
 
-  it("uses only the two actions already in use, and the change step runs the script", () => {
+  it("uses only GitHub's own checkout, setup-node and (on a visual failure only) upload-artifact, and the change step runs the script", () => {
     const uses = Object.values(JOBS).flatMap((j) => j.steps.map((s) => s.uses).filter(Boolean));
-    expect([...new Set(uses)].sort()).toEqual(["actions/checkout@v5", "actions/setup-node@v5"]);
+    expect([...new Set(uses)].sort()).toEqual(["actions/checkout@v5", "actions/setup-node@v5", "actions/upload-artifact@v4"]);
+    // A3: the difference pictures of a failed pixel gate, uploaded only when the visual job fails.
+    for (const [id, j] of Object.entries(JOBS)) {
+      for (const s of j.steps.filter((x) => x.uses === "actions/upload-artifact@v4")) {
+        expect(id).toBe("visual");
+        expect(s.if).toBe("failure()");
+        expect(s.with).toMatchObject({ path: "test-results/visual/", "retention-days": 7 });
+      }
+    }
     const step = JOBS.changes!.steps.find((s) => s.name === "Which jobs this run needs")!;
     // core.quotePath=false: a non-ASCII path is printed as it is, not C-quoted, so it matches its group.
     expect(step.run).toContain("git -c core.quotePath=false diff --no-renames --name-only");
@@ -138,6 +150,21 @@ describe("ci.yml: workflow lint", () => {
     expect(step.run).toContain("node scripts/ci-changes.mjs --event");
     expect(step.run).toContain("--all");
     expect(JOBS.changes!.steps[0]).toEqual({ uses: "actions/checkout@v5", with: { "fetch-depth": 2 } });
+  });
+
+  it("the visual job runs the pixel gate and the canvas checks in the pinned browser image (A3)", () => {
+    const v = JOBS.visual!;
+    expect(v.container!.image).toBe(PINNED.image);
+    expect(v.container!.image).toMatch(/^mcr\.microsoft\.com\/playwright:v[\d.]+-noble@sha256:[0-9a-f]{64}$/);
+    // The image's Playwright release is the one package.json pins, so the browser build is the same everywhere.
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { devDependencies: Record<string, string> };
+    expect(pkg.devDependencies["@playwright/test"]).toBe(PINNED.playwright);
+    expect(v.container!.image).toContain(`:v${PINNED.playwright}-`);
+    expect(v.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run visual", "npm run canvas-gate", "actions/upload-artifact@v4"]);
+    expect(v["timeout-minutes"]).toBeLessThanOrEqual(20);
+    // Full depth on main, the page's own controls and popups on a pull request (A3, the CI minutes).
+    const gate = v.steps.find((s) => s.run === "npm run canvas-gate") as { env?: Record<string, string> };
+    expect(gate.env).toEqual({ CANVAS_GATE_DEPTH: "${{ github.event_name == 'push' && 'full' || 'top' }}" });
   });
 
   it("every expression is closed", () => {
@@ -161,7 +188,7 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
 
   it("a pull request that changes only documents takes the short path", () => {
     const p = pr("docs/plan/rooftec-app-plan.md", "CHANGELOG.md", "CURRENT_STATE.md", "docs/tasks/A1c.md");
-    expect(p).toMatchObject({ checks: "docs", nodes: [26], port: false, database: false, e2e: false, stack: false });
+    expect(p).toMatchObject({ checks: "docs", nodes: [26], port: false, database: false, e2e: false, visual: false, stack: false });
     expect(jobsThatRun(p)).toEqual(["changes", "checks"]);
   });
 
@@ -210,6 +237,29 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
     expect(pr("design/canvas/v1/Maps.dc.html")).toMatchObject({ database: false, e2e: false, checks: "full" });
   });
 
+  it("screen, design, port-tool and style changes run the visual job; other changes do not (A3)", () => {
+    for (const f of [
+      "design/canvas/v1/_Shell.dc.html",
+      "tools/port/render-canvas.mjs",
+      "app/ui/generated/_Shell.tsx",
+      "app/ui/dc.ts",
+      "app/styles/tokens.css",
+      "app/sample/screen.tsx",
+      "fixtures/canvas/registry.ts",
+      "draft/boards.ts",
+      "public/brand/rooftec-logo.png",
+      "tests/visual/goldens/shell-1440x900.png",
+      "tests/visual/allowed-differences.md",
+      "tests/e2e/canvas-gate/words.txt",
+    ]) {
+      expect(pr(f).visual, f).toBe(true);
+    }
+    for (const f of ["server/app.ts", "app/routes/home.tsx", "tests/e2e/smoke.spec.ts", "tests/unit/storm.test.ts", "db/migrations/030_x.sql", "docs/tasks/A3.md", "CHANGELOG.md"]) {
+      expect(pr(f).visual, f).toBe(false);
+    }
+    expect(jobsThatRun(pr("app/styles/tokens.css"))).toEqual(["changes", "checks", "e2e", "visual"]);
+  });
+
   it("a unit-test-only or tooling change runs the Node check only", () => {
     const p = pr("tests/unit/storm.test.ts", "scripts/licenses.mjs", "infra/oracle/main.tf");
     expect(p).toMatchObject({ checks: "full", port: false, database: false, e2e: false, stack: false });
@@ -218,21 +268,21 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
 
   it("a change to the workflow, the script or the packages runs every pull request job", () => {
     for (const f of EVERY_JOB) {
-      expect(pr("docs/x.md", f), f).toMatchObject({ checks: "full", nodes: [26], port: true, database: true, e2e: true, stack: false });
+      expect(pr("docs/x.md", f), f).toMatchObject({ checks: "full", nodes: [26], port: true, database: true, e2e: true, visual: true, stack: false });
     }
   });
 
   it("an unknown or empty list of changed files runs every pull request job", () => {
     for (const files of [null, []]) {
       const p = plan({ event: "pull_request", files }) as Plan;
-      expect(p).toMatchObject({ checks: "full", port: true, database: true, e2e: true, stack: false });
+      expect(p).toMatchObject({ checks: "full", port: true, database: true, e2e: true, visual: true, stack: false });
     }
   });
 
   it("main runs every job, with Node 26 and 24, whatever changed", () => {
     for (const files of [["docs/x.md"], ["server/app.ts"], null]) {
       const p = plan({ event: "push", files }) as Plan;
-      expect(p).toMatchObject({ checks: "full", nodes: [26, 24], port: true, database: true, e2e: true, stack: true });
+      expect(p).toMatchObject({ checks: "full", nodes: [26, 24], port: true, database: true, e2e: true, visual: true, stack: true });
       expect(jobsThatRun(p)).toEqual(Object.keys(JOBS).sort());
     }
   });
@@ -270,11 +320,11 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
       const env = { ...process.env, GITHUB_OUTPUT: out };
       execFileSync(process.execPath, ["scripts/ci-changes.mjs", "--event", "pull_request"], { input: "docs/a.md\nREADME.md\n", env });
       expect(readFileSync(out, "utf8")).toBe(
-        "checks=docs\nnodes=[26]\nport=false\ndatabase=false\ne2e=false\nstack=false\nstack_runners=[]\n",
+        "checks=docs\nnodes=[26]\nport=false\ndatabase=false\ne2e=false\nvisual=false\nstack=false\nstack_runners=[]\n",
       );
       execFileSync(process.execPath, ["scripts/ci-changes.mjs", "--event", "push", "--all"], { env: { ...env, GITHUB_OUTPUT: join(dir, "push.txt") } });
       expect(readFileSync(join(dir, "push.txt"), "utf8")).toContain(
-        'nodes=[26,24]\nport=true\ndatabase=true\ne2e=true\nstack=true\nstack_runners=[{"runner":"ubuntu-latest","arch":"x64"},{"runner":"ubuntu-24.04-arm","arch":"arm64"}]\n',
+        'nodes=[26,24]\nport=true\ndatabase=true\ne2e=true\nvisual=true\nstack=true\nstack_runners=[{"runner":"ubuntu-latest","arch":"x64"},{"runner":"ubuntu-24.04-arm","arch":"arm64"}]\n',
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

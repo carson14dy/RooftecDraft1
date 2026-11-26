@@ -1,7 +1,8 @@
 // Which CI jobs a run needs (A1c; Carson's yes of 2026-11-16 to question 26(b): "CI can skip untouched files").
 //
 // A pull request skips a job when none of that job's files changed. The Node 24 check and the stack check run on
-// main only. A push to main runs every job; the arm64 stack run on main runs only when a file that defines the
+// main only. The visual job runs on a pull request only when a screen, design, port-tool or style file changed (A3).
+// A push to main runs every job; the arm64 stack run on main runs only when a file that defines the
 // database image or the app image changes. When the list of changed files cannot be worked out, every job runs.
 //
 //   git -c core.quotePath=false diff --no-renames --name-only <base> HEAD | node scripts/ci-changes.mjs --event pull_request
@@ -66,6 +67,25 @@ export const GROUPS = {
     "docs/tasks/A1b-port-report.md",
     "public/brand/rooftec-logo.png",
   ],
+  // The visual job (A3; plan 1.5): the pixel gate and the canvas check suite on the sample test build. Screen, design,
+  // port-tool and style files: the pinned design and the port tool, the generated screens, the bridge and the styles,
+  // the sample registry, the sample build that serves them (it imports the boards and overrides from draft/), the
+  // logo, and the gates themselves with their reference pictures.
+  visual: [
+    "design/",
+    "tools/port/",
+    "app/ui/",
+    "app/styles/",
+    "app/sample/",
+    "fixtures/canvas/",
+    "draft/",
+    "public/brand/rooftec-logo.png",
+    "scripts/sample.mjs",
+    "react-router.config.ts",
+    "vite.config.ts",
+    "tests/visual/",
+    "tests/e2e/canvas-gate/",
+  ],
   // The arm64 stack run: the files that define the database image and the app image, including the package files
   // the app image installs from. Only these: a change to ci.yml, the change script, .nvmrc or tsconfig.json alone
   // runs the stack on x64 only.
@@ -123,6 +143,7 @@ export function plan({ event, files }) {
       port: touched("port"),
       database: touched("database"),
       e2e: touched("e2e"),
+      visual: touched("visual"),
       stack: false,
       stackRunners: [],
       reason: !known ? "changed files unknown: every pull request job runs" : docsOnly ? "documents only: the short path" : "pull request: jobs whose files changed",
@@ -137,6 +158,7 @@ export function plan({ event, files }) {
     port: true,
     database: true,
     e2e: true,
+    visual: true,
     stack: true,
     stackRunners: image ? [X64, ARM64] : [X64],
     reason: event === "push" ? "main: every job" : `event ${event || "unknown"}: every job`,
@@ -151,6 +173,7 @@ export function outputs(p) {
     `port=${p.port}`,
     `database=${p.database}`,
     `e2e=${p.e2e}`,
+    `visual=${p.visual}`,
     `stack=${p.stack}`,
     `stack_runners=${JSON.stringify(p.stackRunners)}`,
   ];

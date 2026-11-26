@@ -1,0 +1,33 @@
+{
+ "about": "What made each reference picture (A3; tests/visual/README.md). Written by node tools/port/render-canvas.mjs; do not edit. The pictures are rendered from design/canvas/v1 with the design tool's runtime from design-ref/ (not in the repository; its SHA-256 is recorded here), in the pinned image and browser below.",
+ "made": "2026-11-26",
+ "image": "mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27",
+ "playwright": "1.63.0",
+ "browser": "153.0.8010.12",
+ "runtime": {
+  "support.js": "b795ee21261f2e7da1b10cb25b4a4cfa275d1b96165f89396f1fed426e191844",
+  "motion": "521cfef8910fdd997463ea9881d4b790e017331e3d2f79c02adfc4d5fe1f2cae"
+ },
+ "pictures": {
+  "shell-1440x900": {
+   "file": "shell-1440x900.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 4876,
+   "sha256": "861a374dca07b7315ddec5070be69c57d0bc56f51d21aed40b052ba43d3ab982",
+   "bytes": 737428,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "shell-390x844": {
+   "file": "shell-390x844.png",
+   "board": "_Shell",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 7236,
+   "sha256": "897bb94e450c8341902325a483128f325b81ede8effa58f37025b2bdba87ae47",
+   "bytes": 664388,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  }
+ }
+}

@@ -1,0 +1,109 @@
+# Check 10 word lists (app plan 1.5, gate 2: no third-party names, no unfinished wording), the lists the canvas build
+# checked all 28 artboards with. canvas-gate.spec.ts searches only what a person can read or hear:
+# rendered text, the <title>, and the values of aria-label, title, alt, value and placeholder; in canvas.json, the titles and notes.
+# One term per line under its list header. Matching is on whole words; a single word also matches its plural (s or es).
+# [A] any hit fails, any case. A term may carry "| pattern" for a named product use that is not a label (see [C]).
+# [B] names collected in the canvas build's survey (vendors, stores, shingle makers and product lines, map and search products,
+#     payment, signing and messaging services, data-supplying agencies). Any hit fails. Each name is stored base64-encoded
+#     (b64:...) so the names appear in no file; the gate decodes them. A decoded term that starts with = matches its exact
+#     case only (the word is also ordinary English in lower case); any other term matches any case.
+#     To add a name: python3 -c "import base64;print('b64:'+base64.b64encode(b'Name').decode())"
+# pending counsel (D36): allowed only as the K16 paper footer line and the "(pending counsel)" marks after a drafted paper's headings.
+# [C] read each hit. "term | pattern" lists the allowed use as a regular expression: the text the pattern matches is set aside,
+#     and a hit left in the rest of the text fails. Allowed uses are listed in the check log for reading. A term with no pattern is never allowed.
+
+[A]
+# D12 sweep terms (2026-11-17) plus the old nav label
+deyoungcontracting.com
+PO Box 0101
+(605) 555-0101
+(605) 555-0102
+(605) 555-0103
+(605) 555-0104
+cal.rooftec.app/deyoung
+East yard
+shelf tags
+last contractor work day
+no one yet
+never sees dollar amounts
+Carson D.
+My jobs
+mockup
+mock-up
+mock
+placeholder
+stand-in
+sample
+demo
+simulated
+synthetic | Synthetic underlayment
+dummy
+lorem
+fake
+wireframe
+prototype
+test
+TBD
+backend
+coming soon
+not built
+to be decided
+future feature
+planned feature
+in a later version
+will be added
+will be available
+not available yet
+pending counsel | Lines marked pending counsel have not been reviewed by a lawyer yet\.|\(pending counsel\)
+pending CPA
+pending review
+has not signed
+pilot
+trial
+
+[B]
+b64:TWVuYXJkcw==
+b64:T3dlbnMgQ29ybmluZw==
+b64:VHJ1RGVmaW5pdGlvbg==
+b64:PUR1cmF0aW9u
+b64:Um9vZnI=
+b64:U2VydmljZVRpdGFu
+b64:U3RyaXBl
+b64:RG9jdW1lbnNv
+b64:TWFwTGlicmU=
+b64:T3BlbkZyZWVNYXA=
+b64:T3BlblN0cmVldE1hcA==
+b64:QXJjR0lT
+b64:R29vZ2xl
+b64:PUFwcGxl
+b64:aVBob25l
+b64:U2FmYXJp
+b64:Q2hyb21pdW0=
+b64:T3JhY2xl
+b64:QVdT
+b64:Tk9BQQ==
+b64:TldT
+b64:TmF0aW9uYWwgV2VhdGhlciBTZXJ2aWNl
+b64:U3Rvcm0gUHJlZGljdGlvbiBDZW50ZXI=
+b64:U1BD
+b64:TkNFSQ==
+b64:TVJNUw==
+b64:RkVNQQ==
+b64:T1JOTA==
+b64:VVNHUw==
+b64:VVNEQQ==
+b64:TkFJUA==
+b64:PUNlbnN1cw==
+b64:VVNBIFN0cnVjdHVyZXM=
+b64:Q29Db1JhSFM=
+b64:S0ZTRA==
+b64:QmxlbmRlcg==
+b64:Q2FkZHk=
+b64:UGxheXdyaWdodA==
+b64:cGctYm9zcw==
+
+[C]
+future | The date is in the future\.
+planned
+pending | ^\s*Pending(\s*[:·,]|\s+\d|\s*$)|Lines marked pending counsel have not been reviewed by a lawyer yet\.|\(pending counsel\)
+later | .

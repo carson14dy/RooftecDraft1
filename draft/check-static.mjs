@@ -12,7 +12,7 @@ const fail = [];
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
 
 if (process.argv.includes("--prod")) {
-  const SENTINELS = ["Lindgren", "P-1039", "Larkspur", "DCLogic", "rooftec.story.v1", "__draft", "sc-host", "dc-file", ".dc.html"];
+  const SENTINELS = ["Lindgren", "P-1039", "Larkspur", "DCLogic", "rooftec.story.v1", "__draft", "sc-host", "dc-file", ".dc.html", "rooftec.sample", "data-dc-mounted"];
   const dirs = ["build/client", "build/server"].map((d) => join(repo, d));
   for (const d of dirs) if (!existsSync(d)) fail.push(`missing ${relative(repo, d)}: run npm run build first`);
   let n = 0;

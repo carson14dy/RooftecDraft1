@@ -1,5 +1,7 @@
 // Static server for the draft build (SPEC 6.1): serves ../.draft-dist at / and at /__draft/ on 127.0.0.1 only.
-// No app server and no database. Usage: node draft/serve.mjs [--port=5174] [--dir=.draft-dist]
+// No app server and no database: this is the static copy. The app's own test build, with the plan 1.2 addresses on
+// the app's server and router, is scripts/sample.mjs (npm run sample:build, npm run sample:start).
+// Usage: node draft/serve.mjs [--port=5174] [--dir=.draft-dist]
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";

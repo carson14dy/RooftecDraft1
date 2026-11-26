@@ -71,6 +71,10 @@ jobs:
         env:
           DATABASE_URL: postgres://rooftec:rooftec-ci@127.0.0.1:5432/rooftec
           BETTER_AUTH_URL: http://127.0.0.1:3100
+      # The sample test build (plan 1.3, Stage 1): the app's server and router with the 28 design screens at the plan
+      # 1.2 addresses on the design's sample data. Built into .sample-build/, never build/; no database.
+      - run: npm run sample:build
+      - run: npm run sample:smoke
 
   integration:
     name: Integration (PostgreSQL 18 + PostGIS)

@@ -36,6 +36,10 @@
     "draft:check": "node draft/check-static.mjs",
     "draft:check:prod": "node draft/check-static.mjs --prod",
     "draft:smoke": "node draft/smoke.mjs",
+    "sample:build": "node scripts/sample.mjs build",
+    "sample:start": "node scripts/sample.mjs start",
+    "sample:dev": "node scripts/sample.mjs dev",
+    "sample:smoke": "node tests/sample/smoke.mjs",
     "prepare": "node scripts/install-hooks.mjs"
   },
   "dependencies": {

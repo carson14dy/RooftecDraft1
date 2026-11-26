@@ -35,3 +35,6 @@ test-results/
 # Draft build of the pinned design screens (test builds only; never committed)
 /.draft-dist/
 /draft/*.dc.html
+
+# The sample test build (scripts/sample.mjs; test builds only, never committed or shipped)
+/.sample-build/

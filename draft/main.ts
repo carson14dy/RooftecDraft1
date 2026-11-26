@@ -2,7 +2,10 @@
 // Each board is its own document (B6): this script reads the board name from <meta name="dc-file">, loads that
 // board's screen, design logic and page sheet, and mounts it with the bridge.
 import "./fonts.css";
-import "../app/styles/canvas-shared.css";
+// the design's shared styles: the three base sheets, in this order, are the pin's shared style text (A2)
+import "../app/styles/tokens.css";
+import "../app/styles/shell.css";
+import "../app/styles/kit.css";
 import { animate, hover, press } from "motion";
 
 import { boardProps, mountBoard, type BoardMeta, type LogicClass, type Screen } from "../app/ui/dc";

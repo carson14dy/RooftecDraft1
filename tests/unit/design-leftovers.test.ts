@@ -38,7 +38,7 @@ const forbidden: [string, RegExp, string][] = [
 // test builds. They are not left out silently: their hits are listed by file in docs/tasks/A1b-port-report.md
 // (checked below), and a generated file that any scanned app file imports is scanned like the rest, so a screen
 // cannot be wired into the app while it still holds one of these words. The old screens are always scanned.
-const generated = /^(app\/ui\/generated\/|app\/ui\/legacy\/|app\/styles\/pages\/|app\/styles\/canvas-shared\.css$)/;
+const generated = /^(app\/ui\/generated\/|app\/ui\/legacy\/|app\/styles\/pages\/)/;
 
 const all = roots
   .flatMap(files)
@@ -114,9 +114,9 @@ describe("no template leftovers in app/", () => {
   });
 
   it("scans a generated file once an app file imports it", () => {
-    // The walk is live: a route that imports a screen (or the canvas styles) brings that file into the scan.
-    const fake = { path: "app/routes/x.tsx", text: 'import S from "../ui/generated/SignIn";\nimport "../styles/canvas-shared.css";' };
-    expect(imports(fake)).toEqual(["app/ui/generated/SignIn.tsx", "app/styles/canvas-shared.css"]);
+    // The walk is live: a route that imports a screen (or a page's styles) brings that file into the scan.
+    const fake = { path: "app/routes/x.tsx", text: 'import S from "../ui/generated/SignIn";\nimport "../styles/pages/SignIn.css";' };
+    expect(imports(fake)).toEqual(["app/ui/generated/SignIn.tsx", "app/styles/pages/SignIn.css"]);
     for (const p of reached) expect(sources.some((s) => s.path === p), p).toBe(true);
   });
 

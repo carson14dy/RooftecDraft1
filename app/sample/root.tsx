@@ -3,18 +3,18 @@
 // in react-router.config.ts); the production build's root is app/root.tsx and never imports app/sample/.
 //
 // The document is kept as bare as a design page, so the screens render as in the canvas: the bundled fonts and the
-// shared canvas sheet in the head, each screen's own sheet added by the screen route, nothing else in the body.
+// design's shared styles (the three base sheets, in this order the pin's shared style text) in the head, each screen's
+// own sheet added by the screen route, nothing else in the body. The sample build shows the pin as it is, so it leaves
+// out tokens-added.css, which only the real app loads (A2).
 import type { ReactNode } from "react";
 import { isRouteErrorResponse, Links, Meta, Outlet, Scripts, useRouteError } from "react-router";
 
-import fonts from "../../draft/fonts.css?url";
-import shared from "../styles/canvas-shared.css?url";
+import fonts from "../styles/fonts.css?url";
+import kit from "../styles/kit.css?url";
+import shell from "../styles/shell.css?url";
+import tokens from "../styles/tokens.css?url";
 
-export const links = () => [
-  { rel: "icon", href: "data:," },
-  { rel: "stylesheet", href: fonts },
-  { rel: "stylesheet", href: shared },
-];
+export const links = () => [{ rel: "icon", href: "data:," }, ...[fonts, tokens, shell, kit].map((href) => ({ rel: "stylesheet", href }))];
 
 export function Layout({ children }: { children: ReactNode }) {
   return (

@@ -1,4 +1,21 @@
-# Design draft 1 (Cream), from Carson's templates of 2026-11-08
+# Design
+
+## The pinned design and its tokens (A2, 2026-11-26)
+
+The design the app is now built to is pinned in [`design/canvas/v1/`](../../design/canvas/v1/README.md) (2026-11-25; Carson: "Pin now, build app"), and the app plan's tasks replace the old screens with it one by one. Its tokens are recorded here:
+
+| Path | What it is |
+|---|---|
+| [tokens.json](tokens.json) | The pinned design's tokens: the 41 colours of its token block and `--warn` from its `DESIGN.md`, the stage colours' Display P3 values, the two IBM Plex families and their weights, the type roles, radii, spacing and shadows (each with the design rule that carries it), the breakpoints the design files' styles use, and the contrast pairs. `tests/unit/design-tokens.test.ts` checks every value against `DESIGN.md`, the 29 design files and the app's sheets |
+| [cream/](cream/) | Design draft 1 (Cream)'s `tokens.css` and `tokens.json`, below. They dress the old screens only, which keep them under the old-screens layout until each is replaced; `tests/unit/design-tokens-cream.test.ts` keeps their contrast checks |
+
+In the app, `npm run port` writes the base sheets from the pin, text for text: `app/styles/tokens.css` (the token block), `shell.css` (the rest of the shell's styles) and `kit.css` (the kit, the project frame, the shared sheets, the paper and the map), which, loaded in that order, are the design files' shared style text exactly; `app/styles/tokens-added.css` (`--warn`, which `DESIGN.md` lists and no pinned token block declares; the real app only); and `app/ui/StageSprite.tsx` (the 26 stage badge symbols of the shell's symbol block). `app/styles/fonts.css` bundles IBM Plex Sans 400 to 700 and IBM Plex Mono 400 to 600 from `@fontsource`; no page asks an outside font host. The root loads the fonts and the tokens; the shell and kit sheets set element-wide rules, so they load with the new layouts (A4).
+
+Two faults of the pin are settled for the app here, without editing the design: `--warn` (above), and the breakpoints, where `DESIGN.md` lists 1180, 820 and 600 and the design files' styles use those and 359, 480, 601, 640/641, 820/821, 840, 1000 and 1280. The styles are the source (plan 1.1); `tokens.json` lists both, and the token test holds the app's sheets to the styles.
+
+---
+
+## Design draft 1 (Cream), from Carson's templates of 2026-11-08 (the old screens)
 
 Carson drew 27 pages for Rooftec and chose the Cream variant on 2026-11-08 ("This is my design I want for draft 1. Use the Rooftec one."). The app is restyled to them; the task record is [docs/tasks/design-cream.md](../tasks/design-cream.md). The quartzite draft of 2026-11-06 is superseded; its text is kept at the end of this file and its files stay as the record.
 
@@ -9,7 +26,7 @@ Carson drew 27 pages for Rooftec and chose the Cream variant on 2026-11-08 ("Thi
 | [design-system.md](design-system.md) | The look: tokens, type, components, the states, and the words that never reach the app |
 | [template-route-map.md](template-route-map.md) | What happens to each of the 27 pages and the sidebar: built, restyled, Planned or left out, and why; the inventory of the originals with their SHA-256 |
 | [templates/cream/](templates/cream/) | Carson's 27 Cream pages as reduced JPEG copies (1200 px wide), with their original numbering. The full-size PNGs and the Blue set stay out of the repository; their names and hashes are in the route map |
-| [tokens.css](tokens.css), [tokens.json](tokens.json) | The Cream tokens: colour roles, type, spacing, radii and the 48 px targets. `tests/unit/design-tokens.test.ts` checks every text-on-background pair the system names (4.5:1, or 3:1 for large text) and that the two files agree. `app/styles/tokens.css` mirrors them |
+| [cream/tokens.css](cream/tokens.css), [cream/tokens.json](cream/tokens.json) | The Cream tokens (moved to `cream/` by A2): colour roles, type, spacing, radii and the 48 px targets. `tests/unit/design-tokens-cream.test.ts` checks every text-on-background pair the system names (4.5:1, or 3:1 for large text) and that the two files agree. `app/styles/old/tokens.css` mirrors them |
 | [screens/cream/](screens/cream/) | Screenshots of the restyled screens at 390 and 1440 px, one state per screen, reduced to JPEG (one representative state per screen, viewport-sized at 1440 × 900 and 390 × 844 (320 × 568 for the crew job), JPEG quality 78, 38 files and 2.4 MB in all; the full set of 210 captures stays in the session) |
 | [logo/carson/](logo/carson/) | Carson's logo (supplied 2026-11-06): the full version with mountains and the house-only version. The app uses the house-and-wordmark version everywhere |
 | [mock/](mock/), [screens/](screens/)`*.png`, [logo/](logo/)`*.svg` | The quartzite draft's mocks, first screens and mark, kept as the record; the mock has its own copy of the old tokens so it still renders |
@@ -27,11 +44,11 @@ The sixteen decisions are in the task record with their reasons; the ones a read
 
 ## Tokens
 
-The values are in [tokens.json](tokens.json); the contrast pairs the test checks are listed there under `colorNotes`. In short: ground `#FFF4E2`, cards `#FFFCF6`, text `#302D27`, accent `#C38A29` (fills) and `#7A4F10` (text), selection `#F1E2C8`, borders `#D9CDBB`, focus a 2 px outline in `#7A4F10`; body text 16 px; radii 12 px for cards, 10 px for controls, 8 px for chips; a 256 px sidebar and a 72 px rail; every control 48 × 48 px or larger.
+The values are in [cream/tokens.json](cream/tokens.json); the contrast pairs the test checks are listed there under `colorNotes`. In short: ground `#FFF4E2`, cards `#FFFCF6`, text `#302D27`, accent `#C38A29` (fills) and `#7A4F10` (text), selection `#F1E2C8`, borders `#D9CDBB`, focus a 2 px outline in `#7A4F10`; body text 16 px; radii 12 px for cards, 10 px for controls, 8 px for chips; a 256 px sidebar and a 72 px rail; every control 48 × 48 px or larger.
 
 ## Checks
 
-`design-tokens.test.ts` (contrast), `design-leftovers.test.ts` (none of the templates' example words, badges or colours reach `app/`), `tests/e2e/design-cream-shell.spec.ts` and one `design-cream-<stage>.spec.ts` per page stage (no sideways scroll at 320, 390 and 1440; 48 px controls; the navigation state per route; the focus outline; the rule strings on each screen), beside the whole existing suite. The record lists the runs and their results.
+`design-tokens-cream.test.ts` (contrast; `design-tokens.test.ts` until A2), `design-leftovers.test.ts` (none of the templates' example words, badges or colours reach `app/`), `tests/e2e/design-cream-shell.spec.ts` and one `design-cream-<stage>.spec.ts` per page stage (no sideways scroll at 320, 390 and 1440; 48 px controls; the navigation state per route; the focus outline; the rule strings on each screen), beside the whole existing suite. The record lists the runs and their results.
 
 ## Open items
 
@@ -51,7 +68,7 @@ Drafted by Claude on 2026-11-06. Carson asked for it after session 2 and will ch
 
 | Path | What it is |
 |---|---|
-| [tokens.css](tokens.css), [tokens.json](tokens.json) | Colour roles, type, an 8 px spacing unit, radii and 48 px touch targets. `tests/unit/design-tokens.test.ts` checks every listed colour pair for contrast and that the two files agree |
+| [tokens.css](cream/tokens.css), [tokens.json](cream/tokens.json) | Colour roles, type, an 8 px spacing unit, radii and 48 px touch targets. `tests/unit/design-tokens.test.ts` checks every listed colour pair for contrast and that the two files agree |
 | [logo/carson/](logo/carson/) | **Carson's logo, the one the app uses** (supplied 2026-11-06): the full version with mountains and the house-only version, pixels as he sent them, metadata removed |
 | [logo/](logo/) | Draft #1's mark and wordmark (SVG), kept for the record; the app no longer uses them |
 | [mock/](mock/) | Five clickable mock screens built from one synthetic dataset (`mock/data.js`) |

@@ -113,3 +113,34 @@ export function cssRef(s: unknown): ((el: HTMLElement | SVGElement | null) => vo
   }
   return r;
 }
+
+/**
+ * The twelve stages of the design's stage palette (DESIGN.md, "Stage palette"; A2), in the order of work. Each id
+ * names its colour token (`--st-<id>` in app/styles/tokens.css) and its badge symbols in the stage sprite
+ * (app/ui/StageSprite.tsx): `rts-<id>` the small cut (14 to 20 px) and `rtr-<id>` the regular cut (22 px and up).
+ */
+export const STAGES = [
+  "opportunity-leads",
+  "leads",
+  "inspection",
+  "quote",
+  "proposal",
+  "agreement",
+  "materials",
+  "install",
+  "closeout",
+  "paid",
+  "follow-up",
+  "lost-dead",
+] as const;
+export type Stage = (typeof STAGES)[number];
+
+/** The `href` of a stage's badge in the sprite: `#rts-<id>` small (the default) or `#rtr-<id>` regular. */
+export function stageBadge(stage: Stage, cut: "small" | "regular" = "small"): string {
+  return `#${cut === "regular" ? "rtr" : "rts"}-${stage}`;
+}
+
+/** The colour token of a stage, for a fill or a tree line: `var(--st-<id>)`. */
+export function stageColor(stage: Stage): string {
+  return `var(--st-${stage})`;
+}

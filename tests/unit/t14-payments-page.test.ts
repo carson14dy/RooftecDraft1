@@ -84,7 +84,7 @@ describe("payments page", () => {
   });
   it("(g) css", () => {
     // The payments rules live in their own file since the stylesheet was split by area (design draft 1, stage 0).
-    const css = read("app/styles/payments.css");
+    const css = read("app/styles/old/payments.css");
     for (const c of [".payments-grid", ".money-grid", ".ledger-table", ".event-list", ".row-actions", ".chip"]) expect(css).toContain(c);
     const m = css.match(/@media \(max-width: 860px\) \{[^}]*\.payments-grid \{ grid-template-columns: minmax\(0, 1fr\); \}/);
     expect(m).not.toBeNull();

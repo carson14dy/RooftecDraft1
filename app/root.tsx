@@ -1,22 +1,22 @@
-import font400 from "@fontsource/plus-jakarta-sans/latin-400.css?url";
-import font500 from "@fontsource/plus-jakarta-sans/latin-500.css?url";
-import font600 from "@fontsource/plus-jakarta-sans/latin-600.css?url";
-import font700 from "@fontsource/plus-jakarta-sans/latin-700.css?url";
-// The 800 weight sets the company name and the page titles (design draft 1, Cream).
-import font800 from "@fontsource/plus-jakarta-sans/latin-800.css?url";
 import type { ReactNode } from "react";
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
 
-import appStyles from "./styles/app.css?url";
+// The design's base for every page (A2; plan 1.1): its two typefaces, bundled with the app (no font service, so pages
+// work offline once loaded), and its colour tokens. Both only declare (font faces and custom properties), so a page
+// that does not use them looks as it did. The design's element and component rules (shell.css, kit.css) set global
+// rules, so they load with the new layouts (A4), never here; the old screens keep their own styles in the old-screens
+// layout (routes/_old-screens.tsx), which loads after these and wins where a token name is shared.
+import fonts from "./styles/fonts.css?url";
+import tokens from "./styles/tokens.css?url";
+import tokensAdded from "./styles/tokens-added.css?url";
 
-// The typeface is bundled with the app (no font service), so screens work offline once loaded.
 export const links = () => [
   { rel: "icon", href: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" },
   { rel: "icon", href: "/brand/favicon-64.png", sizes: "64x64", type: "image/png" },
   // Home-screen install on the crew phones (photo-contract.md item 8).
   { rel: "manifest", href: "/manifest.webmanifest" },
   { rel: "apple-touch-icon", href: "/brand/apple-touch-icon-180.png" },
-  ...[font400, font500, font600, font700, font800, appStyles].map((href) => ({ rel: "stylesheet", href })),
+  ...[fonts, tokens, tokensAdded].map((href) => ({ rel: "stylesheet", href })),
 ];
 
 export function Layout({ children }: { children: ReactNode }) {

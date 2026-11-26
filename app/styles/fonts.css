@@ -1,0 +1,12 @@
+/* The design's two typefaces (A2; plan 1.1, Fonts row): IBM Plex Sans 400, 500, 600 and 700 and IBM Plex Mono 400, 500
+   and 600, the weights the design files' font link asks for, each with the subsets and unicode ranges that link serves
+   (cyrillic, greek, vietnamese, latin-ext, latin; a browser fetches a file only for characters on the page). Bundled
+   from the @fontsource packages (OFL-1.1) and served by the app itself: no request leaves for an outside font host,
+   and the crew phone works offline. */
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-sans/700.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/ibm-plex-mono/600.css";

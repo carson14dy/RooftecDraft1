@@ -47,6 +47,13 @@ describe("side lengths (GeoLibre edge-lengths)", () => {
     expect(edgeLengthLines(many).features).toHaveLength(0);
   });
 
+  it("labels a long side in feet, never in miles (spec M5)", () => {
+    const big: Position[] = square.map(([x, y]) => [LNG + (x - LNG) * 20, LAT + (y - LAT) * 20]);
+    const fc = edgeLengthLines([poly(big)]);
+    expect(fc.features.every((f) => /^[\d,]+ ft$/.test(f.properties.label))).toBe(true);
+    expect(fc.features[0]!.properties.label).toMatch(/^6,5\d\d ft$/);
+  });
+
   it("draws the labels in the street style's font, never in miles for a short side", () => {
     expect(edgeLengthLayer().layout["text-font"]).toEqual(["Noto Sans Bold"]);
     const fc = edgeLengthLines([poly(square)]);

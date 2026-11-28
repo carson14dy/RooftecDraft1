@@ -60,7 +60,7 @@ export type ToolEvent =
 export const INITIAL_TOOL_STATE: ToolState = { tool: "select", points: [], done: false, problem: null };
 
 /** Thinning for a finger-drawn lasso: two metres keeps a house's edge and drops the jitter. */
-const LASSO_TOLERANCE_M = 2;
+export const LASSO_TOLERANCE_M = 2;
 
 const fresh = (tool: Tool): ToolState => ({ tool, points: [], done: false, problem: null });
 

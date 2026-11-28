@@ -1,8 +1,8 @@
 // Copied from GeoLibre (opengeos/geolibre), commit 28c9a8a0d0a1 (v3.10.1, 2026-11-26), file
 // packages/map/src/edge-lengths.ts. MIT License, Copyright (c) 2026 Qiusheng Wu: see app/map/LICENSE-geolibre.md.
 // Rooftec changes (map toolbar, 2026-11-28; docs/plan/map-toolbar-spec.md §11.3 G1): lengths come from Rooftec's
-// distanceM (app/map/geometry.ts) in place of @geolibre/core/geodesic; labels print in a contractor's words through
-// distanceWords (feet, then miles), so the unit and locale options and the MapScaleUnit type are dropped; the source and
+// distanceM (app/map/geometry.ts) in place of @geolibre/core/geodesic; labels print in feet only (spec M5), so the unit
+// and locale options and the MapScaleUnit type are dropped; the source and
 // layer ids are Rooftec's; the label font is the street style's Noto Sans.
 /**
  * Side lengths of selected polygons, drawn as labels along each side.
@@ -29,7 +29,7 @@
 
 import type { Feature, FeatureCollection, LineString, Position } from "geojson";
 
-import { distanceM, distanceWords, type Position as LngLat } from "../geometry";
+import { distanceM, FEET_PER_METRE, type Position as LngLat } from "../geometry";
 
 const isLonLat = (p: Position) => Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]!) <= 180 && Math.abs(p[1]!) <= 90;
 const geodesicDistance = (a: Position, b: Position) => distanceM([a[0]!, a[1]!] as LngLat, [b[0]!, b[1]!] as LngLat);
@@ -92,9 +92,9 @@ const EMPTY: FeatureCollection<LineString, EdgeLengthProperties> = {
   features: [],
 };
 
-/** A side's label: Rooftec's distance words (feet under a tenth of a mile, then miles). */
+/** A side's label, always in feet (spec M5, C2: "side lengths … in feet"), even past a tenth of a mile. */
 export function formatEdgeLength(meters: number): string {
-  return distanceWords(meters);
+  return `${Math.round(meters * FEET_PER_METRE).toLocaleString("en-US")} ft`;
 }
 
 /**

@@ -8,7 +8,7 @@ Sizes below are in CSS pixels for a 1440 px desktop. The mockups are 1586 px wid
 
 ## 1. Colour tokens
 
-The token names are the ones the app already uses (`app/styles/app.css`, `docs/design/tokens.css`, `tokens.json`). Only the values change. Components keep working without renaming classes.
+The token names are the ones the app already uses (`app/styles/app.css`, `docs/design/tokens.css`, `tokens.json`; since A2, `app/styles/old/app.css` and `docs/design/cream/`). Only the values change. Components keep working without renaming classes.
 
 ### Grounds, lines and text
 

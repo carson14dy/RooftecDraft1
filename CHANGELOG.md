@@ -2,6 +2,12 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-28: the database image moves to PostgreSQL 18.7 with PostGIS 3.7.0
+
+- **Cause:** CI on draft PR 38 failed at the database image build. The PostgreSQL apt repository no longer lists PostGIS `3.6.4+dfsg-2.pgdg13+1`, only 3.7.0 builds, so every fresh build of `ops/postgis` failed, on main too. PR 38's A3 change did not touch `ops/`.
+- **Change:** `ops/postgis/Dockerfile` moves the base and the pin together: `postgres:18.7-trixie` by its multi-arch digest, with `POSTGIS_VERSION=3.7.0+dfsg-2.pgdg13+1`. 18.6 to 18.7 is a minor release, so data directories stay compatible; no production database exists yet ([record](docs/tasks/postgis-pin.md)).
+- **Checks:** the image builds here (amd64) and `create extension postgis` gives `POSTGIS="3.7.0 1fdbb1c"` on PostgreSQL 18.7. CI's database, end-to-end and (on main) arm64 stack jobs are the full check.
+
 ## 2026-11-28: A3 resumed, the checks run again
 
 - **Scope:** A3's paused fix round, resumed on `claude/a3-pixel-gate` at `bda1e84` ([record](docs/tasks/A3.md)). No app code, picture, design file, constant or golden fixture changes; the record, this file and `CURRENT_STATE.md` are brought up to date. Measured in the pinned image: the gate gives 0 different pixels on both full-page cases and the self-test 75,683; `render-canvas.mjs --check` gives 0 for both committed pictures against the design; without `design-ref/` the re-make refuses and writes nothing. On the host: `npm test`, typecheck, `port:check`, `licenses:check`, `secrets:check` and `constants:check` pass, and `npm run test:e2e` gives 149 passed on a new empty local database.

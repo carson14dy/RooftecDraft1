@@ -787,7 +787,7 @@ One small server that runs the same three containers the repo already has (the a
 |---|---|
 | Region | us-east-2 (Ohio), the nearest low-price region to Sioux Falls (approved 2026-11-17; confirmed by your correction of 2026-11-18) |
 | Server | One EC2 `t4g.small` (2 CPUs, 2 GB memory, arm64 processor), Ubuntu 24.04, CPU credits set to "standard" so a busy hour slows down instead of billing extra. Ubuntu 24.04 is kept on purpose: its sign-in user is `ubuntu`, which the backup timer already names, and its own packages hold the two backup tool versions that CI tests |
-| What runs on it | Docker Compose with three containers: the app, PostgreSQL 18.6 with PostGIS 3.6.4 (the image built from `ops/postgis`), and Caddy |
+| What runs on it | Docker Compose with three containers: the app, PostgreSQL 18 with PostGIS (the image built from `ops/postgis`: PostgreSQL 18.7 with PostGIS 3.7.0 since 2026-11-28, when the package repository dropped 3.6.4; the check below was made on 18.6), and Caddy |
 | Disk | One encrypted 40 GB disk: system, database, the local encrypted backup copies and two versions of the app image. It is kept if the server is deleted, until you delete it yourself |
 | Address | One fixed public address (Elastic IP); `app.rooftecstudio.com` points at it (3.7) |
 | Database | PostgreSQL 18 with PostGIS in a container, the same pinned image CI tests against |

@@ -798,6 +798,8 @@ All three verifier passes and the engine checks were applied. Where a verifier w
 
 ## 13. Decisions for Carson
 
+**Answered 2026-11-28** (decision-register.md part F): decision 1, "GeoLibre's parts (Recommended)", option 5; decisions 2 and 3, "Yes to both (Recommended)", the Proposed wording and the dated allowed-differences line of 2 (a); decision 4, "Real map, no fake customers (Recommended)", option (c) with aerial option A, the radar crop packed and the real day listed under its own date as a labelled sample day; decision 5, "Yes, with side lengths (Recommended)", option (a) and no saving to a note. Decisions 6 to 12 stay on their fallbacks until Carson answers. Wherever this spec says "Proposed" for an item those answers cover, read "Decided (Carson 2026-11-28)".
+
 Only the questions that only Carson can answer, most important first. **Until Carson answers, the build uses the recorded rule and the design as drawn** (app plan Q25, l.2207; stop 4, l.2212: a session "never picks a value"). Where no rule exists, it uses the narrowest choice, and his answer then switches it. Each decision names that fallback. "Blocks" names the part that cannot start, or cannot pass its gate, until he answers.
 
 1. **Engine: how GeoLibre is used.** *Blocks MT1 to MT4 (the toolbar code). MT0's tools.ts and geometry.ts stand meanwhile.*

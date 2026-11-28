@@ -192,3 +192,9 @@ Carson, 2026-11-26: "I want you to pull the maps we talked about earlier in our 
 4. **Pack the map data** for the draft, within the artifact's limits, with each source's credit line.
 5. **Build** the toolbar on the draft's Maps screen (generated files untouched; mounted beside them), run `draft:build`, `draft:check`, `draft:smoke`, then republish "Rooftec Draft 1" to the same link.
 6. **Record** the brain note for GeoLibre and the dated decision lines.
+
+### 10.4 Saturday 2026-11-28: the spec, and Carson's answers
+
+- Steps 1 and 3 are done: the research finished and the build spec is [map-toolbar-spec.md](map-toolbar-spec.md).
+- Carson answered the four questions that shaped the build (decision register part F): option 5 ("GeoLibre's parts (Recommended)"), the Proposed words with the dated allowed-differences line ("Yes to both (Recommended)"), Draft 1 on a real map with no sample customers on real houses ("Real map, no fake customers (Recommended)"), and the measure wording with side lengths and heading ("Yes, with side lengths (Recommended)"). This answers step 2: (a), in the spec's option-5 form, which replaces the plugin recommendation above.
+- Steps 4 to 6 follow: pack the map data, build the toolbar in the draft's Maps screen, republish "Rooftec Draft 1", record.

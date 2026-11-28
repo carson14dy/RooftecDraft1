@@ -1,0 +1,216 @@
+// A3 (plan 1.5): the pixel gate's own parts, without a browser.
+// - The comparator counts with zero tolerance: one colour step in one channel of one pixel is a difference.
+// - The size check: the reference pictures stay under 40 MB in total, and the check fails above it.
+// - The reference pictures are the files the manifest records, made in the pinned image, at their case's size.
+// - allowed-differences.md has no line yet (the first is A41's data-credit line), and a line without Carson's dated
+//   words is refused.
+// - The re-make refuses without design-ref/, and design-ref/ never reaches git, a Docker build or the app.
+// - The word list of the canvas checks reads as the canvas build read it.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+// @ts-expect-error: plain JavaScript module without type declarations
+import { IMAGE, pinProblems, refProblems } from "../../tools/port/render-canvas.mjs";
+import { depthFrom, readWords, wordHits } from "../e2e/canvas-gate/run";
+import { CASES, PINNED } from "../visual/capture";
+import { ALLOWED, GOLDENS_DIR, goldenFiles, masksFor, parseAllowed, readManifest, sha256, SIZE_CAP, sizeCheck } from "../visual/goldens";
+import { compareImages, decodePng, encodePng, type Image } from "../visual/png";
+
+const ROOT = process.cwd();
+
+function solid(width: number, height: number, rgba: [number, number, number, number]): Image {
+  const data = Buffer.alloc(width * height * 4);
+  for (let i = 0; i < width * height; i++) data.set(rgba, i * 4);
+  return { width, height, data };
+}
+
+describe("the comparator (zero tolerance)", () => {
+  it("a picture equals itself, through PNG and back", () => {
+    const img = solid(7, 5, [15, 27, 42, 255]);
+    img.data.set([255, 0, 0, 255], 4 * 12);
+    const back = decodePng(encodePng(img));
+    expect(back).toEqual(img);
+    expect(compareImages(img, back).different).toBe(0);
+  });
+
+  it("one step in one channel of one pixel is one different pixel", () => {
+    const a = solid(10, 10, [15, 27, 42, 255]);
+    const b = solid(10, 10, [15, 27, 42, 255]);
+    b.data[4 * 37 + 2] = 43;
+    const cmp = compareImages(a, b);
+    expect(cmp.different).toBe(1);
+    expect(cmp.diff!.data.subarray(4 * 37, 4 * 38)).toEqual(Buffer.from([255, 0, 255, 255]));
+  });
+
+  it("a different size differs everywhere; a box from an allowed line is left out of the count", () => {
+    expect(compareImages(solid(4, 4, [0, 0, 0, 255]), solid(4, 5, [0, 0, 0, 255]))).toMatchObject({ sizeDiffers: true, different: 20 });
+    const a = solid(10, 10, [0, 0, 0, 255]);
+    const b = solid(10, 10, [0, 0, 0, 255]);
+    b.data[4 * (2 * 10 + 3)] = 1;
+    b.data[4 * (8 * 10 + 8)] = 1;
+    expect(compareImages(a, b, [{ x: 3, y: 2, w: 1, h: 1 }])).toMatchObject({ different: 1, masked: 1 });
+  });
+
+  it("reads the browser's own screenshots (RGB and RGBA), and refuses what it does not read", () => {
+    const manifest = readManifest();
+    for (const c of CASES) {
+      const img = decodePng(readFileSync(join(GOLDENS_DIR, `${c.id}.png`)));
+      // Full-page pictures: the case's width, and the whole page's height, never less than one screen.
+      expect([img.width, img.height], c.id).toEqual([c.width, manifest.pictures[c.id]!.pictureHeight]);
+      expect(img.height, c.id).toBeGreaterThanOrEqual(c.height);
+    }
+    expect(() => decodePng(Buffer.from("not a png"))).toThrow("not a PNG file");
+  });
+});
+
+describe("the reference pictures (tests/visual/goldens)", () => {
+  const manifest = readManifest();
+
+  it("stay under the 40 MB cap", () => {
+    const r = sizeCheck(goldenFiles());
+    expect(r.ok, r.message).toBe(true);
+    expect(r.total).toBeLessThan(SIZE_CAP);
+  });
+
+  it("the size check fails above the cap", () => {
+    expect(sizeCheck([{ name: "a.png", bytes: SIZE_CAP }]).ok).toBe(true);
+    const over = sizeCheck([
+      { name: "a.png", bytes: SIZE_CAP },
+      { name: "b.png", bytes: 1 },
+    ]);
+    expect(over.ok).toBe(false);
+    expect(over.message).toContain("over the 40.00 MB cap");
+  });
+
+  it("are exactly the manifest's pictures, one per case, each with its recorded hash", () => {
+    const pngs = goldenFiles().map((f) => f.name).filter((n) => n.endsWith(".png")).sort();
+    expect(pngs).toEqual(CASES.map((c) => `${c.id}.png`).sort());
+    expect(goldenFiles().map((f) => f.name).filter((n) => !n.endsWith(".png"))).toEqual(["manifest.json"]);
+    for (const c of CASES) {
+      const e = manifest.pictures[c.id]!;
+      expect(e, c.id).toMatchObject({ file: `${c.id}.png`, board: c.board, width: c.width, height: c.height });
+      const bytes = readFileSync(join(GOLDENS_DIR, e.file));
+      expect(sha256(bytes), c.id).toBe(e.sha256);
+      expect(bytes.length, c.id).toBe(e.bytes);
+      // Rendered from the pinned design file as it is now.
+      expect(e.design, c.id).toBe(sha256(readFileSync(join(ROOT, "design/canvas/v1", `${c.board}.dc.html`))));
+    }
+  });
+
+  it("were made in the pinned image, with the Playwright release package.json pins; the re-make uses the same image", () => {
+    expect(manifest.image).toBe(PINNED.image);
+    expect(IMAGE).toBe(PINNED.image);
+    expect(manifest.playwright).toBe(PINNED.playwright);
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { devDependencies: Record<string, string> };
+    expect(pkg.devDependencies["@playwright/test"]).toBe(PINNED.playwright);
+    expect(manifest.browser).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+    expect(manifest.runtime["support.js"]).toMatch(/^[0-9a-f]{64}$/);
+    expect(manifest.runtime.motion).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe("allowed-differences.md", () => {
+  const text = readFileSync(ALLOWED, "utf8");
+
+  it("starts with no line (the first expected is A41's data-credit line, question 19), and reads cleanly", () => {
+    expect(parseAllowed(text)).toEqual({ lines: [], errors: [] });
+  });
+
+  it("reads a line with Carson's dated words, and refuses one without", () => {
+    const ok = `${text}- \`maps-1440x900\` 220,120,900,640: the live map area with its data credits. Carson, 2026-11-17: "recommended"\n`;
+    const r = parseAllowed(ok);
+    expect(r.errors).toEqual([]);
+    expect(r.lines).toEqual([{ case: "maps-1440x900", box: { x: 220, y: 120, w: 900, h: 640 }, why: "the live map area with its data credits.", date: "2026-11-17", words: "recommended" }]);
+    expect(masksFor(r.lines, "maps-1440x900")).toEqual([{ x: 220, y: 120, w: 900, h: 640 }]);
+    expect(masksFor(r.lines, "shell-1440x900")).toEqual([]);
+    expect(parseAllowed(`${text}- \`maps-1440x900\` 220,120,900,640: the live map area.\n`).errors).toHaveLength(1);
+  });
+});
+
+describe("design-ref/ and the re-make", () => {
+  it("the re-make refuses without design-ref/, and names what is missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "design-ref-"));
+    try {
+      expect(refProblems(join(dir, "nowhere"))).toEqual([`design-ref/ is not here (${join(dir, "nowhere")})`]);
+      expect(refProblems(dir)).toEqual(["design-ref/support.js (the design tool's runtime) is missing", "design-ref/_blob/4d93cdca9ad76376d94d45faa457df1b (the design's Motion script) is missing"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the re-make refuses before rendering when design-ref/ is missing (the command line), and writes nothing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "remake-"));
+    const before = goldenFiles().map((f) => sha256(readFileSync(join(GOLDENS_DIR, f.name))));
+    try {
+      let status = 0;
+      let err = "";
+      try {
+        execFileSync(process.execPath, ["tools/port/render-canvas.mjs"], { cwd: ROOT, env: { ...process.env, ROOFTEC_DESIGN_REF: join(dir, "design-ref") }, encoding: "utf8", stdio: "pipe" });
+      } catch (e) {
+        const x = e as { status: number; stderr: string };
+        status = x.status;
+        err = x.stderr;
+      }
+      expect(status).toBe(1);
+      expect(err).toContain("render-canvas: refused");
+      expect(err).toContain("Nothing was rendered or written");
+      expect(goldenFiles().map((f) => sha256(readFileSync(join(GOLDENS_DIR, f.name))))).toEqual(before);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the pinned design matches its hashes, so the pictures are made from the pin", () => {
+    expect(pinProblems()).toEqual([]);
+  });
+
+  it("design-ref/ is ignored by git and by the Docker build, and nothing in the app or the build reads it", () => {
+    expect(readFileSync(join(ROOT, ".gitignore"), "utf8").split("\n")).toContain("/design-ref/");
+    expect(readFileSync(join(ROOT, ".dockerignore"), "utf8").split("\n")).toContain("design-ref");
+    const tracked = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).split("\n");
+    expect(tracked.filter((f) => f.startsWith("design-ref/") || f.endsWith("support.js"))).toEqual([]);
+    let readers = "";
+    try {
+      readers = execFileSync("git", ["grep", "-l", "-e", "design-ref", "-e", "support\\.js", "--", "app", "server", "draft", "vite.config.ts", "react-router.config.ts", "Dockerfile"], { cwd: ROOT, encoding: "utf8" });
+    } catch {
+      readers = ""; // git grep exits 1 when nothing matches
+    }
+    expect(readers).toBe("");
+  });
+});
+
+describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () => {
+  const words = readWords(readFileSync(join(ROOT, "tests/e2e/canvas-gate/words.txt"), "utf8"));
+
+  it("reads lists A, B and C; list B is stored encoded", () => {
+    const by = (l: string) => words.filter((w) => w.list === l).length;
+    expect(by("A")).toBeGreaterThan(30);
+    expect(by("B")).toBeGreaterThan(30);
+    expect(by("C")).toBe(4);
+    expect(readFileSync(join(ROOT, "tests/e2e/canvas-gate/words.txt"), "utf8")).toMatch(/^b64:/m);
+  });
+
+  it("finds unfinished wording, sets aside an allowed use, and never writes a list B name out", () => {
+    expect(wordHits(words, ["Coming soon"]).hits).toHaveLength(1);
+    expect(wordHits(words, ["A sample job"]).hits).toHaveLength(1);
+    expect(wordHits(words, ["Synthetic underlayment"]).hits).toEqual([]);
+    expect(wordHits(words, ["Synthetic underlayment"]).allowed).toHaveLength(1);
+    expect(wordHits(words, ["(pending counsel)"]).hits).toEqual([]);
+    const b = words.find((w) => w.list === "B")!;
+    const r = wordHits(words, [`Pay with ${b.term}`]);
+    expect(r.hits).toHaveLength(1);
+    expect(r.hits[0]).not.toContain(b.term);
+    expect(wordHits(words, ["Saturday, November 14 · 10:12 am Central"]).hits).toEqual([]);
+  });
+
+  it("the crawl depth is full unless CI asks for the page's own controls only", () => {
+    expect(depthFrom(undefined)).toBe("full");
+    expect(depthFrom("")).toBe("full");
+    expect(depthFrom("full")).toBe("full");
+    expect(depthFrom("top")).toBe("top");
+  });
+});

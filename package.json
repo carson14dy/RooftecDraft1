@@ -42,6 +42,9 @@
     "sample:smoke": "node tests/sample/smoke.mjs",
     "toolkit": "node scripts/toolkit-build.mjs",
     "toolkit:check": "node scripts/toolkit-build.mjs --check",
+    "visual": "playwright test -c tests/visual/playwright.config.ts --project=gate",
+    "visual:remake": "node tools/port/render-canvas.mjs",
+    "canvas-gate": "playwright test -c tests/e2e/canvas-gate/playwright.config.ts",
     "prepare": "node scripts/install-hooks.mjs"
   },
   "dependencies": {

@@ -45,3 +45,12 @@ Defects: none found beyond the one fixed.
 
 - Wall clock: about 15 minutes. Provider wait and user wait: not measured.
 - Cost: $0. No new dependency or service.
+
+## 2026-11-28: moved to PostgreSQL 18.7 with PostGIS 3.7.0
+
+- **Cause.** CI on draft PR 38 (A3) failed at the image build: `Version '3.6.4+dfsg-2.pgdg13+1' for 'postgresql-18-postgis-3' was not found`. The PostgreSQL apt repository (`trixie-pgdg`, read 2026-11-28) now lists only 3.7.0 builds (`3.7.0+dfsg-1.pgdg13+1`, `-1.pgdg13+2`, `-2.pgdg13+1`) for amd64 and arm64. Every fresh build of the image failed, on main and on every branch. PR 38 did not touch `ops/`.
+- **Change.** `ops/postgis/Dockerfile` moves the base and the pin together, as its comment asks: `postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` (the multi-arch index digest, read from mirror.gcr.io because Docker Hub's pull limit for this machine was spent, and equal to the digest Docker Hub lists for the tag) and `POSTGIS_VERSION=3.7.0+dfsg-2.pgdg13+1`.
+- **Checks (2026-11-28, this session, amd64).** The image built from a copy of `ops/postgis` that pulls the same digest from mirror.gcr.io. It reports `PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)`; `create extension postgis` works and `postgis_full_version()` gives `POSTGIS="3.7.0 1fdbb1c"`. The database suite result is in CHANGELOG.md's entry for this change. arm64: the 3.7.0 package is in the arm64 list; the arm64 build itself runs on main's stack job.
+- **Moving to a new minor version.** 18.6 to 18.7 is a minor release: the data directory is compatible, so no dump and restore. No production database exists yet.
+- **Not chosen.** Keeping 18.6 and fetching 3.6.4 from apt-archive.postgresql.org would keep an outdated build and add a second package source, and the next base-image move would need this change anyway.
+- Wall clock: about 30 minutes. Cost: $0.

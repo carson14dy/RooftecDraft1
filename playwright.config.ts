@@ -11,6 +11,8 @@ process.env.ROOFTEC_DB_LOGIN_SECRET ??= randomBytes(32).toString("hex");
 
 export default defineConfig({
   testDir: "tests/e2e",
+  // The canvas check suite has its own configuration and server (tests/e2e/canvas-gate/playwright.config.ts; A3).
+  testIgnore: ["canvas-gate/**"],
   forbidOnly: !!process.env.CI,
   reporter: "list",
   use: { baseURL: `http://127.0.0.1:${PORT}` },

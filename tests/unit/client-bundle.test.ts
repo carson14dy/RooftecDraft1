@@ -191,3 +191,77 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
     }
   });
 });
+
+// A3 (plan 1.3 and 1.5): the production build holds no test page and no sample data. The sample test build
+// (app/sample/, built into .sample-build/) serves the design screens on the design's sample registry
+// (fixtures/canvas/registry.ts); none of it may reach build/. The sentinels are read from the registry itself: every
+// sample customer's name and every sample job number (P-1001, the company's own development job, is not a sample),
+// with the plan's three named sentinels.
+const REGISTRY = "fixtures/canvas/registry.ts";
+
+/** The sample names the production build must not hold. */
+export function sampleSentinels(registry: string): string[] {
+  const at = registry.indexOf("const CUSTOMERS = [");
+  const block = registry.slice(at, registry.indexOf("];", at));
+  const names = [...block.matchAll(/name: '([^']+)'/g)].map((m) => m[1]!).filter((n) => n !== "DeYoung Contracting");
+  const jobs = (registry.match(/P-10\d\d/g) ?? []).filter((id) => id !== "P-1001");
+  return [...new Set(["Lindgren", "P-1039", "Larkspur", ...names, ...jobs])];
+}
+
+/** The files of a build that hold a sentinel, as "file: sentinel". */
+export function sentinelHits(build: Map<string, string>, sentinels: string[]): string[] {
+  return [...build].flatMap(([file, text]) => sentinels.filter((w) => text.includes(w)).map((w) => `${file}: ${w}`));
+}
+
+/** The route manifest's entries that belong to the sample test build: its index page, the shell page, its screens. */
+export function testRoutes(manifest: { routes: Record<string, { id?: string; path?: string; module: string }> }): string[] {
+  return Object.entries(manifest.routes)
+    .filter(([id, r]) => /^(test|shell)$/.test(r.path ?? "") || /sample|test-index|design-link/.test(id + " " + r.module))
+    .map(([id]) => id);
+}
+
+describe("client bundle: no test page and no sample name in the production build (A3 sentinel)", () => {
+  const build = new Map<string, string>();
+  const registry = readFileSync(REGISTRY, "utf8");
+  const sentinels = sampleSentinels(registry);
+
+  beforeAll(() => {
+    try {
+      statSync("build/server");
+    } catch {
+      execFileSync("npm", ["run", "build"], { stdio: "pipe" });
+    }
+    for (const dir of [CLIENT, "build/server"]) for (const file of files(dir)) build.set(file, readFileSync(file, "latin1"));
+  }, 300_000);
+
+  it("the sentinels are real sample data: each is in the sample registry", () => {
+    expect(sentinels.length).toBeGreaterThan(30);
+    for (const w of sentinels) expect(registry.includes(w), w).toBe(true);
+    expect(sentinels).toEqual(expect.arrayContaining(["Lindgren", "P-1039", "Larkspur", "Lee Novak", "P-1046"]));
+    expect(sentinels).not.toContain("P-1001");
+  });
+
+  it("no file of the production build (client and server) holds a sample name or job number", () => {
+    expect(build.size).toBeGreaterThan(10);
+    expect(sentinelHits(build, sentinels)).toEqual([]);
+  });
+
+  it("the production build has no test page: no /test or /shell route and no sample-build module", () => {
+    const manifest = readManifest(new Map([...build].filter(([f]) => f.startsWith(CLIENT))));
+    expect(Object.keys(manifest.routes).length).toBeGreaterThan(10);
+    expect(testRoutes(manifest as never)).toEqual([]);
+    const marks = ["data-dc-mounted", "rooftec.sample", "test-index", "All screens of the test build"];
+    expect(sentinelHits(build, marks)).toEqual([]);
+  });
+
+  it("the sentinel would catch a sample name or a test page (in-memory build)", () => {
+    const fake = new Map([
+      ["build/client/assets/a.js", 'const c="Pat and Sam Lindgren";'],
+      ["build/server/index.js", "export const job='P-1041';"],
+      ["build/client/assets/b.js", "export const ok=1;"],
+    ]);
+    expect(sentinelHits(fake, sentinels)).toEqual(expect.arrayContaining(["build/client/assets/a.js: Lindgren", "build/client/assets/a.js: Pat and Sam Lindgren", "build/server/index.js: P-1041"]));
+    expect(sentinelHits(fake, sentinels).some((h) => h.startsWith("build/client/assets/b.js"))).toBe(false);
+    expect(testRoutes({ routes: { root: { module: "/r.js" }, "routes/test": { path: "test", module: "/t.js" }, "sample/screen-shell": { path: "shell", module: "/s.js" } } })).toEqual(["routes/test", "sample/screen-shell"]);
+  });
+});

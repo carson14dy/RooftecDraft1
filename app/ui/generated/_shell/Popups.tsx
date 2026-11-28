@@ -439,7 +439,7 @@ export function Popups(v: Bag): ReactNode {
 {"File to pipeline"}
 </button>
 </> : null}
-<a className={"rt-btn"} href={hr(v, "Tools.dc.html#tool-stats")}>
+<a className={"rt-btn"} href={hr(v, "Tools", "#tool-stats")}>
 {"Details"}
 </a>
 </div>
@@ -633,7 +633,7 @@ export function Popups(v: Bag): ReactNode {
 <tbody>
 <tr className={"sh-setrow"}>
 <th scope={"row"} colSpan={3}>
-<a className={"sv-f"} href={hr(v, "Settings.dc.html")}>
+<a className={"sv-f"} href={hr(v, "Settings")}>
 {"All settings"}
 </a>
 </th>
@@ -720,7 +720,7 @@ export function Popups(v: Bag): ReactNode {
 </Fragment>) : null}
 </ul>
 </section>
-<a className={"sh-link sv-f"} href={hr(v, "Settings.dc.html")} style={{"alignSelf": "flex-start"}}>
+<a className={"sh-link sv-f"} href={hr(v, "Settings")} style={{"alignSelf": "flex-start"}}>
 {"Your profile and notification choices"}
 </a>
 </> : null}

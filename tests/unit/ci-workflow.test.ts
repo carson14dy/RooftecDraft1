@@ -161,7 +161,9 @@ describe("ci.yml: workflow lint", () => {
     expect(pkg.devDependencies["@playwright/test"]).toBe(PINNED.playwright);
     expect(v.container!.image).toContain(`:v${PINNED.playwright}-`);
     expect(v.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run visual", "npm run canvas-gate", "actions/upload-artifact@v4"]);
-    // The full crawl on main took 13.3 and 14.1 minutes on 2 cores (2026-11-28); its own cap is 25 minutes.
+    // Main crawls one page at depth full (the shell template, 13.3 and 14.1 minutes on 2 cores, 2026-11-28) and the
+    // Dashboard at depth top (tests/e2e/canvas-gate/pages.ts; tests/unit/visual-gate.test.ts holds the count); each
+    // page's crawl is capped at 25 minutes.
     expect(v["timeout-minutes"]).toBe(30);
     const spec = readFileSync(join(ROOT, "tests/e2e/canvas-gate/canvas-gate.spec.ts"), "utf8");
     expect(spec).toContain("export const CRAWL_TIMEOUT_MS = 1_500_000;");

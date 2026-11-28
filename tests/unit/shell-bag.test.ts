@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
+import { DcHost, boardProps, designHref, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
 import { Foot, HeaderBar, Kit, Nav, Popups, Rail, Sheets, ViewAsBar } from "../../app/ui/generated/_shell";
 import type { Bag } from "../../app/ui/runtime";
 import { NO_COUNTS, shellBag } from "../../app/shell/bag";
@@ -56,7 +56,7 @@ function ourBag(name: string, v: Bag): Bag {
     narrow: !!st.shNarrow,
     query: v.shQ,
     onQuery: () => undefined,
-    link: (h) => h,
+    link: designHref,
     toTop: () => undefined,
     backToOwner: () => undefined,
   });
@@ -123,25 +123,10 @@ describe("the office frame's blocks from the layout's bag equal the design's", a
       const inFrame = renderToStaticMarkup(
         createElement(DcHost, { file: name, Logic: withInstance(L), screen: (v: Bag) => createElement(SampleOffice, { v, file: name, Page: s.Page!, PageAfter: s.PageAfter!, shared: { Popups, Kit, Sheets } }), props }),
       );
-      // The frame's nav, logo and settings links carry the app's addresses (links.ts); the design's carry its file
-      // names. With the addresses put back to the design's, nothing else may differ.
-      const back = inFrame.replace(/href="([^"]*)"/g, (_m, h: string) => `href="${DESIGN_OF.get(h) ?? h}"`);
-      expect(strip(back), name).toBe(strip(whole));
+      expect(strip(inFrame), name).toBe(strip(whole));
     }
   });
 });
-
-/** The sample build's address of each design link the frame's five blocks carry, mapped back to the design's link. */
-const DESIGN_OF = new Map<string, string>([
-  ["/", "Artboard-brj7.dc.html"],
-  ["/pipeline", "Pipeline.dc.html"],
-  ["/maps", "Maps.dc.html"],
-  ["/canvass", "Canvass.dc.html"],
-  ["/pricebook", "Pricebook.dc.html"],
-  ["/tools", "Tools.dc.html"],
-  ["/team", "TeamHub.dc.html"],
-  ["/index", "Index.dc.html"],
-]);
 
 describe("the production viewer", () => {
   it("draws the Owner/Admin in the Owner's seat with the company's one team, and no badge without counts", () => {
@@ -159,11 +144,12 @@ describe("the production viewer", () => {
       keys: true,
       query: "",
       onQuery: () => undefined,
-      link: (h) => h,
+      link: designHref,
       toTop: () => undefined,
       backToOwner: () => undefined,
     });
     const html = frame(bag);
+    expect(html).toContain('href="Pipeline.dc.html"');
     expect(html).toContain('aria-label="Carson DeYoung, Owner: profile menu"');
     expect(html).toContain('aria-label="Notifications"');
     expect(html).not.toContain("sv-num sv-rb");

@@ -12,11 +12,10 @@ import { person, signedIn } from "../../fixtures/canvas/registry";
 import { shellBag, type ShellCounts } from "../shell/bag";
 import { OfficeFrame } from "../shell/Frame";
 import { toTop, useNarrow, useSidebar } from "../shell/hooks";
-import { designLink, NAV_OF } from "../shell/links";
+import { NAV_OF } from "../shell/links";
 import type { Viewer } from "../lib/viewer";
-import type { DCLogic, LogicClass } from "../ui/dc";
+import { designHref, type DCLogic, type LogicClass } from "../ui/dc";
 import type { Bag } from "../ui/runtime";
-import { addressFor } from "./addresses";
 
 type DesignLogic = DCLogic & Record<string, any>;
 
@@ -29,12 +28,6 @@ export function withInstance(Logic: LogicClass): LogicClass {
   };
 }
 
-/** The frame's link for a design link: the page's sample-build address, its fragment kept (app/sample/addresses.ts). */
-export function sampleHref(href: string): string {
-  const d = designLink(href);
-  const to = d && addressFor(d.file, d.hash);
-  return to ? to + d.hash : href;
-}
 
 /** The viewer, the company and the counts the design logic shows now (its state and the sample registry). */
 export function sampleFrameInput(logic: DesignLogic) {
@@ -106,7 +99,10 @@ export function SampleOffice({ v, file, Page, PageAfter, shared }: { v: Bag; fil
     narrow,
     query: v.shQ,
     onQuery: v.shQInput,
-    link: sampleHref,
+    // The frame's links stay the design's own here, as the sample build's other screens write them: its click
+    // handler sends each to its sample address (./screen.tsx), and Back and Forward reopen the board a link named.
+    // The live app's addresses are app/shell/links.ts (tests/unit/shell-links.test.ts, tests/e2e/a4-office-links.spec.ts).
+    link: designHref,
     toTop,
     backToOwner: v.shBackToOwner,
   });

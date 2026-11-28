@@ -24,13 +24,13 @@ export function cat(...parts: unknown[]): string {
 }
 
 /**
- * A design link in a shared shell block (`<File>.dc.html#…`, A4): the bag's `$link` turns it into an app address
- * (app/shell/links.ts); a bag without one (the design's own logic, test builds) keeps the design's link as written.
- * The element stays a plain `<a href>`: only its address changes.
+ * A design link in a shared shell block (A4): the design file and its fragment, as `hr(v, "Pipeline", "#…")`. The
+ * bag's `$link` gives the address: the office layout's is the app's address map (app/shell/links.ts); the bridge's
+ * (app/ui/dc.ts, test builds only) writes the design's own link. The element stays a plain `<a href>`.
  */
-export function hr(v: Bag, href: string): string {
-  const link = v.$link as ((h: string) => string) | undefined;
-  return typeof link === "function" ? link(href) : href;
+export function hr(v: Bag, file: string, hash = ""): string | undefined {
+  const link = v.$link as ((file: string, hash: string) => string) | undefined;
+  return typeof link === "function" ? link(file, hash) : undefined;
 }
 
 /** Rule 9: an undefined `value` hole is "" (controlled). */

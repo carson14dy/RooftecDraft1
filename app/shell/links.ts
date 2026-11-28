@@ -1,5 +1,5 @@
 // The address map of the office shell (A4; plan 4.1, "Links during the build"; plan 1.2). The shell template links
-// to design files (`Pipeline.dc.html`, `Tools.dc.html#tool-inbox`); the office layout turns each into an app address
+// to design files (Pipeline, Tools with the fragment #tool-inbox); the office layout turns each into an app address
 // here. Until a page is replaced, its link leads to the old screen that does that job today; once its task lands, the
 // page joins REPLACED and the link leads to its plan 1.2 address. A link stays a plain `<a href>`: only the address
 // changes, so opening it in a new tab or copying it works as for any link.
@@ -85,12 +85,6 @@ export const OLD: Readonly<Record<string, string>> = {
 /** The design files whose new page is live in this build. None in production yet (A7a: no production address changes). */
 export const REPLACED: ReadonlySet<string> = new Set<string>();
 
-/** The design file and fragment of a design link (`Tools.dc.html#tool-inbox`), or null for any other link. */
-export function designLink(href: string): { file: string; hash: string } | null {
-  const m = /^(?:\.\/)?([A-Za-z0-9_-]+)\.dc\.html(#.*)?$/.exec(href);
-  return m ? { file: m[1]!, hash: m[2] ?? "" } : null;
-}
-
 /** The design's fragment as key=value pairs (split on &, then on the first =, as the design reads it). */
 function hashParams(hash: string): Map<string, string> {
   const out = new Map<string, string>();
@@ -174,19 +168,17 @@ export function newAddress(file: string, hash: string): string | null {
 }
 
 /**
- * The app address for a link in the shell: a design link goes to its new page when that page is replaced, else to
- * the old screen (without the design's fragment, which the old screen does not read; the Maps storm tab is kept).
- * Any other link (an app address, `mailto:`, `tel:`) is returned as it is.
+ * The app address for a link in the shell, given the design file it names and its fragment: the new page when that
+ * page is replaced, else the old screen (without the design's fragment, which the old screen does not read; the Maps
+ * storm tab is kept).
  */
-export function shellHref(href: string, replaced: ReadonlySet<string> = REPLACED): string {
-  const d = designLink(href);
-  if (!d) return href;
-  if (replaced.has(d.file)) {
-    const to = newAddress(d.file, d.hash);
-    if (to) return to + (d.file in PROJECT_TAB || d.file === "Document" || d.file === "CustomerDrawer" ? "" : d.hash);
+export function shellHref(file: string, hash = "", replaced: ReadonlySet<string> = REPLACED): string {
+  if (replaced.has(file)) {
+    const to = newAddress(file, hash);
+    if (to) return to + (file in PROJECT_TAB || file === "Document" || file === "CustomerDrawer" ? "" : hash);
   }
-  if (d.file === "Maps" && hashParams(d.hash).has("storms")) return "/map?tab=storms";
-  return OLD[d.file] ?? "/";
+  if (file === "Maps" && hashParams(hash).has("storms")) return "/map?tab=storms";
+  return OLD[file] ?? "/";
 }
 
 /** The nav tab an app address belongs to (plan 1.2 addresses), for the tab marked current. */

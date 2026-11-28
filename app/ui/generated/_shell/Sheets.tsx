@@ -109,7 +109,7 @@ export function Sheets(v: Bag): ReactNode {
 </button>
 </p>
 {(v.kitLn?.owner) ? <>
-<a className={"kit-act sv-f"} href={hr(v, "Settings.dc.html#set-CLK-9")}>
+<a className={"kit-act sv-f"} href={hr(v, "Settings", "#set-CLK-9")}>
 {"Open in Settings"}
 </a>
 </> : null}

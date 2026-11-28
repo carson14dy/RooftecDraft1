@@ -23,7 +23,11 @@ export interface ViewerRecord {
 }
 
 export interface Viewer extends ViewerRecord {
-  /** The design's seat for this role: Owner/Admin is the Owner's seat; an Estimator prepares as Sales does. */
+  /**
+   * The design's seat for this role: Owner/Admin is the Owner's seat; an Estimator prepares as Sales does (the design's
+   * other seats arrive with A14). Crew never reach the office layout, which sends them to the crew phone; their seat
+   * is the narrowest one.
+   */
   seat: ShellRole;
   /** The role as the shell words it (the profile button). */
   roleName: string;

@@ -22,9 +22,9 @@ import shell from "../styles/shell.css?url";
 
 export const links = () => [shell, kit].map((href) => ({ rel: "stylesheet", href }));
 
-export async function loader({ request, context }: LoaderFunctionArgs): Promise<Viewer> {
+export async function loader({ url, context }: LoaderFunctionArgs): Promise<Viewer> {
   const record = await context.get(viewerSource)();
-  const url = new URL(request.url);
+  // `url` is the normalized address; `request.url` on a client navigation is `/page.data?_routes=…`, which 404s after sign-in.
   if (!record) throw redirect(`/sign-in?next=${encodeURIComponent(url.pathname + url.search)}`);
   if (record.role === "crew") throw redirect("/crew");
   return viewerFrom(record);
@@ -53,7 +53,7 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     keys: true,
     query,
     onQuery,
-    link: (href) => shellHref(href),
+    link: (file, hash) => shellHref(file, hash),
     toTop,
     // View as is the Owner's read-only preview held by the server (A16b); until then nobody is viewing as anyone.
     backToOwner: () => undefined,

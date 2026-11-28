@@ -8,7 +8,7 @@
 // Pure: no DOM, no storage. tests/unit/shell-bag.test.ts renders the five blocks from this bag and from the design's
 // logic, for every role and both sidebar states, and requires the same markup.
 import type { Bag } from "../ui/runtime";
-import type { Viewer } from "../lib/viewer";
+import { initials, type Viewer } from "../lib/viewer";
 import { NAV, type NavKey } from "./links";
 
 /** Counts the shell shows as badges. Unknown or not yet built is 0: no badge (the design's own quiet state). */
@@ -47,8 +47,8 @@ export interface ShellInput {
   /** The search field's text and its change handler. */
   query: string;
   onQuery: (e: { target: { value: string } }) => void;
-  /** The app address for a design link in the shell (links.ts, shellHref). */
-  link: (href: string) => string;
+  /** The app address for a design file and fragment the shell links to (links.ts, shellHref). */
+  link: (file: string, hash: string) => string;
   /** The current tab or the logo pressed on its own page: back to the top. */
   toTop: (e: { preventDefault(): void }) => void;
   /** View as: back to the Owner's own view (A16b). */
@@ -77,13 +77,6 @@ export function shellBag(i: ShellInput): Bag {
   const org = me.companyName;
   const team = me.teamName;
   const cut = team.indexOf(" · ");
-  const ini = (s: string) =>
-    s
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0]!.toUpperCase())
-      .join("");
 
   // Notifications (S7): the bell's count.
   const bellAria = "Notifications" + (c.unread ? ", " + c.unread + " unread" + (c.unreadOverdue ? ", some overdue" : "") : "");
@@ -115,7 +108,7 @@ export function shellBag(i: ShellInput): Bag {
     shOffline: i.offline,
 
     // Logo (S1): the Dashboard; on a phone, the General contractor's logo leads to the crew phone.
-    shLogoHref: i.link(crewLogo ? "Survey2-Crew.dc.html" : "Artboard-brj7.dc.html"),
+    shLogoHref: i.link(crewLogo ? "Survey2-Crew" : "Artboard-brj7", ""),
     shLogoGo: (e: { preventDefault(): void }) => (onDash && !crewLogo ? i.toTop(e) : undefined),
 
     // Search (S2, S3): the field; its results come with A5.
@@ -132,7 +125,7 @@ export function shellBag(i: ShellInput): Bag {
 
     shOrgName: org,
     shOrgShort: org.split(/\s+/)[0] ?? org,
-    shOrgInit: ini(org),
+    shOrgInit: initials(org),
     shCoCls: i.companies === 1 ? " is-one" : "",
     shCoAria: "Company: " + org + (canEdit ? ". Switch, add or rename company" : ". Companies"),
     shTeamName: team,

@@ -7,25 +7,26 @@ import { describe, expect, it } from "vitest";
 
 import { loader, shouldRevalidate } from "../../app/routes/_office";
 import { viewerSource, type ViewerRecord } from "../../app/lib/viewer";
-import { designLink, NAV, NAV_OF, navFor, newAddress, OLD, REPLACED, shellHref } from "../../app/shell/links";
+import { NAV, NAV_OF, navFor, newAddress, OLD, REPLACED, shellHref } from "../../app/shell/links";
 import { addressFor, FILES } from "../../app/sample/addresses";
-import { sampleHref } from "../../app/sample/office";
+import { plannedItem } from "../../app/components/Planned";
 
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 
-/** Every design link the office frame's generated blocks carry as written (hr(v, "…") in app/ui/generated/_shell/). */
-function frameLinks(): string[] {
-  const out = new Set<string>();
-  for (const f of ["Header", "Nav", "Foot", "Rail"]) for (const m of read(`app/ui/generated/_shell/${f}.tsx`).matchAll(/hr\(v, "([^"]+)"\)/g)) out.add(m[1]!);
-  return [...out].sort();
+/** Every design link the office frame's generated blocks carry, as [file, fragment] (hr(v, "File", "#…") in app/ui/generated/_shell/). */
+function frameLinks(): [string, string][] {
+  const out = new Map<string, [string, string]>();
+  for (const f of ["Header", "Nav", "Foot", "Rail"])
+    for (const m of read(`app/ui/generated/_shell/${f}.tsx`).matchAll(/hr\(v, "([^"]+)"(?:, "([^"]*)")?\)/g)) out.set(m[1]! + (m[2] ?? ""), [m[1]!, m[2] ?? ""]);
+  return [...out.values()];
 }
 
 describe("the address map (app/shell/links.ts)", () => {
   it("names the eight tabs in the design's order, each the design file its nav link opens", () => {
     expect(NAV.map((t) => t.label)).toEqual(["Dashboard", "Pipeline", "Maps", "Canvass", "Pricebook", "Tools", "Team Hub", "Index"]);
     const nav = read("app/ui/generated/_shell/Nav.tsx");
-    for (const t of NAV) expect(nav, t.file).toContain(`hr(v, "${t.file}.dc.html")`);
+    for (const t of NAV) expect(nav, t.file).toContain(`hr(v, "${t.file}")`);
   });
 
   it("marks the tab the design marks on every page (the design's PAGE.nav, read from each logic file)", () => {
@@ -65,8 +66,9 @@ describe("the address map (app/shell/links.ts)", () => {
     const links = frameLinks();
     expect(links.length).toBeGreaterThanOrEqual(10);
     const routes = read("app/routes.ts");
-    for (const href of links) {
-      const to = shellHref(href);
+    for (const [file, hash] of links) {
+      const href = file + hash;
+      const to = shellHref(file, hash);
       const pathOnly = to.split(/[?#]/)[0]!;
       const seg = pathOnly.split("/")[1] ?? "";
       expect(to, href).toMatch(/^\//);
@@ -74,33 +76,40 @@ describe("the address map (app/shell/links.ts)", () => {
       // The old screen exists in the production route table (its first segment is a route there).
       expect(seg === "" || routes.includes(`route("${seg}`) || routes.includes(`route("${seg}/`), `${href} -> ${to}`).toBe(true);
     }
-    expect(shellHref("Artboard-brj7.dc.html")).toBe("/planned/dashboard");
-    expect(shellHref("Canvass.dc.html")).toBe("/map?tab=canvass");
-    expect(shellHref("Maps.dc.html#storms=2026-11-13")).toBe("/map?tab=storms");
+    expect(shellHref("Artboard-brj7")).toBe("/planned/dashboard");
+    expect(shellHref("Canvass")).toBe("/map?tab=canvass");
+    expect(shellHref("Maps", "#storms=2026-11-13")).toBe("/map?tab=storms");
+    expect(shellHref("Tools", "#tool-inbox")).toBe("/planned/calendar");
   });
 
-  it("sends a link to its new page once that page is replaced, and leaves plain links as they are", () => {
-    expect(shellHref("Pipeline.dc.html", new Set(["Pipeline"]))).toBe("/pipeline");
-    expect(shellHref("Tools.dc.html#tool-inbox", new Set(["Tools"]))).toBe("/tools/inbox#tool-inbox");
-    expect(shellHref("Survey2-Quote.dc.html#job=P-9", new Set(["Survey2-Quote"]))).toBe("/projects/P-9/quote");
-    for (const plain of ["/pipeline", "mailto:office@example.test", "tel:+16055550100", "#top", "https://example.test/x"]) expect(shellHref(plain)).toBe(plain);
-    expect(designLink("x.html")).toBeNull();
+  it("sends a link to its new page once that page is replaced", () => {
+    expect(shellHref("Pipeline", "", new Set(["Pipeline"]))).toBe("/pipeline");
+    expect(shellHref("Tools", "#tool-inbox", new Set(["Tools"]))).toBe("/tools/inbox#tool-inbox");
+    expect(shellHref("Survey2-Quote", "#job=P-9", new Set(["Survey2-Quote"]))).toBe("/projects/P-9/quote");
+    expect(shellHref("Survey2-Quote", "", new Set(["Survey2-Quote"]))).toBe("/pipeline");
+  });
+
+  it("names no design file in the shell's production code (the production build's sentinel, draft:check --prod)", () => {
+    for (const f of ["app/shell/links.ts", "app/shell/bag.ts", "app/ui/runtime.ts", "app/routes/_office.tsx", ...["Header", "Nav", "Foot", "Rail", "Symbols"].map((b) => `app/ui/generated/_shell/${b}.tsx`)])
+      expect(read(f).replace(/^\s*\/\/.*$/gm, ""), f).not.toContain(".dc.html");
   });
 
   it("names an old screen for every design file", () => {
     for (const file of FILES) if (file !== "_Shell") expect(OLD[file], file).toMatch(/^\//);
   });
 
-  it("the sample build's frame links lead to its own addresses, the design's fragment kept", () => {
-    expect(sampleHref("Pipeline.dc.html")).toBe("/pipeline");
-    expect(sampleHref("Tools.dc.html#tool-inbox")).toBe("/tools/inbox#tool-inbox");
-    expect(sampleHref("/x")).toBe("/x");
+  it("names only planned items the old Planned page knows (it answers 200 for any item)", () => {
+    for (const [file, to] of Object.entries(OLD)) {
+      const item = /^\/planned\/([^/?#]+)/.exec(to)?.[1];
+      if (item) expect(plannedItem(item), `${file} -> ${to}`).toBeDefined();
+    }
   });
+
 });
 
 describe("the office layout reads the viewer once (app/routes/_office.tsx)", () => {
   const record: ViewerRecord = { userId: "u-1", name: "Test Owner", role: "owner_admin", companyName: "Test Roofing" };
-  const run = async (r: ViewerRecord | null, url = "http://x.test/pipeline?q=1") => {
+  const run = async (r: ViewerRecord | null, url = "http://x.test/pipeline?q=1", raw = url) => {
     let calls = 0;
     const context = new RouterContextProvider(
       new Map([
@@ -114,7 +123,7 @@ describe("the office layout reads the viewer once (app/routes/_office.tsx)", () 
       ]),
     );
     try {
-      const v = await loader({ request: new Request(url), context, params: {}, unstable_pattern: "" } as never);
+      const v = await loader({ request: new Request(raw), url: new URL(url), context, params: {}, unstable_pattern: "" } as never);
       return { v, calls, thrown: null as Response | null };
     } catch (e) {
       return { v: null, calls, thrown: e as Response };
@@ -130,6 +139,11 @@ describe("the office layout reads the viewer once (app/routes/_office.tsx)", () 
   it("sends a signed-out visitor to sign in, back to the page after", async () => {
     const { thrown } = await run(null);
     expect(thrown?.status).toBe(302);
+    expect(thrown?.headers.get("location")).toBe("/sign-in?next=%2Fpipeline%3Fq%3D1");
+  });
+
+  it("on a client navigation, sends them back to the page, not to its .data request", async () => {
+    const { thrown } = await run(null, "http://x.test/pipeline?q=1", "http://x.test/pipeline.data?q=1&_routes=routes%2F_office");
     expect(thrown?.headers.get("location")).toBe("/sign-in?next=%2Fpipeline%3Fq%3D1");
   });
 

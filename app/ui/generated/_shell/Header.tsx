@@ -460,7 +460,7 @@ export function HeaderBar(v: Bag): ReactNode {
 {"Mark all read"}
 </button>
 </> : null}
-<a className={"sh-link sv-f"} href={hr(v, "Tools.dc.html#tool-inbox")} style={{"marginLeft": "auto"}}>
+<a className={"sh-link sv-f"} href={hr(v, "Tools", "#tool-inbox")} style={{"marginLeft": "auto"}}>
 {"Open Activity"}
 </a>
 </div>
@@ -561,7 +561,7 @@ export function HeaderBar(v: Bag): ReactNode {
 </Fragment>) : null}
 </div>
 <div role={"separator"} className={"sv-ms"} />
-<a className={"sv-pi sv-f"} role={"menuitem"} href={hr(v, "SignIn.dc.html")} style={{"textDecoration": "none"}}>
+<a className={"sv-pi sv-f"} role={"menuitem"} href={hr(v, "SignIn")} style={{"textDecoration": "none"}}>
 <span className={"sv-pfi"}>
 <svg width={"16"} height={"16"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"1.6"} strokeLinecap={"round"} strokeLinejoin={"round"} aria-hidden={"true"}>
 <path d={"M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"} />

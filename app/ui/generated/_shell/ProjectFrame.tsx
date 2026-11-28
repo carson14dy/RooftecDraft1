@@ -8,7 +8,7 @@ export function ProjectFrame(v: Bag): ReactNode {
 {(v.kitFrOn) ? <>
 <div className={"kit-fr"}>
 <nav className={"kit-crumb"} aria-label={"Breadcrumb"}>
-<a className={"sv-f"} href={hr(v, "Pipeline.dc.html")}>
+<a className={"sv-f"} href={hr(v, "Pipeline")}>
 {I(v.kitFrCrumb)}
 </a>
 <span aria-hidden={"true"}>

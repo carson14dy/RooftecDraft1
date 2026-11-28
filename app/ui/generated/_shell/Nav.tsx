@@ -16,7 +16,7 @@ export function Nav(v: Bag): ReactNode {
 </span>
 </button>
 <div className={"sv-grp"}>
-<a title={"Dashboard"} aria-label={"Dashboard"} className={"sv-nl sv-f"} href={hr(v, "Artboard-brj7.dc.html")} aria-current={v.shNav?.dashboard?.cur} onClick={v.shNav?.dashboard?.go}>
+<a title={"Dashboard"} aria-label={"Dashboard"} className={"sv-nl sv-f"} href={hr(v, "Artboard-brj7")} aria-current={v.shNav?.dashboard?.cur} onClick={v.shNav?.dashboard?.go}>
 <svg width={"18"} height={"18"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"1.6"} strokeLinecap={"round"} strokeLinejoin={"round"} aria-hidden={"true"}>
 <rect x={"3.5"} y={"3.5"} width={"6.5"} height={"6.5"} rx={"1.2"} />
 <rect x={"14"} y={"3.5"} width={"6.5"} height={"6.5"} rx={"1.2"} />
@@ -27,7 +27,7 @@ export function Nav(v: Bag): ReactNode {
 {"Dashboard"}
 </span>
 </a>
-<a title={v.shNav?.pipeline?.label} aria-label={v.shNav?.pipeline?.label} className={"sv-nl sv-f"} href={hr(v, "Pipeline.dc.html")} aria-current={v.shNav?.pipeline?.cur} onClick={v.shNav?.pipeline?.go}>
+<a title={v.shNav?.pipeline?.label} aria-label={v.shNav?.pipeline?.label} className={"sv-nl sv-f"} href={hr(v, "Pipeline")} aria-current={v.shNav?.pipeline?.cur} onClick={v.shNav?.pipeline?.go}>
 <svg width={"18"} height={"18"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"1.6"} strokeLinecap={"round"} strokeLinejoin={"round"} aria-hidden={"true"}>
 <rect x={"3"} y={"3.5"} width={"5"} height={"5"} rx={"1.1"} />
 <rect x={"9.5"} y={"9.5"} width={"5"} height={"5"} rx={"1.1"} />
@@ -41,7 +41,7 @@ export function Nav(v: Bag): ReactNode {
 </div>
 {(v.shNavFull) ? <>
 <div className={"sv-grp"}>
-<a title={"Maps"} aria-label={"Maps"} className={"sv-nl sv-f"} href={hr(v, "Maps.dc.html")} aria-current={v.shNav?.maps?.cur} onClick={v.shNav?.maps?.go}>
+<a title={"Maps"} aria-label={"Maps"} className={"sv-nl sv-f"} href={hr(v, "Maps")} aria-current={v.shNav?.maps?.cur} onClick={v.shNav?.maps?.go}>
 <svg width={"18"} height={"18"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"1.6"} strokeLinecap={"round"} strokeLinejoin={"round"} aria-hidden={"true"}>
 <path d={"m11 6-2.5-1L3 7v14l5.5-2 6 2 6.5-2v-5M8.5 5v14m6-5v7"} />
 <path d={"M20.5 6.5c0 2.6-3.5 5.5-3.5 5.5s-3.5-2.9-3.5-5.5a3.5 3.5 0 0 1 7 0Z"} />
@@ -51,7 +51,7 @@ export function Nav(v: Bag): ReactNode {
 {"Maps"}
 </span>
 </a>
-<a title={"Canvass"} aria-label={"Canvass"} className={"sv-nl sv-f"} href={hr(v, "Canvass.dc.html")} aria-current={v.shNav?.canvass?.cur} onClick={v.shNav?.canvass?.go}>
+<a title={"Canvass"} aria-label={"Canvass"} className={"sv-nl sv-f"} href={hr(v, "Canvass")} aria-current={v.shNav?.canvass?.cur} onClick={v.shNav?.canvass?.go}>
 <svg width={"18"} height={"18"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"1.6"} strokeLinecap={"round"} strokeLinejoin={"round"} aria-hidden={"true"}>
 <path d={"m2.5 10 7.5-6.5 7.5 6.5M5 8v12h8m-4 0v-6h3v6m3.5-3 2.3 2.3L22 14"} />
 </svg>
@@ -63,7 +63,7 @@ export function Nav(v: Bag): ReactNode {
 </> : null}
 <div className={"sv-grp"}>
 {(v.shNavFull) ? <>
-<a title={"Pricebook"} aria-label={"Pricebook"} className={"sv-nl sv-f"} href={hr(v, "Pricebook.dc.html")} aria-current={v.shNav?.pricebook?.cur} onClick={v.shNav?.pricebook?.go}>
+<a title={"Pricebook"} aria-label={"Pricebook"} className={"sv-nl sv-f"} href={hr(v, "Pricebook")} aria-current={v.shNav?.pricebook?.cur} onClick={v.shNav?.pricebook?.go}>
 <svg width={"18"} height={"18"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"1.6"} strokeLinecap={"round"} strokeLinejoin={"round"} aria-hidden={"true"}>
 <path d={"M7 3.5h12.5v17H7a3 3 0 0 1-3-3v-11a3 3 0 0 1 3-3Zm0 0v13M4 17.5a2.5 2.5 0 0 1 2.5-2.5h13"} />
 <path d={"M15.5 7.2h-3a1.3 1.3 0 0 0 0 2.6H14a1.3 1.3 0 0 1 0 2.6h-3M13.3 6v7.6"} />
@@ -73,7 +73,7 @@ export function Nav(v: Bag): ReactNode {
 </span>
 </a>
 </> : null}
-<a title={"Tools"} aria-label={"Tools"} className={"sv-nl sv-f"} href={hr(v, "Tools.dc.html")} aria-current={v.shNav?.tools?.cur} onClick={v.shNav?.tools?.go}>
+<a title={"Tools"} aria-label={"Tools"} className={"sv-nl sv-f"} href={hr(v, "Tools")} aria-current={v.shNav?.tools?.cur} onClick={v.shNav?.tools?.go}>
 <svg width={"18"} height={"18"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"1.6"} strokeLinecap={"round"} strokeLinejoin={"round"} aria-hidden={"true"}>
 <path d={"m14.7 3.1-2.8 2.8.8 3.4 3.4.8 2.8-2.8a5.7 5.7 0 0 1-7.1 7.2l-6.4 6.4a1.9 1.9 0 0 1-2.7-2.7l6.4-6.4a5.7 5.7 0 0 1 5.6-8.7Z"} />
 </svg>
@@ -83,7 +83,7 @@ export function Nav(v: Bag): ReactNode {
 </a>
 </div>
 <div className={"sv-grp"}>
-<a title={"Team Hub"} aria-label={"Team Hub"} className={"sv-nl sv-f"} href={hr(v, "TeamHub.dc.html")} aria-current={v.shNav?.teamhub?.cur} onClick={v.shNav?.teamhub?.go}>
+<a title={"Team Hub"} aria-label={"Team Hub"} className={"sv-nl sv-f"} href={hr(v, "TeamHub")} aria-current={v.shNav?.teamhub?.cur} onClick={v.shNav?.teamhub?.go}>
 <svg width={"18"} height={"18"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"1.6"} strokeLinecap={"round"} strokeLinejoin={"round"} aria-hidden={"true"}>
 <circle cx={"12"} cy={"7.5"} r={"2.7"} />
 <path d={"M7 20v-2.2a5 5 0 0 1 10 0V20M5.3 5.5a2.4 2.4 0 0 0 0 4.8m13.4-4.8a2.4 2.4 0 0 1 0 4.8M2.5 19v-2a3.7 3.7 0 0 1 2.8-3.6M21.5 19v-2a3.7 3.7 0 0 0-2.8-3.6"} />
@@ -93,7 +93,7 @@ export function Nav(v: Bag): ReactNode {
 </span>
 </a>
 {(v.shNavFull) ? <>
-<a title={"Index"} aria-label={"Index"} className={"sv-nl sv-f"} href={hr(v, "Index.dc.html")} aria-current={v.shNav?.index?.cur} onClick={v.shNav?.index?.go}>
+<a title={"Index"} aria-label={"Index"} className={"sv-nl sv-f"} href={hr(v, "Index")} aria-current={v.shNav?.index?.cur} onClick={v.shNav?.index?.go}>
 <svg width={"18"} height={"18"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"1.6"} strokeLinecap={"round"} strokeLinejoin={"round"} aria-hidden={"true"}>
 <rect x={"3"} y={"4"} width={"18"} height={"16"} rx={"2"} />
 <path d={"M10.5 8h6.5m-6.5 4h6.5m-6.5 4h6.5"} />

@@ -25,9 +25,12 @@ export function packageOf(id: string): string | null {
   return a.startsWith("@") ? `${a}/${b}` : a || null;
 }
 
-function licenceText(dir: string): string | null {
+function licenceText(dir: string, name: string): string | null {
   const f = readdirSync(dir).find((n) => /^(licen[cs]e|copying)(\.(md|txt))?$/i.test(n));
-  return f ? readFileSync(join(dir, f), "utf8").trim() : null;
+  if (f) return readFileSync(join(dir, f), "utf8").trim();
+  // A package that ships no licence file: the text read from its own repository, kept in licenses/ (licenses/README.md).
+  const supplied = join(repo, "licenses", name.replace("/", "__") + ".txt");
+  return existsSync(supplied) ? readFileSync(supplied, "utf8").trim() : null;
 }
 
 export function notices(): Plugin {
@@ -61,7 +64,7 @@ export function notices(): Plugin {
         const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { version: string; license?: string | { type?: string } };
         const lic = typeof pkg.license === "string" ? pkg.license : (pkg.license?.type ?? "unknown");
         if (!repoNotices.includes(`| ${name} | ${pkg.version} |`)) missing.push(`${name} ${pkg.version}: not in THIRD_PARTY_NOTICES.md (run npm run licenses)`);
-        const text = licenceText(dir);
+        const text = licenceText(dir, name);
         if (!text) missing.push(`${name}: no licence file in its package`);
         rows.push(`  ${name} ${pkg.version} (${lic})`);
         texts.push(`${"=".repeat(78)}\n${name} ${pkg.version} (${lic})\n${"=".repeat(78)}\n\n${text ?? ""}\n`);

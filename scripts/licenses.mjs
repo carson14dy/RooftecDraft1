@@ -72,7 +72,10 @@ function licenseText(name) {
   const dir = join("node_modules", name);
   if (!existsSync(dir)) return null;
   const file = readdirSync(dir).find((f) => /^(licen[cs]e|copying)(\.(md|txt))?$/i.test(f));
-  return file ? readFileSync(join(dir, file), "utf8").trim() : null;
+  if (file) return readFileSync(join(dir, file), "utf8").trim();
+  // A package that ships no licence file: the text read from its own repository, kept in licenses/ (licenses/README.md).
+  const supplied = join("licenses", name.replace("/", "__") + ".txt");
+  return existsSync(supplied) ? readFileSync(supplied, "utf8").trim() : null;
 }
 
 const lines = [

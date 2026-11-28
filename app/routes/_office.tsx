@@ -3,7 +3,9 @@ import { Outlet, redirect, useLocation, type LoaderFunctionArgs, type ShouldReva
 
 import { NO_COUNTS, shellBag } from "../shell/bag";
 import { OfficeFrame } from "../shell/Frame";
-import { toTop, useNarrow, useOnline, useSidebar } from "../shell/hooks";
+import { toTop, useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
+import { liveValues } from "../shell/popups/live";
+import { useOfficePopups } from "../shell/popups/usePopups";
 import { navFor, shellHref } from "../shell/links";
 import { viewerFrom, viewerSource, type Viewer } from "../lib/viewer";
 // The design's shared styles (A2): the shell and kit sheets set element-wide rules, so they load with this layout only,
@@ -19,6 +21,9 @@ import shell from "../styles/shell.css?url";
 // No office page is replaced yet (A7a: no production address changes), so this tree holds no page in the production
 // build; each screen task moves its page here from the old-screens layout. The sample test build draws the same frame
 // (OfficeFrame, shellBag) around the design pages, and the pixel gate compares it with the design (tests/visual).
+//
+// The popups (A5) open, close and move here as the design has them (app/shell/popups/); what they list arrives with the
+// tasks that build each record (app/shell/popups/live.ts says which), so until then each shows its empty state.
 
 export const links = () => [shell, kit].map((href) => ({ rel: "stylesheet", href }));
 
@@ -39,8 +44,22 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const side = useSidebar();
   const narrow = useNarrow();
   const online = useOnline();
+  const keys = useKeys();
+  const { m, store } = useOfficePopups(loaderData.userId);
   const [query, setQuery] = useState("");
-  const onQuery = useCallback((e: ChangeEvent<HTMLInputElement> | { target: { value: string } }) => setQuery(e.target.value), []);
+  const [ntTab, setNtTab] = useState<"needs" | "all">("needs");
+  // The search field (S2): two letters or more open the results (P-01) under it; fewer close them.
+  const onQuery = useCallback(
+    (e: ChangeEvent<HTMLInputElement> | { target: { value: string } }) => {
+      const v = e.target.value;
+      setQuery(v);
+      const show = v.trim().length >= 2;
+      if (show && !m.is("P-01")) m.open("P-01", e.target as Element);
+      else if (!show && m.is("P-01")) store.set({ open: null });
+    },
+    [m, store],
+  );
+  const offline = !online;
   const bag = shellBag({
     viewer: loaderData,
     nav: navFor(location.pathname),
@@ -49,17 +68,36 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     counts: NO_COUNTS,
     side,
     narrow,
-    offline: !online,
-    keys: true,
+    offline,
+    keys: keys.on,
     query,
     onQuery,
     link: (file, hash) => shellHref(file, hash),
     toTop,
     // View as is the Owner's read-only preview held by the server (A16b); until then nobody is viewing as anyone.
     backToOwner: () => undefined,
+    pop: { m, asOf: "" },
   });
+  m.opts = { keysOn: () => keys.on };
+  const live = liveValues(m, { viewer: loaderData, query, offline, keys: keys.on, onKeys: keys.toggle, ntTab, onNtTab: setNtTab });
   return (
-    <OfficeFrame bag={bag}>
+    <OfficeFrame
+      bag={{
+        ...bag,
+        ...live,
+        // Esc in the search field closes its results and keeps the typing.
+        shQKey: (e: { key: string; preventDefault(): void; stopPropagation(): void }) => {
+          if (e.key === "Escape" && m.is("P-01")) {
+            e.preventDefault();
+            e.stopPropagation();
+            store.set({ open: null });
+          }
+        },
+        shQFocus: (e: { target: Element }) => {
+          if (query.trim().length >= 2 && !m.state.open) m.open("P-01", e.target);
+        },
+      }}
+    >
       <Outlet />
     </OfficeFrame>
   );

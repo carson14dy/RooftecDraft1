@@ -10,7 +10,7 @@ import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { DcHost, boardProps, designHref, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
-import { Foot, HeaderBar, Kit, Nav, Popups, Rail, Sheets, ViewAsBar } from "../../app/ui/generated/_shell";
+import { Foot, HeaderBar, Kit, Nav, Rail, Sheets, ViewAsBar } from "../../app/ui/generated/_shell";
 import type { Bag } from "../../app/ui/runtime";
 import { NO_COUNTS, shellBag } from "../../app/shell/bag";
 import { NAV_OF } from "../../app/shell/links";
@@ -121,7 +121,7 @@ describe("the office frame's blocks from the layout's bag equal the design's", a
       const props = boardProps(s.meta, { viewAs: "owner" });
       const whole = renderToStaticMarkup(createElement(DcHost, { file: name, Logic: L, screen: s.default, props }));
       const inFrame = renderToStaticMarkup(
-        createElement(DcHost, { file: name, Logic: withInstance(L), screen: (v: Bag) => createElement(SampleOffice, { v, file: name, Page: s.Page!, PageAfter: s.PageAfter!, shared: { Popups, Kit, Sheets } }), props }),
+        createElement(DcHost, { file: name, Logic: withInstance(L), screen: (v: Bag) => createElement(SampleOffice, { v, file: name, Page: s.Page!, PageAfter: s.PageAfter!, shared: { Kit, Sheets } }), props }),
       );
       expect(strip(inFrame), name).toBe(strip(whole));
     }

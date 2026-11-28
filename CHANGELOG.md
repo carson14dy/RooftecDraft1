@@ -2,6 +2,11 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-28: the PostGIS image moves to PostgreSQL 18.7 and PostGIS 3.7.0
+
+- **Fix:** CI's database and end-to-end jobs failed on PR 34 (2026-11-28) while building `ops/postgis`: "Version '3.6.4+dfsg-2.pgdg13+1' for 'postgresql-18-postgis-3' was not found". The PostgreSQL apt repository now serves only PostGIS 3.7.0 for PostgreSQL 18, so the pin of 2026-11-15 can no longer install, on main as on this branch (main was last green on 2026-11-26). As that pin's own note says, the base image and the pin move together: `postgres:18.7-trixie` at its multi-arch digest of the day and `postgresql-18-postgis-3=3.7.0+dfsg-2.pgdg13+1`, the build made for 18.7 (published for amd64 and arm64).
+- No code, migration, golden fixture or constant changed. CI builds the new image and runs the database suite on this commit.
+
 ## 2026-11-26: A2, tokens, fonts, base styles, stage badges
 
 - **Scope:** A2 of the app plan ([record](docs/tasks/A2.md)). Work stays local on `claude/a2-tokens`: November is at the CI stop line, so no pull request is opened. New: `tools/port/styles.mjs`; the port now writes `app/styles/tokens.css`, `shell.css` and `kit.css` (the pin's shared style blocks, text for text, in place of `canvas-shared.css`), `app/styles/tokens-added.css` and `app/ui/StageSprite.tsx`; `app/styles/fonts.css` (IBM Plex Sans 400 to 700 and Mono 400 to 600 from `@fontsource`, no outside font host); `app/routes/_old-screens.tsx` and `app/routes/not-found.tsx`; `app/styles/old/` (the old screens' sheets, moved unchanged); `docs/design/tokens.json` (the pinned design's tokens) and `docs/design/cream/` (the Cream tokens, moved); `tests/unit/design-tokens.test.ts` (rewritten), `design-tokens-cream.test.ts`, `font-host.test.ts`, `tests/e2e/a2-fonts.spec.ts`. Changed: `app/root.tsx`, `app/routes.ts`, `app/ui/runtime.ts` (the stage list and badge helpers), the sample root and the draft entry, `docs/design/README.md`, `docs/plan/open-items.md`. No package is added; no golden fixture, constant or design file changes.

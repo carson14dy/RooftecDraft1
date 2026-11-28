@@ -31,6 +31,7 @@
     "port:verify-canvas": "node tools/port/verify-canvas.mjs",
     "port:report": "node tools/port/port.mjs --report",
     "draft": "node draft/pages.mjs && vite --config draft/vite.config.ts",
+    "draft:pack": "node scripts/draft-pack.mjs",
     "draft:build": "node draft/pages.mjs && vite build --config draft/vite.config.ts && node draft/check-static.mjs",
     "draft:serve": "node draft/serve.mjs",
     "draft:check": "node draft/check-static.mjs",

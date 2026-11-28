@@ -36,6 +36,9 @@ test-results/
 /.draft-dist/
 /draft/*.dc.html
 
+# The draft's map data pack (scripts/draft-pack.mjs, npm run draft:pack): packed public map data, never committed
+/.draft-pack/
+
 # The sample test build (scripts/sample.mjs; test builds only, never committed or shipped)
 /.sample-build/
 

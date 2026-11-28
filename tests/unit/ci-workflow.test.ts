@@ -161,7 +161,11 @@ describe("ci.yml: workflow lint", () => {
     expect(pkg.devDependencies["@playwright/test"]).toBe(PINNED.playwright);
     expect(v.container!.image).toContain(`:v${PINNED.playwright}-`);
     expect(v.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run visual", "npm run canvas-gate", "actions/upload-artifact@v4"]);
-    expect(v["timeout-minutes"]).toBeLessThanOrEqual(20);
+    // The full crawl on main took 13.3 and 14.1 minutes on 2 cores (2026-11-28); its own cap is 25 minutes.
+    expect(v["timeout-minutes"]).toBe(30);
+    const spec = readFileSync(join(ROOT, "tests/e2e/canvas-gate/canvas-gate.spec.ts"), "utf8");
+    expect(spec).toContain("export const CRAWL_TIMEOUT_MS = 1_500_000;");
+    expect(spec.match(/CRAWL_TIMEOUT_MS\b/g)).toHaveLength(3);
     // Full depth on main, the page's own controls and popups on a pull request (A3, the CI minutes).
     const gate = v.steps.find((s) => s.run === "npm run canvas-gate") as { env?: Record<string, string> };
     expect(gate.env).toEqual({ CANVAS_GATE_DEPTH: "${{ github.event_name == 'push' && 'full' || 'top' }}" });

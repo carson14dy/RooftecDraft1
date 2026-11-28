@@ -29,13 +29,17 @@ function detect(viewport: string, url: string): { n: number; list: unknown[] } {
   }
 }
 
+export const CRAWL_TIMEOUT_MS = 1_500_000;
+
 for (const gp of PAGES) {
   test.describe(`${gp.board} at ${gp.path} (${gp.view ?? "owner"})`, () => {
-    test.describe.configure({ mode: "serial", timeout: 900_000 });
+    // The whole crawl runs in beforeAll. At depth full it took 13.3 and 14.1 minutes on 2 cores (2026-11-28), so its cap
+    // is 25 minutes, inside the visual job's 30-minute cap in ci.yml, which also covers npm ci and the builds.
+    test.describe.configure({ mode: "serial", timeout: CRAWL_TIMEOUT_MS });
     let g: Gathered;
 
     test.beforeAll(async ({ browser, baseURL }) => {
-      test.setTimeout(900_000);
+      test.setTimeout(CRAWL_TIMEOUT_MS);
       g = await gather(browser, baseURL!, gp);
       console.log(`canvas gate ${gp.board} (depth ${g.depth}): ${g.crawl.counted} presses, ${g.pop.tested} popups, ${g.texts.length} strings read`);
       for (const ph of g.phases) console.log(`  ${ph.name}: ${ph.seconds} s, ${ph.loads} page loads`);

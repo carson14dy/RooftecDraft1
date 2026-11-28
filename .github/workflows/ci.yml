@@ -146,7 +146,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.visual == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
       options: --ipc=host
@@ -155,8 +155,10 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run sample:build
       - run: npm run visual
-      # The canvas checks crawl one level into each popup on main (about 9 minutes on 2 cores for the shell template)
-      # and stop at the page's own controls and popups on a pull request (about 2 minutes): tests/visual/README.md.
+      # The canvas checks crawl one level into each popup on main and stop at the page's own controls and popups on a
+      # pull request. Measured for the shell template in this image on 2 cores: full 13.3 and 14.1 minutes (2026-11-28;
+      # 9.4 on 2026-11-26 was before the committed code), top about 2 to 3 minutes; GitHub's runner is not measured.
+      # The crawl's own cap is 25 minutes (canvas-gate.spec.ts) inside this job's 30: tests/visual/README.md.
       - run: npm run canvas-gate
         env:
           CANVAS_GATE_DEPTH: ${{ github.event_name == 'push' && 'full' || 'top' }}

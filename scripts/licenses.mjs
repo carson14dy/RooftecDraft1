@@ -31,6 +31,36 @@ const VENDORED = [
     license: "BSD-3-Clause (style code); CC-BY-4.0 (design); MIT (OpenFreeMap changes); CC0-1.0 (Maki icons)",
     text: "app/map/LICENSE-openfreemap-liberty.md",
   },
+  {
+    file: "app/map/geolibre/edge-lengths.ts",
+    what: "GeoLibre (opengeos/geolibre) commit 28c9a8a0d0a1, side lengths of a drawn shape, copied or adapted 2026-11-28",
+    license: "MIT",
+    text: "app/map/LICENSE-geolibre.md",
+  },
+  {
+    file: "app/map/geolibre/selection.ts",
+    what: "GeoLibre (opengeos/geolibre) commit 28c9a8a0d0a1, lasso selection modes and camera handlers, copied or adapted 2026-11-28",
+    license: "MIT",
+    text: "app/map/LICENSE-geolibre.md",
+  },
+  {
+    file: "app/map/geolibre/heading.ts",
+    what: "GeoLibre (opengeos/geolibre) commit 28c9a8a0d0a1, heading of a measured line, copied or adapted 2026-11-28",
+    license: "MIT",
+    text: "app/map/LICENSE-geolibre.md",
+  },
+  {
+    file: "app/map/geolibre/keys.ts",
+    what: "GeoLibre (opengeos/geolibre) commit 28c9a8a0d0a1, the editable-target key guard, copied or adapted 2026-11-28",
+    license: "MIT",
+    text: "app/map/LICENSE-geolibre.md",
+  },
+  {
+    file: "app/map/geolibre/paint.ts",
+    what: "GeoLibre (opengeos/geolibre) commit 28c9a8a0d0a1, heatmap and count-bubble paint, copied or adapted 2026-11-28",
+    license: "MIT",
+    text: "app/map/LICENSE-geolibre.md",
+  },
 ];
 
 const problems = [

@@ -28,7 +28,7 @@ export const TOOL_WORDS: Record<Tool, { label: string; hint: string }> = {
   select: { label: "Select", hint: "Tap a dot, report or pin to open it." },
   "measure-distance": { label: "Measure distance", hint: "Tap points along the line. Double-tap or press Enter to finish." },
   "measure-area": { label: "Measure area", hint: "Tap the corners. Double-tap or press Enter to close the shape." },
-  lasso: { label: "Lasso select", hint: "Drag around the homes to select them, or tap corners and double-tap." },
+  lasso: { label: "Lasso select", hint: "Drag around the buildings to select them, or tap corners and double-tap." },
   territory: { label: "Draw territory", hint: "Tap the territory's corners. Double-tap or press Enter to close it." },
   pin: { label: "Drop pin", hint: "Tap the map to drop a note pin." },
 };

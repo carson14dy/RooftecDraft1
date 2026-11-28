@@ -2,6 +2,12 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-28: the map toolbar build spec
+
+- **New:** [docs/plan/map-toolbar-spec.md](docs/plan/map-toolbar-spec.md), the build spec for the map toolbar and map layers (plan §10.3, steps 1 and 3). It brings together, item by item with each governing source, what the pinned design, the app plan, the decision register, constants.md and the brain already decide for the Maps screen's base layers, overlay layers, keys, tool cluster, storm tools, selection and canvass tools, measure tools, credit lines, roles and phone. It adds the engine research of 2026-11-28: GeoLibre's architecture and features, the draw and measure libraries, the data sizes, an offline MapLibre test that drew a Sioux Falls street map from one packed file with no outside request, and a self-host test of GeoLibre's full app (1,533 files, offline only with workarounds, its measure add-on sending coordinates to an outside elevation service). It was checked by two rounds of three independent verifiers. §13 lists the 12 questions only Carson can answer; until he answers, the build uses each one's stated fallback.
+- **Recommended engine reading (Carson to confirm, §13 decision 1):** option 5, GeoLibre's MIT parts copied with their notice onto Rooftec's MapLibre map, with Rooftec's rail and the pinned wording. G1 needs no change under it.
+- No code, product rule, golden fixture, constant or dependency changed.
+
 ## 2026-11-28: the PostGIS image moves to PostgreSQL 18.7 and PostGIS 3.7.0
 
 - **Fix:** CI's database and end-to-end jobs failed on PR 34 (2026-11-28) while building `ops/postgis`: "Version '3.6.4+dfsg-2.pgdg13+1' for 'postgresql-18-postgis-3' was not found". The PostgreSQL apt repository now serves only PostGIS 3.7.0 for PostgreSQL 18, so the pin of 2026-11-15 can no longer install, on main as on this branch (main was last green on 2026-11-26). As that pin's own note says, the base image and the pin move together: `postgres:18.7-trixie` at its multi-arch digest of the day and `postgresql-18-postgis-3=3.7.0+dfsg-2.pgdg13+1`, the build made for 18.7 (published for amd64 and arm64).

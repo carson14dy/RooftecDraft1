@@ -68,18 +68,11 @@ export const meta = {
   ]
 } as const;
 
-export default function TeamHubPeople(v: Bag): ReactNode {
+
+/** The page inside the office layout (A4): the content of <main>. */
+export function Page(v: Bag): ReactNode {
   return (
 <>
-{Symbols(v)}
-<div className={"sv-app"}>
-{Header(v)}
-<div className={"sv-shell"}>
-<div className={cat("sv-sidecol", v.shSideCls)}>
-{Nav(v)}
-{Foot(v)}
-</div>
-<main className={"sv-main"} id={"sv-main"}>
 {(v.shPageOk) ? <>
 <svg className={"tp-defs"} width={"0"} height={"0"} aria-hidden={"true"} focusable={"false"}>
 <defs>
@@ -976,13 +969,14 @@ export default function TeamHubPeople(v: Bag): ReactNode {
 </a>
 </section>
 </> : null}
-</main>
-{Rail(v)}
-</div>
-</div>
-{Popups(v)}
-{Kit(v)}
-{Sheets(v)}
+</>
+  );
+}
+
+/** The page's own popups, after the shell's shared blocks (A4). */
+export function PageAfter(v: Bag): ReactNode {
+  return (
+<>
 {(v.shp?.PGMENU) ? <>
 <div id={"pg-row-menu"} className={"sv-pm sh-anch tp-menu"} role={"menu"} aria-label={v.pgM?.title} style={sx(cat(v.shAnchRight, ";min-width:260px"))} ref={cssRef(cat(v.shAnchRight, ";min-width:260px"))} data-sh-pop={"PG-MENU"} onKeyDown={v.shMenuKey}>
 {Array.isArray(v.pgM?.items) ? (v.pgM?.items).map(($i: Bag, $$1: number) => <Fragment key={$$1}>
@@ -1772,6 +1766,31 @@ export default function TeamHubPeople(v: Bag): ReactNode {
 </div>
 </div>
 </> : null}
+</>
+  );
+}
+
+export default function TeamHubPeople(v: Bag): ReactNode {
+  return (
+<>
+{Symbols(v)}
+<div className={"sv-app"}>
+{Header(v)}
+<div className={"sv-shell"}>
+<div className={cat("sv-sidecol", v.shSideCls)}>
+{Nav(v)}
+{Foot(v)}
+</div>
+<main className={"sv-main"} id={"sv-main"}>
+{Page(v)}
+</main>
+{Rail(v)}
+</div>
+</div>
+{Popups(v)}
+{Kit(v)}
+{Sheets(v)}
+{PageAfter(v)}
 </>
   );
 }

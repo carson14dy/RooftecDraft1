@@ -1,15 +1,14 @@
 // The canvas check suite, pointed at the app (A3; plan 1.5, gate 2; plan 4.1 "Screen done": all ten canvas checks).
-// Each page in PAGES is opened in the sample test build (the 28 artboards and the shell template at their app
+// Each page in PAGES (pages.ts) is opened in the sample test build (the 28 artboards and the shell template at their app
 // addresses, on the design's sample data) and checked with the ten checks of run.ts, one test per check. A3 checks
-// the shell template; each screen task adds its page here.
+// the shell template, A4 the Dashboard in the office frame; each screen task adds its page to pages.ts.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
-import { gather, type Gathered, type GatePage, readWords, wordHits } from "./run";
-
-export const PAGES: GatePage[] = [{ board: "_Shell", path: "/shell" }];
+import { PAGES } from "./pages";
+import { gather, type Gathered, readWords, wordHits } from "./run";
 
 const WORDS = readWords(readFileSync(new URL("./words.txt", import.meta.url), "utf8"));
 
@@ -33,8 +32,10 @@ export const CRAWL_TIMEOUT_MS = 1_500_000;
 
 for (const gp of PAGES) {
   test.describe(`${gp.board} at ${gp.path} (${gp.view ?? "owner"})`, () => {
-    // The whole crawl runs in beforeAll. At depth full it took 13.3 and 14.1 minutes on 2 cores (2026-11-28), so its cap
-    // is 25 minutes, inside the visual job's 30-minute cap in ci.yml, which also covers npm ci and the builds.
+    // The whole crawl of one page runs in its beforeAll, capped at 25 minutes. The pages run one after the other inside
+    // the visual job's 30-minute cap in ci.yml, which also covers npm ci, the builds and the pixel gate, so main crawls
+    // one page at depth full (the shell template: 13.3 and 14.1 minutes on 2 cores, 2026-11-28) and the rest at depth
+    // top (the Dashboard: about 3 minutes); pages.ts holds the budget and tests/visual/README.md the measurements.
     test.describe.configure({ mode: "serial", timeout: CRAWL_TIMEOUT_MS });
     let g: Gathered;
 

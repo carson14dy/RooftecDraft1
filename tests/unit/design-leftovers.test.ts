@@ -77,6 +77,20 @@ const reached = new Set<string>();
 
 const sources = all.filter((s) => !generated.test(s.path) || reached.has(s.path));
 
+/**
+ * Words the pinned design itself draws in a part the app now wires, by file (A4, 2026-11-28). The bell rule above
+ * kept the Cream templates' bell out while the app had no notifications. The pinned design (design/canvas/v1, "Pin
+ * now, build app", Carson, 2026-11-25) draws the notifications button in the shell's header (S7, P-06), and the plan
+ * adds notifications (plan section 0, "Added"); the office frame (app/shell/) wires that header as drawn, with no
+ * count until notices exist. Only these files may hold the word, and only that word; every other rule applies to them.
+ */
+const PINNED_SHELL_WORDS: Record<string, string[]> = {
+  "app/ui/generated/_shell/Header.tsx": ["bell"],
+  "app/ui/generated/_shell/Symbols.tsx": ["bell"],
+  "app/shell/bag.ts": ["bell"],
+};
+const allowedHere = (path: string, short: string) => (PINNED_SHELL_WORDS[path] ?? []).includes(short);
+
 describe("no template leftovers in app/", () => {
   it("finds the app's source files", () => {
     expect(sources.length).toBeGreaterThan(20);
@@ -84,8 +98,8 @@ describe("no template leftovers in app/", () => {
     expect(sources.some((s) => s.path.endsWith(".css"))).toBe(true);
   });
 
-  it.each(forbidden)("has no %s", (_what, pattern) => {
-    const hits = sources.flatMap((s) =>
+  it.each(forbidden)("has no %s", (_what, pattern, short) => {
+    const hits = sources.filter((s) => !allowedHere(s.path, short)).flatMap((s) =>
       s.text
         .split("\n")
         .map((line, i) => ({ line, i }))
@@ -93,6 +107,10 @@ describe("no template leftovers in app/", () => {
         .map(({ line, i }) => `${s.path}:${i + 1}: ${line.trim().slice(0, 120)}`),
     );
     expect(hits).toEqual([]);
+  });
+
+  it("lets the pinned shell's word in only in the files that wire it (A4)", () => {
+    for (const p of Object.keys(PINNED_SHELL_WORDS)) expect(sources.some((s) => s.path === p), `${p} is scanned`).toBe(true);
   });
 
   it("lists the generated files' hits in the port report, file by file", () => {

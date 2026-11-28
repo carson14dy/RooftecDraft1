@@ -79,18 +79,11 @@ export const meta = {
   ]
 } as const;
 
-export default function Shell(v: Bag): ReactNode {
+
+/** The page inside the office layout (A4): the content of <main>. */
+export function Page(v: Bag): ReactNode {
   return (
 <>
-{Symbols(v)}
-<div className={"sv-app"}>
-{Header(v)}
-<div className={"sv-shell"}>
-<div className={cat("sv-sidecol", v.shSideCls)}>
-{Nav(v)}
-{Foot(v)}
-</div>
-<main className={"sv-main"} id={"sv-main"}>
 {ProjectFrame(v)}
 {(v.shPageOk) ? <>
 <div style={{"display": "flex", "flexWrap": "wrap", "alignItems": "baseline", "gap": "2px 12px", "padding": "2px 2px 0"}}>
@@ -1075,6 +1068,31 @@ export default function Shell(v: Bag): ReactNode {
 </a>
 </section>
 </> : null}
+</>
+  );
+}
+
+/** The page's own popups, after the shell's shared blocks (A4). */
+export function PageAfter(v: Bag): ReactNode {
+  return (
+<>
+</>
+  );
+}
+
+export default function Shell(v: Bag): ReactNode {
+  return (
+<>
+{Symbols(v)}
+<div className={"sv-app"}>
+{Header(v)}
+<div className={"sv-shell"}>
+<div className={cat("sv-sidecol", v.shSideCls)}>
+{Nav(v)}
+{Foot(v)}
+</div>
+<main className={"sv-main"} id={"sv-main"}>
+{Page(v)}
 </main>
 {Rail(v)}
 </div>
@@ -1082,6 +1100,7 @@ export default function Shell(v: Bag): ReactNode {
 {Popups(v)}
 {Kit(v)}
 {Sheets(v)}
+{PageAfter(v)}
 </>
   );
 }

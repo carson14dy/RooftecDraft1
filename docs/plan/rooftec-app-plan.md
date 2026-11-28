@@ -809,8 +809,8 @@ Why this one: it is the stack the repo already builds and tests. The one new pie
 | The pinned PostgreSQL base image exists for arm64 | Yes. The pinned digest is a list of builds that includes linux/arm64, and that build is PostgreSQL 18.6 on Debian 13 | The image list was fetched from a public mirror of Docker Hub and its hash equals the pin in `ops/postgis/Dockerfile` |
 | The pinned PostGIS package exists for arm64 | Yes. Version 3.6.4+dfsg-2.pgdg13+1 is in the PostgreSQL project's package list for arm64, and its file answers | The arm64 package list at `apt.postgresql.org` |
 | The app's Node base image exists for arm64 | Yes | The same mirror |
-| The image was built for arm64 | **Not proven.** No arm64 build ran: the planning machine is x86 and has no arm64 builder | The first real build is A1c's run on the arm64 CI runner, or A53b on the real server |
-| PostGIS loads on arm64 against 18.6, and the app's native packages install | **Not proven.** | A53b runs `create extension postgis` and reads `postgis_full_version()` on the server |
+| The image was built for arm64 | Yes (2026-11-28): on PostgreSQL 18.7 with PostGIS 3.7.0, the base and package since that day | CI's arm64 stack run on main at A3's merge, run 46181011406 |
+| PostGIS loads on arm64, and the app's native packages install | Yes on the CI runner (2026-11-28): the app installed, ran its migrations, which create PostGIS, and answered its database health check against 18.7. Not yet on the 2 GB server | A53b runs `create extension postgis` and reads `postgis_full_version()` on the server |
 | The role reaches a container at hop limit 2 | AWS's guide says so. Not tested | `https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html`, read 2026-11-18; tested at A53b |
 | A link signed with the server's role | It stops working when the role's short-lived credentials end, which AWS's guide puts at about 6 hours. A 15-minute link is well inside that. Not tested | `https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html`, read 2026-11-18; tested at A53b |
 

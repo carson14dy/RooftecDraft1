@@ -1,6 +1,6 @@
 {
  "about": "What made each reference picture (A3; tests/visual/README.md). Written by node tools/port/render-canvas.mjs; do not edit. The pictures are rendered from design/canvas/v1 with the design tool's runtime from design-ref/ (not in the repository; its SHA-256 is recorded here), in the pinned image and browser below.",
- "made": "2026-11-26",
+ "made": "2026-11-28",
  "image": "mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27",
  "playwright": "1.63.0",
  "browser": "153.0.8010.12",
@@ -28,6 +28,36 @@
    "sha256": "897bb94e450c8341902325a483128f325b81ede8effa58f37025b2bdba87ae47",
    "bytes": 664388,
    "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "dashboard-1440x900": {
+   "file": "dashboard-1440x900.png",
+   "board": "Artboard-brj7",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 1682,
+   "sha256": "f53097b1564fe9a69182704979c0cf32bcc5cee273f90f2c54ae48ab83d57793",
+   "bytes": 519800,
+   "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
+  },
+  "dashboard-collapsed-1440x900": {
+   "file": "dashboard-collapsed-1440x900.png",
+   "board": "Artboard-brj7",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 1650,
+   "sha256": "bfdccc3c5b65c67ae721f5cba0d7fd643ded57330d56d83f4db6dcb5581c6cf3",
+   "bytes": 511279,
+   "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
+  },
+  "dashboard-390x844": {
+   "file": "dashboard-390x844.png",
+   "board": "Artboard-brj7",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 4865,
+   "sha256": "f785d0547de46a00a6ed483deeaa7d6e9dcd23a4115e62378bd1596d8c9464e6",
+   "bytes": 538266,
+   "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
   }
  }
 }

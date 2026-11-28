@@ -45,15 +45,26 @@ export type Case = {
   /** The viewport the page is laid out in. The picture is this wide and as tall as the whole page (shoot()). */
   width: number;
   height: number;
+  /**
+   * Browser storage set before the page's first script runs, on both sides (A4): a state the viewer chose earlier, such
+   * as the collapsed sidebar (`rooftec.side`, the key the design and the office frame share).
+   */
+  storage?: Record<string, string>;
 };
 
 /**
- * The states the gate covers. A3: the shell template at both sizes. Each later screen task adds its own rows (plan
- * 1.5: every artboard as Owner, every shell popup, the role views, the empty company, the panel states, the kit).
+ * The states the gate covers. A3: the shell template at both sizes. A4: the Dashboard artboard inside the real office
+ * frame (app/shell/, drawn around every office page of the sample build), at 1440 with the sidebar open and collapsed,
+ * and at 390, the phone header. The shell template's two cases go through the same frame since A4. Each later screen
+ * task adds its own rows (plan 1.5: every artboard as Owner, every shell popup, the role views, the empty company, the
+ * panel states, the kit).
  */
 export const CASES: Case[] = [
   { id: "shell-1440x900", board: "_Shell", app: "/shell", width: 1440, height: 900 },
   { id: "shell-390x844", board: "_Shell", app: "/shell", width: 390, height: 844 },
+  { id: "dashboard-1440x900", board: "Artboard-brj7", app: "/", width: 1440, height: 900 },
+  { id: "dashboard-collapsed-1440x900", board: "Artboard-brj7", app: "/", width: 1440, height: 900, storage: { "rooftec.side": "closed" } },
+  { id: "dashboard-390x844", board: "Artboard-brj7", app: "/", width: 390, height: 844 },
 ];
 
 /** The selector that is present once a page has its board on screen. */
@@ -111,6 +122,12 @@ export async function newCaseContext(browser: Browser, c: Case, fontCss?: string
     timezoneId: "America/Chicago",
     serviceWorkers: "block",
   });
+  if (c.storage) {
+    const entries = Object.entries(c.storage);
+    await ctx.addInitScript((pairs: [string, string][]) => {
+      for (const [k, v] of pairs) window.localStorage.setItem(k, v);
+    }, entries);
+  }
   await ctx.route(
     (url) => url.hostname !== "127.0.0.1",
     (route) => {

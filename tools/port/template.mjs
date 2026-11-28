@@ -193,7 +193,16 @@ export function convertFragment(text, opts = {}) {
         out.push(`src={logo}`);
         continue;
       }
-      if (rn === "href" && v.kind === "literal" && /\.dc\.html(?:#|$)/.test(value)) stats.links++;
+      if (rn === "href" && v.kind === "literal" && /\.dc\.html(?:#|$)/.test(value)) {
+        stats.links++;
+        // A4: in the shared shell blocks a design link goes through hr(), so the office layout can give it its app
+        // address (app/shell/links.ts). It stays a plain <a href>; with the design's own bag it is the same text.
+        if (opts.linkHelper) {
+          uses.add("hr");
+          out.push(`href={hr(v, ${js(value)})}`);
+          continue;
+        }
+      }
       if (v.kind === "literal") {
         if (value === "" && BOOLEAN_PROPS.has(rn)) {
           if (rn === "checked" && tag === "input") out.push(`defaultChecked={true}`);

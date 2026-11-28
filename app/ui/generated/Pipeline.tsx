@@ -73,18 +73,11 @@ export const meta = {
   ]
 } as const;
 
-export default function Pipeline(v: Bag): ReactNode {
+
+/** The page inside the office layout (A4): the content of <main>. */
+export function Page(v: Bag): ReactNode {
   return (
 <>
-{Symbols(v)}
-<div className={"sv-app"}>
-{Header(v)}
-<div className={"sv-shell"}>
-<div className={cat("sv-sidecol", v.shSideCls)}>
-{Nav(v)}
-{Foot(v)}
-</div>
-<main className={"sv-main"} id={"sv-main"}>
 {(v.shPageOk) ? <>
 <div className={"pg-top"}>
 <h1 id={"pg-h1"} tabIndex={-1} style={{"margin": "0", "fontSize": "20px", "lineHeight": "26px", "fontWeight": "600", "letterSpacing": "-0.02em"}}>
@@ -834,13 +827,14 @@ export default function Pipeline(v: Bag): ReactNode {
 </a>
 </section>
 </> : null}
-</main>
-{Rail(v)}
-</div>
-</div>
-{Popups(v)}
-{Kit(v)}
-{Sheets(v)}
+</>
+  );
+}
+
+/** The page's own popups, after the shell's shared blocks (A4). */
+export function PageAfter(v: Bag): ReactNode {
+  return (
+<>
 {(v.shp?.PGSORT) ? <>
 <div id={"pg-sort-menu"} className={"sv-pm sh-anch"} role={"menu"} aria-label={"Sort the jobs by"} style={sx(v.shAnchRight)} ref={cssRef(v.shAnchRight)} data-sh-pop={"PG-SORT"} onKeyDown={v.shMenuKey}>
 {Array.isArray(v.pgSorts) ? (v.pgSorts).map(($o: Bag, $$1: number) => <Fragment key={$$1}>
@@ -885,6 +879,31 @@ export default function Pipeline(v: Bag): ReactNode {
 </> : null}
 </div>
 </> : null}
+</>
+  );
+}
+
+export default function Pipeline(v: Bag): ReactNode {
+  return (
+<>
+{Symbols(v)}
+<div className={"sv-app"}>
+{Header(v)}
+<div className={"sv-shell"}>
+<div className={cat("sv-sidecol", v.shSideCls)}>
+{Nav(v)}
+{Foot(v)}
+</div>
+<main className={"sv-main"} id={"sv-main"}>
+{Page(v)}
+</main>
+{Rail(v)}
+</div>
+</div>
+{Popups(v)}
+{Kit(v)}
+{Sheets(v)}
+{PageAfter(v)}
 </>
   );
 }

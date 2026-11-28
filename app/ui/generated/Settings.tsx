@@ -68,18 +68,11 @@ export const meta = {
   ]
 } as const;
 
-export default function Settings(v: Bag): ReactNode {
+
+/** The page inside the office layout (A4): the content of <main>. */
+export function Page(v: Bag): ReactNode {
   return (
 <>
-{Symbols(v)}
-<div className={"sv-app"}>
-{Header(v)}
-<div className={"sv-shell"}>
-<div className={cat("sv-sidecol", v.shSideCls)}>
-{Nav(v)}
-{Foot(v)}
-</div>
-<main className={"sv-main"} id={"sv-main"}>
 {(v.shPageOk) ? <>
 <div className={"pg-hd"}>
 <h1 id={"pg-h1"} tabIndex={-1}>
@@ -1467,13 +1460,14 @@ export default function Settings(v: Bag): ReactNode {
 </a>
 </section>
 </> : null}
-</main>
-{Rail(v)}
-</div>
-</div>
-{Popups(v)}
-{Kit(v)}
-{Sheets(v)}
+</>
+  );
+}
+
+/** The page's own popups, after the shell's shared blocks (A4). */
+export function PageAfter(v: Bag): ReactNode {
+  return (
+<>
 {(v.shp?.PG119) ? <>
 <div id={"pg-119"} className={"sv-pm sh-pop sh-anch kit-pop pg-119"} role={"dialog"} aria-labelledby={"pg-119-h"} tabIndex={-1} style={sx(v.kitAnch)} ref={cssRef(v.kitAnch)} data-sh-pop={"PG-119"}>
 <div className={"pg-nw"} data-sh-nw={""}>
@@ -2151,6 +2145,31 @@ export default function Settings(v: Bag): ReactNode {
 </div>
 </div>
 </> : null}
+</>
+  );
+}
+
+export default function Settings(v: Bag): ReactNode {
+  return (
+<>
+{Symbols(v)}
+<div className={"sv-app"}>
+{Header(v)}
+<div className={"sv-shell"}>
+<div className={cat("sv-sidecol", v.shSideCls)}>
+{Nav(v)}
+{Foot(v)}
+</div>
+<main className={"sv-main"} id={"sv-main"}>
+{Page(v)}
+</main>
+{Rail(v)}
+</div>
+</div>
+{Popups(v)}
+{Kit(v)}
+{Sheets(v)}
+{PageAfter(v)}
 </>
   );
 }

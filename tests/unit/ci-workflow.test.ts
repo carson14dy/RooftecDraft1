@@ -200,10 +200,10 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
     expect(pr("docs/tasks/A1b-port-report.md")).toMatchObject({ checks: "docs", port: true, database: false, e2e: false });
   });
 
-  it("a server change runs the database job and the end-to-end job, not the Node 24 check or the stack", () => {
+  it("a server change runs the database job, the end-to-end job and (A4: it serves the sample build) the visual job, not the Node 24 check or the stack", () => {
     const p = pr("server/app.ts");
-    expect(p).toMatchObject({ checks: "full", nodes: [26], port: false, database: true, e2e: true, stack: false });
-    expect(jobsThatRun(p)).toEqual(["changes", "checks", "e2e", "integration"]);
+    expect(p).toMatchObject({ checks: "full", nodes: [26], port: false, database: true, e2e: true, visual: true, stack: false });
+    expect(jobsThatRun(p)).toEqual(["changes", "checks", "e2e", "integration", "visual"]);
   });
 
   it("database, migration, rule, backup and fixture changes run the database job", () => {
@@ -241,7 +241,7 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
     expect(pr("design/canvas/v1/Maps.dc.html")).toMatchObject({ database: false, e2e: false, checks: "full" });
   });
 
-  it("screen, design, port-tool and style changes run the visual job; other changes do not (A3)", () => {
+  it("screen, design, port-tool, style, office-frame and server changes run the visual job; other changes do not (A3, A4)", () => {
     for (const f of [
       "design/canvas/v1/_Shell.dc.html",
       "tools/port/render-canvas.mjs",
@@ -255,10 +255,17 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
       "tests/visual/goldens/shell-1440x900.png",
       "tests/visual/allowed-differences.md",
       "tests/e2e/canvas-gate/words.txt",
+      // A4: the office frame, the office layout, the viewer it reads, and the server that serves the sample build.
+      "app/shell/bag.ts",
+      "app/shell/Frame.tsx",
+      "app/routes/_office.tsx",
+      "app/lib/viewer.ts",
+      "server/app.ts",
+      "server/viewer.ts",
     ]) {
       expect(pr(f).visual, f).toBe(true);
     }
-    for (const f of ["server/app.ts", "app/routes/home.tsx", "tests/e2e/smoke.spec.ts", "tests/unit/storm.test.ts", "db/migrations/030_x.sql", "docs/tasks/A3.md", "CHANGELOG.md"]) {
+    for (const f of ["app/routes/home.tsx", "app/routes/crew.tsx", "app/lib/api.ts", "tests/e2e/smoke.spec.ts", "tests/unit/storm.test.ts", "db/migrations/030_x.sql", "docs/tasks/A3.md", "CHANGELOG.md"]) {
       expect(pr(f).visual, f).toBe(false);
     }
     expect(jobsThatRun(pr("app/styles/tokens.css"))).toEqual(["changes", "checks", "e2e", "visual"]);

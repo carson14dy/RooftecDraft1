@@ -5,21 +5,24 @@
 // The screens keep the design's own behaviour: a link to another design file loads that screen's address as a new
 // page (as each click in the canvas loads the next file), and a link within the same file only changes the hash.
 import { animate, hover, press } from "motion";
-import { useEffect, useRef } from "react";
+import { createElement, useEffect, useRef, type ReactNode } from "react";
 import { type MetaFunction, useMatches, useParams } from "react-router";
 
 import { BOARDS } from "../../draft/boards";
 import { readOverrides } from "../../draft/overrides";
 import { boardProps, mountBoard, type BoardMeta, type LogicClass, type Screen as ScreenFn } from "../ui/dc";
+import type { Bag } from "../ui/runtime";
 import { addressFor, boardInPath, pickBoard, ROUTES, routeId } from "./addresses";
 import { mark, overviewFor, takeMark } from "./memory";
 
-type ScreenModule = { default: ScreenFn; meta: BoardMeta };
+type ScreenModule = { default: ScreenFn; meta: BoardMeta; Page?: (v: Bag) => ReactNode; PageAfter?: (v: Bag) => ReactNode };
 type LogicModule = { default: LogicClass };
 
 const screens = import.meta.glob<ScreenModule>("../ui/generated/*.tsx");
 const logics = import.meta.glob<LogicModule>("../ui/legacy/*.logic.ts");
 const sheets = import.meta.glob<string>("../styles/pages/*.css", { query: "?url", import: "default" });
+type Block = (v: Bag) => ReactNode;
+const shellBlocks = import.meta.glob<{ Popups: Block; Kit: Block; Sheets: Block }>("../ui/generated/_shell/index.ts");
 
 const ROW = new Map(ROUTES.map(([path, file]) => [routeId(path), { path, file }]));
 
@@ -145,7 +148,14 @@ async function start(el: HTMLElement, routePath: string, routeFile: string, para
     // no fonts API: render with what has loaded
   }
   document.title = screen.meta.title;
-  mountBoard(el, file, logic.default, screen.default, boardProps(screen.meta, readOverrides()));
+  const props = boardProps(screen.meta, readOverrides());
+  const { Page, PageAfter } = screen;
+  // An office page is drawn inside the office frame (A4, ./office.tsx); every other screen as its whole board.
+  if (Page && PageAfter) {
+    const [shared, { SampleOffice, withInstance }] = await Promise.all([load(shellBlocks, "../ui/generated/_shell/index.ts"), import("./office")]);
+    mountBoard(el, file, withInstance(logic.default), (v) => createElement(SampleOffice, { v, file, Page, PageAfter, shared }), props);
+  }
+  else mountBoard(el, file, logic.default, screen.default, props);
   document.documentElement.setAttribute("data-dc-mounted", file);
 }
 

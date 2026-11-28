@@ -1,0 +1,204 @@
+// The address map of the office shell (A4; plan 4.1, "Links during the build"; plan 1.2). The shell template links
+// to design files (`Pipeline.dc.html`, `Tools.dc.html#tool-inbox`); the office layout turns each into an app address
+// here. Until a page is replaced, its link leads to the old screen that does that job today; once its task lands, the
+// page joins REPLACED and the link leads to its plan 1.2 address. A link stays a plain `<a href>`: only the address
+// changes, so opening it in a new tab or copying it works as for any link.
+//
+// Pure functions and tables; unit tested in tests/unit/shell-links.test.ts.
+
+/** The eight tabs of the left nav card, in the design's order, with the design file each opens. */
+export const NAV = [
+  { key: "dashboard", file: "Artboard-brj7", label: "Dashboard" },
+  { key: "pipeline", file: "Pipeline", label: "Pipeline" },
+  { key: "maps", file: "Maps", label: "Maps" },
+  { key: "canvass", file: "Canvass", label: "Canvass" },
+  { key: "pricebook", file: "Pricebook", label: "Pricebook" },
+  { key: "tools", file: "Tools", label: "Tools" },
+  { key: "teamhub", file: "TeamHub", label: "Team Hub" },
+  { key: "index", file: "Index", label: "Index" },
+] as const;
+export type NavKey = (typeof NAV)[number]["key"];
+
+/** The nav tab each design file marks as current (the design's PAGE.nav; a unit test reads every logic file). */
+export const NAV_OF: Readonly<Record<string, NavKey | null>> = {
+  "Artboard-brj7": "dashboard",
+  Pipeline: "pipeline",
+  "Survey2-Project": "pipeline",
+  "Project-Lead": "pipeline",
+  "Project-Measure": "pipeline",
+  "Survey2-Quote": "pipeline",
+  "Project-Agreement": "pipeline",
+  "Project-Payments": "pipeline",
+  "Project-Materials": "pipeline",
+  "Project-Production": "pipeline",
+  "Project-Closeout": "pipeline",
+  Maps: "maps",
+  Canvass: "canvass",
+  Pricebook: "pricebook",
+  Tools: "tools",
+  TeamHub: "teamhub",
+  "TeamHub-Customers": "teamhub",
+  "TeamHub-People": "teamhub",
+  CustomerDrawer: "teamhub",
+  Index: "index",
+  Reports: null,
+  Settings: null,
+  _Shell: null,
+};
+
+/**
+ * The old screen that does each design file's job today (the screens of design draft 1 under the old-screens layout).
+ * Where no old screen exists, the nearest one: the old shell's own "Planned" page for that item, or the page that
+ * holds the part (Index's export is on the old Settings page). Carson may move any of these (open question in A4.md).
+ */
+export const OLD: Readonly<Record<string, string>> = {
+  "Artboard-brj7": "/planned/dashboard",
+  Reports: "/planned/productivity",
+  Settings: "/settings",
+  SignIn: "/sign-in",
+  Pipeline: "/pipeline",
+  "Survey2-Project": "/pipeline",
+  "Project-Lead": "/pipeline",
+  "Project-Measure": "/pipeline",
+  "Survey2-Quote": "/pipeline",
+  "Project-Agreement": "/pipeline",
+  "Project-Payments": "/pipeline",
+  "Project-Materials": "/planned/materials",
+  "Project-Production": "/planned/production",
+  "Project-Closeout": "/planned/closeout",
+  Document: "/pipeline",
+  "Field-Sales": "/map",
+  "Survey2-Crew": "/crew",
+  "Customer-Link": "/pipeline",
+  Maps: "/map",
+  Canvass: "/map?tab=canvass",
+  "Canvass-Phone": "/map?tab=canvass",
+  Pricebook: "/pricebook",
+  Tools: "/planned/calendar",
+  TeamHub: "/planned/team",
+  "TeamHub-Customers": "/pipeline",
+  "TeamHub-People": "/planned/team",
+  CustomerDrawer: "/pipeline",
+  Index: "/settings#st-backup",
+};
+
+/** The design files whose new page is live in this build. None in production yet (A7a: no production address changes). */
+export const REPLACED: ReadonlySet<string> = new Set<string>();
+
+/** The design file and fragment of a design link (`Tools.dc.html#tool-inbox`), or null for any other link. */
+export function designLink(href: string): { file: string; hash: string } | null {
+  const m = /^(?:\.\/)?([A-Za-z0-9_-]+)\.dc\.html(#.*)?$/.exec(href);
+  return m ? { file: m[1]!, hash: m[2] ?? "" } : null;
+}
+
+/** The design's fragment as key=value pairs (split on &, then on the first =, as the design reads it). */
+function hashParams(hash: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const kv of hash.replace(/^#/, "").split("&")) {
+    const i = kv.indexOf("=");
+    if (i <= 0) continue;
+    try {
+      out.set(decodeURIComponent(kv.slice(0, i)), decodeURIComponent(kv.slice(i + 1)));
+    } catch {
+      // a malformed pair is skipped, as the design does
+    }
+  }
+  return out;
+}
+
+const PROJECT_TAB: Readonly<Record<string, string>> = {
+  "Survey2-Project": "",
+  "Project-Lead": "",
+  "Project-Measure": "/measure",
+  "Survey2-Quote": "/quote",
+  "Project-Agreement": "/agreement",
+  "Project-Payments": "/payments",
+  "Project-Materials": "/materials",
+  "Project-Production": "/production",
+  "Project-Closeout": "/closeout",
+};
+
+const FIXED: Readonly<Record<string, string>> = {
+  "Artboard-brj7": "/",
+  Reports: "/reports",
+  Pipeline: "/pipeline",
+  "Field-Sales": "/sales",
+  "Survey2-Crew": "/crew",
+  "Customer-Link": "/l",
+  Maps: "/maps",
+  Canvass: "/canvass",
+  "Canvass-Phone": "/canvass/phone",
+  Pricebook: "/pricebook",
+  TeamHub: "/team",
+  "TeamHub-Customers": "/team/customers",
+  "TeamHub-People": "/team/people",
+  Index: "/index",
+};
+
+const seg = encodeURIComponent;
+
+/**
+ * A replaced page's plan 1.2 address for a design link (path and query; the fragment is the page's own and stays).
+ * A project link without a job has no page of its own: it goes to the Pipeline.
+ */
+export function newAddress(file: string, hash: string): string | null {
+  const h = hashParams(hash);
+  if (file in FIXED) return FIXED[file]!;
+  if (file in PROJECT_TAB) {
+    const job = h.get("job");
+    return job ? `/projects/${seg(job)}${PROJECT_TAB[file]}` : "/pipeline";
+  }
+  switch (file) {
+    case "Settings": {
+      const raw = hash.replace(/^#/, "").split("&")[0] ?? "";
+      if (/^set-/.test(raw)) return "/settings/rates";
+      return /^[a-z][a-z0-9-]*$/.test(raw) ? `/settings/${seg(raw)}` : "/settings";
+    }
+    case "SignIn":
+      return h.get("state") === "invite" ? "/set-password" : "/sign-in";
+    case "Document": {
+      const doc = h.get("doc");
+      return doc ? `/documents/${seg(doc)}` : "/pipeline";
+    }
+    case "Tools": {
+      const t = /^#?tool-([a-z0-9-]+)/.exec(hash)?.[1];
+      return t ? `/tools/${seg(t)}` : "/tools";
+    }
+    case "CustomerDrawer": {
+      const c = h.get("customer");
+      return c ? `/team/customers?customer=${seg(c)}` : "/team/customers";
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * The app address for a link in the shell: a design link goes to its new page when that page is replaced, else to
+ * the old screen (without the design's fragment, which the old screen does not read; the Maps storm tab is kept).
+ * Any other link (an app address, `mailto:`, `tel:`) is returned as it is.
+ */
+export function shellHref(href: string, replaced: ReadonlySet<string> = REPLACED): string {
+  const d = designLink(href);
+  if (!d) return href;
+  if (replaced.has(d.file)) {
+    const to = newAddress(d.file, d.hash);
+    if (to) return to + (d.file in PROJECT_TAB || d.file === "Document" || d.file === "CustomerDrawer" ? "" : d.hash);
+  }
+  if (d.file === "Maps" && hashParams(d.hash).has("storms")) return "/map?tab=storms";
+  return OLD[d.file] ?? "/";
+}
+
+/** The nav tab an app address belongs to (plan 1.2 addresses), for the tab marked current. */
+export function navFor(pathname: string): NavKey | null {
+  const p = pathname.replace(/\/+$/, "") || "/";
+  if (p === "/") return "dashboard";
+  if (p === "/pipeline" || p.startsWith("/projects/")) return "pipeline";
+  if (p === "/maps") return "maps";
+  if (p === "/canvass") return "canvass";
+  if (p === "/pricebook") return "pricebook";
+  if (p === "/tools" || p.startsWith("/tools/")) return "tools";
+  if (p === "/team" || p.startsWith("/team/")) return "teamhub";
+  if (p === "/index") return "index";
+  return null;
+}

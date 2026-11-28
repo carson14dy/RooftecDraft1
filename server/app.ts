@@ -1,6 +1,9 @@
 import { createRequestHandler } from "@react-router/express";
 import express from "express";
 import type pg from "pg";
+import { RouterContextProvider } from "react-router";
+
+import { viewerSource } from "../app/lib/viewer";
 
 import { authOptionsFromEnv, createAuth, inviteUser } from "./auth";
 import { type BackupOutcome, finishBackupRun, holdSnapshot, markDurable, startBackupRun } from "./backups";
@@ -9,12 +12,14 @@ import { ownerReadsAllCompanies } from "./owner-reach";
 import { loginSecretFromEnv, parseDatabaseUrl } from "./db-logins";
 import { frameGuard } from "./frame-guard";
 import { checkHealth, type Queryable } from "./health";
+import { headersOf } from "./http";
 import { migrate, type MigrationResult } from "./migrate";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
 import { resumePayments } from "./payments";
 import { daysBetween, importMeshDay, importSpcDay, importSpcYear, SERVICE_AREA } from "./storm/import";
 import { importStructures } from "./buildings/import";
 import { type Runtime, startRuntime } from "./runtime";
+import { readViewer } from "./viewer";
 
 export { frameGuard } from "./frame-guard";
 export { startJobs } from "./jobs";
@@ -245,8 +250,23 @@ app.use("/api", async (req, res, next) => {
   }
 });
 
+// The pages' router context (A4): the office layout's loader reads the signed-in person through it, once per page
+// load (app/routes/_office.tsx). Read only when asked, so a page outside the office reads nothing; without a database
+// (the sample test build) nobody is signed in.
 app.use(
   createRequestHandler({
     build: () => import("virtual:react-router/server-build"),
+    getLoadContext: (req) =>
+      new RouterContextProvider(
+        new Map([
+          [
+            viewerSource,
+            async () => {
+              if (!(await ensureApi().catch(() => null)) || !runtime) return null;
+              return readViewer(runtime.auth, runtime.requests, headersOf(req));
+            },
+          ],
+        ]),
+      ),
   }),
 );

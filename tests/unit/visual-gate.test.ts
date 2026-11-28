@@ -7,7 +7,7 @@
 // - The re-make refuses without design-ref/, and design-ref/ never reaches git, a Docker build or the app.
 // - The word list of the canvas checks reads as the canvas build read it.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -74,6 +74,24 @@ describe("the reference pictures (tests/visual/goldens)", () => {
     const r = sizeCheck(goldenFiles());
     expect(r.ok, r.message).toBe(true);
     expect(r.total).toBeLessThan(SIZE_CAP);
+  });
+
+  it("counts the files in a subfolder of the goldens folder too (a picture cannot hide from the cap or the manifest)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "goldens-"));
+    try {
+      writeFileSync(join(dir, "a.png"), Buffer.alloc(3));
+      mkdirSync(join(dir, "sub", "deeper"), { recursive: true });
+      writeFileSync(join(dir, "sub", "b.png"), Buffer.alloc(5));
+      writeFileSync(join(dir, "sub", "deeper", "c.png"), Buffer.alloc(7));
+      expect(goldenFiles(dir)).toEqual([
+        { name: "a.png", bytes: 3 },
+        { name: "sub/b.png", bytes: 5 },
+        { name: "sub/deeper/c.png", bytes: 7 },
+      ]);
+      expect(sizeCheck(goldenFiles(dir)).total).toBe(15);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("the size check fails above the cap", () => {

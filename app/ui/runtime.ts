@@ -23,6 +23,16 @@ export function cat(...parts: unknown[]): string {
   return s;
 }
 
+/**
+ * A design link in a shared shell block (`<File>.dc.html#…`, A4): the bag's `$link` turns it into an app address
+ * (app/shell/links.ts); a bag without one (the design's own logic, test builds) keeps the design's link as written.
+ * The element stays a plain `<a href>`: only its address changes.
+ */
+export function hr(v: Bag, href: string): string {
+  const link = v.$link as ((h: string) => string) | undefined;
+  return typeof link === "function" ? link(href) : href;
+}
+
 /** Rule 9: an undefined `value` hole is "" (controlled). */
 export function dv<T>(x: T): T | "" {
   return x === undefined ? "" : x;

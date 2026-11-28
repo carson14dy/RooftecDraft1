@@ -35,11 +35,19 @@ export function readManifest(path = MANIFEST): Manifest {
   return JSON.parse(readFileSync(path, "utf8")) as Manifest;
 }
 
-/** Every file in the goldens folder with its size in bytes. */
-export function goldenFiles(dir = GOLDENS_DIR): { name: string; bytes: number }[] {
-  return readdirSync(dir)
-    .filter((n) => statSync(join(dir, n)).isFile())
-    .map((n) => ({ name: n, bytes: statSync(join(dir, n)).size }));
+/**
+ * Every file in the goldens folder and its subfolders, named by its path under the folder ("a.png", "sub/b.png"),
+ * with its size in bytes. A file in a subfolder counts toward the cap, and is not one of the manifest's pictures, so
+ * the unit test fails on it by name.
+ */
+export function goldenFiles(dir = GOLDENS_DIR, under = ""): { name: string; bytes: number }[] {
+  return readdirSync(join(dir, under))
+    .sort()
+    .flatMap((n) => {
+      const rel = under ? `${under}/${n}` : n;
+      const st = statSync(join(dir, rel));
+      return st.isDirectory() ? goldenFiles(dir, rel) : st.isFile() ? [{ name: rel, bytes: st.size }] : [];
+    });
 }
 
 /** The size check: the total, and the refusal when it is over the cap. */

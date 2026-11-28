@@ -69,18 +69,11 @@ export const meta = {
   ]
 } as const;
 
-export default function ProjectLead(v: Bag): ReactNode {
+
+/** The page inside the office layout (A4): the content of <main>. */
+export function Page(v: Bag): ReactNode {
   return (
 <>
-{Symbols(v)}
-<div className={"sv-app"}>
-{Header(v)}
-<div className={"sv-shell"}>
-<div className={cat("sv-sidecol", v.shSideCls)}>
-{Nav(v)}
-{Foot(v)}
-</div>
-<main className={"sv-main"} id={"sv-main"}>
 {ProjectFrame(v)}
 {(v.shPageOk) ? <>
 {(v.kitFrFull) ? <>
@@ -1019,13 +1012,14 @@ export default function ProjectLead(v: Bag): ReactNode {
 </a>
 </section>
 </> : null}
-</main>
-{Rail(v)}
-</div>
-</div>
-{Popups(v)}
-{Kit(v)}
-{Sheets(v)}
+</>
+  );
+}
+
+/** The page's own popups, after the shell's shared blocks (A4). */
+export function PageAfter(v: Bag): ReactNode {
+  return (
+<>
 {(v.shp?.PGSRC) ? <>
 <div className={"sh-modal"}>
 <div className={"sh-scrim"} aria-hidden={"true"} onClick={v.shScrim} />
@@ -1548,6 +1542,31 @@ export default function ProjectLead(v: Bag): ReactNode {
 </div>
 </div>
 </> : null}
+</>
+  );
+}
+
+export default function ProjectLead(v: Bag): ReactNode {
+  return (
+<>
+{Symbols(v)}
+<div className={"sv-app"}>
+{Header(v)}
+<div className={"sv-shell"}>
+<div className={cat("sv-sidecol", v.shSideCls)}>
+{Nav(v)}
+{Foot(v)}
+</div>
+<main className={"sv-main"} id={"sv-main"}>
+{Page(v)}
+</main>
+{Rail(v)}
+</div>
+</div>
+{Popups(v)}
+{Kit(v)}
+{Sheets(v)}
+{PageAfter(v)}
 </>
   );
 }

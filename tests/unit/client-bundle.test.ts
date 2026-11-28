@@ -81,13 +81,18 @@ function dollarLiterals(files: Map<string, string>, set: Set<string>): string[] 
   return [...set].flatMap((url) => literals(files.get(join(CLIENT, url))!).filter((l) => DOLLAR.test(l)).map((l) => `${url}: ${l.slice(0, 60)}`));
 }
 
+// One production build for every block below, made fresh each run, so no block reads a build left over from an
+// earlier change (A3 review).
+beforeAll(() => {
+  execFileSync("npm", ["run", "build"], { stdio: "pipe" });
+}, 300_000);
+
 describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8)", () => {
   const sources = new Map<string, string>();
 
   beforeAll(() => {
-    execFileSync("npm", ["run", "build"], { stdio: "pipe" });
     for (const file of files(CLIENT)) if (/\.(m?js|css|html|json|webmanifest)$/.test(file)) sources.set(file, readFileSync(file, "utf8"));
-  }, 300_000);
+  });
 
   const page = constantsPage();
   const money = ["LAB-1", "LAB-3", "PRC-1", "PRC-2"] as const;
@@ -226,13 +231,8 @@ describe("client bundle: no test page and no sample name in the production build
   const sentinels = sampleSentinels(registry);
 
   beforeAll(() => {
-    try {
-      statSync("build/server");
-    } catch {
-      execFileSync("npm", ["run", "build"], { stdio: "pipe" });
-    }
     for (const dir of [CLIENT, "build/server"]) for (const file of files(dir)) build.set(file, readFileSync(file, "latin1"));
-  }, 300_000);
+  });
 
   it("the sentinels are real sample data: each is in the sample registry", () => {
     expect(sentinels.length).toBeGreaterThan(30);
@@ -263,5 +263,54 @@ describe("client bundle: no test page and no sample name in the production build
     expect(sentinelHits(fake, sentinels)).toEqual(expect.arrayContaining(["build/client/assets/a.js: Lindgren", "build/client/assets/a.js: Pat and Sam Lindgren", "build/server/index.js: P-1041"]));
     expect(sentinelHits(fake, sentinels).some((h) => h.startsWith("build/client/assets/b.js"))).toBe(false);
     expect(testRoutes({ routes: { root: { module: "/r.js" }, "routes/test": { path: "test", module: "/t.js" }, "sample/screen-shell": { path: "shell", module: "/s.js" } } })).toEqual(["routes/test", "sample/screen-shell"]);
+  });
+});
+
+// A4 (plan 1.1, "Three layout trees keep the money rules safe"): the office shell is drawn only by the office layout.
+// The crew phone, the customer's link page and the sign-in pages load none of it: not the layout, not its frame and
+// not the shell's markup. Each marker is text only the office frame's code carries.
+const SHELL_MARKERS: [string, RegExp][] = [
+  ["the header bar (the search field)", /Search Rooftec/],
+  ["the view-as bar", /Viewing as /],
+  ["the right rail", /rt-tab-cal/],
+  ["the office frame's bag (the sidebar switch)", /Hide sidebar/],
+];
+
+export function shellLeaks(files: Map<string, string>, set: Set<string>): string[] {
+  return [...set].flatMap((url) => SHELL_MARKERS.filter(([, re]) => re.test(files.get(join(CLIENT, url)) ?? "")).map(([what]) => `${url}: ${what}`));
+}
+
+describe("client bundle: the office shell stays off the phone and public pages (A4)", () => {
+  const sources = new Map<string, string>();
+  beforeAll(() => {
+    for (const file of files(CLIENT)) if (/\.m?js$/.test(file)) sources.set(file, readFileSync(file, "utf8"));
+  });
+
+  it("the office layout is in the build, and its chunks carry every shell marker (so the check looks at real text)", () => {
+    const manifest = readManifest(sources);
+    expect(manifest.routes["routes/_office"], "the office layout route").toBeDefined();
+    const set = chunkSet(sources, manifest, "routes/_office");
+    expect(shellLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")).sort()).toEqual(SHELL_MARKERS.map(([w]) => w).sort());
+  });
+
+  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password"]) {
+    it(`${route} loads no part of the office shell`, () => {
+      const manifest = readManifest(sources);
+      const set = chunkSet(sources, manifest, route);
+      expect(set.size).toBeGreaterThan(2);
+      expect(set.has(manifest.routes["routes/_office"]!.module), `${route} loads the office layout`).toBe(false);
+      expect(shellLeaks(sources, set)).toEqual([]);
+    });
+  }
+
+  it("the check would catch the shell on the crew page (in-memory build)", () => {
+    const fake = new Map<string, string>([
+      [join(CLIENT, "assets/manifest-x.js"), `window.__reactRouterManifest=${JSON.stringify({ entry: { module: "/assets/entry.js", imports: [] }, routes: { root: { module: "/assets/root.js" }, "routes/crew": { module: "/assets/crew.js" } } })};`],
+      [join(CLIENT, "assets/entry.js"), "export const e=1;"],
+      [join(CLIENT, "assets/root.js"), "export const r=1;"],
+      [join(CLIENT, "assets/crew.js"), 'import{h}from"./frame.js";export const c=h;'],
+      [join(CLIENT, "assets/frame.js"), 'export const h={"aria-label":"Search Rooftec"};'],
+    ]);
+    expect(shellLeaks(fake, chunkSet(fake, readManifest(fake), "routes/crew"))).toEqual(["/assets/frame.js: the header bar (the search field)"]);
   });
 });

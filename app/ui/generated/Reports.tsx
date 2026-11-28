@@ -68,18 +68,11 @@ export const meta = {
   ]
 } as const;
 
-export default function Reports(v: Bag): ReactNode {
+
+/** The page inside the office layout (A4): the content of <main>. */
+export function Page(v: Bag): ReactNode {
   return (
 <>
-{Symbols(v)}
-<div className={"sv-app"}>
-{Header(v)}
-<div className={"sv-shell"}>
-<div className={cat("sv-sidecol", v.shSideCls)}>
-{Nav(v)}
-{Foot(v)}
-</div>
-<main className={"sv-main"} id={"sv-main"}>
 {(v.shPageOk) ? <>
 <div className={"pg-hd"}>
 <div className={"pg-hdt"}>
@@ -1243,13 +1236,14 @@ export default function Reports(v: Bag): ReactNode {
 </a>
 </section>
 </> : null}
-</main>
-{Rail(v)}
-</div>
-</div>
-{Popups(v)}
-{Kit(v)}
-{Sheets(v)}
+</>
+  );
+}
+
+/** The page's own popups, after the shell's shared blocks (A4). */
+export function PageAfter(v: Bag): ReactNode {
+  return (
+<>
 {(v.shp?.PGPERIOD) ? <>
 <div id={"pg-period-m"} className={"sv-pm sh-anch"} role={"menu"} aria-label={"Report period"} style={sx(v.shAnchStyle)} ref={cssRef(v.shAnchStyle)} data-sh-pop={"PG-PERIOD"} onKeyDown={v.shMenuKey}>
 {Array.isArray(v.pgPeriods) ? (v.pgPeriods).map(($o: Bag, $$1: number) => <Fragment key={$$1}>
@@ -1717,6 +1711,31 @@ export default function Reports(v: Bag): ReactNode {
 </div>
 </div>
 </> : null}
+</>
+  );
+}
+
+export default function Reports(v: Bag): ReactNode {
+  return (
+<>
+{Symbols(v)}
+<div className={"sv-app"}>
+{Header(v)}
+<div className={"sv-shell"}>
+<div className={cat("sv-sidecol", v.shSideCls)}>
+{Nav(v)}
+{Foot(v)}
+</div>
+<main className={"sv-main"} id={"sv-main"}>
+{Page(v)}
+</main>
+{Rail(v)}
+</div>
+</div>
+{Popups(v)}
+{Kit(v)}
+{Sheets(v)}
+{PageAfter(v)}
 </>
   );
 }

@@ -1,7 +1,7 @@
 // The canvas check suite, pointed at the app (A3; plan 1.5, gate 2; plan 4.1 "Screen done": all ten canvas checks).
 // Each page in PAGES is opened in the sample test build (the 28 artboards and the shell template at their app
 // addresses, on the design's sample data) and checked with the ten checks of run.ts, one test per check. A3 checks
-// the shell template; each screen task adds its page here.
+// the shell template, A4 the Dashboard in the office frame; each screen task adds its page here.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
@@ -9,7 +9,12 @@ import { expect, test } from "@playwright/test";
 
 import { gather, type Gathered, type GatePage, readWords, wordHits } from "./run";
 
-export const PAGES: GatePage[] = [{ board: "_Shell", path: "/shell" }];
+// A3: the shell template. A4: the Dashboard inside the real office frame (app/shell/), where its shell controls are the
+// frame's own; the shell template goes through the same frame since A4.
+export const PAGES: GatePage[] = [
+  { board: "_Shell", path: "/shell" },
+  { board: "Artboard-brj7", path: "/" },
+];
 
 const WORDS = readWords(readFileSync(new URL("./words.txt", import.meta.url), "utf8"));
 

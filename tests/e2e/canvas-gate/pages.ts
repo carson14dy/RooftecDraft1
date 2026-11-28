@@ -1,0 +1,21 @@
+// The pages the canvas check suite checks (A3; plan 1.5, gate 2), and what each costs on main. canvas-gate.spec.ts runs
+// one block of ten checks per page, one page after the other (workers: 1), in the visual job of ci.yml.
+import type { GatePage } from "./run";
+
+/**
+ * A3: the shell template. A4: the Dashboard inside the real office frame (app/shell/), where its shell controls are the
+ * frame's own; the shell template goes through the same frame since A4. Each screen task adds its page here.
+ *
+ * The CI minutes (tests/visual/README.md, "Depth, and the CI minutes"): a page crawled at depth full took 13.3 and 14.1
+ * minutes for the shell template and 7.9 for the Dashboard on 2 cores, and the visual job is capped at 30 minutes with
+ * npm ci, the builds and the pixel gate inside it. So only the shell template crawls at depth full on main; the
+ * Dashboard stays at depth top there too until A7a wires it (`depth: "top"`). A second full-depth page needs a raised
+ * `timeout-minutes` with its budget first (tests/unit/visual-gate.test.ts holds the count).
+ */
+export const PAGES: GatePage[] = [
+  { board: "_Shell", path: "/shell" },
+  { board: "Artboard-brj7", path: "/", depth: "top" },
+];
+
+/** The pages main crawls at depth full: the ones the visual job's 30 minutes are budgeted for. */
+export const FULL_ON_MAIN = PAGES.filter((p) => p.depth !== "top").map((p) => p.board);

@@ -1,7 +1,8 @@
 // Which CI jobs a run needs (A1c; Carson's yes of 2026-11-16 to question 26(b): "CI can skip untouched files").
 //
 // A pull request skips a job when none of that job's files changed. The Node 24 check and the stack check run on
-// main only. The visual job runs on a pull request only when a screen, design, port-tool or style file changed (A3).
+// main only. The visual job runs on a pull request only when a screen, design, port-tool, style, office-frame or
+// server file changed (A3, A4).
 // A push to main runs every job; the arm64 stack run on main runs only when a file that defines the
 // database image or the app image changes. When the list of changed files cannot be worked out, every job runs.
 //
@@ -70,13 +71,18 @@ export const GROUPS = {
   // The visual job (A3; plan 1.5): the pixel gate and the canvas check suite on the sample test build. Screen, design,
   // port-tool and style files: the pinned design and the port tool, the generated screens, the bridge and the styles,
   // the sample registry, the sample build that serves them (it imports the boards and overrides from draft/), the
-  // logo, and the gates themselves with their reference pictures.
+  // logo, and the gates themselves with their reference pictures. A4: the office frame drawn around every office
+  // page (app/shell/, the office layout and the viewer it reads) and the server that serves the sample build.
   visual: [
     "design/",
     "tools/port/",
     "app/ui/",
     "app/styles/",
     "app/sample/",
+    "app/shell/",
+    "app/routes/_office.tsx",
+    "app/lib/viewer.ts",
+    "server/",
     "fixtures/canvas/",
     "draft/",
     "public/brand/rooftec-logo.png",

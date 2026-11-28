@@ -7,7 +7,7 @@
 // - The re-make refuses without design-ref/, and design-ref/ never reaches git, a Docker build or the app.
 // - The word list of the canvas checks reads as the canvas build read it.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,7 +15,8 @@ import { describe, expect, it } from "vitest";
 
 // @ts-expect-error: plain JavaScript module without type declarations
 import { IMAGE, pinProblems, refProblems } from "../../tools/port/render-canvas.mjs";
-import { depthFrom, readWords, wordHits } from "../e2e/canvas-gate/run";
+import { FULL_ON_MAIN, PAGES } from "../e2e/canvas-gate/pages";
+import { depthFrom, pageDepth, readWords, wordHits } from "../e2e/canvas-gate/run";
 import { CASES, PINNED } from "../visual/capture";
 import { ALLOWED, GOLDENS_DIR, goldenFiles, masksFor, parseAllowed, readManifest, sha256, SIZE_CAP, sizeCheck } from "../visual/goldens";
 import { compareImages, decodePng, encodePng, type Image } from "../visual/png";
@@ -76,6 +77,24 @@ describe("the reference pictures (tests/visual/goldens)", () => {
     expect(r.total).toBeLessThan(SIZE_CAP);
   });
 
+  it("counts the files in a subfolder of the goldens folder too (a picture cannot hide from the cap or the manifest)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "goldens-"));
+    try {
+      writeFileSync(join(dir, "a.png"), Buffer.alloc(3));
+      mkdirSync(join(dir, "sub", "deeper"), { recursive: true });
+      writeFileSync(join(dir, "sub", "b.png"), Buffer.alloc(5));
+      writeFileSync(join(dir, "sub", "deeper", "c.png"), Buffer.alloc(7));
+      expect(goldenFiles(dir)).toEqual([
+        { name: "a.png", bytes: 3 },
+        { name: "sub/b.png", bytes: 5 },
+        { name: "sub/deeper/c.png", bytes: 7 },
+      ]);
+      expect(sizeCheck(goldenFiles(dir)).total).toBe(15);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("the size check fails above the cap", () => {
     expect(sizeCheck([{ name: "a.png", bytes: SIZE_CAP }]).ok).toBe(true);
     const over = sizeCheck([
@@ -99,6 +118,13 @@ describe("the reference pictures (tests/visual/goldens)", () => {
       // Rendered from the pinned design file as it is now.
       expect(e.design, c.id).toBe(sha256(readFileSync(join(ROOT, "design/canvas/v1", `${c.board}.dc.html`))));
     }
+  });
+
+  it("cover the office frame (A4): the Dashboard open, collapsed and on a phone, three different pictures", () => {
+    const ids = ["dashboard-1440x900", "dashboard-collapsed-1440x900", "dashboard-390x844"];
+    for (const id of ids) expect(CASES.find((c) => c.id === id), id).toMatchObject({ board: "Artboard-brj7", app: "/" });
+    expect(CASES.find((c) => c.id === "dashboard-collapsed-1440x900")!.storage).toEqual({ "rooftec.side": "closed" });
+    expect(new Set(ids.map((id) => manifest.pictures[id]!.sha256)).size).toBe(3);
   });
 
   it("were made in the pinned image, with the Playwright release package.json pins; the re-make uses the same image", () => {
@@ -212,5 +238,25 @@ describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () =>
     expect(depthFrom("")).toBe("full");
     expect(depthFrom("full")).toBe("full");
     expect(depthFrom("top")).toBe("top");
+  });
+
+  it("a page with depth top stays at top when main asks for full", () => {
+    expect(pageDepth({}, "full")).toBe("full");
+    expect(pageDepth({}, undefined)).toBe("full");
+    expect(pageDepth({}, "top")).toBe("top");
+    expect(pageDepth({ depth: "top" }, "full")).toBe("top");
+    expect(pageDepth({ depth: "top" }, undefined)).toBe("top");
+    expect(pageDepth({ depth: "full" }, "top")).toBe("top");
+  });
+
+  // A4 review: the pages run one after the other inside the visual job's 30 minutes (ci.yml), and one page at depth
+  // full takes 13.3 to 14.1 minutes on 2 cores (tests/visual/README.md). A second full-depth page needs a raised
+  // timeout-minutes with its budget first (tests/unit/ci-workflow.test.ts holds the 30), then this count.
+  it("main crawls one page at depth full, the shell template, inside the visual job's 30 minutes", () => {
+    expect(FULL_ON_MAIN).toEqual(["_Shell"]);
+    expect(PAGES.map((p) => [p.board, pageDepth(p, "full")])).toEqual([
+      ["_Shell", "full"],
+      ["Artboard-brj7", "top"],
+    ]);
   });
 });

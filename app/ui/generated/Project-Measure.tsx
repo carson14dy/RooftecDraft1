@@ -69,18 +69,11 @@ export const meta = {
   ]
 } as const;
 
-export default function ProjectMeasure(v: Bag): ReactNode {
+
+/** The page inside the office layout (A4): the content of <main>. */
+export function Page(v: Bag): ReactNode {
   return (
 <>
-{Symbols(v)}
-<div className={"sv-app"}>
-{Header(v)}
-<div className={"sv-shell"}>
-<div className={cat("sv-sidecol", v.shSideCls)}>
-{Nav(v)}
-{Foot(v)}
-</div>
-<main className={"sv-main"} id={"sv-main"}>
 {ProjectFrame(v)}
 {(v.shPageOk) ? <>
 {(v.pgEmptyOn) ? <>
@@ -1117,13 +1110,14 @@ export default function ProjectMeasure(v: Bag): ReactNode {
 </a>
 </section>
 </> : null}
-</main>
-{Rail(v)}
-</div>
-</div>
-{Popups(v)}
-{Kit(v)}
-{Sheets(v)}
+</>
+  );
+}
+
+/** The page's own popups, after the shell's shared blocks (A4). */
+export function PageAfter(v: Bag): ReactNode {
+  return (
+<>
 {(v.shp?.PGRM) ? <>
 <div id={"pg-rm-m"} className={"sv-pm sh-pop sh-anch kit-menu"} style={sx(v.kitAnch)} ref={cssRef(v.kitAnch)} role={"menu"} aria-label={cat("Actions for ", v.pgRm?.name)} data-sh-pop={"PG-RM"} onKeyDown={v.shMenuKey}>
 {Array.isArray(v.pgRm?.items) ? (v.pgRm?.items).map(($m: Bag, $$1: number) => <Fragment key={$$1}>
@@ -1994,6 +1988,31 @@ export default function ProjectMeasure(v: Bag): ReactNode {
 </div>
 </div>
 </> : null}
+</>
+  );
+}
+
+export default function ProjectMeasure(v: Bag): ReactNode {
+  return (
+<>
+{Symbols(v)}
+<div className={"sv-app"}>
+{Header(v)}
+<div className={"sv-shell"}>
+<div className={cat("sv-sidecol", v.shSideCls)}>
+{Nav(v)}
+{Foot(v)}
+</div>
+<main className={"sv-main"} id={"sv-main"}>
+{Page(v)}
+</main>
+{Rail(v)}
+</div>
+</div>
+{Popups(v)}
+{Kit(v)}
+{Sheets(v)}
+{PageAfter(v)}
 </>
   );
 }

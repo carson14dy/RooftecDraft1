@@ -68,18 +68,11 @@ export const meta = {
   ]
 } as const;
 
-export default function Maps(v: Bag): ReactNode {
+
+/** The page inside the office layout (A4): the content of <main>. */
+export function Page(v: Bag): ReactNode {
   return (
 <>
-{Symbols(v)}
-<div className={"sv-app"}>
-{Header(v)}
-<div className={"sv-shell"}>
-<div className={cat("sv-sidecol", v.shSideCls)}>
-{Nav(v)}
-{Foot(v)}
-</div>
-<main className={"sv-main"} id={"sv-main"}>
 {(v.shPageOk) ? <>
 <div className={"pg-head"}>
 <div className={"pg-title"}>
@@ -528,13 +521,14 @@ export default function Maps(v: Bag): ReactNode {
 </a>
 </section>
 </> : null}
-</main>
-{Rail(v)}
-</div>
-</div>
-{Popups(v)}
-{Kit(v)}
-{Sheets(v)}
+</>
+  );
+}
+
+/** The page's own popups, after the shell's shared blocks (A4). */
+export function PageAfter(v: Bag): ReactNode {
+  return (
+<>
 {(v.shp?.PGPROP) ? <>
 <aside id={"pg-prop"} className={"kit-drawer"} role={"dialog"} aria-labelledby={"pg-prop-h"} tabIndex={-1} data-sh-pop={"PG-PROP"}>
 <div className={"sh-ph"}>
@@ -838,6 +832,31 @@ export default function Maps(v: Bag): ReactNode {
 </ul>
 </div>
 </> : null}
+</>
+  );
+}
+
+export default function Maps(v: Bag): ReactNode {
+  return (
+<>
+{Symbols(v)}
+<div className={"sv-app"}>
+{Header(v)}
+<div className={"sv-shell"}>
+<div className={cat("sv-sidecol", v.shSideCls)}>
+{Nav(v)}
+{Foot(v)}
+</div>
+<main className={"sv-main"} id={"sv-main"}>
+{Page(v)}
+</main>
+{Rail(v)}
+</div>
+</div>
+{Popups(v)}
+{Kit(v)}
+{Sheets(v)}
+{PageAfter(v)}
 </>
   );
 }

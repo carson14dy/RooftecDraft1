@@ -23,6 +23,16 @@ export function cat(...parts: unknown[]): string {
   return s;
 }
 
+/**
+ * A design link in a shared shell block (A4): the design file and its fragment, as `hr(v, "Pipeline", "#…")`. The
+ * bag's `$link` gives the address: the office layout's is the app's address map (app/shell/links.ts); the bridge's
+ * (app/ui/dc.ts, test builds only) writes the design's own link. The element stays a plain `<a href>`.
+ */
+export function hr(v: Bag, file: string, hash = ""): string | undefined {
+  const link = v.$link as ((file: string, hash: string) => string) | undefined;
+  return typeof link === "function" ? link(file, hash) : undefined;
+}
+
 /** Rule 9: an undefined `value` hole is "" (controlled). */
 export function dv<T>(x: T): T | "" {
   return x === undefined ? "" : x;

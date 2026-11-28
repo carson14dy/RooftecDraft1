@@ -193,7 +193,19 @@ export function convertFragment(text, opts = {}) {
         out.push(`src={logo}`);
         continue;
       }
-      if (rn === "href" && v.kind === "literal" && /\.dc\.html(?:#|$)/.test(value)) stats.links++;
+      if (rn === "href" && v.kind === "literal" && /\.dc\.html(?:#|$)/.test(value)) {
+        stats.links++;
+        // A4: in the shared shell blocks a design link goes through hr(v, file, fragment), so the office layout can
+        // give it its app address (app/shell/links.ts) and the generated text names no design file. It stays a plain
+        // <a href>; with the design's own bag (the bridge's $link) it is the same text as written.
+        if (opts.linkHelper) {
+          const m = /^([A-Za-z0-9_-]+)\.dc\.html(#.*)?$/.exec(value);
+          if (!m) throw err(`design link ${value} is not <File>.dc.html with an optional fragment`);
+          uses.add("hr");
+          out.push(`href={hr(v, ${js(m[1])}${m[2] ? ", " + js(m[2]) : ""})}`);
+          continue;
+        }
+      }
       if (v.kind === "literal") {
         if (value === "" && BOOLEAN_PROPS.has(rn)) {
           if (rn === "checked" && tag === "input") out.push(`defaultChecked={true}`);

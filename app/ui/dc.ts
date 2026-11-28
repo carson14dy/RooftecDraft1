@@ -62,6 +62,11 @@ export class DCLogic {
 
 export type LogicClass = new (props?: DcBag) => DCLogic;
 
+/** A design link as the design writes it: `<File>.dc.html` and its fragment (the shell blocks' hr(); A4). */
+export function designHref(file: string, hash: string): string {
+  return `${file}.dc.html${hash}`;
+}
+
 function logError(file: string, where: string, e: unknown): void {
   console.error(`[${file}] ${where}:`, e);
 }
@@ -96,14 +101,17 @@ export class DcHost extends Component<DcHostProps> {
     });
   }
 
-  /** B3: the bag is the props plus renderVals(); a throw renders the template with the props only. */
+  /**
+   * B3: the bag is the props plus renderVals(); a throw renders the template with the props only. The bag also carries
+   * the design's own link for the shared shell blocks' links (runtime.ts, hr; A4).
+   */
   bag(): { bag: DcBag; error: unknown } {
     this.logic.props = this.props.props;
     try {
-      return { bag: { ...this.props.props, ...this.logic.renderVals() }, error: null };
+      return { bag: { $link: designHref, ...this.props.props, ...this.logic.renderVals() }, error: null };
     } catch (e) {
       logError(this.props.file, "renderVals", e);
-      return { bag: { ...this.props.props }, error: e };
+      return { bag: { $link: designHref, ...this.props.props }, error: e };
     }
   }
 

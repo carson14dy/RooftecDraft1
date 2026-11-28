@@ -2,13 +2,17 @@
 // server or packages imports the design logic, the sample registry, the bridge, the draft host or the sample test build
 // (app/sample, which only ROOFTEC_TEST_BUILD=sample builds). The generated
 // screens are also kept out for now: some still hold sample text in their markup (port report), so a screen is
-// let in by the task that wires it, once its markup is free of sample names.
+// let in by the task that wires it, once its markup is free of sample names. A4 lets in the five shell blocks the
+// office frame draws (app/shell/): the header (with the view-as bar), the nav card, the bottom-left card, the rail and
+// the symbols; tests/unit/client-bundle.test.ts finds no sample name in the production build that holds them.
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 const ROOT = path.resolve(__dirname, "../..");
-const SCAN = ["app/routes", "app/root.tsx", "app/routes.ts", "app/components", "app/lib", "app/map", "server", "packages"];
+const SCAN = ["app/routes", "app/root.tsx", "app/routes.ts", "app/components", "app/lib", "app/map", "app/shell", "server", "packages"];
+/** The generated blocks production code may import (A4: the office frame's five blocks), and only from app/shell. */
+const LET_IN = /^app\/ui\/generated\/_shell\/(Header|Nav|Foot|Rail|Symbols)$/;
 const FORBIDDEN = [/app\/ui\/legacy\b/, /(^|\/)legacy\/[^"']*\.logic/, /fixtures\/canvas\b/, /(^|\/)ui\/dc(\.ts)?$/, /^draft(\/|$)/, /ui\/generated\b/, /^app\/sample(\/|$)/];
 
 function files(rel: string): string[] {
@@ -36,6 +40,14 @@ describe("production code does not import the ported design", () => {
   const list = SCAN.flatMap(files);
   it("scans the production folders", () => {
     expect(list.length).toBeGreaterThan(20);
+    expect(list).toContain("app/shell/Frame.tsx");
+  });
+  it("lets in only the office frame's five generated blocks, and only into app/shell", () => {
+    const shellImports = list
+      .filter((f) => f.startsWith("app/shell/"))
+      .flatMap((f) => specifiers(readFileSync(path.join(ROOT, f), "utf8")).map((s) => path.relative(ROOT, path.resolve(ROOT, path.dirname(f), s)).split(path.sep).join("/")))
+      .filter((r) => /ui\/generated/.test(r));
+    expect(new Set(shellImports)).toEqual(new Set(["app/ui/generated/_shell/Header", "app/ui/generated/_shell/Nav", "app/ui/generated/_shell/Foot", "app/ui/generated/_shell/Rail", "app/ui/generated/_shell/Symbols"]));
   });
   it("finds no import of the legacy logic, the registry, the bridge, the draft, the sample build or the generated screens", () => {
     const hits: string[] = [];
@@ -43,6 +55,7 @@ describe("production code does not import the ported design", () => {
       const resolved = (s: string) => (s.startsWith(".") ? path.relative(ROOT, path.resolve(ROOT, path.dirname(f), s)).split(path.sep).join("/") : s);
       for (const s of specifiers(readFileSync(path.join(ROOT, f), "utf8"))) {
         const r = resolved(s);
+        if (LET_IN.test(r) && f.startsWith("app/shell/")) continue;
         if (FORBIDDEN.some((re) => re.test(r))) hits.push(`${f}: ${s}`);
       }
     }

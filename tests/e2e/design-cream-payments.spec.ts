@@ -504,7 +504,7 @@ test("executed with a schedule and ledger rows: figures stand alone, each row ha
     for (const row of await handOver.all()) await expect(row).not.toContainText(/\bSent\b/);
     await expect(page.locator('[data-testid="money-deliveries"] [data-testid="sent-line"]')).toHaveCount(0);
     // Completion stays apart from payment, in the words the page already has.
-    await expect(page.getByTestId("lien-deadline")).toContainText("CLK-9");
+    await expect(page.getByTestId("lien-deadline")).toContainText("not yet accepted in Settings");
     const text = await page.locator("main").innerText();
     expect(text).not.toMatch(/undefined|NaN|\[object|INV-1041|Owner view|Design template|Example data|Proposed layout/);
     await checks(page, "ledger");

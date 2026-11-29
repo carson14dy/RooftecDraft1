@@ -75,10 +75,12 @@ begin
     raise exception 'schedule_moved: the first % entry of a project supersedes nothing', new.kind using errcode = 'RT409';
   end if;
   -- A reason is required exactly when a superseding entry moves the dates or the crew, or cancels; never otherwise.
+  -- Bringing a cancelled entry back is a change too: it names its reason.
   changed := have_head and (new.starts_on is distinct from head.starts_on or new.ends_on is distinct from head.ends_on
-                            or new.crew_member_id is distinct from head.crew_member_id or new.status = 'cancelled');
+                            or new.crew_member_id is distinct from head.crew_member_id or new.status = 'cancelled'
+                            or head.status = 'cancelled');
   if changed and new.reschedule_reason is null then
-    raise exception 'reschedule_reason: a move of the dates or crew, or a cancellation, names its reason' using errcode = 'check_violation';
+    raise exception 'reschedule_reason: a move of the dates or crew, a cancellation, or the return of a cancelled entry, names its reason' using errcode = 'check_violation';
   end if;
   if not changed and new.reschedule_reason is not null then
     raise exception 'reschedule_reason: a first entry or a confirmation of the same dates and crew has no reschedule reason' using errcode = 'check_violation';
@@ -115,7 +117,9 @@ create trigger schedule_entry_no_truncate before truncate on schedule_entry for 
 create trigger schedule_entry_audit after insert on schedule_entry for each row execute function audit_row();
 create trigger refuse_link_writes before insert or update or delete on schedule_entry for each statement execute function refuse_link_writes();
 
--- ---------- permit: append-only; the current permit of a project is its latest row (plan 1.4g, A10) ----------
+-- ---------- permit: append-only chain; the current permit of a project is the row nothing supersedes (plan 1.4g, A10) ----------
+-- Each row names the row it replaces, as schedule_entry and work_order_version do, so two saves that start together cannot both win:
+-- one advisory lock per project, then the new row must supersede the current one (RT409 permit_moved otherwise).
 -- Six signed states. Required starts at Yes with "City of Sioux Falls" for a Sioux Falls address (the app sets it; the
 -- database keeps what was written). "No permit needed" keeps its reason. Each value keeps where it came from: typed
 -- (no entry in sources) or from the City (an entry with the day and who confirmed it; the lookup is A15d). There is no
@@ -139,6 +143,7 @@ create table permit (
   posted_card_photo_id uuid,
   file_ids uuid[] not null default '{}' check (cardinality(file_ids) <= 50),
   sources jsonb not null default '{}' check (jsonb_typeof(sources) = 'object'),
+  supersedes_id uuid,                                       -- the record this one replaces; null only for a project's first
   idempotency_key text not null check (length(idempotency_key) between 8 and 200),
   request_sha256 text not null check (request_sha256 ~ '^[0-9a-f]{64}$'),
   created_by text not null references auth_user ("id"),
@@ -146,8 +151,11 @@ create table permit (
   created_xact bigint not null,
   unique (company_id, id),
   unique (company_id, idempotency_key),
+  unique (company_id, supersedes_id),
   foreign key (company_id, project_id) references project (company_id, id),
   foreign key (company_id, posted_card_photo_id) references photo (company_id, id),
+  foreign key (company_id, supersedes_id) references permit (company_id, id),
+  constraint not_self check (supersedes_id is distinct from id),
   constraint status_with_required check ((permit_required = 'yes') = (status is not null)),
   constraint reason_with_no check ((permit_required = 'no') = (no_permit_reason is not null))
 );
@@ -159,6 +167,7 @@ create function permit_guard() returns trigger
 declare
   src record;
   fid uuid;
+  head_id uuid;
 begin
   -- Only an active Owner/Admin writes the permit record now. The General contractor joins them when A14 adds the role; the
   -- Project manager and Sales (an Estimator here) read it and are refused every write.
@@ -168,6 +177,14 @@ begin
   -- "No permit needed" and its reason: the Owner or an Admin alone, a fixed lock that no later role joins.
   if new.permit_required = 'no' and not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
     raise exception 'only an active Owner/Admin records "No permit needed"' using errcode = 'insufficient_privilege';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('permit:' || new.project_id::text, 0));
+  select p.id into head_id from permit p
+   where p.company_id = new.company_id and p.project_id = new.project_id
+     and not exists (select 1 from permit n where n.company_id = p.company_id and n.supersedes_id = p.id)
+   limit 1;
+  if new.supersedes_id is distinct from head_id then
+    raise exception 'permit_moved: a new permit record supersedes the current one of this project' using errcode = 'RT409';
   end if;
   if new.posted_card_photo_id is not null and not exists (
     select 1 from photo p where p.company_id = new.company_id and p.id = new.posted_card_photo_id and p.project_id = new.project_id) then
@@ -240,6 +257,12 @@ begin
   if not exists (select 1 from schedule_entry e where e.company_id = new.company_id and e.id = new.schedule_entry_id
                   and e.project_id = new.project_id and e.kind = 'install') then
     raise exception 'a site review is of an install entry of the same project' using errcode = 'check_violation';
+  end if;
+  -- Of the current install entry only: not one a later entry replaced, and not a cancelled one. Same lock as the schedule's.
+  perform pg_advisory_xact_lock(hashtextextended('schedule_entry:' || new.project_id::text || ':install', 0));
+  if exists (select 1 from schedule_entry e where e.company_id = new.company_id and e.id = new.schedule_entry_id
+              and (e.status = 'cancelled' or exists (select 1 from schedule_entry n where n.company_id = e.company_id and n.supersedes_id = e.id))) then
+    raise exception 'schedule_moved: a site review is of the current install entry, which is not cancelled' using errcode = 'RT409';
   end if;
   new.created_by := app_user_id();
   new.created_at := now();

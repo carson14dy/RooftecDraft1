@@ -26,12 +26,19 @@ describe.skipIf(!hasDatabase)("T15: production records (migration 029)", () => {
     const cols = Object.keys(r);
     return [`insert into ${table} (${cols.join(", ")}) values (${cols.map((_, i) => `$${i + 1}`).join(", ")}) returning id`, Object.values(r)] as const;
   };
-  const add = (m: Member, table: string, row: Row) => {
-    const [sql, p] = build(table, row);
+  // A permit names the record it replaces; unless a test names one, it replaces the project's current permit.
+  const permitHead = async (projectId: string) =>
+    (await w.pool.query<{ id: string }>(
+      "select id from permit p where project_id = $1 and not exists (select 1 from permit n where n.supersedes_id = p.id)", [projectId],
+    )).rows[0]?.id ?? null;
+  const withHead = async (table: string, row: Row): Promise<Row> =>
+    table === "permit" && !("supersedes_id" in row) ? { ...row, supersedes_id: await permitHead(row.project_id as string) } : row;
+  const add = async (m: Member, table: string, row: Row) => {
+    const [sql, p] = build(table, await withHead(table, row));
     return asMember(w, m, async (c) => (await c.query<{ id: string }>(sql, [...p])).rows[0]!.id);
   };
-  const tryAdd = (m: Member, table: string, row: Row) => {
-    const [sql, p] = build(table, row);
+  const tryAdd = async (m: Member, table: string, row: Row) => {
+    const [sql, p] = build(table, await withHead(table, row));
     return asMember(w, m, (c) => attemptWithMessage(c, sql, [...p]));
   };
   const setGrant = (on: boolean) =>
@@ -111,6 +118,15 @@ describe.skipIf(!hasDatabase)("T15: production records (migration 029)", () => {
       expect(await tryAdd(w.ownerA, "schedule_entry", sched(await freshProject(), { reschedule_reason: "weather" }))).toMatch(/^23514: reschedule_reason/);
     });
 
+    it("3b: bringing a cancelled entry back needs a reschedule reason, even with the same dates and crew", async () => {
+      const p = await freshProject();
+      const first = await add(w.ownerA, "schedule_entry", sched(p));
+      const cancelled = await add(w.ownerA, "schedule_entry", sched(p, { supersedes_id: first, status: "cancelled", reschedule_reason: "weather" }));
+      const back = { supersedes_id: cancelled, status: "confirmed", confirmation_note: "Confirmed again by phone" };
+      expect(await tryAdd(w.ownerA, "schedule_entry", sched(p, back))).toMatch(/^23514: reschedule_reason/);
+      expect(await tryAdd(w.ownerA, "schedule_entry", sched(p, { ...back, reschedule_reason: "customer" }))).toBe("no error");
+    });
+
     it("4: confirmed without a note is refused (FX11); dates must be in order", async () => {
       const p = await freshProject();
       expect(await tryAdd(w.ownerA, "schedule_entry", sched(p, { status: "confirmed" }))).toMatch(/^23514:.*confirmed_has_note/);
@@ -179,6 +195,24 @@ describe.skipIf(!hasDatabase)("T15: production records (migration 029)", () => {
       await setGrant(false);
     });
 
+    it("10a: a permit supersedes the current one: a stale or missing link is RT409 permit_moved, the first supersedes nothing, and two saves racing leave one", async () => {
+      const p = await freshProject();
+      expect(await tryAdd(w.ownerA, "permit", { project_id: p, permit_required: "unknown", supersedes_id: randomUUID() })).toMatch(/^RT409: permit_moved:/);
+      const first = await add(w.ownerA, "permit", { project_id: p, permit_required: "unknown" });
+      expect(await tryAdd(w.ownerA, "permit", { project_id: p, permit_required: "unknown", supersedes_id: null })).toMatch(/^RT409: permit_moved:/);
+      const second = await add(w.ownerA, "permit", { project_id: p, permit_required: "yes", status: "applied", supersedes_id: first });
+      expect(await tryAdd(w.ownerA, "permit", { project_id: p, permit_required: "yes", status: "pulled", supersedes_id: first }), "a stale base").toMatch(/^RT409: permit_moved:/);
+      expect(await tryAdd(w.ownerA, "permit", { project_id: p, permit_required: "yes", status: "pulled", supersedes_id: second })).toBe("no error");
+      // two saves that start together from the same current record: exactly one commits, whatever order they commit in
+      const head = await permitHead(p);
+      const results = await Promise.allSettled([1, 2, 3, 4].map((n) =>
+        add(w.ownerA, "permit", { project_id: p, permit_required: "yes", status: "completed", fee_cents: n, supersedes_id: head })));
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      for (const r of results) if (r.status === "rejected") expect(String((r.reason as Error).message)).toMatch(/permit_moved/);
+      const { rows } = await w.pool.query("select count(*)::int as n from permit p where project_id = $1 and not exists (select 1 from permit n where n.supersedes_id = p.id)", [p]);
+      expect(rows[0].n, "one current permit").toBe(1);
+    });
+
     it("10: no column of permit is a permit holder, owner, contractor or contact field", async () => {
       const { rows } = await w.pool.query<{ column_name: string }>("select column_name from information_schema.columns where table_name = 'permit' and table_schema = 'public'");
       expect(rows.length).toBeGreaterThan(15);
@@ -222,6 +256,18 @@ describe.skipIf(!hasDatabase)("T15: production records (migration 029)", () => {
       await setGrant(true);
       expect(await tryAdd(w.estimatorA, "site_review", review(install, { weather_ok: false }))).toBe("no error");
       await setGrant(false);
+    });
+
+    it("11b: a review of a superseded or a cancelled install entry is RT409 schedule_moved; the current confirmed entry is accepted", async () => {
+      const p = await freshProject();
+      const review = (e: string) => ({ project_id: p, schedule_entry_id: e, weather_ok: true, site_ok: true });
+      const first = await add(w.ownerA, "schedule_entry", sched(p));
+      const second = await add(w.ownerA, "schedule_entry", sched(p, { supersedes_id: first, status: "confirmed", confirmation_note: "Confirmed by phone" }));
+      expect(await tryAdd(w.ownerA, "site_review", review(first)), "superseded").toMatch(/^RT409: schedule_moved:/);
+      expect(await tryAdd(w.ownerA, "site_review", review(second))).toBe("no error");
+      const third = await add(w.ownerA, "schedule_entry", sched(p, { supersedes_id: second, status: "cancelled", reschedule_reason: "weather" }));
+      expect(await tryAdd(w.ownerA, "site_review", review(third)), "cancelled").toMatch(/^RT409: schedule_moved:/);
+      expect(await tryAdd(w.ownerA, "site_review", review(second)), "superseded by the cancellation").toMatch(/^RT409: schedule_moved:/);
     });
   });
 

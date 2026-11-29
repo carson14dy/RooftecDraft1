@@ -51,7 +51,7 @@ describe("lastWorkDay and lienDeadline (C11, contractor only)", () => {
 
   it("CLK-9 unset is unknown, never a default", () => {
     expect(lienDeadline({ last: known("2027-06-03"), days: null, coversThrough: "2028-12-31" })).toEqual(unknown(LIEN_DAYS_UNSET));
-    expect(LIEN_DAYS_UNSET).toBe("lien deadline days not set (CLK-9)");
+    expect(LIEN_DAYS_UNSET).toBe("lien days not yet accepted in Settings (CLK-9)");
   });
 
   it("refuses bad input", () => {

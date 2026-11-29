@@ -256,7 +256,7 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
     memberNames(c, rows.flatMap((r) => [r.created_by, ...Object.values(r.sources).map((x) => x?.confirmedBy ?? null)]));
 
   async function headPermit(c: pg.PoolClient, projectId: string): Promise<PermitRow | null> {
-    const { rows } = await c.query<PermitRow>(`select ${PERMIT_COLS} from permit p where p.project_id = $1 order by p.created_at desc, p.id desc limit 1`, [projectId]);
+    const { rows } = await c.query<PermitRow>(`select ${PERMIT_COLS} from permit p where p.project_id = $1 and not exists (select 1 from permit n where n.company_id = p.company_id and n.supersedes_id = p.id) limit 1`, [projectId]);
     return rows[0] ?? null;
   }
 
@@ -321,6 +321,12 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
       if (b[banned] !== undefined) throw new HttpError(400, "invalid", "A permit record holds no permit holder, owner, contractor or contact data.");
     }
     const key = idempotency(b);
+    // The record this save is based on: its id, or null for the project's first. A stale one is a 409, never a silent loss.
+    const expected = b.expectedCurrentPermitId;
+    if (expected === undefined || (expected !== null && typeof expected !== "string")) {
+      throw new HttpError(400, "invalid", "expectedCurrentPermitId is the current permit record's id, or null for the first.");
+    }
+    const expectedCurrent = expected === null ? null : uuidField(b, "expectedCurrentPermitId");
     // The fingerprint is of what was sent, so a replay finds the same request however the record's defaults have moved since.
     const { idempotencyKey: _sent, ...submitted } = b;
     const requestSha256 = sha256Hex(canonicalJson({ projectId, submitted }));
@@ -335,6 +341,9 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
       return { body: { permit: permitView(replay[0], actor, await permitNames(c, replay)) } };
     }
     const prior = await headPermit(c, projectId);
+    if ((prior?.id ?? null) !== expectedCurrent) {
+      throw new HttpError(409, "permit_moved", "The permit record changed since you read it; reload and save again.", { currentPermitId: prior?.id ?? null });
+    }
     const defaults = prior === null ? await addressDefault(c, projectId) : null;
 
     const required = b.permitRequired === undefined ? (defaults?.required ?? null) : oneOf(b, "permitRequired", PERMIT_REQUIRED);
@@ -367,10 +376,10 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
     const sources = sourcesOf(b, actor, prior, { permitNumber, status, appliedOn, issuedOn, finaledOn });
     const { rows } = await c.query<PermitRow>(
       `insert into permit (company_id, project_id, permit_required, no_permit_reason, status, authority, permit_number, fee_cents, card_fee_cents,
-                           applied_on, issued_on, finaled_on, inspections, posted_card_photo_id, file_ids, sources, idempotency_key, request_sha256)
-       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7::bigint, $8::bigint, $9::date, $10::date, $11::date, $12::jsonb, $13, $14::uuid[], $15::jsonb, $16, $17)
+                           applied_on, issued_on, finaled_on, inspections, posted_card_photo_id, file_ids, sources, supersedes_id, idempotency_key, request_sha256)
+       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7::bigint, $8::bigint, $9::date, $10::date, $11::date, $12::jsonb, $13, $14::uuid[], $15::jsonb, $16, $17, $18)
        returning ${PERMIT_COLS.replace(/\bp\./g, "")}`,
-      [projectId, required, noReason, status, authority, permitNumber, feeCents, cardFeeCents, appliedOn, issuedOn, finaledOn, JSON.stringify(inspections), photoId, fileIds, JSON.stringify(sources), key, requestSha256],
+      [projectId, required, noReason, status, authority, permitNumber, feeCents, cardFeeCents, appliedOn, issuedOn, finaledOn, JSON.stringify(inspections), photoId, fileIds, JSON.stringify(sources), expectedCurrent, key, requestSha256],
     );
     return { status: 201, body: { permit: permitView(rows[0]!, actor, await permitNames(c, rows)) } };
   }));
@@ -412,10 +421,13 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
       if (replay[0].request_sha256 !== requestSha256 || replay[0].project_id !== projectId) throw keyReused();
       return { body: { siteReview: reviewView(replay[0]) } };
     }
-    const { rows: head } = await c.query<{ id: string }>(
-      `select e.id from schedule_entry e where e.project_id = $1 and e.kind = 'install' and ${ENTRY_HEAD}`,
+    const { rows: head } = await c.query<{ id: string; status: string }>(
+      `select e.id, e.status from schedule_entry e where e.project_id = $1 and e.kind = 'install' and ${ENTRY_HEAD}`,
       [projectId],
     );
+    if (head[0]?.id === entryId && head[0].status === "cancelled") {
+      throw new HttpError(409, "schedule_cancelled", "A site review is not recorded for a cancelled install entry; schedule the install again first.", { headEntryId: entryId });
+    }
     if ((head[0]?.id ?? null) !== entryId) {
       throw new HttpError(409, "schedule_moved", "A site review is of the current install entry, and the schedule has moved; reload and try again.", { headEntryId: head[0]?.id ?? null });
     }

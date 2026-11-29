@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { entered } from "../src/labels";
 import type { S49Block } from "../src/agreement-document";
 import { mulDivHalfUp } from "../src/fixed";
-import { lastWorkDay, lienDeadline } from "../src/lien";
+import { LIEN_DAYS_UNSET, lastWorkDay, lienDeadline } from "../src/lien";
 import {
   type DepositRule,
   type InstallmentAmounts,
@@ -217,7 +217,8 @@ describe("T14 named cases", () => {
     const last = lastWorkDay(workDays);
     expect(last).toEqual(known(c.expect.lastWorkDay));
     expect(lienDeadline({ last, days: BigInt(days), coversThrough })).toEqual(known(c.expect.deadline));
-    expect(lienDeadline({ last, days: null, coversThrough })).toEqual(unknown(c.expect.unsetReason));
+    // The fixture's unsetReason text is the old wording; its line changes only with a dated sign-off (A10 round 1).
+    expect(lienDeadline({ last, days: null, coversThrough })).toEqual(unknown(LIEN_DAYS_UNSET));
     expect(lienDeadline({ last, days: BigInt(days), coversThrough: c.expect.unknownWhenCoversThrough }).known).toBe(false);
   });
 

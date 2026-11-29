@@ -136,9 +136,9 @@ describe.skipIf(!hasDatabase)("T14 documents API: money documents and work days"
     const day = await today(w);
     const r = await w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/work-days`, { idempotencyKey: key("wd"), day });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
-    expect(r.body.lien.lienDeadline).toEqual({ known: false, reason: "lien deadline days not set (CLK-9)" });
+    expect(r.body.lien.lienDeadline).toEqual({ known: false, reason: "lien days not yet accepted in Settings (CLK-9)" });
     const page = await ledger(w, e.projectId);
-    expect(page.body.lien.lienDeadline).toEqual({ known: false, reason: "lien deadline days not set (CLK-9)" });
+    expect(page.body.lien.lienDeadline).toEqual({ known: false, reason: "lien days not yet accepted in Settings (CLK-9)" });
 
     const w2 = await paymentApiWorld("t14docapi2", { paymentSettings: syntheticPayments("t14docapi2") });
     try {

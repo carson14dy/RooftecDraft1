@@ -569,8 +569,17 @@ describe.skipIf(!hasDatabase)("A10: crew, production and lien records in the rec
     crewDoc = { id: "", crewMemberId: crew.body.crewMember.id, bytes: pdf("w9") };
     await upload(`/api/crew-members/${crewDoc.crewMemberId}/documents`, crewDoc.bytes, "w9");
     crewDoc.id = (await w.pool.query<{ id: string }>("select id from job_document where crew_member_id = $1", [crewDoc.crewMemberId])).rows[0]!.id;
-    const permit = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/permits`, { idempotencyKey: key("permit"), permitRequired: "yes", status: "applied", fileIds: [permitFile.id], fee: "125.00", inspections: [{ name: "Final", on: null, result: "scheduled" }] });
+    const permit = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "yes", status: "applied", fileIds: [permitFile.id], fee: "125.00", inspections: [{ name: "Final", on: null, result: "scheduled" }] });
     expect(permit.status, JSON.stringify(permit.body)).toBe(201);
+    // a schedule entry, a site review of it, a work order version and a crew member's acceptance of it
+    const entry = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/schedule-entries`, { idempotencyKey: key("sched"), kind: "install", expectedHeadEntryId: null, startsOn: "2027-06-01", endsOn: "2027-06-02", status: "tentative" });
+    expect(entry.status, JSON.stringify(entry.body)).toBe(201);
+    const review = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/site-reviews`, { idempotencyKey: key("review"), scheduleEntryId: entry.body.entry.id, weatherOk: true, siteOk: true, safetyNote: "Synthetic: ladder access clear" });
+    expect(review.status, JSON.stringify(review.body)).toBe(201);
+    const wo = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: null, notes: ["Synthetic: tarp the porch."] });
+    expect(wo.status, JSON.stringify(wo.body)).toBe(201);
+    const decision = await w.request(w.ownerA, "POST", `/api/work-orders/${wo.body.workOrder.id}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Synthetic Crew One", crewMemberId: crewDoc.crewMemberId });
+    expect(decision.status, JSON.stringify(decision.body)).toBe(201);
     const day = (await w.pool.query<{ d: string }>("select to_char((now() at time zone 'America/Chicago')::date, 'YYYY-MM-DD') as d")).rows[0]!.d;
     expect((await w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/material-days`, { idempotencyKey: key("mat"), day, kind: "delivery" })).status).toBe(201);
     expect((await w.request(w.ownerA, "POST", "/api/company/lien-days", { days: 120 })).status).toBe(201);
@@ -594,7 +603,12 @@ describe.skipIf(!hasDatabase)("A10: crew, production and lien records in the rec
       expect(manifest.files.some((f: { table?: string }) => f.table === table), table).toBe(true);
     }
     const permit = strFromU8(files["csv/permit.csv"]!).split("\r\n")[0]!.split(",");
-    for (const c of ["no_permit_reason", "card_fee_cents", "inspections", "posted_card_photo_id", "file_ids", "sources"]) expect(permit, c).toContain(c);
+    for (const c of ["no_permit_reason", "card_fee_cents", "inspections", "posted_card_photo_id", "file_ids", "sources", "supersedes_id"]) expect(permit, c).toContain(c);
+    // the production and work-order tables are not empty: each CSV has its header and at least one row
+    for (const table of ["schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance"]) {
+      const lines = strFromU8(files[`csv/${table}.csv`]!).split("\r\n").filter((l) => l !== "");
+      expect(lines.length, `${table} has a row`).toBeGreaterThanOrEqual(2);
+    }
     expect(strFromU8(files["csv/work_day.csv"]!).split("\r\n")[0]!.split(",")).toContain("kind");
     expect(strFromU8(files["csv/company.csv"]!).split("\r\n")[0]!.split(",")).toEqual(expect.arrayContaining(["lien_days", "lien_days_accepted_at", "lien_days_accepted_by"]));
     for (const f of manifest.files) expect(files[f.path], f.path).toBeDefined();
@@ -629,7 +643,7 @@ describe.skipIf(!hasDatabase)("A10: crew, production and lien records in the rec
         expect(restore.status, String(restore.stderr)).toBe(0);
         const report = await reconcile(w.pool, restored);
         expect(report.problems).toEqual([]);
-        for (const table of ["job_document", "crew_member", "permit", "material_day"]) {
+        for (const table of ["job_document", "crew_member", "permit", "material_day", "schedule_entry", "site_review", "work_order_version", "work_order_acceptance"]) {
           expect(report.tables.find((t) => t.table === table)?.restoredRows, table).toBeGreaterThanOrEqual(1);
         }
         const lien = await restored.query<{ lien_days: number }>("select lien_days from company where lien_days is not null");

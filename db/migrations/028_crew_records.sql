@@ -342,6 +342,9 @@ begin
       raise exception 'the lien days are accepted once and do not change' using errcode = 'insufficient_privilege';
     end if;
   elsif new.lien_days is not null then
+    if not is_active_member(old.id, array['owner_admin']::member_role[]) then
+      raise exception 'only an active Owner/Admin accepts the lien days' using errcode = 'insufficient_privilege';
+    end if;
     new.lien_days_accepted_at := now();
     new.lien_days_accepted_by := app_user_id();
   elsif (new.lien_days_accepted_at, new.lien_days_accepted_by) is distinct from (old.lien_days_accepted_at, old.lien_days_accepted_by) then

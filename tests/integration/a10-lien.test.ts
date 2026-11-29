@@ -55,7 +55,7 @@ describe.skipIf(!hasDatabase)("A10: the lien reader counts the later of the last
     expect(r.lien.lastWorkDay).toEqual({ known: true, value: await today(ea, -5) });
     expect(r.lien.lastMaterialDay).toEqual({ known: true, value: await today(ea, -2) });
     expect(r.lien.lienBasis).toBe("material_delivery");
-    expect(r.lien.lienDeadline).toEqual({ known: false, reason: "lien deadline days not set (CLK-9)" });
+    expect(r.lien.lienDeadline).toEqual({ known: false, reason: "lien days not yet accepted in Settings (CLK-9)" });
     expect(r.lien.lienDays).toMatchObject({ days: null, acceptedAt: null, acceptedBy: null });
   });
 
@@ -74,10 +74,13 @@ describe.skipIf(!hasDatabase)("A10: the lien reader counts the later of the last
 
   it("the stored setting: accepted once, by the Owner, recording who and when; it never changes after", async () => {
     const accept = (m = w.ownerA) => asMember(w, m, (c) => c.query("update company set lien_days = 120 where id = app_company_id()"));
-    // Crew and an Estimator are refused by the company's own guard
+    // Crew and an Estimator are refused in SQL by a role check (the company guard of 013 fires first; the lien guard repeats the check)
     for (const m of [w.crewA, w.estimatorA]) {
-      expect(await asMember(w, m, (c) => attemptWithMessage(c, "update company set lien_days = 120 where id = app_company_id()", []))).toMatch(/^42501:/);
+      expect(await asMember(w, m, (c) => attemptWithMessage(c, "update company set lien_days = 120 where id = app_company_id()", []))).toMatch(/^42501: only an active Owner\/Admin/);
     }
+    const guard = (await w.pool.query<{ src: string }>("select prosrc as src from pg_proc where proname = 'company_lien_days_guard'")).rows[0]!.src;
+    expect(guard).toContain("is_active_member(old.id, array['owner_admin']::member_role[])");
+    expect((await w.pool.query("select lien_days from company where id = $1", [w.companyA])).rows[0].lien_days).toBeNull();
     await accept();
     const { rows } = await w.pool.query("select lien_days, lien_days_accepted_by, lien_days_accepted_at is not null as at from company where id = $1", [w.companyA]);
     expect(rows[0]).toMatchObject({ lien_days: 120, lien_days_accepted_by: w.ownerA.userId, at: true });

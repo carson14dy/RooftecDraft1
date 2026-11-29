@@ -210,7 +210,7 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
       build: async () => ({ path: PROJECT(W, "schedule-entries"), body: { idempotencyKey: idem(), kind: "install", expectedHeadEntryId: await headEntry(W.projectId), startsOn: "2027-03-01", endsOn: "2027-03-02", status: "tentative", crewMemberId: memberCM, ...(await headEntry(W.projectId) ? { rescheduleReason: "customer" } : {}) } }),
     },
     // The permit record (1.4g): the Project manager and Sales (an Estimator here, with or without any grant) read it and are refused every write.
-    { name: "permit write", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(W, "permits"), body: { idempotencyKey: idem(), permitRequired: "yes", status: "drafted", authority: "City of Sioux Falls", fee: "125.00" } }) },
+    { name: "permit write", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(W, "permits"), body: { idempotencyKey: idem(), expectedCurrentPermitId: null, permitRequired: "yes", status: "drafted", authority: "City of Sioux Falls", fee: "125.00" } }) },
     { name: "permit read", method: "GET", owner: 200, crew: 403, est: 200, other: 404, moneyOk: ["estimator_cost"], build: async () => ({ path: PROJECT(W, "permit") }) },
     {
       name: "site review", method: "POST", owner: 201, crew: 403, est: 403, estReadiness: 201, other: 404,

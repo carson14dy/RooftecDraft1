@@ -29,7 +29,11 @@ describe.skipIf(!hasDatabase)("A10: the permit record and the lien days", () => 
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     return r.body.project.id as string;
   }
-  const permit = (projectId: string, body: Record<string, unknown> = {}, m: Member | null = w.ownerA) => post(m, `/api/projects/${projectId}/permits`, { idempotencyKey: key("permit"), ...body });
+  // Each save names the record it was based on; unless a test names one, it is the project's current permit as the database has it.
+  const currentId = async (projectId: string) =>
+    (await w.pool.query("select id from permit p where project_id = $1 and not exists (select 1 from permit n where n.supersedes_id = p.id)", [projectId])).rows[0]?.id ?? null;
+  const permit = async (projectId: string, body: Record<string, unknown> = {}, m: Member | null = w.ownerA) =>
+    post(m, `/api/projects/${projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: await currentId(projectId), ...body });
   async function setGrants(grants: { readinessGrant: boolean; internalCostGrant: boolean }) {
     const members = await get(w.ownerA, "/api/members");
     const row = members.body.find((m: { user_id: string }) => m.user_id === w.estimatorA.userId);
@@ -71,6 +75,50 @@ describe.skipIf(!hasDatabase)("A10: the permit record and the lien days", () => 
       expect((await permit(p)).status).toBe(201);
       const next = await permit(p, { permitRequired: "yes", status: "applied" });
       expect(next.body.permit).toMatchObject({ status: "applied", authority: null });
+    });
+  });
+
+  describe("two saves of one record", () => {
+    it("a save based on an old record is 409 permit_moved and writes nothing; a missing base is 400; a save of the current one succeeds", async () => {
+      const p = await project("Sioux Falls");
+      const first = await permit(p);
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      const firstId = first.body.permit.id as string;
+      const second = await permit(p, { permitRequired: "yes", status: "applied", expectedCurrentPermitId: firstId });
+      expect(second.status, JSON.stringify(second.body)).toBe(201);
+      const secondId = second.body.permit.id as string;
+      // a second tab that still holds the first record
+      const stale = await permit(p, { permitRequired: "yes", status: "pulled", expectedCurrentPermitId: firstId });
+      expect(stale.status, JSON.stringify(stale.body)).toBe(409);
+      expect(stale.body.error).toBe("permit_moved");
+      // a tab that thinks there is none
+      expect((await permit(p, { permitRequired: "yes", status: "pulled", expectedCurrentPermitId: null })).status).toBe(409);
+      expect((await post(w.ownerA, `/api/projects/${p}/permits`, { idempotencyKey: key("permit"), permitRequired: "yes", status: "pulled" })).status).toBe(400);
+      expect(await count("select count(*) as n from permit where project_id = $1", [p])).toBe(2);
+      expect((await get(w.ownerA, `/api/projects/${p}/permit`)).body.permit.id).toBe(secondId);
+      const third = await permit(p, { permitRequired: "yes", status: "pulled", expectedCurrentPermitId: secondId });
+      expect(third.status, JSON.stringify(third.body)).toBe(201);
+      // saves racing from the same base: one wins, the rest are 409, and the record has one current row
+      const race = await Promise.all([1, 2, 3].map((n) => permit(p, { permitRequired: "yes", status: "posted", fee: `${n}.00`, expectedCurrentPermitId: third.body.permit.id })));
+      expect(race.map((r) => r.status).sort()).toEqual([201, 409, 409]);
+      expect(await count("select count(*) as n from permit p where project_id = $1 and not exists (select 1 from permit n where n.supersedes_id = p.id)", [p])).toBe(1);
+    });
+  });
+
+  describe("site reviews", () => {
+    it("a review of a superseded or a cancelled install entry is 409 and writes nothing; the current entry is accepted", async () => {
+      const p = await project("Sioux Falls");
+      const entry = (body: Record<string, unknown>) => post(w.ownerA, `/api/projects/${p}/schedule-entries`, { idempotencyKey: key("sched"), kind: "install", startsOn: "2027-06-01", endsOn: "2027-06-02", ...body });
+      const review = (id: string) => post(w.ownerA, `/api/projects/${p}/site-reviews`, { idempotencyKey: key("review"), scheduleEntryId: id, weatherOk: true, siteOk: true });
+      const first = (await entry({ expectedHeadEntryId: null, status: "tentative" })).body.entry.id as string;
+      const second = (await entry({ expectedHeadEntryId: first, status: "confirmed", confirmationNote: "Confirmed by phone" })).body.entry.id as string;
+      const old = await review(first);
+      expect([old.status, old.body.error]).toEqual([409, "schedule_moved"]);
+      expect((await review(second)).status).toBe(201);
+      const cancelled = (await entry({ expectedHeadEntryId: second, status: "cancelled", rescheduleReason: "weather" })).body.entry.id as string;
+      const gone = await review(cancelled);
+      expect([gone.status, gone.body.error]).toEqual([409, "schedule_cancelled"]);
+      expect(await count("select count(*) as n from site_review where project_id = $1", [p])).toBe(1);
     });
   });
 
@@ -214,10 +262,11 @@ describe.skipIf(!hasDatabase)("A10: the permit record and the lien days", () => 
       for (const body of bad) expect((await permit(p, body)).status, JSON.stringify(body).slice(0, 80)).toBeGreaterThanOrEqual(400);
       expect(await count("select count(*) as n from permit where project_id = $1", [p])).toBe(0);
       const k = key("permit");
-      const a = await permit(p, { idempotencyKey: k, ...base });
-      const again = await permit(p, { idempotencyKey: k, ...base });
+      // a replay is the same request, so it names the same base record (none) as the first send
+      const a = await permit(p, { idempotencyKey: k, expectedCurrentPermitId: null, ...base });
+      const again = await permit(p, { idempotencyKey: k, expectedCurrentPermitId: null, ...base });
       expect([a.status, again.status, again.body.permit.id]).toEqual([201, 200, a.body.permit.id]);
-      expect((await permit(p, { idempotencyKey: k, ...base, status: "pulled" })).status).toBe(409);
+      expect((await permit(p, { idempotencyKey: k, expectedCurrentPermitId: null, ...base, status: "pulled" })).status).toBe(409);
     });
   });
 

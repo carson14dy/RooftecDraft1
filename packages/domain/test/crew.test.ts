@@ -2,14 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import { THRESHOLD_NOT_COMPUTED, crewDocumentState, form1099View, workOrderStatus } from "../src/crew";
 import { known, unknown } from "../src/unknown";
-import { fixture } from "./fixture-input";
 
-interface Named { cases: { id: string; crew?: { paid: string; form1099: boolean; w9OnFile: boolean }; expect: { reportable: boolean; w9: string; thresholdKnown: boolean; thresholdReason: string } }[] }
+// T15-1099, copied from the draft's fixture (t15-named-cases.json, status "proposed"). That file is not on this branch: it
+// becomes golden when A12a lands it, and the test then reads it. Until then these inline values are the only copy.
+const T15_1099 = {
+  crew: { paid: "300000", form1099: true, w9OnFile: true },
+  expect: { reportable: true, w9: "on_file", thresholdKnown: false, thresholdReason: "1099 threshold not computed: the CPA decides" },
+};
 
 describe("form1099View", () => {
   it("T15-1099: a crew paid $3,000 shows as 1099-reportable with a W-9 on file", () => {
-    const c = fixture<Named>("t15-named-cases.json").cases.find((x) => x.id === "T15-1099")!;
-    const v = form1099View({ paid: BigInt(c.crew!.paid), form1099: c.crew!.form1099, w9OnFile: c.crew!.w9OnFile });
+    const c = T15_1099;
+    const v = form1099View({ paid: BigInt(c.crew.paid), form1099: c.crew.form1099, w9OnFile: c.crew.w9OnFile });
     expect(v.paid).toBe(300_000n);
     expect(v.reportable).toEqual(known(c.expect.reportable));
     expect(v.w9).toBe(c.expect.w9);

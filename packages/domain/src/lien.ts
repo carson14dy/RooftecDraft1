@@ -38,8 +38,8 @@ export const LIEN_DAYS_READING = 120n;
 
 /** Reason shown when no contractor work day is recorded. */
 export const NO_WORK_DAY = "no contractor work day recorded";
-/** Reason shown while CLK-9 is unset. */
-export const LIEN_DAYS_UNSET = "lien deadline days not set (CLK-9)";
+/** Reason shown until the Owner accepts the lien days in Settings (CLK-9). */
+export const LIEN_DAYS_UNSET = "lien days not yet accepted in Settings (CLK-9)";
 
 interface DayRow {
   readonly id: string;

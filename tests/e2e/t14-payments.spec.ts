@@ -423,7 +423,7 @@ test("Owner: the Payments page from the Agreement page through a schedule, payme
     await expect(page.getByTestId("work-day")).toHaveCount(1);
     await expect(page.getByTestId("last-work-day")).toContainText(centralDay());
     await expect(page.getByTestId("lien-deadline")).toContainText("unknown");
-    await expect(page.getByTestId("lien-deadline")).toContainText("CLK-9");
+    await expect(page.getByTestId("lien-deadline")).toContainText("not yet accepted in Settings");
     await look(page, "t14-03-payments-recorded");
 
     await openFold(page, "Record a payment");

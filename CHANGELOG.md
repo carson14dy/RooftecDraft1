@@ -2,6 +2,11 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: ci-dedupe-fix, main's dedupe finds the merged pull request's run
+
+- **Scope:** [record](docs/tasks/ci-main-dedupe.md), section "Follow-up fix". CI only; no product rule, fixture or constant changed.
+  - 2026-11-29. Once a pull request is merged, GitHub lists no pull request on its runs, so the dedupe never matched (main run 46314083060). A `pull_request` run for the head SHA from the pull request's own branch in this repository now counts. A fork's run still does not.
+
 ## 2026-11-29: ci-main-dedupe, main skips the jobs its pull request already passed
 
 - **Scope:** [record](docs/tasks/ci-main-dedupe.md). Carson's "just do recommended" (2026-11-29), relayed by the coordinating session. CI only; no product rule, fixture or constant changed.

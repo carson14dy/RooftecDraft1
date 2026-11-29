@@ -5,6 +5,7 @@ import { OfficeFrame } from "../shell/Frame";
 import { useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
 import { LIVE_LOCAL, officeBag, type LiveLocal } from "../shell/popups/live";
 import { useOfficePopups } from "../shell/popups/usePopups";
+import { useSignOut } from "../shell/signout";
 import { viewerFrom, viewerSource, type Viewer } from "../lib/viewer";
 // The design's shared styles (A2): the shell and kit sheets set element-wide rules, so they load with this layout only,
 // never on the old screens, the phones or the link page. The tokens and fonts come from the root.
@@ -45,6 +46,8 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const narrow = useNarrow();
   const online = useOnline();
   const keys = useKeys();
+  // "Sign out" in the profile menu ends the session, then opens the sign-in page (app/shell/signout.ts).
+  useSignOut();
   // The springs are bound again for each person and each page: a move between office pages draws new cards.
   const { m, store } = useOfficePopups(loaderData.userId + " " + location.pathname);
   const [query, setQuery] = useState("");

@@ -60,9 +60,15 @@ export const POP_OPEN = { from: 0.94, spring: { type: "spring", visualDuration: 
 /** The rail mini popup closing (not under reduced motion, and not on an outside click): to 97 % and transparent. */
 export const POP_CLOSE = { to: 0.97, duration: 0.12, ease: [0.23, 1, 0.32, 1] as [number, number, number, number] };
 
-/** The elements that bounce as toolbar items (the design's selector list). */
-const TOOL_SELECTOR =
-  'nav[aria-label="Main"] a, nav[aria-label="Main"] button, header a:not(.sv-logo), header button:not([role^="menuitem"]):not([role="switch"]), aside[aria-label="Tools"] button, .sv-foot button';
+/**
+ * The elements that bounce as toolbar items: the design's selector list, with the nav card and the rail picked by their
+ * id and class instead of their English names. The design picks them by aria-label ("Main", "Tools"), which the
+ * Español words change to "Principal" and "Herramientas", so its motion is lost in Español (docs/plan/open-items.md,
+ * row C8, closed by A5). tests/unit/motion-numbers.test.ts checks that this list picks the same elements as the
+ * design's on the design's English markup, and the same again when the labels are in Español.
+ */
+export const TOOL_SELECTOR =
+  'nav#sv-side a, nav#sv-side button, header a:not(.sv-logo), header button:not([role^="menuitem"]):not([role="switch"]), aside.sv-rail button, .sv-foot button';
 
 /** A press inside a card on one of these does not squish the card (the design's list). */
 const INNER = 'a:not(.sv-cl),button,input,select,textarea,label,summary,[role="menu"],[role^="menuitem"],[role="dialog"],[tabindex],[contenteditable]';

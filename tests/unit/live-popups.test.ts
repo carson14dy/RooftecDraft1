@@ -15,6 +15,7 @@ import type { Bag } from "../../app/ui/runtime";
 import { LIVE_LOCAL, liveValues, NOTICES_FOR, officeBag, thisWeek, type LiveLocal } from "../../app/shell/popups/live";
 import { PopupManager, POPUP_IDS } from "../../app/shell/popups/manager";
 import { localStore } from "../../app/shell/popups/state";
+import { SIGN_IN_PATH } from "../../app/shell/signout";
 
 /** One element of the drawn markup: its tag, its props, and what is inside it. */
 type Node = string | { tag: string; props: Record<string, unknown>; kids: Node[] };
@@ -165,6 +166,16 @@ describe("the office layout's popups before their data: nothing drawn does nothi
         }
       }
     }
+  });
+
+  it("Sign out in the profile menu is the item the office layout signs out on (app/shell/signout.ts)", () => {
+    for (const role of ["owner_admin", "estimator"] as const) {
+      const root = popupRoot(bagWith(viewer(role), "P-07"), "P-07")!;
+      const out = [...all([root])].filter((n) => n.tag === "a" && n.props.role === "menuitem" && text(n).trim() === "Sign out");
+      expect(out, `one Sign out as ${role}`).toHaveLength(1);
+      expect(out[0]!.props.href, "the address the sign-out press is caught on").toBe(SIGN_IN_PATH);
+    }
+    expect(readFileSync(new URL("../../app/routes/_office.tsx", import.meta.url), "utf8")).toMatch(/import \{ useSignOut \} from "\.\.\/shell\/signout";[^]*\n  useSignOut\(\);/);
   });
 
   it("the office layout's sheet leaves the two unset parts undrawn, and the layout loads it", () => {

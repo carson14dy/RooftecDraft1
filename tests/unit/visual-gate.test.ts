@@ -21,6 +21,10 @@ import { CASES, PINNED } from "../visual/capture";
 import { ALLOWED, GOLDENS_DIR, goldenFiles, masksFor, parseAllowed, readManifest, sha256, SIZE_CAP, sizeCheck } from "../visual/goldens";
 import { compareImages, decodePng, encodePng, type Image } from "../visual/png";
 
+/** The tests that decode every full-page picture (about 35 PNGs) take 2.6 to 2.9 s alone and over 5 s on a busy
+ * machine; they get their own limit so a loaded CI runner does not fail them at the 5 s default. */
+const SLOW_MS = 30_000;
+
 const ROOT = process.cwd();
 
 function solid(width: number, height: number, rgba: [number, number, number, number]): Image {
@@ -65,7 +69,7 @@ describe("the comparator (zero tolerance)", () => {
       expect(img.height, c.id).toBeGreaterThanOrEqual(c.height);
     }
     expect(() => decodePng(Buffer.from("not a png"))).toThrow("not a PNG file");
-  });
+  }, SLOW_MS);
 });
 
 describe("the reference pictures (tests/visual/goldens)", () => {
@@ -160,7 +164,7 @@ describe("the reference pictures (tests/visual/goldens)", () => {
       for (const other of byRole.get(role) ?? []) expect(compareImages(other, img).different, `${c.id} against the other ${role} popups`).toBeGreaterThan(MIN);
       byRole.set(role, [...(byRole.get(role) ?? []), img]);
     }
-  });
+  }, SLOW_MS);
 
   it("were made in the pinned image, with the Playwright release package.json pins; the re-make uses the same image", () => {
     expect(manifest.image).toBe(PINNED.image);

@@ -9,7 +9,9 @@
 // - the search results close on a click outside and stay closed;
 // - a rail tool opened while the last one is still fading out is drawn whole;
 // - the toast offers Undo;
-// - Motion: the springs lift a toolbar item and the mini popup grows in, and under reduced motion neither happens.
+// - Motion: the springs lift a toolbar item and the mini popup grows in, and under reduced motion neither happens;
+// - Motion in Español: after Español is picked and the page loaded again, a nav tab and a rail button still lift
+//   (the design picks them by their English names and loses them; docs/plan/open-items.md row C8, closed by A5).
 import { expect, test, type Page } from "@playwright/test";
 
 const READY = 'html[data-dc-mounted="Artboard-brj7"] div.sc-host';
@@ -194,7 +196,7 @@ for (const reduce of [false, true]) {
     const ctx = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: reduce ? "reduce" : "no-preference" });
     const page = await ctx.newPage();
     const errors = await dashboard(page);
-    const tab = page.locator('nav[aria-label="Main"] a').nth(1);
+    const tab = page.locator("nav#sv-side a").nth(1);
     await page.waitForTimeout(300);
     await tab.hover();
     await page.waitForTimeout(400);
@@ -221,3 +223,26 @@ for (const reduce of [false, true]) {
     await ctx.close();
   });
 }
+
+test("Motion in Español: a nav tab, a rail button and a header button still lift after a reload", async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: "no-preference" });
+  const page = await ctx.newPage();
+  const errors = await dashboard(page);
+  await page.click("#sv-pf-b");
+  await page.locator('[data-sh-pop="P-07"] [role^="menuitem"]', { hasText: "Español" }).click();
+  await page.reload();
+  await page.waitForSelector(READY);
+  await expect(page.locator("nav#sv-side"), "the nav card is named in Español").toHaveAttribute("aria-label", "Principal");
+  await expect(page.locator("aside.sv-rail"), "the rail is named in Español").toHaveAttribute("aria-label", "Herramientas");
+  for (const sel of ["nav#sv-side a.sv-nl >> nth=1", "#rt-tab-notes", "#sv-help-b"]) {
+    await page.mouse.move(700, 500);
+    await page.waitForTimeout(300);
+    const el = page.locator(sel).first();
+    await el.hover();
+    await expect.poll(() => el.evaluate((e) => e.hasAttribute("data-lift")), `${sel} lifts`).toBe(true);
+    // data-lift is set as the spring starts; its first frame can still write no scale.
+    await expect.poll(() => el.evaluate((e) => (e as HTMLElement).style.transform), `${sel} grows`).toMatch(/scale/);
+  }
+  expect(errors).toEqual([]);
+  await ctx.close();
+});

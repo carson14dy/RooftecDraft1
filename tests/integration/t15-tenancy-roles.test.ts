@@ -2,15 +2,16 @@ import { randomBytes } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { sha256 } from "./agreement-helpers";
+import { agreementOf, backdateExecution, sha256 } from "./agreement-helpers";
 import { hasDatabase, keysOf, type Member, type World } from "./helpers";
-import { executedAt, paymentApiWorld, postSchedule, today, type ExecutedAt } from "./payment-api-helpers";
+import { executedAt, pay, paymentApiWorld, postSchedule, settled, today, type ExecutedAt } from "./payment-api-helpers";
 import { CASH, headOf, key } from "./quote-helpers";
 import { signedChange } from "./t15-api-helpers";
 
-// A9 and A10 (plan section 10, t15-tenancy-roles; B1 tenancy and role lines): one data-driven table of every change-order,
-// crew-record, job-document, work-order, schedule, permit, site-review, material-day and lien-days route, built in one shared
-// world with company A's ids. The routes of A11 and A12a add their rows when those tasks land. For each route: signed out is 401; Crew, an Estimator (without
+// A9, A10 and A11 (plan section 10, t15-tenancy-roles; B1 tenancy and role lines): one data-driven table of every change-order,
+// crew-record, job-document, work-order, schedule, permit, site-review, material-day, lien-days, material, supplier, cost-entry,
+// pick-list and readiness route, built in one shared world with company A's ids. The routes of A12a add their rows when that task
+// lands. For each route: signed out is 401; Crew, an Estimator (without
 // grants, with the readiness grant, with the internal-cost grant) get the status the route's module defines; company B's
 // Owner/Admin on company A's ids is 404 (never 403, never data); the Owner/Admin's own request succeeds with the body
 // the table builds (so every refusal above is a refusal of a valid request). A refused request writes no row. No body
@@ -68,6 +69,11 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
   let memberCM = "";
   let memberCM2 = "";
   let W: ExecutedAt; // assigned to Crew: work orders, schedule entries, job documents, the permit
+  let R: ExecutedAt; // ready, unsigned: readiness rows
+  let M: ExecutedAt; // materials, with a shorted line
+  let supplierId = "";
+  let orderM = "";
+  let lineM = "";
   let U: ExecutedAt; // not assigned to Crew
   let woU = "";
   /** The change version the change rows act on: the one the Owner/Admin prepared, then approved, filed and accepted. */
@@ -107,6 +113,39 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
     (await w.pool.query<{ id: string }>("select e.id from schedule_entry e where e.project_id = $1 and e.kind = $2 and not exists (select 1 from schedule_entry n where n.supersedes_id = e.id)", [projectId, kind])).rows[0]?.id ?? null;
   const revisionOf = async (table: string, id: string) => Number((await one<{ r: string }>(`select revision::text as r from ${table} where id = $1`, [id])).r);
 
+  async function release(e: ExecutedAt) {
+    await backdateExecution(w, e.agreementId, 30);
+    const page = await agreementOf(w, e.projectId);
+    const rel = await post(w.ownerA, `/api/agreements/${e.agreementId}/release-hold`, { revision: page.agreement.revision, override: { reason: "Synthetic: both windows ended" } });
+    expect(rel.status, JSON.stringify(rel.body)).toBe(200);
+  }
+  /** The FX11 base world through the routes: ready and unsigned. */
+  async function readyWorld(): Promise<ExecutedAt> {
+    const e = await scheduled();
+    const pid = e.projectId;
+    expect((await pay(w, e.agreementId, settled("3000.00", "deposit", await today(w)))).status).toBe(201);
+    await release(e);
+    expect((await post(w.ownerA, `/api/projects/${pid}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit on this job" })).status).toBe(201);
+    expect((await post(w.ownerA, `/api/projects/${pid}/crew`, { userId: w.crewA.userId })).status).toBe(201);
+    const entry = await post(w.ownerA, `/api/projects/${pid}/schedule-entries`, {
+      idempotencyKey: key("entry"), kind: "install", expectedHeadEntryId: null, startsOn: "2027-03-01", endsOn: "2027-03-02", status: "confirmed", confirmationNote: "Customer confirmed by phone", crewMemberId: memberCM,
+    });
+    expect(entry.status, JSON.stringify(entry.body)).toBe(201);
+    expect((await post(w.ownerA, `/api/projects/${pid}/site-reviews`, { idempotencyKey: key("review"), scheduleEntryId: entry.body.entry.id, weatherOk: true, siteOk: true })).status).toBe(201);
+    const wo = await issueWorkOrder(e);
+    const acc = await post(w.crewA, `/api/work-orders/${wo}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Synthetic Crew One" });
+    expect(acc.status, JSON.stringify(acc.body)).toBe(201);
+    const mats = await w.request(w.ownerA, "GET", `/api/projects/${pid}/materials`);
+    const lines = (mats.body.orders.flatMap((o: { lines: { id: string; ordered: string | null }[] }) => o.lines) as { id: string; ordered: string | null }[]).filter((l) => l.ordered !== null);
+    for (const l of lines) {
+      for (const kind of ["purchase", "delivered"]) {
+        const r = await post(w.ownerA, `/api/material-order-lines/${l.id}/events`, { idempotencyKey: key("ev"), kind, units: l.ordered, occurredOn: await today(w) });
+        expect(r.status, JSON.stringify(r.body)).toBe(201);
+      }
+    }
+    return e;
+  }
+
   beforeAll(async () => {
     w = await paymentApiWorld("a9roles");
     X = await scheduled();
@@ -118,6 +157,16 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
     await issueWorkOrder(W);
     U = await executedAt(w, "10000.00");
     woU = await issueWorkOrder(U);
+    R = await readyWorld();
+    M = await executedAt(w, "10000.00");
+    await release(M);
+    const mats = await w.request(w.ownerA, "GET", `/api/projects/${M.projectId}/materials`);
+    orderM = mats.body.orders[0].id;
+    lineM = (mats.body.orders[0].lines as { id: string; ordered: string | null }[]).find((l) => l.ordered !== null && BigInt(l.ordered) >= 6n)!.id;
+    expect((await post(w.ownerA, `/api/material-order-lines/${lineM}/events`, { idempotencyKey: key("ev"), kind: "shorted", units: 4, occurredOn: await today(w) })).status).toBe(201);
+    const sup = await post(w.ownerA, "/api/suppliers", { idempotencyKey: key("sup"), name: "Synthetic Lumber", kind: "local" });
+    expect(sup.status, JSON.stringify(sup.body)).toBe(201);
+    supplierId = sup.body.supplier.id;
   }, 300_000);
   afterAll(async () => w?.close());
 
@@ -216,6 +265,45 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
       name: "site review", method: "POST", owner: 201, crew: 403, est: 403, estReadiness: 201, other: 404,
       build: async () => ({ path: PROJECT(W, "site-reviews"), body: { idempotencyKey: idem(), scheduleEntryId: await headEntry(W.projectId), weatherOk: true, siteOk: true } }),
     },
+    // ---- materials (A11)
+    { name: "materials read", method: "GET", owner: 200, crew: 403, est: 403, estCost: 200, other: 404, moneyOk: ["estimator_cost"], build: async () => ({ path: PROJECT(M, "materials") }) },
+    {
+      name: "material order from a change", method: "POST", owner: 409, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: PROJECT(X, "material-orders"), body: { idempotencyKey: idem(), changeVersionId: await headChange(X.projectId), fulfilment: "undecided" } }),
+    },
+    {
+      name: "material event", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: `/api/material-order-lines/${lineM}/events`, body: { idempotencyKey: idem(), kind: "supplier_ack", units: 1, occurredOn: await today(w) } }),
+    },
+    {
+      name: "material reorder", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: `/api/material-order-lines/${lineM}/reorder`, body: { idempotencyKey: idem(), units: 1 } }),
+    },
+    {
+      name: "supplier cost", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: `/api/material-orders/${orderM}/supplier-costs`, body: { idempotencyKey: idem(), kind: "supplier_invoice", amount: "10.00", occurredOn: await today(w) } }),
+    },
+    { name: "suppliers read", method: "GET", owner: 200, crew: 403, est: 403, estCost: 200, other: 200, leaks: () => [supplierId], moneyOk: ["estimator_cost"], build: async () => ({ path: "/api/suppliers" }) },
+    { name: "supplier create", method: "POST", owner: 201, crew: 403, est: 403, other: null, build: async () => ({ path: "/api/suppliers", body: { idempotencyKey: idem(), name: "Synthetic Yard", kind: "other" } }) },
+    {
+      name: "supplier update", method: "PATCH", owner: 200, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: `/api/suppliers/${supplierId}`, body: { revision: await revisionOf("supplier", supplierId), name: "Synthetic Lumber Co" } }),
+    },
+    {
+      name: "cost entry", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: PROJECT(M, "cost-entries"), body: { idempotencyKey: idem(), lineKey: "materials", state: "estimated", amount: "50.00" } }),
+    },
+    { name: "pick list PDF", method: "GET", fetch: true, owner: 200, crew: 403, est: 403, estCost: 200, other: 404, moneyOk: ["estimator_cost"], build: async () => ({ path: `/api/material-orders/${orderM}/pick-list.pdf` }) },
+    { name: "pick list CSV", method: "GET", fetch: true, owner: 200, crew: 403, est: 403, estCost: 200, other: 404, moneyOk: ["estimator_cost"], build: async () => ({ path: `/api/material-orders/${orderM}/pick-list.csv` }) },
+    // ---- readiness (A11): the Project manager is the Estimator role with the readiness grant until A14
+    { name: "readiness read", method: "GET", owner: 200, crew: 403, est: 403, estReadiness: 200, other: 404, build: async () => ({ path: PROJECT(R, "readiness") }) },
+    {
+      name: "readiness sign-off", method: "POST", owner: 201, crew: 403, est: 403, estReadiness: 201, other: 404,
+      build: async () => {
+        const g = await w.request(w.ownerA, "GET", PROJECT(R, "readiness"));
+        return { path: PROJECT(R, "readiness-signoffs"), body: { idempotencyKey: idem(), expectedFactsSha256: g.body.factsSha256 } };
+      },
+    },
     // ---- lien dates (1.4f)
     {
       name: "material day", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
@@ -240,6 +328,7 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
   const COUNT_TABLES = [
     "project", "estimate_version", "change_order", "change_order_return_file", "payment_schedule", "evidence", "delivery",
     "crew_member", "crew_document", "job_document", "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "material_day",
+    "material_order", "material_order_line", "material_event", "supplier", "supplier_cost_event", "cost_entry", "readiness_signoff",
   ];
   const snapshot = async () =>
     (await w.pool.query<{ s: string }>(`select concat_ws(',', ${COUNT_TABLES.map((t) => `(select count(*) from ${t})`).join(", ")}) as s`)).rows[0]!.s;
@@ -330,7 +419,7 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
     });
 
     it("B's own company is untouched by A's table", async () => {
-      for (const t of ["project", "estimate_version", "change_order", "change_order_return_file", "crew_member", "permit", "schedule_entry", "work_order_version", "job_document", "material_day"]) {
+      for (const t of ["project", "estimate_version", "change_order", "change_order_return_file", "crew_member", "permit", "schedule_entry", "work_order_version", "job_document", "material_day", "supplier", "material_order", "readiness_signoff"]) {
         expect(await count(`select count(*) as n from ${t} where company_id = $1`, [w.companyB]), `${t} rows of company B`).toBe(0);
       }
     });

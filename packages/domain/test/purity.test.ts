@@ -56,6 +56,9 @@ describe("exact modules use no floating point and no clock", () => {
     "change-order",
     "change-order-document",
     "internal-figure",
+    "costs",
+    "materials",
+    "readiness",
   ];
   const BANNED: readonly [string, RegExp][] = [
     ["Math.", /\bMath\./],

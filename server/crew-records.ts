@@ -1,4 +1,4 @@
-import { canonicalJson, dollars, form1099View, formatDollars, isIsoDay } from "@rooftec/domain";
+import { canonicalJson, dollars, form1099View, formatDollars, isIsoDay, known, paidToCrewMember, unknown } from "@rooftec/domain";
 import type express from "express";
 import type { Request } from "express";
 import type pg from "pg";
@@ -20,8 +20,6 @@ import { sha256Hex } from "./quote-pdf";
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 
-/** Why a crew member's paid amount is unknown until A11's costs exist. */
-export const PAID_NOT_RECORDED = "crew payments are recorded with the job costs (A11)";
 
 /** The crew document kinds, and the job_document kind each is filed under (028: exemption files as exemption_certificate). */
 const CREW_KINDS = { insurance_certificate: "insurance_certificate", w9: "w9", subcontract: "subcontract", workers_comp: "workers_comp", exemption: "exemption_certificate" } as const;
@@ -253,14 +251,47 @@ export function registerCrewRecordRoutes(api: express.Router, route: Route, deps
     }),
   );
 
-  // The 1099 view: the flag and the W-9 as recorded. What a member was paid comes from the paid cost entries, which arrive
-  // with A11 (migration 030); until that table exists the amount reads "unknown" and is never shown as zero.
+  // The 1099 view: the flag and the W-9 as recorded, and what the member was paid from the paid cost entries that name them (A11),
+  // every paid entry added (an entry that names the one it corrects replaces it), for one tax year (the year of the original entry's date). With no paid entry, or an unknown paid amount, the amount reads "unknown", never zero. No threshold is worked out.
   api.get("/crew-members/:id/1099", route("crew.manage", async (req, _actor, c) => {
     const id = idParam(req);
     const { rows: member } = await c.query<{ form_1099: boolean | null }>("select form_1099 from crew_member where id = $1", [id]);
     if (!member[0]) throw new HttpError(404, "not_found", "Not found.");
-    // form1099View needs an amount only for its own echo, which this view does not return: reportable, w9 and the threshold do not read it.
-    const v = form1099View({ paid: 0n, form1099: member[0].form_1099, w9OnFile: await w9OnFile(c, id) });
-    return { body: { paid: { known: false, reason: PAID_NOT_RECORDED }, reportable: v.reportable, w9: v.w9, threshold: v.threshold } };
+    // The tax year: the calendar year (Central time) of the original entry's date (there is no paid-date column: CPA); the route takes ?year=, the current year by default.
+    const rawYear = req.query.year;
+    if (rawYear !== undefined && !(typeof rawYear === "string" && /^20[0-9]{2}$/.test(rawYear))) {
+      throw new HttpError(400, "invalid", "year is a four-digit calendar year.", { field: "year" });
+    }
+    const { rows: nowYear } = await c.query<{ y: number }>("select extract(year from now() at time zone 'America/Chicago')::int as y");
+    const year = rawYear === undefined ? nowYear[0]!.y : Number(rawYear);
+    // Every paid entry that names the member, all years: a correction is resolved first (the same resolution the direct costs use), and
+    // the year filter then reads the original entry's year, so a December payment corrected in January counts in December's year.
+    const { rows: entries } = await c.query<{ id: string; line_key: string; amount_cents: string | null; unknown_reason: string | null; corrects_id: string | null; year: number }>(
+      `select id, line_key, amount_cents::text, unknown_reason, corrects_id, extract(year from created_at at time zone 'America/Chicago')::int as year
+         from cost_entry where crew_member_id = $1 and state = 'paid' order by created_at, created_xact, id`,
+      [id],
+    );
+    const paid = paidToCrewMember(
+      entries.map((e) => ({
+        id: e.id,
+        lineKey: e.line_key,
+        state: "paid" as const,
+        amount: e.amount_cents === null ? unknown(e.unknown_reason ?? "amount not known") : known(BigInt(e.amount_cents)),
+        correctsId: e.corrects_id,
+        year: e.year,
+      })),
+      year,
+    );
+    // form1099View echoes the amount it is given; the reply below shows the Maybe, so a placeholder never reaches it.
+    const v = form1099View({ paid: paid.known ? paid.value : 0n, form1099: member[0].form_1099, w9OnFile: await w9OnFile(c, id) });
+    return {
+      body: {
+        year,
+        paid: paid.known ? { known: true, cents: paid.value.toString(), dollars: formatDollars(paid.value) } : { known: false, reason: paid.reason },
+        reportable: v.reportable,
+        w9: v.w9,
+        threshold: v.threshold,
+      },
+    };
   }));
 }

@@ -6,30 +6,32 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_MIGRATIONS_DIR } from "../../server/migrate";
 import { freshDatabase, hasDatabase } from "./helpers";
 
-// A9 and A10: the platform template on every table and function that migrations 025 to 029 add (the later T15 migrations add their own tables and functions to these lists when A11 and A12a land). A check that finds a
+// A9, A10 and A11: the platform template on every table and function that migrations 025 to 031 add (the later T15 migrations add their own tables and functions to these lists when A12a lands). A check that finds a
 // defect reports it here; the migration is not edited to satisfy the check, and the check is not weakened to pass.
 
-/** The tables A9 (026) and A10 (028, 029) add. */
+/** The tables A9 (026), A10 (028, 029) and A11 (030, 031) add. */
 const T15_TABLES = [
   "change_order", "change_order_return_file", "job_document", "crew_member", "crew_document", "material_day", "schedule_entry", "permit",
-  "site_review", "work_order_version", "work_order_acceptance",
+  "site_review", "work_order_version", "work_order_acceptance", "supplier", "material_order", "material_order_line",
+  "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff",
 ];
 // Revisioned rows are updated in place under a revision counter and never deleted; every other table here is append-only.
-const REVISIONED = ["crew_member"];
+const REVISIONED = ["crew_member", "supplier"];
 const APPEND_ONLY = T15_TABLES.filter((t) => !REVISIONED.includes(t));
-// The column update grants of rooftec_app, copied from 028 (crew_member).
+// The column update grants of rooftec_app, copied from 028 (crew_member) and 030 (supplier).
 const UPDATE_GRANTS: Record<string, string[]> = {
   crew_member: ["display_name", "trades", "user_id", "pay_to", "payment_terms", "rate_override_cents", "form_1099", "active"],
+  supplier: ["name", "kind", "store_ref", "phone", "email", "address_line", "note", "active"],
 };
 
-describe.skipIf(!hasDatabase)("T15: the platform template holds on every table and function of migrations 025 to 029", () => {
+describe.skipIf(!hasDatabase)("T15: the platform template holds on every table and function of migrations 025 to 031", () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;
   beforeAll(async () => {
     db = await freshDatabase();
   });
   afterAll(async () => db?.drop());
 
-  it("every A9 and A10 table: company_id not null, row-level security enabled and forced, and exactly one policy named tenant", async () => {
+  it("every A9, A10 and A11 table: company_id not null, row-level security enabled and forced, and exactly one policy named tenant", async () => {
     const problems: string[] = [];
     for (const t of T15_TABLES) {
       const { rows } = await db.pool.query<{ nullable: string | null; rls: boolean; force: boolean; policies: string[] }>(
@@ -54,7 +56,7 @@ describe.skipIf(!hasDatabase)("T15: the platform template holds on every table a
     expect(problems).toEqual([]);
   });
 
-  it("rooftec_app holds exactly INSERT and SELECT on each A9 and A10 table, and UPDATE on exactly the listed columns of crew_member", async () => {
+  it("rooftec_app holds exactly INSERT and SELECT on each A9, A10 and A11 table, and UPDATE on exactly the listed columns of crew_member and supplier", async () => {
     const problems: string[] = [];
     const { rows: tableGrants } = await db.pool.query<{ table_name: string; privs: string[] }>(
       `select table_name::text as table_name, array_agg(privilege_type::text order by privilege_type::text) as privs
@@ -85,7 +87,7 @@ describe.skipIf(!hasDatabase)("T15: the platform template holds on every table a
     expect(problems).toEqual([]);
   });
 
-  it("every A9 and A10 table has its refuse, truncate and audit triggers and refuses update and delete", async () => {
+  it("every A9, A10 and A11 table has its refuse, truncate and audit triggers and refuses update and delete", async () => {
     const problems: string[] = [];
     const { rows } = await db.pool.query<{ t: string; names: string[] }>(
       `select c.relname::text as t, array_agg(g.tgname::text order by g.tgname::text) as names
@@ -106,12 +108,12 @@ describe.skipIf(!hasDatabase)("T15: the platform template holds on every table a
     expect(problems).toEqual([]);
   });
 
-  it("every A9 and A10 table with an idempotency_key column has a unique key on (company_id, idempotency_key)", async () => {
+  it("every A9, A10 and A11 table with an idempotency_key column has a unique key on (company_id, idempotency_key)", async () => {
     const { rows: withKey } = await db.pool.query<{ table_name: string }>(
       "select table_name::text as table_name from information_schema.columns where table_schema = 'public' and column_name = 'idempotency_key' and table_name = any($1)",
       [T15_TABLES],
     );
-    expect(withKey.length).toBeGreaterThan(8);
+    expect(withKey.length).toBeGreaterThan(15);
     const { rows: unique } = await db.pool.query<{ t: string; cols: string[] }>(
       `select c.relname::text as t, array_agg(a.attname::text order by k.ord) as cols
          from pg_index i
@@ -128,7 +130,7 @@ describe.skipIf(!hasDatabase)("T15: the platform template holds on every table a
     expect(problems).toEqual([]);
   });
 
-  it("every foreign key from an A9 or A10 table to a table with company_id includes company_id", async () => {
+  it("every foreign key from an A9, A10 or A11 table to a table with company_id includes company_id", async () => {
     const { rows } = await db.pool.query<{ t: string; ref: string; name: string; local_has_company: boolean; ref_has_company: boolean }>(
       `select c.relname::text as t, rc.relname::text as ref, co.conname::text as name,
               exists (select 1 from pg_attribute a where a.attrelid = co.conrelid and a.attnum = any(co.conkey) and a.attname = 'company_id') as local_has_company,
@@ -140,18 +142,18 @@ describe.skipIf(!hasDatabase)("T15: the platform template holds on every table a
         where co.contype = 'f' and n.nspname = 'public' and c.relname = any($1)`,
       [T15_TABLES],
     );
-    expect(rows.length).toBeGreaterThan(14);
+    expect(rows.length).toBeGreaterThan(40);
     const problems = rows
       .filter((r) => r.ref_has_company && !r.local_has_company)
       .map((r) => `${r.t} -> ${r.ref} (${r.name}): foreign key without company_id`);
     expect(problems).toEqual([]);
   });
 
-  it("every function the migrations 025 to 029 create or replace is pinned to a search path, not security definer, and not executable by PUBLIC", async () => {
+  it("every function the migrations 025 to 031 create or replace is pinned to a search path, not security definer, and not executable by PUBLIC", async () => {
     const files = readdirSync(DEFAULT_MIGRATIONS_DIR)
-      .filter((f) => /^(02[5-9])_.*\.sql$/.test(f))
+      .filter((f) => /^(02[5-9]|03[01])_.*\.sql$/.test(f))
       .sort();
-    expect(files.length).toBe(5);
+    expect(files.length).toBe(7);
     const names = new Set<string>();
     for (const f of files) {
       for (const m of readFileSync(join(DEFAULT_MIGRATIONS_DIR, f), "utf8").matchAll(/create (?:or replace )?function ([a-z_0-9]+)\(/g)) {

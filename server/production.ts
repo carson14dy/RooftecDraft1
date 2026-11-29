@@ -198,6 +198,16 @@ function priorValue(p: PermitRow, field: PermitCityField): string | null {
   }
 }
 
+/** The names a permit record shows: who wrote it and who confirmed each City value. */
+export const permitNames = (c: pg.PoolClient, rows: readonly PermitRow[]) =>
+  memberNames(c, rows.flatMap((r) => [r.created_by, ...Object.values(r.sources).map((x) => x?.confirmedBy ?? null)]));
+
+/** The project's current permit record: the one nothing supersedes. */
+export async function headPermit(c: pg.PoolClient, projectId: string): Promise<PermitRow | null> {
+  const { rows } = await c.query<PermitRow>(`select ${PERMIT_COLS} from permit p where p.project_id = $1 and not exists (select 1 from permit n where n.company_id = p.company_id and n.supersedes_id = p.id) limit 1`, [projectId]);
+  return rows[0] ?? null;
+}
+
 export function registerProductionRoutes(api: express.Router, route: Route): void {
   // ---------- schedule entries: a new row supersedes the head of its kind (Owner/Admin) ----------
   api.post("/projects/:id/schedule-entries", route("schedule.manage", async (req, _actor, c) => {
@@ -263,14 +273,6 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
   }));
 
   // ---------- permits: the current permit is the latest row; each write is the whole record (permit.record) ----------
-  const permitNames = (c: pg.PoolClient, rows: readonly PermitRow[]) =>
-    memberNames(c, rows.flatMap((r) => [r.created_by, ...Object.values(r.sources).map((x) => x?.confirmedBy ?? null)]));
-
-  async function headPermit(c: pg.PoolClient, projectId: string): Promise<PermitRow | null> {
-    const { rows } = await c.query<PermitRow>(`select ${PERMIT_COLS} from permit p where p.project_id = $1 and not exists (select 1 from permit n where n.company_id = p.company_id and n.supersedes_id = p.id) limit 1`, [projectId]);
-    return rows[0] ?? null;
-  }
-
   /** The Required line a new record starts with, by the job's address (1.4g). */
   async function addressDefault(c: pg.PoolClient, projectId: string) {
     const { rows } = await c.query<{ city: string | null; state: string | null }>(

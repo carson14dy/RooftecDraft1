@@ -22,7 +22,8 @@ export type RevisedTable =
   | "estimate_version"
   | "agreement"
   | "delivery"
-  | "crew_member";
+  | "crew_member"
+  | "supplier";
 
 export type Handler = (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown }>;
 
@@ -80,6 +81,12 @@ export function pgError(error: unknown): HttpError | null {
   // message, written for people, naming no SQL (review F17).
   if (code === "RT409") {
     const text = String((error as { message?: string }).message ?? "That conflicts with the record's current state.");
+    // 031's sign-off refusal names the line and its blocker: "not_ready: crew:work_order_not_accepted".
+    const notReady = /^not_ready: ([a-z_]+):([a-z_0-9]+)$/.exec(text);
+    if (notReady) {
+      const [, line, blocker] = notReady;
+      return new HttpError(409, "not_ready", `Not ready: ${line!.replace(/_/g, " ")} (${blocker}).`, { line, blocker });
+    }
     const coded = /^([a-z][a-z_]*): (.+)$/s.exec(text);
     if (!coded) return new HttpError(409, "conflict", text);
     const rest = coded[2]!;

@@ -34,6 +34,7 @@ type Plan = {
   database: boolean;
   e2e: boolean;
   visual: boolean;
+  infra: boolean;
   stack: boolean;
   stackRunners: { runner: string; arch: string }[];
   reason: string;
@@ -67,7 +68,7 @@ describe("ci.yml: workflow lint", () => {
   });
 
   it("has the change job first and every other job needs it; the graph has no unknown job and no cycle", () => {
-    expect(Object.keys(JOBS)).toEqual(["changes", "checks", "e2e", "visual", "integration", "stack"]);
+    expect(Object.keys(JOBS)).toEqual(["changes", "checks", "e2e", "visual", "integration", "infra", "stack"]);
     expect(needsOf(JOBS.changes!)).toEqual([]);
     for (const [id, j] of Object.entries(JOBS)) {
       if (id !== "changes") expect(needsOf(j), id).toEqual(["changes"]);
@@ -114,6 +115,7 @@ describe("ci.yml: workflow lint", () => {
     expect(JOBS.e2e!.if).toBe("needs.changes.outputs.e2e == 'true'");
     expect(JOBS.integration!.if).toBe("needs.changes.outputs.database == 'true'");
     expect(JOBS.visual!.if).toBe("needs.changes.outputs.visual == 'true'");
+    expect(JOBS.infra!.if).toBe("needs.changes.outputs.infra == 'true'");
     expect(JOBS.stack!.if).toBe("needs.changes.outputs.stack == 'true'");
     expect(JOBS.checks!.strategy!.matrix!.node).toBe("${{ fromJSON(needs.changes.outputs.nodes) }}");
     expect(JOBS.stack!.strategy!.matrix!.include).toBe("${{ fromJSON(needs.changes.outputs.stack_runners) }}");
@@ -273,8 +275,37 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
     expect(jobsThatRun(pr("app/styles/tokens.css"))).toEqual(["changes", "checks", "e2e", "visual"]);
   });
 
+  it("the setup-file job (A52) runs on a pull request only when infra/, its check or a base-image file changed, and always on main", () => {
+    for (const f of ["infra/aws/compute.tf", "infra/aws/cloud-init.yaml", "infra/aws/.terraform.lock.hcl", "scripts/infra-check.mjs", "tests/unit/infra-check.test.ts", "Dockerfile", "ops/postgis/Dockerfile", "deploy/docker-compose.yml"]) {
+      expect(pr(f).infra, f).toBe(true);
+    }
+    for (const f of ["docs/plan/rooftec-app-plan.md", "server/app.ts", "app/routes/home.tsx", "scripts/licenses.mjs", "tests/unit/storm.test.ts", "deploy/Caddyfile"]) {
+      expect(pr(f).infra, f).toBe(false);
+    }
+    expect(jobsThatRun(pr("infra/aws/storage.tf"))).toEqual(["changes", "checks", "infra"]);
+    for (const f of [".github/workflows/ci.yml", "scripts/ci-changes.mjs"]) expect(pr(f).infra, f).toBe(true);
+    expect((plan({ event: "push", files: ["docs/x.md"] }) as Plan).infra).toBe(true);
+  });
+
+  it("the setup-file job installs OpenTofu from a pinned release, checks its SHA-256, and runs fmt, init, validate and the check, with no AWS credentials", () => {
+    const j = JOBS.infra!;
+    expect(j["timeout-minutes"]).toBeLessThanOrEqual(10);
+    const install = j.steps.find((s) => s.name === "Install OpenTofu") as unknown as { env: Record<string, string>; run: string };
+    expect(install.env.PIN_TOFU).toMatch(/^1\.\d+\.\d+$/);
+    expect(install.env.PIN_TOFU_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    expect(install.run).toContain("https://github.com/opentofu/opentofu/releases/download/v${PIN_TOFU}/tofu_${PIN_TOFU}_linux_amd64.zip");
+    expect(install.run).toContain("sha256sum --check --strict");
+    expect(install.run.indexOf("sha256sum")).toBeLessThan(install.run.indexOf("unzip"));
+    // The pinned version is the one the files were checked with.
+    expect(readFileSync(join(ROOT, "infra/aws/versions.tf"), "utf8")).toContain(`Checked with OpenTofu ${install.env.PIN_TOFU} `);
+    const runs = j.steps.map((s) => s.run).filter(Boolean);
+    expect(runs).toEqual(expect.arrayContaining(["tofu fmt -check -recursive infra/aws", "tofu -chdir=infra/aws init -backend=false -lockfile=readonly", "tofu -chdir=infra/aws validate", "node scripts/infra-check.mjs"]));
+    for (const s of j.steps) expect(JSON.stringify(s)).not.toMatch(/AWS_|aws-actions|secrets\./);
+    expect(j.steps.some((s) => /tofu (plan|apply|destroy|import)/.test(s.run ?? ""))).toBe(false);
+  });
+
   it("a unit-test-only or tooling change runs the Node check only", () => {
-    const p = pr("tests/unit/storm.test.ts", "scripts/licenses.mjs", "infra/oracle/main.tf");
+    const p = pr("tests/unit/storm.test.ts", "scripts/licenses.mjs", "scripts/gen-constants.mjs");
     expect(p).toMatchObject({ checks: "full", port: false, database: false, e2e: false, stack: false });
     expect(jobsThatRun(p)).toEqual(["changes", "checks"]);
   });
@@ -333,11 +364,11 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
       const env = { ...process.env, GITHUB_OUTPUT: out };
       execFileSync(process.execPath, ["scripts/ci-changes.mjs", "--event", "pull_request"], { input: "docs/a.md\nREADME.md\n", env });
       expect(readFileSync(out, "utf8")).toBe(
-        "checks=docs\nnodes=[26]\nport=false\ndatabase=false\ne2e=false\nvisual=false\nstack=false\nstack_runners=[]\n",
+        "checks=docs\nnodes=[26]\nport=false\ndatabase=false\ne2e=false\nvisual=false\ninfra=false\nstack=false\nstack_runners=[]\n",
       );
       execFileSync(process.execPath, ["scripts/ci-changes.mjs", "--event", "push", "--all"], { env: { ...env, GITHUB_OUTPUT: join(dir, "push.txt") } });
       expect(readFileSync(join(dir, "push.txt"), "utf8")).toContain(
-        'nodes=[26,24]\nport=true\ndatabase=true\ne2e=true\nvisual=true\nstack=true\nstack_runners=[{"runner":"ubuntu-latest","arch":"x64"},{"runner":"ubuntu-24.04-arm","arch":"arm64"}]\n',
+        'nodes=[26,24]\nport=true\ndatabase=true\ne2e=true\nvisual=true\ninfra=true\nstack=true\nstack_runners=[{"runner":"ubuntu-latest","arch":"x64"},{"runner":"ubuntu-24.04-arm","arch":"arm64"}]\n',
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

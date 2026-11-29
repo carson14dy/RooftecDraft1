@@ -2,7 +2,8 @@
 //
 // A pull request skips a job when none of that job's files changed. The Node 24 check and the stack check run on
 // main only. The visual job runs on a pull request only when a screen, design, port-tool, style, office-frame or
-// server file changed (A3, A4).
+// server file changed (A3, A4). The setup-file job (A52) runs on a pull request only when infra/ or the setup-file
+// check changed.
 // A push to main runs every job; the arm64 stack run on main runs only when a file that defines the
 // database image or the app image changes. When the list of changed files cannot be worked out, every job runs.
 //
@@ -92,6 +93,17 @@ export const GROUPS = {
     "tests/visual/",
     "tests/e2e/canvas-gate/",
   ],
+  // The setup-file job (A52): OpenTofu format, validate and the approved-setup check on infra/aws/, with no AWS
+  // credentials. Its folder, the check and the check's own test. The check also reads the three files that pin the
+  // base images (Dockerfile, ops/postgis/Dockerfile, deploy/docker-compose.yml), so a change to one of them runs it too.
+  infra: [
+    "infra/",
+    "scripts/infra-check.mjs",
+    "tests/unit/infra-check.test.ts",
+    "Dockerfile",
+    "ops/postgis/Dockerfile",
+    "deploy/docker-compose.yml",
+  ],
   // The arm64 stack run: the files that define the database image and the app image, including the package files
   // the app image installs from. Only these: a change to ci.yml, the change script, .nvmrc or tsconfig.json alone
   // runs the stack on x64 only.
@@ -150,6 +162,7 @@ export function plan({ event, files }) {
       database: touched("database"),
       e2e: touched("e2e"),
       visual: touched("visual"),
+      infra: touched("infra"),
       stack: false,
       stackRunners: [],
       reason: !known ? "changed files unknown: every pull request job runs" : docsOnly ? "documents only: the short path" : "pull request: jobs whose files changed",
@@ -165,6 +178,7 @@ export function plan({ event, files }) {
     database: true,
     e2e: true,
     visual: true,
+    infra: true,
     stack: true,
     stackRunners: image ? [X64, ARM64] : [X64],
     reason: event === "push" ? "main: every job" : `event ${event || "unknown"}: every job`,
@@ -180,6 +194,7 @@ export function outputs(p) {
     `database=${p.database}`,
     `e2e=${p.e2e}`,
     `visual=${p.visual}`,
+    `infra=${p.infra}`,
     `stack=${p.stack}`,
     `stack_runners=${JSON.stringify(p.stackRunners)}`,
   ];

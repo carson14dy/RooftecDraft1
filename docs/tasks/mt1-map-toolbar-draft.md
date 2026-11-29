@@ -220,6 +220,13 @@ The reviewers raised 9 code findings and 15 documentation findings, all minor ex
 | CI-minutes count | 20.1 min; 1 agent; 147,169 tokens |
 | Cost | No paid service |
 
+**Published (2026-11-29):** "Rooftec Draft 1" (https://claude.ai/artifact/Sd75mx3viW7mAJBb25SAUx) holds the checked build.
+- **Version 2** (1795926418-ca0a) added it: the landing page now names the live map, the facts list "Live map", and the footer links "Full credits".
+- **Version 3** (1795926458-612b) removed 123 files of the old build.
+- **What is live:** 193 files, the 192 built files plus the landing page. The draft's own index is `start.html`.
+- **Checked:** the published sha256 of the three `.b64.txt` copies, `start.html` and the worker match the local build. The host serves `.mjs` as text/javascript and `.b64.txt` as text/plain.
+- **Not checked:** the live map drawing on the host. A signed-in browser is needed to open the artifact, so the host's CSP for the module worker is still unseen. If the map cannot start there, the Maps screen shows the pinned failure panel.
+
 ## Open items
 
 - **Not built:** the Storms tab's S1 (date picker), S2 (several storm days) and S4 (filter by storm), and the Proposed tornado path (O18). Decision 2 (a) allows them; with one packed day they would show little.

@@ -46,6 +46,23 @@ variable "alert_email" {
   }
 }
 
+variable "sender_address" {
+  description = "The one address document emails are sent from. The server role may send only from it."
+  type        = string
+  default     = "no-reply@rooftecstudio.com"
+
+  validation {
+    condition     = endswith(var.sender_address, "@${var.domain_name}")
+    error_message = "sender_address must be an address at domain_name."
+  }
+}
+
+variable "existing_github_oidc_arn" {
+  description = "Leave empty to create GitHub's sign-in link. If your account already has one for token.actions.githubusercontent.com, put its ARN here and none is created (an account holds only one)."
+  type        = string
+  default     = ""
+}
+
 variable "budget_limit_usd" {
   description = "Monthly cost budget in US dollars (approved 2026-11-17)."
   type        = number

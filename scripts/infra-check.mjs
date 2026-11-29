@@ -16,9 +16,12 @@
 //     app's own address;
 //   - a role statement with "*" as its action, a delete right on the photo or backup bucket, a list right on the photo
 //     bucket, or a GitHub trust that is not this repository's main branch;
+//   - a go-live stack that a plain `tofu destroy` could take apart (the required terraform_data guard with prevent_destroy);
+//   - files OpenTofu would also read (.tf.json, .tofu, override files), and a state, plan or tfvars file in the folder;
 //   - the region default changed, the text us-east-1 anywhere in the folder, a switch that defaults to on;
 //   - base-image references in cloud-init.yaml that differ from Dockerfile, ops/postgis/Dockerfile and
 //     deploy/docker-compose.yml, or a cloud-init.yaml that does not parse.
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,6 +52,7 @@ export const ALLOWED_RESOURCES = new Set([
   "aws_sesv2_email_identity",
   "aws_sesv2_email_identity_mail_from_attributes",
   "aws_budgets_budget",
+  "terraform_data", // only go_live_guard, which is required
 ]);
 export const ALLOWED_DATA = new Set([
   "aws_vpc",
@@ -261,6 +265,24 @@ export function check(dir = join(ROOT, "infra/aws"), root = ROOT) {
   const bad = (msg) => problems.push(msg);
   const files = listFiles(dir);
 
+  // Only plain .tf files are read by this check, so no other kind OpenTofu would also read may exist, and no state,
+  // plan or variable-values file may be in the folder (tracked files when the folder is in a git checkout).
+  for (const f of files) {
+    const name = f.slice(f.lastIndexOf("/") + 1);
+    if (/\.(tf\.json|tofu|tofu\.json)$/.test(name)) bad(`${rel(dir, f)}: OpenTofu reads this file but this check does not; write .tf files only`);
+    if (/(^|_)override\.tf(\.json)?$/.test(name)) bad(`${rel(dir, f)}: override files change other files without showing it`);
+  }
+  let present = files;
+  try {
+    const tracked = execFileSync("git", ["-C", dir, "ls-files", "-z", "--full-name", "."], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter(Boolean);
+    if (tracked.length > 0) present = tracked;
+  } catch {
+    // not a git checkout: the folder itself is checked
+  }
+  for (const f of present) {
+    if (/(\.tfstate(\.[\w-]+)?|\.tfplan|\.tfvars|\.tfvars\.json)$/.test(f)) bad(`${f}: a state, plan or variable-values file must never be in the folder or in git`);
+  }
+
   // The text us-east-1 appears nowhere in the folder (round 31: the region is us-east-2).
   for (const f of files) {
     let text;
@@ -311,6 +333,10 @@ export function check(dir = join(ROOT, "infra/aws"), root = ROOT) {
   };
   for (const r of [...resources, ...datas]) walk(r, (x) => x.kind === "provisioner" && bad(`${r.where}: ${r.type}.${r.name} has a provisioner`));
   for (const p of providers) if (p.labels[0] !== "aws") bad(`provider ${p.labels[0]} is not the AWS provider`);
+  if (providers.filter((p) => p.labels[0] === "aws").length !== 1) bad("versions.tf: there must be exactly one provider \"aws\" block");
+  for (const p of providers) if (p.attrs.alias !== undefined) bad("versions.tf: the provider has an alias; one region only");
+  // A region typed into a resource would put it outside us-east-2 without showing in the provider.
+  for (const r of [...resources, ...datas]) if (r.attrs.region !== undefined) bad(`${r.where}: ${r.type}.${r.name} sets its own region`);
 
   const resOf = (type) => resources.filter((r) => r.type === type);
   const usesVar = (raw, name) => raw !== undefined && new RegExp(`\\bvar\\.${name}\\b`).test(inline(raw));
@@ -380,6 +406,7 @@ export function check(dir = join(ROOT, "infra/aws"), root = ROOT) {
   const groups = resOf("aws_security_group");
   if (groups.length === 0) bad("network.tf: no security group");
   for (const g of groups) {
+    walk(g, (x) => x.kind === "dynamic" && bad(`${g.where}: ${g.name}: a dynamic block (rules must be written out)`));
     if (g.attrs.ingress !== undefined) bad(`${g.where}: ${g.name}: ingress must be written as blocks`);
     const seen = [];
     for (const ing of blocksOf(g, "ingress")) {
@@ -402,7 +429,10 @@ export function check(dir = join(ROOT, "infra/aws"), root = ROOT) {
   // The server.
   const servers = resOf("aws_instance");
   if (servers.length !== 1) bad(`compute.tf: ${servers.length} aws_instance resources; there must be one`);
+  const groupNames = groups.map((g) => g.name);
   for (const s of servers) {
+    if (!groupNames.some((n) => s.attrs.vpc_security_group_ids?.replaceAll(/\s/g, "") === `[aws_security_group.${n}.id]`)) bad("compute.tf: vpc_security_group_ids must be exactly the one security group");
+    if (s.attrs.force_destroy !== undefined) bad("compute.tf: the server has force_destroy");
     const meta = one(s, "metadata_options");
     if (!meta) bad("compute.tf: no metadata_options");
     else {
@@ -429,6 +459,16 @@ export function check(dir = join(ROOT, "infra/aws"), root = ROOT) {
   }
   const ami = datas.find((d) => d.type === "aws_ami");
   if (!ami || !strings(ami.attrs.owners).includes("099720109477")) bad("compute.tf: the image must come from Canonical (099720109477)");
+  for (const r of [...servers, ...resOf("aws_eip"), ...resOf("aws_eip_association")]) {
+    if (r.attrs.count !== undefined || r.attrs.for_each !== undefined) bad(`compute.tf: ${r.type}.${r.name} has a count or for_each; there is exactly one`);
+  }
+  // The go-live guard: without it a plain destroy of a go-live stack removes everything but the server and the buckets.
+  const guards = resOf("terraform_data");
+  if (guards.length !== 1 || guards[0].name !== "go_live_guard") bad("compute.tf: exactly one terraform_data, named go_live_guard, is required");
+  for (const g of guards) {
+    if (g.attrs.count?.replaceAll(/\s/g, "") !== "var.rehearsal?0:1") bad("compute.tf: go_live_guard must have count = var.rehearsal ? 0 : 1");
+    if (one(g, "lifecycle")?.attrs.prevent_destroy !== "true") bad("compute.tf: go_live_guard must have lifecycle prevent_destroy = true");
+  }
   if (resOf("aws_eip").length !== 1 || resOf("aws_eip_association").length !== 1) bad("compute.tf: one Elastic IP and one association are required");
   const dlm = resOf("aws_dlm_lifecycle_policy");
   if (dlm.length !== 1) bad("compute.tf: one snapshot policy is required");
@@ -493,6 +533,10 @@ export function check(dir = join(ROOT, "infra/aws"), root = ROOT) {
     if (rules.length !== 1) bad("storage.tf: the photo bucket needs exactly one CORS rule");
     for (const r of rules) {
       if (strings(r.attrs.allowed_methods).join() !== "PUT") bad("storage.tf: the photo bucket's CORS rule must allow PUT only");
+      const headers = strings(r.attrs.allowed_headers).map((h) => h.toLowerCase());
+      if (headers.some((h) => h.includes("*"))) bad("storage.tf: the photo bucket's CORS headers must be listed, not a wildcard");
+      for (const h of ["content-type", "x-amz-checksum-sha256", "if-none-match"]) if (!headers.includes(h)) bad(`storage.tf: the photo bucket's CORS rule must allow the ${h} header`);
+      if (strings(r.attrs.expose_headers).join() !== "ETag") bad("storage.tf: the photo bucket's CORS rule must expose ETag");
       if (r.attrs.allowed_origins?.replaceAll(/\s/g, "") !== "[local.app_origin]") bad("storage.tf: the photo bucket's CORS origin must be only local.app_origin");
     }
   }
@@ -507,6 +551,12 @@ export function check(dir = join(ROOT, "infra/aws"), root = ROOT) {
   for (const r of resOf("aws_iam_role")) {
     if (!/^data\.aws_iam_policy_document\.\w+(\[0\])?\.json$/.test(r.attrs.assume_role_policy ?? "")) bad(`iam.tf: role ${r.name}: the trust policy must be an aws_iam_policy_document`);
   }
+  for (const r of resOf("aws_iam_role")) {
+    if (r.attrs.managed_policy_arns !== undefined || r.attrs.inline_policy !== undefined || blocksOf(r, "inline_policy").length > 0) bad(`iam.tf: role ${r.name}: managed_policy_arns and inline_policy hide policies from this check`);
+  }
+  for (const d of datas.filter((x) => x.type === "aws_iam_policy_document")) {
+    if (d.attrs.source_policy_documents !== undefined || d.attrs.override_policy_documents !== undefined) bad(`iam.tf: ${d.name}: source_policy_documents and override_policy_documents hide statements from this check`);
+  }
   for (const a of resOf("aws_iam_role_policy_attachment")) {
     if (unquote(a.attrs.policy_arn) !== "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore") bad(`iam.tf: ${a.name}: only AmazonSSMManagedInstanceCore may be attached`);
   }
@@ -519,45 +569,59 @@ export function check(dir = join(ROOT, "infra/aws"), root = ROOT) {
     return out;
   };
   let sawGithubTrust = false;
+  const LITERAL_LIST = /^\[\s*(?:"[^"\n]*"\s*,?\s*(?:#[^\n]*)?\s*)*\]$/;
   for (const doc of datas.filter((d) => d.type === "aws_iam_policy_document")) {
-    for (const st of statementsOf(doc)) {
-      const effect = unquote(st.attrs.effect) ?? "Allow";
-      const actions = strings(st.attrs.actions);
-      const where = `iam.tf: ${doc.name}`;
+    const sts = statementsOf(doc);
+    const where = `iam.tf: ${doc.name}`;
+    if (doc.blocks.some((b) => b.kind === "dynamic" && b.labels[0] === "statement") && /github/.test(doc.name)) bad(`${where}: a dynamic statement`);
+    for (const st of sts) {
+      const effect = (unquote(st.attrs.effect) ?? "Allow");
+      if (st.attrs.actions !== undefined && !LITERAL_LIST.test(st.attrs.actions)) bad(`${where}: actions must be a literal list of strings`);
+      const actions = strings(st.attrs.actions).map((a) => a.toLowerCase());
       if (st.attrs.not_actions !== undefined || st.attrs.not_resources !== undefined) bad(`${where}: not_actions and not_resources are not allowed`);
       if (actions.includes("*")) bad(`${where}: a statement gives "*" as its action`);
       if (effect === "Allow") {
-        for (const a of actions) if (a.includes("*")) bad(`${where}: an Allow statement has the wildcard action ${a}`);
+        for (const a of actions) if (/[*?]/.test(a)) bad(`${where}: an Allow statement has the wildcard action ${a}`);
         const resText = st.attrs.resources ?? "";
-        const touchesData = /\b(photos|backups)\b/.test(resText) || /^\s*\[\s*"\*"\s*\]\s*$/.test(resText);
+        const touchesData =
+          /\b(photos|backups|deploy)\b/.test(resText) || /arn:aws:s3:::\*/.test(resText) || /"\*"/.test(resText) || /\bfor\s+\w+(\s*,\s*\w+)?\s+in\b/.test(resText) || /\[\s*\*\s*\]|\.\*/.test(resText);
         for (const a of actions) {
-          if (/^s3:(Delete|PutBucket|PutLifecycle|PutObjectVersion)/.test(a) && touchesData) bad(`${where}: ${a} on the photo or backup bucket (or on every bucket)`);
-          if (a === "s3:ListBucket" && /\bphotos\b/.test(resText)) bad(`${where}: the photo bucket must not be listable`);
+          if (/^s3:(delete|putbucket|putlifecycle|putobjectversion)/.test(a) && touchesData) bad(`${where}: ${a} on the photo, backup or deploy bucket (or on every bucket)`);
+          if (a === "s3:listbucket" && /\bphotos\b/.test(resText)) bad(`${where}: the photo bucket must not be listable`);
         }
-        if (actions.includes("ssm:SendCommand")) {
+        if (actions.includes("ssm:sendcommand")) {
           const res = strings(resText).concat(resText.match(/aws_instance\.\w+\.arn/g) ?? []);
-          if (!res.some((r) => /aws_instance\.\w+\.arn/.test(r)) || !res.some((r) => r.endsWith("document/AWS-RunShellScript")) || res.includes("*")) {
+          if (!res.some((r) => /aws_instance\.\w+\.arn/.test(r)) || !res.some((r) => r.toLowerCase().endsWith("document/aws-runshellscript")) || res.includes("*")) {
             bad(`${where}: ssm:SendCommand must name this one server and the AWS-RunShellScript document`);
           }
         }
         if (actions.some((a) => a.startsWith("ses:"))) {
-          if (!/aws_sesv2_email_identity\.\w+\[0\]\.arn/.test(resText) || actions.some((a) => !["ses:SendEmail", "ses:SendRawEmail"].includes(a))) bad(`${where}: mail rights are limited to SendEmail and SendRawEmail on the one identity`);
+          if (!/aws_sesv2_email_identity\.\w+\[0\]\.arn/.test(resText) || actions.some((a) => !["ses:sendemail", "ses:sendrawemail"].includes(a))) bad(`${where}: mail rights are limited to SendEmail and SendRawEmail on the one identity`);
+          const from = blocksOf(st, "condition").filter((c) => unquote(c.attrs.variable) === "ses:FromAddress");
+          if (from.length !== 1 || unquote(from[0].attrs.test) !== "StringEquals" || from[0].attrs.values?.replaceAll(/\s/g, "") !== "[var.sender_address]") bad(`${where}: mail rights need the condition ses:FromAddress = var.sender_address`);
         }
       }
-      if (actions.includes("sts:AssumeRoleWithWebIdentity")) {
-        sawGithubTrust = true;
-        const cond = (variable) => blocksOf(st, "condition").filter((c) => unquote(c.attrs.variable) === variable);
-        const aud = cond("token.actions.githubusercontent.com:aud");
-        const sub = cond("token.actions.githubusercontent.com:sub");
-        if (aud.length !== 1 || unquote(aud[0].attrs.test) !== "StringEquals" || strings(aud[0].attrs.values).join() !== "sts.amazonaws.com") bad(`${where}: the GitHub trust must require aud sts.amazonaws.com`);
-        if (sub.length !== 1 || unquote(sub[0].attrs.test) !== "StringEquals" || strings(sub[0].attrs.values).join() !== GITHUB_SUB) bad(`${where}: the GitHub trust must require sub exactly ${GITHUB_SUB}`);
-        if (blocksOf(st, "condition").length !== aud.length + sub.length) bad(`${where}: the GitHub trust has a condition other than aud and sub`);
-      }
+    }
+    // A trust for GitHub: one statement, one action, aud and sub with StringEquals.
+    if (sts.some((st) => strings(st.attrs.actions).some((a) => a.toLowerCase() === "sts:assumerolewithwebidentity"))) {
+      sawGithubTrust = true;
+      const st = sts[0];
+      if (sts.length !== 1 || doc.blocks.length !== 1) bad(`${where}: the GitHub trust must hold exactly one statement`);
+      if (strings(st.attrs.actions).map((a) => a.toLowerCase()).join() !== "sts:assumerolewithwebidentity") bad(`${where}: the GitHub trust must give only sts:AssumeRoleWithWebIdentity`);
+      const cond = (variable) => blocksOf(st, "condition").filter((c) => unquote(c.attrs.variable) === variable);
+      const aud = cond("token.actions.githubusercontent.com:aud");
+      const sub = cond("token.actions.githubusercontent.com:sub");
+      if (aud.length !== 1 || unquote(aud[0].attrs.test) !== "StringEquals" || strings(aud[0].attrs.values).join() !== "sts.amazonaws.com") bad(`${where}: the GitHub trust must require aud sts.amazonaws.com`);
+      if (sub.length !== 1 || unquote(sub[0].attrs.test) !== "StringEquals" || strings(sub[0].attrs.values).join() !== GITHUB_SUB) bad(`${where}: the GitHub trust must require sub exactly ${GITHUB_SUB}`);
+      if (blocksOf(st, "condition").length !== aud.length + sub.length) bad(`${where}: the GitHub trust has a condition other than aud and sub`);
     }
   }
   if (!sawGithubTrust) bad("iam.tf: no GitHub trust (sts:AssumeRoleWithWebIdentity) was found");
   const oidc = resOf("aws_iam_openid_connect_provider");
   if (oidc.length !== 1 || unquote(oidc[0].attrs.url) !== "https://token.actions.githubusercontent.com") bad("iam.tf: one GitHub OIDC provider at https://token.actions.githubusercontent.com is required");
+  if (oidc[0] && !usesVar(oidc[0].attrs.count, "existing_github_oidc_arn")) bad("iam.tf: the OIDC provider must follow var.existing_github_oidc_arn");
+  expectDefault("existing_github_oidc_arn", "");
+  expectDefault("sender_address", "no-reply@rooftecstudio.com");
   for (const r of resOf("aws_iam_role_policy").filter((p) => /email/.test(p.name))) if (!usesVar(r.attrs.count, "enable_email")) bad("iam.tf: the mail policy must exist only when enable_email is on");
   for (const t of ["aws_sesv2_email_identity", "aws_sesv2_email_identity_mail_from_attributes"]) {
     for (const r of resOf(t)) if (!usesVar(r.attrs.count, "enable_email")) bad(`email.tf: ${r.name} must exist only when enable_email is on`);
@@ -621,7 +685,8 @@ export function check(dir = join(ROOT, "infra/aws"), root = ROOT) {
     } catch (e) {
       bad(`the base images could not be read (${e.message})`);
     }
-    if (!(Array.isArray(doc?.packages) && ["docker.io", "docker-compose-v2", "age", "rclone", "unattended-upgrades"].every((p) => doc.packages.includes(p)))) bad("cloud-init.yaml: packages must include docker.io, docker-compose-v2, age, rclone and unattended-upgrades");
+    if (!(Array.isArray(doc?.packages) && ["docker.io", "docker-compose-v2", "docker-buildx", "age", "rclone", "unattended-upgrades"].every((p) => doc.packages.includes(p)))) bad("cloud-init.yaml: packages must include docker.io, docker-compose-v2, docker-buildx, age, rclone and unattended-upgrades");
+    if (!/Acquire::Retries\s+"\d+"/.test(String(doc?.apt?.conf ?? ""))) bad("cloud-init.yaml: apt must retry downloads (apt: conf: Acquire::Retries)");
   }
 
   return problems;

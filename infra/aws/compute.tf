@@ -62,21 +62,38 @@ resource "aws_instance" "app" {
     delete_on_termination = var.rehearsal
 
     # Tagged here as well, so a disk kept after the server is deleted can still be found by tag (README, "Tear-down").
-    tags = {
-      Name     = "${local.name}-disk"
-      Snapshot = "rooftec-daily"
-      Project  = "rooftec"
-      Stack    = local.stack
-    }
+    # The snapshot tag is what the daily schedule looks for, so only a go-live disk carries it.
+    tags = merge(
+      {
+        Name    = "${local.name}-disk"
+        Project = "rooftec"
+        Stack   = local.stack
+      },
+      var.rehearsal ? {} : { Snapshot = "rooftec-daily" },
+    )
   }
 
   tags = {
     Name = "${local.name}-app"
   }
 
-  # A newer Ubuntu image never swaps a running server (plan A52). The first-boot file only matters at creation.
+  # A newer Ubuntu image never swaps a running server (plan A52), and neither does a changed first-boot file or a
+  # different default subnet. A first-boot change reaches a running server only by hand (README, "Day to day").
   lifecycle {
-    ignore_changes = [ami, user_data]
+    ignore_changes = [ami, user_data, subnet_id]
+  }
+}
+
+# The go-live guard. Termination protection and non-empty buckets stop only the server and the buckets; a destroy
+# would still delete the address, the roles and their policies, the sign-in link, the snapshot schedule, the budget
+# and every bucket setting (including suspending versioning). This resource makes OpenTofu refuse the whole destroy
+# plan on a go-live stack. The tear-down list in the README starts by removing it from the state, on purpose.
+# A rehearsal stack has none, so its one destroy removes everything.
+resource "terraform_data" "go_live_guard" {
+  count = var.rehearsal ? 0 : 1
+
+  lifecycle {
+    prevent_destroy = true
   }
 }
 

@@ -27,7 +27,7 @@ GitHub (main branch only) ──► short-lived sign-in ──► deploy role �
 | `email.tf` | Document emails and their six DNS records, only with `enable_email` |
 | `budget.tf` | The $30 monthly budget, alerts at 50, 80 and 100 percent |
 | `outputs.tf` | The address, the server's ID, the bucket names and the four GitHub values |
-| `cloud-init.yaml` | First boot: Docker, backup tools, updates, swap, folders, the three pinned base images. No secret |
+| `cloud-init.yaml` | First boot: Docker, backup tools, updates, swap, folders, the three base images (Node and PostgreSQL by digest, Caddy by tag; a Caddy digest pin is A53's). No secret |
 
 Nothing in these files can grow by itself: no NAT gateway, load balancer, managed database, alarm, container
 registry, IAM user or access key. `node scripts/infra-check.mjs` (also `npm run infra:check`) fails on any of them, and
@@ -40,6 +40,9 @@ runs in CI on every change to this folder.
 | `rehearsal` | **Go-live.** Termination protection on. The disk is kept if the server is deleted. Buckets refuse to be deleted while they hold anything. Daily snapshots, 7 kept. Name: `app` | **Two-day rehearsal (A53b).** One `tofu destroy` removes everything: no termination protection, the disk goes with the server, buckets are emptied and deleted, and no snapshot schedule exists (a snapshot would outlive the stack). Name: `rehearsal` |
 | `create_dns_records` | No DNS record is made and the DNS zone is not even looked at | The A record for the app, and the email records if `enable_email` is also on |
 | `enable_email` | No sending identity, no mail right on the server's role | The sending identity for rooftecstudio.com and the server role's right to send from it |
+
+A go-live stack also has a guard, `terraform_data.go_live_guard`, that makes OpenTofu refuse any `tofu destroy` of it (a destroy would
+otherwise delete the address, roles, budget and bucket settings even though the server and buckets are protected). A rehearsal has no guard.
 
 Set a switch in `terraform.tfvars` or with `-var`, for example `-var rehearsal=true`. **Never flip `rehearsal` on a stack
 that exists:** the names change, so OpenTofu would replace everything. Destroy the rehearsal, then make the go-live stack.
@@ -152,8 +155,8 @@ tofu output
 tofu output github_values
 ```
 
-Wait about five minutes for the first boot, then check that the server answers Systems Manager (replace the server ID
-with `server_id` from the outputs):
+Wait about five minutes for the first boot, then check that the server answers Systems Manager. The command
+lists every server in the region with its ID; yours is the `server_id` from the outputs:
 
 ```bash
 aws ssm describe-instance-information --region us-east-2 --query "InstanceInformationList[].[InstanceId,PingStatus]" --output text
@@ -178,11 +181,11 @@ cloud-init status --wait
 ```
 
 It should print `status: done`. Then make the secret file. It lives only on the server and deploys never overwrite it.
-Replace `app.rooftecstudio.com` with `rehearsal.rooftecstudio.com` for the rehearsal, and the two bucket names with `photo_bucket`
-from the outputs and the region:
+Replace `app.rooftecstudio.com` with `rehearsal.rooftecstudio.com` for the rehearsal (both places), and `YOUR_PHOTO_BUCKET` with
+`photo_bucket` from the outputs. The last two lines are names, not secrets; the S3 photo store (A52b) reads them:
 
 ```bash
-mkdir -p /opt/siouxfallsapp/deploy && cd /opt/siouxfallsapp/deploy && umask 077 && printf "POSTGRES_PASSWORD=%s\nBETTER_AUTH_SECRET=%s\nROOFTEC_DB_LOGIN_SECRET=%s\nSITE_ADDRESS=app.rooftecstudio.com\nBETTER_AUTH_URL=https://app.rooftecstudio.com\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
+mkdir -p /opt/siouxfallsapp/deploy && cd /opt/siouxfallsapp/deploy && umask 077 && printf "POSTGRES_PASSWORD=%s\nBETTER_AUTH_SECRET=%s\nROOFTEC_DB_LOGIN_SECRET=%s\nSITE_ADDRESS=app.rooftecstudio.com\nBETTER_AUTH_URL=https://app.rooftecstudio.com\nPHOTO_BUCKET=YOUR_PHOTO_BUCKET\nAWS_REGION=us-east-2\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
 ```
 
 `BETTER_AUTH_URL` must equal the address in the browser exactly, scheme and name: the app refuses every change sent from a
@@ -192,7 +195,7 @@ page at any other address. The address never changes once crews use it, because 
 lines, `PHOTO_BUCKET` and `AWS_REGION`, which are names and not secrets. Later keys (the payment service, A38b) are
 typed here the same way.
 
-## Step 8: Give GitHub its four settings, then deploy
+## Step 8: Give GitHub its four settings, then deploy (after A53)
 
 In the repository on GitHub: **Settings → Secrets and variables → Actions → Variables → New repository variable.** Make four,
 with the values from `tofu output github_values` (none is a password):
@@ -206,9 +209,13 @@ with the values from `tofu output github_values` (none is a password):
 
 Also confirm the Actions spending check in plan 3.3 (no payment method, or an Actions budget of $0).
 
-Then **Actions → Deploy to AWS → Run workflow** (from main). Until the four are set, the workflow says so and does nothing.
-After it ends, open `https://<the address>/healthz`: it should report `"db":"ok"` and a PostGIS version. The first deploy
-is also the first run of the PostGIS image on this arm64 server.
+**Do this step only after A53 is merged.** Until then `.github/workflows/deploy.yml` is the old Oracle workflow, which does not
+read these four settings. After A53: **Actions → Deploy to AWS → Run workflow** (from main). Until the four are set, the
+workflow says so and does nothing. The first deploy is also the first run of the PostGIS image on this arm64 server.
+
+Then check the app. It answers on its name, so this works once the name exists: for the rehearsal, right away
+(`https://rehearsal.rooftecstudio.com/healthz`); for go-live, after Step 9 (`https://app.rooftecstudio.com/healthz`). It should
+report `"db":"ok"` and a PostGIS version.
 
 ## Step 9: The app's address (go-live, A54)
 
@@ -297,8 +304,10 @@ In the server's browser terminal, as `ubuntu`, from `/opt/siouxfallsapp/deploy`:
 | Restart everything | `docker compose restart` |
 | Disk use | `df -h / && docker system df` |
 
-Ubuntu installs security updates by itself. Changes to `cloud-init.yaml` apply only to a server created afterwards: the
-server is never replaced for them, or for a newer Ubuntu image.
+Ubuntu installs security updates by itself. A new kernel waits for a manual reboot (`sudo reboot`; everything comes back on
+its own), so reboot now and then. Changes to `cloud-init.yaml` never reach a running server: its first-boot file, its image and
+its subnet are ignored after creation, so the server is never replaced for them. To change a running server, run the command by
+hand in the browser terminal (or send it with Systems Manager); a new server gets the new file.
 
 ## Lost state: finding what OpenTofu made, and adopting it again
 
@@ -328,21 +337,32 @@ Items without tags (the roles' policies, the bucket settings, the snapshot role)
 | `aws_dlm_lifecycle_policy.daily[0]` | the policy ID |
 | `aws_budgets_budget.monthly` | `<account number>:<budget name>` |
 | `aws_route53_record.app[0]` | `<zone ID>_<name>_A` |
+| `aws_sesv2_email_identity.domain[0]` | the domain name (`rooftecstudio.com`) |
+| `aws_sesv2_email_identity_mail_from_attributes.bounce[0]` | the domain name |
+| `aws_route53_record.dkim[0]`, `[1]`, `[2]` | `<zone ID>_<token>._domainkey.<domain>_CNAME` |
+| `aws_route53_record.bounce_mx[0]`, `bounce_spf[0]` | `<zone ID>_bounce.<domain>_MX`, `<zone ID>_bounce.<domain>_TXT` |
+| `aws_route53_record.dmarc[0]` | `<zone ID>__dmarc.<domain>_TXT` |
+| `aws_iam_role_policy.server_email[0]` | `<role name>:<policy name>` |
+| `terraform_data.go_live_guard[0]` | nothing to import: `tofu apply` makes it again (go-live only) |
 
 Settings that were on (switches, email) go back in `terraform.tfvars` before the plan.
 
 ## Troubleshooting
 
-- **"EntityAlreadyExists" on the GitHub sign-in link.** An account holds one per address. If one exists already, adopt it:
-  `tofu import aws_iam_openid_connect_provider.github arn:aws:iam::<account number>:oidc-provider/token.actions.githubusercontent.com`.
-  Do not delete it if something else uses it.
+- **"EntityAlreadyExists" on the GitHub sign-in link.** An account holds one per address. If one exists already, put its ARN
+  (`arn:aws:iam::<account number>:oidc-provider/token.actions.githubusercontent.com`) in `terraform.tfvars` as
+  `existing_github_oidc_arn` and plan again: none is made, and a destroy never touches the one that was there.
 - **The server never shows as Online.** The Ubuntu image runs the Systems Manager agent by itself. Check that the server
   has its role (EC2 → the server → Security → IAM role) and a public address, then wait five minutes. If it still fails,
   tell Carson: the fix is one more package in `cloud-init.yaml`, at $0 (plan A53).
 - **"InvalidParameterValue ... not supported in your requested Availability Zone".** Plan 3.6: the choice is a different
   zone of the same region, which needs Carson's word.
-- **`tofu destroy` stops with "BucketNotEmpty" or "disable_api_termination".** That is the go-live protection working. Follow the
-  go-live tear-down list below.
+- **`tofu destroy` on a go-live stack stops with "Instance cannot be destroyed" (`terraform_data.go_live_guard`).** That is the
+  guard working: a go-live stack is never destroyed by one command, and the guard refuses the whole plan before anything is
+  deleted. If you really mean it, follow the go-live tear-down list below, whose first step removes the guard.
+- **`tofu destroy` stops with "BucketNotEmpty" or "disable_api_termination" after the guard is gone.** Those are the second line:
+  empty the buckets and turn termination protection off first (steps 2 and 3 of the go-live list). A destroy that stops there
+  has already deleted what comes before it in the plan, so do not start it before those two steps.
 - **A package or provider cannot be downloaded.** Run `tofu init -lockfile=readonly` again; if it says a checksum does not match,
   stop: the provider's file is not the one this folder was checked with.
 
@@ -376,12 +396,19 @@ aws resourcegroupstaggingapi get-resources --region us-east-2 --tag-filters Key=
 Only after the last backup is copied out and you are sure. The go-live stack keeps its disk, its snapshots and its
 buckets on purpose, so a wrong command cannot lose data.
 
-1. **Server.** In the console, EC2 → the server → Actions → Instance settings → Change termination protection → off.
-2. **Buckets.** Empty each bucket, old versions included: in the console, S3 → the bucket → **Empty**. (Photos and backups cannot
+1. **The guard.** Without it, a plain `tofu destroy` of a go-live stack is refused before it deletes anything. Remove it from
+   the state, on purpose, only when you mean to tear the stack down:
+
+   ```bash
+   tofu state rm 'terraform_data.go_live_guard[0]'
+   ```
+
+2. **Server.** In the console, EC2 → the server → Actions → Instance settings → Change termination protection → off.
+3. **Buckets.** Empty each bucket, old versions included: in the console, S3 → the bucket → **Empty**. (Photos and backups cannot
    be recovered after this.)
-3. **Destroy.** `tofu destroy`, then type `yes`. It removes the server, the fixed address, the firewall, the buckets, the roles,
+4. **Destroy.** `tofu destroy`, then type `yes`. It removes the server, the fixed address, the firewall, the buckets, the roles,
    the GitHub sign-in link, the snapshot schedule, the budget and the DNS records it made.
-4. **The disk.** It was kept. EC2 → Volumes → find it by the tag `Project = rooftec` (state: available) → Delete.
-5. **The snapshots.** EC2 → Snapshots → owned by you, tag `Project = rooftec` → delete each one.
-6. **Check** with the three commands above: each prints nothing.
-7. The domain registration and its DNS zone are not touched: they were there before and stay.
+5. **The disk.** It was kept. EC2 → Volumes → find it by the tag `Project = rooftec` (state: available) → Delete.
+6. **The snapshots.** EC2 → Snapshots → owned by you, tag `Project = rooftec` → delete each one.
+7. **Check** with the three commands above: each prints nothing.
+8. The domain registration and its DNS zone are not touched: they were there before and stay.

@@ -149,7 +149,19 @@ resource "aws_s3_bucket_cors_configuration" "photos" {
   cors_rule {
     allowed_methods = ["PUT"]
     allowed_origins = [local.app_origin]
-    allowed_headers = ["*"]
+    # The headers a phone sends on the presigned PUT, listed one by one (no wildcard). content-length is set by the
+    # browser itself and is listed for completeness. A52b may need one more; add it here, not "*".
+    allowed_headers = [
+      "content-type",
+      "content-length",
+      "content-md5",
+      "if-none-match",
+      "x-amz-checksum-sha256",
+      "x-amz-sdk-checksum-algorithm",
+      "x-amz-content-sha256",
+      "x-amz-date",
+      "x-amz-security-token",
+    ]
     expose_headers  = ["ETag"]
     max_age_seconds = 3000
   }

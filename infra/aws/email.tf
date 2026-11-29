@@ -1,6 +1,7 @@
 # Document emails (A52; plan 3.7, 3.4 item 14). All of this exists only while enable_email is on (A54).
 #
-# The sending identity is the domain, so no-reply@rooftecstudio.com and any later address on it can send. Its six DNS
+# The sending identity is the domain, but the server role may send only from var.sender_address (no-reply@rooftecstudio.com;
+# a condition in iam.tf), so another address on the domain cannot send through this role. Its six DNS
 # records (3 DKIM, 2 for the bounce name, 1 DMARC) are made only when create_dns_records is on too, because they
 # are written into the zone that switch looks up. With enable_email on and create_dns_records off, the identity is
 # created and the six records are yours to add by hand; the README lists them.

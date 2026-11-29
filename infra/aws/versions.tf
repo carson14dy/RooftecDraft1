@@ -2,7 +2,8 @@
 #
 # Checked with OpenTofu 1.13.10 and the AWS provider 6.74.0 (the newest in OpenTofu's registry on 2026-11-29).
 # Both are MPL-2.0 and run only on your own computer and in the CI setup-file job; nothing of them ships in the app.
-# The provider is pinned exactly, and .terraform.lock.hcl holds its hashes for the five computers listed in the README.
+# The provider is pinned exactly, and .terraform.lock.hcl holds its hashes for five platforms: linux_amd64, linux_arm64,
+# darwin_amd64, darwin_arm64 and windows_amd64.
 terraform {
   required_version = ">= 1.13.10, < 1.14.0"
 

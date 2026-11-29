@@ -2,8 +2,9 @@
 //
 // A pull request skips a job when none of that job's files changed. The Node 24 check and the stack check run on
 // main only. The visual job runs on a pull request only when a screen, design, port-tool, style, office-frame or
-// server file changed (A3, A4). The setup-file job (A52) runs on a pull request only when infra/ or the setup-file
-// check changed.
+// server file changed (A3, A4). The setup-file job (A52) runs on a pull request only when infra/, the setup-file check,
+// its test, or one of the three files that pin the base images (Dockerfile, ops/postgis/Dockerfile,
+// deploy/docker-compose.yml) changed.
 // A push to main runs every job; the arm64 stack run on main runs only when a file that defines the
 // database image or the app image changes. When the list of changed files cannot be worked out, every job runs.
 //

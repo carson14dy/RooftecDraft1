@@ -72,7 +72,7 @@ resource "aws_iam_role_policy_attachment" "server_ssm" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-# Mail from the one sending identity, and only while enable_email is on (A54).
+# Mail from the one sending identity and the one sender address, and only while enable_email is on (A54).
 data "aws_iam_policy_document" "server_email" {
   count = var.enable_email ? 1 : 0
 
@@ -81,6 +81,12 @@ data "aws_iam_policy_document" "server_email" {
     effect    = "Allow"
     actions   = ["ses:SendEmail", "ses:SendRawEmail"]
     resources = [aws_sesv2_email_identity.domain[0].arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ses:FromAddress"
+      values   = [var.sender_address]
+    }
   }
 }
 
@@ -96,10 +102,16 @@ resource "aws_iam_role_policy" "server_email" {
 # GitHub's sign-in link and the deploy role. Only the main branch of this one repository can take the role.
 # ---------------------------------------------------------------------------------------------------------------
 
-# One per account. If your account already has one for GitHub, import it instead (README, "Troubleshooting").
+# One per account. If your account already has one for GitHub, set existing_github_oidc_arn and none is made here.
 resource "aws_iam_openid_connect_provider" "github" {
+  count = var.existing_github_oidc_arn == "" ? 1 : 0
+
   url            = "https://token.actions.githubusercontent.com"
   client_id_list = ["sts.amazonaws.com"]
+}
+
+locals {
+  github_oidc_arn = var.existing_github_oidc_arn != "" ? var.existing_github_oidc_arn : aws_iam_openid_connect_provider.github[0].arn
 }
 
 data "aws_iam_policy_document" "github_trust" {
@@ -109,7 +121,7 @@ data "aws_iam_policy_document" "github_trust" {
 
     principals {
       type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
+      identifiers = [local.github_oidc_arn]
     }
 
     condition {
@@ -133,11 +145,11 @@ resource "aws_iam_role" "deploy" {
 }
 
 data "aws_iam_policy_document" "deploy" {
-  # The deploy package: put and delete.
+  # The deploy package: put only. The bucket's own rule removes old versions (storage.tf), so no delete right is needed.
   statement {
     sid       = "PackageObjects"
     effect    = "Allow"
-    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    actions   = ["s3:PutObject"]
     resources = ["${aws_s3_bucket.this["deploy"].arn}/*"]
   }
 
@@ -180,6 +192,12 @@ data "aws_iam_policy_document" "dlm_trust" {
     principals {
       type        = "Service"
       identifiers = ["dlm.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
     }
   }
 }

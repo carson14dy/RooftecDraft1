@@ -27,6 +27,15 @@ function mutated(file: string, edit: (text: string) => string): string[] {
   writeFileSync(join(dir, file), after);
   return check(dir, ROOT) as string[];
 }
+/** A copy of infra/aws with one extra file. */
+function withFile(name: string, text: string): string[] {
+  const base = mkdtempSync(join(tmpdir(), "infra-check-"));
+  made.push(base);
+  const dir = join(base, "aws");
+  cpSync(REAL, dir, { recursive: true, filter: (src) => !src.includes(".terraform/") && !src.endsWith("/.terraform") });
+  writeFileSync(join(dir, name), text);
+  return check(dir, ROOT) as string[];
+}
 const replace = (from: string | RegExp, to: string) => (t: string) => t.replace(from, to);
 const append = (extra: string) => (t: string) => `${t}\n${extra}\n`;
 
@@ -134,7 +143,7 @@ describe("scripts/infra-check.mjs fails on a mutated copy", () => {
     ["detailed monitoring", "compute.tf", replace("monitoring = false", "monitoring = true"), /monitoring must be false/],
     ["an unencrypted disk", "compute.tf", replace(/encrypted\s+=\s+true/, "encrypted = false"), /disk must be encrypted/],
     ["a termination switch that ignores rehearsal", "compute.tf", replace("disable_api_termination = !var.rehearsal", "disable_api_termination = true"), /disable_api_termination must follow var.rehearsal/],
-    ["a server that is swapped when the image changes", "compute.tf", replace("ignore_changes = [ami, user_data]", "ignore_changes = [user_data]"), /ignore_changes must include ami/],
+    ["a server that is swapped when the image changes", "compute.tf", replace("ignore_changes = [ami, user_data, subnet_id]", "ignore_changes = [user_data, subnet_id]"), /ignore_changes must include ami/],
     ["an image that is not Canonical's", "compute.tf", replace("099720109477", "123456789012"), /must come from Canonical/],
     ["a snapshot policy that keeps 8", "compute.tf", replace(/count\s+=\s+7/, "count = 8"), /must keep 7/],
     ["a snapshot policy in a rehearsal", "compute.tf", replace("count = var.rehearsal ? 0 : 1\n\n  description", "description"), /snapshot policy must follow var.rehearsal/],
@@ -151,9 +160,9 @@ describe("scripts/infra-check.mjs fails on a mutated copy", () => {
     ["a photo rule open to every page", "storage.tf", replace("allowed_origins = [local.app_origin]", 'allowed_origins = ["*"]'), /only local.app_origin/],
     // The roles.
     ["an action of *", "iam.tf", replace('actions   = ["s3:PutObject", "s3:GetObject"]', 'actions   = ["*"]'), /"\*" as its action/],
-    ["a wildcard action in an Allow", "iam.tf", replace('actions   = ["s3:GetObject"]', 'actions   = ["s3:Get*"]'), /wildcard action s3:Get\*/],
-    ["s3:DeleteObject on the photo bucket", "iam.tf", replace('actions   = ["s3:PutObject", "s3:GetObject"]', 'actions   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]'), /s3:DeleteObject on the photo or backup bucket/],
-    ["s3:DeleteObject on the backup bucket", "iam.tf", replace(/(sid\s+= "BackupsPutGet"\n\s+effect\s+= "Allow"\n\s+actions\s+=\s+)\["s3:PutObject", "s3:GetObject"\]/, '$1["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]'), /s3:DeleteObject on the photo or backup bucket/],
+    ["a wildcard action in an Allow", "iam.tf", replace('actions   = ["s3:GetObject"]', 'actions   = ["s3:Get*"]'), /wildcard action s3:get\*/],
+    ["s3:DeleteObject on the photo bucket", "iam.tf", replace('actions   = ["s3:PutObject", "s3:GetObject"]', 'actions   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]'), /s3:deleteobject on the photo, backup or deploy bucket/],
+    ["s3:DeleteObject on the backup bucket", "iam.tf", replace(/(sid\s+= "BackupsPutGet"\n\s+effect\s+= "Allow"\n\s+actions\s+=\s+)\["s3:PutObject", "s3:GetObject"\]/, '$1["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]'), /s3:deleteobject on the photo, backup or deploy bucket/],
     ["a list right on the photo bucket", "iam.tf", replace('resources = ["${aws_s3_bucket.this["photos"].arn}/*"]', 'actions = ["s3:ListBucket"]\n    resources = [aws_s3_bucket.this["photos"].arn]\n  }\n\n  statement {\n    effect = "Allow"\n    resources = ["${aws_s3_bucket.this["photos"].arn}/*"]'), /photo bucket must not be listable/],
     ["a role policy written as JSON", "iam.tf", replace("policy = data.aws_iam_policy_document.server.json", 'policy = jsonencode({})'), /must be an aws_iam_policy_document/],
     ["another managed policy", "iam.tf", replace("AmazonSSMManagedInstanceCore", "AdministratorAccess"), /only AmazonSSMManagedInstanceCore/],
@@ -190,11 +199,73 @@ describe("scripts/infra-check.mjs fails on a mutated copy", () => {
     ["a first-boot file that does not parse", "cloud-init.yaml", append("bad: [unclosed\n  - : :"), /does not parse/],
     ["a first-boot file without its first line", "cloud-init.yaml", replace("#cloud-config\n", "# cloud config\n"), /must start with #cloud-config/],
     ["a first-boot file that is not a mapping", "cloud-init.yaml", () => "#cloud-config\n- a\n- b\n", /must be a mapping/],
+    // Review round (A52 fixes).
+    ["a go-live stack with no guard against destroy", "compute.tf", (t) => t.replace(/resource "terraform_data" "go_live_guard"[\s\S]*?\n}\n/, ""), /exactly one terraform_data, named go_live_guard, is required/],
+    ["a guard that is always on (it would block the rehearsal's one destroy)", "compute.tf", replace('resource "terraform_data" "go_live_guard" {\n  count = var.rehearsal ? 0 : 1', 'resource "terraform_data" "go_live_guard" {\n  count = 1'), /go_live_guard must have count = var.rehearsal \? 0 : 1/],
+    ["a guard that does not prevent destroy", "compute.tf", replace("prevent_destroy = true", "prevent_destroy = false"), /prevent_destroy = true/],
+    ["a second terraform_data", "compute.tf", append('resource "terraform_data" "other" {}'), /exactly one terraform_data/],
+    ["a mail right with no sender condition", "iam.tf", replace('"ses:FromAddress"', '"ses:Other"'), /ses:FromAddress = var.sender_address/],
+    ["a sender address outside the default", "variables.tf", replace('default     = "no-reply@rooftecstudio.com"', 'default     = "other@rooftecstudio.com"'), /"sender_address" defaults to/],
+    ["a delete right for the deploy role", "iam.tf", replace('actions   = ["s3:PutObject"]', 'actions   = ["s3:PutObject", "s3:DeleteObject"]'), /s3:deleteobject on the photo, backup or deploy bucket/],
+    ["a delete right in capital letters", "iam.tf", replace('actions   = ["s3:PutObject"]', 'actions   = ["S3:DELETEOBJECT"]'), /s3:deleteobject on the photo, backup or deploy bucket/],
+    ["a ? wildcard in an action", "iam.tf", replace('actions   = ["s3:GetObject"]', 'actions   = ["s3:Get?bject"]'), /wildcard action s3:get\?bject/],
+    ["a delete right on every bucket by ARN", "iam.tf", replace('actions   = ["s3:PutObject"]\n    resources = ["${aws_s3_bucket.this["deploy"].arn}/*"]', 'actions   = ["s3:DeleteObject"]\n    resources = ["arn:aws:s3:::*"]'), /s3:deleteobject on the photo, backup or deploy bucket/],
+    ["a delete right on a resource built by a for expression", "iam.tf", replace('actions   = ["s3:PutObject"]\n    resources = ["${aws_s3_bucket.this["deploy"].arn}/*"]', 'actions   = ["s3:DeleteObject"]\n    resources = [for b in aws_s3_bucket.this : "${b.arn}/*"]'), /s3:deleteobject on the photo, backup or deploy bucket/],
+    ["actions that are not a literal list", "iam.tf", replace('actions   = ["s3:PutObject"]', 'actions   = concat(["s3:PutObject"], ["s3:DeleteObject"])'), /actions must be a literal list of strings/],
+    ["a policy document that pulls in another", "iam.tf", replace('data "aws_iam_policy_document" "deploy" {', 'data "aws_iam_policy_document" "deploy" {\n  source_policy_documents = [data.aws_iam_policy_document.server.json]'), /source_policy_documents and override_policy_documents/],
+    ["an override policy document", "iam.tf", replace('data "aws_iam_policy_document" "deploy" {', 'data "aws_iam_policy_document" "deploy" {\n  override_policy_documents = []'), /source_policy_documents and override_policy_documents/],
+    ["a managed policy list on a role", "iam.tf", replace('resource "aws_iam_role" "deploy" {', 'resource "aws_iam_role" "deploy" {\n  managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"]'), /managed_policy_arns and inline_policy/],
+    ["an inline policy on a role", "iam.tf", replace('resource "aws_iam_role" "deploy" {', 'resource "aws_iam_role" "deploy" {\n  inline_policy {\n    name = "x"\n  }'), /managed_policy_arns and inline_policy/],
+    ["a command to every server, written in other letters", "iam.tf", (t) => t.replace(/actions\s+= \["ssm:SendCommand"\]/, 'actions = ["SSM:sendcommand"]').replace("      aws_instance.app.arn,\n", '      "*",\n'), /ssm:SendCommand must name this one server/],
+    ["a GitHub trust with a second statement", "iam.tf", replace('data "aws_iam_policy_document" "github_trust" {', 'data "aws_iam_policy_document" "github_trust" {\n  statement {\n    effect  = "Allow"\n    actions = ["sts:AssumeRole"]\n    principals {\n      type        = "AWS"\n      identifiers = ["*"]\n    }\n  }\n'), /exactly one statement/],
+    ["a GitHub trust written in other letters with a loose subject", "iam.tf", (t) => t.replace('actions = ["sts:AssumeRoleWithWebIdentity"]', 'actions = ["STS:ASSUMEROLEWITHWEBIDENTITY"]').replace("ref:refs/heads/main", "*"), /sub exactly/],
+    ["an OIDC provider that ignores existing_github_oidc_arn", "iam.tf", replace('count = var.existing_github_oidc_arn == "" ? 1 : 0\n\n  url', "url"), /must follow var.existing_github_oidc_arn/],
+    // Hardening of the checker itself.
+    ["a dynamic block in the security group", "network.tf", replace("  egress {", '  dynamic "ingress" {\n    for_each = [22]\n    content {\n      from_port   = ingress.value\n      to_port     = ingress.value\n      protocol    = "tcp"\n      cidr_blocks = ["0.0.0.0/0"]\n    }\n  }\n\n  egress {'), /a dynamic block/],
+    ["a server in another security group", "compute.tf", replace("vpc_security_group_ids = [aws_security_group.web.id]", 'vpc_security_group_ids = ["sg-12345678"]'), /vpc_security_group_ids must be exactly the one security group/],
+    ["a second security group on the server", "compute.tf", replace("vpc_security_group_ids = [aws_security_group.web.id]", 'vpc_security_group_ids = [aws_security_group.web.id, "sg-12345678"]'), /vpc_security_group_ids must be exactly/],
+    ["a second provider block", "versions.tf", append('provider "aws" {\n  region = "us-west-2"\n}'), /exactly one provider "aws" block/],
+    ["an aliased provider", "versions.tf", replace("provider \"aws\" {", 'provider "aws" {\n  alias = "other"'), /provider has an alias/],
+    ["a region typed into a bucket", "storage.tf", replace("bucket = each.value\n", 'bucket = each.value\n  region = "us-west-2"\n'), /sets its own region/],
+    ["a region typed into a data source", "network.tf", replace("data \"aws_vpc\" \"default\" {", 'data "aws_vpc" "default" {\n  region = "us-west-2"'), /sets its own region/],
+    ["force_destroy on the server", "compute.tf", replace("  monitoring = false", "  monitoring = false\n  force_destroy = true"), /server has force_destroy/],
+    ["a count on the Elastic IP", "compute.tf", replace('resource "aws_eip" "app" {', 'resource "aws_eip" "app" {\n  count = 2'), /aws_eip\.app has a count or for_each/],
+    ["a for_each on the server", "compute.tf", replace('resource "aws_instance" "app" {', 'resource "aws_instance" "app" {\n  for_each = toset(["a"])'), /aws_instance\.app has a count or for_each/],
+    // The first-boot file and the photo bucket's browser rule.
+    ["a first-boot file without the buildx plugin", "cloud-init.yaml", replace("  - docker-buildx\n", ""), /packages must include/],
+    ["a first-boot file with no apt retries", "cloud-init.yaml", replace(/apt:\n  conf: \|\n    Acquire::Retries "5";\n\n/, ""), /apt must retry downloads/],
+    ["a photo rule with a wildcard header", "storage.tf", replace(/allowed_headers = \[[^\]]*\]/, 'allowed_headers = ["*"]'), /listed, not a wildcard/],
+    ["a photo rule without the content-type header", "storage.tf", replace('      "content-type",\n', ""), /must allow the content-type header/],
+    ["a photo rule without the checksum header", "storage.tf", replace('      "x-amz-checksum-sha256",\n', ""), /must allow the x-amz-checksum-sha256 header/],
+    ["a photo rule that does not expose ETag", "storage.tf", replace('expose_headers  = ["ETag"]', 'expose_headers  = []'), /must expose ETag/],
   ];
 
   it.each(cases)("%s", (_name, file, edit, message) => {
     const problems = mutated(file, edit);
     expect(problems.length, "no problem found").toBeGreaterThan(0);
     expect(problems.join("\n")).toMatch(message);
+  });
+});
+
+describe("scripts/infra-check.mjs fails on a file that does not belong in the folder", () => {
+  it.each([
+    ["a plan file", "stack.tfplan", /state, plan or variable-values file/],
+    ["a state file", "terraform.tfstate", /state, plan or variable-values file/],
+    ["a state backup", "terraform.tfstate.backup", /state, plan or variable-values file/],
+    ["a variable-values file", "terraform.tfvars", /state, plan or variable-values file/],
+    ["a variable-values file in JSON", "terraform.tfvars.json", /state, plan or variable-values file/],
+    ["a .tf.json file", "extra.tf.json", /write .tf files only/],
+    ["a .tofu file", "extra.tofu", /write .tf files only/],
+    ["a .tofu.json file", "extra.tofu.json", /write .tf files only/],
+    ["an override file", "override.tf", /override files/],
+    ["a named override file", "iam_override.tf", /override files/],
+  ] as const)("%s", (name, file, message) => {
+    expect(withFile(file, "").join("\n")).toMatch(message);
+  });
+
+  it("the tracked files of infra/aws include no state, plan or variable-values file", () => {
+    const tracked = execFileSync("git", ["ls-files", "infra/aws"], { cwd: ROOT, encoding: "utf8" });
+    expect(tracked).not.toMatch(/\.(tfstate|tfplan)(\.|$)|\.tfvars(\.json)?$/);
+    expect(execFileSync("git", ["check-ignore", "infra/aws/x.tfplan", "infra/aws/x.tfvars.json"], { cwd: ROOT, encoding: "utf8" }).trim().split("\n")).toHaveLength(2);
   });
 });

@@ -232,11 +232,19 @@ describe("the reference pictures (tests/visual/goldens)", () => {
       expect([...states].sort(), board).toEqual(["first use", "loading", "offline", "unavailable"]);
     }
     // Reports' six sections and Settings' fifteen panes: each at the address that opens it, its hash on the design.
-    const secs = a7a.filter((c) => c.board === "Reports" && c.designHash && !c.props).map((c) => c.designHash);
+    const secs = a7a.filter((c) => c.board === "Reports" && c.designHash && !c.props && !c.storage).map((c) => c.designHash);
     expect(secs.sort()).toEqual(["#canvass", "#exports", "#margin", "#quality", "#receivables"]);
     for (const c of a7a.filter((c) => c.board === "Reports" && c.designHash)) expect(c.app, c.id).toBe(`/reports${c.designHash}`);
-    const panes = a7a.filter((c) => c.board === "Settings" && c.designHash && !c.props);
+    const panes = a7a.filter((c) => c.board === "Settings" && c.designHash && !c.props && c.width === 1440);
     expect(panes).toHaveLength(14);
+    // At 390 wide, a pane past the pane strip's first view (the strip scrolled to its button: A7a's one difference).
+    expect(by("settings-profile-390x844")).toMatchObject({ app: "/settings/profile", designHash: "#profile", width: 390, firstScreen: true, shows: '.pg-nav button[aria-current="page"]:has-text("Your profile")' });
+    // Reports' sections as Sales beyond Paperwork dates: their own first replies, and a section only the Owner reads.
+    expect(by("reports-quality-gabe-1440x900")).toMatchObject({ app: "/reports#quality", designHash: "#quality", storage: { "rooftec.viewAs": "sales-gabe" }, shows: ".pg-mine h3" });
+    expect(by("reports-margin-gabe-1440x900")).toMatchObject({ app: "/reports#margin", designHash: "#margin", storage: { "rooftec.viewAs": "sales-gabe" } });
+    expect(by("reports-margin-gabe-1440x900")!.shows).toContain("Owner only.");
+    // Every first-screen case names what must be on screen, so a state that failed on both sides cannot pass as the plain page.
+    for (const c of a7a) expect(c.shows, `${c.id} names what it shows`).toBeTruthy();
     for (const c of a7a.filter((c) => c.board === "Settings" && c.designHash)) expect(c.app, c.id).toBe(`/settings/${c.designHash!.slice(1)}`);
     expect(by("dashboard-week-1440x900")!.storage).toEqual({ "rooftec.dash.view": "week" });
     // No two A7a pictures are the same picture.

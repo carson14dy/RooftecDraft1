@@ -153,6 +153,15 @@ describe.skipIf(!hasDatabase)("T15: production records (migration 029)", () => {
       expect(await tryAdd(w.ownerA, "schedule_entry", sched(p, { supersedes_id: first, crew_member_id: crew, status: "cancelled", reschedule_reason: "crew" }))).toBe("no error");
     });
 
+    it("5c: un-cancelling an install with the same crew member, now inactive, is refused RT409 crew_inactive", async () => {
+      const p = await freshProject();
+      const crew = await addCrew("Synthetic Crew Gone Later");
+      const first = await add(w.ownerA, "schedule_entry", sched(p, { crew_member_id: crew }));
+      const cancelled = await add(w.ownerA, "schedule_entry", sched(p, { supersedes_id: first, crew_member_id: crew, status: "cancelled", reschedule_reason: "crew" }));
+      await deactivate(crew);
+      expect(await tryAdd(w.ownerA, "schedule_entry", sched(p, { supersedes_id: cancelled, crew_member_id: crew, reschedule_reason: "back on" }))).toMatch(/^RT409: crew_inactive:/);
+    });
+
     it("6: a confirmation document is a job document of the same project", async () => {
       const p = await freshProject();
       const other = await freshProject();

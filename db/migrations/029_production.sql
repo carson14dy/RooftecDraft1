@@ -86,9 +86,9 @@ begin
     raise exception 'reschedule_reason: a first entry or a confirmation of the same dates and crew has no reschedule reason' using errcode = 'check_violation';
   end if;
   -- Active is checked only when the crew changes and the entry is not a cancellation: a cancel that keeps the crew member
-  -- (who may have left since) must go through.
+  -- (who may have left since) must go through. Un-cancelling is checked again, like a new assignment.
   if new.crew_member_id is not null and new.status <> 'cancelled'
-     and (not have_head or new.crew_member_id is distinct from head.crew_member_id) then
+     and (not have_head or new.crew_member_id is distinct from head.crew_member_id or head.status = 'cancelled') then
     select c.active into crew_active from crew_member c where c.company_id = new.company_id and c.id = new.crew_member_id;
     if not found then
       raise exception 'a schedule entry names a crew member of its own company' using errcode = 'foreign_key_violation';

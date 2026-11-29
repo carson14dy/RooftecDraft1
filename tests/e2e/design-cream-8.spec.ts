@@ -57,7 +57,7 @@ test.beforeAll(async ({ baseURL: base }) => {
 
   const ownerApi = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(2) } });
   expect((await ownerApi.post("/api/auth/sign-in/email", { data: owner })).ok()).toBe(true);
-  const base0 = stamp % 9000;
+  const base0 = 100 + (stamp % 800); // three digits: a house number must never read as a year (the "no made-up date" check)
   pinnedLat = 43.5612;
   pinnedLng = -96.7412;
   for (const [i, line] of [`${base0} Cream Ct`, `${base0 + 1} Maple Ave`].entries()) {

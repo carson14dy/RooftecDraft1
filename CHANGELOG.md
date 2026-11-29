@@ -2,6 +2,12 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: CI budget, four lanes, tiered review (Carson)
+
+- **Scope:** records only ([CURRENT_STATE.md](CURRENT_STATE.md), the CI minutes paragraph; decision register Q26(c)). No code, fixture, constant or design file changes.
+  - 2026-11-29. Question 26(c) changes from no to yes (Carson: "I am willing to spend money"). A $75 a month GitHub Actions budget replaces the minute stop line, set by Carson in GitHub's billing settings. It is estimated at about $30 to $60 for the whole build.
+  - 2026-11-29. Up to four tasks run at once. Tasks with money, legal wording, clocks, roles or payments get three review rounds; the others get one review round and one fix round (Carson's choices of 2026-11-29).
+
 ## 2026-11-29: the map toolbar on the phone (MT5) in Draft 1
 
 - **Carson's order:** "Go ahead, start with the phone layout" (2026-11-29). See the [record](docs/tasks/mt5-map-toolbar-phone.md). Three layouts were measured at 360, 390 and 430 px; "one Tools button" won.

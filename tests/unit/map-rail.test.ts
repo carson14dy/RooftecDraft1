@@ -6,22 +6,40 @@ import { afterEach, describe, expect, it } from "vitest";
 import { distanceWords, type Position } from "../../app/map/geometry";
 import {
   assigneeOptions,
+  escapeStep,
+  GHOST_MS,
+  GHOST_PX,
   hasMaps,
+  isGhostOfMapTap,
+  isMapTap,
   lassoCountWords,
   measureReadout,
+  needsRoom,
+  notePinRadius,
+  notePinReach,
   OPTION_WORDS,
+  PAN_LIFT_PX,
+  PAN_MIN_STRIP_PX,
+  PAN_NEAR_PX,
+  panClearOfStack,
   PANELS,
   panelsFor,
   railKeyEvent,
   railModel,
   ringSideLengths,
   SELECTION_NOTE,
+  TAP_MOVE_PX,
+  TAP_MS,
   territoryCountWords,
+  toolbarArrow,
+  toolGrid,
   togglePanel,
+  TOOLS_BUTTON,
   toolsFor,
   type MapRole,
+  type ToolGridEvent,
 } from "../../app/map/rail";
-import { INITIAL_TOOL_STATE, MEASURE_CAVEAT, TOOL_WORDS, TOOLS, toolReducer, type ToolEvent, type ToolState } from "../../app/map/tools";
+import { INITIAL_TOOL_STATE, LASSO_TAP_HINT, MEASURE_CAVEAT, TAP_HINTS, TOOL_WORDS, TOOLS, toolReducer, type ToolEvent, type ToolState } from "../../app/map/tools";
 
 const LNG = -96.73;
 const LAT = 43.55;
@@ -271,5 +289,139 @@ describe("keys (T14, T22)", () => {
     expect(railKeyEvent({ key: "Backspace", target: new FakeElement("INPUT") as unknown as EventTarget }, drawing)).toBeNull();
     expect(railKeyEvent({ key: "Escape", target: new FakeElement("DIV", true) as unknown as EventTarget }, drawing)).toBeNull();
     expect(railKeyEvent({ key: "Escape", target: new FakeElement("DIV") as unknown as EventTarget }, drawing)).toEqual({ type: "escape" });
+  });
+});
+
+describe("the phone (MT5, 2026-11-29; P10 Proposed)", () => {
+  it("names the Tools button with its one Proposed word", () => {
+    expect(TOOLS_BUTTON).toBe("Tools");
+  });
+
+  it("gives the lasso its tap hint on a coarse pointer, in the button and the panel, and leaves out the keys footnote", () => {
+    const lasso = run([{ type: "choose", tool: "lasso" }]);
+    const coarse = railModel(lasso, { role: "owner", coarse: true });
+    expect(coarse.buttons.find((b) => b.tool === "lasso")!.hint).toBe(LASSO_TAP_HINT);
+    expect(coarse.options!.hint).toBe(LASSO_TAP_HINT);
+    expect(coarse.options!.footnote).toBeNull();
+    // Every other word is the same, and the buttons are the same tools in the same order.
+    expect(coarse.buttons.map((b) => b.label)).toEqual(railModel(lasso, { role: "owner" }).buttons.map((b) => b.label));
+    expect(coarse.buttons.map((b) => b.hint)).toEqual(TOOLS.map((t) => TAP_HINTS[t] ?? TOOL_WORDS[t].hint));
+    expect(coarse.buttons.map((b) => b.hint).join(" ")).not.toMatch(/Enter/);
+    expect(coarse.options!.undo).toEqual({ label: "Undo corner", disabled: true });
+    expect(coarse.options!.finish).toEqual({ label: "Finish", disabled: true });
+    for (const tool of ["measure-distance", "measure-area", "territory"] as const) {
+      expect(railModel(run([{ type: "choose", tool }]), { role: "owner", coarse: true }).options!.footnote).toBeNull();
+      expect(railModel(run([{ type: "choose", tool }]), { role: "owner", coarse: false }).options!.footnote).toBe(OPTION_WORDS.footnote);
+    }
+    // With a mouse, the hint and the footnote are as they were.
+    const fine = railModel(lasso, { role: "owner" }).options!;
+    expect(fine.hint).toBe(TOOL_WORDS.lasso.hint);
+    expect(fine.footnote).toBe(OPTION_WORDS.footnote);
+  });
+
+  it("opens and closes the tool grid with the Tools button, and closes it on every other event", () => {
+    expect(toolGrid(false, "toggle")).toBe(true);
+    expect(toolGrid(true, "toggle")).toBe(false);
+    for (const e of ["choose", "panel", "map", "escape", "pin", "phone"] as ToolGridEvent[]) {
+      expect(toolGrid(true, e), e).toBe(false);
+      expect(toolGrid(false, e), e).toBe(false);
+    }
+  });
+
+  it("backs out one step per Esc: the grid, the shape, the tool, the card, the panel, then the pinned board's own", () => {
+    const shape = run([{ type: "choose", tool: "measure-area" }, tap([LNG, LAT])]);
+    const tool = run([{ type: "choose", tool: "measure-area" }]);
+    const all = { grid: true, state: shape, card: true, panel: true };
+    expect(escapeStep(all)).toBe("grid");
+    expect(escapeStep({ ...all, grid: false })).toBe("shape");
+    expect(escapeStep({ ...all, grid: false, state: tool })).toBe("tool");
+    expect(escapeStep({ ...all, grid: false, state: INITIAL_TOOL_STATE })).toBe("card");
+    expect(escapeStep({ grid: false, state: INITIAL_TOOL_STATE, card: false, panel: true })).toBe("panel");
+    expect(escapeStep({ grid: false, state: INITIAL_TOOL_STATE, card: false, panel: false })).toBeNull();
+  });
+
+  it("pans a tapped point under the stack to 22 px above it, and only with 44 px of free map", () => {
+    expect([PAN_MIN_STRIP_PX, PAN_NEAR_PX, PAN_LIFT_PX]).toEqual([44, 8, 22]);
+    const stack = { left: 62, top: 120, right: 350 };
+    // Under the stack: the least pan that lands it 22 px above the stack's top.
+    expect(panClearOfStack({ x: 200, y: 180 }, stack)).toBe(82);
+    // Within 8 px above its top counts as under it; further up is clear.
+    expect(panClearOfStack({ x: 200, y: 113 }, stack)).toBe(15);
+    expect(panClearOfStack({ x: 200, y: 111 }, stack)).toBe(0);
+    // Beside the stack, or with no stack: nothing.
+    expect(panClearOfStack({ x: 40, y: 180 }, stack)).toBe(0);
+    expect(panClearOfStack({ x: 200, y: 180 }, null)).toBe(0);
+    // Under 44 px of free map above the stack (the 320 px box with a tall chip): no pan.
+    expect(panClearOfStack({ x: 200, y: 180 }, { ...stack, top: 43 })).toBe(0);
+    expect(panClearOfStack({ x: 200, y: 180 }, { ...stack, top: 44 })).toBe(158);
+  });
+
+  it("drops the mouse events a phone makes from a finger's tap on the map, and no others", () => {
+    expect([GHOST_MS, GHOST_PX]).toEqual([600, 30]);
+    const up = { at: 1000, x: 200, y: 300 };
+    expect(isGhostOfMapTap(up, { at: 1010, x: 200, y: 300 })).toBe(true);
+    expect(isGhostOfMapTap(up, { at: 1599, x: 220, y: 310 })).toBe(true);
+    expect(isGhostOfMapTap(up, { at: 1600, x: 200, y: 300 })).toBe(false);
+    expect(isGhostOfMapTap(up, { at: 1010, x: 240, y: 300 })).toBe(false);
+    expect(isGhostOfMapTap(null, { at: 1010, x: 200, y: 300 })).toBe(false);
+    expect(isGhostOfMapTap(up, { at: 990, x: 200, y: 300 })).toBe(false);
+  });
+
+  it("closes the phone's panel first, as it stands over the chip, then the shape, the tool and the card (MT5's check)", () => {
+    const shape = run([{ type: "choose", tool: "measure-area" }, tap([LNG, LAT])]);
+    const all = { grid: true, state: shape, card: true, panel: true, phone: true };
+    expect(escapeStep(all)).toBe("grid");
+    expect(escapeStep({ ...all, grid: false })).toBe("panel");
+    expect(escapeStep({ ...all, grid: false, panel: false })).toBe("shape");
+    // Above 600 px the order is as it was: the shape before the panel.
+    expect(escapeStep({ ...all, grid: false, phone: false })).toBe("shape");
+  });
+
+  it("drops a phone's ghost mouse events only after a finger's tap on the map, never after a pan", () => {
+    expect([TAP_MOVE_PX, TAP_MS]).toEqual([8, 500]);
+    const down = { at: 1000, x: 200, y: 300 };
+    expect(isMapTap(down, { at: 1120, x: 204, y: 303 })).toBe(true);
+    expect(isMapTap(down, { at: 1500, x: 208, y: 300 })).toBe(true);
+    // A pan that lifts 220 px lower (over the chip), a long press, no press on the map, or a lift before the press.
+    expect(isMapTap(down, { at: 1120, x: 200, y: 520 })).toBe(false);
+    expect(isMapTap(down, { at: 1501, x: 200, y: 300 })).toBe(false);
+    expect(isMapTap(null, { at: 1120, x: 200, y: 300 })).toBe(false);
+    expect(isMapTap(down, { at: 990, x: 200, y: 300 })).toBe(false);
+  });
+
+  it("wants the room of full screen while a drawing tool, a panel or a card shows", () => {
+    expect(needsRoom({ tool: "select", panel: null, card: false })).toBe(false);
+    for (const tool of TOOLS.filter((t) => t !== "select")) expect(needsRoom({ tool, panel: null, card: false }), tool).toBe(true);
+    expect(needsRoom({ tool: "select", panel: "filters", card: false })).toBe(true);
+    expect(needsRoom({ tool: "select", panel: null, card: true })).toBe(true);
+  });
+
+  it("gives a note pin a finger's reach and a larger dot on a coarse pointer (P3), and keeps the mouse's", () => {
+    expect([notePinReach(true), notePinRadius(true)]).toEqual([30, 10]);
+    expect([notePinReach(false), notePinRadius(false)]).toEqual([14, 7]);
+  });
+
+  it("moves along the map toolbar with the arrow keys: the rail's one column and the phone's grid of four", () => {
+    // The phone's grid: two rows of four (Owner/Admin), in reading order.
+    const grid = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ x: 40 + (i % 4) * 70, y: 30 + Math.floor(i / 4) * 58 }));
+    expect(toolbarArrow(grid, 0, "ArrowRight")).toBe(1);
+    expect(toolbarArrow(grid, 3, "ArrowRight")).toBe(4);
+    expect(toolbarArrow(grid, 7, "ArrowRight")).toBe(0);
+    expect(toolbarArrow(grid, 0, "ArrowLeft")).toBe(7);
+    expect(toolbarArrow(grid, 1, "ArrowDown")).toBe(5);
+    expect(toolbarArrow(grid, 6, "ArrowUp")).toBe(2);
+    expect(toolbarArrow(grid, 6, "ArrowDown")).toBe(6);
+    expect(toolbarArrow(grid, 5, "Home")).toBe(0);
+    expect(toolbarArrow(grid, 2, "End")).toBe(7);
+    expect(toolbarArrow(grid, 2, "Enter")).toBeNull();
+    // A General contractor's five: the second row holds one cell, under the first.
+    const gc = [0, 1, 2, 3, 4].map((i) => ({ x: 40 + (i % 4) * 70, y: 30 + Math.floor(i / 4) * 58 }));
+    expect(toolbarArrow(gc, 2, "ArrowDown")).toBe(4);
+    // The rail above 600 px: one column, so Up and Down step.
+    const rail = [0, 1, 2, 3].map((i) => ({ x: 30, y: 30 + i * 48 }));
+    expect(toolbarArrow(rail, 1, "ArrowDown")).toBe(2);
+    expect(toolbarArrow(rail, 1, "ArrowUp")).toBe(0);
+    expect(toolbarArrow(rail, 3, "ArrowDown")).toBe(3);
+    expect(toolbarArrow([], 0, "ArrowDown")).toBeNull();
   });
 });

@@ -4,10 +4,17 @@
 // inside the map box (#kit-map), so everything here sits inside the live map area, and goes into Full screen with it.
 // It keeps no state of its own: it draws the board's bag (v.rt, from draft/live-maps.ts). createElement, not JSX, so
 // the draft-host test's source scan reads it. The words come from app/map (rail.ts, tools.ts) unless noted.
+//
+// The phone (MT5, 2026-11-29; P10 Proposed, variant C "one Tools button"): at 600 px and narrower, and on a phone
+// turned sideways, the same parts are laid out by draft/live-maps.css as a stack at the foot of the map box. The Tools
+// button (TOOLS_BUTTON) opens the rail as a tool grid (#rt-toolgrid, .rt-open while open); the active tool's panel is a
+// chip above the credit lines, with its name and reading at the top and its buttons at the foot; one sheet shows at a
+// time (Filters or Heatmap stands over the chip; a card replaces a panel). Above 600 px the Tools button is hidden and
+// nothing else changes.
 import { createElement as h, Fragment, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { assigneeOptions, ASSIGNEE_LABEL, lassoCountWords, SELECTION_NOTE, territoryCountWords, type MapRole } from "../app/map/rail";
+import { assigneeOptions, ASSIGNEE_LABEL, lassoCountWords, SELECTION_NOTE, territoryCountWords, TOOLS_BUTTON, type MapRole } from "../app/map/rail";
 import type { Screen } from "../app/ui/dc";
 import { BUILDING_STATUSES } from "../fixtures/canvas/registry";
 
@@ -31,6 +38,8 @@ const ICONS: Record<string, string> = {
   pin: "M9 16s5-4.8 5-8.6A5 5 0 0 0 4 7.4C4 11.2 9 16 9 16zM9 9.2a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z",
   filters: "M3 4h12l-4.6 5.6V15L7.6 13.6V9.6z",
   heatmap: "M9 16A6 6 0 1 0 9 4a6 6 0 0 0 0 12zM9 12.6a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2z",
+  /** The Tools button (MT5): a 2 x 2 grid. */
+  tools: "M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z",
 };
 
 function icon(name: string): ReactNode {
@@ -48,7 +57,8 @@ function railButtons(r: Any): ReactNode {
   const m = r.model;
   return h(
     "div",
-    { className: "kit-mseg rt-tools", role: "toolbar", "aria-label": m.label, "aria-orientation": "vertical" },
+    // A grid of rows on the phone (MT5), a column above 600 px.
+    { className: "kit-mseg rt-tools", role: "toolbar", "aria-label": m.label, "aria-orientation": r.phone ? "horizontal" : "vertical" },
     ...m.buttons.map((b: Any) =>
       h("button", { key: b.tool, type: "button", className: "kit-mbtn sv-f rt-btn", "aria-pressed": b.ariaPressed, "aria-label": b.label, title: b.hint, onClick: () => r.choose(b.tool) }, icon(b.tool)),
     ),
@@ -62,37 +72,52 @@ function railButtons(r: Any): ReactNode {
 function options(r: Any): ReactNode {
   const o = r.model.options;
   if (!o) return null;
-  const rows: ReactNode[] = [h("h3", { key: "h", className: "kit-h3" }, o.name), p("kit-p kit-muted", o.hint, { key: "hint" })];
-  if (o.reading) rows.push(h("dl", { key: "rd", className: "kit-dl rt-read" }, h("div", null, h("dt", null, o.reading.label), h("dd", null, o.reading.value))));
-  if (o.headings.length) rows.push(h("dl", { key: "hd", className: "kit-dl rt-read" }, ...o.headings.map(([k, val]: [string, string]) => h("div", { key: k }, h("dt", null, k), h("dd", null, val)))));
-  if (o.caveat) rows.push(p("kit-p kit-muted", o.caveat, { key: "cv" }));
-  if (o.problem) rows.push(p("kit-p rt-prob", o.problem, { key: "pr", role: "alert" }));
-  if (r.done && r.tool === "lasso" && r.count !== null) {
-    // Counted whole here and listed nowhere, so the count never reads as a capped list (C1's cap is the server's list).
-    rows.push(p("kit-p rt-count", lassoCountWords({ count: r.count, complete: true }, { listCap: Infinity }), { key: "n", role: "status" }));
-    rows.push(p("kit-p", SELECTION_NOTE, { key: "sn" }));
-  }
-  if (r.done && r.tool === "territory" && r.count !== null) rows.push(p("kit-p rt-count", territoryCountWords(r.count), { key: "n", role: "status" }));
-  if (r.pinDone) {
-    rows.push(
-      h(
+  // The classes name each line for the phone's chip (draft/live-maps.css); above 600 px they change nothing.
+  const name = h("h3", { key: "h", className: "kit-h3" }, o.name);
+  const hint = p("kit-p kit-muted rt-hint", o.hint, { key: "hint" });
+  const reading = o.reading ? h("dl", { key: "rd", className: "kit-dl rt-read" }, h("div", null, h("dt", null, o.reading.label), h("dd", null, o.reading.value))) : null;
+  const headings = o.headings.length ? h("dl", { key: "hd", className: "kit-dl rt-read rt-heads" }, ...o.headings.map(([k, val]: [string, string]) => h("div", { key: k }, h("dt", null, k), h("dd", null, val)))) : null;
+  const caveat = o.caveat ? p("kit-p kit-muted rt-cav", o.caveat, { key: "cv" }) : null;
+  const problem = o.problem ? p("kit-p rt-prob", o.problem, { key: "pr", role: "alert" }) : null;
+  const lasso = r.done && r.tool === "lasso" && r.count !== null;
+  // Counted whole here and listed nowhere, so the count never reads as a capped list (C1's cap is the server's list).
+  const count = lasso
+    ? p("kit-p rt-count", lassoCountWords({ count: r.count, complete: true }, { listCap: Infinity }), { key: "n", role: "status" })
+    : r.done && r.tool === "territory" && r.count !== null
+      ? p("kit-p rt-count", territoryCountWords(r.count), { key: "n", role: "status" })
+      : null;
+  const seln = lasso ? p("kit-p rt-seln", SELECTION_NOTE, { key: "sn" }) : null;
+  const pin = r.pinDone
+    ? h(
         "div",
         { key: "pin", className: "rt-pinf" },
         h("label", { className: "sv-lab", htmlFor: "rt-pin-note" }, "Note on this pin"),
         h("textarea", { id: "rt-pin-note", className: "sv-fld sv-f", rows: 2, maxLength: 280, value: r.pinNote, onChange: r.pinNoteIn, "aria-describedby": "rt-pin-hint" }),
-        p("kit-p kit-muted", "No names, phones or emails.", { id: "rt-pin-hint" }),
-      ),
-    );
-  }
+        p("kit-p kit-muted rt-pinh", "No names, phones or emails.", { id: "rt-pin-hint" }),
+      )
+    : null;
   const btns: ReactNode[] = [];
   if (r.pinDone) btns.push(act("Save pin", r.pinSave, false, "save"));
   if (o.undo) btns.push(act(o.undo.label, r.undo, o.undo.disabled, "u"));
   if (o.finish) btns.push(act(o.finish.label, r.finish, o.finish.disabled, "f"));
   btns.push(act(o.cancel.label, r.cancel, false, "c"));
-  rows.push(h("div", { key: "b", className: "kit-row" }, ...btns));
-  if (o.footnote) rows.push(p("kit-p kit-muted", o.footnote, { key: "fn" }));
-  if (r.tool === "lasso" || r.tool === "territory" || r.tool === "pin") rows.push(p("kit-p kit-muted", NOT_STORED, { key: "ns" }));
-  return h("section", { className: "rt-panel", role: "region", "aria-label": o.name, key: "opt" }, ...rows);
+  const row = h("div", { key: "b", className: "kit-row" }, ...btns);
+  const footnote = o.footnote ? p("kit-p kit-muted rt-fn", o.footnote, { key: "fn" }) : null;
+  const notStored = r.tool === "lasso" || r.tool === "territory" || r.tool === "pin" ? p("kit-p kit-muted rt-ns", NOT_STORED, { key: "ns" }) : null;
+  const region = { className: "rt-panel", role: "region", "aria-label": o.name, key: "opt" };
+  // The phone's chip (MT5): its name with the reading, the count or the problem stays at the top, and its buttons at
+  // the foot next to the thumb; only the lines between (the hint, the caveat, the notes, the pin's note) scroll when
+  // the stack is short of room, so the point of the tool never scrolls out of view.
+  if (r.phone) {
+    return h(
+      "section",
+      region,
+      h("div", { key: "hd", className: "rt-chead" }, name, reading, headings, count, problem),
+      h("div", { key: "bd", className: "rt-cbody" }, hint, caveat, seln, pin, footnote, notStored),
+      row,
+    );
+  }
+  return h("section", region, name, hint, reading, headings, caveat, problem, count, seln, pin, row, footnote, notStored);
 }
 
 function tile(label: string, on: boolean, onClick: () => void): ReactNode {
@@ -143,15 +168,35 @@ function card(r: Any): ReactNode {
   );
 }
 
-/** The portal's content: the rail and its panels on the left, the card and notes on the right, the caption at the foot. */
+/**
+ * The Tools button (MT5; its word is Proposed): it opens and closes the rail as the phone's tool grid. Hidden above
+ * 600 px (draft/live-maps.css), where the rail shows as it is.
+ */
+function toolsButton(r: Any): ReactNode {
+  return h(
+    "button",
+    { key: "tb", type: "button", className: "rt-toolsbtn sv-f", "aria-expanded": r.grid ? "true" : "false", "aria-controls": "rt-toolgrid", onClick: r.gridTog },
+    h("svg", { width: 18, height: 18, viewBox: "0 0 18 18", "aria-hidden": "true", focusable: "false" }, h("path", { d: ICONS.tools, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinejoin: "round" })),
+    h("span", null, TOOLS_BUTTON),
+  );
+}
+
+/**
+ * The portal's content: the rail and its panels on the left, the card and notes on the right, the caption at the foot.
+ * On the phone (MT5) the Tools button comes first, so the focus order is the Tools button, the grid, the chip and
+ * panels, then the card and notes.
+ */
 export function railView(v: Any): ReactNode {
   const r = v.rt as Any;
   const role = r.role as MapRole;
-  const side = [options(r), r.model.panels.some((q: Any) => q.open && q.id === "filters") ? filters(r, role) : null, r.model.panels.some((q: Any) => q.open && q.id === "heatmap") ? heatmap(r) : null].filter(Boolean);
+  const panels = [r.model.panels.some((q: Any) => q.open && q.id === "filters") ? filters(r, role) : null, r.model.panels.some((q: Any) => q.open && q.id === "heatmap") ? heatmap(r) : null];
+  // On the phone the open panel sits above the tool's chip, so it comes first in the focus order too (MT5 §7).
+  const side = (r.phone ? [...panels, options(r)] : [options(r), ...panels]).filter(Boolean);
   return h(
     Fragment,
     null,
-    r.model.buttons.length ? h("div", { className: "rt-rail" }, railButtons(r)) : null,
+    r.model.buttons.length ? toolsButton(r) : null,
+    r.model.buttons.length ? h("div", { className: "rt-rail" + (r.grid ? " rt-open" : ""), id: "rt-toolgrid" }, railButtons(r)) : null,
     side.length ? h("div", { className: "rt-side" }, ...side) : null,
     r.card || r.notes.length ? h("div", { className: "rt-right" }, card(r), ...r.notes.map((t: string, i: number) => p("rt-note", t, { key: "n" + i, role: "status" }))) : null,
     r.caption ? p("kit-mcap rt-cap", r.caption) : null,

@@ -53,7 +53,7 @@
 /* The credit lines: always visible (never compact), in the kit's type. */
 .pg-maps .rt-map .maplibregl-ctrl-bottom-right { max-width: 100% }
 .pg-maps .rt-map .maplibregl-ctrl.maplibregl-ctrl-attrib { margin: 0; padding: 2px 8px; border-radius: 8px 0 0 0; background: rgba(255, 255, 255, .9); font-size: 11px; line-height: 16px; color: var(--ink-2) }
-.pg-maps .rt-map .maplibregl-ctrl-attrib a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px }
+.pg-maps .rt-map .maplibregl-ctrl-attrib a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap }
 
 /* Report marks: a wind report of 58 mph and over carries a teal ring (decision 9 (a), STM-3). */
 .kit-mark.pg-rep.is-w58 { box-shadow: 0 0 0 2px #0E7490, 0 0 0 4px #FFFFFF }
@@ -68,10 +68,138 @@
 /* The report popover's Canvass link leads to the drawn board, which does not hold the packed day. */
 html[data-rt-map] #pg-report .kit-row { display: none }
 
-/* Desktop first (P10): the rail and its panels wait for MT5 at 600 px and narrower. */
-@media (max-width: 600px) {
-  .rt-rail, .rt-side { display: none }
-  .rt-right { width: auto; left: 8px }
-  .pg-maps .rt-map .maplibregl-ctrl.maplibregl-ctrl-attrib { padding: 1px 6px; font-size: 10px; line-height: 13px }
+/* The Tools button (MT5) is the phone's way into the rail: above 600 px the rail itself shows, as built. */
+.rt-toolsbtn { display: none }
+
+/* MT5, the phone (2026-11-29; P10's layout is Proposed: variant C, "one Tools button"). At 600 px and narrower, on any
+   pointer, and on a coarse pointer in a window 500 px tall or less (a phone turned sideways, whose box is too short for
+   the rail; PHONE in draft/live-maps.ts), the layer below the pinned band (P1) is a stack at the foot of the map box:
+   right of the Tools button (8 px gutter, 48 px button, 6 px gap: 62 px) and 6 px above the credit lines, so every part
+   stays inside the box (Carson's allowed-differences line of 2026-11-28), and the credit lines stay readable with Full
+   credits a link (R4, §8.1). Bottom up: the aerial caption, the tool grid, the chip or a panel, the card. One sheet
+   shows at a time, and choosing one enters the pinned full screen (draft/live-maps.ts rtRoom). The notes strip (no card)
+   sits under the band, and the stack starts below it (--rt-noteh, measured). Nothing here applies to a mouse above
+   600 px, or to a tablet (a coarse pointer above 600 px in a window taller than 500 px). */
+@media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+  /* Clipped, never scrolled: a focus or a scroll-into-view cannot move the stack (clip where the browser has it). The
+     layer starts under the cluster (--rt-t: the band, or the cluster's foot in a box too wide for a band, as a phone
+     turned sideways has in full screen). --rt-half is half of #kit-map, for the panels and the card: 50% of this
+     layer's content box plus half of what lies outside it (the band above, and this layer's own padding). A query
+     container, so the grid takes fewer columns in a narrow box. */
+  .rt-ui { --rt-t: max(var(--rt-top, 0px), calc(var(--rt-rail-top, 48px) - 8px)); --rt-half: calc(50% + (var(--rt-t) + var(--rt-noteh, 0px) + var(--rt-ah, 0px) + 12px) / 2); top: var(--rt-t); container: rt-ui / inline-size; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; box-sizing: border-box; overflow: hidden; overflow: clip; padding: calc(6px + var(--rt-noteh, 0px)) 8px calc(var(--rt-ah, 0px) + 6px) 62px }
+  /* In a wide box (full screen with the phone turned sideways) the stack keeps a phone's width, beside the Tools button. */
+  .rt-ui > .rt-rail, .rt-ui > .rt-side, .rt-ui > .rt-right, .rt-ui > .rt-cap { max-width: 420px }
+
+  /* The Tools button (new; its word is Proposed): bottom left, above the credit lines. Ink while the grid is open. */
+  .rt-toolsbtn { position: absolute; left: 8px; bottom: calc(var(--rt-ah, 0px) + 6px); width: 48px; height: 48px; box-sizing: border-box; margin: 0; padding: 0; display: grid; grid-template-rows: 20px 13px; place-content: center; justify-items: center; align-items: center; gap: 1px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .96); box-shadow: 0 2px 10px rgba(15, 27, 42, .18); font: inherit; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--ink); cursor: pointer }
+  .rt-toolsbtn svg { display: block }
+  .rt-toolsbtn[aria-expanded="true"] { background: var(--ink); color: var(--white) }
+
+  /* The tool grid: the rail (#rt-toolgrid), four to a row, each tool's icon over its pinned name (its aria-label, so
+     the words are TOOL_WORDS and PANELS exactly), 50 px cells in 118 px, so it fits the 320 px box whole even with the
+     outlook's longer credit lines at 360 px. Closed until the Tools button opens it. */
+  .rt-rail { display: none; position: static; order: 3; flex: 0 1 auto; min-height: 0; left: auto; top: auto }
+  /* In a box too short for it (the storm day's taller credit lines, a phone turned sideways) the grid opens the pinned
+     full screen (draft/live-maps.ts rtUiMeasure); until then, and in a window too small even for that, it scrolls
+     rather than leave the box. */
+  .rt-rail.rt-open { display: block; overflow-y: auto; overscroll-behavior: contain }
+  .rt-rail .rt-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 6px; box-sizing: border-box; width: 100%; border-radius: 12px; background: var(--white); box-shadow: 0 2px 10px rgba(15, 27, 42, .18) }
+  /* A stack too narrow for four 48 px cells (a phone turned sideways, its box beside the list column): two to a row.
+     The query reads the layer's content box, which is the stack's width. */
+  @container rt-ui (max-width: 225px) { .rt-rail .rt-tools { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+  .rt-rail .rt-sep { display: none }
+  .rt-rail .rt-btn { min-height: 50px; padding: 2px; display: grid; grid-template-rows: 18px auto; place-items: center; align-content: center; gap: 2px; border: 0; border-radius: 8px; background: var(--well); color: var(--ink); white-space: normal }
+  .rt-rail .rt-btn::after { content: attr(aria-label); font-size: 11px; line-height: 13px; font-weight: 600; text-align: center }
+  .rt-rail .rt-btn[aria-expanded] { background: var(--white); box-shadow: inset 0 0 0 1px var(--line-2) }
+  .rt-rail .rt-btn[aria-pressed="true"], .rt-rail .rt-btn[aria-expanded="true"] { background: var(--ink); color: var(--white); box-shadow: none }
+  /* While the grid is open it stands in for the chip, the panels, the card, the notes and the aerial caption: hidden,
+     not gone, so each keeps its state and shows again as the grid closes, and the grid always shows whole rows. */
+  .rt-rail.rt-open ~ .rt-side, .rt-rail.rt-open ~ .rt-right, .rt-rail.rt-open ~ .rt-cap { display: none }
+
+  /* The chip or a panel. One sheet at a time: Filters or Heatmap stands over the active tool's chip, which is hidden
+     (its state kept) and shows again as the panel closes. A panel stops at half of #kit-map and scrolls. */
+  .rt-side { position: static; order: 2; flex: 0 1 auto; min-height: 0; width: auto; max-height: none; left: auto; top: auto; display: flex; flex-direction: column; gap: 6px; overflow: hidden; overflow: clip }
+  .rt-side:has(> .rt-panel[id]) { max-height: var(--rt-half) }
+  .rt-side > .rt-panel[id] ~ .rt-panel:not([id]) { display: none }
+  /* A shadow at the foot of a scrolling sheet while more lies below: the white cover scrolls with the content and hides
+     it at the end. */
+  .rt-side > .rt-panel[id], .rt-cbody { overscroll-behavior: contain; background: linear-gradient(rgba(255, 255, 255, 0), var(--white) 70%) 0 100% / 100% 14px no-repeat local, radial-gradient(farthest-side at 50% 100%, rgba(15, 27, 42, .28), rgba(15, 27, 42, 0)) 0 100% / 100% 7px no-repeat scroll, var(--white) }
+  .rt-side > .rt-panel[id] { flex: 0 1 auto; min-height: 0; box-sizing: border-box; padding: 8px 10px; overflow-y: auto }
+
+  /* The chip: the active tool's panel, compact, in three parts. Its head (the name, then the reading, the count or the
+     problem on the same lines) and its buttons always show; the body between (the hint until a reading, a count or the
+     pin's note form shows; the caveat whenever it is set, M3; the notes) scrolls when the stack is short of room. */
+  .rt-side > .rt-panel:not([id]) { flex: 0 1 auto; min-height: var(--rt-chipmin, 0px); display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden }
+  /* However short the room, the chip keeps its head and its buttons (--rt-chipmin, measured): the stack then rises
+     under the band rather than lose Cancel. */
+  .rt-side:not(:has(> .rt-panel[id])) { min-height: var(--rt-chipmin, 0px) }
+  .rt-chead { flex: none; padding: 8px 10px 0 }
+  .rt-chead > * { margin: 0 }
+  .rt-chead > h3.kit-h3 { display: inline; font-size: 14px; line-height: 18px; margin-right: 6px }
+  .rt-chead > .rt-read { display: inline; font-size: 13px; line-height: 18px }
+  .rt-chead > .rt-read > div { display: inline-block; padding: 0; border: 0 }
+  .rt-chead > .rt-read dt { display: inline; margin-right: 4px }
+  .rt-chead > .rt-read dd { display: inline; text-align: left; font-weight: 600 }
+  /* Readings joined by a dot that ends its line when the line breaks, never starts the next. */
+  .rt-chead > .rt-read > div:not(:last-child)::after, .rt-chead > .rt-read:has(+ .rt-read) > div:last-child::after { content: "\00B7"; margin: 0 5px; color: var(--muted) }
+  .rt-chead > .rt-count { display: inline; font-size: 13px; line-height: 18px; font-weight: 600 }
+  .rt-chead > .rt-prob { display: block; margin-top: 2px; font-size: 12px; line-height: 16px }
+  .rt-cbody { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 0 10px }
+  .rt-cbody > * { margin: 2px 0 0 }
+  .rt-cbody > .kit-p { font-size: 11px; line-height: 14px }
+  .rt-side > .rt-panel:not([id]):has(> .rt-chead > .rt-read, > .rt-chead > .rt-count, > .rt-cbody > .rt-pinf) .rt-hint { display: none }
+  /* Drop pin's note form: the field is one 44 px line (it still grows by hand). */
+  .rt-cbody > .rt-pinf { gap: 2px; margin-top: 4px }
+  .rt-cbody > .rt-pinf > label { font-size: 12px; line-height: 16px }
+  .rt-cbody > .rt-pinf > textarea { display: block; width: 100%; box-sizing: border-box; height: 44px; min-height: 44px; margin: 0; padding: 11px 10px; font-size: 14px; line-height: 20px }
+  .rt-cbody > .rt-pinf > .rt-pinh { margin: 0; font-size: 11px; line-height: 14px }
+  .rt-side > .rt-panel:not([id]) > .kit-row { flex: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 6px 10px 8px }
+  .rt-side > .rt-panel:not([id]) > .kit-row > .kit-act { padding: 0 10px }
+
+  /* The card (a building or a note pin) in the stack, under half of #kit-map; the notes alone stay a strip under the
+     band. The card's close button keeps its 44 px without setting the header's height. */
+  .rt-right { position: static; order: 1; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; width: auto; max-height: var(--rt-half); left: auto; right: auto; top: auto }
+  .rt-right:not(:has(> .rt-card)) { position: absolute; top: 6px; left: 8px; right: 8px; max-height: 30% }
+  .rt-right .rt-card { padding: 8px 10px }
+  .rt-right .rt-card .kit-p { font-size: 12px; line-height: 16px }
+  .rt-right .rt-cardh { align-items: center; min-height: 28px }
+  .rt-right .rt-cardh .sh-x { margin: -8px -8px -8px 0 }
+  /* A tile in a panel is never narrower than 44 px ("Me" in Assigned to). */
+  .rt-ui .pg-tile { min-width: 44px }
+
+  /* The aerial caption (B4) at the stack's foot, beside the Tools button; in pin mode it keeps the pinned lift. In the
+     320 px box it gives its room to a chip, a panel or a card (they show in full screen, with room for both, unless
+     full screen was left by hand). */
+  .pg-maps.rt-live:not(.is-pin) .kit-mbox .kit-mcap.rt-cap { position: static; order: 4; flex: none; margin: 0; left: auto; right: auto; bottom: auto; top: auto }
+  .pg-maps.rt-live:not(.is-full) .rt-ui:has(> .rt-side, > .rt-right > .rt-card) > .rt-cap { display: none }
+  /* The notes strip gives its room too: one note, one line (it still scrolls to the next note), so no note is cut
+     mid-line by the stack; full screen shows them whole. */
+  .pg-maps.rt-live:not(.is-full) .rt-ui:has(> .rt-side, > .rt-right > .rt-card) > .rt-right:not(:has(> .rt-card)) { max-height: 28px }
+  .pg-maps.rt-live:not(.is-full) .rt-ui:has(> .rt-side, > .rt-right > .rt-card) > .rt-right:not(:has(> .rt-card)) > .rt-note { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+
+  /* Pin mode: no tool control stays under the pin overlay. The Tools button, the grid, the chip, the panels and the
+     card are hidden (their state kept); the notes stay; the pinned pin bar sits just above the credit lines (P6). */
+  .pg-maps.is-pin .rt-toolsbtn, .pg-maps.is-pin .rt-rail, .pg-maps.is-pin .rt-side, .pg-maps.is-pin .rt-right:has(> .rt-card) { display: none }
+
+  /* The credit lines in the kit's smallest type (11 px, as above 600 px), on tighter lines. */
+  .pg-maps .rt-map .maplibregl-ctrl.maplibregl-ctrl-attrib { padding: 1px 6px; font-size: 11px; line-height: 14px }
 }
-@media (pointer: coarse) { .rt-side { left: 68px } }
+/* The note field is 16 px text on a phone's finger, so the phone does not zoom in on it. */
+@media (pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px) { .rt-cbody > .rt-pinf > textarea { font-size: 16px } }
+
+/* Full credits on a finger (P3, R4): the link keeps its look, and answers a tap within 44 px of its line, so a finger
+   need not land on 12 px of text. */
+@media (pointer: coarse) {
+  .pg-maps .rt-map .maplibregl-ctrl-attrib a { position: relative }
+  .pg-maps .rt-map .maplibregl-ctrl-attrib a::after { content: ""; position: absolute; left: -8px; right: -8px; top: -16px; bottom: -16px }
+}
+
+/* A tablet (a coarse pointer above 600 px, in a window taller than 500 px): the rail and its panels as built, the
+   panels clear of the 44 px rail, and everything inside the box (Carson's line of 2026-11-28; R4): the rail scrolls
+   rather than run over the credit lines, the panel and the card stop short of the rail, and pin mode hides them. */
+@media (pointer: coarse) and (width > 600px) and (height > 500px) {
+  .rt-rail { box-sizing: content-box; max-height: calc(100% - var(--rt-rail-top, 48px) + var(--rt-top, 0px) - var(--rt-ah, 0px) - 8px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 6px; margin: -6px }
+  .rt-side { left: 68px; max-width: calc(100% - 76px) }
+  .rt-right { max-width: calc(100% - 76px) }
+  .pg-maps.is-pin .rt-rail, .pg-maps.is-pin .rt-side, .pg-maps.is-pin .rt-right:has(> .rt-card) { display: none }
+}

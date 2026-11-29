@@ -11,7 +11,12 @@
 // outside request fails the run; the Maps board waits for its live map (html[data-rt-map]) and fails unless it is
 // ready with features drawn and its credit lines shown as the licences ask (also in pin mode at both sizes, where the
 // pin bar may not cover them and Full credits must stay a link); the canvas carries no landmark of its own; a lasso
-// dragged closed where it began is counted; a second browser with WebGL off must show the pinned map failure panel;
+// dragged closed where it began is counted; on a touch screen at 390 x 844 (MT5, the phone) the map toolbar is a Tools
+// button and a tool grid inside the map box with every button at least 44 x 44, Measure area enters full screen and
+// reads three tapped corners, Cancel leaves full screen again, and the credit lines stay uncovered with Full credits a
+// link while the chip is open and in pin mode; turned sideways (844 x 390) the phone keeps the Tools button and its
+// grid inside the box, clear of the credit lines; a second browser with WebGL off must show the pinned map failure
+// panel;
 // the credits page must list every credit line; and a console error from the Maps board's own logic ("[Maps] ...") or
 // a visible "renderVals:" line fails the run.
 // Usage: node draft/smoke.mjs [--port=5179] [--no-clicks] [--no-links] [--design=<dir>] [Board ...]
@@ -219,6 +224,147 @@ async function clickAll(page, url, errs) {
   return { clicked, total, loads, more };
 }
 
+// The credit lines on the live map: each line inside the map box and on top at three points along it, and Full credits
+// the element at its own centre (R4, §8.1).
+function creditsClear() {
+  const box = document.querySelector("#kit-map").getBoundingClientRect();
+  const at = document.querySelector(".rt-map .maplibregl-ctrl-attrib");
+  const inner = at.querySelector(".maplibregl-ctrl-attrib-inner") || at;
+  const rg = document.createRange();
+  rg.selectNodeContents(inner);
+  const rows = new Map();
+  for (const q of rg.getClientRects()) {
+    if (q.width <= 1 || q.height <= 1) continue;
+    const k = Math.round(q.top), o = rows.get(k);
+    if (!o) rows.set(k, { l: q.left, r: q.right, t: q.top, b: q.bottom });
+    else Object.assign(o, { l: Math.min(o.l, q.left), r: Math.max(o.r, q.right), b: Math.max(o.b, q.bottom) });
+  }
+  let covered = 0, outside = 0;
+  for (const q of rows.values()) {
+    if (q.l < box.left - 0.5 || q.r > box.right + 0.5 || q.t < box.top - 0.5 || q.b > box.bottom + 0.5) outside++;
+    for (const f of [0.05, 0.5, 0.95]) {
+      const el = document.elementFromPoint(q.l + (q.r - q.l) * f, (q.t + q.b) / 2);
+      if (!el || !at.contains(el)) covered++;
+    }
+  }
+  const link = at.querySelector("a"), lr = link?.getBoundingClientRect();
+  const hit = lr ? document.elementFromPoint(lr.left + lr.width / 2, lr.top + lr.height / 2) : null;
+  return { lines: rows.size, covered, outside, full: !!hit && (hit === link || link.contains(hit)) };
+}
+
+// The phone (MT5): opens the Maps board on a touch screen at 390 x 844 and checks the map toolbar, a measured area and
+// the credit lines; returns a summary for the log. Problems go into errs.
+async function phoneCheck(errs) {
+  const tc = await browser.newContext({ viewport: VIEWPORTS[1], deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  await guard(tc);
+  const pe = [];
+  const page = await open(tc, base + "Maps.dc.html", pe);
+  await page.evaluate(() => document.querySelector(".pg-mapwrap").scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  const credits = async (when) => {
+    const c = await page.evaluate(creditsClear);
+    if (!c.lines || c.covered || c.outside) pe.push(`${when}: the credit lines are covered or outside the map box (${JSON.stringify(c)})`);
+    if (!c.full) pe.push(`${when}: Full credits is covered`);
+    return c;
+  };
+  // Every toolbar button shown inside the map box, at least 44 x 44.
+  const toolbar = async (when) => {
+    const t = await page.evaluate(() => {
+      const box = document.querySelector("#kit-map").getBoundingClientRect();
+      return [...document.querySelectorAll(".rt-ui .rt-toolsbtn, .rt-ui .rt-tools button")]
+        .map((e) => ({ e, r: e.getBoundingClientRect() }))
+        .filter(({ e, r }) => r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden")
+        .map(({ e, r }) => ({ name: e.getAttribute("aria-label") || e.textContent, w: r.width, h: r.height, inside: r.left >= box.left - 0.5 && r.right <= box.right + 0.5 && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 }));
+    });
+    for (const b of t) {
+      if (!b.inside) pe.push(`${when}: the toolbar button ${b.name} leaves the map box`);
+      if (b.w < 44 || b.h < 44) pe.push(`${when}: the toolbar button ${b.name} is ${Math.round(b.w)} x ${Math.round(b.h)}, under 44 x 44`);
+    }
+    return t;
+  };
+  const shown = await toolbar("idle");
+  if (shown.length !== 1 || shown[0].name !== "Tools") pe.push(`idle: the map toolbar shows ${JSON.stringify(shown.map((b) => b.name))}, not the Tools button`);
+  await credits("idle");
+  await page.locator(".rt-toolsbtn").tap();
+  await page.waitForTimeout(400);
+  const grid = await toolbar("the tool grid");
+  if (grid.length < 9) pe.push(`the tool grid shows ${grid.length - 1} buttons`);
+  await credits("the tool grid open");
+  await page.locator('.rt-tools button[aria-label="Measure area"]').tap();
+  await page.waitForTimeout(500);
+  if ((await page.locator(".rt-toolsbtn").getAttribute("aria-expanded")) !== "false") pe.push("choosing Measure area did not close the tool grid");
+  // The 320 px box has no room to draw beside the chip: choosing a tool enters the pinned full screen.
+  const full = () => page.evaluate(() => !!document.querySelector(".pg-maps.is-full"));
+  if (!(await full())) pe.push("choosing Measure area did not enter full screen");
+  await page.evaluate(() => document.querySelector(".rt-map").rtEngine.map().jumpTo({ center: [-96.735, 43.535], zoom: 15.5 }));
+  await page.waitForTimeout(800);
+  // Three corners in the map left free between the band and the stack, right of the Tools button.
+  const free = await page.evaluate(() => {
+    const R = (s) => {
+      const e = document.querySelector(s);
+      if (!e || getComputedStyle(e).display === "none") return null;
+      const q = e.getBoundingClientRect();
+      return q.width && q.height ? q : null;
+    };
+    const m = R(".rt-map"), t = R(".rt-toolsbtn");
+    const tops = [".rt-toolsbtn", ".rt-ui > .rt-side", ".rt-ui > .rt-rail", ".rt-map .maplibregl-ctrl-attrib"].map(R).filter(Boolean).map((q) => q.top);
+    return { l: (t ? t.right : m.left) + 10, r: m.right - 10, t: m.top + 8, b: Math.min(...tops) - 8 };
+  });
+  for (const [fx, fy] of [[0.15, 0.15], [0.85, 0.25], [0.55, 0.9]]) {
+    await page.touchscreen.tap(free.l + (free.r - free.l) * fx, free.t + (free.b - free.t) * fy);
+    await page.waitForTimeout(450);
+  }
+  const reading = await page.evaluate(() => [...(document.querySelector(".rt-side .rt-read")?.querySelectorAll("dt, dd") ?? [])].map((e) => e.textContent).join(" "));
+  if (!/^Area [\d,.]+ (sq ft|acres?)$/.test(reading)) pe.push(`three tapped corners show no area reading ("${reading}")`);
+  await credits("the chip open");
+  await toolbar("the chip open");
+  // Cancel drops the shape, then the tool, and full screen is left with it.
+  const cancel = page.locator('.rt-side .rt-panel button:has-text("Cancel")');
+  await cancel.tap();
+  await page.waitForTimeout(300);
+  await cancel.tap();
+  await page.waitForTimeout(600);
+  if (await full()) pe.push("Cancel back to Select did not leave the full screen the tool entered");
+  await page.evaluate(() => document.querySelector(".pg-mapwrap").scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  await page.locator("#pg-newlead").tap();
+  await page.waitForTimeout(800);
+  await page.evaluate(() => document.querySelector(".pg-mapwrap").scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  const pinTools = await page.evaluate(() => [...document.querySelectorAll(".rt-ui .rt-toolsbtn, .rt-ui .rt-side")].some((e) => e.getBoundingClientRect().height > 0));
+  if (pinTools) pe.push("pin mode: a tool control still shows under the pin overlay");
+  await credits("pin mode");
+  await tc.close();
+  // Turned sideways: a touch screen 390 px tall keeps the phone's layout (PHONE in draft/live-maps.ts), so the rail
+  // never runs past the box over the credit lines.
+  const lc = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  await guard(lc);
+  const side = await open(lc, base + "Maps.dc.html", pe);
+  await side.evaluate(() => document.querySelector("#kit-map").scrollIntoView({ block: "end" }));
+  await side.waitForTimeout(300);
+  const sideways = async (when) => {
+    const c = await side.evaluate(creditsClear);
+    if (!c.lines || c.covered || c.outside) pe.push(`844 x 390, ${when}: the credit lines are covered or outside the map box (${JSON.stringify(c)})`);
+    const bad = await side.evaluate(() => {
+      const box = document.querySelector("#kit-map").getBoundingClientRect();
+      return [...document.querySelectorAll(".rt-ui .rt-toolsbtn, .rt-ui .rt-tools button")]
+        .map((e) => ({ name: e.getAttribute("aria-label") || e.textContent, r: e.getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 0 && r.height > 0)
+        .filter(({ r }) => r.width < 44 || r.height < 44 || r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5)
+        .map(({ name }) => name);
+    });
+    if (bad.length) pe.push(`844 x 390, ${when}: ${bad.join(", ")} under 44 x 44 or outside the map box`);
+  };
+  if (!(await side.evaluate(() => getComputedStyle(document.querySelector(".rt-toolsbtn")).display !== "none"))) pe.push("844 x 390: no Tools button (the rail shows)");
+  await sideways("idle");
+  await side.locator(".rt-toolsbtn").tap();
+  await side.waitForTimeout(400);
+  await sideways("the tool grid open");
+  await lc.close();
+  for (const e of pe) errs.push(`phone: ${e}`);
+  return pe.length ? `${pe.length} problems` : `toolbar inside the box at 44 px and up, full screen for a tool, ${reading}, credits clear with the chip open, in pin mode and turned sideways`;
+}
+
 for (const b of boards) {
   for (const vp of VIEWPORTS) {
     const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1 });
@@ -366,8 +512,10 @@ if (PACKS && boards.includes("Maps")) {
     pinned.push(`${vp.width} ${pr.meet || !pr.link ? "covered" : "clear"}`);
     await pc.close();
   }
+  // The phone (MT5, 2026-11-29; P10 Proposed): a touch screen at 390 x 844.
+  const phone = await phoneCheck(errs);
   for (const e of errs) failures.push(`live map: ${e.split("\n")[0].slice(0, 200)}`);
-  console.log(`live map: ${r.features} features drawn, credits "${r.attrib}"${mark ? ", a report mark opens only its popover" : ""}, closed lasso drag "${lasso}", pin mode credits ${pinned.join(", ")}`);
+  console.log(`live map: ${r.features} features drawn, credits "${r.attrib}"${mark ? ", a report mark opens only its popover" : ""}, closed lasso drag "${lasso}", pin mode credits ${pinned.join(", ")}, phone ${phone}`);
   await ctx.close();
 
   // The credits page the map's Full credits link opens.

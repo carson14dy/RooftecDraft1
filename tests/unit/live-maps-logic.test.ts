@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { boardProps, type LogicClass } from "../../app/ui/dc";
 import { radarBandCells, STORM_KEY, type StormPoint } from "../../app/map/storm-day";
+import { INITIAL_TOOL_STATE, LASSO_TAP_HINT, TOOL_WORDS } from "../../app/map/tools";
 import { liveMapLabel, statusLine } from "../../app/map/zoom-bands";
 import { BUILDING_STATUSES } from "../../fixtures/canvas/registry";
 import { captionWords, liveMapsClass, NOT_PACKED, PACKED, patchBag, pointsInside, RT, sampleFeet } from "../../draft/live-maps";
@@ -261,5 +262,194 @@ describe("counting a drawn shape", () => {
     const index = { count: 3, positions: new Float64Array([-96.75, 43.55, -96.74, 43.56, -96.6, 43.6]) };
     expect(pointsInside(index, [[-96.76, 43.54], [-96.73, 43.54], [-96.73, 43.57], [-96.76, 43.57]])).toBe(2);
     expect(pointsInside(index, [[-96.76, 43.54], [-96.73, 43.54]])).toBe(0);
+  });
+});
+
+describe("the phone (MT5, 2026-11-29; P10 Proposed)", () => {
+  function ready(patch: Logic = {}) {
+    const L = board();
+    L.setState({ rtMode: "ready", rtView: VIEW, ...patch });
+    return L;
+  }
+  const area = { tool: "measure-area", points: [[-96.75, 43.55]], done: false, problem: null };
+
+  it("opens the tool grid with the Tools button, and closes it when a tool or a panel is chosen or the map is pressed", () => {
+    const L = ready({ rtPhone: true });
+    expect(L.state.rtGrid).toBe(false);
+    expect(L.renderVals().rt).toMatchObject({ phone: true, grid: false });
+    L.renderVals().rt.gridTog();
+    expect(L.state.rtGrid).toBe(true);
+    expect(L.renderVals().rt.grid).toBe(true);
+    L.renderVals().rt.gridTog();
+    expect(L.state.rtGrid).toBe(false);
+    L.rtGridTog();
+    L.renderVals().rt.choose("measure-area");
+    expect(L.state).toMatchObject({ rtGrid: false, rtTool: { tool: "measure-area" } });
+    L.rtGridTog();
+    L.renderVals().rt.panel("filters");
+    expect(L.state).toMatchObject({ rtGrid: false, rtPanel: "filters" });
+    L.rtGridTog();
+    expect(L.rtGridClose("map")).toBe(true);
+    expect(L.state.rtGrid).toBe(false);
+    expect(L.rtGridClose("map")).toBe(false);
+  });
+
+  it("never shows the grid in pin mode or above 600 px", () => {
+    expect(ready({ rtPhone: true, rtGrid: true, pgPin: true }).renderVals().rt.grid).toBe(false);
+    expect(ready({ rtPhone: false, rtGrid: true }).renderVals().rt).toMatchObject({ phone: false, grid: false });
+  });
+
+  const escOn = (L: Logic) => () => {
+    const e = { key: "Escape", target: null, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    L.rtKey(e);
+    return e.defaultPrevented;
+  };
+
+  it("backs out one step per Esc on the phone: the grid, the panel over the chip, the shape, the tool, the card, then the pinned board's own", () => {
+    const L = ready({ rtPhone: true, rtGrid: true, rtTool: area, rtCard: { kind: "building", id: 1 }, rtPanel: "filters" });
+    const cancel = vi.fn();
+    L._rt = { drawCancel: cancel };
+    L.pgFocusLater = vi.fn();
+    const esc = escOn(L);
+    expect(esc()).toBe(true);
+    expect(L.state.rtGrid).toBe(false);
+    expect(cancel).not.toHaveBeenCalled();
+    // The panel stands over the tool's chip on the phone: it goes before the shape the chip would show.
+    expect(esc()).toBe(true);
+    expect(L.state.rtPanel).toBeNull();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(esc()).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    // The engine's Cancel sends the reducer's escape; here the tool is put back by hand.
+    L.setState({ rtTool: INITIAL_TOOL_STATE });
+    expect(esc()).toBe(true);
+    expect(L.state.rtCard).toBeNull();
+    // Nothing of the rail's left: pin mode and full screen keep their pinned Esc.
+    expect(esc()).toBe(false);
+  });
+
+  it("keeps the order above 600 px: the shape, the tool, the card, then the panel", () => {
+    const L = ready({ rtPhone: false, rtTool: area, rtCard: { kind: "building", id: 1 }, rtPanel: "filters" });
+    const cancel = vi.fn();
+    L._rt = { drawCancel: cancel };
+    L.pgFocusLater = vi.fn();
+    const esc = escOn(L);
+    expect(esc()).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(L.state.rtPanel).toBe("filters");
+    L.setState({ rtTool: INITIAL_TOOL_STATE });
+    expect(esc()).toBe(true);
+    expect(L.state.rtCard).toBeNull();
+    expect(esc()).toBe(true);
+    expect(L.state.rtPanel).toBeNull();
+    expect(esc()).toBe(false);
+  });
+
+  it("leaves Esc to pin mode first while pin mode hides the phone's tools", () => {
+    const L = ready({ rtPhone: true, pgPin: true, rtTool: area });
+    const cancel = vi.fn();
+    L._rt = { drawCancel: cancel };
+    expect(escOn(L)()).toBe(false);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("enters the pinned full screen when a tool, a panel or a card is chosen on the phone, and leaves it when the last closes", () => {
+    const L = ready({ rtPhone: true });
+    L.renderVals().rt.choose("measure-area");
+    expect(L.state).toMatchObject({ pgFull: true, rtAutoFull: true, rtTool: { tool: "measure-area" } });
+    expect(L.renderVals().pgWrapCls).toContain(" is-full");
+    // A panel opened over the tool keeps it; closing the panel leaves the tool, so full screen stays.
+    L.renderVals().rt.panel("filters");
+    L.rtRoom();
+    expect(L.state).toMatchObject({ pgFull: true, rtPanel: "filters" });
+    L.renderVals().rt.panel("filters");
+    L.rtRoom();
+    expect(L.state.pgFull).toBe(true);
+    // Back to Select (the tool chosen again): nothing needs the room, so full screen is left.
+    L.renderVals().rt.choose("measure-area");
+    L.rtRoom();
+    expect(L.state).toMatchObject({ pgFull: false, rtAutoFull: false, rtTool: { tool: "select" } });
+    // A card does the same.
+    L.rtOpenCard(0, [-96.75, 43.55]);
+    expect(L.state).toMatchObject({ pgFull: true, rtAutoFull: true });
+    L.state.rtCard = null;
+    L.rtRoom();
+    expect(L.state.pgFull).toBe(false);
+  });
+
+  it("keeps a full screen it did not enter, keeps the tool when full screen is left by hand, and never enters above 600 px", () => {
+    const own = ready({ rtPhone: true, pgFull: true });
+    own.renderVals().rt.choose("measure-distance");
+    expect(own.state).toMatchObject({ pgFull: true, rtAutoFull: false });
+    own.renderVals().rt.choose("measure-distance");
+    own.rtRoom();
+    expect(own.state.pgFull).toBe(true);
+    const byHand = ready({ rtPhone: true });
+    byHand.renderVals().rt.choose("measure-distance");
+    byHand.setState({ pgFull: false });
+    byHand.rtRoom();
+    expect(byHand.state).toMatchObject({ pgFull: false, rtAutoFull: false, rtTool: { tool: "measure-distance" } });
+    const wide = ready({ rtPhone: false });
+    wide.renderVals().rt.choose("measure-distance");
+    wide.renderVals().rt.panel("filters");
+    expect(wide.state.pgFull).toBe(false);
+    // Pin mode keeps the full screen it opened in.
+    const pin = ready({ rtPhone: true });
+    pin.renderVals().rt.choose("measure-distance");
+    pin.setState({ pgPin: true, rtTool: INITIAL_TOOL_STATE });
+    pin.rtRoom();
+    expect(pin.state.pgFull).toBe(true);
+    pin.setState({ pgPin: false });
+    pin.rtRoom();
+    expect(pin.state.pgFull).toBe(false);
+  });
+
+  it("keeps a full screen the tool grid opened while the grid is open, and leaves it when the grid closes with nothing chosen", () => {
+    const L = ready({ rtPhone: true, rtGrid: true, pgFull: true, rtAutoFull: true });
+    L.rtRoom();
+    expect(L.state.pgFull).toBe(true);
+    L.rtGridClose("map");
+    L.rtRoom();
+    expect(L.state).toMatchObject({ pgFull: false, rtAutoFull: false, rtGrid: false });
+    // A tool chosen in it keeps the room.
+    const T = ready({ rtPhone: true, rtGrid: true, pgFull: true, rtAutoFull: true });
+    T.renderVals().rt.choose("measure-area");
+    T.rtRoom();
+    expect(T.state).toMatchObject({ pgFull: true, rtGrid: false, rtTool: { tool: "measure-area" } });
+  });
+
+  it("shows one sheet at a time on the phone: a tool's chip closes a panel, a card closes a panel, a panel closes a card", () => {
+    const L = ready({ rtPhone: true, rtPanel: "filters" });
+    L.renderVals().rt.choose("lasso");
+    expect(L.state.rtPanel).toBeNull();
+    L.renderVals().rt.choose("lasso");
+    L.renderVals().rt.panel("heatmap");
+    L.rtOpenCard(0, [-96.75, 43.55]);
+    expect(L.state).toMatchObject({ rtPanel: null, rtCard: { kind: "building", id: 0 } });
+    L.renderVals().rt.panel("filters");
+    expect(L.state).toMatchObject({ rtPanel: "filters", rtCard: null });
+    // Above 600 px the panel and the card stay together, as built.
+    const wide = ready({ rtPhone: false, rtPanel: "filters" });
+    wide.rtOpenCard(0, [-96.75, 43.55]);
+    expect(wide.state).toMatchObject({ rtPanel: "filters", rtCard: { kind: "building", id: 0 } });
+  });
+
+  it("opens a note pin within a finger's reach on a coarse pointer, and within 14 px with a mouse", () => {
+    const L = ready({ rtPins: [{ at: [-96.75, 43.55], note: "Back gutter" }] });
+    L._rt = { project: () => ({ x: 100, y: 100 }) };
+    expect(L.rtPinAt({ x: 112, y: 100 })).toBe(0);
+    expect(L.rtPinAt({ x: 120, y: 100 })).toBe(-1);
+    L._rtCoarse = true;
+    expect(L.rtPinAt({ x: 120, y: 100 })).toBe(0);
+    expect(L.rtPinAt({ x: 100, y: 129 })).toBe(0);
+    expect(L.rtPinAt({ x: 100, y: 131 })).toBe(-1);
+  });
+
+  it("says to tap the lasso's corners, with no keys footnote, when the map was started for a finger", () => {
+    const lasso = { tool: "lasso", points: [], done: false, problem: null };
+    const L = ready({ rtTool: lasso });
+    expect(L.renderVals().rt.model.options).toMatchObject({ hint: TOOL_WORDS.lasso.hint, footnote: "Double-tap or Enter finishes. Esc drops the shape, then the tool." });
+    L._rtCoarse = true;
+    expect(L.renderVals().rt.model.options).toMatchObject({ hint: LASSO_TAP_HINT, footnote: null });
   });
 });

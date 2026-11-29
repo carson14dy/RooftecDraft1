@@ -33,6 +33,38 @@ export const TOOL_WORDS: Record<Tool, { label: string; hint: string }> = {
   pin: { label: "Drop pin", hint: "Tap the map to drop a note pin." },
 };
 
+/**
+ * The lasso's hint on a coarse pointer (MT5, 2026-11-29; Proposed words). On a phone the lasso takes tapped corners
+ * only, until it is tested on a device (P10: terra-draw's freehand mode does not work on touch), so a one-finger drag
+ * pans the map and the hint says to tap.
+ */
+export const LASSO_TAP_HINT = "Tap each corner around the buildings, then tap Finish.";
+
+/**
+ * How the lasso takes its shape for a pointer (P10): a finger (a coarse pointer) taps corners only, and its drag pans
+ * the map; a mouse drags around the buildings or taps corners (T17).
+ */
+export function lassoInput(coarse: boolean): "taps" | "drag-or-taps" {
+  return coarse ? "taps" : "drag-or-taps";
+}
+
+/**
+ * The hints on a coarse pointer (MT5, 2026-11-29; Proposed words): a phone has no Enter to press, so the drawing tools'
+ * hints say only what a finger does (a double-tap finishes, as terra-draw takes it on touch), and the lasso's says to
+ * tap its corners (LASSO_TAP_HINT). Select's and Drop pin's hints name no key, so they stay as TOOL_WORDS has them.
+ */
+export const TAP_HINTS: Partial<Record<Tool, string>> = {
+  "measure-distance": "Tap points along the line. Double-tap to finish.",
+  "measure-area": "Tap the corners. Double-tap to close the shape.",
+  lasso: LASSO_TAP_HINT,
+  territory: "Tap the territory's corners. Double-tap to close it.",
+};
+
+/** A tool's hint for a pointer: TOOL_WORDS with a mouse; on a coarse pointer the finger's words (TAP_HINTS) where a hint names a key or a drag. */
+export function toolHint(tool: Tool, opts: { coarse?: boolean } = {}): string {
+  return (Boolean(opts.coarse) && TAP_HINTS[tool]) || TOOL_WORDS[tool].hint;
+}
+
 /** Map measurements are rough and internal: this line goes with every reading (plan §4). */
 export const MEASURE_CAVEAT = "Map estimate, flat, from the map: not a roof measurement, and never on a customer document.";
 

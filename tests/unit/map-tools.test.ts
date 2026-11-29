@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Position } from "../../app/map/geometry";
-import { drawingFeatures, INITIAL_TOOL_STATE, MEASURE_CAVEAT, measureReading, TOOLS, TOOL_WORDS, toolReducer, type ToolEvent, type ToolState } from "../../app/map/tools";
+import { drawingFeatures, INITIAL_TOOL_STATE, LASSO_TAP_HINT, lassoInput, MEASURE_CAVEAT, measureReading, TAP_HINTS, toolHint, TOOLS, TOOL_WORDS, toolReducer, type ToolEvent, type ToolState } from "../../app/map/tools";
 
 // MT0 (2026-11-25): the tool rail's state. One tool at a time; Esc backs out one step; measurements carry their caveat.
 
@@ -122,5 +122,40 @@ describe("the drawing layer", () => {
     expect(roles(two)).toEqual(["corner", "corner", "line"]);
     const three = toolReducer(two, { type: "tap", at: P(1, 1) });
     expect(roles(three)).toEqual(["corner", "corner", "corner", "ring"]);
+  });
+});
+
+describe("the lasso on a finger (MT5, P10)", () => {
+  it("takes tapped corners only on a coarse pointer, and a drag or taps with a mouse", () => {
+    expect(lassoInput(true)).toBe("taps");
+    expect(lassoInput(false)).toBe("drag-or-taps");
+  });
+
+  it("says so in the lasso's hint on a coarse pointer (Proposed words), and leaves every hint as it is with a mouse", () => {
+    expect(LASSO_TAP_HINT).toBe("Tap each corner around the buildings, then tap Finish.");
+    expect(toolHint("lasso", { coarse: true })).toBe(LASSO_TAP_HINT);
+    expect(toolHint("lasso", { coarse: false })).toBe("Drag around the buildings to select them, or tap corners and double-tap.");
+    expect(toolHint("lasso")).toBe(TOOL_WORDS.lasso.hint);
+    for (const t of TOOLS) {
+      expect(toolHint(t, { coarse: false })).toBe(TOOL_WORDS[t].hint);
+      expect(toolHint(t)).toBe(TOOL_WORDS[t].hint);
+    }
+  });
+
+  it("names no key in a finger's hints (MT5's check; Proposed words): a phone has no Enter to press", () => {
+    expect(TAP_HINTS).toEqual({
+      "measure-distance": "Tap points along the line. Double-tap to finish.",
+      "measure-area": "Tap the corners. Double-tap to close the shape.",
+      lasso: LASSO_TAP_HINT,
+      territory: "Tap the territory's corners. Double-tap to close it.",
+    });
+    for (const t of TOOLS) {
+      const hint = toolHint(t, { coarse: true });
+      expect(hint, t).not.toMatch(/Enter|press|Drag/);
+      expect(hint, t).toBe(TAP_HINTS[t] ?? TOOL_WORDS[t].hint);
+    }
+    // Select's and Drop pin's own hints name no key, so a finger reads them as they are.
+    expect(toolHint("select", { coarse: true })).toBe(TOOL_WORDS.select.hint);
+    expect(toolHint("pin", { coarse: true })).toBe(TOOL_WORDS.pin.hint);
   });
 });

@@ -10,11 +10,12 @@ import * as aerial from "../../app/map/aerial";
 import { attributionLines, DRAFT_CREDITS } from "../../app/map/credits";
 import * as flight from "../../app/map/flight";
 import type { Position } from "../../app/map/geometry";
-import { CLOSE_PX, committedPositions, createLiveMap, hatchPattern, isGuidanceFeature, isReversedRing, LIVE_IDS, shapesOf, TERRA_DRAW_MODE, type LiveMapOptions } from "../../app/map/live-map";
+import { CLOSE_PX, committedPositions, createLiveMap, drawModeFor, hatchPattern, isGuidanceFeature, isReversedRing, LIVE_IDS, markClearOf, shapesOf, TERRA_DRAW_MODE, type LiveMapOptions } from "../../app/map/live-map";
 import { decodeBuildings, encodeBuildings } from "../../app/map/pack";
 import { simplify } from "../../app/map/geometry";
 import { outlookFeatures, radarBandCells, type StormPoint } from "../../app/map/storm-day";
-import { INITIAL_TOOL_STATE, LASSO_TOLERANCE_M, toolReducer, type ToolEvent } from "../../app/map/tools";
+import { measureReadout } from "../../app/map/rail";
+import { INITIAL_TOOL_STATE, LASSO_TOLERANCE_M, toolReducer, type Tool, type ToolEvent } from "../../app/map/tools";
 
 // ---- Fakes --------------------------------------------------------------------------------------------------------
 
@@ -50,6 +51,8 @@ class FakeMap {
   images = new Map<string, any>();
   canvas = Object.assign(new FakeElement("CANVAS"), { attrs: { role: "region", "aria-label": "Map" } as Record<string, string> });
   boxZoom = { enabled: true, enable: () => (this.boxZoom.enabled = true), disable: () => (this.boxZoom.enabled = false) };
+  doubleClickZoom = { enabled: true, enable: () => (this.doubleClickZoom.enabled = true), disable: () => (this.doubleClickZoom.enabled = false) };
+  pans: Array<{ offset: unknown; options: unknown }> = [];
   touchZoomRotate = { rotation: true, disableRotation: () => (this.touchZoomRotate.rotation = false) };
   zoomLevel = 15;
   rendered: any[] = [];
@@ -133,7 +136,9 @@ class FakeMap {
   }
   zoomIn() {}
   zoomOut() {}
-  panBy() {}
+  panBy(offset: unknown, options: unknown) {
+    this.pans.push({ offset, options });
+  }
   resize() {}
   remove() {
     this.removed = true;
@@ -601,6 +606,46 @@ describe("layers and view", () => {
     expect(m("h1").element.attrs.tabindex).toBeUndefined();
   });
 
+  it("moves a mark under two touching controls to an exit clear of both, never back under the other (K11, MT5)", () => {
+    // The phone: the Tools button (8..56 x 400..448) sits 6 px above the credit lines (0..390 x 454..495). Padded by a
+    // coarse mark's 22 px radius and 2 px, the two overlap, so the old rule bounced a mark out of one under the other.
+    const tools = { left: 8, top: 400, right: 56, bottom: 448 };
+    const credits = { left: 0, top: 454, right: 390, bottom: 495 };
+    const box = { width: 390, height: 495 };
+    const under = { x: 40, y: 440 };
+    const q = markClearOf(under, [tools, credits], box, 22);
+    // The nearest exit clear of both: above the Tools button (its padded top, 400 - 24).
+    expect(q).toEqual({ x: 40, y: 376 });
+    const clear = (p: { x: number; y: number }) => [tools, credits].every((c) => !(p.x > c.left - 24 && p.x < c.right + 24 && p.y > c.top - 24 && p.y < c.bottom + 24));
+    expect(clear(q)).toBe(true);
+    // In the other order the answer is the same: the exits of every rectangle the mark is in are weighed together.
+    expect(markClearOf(under, [credits, tools], box, 22)).toEqual(q);
+    // The old rule (out of each in turn) moved it down out of the Tools button to (40, 472), then up out of the credit
+    // lines to (40, 430): back under the Tools button.
+    expect(clear({ x: 40, y: 430 })).toBe(false);
+    // A mark under the credit lines only, beside the Tools button, goes straight up.
+    expect(markClearOf({ x: 200, y: 470 }, [tools, credits], box, 22)).toEqual({ x: 200, y: 430 });
+    // A mark under no control stays where it is.
+    expect(markClearOf({ x: 200, y: 200 }, [tools, credits], box, 22)).toEqual({ x: 200, y: 200 });
+    // With no clear exit at all, it falls back to the nearest exit of each in turn, inside the box.
+    const wall = [{ left: 0, top: 0, right: 390, bottom: 495 }];
+    expect(markClearOf({ x: 200, y: 200 }, wall, box, 22)).toEqual({ x: 200, y: 200 });
+  });
+
+  it("spreads a report mark clear of a phone's touching controls on the map (K11, MT5)", () => {
+    const container = { ownerDocument: fakeDocument, clientWidth: 390, clientHeight: 495 } as unknown as HTMLElement;
+    const { live, map } = make({ container });
+    map.fire("load");
+    live.setKeepClear([{ left: 8, top: 400, right: 56, bottom: 448 }, { left: 0, top: 454, right: 390, bottom: 495 }]);
+    // Fake projection: x = (lon + 96.73) * 10,000, y = (43.55 - lat) * 10,000: the mark's point is at (40, 450), under
+    // both padded rectangles.
+    live.setStormDay({ day: "2025-07-09", reports: [{ id: "h1", kind: "hail", time: "2025-07-10T05:44:00Z", magnitude: 1, lat: 43.55 - 0.045, lon: -96.73 + 0.004 }], radarGeo: null });
+    const m = FakeMarker.all.find((x) => x.element.dataset.report === "h1")!;
+    // Not coarse: a 12 px mark, padded by 14. Right of the Tools button is under the credit lines' padding, and above the
+    // credit lines is under the Tools button's: the one clear way out is above the Tools button, at 400 - 14 = 386.
+    expect(m.offset).toEqual([0, -64]);
+  });
+
   it("picks the nearest dot within a finger's width, and rings the picked and open buildings", () => {
     const { live, map } = make();
     map.fire("load");
@@ -686,6 +731,80 @@ describe("drawing tools on terra-draw (the spike's rules)", () => {
     live.setTool("select");
     expect(td.calls.slice(-2)).toEqual(["setMode:static", "clear"]);
     expect(td.modeName).toBe("static");
+  });
+
+  it("keeps the lasso in terra-draw's static mode on a coarse pointer, and every other tool as it is (MT5, P10)", () => {
+    expect(drawModeFor("lasso", true)).toBe("static");
+    expect(drawModeFor("lasso", false)).toBe("freehand");
+    for (const t of ["select", "measure-distance", "measure-area", "territory", "pin"] as const) {
+      expect(drawModeFor(t, true)).toBe(TERRA_DRAW_MODE[t]);
+      expect(drawModeFor(t, false)).toBe(TERRA_DRAW_MODE[t]);
+    }
+  });
+
+  it("takes a finger's lasso as tapped corners only: no freehand drag, a drag pans, double-tap zoom off (MT5)", async () => {
+    const { live, map, events } = make({ coarse: true });
+    map.fire("load");
+    live.setTool("lasso");
+    await flush();
+    // terra-draw is not even loaded for it: the map keeps every one-finger drag, so a drag pans.
+    expect(FakeTerraDraw.last).toBeNull();
+    expect(map.doubleClickZoom.enabled).toBe(false);
+    expect(map.boxZoom.enabled).toBe(false);
+    const q1: Position = [-96.73, 43.55];
+    const q2: Position = [-96.72, 43.55];
+    const q3: Position = [-96.72, 43.56];
+    for (const at of [q1, q2, q3]) click(map, at);
+    expect(events).toEqual([q1, q2, q3].map((at) => ({ type: "tap", at })));
+    // A tap on the first corner closes it.
+    click(map, [q1[0] + px(10), q1[1]]);
+    expect(events.at(-1)).toEqual({ type: "finish" });
+    const state = events.reduce(toolReducer, toolReducer(INITIAL_TOOL_STATE, { type: "choose", tool: "lasso" }));
+    expect(state).toMatchObject({ tool: "lasso", points: [q1, q2, q3], done: true, problem: null });
+    // Another tool turns double-tap zoom back on (its own terra-draw mode then sets it).
+    live.setTool("select");
+    expect(map.doubleClickZoom.enabled).toBe(true);
+  });
+
+  it("stays static for a finger's lasso after another tool has loaded terra-draw, and ignores a freehand finish", async () => {
+    const { live, map, events } = make({ coarse: true });
+    map.fire("load");
+    live.setTool("measure-area");
+    await flush();
+    const td = FakeTerraDraw.last!;
+    expect(td.modeName).toBe("polygon");
+    live.setTool("lasso");
+    await flush();
+    expect(td.modeName).toBe("static");
+    expect(map.doubleClickZoom.enabled).toBe(false);
+    const ring: Position[] = [[-96.73, 43.55], [-96.72, 43.55], [-96.72, 43.56], [-96.73, 43.55]];
+    td.finish({ id: "f", geometry: { type: "Polygon", coordinates: [ring] }, properties: { mode: "freehand" } }, "freehand");
+    expect(events).toEqual([]);
+    live.setTool("measure-distance");
+    await flush();
+    expect(td.modeName).toBe("linestring");
+    expect(map.doubleClickZoom.enabled).toBe(true);
+  });
+
+  it("keeps the mouse's freehand lasso and double-click zoom with a fine pointer", async () => {
+    const { live, map } = make();
+    map.fire("load");
+    live.setTool("lasso");
+    await flush();
+    expect(FakeTerraDraw.last!.modeName).toBe("freehand");
+    expect(map.doubleClickZoom.enabled).toBe(true);
+  });
+
+  it("pans by pixels over 200 ms, or over the time given (0 jumps)", () => {
+    const { live, map } = make();
+    live.panBy(10, 20);
+    live.panBy(0, 82, 250);
+    live.panBy(0, 82, 0);
+    expect(map.pans).toEqual([
+      { offset: [10, 20], options: { duration: 200 } },
+      { offset: [0, 82], options: { duration: 250 } },
+      { offset: [0, 82], options: { duration: 0 } },
+    ]);
   });
 
   it("turns box zoom off while the lasso is active", async () => {
@@ -804,7 +923,9 @@ describe("drawing tools on terra-draw (the spike's rules)", () => {
     td.finish(poly("s", [a, d, c, b, a], false), "polygon");
     expect(events).toEqual([{ type: "tap", at: a }, { type: "tap", at: b }, { type: "tap", at: c }, { type: "tap", at: d }, { type: "finish" }]);
     live.drawUndo();
-    expect(td.store.get("s").geometry.coordinates[0]).toEqual([a, b, c, a]);
+    // Reopened: the engine holds the corners left, in the order placed (terra-draw's finished feature goes).
+    expect(td.store.has("s")).toBe(false);
+    expect(map.sources.get(LIVE_IDS.lasso).data.features.filter((f: any) => f.properties.role === "corner").map((f: any) => f.geometry.coordinates)).toEqual([a, b, c]);
     const state = events.reduce(toolReducer, toolReducer(INITIAL_TOOL_STATE, { type: "choose", tool: "measure-area" }));
     expect(state).toMatchObject({ points: [a, b, c], done: false });
     expect(isReversedRing([a, d, c, b], [a, b, c, d])).toBe(true);
@@ -877,9 +998,113 @@ describe("drawing tools on terra-draw (the spike's rules)", () => {
     td.finish({ id: "a", geometry: { type: "LineString", coordinates: [p1, p2, p3] }, properties: { mode: "linestring" } }, "linestring");
     live.drawUndo();
     expect(events.at(-1)).toEqual({ type: "undo" });
-    expect(td.store.get("a").geometry.coordinates).toEqual([p1, p2]);
+    // terra-draw cannot go on drawing a finished line: its feature goes, it waits in static mode, and the engine draws
+    // the corners left and holds double-tap zoom off, so a double-tap closes the line and never zooms.
+    expect(td.store.has("a")).toBe(false);
+    expect(td.modeName).toBe("static");
+    expect(map.doubleClickZoom.enabled).toBe(false);
+    expect(map.sources.get(LIVE_IDS.lasso).data.features.map((f: any) => f.geometry.type)).toEqual(["Point", "Point", "LineString"]);
     const state = events.reduce(toolReducer, toolReducer(INITIAL_TOOL_STATE, { type: "choose", tool: "measure-distance" }));
     expect(state).toMatchObject({ points: [p1, p2], done: false });
+  });
+
+  describe("a finished shape that Undo corner reopened (MT5's check: the next tap lost every corner)", () => {
+    const a: Position = [-96.73, 43.55];
+    const b: Position = [-96.73, 43.56];
+    const c: Position = [-96.72, 43.56];
+    const d: Position = [-96.72, 43.55];
+    const poly = (id: string, ring: Position[], drawing: boolean, n?: number) => ({ id, geometry: { type: "Polygon", coordinates: [ring] }, properties: { mode: "polygon", ...(drawing ? { currentlyDrawing: true, committedCoordinateCount: n } : {}) } });
+    const reduce = (events: ToolEvent[], tool: Tool) => events.reduce(toolReducer, toolReducer(INITIAL_TOOL_STATE, { type: "choose", tool }));
+    async function finishedArea() {
+      const made = make();
+      made.map.fire("load");
+      made.live.setTool("measure-area");
+      await flush();
+      const td = FakeTerraDraw.last!;
+      td.state = "drawing";
+      td.change(poly("s", [a, a, a, a], true, 1));
+      td.change(poly("s", [a, b, b, a], true, 2));
+      td.change(poly("s", [a, b, c, c, a], true, 3));
+      td.state = "started";
+      td.finish(poly("s", [a, b, c, a], false), "polygon");
+      return { ...made, td };
+    }
+
+    it("finish, Undo corner, a tap: three corners and a reading, then Finish closes it", async () => {
+      const { live, map, events, td } = await finishedArea();
+      expect(reduce(events, "measure-area")).toMatchObject({ points: [a, b, c], done: true });
+      live.drawUndo();
+      expect(reduce(events, "measure-area")).toMatchObject({ points: [a, b], done: false });
+      // The tap terra-draw would have taken as a new shape's first corner is the reopened shape's third.
+      click(map, d);
+      const state = reduce(events, "measure-area");
+      expect(state).toMatchObject({ points: [a, b, d], done: false, problem: null });
+      expect(measureReadout("measure-area", state.points)).not.toBeNull();
+      expect(td.store.size).toBe(0);
+      expect(map.sources.get(LIVE_IDS.lasso).data.features.filter((f: any) => f.properties.role === "corner")).toHaveLength(3);
+      live.drawFinish();
+      expect(reduce(events, "measure-area")).toMatchObject({ points: [a, b, d], done: true, problem: null });
+    });
+
+    it("closes on a double-tap's second tap or near the first corner, as terra-draw does, and a tap after it starts a new shape", async () => {
+      const { live, map, events } = await finishedArea();
+      live.drawUndo();
+      click(map, d);
+      // The second tap of a double-tap on the last corner closes the shape: no doubled corner.
+      click(map, [d[0] + px(3), d[1] + px(2)]);
+      expect(reduce(events, "measure-area")).toMatchObject({ points: [a, b, d], done: true });
+      // A tap well away, after the double-tap's window: a new shape with one corner.
+      const clock = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 5_000);
+      const far: Position = [-96.6, 43.6];
+      click(map, far);
+      expect(reduce(events, "measure-area")).toMatchObject({ points: [far], done: false });
+      // Back to three corners, then a tap near the first closes it.
+      click(map, b);
+      click(map, c);
+      click(map, [far[0] + px(10), far[1]]);
+      expect(reduce(events, "measure-area")).toMatchObject({ points: [far, b, c], done: true });
+      clock.mockRestore();
+    });
+
+    it("gives the shape back to terra-draw on Cancel, on a new tool and when the screen has used it", async () => {
+      for (const end of ["cancel", "tool", "consumed"] as const) {
+        const { live, map, events, td } = await finishedArea();
+        live.drawUndo();
+        expect(map.doubleClickZoom.enabled).toBe(false);
+        if (end === "cancel") live.drawCancel();
+        else if (end === "tool") live.setTool("territory");
+        else live.clearDrawing();
+        await flush();
+        expect(td.modeName, end).toBe("polygon");
+        expect(map.doubleClickZoom.enabled, end).toBe(true);
+        expect(map.sources.get(LIVE_IDS.lasso).data.features, end).toEqual([]);
+        // terra-draw takes the next shape again: a click on the map is no longer the engine's.
+        const n = events.length;
+        click(map, d);
+        expect(events.length, end).toBe(n);
+      }
+    });
+
+    it("reopens a line the same way: two corners make a distance again", async () => {
+      const { live, map, events } = make();
+      map.fire("load");
+      live.setTool("measure-distance");
+      await flush();
+      const td = FakeTerraDraw.last!;
+      td.change({ id: "a", geometry: { type: "LineString", coordinates: [p1, p1] }, properties: { mode: "linestring", currentlyDrawing: true } });
+      td.change({ id: "a", geometry: { type: "LineString", coordinates: [p1, p2, p2] }, properties: { mode: "linestring", currentlyDrawing: true } });
+      td.finish({ id: "a", geometry: { type: "LineString", coordinates: [p1, p2] }, properties: { mode: "linestring" } }, "linestring");
+      live.drawUndo();
+      click(map, p3);
+      const state = reduce(events, "measure-distance");
+      expect(state).toMatchObject({ points: [p1, p3], done: false });
+      expect(measureReadout("measure-distance", state.points)?.label).toBe("Distance");
+      live.drawUndo();
+      live.drawUndo();
+      expect(reduce(events, "measure-distance").points).toEqual([]);
+      click(map, p2);
+      expect(reduce(events, "measure-distance").points).toEqual([p2]);
+    });
   });
 
   it("sends a lasso as one drag and a note pin as one tap", async () => {

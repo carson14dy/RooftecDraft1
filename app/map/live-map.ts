@@ -20,7 +20,9 @@
  *   lengths;
  * - the drawing tools through terra-draw, mapped to Rooftec's tool reducer events (app/map/tools.ts), following the
  *   terra-draw spike of 2026-11-28 on MapLibre 6.16.0; the lasso takes a drag (terra-draw's freehand mode) or tapped
- *   corners (drawn by the engine itself, since freehand mode takes drags only), as its hint says (T17);
+ *   corners (drawn by the engine itself, since freehand mode takes drags only), as its hint says (T17). On a coarse
+ *   pointer (MT5, P10) the lasso takes tapped corners only: terra-draw stays in its static mode, so a one-finger drag
+ *   pans the map, and double-tap zoom is off while the lasso is the tool;
  * - failure: a 15 s load timer, a WebGL error, a source that fails before load and a lost WebGL context all call
  *   onFail. Sprite, glyph and image errors never take the map down, as in MapView.tsx.
  */
@@ -31,7 +33,7 @@ import { clusterCirclePaint, heatmapPaint } from "./geolibre/paint";
 import { simplify, type Position } from "./geometry";
 import { buildingFeatures, buildingsInBox, countInBox, type BuildingPoints } from "./pack";
 import { reportAria, reportLetter, windMarked, storedAreaMask, viewLeavesStoredArea, type RadarBands, type StormPoint } from "./storm-day";
-import { drawingFeatures, LASSO_TOLERANCE_M, TOOL_SHAPE, type Tool, type ToolEvent } from "./tools";
+import { drawingFeatures, LASSO_TOLERANCE_M, lassoInput, TOOL_SHAPE, type Tool, type ToolEvent } from "./tools";
 import { bandEntryZoom, bandOf, ZOOM_LIMITS, type Band } from "./zoom-bands";
 
 // ---- Inputs and outputs -------------------------------------------------------------------------------------------
@@ -190,8 +192,8 @@ export interface LiveMap {
   easeToBand(band: Band, around?: Position): void;
   easeTo(center: Position, zoom?: number): void;
   home(): void;
-  /** Pans by pixels (the T7 keys pan 15% of the box). */
-  panBy(dx: number, dy: number): void;
+  /** Pans by pixels (the T7 keys pan 15% of the box), over 200 ms unless given (0 jumps, for reduced motion). */
+  panBy(dx: number, dy: number, durationMs?: number): void;
   setAerial(on: boolean): void;
   setLayers(patch: Partial<LayerSwitches>): void;
   /** The storm day's reports and radar estimate (a reports day and its radar), or null to take the day off. */
@@ -334,6 +336,57 @@ export const TERRA_DRAW_MODE: Record<Tool, string> = {
 };
 
 /**
+ * The terra-draw mode a tool runs in for a pointer (MT5, P10): TERRA_DRAW_MODE, except the lasso on a coarse pointer,
+ * which stays in the static mode. terra-draw's freehand mode takes every one-finger drag as a lasso (on touch it never
+ * lets the map pan), so a finger taps the corners (lassoInput "taps"), which the engine takes from the map's clicks.
+ */
+export function drawModeFor(tool: Tool, coarse: boolean): string {
+  return tool === "lasso" && lassoInput(coarse) === "taps" ? "static" : TERRA_DRAW_MODE[tool];
+}
+
+/** A rectangle in the container's pixels, as left, top, right and bottom edges. */
+type Edges = { l: number; t: number; r: number; b: number };
+
+/**
+ * Where a report mark goes to be clear of the controls laid over the map (K11, with MT5's finding): a mark inside any
+ * control's rectangle, padded by the mark's radius and 2 px, takes the nearest of the four exits of every padded
+ * rectangle it is in that lies inside the box (a radius from its edges) and outside every padded rectangle. So two
+ * rectangles that touch (a control just above the credit lines) never bounce a mark from one under the other. Only
+ * when no exit is clear does it fall back to moving out of each rectangle in turn, to that rectangle's nearest exit
+ * inside the box. A mark under no rectangle stays where it is. Pure: positions in, a position out.
+ */
+export function markClearOf(at: { x: number; y: number }, rects: readonly ScreenRect[], box: { width: number; height: number }, radius: number): { x: number; y: number } {
+  const pad = radius + 2;
+  const padded: Edges[] = rects.map((c) => ({ l: c.left - pad, t: c.top - pad, r: c.right + pad, b: c.bottom + pad }));
+  const inside = (x: number, y: number, q: Edges) => x > q.l && x < q.r && y > q.t && y < q.b;
+  const inBox = (x: number, y: number) => x >= radius && x <= box.width - radius && y >= radius && y <= box.height - radius;
+  const exits = (x: number, y: number, q: Edges): Array<[number, number, number]> => [
+    [q.r, y, q.r - x],
+    [q.l, y, x - q.l],
+    [x, q.b, q.b - y],
+    [x, q.t, y - q.t],
+  ];
+  const holding = padded.filter((q) => inside(at.x, at.y, q));
+  if (!holding.length) return { x: at.x, y: at.y };
+  const clear = holding
+    .flatMap((q) => exits(at.x, at.y, q))
+    .filter(([x, y]) => inBox(x, y) && !padded.some((q) => inside(x, y, q)))
+    .sort((u, v) => u[2] - v[2]);
+  if (clear[0]) return { x: clear[0][0], y: clear[0][1] };
+  // Nothing is clear (the controls cover every way out): out of each rectangle in turn, as before.
+  let x = at.x;
+  let y = at.y;
+  for (const q of padded) {
+    if (!inside(x, y, q)) continue;
+    const ways = exits(x, y, q)
+      .filter(([ex, ey]) => inBox(ex, ey))
+      .sort((u, v) => u[2] - v[2]);
+    if (ways[0]) [x, y] = ways[0];
+  }
+  return { x, y };
+}
+
+/**
  * The hatch for outside radar coverage and outside the stored storm area: slate diagonal lines on clear, made in
  * code (no image file), for map.addImage.
  */
@@ -424,6 +477,8 @@ export function committedPositions(f: { geometry: { type: string; coordinates: a
 export function createLiveMap(options: LiveMapOptions): LiveMap {
   const M: MapLibreModule = ((options.maplibre as { default?: MapLibreModule }).default ?? options.maplibre) as MapLibreModule;
   const coarse = Boolean(options.coarse);
+  /** The terra-draw mode for a tool on this pointer (drawModeFor: the coarse lasso stays static). */
+  const modeOf = (t: Tool) => drawModeFor(t, coarse);
   const fonts = options.fonts ?? { regular: ["Noto Sans Regular"], bold: ["Noto Sans Bold"] };
   const doc: Document | undefined = options.container.ownerDocument ?? (typeof document !== "undefined" ? document : undefined);
 
@@ -668,14 +723,9 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     for (const p of pts) {
       const inBox = p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H;
       if (inBox) {
-        for (const c of keepClear) {
-          const l = c.left - R - 2, rt = c.right + R + 2, t = c.top - R - 2, b = c.bottom + R + 2;
-          if (!(p.tx > l && p.tx < rt && p.ty > t && p.ty < b)) continue;
-          const ways = ([[rt, p.ty, rt - p.tx], [l, p.ty, p.tx - l], [p.tx, b, b - p.ty], [p.tx, t, p.ty - t]] as Array<[number, number, number]>)
-            .filter(([x, y]) => x >= R && x <= W - R && y >= R && y <= H - R)
-            .sort((u, v) => u[2] - v[2]);
-          if (ways[0]) [p.tx, p.ty] = ways[0];
-        }
+        const q = markClearOf({ x: p.tx, y: p.ty }, keepClear, { width: W, height: H }, R);
+        p.tx = q.x;
+        p.ty = q.y;
         p.tx = clamp(p.tx, R, W - R);
         p.ty = clamp(p.ty, R, H - R);
       }
@@ -788,6 +838,14 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   let sentDone = false;
   let busy = 0;
   let lastFinish: { at: number; vertices: Position[] } | null = null;
+  /** True while the engine holds double-tap zoom off for a finger's lasso (setTool). */
+  let dblTapOff = false;
+  /**
+   * True while the engine holds a line or a ring itself: a finished shape that Undo corner reopened. terra-draw cannot
+   * go on drawing a shape it has finished, so it waits in its static mode, and the map's taps add the corners as they
+   * do the lasso's, until the shape is dropped or the tool changes (hold).
+   */
+  let held = false;
   /** The last lasso drag the engine took: when it ended, and where it began and ended (DRAG_CLICK_MS). */
   let dragEnd: { at: number; start: Position; end: Position } | null = null;
 
@@ -824,10 +882,24 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   const strayPx = CLOSE_PX + (coarse ? 30 : 22);
   const isStray = (p: Position) => Boolean(lastFinish && now() - lastFinish.at < STRAY_MS && lastFinish.vertices.some((v) => pxApart(v, p) <= strayPx));
 
-  /** Draws the lasso the engine holds itself (tapped, or a dragged one after Undo corner); terra-draw draws a dragged one. */
+  /**
+   * Draws the shape the engine holds itself: the lasso (tapped, or a dragged one after Undo corner; terra-draw draws a
+   * dragged one), or a line or ring Undo corner reopened (held).
+   */
   const renderLasso = () => {
     if (!loaded || destroyed) return;
-    setData(LIVE_IDS.lasso, tool === "lasso" && shapeId === null && sent.length ? drawingFeatures({ tool: "lasso", points: sent, done: sentDone, problem: null }) : NONE);
+    setData(LIVE_IDS.lasso, (tool === "lasso" || held) && shapeId === null && sent.length ? drawingFeatures({ tool, points: sent, done: sentDone, problem: null }) : NONE);
+  };
+  /**
+   * The engine holds the shape (on) or gives it back to terra-draw (off). While it holds one, double-tap zoom is off, so
+   * a double-tap on the last corner closes the shape and never zooms; off, it is turned back on before terra-draw's own
+   * mode starts again (which then sets it as it does), unless a finger's lasso keeps it off (dblTapOff).
+   */
+  const hold = (on: boolean) => {
+    if (held === on) return;
+    held = on;
+    if (on) map?.doubleClickZoom?.disable?.();
+    else if (!dblTapOff) map?.doubleClickZoom?.enable?.();
   };
   const resetSync = () => {
     shapeId = null;
@@ -869,7 +941,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   };
   const resetMode = () => {
     draw.setMode("static");
-    draw.setMode(TERRA_DRAW_MODE[tool]);
+    draw.setMode(modeOf(tool));
   };
 
   // ---- The lasso's tapped corners (T17: "or tap corners and double-tap") ----
@@ -882,11 +954,12 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   };
 
   /**
-   * A tap on the map with the lasso. terra-draw's freehand mode ignores taps, so the engine takes them as corners the
-   * way terra-draw's polygon mode does for Measure area. Once there are three corners, a tap within CLOSE_PX of the
-   * last corner (the second tap of a double-tap) or of the first closes the lasso; before that, a tap that close to the
-   * last corner adds nothing, so a double-tap never leaves a doubled corner. Any other tap adds a corner. A tap after a
-   * finished lasso starts a new one, unless it is a double-click's stray.
+   * A tap on the map with the lasso, or with a shape the engine holds (held). terra-draw's freehand mode ignores taps,
+   * so the engine takes them as corners the way terra-draw's polygon and line modes do. Once a ring has three corners
+   * (a line two), a tap within CLOSE_PX of the last corner (the second tap of a double-tap), or of a ring's first,
+   * closes it; before that, a tap that close to the last corner adds nothing, so a double-tap never leaves a doubled
+   * corner. Any other tap adds a corner. A tap after a finished shape starts a new one, unless it is a double-click's
+   * stray.
    */
   const lassoTap = (at: Position) => {
     if (sentDone) {
@@ -897,11 +970,12 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       lastFinish = null;
     }
     const n = sent.length;
+    const ring = TOOL_SHAPE[tool] === "ring";
     if (n && pxApart(sent[n - 1]!, at) <= CLOSE_PX) {
-      if (n >= 3) finishLasso();
+      if (n >= (ring ? 3 : 2)) finishLasso();
       return;
     }
-    if (n >= 3 && pxApart(sent[0]!, at) <= CLOSE_PX) {
+    if (ring && n >= 3 && pxApart(sent[0]!, at) <= CLOSE_PX) {
       finishLasso();
       return;
     }
@@ -912,7 +986,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
 
   const onChange = (ids: Array<string | number>, type: string) => {
     if (busy || !draw || destroyed || type === "styling") return;
-    const mode = TERRA_DRAW_MODE[tool];
+    const mode = modeOf(tool);
     const shape = TOOL_SHAPE[tool];
     if (mode === "static" || (shape !== "line" && shape !== "ring") || tool === "lasso") return;
     for (const id of ids) {
@@ -944,7 +1018,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
 
   const onFinish = (id: string | number, context: { mode?: string } | undefined) => {
     if (busy || !draw || destroyed) return;
-    const mode = TERRA_DRAW_MODE[tool];
+    const mode = modeOf(tool);
     if (context?.mode !== mode) return;
     const f = draw.getSnapshotFeature(id);
     if (!f) return;
@@ -1031,7 +1105,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
 
   const applyTool = () => {
     if (!loaded || destroyed || failed) return;
-    const mode = TERRA_DRAW_MODE[tool];
+    const mode = modeOf(tool);
     if (mode === "static") {
       if (draw)
         quiet(() => {
@@ -1042,7 +1116,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     }
     ensureDraw()
       .then((d) => {
-        if (destroyed || TERRA_DRAW_MODE[tool] !== mode) return;
+        if (destroyed || modeOf(tool) !== mode) return;
         quiet(() => {
           d.setMode("static");
           d.clear();
@@ -1096,6 +1170,11 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     map.on("click", (e: any) => {
       if (!e?.lngLat || destroyed || failed) return;
       const at: Position = [e.lngLat.lng, e.lngLat.lat];
+      // A shape Undo corner reopened: the engine takes its corners (terra-draw waits in static mode).
+      if (held) {
+        if (loaded) lassoTap(at);
+        return;
+      }
       if (tool === "lasso") {
         // MapLibre compares only where a press began and ended, so a lasso drag that closes its loop where it began
         // arrives here too, just after the drag's finish: that click is the drag's, not a new corner (DRAG_CLICK_MS).
@@ -1165,8 +1244,8 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       if (options.home) map?.easeTo?.({ center: options.home.center, zoom: options.home.zoom, duration: 300 });
       else if (options.bounds) map?.fitBounds?.(asArray(options.bounds), { duration: 300 });
     },
-    panBy(dx, dy) {
-      map?.panBy?.([dx, dy], { duration: 200 });
+    panBy(dx, dy, durationMs = 200) {
+      map?.panBy?.([dx, dy], { duration: durationMs });
     },
     setAerial(on) {
       aerialOn = on;
@@ -1202,16 +1281,29 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     setTool(next) {
       if (next === tool) return;
       tool = next;
+      hold(false);
       resetSync();
       // The lasso's Shift+drag would start a box zoom (the spike); every other tool keeps it.
       if (next === "lasso") map?.boxZoom?.disable?.();
       else map?.boxZoom?.enable?.();
+      // A finger's lasso (MT5): a double-tap closes it on its last corner, so it never zooms the map while the lasso is
+      // the tool. Turned back on before another tool starts, whose terra-draw mode then sets it as it does.
+      if (dblTapOff && next !== "lasso") {
+        dblTapOff = false;
+        map?.doubleClickZoom?.enable?.();
+      }
       applyTool();
+      // After applyTool: terra-draw turns double-click zoom back on as it leaves a drawing mode for static.
+      if (next === "lasso" && modeOf(next) === "static" && map?.doubleClickZoom) {
+        dblTapOff = true;
+        map.doubleClickZoom.disable?.();
+      }
     },
     drawUndo() {
-      if (tool === "lasso") {
-        // The engine holds the lasso's corners (tapped, or those a drag was thinned to, as the reducer thins it): the
-        // last one goes, and a dragged lasso becomes the engine's own drawing, one corner shorter and open again.
+      if (tool === "lasso" || held) {
+        // The engine holds the lasso's corners (tapped, or those a drag was thinned to, as the reducer thins it), or a
+        // reopened shape's: the last one goes, and a dragged lasso becomes the engine's own drawing, one corner shorter
+        // and open again.
         if (sent.length) {
           if (shapeId !== null) dropShapes();
           sent = sent.slice(0, -1);
@@ -1232,22 +1324,26 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
           return;
         }
         if (shapeId !== null && sent.length) {
-          const left = sent.slice(0, -1);
+          // A finished shape reopened. terra-draw cannot go on drawing a shape it has finished (a tap would start a new
+          // one, and every corner placed would be lost), so its feature goes, terra-draw waits in static mode, and the
+          // engine holds the corners left and takes the next taps itself, as it does the lasso's (held).
+          const id = shapeId;
           quiet(() => {
-            if (left.length >= (shape === "line" ? 2 : 3)) draw.updateFeatureGeometry(shapeId, shape === "line" ? { type: "LineString", coordinates: left } : { type: "Polygon", coordinates: [[...left, left[0]]] });
-            else {
-              draw.removeFeatures([shapeId]);
-              shapeId = null;
-            }
+            draw.removeFeatures([id]);
+            draw.setMode("static");
           });
-          sent = left;
+          shapeId = null;
+          sent = sent.slice(0, -1);
           sentDone = false;
+          lastFinish = null;
+          hold(true);
+          renderLasso();
         }
       }
       emit({ type: "undo" });
     },
     drawFinish() {
-      if (tool === "lasso") {
+      if (tool === "lasso" || held) {
         if (!sentDone) finishLasso();
         else emit({ type: "finish" });
         return;
@@ -1257,7 +1353,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
         const f = draw.getSnapshotFeature(shapeId);
         const points = f ? committedPositions(f) : sent;
         if (points.length >= (shape === "line" ? 2 : 3)) {
-          const mode = TERRA_DRAW_MODE[tool];
+          const mode = modeOf(tool);
           quiet(() => {
             draw.setMode("static");
             draw.setMode(mode);
@@ -1276,17 +1372,25 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       sentDone = true;
     },
     drawCancel() {
-      if (draw && TERRA_DRAW_MODE[tool] !== "static")
+      // A held shape goes back to terra-draw first, so its own mode sets double-tap zoom as it starts again.
+      hold(false);
+      if (draw && modeOf(tool) !== "static")
         quiet(() => {
           draw.setMode("static");
           draw.clear();
-          draw.setMode(TERRA_DRAW_MODE[tool]);
+          draw.setMode(modeOf(tool));
         });
       resetSync();
       emit({ type: "escape" });
     },
     clearDrawing() {
-      if (draw) quiet(() => draw.clear());
+      const was = held;
+      hold(false);
+      if (draw)
+        quiet(() => {
+          draw.clear();
+          if (was) resetMode();
+        });
       resetSync();
     },
     setSideLengths(collection) {

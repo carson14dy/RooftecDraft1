@@ -15,7 +15,7 @@ import { edgeLengthLines } from "./geolibre/edge-lengths";
 import { headingRows } from "./geolibre/heading";
 import { isEditableTarget } from "./geolibre/keys";
 import { ringCrossesItself, type Position } from "./geometry";
-import { MEASURE_CAVEAT, measureReading, TOOL_SHAPE, TOOL_WORDS, TOOLS, type Tool, type ToolEvent, type ToolState } from "./tools";
+import { MEASURE_CAVEAT, measureReading, TOOL_SHAPE, TOOL_WORDS, toolHint, TOOLS, type Tool, type ToolEvent, type ToolState } from "./tools";
 
 /** Roles as the pinned design names them ("owner", "admin", "sales", "pm", "gc"), plus the server's "owner_admin" and "crew". */
 export type MapRole = "owner" | "admin" | "owner_admin" | "sales" | "pm" | "gc" | "crew";
@@ -206,10 +206,15 @@ export function measureReadout(tool: Tool, points: readonly Position[]): RailRea
 /** Whether a tool places corners one by one (Undo corner, Finish, Enter and Backspace apply). */
 const hasCorners = (tool: Tool) => TOOL_SHAPE[tool] === "line" || TOOL_SHAPE[tool] === "ring";
 
-/** The rail for a tool state and a viewer: its buttons, its panels and the active tool's options. */
-export function railModel(state: ToolState, opts: { role: MapRole; panel?: PanelId | null }): RailModel {
+/**
+ * The rail for a tool state and a viewer: its buttons, its panels and the active tool's options. On a coarse pointer
+ * (MT5, P10) the lasso's hint says to tap its corners (LASSO_TAP_HINT), and the keys footnote is left out: a phone has
+ * no Enter or Esc to press.
+ */
+export function railModel(state: ToolState, opts: { role: MapRole; panel?: PanelId | null; coarse?: boolean }): RailModel {
   const allowed = toolsFor(opts.role);
-  const buttons = allowed.map((tool) => ({ tool, label: TOOL_WORDS[tool].label, hint: TOOL_WORDS[tool].hint, pressed: state.tool === tool, ariaPressed: state.tool === tool ? ("true" as const) : ("false" as const) }));
+  const coarse = Boolean(opts.coarse);
+  const buttons = allowed.map((tool) => ({ tool, label: TOOL_WORDS[tool].label, hint: toolHint(tool, { coarse }), pressed: state.tool === tool, ariaPressed: state.tool === tool ? ("true" as const) : ("false" as const) }));
   const panels = panelsFor(opts.role).map((id) => {
     const open = opts.panel === id;
     return { id, label: PANELS.find((p) => p.id === id)!.label, open, ariaExpanded: open ? ("true" as const) : ("false" as const) };
@@ -226,11 +231,11 @@ export function railModel(state: ToolState, opts: { role: MapRole; panel?: Panel
     options = {
       tool,
       name: TOOL_WORDS[tool].label,
-      hint: TOOL_WORDS[tool].hint,
+      hint: toolHint(tool, { coarse }),
       undo: corners ? { label: OPTION_WORDS.undo, disabled: state.points.length === 0 } : null,
       finish: corners ? { label: OPTION_WORDS.finish, disabled: state.done || state.points.length < need } : null,
       cancel: { label: OPTION_WORDS.cancel },
-      footnote: corners ? OPTION_WORDS.footnote : null,
+      footnote: corners && !coarse ? OPTION_WORDS.footnote : null,
       reading,
       headings,
       sideLengths,
@@ -255,4 +260,135 @@ export function railKeyEvent(e: { key: string; target?: EventTarget | null }, st
   if (e.key === "Enter") return corners && state.points.length && !state.done ? { type: "finish" } : null;
   if (e.key === "Backspace") return corners && state.points.length ? { type: "undo" } : null;
   return null;
+}
+
+// ---- The phone (MT5, 2026-11-29; P10 Proposed: variant C, "one Tools button") -------------------------------------
+
+/**
+ * The Tools button's word (MT5; Proposed words): its visible text and its accessible name. At 600 px and narrower the
+ * rail is a tool grid this one button opens, at the bottom left of the map box.
+ */
+export const TOOLS_BUTTON = "Tools";
+
+/** What happens to the phone's tool grid: the Tools button, a tool or panel chosen in it, and the ways it closes. */
+export type ToolGridEvent = "toggle" | "choose" | "panel" | "map" | "escape" | "pin" | "phone";
+
+/**
+ * Whether the tool grid is open after an event (MT5 §3): the Tools button opens and closes it (one tap toggles); it
+ * closes when a tool or a panel is chosen in it, when the map is pressed (the press still reaches the map), on Esc,
+ * when pin mode starts, and when the window crosses 600 px.
+ */
+export function toolGrid(open: boolean, event: ToolGridEvent): boolean {
+  return event === "toggle" ? !open : false;
+}
+
+/** One step back on Esc (MT5 §9), most recent first. */
+export type EscapeStep = "grid" | "shape" | "tool" | "card" | "panel";
+
+/**
+ * What Esc closes (MT5 §9): the open tool grid, then the shape being drawn, then the tool (back to Select), then the
+ * building or note-pin card, then the open panel. On the phone (`phone`) an open panel stands over the tool's chip
+ * (one sheet at a time), so it closes first after the grid: Esc never drops a shape the chip does not show. Null
+ * leaves Esc to the pinned board: pin mode, then full screen.
+ */
+export function escapeStep(s: { grid: boolean; state: ToolState; card: boolean; panel: boolean; phone?: boolean }): EscapeStep | null {
+  if (s.grid) return "grid";
+  if (s.phone && s.panel) return "panel";
+  if (s.state.points.length) return "shape";
+  if (s.state.tool !== "select") return "tool";
+  if (s.card) return "card";
+  if (s.panel) return "panel";
+  return null;
+}
+
+/** The phone's tapped-point rule (MT5 §3): the pan only happens with this much free map above the stack. */
+export const PAN_MIN_STRIP_PX = 44;
+/** A point this close above the stack's top counts as under it. */
+export const PAN_NEAR_PX = 8;
+/** Where a panned point lands: this far above the stack's top. */
+export const PAN_LIFT_PX = 22;
+
+/**
+ * How far to pan the map up, in pixels, so a tapped point (a building whose card opens, a dropped pin) stays in view
+ * above the phone's stack: the least pan that puts the point PAN_LIFT_PX above the stack's top, when the point lies
+ * under the stack or within PAN_NEAR_PX of its top. 0 when the point is clear of it, and when the free strip between
+ * the band and the stack (the stack's top, in the map's own pixels) is under PAN_MIN_STRIP_PX. The zoom never changes.
+ */
+export function panClearOfStack(point: { x: number; y: number }, stack: { left: number; top: number; right: number } | null): number {
+  if (!stack || stack.top < PAN_MIN_STRIP_PX) return 0;
+  if (point.x < stack.left || point.x > stack.right || point.y < stack.top - PAN_NEAR_PX) return 0;
+  return Math.round(point.y - (stack.top - PAN_LIFT_PX));
+}
+
+/** How long after a finger leaves the map its browser-made mouse events can still arrive (MT5). */
+export const GHOST_MS = 600;
+/** How near the finger's lift those events land, in pixels. */
+export const GHOST_PX = 30;
+
+/**
+ * Whether a mouse event on the phone's stack is the one a phone makes from a finger's tap on the map (MT5). A tap on
+ * the map can grow the chip under the finger before the phone sends that tap's mouse events (a dropped pin opens its
+ * note form; a third corner shows the reading), and those events would then press the chip's buttons or focus its
+ * note field. So a mouse event that lands within GHOST_PX of where a finger left the map, within GHOST_MS, is dropped.
+ */
+export function isGhostOfMapTap(up: { at: number; x: number; y: number } | null, ev: { at: number; x: number; y: number }): boolean {
+  return !!up && ev.at - up.at >= 0 && ev.at - up.at < GHOST_MS && Math.hypot(ev.x - up.x, ev.y - up.y) < GHOST_PX;
+}
+
+/** A finger that lifts within this many pixels of where it pressed made a tap, not a pan. */
+export const TAP_MOVE_PX = 8;
+/** ... and within this many milliseconds. */
+export const TAP_MS = 500;
+
+/**
+ * Whether a finger's press and lift on the map made a tap (MT5): only a tap can grow the chip under the finger before
+ * the phone sends its mouse events (isGhostOfMapTap). A pan that lifts over the chip is not one, so a real tap on the
+ * chip just after it is never dropped.
+ */
+export function isMapTap(down: { at: number; x: number; y: number } | null, up: { at: number; x: number; y: number }): boolean {
+  return !!down && up.at - down.at >= 0 && up.at - down.at <= TAP_MS && Math.hypot(up.x - down.x, up.y - down.y) <= TAP_MOVE_PX;
+}
+
+/**
+ * Whether the phone's map wants the room of full screen (MT5, 2026-11-29; Proposed): a drawing tool, a panel or a card
+ * is showing. In the pinned 320 px box (P2) the stack they make leaves the map a strip too thin to draw on, so choosing
+ * one enters the pinned full screen, and it is left again when the last of them closes (draft/live-maps.ts rtRoom).
+ */
+export function needsRoom(s: { tool: Tool; panel: PanelId | null; card: boolean }): boolean {
+  return s.tool !== "select" || s.panel !== null || s.card;
+}
+
+/** How far from a note pin's centre a tap opens it (P3: a finger's 30 px reach on a coarse pointer). */
+export function notePinReach(coarse: boolean): number {
+  return coarse ? 30 : 14;
+}
+/** A note pin's drawn radius: larger on a coarse pointer, so a finger can see what it taps. */
+export function notePinRadius(coarse: boolean): number {
+  return coarse ? 10 : 7;
+}
+
+/**
+ * The arrow keys on the map toolbar (a role=toolbar: the rail above 600 px, the phone's tool grid): the button the
+ * focus moves to, from the buttons' centres. Left and Right step through the buttons in order (wrapping); Up and Down
+ * take the nearest button in the row above or below (the rail is one column, so they step too); Home and End the
+ * first and the last. Null for any other key.
+ */
+export function toolbarArrow(centres: ReadonlyArray<{ x: number; y: number }>, i: number, key: string): number | null {
+  const n = centres.length;
+  if (!n || i < 0 || i >= n) return null;
+  if (key === "Home") return 0;
+  if (key === "End") return n - 1;
+  if (key === "ArrowRight") return (i + 1) % n;
+  if (key === "ArrowLeft") return (i - 1 + n) % n;
+  if (key !== "ArrowDown" && key !== "ArrowUp") return null;
+  const here = centres[i]!;
+  const down = key === "ArrowDown";
+  let best: { j: number; dy: number; dx: number } | null = null;
+  centres.forEach((c, j) => {
+    const dy = down ? c.y - here.y : here.y - c.y;
+    if (j === i || dy < 4) return;
+    const dx = Math.abs(c.x - here.x);
+    if (!best || dy < best.dy - 4 || (Math.abs(dy - best.dy) <= 4 && dx < best.dx)) best = { j, dy, dx };
+  });
+  return best ? (best as { j: number }).j : i;
 }

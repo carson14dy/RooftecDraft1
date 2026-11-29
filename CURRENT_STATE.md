@@ -241,9 +241,15 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 
 **Map toolbar (MT, Carson 2026-11-25; [plan](docs/plan/map-toolbar.md)):** a floating tool rail on the map's left edge with storm tools, draw and select, filters and a heatmap, and measure tools, desktop first, then the phone. MT0 (the plan, `app/map/geometry.ts` and `app/map/tools.ts` with their tests; [record](docs/tasks/mt0-map-toolbar.md)) is on a draft pull request. On 2026-11-26 Carson chose the base (the build plan's Maps screen, first in the "Rooftec Draft 1" artifact) and the engine (GeoLibre); research is saved. On 2026-11-28 the build spec was written ([map-toolbar-spec.md](docs/plan/map-toolbar-spec.md)), and Carson answered its §13 the same day (decision register part F). He chose GeoLibre's MIT parts on Rooftec's MapLibre map, the real map with no sample customers on real houses, and measure tools with side lengths. Decisions 6 to 12 take the recommended answers. **The draft step is built** ([record](docs/tasks/mt1-map-toolbar-draft.md)). The front ends of MT1 to MT4 run in Draft 1's Maps board on packed data, with nothing stored:
 - The shared live-map code is in `app/map/`, for the draft now and the AWS app later.
-- `npm run draft:pack` packs the street tiles, building points, sample storm day, radar crop and aerial sample into the git-ignored `.draft-pack/`.
+- `npm run draft:pack` packs the street tiles, building points, eight real storm days with their radar crops, and the aerial sample into the git-ignored `.draft-pack/`.
 - The draft's Maps board draws the live map with the eight-button rail.
 - MT5, the phone, is built in the draft (2026-11-29; [record](docs/tasks/mt5-map-toolbar-phone.md)): a Tools button opens the tool grid, the active tool's options are a chip above the credit lines, and on a finger the lasso takes tapped corners. Fix round 2 (8e3d98d) moved report marks clear of the phone stack, made the lasso decide per gesture and tightened the phone smoke. Its layout (spec P10) and new words (P12) are Proposed and need Carson's yes; the real-device test is still to do.
+- The Storms tab's S1, S2 and S4 are built in the draft (2026-11-29; [record](docs/tasks/storm-days-s1-s2-s4.md)) on eight real Sioux Falls storm days from 2024 and 2025, Jul 9, 2025 still the default:
+  - S1: "Pick a date…", a calendar of the stored days;
+  - S2: "Storm days on the map (pick several)", with day-tagged marks and a per-day radar maximum that never folds in an unknown day;
+  - S4: "Only near the chosen storm days" at 0.5, 1 or 3 km.
+
+  Their words and behaviour are Proposed and need Carson's yes.
 
 Still to do:
 - The production Maps screen and the live sources on the AWS host.
@@ -251,7 +257,7 @@ Still to do:
 - MT2's note pins, territories and walking order, saved through the server.
 - MT3's heatmap on real door knocks.
 - MT5 on the phone: Carson's yes to P10 and P12, his decision on how far a report mark may move beside the rail (K11: 5 radii now), and a real-device test.
-- The Storms tab's S1, S2 and S4.
+- S1, S2 and S4: Carson's yes to the Proposed words and behaviour, and his decision on two pinned wordings ("0 hail reports shown as points" on a wind-only day; "Take it off the map" with several days on).
 
 Same release-freeze rule as MX.
 

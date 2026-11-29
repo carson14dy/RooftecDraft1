@@ -2,6 +2,83 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: real storm days, the date picker, several days and the storm filter (S1, S2, S4) in Draft 1
+
+- **Carson's order:** "Go ahead with your whole plan. I give you all permissions to push and commit for improvements and updates" (2026-11-29). The place is his 2026-11-28 answer to decisions 2 and 3, and one day by default is decision 8 (a). See the [record](docs/tasks/storm-days-s1-s2-s4.md).
+- **Changed:**
+  - `scripts/draft-pack.mjs`;
+  - in `draft/`: `pack-load.ts`, `pack-check.mjs`, `live-maps.ts`, `live-maps-view.ts`, `live-maps.css` and `smoke.mjs`;
+  - in `app/map/`: `storm-day.ts`, `pack.ts` and `live-map.ts`;
+  - tests: `live-map` and `live-maps-logic`.
+- **New:** `draft/storm-tools.ts`, `draft/storm-tools-view.ts`, and the tests `storm-days` and `storm-tools` (synthetic values only).
+
+  No generated, legacy or canvas file, constant, golden fixture, production route, migration or dependency changes. The desktop at 1440 × 900 is pixel-identical with no storm tool open. The packed data stays in the git-ignored `.draft-pack/`.
+- 2026-11-29 (session choice): Draft 1 packs eight real storm days:
+  - 2025: Sep 16, Aug 5, Jul 28, Jul 23, Jul 9 and Apr 28 (radar only);
+  - 2024: Jul 29 and May 6.
+
+  Jul 9, 2025 stays the default day, in `storms.json` and `radar.json`. The other days are `storms-YYYY-MM-DD.json` and `radar-YYYY-MM-DD.json`, and the manifest lists all of them in `stormDays`. Each day comes from:
+  - the SPC preliminary daily reports;
+  - the archived 1300 UTC day-1 outlook;
+  - the MRMS MESH 24-hour maximum valid at 12:00 UTC the next day.
+- 2026-11-29 (session choice): in the pack's radar files:
+  - `maxMm` is the largest estimate above zero, or null when there is none;
+  - the radar note reads −1 as "no estimate; not a gap in coverage";
+  - `radarBandCells` counts a value that is not a number as "other", not as zero (invariant 6).
+- 2026-11-29 (session choice): draft:check refuses a packed day whose radar grid does not line up with the default day's. Several days are never resampled.
+- 2026-11-29 (Proposed, S2): with several storm days on the map:
+  - Each radar cell shows its highest estimate above zero and the day it came from. Days that tie are all named, earliest first.
+  - A −1 or 0 on a chosen day adds no estimate, is not unknown and is not drawn (the decided rule of 2026-11-08).
+  - A −3, any other negative value, or a value that is not a number makes that day unknown at that cell. The cell is cross-hatched for that day even where another day gives it an estimate, and the card says "No radar estimate for {day}."
+  - A chosen day with no stored grid is unknown everywhere and is named once.
+  - No maximum drops an unknown day. One day goes through the same rule.
+- 2026-11-29 (Proposed, S2): one storm day is on the map by default.
+  - The switch "Storm days on the map (pick several)" sits under "Pick a date…". Off, a pick replaces the day; on, a pick adds or removes one. Turning it off keeps the day put on last.
+  - The day put on last sets the outlook shown, a lead's storm day ("A lead placed now gets the storm day {day}.") and the last date in the address.
+  - The address reads `#storms=<d1>,<d2>` in the order the days went on, and an address naming several days turns the switch on.
+  - With several days on, the pinned "Take it off the map" takes every chosen day off. Its words stay as pinned.
+- 2026-11-29 (Proposed, S2): with several days on:
+  - each report mark carries a visible short-date tag, above the mark where below would meet a control;
+  - each mark names its storm day in its label, title and popover;
+  - radar areas are labelled with their day where the map has room, with a thin edge between days;
+  - the building card names every chosen day's band at a spot.
+- 2026-11-29 (Proposed, S2): the map's summary (K8) and the box's sample line name only what each chosen day holds on the map. Each unknown day is said with "No radar estimate for {day}.".
+- 2026-11-29 (Proposed, S1): the calendar.
+  - "Pick a date…" and the switch sit right after the tiles, at the top of the day list, and the switch is repeated inside the calendar.
+  - Only stored days are buttons, marked by shape; the arrows step between months that hold a stored day.
+  - A day the tiles hide is dashed; a pick does not put it on the map and does not change the tiles.
+  - With one day on, picking that day keeps it and closes the calendar.
+  - On a desktop window it opens under the button and moves up by its own height, so it always shows whole 8 px from the window's edges.
+  - On a phone, and a phone turned sideways, it is the bottom sheet. On the phone, "Show on the map" sits beside the button while a day is on.
+  - The several-days switch inside the calendar says its message in the calendar's own line.
+- 2026-11-29 (Proposed, S4): "Only near the chosen storm days", with "0.5 km", "1 km" (the default) and "3 km".
+  - It filters the building dots and bubbles, the status count, the arrow keys and the lasso count.
+  - It does not filter a drawn territory's count, the report marks, the radar or the saved list.
+  - It follows the Kind and size tiles.
+- 2026-11-29 (Proposed): Draft 1 lists every packed sample day under its own date and does not apply the Period tile to them. The sample clock stays Nov 14, 2026. A note under the Period tiles says "Period does not filter these sample days: each is listed under its own date." The draft's building card leaves out the D55 period count for the same reason.
+- 2026-11-29 (Proposed): the radar-only day (no report stored) lists while Hail is on, under Any size only.
+  - Its row reads "no storm report stored · radar estimate stored".
+  - Its box line is "No storm report is stored for this storm day. That is not the same as no storms or no hail."
+  - Nothing ever says there was no storm or no hail.
+- 2026-11-29 (Proposed): a packed day with no report stored and no radar grid that reads is unavailable, with no row and no calendar mark. It is never a day with no storms.
+- 2026-11-29 (Proposed): the pinned links to `#storms=2026-11-13` (Dashboard, bell notices, Settings, the lead) open Draft 1's default packed day. The line reads "Fri Nov 13, 2026 is not packed in this draft, so the sample day Wed Jul 9, 2025 is on the map instead.", and the address is rewritten.
+  - A link followed while Maps is open puts its days on the map in place of the chosen set.
+  - Asked days the draft does not hold are named: "{day} is not packed in this draft."
+  - A packed day whose files did not read uses S0d's "unavailable" words, never "not packed".
+  - The line ends when the person changes the days on the map.
+- 2026-11-29 (Proposed): when the drawer names the day, a −1 or 0 cell reads "No radar hail estimate at this spot on {day}.".
+- 2026-11-29 (Proposed): on the phone, the building card's caution stays in view at the card's foot.
+- 2026-11-29 (session choice): the storm-day comments in `storm-day.ts` say 12:00 UTC is 6 am CST and 7 am CDT; the code was already right.
+- 2026-11-29 (session choice): draft:smoke checks the storm tools:
+  - the calendar, links followed in the page, several days with their tags, the filter at the three distances, and a day with no radar grid;
+  - the calendar whole at 1440 × 900 and 1280 × 640, and as a sheet at 844, 390 and 360 px.
+
+  It fails when the pack cannot exercise them.
+- **Reviews:** a code review (8 findings), a UX review (16) and an adversarial check (6). All are fixed except:
+  - two partly fixed: the lead's day with several days on; tags on count bubbles;
+  - one left unchanged: "0 hail reports shown as points" on a wind-only day, the pinned S0c form, **Needs Carson decision**.
+- **Needs Carson decision:** "Take it off the map" says "it" with several days on, which is pinned wording. Also open: Carson's yes to the Proposed words above, and their Spanish rows.
+
 ## 2026-11-29: CI budget, four lanes, tiered review (Carson)
 
 - **Scope:** records only ([CURRENT_STATE.md](CURRENT_STATE.md), the CI minutes paragraph; decision register Q26(c)). No code, fixture, constant or design file changes.

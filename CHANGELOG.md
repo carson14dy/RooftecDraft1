@@ -2,6 +2,32 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: job pins coloured by pipeline step, storm opportunity leads and lead sources in Draft 1 (part G)
+
+- **Carson's order:** "I want the pins to be colored like they are labeled in the pipeline and what stage we are on with that current address…", the two rule changes and his four answers of 2026-11-29 (decision register part G). See the [record](docs/tasks/pins-by-stage-opportunity-leads.md).
+- **New:** `app/map/opportunities.ts`, `draft/part-g.ts`, and the tests `opportunities`, `lead-sources` and `part-g`.
+- **Changed:**
+  - in `app/map/`: `layers.ts`, `live-map.ts` and `pack.ts`;
+  - in `draft/`: `live-maps.ts`, `live-maps-view.ts`, `live-maps.css`, `main.ts`, `pack-load.ts`, `pack-check.mjs` and `smoke.mjs`;
+  - `packages/domain/src/leads.ts`, `scripts/draft-pack.mjs` and `server/projects.ts`, and their tests.
+
+  No generated, legacy or canvas file, constant, golden fixture, migration or dependency changes. Job places stay in the git-ignored `.draft-pack/`.
+- 2026-11-29 (Carson, part G): each job is pinned on the real map in its pipeline step's colour and badge, the step the board holds now. A place not found is drawn with a dashed ring and a ≈ tag, and its card says "Approximate place: address not found on the map". 17 of the 18 sample jobs are approximate, because their street lines are invented.
+- 2026-11-29 (session choice): job addresses are placed by the U.S. Census Bureau geocoder, with Nominatim only when Census finds nothing. Only the address line is sent. A match counts only when its street line is the one asked. A point is put on an index building only when that building is clearly the job's: at most 15 m away, the next at least 1.5 times as far, and never the company's own building.
+- 2026-11-29 (Carson, part G): every index building within 1 km of a hail report of 1 in or more (STM-1), within 1 km of a wind report of 58 mph or more (STM-3), or under radar hail of 1 in or more becomes an opportunity lead for that storm day.
+  - Do-not-knock buildings make no row. An open job's house gets a storm-day note instead.
+  - Unknown hail sizes and wind speeds never qualify, and each is named.
+  - There is one row per building per day.
+  - The list, in the Storms tab, is grouped per report and radar band, with "Show on the map", "Show its buildings" and "File as a lead". It always says it is an opportunity for a lead, not a lead, that nobody is contacted, and "A reason to look, not proof that any roof was damaged."
+- 2026-11-29 (Carson, part G): the lead sources add Ad, Word of mouth, Canvass and Storm opportunity, and every source starts in Leads. The server refuses the four new sources until the migration that adds them.
+  - In the draft, the door toast no longer says "Added to Opportunity Leads.", and the Pipeline's Opportunity Leads drop Interested doors.
+  - "Storm opportunity" is offered only on a sheet opened by "File as a lead".
+- 2026-11-29 (session choice): on the desktop an open card counts as cover for pins and marks. The General contractor sees only his own jobs' pins and no opportunity leads. No amount shows on the Maps page.
+- **Reviews:** a code review (17 findings), a UX review (19) and an adversarial check (9; it also recounted the rule by brute force on all eight days). All were fixed except two:
+  - L6, a lead filed through the ordinary sheet gets no pin until the server places it;
+  - the start view centred on the jobs, left to Carson.
+- **Needs Carson decision:** how a filed storm opportunity counts for commission (D11).
+
 ## 2026-11-29: real storm days, the date picker, several days and the storm filter (S1, S2, S4) in Draft 1
 
 - **Carson's order:** "Go ahead with your whole plan. I give you all permissions to push and commit for improvements and updates" (2026-11-29). The place is his 2026-11-28 answer to decisions 2 and 3, and one day by default is decision 8 (a). See the [record](docs/tasks/storm-days-s1-s2-s4.md).

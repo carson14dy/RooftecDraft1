@@ -12,7 +12,7 @@ import type { ApiOptions } from "../../server/api";
 import type { RequestPool } from "../../server/db-logins";
 import type { PaymentSeams } from "../../server/payment-inbound";
 import { type Auth, inviteUser } from "../../server/auth";
-import { localDiskStore } from "../../server/blob";
+import { type BlobStore, localDiskStore } from "../../server/blob";
 import { migrate } from "../../server/migrate";
 import { type Runtime, startRuntime } from "../../server/runtime";
 
@@ -123,7 +123,7 @@ function cookieFrom(res: Response): string {
  * engineSettings is the test seam for synthetic settings (T11, D9); rulesPack, for a synthetic rules pack (T13);
  * paymentSettings and paymentSeams, for synthetic payment settings and the payment test seams (T14).
  */
-export async function createWorld(options: { engineSettings?: EngineSettings; rulesPack?: RulesPack; paymentSettings?: PaymentSettings; paymentSeams?: PaymentSeams } = {}): Promise<World> {
+export async function createWorld(options: { blobs?: BlobStore; engineSettings?: EngineSettings; rulesPack?: RulesPack; paymentSettings?: PaymentSettings; paymentSeams?: PaymentSeams } = {}): Promise<World> {
   const db = await freshDatabase();
   const { pool } = db;
   const app = express();
@@ -134,7 +134,7 @@ export async function createWorld(options: { engineSettings?: EngineSettings; ru
   // both checked first.
   const blobDir = mkdtempSync(join(tmpdir(), "rooftec-blobs-"));
   const runtime = await startRuntime(pool, db.url, TEST_LOGIN_SECRET, { secret: TEST_AUTH_SECRET, baseURL }, {
-    blobs: localDiskStore(blobDir),
+    blobs: options.blobs ?? localDiskStore(blobDir),
     ...(options.engineSettings ? { engineSettings: options.engineSettings } : {}),
     ...(options.rulesPack ? { rulesPack: options.rulesPack } : {}),
     ...(options.paymentSettings ? { paymentSettings: options.paymentSettings } : {}),

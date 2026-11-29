@@ -21,6 +21,7 @@ The field app wins by **never losing a photo** and never changing the layout mid
 4. **Exactly once.**
    - 20 offline photos survive a restart and upload once each (T8).
    - A half-cut upload resumes without a duplicate (T8).
+   - On the S3 store a cut upload of one photo starts that photo again from its first byte, where on disk it resumes from the byte it had reached. It still ends as one original, because the object's name is the photo's own fingerprint (Carson, 2026-11-18, round 31; written in A52b).
    - Each photo ends as one original and one evidence record (FX12).
 5. **Validation.** Uploads are checked by type and size. A corrupt, oversized or mismatched upload is rejected with a recovery path (A22, FX12).
 6. **Revocation and recovery.**

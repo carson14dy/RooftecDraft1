@@ -114,13 +114,14 @@ describe("A1a: the ten golden files signed on 2026-11-17", () => {
 
 describe("A1a: the constants page's machine-readable block and version", () => {
   // The SHA-256 of each block as signed at constants 0.5 and rules pack 0.1 (main at 4fd481d). A1a adds table lines
-  // only. A later task that changes a block on purpose changes these hashes with its own dated line.
+  // only. A later task that changes a block on purpose changes these hashes with its own dated line: the machine
+  // block's hash changed on 2026-11-29 for A52b's one new line, PHO-5 (upload link life), see CHANGELOG.md.
   const page = read("docs/spec/constants.md");
   const block = (heading: string) => page.split(heading)[1]?.match(/```json\n([\s\S]*?)\n```/)?.[1] ?? "";
 
   it("the machine-readable block is unchanged", () => {
     expect(sha256(block("## Machine-readable values"))).toBe(
-      "37e6b4a2d3e8e36cf04f2a544ea29354890ff539363e194eeb77abed54ebfba0",
+      "133fe05cd74693e88e5e7af5aa97b5942514540fc55ebcea982e0d12d010c93b",
     );
     expect(JSON.parse(block("## Machine-readable values")).version).toBe("0.5");
   });

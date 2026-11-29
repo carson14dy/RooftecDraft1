@@ -10,6 +10,10 @@ import { getOriginal, type LocalError, type LocalPhoto, listPhotos, patchPhoto, 
  *   2. Send each queued photo: announce it by its id and fingerprint, then send its bytes in 1 MiB chunks from
  *      the server's offset. A cut connection stops the loop; the next run resumes where the server left off.
  *
+ * When the server's photo store is S3, the register answer also carries an upload link (A52b): the phone sends the
+ * whole file to that link with the given headers, then calls confirm. A cut upload starts again from byte 0 (the
+ * photo's name is its fingerprint, so it still ends as one original). The disk path above stays as it is.
+ *
  * One loop runs at a time per phone (Web Locks where available). Every state change is written to IndexedDB
  * before it is shown, so a restart shows the truth.
  */
@@ -64,6 +68,29 @@ async function call(method: string, path: string, init: { json?: unknown; bytes?
     body = { message: text };
   }
   return { status: res.status, body };
+}
+
+/** What the server's register answer carries on the S3 store: a presigned PUT for this one photo (A52b). */
+export interface UploadLink {
+  url: string;
+  headers: Record<string, string>;
+  contentLength: number;
+  expiresAt: string;
+}
+
+/**
+ * Sends the whole file to its link, exactly as signed. The link's address is another origin (the bucket): no cookie
+ * goes with it, and the service worker leaves the request alone (it handles GET only). Content-Length is the
+ * browser's own, from the body. Resolves with the bucket's status; a cut connection throws Offline.
+ */
+async function putToLink(link: UploadLink, bytes: ArrayBuffer): Promise<number> {
+  try {
+    const res = await fetch(link.url, { method: "PUT", headers: link.headers, body: bytes, credentials: "omit", signal: AbortSignal.timeout(300_000) });
+    await res.arrayBuffer().catch(() => undefined);
+    return res.status;
+  } catch {
+    throw new Offline();
+  }
 }
 
 /** The photos this member uploads: their own, or, for Owner/Admin, every photo of the company left on this phone. */
@@ -153,6 +180,8 @@ async function uploadOne(me: Me, p: LocalPhoto): Promise<void> {
 
   const original = await getOriginal(p.id);
   if (!original) return fail(p, { code: "missing_original", next: "fix", message: "This photo's original is missing from the phone. Tell the Owner." });
+  const first = announced.body.upload as UploadLink | undefined;
+  if (first) return uploadViaLink(me, p, first, original);
   let offset = status.bytesReceived;
   let mismatches = 0;
   for (;;) {
@@ -185,6 +214,60 @@ async function uploadOne(me: Me, p: LocalPhoto): Promise<void> {
     }
     return fail(p, refusal(answer));
   }
+}
+
+/**
+ * The S3 path for one photo: the whole file to the link, then confirm. Two tries (the second with a fresh link, after
+ * a refusal by the bucket, an expired link or a photo the server did not find); a cut connection stops the loop and the
+ * next run starts this photo again from byte 0.
+ */
+async function uploadViaLink(me: Me, p: LocalPhoto, first: UploadLink, original: ArrayBuffer): Promise<void> {
+  let link = first;
+  let last: LocalError = { code: "upload_refused", next: "retry", message: "The photo did not reach the server. It stays on the phone and is tried again." };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) {
+      const again = await call("POST", "/api/photos", {
+        timeoutMs: 20_000,
+        json: {
+          id: p.id,
+          projectId: p.projectId,
+          stage: p.stage,
+          sectionId: p.sectionId,
+          capturedAt: p.capturedAt,
+          mime: p.mime,
+          sizeBytes: p.size,
+          sha256: p.sha256,
+          ...(p.userId !== me.userId ? { capturedBy: p.userId } : {}),
+        },
+      });
+      if (again.status !== 200 && again.status !== 201) return fail(p, refusal(again));
+      if (again.body.photo?.state === "synced" && again.body.photo?.originalStored !== false) return markSynced(p);
+      if (!again.body.upload) return fail(p, last);
+      link = again.body.upload as UploadLink;
+    }
+    const putStatus = await putToLink(link, original);
+    // 412: the bucket already holds this photo (the link says if-none-match: *), so go straight to confirm.
+    if ((putStatus < 200 || putStatus >= 300) && putStatus !== 412) {
+      last = { code: "bucket_refused", next: "retry", message: `The photo store refused the upload (${putStatus}). It stays on the phone and is tried again.` };
+      continue;
+    }
+    const confirmed = await call("POST", `/api/photos/${p.id}/confirm`, { timeoutMs: 60_000 });
+    if (confirmed.status === 200 && confirmed.body.state === "synced" && confirmed.body.originalStored !== false) return markSynced(p);
+    if (confirmed.status === 422 && (confirmed.body?.error === "hash_mismatch" || confirmed.body?.error === "size_mismatch")) {
+      // Either the bytes were damaged on the way (send again) or the phone's copy changed (a person must look).
+      if ((await sha256Hex(original)) !== p.sha256) {
+        return fail(p, { code: "changed_on_phone", next: "fix", message: "The copy on this phone changed after it was taken, so it cannot be sent as evidence. Keep the phone and tell the Owner." });
+      }
+      last = refusal(confirmed);
+      continue;
+    }
+    if (confirmed.status === 409 && confirmed.body?.error === "not_uploaded") {
+      last = refusal(confirmed);
+      continue;
+    }
+    return fail(p, refusal(confirmed));
+  }
+  return fail(p, last);
 }
 
 let running: Promise<void> | null = null;

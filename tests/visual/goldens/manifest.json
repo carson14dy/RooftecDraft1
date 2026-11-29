@@ -388,6 +388,266 @@
    "sha256": "8030f23c98ec5286aa48de3464d33b7fd3e96d6a3f43e1f83036e4add776f916",
    "bytes": 514528,
    "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
+  },
+  "kit-k1-chip": {
+   "file": "kit-k1-chip.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "3bb9c5144f8301d393abba07d5c2ee317b0b310e07f99a1362e2f2cb8cca4730",
+   "bytes": 150394,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k1-chip-gabe": {
+   "file": "kit-k1-chip-gabe.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "d068abfc29ddde7ca82e950a58c3a8f16539d68ef4b0ce2194d7b5138737ede6",
+   "bytes": 148931,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k5-new-task": {
+   "file": "kit-k5-new-task.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "4d2513613b2b284ab419b312c941fd222b079b1f36bcefa23a749ce080628a76",
+   "bytes": 145304,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k6-reason": {
+   "file": "kit-k6-reason.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "c487dcd739a36e5cc04fd0432d0568b960edc8d721d834d4ad6ea383c726c35a",
+   "bytes": 147316,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k6-reason-required": {
+   "file": "kit-k6-reason-required.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "8bb3bfe890bbd787229e4e14d9408d6a9fe1adc4d8b9140533c12b726c53bc67",
+   "bytes": 149085,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k6-reason-390x844": {
+   "file": "kit-k6-reason-390x844.png",
+   "board": "_Shell",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "9e181c42e6622d2212775ed4155cc5ba78009718f198f63f6862ef3c4f9f3f4f",
+   "bytes": 16079,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k7-evidence": {
+   "file": "kit-k7-evidence.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "5986a137c8e8b20f145eb442366fca85bd6f66ee31a85aa9849d14ebc8c1d308",
+   "bytes": 159239,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k7-evidence-required": {
+   "file": "kit-k7-evidence-required.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "35034fe15e7b447bdf5a7b17a1fce27cf49d732a2db0d9812764d6b1e2185aa8",
+   "bytes": 163288,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k8-send": {
+   "file": "kit-k8-send.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "a147d4813f8de2a22a8e6bbbdf9c815e3b61407a491873f8357de95d01f6f606",
+   "bytes": 189147,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k8-send-no-mail": {
+   "file": "kit-k8-send-no-mail.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "2c4be9e39192a93ddbade9c28019e961d0fa95738b93e08fa9d4d9d08c06d79e",
+   "bytes": 188412,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k8-hand-off": {
+   "file": "kit-k8-hand-off.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "3a8fde5366da0c1d52ef26d5905f979746d97cdb093ff122c78c04ecea9e0093",
+   "bytes": 145785,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k13-undo": {
+   "file": "kit-k13-undo.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "da510daf521036e4a6d4fb76b3b0cf687025ca96d088fe1f7ef2bafb9559b847",
+   "bytes": 138328,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k13-recorded": {
+   "file": "kit-k13-recorded.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "d175da7126378a5d2cd505319b3463230ec8e80fe19bcee665b585c7445a0603",
+   "bytes": 138732,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-frame-more": {
+   "file": "kit-frame-more.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "1296489662e3d6de7d858b29b06320f4986ed65a347c3b19fc86631c7a2ef2d5",
+   "bytes": 173486,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k2-unavailable": {
+   "file": "kit-k2-unavailable.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "c87add1383f9db74563cde4f53575eff60e4d3da2a9222edc0dae2c9c6600e35",
+   "bytes": 187402,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k2-unavailable-390x844": {
+   "file": "kit-k2-unavailable-390x844.png",
+   "board": "_Shell",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "7af2d0e20f8d3cb545879bc358be16cc5ef4f7dfb07cf787d7ff935f204b6485",
+   "bytes": 109265,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k2-loading": {
+   "file": "kit-k2-loading.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "9347ad70e5a071cd45ca53d4b9bd88b3300acba1f7a9effec33d04799fcc3280",
+   "bytes": 181230,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k2-first-use": {
+   "file": "kit-k2-first-use.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "e8820b0998e9aa8deee6050d7e0b2c9f374ee9a9a323da141f685a5daf6a2bdb",
+   "bytes": 190112,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k3-offline": {
+   "file": "kit-k3-offline.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "28a4607b5a9c986fbfa73096e9a77cc3cd8698460a3e70bfb9524110964146eb",
+   "bytes": 132830,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k3-offline-390x844": {
+   "file": "kit-k3-offline-390x844.png",
+   "board": "_Shell",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "7e442d825c9fbb87a3d53392f9a1078c044e425d5494077d2526801ab04254ae",
+   "bytes": 73422,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k4-stale": {
+   "file": "kit-k4-stale.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "594c65a5ab88ddcbc1bf1b2e1227446d8936084ac657f3c6a403de9dbf48a3cc",
+   "bytes": 156592,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k4-keep-mine": {
+   "file": "kit-k4-keep-mine.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "537b7efdb384b0bf3f375554a67c115e189a22897dda3b22660b236e785cecc5",
+   "bytes": 149465,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "kit-k17-zoom-clears-1440x1200": {
+   "file": "kit-k17-zoom-clears-1440x1200.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 1200,
+   "pictureHeight": 1200,
+   "sha256": "8aba78df6c6f6144ad917fd5642cf7d664c9fe15fa63a8a405b76888c39c7deb",
+   "bytes": 193812,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "perm-reports-gc": {
+   "file": "perm-reports-gc.png",
+   "board": "Reports",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "84edeb15bb507e4d3a6c851553d9782bc4152e6f067afec95ee5d0fa3648a224",
+   "bytes": 80666,
+   "design": "1a303122cca5628584fbb2c0f6972a2d68a78e6769e85c6cf512bd3750b0f690"
+  },
+  "project-closeout-1440x900": {
+   "file": "project-closeout-1440x900.png",
+   "board": "Project-Closeout",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "1f2b2e976c4ace933b76cda94420af26d6415e8a00e74c690cf7fc5eb697ae24",
+   "bytes": 201234,
+   "design": "5021efcdc51bb9d371d7f2159a53d97f8aed122d1b3a9f48808a992ac99cbf3c"
+  },
+  "project-closeout-390x844": {
+   "file": "project-closeout-390x844.png",
+   "board": "Project-Closeout",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "100ff7f30eec2d42792de5b28ccb57a7303dcc3c5455b3080ee7c5986245ba9d",
+   "bytes": 81661,
+   "design": "5021efcdc51bb9d371d7f2159a53d97f8aed122d1b3a9f48808a992ac99cbf3c"
   }
  }
 }

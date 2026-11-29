@@ -151,6 +151,28 @@ describe.skipIf(!hasDatabase)("A10: the permit record and the lien days", () => 
     });
   });
 
+  describe("a crew member who left", () => {
+    it("the install can be cancelled with the same inactive crew member; assigning a new inactive one is 409 crew_inactive", async () => {
+      const p = await project("Sioux Falls");
+      const mk = async (name: string) => (await post(w.ownerA, "/api/crew-members", { idempotencyKey: key("crew"), displayName: name, trades: [] })).body.crewMember as { id: string; revision: number };
+      const leave = async (m: { id: string; revision: number }) => expect((await w.request(w.ownerA, "PATCH", `/api/crew-members/${m.id}`, { active: false, revision: m.revision })).status).toBe(200);
+      const left = await mk("Synthetic Left Crew");
+      const crewId = left.id;
+      const gone = await mk("Synthetic Left Newcomer");
+      const newcomer = gone.id;
+      const head = async () => (await w.pool.query("select id from schedule_entry e where project_id = $1 and kind = 'install' and not exists (select 1 from schedule_entry n where n.supersedes_id = e.id)", [p])).rows[0]?.id ?? null;
+      const entry = async (body: Record<string, unknown>) =>
+        post(w.ownerA, `/api/projects/${p}/schedule-entries`, { idempotencyKey: key("sched"), kind: "install", expectedHeadEntryId: await head(), startsOn: "2027-06-01", endsOn: "2027-06-02", status: "tentative", ...body });
+      expect((await entry({ crewMemberId: crewId })).status).toBe(201);
+      await leave(left);
+      await leave(gone);
+      const refused = await entry({ crewMemberId: newcomer, rescheduleReason: "crew" });
+      expect([refused.status, refused.body.error]).toEqual([409, "crew_inactive"]);
+      const cancelled = await entry({ crewMemberId: crewId, status: "cancelled", rescheduleReason: "customer" });
+      expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(201);
+    });
+  });
+
   describe('"No permit needed"', () => {
     it("is refused without a reason, with a blank one, and with a reason on a record that needs a permit", async () => {
       const p = await project("Sioux Falls");

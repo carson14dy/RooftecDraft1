@@ -107,7 +107,7 @@ export function lienLastDay(i: { readonly work: Maybe<IsoDay>; readonly material
   return { last: unknown(NO_LIEN_DATES), basis: null };
 }
 
-/** last + days calendar days (CLK-9, on the CLK-1 calendar); unknown with no work day, with CLK-9 unset, or past the holiday table. Reads no clock and no start date. */
+/** last + days calendar days (CLK-9, on the CLK-1 calendar); unknown with no work day or material delivery, with CLK-9 unset, or past the holiday table. Reads no clock and no start date. */
 export function lienDeadline(i: { readonly last: Maybe<IsoDay>; readonly days: bigint | null; readonly coversThrough: IsoDay }): Maybe<IsoDay> {
   if (!i.last.known) return i.last;
   if (i.days === null) return unknown(LIEN_DAYS_UNSET);

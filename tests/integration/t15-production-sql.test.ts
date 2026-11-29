@@ -135,12 +135,31 @@ describe.skipIf(!hasDatabase)("T15: production records (migration 029)", () => {
       expect(await tryAdd(w.ownerA, "schedule_entry", sched(p, { status: "confirmed", confirmation_note: "Confirmed by text" }))).toBe("no error");
     });
 
-    it("5: an inactive crew member is refused RT409 crew_inactive", async () => {
+    it("5: an inactive crew member is refused RT409 crew_inactive when a first entry or a crew change names them", async () => {
+      const gone = await addCrew("Synthetic Crew Gone");
+      await deactivate(gone);
       const p = await freshProject();
-      const crew = await addCrew("Synthetic Crew Gone");
-      expect(await tryAdd(w.ownerA, "schedule_entry", sched(p, { crew_member_id: crew }))).toBe("no error");
+      expect(await tryAdd(w.ownerA, "schedule_entry", sched(p, { crew_member_id: gone }))).toMatch(/^RT409: crew_inactive:/);
+      // assigning a new inactive crew member to an existing entry is refused too
+      const first = await add(w.ownerA, "schedule_entry", sched(p));
+      expect(await tryAdd(w.ownerA, "schedule_entry", sched(p, { supersedes_id: first, crew_member_id: gone, reschedule_reason: "crew" }))).toMatch(/^RT409: crew_inactive:/);
+    });
+
+    it("5b: cancelling an install whose crew member is now inactive succeeds; a non-cancel change that keeps them is not rechecked", async () => {
+      const p = await freshProject();
+      const crew = await addCrew("Synthetic Crew Left");
+      const first = await add(w.ownerA, "schedule_entry", sched(p, { crew_member_id: crew }));
       await deactivate(crew);
-      expect(await tryAdd(w.ownerA, "schedule_entry", sched(p, { crew_member_id: crew }))).toMatch(/^RT409: crew_inactive:/);
+      expect(await tryAdd(w.ownerA, "schedule_entry", sched(p, { supersedes_id: first, crew_member_id: crew, status: "cancelled", reschedule_reason: "crew" }))).toBe("no error");
+    });
+
+    it("5c: un-cancelling an install with the same crew member, now inactive, is refused RT409 crew_inactive", async () => {
+      const p = await freshProject();
+      const crew = await addCrew("Synthetic Crew Gone Later");
+      const first = await add(w.ownerA, "schedule_entry", sched(p, { crew_member_id: crew }));
+      const cancelled = await add(w.ownerA, "schedule_entry", sched(p, { supersedes_id: first, crew_member_id: crew, status: "cancelled", reschedule_reason: "crew" }));
+      await deactivate(crew);
+      expect(await tryAdd(w.ownerA, "schedule_entry", sched(p, { supersedes_id: cancelled, crew_member_id: crew, reschedule_reason: "back on" }))).toMatch(/^RT409: crew_inactive:/);
     });
 
     it("6: a confirmation document is a job document of the same project", async () => {

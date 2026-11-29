@@ -84,6 +84,8 @@ export interface StoreInput {
  */
 export async function storeJobDocument(c: pg.PoolClient, blobs: BlobStore, i: StoreInput): Promise<{ document: StoredDocument; created: boolean }> {
   if ((i.projectId === undefined) === (i.crewMemberId === undefined)) throw new TypeError("a document belongs to a project or to a crew member");
+  // Concurrent requests with one idempotency key run one after the other, so the later ones find the first's row and replay it.
+  await c.query("select pg_advisory_xact_lock(hashtextextended('record:' || $1::text, 0))", [i.key]);
   const { rows: replay } = await c.query<DocumentRow>(`select ${COLS} from job_document where idempotency_key = $1`, [i.key]);
   if (replay[0]) {
     if (replay[0].request_sha256 !== i.requestSha256) throw keyReused();

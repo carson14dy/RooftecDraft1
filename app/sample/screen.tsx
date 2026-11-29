@@ -14,7 +14,7 @@ import type { Bag } from "../ui/runtime";
 import { addressFor, boardInPath, pickBoard, ROUTES, routeId } from "./addresses";
 import { mark, overviewFor, takeMark } from "./memory";
 
-type ScreenModule = { default: ScreenFn; meta: BoardMeta; Page?: (v: Bag) => ReactNode; PageAfter?: (v: Bag) => ReactNode };
+type ScreenModule = { default: ScreenFn; meta: BoardMeta; Page?: (v: Bag) => ReactNode; PageBody?: (v: Bag) => ReactNode; PageAfter?: (v: Bag) => ReactNode };
 type LogicModule = { default: LogicClass };
 
 const screens = import.meta.glob<ScreenModule>("../ui/generated/*.tsx");
@@ -146,11 +146,11 @@ async function start(el: HTMLElement, routePath: string, routeFile: string, para
   }
   document.title = screen.meta.title;
   const props = boardProps(screen.meta, readOverrides());
-  const { Page, PageAfter } = screen;
+  const { Page, PageBody, PageAfter } = screen;
   // An office page is drawn inside the office frame (A4, ./office.tsx); every other screen as its whole board.
   if (Page && PageAfter) {
     const [shared, { SampleOffice, withInstance }] = await Promise.all([load(shellBlocks, "../ui/generated/_shell/index.ts"), import("./office")]);
-    mountBoard(el, file, withInstance(logic.default), (v) => createElement(SampleOffice, { v, file, Page, PageAfter, shared }), props);
+    mountBoard(el, file, withInstance(logic.default), (v) => createElement(SampleOffice, { v, file, Page, PageBody, PageAfter, shared }), props);
   } else {
     // B7: a board outside the office frame (the phones, the link page, sign-in, the paper) keeps the design's own
     // springs, which read window.Motion, until its own task ports it (A8a, A8b). An office page gets none: the frame

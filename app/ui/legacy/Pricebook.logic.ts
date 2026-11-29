@@ -277,3 +277,4 @@ pgRecipe: recipe, pgRecipeJob: 'P-1036: ' + PICKLISTS['P-1036'].squares.toFixed(
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

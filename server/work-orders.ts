@@ -141,6 +141,8 @@ export function registerWorkOrderRoutes(api: express.Router, route: Route, _deps
 
     const { rows: project } = await c.query("select 1 from project where id = $1", [projectId]);
     if (!project[0]) throw new HttpError(404, "not_found", "Not found.");
+    // Concurrent requests with one idempotency key run one after the other, so the later ones find the first's row and replay it.
+    await c.query("select pg_advisory_xact_lock(hashtextextended('record:' || $1::text, 0))", [key]);
     const { rows: replay } = await c.query<VersionRow>("select id, number, content_json, request_sha256, created_at from work_order_version where idempotency_key = $1", [key]);
     if (replay[0]) {
       if (replay[0].request_sha256 !== requestSha256) throw keyReused();

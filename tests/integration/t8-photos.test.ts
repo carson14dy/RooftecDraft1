@@ -131,6 +131,17 @@ describe.skipIf(!hasDatabase)("T8: photos, exactly once", () => {
       expect(sha(original.bytes)).toBe(m.sha256);
     });
 
+    it("on the disk store the register answer carries no upload link, and there is nothing to confirm (A52b)", async () => {
+      const p = await newProject();
+      const bytes = jpeg(5_000);
+      const m = meta(p.id, bytes);
+      const created = await w.request(w.ownerA, "POST", "/api/photos", m);
+      expect(created.status).toBe(201);
+      expect(created.body.upload).toBeUndefined();
+      expect(await w.request(w.ownerA, "POST", `/api/photos/${m.id}/confirm`)).toMatchObject({ status: 400, body: { error: "no_upload_links" } });
+      expect((await upload(w.ownerA, m.id, bytes)).body.state).toBe("synced");
+    });
+
     it("answers a retry, a restart or a second tab with the same photo, never a second one", async () => {
       const p = await newProject();
       await assign(p.id, w.crewA);

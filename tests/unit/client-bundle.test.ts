@@ -371,6 +371,31 @@ describe("client bundle: the office shell stays off the phone and public pages (
   });
 });
 
+// A52b: the S3 adapter and its AWS libraries run on the server only. The phone gets an upload link as plain text and
+// sends the file with fetch; no AWS library, client or signer may reach the browser bundle.
+describe("client bundle: no AWS library reaches the browser (A52b)", () => {
+  const AWS_SENTINELS = ["@aws-sdk", "S3Client", "PutObjectCommand", "getSignedUrl", "AWS4-HMAC-SHA256", "aws4_request", "@smithy"];
+
+  it("no file under build/client holds an AWS library name or its signing text", () => {
+    const build = new Map<string, string>();
+    for (const file of files(CLIENT)) if (/\.(m?js|css|html|json|webmanifest)$/.test(file)) build.set(file, readFileSync(file, "utf8"));
+    expect(build.size).toBeGreaterThan(0);
+    expect(sentinelHits(build, AWS_SENTINELS)).toEqual([]);
+  });
+
+  it("no source under app/ imports an AWS library or the server's blob store", () => {
+    const sources = files("app").filter((f) => /\.(tsx?|jsx?)$/.test(f));
+    expect(sources.length).toBeGreaterThan(10);
+    const hits = sources.filter((f) => /@aws-sdk|@smithy|server\/blob/.test(readFileSync(f, "utf8")));
+    expect(hits).toEqual([]);
+  });
+
+  it("the sentinels would catch a leak (in-memory build)", () => {
+    const fake = new Map([["assets/leak.js", 'import"@aws-sdk/client-s3";new S3Client({region:"x"})']]);
+    expect(sentinelHits(fake, AWS_SENTINELS)).toEqual(["assets/leak.js: @aws-sdk", "assets/leak.js: S3Client"]);
+  });
+});
+
 // A5 (plan 1.1, "Motion"): the `motion` package is loaded by the office layout only (app/motion/bounce.ts). The crew
 // phone and the customer link page never carry it, nor do the sign-in pages. The markers are words of Motion's own
 // spring code that survive minifying.

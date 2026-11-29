@@ -2,6 +2,12 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: CI budget, four lanes, tiered review (Carson)
+
+- **Scope:** records only ([CURRENT_STATE.md](CURRENT_STATE.md), the CI minutes paragraph; decision register Q26(c)). No code, fixture, constant or design file changes.
+  - 2026-11-29. Question 26(c) changes from no to yes (Carson: "I am willing to spend money"). A $75 a month GitHub Actions budget replaces the minute stop line, set by Carson in GitHub's billing settings. It is estimated at about $30 to $60 for the whole build.
+  - 2026-11-29. Up to four tasks run at once. Tasks with money, legal wording, clocks, roles or payments get three review rounds; the others get one review round and one fix round (Carson's choices of 2026-11-29).
+
 ## 2026-11-28: A4, the office frame as one shared layout
 
 - **Scope:** A4 of the app plan ([record](docs/tasks/A4.md)). New: `app/shell/` (the office frame: `Header.tsx`, `ViewAsBar.tsx`, `Nav.tsx`, `Foot.tsx`, `Rail.tsx`, each the generated block of the pinned shell; `Frame.tsx`; `bag.ts`, the frame's values; `hooks.ts`, the sidebar, the phone width and the connection; `links.ts`, the address map), `app/routes/_office.tsx` (the office layout), `app/lib/viewer.ts` and `server/viewer.ts` (the viewer, read once on the server), `app/sample/office.tsx` (the sample build draws every office page inside the real frame), `tests/unit/shell-bag.test.ts`, `tests/unit/shell-links.test.ts`, `tests/integration/a4-viewer.test.ts`, `tests/e2e/a4-office-links.spec.ts`, three reference pictures. Changed: the port tool (the header block in two parts, the header bar and the view-as bar; a shell block's design links through `hr()`; each office board's page in two parts, `Page` and `PageAfter`, with every board's markup unchanged), `app/routes.ts` (three layout trees), `server/app.ts` (the router context), `app/ui/runtime.ts` and `app/ui/dc.ts` (the link helper), `app/sample/screen.tsx`, the pixel gate's cases and the canvas checks' pages, `scripts/ci-changes.mjs`, and the tests named in the record. No package is added; `design/canvas/v1/`, `constants.md` and every golden fixture are unchanged.

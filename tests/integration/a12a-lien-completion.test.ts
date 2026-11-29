@@ -33,18 +33,19 @@ describe.skipIf(!hasDatabase)("A12a: the lien reader stops counting at physical 
     await backdateExecution(w, ea.agreementId, 20);
     return ea;
   };
-  /** Physical completion recorded `ago` days back. The guard's own conditions (photos, punch list) are tested in t15-closeout-sql; here the row is the fact. */
-  async function completedAgo(ea: ExecutedAgreement, ago: number) {
+  /** Physical completion with the day entered `ago` days back (the record itself is made now: recording late never moves the cutoff). The guard's own conditions (photos, punch list) are tested in t15-closeout-sql; here the row is the fact. */
+  async function completedAgo(ea: ExecutedAgreement, ago: number, supersedes: string | null = null): Promise<string> {
     const c = await w.pool.connect();
     try {
       await c.query("begin");
       await c.query("set local session_replication_role = replica");
-      await c.query(
-        `insert into completion_record (company_id, project_id, kind, idempotency_key, request_sha256, created_by, created_at, created_xact)
-         values ($1, $2, 'physical', $3, $4, $5, now() - make_interval(days => $6::int), 0)`,
-        [w.companyA, ea.projectId, key("phys"), sha256("physical"), w.ownerA.userId, ago],
+      const r = await c.query<{ id: string }>(
+        `insert into completion_record (company_id, project_id, kind, idempotency_key, request_sha256, created_by, created_at, created_xact, completed_on, supersedes_id)
+         values ($1, $2, 'physical', $3, $4, $5, now(), 0, (select (now() at time zone c.time_zone)::date from company c where c.id = $1) - $6::int, $7) returning id`,
+        [w.companyA, ea.projectId, key("phys"), sha256("physical"), w.ownerA.userId, ago, supersedes],
       );
       await c.query("commit");
+      return r.rows[0]!.id;
     } catch (error) {
       await c.query("rollback").catch(() => undefined);
       throw error;
@@ -97,5 +98,17 @@ describe.skipIf(!hasDatabase)("A12a: the lien reader stops counting at physical 
     expect(v.lastWorkDay.known).toBe(false);
     expect(v.lastMaterialDay.known).toBe(false);
     expect(v.lienDeadline).toEqual({ known: false, reason: "no work day or material delivery recorded" });
+  });
+
+  it("the cutoff is the entered day of the current record: a correction to an earlier day moves it earlier and drops what is after it", async () => {
+    const ea = await aged();
+    await work(ea, await today(ea, -8));
+    await work(ea, await today(ea, -3));
+    const first = await completedAgo(ea, 2);
+    expect((await view(ea)).lastWorkDay).toEqual({ known: true, value: await today(ea, -3) });
+    await completedAgo(ea, 5, first);
+    const v = await view(ea);
+    expect(v.physicalCompletionOn).toBe(await today(ea, -5));
+    expect(v.lastWorkDay).toEqual({ known: true, value: await today(ea, -8) });
   });
 });

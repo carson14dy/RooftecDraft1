@@ -111,12 +111,13 @@ export async function lienView(c: pg.PoolClient, agreementId: string, lien: Lien
   );
   const stored = setting[0]?.days ?? null;
   const days = lien.days ?? (stored === null ? null : BigInt(stored));
-  // A12a (1.4f): only a work day or a delivery up to the day of physical completion counts; the later ones stay listed and never move the deadline.
+  // A12a (1.4f): the day is the one entered with the physical record (round 1), never the day it was recorded; only a work day or a delivery up to the day of physical completion counts; the later ones stay listed and never move the deadline.
   const completedOn = (
     await c.query<{ day: string }>(
-      `select to_char((r.created_at at time zone co.time_zone)::date, 'YYYY-MM-DD') as day
+      `select to_char(r.completed_on, 'YYYY-MM-DD') as day
          from completion_record r join agreement a on a.company_id = r.company_id and a.project_id = r.project_id
-         join company co on co.id = r.company_id where a.id = $1 and r.kind = 'physical'`,
+        where a.id = $1 and r.kind = 'physical'
+          and not exists (select 1 from completion_record n where n.company_id = r.company_id and n.supersedes_id = r.id)`,
       [agreementId],
     )
   ).rows[0]?.day ?? null;

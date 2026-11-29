@@ -31,7 +31,10 @@ import type { RequestPool } from "./db-logins";
 import { type Handler, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef } from "./measurements";
 import { sha256Hex } from "./quote-pdf";
+import type { BinaryHandler } from "./buildings/routes";
 import { registerCloseoutDocumentRoutes } from "./closeout-documents";
+
+type BinaryRoute = (action: Action, handler: BinaryHandler) => express.RequestHandler;
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, type VersionRow } from "./quotes";
 
 /**
@@ -111,7 +114,13 @@ async function getDelivery(c: pg.PoolClient, id: string): Promise<DeliveryRow> {
  * not supersede the accepted contract it amends, so v1's executed copy, invoices, receipts and reminders stay sendable
  * after an accepted change; any other successor still supersedes.
  */
-async function isSuperseded(c: pg.PoolClient, versionId: string): Promise<boolean> {
+async function isSuperseded(c: pg.PoolClient, versionId: string, purpose: DeliveryPurpose): Promise<boolean> {
+  // The carve-out is only for the executed copy, money documents and the T15 purposes; a quote, an agreement for signing
+  // and a quote reminder are superseded by any direct successor (as on A11).
+  if (purpose === "quote" || purpose === "agreement" || purpose === "reminder") {
+    const { rows } = await c.query<{ s: boolean }>("select exists (select 1 from estimate_version where supersedes_id = $1) as s", [versionId]);
+    return rows[0]?.s === true;
+  }
   const { rows } = await c.query<{ s: boolean }>("select version_is_superseded(app_company_id(), $1) as s", [versionId]);
   return rows[0]?.s === true;
 }
@@ -250,7 +259,7 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
   return deliveryRecheck({
     purpose: d.purpose,
     channel: d.channel,
-    version: { state: v.state, superseded: await isSuperseded(c, v.id), validUntil: v.valid_until, today: v.today },
+    version: { state: v.state, superseded: await isSuperseded(c, v.id, d.purpose), validUntil: v.valid_until, today: v.today },
     versionAmends: amends,
     agreement: a === null ? null : { state: a.state },
     approverActive: d.approved_by !== null && f.approver_active,
@@ -353,7 +362,7 @@ async function lockedBinding(c: pg.PoolClient, versionId: string, agreementId: s
   return { v, a };
 }
 
-export function registerDeliveryRoutes(api: express.Router, route: Route, options: { db: RequestPool; linkOrigin: string }): void {
+export function registerDeliveryRoutes(api: express.Router, route: Route, options: { db: RequestPool; linkOrigin: string }, binaryRoute: BinaryRoute): void {
   const { linkOrigin } = options;
 
   // A money document (invoice, receipt, payment reminder): in person only, a draft for Owner/Admin review, bound to one
@@ -440,7 +449,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     }
     if (a.state !== "executed") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; a ${label} goes only on an executed agreement.`);
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.`);
-    if (await isSuperseded(c, v.id)) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
+    if (await isSuperseded(c, v.id, i.purpose)) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
     if (i.purpose === "change_order") {
       const { rows } = await c.query<{ amends_id: string | null }>("select amends_id from estimate_version where id = $1", [v.id]);
@@ -518,7 +527,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     // A change order stays a practice copy handed over in person; link delivery waits for A12a (questions 35 and 47).
     if (purpose === "quote" && v.amends_id !== null) throw new HttpError(409, "change_not_a_quote", "A change order is not sent as a quote.");
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.`);
-    if (await isSuperseded(c, v.id)) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
+    if (await isSuperseded(c, v.id, purpose)) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
     if (a !== null && a.state !== "approved") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; it is no longer sent for signing.`);
     const files = await filesFor(c, purpose, v, agreementId);
@@ -703,7 +712,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     // The message already left Carson's phone or mailbox, so the outcome is recorded as it happened. The version is
     // issued only while that move is still allowed: approved, with no newer version and no other version of the project
     // accepted since the handoff (estimate_version_guard refuses the rest, which would roll the true outcome back).
-    if (outcome === "sent" && d.capability_mode === "manual" && v.state === "approved" && !(await isSuperseded(c, v.id))) {
+    if (outcome === "sent" && d.capability_mode === "manual" && v.state === "approved" && !(await isSuperseded(c, v.id, d.purpose))) {
       if (!(await projectHasAcceptedVersion(c, v.project_id, v.id))) {
         await c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2 and revision = $3", [id, v.id, v.revision]);
       }
@@ -732,5 +741,5 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     return { body: { deliveries: await viewsOf(c, shown) } };
   }));
 
-  registerCloseoutDocumentRoutes(api, route, options);
+  registerCloseoutDocumentRoutes(api, route, binaryRoute);
 }

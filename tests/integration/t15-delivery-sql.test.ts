@@ -77,7 +77,7 @@ describe.skipIf(!hasDatabase)("T15: deliveries of change orders, certificates an
     const e = await executedAt(w, total);
     for (const s of STAGES) await addPhoto(e.projectId, s);
     await owner((c) =>
-      c.query("insert into completion_record (company_id, project_id, kind, idempotency_key, request_sha256) values ($1, $2, 'physical', $3, $4)", [w.companyA, e.projectId, k(), hash]),
+      c.query("insert into completion_record (company_id, project_id, kind, idempotency_key, request_sha256, completed_on) values ($1, $2, 'physical', $3, $4, (select (now() at time zone c.time_zone)::date from company c where c.id = $1))", [w.companyA, e.projectId, k(), hash]),
     );
     return e;
   }
@@ -183,6 +183,45 @@ describe.skipIf(!hasDatabase)("T15: deliveries of change orders, certificates an
       expect(v2.version.supersedesId).toBe(p.versionId);
       expect((await w.pool.query("select version_is_superseded($1, $2) as s", [w.companyA, p.versionId])).rows[0].s).toBe(true);
       expect(await recheck(id)).toBe("superseded");
+    });
+  });
+
+  describe("A12a round 1 (2026-11-29): the carve-out is not for a quote; a replaced closeout document", () => {
+    it("2b: after change v2 is accepted, root v1's quote delivery re-checks as superseded (the direct successor), while its executed copy still passes", async () => {
+      const e = await executedAt(w, "10000.00");
+      const id = await owner(async (c) => {
+        const r = await c.query<{ id: string }>(
+          `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
+             recipient_snapshot, files, status, idempotency_key, request_sha256)
+           values (app_company_id(), $1, $2, null, 'quote', 'in_person', 'manual', $3, null, '-',
+                   delivery_bound_files(app_company_id(), 'quote', $2, null, null, null), 'queued', $4, $5) returning id`,
+          [e.projectId, e.versionId, e.owner.projectContactId, k(), hash],
+        );
+        return r.rows[0]!.id;
+      });
+      const copy = (await w.pool.query<{ id: string }>("select id from delivery where agreement_id = $1 and purpose = 'executed_copy'", [e.agreementId])).rows[0]!.id;
+      expect(await recheck(id)).toBeNull();
+      const versionId = await owner(async (c) => {
+        const v = await rawChangeVersion(c, { rootVersionId: e.versionId, totalCents: e.totalCents + CHANGE });
+        await rawApproveChange(c, v.versionId);
+        await acceptChange(c, v.versionId);
+        return v.versionId;
+      });
+      expect(versionId).toBeTruthy();
+      expect((await w.pool.query("select version_is_superseded($1, $2) as s", [w.companyA, e.versionId])).rows[0].s).toBe(false); // the carve-out itself is unchanged
+      expect(await recheck(id)).toBe("superseded");
+      expect(await recheck(copy)).toBeNull();
+    });
+
+    it("10b: a queued certificate whose document was replaced re-checks as document_changed; a replaced document no longer binds", async () => {
+      const e = await physicalJob();
+      const cert1 = await closeoutDoc(e, "completion_certificate");
+      const id = await queued({ e, purpose: "completion_certificate", closeout: cert1 });
+      expect(await recheck(id)).toBeNull();
+      const cert2 = await closeoutDoc(e, "completion_certificate", { supersedes: cert1 });
+      expect(await recheck(id)).toBe("document_changed");
+      expect(await tryDelivery({ e, purpose: "completion_certificate", closeout: cert1 })).not.toBe("no error");
+      expect(await tryDelivery({ e, purpose: "completion_certificate", closeout: cert2 })).toBe("no error");
     });
   });
 

@@ -169,3 +169,22 @@ describe("W52: the closeout commission basis", () => {
     expect(closeoutCommissionBasis({ contract: known(1_000n), direct: known(1_500n) }).profit).toEqual(known(-500n));
   });
 });
+
+describe("A12a round 1: closing reads the current documents; a callback closes on its own rule", () => {
+  const ready = { photos, openPunchItems: 0, documents: docs, flags: { physical: true, paperwork: true, paid: known(true) }, permit: { required: "no", status: null } as ClosePermit, laborYears: 7 as number | null };
+  it("a paperwork record alone is not enough: the certificate and warranty for the current contract version are read", () => {
+    expect(closeAllowed(ready)).toEqual({ ok: true });
+    expect(closeAllowed({ ...ready, documents: { certificate: false, warranty: false } })).toEqual({ ok: false, codes: ["certificate_missing", "warranty_missing"] });
+    expect(closeAllowed({ ...ready, documents: { certificate: true, warranty: false } })).toEqual({ ok: false, codes: ["warranty_missing"] });
+  });
+  it("a callback needs only its physical completion and a passed permit if it has one: no paid rule, paperwork, documents or years", () => {
+    const cb = { ...ready, callback: true, documents: { certificate: false, warranty: false }, flags: { physical: true, paperwork: false, paid: unknown(PAID_UNKNOWN_NO_LEDGER) }, laborYears: null as number | null, permit: null as ClosePermit | null };
+    expect(closeAllowed(cb)).toEqual({ ok: true });
+    expect(closeAllowed({ ...cb, flags: { ...cb.flags, physical: false } })).toEqual({ ok: false, codes: ["physical_missing"] });
+    expect(closeAllowed({ ...cb, permit: { required: "yes", status: "pulled" } })).toEqual({ ok: false, codes: ["permit_final_not_passed"] });
+    expect(closeAllowed({ ...cb, permit: { required: "yes", status: "completed" } })).toEqual({ ok: true });
+    expect(closeAllowed({ ...cb, permit: { required: "no", status: null } })).toEqual({ ok: true });
+    // not a callback: the same facts are refused
+    expect(closeAllowed({ ...cb, callback: false }).ok).toBe(false);
+  });
+});

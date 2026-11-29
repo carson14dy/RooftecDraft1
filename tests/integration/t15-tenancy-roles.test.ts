@@ -333,7 +333,7 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
     { name: "closeout read", method: "GET", owner: 200, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "closeout") }) },
     { name: "punch item", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "punch-items"), body: { idempotencyKey: idem(), text: "Synthetic: re-seal the vent boot", status: "done" } }) },
     { name: "closeout check", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "closeout-checks"), body: { idempotencyKey: idem(), lineKey: "cleanup", done: true } }) },
-    { name: "completion record", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "completion"), body: { idempotencyKey: idem(), kind: "physical" } }) },
+    { name: "completion record", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "completion"), body: { idempotencyKey: idem(), kind: "physical", completedOn: await today(w) } }) },
     { name: "callback", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "callbacks"), body: { idempotencyKey: idem(), nextAction: "Synthetic: look at the porch flashing" } }) },
     {
       name: "warranty record", method: "POST", owner: 201, crew: 403, est: 403, other: 404,

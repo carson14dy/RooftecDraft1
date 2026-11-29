@@ -837,7 +837,7 @@ describe.skipIf(!hasDatabase)("A12a: closeout, warranty and callbacks in the rec
     expect((await post(`/api/projects/${projectId}/closeout-checks`, { idempotencyKey: key("chk"), lineKey: "cleanup", done: true, note: "Synthetic: yard swept" })).status).toBe(201);
     const open = (await w.request(w.ownerA, "GET", `/api/projects/${projectId}/closeout`)).body.punch[0];
     expect((await post(`/api/projects/${projectId}/punch-items`, { idempotencyKey: key("punch"), text: open.text, status: "done", supersedesId: open.id })).status).toBe(201);
-    expect((await post(`/api/projects/${projectId}/completion`, { idempotencyKey: key("phys"), kind: "physical" })).status).toBe(201);
+    expect((await post(`/api/projects/${projectId}/completion`, { idempotencyKey: key("phys"), kind: "physical", completedOn: (await w.pool.query("select to_char((now() at time zone time_zone)::date, 'YYYY-MM-DD') d from company where id = $1", [w.companyA])).rows[0].d })).status).toBe(201);
     const co = await w.request(w.ownerA, "GET", "/api/company");
     expect((await w.request(w.ownerA, "PATCH", "/api/company", { name: co.body.name, revision: co.body.revision, laborWarrantyYears: 10 })).status).toBe(200);
     const day = (await w.pool.query<{ d: string }>("select to_char((now() at time zone 'America/Chicago')::date, 'YYYY-MM-DD') as d")).rows[0]!.d;

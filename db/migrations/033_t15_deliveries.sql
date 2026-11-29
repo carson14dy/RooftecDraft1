@@ -2,6 +2,9 @@
 -- A change order, a certificate and a warranty start as drafts for Owner/Admin review and are handed over in person only
 -- (link delivery waits). A change order does not supersede the contract it changes (version_is_superseded), so v1's
 -- executed copy, invoices, receipts and reminders survive an accepted change; a plain successor still supersedes.
+-- Edited in place, A12a round 1 (2026-11-29): the carve-out in delivery_recheck no longer applies to a quote, an agreement or a quote reminder.
+-- Round 1 also: a certificate or warranty binds only the newest document of its kind, so a queued delivery whose document was replaced
+-- is suppressed as document_changed at the send-time recheck.
 -- Request SQL may not write readiness, work order, change order, closeout, material or crew evidence kinds.
 
 -- ---------- delivery: the closeout document a certificate or warranty delivery carries ----------
@@ -27,12 +30,14 @@ create function delivery_bound_files(p_company uuid, p_purpose delivery_purpose,
         (select jsonb_build_array(jsonb_build_object('kind', cd.kind, 'sha256', cd.sha256))
            from closeout_document cd
           where cd.company_id = p_company and cd.id = p_closeout_document and cd.agreement_id = p_agreement
-            and cd.kind = p_purpose::text and cd.contract_version_id = p_version)
+            and cd.kind = p_purpose::text and cd.contract_version_id = p_version
+            and not exists (select 1 from closeout_document n where n.company_id = cd.company_id and n.supersedes_id = cd.id))
       when 'warranty' then
         (select jsonb_build_array(jsonb_build_object('kind', cd.kind, 'sha256', cd.sha256))
            from closeout_document cd
           where cd.company_id = p_company and cd.id = p_closeout_document and cd.agreement_id = p_agreement
-            and cd.kind = p_purpose::text and cd.contract_version_id = p_version)
+            and cd.kind = p_purpose::text and cd.contract_version_id = p_version
+            and not exists (select 1 from closeout_document n where n.company_id = cd.company_id and n.supersedes_id = cd.id))
       else delivery_bound_files(p_company, p_purpose, p_version, p_agreement, p_payment_document)
     end
   $$;
@@ -59,7 +64,11 @@ begin
   if ver.state not in ('approved', 'issued', 'accepted') then
     return 'approval_revoked';
   end if;
-  if version_is_superseded(d.company_id, ver.id) then
+  -- The carve-out is only for v1's executed copy, invoices, receipts and reminders (and the T15 purposes); a quote, an
+  -- agreement for signing and a quote reminder are superseded by any direct successor, as on A11 (migration 019).
+  if (d.purpose in ('quote', 'agreement', 'reminder')
+        and exists (select 1 from estimate_version s where s.company_id = ver.company_id and s.supersedes_id = ver.id))
+     or (d.purpose not in ('quote', 'agreement', 'reminder') and version_is_superseded(d.company_id, ver.id)) then
     return 'superseded';
   end if;
   if ver.state <> 'accepted' and ver.valid_until is not null and (now() at time zone v_tz)::date > ver.valid_until then

@@ -36,7 +36,7 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
   }
   async function physical(e: ExecutedAt): Promise<void> {
     for (const s of STAGES) await addPhoto(e.projectId, s);
-    const r = await w.request(w.ownerA, "POST", `/api/projects/${e.projectId}/completion`, { idempotencyKey: key("phys"), kind: "physical" });
+    const r = await w.request(w.ownerA, "POST", `/api/projects/${e.projectId}/completion`, { idempotencyKey: key("phys"), kind: "physical", completedOn: await today(w) });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
   }
   const record = (projectId: string, body: Record<string, unknown>, m: Member | null = w.ownerA) =>
@@ -101,6 +101,43 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
     expect(next.status, JSON.stringify(next.body)).toBe(201);
     expect(next.body.document.supersedesId).toBe(doc.id);
     expect(await count("select count(*) as n from closeout_document where project_id = $1", [e.projectId])).toBe(2);
+  });
+
+  it("a2. the PDF route keeps the JSON error shape: 401, 403 and 404 are application/json with an error body, no stack and no path; the bytes are the PDF on success", async () => {
+    const e = await executedAt(w, "10000.00");
+    await physical(e);
+    const doc = (await closeout(e.projectId, { kind: "completion_certificate" })).body.document;
+    const url = `/api/closeout-documents/${doc.id}/document.pdf`;
+    const json = (r: { bytes: Buffer; headers: Headers }) => ({ type: r.headers.get("content-type") ?? "", body: JSON.parse(r.bytes.toString("utf8")) as Record<string, unknown>, text: r.bytes.toString("utf8") });
+    const none = await w.fetchBytes(null, url);
+    expect(none.status).toBe(401);
+    const n = json(none);
+    expect(n.type).toMatch(/^application\/json/);
+    expect(n.body.error).toBeTruthy();
+    for (const m of [w.crewA, w.estimatorA]) {
+      const r = await w.fetchBytes(m, url);
+      expect(r.status).toBe(403);
+      expect(json(r).type).toMatch(/^application\/json/);
+      expect(json(r).body.error).toBe("forbidden");
+    }
+    const missing = await w.fetchBytes(w.ownerA, `/api/closeout-documents/${randomUUID()}/document.pdf`);
+    expect(missing.status).toBe(404);
+    const m = json(missing);
+    expect(m.type).toMatch(/^application\/json/);
+    expect(m.body.error).toBe("not_found");
+    for (const t of [n.text, m.text]) expect(t).not.toMatch(/at .*\.(ts|js)|node_modules|\/home\/|<html/i);
+    // another company's document is a 404 too
+    const other = await w.fetchBytes(w.ownerB, url);
+    expect(other.status).toBe(404);
+    expect(json(other).type).toMatch(/^application\/json/);
+    // success: the stored bytes, as stored
+    const ok = await w.fetchBytes(w.ownerA, url);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("content-type")).toBe("application/pdf");
+    expect(ok.bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    expect(sha256Buf(ok.bytes)).toBe(doc.sha256);
+    expect(ok.headers.get("content-disposition")).toMatch(/^inline; filename="completion-certificate-/);
+    expect(ok.headers.get("x-rooftec-document-sha256")).toBe(doc.sha256);
   });
 
   it("b. warranty: years copy the company setting; unset, the record keeps null ('Not set') and no document is generated; the registration number prints only when entered", async () => {
@@ -274,6 +311,62 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
     expect(sent.status, JSON.stringify(sent.body)).toBe(200);
     expect(sent.body.status, JSON.stringify(sent.body)).toBe("sent");
     expect(sent.body.reason).toBeUndefined();
+  });
+
+  it("c4. a queued certificate delivery whose document was replaced is suppressed at send time (document_changed), and the replaced document cannot be queued", async () => {
+    const e = await executedAt(w, "10000.00");
+    await physical(e);
+    const cert = (await closeout(e.projectId, { kind: "completion_certificate" })).body.document;
+    const dc = await deliver({ purpose: "completion_certificate", agreementId: e.agreementId, closeoutDocumentId: cert.id, recipients: inPerson(e) });
+    expect(dc.status, JSON.stringify(dc.body)).toBe(201);
+    const id = dc.body.deliveries[0].id;
+    expect((await w.request(w.ownerA, "POST", `/api/deliveries/${id}/approve`, {})).status).toBe(200);
+    const next = await closeout(e.projectId, { kind: "completion_certificate", supersedesId: cert.id });
+    expect(next.status, JSON.stringify(next.body)).toBe(201);
+    const sent = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, {});
+    expect(sent.body.status, JSON.stringify(sent.body)).toBe("suppressed");
+    expect(sent.body.suppressedReason ?? sent.body.reason).toBe("document_changed");
+    // the replaced document is no longer a thing to deliver; the newest is
+    const again = await deliver({ purpose: "completion_certificate", agreementId: e.agreementId, closeoutDocumentId: cert.id, recipients: inPerson(e) });
+    expect(again.status).not.toBe(201);
+    const fresh = await deliver({ purpose: "completion_certificate", agreementId: e.agreementId, closeoutDocumentId: next.body.document.id, recipients: inPerson(e) });
+    expect(fresh.status, JSON.stringify(fresh.body)).toBe(201);
+  });
+
+  it("c5. after an accepted change the root v1 cannot be sent again as a quote (superseded); c3 keeps the invoice and executed copy sendable", async () => {
+    const e = await executedAt(w, "10000.00");
+    const queued = await deliver({ purpose: "quote", versionId: e.versionId, recipients: inPerson(e) });
+    await asOwner(async (c) => {
+      const ch = await rawChangeVersion(c, { rootVersionId: e.versionId, totalCents: 1_120_000n });
+      await rawApproveChange(c, ch.versionId);
+      await acceptChange(c, ch.versionId);
+    });
+    const again = await deliver({ purpose: "quote", versionId: e.versionId, recipients: inPerson(e) });
+    expect([again.status, again.body.error], JSON.stringify(again.body)).toEqual([409, "superseded"]);
+    // a quote delivery queued before the change is suppressed at hand-over, as on A11
+    expect(queued.status, JSON.stringify(queued.body)).toBe(201);
+    const sent = await w.request(w.ownerA, "POST", `/api/deliveries/${queued.body.deliveries[0].id}/handoff`, {});
+    expect(sent.body.status, JSON.stringify(sent.body)).toBe("suppressed");
+    expect(sent.body.suppressedReason ?? sent.body.reason).toBe("superseded");
+  });
+
+  it("b3. the labor-years race: the company's years change between the read and the write, and the record answers 409 labor_years_changed", async () => {
+    const e = await executedAt(w, "10000.00");
+    const day = await today(w);
+    await w.pool.query(
+      `create or replace function a_race_years() returns trigger language plpgsql as $$ begin update company set labor_warranty_years = 3 where id = new.company_id; return new; end $$`,
+    );
+    await w.pool.query("create trigger a_race_years before insert on warranty_record for each row execute function a_race_years()");
+    try {
+      const r = await record(e.projectId, { product: "Synthetic Shingle", color: "Charcoal", startsOn: day });
+      expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "labor_years_changed"]);
+      expect(r.body.message).toMatch(/labor warranty years changed/);
+    } finally {
+      await w.pool.query("drop trigger a_race_years on warranty_record");
+      await setYears(7);
+    }
+    expect(await count("select count(*) as n from warranty_record where project_id = $1", [e.projectId])).toBe(0);
+    expect((await record(e.projectId, { product: "Synthetic Shingle", color: "Charcoal", startsOn: day })).status).toBe(201);
   });
 
   it("d. an Estimator and Crew are refused on the warranty-record and closeout-document routes", async () => {

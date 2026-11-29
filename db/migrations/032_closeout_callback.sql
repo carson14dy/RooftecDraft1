@@ -1,4 +1,6 @@
 -- T15 closeout and callbacks (C.5, C.6, N18-12). Value lists are PROPOSED: Carson confirms.
+-- Edited in place, A12a round 1 (2026-11-29): completion_record gains the entered completed_on day and the physical correction
+-- chain; closing reads the current certificate and warranty, and a callback closes on its own rule (see completion_record_guard).
 -- Physical completion, paperwork completion and closed are three independent records; paid is never stored, it is
 -- computed from the ledger (agreement_paid), so complete-but-unpaid is a valid state. A callback is a Project that does
 -- work on the original contract: it has no quote, its cost posts to the original job, and its columns never change.
@@ -76,6 +78,11 @@ create table completion_record (
   company_id uuid not null references company (id),
   project_id uuid not null,
   kind text not null check (kind in ('physical', 'paperwork', 'closed')),
+  -- The day the work was physically finished, as the Owner/Admin enters it (A12a round 1, 2026-11-29): the lien reader's cutoff
+  -- reads this day, never the day the record was made, so recording it late cannot move the cutoff later.
+  completed_on date,
+  -- A correction of the physical record: a later row that names the head and may only move the day earlier.
+  supersedes_id uuid,
   idempotency_key text not null check (length(idempotency_key) between 8 and 200),
   request_sha256 text not null check (request_sha256 ~ '^[0-9a-f]{64}$'),
   created_by text not null references auth_user ("id"),
@@ -83,9 +90,15 @@ create table completion_record (
   created_xact bigint not null,
   unique (company_id, id),
   unique (company_id, idempotency_key),
-  unique (company_id, project_id, kind),
-  foreign key (company_id, project_id) references project (company_id, id)
+  unique (company_id, supersedes_id),
+  foreign key (company_id, project_id) references project (company_id, id),
+  foreign key (company_id, supersedes_id) references completion_record (company_id, id),
+  constraint completed_on_physical check ((kind = 'physical') = (completed_on is not null)),
+  constraint supersedes_physical check (supersedes_id is null or kind = 'physical'),
+  constraint completion_not_self check (supersedes_id is distinct from id)
 );
+-- One first record of each kind per project; a correction of the physical record is a later row that names its head.
+create unique index completion_record_first on completion_record (company_id, project_id, kind) where supersedes_id is null;
 
 -- ---------- closeout_document: the completion certificate and the warranty, stored byte for byte ----------
 create table closeout_document (
@@ -251,6 +264,10 @@ declare
   s photo_stage;
   v_version uuid;
   v_has boolean;
+  v_callback boolean;
+  v_today date;
+  v_first date;
+  prev completion_record%rowtype;
 begin
   if not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
     raise exception 'only an active Owner/Admin records completion' using errcode = 'insufficient_privilege';
@@ -259,8 +276,40 @@ begin
   select * into a from agreement x where x.company_id = new.company_id and x.project_id = new.project_id and x.state = 'executed'
    order by x.executed_at desc limit 1;
   v_has := found;
+  v_callback := exists (select 1 from project p where p.company_id = new.company_id and p.id = new.project_id and p.callback_of_project_id is not null);
 
   if new.kind = 'physical' then
+    -- The day is entered: not in the future (company time), not before the first work day when any is recorded. A correction
+    -- names the head and only moves the day earlier (the safe direction for the lien cutoff).
+    if new.completed_on is null then
+      raise exception 'completed_on_required: the day the work was finished is entered' using errcode = 'check_violation';
+    end if;
+    select (now() at time zone c.time_zone)::date into v_today from company c where c.id = new.company_id;
+    if new.completed_on > v_today then
+      raise exception 'completed_on_future: the completion day is not in the future' using errcode = 'RT409';
+    end if;
+    select min(w.work_day) into v_first from work_day w join agreement x on x.company_id = w.company_id and x.id = w.agreement_id
+     where w.company_id = new.company_id and x.project_id = new.project_id and w.kind = 'work'
+       and not exists (select 1 from work_day n where n.company_id = w.company_id and n.corrects_id = w.id);
+    if v_first is not null and new.completed_on < v_first then
+      raise exception 'completed_on_before_work: the completion day is not before the first work day' using errcode = 'RT409';
+    end if;
+    if new.supersedes_id is not null then
+      select * into prev from completion_record x where x.company_id = new.company_id and x.id = new.supersedes_id;
+      if not found or prev.kind <> 'physical' or prev.project_id <> new.project_id then
+        raise exception 'a correction names the physical record of its own project' using errcode = 'check_violation';
+      end if;
+      if exists (select 1 from completion_record n where n.company_id = new.company_id and n.supersedes_id = prev.id) then
+        raise exception 'completion_moved: the physical completion changed since it was read' using errcode = 'RT409';
+      end if;
+      if new.completed_on >= prev.completed_on then
+        raise exception 'completed_on_not_earlier: a correction only moves the completion day earlier' using errcode = 'RT409';
+      end if;
+      new.created_by := app_user_id();
+      new.created_at := now();
+      new.created_xact := current_xact();
+      return new;
+    end if;
     foreach s in array enum_range(null::photo_stage) loop
       if not exists (select 1 from photo p where p.company_id = new.company_id and p.project_id = new.project_id and p.stage = s and p.state = 'synced') then
         raise exception 'missing_stage_photo:%: a synced photo of the % stage is needed', s, s using errcode = 'RT409';
@@ -272,6 +321,9 @@ begin
     end if;
 
   elsif new.kind = 'paperwork' then
+    if new.completed_on is not null or new.supersedes_id is not null then
+      raise exception 'only a physical record carries a completion day' using errcode = 'check_violation';
+    end if;
     if v_has then
       v_version := agreement_contract_version(a.company_id, a.id);
     end if;
@@ -285,11 +337,42 @@ begin
     end if;
 
   else
+    if new.completed_on is not null or new.supersedes_id is not null then
+      raise exception 'only a physical record carries a completion day' using errcode = 'check_violation';
+    end if;
     if not exists (select 1 from completion_record c where c.company_id = new.company_id and c.project_id = new.project_id and c.kind = 'physical') then
       raise exception 'physical_missing: physical completion is not recorded' using errcode = 'RT409';
     end if;
+    if v_callback then
+      -- A callback is work on the original contract with nothing sold (2026-11-29, recommended answer taken under Carson's rule): it
+      -- closes without the paid rule, the paperwork record, the certificate and the warranty, but not past its own permit, if it has one.
+      if exists (select 1 from permit p where p.company_id = new.company_id and p.project_id = new.project_id
+                    and not exists (select 1 from permit n where n.company_id = p.company_id and n.supersedes_id = p.id))
+         and not exists (select 1 from permit p where p.company_id = new.company_id and p.project_id = new.project_id
+                    and not exists (select 1 from permit n where n.company_id = p.company_id and n.supersedes_id = p.id)
+                    and (p.permit_required = 'no' or (p.permit_required = 'yes' and p.status = 'completed'))) then
+        raise exception 'permit_final_not_passed: Permit: final inspection not passed' using errcode = 'RT409';
+      end if;
+      new.created_by := app_user_id();
+      new.created_at := now();
+      new.created_xact := current_xact();
+      return new;
+    end if;
     if not exists (select 1 from completion_record c where c.company_id = new.company_id and c.project_id = new.project_id and c.kind = 'paperwork') then
       raise exception 'paperwork_missing: paperwork completion is not recorded' using errcode = 'RT409';
+    end if;
+    -- The certificate and the warranty must be the ones for the contract version as it stands now (a change accepted after the
+    -- paperwork makes the old ones stale), not only a paperwork record.
+    if v_has then
+      v_version := agreement_contract_version(a.company_id, a.id);
+    end if;
+    if not exists (select 1 from closeout_document d where d.company_id = new.company_id and d.project_id = new.project_id
+                      and d.kind = 'completion_certificate' and d.contract_version_id = v_version) then
+      raise exception 'certificate_missing: the completion certificate for the contract version is not rendered' using errcode = 'RT409';
+    end if;
+    if not exists (select 1 from closeout_document d where d.company_id = new.company_id and d.project_id = new.project_id
+                      and d.kind = 'warranty' and d.contract_version_id = v_version) then
+      raise exception 'warranty_missing: the warranty for the contract version is not rendered' using errcode = 'RT409';
     end if;
     if not v_has then
       raise exception 'paid_unknown: paid status unknown, there is no executed agreement' using errcode = 'RT409';

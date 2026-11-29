@@ -18,6 +18,7 @@ import type pg from "pg";
 
 import { obj } from "./agreements";
 import { type Action, HttpError } from "./authorize";
+import type { BinaryHandler } from "./buildings/routes";
 import { renderCompletionCertificatePdf, renderWarrantyPdf } from "./closeout-pdf";
 import { isUuid } from "./db";
 import { type Handler, idParam, oneOf, optionalText } from "./http";
@@ -172,7 +173,7 @@ function building<T>(fn: () => T): T {
 
 // ---------- the routes
 
-export function registerCloseoutDocumentRoutes(api: express.Router, route: Route, _deps?: unknown): void {
+export function registerCloseoutDocumentRoutes(api: express.Router, route: Route, binaryRoute: (action: Action, handler: BinaryHandler) => express.RequestHandler): void {
   // A warranty record: the facts the warranty prints. An append-only chain; the first record has no predecessor, every
   // later one names the head it replaces (warranty_moved otherwise). The labor years are the company setting, read in
   // this transaction and copied as it stands (null when unset).
@@ -211,12 +212,19 @@ export function registerCloseoutDocumentRoutes(api: express.Router, route: Route
       if (found.rowCount === 0) throw new HttpError(400, "invalid", `${field} is not a document of this project.`);
     }
     const years = (await c.query<{ y: number | null }>("select labor_warranty_years as y from company where id = app_company_id()")).rows[0]!.y;
+    // The company's years can change between the read above and this insert (PATCH /company): the guard then refuses the copy.
     const { rows } = await c.query<{ id: string }>(
       `insert into warranty_record (company_id, project_id, labor_years, manufacturer_registration_number, product, color, starts_on, shift_code_document_id,
           receipt_document_id, registration_document_id, supersedes_id, idempotency_key, request_sha256, created_by, created_xact)
        values (app_company_id(), $1, $2, $3, $4, $5, $6::date, $7, $8, $9, $10, $11, $12, app_user_id(), 0) returning id`,
       [project.id, years, registration, product, color, startsOn, docs.shiftCodeDocumentId, docs.receiptDocumentId, docs.registrationDocumentId, supersedesId, key, requestSha256],
-    );
+    ).catch((error: unknown) => {
+      const e = error as { code?: string; message?: string };
+      if (e.code === "42501" && /^the labor warranty years are the company setting/.test(e.message ?? "")) {
+        throw new HttpError(409, "labor_years_changed", "The company's labor warranty years changed while this was written. Read them again, then write the record again.");
+      }
+      throw error;
+    });
     const stored = await c.query<RecordRow>(`${RECORD_SELECT} where id = $1`, [rows[0]!.id]);
     return { status: 201, body: { record: recordView(stored.rows[0]!) } };
   }));
@@ -259,8 +267,9 @@ export function registerCloseoutDocumentRoutes(api: express.Router, route: Route
     let pdf: Uint8Array;
     if (kind === "completion_certificate") {
       const physical = (await c.query<{ day: string }>(
-        `select to_char((r.created_at at time zone co.time_zone)::date, 'YYYY-MM-DD') as day
-           from completion_record r join company co on co.id = r.company_id where r.project_id = $1 and r.kind = 'physical'`,
+        `select to_char(r.completed_on, 'YYYY-MM-DD') as day
+           from completion_record r where r.project_id = $1 and r.kind = 'physical'
+            and not exists (select 1 from completion_record n where n.company_id = r.company_id and n.supersedes_id = r.id)`,
         [project.id],
       )).rows[0];
       if (!physical) throw new HttpError(409, "physical_missing", "Record physical completion first.");
@@ -323,30 +332,25 @@ export function registerCloseoutDocumentRoutes(api: express.Router, route: Route
     return { status: 201, body: { document: documentView(stored.rows[0]!) } };
   }));
 
-  // The stored bytes, served as stored. The shared route wrapper answers JSON, so a small step in front turns its
-  // answer into the PDF (no other route here serves bytes).
+  // The stored bytes, served as stored. A binary route: a refusal keeps the shared JSON error shape.
   api.get(
     "/closeout-documents/:id/document.pdf",
-    (_req, res, next) => {
-      res.json = ((body: { bytes: Buffer; sha256: string; name: string }) => {
-        res.setHeader("content-type", "application/pdf");
-        res.setHeader("content-length", String(body.bytes.length));
-        res.setHeader("content-disposition", `inline; filename="${body.name}"`);
-        res.setHeader("cache-control", "private, no-store");
-        res.setHeader("etag", `"${body.sha256}"`);
-        res.setHeader("x-rooftec-document-sha256", body.sha256);
-        res.setHeader("x-content-type-options", "nosniff");
-        res.end(body.bytes);
-        return res;
-      }) as typeof res.json;
-      next();
-    },
-    route("closeout.read", async (req, _actor, c) => {
+    binaryRoute("closeout.read", async (req, _actor, c) => {
       const id = idParam(req);
       const { rows } = await c.query<{ pdf: Buffer; sha256: string; kind: string }>("select pdf, sha256, kind from closeout_document where id = $1", [id]);
       const r = rows[0];
       if (!r) throw new HttpError(404, "not_found", "Not found.");
-      return { body: { bytes: r.pdf, sha256: r.sha256, name: `${r.kind.replace("_", "-")}-${id.slice(0, 8)}.pdf` } };
+      return {
+        body: r.pdf,
+        contentType: "application/pdf",
+        cacheControl: "private, no-store",
+        headers: {
+          "content-disposition": `inline; filename="${r.kind.replace("_", "-")}-${id.slice(0, 8)}.pdf"`,
+          etag: `"${r.sha256}"`,
+          "x-rooftec-document-sha256": r.sha256,
+          "x-content-type-options": "nosniff",
+        },
+      };
     }),
   );
 }

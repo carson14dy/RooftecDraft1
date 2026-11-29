@@ -3,11 +3,13 @@ import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { writeChangeSchedule } from "../../server/payment-ledger";
 import { sha256 } from "./agreement-helpers";
 import { hasDatabase, newProject, type Member, type World } from "./helpers";
 import { executedAt, pay, paymentApiWorld, postSchedule, settled, today, type ExecutedAt } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
 import { key } from "./quote-helpers";
+import { acceptChange, rawApproveChange, rawChangeVersion } from "./t15-sql-helpers";
 
 // T15 (C.5, C.6, N18-12): the closeout routes over HTTP. Physical completion, paperwork completion and the paid balance
 // are three independent facts; paid is never stored, it comes from the ledger. Synthetic values only.
@@ -73,7 +75,8 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
       expect(r.status, JSON.stringify(r.body)).toBe(201);
     }
   }
-  const complete = (id: string, kind: string, m: Member = w.ownerA, k = key("done")) => w.request(m, "POST", at(id, "/completion"), { idempotencyKey: k, kind });
+  const complete = async (id: string, kind: string, m: Member = w.ownerA, k = key("done")) =>
+    w.request(m, "POST", at(id, "/completion"), { idempotencyKey: k, kind, ...(kind === "physical" ? { completedOn: await today(w) } : {}) });
   const punch = (id: string, body: Record<string, unknown>, m: Member = w.ownerA) =>
     w.request(m, "POST", `/api/projects/${id}/punch-items`, { idempotencyKey: key("punch"), ...body });
 
@@ -268,7 +271,7 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
       ["GET", at(e.projectId)],
       ["POST", `/api/projects/${e.projectId}/punch-items`, { idempotencyKey: key("x"), text: "t", status: "open" }],
       ["POST", at(e.projectId, "-checks"), { idempotencyKey: key("x"), lineKey: "cleanup", done: true }],
-      ["POST", at(e.projectId, "/completion"), { idempotencyKey: key("x"), kind: "physical" }],
+      ["POST", at(e.projectId, "/completion"), { idempotencyKey: key("x"), kind: "physical", completedOn: "2026-01-02" }],
       ["POST", at(e.projectId, "/callbacks"), { idempotencyKey: key("x"), nextAction: "n" }],
     ];
     for (const m of [w.estimatorA, w.crewA]) {
@@ -328,5 +331,104 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     expect(k2.body.callback.id).toBe(k1.body.callback.id);
     expect((await w.request(w.ownerA, "POST", at(e.projectId, "/callbacks"), { ...cbBody, nextAction: "Synthetic: other" })).body.error).toBe("key_reused");
     expect(await count("select count(*) as n from project where callback_of_project_id = $1", [e.projectId])).toBe(1);
+  });
+  // ---- A12a round 1 (2026-11-29)
+  const day = async (plus: number) =>
+    (await w.pool.query<{ d: string }>("select to_char((now() at time zone time_zone)::date + $2::int, 'YYYY-MM-DD') as d from company where id = $1", [w.companyA, plus])).rows[0]!.d;
+  const physicalOn = async (id: string, completedOn: unknown, extra: Record<string, unknown> = {}) =>
+    w.request(w.ownerA, "POST", at(id, "/completion"), { idempotencyKey: key("phys"), kind: "physical", completedOn, ...extra });
+
+  it("i. the completion day is entered: required, a real day, not in the future; a correction names the head and only moves earlier", async () => {
+    const e = await executedAt(w, "10000.00");
+    await allStages(e.projectId);
+    for (const bad of [undefined, null, "2026-13-01", "tomorrow", 20261101]) {
+      const r = await physicalOn(e.projectId, bad);
+      expect([r.status, r.body.error], String(bad)).toEqual([400, "invalid"]);
+    }
+    const future = await physicalOn(e.projectId, await day(1));
+    expect([future.status, future.body.error]).toEqual([409, "completed_on_future"]);
+    // recorded now, finished three days ago: the record keeps both
+    const made = await physicalOn(e.projectId, await day(-3));
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect(made.body.record.completedOn).toBe(await day(-3));
+    expect((await read(e.projectId)).body.records.physical).toMatchObject({ completedOn: await day(-3), supersedesId: null });
+    // a second record without the head is refused; a later or equal day is not an improvement; a stale head is moved
+    expect((await physicalOn(e.projectId, await day(-5))).body.error).toBe("already_recorded");
+    const same = await physicalOn(e.projectId, await day(-3), { supersedesId: made.body.record.id });
+    expect([same.status, same.body.error]).toEqual([409, "completed_on_not_earlier"]);
+    const later = await physicalOn(e.projectId, await day(-1), { supersedesId: made.body.record.id });
+    expect([later.status, later.body.error]).toEqual([409, "completed_on_not_earlier"]);
+    const stale = await physicalOn(e.projectId, await day(-5), { supersedesId: randomUUID() });
+    expect([stale.status, stale.body.error]).toEqual([409, "completion_moved"]);
+    const fix = await physicalOn(e.projectId, await day(-5), { supersedesId: made.body.record.id });
+    expect(fix.status, JSON.stringify(fix.body)).toBe(201);
+    expect(fix.body.record.supersedesId).toBe(made.body.record.id);
+    // the current record is the correction; the first stays on file
+    const view = await read(e.projectId);
+    expect(view.body.records.physical).toMatchObject({ id: fix.body.record.id, completedOn: await day(-5) });
+    expect(view.body.flags.physical).toBe(true);
+    expect(await count("select count(*) as n from completion_record where project_id = $1 and kind = 'physical'", [e.projectId])).toBe(2);
+    // a correction is not blocked by a punch item opened since, and a day is not before the first work day
+    expect((await punch(e.projectId, { text: "Synthetic: later punch", status: "open" })).status).toBe(201);
+    expect((await physicalOn(e.projectId, await day(-6), { supersedesId: fix.body.record.id })).status).toBe(201);
+    // paperwork and closed carry no day
+    expect((await w.request(w.ownerA, "POST", at(e.projectId, "/completion"), { idempotencyKey: key("pw"), kind: "paperwork", completedOn: await day(-1) })).status).toBe(400);
+  });
+
+  it("j. a callback closes on its own rule: its physical completion, and its permit only if it has one; no paid rule, paperwork, certificate or warranty", async () => {
+    const e = await executedAt(w, "10000.00");
+    await allStages(e.projectId);
+    expect((await complete(e.projectId, "physical")).status).toBe(201);
+    const made = await w.request(w.ownerA, "POST", at(e.projectId, "/callbacks"), { idempotencyKey: key("cb"), nextAction: "Synthetic: look at the porch flashing" });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const cb = made.body.callback.id as string;
+    await setYears(null);
+    const view = await read(cb);
+    expect(view.body.callback).toBe(true);
+    expect(view.body.flags.paid.known).toBe(false);
+    // its own completion first
+    expect(view.body.closeAllowed.reasons.map((r: { code: string }) => r.code)).toEqual(["physical_missing"]);
+    const early = await complete(cb, "closed");
+    expect([early.status, early.body.error]).toEqual([409, "physical_missing"]);
+    await allStages(cb);
+    expect((await complete(cb, "physical")).status).toBe(201);
+    // a permit it has must have passed
+    const pulled = await w.request(w.ownerA, "POST", `/api/projects/${cb}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "yes", status: "pulled" });
+    expect(pulled.status, JSON.stringify(pulled.body)).toBe(201);
+    const refused = await complete(cb, "closed");
+    expect([refused.status, refused.body.error]).toEqual([409, "permit_final_not_passed"]);
+    expect((await read(cb)).body.closeAllowed.reasons.map((r: { code: string }) => r.code)).toEqual(["permit_final_not_passed"]);
+    const waived = await w.request(w.ownerA, "POST", `/api/projects/${cb}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: pulled.body.permit.id, permitRequired: "no", noPermitReason: "Synthetic: no permit on this job" });
+    expect(waived.status, JSON.stringify(waived.body)).toBe(201);
+    const closed = await complete(cb, "closed");
+    expect(closed.status, JSON.stringify(closed.body)).toBe(201);
+    expect((await read(cb)).body.closeAllowed).toEqual({ ok: true });
+    expect(await count("select count(*) as n from closeout_document where project_id = $1", [cb])).toBe(0);
+    // an ordinary job is unchanged: no agreement paid, no paperwork, still not closable
+    expect((await complete(e.projectId, "closed")).status).toBe(409);
+  });
+
+  it("k. closing needs the certificate and warranty of the current contract version: a change accepted after the paperwork lists them again", async () => {
+    const e = await executedAt(w, "10000.00");
+    await schedule(e);
+    await payAll(e);
+    await allStages(e.projectId);
+    expect((await complete(e.projectId, "physical")).status).toBe(201);
+    await bothDocs(e);
+    expect((await complete(e.projectId, "paperwork")).status).toBe(201);
+    await setYears(7);
+    await noPermit(e.projectId);
+    expect((await read(e.projectId)).body.closeAllowed).toEqual({ ok: true });
+    await asMember(w, w.ownerA, async (c: pg.PoolClient) => {
+      const v = await rawChangeVersion(c, { rootVersionId: e.versionId, totalCents: e.totalCents + 100000n });
+      await rawApproveChange(c, v.versionId);
+      await acceptChange(c, v.versionId);
+      await writeChangeSchedule(c, e.agreementId, v.versionId);
+    });
+    const view = await read(e.projectId);
+    expect(view.body.closeAllowed.ok).toBe(false);
+    expect(view.body.closeAllowed.reasons.map((r: { code: string }) => r.code).slice(0, 2)).toEqual(["certificate_missing", "warranty_missing"]);
+    const closed = await complete(e.projectId, "closed");
+    expect([closed.status, closed.body.error]).toEqual([409, "certificate_missing"]);
   });
 });

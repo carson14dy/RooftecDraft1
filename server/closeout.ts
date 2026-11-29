@@ -46,7 +46,7 @@ const PUNCH_STATUSES = ["open", "done"] as const;
 const FIELDS = {
   punch: new Set(["idempotencyKey", "text", "status", "photoId", "supersedesId"]),
   check: new Set(["idempotencyKey", "lineKey", "done", "evidenceTable", "evidenceId", "note"]),
-  completion: new Set(["idempotencyKey", "kind"]),
+  completion: new Set(["idempotencyKey", "kind", "completedOn", "supersedesId"]),
   callback: new Set(["idempotencyKey", "nextAction", "nextActionDue"]),
 };
 
@@ -80,9 +80,12 @@ const checkView = (r: CheckRow) => ({
   id: r.id, lineKey: r.line_key, done: r.done, evidenceTable: r.evidence_table, evidenceId: r.evidence_id, note: r.note, by: r.created_by, at: r.created_at.toISOString(),
 });
 
-interface RecordRow { id: string; kind: CompletionKind; created_by: string; created_at: Date }
+interface RecordRow { id: string; kind: CompletionKind; created_by: string; created_at: Date; completed_on: string | null; supersedes_id: string | null }
+const RECORD_COLS = "id, kind, created_by, created_at, to_char(completed_on, 'YYYY-MM-DD') as completed_on, supersedes_id";
+// The current record of a kind: the physical record may be corrected, and only its head counts.
+const RECORD_HEAD = "not exists (select 1 from completion_record n where n.company_id = completion_record.company_id and n.supersedes_id = completion_record.id)";
 const recordView = (r: RecordRow, names: ReadonlyMap<string, string>) => ({
-  id: r.id, kind: r.kind, at: r.created_at.toISOString(), by: r.created_by, name: names.get(r.created_by) ?? null,
+  id: r.id, kind: r.kind, at: r.created_at.toISOString(), by: r.created_by, name: names.get(r.created_by) ?? null, completedOn: r.completed_on, supersedesId: r.supersedes_id,
 });
 
 async function executedAgreement(c: pg.PoolClient, projectId: string): Promise<AgreementRow | null> {
@@ -92,7 +95,8 @@ async function executedAgreement(c: pg.PoolClient, projectId: string): Promise<A
 
 /** The domain's input for one project, read in the caller's transaction. */
 async function closeoutFacts(c: pg.PoolClient, projectId: string) {
-  const records = (await c.query<RecordRow>("select id, kind, created_by, created_at from completion_record where project_id = $1", [projectId])).rows;
+  const records = (await c.query<RecordRow>(`select ${RECORD_COLS} from completion_record where project_id = $1 and ${RECORD_HEAD}`, [projectId])).rows;
+  const callback = (await c.query("select 1 from project where id = $1 and callback_of_project_id is not null", [projectId])).rowCount! > 0;
   const names = await memberNames(c, records.map((r) => r.created_by));
   const mark = (kind: CompletionKind): CompletionMark | null => {
     const r = records.find((x) => x.kind === kind);
@@ -116,13 +120,13 @@ async function closeoutFacts(c: pg.PoolClient, projectId: string) {
   const rendered = async (kind: string) =>
     version !== null && (await c.query("select 1 from closeout_document where project_id = $1 and kind = $2 and contract_version_id = $3", [projectId, kind, version])).rowCount! > 0;
   return {
-    records, names, flags, photos, open, facts, agreement, docs, permit, laborYears,
+    records, callback, names, flags, photos, open, facts, agreement, docs, permit, laborYears,
     documents: { certificate: await rendered("completion_certificate"), warranty: await rendered("warranty") },
   };
 }
 
 type Facts = Awaited<ReturnType<typeof closeoutFacts>>;
-const domainInput = (f: Facts) => ({ photos: f.photos, openPunchItems: f.open, documents: f.documents, flags: f.flags, permit: f.permit, laborYears: f.laborYears });
+const domainInput = (f: Facts) => ({ photos: f.photos, openPunchItems: f.open, documents: f.documents, flags: f.flags, permit: f.permit, laborYears: f.laborYears, callback: f.callback });
 
 /** One refusal, in the guard's codes and words (the guards in migration 032 are the backstop). */
 function refusal(code: string): HttpError {
@@ -181,6 +185,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
     return {
       body: {
         flags: { physical: f.flags.physical, paperwork: f.flags.paperwork, paid: f.flags.paid.known ? { known: true, value: f.flags.paid.value } : { known: false, reason: f.flags.paid.reason } },
+        callback: f.callback,
         records: { physical: record("physical"), paperwork: record("paperwork"), closed: record("closed") },
         stages: present,
         punch: punch.map(punchView),
@@ -258,8 +263,21 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
     onlyFields(b, FIELDS.completion);
     const key = idempotency(b);
     const kind = oneOf(b, "kind", COMPLETION_KINDS);
-    const sha = sha256Hex(canonicalJson({ projectId: project.id, kind }));
-    const select = "select id, kind, created_by, created_at from completion_record where id = $1";
+    // Physical completion carries the day the work was finished, entered (not the day it is recorded): not in the future, not before the
+    // first work day (the database checks both). A correction names the head and only moves the day earlier.
+    const supersedesId = optionalUuid(b, "supersedesId");
+    let completedOn: string | null = null;
+    if (kind === "physical") {
+      const v = b.completedOn;
+      if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`)) || new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) !== v) {
+        throw new HttpError(400, "invalid", "completedOn is the day the work was finished, YYYY-MM-DD.", { field: "completedOn" });
+      }
+      completedOn = v;
+    } else if (b.completedOn !== undefined || supersedesId !== null) {
+      throw new HttpError(400, "invalid", "Only physical completion carries completedOn and supersedesId.");
+    }
+    const sha = sha256Hex(canonicalJson({ projectId: project.id, kind, completedOn, supersedesId }));
+    const select = `select ${RECORD_COLS} from completion_record where id = $1`;
     const view = async (id: string) => {
       const row = (await c.query<RecordRow>(select, [id])).rows[0]!;
       return recordView(row, await memberNames(c, [row.created_by]));
@@ -267,14 +285,21 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
     await lockCloseout(c, project.id);
     const prior = await replayOf(c, "completion_record", key, sha);
     if (prior) return { status: 200, body: { record: await view(prior), replayed: true } };
-    const have = await c.query("select 1 from completion_record where project_id = $1 and kind = $2", [project.id, kind]);
-    if (have.rowCount) throw new HttpError(409, "already_recorded", "This completion is already recorded.");
-    const verdict = completionAllowed(kind, domainInput(await closeoutFacts(c, project.id)));
-    if (!verdict.ok) throw refusal(verdict.codes[0]!);
+    const head = (await c.query<{ id: string; completed_on: string }>(
+      `select id, to_char(completed_on, 'YYYY-MM-DD') as completed_on from completion_record where project_id = $1 and kind = $2 and ${RECORD_HEAD}`, [project.id, kind])).rows[0];
+    if (head && supersedesId === null) throw new HttpError(409, "already_recorded", kind === "physical" ? "Physical completion is already recorded; a correction names it as supersedesId." : "This completion is already recorded.");
+    if (supersedesId !== null) {
+      if (!head || head.id !== supersedesId) throw new HttpError(409, "completion_moved", "The physical completion changed since it was read; read it again.");
+      if (completedOn! >= head.completed_on) throw new HttpError(409, "completed_on_not_earlier", "A correction only moves the completion day earlier.");
+    } else {
+      const verdict = completionAllowed(kind, domainInput(await closeoutFacts(c, project.id)));
+      if (!verdict.ok) throw refusal(verdict.codes[0]!);
+    }
     try {
       const { rows } = await c.query<{ id: string }>(
-        "insert into completion_record (company_id, project_id, kind, idempotency_key, request_sha256) values (app_company_id(), $1, $2, $3, $4) returning id",
-        [project.id, kind, key, sha],
+        `insert into completion_record (company_id, project_id, kind, completed_on, supersedes_id, idempotency_key, request_sha256)
+         values (app_company_id(), $1, $2, $3::date, $4, $5, $6) returning id`,
+        [project.id, kind, completedOn, supersedesId, key, sha],
       );
       const record = await view(rows[0]!.id);
       // W52: closing is where the commission adjustment line is made, from the actual costs. It waits for A15b's record.

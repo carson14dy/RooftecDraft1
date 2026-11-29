@@ -4,7 +4,8 @@ import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { withTenant } from "../../server/db";
-import { attemptWithMessage, readyToExecute, sha256 } from "./agreement-helpers";
+import { writeChangeSchedule } from "../../server/payment-ledger";
+import { attemptWithMessage, backdateExecution, readyToExecute, sha256 } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, invoice, pay, paymentApiWorld, postSchedule, settled, today, type ExecutedAt } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
@@ -55,7 +56,7 @@ describe.skipIf(!hasDatabase)("T15: closeout and callbacks in SQL (migration 032
     for (const s of STAGES) await addPhoto(projectId, s);
   };
 
-  const COMPLETION = "insert into completion_record (company_id, project_id, kind, idempotency_key, request_sha256) values ($1, $2, $3, $4, $5) returning id";
+  const COMPLETION = "insert into completion_record (company_id, project_id, kind, idempotency_key, request_sha256, completed_on) values ($1, $2, $3, $4, $5, case when $3 = 'physical' then (select (now() at time zone c.time_zone)::date from company c where c.id = $1) end) returning id";
   const completion = (projectId: string, kind: string): [string, unknown[]] => [COMPLETION, [w.companyA, projectId, kind, k(), hash]];
   const tryCompletion = (projectId: string, kind: string, m: Member = w.ownerA) => {
     const [sql, p] = completion(projectId, kind);
@@ -746,5 +747,84 @@ describe.skipIf(!hasDatabase)("T15: closeout and callbacks in SQL (migration 032
       expect(await tx2).toMatch(/^RT409: punch_open: /);
       expect(await recordCount(e.projectId)).toEqual([]);
     }, 60_000);
+  });
+  describe("A12a round 1 (2026-11-29): the entered completion day, closing on the current documents, a callback's own closing rule", () => {
+    const PHYS = `insert into completion_record (company_id, project_id, kind, completed_on, supersedes_id, idempotency_key, request_sha256)
+                  values ($1, $2, 'physical', $3::date, $4, $5, $6) returning id`;
+    const dayPlus = async (n: number) =>
+      (await w.pool.query<{ d: string }>("select to_char((now() at time zone time_zone)::date + $2::int, 'YYYY-MM-DD') d from company where id = $1", [w.companyA, n])).rows[0]!.d;
+    const physOn = async (projectId: string, on: string | null, supersedes: string | null = null) => tryOwner(PHYS, [w.companyA, projectId, on, supersedes, k(), hash]);
+    const physId = async (projectId: string, on: string, supersedes: string | null = null) =>
+      owner(async (c) => (await c.query<{ id: string }>(PHYS, [w.companyA, projectId, on, supersedes, k(), hash])).rows[0]!.id);
+
+    it("35a: physical completion needs its entered day: not null, not in the future, not before the first work day; only a physical record carries one", async () => {
+      const e = await executedAt(w, "10000.00");
+      await allStages(e.projectId);
+      expect(await physOn(e.projectId, null)).toMatch(/^23514: completed_on_required/);
+      expect(await physOn(e.projectId, await dayPlus(1))).toMatch(/^RT409: completed_on_future: /);
+      await backdateExecution(w, e.agreementId, 20);
+      const first = await dayPlus(-5);
+      await owner((c) => c.query("insert into work_day (company_id, agreement_id, work_day, idempotency_key, request_sha256) values (app_company_id(), $1, $2::date, $3, $4)", [e.agreementId, first, k(), hash]));
+      expect(await physOn(e.projectId, await dayPlus(-6))).toMatch(/^RT409: completed_on_before_work: /);
+      expect(await physOn(e.projectId, first)).toBe("no error");
+      expect(await tryOwner("insert into completion_record (company_id, project_id, kind, completed_on, idempotency_key, request_sha256) values ($1, $2, 'paperwork', $3::date, $4, $5)", [w.companyA, e.projectId, first, k(), hash])).toMatch(/^23514: /);
+    });
+
+    it("35b: a correction names the head, only moves the day earlier, needs no new photos, and the first row stays", async () => {
+      const e = await physicalJob();
+      const head = (await w.pool.query<{ id: string }>("select id from completion_record where project_id = $1 and kind = 'physical'", [e.projectId])).rows[0]!.id;
+      const today0 = await dayPlus(0);
+      expect(await physOn(e.projectId, await dayPlus(-1))).toMatch(/^23505: /); // a second first record
+      expect(await physOn(e.projectId, today0, head)).toMatch(/^RT409: completed_on_not_earlier: /);
+      expect(await physOn(e.projectId, await dayPlus(1), head)).toMatch(/^RT409: completed_on_future: /);
+      expect(await physOn(e.projectId, await dayPlus(-2), randomUUID())).toMatch(/^23514: /);
+      await punch({ project: e.projectId });
+      const fix = await physId(e.projectId, await dayPlus(-2), head);
+      expect(await physOn(e.projectId, await dayPlus(-3), head)).toMatch(/^RT409: completion_moved: /);
+      expect(await physOn(e.projectId, await dayPlus(-3), fix)).toBe("no error");
+      expect(Number((await w.pool.query("select count(*) n from completion_record where project_id = $1 and kind = 'physical'", [e.projectId])).rows[0].n)).toBe(2); // the attempts above roll back
+      expect(await tryOwner("update completion_record set completed_on = completed_on - 1 where id = $1", [head])).not.toBe("no error");
+    });
+
+    it("35c: closing reads the certificate and warranty of the current contract version, not only the paperwork record", async () => {
+      const e = await physicalJob();
+      await schedule(e);
+      await payTo(e, [["deposit", "3000.00"], ["progress", "3000.00"], ["final", "4000.00"]]);
+      await bothDocs(e);
+      await record(e.projectId, "paperwork");
+      await closeGates(e.projectId);
+      const newVersion = await owner(async (c) => {
+        const v = await rawChangeVersion(c, { rootVersionId: e.versionId, totalCents: e.totalCents + 100000n });
+        await rawApproveChange(c, v.versionId);
+        await acceptChange(c, v.versionId);
+        await writeChangeSchedule(c, e.agreementId, v.versionId);
+        return v.versionId;
+      });
+      expect(await tryCompletion(e.projectId, "closed")).toMatch(/^RT409: certificate_missing: /);
+      const cert = (await w.pool.query<{ id: string }>("select id from closeout_document where project_id = $1 and kind = 'completion_certificate'", [e.projectId])).rows[0]!.id;
+      await doc(e, { version: newVersion, supersedes: cert });
+      expect(await tryCompletion(e.projectId, "closed")).toMatch(/^RT409: warranty_missing: /);
+    });
+
+    it("35d: a callback closes without the paid rule, the paperwork record, the certificate, the warranty and the company's years, but needs its own physical completion and any permit it has passed", async () => {
+      const e = await physicalJob();
+      const cb = await callback(e);
+      await setYears(null);
+      expect(await tryCompletion(cb, "closed")).toMatch(/^RT409: physical_missing: /);
+      await allStages(cb);
+      await record(cb, "physical");
+      // a permit it has must have passed
+      const open = await permitRow(cb, { required: "yes", status: "pulled" });
+      expect(await tryCompletion(cb, "closed")).toMatch(/^RT409: permit_final_not_passed: /);
+      await permitRow(cb, { required: "yes", status: "completed", supersedes: open });
+      expect(await tryCompletion(cb, "closed")).toBe("no error");
+      // no permit record at all is fine for a callback
+      const f = await physicalJob();
+      const cb2 = await callback(f);
+      await allStages(cb2);
+      await record(cb2, "physical");
+      expect(await tryCompletion(cb2, "closed")).toBe("no error");
+      expect(await recordCount(cb2)).toEqual(["physical"]);
+    });
   });
 });

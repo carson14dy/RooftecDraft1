@@ -102,6 +102,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
         const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => handler(req, actor, c));
         res.status(200).type(out.contentType);
         if (out.cacheControl) res.setHeader("Cache-Control", out.cacheControl);
+        for (const [k, v] of Object.entries(out.headers ?? {})) res.setHeader(k, v);
         res.send(out.body);
       } catch (error) {
         next(error);
@@ -331,7 +332,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- agreements, clocks, the order hold and deliveries at $0 (T13) ----------
   registerAgreementRoutes(api, route, { db, auth, rulesPack });
-  registerDeliveryRoutes(api, route, { db, linkOrigin });
+  registerDeliveryRoutes(api, route, { db, linkOrigin }, binaryRoute);
 
   // ---------- the payment ledger, installment schedule, receipts, invoices, credit memos and work days (T14) ----------
   registerPaymentRoutes(api, route, { db, auth, settings: paymentSettings, seams: paymentSeams, rulesPack });

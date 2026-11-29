@@ -77,6 +77,12 @@ export function completionAllowed(
     readonly permit: ClosePermit | null;
     /** The company's labor warranty years (null: not set); read only when closing. */
     readonly laborYears: number | null;
+    /**
+     * A callback is work on the original contract and nothing was sold (2026-11-29, recommended answer taken under Carson's rule):
+     * it closes without the paid rule, the paperwork record, the certificate, the warranty and the labor years, and still needs
+     * its own physical completion and, only if it has a permit record, that permit passed. Default false.
+     */
+    readonly callback?: boolean;
   },
 ): { readonly ok: true } | { readonly ok: false; readonly codes: readonly string[] } {
   if (typeof i.openPunchItems !== "number" || i.openPunchItems < 0 || i.openPunchItems % 1 !== 0) {
@@ -91,7 +97,15 @@ export function completionAllowed(
     if (!i.documents.warranty) codes.push("warranty_missing");
   } else {
     if (!i.flags.physical) codes.push("physical_missing");
+    if (i.callback === true) {
+      if (i.permit !== null && !permitFinalPassed(i.permit)) codes.push("permit_final_not_passed");
+      return codes.length === 0 ? { ok: true } : { ok: false, codes };
+    }
     if (!i.flags.paperwork) codes.push("paperwork_missing");
+    // The certificate and the warranty must be the ones for the contract version as it stands (a change accepted after the
+    // paperwork makes the old ones stale), not only a paperwork record.
+    if (!i.documents.certificate) codes.push("certificate_missing");
+    if (!i.documents.warranty) codes.push("warranty_missing");
     if (!i.flags.paid.known) codes.push("paid_unknown");
     else if (!i.flags.paid.value) codes.push("not_paid");
     if (!laborYearsSet(i.laborYears)) codes.push("labor_years_not_set");

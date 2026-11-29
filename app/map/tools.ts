@@ -49,6 +49,17 @@ export function lassoInput(coarse: boolean): "taps" | "drag-or-taps" {
 }
 
 /**
+ * How the lasso takes the gesture one pointer starts (MT5's check, 2026-11-29): a finger (pointerType "touch") taps the
+ * corners and its one-finger drag pans the map, on any device, a touchscreen laptop included; a mouse or a pen drags
+ * around the buildings or taps corners (T17). The primary pointer (lassoInput) sets the words and the start; the
+ * lasso's options hint then follows the pointer that last pressed the map with it (railModel's lassoInput, MT5's
+ * second check), so a finger on a touchscreen laptop is told to tap.
+ */
+export function lassoGesture(pointerType: string): "taps" | "drag-or-taps" {
+  return pointerType === "touch" ? "taps" : "drag-or-taps";
+}
+
+/**
  * The hints on a coarse pointer (MT5, 2026-11-29; Proposed words): a phone has no Enter to press, so the drawing tools'
  * hints say only what a finger does (a double-tap finishes, as terra-draw takes it on touch), and the lasso's says to
  * tap its corners (LASSO_TAP_HINT). Select's and Drop pin's hints name no key, so they stay as TOOL_WORDS has them.

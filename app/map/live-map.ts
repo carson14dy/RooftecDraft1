@@ -16,13 +16,17 @@
  *   from z14, with the street style's flat footprints under them from z17; the picked building ringed in ink, the open
  *   one in blue; the radar bands in slate with the outer edge dashed; outside radar coverage and outside the stored
  *   storm area hatched; storm reports as the pinned round marks (DOM buttons), spread apart and kept clear of the
- *   controls laid over the map, with no count bubble under those controls (K11, setKeepClear); the heatmap; the side
- *   lengths;
+ *   controls laid over the map, never moved more than a screen's cap in their radius (MARK_MOVE_RADII on the phone,
+ *   RAIL_MOVE_RADII beside the rail; past that a mark is hidden at its point), and hidden at their points under the
+ *   layers a screen names as cover (the phone's stack), never shown part under one, with no count bubble under either
+ *   (K11, setKeepClear); the heatmap; the side lengths;
  * - the drawing tools through terra-draw, mapped to Rooftec's tool reducer events (app/map/tools.ts), following the
  *   terra-draw spike of 2026-11-28 on MapLibre 6.16.0; the lasso takes a drag (terra-draw's freehand mode) or tapped
- *   corners (drawn by the engine itself, since freehand mode takes drags only), as its hint says (T17). On a coarse
- *   pointer (MT5, P10) the lasso takes tapped corners only: terra-draw stays in its static mode, so a one-finger drag
- *   pans the map, and double-tap zoom is off while the lasso is the tool;
+ *   corners (drawn by the engine itself, since freehand mode takes drags only), as its hint says (T17). A finger's
+ *   gesture (MT5, P10, decided per gesture: lassoGesture) takes tapped corners only: terra-draw is put in its static
+ *   mode as the finger touches, so a one-finger drag pans the map, and double-tap zoom is off while it taps; a mouse or
+ *   a pen keeps the freehand drag. A coarse primary pointer (setCoarse, which follows the screen's media query) sets
+ *   the 44 px bubbles and marks, the 30 px finger and the lasso's start;
  * - failure: a 15 s load timer, a WebGL error, a source that fails before load and a lost WebGL context all call
  *   onFail. Sprite, glyph and image errors never take the map down, as in MapView.tsx.
  */
@@ -33,7 +37,7 @@ import { clusterCirclePaint, heatmapPaint } from "./geolibre/paint";
 import { simplify, type Position } from "./geometry";
 import { buildingFeatures, buildingsInBox, countInBox, type BuildingPoints } from "./pack";
 import { reportAria, reportLetter, windMarked, storedAreaMask, viewLeavesStoredArea, type RadarBands, type StormPoint } from "./storm-day";
-import { drawingFeatures, LASSO_TOLERANCE_M, lassoInput, TOOL_SHAPE, type Tool, type ToolEvent } from "./tools";
+import { drawingFeatures, LASSO_TOLERANCE_M, lassoGesture, lassoInput, TOOL_SHAPE, type Tool, type ToolEvent } from "./tools";
 import { bandEntryZoom, bandOf, ZOOM_LIMITS, type Band } from "./zoom-bands";
 
 // ---- Inputs and outputs -------------------------------------------------------------------------------------------
@@ -154,7 +158,7 @@ export interface LiveMapOptions {
   /** The stored storm area (§5.3): its edge and the hatch outside it show with a storm day; null for none. */
   storedArea: BoxInput | null;
   attribution: { lines: readonly AttributionLine[]; creditsHref: string };
-  /** A coarse pointer: 44 px bubbles and a 30 px finger (T7), against 22 px. */
+  /** A coarse pointer: 44 px bubbles and a 30 px finger (T7), against 22 px. It can change later (setCoarse). */
   coarse?: boolean;
   /** Font stacks the style serves glyphs for. */
   fonts?: { regular: string[]; bold: string[] };
@@ -180,6 +184,11 @@ export interface LiveMapOptions {
   onDrawLive?: (positions: Position[], tool: Tool) => void;
   /** terra-draw could not be loaded or started: the drawing tools cannot work, the map still does. */
   onDrawFail?: (error: unknown) => void;
+  /**
+   * A press on the map with the lasso, with the input its pointer gives the gesture (lassoGesture: "taps" for a finger,
+   * "drag-or-taps" for a mouse or a pen), so the screen's hint can follow the pointer in use (MT5's second check).
+   */
+  onLassoInput?: (input: "taps" | "drag-or-taps") => void;
   /** Some tiles failed after the map loaded (T13's tile note). */
   onTileTrouble?: () => void;
 }
@@ -219,9 +228,20 @@ export interface LiveMap {
   setSideLengths(collection: GeoJsonCollection | null): void;
   /**
    * The controls laid over the map (K11, with the rail treated like the cluster): count bubbles under them are left
-   * out, and report marks are spread clear of them and of each other. Rectangles in the container's pixels.
+   * out, and report marks are spread clear of them and of each other, never more than `moveRadii` of a mark's radius
+   * (placeMark; RAIL_MOVE_RADII when not given, MARK_MOVE_RADII on the phone). `cover` names layers laid over the map
+   * that marks never move round (the phone's stack, MT5): a mark whose point is under one stays at its point, hidden
+   * behind it, one whose point is just beside one moves out from under its edge, and no count bubble shows under it
+   * either. `wholeOnly` (a coarse pointer, the phone; P3): a mark that would still lie partly under a control is hidden
+   * at its point too. Rectangles in the container's pixels.
    */
-  setKeepClear(rects: readonly ScreenRect[]): void;
+  setKeepClear(rects: readonly ScreenRect[], opts?: { cover?: readonly ScreenRect[]; moveRadii?: number; wholeOnly?: boolean }): void;
+  /**
+   * A coarse primary pointer, or not (the screen's `(pointer: coarse)`, as it changes: a 2-in-1 folded, DevTools'
+   * touch emulation): the 44 px bubbles and marks, the 30 px finger and the lasso's start follow it. A lasso gesture
+   * still goes by its own pointer (lassoGesture).
+   */
+  setCoarse(coarse: boolean): void;
   /**
    * Sources whose data the screen shows in the map box outside their layer (a lasso's count of the building index while
    * the dots are off), so their credit line stays shown (R4).
@@ -322,6 +342,21 @@ export const TAP_SLOP_PX = 8;
 export const DRAG_CLICK_MS = 300;
 /** Half a report mark (24 px, 44 px on a coarse pointer), for spreading the marks (K11). */
 const markRadius = (coarse: boolean) => (coarse ? 22 : 12);
+/**
+ * The furthest a report mark is moved to keep it clear of the phone's controls, in its own radius (MT5's check,
+ * 2026-11-29): 2, a mark's width. A mark is a real report at a real point, so one that would have to go further is
+ * hidden at its point instead (placeMark), never shown over a place it is not. The phone's screen asks for it through
+ * setKeepClear's `moveRadii`.
+ */
+export const MARK_MOVE_RADII = 2;
+/**
+ * The furthest a report mark is moved beside the rail and the cluster (the desktop's and a tablet's layout), in its own
+ * radius, and the cap when a screen names none (MT5's second check, 2026-11-29; until Carson decides): 5, 60 px with a
+ * mouse. Clearing one of those controls never takes more (a mark under the rail at the box's edge moves 58 px), so a
+ * mark whose nearest way out of a control is clear moves as K11 always moved it. Only a mark that would be carried
+ * further (round both controls: 302 px; along the band from the box's edge: up to 512 px) is hidden at its point.
+ */
+export const RAIL_MOVE_RADII = 5;
 /** The largest count bubble's radius (90,313 points: round(26 + 5·log10 n) / 2), for leaving bubbles out under the controls. */
 const BUBBLE_PAD_PX = 26;
 
@@ -350,14 +385,18 @@ type Edges = { l: number; t: number; r: number; b: number };
 /**
  * Where a report mark goes to be clear of the controls laid over the map (K11, with MT5's finding): a mark inside any
  * control's rectangle, padded by the mark's radius and 2 px, takes the nearest of the four exits of every padded
- * rectangle it is in that lies inside the box (a radius from its edges) and outside every padded rectangle. So two
- * rectangles that touch (a control just above the credit lines) never bounce a mark from one under the other. Only
- * when no exit is clear does it fall back to moving out of each rectangle in turn, to that rectangle's nearest exit
- * inside the box. A mark under no rectangle stays where it is. Pure: positions in, a position out.
+ * rectangle it is in that lies inside the box (a radius from its edges) and outside every padded rectangle, and
+ * outside every padded `avoid` rectangle too (the layers a screen names as cover, which a mark is never moved under).
+ * So two rectangles that touch (a control just above the credit lines) never bounce a mark from one under the other.
+ * Only when no exit is clear does it fall back to moving out of each rectangle in turn, to that rectangle's nearest
+ * exit inside the box. A mark under no rectangle stays where it is. At every width (K11, 2026-11-29). Pure: positions
+ * in, a position out.
  */
-export function markClearOf(at: { x: number; y: number }, rects: readonly ScreenRect[], box: { width: number; height: number }, radius: number): { x: number; y: number } {
+export function markClearOf(at: { x: number; y: number }, rects: readonly ScreenRect[], box: { width: number; height: number }, radius: number, avoid: readonly ScreenRect[] = []): { x: number; y: number } {
   const pad = radius + 2;
-  const padded: Edges[] = rects.map((c) => ({ l: c.left - pad, t: c.top - pad, r: c.right + pad, b: c.bottom + pad }));
+  const padOf = (c: ScreenRect): Edges => ({ l: c.left - pad, t: c.top - pad, r: c.right + pad, b: c.bottom + pad });
+  const padded: Edges[] = rects.map(padOf);
+  const kept: Edges[] = avoid.map(padOf);
   const inside = (x: number, y: number, q: Edges) => x > q.l && x < q.r && y > q.t && y < q.b;
   const inBox = (x: number, y: number) => x >= radius && x <= box.width - radius && y >= radius && y <= box.height - radius;
   const exits = (x: number, y: number, q: Edges): Array<[number, number, number]> => [
@@ -370,7 +409,7 @@ export function markClearOf(at: { x: number; y: number }, rects: readonly Screen
   if (!holding.length) return { x: at.x, y: at.y };
   const clear = holding
     .flatMap((q) => exits(at.x, at.y, q))
-    .filter(([x, y]) => inBox(x, y) && !padded.some((q) => inside(x, y, q)))
+    .filter(([x, y]) => inBox(x, y) && !padded.some((q) => inside(x, y, q)) && !kept.some((q) => inside(x, y, q)))
     .sort((u, v) => u[2] - v[2]);
   if (clear[0]) return { x: clear[0][0], y: clear[0][1] };
   // Nothing is clear (the controls cover every way out): out of each rectangle in turn, as before.
@@ -384,6 +423,41 @@ export function markClearOf(at: { x: number; y: number }, rects: readonly Screen
     if (ways[0]) [x, y] = ways[0];
   }
   return { x, y };
+}
+
+/** Why a report mark is hidden (placeMark): its point is outside the box, under a cover, or too far from clear. */
+export type MarkHidden = "off-box" | "covered" | "far";
+
+/**
+ * Where a report mark shows (K11 with MT5's checks, 2026-11-29). `point` is its report's point on the screen and
+ * `spot` where the spreading of overlapping marks put it. A point outside the box: the spot, hidden (the box clips
+ * it). A point under a cover (the phone's stack): the point itself, hidden behind the cover, never moved round it. Else
+ * the spot is moved clear of the controls and of the covers alike (markClearOf; a point just beside a cover moves out
+ * from under its edge, never into another cover) and kept inside the box; if that would move it more than `maxMove`
+ * from the spot, or any part of it would still lie under a cover (its middle within a radius of one), it stays at its
+ * point, hidden. With `wholeOnly` (a coarse pointer or the phone, P3), the same goes for a control: a mark that found no
+ * clear place and would still lie partly under one (near the box's edge, under the credit lines) is hidden at its point
+ * rather than shown where no finger can reach it. So a mark that shows is whole beside a cover, whole beside every
+ * control with `wholeOnly`, and never more than `maxMove` from where the spreading put it. Pure.
+ */
+export function placeMark(
+  point: { x: number; y: number },
+  spot: { x: number; y: number },
+  o: { clear: readonly ScreenRect[]; cover?: readonly ScreenRect[]; box: { width: number; height: number }; radius: number; maxMove?: number; wholeOnly?: boolean },
+): { x: number; y: number; hidden: MarkHidden | null } {
+  const { box, radius: R } = o;
+  const cover = o.cover ?? [];
+  if (!(point.x >= 0 && point.x <= box.width && point.y >= 0 && point.y <= box.height)) return { x: spot.x, y: spot.y, hidden: "off-box" };
+  const meets = (list: readonly ScreenRect[], x: number, y: number, p: number) => list.some((c) => x > c.left - p && x < c.right + p && y > c.top - p && y < c.bottom + p);
+  const under = (x: number, y: number, p = 0) => meets(cover, x, y, p);
+  if (under(point.x, point.y)) return { x: point.x, y: point.y, hidden: "covered" };
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  const q = markClearOf(spot, [...o.clear, ...cover], box, R, cover);
+  const x = clamp(q.x, R, box.width - R);
+  const y = clamp(q.y, R, box.height - R);
+  if (Math.hypot(x - spot.x, y - spot.y) > (o.maxMove ?? Infinity)) return { x: point.x, y: point.y, hidden: "far" };
+  if (under(x, y, R) || (o.wholeOnly && meets(o.clear, x, y, R))) return { x: point.x, y: point.y, hidden: "covered" };
+  return { x, y, hidden: null };
 }
 
 /**
@@ -476,9 +550,15 @@ export function committedPositions(f: { geometry: { type: string; coordinates: a
 
 export function createLiveMap(options: LiveMapOptions): LiveMap {
   const M: MapLibreModule = ((options.maplibre as { default?: MapLibreModule }).default ?? options.maplibre) as MapLibreModule;
-  const coarse = Boolean(options.coarse);
-  /** The terra-draw mode for a tool on this pointer (drawModeFor: the coarse lasso stays static). */
-  const modeOf = (t: Tool) => drawModeFor(t, coarse);
+  /** A coarse primary pointer: the 44 px bubbles and marks and the 30 px finger (setCoarse changes it). */
+  let coarse = Boolean(options.coarse);
+  /**
+   * Whether the lasso takes tapped corners only (terra-draw static) or a drag too (freehand): the primary pointer's
+   * answer at first (lassoInput), then each gesture's own pointer (lassoGesture, the pointerdown listener below).
+   */
+  let lassoTaps = lassoInput(coarse) === "taps";
+  /** The terra-draw mode for a tool now (drawModeFor, with the lasso as its last gesture left it). */
+  const modeOf = (t: Tool) => drawModeFor(t, t === "lasso" ? lassoTaps : coarse);
   const fonts = options.fonts ?? { regular: ["Noto Sans Regular"], bold: ["Noto Sans Bold"] };
   const doc: Document | undefined = options.container.ownerDocument ?? (typeof document !== "undefined" ? document : undefined);
 
@@ -498,9 +578,15 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   let sideLengths: GeoJsonCollection | null = null;
   let current: number | null = null;
   let open: number | null = null;
-  let reportMarks: Array<{ marker: any; on: boolean; at: Position; id: string; el: HTMLElement }> = [];
+  let reportMarks: Array<{ marker: any; on: boolean; at: Position; id: string; el: HTMLElement; veiled?: boolean }> = [];
   let meMark: any = null;
   let keepClear: ScreenRect[] = [];
+  /** The layers a screen names as cover (setKeepClear): marks stay at their points under them, hidden. */
+  let keepCover: ScreenRect[] = [];
+  /** The furthest a mark is moved clear of them, in its radius (setKeepClear's `moveRadii`). */
+  let keepMoveRadii = RAIL_MOVE_RADII;
+  /** Marks shown whole beside the controls too, or hidden (setKeepClear's `wholeOnly`). */
+  let keepWholeOnly = false;
   let creditsInUse = new Set<CreditSource>();
   let dotColourShown = "";
   /** The keep-clear filter last set on the bubble layers, as JSON ("null": none, as the layers start). */
@@ -661,9 +747,9 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
 
   /** A filter that leaves out the index features under the controls, padded by the largest bubble; null with none. */
   const clearFilter = (): unknown[] | null => {
-    if (!keepClear.length || !map?.unproject) return null;
+    if ((!keepClear.length && !keepCover.length) || !map?.unproject) return null;
     const polys: Position[][][] = [];
-    for (const r of keepClear) {
+    for (const r of [...keepClear, ...keepCover]) {
       const a = map.unproject([r.left - BUBBLE_PAD_PX, r.top - BUBBLE_PAD_PX]);
       const b = map.unproject([r.right + BUBBLE_PAD_PX, r.bottom + BUBBLE_PAD_PX]);
       if (!a || !b) continue;
@@ -685,8 +771,11 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
 
   /**
    * K11 for the report marks: marks closer than a mark's width are fanned out round their middle (in id order), every
-   * mark is kept inside the box and clear of the controls, and a mark whose point is outside the box is out of the tab
-   * order and hidden from screen readers (the box clips it). The marks' points never move: only their screen offset.
+   * mark is kept inside the box and clear of the controls (placeMark), and a mark whose point is outside the box is out
+   * of the tab order and hidden from screen readers (the box clips it). A mark whose point is under a cover, that
+   * would show part under one (or under a control, with keepWholeOnly), or that would move more than the screen's cap
+   * (keepMoveRadii of its radius), stays at its point and is hidden: out of the tab order, hidden from screen readers
+   * and not drawn. The marks' points never move: only their screen offset.
    */
   const layoutMarks = () => {
     if (!map || !loaded || destroyed) return;
@@ -719,23 +808,22 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
         p.ty = cy + r * Math.sin(a);
       });
     }
-    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
     for (const p of pts) {
-      const inBox = p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H;
-      if (inBox) {
-        const q = markClearOf({ x: p.tx, y: p.ty }, keepClear, { width: W, height: H }, R);
-        p.tx = q.x;
-        p.ty = q.y;
-        p.tx = clamp(p.tx, R, W - R);
-        p.ty = clamp(p.ty, R, H - R);
-      }
-      p.m.marker.setOffset?.([Math.round(p.tx - p.x), Math.round(p.ty - p.y)]);
-      if (inBox) {
+      const q = placeMark({ x: p.x, y: p.y }, { x: p.tx, y: p.ty }, { clear: keepClear, cover: keepCover, box: { width: W, height: H }, radius: R, maxMove: keepMoveRadii * R, wholeOnly: keepWholeOnly });
+      p.m.marker.setOffset?.([Math.round(q.x - p.x), Math.round(q.y - p.y)]);
+      if (!q.hidden) {
         p.m.el.removeAttribute?.("tabindex");
         p.m.el.removeAttribute?.("aria-hidden");
       } else {
         p.m.el.setAttribute("tabindex", "-1");
         p.m.el.setAttribute("aria-hidden", "true");
+      }
+      // Under a cover or too far from clear: not drawn either, so no part of it shows beside the cover. A mark off the
+      // box is left to the box's clip, as before.
+      const veiled = q.hidden === "covered" || q.hidden === "far";
+      if (veiled !== Boolean(p.m.veiled)) {
+        p.m.veiled = veiled;
+        if (p.m.el.style) p.m.el.style.visibility = veiled ? "hidden" : "";
       }
     }
   };
@@ -879,8 +967,8 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
    * first or last corner does, and its second click starts a stray one-point shape where the pointer is. That is near
    * a corner, not on it: within the closing distance, plus a finger's width for the second click's own wander.
    */
-  const strayPx = CLOSE_PX + (coarse ? 30 : 22);
-  const isStray = (p: Position) => Boolean(lastFinish && now() - lastFinish.at < STRAY_MS && lastFinish.vertices.some((v) => pxApart(v, p) <= strayPx));
+  const strayPx = () => CLOSE_PX + (coarse ? 30 : 22);
+  const isStray = (p: Position) => Boolean(lastFinish && now() - lastFinish.at < STRAY_MS && lastFinish.vertices.some((v) => pxApart(v, p) <= strayPx()));
 
   /**
    * Draws the shape the engine holds itself: the lasso (tapped, or a dragged one after Undo corner; terra-draw draws a
@@ -1112,15 +1200,17 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
           draw.setMode("static");
           draw.clear();
         });
-      return;
+      // The lasso loads terra-draw even while it takes a finger's taps, so a mouse's or a pen's drag draws at once.
+      if (tool !== "lasso") return;
     }
+    const want = tool;
     ensureDraw()
       .then((d) => {
-        if (destroyed || modeOf(tool) !== mode) return;
+        if (destroyed || tool !== want) return;
         quiet(() => {
           d.setMode("static");
           d.clear();
-          d.setMode(mode);
+          d.setMode(modeOf(tool));
         });
       })
       .catch((error) => {
@@ -1130,6 +1220,29 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   };
 
   const drawingNow = () => Boolean(draw && shapeId !== null && draw.getModeState?.() === "drawing");
+
+  /**
+   * The lasso's input for the gesture starting now (MT5's check, 2026-11-29; lassoGesture): taps for a finger, so
+   * terra-draw waits in its static mode and the map pans; a drag or taps for a mouse or a pen (freehand). terra-draw's
+   * freehand mode turns double-click zoom off as it starts and back on as it stops, so a finger's taps turn it off again.
+   */
+  const setLassoTaps = (taps: boolean) => {
+    if (taps === lassoTaps) return;
+    lassoTaps = taps;
+    if (tool !== "lasso") return;
+    if (draw) quiet(() => draw.setMode(modeOf("lasso")));
+    if (taps && map?.doubleClickZoom) {
+      dblTapOff = true;
+      map.doubleClickZoom.disable?.();
+    }
+  };
+  /** Before MapLibre and terra-draw see a press (the capture phase on the container): its pointer sets the lasso's input. */
+  const onPress = (e: { pointerType?: string }) => {
+    if (tool !== "lasso" || !loaded || destroyed || failed || !e?.pointerType) return;
+    const input = lassoGesture(e.pointerType);
+    setLassoTaps(input === "taps");
+    options.onLassoInput?.(input);
+  };
 
   // ---- Map events ----
 
@@ -1141,6 +1254,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     canvas?.removeAttribute?.("role");
     canvas?.removeAttribute?.("aria-label");
     map.touchZoomRotate?.disableRotation?.();
+    options.container.addEventListener?.("pointerdown", onPress as EventListener, true);
     updateAttribution();
     map.on("load", () => {
       if (destroyed || failed) return;
@@ -1286,8 +1400,8 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       // The lasso's Shift+drag would start a box zoom (the spike); every other tool keeps it.
       if (next === "lasso") map?.boxZoom?.disable?.();
       else map?.boxZoom?.enable?.();
-      // A finger's lasso (MT5): a double-tap closes it on its last corner, so it never zooms the map while the lasso is
-      // the tool. Turned back on before another tool starts, whose terra-draw mode then sets it as it does.
+      // A finger's lasso (MT5): a double-tap closes it on its last corner, so it never zooms the map while the lasso
+      // takes taps. Turned back on before another tool starts, whose terra-draw mode then sets it as it does.
       if (dblTapOff && next !== "lasso") {
         dblTapOff = false;
         map?.doubleClickZoom?.enable?.();
@@ -1397,9 +1511,25 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       sideLengths = collection;
       if (loaded) setData(EDGE_LENGTH_SOURCE_ID, collection);
     },
-    setKeepClear(rects) {
-      keepClear = rects.filter((r) => r.right > r.left && r.bottom > r.top).map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
+    setKeepClear(rects, opts = {}) {
+      const clean = (list: readonly ScreenRect[]) => list.filter((r) => r.right > r.left && r.bottom > r.top).map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
+      keepClear = clean(rects);
+      keepCover = clean(opts.cover ?? []);
+      keepMoveRadii = typeof opts.moveRadii === "number" && opts.moveRadii >= 0 ? opts.moveRadii : RAIL_MOVE_RADII;
+      keepWholeOnly = Boolean(opts.wholeOnly);
       applyKeepClear();
+      layoutMarks();
+    },
+    setCoarse(next) {
+      const c = Boolean(next);
+      if (c === coarse) return;
+      coarse = c;
+      if (loaded && map) {
+        if (has(LIVE_IDS.bubbleShadow)) map.setPaintProperty?.(LIVE_IDS.bubbleShadow, "circle-radius", ["+", bubbleRadius(coarse), 1.5]);
+        if (has(LIVE_IDS.bubbles)) map.setPaintProperty?.(LIVE_IDS.bubbles, "circle-radius", bubbleRadius(coarse));
+      }
+      // The lasso starts as the new primary pointer would; each gesture still goes by its own pointer.
+      setLassoTaps(lassoInput(coarse) === "taps");
       layoutMarks();
     },
     setCreditsInUse(sources) {
@@ -1440,6 +1570,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       destroyed = true;
       clearTimeout(timer);
       observer?.disconnect();
+      options.container.removeEventListener?.("pointerdown", onPress as EventListener, true);
       for (const m of reportMarks) if (m.on) m.marker.remove();
       reportMarks = [];
       meMark?.remove?.();

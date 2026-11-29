@@ -10,17 +10,18 @@ import * as aerial from "../../app/map/aerial";
 import { attributionLines, DRAFT_CREDITS } from "../../app/map/credits";
 import * as flight from "../../app/map/flight";
 import type { Position } from "../../app/map/geometry";
-import { CLOSE_PX, committedPositions, createLiveMap, drawModeFor, hatchPattern, isGuidanceFeature, isReversedRing, LIVE_IDS, markClearOf, shapesOf, TERRA_DRAW_MODE, type LiveMapOptions } from "../../app/map/live-map";
+import { CLOSE_PX, committedPositions, createLiveMap, drawModeFor, hatchPattern, isGuidanceFeature, isReversedRing, LIVE_IDS, MARK_MOVE_RADII, markClearOf, placeMark, RAIL_MOVE_RADII, shapesOf, TERRA_DRAW_MODE, type LiveMapOptions } from "../../app/map/live-map";
 import { decodeBuildings, encodeBuildings } from "../../app/map/pack";
 import { simplify } from "../../app/map/geometry";
 import { outlookFeatures, radarBandCells, type StormPoint } from "../../app/map/storm-day";
 import { measureReadout } from "../../app/map/rail";
-import { INITIAL_TOOL_STATE, LASSO_TOLERANCE_M, toolReducer, type Tool, type ToolEvent } from "../../app/map/tools";
+import { INITIAL_TOOL_STATE, LASSO_TOLERANCE_M, lassoGesture, toolReducer, type Tool, type ToolEvent } from "../../app/map/tools";
 
 // ---- Fakes --------------------------------------------------------------------------------------------------------
 
 class FakeElement {
   attrs: Record<string, string> = {};
+  style: Record<string, string> = {};
   className = "";
   textContent = "";
   dataset: Record<string, string> = {};
@@ -52,6 +53,9 @@ class FakeMap {
   canvas = Object.assign(new FakeElement("CANVAS"), { attrs: { role: "region", "aria-label": "Map" } as Record<string, string> });
   boxZoom = { enabled: true, enable: () => (this.boxZoom.enabled = true), disable: () => (this.boxZoom.enabled = false) };
   doubleClickZoom = { enabled: true, enable: () => (this.doubleClickZoom.enabled = true), disable: () => (this.doubleClickZoom.enabled = false) };
+  /** MapLibre's one-finger and mouse pan: `panned` counts the moves it took (the gesture helper below). */
+  dragPan = { enabled: true, enable: () => (this.dragPan.enabled = true), disable: () => (this.dragPan.enabled = false) };
+  panned = 0;
   pans: Array<{ offset: unknown; options: unknown }> = [];
   touchZoomRotate = { rotation: true, disableRotation: () => (this.touchZoomRotate.rotation = false) };
   zoomLevel = 15;
@@ -250,6 +254,32 @@ class FakeTerraDraw {
   updateFeatureGeometry(id: string | number, g: unknown) {
     this.store.get(id).geometry = g;
   }
+  /**
+   * The canvas's own pointer listeners (terra-draw's adapter), as the real ones act: in freehand mode a press and a move
+   * start a drag, which holds the map still (the adapter's setDraggability(false)), and the release finishes the path
+   * as a lasso; in static mode nothing happens, so MapLibre takes the drag.
+   */
+  private path: Position[] | null = null;
+  private dragging = false;
+  pointer(type: string, at: Position) {
+    if (this.modeName !== "freehand") return;
+    if (type === "pointerdown") this.path = [at];
+    else if (type === "pointermove" && this.path) {
+      if (!this.dragging) {
+        this.dragging = true;
+        this.options.adapter.setDraggability(false);
+      }
+      this.path.push(at);
+    } else if (type === "pointerup" && this.path) {
+      const path = this.path;
+      const was = this.dragging;
+      this.path = null;
+      this.dragging = false;
+      if (!was) return;
+      this.options.adapter.setDraggability(true);
+      this.finish({ id: `fh-${++this.added}`, geometry: { type: "Polygon", coordinates: [[...path, path[0]]] }, properties: { mode: "freehand" } }, "freehand");
+    }
+  }
   // Test helpers: what terra-draw does on a click, a move and a finish.
   change(f: any) {
     this.store.set(f.id, f);
@@ -269,8 +299,52 @@ const fakeTerraDraw = {
     TerraDrawPointMode: mode("point"),
     TerraDrawModeUndoRedo: class ModeUndoRedo {},
   },
-  adapter: { TerraDrawMapLibreGLAdapter: class { constructor(public options: any) {} } },
+  adapter: {
+    TerraDrawMapLibreGLAdapter: class {
+      /** setDraggability's calls: false holds the map still for a freehand drag, true lets it pan again. */
+      draggability: boolean[] = [];
+      constructor(public options: any) {}
+      setDraggability(on: boolean) {
+        this.draggability.push(on);
+        if (on) this.options.map.dragPan.enable();
+        else this.options.map.dragPan.disable();
+      }
+    },
+  },
 };
+
+/**
+ * A map container that sends a pointer's events as a browser does: its own capture listeners first (the engine's), then
+ * the canvas's (terra-draw's), then MapLibre's pan, which moves the map while its drag pan is on.
+ */
+function fakeContainer(width = 800, height = 600) {
+  const capture: Record<string, Array<(e: unknown) => void>> = {};
+  return {
+    ownerDocument: fakeDocument,
+    clientWidth: width,
+    clientHeight: height,
+    capture,
+    addEventListener(type: string, fn: (e: unknown) => void, cap?: boolean) {
+      if (cap) (capture[type] ??= []).push(fn);
+    },
+    removeEventListener(type: string, fn: (e: unknown) => void, cap?: boolean) {
+      if (cap) capture[type] = (capture[type] ?? []).filter((f) => f !== fn);
+    },
+  };
+}
+/** One pointer's press, drag along `path` and release on the map. */
+function gesture(c: ReturnType<typeof fakeContainer>, m: FakeMap, pointerType: "touch" | "mouse" | "pen", path: Position[]) {
+  const send = (type: string, at: Position) => {
+    for (const fn of c.capture[type] ?? []) fn({ type, pointerType, isPrimary: true });
+    FakeTerraDraw.last?.pointer(type, at);
+    if (type === "pointermove" && m.dragPan.enabled) m.panned++;
+  };
+  send("pointerdown", path[0]!);
+  for (const at of path.slice(1)) send("pointermove", at);
+  send("pointerup", path[path.length - 1]!);
+}
+/** A loop of positions round a point, about 100 px across on the fake map. */
+const loop = (c: Position): Position[] => Array.from({ length: 12 }, (_, i) => [c[0] + 0.005 * Math.cos((i * Math.PI) / 6), c[1] + 0.005 * Math.sin((i * Math.PI) / 6)] as Position);
 
 /** A click on the fake map at a position, as MapLibre sends one. */
 const click = (m: FakeMap, at: Position) => m.fire("click", { lngLat: { lng: at[0], lat: at[1] }, point: m.project(at) });
@@ -593,17 +667,205 @@ describe("layers and view", () => {
     const at = (id: string, kind: StormPoint["kind"], lon: number, lat: number): StormPoint => ({ id, kind, time: "2025-07-10T05:44:00Z", magnitude: kind === "wind" ? 61 : 1, lat, lon });
     // Fake projection: x = (lon + 96.73) * 10,000, y = (43.55 - lat) * 10,000.
     live.setKeepClear([{ left: 0, top: 0, right: 400, bottom: 40 }]);
-    live.setStormDay({ day: "2025-07-09", reports: [at("w1", "wind", -96.7, 43.52), at("h1", "hail", -96.7, 43.52), at("h2", "hail", -96.5, 43.52), at("h3", "hail", -96.72, 43.549)], radarGeo: null });
+    live.setStormDay({ day: "2025-07-09", reports: [at("w1", "wind", -96.7, 43.52), at("h1", "hail", -96.7, 43.52), at("h2", "hail", -96.5, 43.52), at("h3", "hail", -96.72, 43.549), at("h4", "hail", -96.71, 43.5468), at("h5", "hail", -96.7298, 43.548)], radarGeo: null });
     const m = (id: string) => FakeMarker.all.find((x) => x.element.dataset.report === id)!;
     // Two marks on one point: fanned out left and right, in id order, a mark's width apart.
     expect(m("h1").offset).toEqual([-14, 0]);
     expect(m("w1").offset).toEqual([14, 0]);
-    // A mark under the cluster's band moves just below it.
+    // A mark near the foot of the cluster's band moves just below it, 22 px; one deeper under it 44 px, as K11 had it:
+    // a screen that names no cap gets the rail's (RAIL_MOVE_RADII, 60 px with a mouse).
+    expect(RAIL_MOVE_RADII).toBe(5);
+    expect(m("h4").offset).toEqual([0, 22]);
+    expect(m("h4").element.attrs.tabindex).toBeUndefined();
     expect(m("h3").offset).toEqual([0, 44]);
-    // A mark outside the box keeps its place and is no Tab stop; the others stay in the tab order.
+    expect(m("h3").element.attrs.tabindex).toBeUndefined();
+    // A mark under the band at the box's left edge has no way down inside the box: K11's first rule carried it along the
+    // band to its right end, 412 px off. Past the cap, it stays at its point, hidden (MT5's second check: a mark is a
+    // real report at a real point).
+    expect(m("h5").offset).toEqual([0, 0]);
+    expect(m("h5").element.attrs).toMatchObject({ tabindex: "-1", "aria-hidden": "true" });
+    expect(m("h5").element.style.visibility).toBe("hidden");
+    // A mark outside the box keeps its place and is no Tab stop, left to the box's clip; the others stay in the tab order.
     expect(m("h2").offset).toEqual([0, 0]);
     expect(m("h2").element.attrs).toMatchObject({ tabindex: "-1", "aria-hidden": "true" });
+    expect(m("h2").element.style.visibility).toBeUndefined();
     expect(m("h1").element.attrs.tabindex).toBeUndefined();
+    expect(m("h1").element.style.visibility).toBeUndefined();
+    // The phone's cap (a mark's width, MARK_MOVE_RADII): the 44 px move is past it, so that mark is hidden at its point.
+    expect(MARK_MOVE_RADII).toBe(2);
+    live.setKeepClear([{ left: 0, top: 0, right: 400, bottom: 40 }], { moveRadii: MARK_MOVE_RADII });
+    expect(m("h3").offset).toEqual([0, 0]);
+    expect(m("h3").element.attrs).toMatchObject({ tabindex: "-1", "aria-hidden": "true" });
+    expect(m("h3").element.style.visibility).toBe("hidden");
+    expect(m("h4").offset).toEqual([0, 22]);
+    // With the band gone, the hidden marks show again, at their points (kept a radius inside the box's edge).
+    live.setKeepClear([]);
+    expect(m("h3").offset).toEqual([0, 2]);
+    expect(m("h3").element.attrs.tabindex).toBeUndefined();
+    expect(m("h3").element.style.visibility).toBe("");
+    expect(m("h5").offset).toEqual([10, 0]);
+    expect(m("h5").element.style.visibility).toBe("");
+  });
+
+  it("pins the desktop result of the keep-clear rule: the cluster above the rail, 8 px apart, a 12 px mark (K11, 2026-11-29)", () => {
+    // The 1440 x 900 board: the map element 837 x 640, the cluster (8..498 x 8..44), the rail 8 px below it
+    // (8..44 x 52..336) and the credit lines along the foot. Padded by 12 + 2, the cluster and the rail overlap.
+    const cluster = { left: 8, top: 8, right: 498, bottom: 44 };
+    const rail = { left: 8, top: 52, right: 44, bottom: 336 };
+    const credits = { left: 0, top: 604, right: 837, bottom: 640 };
+    const box = { width: 837, height: 640 };
+    const clear = [cluster, rail, credits];
+    // Beside the rail a mark moves at most RAIL_MOVE_RADII of its radius: 60 px (MT5's second check, until Carson decides).
+    const place = (x: number, y: number) => placeMark({ x, y }, { x, y }, { clear, box, radius: 12, maxMove: RAIL_MOVE_RADII * 12 });
+    // K11's first rule, out of each padded rectangle in turn (what the desktop did before MT5), for comparison.
+    const firstRule = (x: number, y: number) => {
+      for (const c of clear) {
+        const l = c.left - 14, r = c.right + 14, t = c.top - 14, b = c.bottom + 14;
+        if (!(x > l && x < r && y > t && y < b)) continue;
+        const ways = ([[r, y, r - x], [l, y, x - l], [x, b, b - y], [x, t, y - t]] as Array<[number, number, number]>).filter(([u, v]) => u >= 12 && u <= 825 && v >= 12 && v <= 628).sort((u, v) => u[2] - v[2]);
+        if (ways[0]) [x, y] = ways[0];
+      }
+      return { x, y };
+    };
+    // In the gap between the two: the first rule took it down out of the cluster to y 58, then up out of the rail to
+    // y 38, back under the cluster. The nearest place clear of both is below the rail, 302 px away; that is past the
+    // cap, so the mark stays at its point, hidden.
+    expect(firstRule(26, 48)).toEqual({ x: 26, y: 38 });
+    expect(markClearOf({ x: 26, y: 48 }, clear, box, 12)).toEqual({ x: 26, y: 350 });
+    expect(place(26, 48)).toEqual({ x: 26, y: 48, hidden: "far" });
+    // Under the rail's right edge: out to its right, 18 px. Under its middle: 32 px to its right. At the box's left
+    // edge: 58 px, inside the cap. Each where the first rule put it.
+    expect(place(40, 200)).toEqual({ x: 58, y: 200, hidden: null });
+    expect(place(26, 200)).toEqual({ x: 58, y: 200, hidden: null });
+    expect(place(0, 200)).toEqual({ x: 58, y: 200, hidden: null });
+    for (const [x, y] of [[40, 200], [26, 200], [0, 200]] as const) expect(place(x, y)).toMatchObject(firstRule(x, y));
+    // Under the foot of the cluster: just below it, 18 px. Deeper under it: 32 px. At its top edge: 52 px.
+    expect(place(300, 40)).toEqual({ x: 300, y: 58, hidden: null });
+    expect(place(300, 26)).toEqual({ x: 300, y: 58, hidden: null });
+    expect(place(300, 6)).toEqual({ x: 300, y: 58, hidden: null });
+    // Where the cluster meets the rail: the first rule went down out of the cluster, then right out of the rail, to the
+    // corner clear of both (42 px). The nearest exit clear of both is the cluster's right end, 472 px off: hidden.
+    expect(firstRule(40, 20)).toEqual({ x: 58, y: 58 });
+    expect(place(40, 20)).toEqual({ x: 40, y: 20, hidden: "far" });
+    // Under the cluster at the box's left edge there is no way down inside the box: the first rule carried the mark
+    // along the band to its right end, 510 px off. Past the cap: at its point, hidden.
+    expect(firstRule(2, 20)).toEqual({ x: 512, y: 20 });
+    expect(place(2, 20)).toEqual({ x: 2, y: 20, hidden: "far" });
+    // Just above the credit lines: up, 6 px. Clear of everything: where it is.
+    expect(place(400, 596)).toEqual({ x: 400, y: 590, hidden: null });
+    expect(place(400, 300)).toEqual({ x: 400, y: 300, hidden: null });
+    // The phone's cap (a mark's width) would hide the marks under the middle of the rail and deep under the band.
+    expect(placeMark({ x: 26, y: 200 }, { x: 26, y: 200 }, { clear, box, radius: 12, maxMove: MARK_MOVE_RADII * 12 }).hidden).toBe("far");
+    // The same through the engine: a fine pointer's marks, the desktop rectangles, and no cap named.
+    const container = { ownerDocument: fakeDocument, clientWidth: 837, clientHeight: 640 } as unknown as HTMLElement;
+    const { live, map } = make({ container });
+    map.fire("load");
+    live.setKeepClear(clear);
+    // Fake projection: x = (lon + 96.73) * 10,000, y = (43.55 - lat) * 10,000.
+    const r = (id: string, x: number, y: number): StormPoint => ({ id, kind: "hail", time: "2025-07-10T05:44:00Z", magnitude: 1, lat: 43.55 - y / 10_000, lon: -96.73 + x / 10_000 });
+    live.setStormDay({ day: "2025-07-09", reports: [r("a", 26, 48), r("b", 40, 200), r("c", 300, 40), r("d", 400, 300), r("e", 26, 260), r("f", 200, 26)], radarGeo: null });
+    const m = (id: string) => FakeMarker.all.find((x) => x.element.dataset.report === id)!;
+    expect(m("a").offset).toEqual([0, 0]);
+    expect(m("a").element.attrs).toMatchObject({ tabindex: "-1", "aria-hidden": "true" });
+    expect(m("a").element.style.visibility).toBe("hidden");
+    expect(m("b").offset).toEqual([18, 0]);
+    expect(m("c").offset).toEqual([0, 18]);
+    expect(m("d").offset).toEqual([0, 0]);
+    expect(m("e").offset).toEqual([32, 0]);
+    expect(m("f").offset).toEqual([0, 32]);
+    for (const id of ["b", "c", "d", "e", "f"]) expect(m(id).element.attrs.tabindex).toBeUndefined();
+  });
+
+  it("keeps a mark under the phone's stack at its point, hidden, and moves one under the Tools button at most 2R (MT5's check)", () => {
+    // The phone in full screen, in the map element's pixels (390 x 844 at a coarse pointer): the Tools button, the credit
+    // lines, and the chip, which is cover: marks are not moved round it.
+    const tools = { left: 8, top: 600, right: 56, bottom: 648 };
+    const credits = { left: 0, top: 654, right: 374, bottom: 690 };
+    const chip = { left: 62, top: 550, right: 366, bottom: 648 };
+    const box = { width: 374, height: 690 };
+    const o = { clear: [tools, credits], cover: [chip], box, radius: 22, maxMove: MARK_MOVE_RADII * 22 };
+    // Under the chip's foot, at its right: before, it was moved round the stack to the Tools button's column, 310 px
+    // off (MT5's check, 390 x 844). Now it stays at its point, hidden behind the chip.
+    expect(placeMark({ x: 350, y: 636 }, { x: 350, y: 636 }, o)).toEqual({ x: 350, y: 636, hidden: "covered" });
+    expect(placeMark({ x: 100, y: 560 }, { x: 100, y: 560 }, o)).toEqual({ x: 100, y: 560, hidden: "covered" });
+    // Under the Tools button near its top: up out of it, 34 px (at most 44), never right under the chip.
+    expect(placeMark({ x: 32, y: 610 }, { x: 32, y: 610 }, o)).toEqual({ x: 32, y: 576, hidden: null });
+    // At the Tools button's middle: 48 px up would be needed, so it stays at its point, hidden.
+    expect(placeMark({ x: 32, y: 624 }, { x: 32, y: 624 }, o)).toEqual({ x: 32, y: 624, hidden: "far" });
+    // Beside the stack, above the Tools button: where it is.
+    expect(placeMark({ x: 30, y: 520 }, { x: 30, y: 520 }, o)).toEqual({ x: 30, y: 520, hidden: null });
+    // A spread mark whose spot lies under the chip, though its point does not: out from under the chip's top edge, 34 px
+    // from its spot, whole.
+    expect(placeMark({ x: 60, y: 540 }, { x: 80, y: 560 }, o)).toEqual({ x: 80, y: 526, hidden: null });
+    // Points just outside the chip (MT5's second check): a mark there is never shown part under it. 8, 2 or 20 px above
+    // it: up to a radius and 2 px above its top (526); 4 px left of it, above the Tools button: 20 px left. Each whole,
+    // and at most 44 px from its point.
+    expect(placeMark({ x: 200, y: 542 }, { x: 200, y: 542 }, o)).toEqual({ x: 200, y: 526, hidden: null });
+    expect(placeMark({ x: 200, y: 548 }, { x: 200, y: 548 }, o)).toEqual({ x: 200, y: 526, hidden: null });
+    expect(placeMark({ x: 200, y: 530 }, { x: 200, y: 530 }, o)).toEqual({ x: 200, y: 526, hidden: null });
+    expect(placeMark({ x: 58, y: 560 }, { x: 58, y: 560 }, o)).toEqual({ x: 38, y: 560, hidden: null });
+    // 30 px above it, a mark's radius and more: where it is.
+    expect(placeMark({ x: 200, y: 520 }, { x: 200, y: 520 }, o)).toEqual({ x: 200, y: 520, hidden: null });
+    // In the 6 px gap between the Tools button and the chip: the nearest clear place is above the chip, 94 px up, so it
+    // stays at its point, hidden.
+    expect(placeMark({ x: 59, y: 620 }, { x: 59, y: 620 }, o)).toEqual({ x: 59, y: 620, hidden: "far" });
+    // Under the credit lines within a radius of the box's edge, no exit lies inside the box: K11 left such a mark under
+    // them, where no finger reaches it. With wholeOnly (the phone, a coarse pointer; P3) it is hidden at its point; with
+    // a mouse above 600 px it stays as K11 had it.
+    expect(placeMark({ x: 10, y: 670 }, { x: 10, y: 670 }, { ...o, wholeOnly: true })).toEqual({ x: 10, y: 670, hidden: "covered" });
+    expect(placeMark({ x: 10, y: 670 }, { x: 10, y: 670 }, o)).toEqual({ x: 22, y: 668, hidden: null });
+    expect(placeMark({ x: 370, y: 670 }, { x: 370, y: 670 }, { ...o, wholeOnly: true }).hidden).toBe("covered");
+    // A mark moved clear of a control still shows with wholeOnly: just above the credit lines, 6 px up.
+    expect(placeMark({ x: 200, y: 640 }, { x: 200, y: 640 }, { ...o, cover: [], wholeOnly: true })).toEqual({ x: 200, y: 630, hidden: null });
+    // No mark that shows meets the chip: every point in a band round it is moved clear of it, or hidden.
+    for (let x = 30; x <= 380; x += 4) {
+      for (let y = 500; y <= 560; y += 2) {
+        const q = placeMark({ x, y }, { x, y }, o);
+        if (q.hidden) continue;
+        const meets = q.x + 22 > chip.left && q.x - 22 < chip.right && q.y + 22 > chip.top && q.y - 22 < chip.bottom;
+        expect(meets, `${x},${y} shows at ${q.x},${q.y}`).toBe(false);
+        expect(Math.hypot(q.x - x, q.y - y)).toBeLessThanOrEqual(44);
+      }
+    }
+    // Through the engine with a coarse pointer: offsets, the tab order, screen readers and drawing.
+    const container = { ownerDocument: fakeDocument, clientWidth: 374, clientHeight: 690 } as unknown as HTMLElement;
+    const { live, map } = make({ container, coarse: true });
+    map.fire("load");
+    map.zoomLevel = 12;
+    live.setKeepClear([tools, credits], { cover: [chip], moveRadii: MARK_MOVE_RADII, wholeOnly: true });
+    const r = (id: string, x: number, y: number): StormPoint => ({ id, kind: "hail", time: "2025-07-10T05:44:00Z", magnitude: 1, lat: 43.55 - y / 10_000, lon: -96.73 + x / 10_000 });
+    live.setStormDay({ day: "2025-07-09", reports: [r("under-chip", 350, 636), r("tools-top", 32, 610), r("free", 200, 300), r("above-chip", 200, 542), r("edge", 10, 670)], radarGeo: null });
+    const m = (id: string) => FakeMarker.all.find((x) => x.element.dataset.report === id)!;
+    expect(m("under-chip").offset).toEqual([0, 0]);
+    expect(m("under-chip").element.attrs).toMatchObject({ tabindex: "-1", "aria-hidden": "true" });
+    expect(m("under-chip").element.style.visibility).toBe("hidden");
+    expect(m("tools-top").offset).toEqual([0, -34]);
+    expect(Math.hypot(...m("tools-top").offset)).toBeLessThanOrEqual(2 * 22);
+    expect(m("tools-top").element.attrs.tabindex).toBeUndefined();
+    expect(m("free").offset).toEqual([0, 0]);
+    expect(m("free").element.style.visibility).toBeUndefined();
+    // Under the credit lines at the box's edge: hidden at its point (wholeOnly).
+    expect(m("edge").offset).toEqual([0, 0]);
+    expect(m("edge").element.style.visibility).toBe("hidden");
+    expect(m("edge").element.attrs).toMatchObject({ tabindex: "-1", "aria-hidden": "true" });
+    // 8 px above the chip: 16 px up, whole and in the tab order.
+    expect(m("above-chip").offset).toEqual([0, -16]);
+    expect(m("above-chip").element.attrs.tabindex).toBeUndefined();
+    expect(m("above-chip").element.style.visibility).toBeUndefined();
+    // No count bubble under the cover either: it is in the bubbles' filter with the controls.
+    expect(map.layers.get(LIVE_IDS.bubbles).filter[1][1].coordinates).toHaveLength(3);
+    // The chip closes: the mark under it shows again, 6 px up, clear of the credit lines; the one above it, at its point.
+    live.setKeepClear([tools, credits], { moveRadii: MARK_MOVE_RADII });
+    expect(m("above-chip").offset).toEqual([0, 0]);
+    expect(m("under-chip").offset).toEqual([0, -6]);
+    expect(m("under-chip").element.attrs.tabindex).toBeUndefined();
+    expect(m("under-chip").element.style.visibility).toBe("");
+    // A mark at the Tools button's middle would move 48 px: at its point, hidden.
+    live.setStormDay({ day: "2025-07-09", reports: [r("tools-mid", 32, 624)], radarGeo: null });
+    const mid = FakeMarker.all.find((x) => x.element.dataset.report === "tools-mid")!;
+    expect(mid.offset).toEqual([0, 0]);
+    expect(mid.element.attrs).toMatchObject({ tabindex: "-1", "aria-hidden": "true" });
+    expect(mid.element.style.visibility).toBe("hidden");
   });
 
   it("moves a mark under two touching controls to an exit clear of both, never back under the other (K11, MT5)", () => {
@@ -632,18 +894,24 @@ describe("layers and view", () => {
     expect(markClearOf({ x: 200, y: 200 }, wall, box, 22)).toEqual({ x: 200, y: 200 });
   });
 
-  it("spreads a report mark clear of a phone's touching controls on the map (K11, MT5)", () => {
+  it("never bounces a report mark between a phone's touching controls, and hides one too far from clear (K11, MT5)", () => {
     const container = { ownerDocument: fakeDocument, clientWidth: 390, clientHeight: 495 } as unknown as HTMLElement;
     const { live, map } = make({ container });
     map.fire("load");
-    live.setKeepClear([{ left: 8, top: 400, right: 56, bottom: 448 }, { left: 0, top: 454, right: 390, bottom: 495 }]);
-    // Fake projection: x = (lon + 96.73) * 10,000, y = (43.55 - lat) * 10,000: the mark's point is at (40, 450), under
-    // both padded rectangles.
-    live.setStormDay({ day: "2025-07-09", reports: [{ id: "h1", kind: "hail", time: "2025-07-10T05:44:00Z", magnitude: 1, lat: 43.55 - 0.045, lon: -96.73 + 0.004 }], radarGeo: null });
-    const m = FakeMarker.all.find((x) => x.element.dataset.report === "h1")!;
-    // Not coarse: a 12 px mark, padded by 14. Right of the Tools button is under the credit lines' padding, and above the
-    // credit lines is under the Tools button's: the one clear way out is above the Tools button, at 400 - 14 = 386.
-    expect(m.offset).toEqual([0, -64]);
+    live.setKeepClear([{ left: 8, top: 400, right: 56, bottom: 448 }, { left: 0, top: 454, right: 390, bottom: 495 }], { moveRadii: MARK_MOVE_RADII });
+    // Fake projection: x = (lon + 96.73) * 10,000, y = (43.55 - lat) * 10,000: h1's point is at (40, 450), under both
+    // padded rectangles; h2's at (40, 392), just above the Tools button.
+    const r = (id: string, x: number, y: number): StormPoint => ({ id, kind: "hail", time: "2025-07-10T05:44:00Z", magnitude: 1, lat: 43.55 - y / 10_000, lon: -96.73 + x / 10_000 });
+    live.setStormDay({ day: "2025-07-09", reports: [r("h1", 40, 450), r("h2", 40, 392)], radarGeo: null });
+    const m = (id: string) => FakeMarker.all.find((x) => x.element.dataset.report === id)!;
+    // Not coarse: a 12 px mark, padded by 14. Right of the Tools button is under the credit lines' padding, and above
+    // the credit lines is under the Tools button's: the one clear way out is above the Tools button, at 386, 64 px up.
+    // That is past a mark's width, so it stays at its point, hidden, rather than show over another place.
+    expect(m("h1").offset).toEqual([0, 0]);
+    expect(m("h1").element.attrs).toMatchObject({ tabindex: "-1", "aria-hidden": "true" });
+    // Just above the Tools button: up 6 px, clear of both.
+    expect(m("h2").offset).toEqual([0, -6]);
+    expect(m("h2").element.attrs.tabindex).toBeUndefined();
   });
 
   it("picks the nearest dot within a finger's width, and rings the picked and open buildings", () => {
@@ -742,15 +1010,25 @@ describe("drawing tools on terra-draw (the spike's rules)", () => {
     }
   });
 
-  it("takes a finger's lasso as tapped corners only: no freehand drag, a drag pans, double-tap zoom off (MT5)", async () => {
-    const { live, map, events } = make({ coarse: true });
+  it("takes a finger's lasso as tapped corners only: a one-finger drag pans and draws nothing, double-tap zoom off (MT5)", async () => {
+    const container = fakeContainer();
+    const { live, map, events } = make({ coarse: true, container: container as unknown as HTMLElement });
     map.fire("load");
     live.setTool("lasso");
     await flush();
-    // terra-draw is not even loaded for it: the map keeps every one-finger drag, so a drag pans.
-    expect(FakeTerraDraw.last).toBeNull();
+    // terra-draw loads (a pen may drag) but waits in its static mode.
+    const td = FakeTerraDraw.last!;
+    expect(td.modeName).toBe("static");
     expect(map.doubleClickZoom.enabled).toBe(false);
     expect(map.boxZoom.enabled).toBe(false);
+    // A one-finger drag round some buildings: terra-draw never holds the map, so MapLibre pans it, and nothing is drawn.
+    const adapter = td.options.adapter;
+    gesture(container, map, "touch", loop([-96.72, 43.54]));
+    expect(map.panned).toBe(11);
+    expect(map.dragPan.enabled).toBe(true);
+    expect(adapter.draggability).toEqual([]);
+    expect(events).toEqual([]);
+    expect(td.getSnapshot()).toEqual([]);
     const q1: Position = [-96.73, 43.55];
     const q2: Position = [-96.72, 43.55];
     const q3: Position = [-96.72, 43.56];
@@ -793,6 +1071,130 @@ describe("drawing tools on terra-draw (the spike's rules)", () => {
     await flush();
     expect(FakeTerraDraw.last!.modeName).toBe("freehand");
     expect(map.doubleClickZoom.enabled).toBe(true);
+  });
+
+  describe("the lasso decides per gesture (MT5's check: a touchscreen laptop, a pen on a tablet)", () => {
+    it("names the input a pointer type gets: a finger taps, a mouse or a pen drags", () => {
+      expect(lassoGesture("touch")).toBe("taps");
+      expect(lassoGesture("mouse")).toBe("drag-or-taps");
+      expect(lassoGesture("pen")).toBe("drag-or-taps");
+    });
+
+    it("with a fine primary pointer: a finger's drag pans and draws nothing, its taps are corners; a mouse's drag draws", async () => {
+      const container = fakeContainer();
+      const { live, map, events } = make({ container: container as unknown as HTMLElement });
+      map.fire("load");
+      live.setTool("lasso");
+      await flush();
+      const td = FakeTerraDraw.last!;
+      const adapter = td.options.adapter;
+      expect(td.modeName).toBe("freehand");
+      // The finger: terra-draw goes static as it touches, before its own listener sees the press, so the map pans.
+      gesture(container, map, "touch", loop([-96.72, 43.54]));
+      expect(td.modeName).toBe("static");
+      expect(map.panned).toBe(11);
+      expect(adapter.draggability).toEqual([]);
+      expect(events).toEqual([]);
+      // ... and double-tap zoom is off, so a double-tap closes the tapped corners and never zooms.
+      expect(map.doubleClickZoom.enabled).toBe(false);
+      const q: Position[] = [[-96.73, 43.55], [-96.72, 43.55], [-96.72, 43.56]];
+      for (const at of q) {
+        gesture(container, map, "touch", [at]);
+        click(map, at);
+      }
+      expect(events).toEqual(q.map((at) => ({ type: "tap", at })));
+      expect(map.panned).toBe(11);
+      // The mouse: freehand again as it presses, so its drag holds the map still and draws a lasso, which replaces the
+      // tapped corners.
+      gesture(container, map, "mouse", loop([-96.71, 43.53]));
+      expect(td.modeName).toBe("freehand");
+      expect(map.panned).toBe(11);
+      expect(adapter.draggability).toEqual([false, true]);
+      expect(map.dragPan.enabled).toBe(true);
+      expect(events.at(-1)).toMatchObject({ type: "drag" });
+      const state = events.reduce(toolReducer, toolReducer(INITIAL_TOOL_STATE, { type: "choose", tool: "lasso" }));
+      expect(state).toMatchObject({ tool: "lasso", done: true, problem: null });
+      // Another tool: the presses no longer touch terra-draw's mode.
+      live.setTool("measure-distance");
+      await flush();
+      expect(td.modeName).toBe("linestring");
+      gesture(container, map, "touch", [[-96.73, 43.55]]);
+      expect(td.modeName).toBe("linestring");
+    });
+
+    it("with a coarse primary pointer: a pen's drag still draws a freehand lasso", async () => {
+      const container = fakeContainer();
+      const { live, map, events } = make({ coarse: true, container: container as unknown as HTMLElement });
+      map.fire("load");
+      live.setTool("lasso");
+      await flush();
+      const td = FakeTerraDraw.last!;
+      expect(td.modeName).toBe("static");
+      gesture(container, map, "pen", loop([-96.71, 43.53]));
+      expect(td.modeName).toBe("freehand");
+      expect(map.panned).toBe(0);
+      expect(events.at(-1)).toMatchObject({ type: "drag" });
+      // The next finger is a finger again.
+      gesture(container, map, "touch", loop([-96.72, 43.54]));
+      expect(td.modeName).toBe("static");
+      expect(map.panned).toBe(11);
+      expect(map.doubleClickZoom.enabled).toBe(false);
+    });
+
+    it("tells the screen each lasso press's input (onLassoInput), so the hint can follow the pointer in use", async () => {
+      const container = fakeContainer();
+      const inputs: string[] = [];
+      const { live, map } = make({ container: container as unknown as HTMLElement, onLassoInput: (i) => inputs.push(i) });
+      map.fire("load");
+      // Not while another tool is on.
+      gesture(container, map, "touch", [[-96.73, 43.55]]);
+      expect(inputs).toEqual([]);
+      live.setTool("lasso");
+      await flush();
+      gesture(container, map, "touch", [[-96.73, 43.55]]);
+      gesture(container, map, "mouse", [[-96.73, 43.55]]);
+      gesture(container, map, "pen", [[-96.73, 43.55]]);
+      expect(inputs).toEqual(["taps", "drag-or-taps", "drag-or-taps"]);
+    });
+
+    it("stops listening when the map is destroyed", () => {
+      const container = fakeContainer();
+      const { live } = make({ container: container as unknown as HTMLElement });
+      expect(container.capture.pointerdown).toHaveLength(1);
+      live.destroy();
+      expect(container.capture.pointerdown).toHaveLength(0);
+    });
+  });
+
+  it("follows a change of the primary pointer (setCoarse): bubble and mark size, a finger's reach, the lasso's start", async () => {
+    const container = { ownerDocument: fakeDocument, clientWidth: 800, clientHeight: 600 } as unknown as HTMLElement;
+    const { live, map } = make({ container });
+    map.fire("load");
+    const radius = () => JSON.stringify(map.layers.get(LIVE_IDS.bubbles).paint["circle-radius"]);
+    expect(radius()).toContain('["max",0,');
+    // A dot 26 px away: out of a mouse's 22 px reach, inside a finger's 30.
+    map.rendered = [{ id: 0, layer: { id: LIVE_IDS.dots }, properties: {}, geometry: { type: "Point", coordinates: [-96.731, 43.551] } }];
+    const p0 = map.project([-96.731, 43.551]);
+    expect(live.pickAt({ x: p0.x + 26, y: p0.y })).toBeNull();
+    live.setTool("lasso");
+    await flush();
+    const td = FakeTerraDraw.last!;
+    expect(td.modeName).toBe("freehand");
+    live.setCoarse(true);
+    expect(radius()).toContain('["max",22,');
+    expect(JSON.stringify(map.layers.get(LIVE_IDS.bubbleShadow).paint["circle-radius"])).toContain('["max",22,');
+    expect(live.pickAt({ x: p0.x + 26, y: p0.y })).toMatchObject({ kind: "building", id: 0 });
+    expect(td.modeName).toBe("static");
+    expect(map.doubleClickZoom.enabled).toBe(false);
+    // Marks follow too: two marks 30 px apart overlap a coarse mark's 44 px, so they fan out.
+    const r = (id: string, x: number): StormPoint => ({ id, kind: "hail", time: "2025-07-10T05:44:00Z", magnitude: 1, lat: 43.52, lon: -96.73 + x / 10_000 });
+    live.setStormDay({ day: "2025-07-09", reports: [r("a", 300), r("b", 330)], radarGeo: null });
+    const m = (id: string) => FakeMarker.all.find((x) => x.element.dataset.report === id)!;
+    expect(m("a").offset).toEqual([-9, 0]);
+    live.setCoarse(false);
+    expect(m("a").offset).toEqual([0, 0]);
+    expect(radius()).toContain('["max",0,');
+    expect(td.modeName).toBe("freehand");
   });
 
   it("pans by pixels over 200 ms, or over the time given (0 jumps)", () => {

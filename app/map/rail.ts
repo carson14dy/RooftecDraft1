@@ -211,9 +211,12 @@ const hasCorners = (tool: Tool) => TOOL_SHAPE[tool] === "line" || TOOL_SHAPE[too
  * (MT5, P10) the lasso's hint says to tap its corners (LASSO_TAP_HINT), and the keys footnote is left out: a phone has
  * no Enter or Esc to press.
  */
-export function railModel(state: ToolState, opts: { role: MapRole; panel?: PanelId | null; coarse?: boolean }): RailModel {
+export function railModel(state: ToolState, opts: { role: MapRole; panel?: PanelId | null; coarse?: boolean; lassoInput?: "taps" | "drag-or-taps" | null }): RailModel {
   const allowed = toolsFor(opts.role);
   const coarse = Boolean(opts.coarse);
+  // The lasso's options hint follows the pointer that last pressed the map with it (MT5's second check: a finger on a
+  // touchscreen laptop taps the corners, a pen on a tablet drags), and the primary pointer until one has.
+  const lassoTaps = opts.lassoInput ? opts.lassoInput === "taps" : coarse;
   const buttons = allowed.map((tool) => ({ tool, label: TOOL_WORDS[tool].label, hint: toolHint(tool, { coarse }), pressed: state.tool === tool, ariaPressed: state.tool === tool ? ("true" as const) : ("false" as const) }));
   const panels = panelsFor(opts.role).map((id) => {
     const open = opts.panel === id;
@@ -231,7 +234,7 @@ export function railModel(state: ToolState, opts: { role: MapRole; panel?: Panel
     options = {
       tool,
       name: TOOL_WORDS[tool].label,
-      hint: toolHint(tool, { coarse }),
+      hint: toolHint(tool, { coarse: tool === "lasso" ? lassoTaps : coarse }),
       undo: corners ? { label: OPTION_WORDS.undo, disabled: state.points.length === 0 } : null,
       finish: corners ? { label: OPTION_WORDS.finish, disabled: state.done || state.points.length < need } : null,
       cancel: { label: OPTION_WORDS.cancel },
@@ -265,10 +268,16 @@ export function railKeyEvent(e: { key: string; target?: EventTarget | null }, st
 // ---- The phone (MT5, 2026-11-29; P10 Proposed: variant C, "one Tools button") -------------------------------------
 
 /**
- * The Tools button's word (MT5; Proposed words): its visible text and its accessible name. At 600 px and narrower the
- * rail is a tool grid this one button opens, at the bottom left of the map box.
+ * The Tools button's word (MT5; Proposed words): its visible text. At 600 px and narrower the rail is a tool grid this
+ * one button opens, at the bottom left of the map box.
  */
 export const TOOLS_BUTTON = "Tools";
+/**
+ * The Tools button's accessible name (MT5's check, 2026-11-29; Proposed words): the main navigation's Tools link and
+ * the shell's Tools landmark are named "Tools" too, so the map's button says what its tools are for. It holds the
+ * visible word, so speech and screen-reader users can still call it by what they see.
+ */
+export const TOOLS_BUTTON_LABEL = "Map tools";
 
 /** What happens to the phone's tool grid: the Tools button, a tool or panel chosen in it, and the ways it closes. */
 export type ToolGridEvent = "toggle" | "choose" | "panel" | "map" | "escape" | "pin" | "phone";
@@ -310,14 +319,20 @@ export const PAN_LIFT_PX = 22;
 
 /**
  * How far to pan the map up, in pixels, so a tapped point (a building whose card opens, a dropped pin) stays in view
- * above the phone's stack: the least pan that puts the point PAN_LIFT_PX above the stack's top, when the point lies
- * under the stack or within PAN_NEAR_PX of its top. 0 when the point is clear of it, and when the free strip between
- * the band and the stack (the stack's top, in the map's own pixels) is under PAN_MIN_STRIP_PX. The zoom never changes.
+ * above the phone's stack. Each part of the stack is tested on its own (MT5's check: the Tools button and the chip
+ * beside it are two parts, so the map beside the chip and above the Tools button is free): a part holds the point when
+ * the point lies in its column, at or below PAN_NEAR_PX above its top (the stack stands on the box's foot, so below a
+ * part is the stack too). The pan is the least that clears the topmost part holding the point, putting the point
+ * PAN_LIFT_PX above that part's top, and so above every part in its column. 0 when no part holds it, and when the
+ * free strip between the band and that part (its top, in the map's own pixels) is under PAN_MIN_STRIP_PX. The zoom
+ * never changes.
  */
-export function panClearOfStack(point: { x: number; y: number }, stack: { left: number; top: number; right: number } | null): number {
-  if (!stack || stack.top < PAN_MIN_STRIP_PX) return 0;
-  if (point.x < stack.left || point.x > stack.right || point.y < stack.top - PAN_NEAR_PX) return 0;
-  return Math.round(point.y - (stack.top - PAN_LIFT_PX));
+export function panClearOfStack(point: { x: number; y: number }, parts: ReadonlyArray<{ left: number; top: number; right: number }> | null): number {
+  const holding = (parts ?? []).filter((r) => point.x >= r.left && point.x <= r.right && point.y >= r.top - PAN_NEAR_PX);
+  if (!holding.length) return 0;
+  const top = Math.min(...holding.map((r) => r.top));
+  if (top < PAN_MIN_STRIP_PX) return 0;
+  return Math.round(point.y - (top - PAN_LIFT_PX));
 }
 
 /** How long after a finger leaves the map its browser-made mouse events can still arrive (MT5). */
@@ -356,6 +371,20 @@ export function isMapTap(down: { at: number; x: number; y: number } | null, up: 
  */
 export function needsRoom(s: { tool: Tool; panel: PanelId | null; card: boolean }): boolean {
   return s.tool !== "select" || s.panel !== null || s.card;
+}
+
+/**
+ * A tablet's rail that scrolls (a coarse pointer above 600 px in a short window, such as 1024 x 600; MT5's check): the
+ * height its padding box stops at, so every button it shows at rest shows whole (P3), the last one that fits followed
+ * by `pad` px and never into the next. From the buttons' tops and bottoms in the rail's own pixels (scrolled to the
+ * top) and the room it has. Null when every button fits, or none does (the rail is left as it is).
+ */
+export function wholeRailHeight(buttons: ReadonlyArray<{ top: number; bottom: number }>, room: number, pad: number): number | null {
+  const fit = buttons.filter((b) => b.bottom <= room);
+  if (!fit.length || fit.length === buttons.length) return null;
+  const last = Math.max(...fit.map((b) => b.bottom));
+  const next = Math.min(...buttons.filter((b) => b.bottom > room).map((b) => b.top));
+  return Math.floor(Math.min(last + pad, next, room));
 }
 
 /** How far from a note pin's centre a tap opens it (P3: a finger's 30 px reach on a coarse pointer). */

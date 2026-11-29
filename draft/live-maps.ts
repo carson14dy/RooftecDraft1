@@ -19,14 +19,17 @@
 // - at 600 px and narrower, and on a phone turned sideways (MT5, 2026-11-29; P10 Proposed, variant C "one Tools
 //   button"): the rail is a tool grid one Tools button opens, the options panel a chip above the credit lines, all
 //   inside the map box (draft/live-maps.css); choosing a tool, a panel or a card there enters the pinned full screen,
-//   left again when the last of them closes (rtRoom); one sheet shows at a time; on a coarse pointer the lasso takes
-//   tapped corners only (app/map/live-map.ts drawModeFor).
+//   left again when the last of them closes (rtRoom); one sheet shows at a time; a finger's gesture with the lasso
+//   takes tapped corners only, on any device, and a mouse or a pen keeps the drag (app/map/tools.ts lassoGesture),
+//   with the lasso's hint following the pointer that last pressed the map (railModel's lassoInput); the phone's stack
+//   is cover for the report marks, never a fence they are moved round, and a mark shows whole or not at all, moved
+//   at most a mark's width there and five radii beside the rail (rtClearRects).
 import { attributionLines, DRAFT_CREDITS } from "../app/map/credits";
 import { flightWords } from "../app/map/flight";
 import { isEditableTarget } from "../app/map/geolibre/keys";
 import { pointInRing } from "../app/map/geometry";
-import { createLiveMap } from "../app/map/live-map";
-import { escapeStep, isGhostOfMapTap, isMapTap, needsRoom, notePinRadius, notePinReach, panClearOfStack, railKeyEvent, railModel, ringSideLengths, toolbarArrow, toolGrid } from "../app/map/rail";
+import { createLiveMap, MARK_MOVE_RADII, RAIL_MOVE_RADII } from "../app/map/live-map";
+import { escapeStep, isGhostOfMapTap, isMapTap, needsRoom, notePinRadius, notePinReach, panClearOfStack, railKeyEvent, railModel, ringSideLengths, toolbarArrow, toolGrid, wholeRailHeight } from "../app/map/rail";
 import {
   dayPassesSize, OUTSIDE_STORED_AREA_NOTE, radarKeyLines, reportLine, reportsShown, reportTitle, shortDay, STORM_KEY, windMarked, windWords,
 } from "../app/map/storm-day";
@@ -74,6 +77,26 @@ const media = (q) => {
     return false;
   }
 };
+/**
+ * Listens to a media query's changes, with the older addListener where a browser has no addEventListener on it
+ * (Safari before 14); returns the way to stop. Nothing with no media queries (unit tests).
+ */
+export function onMedia(q, fn) {
+  try {
+    const m = window.matchMedia(q);
+    if (typeof m.addEventListener === "function") {
+      m.addEventListener("change", fn);
+      return () => m.removeEventListener("change", fn);
+    }
+    if (typeof m.addListener === "function") {
+      m.addListener(fn);
+      return () => m.removeListener(fn);
+    }
+  } catch {
+    // no media queries
+  }
+  return () => {};
+}
 /**
  * The phone layout (MT5), as draft/live-maps.css: 600 px and narrower on any pointer, and a coarse pointer in a window
  * 500 px tall or less (a phone turned sideways), whose map box is too short for the rail.
@@ -137,6 +160,8 @@ export function liveMapsClass(Base) {
         // MT5: the phone layout (as the stylesheet reads it), its tool grid, closed at first, and whether the full screen
         // showing was entered for a tool, a panel or a card (rtRoom), so it is left again when they close.
         rtPhone: media(PHONE), rtGrid: false, rtAutoFull: false,
+        // A coarse primary pointer, as the stylesheet's P3 sizes read it (MT5's check): the engine and the words follow.
+        rtCoarse: media("(pointer: coarse)"),
       });
     }
     pgHash() {
@@ -270,17 +295,15 @@ export function liveMapsClass(Base) {
         // no window
       }
       // MT5: crossing 600 px closes the tool grid; a press on the map closes it too, and still reaches the map.
-      this._rtPhoneQ = null;
       this._rtPhoneCh = (e) => {
         const phone = !!(e && e.matches);
         if (phone !== !!(this.state || {}).rtPhone || (this.state || {}).rtGrid) this.setState({ rtPhone: phone, rtGrid: toolGrid(!!(this.state || {}).rtGrid, "phone") });
       };
-      try {
-        this._rtPhoneQ = window.matchMedia(PHONE);
-        this._rtPhoneQ.addEventListener("change", this._rtPhoneCh);
-      } catch {
-        // no media queries
-      }
+      this._rtPhoneOff = onMedia(PHONE, this._rtPhoneCh);
+      // The primary pointer can change (a 2-in-1 folded, DevTools' touch emulation): the engine's sizes, its finger's
+      // reach and the words follow the same query as the stylesheet's (rtCoarseSet).
+      this._rtCoarseCh = (e) => this.rtCoarseSet(!!(e && e.matches));
+      this._rtCoarseOff = onMedia("(pointer: coarse)", this._rtCoarseCh);
       // A finger's tap on the map can grow the chip under it before the phone sends the tap's own mouse events; those
       // never press the chip (isGhostOfMapTap). Only a tap counts (isMapTap): a pan that lifts over the chip makes no
       // mouse events, so a real tap there just after it is kept; and a finger that presses the chip itself is real.
@@ -325,8 +348,10 @@ export function liveMapsClass(Base) {
       this.rtAttach();
       this.rtUiMeasure();
       this.rtSync();
-      // Pin mode hides the phone's tools (draft/live-maps.css), and closes the grid.
+      // Pin mode hides the phone's tools (draft/live-maps.css), and closes the grid; the focus is not left on them.
       const st = this.state || {};
+      if (st.pgPin && !this._rtWasPin) this.rtPinFocus();
+      this._rtWasPin = !!st.pgPin;
       if (st.pgPin && st.rtGrid) this.setState({ rtGrid: toolGrid(true, "pin") });
       this.rtRoom();
     }
@@ -335,15 +360,17 @@ export function liveMapsClass(Base) {
       try {
         document.removeEventListener("keydown", this._rtKey, true);
         window.removeEventListener("resize", this._rtResize);
-        this._rtPhoneQ?.removeEventListener("change", this._rtPhoneCh);
       } catch {
         // no document
       }
+      this._rtPhoneOff?.();
+      this._rtCoarseOff?.();
       RT.packs?.hosts?.mapHost?.removeEventListener?.("pointerdown", this._rtDown, true);
       RT.packs?.hosts?.mapHost?.removeEventListener?.("pointerup", this._rtLift, true);
       RT.packs?.hosts?.uiHost?.removeEventListener?.("pointerdown", this._rtUiPress, true);
       for (const t of ["mousedown", "mouseup", "click"]) RT.packs?.hosts?.uiHost?.removeEventListener?.(t, this._rtGhost, true);
       this._rtBox?.removeEventListener?.("scroll", this._rtBoxScroll);
+      this._rtRailEl?.removeEventListener?.("scroll", this._rtRailScroll);
       this._rtUiRO?.disconnect();
       this._rtAhRO?.disconnect();
       this._rt?.destroy();
@@ -408,6 +435,7 @@ export function liveMapsClass(Base) {
         // The rail's words follow the same answer (railView), so the hint always says what the engine does.
         const coarse = media("(pointer: coarse)");
         this._rtCoarse = coarse;
+        if (coarse !== !!(this.state || {}).rtCoarse) this.setState({ rtCoarse: coarse });
         this._rt = createLiveMap({
           maplibre: m,
           container: P.hosts.mapHost,
@@ -432,6 +460,10 @@ export function liveMapsClass(Base) {
           onDrawFail: (err) => {
             console.warn("draft map: the drawing tools did not start", err);
             this.setState({ rtDrawFail: true });
+          },
+          // The lasso's hint follows the pointer that last pressed the map with it (railModel's lassoInput).
+          onLassoInput: (input) => {
+            if (input !== (this.state || {}).rtLassoIn) this.setState({ rtLassoIn: input });
           },
           onTileTrouble: () => {
             if (!(this.state || {}).rtTiles) this.setState({ rtTiles: true });
@@ -493,6 +525,22 @@ export function liveMapsClass(Base) {
       this._rtAhRO.observe(ctl);
       set();
     }
+    /**
+     * The primary pointer changed (MT5's check): the engine's bubbles, marks, finger and lasso start (setCoarse), the
+     * note pins' size and reach, and the words (railView) follow, as the stylesheet's P3 sizes do.
+     */
+    rtCoarseSet(coarse) {
+      if (coarse === !!this._rtCoarse && coarse === !!(this.state || {}).rtCoarse) return;
+      this._rtCoarse = coarse;
+      this._rt?.setCoarse?.(coarse);
+      try {
+        const map = this._rt?.map();
+        if (map?.getLayer?.(NOTE_PINS)) map.setPaintProperty(NOTE_PINS, "circle-radius", notePinRadius(coarse));
+      } catch {
+        // no map yet: rtOwnLayers draws them at this size
+      }
+      this.setState({ rtCoarse: coarse });
+    }
     /** Note pins: the page's own, drawn in teal (O20), larger for a finger (notePinRadius); nothing stored. */
     rtOwnLayers() {
       const map = this._rt?.map();
@@ -534,26 +582,38 @@ export function liveMapsClass(Base) {
       put("open", st.rtCard && st.rtCard.kind === "building" ? st.rtCard.id : -1, (id) => L.setOpen(id < 0 ? null : id));
       put("full", !!st.pgFull, () => requestAnimationFrame(() => this._rt?.resize()));
       if (ready) put("pins", st.rtPins || [], (pins) => L.map()?.getSource(NOTE_PINS)?.setData({ type: "FeatureCollection", features: pins.map((p, i) => ({ type: "Feature", id: i, properties: {}, geometry: { type: "Point", coordinates: p.at } })) }));
-      // K11: no count bubble under the cluster, the rail or the credit lines, and the report marks spread clear of them.
-      put("clear", this.rtClearRects(), (r) => L.setKeepClear(r));
+      // K11: no count bubble under the cluster, the rail or the credit lines, and the report marks spread clear of them;
+      // on the phone the stack is cover (MT5's check): marks under it stay at their points, hidden.
+      put("clear", this.rtClearRects(), (r) => L.setKeepClear(r.rects, { cover: r.cover, moveRadii: r.moveRadii, wholeOnly: r.wholeOnly }));
       // R4: a lasso's or territory's count comes from the building index, so its credit stays while the count shows.
       const counted = ts.done && !ts.problem && (ts.tool === "lasso" || ts.tool === "territory");
       put("inuse", counted ? ["buildings"] : [], (src) => L.setCreditsInUse(src));
     }
     /**
-     * The pinned cluster's, the rail's and the credit lines' rectangles, in the map element's pixels. On the phone
-     * (MT5) also every part of the stack that shows: the Tools button, the open grid, the chip and panels, the card and
-     * notes, and the aerial caption, so no count bubble or report mark sits under them.
+     * The rectangles the engine keeps marks and bubbles clear of, in the map element's pixels (`rects`): the pinned
+     * cluster's, the rail's and the credit lines'. On the phone (MT5, with its check of 2026-11-29) the rail is the
+     * Tools button, and the rest of the stack that shows (the open grid, the chip and panels, the card and the notes,
+     * the aerial caption) is `cover`: a report mark under it stays at its point, hidden behind it, never moved round
+     * the stack to another place, and one just beside it moves out from under its edge; no count bubble shows under
+     * either. `moveRadii` is the furthest a mark is moved, in its radius (MT5's second check, 2026-11-29): a mark's
+     * width on the phone (MARK_MOVE_RADII), and beside the rail RAIL_MOVE_RADII, which keeps every mark K11 moved clear
+     * of one control where it was (until Carson decides the desktop's cap). `wholeOnly` on the phone and on a coarse
+     * pointer (P3): a mark that would still lie partly under a control, near the box's edge under the credit lines, is
+     * hidden at its point; with a mouse above 600 px that stays as K11 had it.
      */
     rtClearRects() {
       const hosts = RT.packs && RT.packs.hosts, box = this.kitMapEl();
-      if (!hosts || !box || !hosts.mapHost.getBoundingClientRect) return [];
+      if (!hosts || !box || !hosts.mapHost.getBoundingClientRect) return { rects: [], cover: [], moveRadii: RAIL_MOVE_RADII, wholeOnly: false };
       const h = hosts.mapHost.getBoundingClientRect();
-      const stack = (this.state || {}).rtPhone && hosts.uiHost.children ? [...hosts.uiHost.children] : [];
-      return [box.querySelector(".kit-mtools"), hosts.uiHost.querySelector?.(".rt-tools"), hosts.mapHost.querySelector?.(".maplibregl-ctrl-bottom-right"), ...stack]
-        .map((e) => (e && e.getBoundingClientRect ? e.getBoundingClientRect() : null))
-        .filter((r) => r && r.width > 0 && r.height > 0)
-        .map((r) => ({ left: Math.round(r.left - h.left), top: Math.round(r.top - h.top), right: Math.round(r.right - h.left), bottom: Math.round(r.bottom - h.top) }));
+      const rect = (e) => {
+        const r = e && e.getBoundingClientRect ? e.getBoundingClientRect() : null;
+        return r && r.width > 0 && r.height > 0 ? { left: Math.round(r.left - h.left), top: Math.round(r.top - h.top), right: Math.round(r.right - h.left), bottom: Math.round(r.bottom - h.top) } : null;
+      };
+      const cluster = box.querySelector(".kit-mtools"), credits = hosts.mapHost.querySelector?.(".maplibregl-ctrl-bottom-right");
+      if (!(this.state || {}).rtPhone) return { rects: [cluster, hosts.uiHost.querySelector?.(".rt-tools"), credits].map(rect).filter(Boolean), cover: [], moveRadii: RAIL_MOVE_RADII, wholeOnly: !!this._rtCoarse };
+      const parts = hosts.uiHost.children ? [...hosts.uiHost.children] : [];
+      const tools = parts.find((e) => e.classList && e.classList.contains("rt-toolsbtn")) || null;
+      return { rects: [cluster, credits, tools].map(rect).filter(Boolean), cover: parts.filter((e) => e !== tools).map(rect).filter(Boolean), moveRadii: MARK_MOVE_RADII, wholeOnly: true };
     }
 
     /**
@@ -583,6 +643,8 @@ export function liveMapsClass(Base) {
       // the storm day's taller credit lines) it opens the pinned full screen, left again as the grid closes (rtRoom).
       const st = this.state || {}, grid = ui.querySelector(":scope > .rt-rail.rt-open");
       if (grid && st.rtPhone && st.rtGrid && !st.pgFull && !st.pgPin && grid.scrollHeight > grid.clientHeight + 1) this.setState({ pgFull: true, rtAutoFull: true });
+      const rail = ui.querySelector(":scope > .rt-rail");
+      if (rail) this.rtRailFit(rail, !st.rtPhone && !!this._rtCoarse);
       if (this._rtUiRO) {
         const now = new Set(ui.children);
         for (const e of this._rtUiSeen) if (!now.has(e)) {
@@ -600,16 +662,94 @@ export function liveMapsClass(Base) {
         }
       }
     }
+    /**
+     * A tablet's rail that scrolls (a coarse pointer above 600 px in a short window, such as 1024 x 600; MT5's check):
+     * it stops at its last whole button (wholeRailHeight, --rt-railfit in draft/live-maps.css), so no button shows cut
+     * at rest, and while more lies below, a shadow at its foot says so (data-more, rtRailMore). Measured with the stop
+     * taken off and put back in one go, so the rail's size, and its scroll, only change when the room does.
+     */
+    rtRailFit(rail, on) {
+      if (this._rtRailEl !== rail) {
+        this._rtRailEl?.removeEventListener?.("scroll", this._rtRailScroll);
+        this._rtRailScroll = () => this.rtRailMore();
+        rail.addEventListener?.("scroll", this._rtRailScroll, { passive: true });
+        this._rtRailEl = rail;
+      }
+      if (!rail.style || typeof rail.getBoundingClientRect !== "function") return;
+      const top = rail.scrollTop;
+      rail.style.removeProperty("--rt-railfit");
+      let fit = "";
+      if (on && rail.scrollHeight > rail.clientHeight + 1) {
+        const y0 = rail.getBoundingClientRect().top - rail.scrollTop;
+        const btns = [...rail.querySelectorAll(".rt-btn")]
+          .filter((b) => b.getClientRects().length > 0)
+          .map((b) => {
+            const q = b.getBoundingClientRect();
+            return { top: q.top - y0, bottom: q.bottom - y0 };
+          });
+        const h = wholeRailHeight(btns, rail.clientHeight, 6);
+        // max-height is the content box: the padding box less its 6 px above and below.
+        if (h !== null) fit = Math.max(0, h - 12) + "px";
+      }
+      if (fit) rail.style.setProperty("--rt-railfit", fit);
+      if (rail.scrollTop !== top) rail.scrollTop = top;
+      this.rtRailMore();
+    }
+    rtRailMore() {
+      const r = this._rtRailEl, st = this.state || {};
+      if (!r || typeof r.setAttribute !== "function") return;
+      const more = !!this._rtCoarse && !st.rtPhone && r.scrollTop + r.clientHeight < r.scrollHeight - 1;
+      if (more) r.setAttribute("data-more", "");
+      else r.removeAttribute("data-more");
+    }
     /** The Tools button (MT5): one tap opens the grid, with the focus on the pressed tool; the next closes it. */
     rtGridTog() {
       const open = toolGrid(!!(this.state || {}).rtGrid, "toggle");
       this.setState({ rtGrid: open }, () => (open ? this.rtFocus("#rt-toolgrid .rt-btn[aria-pressed=\"true\"]", "#rt-toolgrid .rt-btn") : null));
     }
-    /** Closes the grid (a tool or panel chosen, the map pressed, Esc); with `focus`, the focus goes back to Tools. */
+    /**
+     * Closes the grid (a tool or panel chosen, the map pressed, Esc); with `focus`, the focus goes back to Tools. Closed
+     * any other way with the focus in it (a finger's pan on the map makes no mouse event, so nothing else takes it), the
+     * focus goes to the Tools button too, never to the page (MT5's check).
+     */
     rtGridClose(why, focus = false) {
       if (!(this.state || {}).rtGrid) return false;
-      this.setState({ rtGrid: toolGrid(true, why) }, () => (focus ? this.rtFocus(".rt-toolsbtn") : null));
+      const ui = RT.packs && RT.packs.hosts && RT.packs.hosts.uiHost;
+      const grid = ui && ui.querySelector ? ui.querySelector("#rt-toolgrid") : null;
+      let inGrid = false;
+      try {
+        inGrid = !!(grid && document.activeElement && grid.contains(document.activeElement));
+      } catch {
+        // no document
+      }
+      this.setState({ rtGrid: toolGrid(true, why) }, () => {
+        if (focus) return this.rtFocus(".rt-toolsbtn");
+        if (!inGrid) return;
+        const a = document.activeElement;
+        if (!a || a === document.body || grid.contains(a)) this.rtFocus(".rt-toolsbtn");
+      });
       return true;
+    }
+    /**
+     * Pin mode starts (MT5's check): on the phone it hides the Tools button, the chip and the card (draft/live-maps.css).
+     * The pinned start moves the focus to the pin overlay; if the focus was in the rail's layer and is still on a hidden
+     * control, or on the page, once that has run, #kit-map takes it. Where nothing hides (a mouse above 600 px), nothing
+     * moves.
+     */
+    rtPinFocus() {
+      const ui = RT.packs && RT.packs.hosts && RT.packs.hosts.uiHost;
+      let was = null;
+      try {
+        was = document.activeElement;
+      } catch {
+        return;
+      }
+      if (!ui || typeof ui.contains !== "function" || !was || !ui.contains(was) || typeof setTimeout === "undefined") return;
+      setTimeout(() => {
+        const a = document.activeElement;
+        if (a && a !== document.body && a.isConnected && a.getClientRects().length > 0) return;
+        this.kitMapEl()?.focus?.({ preventScroll: true });
+      }, 0);
     }
     /** Focuses the first of `sels` in the rail's layer that shows (a closed grid's cells and a hidden chip are skipped). */
     rtFocus(...sels) {
@@ -658,9 +798,9 @@ export function liveMapsClass(Base) {
       else if (st.rtAutoFull && !need && !st.pgPin) this.setState({ pgFull: false, rtAutoFull: false });
     }
     /**
-     * The tapped point stays in view on the phone (MT5 §3): after a card opens or a pin drops, a point under the stack
-     * (or within 8 px of its top) is panned to 22 px above it, with no zoom change, when the map above the stack is at
-     * least 44 px tall (panClearOfStack). Over 250 ms, or at once under reduced motion. Never for corner taps.
+     * The tapped point stays in view on the phone (MT5 §3): after a card opens or a pin drops, a point under a part of
+     * the stack (or within 8 px of its top) is panned to 22 px above it, with no zoom change, when the map above that
+     * part is at least 44 px tall (panClearOfStack). Over 250 ms, or at once under reduced motion. Never for corner taps.
      */
     rtPanLater(at) {
       if (!at || !(this.state || {}).rtPhone || typeof requestAnimationFrame === "undefined") return;
@@ -680,16 +820,16 @@ export function liveMapsClass(Base) {
       L.resize?.();
       const p = L.project(at), h = hosts.mapHost.getBoundingClientRect();
       if (!p) return;
-      let stack = null;
+      // Each part of the stack on its own (MT5's check): the map beside the chip and above the Tools button is free.
+      const parts = [];
       for (const e of hosts.uiHost.children) {
         const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
         if (!(r.width > 0 && r.height > 0) || cs.display === "none") continue;
         // The notes strip under the band is not part of the stack at the foot.
         if (cs.position === "absolute" && !e.classList.contains("rt-toolsbtn")) continue;
-        const q = { left: r.left - h.left, top: r.top - h.top, right: r.right - h.left };
-        stack = stack ? { left: Math.min(stack.left, q.left), top: Math.min(stack.top, q.top), right: Math.max(stack.right, q.right) } : q;
+        parts.push({ left: r.left - h.left, top: r.top - h.top, right: r.right - h.left });
       }
-      const dy = panClearOfStack(p, stack);
+      const dy = panClearOfStack(p, parts);
       if (dy > 0) L.panBy(0, dy, media("(prefers-reduced-motion: reduce)") ? 0 : 250);
     }
 
@@ -1060,8 +1200,9 @@ export function patchBag(L, v) {
 /** What the portal draws, from the board's own state. */
 function railView(L, st, pn) {
   const me = person(st.shWho), role = me.role, ts = st.rtTool || INITIAL_TOOL_STATE, lay = st.pgLay || {};
-  // The words follow the pointer the engine was started for (a finger taps the lasso's corners; no keys footnote).
-  const model = railModel(ts, { role, panel: st.rtPanel, coarse: !!L._rtCoarse });
+  // The words follow the primary pointer (a finger taps the lasso's corners; no keys footnote), and the lasso's hint the
+  // pointer that last pressed the map with it (a finger on a touchscreen laptop, a pen on a tablet).
+  const model = railModel(ts, { role, panel: st.rtPanel, coarse: !!L._rtCoarse, lassoInput: st.rtLassoIn || null });
   const tool = model.options ? model.options.tool : "select";
   const done = ts.done && !ts.problem;
   let count = null;

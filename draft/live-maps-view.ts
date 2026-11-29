@@ -14,7 +14,7 @@
 import { createElement as h, Fragment, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { assigneeOptions, ASSIGNEE_LABEL, lassoCountWords, SELECTION_NOTE, territoryCountWords, TOOLS_BUTTON, type MapRole } from "../app/map/rail";
+import { assigneeOptions, ASSIGNEE_LABEL, lassoCountWords, SELECTION_NOTE, territoryCountWords, TOOLS_BUTTON, TOOLS_BUTTON_LABEL, type MapRole } from "../app/map/rail";
 import type { Screen } from "../app/ui/dc";
 import { BUILDING_STATUSES } from "../fixtures/canvas/registry";
 
@@ -169,13 +169,14 @@ function card(r: Any): ReactNode {
 }
 
 /**
- * The Tools button (MT5; its word is Proposed): it opens and closes the rail as the phone's tool grid. Hidden above
- * 600 px (draft/live-maps.css), where the rail shows as it is.
+ * The Tools button (MT5; its words are Proposed): it opens and closes the rail as the phone's tool grid. It shows
+ * "Tools" and is named "Map tools" (TOOLS_BUTTON_LABEL), apart from the main navigation's Tools link and the shell's
+ * Tools landmark. Hidden above 600 px (draft/live-maps.css), where the rail shows as it is.
  */
 function toolsButton(r: Any): ReactNode {
   return h(
     "button",
-    { key: "tb", type: "button", className: "rt-toolsbtn sv-f", "aria-expanded": r.grid ? "true" : "false", "aria-controls": "rt-toolgrid", onClick: r.gridTog },
+    { key: "tb", type: "button", className: "rt-toolsbtn sv-f", "aria-label": TOOLS_BUTTON_LABEL, "aria-expanded": r.grid ? "true" : "false", "aria-controls": "rt-toolgrid", onClick: r.gridTog },
     h("svg", { width: 18, height: 18, viewBox: "0 0 18 18", "aria-hidden": "true", focusable: "false" }, h("path", { d: ICONS.tools, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinejoin: "round" })),
     h("span", null, TOOLS_BUTTON),
   );

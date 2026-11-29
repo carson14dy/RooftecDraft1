@@ -196,9 +196,12 @@ html[data-rt-map] #pg-report .kit-row { display: none }
 
 /* A tablet (a coarse pointer above 600 px, in a window taller than 500 px): the rail and its panels as built, the
    panels clear of the 44 px rail, and everything inside the box (Carson's line of 2026-11-28; R4): the rail scrolls
-   rather than run over the credit lines, the panel and the card stop short of the rail, and pin mode hides them. */
+   rather than run over the credit lines, the panel and the card stop short of the rail, and pin mode hides them. A
+   rail that scrolls stops at its last whole button (--rt-railfit, draft/live-maps.ts rtRailFit), so no button shows
+   cut at rest (P3), with a shadow at its foot while more lies below (MT5's check at 1024 x 600). */
 @media (pointer: coarse) and (width > 600px) and (height > 500px) {
-  .rt-rail { box-sizing: content-box; max-height: calc(100% - var(--rt-rail-top, 48px) + var(--rt-top, 0px) - var(--rt-ah, 0px) - 8px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 6px; margin: -6px }
+  .rt-rail { box-sizing: content-box; max-height: min(calc(100% - var(--rt-rail-top, 48px) + var(--rt-top, 0px) - var(--rt-ah, 0px) - 8px), var(--rt-railfit, 100000px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 6px; margin: -6px }
+  .rt-rail[data-more] { box-shadow: 0 10px 8px -8px rgba(15, 27, 42, .35) }
   .rt-side { left: 68px; max-width: calc(100% - 76px) }
   .rt-right { max-width: calc(100% - 76px) }
   .pg-maps.is-pin .rt-rail, .pg-maps.is-pin .rt-side, .pg-maps.is-pin .rt-right:has(> .rt-card) { display: none }

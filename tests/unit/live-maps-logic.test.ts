@@ -7,10 +7,11 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { boardProps, type LogicClass } from "../../app/ui/dc";
 import { radarBandCells, STORM_KEY, type StormPoint } from "../../app/map/storm-day";
+import { MARK_MOVE_RADII, RAIL_MOVE_RADII } from "../../app/map/live-map";
 import { INITIAL_TOOL_STATE, LASSO_TAP_HINT, TOOL_WORDS } from "../../app/map/tools";
 import { liveMapLabel, statusLine } from "../../app/map/zoom-bands";
 import { BUILDING_STATUSES } from "../../fixtures/canvas/registry";
-import { captionWords, liveMapsClass, NOT_PACKED, PACKED, patchBag, pointsInside, RT, sampleFeet } from "../../draft/live-maps";
+import { captionWords, liveMapsClass, NOT_PACKED, onMedia, PACKED, patchBag, PHONE, pointsInside, RT, sampleFeet } from "../../draft/live-maps";
 import { sampleDay } from "../../draft/pack-load";
 
 type Logic = Record<string, any>;
@@ -320,9 +321,17 @@ describe("the phone (MT5, 2026-11-29; P10 Proposed)", () => {
     expect(cancel).not.toHaveBeenCalled();
     expect(esc()).toBe(true);
     expect(cancel).toHaveBeenCalledTimes(1);
-    // The engine's Cancel sends the reducer's escape; here the tool is put back by hand.
+    // The engine's Cancel sends the reducer's escape, which drops the shape and keeps the tool (toolReducer): here the
+    // fake engine sends nothing, so the state it leaves is set as it would be. The next Esc is the tool's step, through
+    // the engine's Cancel again, and the card stays.
+    L.setState({ rtTool: { tool: "measure-area", points: [], done: false, problem: null } });
+    expect(esc()).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(L.state.rtCard).toEqual({ kind: "building", id: 1 });
+    // The second escape takes the reducer back to Select; then the card.
     L.setState({ rtTool: INITIAL_TOOL_STATE });
     expect(esc()).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(2);
     expect(L.state.rtCard).toBeNull();
     // Nothing of the rail's left: pin mode and full screen keep their pinned Esc.
     expect(esc()).toBe(false);
@@ -451,5 +460,194 @@ describe("the phone (MT5, 2026-11-29; P10 Proposed)", () => {
     expect(L.renderVals().rt.model.options).toMatchObject({ hint: TOOL_WORDS.lasso.hint, footnote: "Double-tap or Enter finishes. Esc drops the shape, then the tool." });
     L._rtCoarse = true;
     expect(L.renderVals().rt.model.options).toMatchObject({ hint: LASSO_TAP_HINT, footnote: null });
+    // The pointer that last pressed the map with the lasso (the engine's onLassoInput): a pen on the phone drags.
+    L.setState({ rtLassoIn: "drag-or-taps" });
+    expect(L.renderVals().rt.model.options).toMatchObject({ hint: TOOL_WORDS.lasso.hint, footnote: null });
+    // A finger on a touchscreen laptop: the tap hint, with the keys footnote (it has a keyboard).
+    L._rtCoarse = false;
+    L.setState({ rtLassoIn: "taps" });
+    expect(L.renderVals().rt.model.options).toMatchObject({ hint: LASSO_TAP_HINT, footnote: "Double-tap or Enter finishes. Esc drops the shape, then the tool." });
+  });
+  /** A fake element with a rectangle, classes and children: enough of the DOM for the phone's rectangles and focus. */
+  function el(cls: string, r: [number, number, number, number] | null, kids: Logic[] = []): Logic {
+    const [left, top, right, bottom] = r ?? [0, 0, 0, 0];
+    const e: Logic = {
+      className: cls,
+      children: kids,
+      isConnected: true,
+      classList: { contains: (c: string) => cls.split(" ").includes(c) },
+      getBoundingClientRect: () => ({ left, top, right, bottom, width: right - left, height: bottom - top }),
+      getClientRects: () => (r ? [1] : []),
+      contains: (x: Logic) => x === e || kids.some((k) => k === x || k.contains?.(x)),
+      focus: vi.fn(),
+    };
+    return e;
+  }
+
+  it("keeps marks clear of the band, the Tools button and the credit lines on the phone, and names the rest of the stack cover (MT5's check)", () => {
+    const L = ready({ rtPhone: true });
+    const cluster = el("kit-mtools", [8, -40, 300, -4]), credits = el("maplibregl-ctrl-bottom-right", [0, 654, 374, 690]);
+    const toolsBtn = el("rt-toolsbtn", [8, 600, 56, 648]), rail = el("rt-rail", null, [el("rt-tools", null)]);
+    const side = el("rt-side", [62, 550, 366, 648]), right = el("rt-right", [62, 410, 366, 544]), cap = el("kit-mcap rt-cap", [62, 520, 366, 546]);
+    const ui: Logic = { ...el("rt-ui", [0, 0, 374, 690], [toolsBtn, rail, side, right, cap]), querySelector: (q: string) => (q === ".rt-tools" ? rail.children[0] : null) };
+    const map = { ...el("rt-map", [0, 0, 374, 690]), querySelector: (q: string) => (q === ".maplibregl-ctrl-bottom-right" ? credits : null) };
+    (RT.packs as unknown as Logic).hosts = { mapHost: map, uiHost: ui };
+    L.kitMapEl = () => ({ querySelector: (q: string) => (q === ".kit-mtools" ? cluster : null) });
+    const box = (e: Logic) => { const q = e.getBoundingClientRect(); return { left: q.left, top: q.top, right: q.right, bottom: q.bottom }; };
+    // A mark is moved at most its width on the phone (MARK_MOVE_RADII), and shows only whole (P3).
+    expect(L.rtClearRects()).toEqual({ rects: [cluster, credits, toolsBtn].map(box), cover: [side, right, cap].map(box), moveRadii: MARK_MOVE_RADII, wholeOnly: true });
+    // The open grid is cover too, never a control to move round.
+    const open = el("rt-rail rt-open", [62, 470, 366, 588], [el("rt-tools", [68, 476, 360, 582])]);
+    ui.children = [toolsBtn, open, cap];
+    expect(L.rtClearRects().cover).toEqual([open, cap].map(box));
+    expect(L.rtClearRects().rects).toHaveLength(3);
+    // Above 600 px: the cluster, the rail and the credit lines, as built, no cover, and the rail's cap (RAIL_MOVE_RADII,
+    // which keeps every mark K11 moved clear of one control where it was); with a mouse, marks near the box's edge stay
+    // as K11 had them, and on a coarse pointer (a tablet) they show only whole.
+    L.setState({ rtPhone: false });
+    rail.children[0] = el("rt-tools", [8, 52, 44, 336]);
+    expect(L.rtClearRects()).toEqual({ rects: [cluster, rail.children[0], credits].map(box), cover: [], moveRadii: RAIL_MOVE_RADII, wholeOnly: false });
+    L._rtCoarse = true;
+    expect(L.rtClearRects().wholeOnly).toBe(true);
+    L._rtCoarse = false;
+    // The engine gets both (rtSync).
+    const setKeepClear = vi.fn();
+    L._rt = { setKeepClear, setAerial() {}, setLayers() {}, setOutlook() {}, setStormDay() {}, setTool() {}, setSideLengths() {}, setCurrent() {}, setOpen() {}, setCreditsInUse() {}, map: () => null };
+    L.setState({ rtPhone: true });
+    ui.children = [toolsBtn, rail, side, right, cap];
+    L.rtSync();
+    expect(setKeepClear).toHaveBeenLastCalledWith([cluster, credits, toolsBtn].map(box), { cover: [side, right, cap].map(box), moveRadii: MARK_MOVE_RADII, wholeOnly: true });
+    L.setState({ rtPhone: false });
+    L.rtSync();
+    expect(setKeepClear).toHaveBeenLastCalledWith([cluster, rail.children[0], credits].map(box), { cover: [], moveRadii: RAIL_MOVE_RADII, wholeOnly: false });
+  });
+
+  /** The board with its setState callbacks run, as the host runs them after each render. */
+  function hosted(patch: Logic = {}) {
+    const L = ready(patch);
+    const set = L.setState.bind(L);
+    L.setState = (p: Logic, cb?: () => void) => {
+      set(p);
+      cb?.();
+    };
+    return L;
+  }
+
+  it("gives the focus to the Tools button when the grid closes from a map press with the focus in it (MT5's check)", () => {
+    const L = hosted({ rtPhone: true, rtGrid: true });
+    const cell = el("kit-mbtn rt-btn", [70, 480, 120, 530]);
+    const grid = { ...el("rt-rail rt-open", [62, 470, 366, 588], [el("rt-tools", [68, 476, 360, 582], [cell])]), id: "rt-toolgrid" };
+    const toolsBtn = el("rt-toolsbtn", [8, 600, 56, 648]);
+    const ui = { ...el("rt-ui", [0, 0, 374, 690], [toolsBtn, grid]), querySelector: (q: string) => (q === "#rt-toolgrid" ? grid : null), querySelectorAll: (q: string) => (q === ".rt-toolsbtn" ? [toolsBtn] : []) };
+    (RT.packs as unknown as Logic).hosts = { mapHost: el("rt-map", [0, 0, 374, 690]), uiHost: ui };
+    const doc = { activeElement: cell as Logic, body: {} };
+    vi.stubGlobal("document", doc);
+    // A finger's pan: no mouse event follows, so the focus would stay on the hidden cell and fall to the page.
+    expect(L.rtGridClose("map")).toBe(true);
+    expect(toolsBtn.focus).toHaveBeenCalledWith({ preventScroll: true });
+    // With the focus elsewhere (the map box), a map press leaves it there.
+    L.setState({ rtGrid: true });
+    doc.activeElement = { isConnected: true };
+    toolsBtn.focus.mockClear();
+    L.rtGridClose("map");
+    expect(toolsBtn.focus).not.toHaveBeenCalled();
+  });
+
+  it("moves the focus to the map box when pin mode starts with it on a control that pin mode hides, after the pinned move (MT5's check)", () => {
+    vi.useFakeTimers();
+    try {
+      const L = ready({ rtPhone: true });
+      const cancel = el("kit-act", [70, 600, 140, 644]);
+      const ui = el("rt-ui", [0, 0, 374, 690], [el("rt-side", [62, 550, 366, 648], [cancel])]);
+      (RT.packs as unknown as Logic).hosts = { mapHost: el("rt-map", [0, 0, 374, 690]), uiHost: ui };
+      const box = el("kit-mbox", [0, 0, 390, 700]);
+      L.kitMapEl = () => box;
+      const body = {};
+      const doc = { activeElement: cancel as Logic, body };
+      vi.stubGlobal("document", doc);
+      L.rtPinFocus();
+      // Pin mode hid the chip: the focus fell to the page, and the pinned move found nothing to take it.
+      doc.activeElement = body;
+      vi.runAllTimers();
+      expect(box.focus).toHaveBeenCalledWith({ preventScroll: true });
+      // The pinned move took it to the pin overlay: it stays there.
+      box.focus.mockClear();
+      doc.activeElement = cancel;
+      L.rtPinFocus();
+      doc.activeElement = el("pg-pinlay", [0, 0, 390, 700]);
+      vi.runAllTimers();
+      expect(box.focus).not.toHaveBeenCalled();
+      // Focus outside the rail's layer (the New lead button): nothing to do.
+      doc.activeElement = el("pg-newlead", [0, 0, 80, 44]);
+      L.rtPinFocus();
+      doc.activeElement = body;
+      vi.runAllTimers();
+      expect(box.focus).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("follows a change of the primary pointer: the engine, the note pins and the words (MT5's check)", () => {
+    const lasso = { tool: "lasso", points: [], done: false, problem: null };
+    const L = ready({ rtTool: lasso });
+    const setCoarse = vi.fn(), setPaintProperty = vi.fn();
+    L._rt = { setCoarse, map: () => ({ getLayer: (id: string) => (id === "rt-note-pins" ? {} : undefined), setPaintProperty }) };
+    expect(L.renderVals().rt.model.options.hint).toBe(TOOL_WORDS.lasso.hint);
+    L.rtCoarseSet(true);
+    expect(setCoarse).toHaveBeenCalledWith(true);
+    expect(setPaintProperty).toHaveBeenCalledWith("rt-note-pins", "circle-radius", 10);
+    expect(L.state.rtCoarse).toBe(true);
+    expect(L.renderVals().rt.model.options).toMatchObject({ hint: LASSO_TAP_HINT, footnote: null });
+    L._rt = { setCoarse, map: () => null };
+    L.rtCoarseSet(false);
+    expect(setCoarse).toHaveBeenLastCalledWith(false);
+    expect(L.renderVals().rt.model.options.hint).toBe(TOOL_WORDS.lasso.hint);
+  });
+
+  it("listens to its media queries with the older addListener where addEventListener is missing", () => {
+    const fn = () => {};
+    const modern = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    vi.stubGlobal("window", { matchMedia: () => modern });
+    onMedia(PHONE, fn)();
+    expect(modern.addEventListener).toHaveBeenCalledWith("change", fn);
+    expect(modern.removeEventListener).toHaveBeenCalledWith("change", fn);
+    const old = { matches: false, addListener: vi.fn(), removeListener: vi.fn() };
+    vi.stubGlobal("window", { matchMedia: () => old });
+    onMedia("(pointer: coarse)", fn)();
+    expect(old.addListener).toHaveBeenCalledWith(fn);
+    expect(old.removeListener).toHaveBeenCalledWith(fn);
+    vi.stubGlobal("window", {});
+    expect(() => onMedia(PHONE, fn)()).not.toThrow();
+  });
+
+  it("removes every listener it adds, on the document, the window, both media queries and both hosts", () => {
+    const L = ready();
+    L.rtStart = vi.fn();
+    L.kitMapEl = () => null;
+    const target = () => {
+      const on = new Map<string, unknown>();
+      return {
+        on,
+        addEventListener: vi.fn((t: string, f: unknown, c?: unknown) => on.set(`${t}:${Boolean(c)}`, f)),
+        removeEventListener: vi.fn((t: string, f: unknown, c?: unknown) => {
+          if (on.get(`${t}:${Boolean(c)}`) === f) on.delete(`${t}:${Boolean(c)}`);
+        }),
+      };
+    };
+    const doc = target(), win = target(), phoneQ = target(), coarseQ = target(), mapHost = target(), uiHost = target();
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("window", { ...win, matchMedia: (q: string) => ({ matches: false, ...(q === PHONE ? phoneQ : coarseQ) }) });
+    (RT.packs as unknown as Logic).hosts = { mapHost, uiHost };
+    L.componentDidMount();
+    // The rail's keys on the document and the window's resize (the pinned shell adds its own beside them).
+    expect(doc.on.get("keydown:true")).toBe(L._rtKey);
+    expect(win.on.get("resize:false")).toBe(L._rtResize);
+    expect(phoneQ.on.size).toBe(1);
+    expect(coarseQ.on.size).toBe(1);
+    expect([...mapHost.on.keys()].sort()).toEqual(["pointerdown:true", "pointerup:true"]);
+    expect([...uiHost.on.keys()].sort()).toEqual(["click:true", "mousedown:true", "mouseup:true", "pointerdown:true"]);
+    L.componentWillUnmount();
+    for (const t of [doc, win, phoneQ, coarseQ, mapHost, uiHost]) expect(t.on.size).toBe(0);
   });
 });

@@ -35,6 +35,8 @@ import {
   toolGrid,
   togglePanel,
   TOOLS_BUTTON,
+  TOOLS_BUTTON_LABEL,
+  wholeRailHeight,
   toolsFor,
   type MapRole,
   type ToolGridEvent,
@@ -293,8 +295,11 @@ describe("keys (T14, T22)", () => {
 });
 
 describe("the phone (MT5, 2026-11-29; P10 Proposed)", () => {
-  it("names the Tools button with its one Proposed word", () => {
+  it("names the Tools button with its Proposed words: it shows Tools and is named Map tools (MT5's check)", () => {
     expect(TOOLS_BUTTON).toBe("Tools");
+    expect(TOOLS_BUTTON_LABEL).toBe("Map tools");
+    // The accessible name holds the visible word (label in name), so a speech user can call it by what it shows.
+    expect(TOOLS_BUTTON_LABEL.toLowerCase()).toContain(TOOLS_BUTTON.toLowerCase());
   });
 
   it("gives the lasso its tap hint on a coarse pointer, in the button and the panel, and leaves out the keys footnote", () => {
@@ -317,6 +322,20 @@ describe("the phone (MT5, 2026-11-29; P10 Proposed)", () => {
     const fine = railModel(lasso, { role: "owner" }).options!;
     expect(fine.hint).toBe(TOOL_WORDS.lasso.hint);
     expect(fine.footnote).toBe(OPTION_WORDS.footnote);
+    // MT5's second check: the lasso's options hint follows the pointer that last pressed the map with it. A finger on a
+    // touchscreen laptop (a fine primary pointer) gets the tap hint, since its drag pans; a pen on a phone gets the drag
+    // hint. The buttons' hints, the footnote and every other tool's hint still follow the primary pointer.
+    const finger = railModel(lasso, { role: "owner", lassoInput: "taps" });
+    expect(finger.options!.hint).toBe(LASSO_TAP_HINT);
+    expect(finger.options!.footnote).toBe(OPTION_WORDS.footnote);
+    expect(finger.buttons.find((b) => b.tool === "lasso")!.hint).toBe(TOOL_WORDS.lasso.hint);
+    expect(railModel(lasso, { role: "owner", lassoInput: "drag-or-taps" }).options!.hint).toBe(TOOL_WORDS.lasso.hint);
+    const pen = railModel(lasso, { role: "owner", coarse: true, lassoInput: "drag-or-taps" });
+    expect(pen.options!.hint).toBe(TOOL_WORDS.lasso.hint);
+    expect(pen.options!.footnote).toBeNull();
+    expect(railModel(lasso, { role: "owner", coarse: true, lassoInput: null }).options!.hint).toBe(LASSO_TAP_HINT);
+    const area = run([{ type: "choose", tool: "measure-area" }]);
+    expect(railModel(area, { role: "owner", lassoInput: "taps" }).options!.hint).toBe(TOOL_WORDS["measure-area"].hint);
   });
 
   it("opens and closes the tool grid with the Tools button, and closes it on every other event", () => {
@@ -344,16 +363,52 @@ describe("the phone (MT5, 2026-11-29; P10 Proposed)", () => {
     expect([PAN_MIN_STRIP_PX, PAN_NEAR_PX, PAN_LIFT_PX]).toEqual([44, 8, 22]);
     const stack = { left: 62, top: 120, right: 350 };
     // Under the stack: the least pan that lands it 22 px above the stack's top.
-    expect(panClearOfStack({ x: 200, y: 180 }, stack)).toBe(82);
+    expect(panClearOfStack({ x: 200, y: 180 }, [stack])).toBe(82);
     // Within 8 px above its top counts as under it; further up is clear.
-    expect(panClearOfStack({ x: 200, y: 113 }, stack)).toBe(15);
-    expect(panClearOfStack({ x: 200, y: 111 }, stack)).toBe(0);
+    expect(panClearOfStack({ x: 200, y: 113 }, [stack])).toBe(15);
+    expect(panClearOfStack({ x: 200, y: 111 }, [stack])).toBe(0);
     // Beside the stack, or with no stack: nothing.
-    expect(panClearOfStack({ x: 40, y: 180 }, stack)).toBe(0);
+    expect(panClearOfStack({ x: 40, y: 180 }, [stack])).toBe(0);
     expect(panClearOfStack({ x: 200, y: 180 }, null)).toBe(0);
+    expect(panClearOfStack({ x: 200, y: 180 }, [])).toBe(0);
     // Under 44 px of free map above the stack (the 320 px box with a tall chip): no pan.
-    expect(panClearOfStack({ x: 200, y: 180 }, { ...stack, top: 43 })).toBe(0);
-    expect(panClearOfStack({ x: 200, y: 180 }, { ...stack, top: 44 })).toBe(158);
+    expect(panClearOfStack({ x: 200, y: 180 }, [{ ...stack, top: 43 }])).toBe(0);
+    expect(panClearOfStack({ x: 200, y: 180 }, [{ ...stack, top: 44 }])).toBe(158);
+  });
+
+  it("stops a tablet's scrolling rail at its last whole button, never into the next (MT5's check at 1024 x 600)", () => {
+    // 1024 x 600 on a coarse pointer: eight 44 px buttons with 2 px gaps and a 7 px separator, from 6 px down, in 253 px.
+    const tops = [6, 52, 98, 144, 190, 236, 289, 335];
+    const btns = tops.map((t) => ({ top: t, bottom: t + 44 }));
+    // Five fit whole (the fifth ends at 234); Drop pin (236 to 280) would show 17 px. The rail stops 6 px below the
+    // fifth (240), but never past the next button's top: 236.
+    expect(wholeRailHeight(btns, 253, 6)).toBe(236);
+    expect(wholeRailHeight(btns, 253, 1)).toBe(235);
+    // Every button fits, or none does: left as it is.
+    expect(wholeRailHeight(btns, 400, 6)).toBeNull();
+    expect(wholeRailHeight(btns, 40, 6)).toBeNull();
+  });
+
+  it("tests each part of the stack on its own: beside the chip and above the Tools button is free map (MT5's check)", () => {
+    // 390 x 844 in full screen, in the map's pixels: the card above the chip, the Tools button beside the chip's foot.
+    const tools = { left: 8, top: 600, right: 56 };
+    const chip = { left: 62, top: 550, right: 366 };
+    const card = { left: 62, top: 410, right: 366 };
+    const parts = [tools, chip, card];
+    // Beside the stack and above the Tools button: the one union box (left 8, top 410) held it; now nothing does.
+    expect(panClearOfStack({ x: 30, y: 500 }, parts)).toBe(0);
+    expect(panClearOfStack({ x: 30, y: 591 }, parts)).toBe(0);
+    // Within 8 px of the Tools button's top, or under it: lifted 22 px above it, not above the card.
+    expect(panClearOfStack({ x: 30, y: 593 }, parts)).toBe(15);
+    expect(panClearOfStack({ x: 30, y: 630 }, parts)).toBe(52);
+    // Under the chip: above the topmost part in its column, the card, so it is clear of both.
+    expect(panClearOfStack({ x: 200, y: 600 }, parts)).toBe(212);
+    // Under the card only: just above it.
+    expect(panClearOfStack({ x: 200, y: 450 }, parts)).toBe(62);
+    // The 44 px rule is the topmost holding part's: a card reaching the band stops the pan, a Tools button below it not.
+    const tall = [tools, chip, { ...card, top: 40 }];
+    expect(panClearOfStack({ x: 200, y: 600 }, tall)).toBe(0);
+    expect(panClearOfStack({ x: 30, y: 630 }, tall)).toBe(52);
   });
 
   it("drops the mouse events a phone makes from a finger's tap on the map, and no others", () => {

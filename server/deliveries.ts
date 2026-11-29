@@ -17,6 +17,7 @@ import {
   initialDeliveryStatus,
   isElectronic,
   isMoneyPurpose,
+  isT15Purpose,
   linkExpiryDay,
   redactLink,
 } from "@rooftec/domain";
@@ -30,6 +31,10 @@ import type { RequestPool } from "./db-logins";
 import { type Handler, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef } from "./measurements";
 import { sha256Hex } from "./quote-pdf";
+import type { BinaryHandler } from "./buildings/routes";
+import { registerCloseoutDocumentRoutes } from "./closeout-documents";
+
+type BinaryRoute = (action: Action, handler: BinaryHandler) => express.RequestHandler;
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, type VersionRow } from "./quotes";
 
 /**
@@ -44,7 +49,7 @@ import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVe
  * already left his phone, so its outcome is recorded as it happened.
  */
 
-const VERSION_ACCEPTED = "Another version of this project is accepted; changes go through a change order (T15).";
+const VERSION_ACCEPTED = "Another version of this project is accepted; changes go through a change order.";
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 
@@ -83,6 +88,7 @@ interface DeliveryRow {
   link_revoked_at: string | null;
   contact_name: string;
   payment_document_id: string | null;
+  closeout_document_id: string | null;
 }
 
 const DELIVERY_SELECT = `
@@ -91,7 +97,7 @@ const DELIVERY_SELECT = `
          d.status, d.suppressed_reason, d.failed_reason, d.idempotency_key, d.request_sha256, d.created_by, ${ISO_US("d.created_at")} as created_at,
          d.approved_by, ${ISO_US("d.approved_at")} as approved_at, d.handed_by, ${ISO_US("d.handed_at")} as handed_at,
          ${ISO_US("d.sent_at")} as sent_at, d.outcome_by, ${ISO_US("d.outcome_at")} as outcome_at, d.revision,
-         ${ISO_US("l.expires_at")} as link_expires_at, ${ISO_US("l.revoked_at")} as link_revoked_at, ct.name as contact_name, d.payment_document_id
+         ${ISO_US("l.expires_at")} as link_expires_at, ${ISO_US("l.revoked_at")} as link_revoked_at, ct.name as contact_name, d.payment_document_id, d.closeout_document_id
     from delivery d
     left join signed_link l on l.company_id = d.company_id and l.id = d.link_id
     join project_contact pc on pc.company_id = d.company_id and pc.id = d.project_contact_id
@@ -101,6 +107,22 @@ async function getDelivery(c: pg.PoolClient, id: string): Promise<DeliveryRow> {
   const { rows } = await c.query<DeliveryRow>(`${DELIVERY_SELECT} where d.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
   return rows[0];
+}
+
+/**
+ * Whether a version is superseded, by the database's own rule (version_is_superseded, migration 026): a change order does
+ * not supersede the accepted contract it amends, so v1's executed copy, invoices, receipts and reminders stay sendable
+ * after an accepted change; any other successor still supersedes.
+ */
+async function isSuperseded(c: pg.PoolClient, versionId: string, purpose: DeliveryPurpose): Promise<boolean> {
+  // The carve-out is only for the executed copy, money documents and the T15 purposes; a quote, an agreement for signing
+  // and a quote reminder are superseded by any direct successor (as on A11).
+  if (purpose === "quote" || purpose === "agreement" || purpose === "reminder") {
+    const { rows } = await c.query<{ s: boolean }>("select exists (select 1 from estimate_version where supersedes_id = $1) as s", [versionId]);
+    return rows[0]?.s === true;
+  }
+  const { rows } = await c.query<{ s: boolean }>("select version_is_superseded(app_company_id(), $1) as s", [versionId]);
+  return rows[0]?.s === true;
 }
 
 /** A recipient as the log shows it: never the whole number or address. */
@@ -133,6 +155,7 @@ function deliveryView(d: DeliveryRow, names: Map<string, string>) {
     versionId: d.version_id,
     agreementId: d.agreement_id,
     paymentDocumentId: d.payment_document_id,
+    closeoutDocumentId: d.closeout_document_id,
     files: d.files,
     status: d.status,
     suppressedReason: d.suppressed_reason,
@@ -160,7 +183,19 @@ async function viewsOf(c: pg.PoolClient, rows: DeliveryRow[]) {
 }
 
 /** The files a delivery carries, from the stored documents only (never the request). */
-async function filesFor(c: pg.PoolClient, purpose: DeliveryPurpose, v: VersionRow, agreementId: string | null, paymentDocumentId: string | null = null): Promise<DeliveryFile[] | null> {
+async function filesFor(
+  c: pg.PoolClient,
+  purpose: DeliveryPurpose,
+  v: VersionRow,
+  agreementId: string | null,
+  paymentDocumentId: string | null = null,
+  closeoutDocumentId: string | null = null,
+): Promise<DeliveryFile[] | null> {
+  if (isT15Purpose(purpose)) {
+    // A change order, a certificate or a warranty binds its stored document, as the database computes it (migration 033).
+    const { rows } = await c.query<{ files: DeliveryFile[] | null }>("select delivery_bound_files(app_company_id(), $1::delivery_purpose, $2, $3, $4, $5) as files", [purpose, v.id, agreementId, paymentDocumentId, closeoutDocumentId]);
+    return rows[0]?.files ?? null;
+  }
   const docs = {
     quoteSha256: v.document_sha256,
     contractSha256: null as string | null,
@@ -205,10 +240,16 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
                       and (e.detail ->> 'channel') = $6) as erecords
        from (select 1) one
        left join contact_point cp on cp.id = $5 and cp.contact_id = (select contact_id from project_contact where id = $2)`,
-    [d.approved_by, d.project_contact_id, d.project_id, d.agreement_id, d.contact_point_id, d.channel === "sms_carson_phone" ? "sms" : "email", isMoneyPurpose(d.purpose)],
+    [d.approved_by, d.project_contact_id, d.project_id, d.agreement_id, d.contact_point_id, d.channel === "sms_carson_phone" ? "sms" : "email", isMoneyPurpose(d.purpose) || isT15Purpose(d.purpose)],
   );
   const f = rows[0]!;
-  const bound = (await filesFor(c, d.purpose, v, d.agreement_id, d.payment_document_id)) ?? [];
+  let bound = (await filesFor(c, d.purpose, v, d.agreement_id, d.payment_document_id, d.closeout_document_id)) ?? [];
+  // A certificate or warranty queued on one contract version is not handed over once a change moved the contract (document_changed, as 033).
+  if ((d.purpose === "completion_certificate" || d.purpose === "warranty") && d.agreement_id !== null) {
+    const now = (await c.query<{ id: string | null }>("select agreement_contract_version(app_company_id(), $1)::text as id", [d.agreement_id])).rows[0]?.id ?? null;
+    if (now !== d.version_id) bound = [];
+  }
+  const amends = (await c.query<{ amends: boolean }>("select amends_id is not null as amends from estimate_version where id = $1", [v.id])).rows[0]?.amends === true;
   let payment: { installmentPaid: boolean } | undefined;
   if (d.purpose === "invoice" || d.purpose === "payment_reminder") {
     const { rows: paid } = await c.query<{ paid: boolean }>(
@@ -223,7 +264,8 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
   return deliveryRecheck({
     purpose: d.purpose,
     channel: d.channel,
-    version: { state: v.state, superseded: v.superseded, validUntil: v.valid_until, today: v.today },
+    version: { state: v.state, superseded: await isSuperseded(c, v.id, d.purpose), validUntil: v.valid_until, today: v.today },
+    versionAmends: amends,
     agreement: a === null ? null : { state: a.state },
     approverActive: d.approved_by !== null && f.approver_active,
     files: d.files,
@@ -316,14 +358,16 @@ function composeOr409(i: Parameters<typeof composeHandoffMessage>[0]): string {
 }
 
 /** A quote, agreement or reminder version and agreement, locked; refuses what may not be sent. */
-async function lockedBinding(c: pg.PoolClient, versionId: string, agreementId: string | null) {
+async function lockedBinding(c: pg.PoolClient, versionId: string, agreementId: string | null, t15 = false) {
   const v = await lockedVersion(c, versionId);
   const a = agreementId === null ? null : await getAgreement(c, agreementId);
-  if (a !== null && a.version_id !== v.id) throw new HttpError(400, "invalid", "agreementId is not bound to versionId.");
+  // A change order's version amends the agreement's version, and a certificate's is its contract version (checked where
+  // the delivery is made); only the other purposes are bound to the agreement's own version.
+  if (!t15 && a !== null && a.version_id !== v.id) throw new HttpError(400, "invalid", "agreementId is not bound to versionId.");
   return { v, a };
 }
 
-export function registerDeliveryRoutes(api: express.Router, route: Route, options: { db: RequestPool; linkOrigin: string }): void {
+export function registerDeliveryRoutes(api: express.Router, route: Route, options: { db: RequestPool; linkOrigin: string }, binaryRoute: BinaryRoute): void {
   const { linkOrigin } = options;
 
   // A money document (invoice, receipt, payment reminder): in person only, a draft for Owner/Admin review, bound to one
@@ -375,14 +419,84 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     return { status: 201, body: { deliveries: await viewsOf(c, rows) } };
   }
 
+  // A change order, a completion certificate or a warranty: in person only, a draft for Owner/Admin review, bound to one
+  // stored document on an executed agreement. A change order is the change version (amending the agreement's own accepted
+  // version); a certificate or warranty is a stored closeout document, current for the agreement's contract version.
+  async function t15Delivery(
+    c: pg.PoolClient,
+    i: { key: string; purpose: DeliveryPurpose; versionId: string | null; agreementId: string; closeoutDocumentId: string | null; recipients: Array<{ projectContactId: string; channel: DeliveryChannel }> },
+  ) {
+    const label = i.purpose.replace(/_/g, " ");
+    let versionId = i.versionId;
+    if (i.purpose !== "change_order") {
+      const { rows } = await c.query<{ id: string; kind: string; agreement_id: string; contract_version_id: string }>(
+        "select id, kind, agreement_id, contract_version_id from closeout_document where id = $1",
+        [i.closeoutDocumentId],
+      );
+      const doc = rows[0];
+      if (!doc) throw new HttpError(404, "not_found", "Not found.");
+      if (doc.kind !== i.purpose) throw new HttpError(400, "invalid", `A ${label} delivery carries a ${label} document, not a ${doc.kind.replace(/_/g, " ")}.`);
+      if (doc.agreement_id !== i.agreementId) throw new HttpError(400, "invalid", "closeoutDocumentId is not a document of this agreement.");
+      versionId = doc.contract_version_id;
+    }
+    const a = await getAgreement(c, i.agreementId);
+    const { v } = await lockedBinding(c, versionId!, a.id, true);
+    const requestSha256 = sha256Hex(canonicalJson({ purpose: i.purpose, versionId: i.versionId, agreementId: i.agreementId, closeoutDocumentId: i.closeoutDocumentId, mode: "manual", recipients: i.recipients }));
+    const keys = i.recipients.map((_r, n) => `${i.key}:${n}`);
+    const { rows: replay } = await c.query<{ id: string; idempotency_key: string; request_sha256: string }>(
+      "select id, idempotency_key, request_sha256 from delivery where idempotency_key = any($1)",
+      [keys],
+    );
+    if (replay.length > 0) {
+      if (replay.length !== keys.length || replay.some((r) => r.request_sha256 !== requestSha256)) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+      const { rows } = await c.query<DeliveryRow>(`${DELIVERY_SELECT} where d.idempotency_key = any($1) order by d.idempotency_key`, [keys]);
+      return { body: { deliveries: await viewsOf(c, rows) } };
+    }
+    if (a.state !== "executed") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; a ${label} goes only on an executed agreement.`);
+    if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.`);
+    if (await isSuperseded(c, v.id, i.purpose)) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
+    if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
+    if (i.purpose === "change_order") {
+      const { rows } = await c.query<{ amends_id: string | null }>("select amends_id from estimate_version where id = $1", [v.id]);
+      if (rows[0]?.amends_id === null) throw new HttpError(409, "version_closed", `Version ${v.number} amends nothing; only a change version goes as a change order.`);
+      if (rows[0]?.amends_id !== a.version_id) throw new HttpError(400, "invalid", "agreementId is not the agreement this change amends.");
+    } else {
+      const { rows: now } = await c.query<{ id: string | null }>("select agreement_contract_version(app_company_id(), $1)::text as id", [a.id]);
+      if (now[0]?.id !== v.id) throw new HttpError(409, "contract_version_moved", "The contract changed since this document was prepared; prepare it again.");
+      const { rows: later } = await c.query("select 1 from closeout_document n where n.company_id = app_company_id() and n.supersedes_id = $1", [i.closeoutDocumentId]);
+      if (later.length > 0) throw new HttpError(409, "document_moved", "This document was replaced; hand over the current one.");
+    }
+    const { rows: ok } = await c.query<{ id: string }>(
+      "select id from project_contact where project_id = $1 and id = any($2::uuid[]) and role in ('owner', 'signer')",
+      [a.project_id, i.recipients.map((r) => r.projectContactId)],
+    );
+    if (new Set(i.recipients.map((r) => r.projectContactId)).size !== ok.length) throw new HttpError(400, "invalid", `A ${label} goes to an owner or signer contact on the project.`);
+    const files = await filesFor(c, i.purpose, v, a.id, null, i.closeoutDocumentId);
+    if (files === null) throw new HttpError(409, "no_document", "There is no stored document to send.");
+    const ids: string[] = [];
+    for (const [n, r] of i.recipients.entries()) {
+      const { rows } = await c.query<{ id: string }>(
+        `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
+           recipient_snapshot, files, link_expires_on, status, idempotency_key, request_sha256, closeout_document_id)
+         values (app_company_id(), $1, $2, $3, $4, 'in_person', 'manual', $5, null, '-', $6, null, $7, $8, $9, $10) returning id`,
+        [a.project_id, v.id, a.id, i.purpose, r.projectContactId, JSON.stringify(files), initialDeliveryStatus(i.purpose), keys[n], requestSha256, i.closeoutDocumentId],
+      );
+      ids.push(rows[0]!.id);
+    }
+    const { rows } = await c.query<DeliveryRow>(`${DELIVERY_SELECT} where d.id = any($1) order by d.idempotency_key`, [ids]);
+    return { status: 201, body: { deliveries: await viewsOf(c, rows) } };
+  }
+
   // Queue a delivery, one row per recipient. Files come from the bound documents; a reminder starts as a draft.
   api.post("/deliveries", route("delivery.send", async (req, _actor, c) => {
     const b = obj(req.body);
     const key = idempotency(b);
-    const purpose = oneOf(b, "purpose", ["quote", "agreement", "reminder", "invoice", "receipt", "payment_reminder"] as const);
+    const purpose = oneOf(b, "purpose", ["quote", "agreement", "reminder", "invoice", "receipt", "payment_reminder", "change_order", "completion_certificate", "warranty"] as const);
     const money = isMoneyPurpose(purpose);
+    const t15 = isT15Purpose(purpose);
     const paymentDocumentId = money ? uuidField(b, "paymentDocumentId") : null;
-    const versionId = money ? null : uuidField(b, "versionId");
+    const versionId = money || (t15 && purpose !== "change_order") ? null : uuidField(b, "versionId");
+    const closeoutDocumentId = purpose === "completion_certificate" || purpose === "warranty" ? uuidField(b, "closeoutDocumentId") : null;
     const agreementId = money || purpose === "quote" ? null : uuidField(b, "agreementId");
     const mode = oneOf(b, "mode", ["manual", "simulated"] as const);
     const enteredExpiry = dayField(b, "linkExpiresOn", true);
@@ -398,6 +512,11 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       if (recipients.some((r) => r.channel !== "in_person")) throw new HttpError(400, "invalid", "A money document is handed over in person only (T14).");
       return moneyDelivery(c, { key, purpose, paymentDocumentId: paymentDocumentId!, mode, recipients });
     }
+    if (t15) {
+      if (recipients.some((r) => r.channel !== "in_person")) throw new HttpError(400, "invalid", "A change order, certificate or warranty is handed over in person (link delivery waits).");
+      if (mode !== "manual") throw new HttpError(400, "invalid", "A change order, certificate or warranty is a recorded handover; it is never simulated.");
+      return t15Delivery(c, { key, purpose, versionId, agreementId: agreementId!, closeoutDocumentId, recipients });
+    }
     const requestSha256 = sha256Hex(canonicalJson({ purpose, versionId, agreementId, mode, enteredExpiry, recipients }));
     const { v, a } = await lockedBinding(c, versionId!, agreementId);
     const keys = recipients.map((_r, i) => `${key}:${i}`);
@@ -410,8 +529,10 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       const { rows } = await c.query<DeliveryRow>(`${DELIVERY_SELECT} where d.idempotency_key = any($1) order by d.idempotency_key`, [keys]);
       return { body: { deliveries: await viewsOf(c, rows) } };
     }
+    // A change order stays a practice copy handed over in person; link delivery waits for A12a (questions 35 and 47).
+    if (purpose === "quote" && v.amends_id !== null) throw new HttpError(409, "change_not_a_quote", "A change order is not sent as a quote.");
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.`);
-    if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
+    if (await isSuperseded(c, v.id, purpose)) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
     if (a !== null && a.state !== "approved") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; it is no longer sent for signing.`);
     const files = await filesFor(c, purpose, v, agreementId);
@@ -502,7 +623,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
   api.post("/deliveries/:id/handoff", route("delivery.send", async (req, _actor, c) => {
     const id = idParam(req);
     const before = await getDelivery(c, id);
-    const { v, a } = await lockedBinding(c, before.version_id, before.agreement_id);
+    const { v, a } = await lockedBinding(c, before.version_id, before.agreement_id, isT15Purpose(before.purpose));
     const d = await getDelivery(c, id);
     if (d.status === "draft") throw new HttpError(409, "not_reviewed", "A reminder is reviewed by Owner/Admin before it is handed off.");
     if (d.status !== "queued") throw new HttpError(409, d.status === "suppressed" ? "suppressed" : "already_handed", `This delivery is ${d.status}; it is never handed off again.`);
@@ -548,8 +669,9 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
         ? composeOr409({ companyName: co.legal_name ?? co.name, purpose: d.purpose, propertyLine, linkUrl: null, expiresOnText: null, simulated: true })
         : null;
     await c.query("update delivery set status = 'sent' where id = $1", [id]);
-    // A manual delivery in person issues an approved version (sending is never acceptance).
-    if (d.capability_mode === "manual" && v.state === "approved") {
+    // A manual delivery in person issues an approved version (sending is never acceptance). A change order's handover does
+    // not: only a quote or agreement issues a version (migration 026), and a change is accepted from its approved state.
+    if (d.capability_mode === "manual" && v.state === "approved" && !isT15Purpose(d.purpose)) {
       await c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2 and revision = $3", [id, v.id, v.revision]);
     }
     return { body: { status: "sent", message, simulatedPrefix: d.capability_mode === "simulated" ? SIMULATED_PREFIX : null, uri: null, delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0] } };
@@ -595,7 +717,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     // The message already left Carson's phone or mailbox, so the outcome is recorded as it happened. The version is
     // issued only while that move is still allowed: approved, with no newer version and no other version of the project
     // accepted since the handoff (estimate_version_guard refuses the rest, which would roll the true outcome back).
-    if (outcome === "sent" && d.capability_mode === "manual" && v.state === "approved" && !v.superseded) {
+    if (outcome === "sent" && d.capability_mode === "manual" && v.state === "approved" && !(await isSuperseded(c, v.id, d.purpose))) {
       if (!(await projectHasAcceptedVersion(c, v.project_id, v.id))) {
         await c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2 and revision = $3", [id, v.id, v.revision]);
       }
@@ -623,4 +745,6 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     const shown = can(actor, "payment.read") ? rows : rows.filter((d) => !isMoneyPurpose(d.purpose));
     return { body: { deliveries: await viewsOf(c, shown) } };
   }));
+
+  registerCloseoutDocumentRoutes(api, route, binaryRoute);
 }

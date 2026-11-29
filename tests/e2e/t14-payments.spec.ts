@@ -308,7 +308,7 @@ test("Owner: the Payments page from the Agreement page through a schedule, payme
     await expect(figure(page, "collected")).toHaveText("$0.00");
     await expect(figure(page, "payout")).toContainText("not applicable - manual ledger");
     await expect(page.getByTestId("lien-deadline")).toContainText("unknown");
-    await expect(page.getByTestId("lien-deadline")).toContainText("no contractor work day recorded");
+    await expect(page.getByTestId("lien-deadline")).toContainText("no work day or material delivery recorded");
     await look(page, "t14-01-payments-unset");
 
     // The schedule, entered by Owner/Admin: the live sum line, inputmode=decimal, cap not checked.

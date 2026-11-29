@@ -1,0 +1,13 @@
+# Copy this file to terraform.tfvars (git-ignored) and type your own values. No secret belongs here.
+
+# Where the budget alerts go.
+alert_email = "you@example.com"
+
+# Three switches, off by default. Turn each on only when the runbook says so.
+# rehearsal          = true   # A53b: the two-day rehearsal stack; one `tofu destroy` removes all of it
+# create_dns_records = true   # go-live (A54): the app's A record
+# enable_email       = true   # A54: document emails
+
+# Everything else has a default (us-east-2, t4g.small, 40 GB, app.rooftecstudio.com). Change one only on purpose:
+# instance_type = "t4g.small"
+# disk_size_gb  = 40

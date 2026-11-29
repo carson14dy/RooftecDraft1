@@ -13,6 +13,8 @@ import { parse } from "yaml";
 
 // @ts-expect-error: plain JavaScript module without type declarations
 import { DOCS, EVERY_JOB, GROUPS, matches, outputs, plan } from "../../scripts/ci-changes.mjs";
+// @ts-expect-error: plain JavaScript module without type declarations
+import { check, decide, latestPullRequestRun, mergedBy } from "../../scripts/ci-main-dedupe.mjs";
 import { PINNED } from "../visual/capture";
 
 type Job = {
@@ -25,6 +27,7 @@ type Job = {
   outputs?: Record<string, string>;
   strategy?: { matrix?: Record<string, unknown> };
   env?: Record<string, string>;
+  permissions?: Record<string, string>;
   steps: { uses?: string; run?: string; if?: string; name?: string; with?: Record<string, unknown> }[];
 };
 type Plan = {
@@ -34,6 +37,8 @@ type Plan = {
   database: boolean;
   e2e: boolean;
   visual: boolean;
+  canvas: boolean;
+  infra: boolean;
   stack: boolean;
   stackRunners: { runner: string; arch: string }[];
   reason: string;
@@ -67,7 +72,7 @@ describe("ci.yml: workflow lint", () => {
   });
 
   it("has the change job first and every other job needs it; the graph has no unknown job and no cycle", () => {
-    expect(Object.keys(JOBS)).toEqual(["changes", "checks", "e2e", "visual", "integration", "stack"]);
+    expect(Object.keys(JOBS)).toEqual(["changes", "checks", "e2e", "visual", "canvas", "integration", "infra", "stack"]);
     expect(needsOf(JOBS.changes!)).toEqual([]);
     for (const [id, j] of Object.entries(JOBS)) {
       if (id !== "changes") expect(needsOf(j), id).toEqual(["changes"]);
@@ -114,6 +119,8 @@ describe("ci.yml: workflow lint", () => {
     expect(JOBS.e2e!.if).toBe("needs.changes.outputs.e2e == 'true'");
     expect(JOBS.integration!.if).toBe("needs.changes.outputs.database == 'true'");
     expect(JOBS.visual!.if).toBe("needs.changes.outputs.visual == 'true'");
+    expect(JOBS.canvas!.if).toBe("needs.changes.outputs.canvas == 'true'");
+    expect(JOBS.infra!.if).toBe("needs.changes.outputs.infra == 'true'");
     expect(JOBS.stack!.if).toBe("needs.changes.outputs.stack == 'true'");
     expect(JOBS.checks!.strategy!.matrix!.node).toBe("${{ fromJSON(needs.changes.outputs.nodes) }}");
     expect(JOBS.stack!.strategy!.matrix!.include).toBe("${{ fromJSON(needs.changes.outputs.stack_runners) }}");
@@ -138,9 +145,9 @@ describe("ci.yml: workflow lint", () => {
     // A3: the difference pictures of a failed pixel gate, uploaded only when the visual job fails.
     for (const [id, j] of Object.entries(JOBS)) {
       for (const s of j.steps.filter((x) => x.uses === "actions/upload-artifact@v4")) {
-        expect(id).toBe("visual");
+        expect(["visual", "canvas"]).toContain(id);
         expect(s.if).toBe("failure()");
-        expect(s.with).toMatchObject({ path: "test-results/visual/", "retention-days": 7 });
+        expect(s.with).toMatchObject({ path: id === "visual" ? "test-results/visual/" : "test-results/", "retention-days": 7 });
       }
     }
     const step = JOBS.changes!.steps.find((s) => s.name === "Which jobs this run needs")!;
@@ -152,25 +159,76 @@ describe("ci.yml: workflow lint", () => {
     expect(JOBS.changes!.steps[0]).toEqual({ uses: "actions/checkout@v5", with: { "fetch-depth": 2 } });
   });
 
-  it("the visual job runs the pixel gate and the canvas checks in the pinned browser image (A3)", () => {
-    const v = JOBS.visual!;
-    expect(v.container!.image).toBe(PINNED.image);
-    expect(v.container!.image).toMatch(/^mcr\.microsoft\.com\/playwright:v[\d.]+-noble@sha256:[0-9a-f]{64}$/);
-    // The image's Playwright release is the one package.json pins, so the browser build is the same everywhere.
+  it("the visual job runs the pixel gate and the canvas job the canvas checks, both in the pinned browser image (A3)", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { devDependencies: Record<string, string> };
     expect(pkg.devDependencies["@playwright/test"]).toBe(PINNED.playwright);
-    expect(v.container!.image).toContain(`:v${PINNED.playwright}-`);
-    expect(v.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run visual", "npm run canvas-gate", "actions/upload-artifact@v4"]);
-    // Main crawls one page at depth full (the shell template, 13.3 and 14.1 minutes on 2 cores, 2026-11-28) and the
-    // Dashboard at depth top (tests/e2e/canvas-gate/pages.ts; tests/unit/visual-gate.test.ts holds the count); each
-    // page's crawl is capped at 25 minutes.
-    expect(v["timeout-minutes"]).toBe(30);
+    for (const id of ["visual", "canvas"]) {
+      const v = JOBS[id]!;
+      expect(v.container!.image, id).toBe(PINNED.image);
+      expect(v.container!.image, id).toMatch(/^mcr\.microsoft\.com\/playwright:v[\d.]+-noble@sha256:[0-9a-f]{64}$/);
+      // The image's Playwright release is the one package.json pins, so the browser build is the same everywhere.
+      expect(v.container!.image, id).toContain(`:v${PINNED.playwright}-`);
+      expect(v["timeout-minutes"], id).toBe(30);
+    }
+    expect(JOBS.visual!.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run visual", "actions/upload-artifact@v4"]);
+    expect(JOBS.canvas!.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run canvas-gate", "actions/upload-artifact@v4"]);
+    // Each page's crawl is capped at 25 minutes (tests/visual/README.md holds the measurements).
     const spec = readFileSync(join(ROOT, "tests/e2e/canvas-gate/canvas-gate.spec.ts"), "utf8");
     expect(spec).toContain("export const CRAWL_TIMEOUT_MS = 1_500_000;");
     expect(spec.match(/CRAWL_TIMEOUT_MS\b/g)).toHaveLength(3);
-    // Full depth on main, the page's own controls and popups on a pull request (A3, the CI minutes).
-    const gate = v.steps.find((s) => s.run === "npm run canvas-gate") as { env?: Record<string, string> };
-    expect(gate.env).toEqual({ CANVAS_GATE_DEPTH: "${{ github.event_name == 'push' && 'full' || 'top' }}" });
+  });
+
+  it("the canvas crawl runs at the same depth on a pull request and on main, for the visual group (ci-main-dedupe)", () => {
+    const gate = JOBS.canvas!.steps.find((s) => s.run === "npm run canvas-gate") as { env?: Record<string, string> };
+    // No event in the depth: a pull request that changed the visual group crawls at full, so main can skip it.
+    expect(gate.env).toEqual({ CANVAS_GATE_DEPTH: "full" });
+    expect(JSON.stringify(JOBS.visual)).not.toContain("canvas-gate");
+    for (const f of ["design/canvas/v1/_Shell.dc.html", "app/shell/Frame.tsx", "server/app.ts", "tests/e2e/canvas-gate/pages.ts"]) {
+      expect(plan({ event: "pull_request", files: [f] }), f).toMatchObject({ visual: true, canvas: true });
+      expect(jobsThatRun(plan({ event: "pull_request", files: [f] })), f).toContain("canvas");
+    }
+    for (const f of ["app/routes/home.tsx", "docs/x.md", "db/migrations/030_x.sql"]) {
+      expect(plan({ event: "pull_request", files: [f] }), f).toMatchObject({ visual: false, canvas: false });
+    }
+  });
+
+  it("permissions: the workflow default is contents read; only the change job adds the two reads the dedupe step needs", () => {
+    expect((WF as unknown as { permissions: unknown }).permissions).toEqual({ contents: "read" });
+    expect(JOBS.changes!.permissions).toEqual({ actions: "read", "pull-requests": "read", contents: "read" });
+    for (const [id, j] of Object.entries(JOBS)) if (id !== "changes") expect(j.permissions, id).toBeUndefined();
+  });
+
+  it("the dedupe step runs on a push only, with the job's own token, and its output reaches the plan step", () => {
+    const steps = JOBS.changes!.steps;
+    const dedupe = steps.find((s) => s.name === "Did the merged pull request already pass this exact code")! as unknown as { id: string; if: string; env: Record<string, string>; run: string };
+    expect(dedupe.id).toBe("dedupe");
+    expect(dedupe.if).toBe("github.event_name == 'push'");
+    expect(dedupe.env).toEqual({ GH_TOKEN: "${{ github.token }}", BEFORE: "${{ github.event.before }}" });
+    // A crash of the script is not a skip: the fallback writes deduped=false.
+    expect(dedupe.run).toBe('node scripts/ci-main-dedupe.mjs || echo "deduped=false" >> "$GITHUB_OUTPUT"');
+    expect(steps.indexOf(steps.find((s) => s === (dedupe as unknown))!)).toBeLessThan(steps.findIndex((s) => s.name === "Which jobs this run needs"));
+    const plan1 = steps.find((s) => s.name === "Which jobs this run needs")! as unknown as { env: Record<string, string>; run: string };
+    expect(plan1.env.DEDUPED).toBe("${{ steps.dedupe.outputs.deduped || 'false' }}");
+    expect(plan1.run.match(/--deduped "\$DEDUPED"/g)).toHaveLength(2);
+    for (const [id, j] of Object.entries(JOBS)) {
+      if (id !== "changes") expect(JSON.stringify(j), id).not.toContain("dedupe");
+    }
+    // Only the runner's Node and gh: no package, no extra action.
+    const src = readFileSync(join(ROOT, "scripts/ci-main-dedupe.mjs"), "utf8");
+    expect([...src.matchAll(/^import .* from "([^"]+)"/gm)].map((m) => m[1]).sort()).toEqual(["node:child_process", "node:fs", "node:url"]);
+  });
+
+  it("Node 24 and the stack stay on main only; a pull request has neither, and a deduped main keeps both", () => {
+    expect(JOBS.checks!.strategy!.matrix!.node).toBe("${{ fromJSON(needs.changes.outputs.nodes) }}");
+    expect(JOBS.stack!.if).toBe("needs.changes.outputs.stack == 'true'");
+    const p = plan({ event: "push", files: ["server/app.ts"], deduped: true }) as Plan;
+    expect(p.nodes).toEqual([24]);
+    expect(p).toMatchObject({ stack: true, port: true, checks: "full" });
+    expect(p.stackRunners).toEqual([{ runner: "ubuntu-latest", arch: "x64" }]);
+    expect(jobsThatRun(p)).toEqual(["changes", "checks", "stack"]);
+    const prp = plan({ event: "pull_request", files: ["server/app.ts"], deduped: true }) as Plan;
+    expect(prp.nodes).toEqual([26]);
+    expect(prp.stack).toBe(false);
   });
 
   it("every expression is closed", () => {
@@ -205,7 +263,7 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
   it("a server change runs the database job, the end-to-end job and (A4: it serves the sample build) the visual job, not the Node 24 check or the stack", () => {
     const p = pr("server/app.ts");
     expect(p).toMatchObject({ checks: "full", nodes: [26], port: false, database: true, e2e: true, visual: true, stack: false });
-    expect(jobsThatRun(p)).toEqual(["changes", "checks", "e2e", "integration", "visual"]);
+    expect(jobsThatRun(p)).toEqual(["canvas", "changes", "checks", "e2e", "integration", "visual"]);
   });
 
   it("database, migration, rule, backup and fixture changes run the database job", () => {
@@ -274,16 +332,46 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
     for (const f of ["app/routes/home.tsx", "app/routes/crew.tsx", "app/lib/api.ts", "tests/e2e/smoke.spec.ts", "tests/unit/storm.test.ts", "db/migrations/030_x.sql", "docs/tasks/A3.md", "CHANGELOG.md"]) {
       expect(pr(f).visual, f).toBe(false);
     }
-    expect(jobsThatRun(pr("app/styles/tokens.css"))).toEqual(["changes", "checks", "e2e", "visual"]);
+    expect(jobsThatRun(pr("app/styles/tokens.css"))).toEqual(["canvas", "changes", "checks", "e2e", "visual"]);
+  });
+
+  it("the setup-file job (A52) runs on a pull request only when infra/, its check or a base-image file changed, and always on main", () => {
+    for (const f of ["infra/aws/compute.tf", "infra/aws/cloud-init.yaml", "infra/aws/.terraform.lock.hcl", "scripts/infra-check.mjs", "tests/unit/infra-check.test.ts", "Dockerfile", "ops/postgis/Dockerfile", "deploy/docker-compose.yml"]) {
+      expect(pr(f).infra, f).toBe(true);
+    }
+    for (const f of ["docs/plan/rooftec-app-plan.md", "server/app.ts", "app/routes/home.tsx", "scripts/licenses.mjs", "tests/unit/storm.test.ts", "deploy/Caddyfile"]) {
+      expect(pr(f).infra, f).toBe(false);
+    }
+    expect(jobsThatRun(pr("infra/aws/storage.tf"))).toEqual(["changes", "checks", "infra"]);
+    for (const f of [".github/workflows/ci.yml", "scripts/ci-changes.mjs", "scripts/ci-main-dedupe.mjs"]) expect(pr(f).infra, f).toBe(true);
+    expect((plan({ event: "push", files: ["docs/x.md"] }) as Plan).infra).toBe(true);
+  });
+
+  it("the setup-file job installs OpenTofu from a pinned release, checks its SHA-256, and runs fmt, init, validate and the check, with no AWS credentials", () => {
+    const j = JOBS.infra!;
+    expect(j["timeout-minutes"]).toBeLessThanOrEqual(10);
+    const install = j.steps.find((s) => s.name === "Install OpenTofu") as unknown as { env: Record<string, string>; run: string };
+    expect(install.env.PIN_TOFU).toMatch(/^1\.\d+\.\d+$/);
+    expect(install.env.PIN_TOFU_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    expect(install.run).toContain("https://github.com/opentofu/opentofu/releases/download/v${PIN_TOFU}/tofu_${PIN_TOFU}_linux_amd64.zip");
+    expect(install.run).toContain("sha256sum --check --strict");
+    expect(install.run.indexOf("sha256sum")).toBeLessThan(install.run.indexOf("unzip"));
+    // The pinned version is the one the files were checked with.
+    expect(readFileSync(join(ROOT, "infra/aws/versions.tf"), "utf8")).toContain(`Checked with OpenTofu ${install.env.PIN_TOFU} `);
+    const runs = j.steps.map((s) => s.run).filter(Boolean);
+    expect(runs).toEqual(expect.arrayContaining(["tofu fmt -check -recursive infra/aws", "tofu -chdir=infra/aws init -backend=false -lockfile=readonly", "tofu -chdir=infra/aws validate", "node scripts/infra-check.mjs"]));
+    for (const s of j.steps) expect(JSON.stringify(s)).not.toMatch(/AWS_|aws-actions|secrets\./);
+    expect(j.steps.some((s) => /tofu (plan|apply|destroy|import)/.test(s.run ?? ""))).toBe(false);
   });
 
   it("a unit-test-only or tooling change runs the Node check only", () => {
-    const p = pr("tests/unit/storm.test.ts", "scripts/licenses.mjs", "infra/oracle/main.tf");
+    const p = pr("tests/unit/storm.test.ts", "scripts/licenses.mjs", "scripts/gen-constants.mjs");
     expect(p).toMatchObject({ checks: "full", port: false, database: false, e2e: false, stack: false });
     expect(jobsThatRun(p)).toEqual(["changes", "checks"]);
   });
 
   it("a change to the workflow, the script or the packages runs every pull request job", () => {
+    expect(EVERY_JOB).toContain("scripts/ci-main-dedupe.mjs");
     for (const f of EVERY_JOB) {
       expect(pr("docs/x.md", f), f).toMatchObject({ checks: "full", nodes: [26], port: true, database: true, e2e: true, visual: true, stack: false });
     }
@@ -337,11 +425,257 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
       const env = { ...process.env, GITHUB_OUTPUT: out };
       execFileSync(process.execPath, ["scripts/ci-changes.mjs", "--event", "pull_request"], { input: "docs/a.md\nREADME.md\n", env });
       expect(readFileSync(out, "utf8")).toBe(
-        "checks=docs\nnodes=[26]\nport=false\ndatabase=false\ne2e=false\nvisual=false\nstack=false\nstack_runners=[]\n",
+        "checks=docs\nnodes=[26]\nport=false\ndatabase=false\ne2e=false\nvisual=false\ncanvas=false\ninfra=false\nstack=false\nstack_runners=[]\n",
       );
       execFileSync(process.execPath, ["scripts/ci-changes.mjs", "--event", "push", "--all"], { env: { ...env, GITHUB_OUTPUT: join(dir, "push.txt") } });
       expect(readFileSync(join(dir, "push.txt"), "utf8")).toContain(
-        'nodes=[26,24]\nport=true\ndatabase=true\ne2e=true\nvisual=true\nstack=true\nstack_runners=[{"runner":"ubuntu-latest","arch":"x64"},{"runner":"ubuntu-24.04-arm","arch":"arm64"}]\n',
+        'nodes=[26,24]\nport=true\ndatabase=true\ne2e=true\nvisual=true\ncanvas=true\ninfra=true\nstack=true\nstack_runners=[{"runner":"ubuntu-latest","arch":"x64"},{"runner":"ubuntu-24.04-arm","arch":"arm64"}]\n',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("scripts/ci-main-dedupe.mjs: does main skip what its pull request already passed", () => {
+  const SHA = "a".repeat(40);
+  const HEAD = "b".repeat(40);
+  const TREE = "c".repeat(40);
+  const REPO = "o/r";
+  const pulls = [{ number: 7, merged_at: "2026-11-29T10:00:00Z", merge_commit_sha: SHA, base: { ref: "main" }, head: { sha: HEAD, ref: "feature", repo: { full_name: REPO } } }];
+  const BEFORE = "1".repeat(40);
+  const run = (over: Record<string, unknown> = {}) => ({
+    id: 1,
+    event: "pull_request",
+    head_sha: HEAD,
+    head_branch: "feature",
+    head_repository: { full_name: REPO },
+    pull_requests: [{ number: 7, base: { ref: "main" } }],
+    status: "completed",
+    conclusion: "success",
+    created_at: "2026-11-29T09:00:00Z",
+    run_attempt: 1,
+    ...over,
+  });
+  const runs = (...r: unknown[]) => ({ workflow_runs: r });
+  const prev = (over: Record<string, unknown> = {}) => runs(run({ id: 50, event: "push", head_sha: BEFORE, head_branch: "main", pull_requests: [], ...over }));
+  const cmp = { behind_by: 0, ahead_by: 2 };
+  // Everything a yes needs; a test overrides one field.
+  const ok = (over: Record<string, unknown> = {}) => ({ repo: REPO, sha: SHA, before: BEFORE, beforeRuns: prev(), pulls, runs: runs(run()), compare: cmp, headTree: TREE, mainTree: TREE, ...over });
+
+  it("the tree matches and the run succeeded: main skips", () => {
+    const d = decide(ok());
+    expect(d.deduped).toBe(true);
+    expect(d.reason).toContain("pull request 7");
+  });
+
+  it("no pull request, or one that is not this push's merge, runs everything", () => {
+    for (const p of [[], null, [{ ...pulls[0], merged_at: null }], [{ ...pulls[0], merge_commit_sha: "d".repeat(40) }], [{ ...pulls[0], base: { ref: "other" } }], [...pulls, { ...pulls[0], number: 8 }]]) {
+      expect(decide(ok({ pulls: p })).deduped).toBe(false);
+    }
+  });
+
+  it("a run that is missing, not a pull request run, for another commit, another workflow or not a success runs everything", () => {
+    for (const r of [
+      runs(),
+      null,
+      runs(run({ conclusion: "failure" })),
+      runs(run({ conclusion: "cancelled" })),
+      runs(run({ conclusion: null, status: "in_progress" })),
+      runs(run({ event: "push" })),
+      runs(run({ head_sha: "e".repeat(40) })),
+      // not tied to this pull request: a fork's run (empty list, head repository elsewhere), another branch, another number, another base
+      runs(run({ pull_requests: [], head_repository: { full_name: "fork/app" } })),
+      runs(run({ pull_requests: undefined, head_repository: undefined })),
+      runs(run({ pull_requests: [], head_branch: "other" })),
+      runs(run({ pull_requests: [{ number: 8, base: { ref: "main" } }], head_branch: "other" })),
+      runs(run({ pull_requests: [{ number: 7, base: { ref: "other" } }], head_repository: { full_name: "fork/app" } })),
+    ]) {
+      expect(decide(ok({ runs: r })).deduped, JSON.stringify(r)).toBe(false);
+    }
+  });
+
+  it("after the merge GitHub lists no pull request on the run: a run from the pull request's own branch in this repository still counts", () => {
+    // The real shape main's push sees (PR 50, run 46312368493): pull_requests is [] once the pull request merged.
+    expect(decide(ok({ runs: runs(run({ pull_requests: [] })) })).deduped).toBe(true);
+    expect(decide(ok({ runs: runs(run({ pull_requests: undefined })) })).deduped).toBe(true);
+    // ...but only when the pull request's head is in this repository, the names match, and the repository is known
+    const forkPr = [{ ...pulls[0], head: { sha: HEAD, ref: "feature", repo: { full_name: "fork/app" } } }];
+    const noRef = [{ ...pulls[0], head: { sha: HEAD, repo: { full_name: REPO } } }];
+    for (const over of [{ pulls: forkPr }, { pulls: noRef }, { repo: undefined }, { repo: "" }]) {
+      expect(decide(ok({ ...over, runs: runs(run({ pull_requests: [] })) })).deduped, JSON.stringify(over)).toBe(false);
+    }
+  });
+
+  it("only the newest run of the head commit counts: a later failure beats an earlier success", () => {
+    const later = runs(run({ id: 1 }), run({ id: 2, created_at: "2026-11-29T09:30:00Z", conclusion: "failure" }));
+    expect(latestPullRequestRun(later, HEAD, 7).id).toBe(2);
+    expect(decide(ok({ runs: later })).deduped).toBe(false);
+    const rerun = runs(run({ id: 1, conclusion: "failure" }), run({ id: 2, created_at: "2026-11-29T09:30:00Z" }));
+    expect(decide(ok({ runs: rerun })).deduped).toBe(true);
+  });
+
+  it("main's previous commit must have a green push run on main: failed, cancelled, missing, unfinished or newest-failed all run everything", () => {
+    expect(decide(ok()).deduped).toBe(true);
+    for (const beforeRuns of [
+      prev({ conclusion: "failure" }),
+      prev({ conclusion: "cancelled" }),
+      prev({ conclusion: null, status: "in_progress" }),
+      runs(),
+      null,
+      prev({ event: "pull_request" }),
+      prev({ head_branch: "other" }),
+      runs(run({ id: 50, event: "push", head_sha: "9".repeat(40), head_branch: "main" })),
+      runs(run({ id: 50, event: "push", head_sha: BEFORE, head_branch: "main" }), run({ id: 51, event: "push", head_sha: BEFORE, head_branch: "main", created_at: "2026-11-29T09:30:00Z", conclusion: "failure" })),
+    ]) {
+      expect(decide(ok({ beforeRuns })).deduped, JSON.stringify(beforeRuns)).toBe(false);
+    }
+    // a failed run that was re-run and turned green counts
+    const rerun = runs(run({ id: 50, event: "push", head_sha: BEFORE, head_branch: "main", conclusion: "failure" }), run({ id: 51, event: "push", head_sha: BEFORE, head_branch: "main", created_at: "2026-11-29T09:30:00Z" }));
+    expect(decide(ok({ beforeRuns: rerun })).deduped).toBe(true);
+  });
+
+  it("an unknown, all-zero or malformed previous commit, push commit or head commit runs everything", () => {
+    for (const before of [undefined, "", "0".repeat(40), "abc", "G".repeat(40), `${BEFORE}/../x`]) {
+      expect(decide(ok({ before })).deduped, String(before)).toBe(false);
+    }
+    expect(decide(ok({ sha: "nope" })).deduped).toBe(false);
+    for (const head of ["x", `${HEAD}&x=1`, "0".repeat(40)]) {
+      expect(decide(ok({ pulls: [{ ...pulls[0], head: { sha: head } }] })).deduped, head).toBe(false);
+    }
+  });
+
+  it("a head that is behind main's previous commit, or a missing compare, runs everything", () => {
+    for (const compare of [{ behind_by: 1 }, { behind_by: 3, ahead_by: 1 }, {}, null, { behind_by: "0" }]) {
+      const d = decide(ok({ compare }));
+      expect(d.deduped, JSON.stringify(compare)).toBe(false);
+      expect(d.reason).toContain("not up to date");
+    }
+  });
+
+  it("trees that differ (another lane merged in between) or cannot be read run everything", () => {
+    const d = decide(ok({ mainTree: "f".repeat(40) }));
+    expect(d.deduped).toBe(false);
+    expect(d.reason).toContain("differs");
+    for (const [headTree, mainTree] of [[undefined, TREE], [TREE, undefined], ["", ""]]) {
+      expect(decide(ok({ headTree, mainTree })).deduped).toBe(false);
+    }
+  });
+
+  it("mergedBy keeps only merged pull requests into main whose merge commit is this push", () => {
+    expect(mergedBy(pulls, SHA)).toHaveLength(1);
+    expect(mergedBy(pulls, "0".repeat(40))).toHaveLength(0);
+    expect(mergedBy("nope", SHA)).toEqual([]);
+  });
+
+  describe("check(): the API calls are stubbed", () => {
+    const stub = (over: { pulls?: unknown; runs?: unknown; beforeRuns?: unknown; compare?: unknown; commit?: unknown; fail?: string; mainTree?: string | (() => string); before?: string } = {}) => {
+      const seen: string[] = [];
+      const api = (path: string) => {
+        seen.push(path);
+        if (over.fail && path.includes(over.fail)) throw new Error("HTTP 403: rate limited");
+        if (path.includes("/pulls")) return over.pulls ?? pulls;
+        if (path.includes("/compare/")) return over.compare ?? cmp;
+        if (path.includes("event=push")) return over.beforeRuns ?? prev();
+        if (path.includes("event=pull_request")) return over.runs ?? runs(run());
+        if (path.includes("/git/commits/")) return over.commit ?? { tree: { sha: TREE } };
+        throw new Error(`unexpected ${path}`);
+      };
+      const treeOfHead = typeof over.mainTree === "function" ? over.mainTree : () => over.mainTree ?? TREE;
+      return { seen, result: check({ repo: "o/r", sha: SHA, before: over.before ?? BEFORE, api, treeOfHead }) };
+    };
+
+    it("match: skip, and the calls name the repository, the workflow, main's previous commit and the head commit", () => {
+      const { result, seen } = stub();
+      expect(result.deduped).toBe(true);
+      expect(seen).toEqual([
+        `repos/o/r/commits/${SHA}/pulls?per_page=100`,
+        `repos/o/r/actions/workflows/ci.yml/runs?head_sha=${BEFORE}&event=push&branch=main&per_page=100`,
+        `repos/o/r/actions/workflows/ci.yml/runs?head_sha=${HEAD}&event=pull_request&per_page=100`,
+        `repos/o/r/compare/${BEFORE}...${HEAD}`,
+        `repos/o/r/git/commits/${HEAD}`,
+      ]);
+    });
+
+    it("the post-merge run lists no pull request (as GitHub returns it): still a skip, through check()", () => {
+      expect(stub({ runs: runs(run({ pull_requests: [] })) }).result.deduped).toBe(true);
+    });
+
+    it("an all-zero or invalid before makes no call at all", () => {
+      for (const before of ["0".repeat(40), "", "zz"]) {
+        const { result, seen } = stub({ before });
+        expect(result.deduped, before).toBe(false);
+        expect(seen, before).toEqual([]);
+      }
+    });
+
+    it("no pull request: run all, and stop after the first call", () => {
+      const { result, seen } = stub({ pulls: [] });
+      expect(result.deduped).toBe(false);
+      expect(seen).toHaveLength(1);
+    });
+
+    it("main's previous commit failed, was cancelled or has no run: run all", () => {
+      for (const beforeRuns of [prev({ conclusion: "failure" }), prev({ conclusion: "cancelled" }), runs()]) {
+        expect(stub({ beforeRuns }).result.deduped).toBe(false);
+      }
+    });
+
+    it("behind_by above 0: run all", () => {
+      expect(stub({ compare: { behind_by: 2 } }).result.deduped).toBe(false);
+    });
+
+    it("the pull request's run is not a success: run all", () => {
+      expect(stub({ runs: runs(run({ conclusion: "failure" })) }).result.deduped).toBe(false);
+    });
+
+    it("the trees differ: run all", () => {
+      expect(stub({ mainTree: "9".repeat(40) }).result.deduped).toBe(false);
+    });
+
+    it("an API error on any call, a malformed answer or a git failure: run all, never a throw", () => {
+      for (const fail of ["/pulls", "event=push", "event=pull_request", "/compare/", "/git/commits/"]) {
+        const { result } = stub({ fail });
+        expect(result.deduped, fail).toBe(false);
+        expect(result.reason, fail).toContain("API or git error");
+      }
+      expect(stub({ commit: {} }).result.deduped).toBe(false);
+      expect(stub({ mainTree: () => { throw new Error("not a git repository"); } }).result.deduped).toBe(false);
+    });
+  });
+
+  it("the command line without a token or a commit prints not deduped and writes deduped=false", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ci-dedupe-"));
+    try {
+      const out = join(dir, "out.txt");
+      execFileSync(process.execPath, ["scripts/ci-main-dedupe.mjs"], { env: { PATH: process.env.PATH, GITHUB_OUTPUT: out } });
+      expect(readFileSync(out, "utf8")).toBe("deduped=false\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("plan(): deduped applies to a push only and never skips the jobs a pull request never runs", () => {
+    const skipped = plan({ event: "push", files: ["docs/x.md"], deduped: true }) as Plan;
+    expect(skipped).toMatchObject({ checks: "full", nodes: [24], port: true, database: false, e2e: false, visual: false, canvas: false, infra: false, stack: true });
+    for (const files of [null, ["server/app.ts"], ["package.json"]]) {
+      const p = plan({ event: "push", files, deduped: true }) as Plan;
+      expect(p.stack, String(files)).toBe(true);
+      expect(p.nodes, String(files)).toEqual([24]);
+    }
+    expect((plan({ event: "push", files: ["package.json"], deduped: true }) as Plan).stackRunners).toHaveLength(2);
+    // Not deduped (or not a push): as before.
+    expect(plan({ event: "push", files: ["docs/x.md"], deduped: false })).toMatchObject({ nodes: [26, 24], database: true, e2e: true, visual: true, canvas: true, infra: true });
+    expect(plan({ event: "pull_request", files: ["docs/x.md"], deduped: true })).toMatchObject({ nodes: [26], stack: false });
+  });
+
+  it("the command line passes --deduped true through to the outputs", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ci-changes-"));
+    try {
+      const out = join(dir, "out.txt");
+      execFileSync(process.execPath, ["scripts/ci-changes.mjs", "--event", "push", "--deduped", "true", "--all"], { env: { ...process.env, GITHUB_OUTPUT: out } });
+      expect(readFileSync(out, "utf8")).toBe(
+        'checks=full\nnodes=[24]\nport=true\ndatabase=false\ne2e=false\nvisual=false\ncanvas=false\ninfra=false\nstack=true\nstack_runners=[{"runner":"ubuntu-latest","arch":"x64"},{"runner":"ubuntu-24.04-arm","arch":"arm64"}]\n',
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

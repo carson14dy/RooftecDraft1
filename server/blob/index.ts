@@ -2,52 +2,21 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, open, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Readable } from "node:stream";
+
+import { checkId, HashMismatchError, KEY, photoKey } from "./shared";
+import type { BlobStore } from "./shared";
+import { s3Store } from "./s3";
+
+export * from "./shared";
 
 /**
  * The blob store for photos (G1, T8). Originals are content-addressed by SHA-256 inside each company's own
  * namespace and are never overwritten (photo-contract.md). A partial upload lives apart until all of its
  * bytes are there and its hash checks out.
  *
- * This file holds the local-disk adapter. The S3-compatible adapter (Cloudflare R2, Backblaze B2) comes with
- * T9's P02 part, once Carson creates those accounts; it implements the same interface.
+ * This file holds the local-disk adapter and chooses the store. The S3 adapter (./s3.ts, A52b) implements the
+ * same interface for the private AWS bucket, with upload links signed by the server's own role.
  */
-export interface BlobStore {
-  /** Bytes already received for a partial upload (0 when there is none). */
-  partialSize(companyId: string, uploadId: string): Promise<number>;
-  /** Writes a chunk at an offset of a partial upload, dropping anything after it. */
-  writePartial(companyId: string, uploadId: string, offset: number, bytes: Buffer): Promise<void>;
-  /** Checks the partial's SHA-256 and moves it into place under its hash. Returns the blob key. */
-  commitPartial(companyId: string, uploadId: string, sha256: string): Promise<string>;
-  discardPartial(companyId: string, uploadId: string): Promise<void>;
-  /** The stored size of a blob, or null when it is missing. */
-  size(key: string): Promise<number | null>;
-  read(key: string): Readable;
-}
-
-export class HashMismatchError extends Error {
-  constructor(
-    readonly expected: string,
-    readonly actual: string,
-  ) {
-    super(`The upload's SHA-256 is ${actual}, not ${expected}.`);
-  }
-}
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const KEY = /^companies\/[0-9a-f-]{36}\/photos\/[0-9a-f]{2}\/[0-9a-f]{64}$/;
-
-function checkId(kind: string, id: string): string {
-  if (!UUID.test(id)) throw new Error(`blob store: ${kind} must be a UUID`);
-  return id.toLowerCase();
-}
-
-/** The key an original is stored under: the company's namespace, then its SHA-256. */
-export function photoKey(companyId: string, sha256: string): string {
-  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error("blob store: sha256 must be 64 hex characters");
-  return `companies/${checkId("company id", companyId)}/photos/${sha256.slice(0, 2)}/${sha256}`;
-}
-
 export function localDiskStore(root: string): BlobStore {
   const partial = (companyId: string, id: string) =>
     join(root, "partial", checkId("company id", companyId), `${checkId("upload id", id)}.part`);
@@ -56,6 +25,7 @@ export function localDiskStore(root: string): BlobStore {
     return join(root, key);
   };
   return {
+    kind: "disk",
     async partialSize(companyId, id) {
       try {
         return (await stat(partial(companyId, id))).size;
@@ -115,10 +85,41 @@ export function localDiskStore(root: string): BlobStore {
     read(key) {
       return createReadStream(keyPath(key));
     },
+    async readHead(key, bytes) {
+      const handle = await open(keyPath(key), "r");
+      try {
+        const buffer = Buffer.alloc(bytes);
+        const { bytesRead } = await handle.read(buffer, 0, bytes, 0);
+        return buffer.subarray(0, bytesRead);
+      } finally {
+        await handle.close();
+      }
+    },
+    async stat(key) {
+      const file = keyPath(key);
+      const size = await stat(file).then((s) => s.size, () => null);
+      if (size === null) return null;
+      const hash = createHash("sha256");
+      await new Promise<void>((resolve, reject) => {
+        createReadStream(file)
+          .on("data", (d) => hash.update(d))
+          .on("end", () => resolve())
+          .on("error", reject);
+      });
+      return { size, sha256: hash.digest("hex"), source: "disk" };
+    },
   };
 }
 
-/** The configured store: BLOB_DIR, or ./data/blobs beside the app. */
+/**
+ * The configured store: the private S3 bucket when PHOTO_BUCKET is set (its region from AWS_REGION; no key is read
+ * here, so the AWS library finds the server's role), otherwise BLOB_DIR on disk, or ./data/blobs beside the app.
+ * PHOTO_S3_ENDPOINT points the S3 store at a local stand-in; the deploy files never set it.
+ */
 export function blobStoreFromEnv(env: NodeJS.ProcessEnv = process.env): BlobStore {
+  if (env.PHOTO_BUCKET) {
+    if (!env.AWS_REGION) throw new Error("PHOTO_BUCKET is set, so AWS_REGION must name the bucket's region.");
+    return s3Store({ bucket: env.PHOTO_BUCKET, region: env.AWS_REGION, ...(env.PHOTO_S3_ENDPOINT ? { endpoint: env.PHOTO_S3_ENDPOINT } : {}) });
+  }
   return localDiskStore(env.BLOB_DIR ?? join(process.cwd(), "data", "blobs"));
 }

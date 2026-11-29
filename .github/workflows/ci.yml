@@ -5,6 +5,13 @@ name: CI
 # and a pull request skips each job whose files did not change. The Node 24 check and the stack check run on main only.
 # A push to main runs every job. A skipped job reports "skipped", which GitHub counts as passing, so a pull request is
 # green when no job failed or was cancelled. Which files belong to which job: scripts/ci-changes.mjs.
+# ci-main-dedupe (Carson 2026-11-29): a push to main skips the jobs a pull request runs (Node 26 checks, end-to-end,
+# database, visual, canvas, setup files) when the pull request it merged passed CI on exactly the code main now holds
+# (scripts/ci-main-dedupe.mjs: the pull request's CI run for its head commit succeeded, and main's tree equals the
+# head commit's tree). The chain stays sound because a pull request run skips only jobs whose files did not change,
+# and each pull request's base was a main commit that was itself fully tested, or deduped from a pull request that
+# was. Any doubt (no pull request, an API error, a run that is not a success, trees that differ): main runs everything.
+# Node 24, the stack and the arm64 stack run on main every time: a pull request never runs them.
 on:
   push:
     branches: [main]
@@ -22,6 +29,12 @@ jobs:
     name: Changed files
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Job level, so the workflow default stays contents: read. The two reads are for the main-push dedupe step only:
+    # the pull requests of a commit (pull-requests) and the CI runs of a head commit (actions).
+    permissions:
+      actions: read
+      pull-requests: read
+      contents: read
     outputs:
       checks: ${{ steps.plan.outputs.checks }}
       nodes: ${{ steps.plan.outputs.nodes }}
@@ -29,6 +42,8 @@ jobs:
       database: ${{ steps.plan.outputs.database }}
       e2e: ${{ steps.plan.outputs.e2e }}
       visual: ${{ steps.plan.outputs.visual }}
+      canvas: ${{ steps.plan.outputs.canvas }}
+      infra: ${{ steps.plan.outputs.infra }}
       stack: ${{ steps.plan.outputs.stack }}
       stack_runners: ${{ steps.plan.outputs.stack_runners }}
     steps:
@@ -36,6 +51,15 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 2
+      # Main only: did the pull request merged by this push pass CI on exactly this code? The script never fails the
+      # job: any doubt prints deduped=false and every job runs. gh is on the runner; GH_TOKEN is this job's own token.
+      - name: Did the merged pull request already pass this exact code
+        id: dedupe
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: node scripts/ci-main-dedupe.mjs || echo "deduped=false" >> "$GITHUB_OUTPUT"
       # Plain git and the runner's own Node, no install. A list that cannot be made runs every job (--all).
       # core.quotePath=false: a path with non-ASCII characters is printed as it is, not C-quoted, so it matches its group.
       - name: Which jobs this run needs
@@ -43,6 +67,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          DEDUPED: ${{ steps.dedupe.outputs.deduped || 'false' }}
         run: |
           set -uo pipefail
           if [ "$EVENT" = pull_request ]; then
@@ -54,12 +79,13 @@ jobs:
           fi
           if [ -n "$base" ] && git -c core.quotePath=false diff --no-renames --name-only "$base" HEAD > "$RUNNER_TEMP/changed.txt"; then
             cat "$RUNNER_TEMP/changed.txt"
-            node scripts/ci-changes.mjs --event "$EVENT" < "$RUNNER_TEMP/changed.txt"
+            node scripts/ci-changes.mjs --event "$EVENT" --deduped "$DEDUPED" < "$RUNNER_TEMP/changed.txt"
           else
-            node scripts/ci-changes.mjs --event "$EVENT" --all
+            node scripts/ci-changes.mjs --event "$EVENT" --deduped "$DEDUPED" --all
           fi
 
-  # Every run. Node 26 on a pull request, Node 26 and 24 on main. A pull request that changes only documents runs the
+  # Every run. Node 26 on a pull request, Node 26 and 24 on main (Node 24 only, when main's pull request already passed
+  # this exact code). A pull request that changes only documents runs the
   # steps that read documents (constants, unit tests, secret scan, licence list) and skips the code-only ones.
   checks:
     name: Checks (Node ${{ matrix.node }})
@@ -136,13 +162,14 @@ jobs:
       - run: npm run sample:build
       - run: npm run sample:smoke
 
-  # Plan 1.5 (A3): the pixel gate and the canvas check suite on the sample test build (a production build of the test
-  # build, no database), inside the pinned browser image: the same browser build, system libraries and font rasterizer
-  # the reference pictures were made in (tests/visual/README.md). It compares with the committed pictures only and never
-  # needs design-ref/. On a pull request only when a screen, design, port-tool or style file changed (the visual group
-  # of scripts/ci-changes.mjs); always on main. The image is pinned by digest and brings its own Node 24 and browser.
+  # Plan 1.5 (A3): the pixel gate on the sample test build (a production build of the test build, no database), inside
+  # the pinned browser image: the same browser build, system libraries and font rasterizer the reference pictures were
+  # made in (tests/visual/README.md). It compares with the committed pictures only and never needs design-ref/. On a
+  # pull request only when a screen, design, port-tool or style file changed (the visual group of scripts/ci-changes.mjs);
+  # on main, unless its pull request already passed this exact code. The image is pinned by digest and brings its own
+  # Node 24 and browser. The canvas crawl is its own job below.
   visual:
-    name: Pixel gate and canvas checks (pinned browser image)
+    name: Pixel gate (pinned browser image)
     needs: changes
     if: needs.changes.outputs.visual == 'true'
     runs-on: ubuntu-latest
@@ -155,21 +182,46 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run sample:build
       - run: npm run visual
-      # The canvas checks crawl two pages, one after the other (tests/e2e/canvas-gate/pages.ts). On a pull request both
-      # stop at the page's own controls and popups; on main the shell template goes one level into each popup and the
-      # Dashboard stays at that top depth until A7a, so one full-depth crawl fits this job's 30 minutes. Measured in this
-      # image on 2 cores (2026-11-28): the shell template at full 13.3 and 14.1 minutes; both pages at top 5.1 and 5.4;
-      # main's setting 16.2 in all. Each page's crawl is capped at 25 minutes (canvas-gate.spec.ts); GitHub's runner is
-      # not measured: tests/visual/README.md.
-      - run: npm run canvas-gate
-        env:
-          CANVAS_GATE_DEPTH: ${{ github.event_name == 'push' && 'full' || 'top' }}
       # On a failure only: the app's picture and the difference picture (magenta where it differs), kept 7 days.
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: visual-differences
           path: test-results/visual/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The canvas checks (A3; plan 1.5), in the same pinned image and for the same files as the pixel gate (the visual
+  # group), on a pull request and on main alike, and skipped on main when its pull request already passed this exact
+  # code. They crawl the pages of tests/e2e/canvas-gate/pages.ts one after the other: the shell template goes one level
+  # into each popup (depth full) and the other pages stay at depth top until A7a. Measured in this image on 2 cores
+  # with CI=true (2026-11-29): the three pages 17.3 minutes in all, 40 passed and 6 skipped (the shell template at full
+  # 13.3 to 17.3 minutes); the install and sample build come on top. The pixel gate (about 3 minutes) is a separate job
+  # so that a slower GitHub runner cannot push the two together over one 30-minute cap; each page's crawl is capped at
+  # 25 minutes (canvas-gate.spec.ts). GitHub's runner is not measured: tests/visual/README.md.
+  canvas:
+    name: Canvas checks (pinned browser image)
+    needs: changes
+    if: needs.changes.outputs.canvas == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm ci --no-audit --no-fund
+      - run: npm run sample:build
+      # The same depth on a pull request and on main, so main can skip it when its pull request passed.
+      - run: npm run canvas-gate
+        env:
+          CANVAS_GATE_DEPTH: full
+      # On a failure only: the crawl's results, kept 7 days.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: canvas-results
+          path: test-results/
           retention-days: 7
           if-no-files-found: ignore
 
@@ -189,7 +241,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       # Pinned release binaries, not apt: on 2026-11-06 the runner's Ubuntu mirror served about 35-50 KB/s and
       # rclone's 17 MB package timed this step out twice. The versions are the ones Ubuntu 24.04's apt puts on
-      # the server (infra/oracle/cloud-init.yaml), so the tests run what production runs. Nothing is installed
+      # the server (infra/aws/cloud-init.yaml), so the tests run what production runs. Nothing is installed
       # until both archives match the SHA-256 here (rclone's also matches its signed SHA256SUMS; age v1.1.1
       # publishes no sums). --max-time ends a slow attempt so --retry tries again; the cap fails the step by name.
       # The names avoid RCLONE_*: rclone reads those as its own flags (RCLONE_VERSION would set --version).
@@ -232,6 +284,48 @@ jobs:
       - name: Database logs on failure
         if: failure()
         run: docker logs pg
+
+  # A52: the OpenTofu setup files in infra/aws/. On a pull request only when infra/aws/, the check script, its test or one
+  # of the three files that pin the base images changed (the infra group of scripts/ci-changes.mjs); always on main.
+  # No AWS credentials exist here and none are asked for: OpenTofu runs fmt, init without a backend, and validate, and
+  # scripts/infra-check.mjs reads the files as text. Nothing is planned, applied or created in AWS.
+  infra:
+    name: AWS setup files (OpenTofu)
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+      # --ignore-scripts: this job needs the packages (the check reads cloud-init.yaml with the yaml package), not the hooks.
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      # A pinned release binary, checked against the SHA-256 below before it is unpacked. OpenTofu 1.13.10, the newest
+      # stable 1.x release on 2026-11-29; the SHA-256 was computed from the file itself and equals the one in the
+      # release's own tofu_1.13.10_SHA256SUMS. To move to another release, change both lines together.
+      - name: Install OpenTofu
+        timeout-minutes: 3
+        env:
+          PIN_TOFU: 1.13.10
+          PIN_TOFU_SHA256: c1f0d6b34d8328f963d3b1ad10896fae30a6c6890596190ffef477dab991090f
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/tofu"
+          mkdir -p "$dir"
+          curl --fail --retry 3 --connect-timeout 20 --max-time 120 --silent --show-error --location \
+            -o "$dir/tofu.zip" "https://github.com/opentofu/opentofu/releases/download/v${PIN_TOFU}/tofu_${PIN_TOFU}_linux_amd64.zip"
+          printf '%s  %s\n' "$PIN_TOFU_SHA256" "$dir/tofu.zip" | sha256sum --check --strict
+          unzip -q "$dir/tofu.zip" tofu -d "$dir"
+          sudo install -m 0755 "$dir/tofu" /usr/local/bin/tofu
+          tofu version
+      - run: tofu fmt -check -recursive infra/aws
+      # -lockfile=readonly: the provider must match the hashes committed in .terraform.lock.hcl.
+      - run: tofu -chdir=infra/aws init -backend=false -lockfile=readonly
+      - run: tofu -chdir=infra/aws validate
+      - run: node scripts/infra-check.mjs
 
   # Main only. On x64 every time; on the arm64 runner too when a database-image or app-image file changed (A1c: the
   # recommended server is arm64; plan 3.6). The arm64 run proves the images build and start there, not 2 GB of memory.

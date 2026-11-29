@@ -139,9 +139,9 @@ export interface BackupOutcome {
   photosCopied?: number;
   photosMarkedDurable?: number;
   detail?: string;
-  /** Free bytes on the backups folder's disk when the run finished (migration 028). */
+  /** Free bytes on the backups folder's disk when the run finished (migration 034). */
   freeDiskBytes?: number;
-  /** The copy to the storage account outside AWS: ok, failed, not_configured or skipped (migration 028). */
+  /** The copy to the storage account outside AWS: ok, failed, not_configured or skipped (migration 034). */
   secondCopy?: SecondCopy;
 }
 

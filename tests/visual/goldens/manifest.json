@@ -759,6 +759,26 @@
    "bytes": 77617,
    "design": "1a303122cca5628584fbb2c0f6972a2d68a78e6769e85c6cf512bd3750b0f690"
   },
+  "reports-quality-gabe-1440x900": {
+   "file": "reports-quality-gabe-1440x900.png",
+   "board": "Reports",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "8502c8c00f732ee5b4822842284dafd2e2097bce1c25425fbc97d29381122024",
+   "bytes": 106228,
+   "design": "1a303122cca5628584fbb2c0f6972a2d68a78e6769e85c6cf512bd3750b0f690"
+  },
+  "reports-margin-gabe-1440x900": {
+   "file": "reports-margin-gabe-1440x900.png",
+   "board": "Reports",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "d4643e9001d534899a058ad66e9e300f06b86abe27b71a8135b05d2a46c3d50e",
+   "bytes": 87855,
+   "design": "1a303122cca5628584fbb2c0f6972a2d68a78e6769e85c6cf512bd3750b0f690"
+  },
   "settings-pm-1440x900": {
    "file": "settings-pm-1440x900.png",
    "board": "Settings",
@@ -1127,6 +1147,16 @@
    "pictureHeight": 900,
    "sha256": "8bf7927535c8941d1ecb20156db5633020d12206b3fc55946858789e75c09b40",
    "bytes": 141318,
+   "design": "d29b715e78125a6c63649bdacfd120a9b3437412337b27878e1d0c94baeed3ed"
+  },
+  "settings-profile-390x844": {
+   "file": "settings-profile-390x844.png",
+   "board": "Settings",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "4eab43833599f591d62059510650d7f5e91eb209e4c5f4fd3f3579c839205ec2",
+   "bytes": 75557,
    "design": "d29b715e78125a6c63649bdacfd120a9b3437412337b27878e1d0c94baeed3ed"
   }
  }

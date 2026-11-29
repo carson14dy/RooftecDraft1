@@ -147,11 +147,13 @@ export function withInstance(Logic: LogicClass, opts: { onAddress?: () => void }
     }
     // A7a, review: Settings opened by a `#set-<ID>` link (every "Open in Settings" link of a setting chip, and the
     // Getting ready links) rings that row on the Rates pane: a first pass 60 ms on scrolls the row to the middle of the
-    // window, a second pass at 320 ms only focuses it (pgRingGo). The design draws the Rates row 245 to 335 ms after its
-    // board appears, so only its second pass finds the row and its page stays at the top; the sample build draws the
-    // row at once, so its first pass scrolls (measured in the record; which of the two is right is an open question
-    // for Carson). The first pass here also measured while the faces were still loading, so the row landed up to 45 px
-    // apart from one load to the next. The design's own passes run here once the faces have loaded, as pgNavShow's.
+    // window, a second pass at 320 ms only focuses it (pgRingGo). Measured in the pinned image on `#set-LAB-4` at 1440
+    // (4 loads each): the design draws the ringed row 687 to 813 ms after the page opens, after both passes have run, so
+    // its page stays at the top (scrollY 0, no scroll event); the sample build draws the row 634 to 766 ms after the
+    // page opens and scrolls to 640 px at 778 to 992 ms. Which of the two is right is an open question for Carson
+    // (docs/tasks/A7a.md); no reference picture covers a `#set-` address. The first pass also measured while the faces
+    // were still loading, so the row could land apart from one load to the next. The design's own passes run here once
+    // the faces have loaded, as pgNavShow's.
     pgRingGo(...a: unknown[]) {
       const f = own("pgRingGo");
       if (!f) return;

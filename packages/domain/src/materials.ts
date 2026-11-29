@@ -250,9 +250,9 @@ export function pickList(source: readonly PickListSource[], warnings: readonly W
   return { number: NUMBER_NOT_ASSIGNED, lines, warnings: orderWarnings(warnings) };
 }
 
-/** A field a spreadsheet will not run as a formula: a leading = + - @ tab or carriage return gets a quote mark. */
+/** A field a spreadsheet will not run as a formula: a first non-space character of = + - @ tab or carriage return (after any leading spaces) gets a quote mark. */
 const csvField = (raw: string): string => {
-  const v = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const v = /^ *[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 };
 

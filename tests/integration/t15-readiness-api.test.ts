@@ -408,6 +408,43 @@ describe.skipIf(!hasDatabase)("A11: readiness and its sign-off (API)", () => {
       expect(codesOf).toContain("invoices:schedule_next");
     });
 
+    it("the impact list keeps an unknown ordered quantity unknown: a line whose ordered units are not known reads quantity_unknown, never order_new_line or a number", async () => {
+      const { j } = await signed();
+      const pid = j.e.projectId;
+      const made = await prepareChange(w, w.ownerA, pid, { total: "11200.00", expectedHeadVersionId: j.e.versionId });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      const c = await w.pool.connect();
+      try {
+        await c.query("begin");
+        await c.query("set local session_replication_role = replica");
+        await c.query(
+          `update estimate_version set snapshot_json = replace(snapshot_json, '"2200"', '"3300"'),
+                  snapshot_sha256 = encode(sha256(convert_to(replace(snapshot_json, '"2200"', '"3300"'), 'UTF8')), 'hex') where id = $1`,
+          [made.body.version.id],
+        );
+        const n = await c.query(
+          `update material_order_line set ordered_units = null, quantity_unknown_reason = 'coverage not entered', unit_cents = null, price_unknown_reason = 'price not entered'
+            where order_id in (select id from material_order where project_id = $1)`,
+          [pid],
+        );
+        expect(n.rowCount).toBeGreaterThan(0);
+        await c.query("commit");
+      } finally {
+        c.release();
+      }
+      const read = await w.request(w.ownerA, "GET", url(pid, "change-orders"));
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      const mats = read.body.impact.filter((i: { area: string }) => i.area === "materials");
+      expect(mats.length).toBeGreaterThan(0);
+      for (const m of mats) {
+        expect(m.code, JSON.stringify(m)).toBe("quantity_unknown");
+        expect(m.delta).toMatchObject({ known: false });
+      }
+      const codesOf = read.body.impact.map((i: { area: string; code: string }) => `${i.area}:${i.code}`);
+      expect(codesOf).not.toContain("materials:order_new_line");
+      expect(codesOf).not.toContain("materials:order_more");
+    });
+
     it("FX11-6: a confirmed entry without a note is a 400; a tentative entry keeps the schedule not ready", async () => {
       const j = await build();
       const pid = j.e.projectId;

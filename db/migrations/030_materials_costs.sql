@@ -7,12 +7,15 @@
 --   * supplier_cost_event and cost_entry: append-only; a supplier credit or any cost row never writes a quote or a payment row.
 -- A11 changes to the draft (plan A11):
 --   * Purchase writes wait for the order hold (order_hold_allows): a 'purchase' event, a reorder or change-order order, a supplier
---     invoice or payment, and a cost entry of a material order past 'estimated'. Receipts, wrong deliveries, returns, supplier
---     credits and the execution draft are not purchases and never wait.
---   * The last material delivery (plan 1.4f, Carson 2026-11-17): a 'delivered' event writes a 'delivery' material_day (028) on the
---     order's agreement, in the same transaction, so the lien reader sees it. A 'returned' event writes a 'return' and a supplier
---     credit a 'credit'; those two are kept and never move the deadline (lien.ts). A pick-up is recorded only by the A10 route.
--- Locks: 'mat:'||order id. No SECURITY DEFINER. Errors: RT409 for a conflict with the current state, 42501 for what is never
+--     invoice or payment, and every cost entry past 'estimated' (round 1: with or without an order named). Receipts, wrong
+--     deliveries, returns, supplier credits and the execution draft are not purchases and never wait. Each guard first takes the
+--     quote-chain locks of the project's agreements (lock_project_agreements), the locks a cancellation and a hold release take,
+--     so a purchase cannot commit beside a concurrent cancellation.
+--   * The last material delivery (plan 1.4f, Carson 2026-11-17): a 'delivered' event on an order that is not a pick-up writes a
+--     'delivery' material_day (028) on the order's agreement, in the same transaction, so the lien reader sees it. A pick-up never
+--     moves the date. A return and a supplier credit write no material day (round 1), so they stay recordable on a cancelled job.
+--   * One change-order order per change version (a unique index).
+-- Locks: the quote chain, then 'mat:'||order id. No SECURITY DEFINER. Errors: RT409 for a conflict with the current state, 42501 for what is never
 -- allowed, check_violation for a malformed row, foreign_key_violation for a reference outside the company.
 
 -- ---------- supplier (revisioned) ----------
@@ -101,6 +104,25 @@ create table material_order (
 );
 create index material_order_agreement_idx on material_order (company_id, agreement_id);
 create unique index material_order_one_draft on material_order (company_id, agreement_id) where source = 'execution_draft';
+-- A change version is ordered once (a second change-order order for the same change would double its units).
+create unique index material_order_one_per_change on material_order (company_id, agreement_id, change_version_id) where source = 'change_order';
+
+-- The quote-chain locks of every agreement of a project: the ones a cancellation and a hold release take (lock_quote_chain, 009).
+-- Every purchase guard takes them before it reads the hold, so a purchase either commits before a concurrent cancellation or waits
+-- for it and then sees the cancelled agreement. Order: the chain, then 'mat:'.
+create function lock_project_agreements(p_company uuid, p_project uuid) returns void
+  language plpgsql set search_path = public, pg_temp
+  as $$
+declare
+  a record;
+begin
+  for a in select x.project_id, x.option_id from agreement x where x.company_id = p_company and x.project_id = p_project order by x.id loop
+    perform lock_quote_chain(a.project_id, a.option_id);
+  end loop;
+end
+$$;
+revoke all on function lock_project_agreements(uuid, uuid) from public;
+grant execute on function lock_project_agreements(uuid, uuid) to rooftec_app;
 
 create function material_order_guard() returns trigger
   language plpgsql set search_path = public, pg_temp
@@ -114,6 +136,7 @@ begin
   if not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
     raise exception 'only an active Owner/Admin writes material orders' using errcode = 'insufficient_privilege';
   end if;
+  perform lock_project_agreements(new.company_id, new.project_id);
   select * into a from agreement x where x.company_id = new.company_id and x.id = new.agreement_id;
   if not found then
     raise exception 'a material order belongs to an agreement in its own company' using errcode = 'foreign_key_violation';
@@ -260,7 +283,7 @@ create table cost_entry (
   foreign key (company_id, material_order_id) references material_order (company_id, id),
   constraint amount_or_reason check ((amount_cents is null) <> (unknown_reason is null)),
   constraint reference_when_paid check (paid_reference is null or state = 'paid'),
-  constraint not_commission check (lower(trim(line_key)) not like 'commission%'),   -- commission is a share of the profit, never a cost line (W51)
+  constraint not_commission check (lower(trim(line_key)) not like '%commission%'),   -- commission is a share of the profit, never a cost line (W51)
   constraint not_permit_fee check (lower(trim(line_key)) <> 'permit_fee')           -- the permit fee is the permit record's cost line (W46), counted once
 );
 create index cost_entry_project_idx on cost_entry (company_id, project_id);
@@ -402,6 +425,7 @@ begin
     raise exception 'an event belongs to a line in its own company' using errcode = 'foreign_key_violation';
   end if;
   select * into o from material_order x where x.company_id = new.company_id and x.id = l.order_id;
+  perform lock_project_agreements(new.company_id, o.project_id);
   perform pg_advisory_xact_lock(hashtextextended('mat:' || o.id::text, 0));
   if new.job_document_id is not null and not exists (
        select 1 from job_document j where j.company_id = new.company_id and j.id = new.job_document_id and j.project_id = o.project_id) then
@@ -459,6 +483,7 @@ begin
   if not found then
     raise exception 'a supplier cost belongs to an order in its own company' using errcode = 'foreign_key_violation';
   end if;
+  perform lock_project_agreements(new.company_id, o.project_id);
   perform pg_advisory_xact_lock(hashtextextended('mat:' || o.id::text, 0));
   if new.job_document_id is not null and not exists (
        select 1 from job_document j where j.company_id = new.company_id and j.id = new.job_document_id and j.project_id = o.project_id) then
@@ -498,10 +523,11 @@ begin
   if not cost_posts_to_allowed(new.company_id, new.project_id, new.posts_to_project_id) then
     raise exception 'posts_to_not_allowed: a cost posts to its own project' using errcode = 'check_violation';
   end if;
-  -- A material order's cost past the estimate means material was bought: it waits for the order hold.
-  if new.material_order_id is not null and new.state <> 'estimated'
-     and not exists (select 1 from material_order o where o.company_id = new.company_id and o.id = new.material_order_id
-                      and order_hold_allows(new.company_id, o.project_id)) then
+  -- A purchase-kind cost (any state past the estimate, with or without an order named) means material was bought: it waits for the order hold.
+  if new.state <> 'estimated' then
+    perform lock_project_agreements(new.company_id, new.project_id);
+  end if;
+  if new.state <> 'estimated' and not order_hold_allows(new.company_id, new.project_id) then
     raise exception 'order_hold: nothing is bought while the order hold is on' using errcode = 'RT409';
   end if;
   new.created_by := app_user_id();
@@ -512,46 +538,32 @@ end
 $$;
 revoke all on function cost_entry_guard() from public;
 
--- ---------- the last material delivery (plan 1.4f): recorded movements write their material_day in the same transaction ----------
--- Only a 'delivery' moves the lien deadline (lien.ts lastMaterialDay); the return and the credit are kept beside it and never do.
+-- ---------- the last material delivery (plan 1.4f): a recorded delivery writes its material_day in the same transaction ----------
+-- Only a 'delivered' event on an order that is not a pick-up writes a day (a pick-up never moves the date, plan 1.4f). A return and a
+-- supplier credit write no lien day at all (they are not deliveries), so they never touch material_day and stay recordable on a
+-- cancelled job.
 create function material_event_day() returns trigger
   language plpgsql set search_path = public, pg_temp
   as $$
 declare
   ag uuid;
-  k text;
+  ful text;
 begin
-  k := case new.kind when 'delivered' then 'delivery' when 'returned' then 'return' else null end;
-  if k is null then
+  if new.kind <> 'delivered' then
     return new;
   end if;
-  select o.agreement_id into ag from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id
+  select o.agreement_id, o.fulfilment into ag, ful from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id
    where l.company_id = new.company_id and l.id = new.line_id;
+  if ful = 'pickup' then
+    return new;
+  end if;
   insert into material_day (company_id, agreement_id, kind, occurred_on, note, idempotency_key, request_sha256)
-  values (new.company_id, ag, k, new.occurred_on, 'from material event ' || new.id::text, 'md:' || new.id::text,
+  values (new.company_id, ag, 'delivery', new.occurred_on, 'from material event ' || new.id::text, 'md:' || new.id::text,
           encode(sha256(convert_to('material_event:' || new.id::text, 'UTF8')), 'hex'));
   return new;
 end
 $$;
 revoke all on function material_event_day() from public;
-
-create function supplier_cost_event_day() returns trigger
-  language plpgsql set search_path = public, pg_temp
-  as $$
-declare
-  ag uuid;
-begin
-  if new.kind <> 'supplier_credit' then
-    return new;
-  end if;
-  select o.agreement_id into ag from material_order o where o.company_id = new.company_id and o.id = new.order_id;
-  insert into material_day (company_id, agreement_id, kind, occurred_on, note, idempotency_key, request_sha256)
-  values (new.company_id, ag, 'credit', new.occurred_on, 'from supplier cost event ' || new.id::text, 'md:' || new.id::text,
-          encode(sha256(convert_to('supplier_cost_event:' || new.id::text, 'UTF8')), 'hex'));
-  return new;
-end
-$$;
-revoke all on function supplier_cost_event_day() from public;
 
 -- ---------- row-level security, grants and triggers for the append-only tables ----------
 do $$
@@ -573,4 +585,3 @@ $$;
 
 -- After the audit trigger, so the event's own audit row comes first. The day's guard needs the same Owner/Admin the event's guard did.
 create trigger material_event_day after insert on material_event for each row execute function material_event_day();
-create trigger supplier_cost_event_day after insert on supplier_cost_event for each row execute function supplier_cost_event_day();

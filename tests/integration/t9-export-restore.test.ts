@@ -758,7 +758,7 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
     expect(header("readiness_signoff")).toEqual(expect.arrayContaining(["facts_json", "facts_sha256", "schedule_entry_id", "work_order_version_id"]));
     const days = strFromU8(files["csv/material_day.csv"]!);
     expect(days).toContain("delivery");
-    expect(days).toContain("credit");
+    expect(days).not.toContain(",credit,"); // a supplier credit writes no material day (round 1)
     // the unknown cost line is exported with its reason and no amount
     const costs = strFromU8(files["csv/cost_entry.csv"]!);
     expect(costs).toContain("quote not in");

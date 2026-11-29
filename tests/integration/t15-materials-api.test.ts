@@ -435,7 +435,7 @@ describe.skipIf(!hasDatabase)("T15: materials routes", () => {
     // A second order from the same change has nothing left to order.
     const again = await w.request(w.ownerA, "POST", `/api/projects/${other.projectId}/material-orders`, { ...body, idempotencyKey: key("co") });
     expect(again.status).toBe(409);
-    expect(again.body.error).toBe("nothing_to_order");
+    expect(again.body.error).toBe("change_already_ordered");
     // the execution draft order is unchanged
     const after = (await mats(other.projectId)).body.orders.find((o: { id: string }) => o.id === draft.id);
     expect(after.lines.map((l: { ordered: string }) => l.ordered)).toEqual(draft.lines.map((l: { ordered: string }) => l.ordered));

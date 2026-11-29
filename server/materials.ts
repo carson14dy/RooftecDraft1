@@ -508,13 +508,22 @@ async function lockAgreement(c: pg.PoolClient, agreementId: string): Promise<{ i
   await c.query("select pg_advisory_xact_lock(hashtextextended('pay:' || $1::uuid::text, 0))", [agreementId]);
   return rows[0];
 }
+/**
+ * The quote-chain locks of the project's agreements, the ones a cancellation and a hold release take (the guards in 030 take the
+ * same): a purchase either commits before them or waits for them and then reads the new state. Re-entrant.
+ */
+async function lockProjectAgreements(c: pg.PoolClient, projectId: string): Promise<void> {
+  const { rows } = await c.query<{ version_id: string }>("select version_id from agreement where project_id = $1 order by id", [projectId]);
+  for (const r of rows) await lockedVersion(c, r.version_id);
+}
 /** Every purchase write waits for the order hold (the guards in 030 say the same); the answer names when it ends. */
 async function requireOrderOpen(c: pg.PoolClient, orderGate: OrderGate, projectId: string): Promise<void> {
+  await lockProjectAgreements(c, projectId);
   const gate = await orderGate(c, projectId);
   if (!gate.allowed) throw new HttpError(409, "order_hold", "Nothing is bought while the order hold is on.", { releaseAt: gate.releaseAt, reasons: gate.reasons });
 }
 /**
- * A delivery, a return or a supplier credit is also a material day on the lien ledger (030): dated between the day the agreement
+ * A delivery (not a pick-up) is also a material day on the lien ledger (030); a return and a supplier credit are not. It is dated between the day the agreement
  * was signed and today, in its own time zone (CLK-1). The database says the same; this names the days.
  */
 async function requireMaterialDay(c: pg.PoolClient, orderId: string, occurredOn: string): Promise<void> {
@@ -555,18 +564,31 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
         state: e.state,
         amount: e.amount_cents !== null ? known(BigInt(e.amount_cents)) : unknown(e.unknown_reason ?? "cost not known"),
         seq: BigInt(i + 1),
+        materialOrderId: e.material_order_id,
       }));
       body.costViews = costViewsView(costViews(inputs, project.id));
       // W51: the job's direct costs and profit (the contract price less the direct costs, before commission), from one pure
       // function. Unknown while any cost is unknown or not entered; commission is no cost line and is not read here.
       const permit = (
-        await c.query<{ permit_required: "yes" | "no" | "unknown"; fee_cents: string | null }>(
-          `select p.permit_required, p.fee_cents::text from permit p where p.project_id = $1
+        await c.query<{ permit_required: "yes" | "no" | "unknown"; fee_cents: string | null; card_fee_cents: string | null }>(
+          `select p.permit_required, p.fee_cents::text, p.card_fee_cents::text from permit p where p.project_id = $1
               and not exists (select 1 from permit n where n.company_id = p.company_id and n.supersedes_id = p.id) limit 1`,
           [project.id],
         )
       ).rows[0];
-      const costs = jobDirectCosts({ entries: inputs, projectId: project.id, permit: permit ? { required: permit.permit_required, feeCents: permit.fee_cents === null ? null : BigInt(permit.fee_cents) } : null });
+      const orderIds = (await c.query<{ id: string }>("select id from material_order where project_id = $1", [project.id])).rows.map((r) => r.id);
+      const costs = jobDirectCosts({
+        entries: inputs,
+        projectId: project.id,
+        materialOrderIds: orderIds,
+        permit: permit
+          ? {
+              required: permit.permit_required,
+              feeCents: permit.fee_cents === null ? null : BigInt(permit.fee_cents),
+              cardFeeCents: permit.card_fee_cents === null ? null : BigInt(permit.card_fee_cents),
+            }
+          : null,
+      });
       const agreement = (await c.query<{ id: string }>("select id from agreement where project_id = $1 and state = 'executed' order by executed_at desc, id limit 1", [project.id])).rows[0];
       const contract: Maybe<Cents> = agreement
         ? known(BigInt((await c.query<{ t: string }>("select contract_total_cents(app_company_id(), $1)::text as t", [agreement.id])).rows[0]!.t))
@@ -575,6 +597,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
         direct: money(costs.direct),
         recorded: money(costs.recorded),
         permitFee: costs.permitFee === null ? null : money(costs.permitFee),
+        cardFee: costs.cardFee === null ? null : money(known(costs.cardFee)),
         contract: money(contract),
         profit: money(jobProfit({ contract, direct: costs.direct })),
       };
@@ -608,6 +631,8 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
       throw new HttpError(409, "change_not_accepted", "That is not an accepted change order of this project's agreement.");
     }
     await requireOrderOpen(c, orderGate, project.id);
+    const dup = await c.query("select 1 from material_order where agreement_id = $1 and source = 'change_order' and change_version_id = $2", [agreementId, changeVersionId]);
+    if (dup.rowCount) throw new HttpError(409, "change_already_ordered", "This change order already has its material order.");
     const { rows: before } = await c.query<{ line_key: string; ordered_units: string | null; quantity_unknown_reason: string | null }>(
       `select l.line_key, l.ordered_units::text, l.quantity_unknown_reason
          from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id
@@ -638,14 +663,15 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const occurredOn = dayIn(b, "occurredOn");
     const note = optionalText(b, "note", 500) ?? null;
     const jobDocumentId = uuidIn(b, "jobDocumentId", true);
-    const { rows: found } = await c.query<{ order_id: string; project_id: string; ordered_units: string | null; quantity_unknown_reason: string | null }>(
-      `select l.order_id, o.project_id, l.ordered_units::text, l.quantity_unknown_reason
+    const { rows: found } = await c.query<{ order_id: string; project_id: string; fulfilment: string; ordered_units: string | null; quantity_unknown_reason: string | null }>(
+      `select l.order_id, o.project_id, o.fulfilment, l.ordered_units::text, l.quantity_unknown_reason
          from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id where l.id = $1`,
       [lineId],
     );
     const line = found[0];
     if (!line) throw new HttpError(404, "not_found", "Not found.");
     const requestSha256 = sha({ kind: "material_event", lineId, eventKind: kind, units: units.toString(), occurredOn, note, jobDocumentId });
+    await lockProjectAgreements(c, line.project_id);
     await lockOrder(c, line.order_id);
     const cols = "e.id, e.line_id, e.kind, e.units::text, to_char(e.occurred_on, 'YYYY-MM-DD') as occurred_on, e.note, e.job_document_id, e.request_sha256";
     const prior = await c.query<EventRow & { request_sha256: string }>(`select ${cols} from material_event e where e.idempotency_key = $1`, [key]);
@@ -654,8 +680,8 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
       return { status: 200, body: { event: eventView(prior.rows[0]), replayed: true } };
     }
     if (kind === "purchase") await requireOrderOpen(c, orderGate, line.project_id);
-    // A delivery or a return is also a material day on the lien ledger (030).
-    if (kind === "delivered" || kind === "returned") await requireMaterialDay(c, line.order_id, occurredOn);
+    // A delivery on an order that is not a pick-up is also a material day on the lien ledger (030); a return, a credit and a pick-up are not.
+    if (kind === "delivered" && line.fulfilment !== "pickup") await requireMaterialDay(c, line.order_id, occurredOn);
     if (kind === "returned" && jobDocumentId === null) throw new HttpError(400, "invalid", "A return names its document (jobDocumentId).", { field: "jobDocumentId" });
     if (line.ordered_units === null) {
       throw new HttpError(409, "quantity_unknown", `This line's quantity is not known (${line.quantity_unknown_reason ?? "unknown"}), so nothing is recorded against it.`);
@@ -761,6 +787,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const exists = await c.query<{ project_id: string }>("select project_id from material_order where id = $1", [orderId]);
     if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
     const orderProjectId = exists.rows[0].project_id;
+    await lockProjectAgreements(c, orderProjectId);
     await lockOrder(c, orderId);
     const cols = "s.id, s.order_id, s.kind, s.amount_cents::text, s.invoice_id, to_char(s.occurred_on, 'YYYY-MM-DD') as occurred_on, s.job_document_id";
     const prior = await c.query<SupplierCostRow & { request_sha256: string }>(`select ${cols}, s.request_sha256 from supplier_cost_event s where s.idempotency_key = $1`, [key]);
@@ -772,7 +799,6 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     // An invoice or a payment means material was bought: it waits for the order hold. A credit is not a purchase.
     if (kind !== "supplier_credit") await requireOrderOpen(c, orderGate, orderProjectId);
     if (kind === "supplier_credit") {
-      await requireMaterialDay(c, orderId, occurredOn);
       const { rows: inv } = await c.query<{ amount: string; credited: string }>(
         `select i.amount_cents::text as amount,
                 (select coalesce(sum(x.amount_cents), 0)::text from supplier_cost_event x where x.invoice_id = i.id and x.kind = 'supplier_credit') as credited
@@ -902,9 +928,10 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     if (materialOrderId !== null) {
       const own = await c.query("select 1 from material_order where id = $1 and project_id = $2", [materialOrderId, project.id]);
       if (!own.rowCount) throw new HttpError(404, "not_found", "That material order is not on this project.");
-      // A material order's cost past the estimate means material was bought: it waits for the order hold.
-      if (state !== "estimated") await requireOrderOpen(c, orderGate, project.id);
     }
+    // A purchase-kind cost entry (any state past the estimate) means material was bought: it waits for the order hold, with or
+    // without an order named. The guard in 030 says the same.
+    if (state !== "estimated") await requireOrderOpen(c, orderGate, project.id);
     try {
       const { rows } = await c.query<CostEntryRow>(
         `insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, unknown_reason, crew_member_id, material_order_id,

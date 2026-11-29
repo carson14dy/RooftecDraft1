@@ -386,6 +386,14 @@ async function impactOf(c: pg.PoolClient, project: { id: string }, contract: Cha
       group by l.line_key order by l.line_key`,
     [contract.agreementId],
   );
+  // A line whose ordered quantity is unknown stays unknown (never zero, never dropped): the impact reads quantity_unknown for it.
+  const { rows: unknownLines } = await c.query<{ line_key: string; label: string; reason: string | null }>(
+    `select l.line_key, min(l.label) as label, min(l.quantity_unknown_reason) as reason
+       from material_order o join material_order_line l on l.company_id = o.company_id and l.order_id = o.id
+      where o.agreement_id = $1 and l.reorder_of_line_id is null and l.ordered_units is null
+      group by l.line_key order by l.line_key`,
+    [contract.agreementId],
+  );
   const { rows: wo } = await c.query<{ id: string; number: number; accepted: boolean }>(
     `select w.id, w.number, exists (select 1 from work_order_acceptance a where a.company_id = w.company_id and a.work_order_version_id = w.id and a.decision = 'accepted') as accepted
        from work_order_version w where w.project_id = $1 order by w.number desc limit 1`,
@@ -413,7 +421,10 @@ async function impactOf(c: pg.PoolClient, project: { id: string }, contract: Cha
   const input: ImpactInput = {
     base: { versionId: contract.baseId, number: base.number, total: contract.oldTotal },
     next: { versionId: change.id, number: change.number, total: change.total },
-    orderLines: lines.map((l) => ({ lineKey: l.line_key, label: l.label, ordered: BigInt(l.ordered), fulfilled: BigInt(l.fulfilled), outstanding: BigInt(l.outstanding) })),
+    orderLines: [
+      ...lines.filter((l) => !unknownLines.some((u) => u.line_key === l.line_key)).map((l) => ({ lineKey: l.line_key, label: l.label, ordered: BigInt(l.ordered), fulfilled: BigInt(l.fulfilled), outstanding: BigInt(l.outstanding) })),
+      ...unknownLines.map((u) => ({ lineKey: u.line_key, label: u.label, ordered: 0n, fulfilled: 0n, outstanding: 0n, orderedUnknown: u.reason ?? "quantity not known" })),
+    ],
     nextUnits: takeoffUnits(change.snapshotJson),
     workOrder: wo[0] ? { versionId: wo[0].id, number: wo[0].number, accepted: wo[0].accepted } : null,
     schedule: se[0] && se[0].status !== "cancelled" ? { entryId: se[0].id, startsOn: se[0].starts_on, status: se[0].status } : null,

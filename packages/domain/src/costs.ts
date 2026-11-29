@@ -16,6 +16,8 @@ export interface CostEntryInput {
   readonly state: CostState;
   readonly amount: Maybe<Cents>;
   readonly seq: bigint;
+  /** The material order this entry covers, when it is one's cost (W51: an order with no covering entry leaves the direct costs unknown). */
+  readonly materialOrderId?: string | null;
 }
 
 export interface CostLineView {
@@ -35,8 +37,8 @@ export interface CostViews {
 export const PERMIT_FEE_LINE_KEY = "permit_fee";
 /** Commission is a share of the profit and never a cost line (plan 1.4h, W51); no cost entry carries this key. */
 export const COMMISSION_LINE_KEY = "commission";
-/** True for a line key that names commission: it is refused as a cost line, here and in the database (030). */
-export const isCommissionLineKey = (lineKey: string): boolean => lineKey.trim().toLowerCase().startsWith(COMMISSION_LINE_KEY);
+/** True for a line key that contains the word commission anywhere: it is refused as a cost line, here and in the database (030). */
+export const isCommissionLineKey = (lineKey: string): boolean => lineKey.toLowerCase().includes(COMMISSION_LINE_KEY);
 
 function check(entries: readonly CostEntryInput[]): void {
   const seen = new Set<string>();
@@ -137,31 +139,49 @@ export function permitFeeCost(i: { readonly record: { readonly required: "yes" |
   return i.record.feeCents === null ? unknown(PERMIT_FEE_NOT_ENTERED) : known(i.record.feeCents);
 }
 
+export interface PermitCostInput {
+  readonly required: "yes" | "no" | "unknown";
+  readonly feeCents: Cents | null;
+  /** The card fee on the permit payment, typed by a person; null: no card-fee line. */
+  readonly cardFeeCents?: Cents | null;
+}
+
+export const MATERIAL_COST_NOT_ENTERED = "material cost not entered";
+
 export interface JobCosts {
-  /** The job's direct costs: each line once at its furthest state, plus the permit fee. Unknown while any cost is unknown or not entered. */
+  /** The job's direct costs: each line once at its furthest state, plus the permit fee and card fee. Unknown while any cost is unknown or not entered. */
   readonly direct: Maybe<Cents>;
   readonly recorded: Maybe<Cents>;
   /** null: no permit fee applies ("No permit needed"). */
   readonly permitFee: Maybe<Cents> | null;
+  /** The typed card fee; null: no card-fee line. */
+  readonly cardFee: Cents | null;
 }
 
 /**
  * W51 (plan 1.4h, sixteenth round): the job's direct costs. The cost entries that post to the project (a callback's cost posts
- * to the original job) count once each at their furthest state; the permit fee is one more line. States are never added together.
- * It reads unknown while any line is unknown, while no cost is recorded, or while the permit fee is not entered. Commission is
- * no cost line and joins no total.
+ * to the original job) count once each at their furthest state; the permit fee and the typed card fee are more lines. States are
+ * never added together. It reads unknown while any line is unknown, while no cost is recorded, while the permit fee is not
+ * entered, and (2026-11-29, the cost-line rule: a material order is covered by an entry that names it) while a material order of
+ * the job has no cost entry naming it. Commission is no cost line and joins no total.
  */
 export function jobDirectCosts(i: {
   readonly entries: readonly CostEntryInput[];
   readonly projectId: string;
-  readonly permit: { readonly required: "yes" | "no" | "unknown"; readonly feeCents: Cents | null } | null;
+  readonly permit: PermitCostInput | null;
+  /** The job's material orders. Each needs one cost entry naming it (any state; an unknown amount keeps the total unknown). */
+  readonly materialOrderIds?: readonly string[];
 }): JobCosts {
   const recorded = costViews(i.entries, i.projectId).counted;
   const permitFee = permitFeeCost({ record: i.permit });
+  const cardFee = i.permit?.cardFeeCents ?? null;
+  const covered = new Set(i.entries.filter((e) => e.postsToProjectId === i.projectId && e.materialOrderId != null).map((e) => e.materialOrderId as string));
+  const uncovered = (i.materialOrderIds ?? []).filter((id) => !covered.has(id));
+  if (uncovered.length > 0) return { direct: unknown(MATERIAL_COST_NOT_ENTERED), recorded, permitFee, cardFee };
   const parts = permitFee === null ? [recorded] : [recorded, permitFee];
   const firstUnknown = parts.find((p) => !p.known);
-  if (firstUnknown !== undefined && !firstUnknown.known) return { direct: firstUnknown, recorded, permitFee };
-  return { direct: known(parts.reduce((sum, p) => sum + (p.known ? p.value : 0n), 0n)), recorded, permitFee };
+  if (firstUnknown !== undefined && !firstUnknown.known) return { direct: firstUnknown, recorded, permitFee, cardFee };
+  return { direct: known(parts.reduce((sum, p) => sum + (p.known ? p.value : 0n), 0n) + (cardFee ?? 0n)), recorded, permitFee, cardFee };
 }
 
 export const PROFIT_CONTRACT_UNKNOWN = "profit unknown: no contract price";
@@ -179,22 +199,35 @@ export function jobProfit(i: { readonly contract: Maybe<Cents>; readonly direct:
 export const NO_PAYMENT_RECORDED = "no payment recorded";
 
 /**
- * What a crew member was paid, for the 1099 view: the paid-state cost entries that name the member, each line once (the latest
- * paid entry of a line, so a correction replaces its entry and is never added to it). Unknown while no payment is recorded and
- * while any paid entry's amount is unknown; never zero by default. It works out no threshold (the CPA decides).
+ * What a crew member was paid, for the 1099 view: every paid-state cost entry that names the member is a payment and is added.
+ * The one exception is a correction: entries on the same project and line that carry the same payment reference restate one
+ * payment, so the latest of them counts and the earlier ones do not. An entry with no reference is always its own payment. The caller
+ * passes one tax year's entries. Unknown while no payment is recorded and while any paid amount is unknown; never zero by default.
+ * It works out no threshold (the CPA decides).
  */
-export function paidToCrewMember(entries: readonly { readonly lineKey: string; readonly state: CostState; readonly amount: Maybe<Cents>; readonly seq: bigint }[]): Maybe<Cents> {
-  const latest = new Map<string, { readonly amount: Maybe<Cents>; readonly seq: bigint }>();
+export function paidToCrewMember(
+  entries: readonly {
+    readonly projectId: string;
+    readonly lineKey: string;
+    readonly state: CostState;
+    readonly amount: Maybe<Cents>;
+    readonly seq: bigint;
+    readonly paidReference?: string | null;
+  }[],
+): Maybe<Cents> {
+  const payments = new Map<string, { readonly lineKey: string; readonly amount: Maybe<Cents>; readonly seq: bigint }>();
   for (const e of entries) {
     if (e.state !== "paid") continue;
-    const cur = latest.get(e.lineKey);
-    if (cur === undefined || e.seq > cur.seq) latest.set(e.lineKey, e);
+    const ref = e.paidReference == null ? null : e.paidReference.trim();
+    const key = ref === null || ref === "" ? `own:${e.seq}` : `ref:${JSON.stringify([e.projectId, e.lineKey, ref])}`;
+    const cur = payments.get(key);
+    if (cur === undefined || e.seq > cur.seq) payments.set(key, e);
   }
-  if (latest.size === 0) return unknown(NO_PAYMENT_RECORDED);
+  if (payments.size === 0) return unknown(NO_PAYMENT_RECORDED);
   let sum = 0n;
-  for (const [lineKey, e] of latest) {
-    if (!e.amount.known) return unknown(`paid amount unknown for: ${lineKey}`);
-    sum += e.amount.value;
+  for (const p of payments.values()) {
+    if (!p.amount.known) return unknown(`paid amount unknown for: ${p.lineKey}`);
+    sum += p.amount.value;
   }
   return known(sum);
 }

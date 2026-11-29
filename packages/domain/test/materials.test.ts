@@ -215,7 +215,7 @@ describe("pick list", () => {
     expect(pickListCsv(pickList(odd, [], { includePrices: false }))).toContain('"Ridge, ""cap""",SKU-1');
     const noId = [{ ...under, quantity: unknown("coverage not entered") }] as unknown as PickListSource[];
     expect(pickListCsv(pickList(noId, [], { includePrices: false }))).toContain(",unknown\r\n");
-    for (const bad of ["=HYPERLINK(1)", "+1", "-1", "@SUM(A1)", "\tx"]) {
+    for (const bad of ["=HYPERLINK(1)", "+1", "-1", "@SUM(A1)", "\tx", "  =1+1", " @SUM(A1)", "\rx"]) {
       const inj = [{ ...shingles, label: bad }] as unknown as PickListSource[];
       const row = pickListCsv(pickList(inj, [], { includePrices: false })).split("\r\n")[1] as string;
       expect(row.startsWith("'") || row.startsWith(`"'`)).toBe(true);

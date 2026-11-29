@@ -37,7 +37,7 @@ Every item states its mode today, what it costs and who owns it. "Blocks" means 
 |---|---|---|---|
 | The first host (app.rooftecstudio.com on AWS; tasks A52 to A55) | Not live: the customer's link cannot be opened by a customer yet | The charge list in the app plan, section 3 (approved by Carson, 2026-11-17) | Carson: the AWS stack, GitHub deploy settings, DNS |
 | `ROOFTEC_DB_LOGIN_SECRET` in `deploy/.env` | Required at T10's first deploy | $0 | Carson |
-| Link-token check at the web server (T13 decision F-C) | Built: Caddy masks the `X-Rooftec-Link` header in its logs and keeps the link's no-referrer | $0 | Run the host check in infra/oracle/README.md step 6 at T10 |
+| Link-token check at the web server (T13 decision F-C) | Built: Caddy masks the `X-Rooftec-Link` header in its logs and keeps the link's no-referrer | $0 | Run the host check in infra/aws/README.md step 10 at T10 |
 
 ## Not built in T13
 

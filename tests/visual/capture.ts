@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import { DRAFT_KEY } from "../../draft/overrides";
+import { A7B_CASES } from "./cases-a7b";
 import { decodePng, encodePng } from "./png";
 
 /**
@@ -204,6 +205,9 @@ CASES.push(
   { id: "project-closeout-1440x900", board: "Project-Closeout", app: "/projects/P-1032/closeout", width: 1440, height: 900, shows: ".kit-fr .kit-crumb", firstScreen: true },
   { id: "project-closeout-390x844", board: "Project-Closeout", app: "/projects/P-1032/closeout", width: 390, height: 844, shows: ".kit-fr .kit-crumb", firstScreen: true },
 );
+
+// A7b: the Pipeline and the nine project pages (cases-a7b.ts).
+CASES.push(...A7B_CASES);
 
 /** The selector that is present once a page has its board on screen. */
 export const READY = {

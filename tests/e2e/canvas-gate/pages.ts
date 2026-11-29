@@ -18,6 +18,17 @@ export const PAGES: GatePage[] = [
   // A6: a project page under the project frame (app/shell/ProjectFrame.tsx), the Closeout tab of P-1032, at depth top
   // on main too (the frame's More menu, tabs and track are its own controls) until A7b wires the project pages.
   { board: "Project-Closeout", path: "/projects/P-1032/closeout", depth: "top" },
+  // A7b: the Pipeline and the other eight project pages, each at its design file's own default job, at depth top on main
+  // too (the pixel cases of tests/visual/cases-a7b.ts use the same addresses).
+  { board: "Pipeline", path: "/pipeline", depth: "top" },
+  { board: "Survey2-Project", path: "/projects/P-1039", depth: "top" },
+  { board: "Project-Lead", path: "/projects/P-1045", depth: "top" },
+  { board: "Project-Measure", path: "/projects/P-1041/measure", depth: "top" },
+  { board: "Survey2-Quote", path: "/projects/P-1041/quote", depth: "top" },
+  { board: "Project-Agreement", path: "/projects/P-1039/agreement", depth: "top" },
+  { board: "Project-Payments", path: "/projects/P-1032/payments", depth: "top" },
+  { board: "Project-Materials", path: "/projects/P-1036/materials", depth: "top" },
+  { board: "Project-Production", path: "/projects/P-1036/production", depth: "top" },
 ];
 
 /** The pages main crawls at depth full: the ones the visual job's 30 minutes are budgeted for. */

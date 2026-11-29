@@ -335,6 +335,15 @@ describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () =>
       ["_Shell", "full"],
       ["Artboard-brj7", "top"],
       ["Project-Closeout", "top"],
+      ["Pipeline", "top"],
+      ["Survey2-Project", "top"],
+      ["Project-Lead", "top"],
+      ["Project-Measure", "top"],
+      ["Survey2-Quote", "top"],
+      ["Project-Agreement", "top"],
+      ["Project-Payments", "top"],
+      ["Project-Materials", "top"],
+      ["Project-Production", "top"],
     ]);
   });
 });

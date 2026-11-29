@@ -39,6 +39,10 @@ export interface LocalPhoto {
   sent: number;
   error: LocalError | null;
   syncedAt: string | null;
+  /** Failed sends to the server's upload link so far (S3 store). Zero or missing on the disk path. */
+  attempts?: number;
+  /** Earliest time the loop tries this photo again after a link failure (ISO time); missing when none is waiting. */
+  nextTryAt?: string | null;
   /** A small JPEG preview, when the browser could decode the photo. */
   thumb: ArrayBuffer | null;
 }

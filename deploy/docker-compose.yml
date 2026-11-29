@@ -40,6 +40,11 @@ services:
       # Requests and sign-in log in as rooftec_web and rooftec_auth, logins that own nothing (T12 review F12). The app
       # derives both passwords from this at each start and refuses to start without it.
       ROOFTEC_DB_LOGIN_SECRET: ${ROOFTEC_DB_LOGIN_SECRET:?set ROOFTEC_DB_LOGIN_SECRET in deploy/.env}
+      # The S3 photo store (A52b). With PHOTO_BUCKET set the app signs upload links for that private bucket in AWS_REGION;
+      # unset, photos stay on the disk folder below. Both are names, not secrets. There is no AWS key line on purpose: the
+      # AWS library finds the server's own instance role (a test fails if a key line is added).
+      PHOTO_BUCKET: ${PHOTO_BUCKET:-}
+      AWS_REGION: ${AWS_REGION:-}
     volumes:
       # Photo originals (T8), content-addressed per company, on the host so the nightly backup (ops/backup) reads
       # them. Outside /opt/siouxfallsapp on purpose: a deploy mirrors that folder and removes what is not in git.

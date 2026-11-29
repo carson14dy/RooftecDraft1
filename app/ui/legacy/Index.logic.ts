@@ -286,3 +286,4 @@ this._pgT = setTimeout(() => this.setState({ pgExBusy: false, pgExOut: lines, pg
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

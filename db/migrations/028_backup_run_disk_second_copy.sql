@@ -1,4 +1,4 @@
--- 025 (A53): two more facts on each nightly backup run (plan 3.5; docs/spec/backup-restore.md).
+-- 028 (A53): two more facts on each nightly backup run (plan 3.5; docs/spec/backup-restore.md).
 --  - free_disk_bytes: the free space on the backups folder's disk when the run finished. Settings, Data and backups
 --    reads it later; nothing in the app reads it yet.
 --  - second_copy: the result of the copy to the storage account outside AWS (Carson, 2026-11-17):

@@ -15,7 +15,7 @@
 //     cleared after 7 days) and, for photos and backups, versioning; a photo bucket rule other than PUT from the
 //     app's own address;
 //   - a role statement with "*" as its action, a delete right on the photo or backup bucket, a list right on the photo
-//     bucket, or a GitHub trust that is not this repository's main branch;
+//     bucket other than s3:ListBucket on the bucket itself limited by StringLikeIfExists s3:prefix = companies/*, or a GitHub trust that is not this repository's main branch;
 //   - a go-live stack that a plain `tofu destroy` could take apart (the required terraform_data guard with prevent_destroy);
 //   - files OpenTofu would also read (.tf.json, .tofu, override files), and a state, plan or tfvars file in the folder;
 //   - the region default changed, the text us-east-1 anywhere in the folder, a switch that defaults to on;
@@ -587,7 +587,19 @@ export function check(dir = join(ROOT, "infra/aws"), root = ROOT) {
           /\b(photos|backups|deploy)\b/.test(resText) || /arn:aws:s3:::\*/.test(resText) || /"\*"/.test(resText) || /\bfor\s+\w+(\s*,\s*\w+)?\s+in\b/.test(resText) || /\[\s*\*\s*\]|\.\*/.test(resText);
         for (const a of actions) {
           if (/^s3:(delete|putbucket|putlifecycle|putobjectversion)/.test(a) && touchesData) bad(`${where}: ${a} on the photo, backup or deploy bucket (or on every bucket)`);
-          if (a === "s3:listbucket" && /\bphotos\b/.test(resText)) bad(`${where}: the photo bucket must not be listable`);
+          if (a === "s3:listbucket" && /\bphotos\b/.test(resText)) {
+            // Carson, 2026-11-29: list on the photo bucket itself, only under companies/, so a missing photo answers 404.
+            const cond = blocksOf(st, "condition");
+            const ok =
+              actions.length === 1 &&
+              resText.replaceAll(/\s/g, "") === '[aws_s3_bucket.this["photos"].arn]' &&
+              cond.length === 1 &&
+              unquote(cond[0].attrs.test) === "StringLikeIfExists" &&
+              unquote(cond[0].attrs.variable) === "s3:prefix" &&
+              strings(cond[0].attrs.values).join() === "companies/*" &&
+              LITERAL_LIST.test(cond[0].attrs.values ?? "");
+            if (!ok) bad(`${where}: the photo bucket may be listed only as s3:ListBucket on the bucket with the condition StringLikeIfExists s3:prefix = companies/*`);
+          }
         }
         if (actions.includes("ssm:sendcommand")) {
           const res = strings(resText).concat(resText.match(/aws_instance\.\w+\.arn/g) ?? []);

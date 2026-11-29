@@ -404,3 +404,4 @@ pgHoldReasons: (hold === 'held' ? ['Both cancellation windows are still running:
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

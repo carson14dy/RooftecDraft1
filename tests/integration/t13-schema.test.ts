@@ -94,6 +94,8 @@ describe.skipIf(!hasDatabase)("T13: the agreement schema in raw SQL", () => {
       [T13_TABLES],
     );
     for (const t of T13_TABLES) expect(triggers.find((x) => x.t === t)?.n, t).toMatch(/_no_truncate/);
+    // T15 (migration 026): an agreement is never written for a change order (enabled, not internal; the query above keeps only enabled triggers).
+    expect(triggers.find((x) => x.t === "agreement")?.n, "agreement").toMatch(/\bagreement_not_on_change_order\b/);
   });
 
   it("the hold guard knows the domain's two unknown-release texts word for word", async () => {

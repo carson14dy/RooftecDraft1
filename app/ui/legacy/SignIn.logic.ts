@@ -115,3 +115,4 @@ pgGoHref: st.pgGoTo || 'Artboard-brj7.dc.html'
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

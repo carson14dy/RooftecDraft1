@@ -534,3 +534,4 @@ if (!/\.(csv|xlsx|xls)$/i.test(f0.name)) { bad('This file type is not accepted. 
 if (f0.size / 1048576 > 50) { bad('This file is over the 50 MB limit.'); return; } ok({ name: f0.name }); }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

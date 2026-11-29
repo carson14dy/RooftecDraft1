@@ -164,6 +164,7 @@ The page is signed before migration 001.
 | PHO-2 | Durability targets | At most 24 hours of data loss; recovery within one business day | Recorded | Carson | G18 |
 | PHO-3 | Largest single photo | 50 MB; a larger file is refused with a recovery path | Provisional; set in T8 by the implementer | Carson | photo-contract.md item 5 (A22, FX12) |
 | PHO-4 | Low-storage warning on a phone | Warn when Rooftec has less than 600 MB of room left on the device: one job's photos (about 100 at up to 6 MB). Capture is never refused for low storage; only a full device stops it | Provisional; set in T8 by the implementer | Carson | photo-contract.md open item 4, S38 |
+| PHO-5 | Upload link life | 15 minutes: the S3 photo store's upload link for one photo stops working after that, and the phone asks for a new one | Provisional; set in A52b by the implementer | Carson | photo-contract.md rule 4, plan A52b |
 
 ## Approvals (2026-11-06)
 
@@ -182,6 +183,7 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
 - `null` means unset, and the app shows "unknown". MNY-4 is null on purpose: no excise rate ships in code (T3).
 - DUP-2 carries only its distance, the 15 m in the table above; the matching rules are in the table and in code.
 - PHO-1, PHO-3 and PHO-4 are bytes written as text. 1 GB is read as 10⁹ bytes and 1 MB as 10⁶, the smaller readings, so a cap never passes its stated value.
+- PHO-5 is written as whole seconds (900).
 - PHO-2 carries its 24 hours of data loss, the figure in the table above; the Owner is warned when no backup has completed within it, plus two hours for the nightly run itself.
 
 ```json
@@ -211,7 +213,8 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "PHO-1": { "capBytes": "8000000000" },
   "PHO-2": { "maxDataLossHours": "24" },
   "PHO-3": { "maxBytes": "50000000" },
-  "PHO-4": { "warnBelowBytes": "600000000" }
+  "PHO-4": { "warnBelowBytes": "600000000" },
+  "PHO-5": { "linkLifeSeconds": "900" }
 }
 ```
 

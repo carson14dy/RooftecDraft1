@@ -9,7 +9,7 @@ and merging this folder creates nothing in AWS. The plan behind them is `docs/pl
 Internet ──► security group (80/tcp, 443/tcp, 443/udp; no port 22)
                 │
           EC2 t4g.small, Ubuntu 24.04 arm64 (2 CPU, 2 GB, 40 GB encrypted disk, fixed address)
-                │   server role: photos (put, get) · backups (put, get, list) · deploy package (get) · Systems Manager
+                │   server role: photos (put, get, list under companies/) · backups (put, get, list) · deploy package (get) · Systems Manager
           Caddy :80/:443  ──►  app container (port 3000)  ──►  db container (PostgreSQL 18 + PostGIS)
 
 GitHub (main branch only) ──► short-lived sign-in ──► deploy role ──► deploy bucket + one command to this one server

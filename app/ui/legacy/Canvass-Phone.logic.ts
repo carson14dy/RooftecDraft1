@@ -183,3 +183,4 @@ pgAskYes: (e) => this.pgLeadOpen(S().pgAsk || sel, e) // Yes keeps the result
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

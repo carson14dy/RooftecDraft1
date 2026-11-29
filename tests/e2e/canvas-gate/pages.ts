@@ -15,6 +15,9 @@ import type { GatePage } from "./run";
 export const PAGES: GatePage[] = [
   { board: "_Shell", path: "/shell" },
   { board: "Artboard-brj7", path: "/", depth: "top" },
+  // A6: a project page under the project frame (app/shell/ProjectFrame.tsx), the Closeout tab of P-1032, at depth top
+  // on main too (the frame's More menu, tabs and track are its own controls) until A7b wires the project pages.
+  { board: "Project-Closeout", path: "/projects/P-1032/closeout", depth: "top" },
 ];
 
 /** The pages main crawls at depth full: the ones the visual job's 30 minutes are budgeted for. */

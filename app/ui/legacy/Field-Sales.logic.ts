@@ -365,3 +365,4 @@ pgProf: (e) => this.shToggle('PG-PROF', e), pgHelpOpen: (e) => this.shOpen('PG-H
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

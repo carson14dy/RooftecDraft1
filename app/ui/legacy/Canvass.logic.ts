@@ -212,3 +212,4 @@ this.shToast('Canvass CSV downloaded: ' + fmt(n) + (n === 1 ? ' row' : ' rows') 
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

@@ -42,7 +42,7 @@ for (const c of CASES) {
     const tries = await freshTries(
       async () => {
         const ctx = await newCaseContext(browser, c);
-        const shot = await shoot(ctx, baseURL + c.app, READY.app(c.board), { errors, steps: c.steps, shows: c.shows });
+        const shot = await shoot(ctx, baseURL + c.app, READY.app(c.board), { errors, steps: c.steps, shows: c.shows, firstScreen: c.firstScreen });
         await ctx.close();
         const cmp = compareImages(decodePng(golden), decodePng(shot), masksFor(allowed.lines, c.id));
         return { different: cmp.different, says: `${cmp.different} different pixels against the reference`, cmp, shot };

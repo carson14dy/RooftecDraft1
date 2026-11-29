@@ -150,7 +150,7 @@ async function start(el: HTMLElement, routePath: string, routeFile: string, para
   // An office page is drawn inside the office frame (A4, ./office.tsx); every other screen as its whole board.
   if (Page && PageAfter) {
     const [shared, { SampleOffice, withInstance }] = await Promise.all([load(shellBlocks, "../ui/generated/_shell/index.ts"), import("./office")]);
-    mountBoard(el, file, withInstance(logic.default), (v) => createElement(SampleOffice, { v, file, Page, PageBody, PageAfter, shared }), props);
+    mountBoard(el, file, withInstance(logic.default, { onAddress: syncPath }), (v) => createElement(SampleOffice, { v, file, Page, PageBody, PageAfter, shared }), props);
   } else {
     // B7: a board outside the office frame (the phones, the link page, sign-in, the paper) keeps the design's own
     // springs, which read window.Motion, until its own task ports it (A8a, A8b). An office page gets none: the frame

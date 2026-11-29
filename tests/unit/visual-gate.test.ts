@@ -204,6 +204,46 @@ describe("the reference pictures (tests/visual/goldens)", () => {
     }
   }, SLOW_MS);
 
+  it("cover A7a: Reports and Settings whole as the Owner, and the role views, the empty company, the panel states, the Week view, the sections and the panes", () => {
+    const by = (id: string) => CASES.find((c) => c.id === id);
+    // The plain artboards, whole, at both sizes, as the Owner (the Dashboard's since A4).
+    for (const [id, board, app] of [
+      ["dashboard-1440x900", "Artboard-brj7", "/"],
+      ["dashboard-390x844", "Artboard-brj7", "/"],
+      ["reports-1440x900", "Reports", "/reports"],
+      ["reports-390x844", "Reports", "/reports"],
+      ["settings-1440x900", "Settings", "/settings"],
+      ["settings-390x844", "Settings", "/settings"],
+    ]) {
+      const c = by(id!);
+      expect(c, id).toMatchObject({ board, app });
+      expect([c!.firstScreen, c!.storage, c!.props, c!.steps], `${id} is the plain page, whole`).toEqual([undefined, undefined, undefined, undefined]);
+    }
+    const a7a = CASES.filter((c) => /^(dashboard|reports|settings)-/.test(c.id) && c.firstScreen);
+    // Every extra view is the first screen only (the cap: open question in docs/tasks/A7a.md).
+    expect(a7a.length).toBeGreaterThanOrEqual(40);
+    // Each role the access table names, on each page (Reports as the General contractor is A6's permission panel).
+    for (const board of ["Artboard-brj7", "Reports", "Settings"]) {
+      const roles = new Set(a7a.filter((c) => c.board === board).map((c) => c.storage?.["rooftec.viewAs"]).filter(Boolean));
+      if (board === "Reports") roles.add(by("perm-reports-gc")!.storage!["rooftec.viewAs"]);
+      expect([...roles].sort(), board).toEqual(["gc", "pm", "sales-eli", "sales-gabe"]);
+      // The empty company and the panel states, where the page draws them.
+      const states = new Set(a7a.filter((c) => c.board === board).map((c) => c.props?.panelState ?? c.props?.connection).filter(Boolean));
+      expect([...states].sort(), board).toEqual(["first use", "loading", "offline", "unavailable"]);
+    }
+    // Reports' six sections and Settings' fifteen panes: each at the address that opens it, its hash on the design.
+    const secs = a7a.filter((c) => c.board === "Reports" && c.designHash && !c.props).map((c) => c.designHash);
+    expect(secs.sort()).toEqual(["#canvass", "#exports", "#margin", "#quality", "#receivables"]);
+    for (const c of a7a.filter((c) => c.board === "Reports" && c.designHash)) expect(c.app, c.id).toBe(`/reports${c.designHash}`);
+    const panes = a7a.filter((c) => c.board === "Settings" && c.designHash && !c.props);
+    expect(panes).toHaveLength(14);
+    for (const c of a7a.filter((c) => c.board === "Settings" && c.designHash)) expect(c.app, c.id).toBe(`/settings/${c.designHash!.slice(1)}`);
+    expect(by("dashboard-week-1440x900")!.storage).toEqual({ "rooftec.dash.view": "week" });
+    // No two A7a pictures are the same picture.
+    const hashes = CASES.filter((c) => /^(reports|settings)-/.test(c.id) || a7a.includes(c)).map((c) => manifest.pictures[c.id]!.sha256);
+    expect(new Set(hashes).size).toBe(hashes.length);
+  });
+
   it("were made in the pinned image, with the Playwright release package.json pins; the re-make uses the same image", () => {
     expect(manifest.image).toBe(PINNED.image);
     expect(IMAGE).toBe(PINNED.image);
@@ -335,6 +375,8 @@ describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () =>
       ["_Shell", "full"],
       ["Artboard-brj7", "top"],
       ["Project-Closeout", "top"],
+      ["Reports", "top"],
+      ["Settings", "top"],
     ]);
   });
 });
@@ -373,3 +415,4 @@ describe("a case that differs is taken again on a fresh page load (A5, review 3)
     expect([once, t3.length]).toEqual([1, 1]);
   });
 });
+

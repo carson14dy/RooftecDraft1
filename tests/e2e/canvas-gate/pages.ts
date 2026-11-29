@@ -8,9 +8,11 @@ import type { GatePage } from "./run";
  *
  * The CI minutes (tests/visual/README.md, "Depth, and the CI minutes"): a page crawled at depth full took 13.3 and 14.1
  * minutes for the shell template and 7.9 for the Dashboard on 2 cores, and the visual job is capped at 30 minutes with
- * npm ci, the builds and the pixel gate inside it. So only the shell template crawls at depth full on main; the
- * Dashboard stays at depth top there too until A7a wires it (`depth: "top"`). A second full-depth page needs a raised
- * `timeout-minutes` with its budget first (tests/unit/visual-gate.test.ts holds the count).
+ * npm ci, the builds and the pixel gate inside it. So only the shell template crawls at depth full on main; every other
+ * page stays at depth top there too (`depth: "top"`): the Dashboard (A4; A7a keeps it there, since main's setting
+ * measured 17.3 minutes at A6 and the Dashboard at full adds about 8), the Closeout tab (A6), Reports and Settings
+ * (A7a). A second full-depth page needs a raised `timeout-minutes` with its budget first (tests/unit/visual-gate.test.ts
+ * holds the count).
  */
 export const PAGES: GatePage[] = [
   { board: "_Shell", path: "/shell" },
@@ -18,6 +20,10 @@ export const PAGES: GatePage[] = [
   // A6: a project page under the project frame (app/shell/ProjectFrame.tsx), the Closeout tab of P-1032, at depth top
   // on main too (the frame's More menu, tabs and track are its own controls) until A7b wires the project pages.
   { board: "Project-Closeout", path: "/projects/P-1032/closeout", depth: "top" },
+  // A7a: Reports and Settings, at depth top on main too (their sections, panes, sheets and popovers are their own
+  // controls, opened at top); a full-depth crawl of a second page waits for a raised visual-job cap.
+  { board: "Reports", path: "/reports", depth: "top" },
+  { board: "Settings", path: "/settings", depth: "top" },
 ];
 
 /** The pages main crawls at depth full: the ones the visual job's 30 minutes are budgeted for. */

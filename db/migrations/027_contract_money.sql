@@ -297,7 +297,7 @@ begin
     if new.version_id is not distinct from v_old_version and exists (
       select 1 from payment_document d where d.company_id = new.company_id and d.agreement_id = new.agreement_id and d.kind = 'invoice'
     ) then
-      raise exception 'schedule_invoiced: the current schedule has an invoice, so it is not replaced' using errcode = 'RT409';
+      raise exception 'schedule_invoiced: the agreement has an invoice, so its schedule is not replaced' using errcode = 'RT409';
     end if;
   end if;
   return new;
@@ -326,7 +326,8 @@ begin
          coalesce(sum(i.amount_cents) filter (where i.kind = 'final'), 0)
     into n_n, n_dep, n_prog, n_fin from installment i where i.company_id = new.company_id and i.schedule_id = new.id;
   if o_n <> 3 or n_n <> 3 then
-    return null;  -- payment_schedule_commit_check names the missing installment
+    -- Not a silent pass: a session that runs `set constraints ... immediate` checks before the installments are in (A9 review).
+    raise exception 'change_schedule_shape: the change''s schedule and the one it replaces each need the three installments' using errcode = 'RT409';
   end if;
   if n_dep <> o_dep or n_prog <> o_prog or n_fin <> o_fin + (new.contract_cents - sup.contract_cents) then
     raise exception 'change_schedule_shape: a change keeps the deposit and progress installments and its final installment absorbs the change' using errcode = 'RT409';

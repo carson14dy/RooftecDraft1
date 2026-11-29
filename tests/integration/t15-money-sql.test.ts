@@ -261,7 +261,7 @@ describe.skipIf(!hasDatabase)("T15: contract money in SQL", () => {
     const { e, s1 } = await scheduled();
     expect((await invoice(w, e.agreementId, "deposit")).status).toBe(201);
     const out = await asOwner((c) => attemptWithMessage(c, () => rawSchedule(c, { agreementId: e.agreementId, amounts: splitThree(e.totalCents), scheduleNumber: 2, supersedesId: s1 })));
-    expect(out).toBe("RT409: schedule_invoiced: the current schedule has an invoice, so it is not replaced");
+    expect(out).toBe("RT409: schedule_invoiced: the agreement has an invoice, so its schedule is not replaced");
   });
 
   it("11: credits across schedules: a memo on the schedule-1 deposit invoice counts for schedule 2", async () => {
@@ -327,7 +327,21 @@ describe.skipIf(!hasDatabase)("T15: contract money in SQL", () => {
         rawSchedule(c, { agreementId: e.agreementId, amounts: { deposit: 500000n, progress: 300000n, final: 320000n }, scheduleNumber: 3, supersedesId: s2, versionId, contractCents: newTotalOf }),
       ),
     );
-    expect(out).toBe("RT409: schedule_invoiced: the current schedule has an invoice, so it is not replaced");
+    expect(out).toBe("RT409: schedule_invoiced: the agreement has an invoice, so its schedule is not replaced");
     expect(Number((await one<{ n: string }>("select count(*) as n from payment_schedule where agreement_id = $1", [e.agreementId])).n)).toBe(2);
+  });
+
+  it("16 (A9 review): `set constraints payment_schedule_change_check immediate` does not skip the D2 shape check: an invoiced deposit re-split to 5,000 / 3,000 / 3,200 is refused", async () => {
+    const { e, s1 } = await scheduled();
+    expect((await invoice(w, e.agreementId, "deposit")).status).toBe(201);
+    const versionId = await prepareChange(e, newTotalOf);
+    const out = await outcome(async (c) => {
+      await acceptChange(c, versionId);
+      await c.query("set constraints payment_schedule_change_check immediate");
+      await rawSchedule(c, { agreementId: e.agreementId, amounts: { deposit: 500000n, progress: 300000n, final: 320000n }, scheduleNumber: 2, supersedesId: s1, versionId, contractCents: newTotalOf });
+    });
+    expect(out).toMatch(/^RT409: change_schedule_shape: /);
+    expect(await stateOf(versionId)).toBe("approved");
+    expect(Number((await one<{ n: string }>("select count(*) as n from payment_schedule where agreement_id = $1", [e.agreementId])).n)).toBe(1);
   });
 });

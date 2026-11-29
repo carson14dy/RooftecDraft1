@@ -464,12 +464,49 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       // the deposit stays 3,000.00 on the schedule in force, and a progress invoice is not due against an $8,000 plan
       const prog = await invoice(w, e.agreementId, "progress");
       expect(prog.status, JSON.stringify(prog.body)).toBe(201);
-      expect(prog.body.document.dueNow).not.toBe("8000.00");
+      // nothing is collected: deposit 3,000.00 + progress 4,000.00 are due through the progress invoice
+      expect(prog.body.document.dueNow).toBe("7000.00");
+    });
+  });
+
+  describe("i: invoices and credits stay with the agreement across a change (A9 review, round 2)", () => {
+    async function invoicedDeposit() {
+      const e = await executedAt(w, "10000.00");
+      expect((await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "3000.00", final: "4000.00" })).status).toBe(201);
+      const inv = await invoice(w, e.agreementId, "deposit");
+      expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+      return { e, inv };
+    }
+    it("the payments read after a change still counts the deposit invoice: receivable 3,000.00 and 8,200.00 not invoiced; a credit memo on it is counted", async () => {
+      const { e, inv } = await invoicedDeposit();
+      const c = await approvedChangeWithFile(e);
+      expect((await acceptChangeApi(w, c.versionId, c.fileId)).status).toBe(200);
+      const l = await ledger(w, e.projectId);
+      expect(l.status, JSON.stringify(l.body)).toBe(200);
+      expect(l.body.summary).toMatchObject({ contract: "11200.00", collected: "0.00", invoiced: "3000.00", receivable: "3000.00", outstanding: "11200.00" });
+      expect(l.body.summary.remainingNotInvoiced).toEqual({ known: true, value: "8200.00" });
+      const cm = await w.request(w.ownerA, "POST", `/api/payment-documents/${inv.body.document.id}/credit-memos`, { idempotencyKey: "a9-r2-credit-1", amount: "100.00", reason: "Goodwill adjustment" });
+      expect(cm.status, JSON.stringify(cm.body)).toBe(201);
+      const after = await ledger(w, e.projectId);
+      expect(after.body.summary).toMatchObject({ receivable: "2900.00", outstanding: "11100.00", invoiced: "3000.00" });
+    });
+
+    it("a D2 schedule n+1 passes the invoiced-schedule guard: a change after the deposit is invoiced, and a second change after that", async () => {
+      const { e } = await invoicedDeposit();
+      const one1 = await approvedChangeWithFile(e, "11200.00");
+      const a1 = await acceptChangeApi(w, one1.versionId, one1.fileId);
+      expect([a1.status, a1.body.schedule?.number], JSON.stringify(a1.body)).toEqual([200, 2]);
+      const two = await approvedChangeWithFile(e, "11700.00");
+      const a2 = await acceptChangeApi(w, two.versionId, two.fileId);
+      expect([a2.status, a2.body.schedule?.number], JSON.stringify(a2.body)).toEqual([200, 3]);
+      const l = await ledger(w, e.projectId);
+      expect(l.body.summary).toMatchObject({ contract: "11700.00", receivable: "3000.00", invoiced: "3000.00" });
+      expect(l.body.summary.remainingNotInvoiced).toEqual({ known: true, value: "8700.00" });
     });
   });
 
   describe("h: a change order is not delivered as a quote (A9 review F1)", () => {
-    it("purpose quote on a change version is 409 change_not_a_quote and writes no delivery; the root's own quote is still deliverable", async () => {
+    it("purpose quote on a change version is 409 change_not_a_quote and writes no delivery, and the version stays approved", async () => {
       const e = await executedAt(w, "10000.00");
       const c = await approvedChangeWithFile(e);
       const before = Number((await one<{ n: string }>("select count(*) as n from delivery where project_id = $1", [e.projectId])).n);

@@ -182,7 +182,7 @@ export async function createSchedule(
     // Invoices are per agreement: after a change's schedule n+1 they still sit on an earlier schedule (A9 review B1).
     const inv = await c.query("select 1 from payment_document where kind = 'invoice' and agreement_id = $1 limit 1", [a.id]);
     if (inv.rowCount && bound.version_id === current.versionId) {
-      throw new HttpError(409, "schedule_invoiced", "The current schedule has an invoice, so it is not replaced.");
+      throw new HttpError(409, "schedule_invoiced", "The agreement has an invoice, so its schedule is not replaced.");
     }
   }
 
@@ -295,9 +295,11 @@ export async function loadLedger(c: pg.PoolClient, agreement: { id: string; vers
   let credits = 0n;
   const installmentCredits: Record<InstallmentKind, bigint> = { deposit: 0n, progress: 0n, final: 0n };
   if (schedule) {
+    // Invoices and credits are read by agreement (027): after a change's schedule n+1 they still sit on the schedule that was
+    // current when they were written, and map to the current schedule's installments by kind.
     const inv = await c.query<{ installment_kind: InstallmentKind }>(
-      "select installment_kind from payment_document where kind = 'invoice' and schedule_id = $1",
-      [schedule.id],
+      "select installment_kind from payment_document where kind = 'invoice' and agreement_id = $1",
+      [agreement.id],
     );
     for (const r of inv.rows) {
       if (invoicedThrough === null || INSTALLMENT_KINDS.indexOf(r.installment_kind) > INSTALLMENT_KINDS.indexOf(invoicedThrough)) invoicedThrough = r.installment_kind;
@@ -305,9 +307,9 @@ export async function loadLedger(c: pg.PoolClient, agreement: { id: string; vers
     const cr = await c.query<{ installment_kind: InstallmentKind; s: string }>(
       `select i.installment_kind, coalesce(sum(m.amount_cents), 0)::text as s
          from payment_document m join payment_document i on i.id = m.corrects_document_id
-        where m.kind = 'credit_memo' and i.kind = 'invoice' and i.schedule_id = $1
+        where m.kind = 'credit_memo' and i.kind = 'invoice' and i.agreement_id = $1
         group by i.installment_kind`,
-      [schedule.id],
+      [agreement.id],
     );
     for (const r of cr.rows) installmentCredits[r.installment_kind] += BigInt(r.s);
     credits = installmentCredits.deposit + installmentCredits.progress + installmentCredits.final;

@@ -1,0 +1,294 @@
+// What the office layout's popups show before their data exists (A5). The popups open, close and move as designed
+// (./manager.ts, ./values.ts); their lists come from the tasks that build each record: notices with A20a, search with
+// A20b, Help's support message and the New menu's sheets with A20c, companies and teams with A13, the rail tools with
+// A21 to A23, the settings held at unknown with A18, revenue totals with A16a, View as with A16b, languages with A39a.
+// Until then each list is empty and the popup shows the design's own empty state. Nothing here is sample data, and no
+// person is named but the one signed in.
+//
+// Every control a popup draws does something true now (tests/unit/live-popups.test.ts walks each popup for each role):
+// the search filter keeps the places to search in, Notes and Tasks keep what is typed (Save note and Add stay off until
+// A21 to A23 store them), the calendar shows this week's days in Central time, Activity's filter and Tasks' "My tasks /
+// Team" switch, the language list has English, the one language there is. Three parts of the pinned markup cannot be
+// switched off by a value: Help's support contact (A20c), Settings' "Alerts on this device" switch (A20a), and, offline,
+// the design's fixed sample time "As of 10:12 am" in the connection popup and the Notifications header (until the app
+// keeps a real last-read time). The office layout's own sheet (./live.css) leaves them undrawn.
+//
+// Role rules (permissions.md; the shell template's own gates): only the Owner/Admin sees the revenue-total switches and
+// the settings held at unknown in Settings; everyone else sees their own access there instead. View as is the Owner's
+// and is off until A16b. Renaming or adding a company or a team is the Owner's and arrives with A13. The notices each
+// person can choose are their role's own.
+import type { Viewer } from "../../lib/viewer";
+import type { Bag } from "../../ui/runtime";
+import { initials } from "../../lib/viewer";
+import { NO_COUNTS, shellBag } from "../bag";
+import { toTop } from "../hooks";
+import { navFor, shellHref } from "../links";
+import type { PopupManager } from "./manager";
+
+/** The notices a person can choose in Settings, by seat: the shell template's own words. */
+export const NOTICES_FOR: Readonly<Record<Viewer["seat"], readonly string[]>> = {
+  gc: ["Deliveries and delivery check-ins", "Site reviews before an install", "Open punch items on your jobs", "Change orders you sent for pricing"],
+  pm: ["Quote versions waiting for approval", "Jobs to assign", "Readiness sign-offs", "Leads waiting on a first call"],
+  owner: ["Leads waiting on a first call", "Visits and inspections to confirm", "The Owner’s approvals and returns on your quotes", "Change orders waiting on the Owner"],
+  sales: ["Leads waiting on a first call", "Visits and inspections to confirm", "The Owner’s approvals and returns on your quotes", "Change orders waiting on the Owner"],
+};
+
+/** The places search looks in (the shell template's own list for every office role; the crew phone has no search). */
+export const SEARCH_IN = ["Jobs", "Customers", "Addresses", "Messages", "Notes", "Documents"] as const;
+
+/** Activity's filter (the shell template's own, for every office role). */
+const ACT_FILTERS = [
+  ["all", "All"],
+  ["cust", "Customers"],
+  ["team", "Team"],
+  ["ment", "Mentions"],
+] as const;
+
+/** The company's clock: the calendar's week is Sioux Falls's (constants.md, the rules pack's time zone). */
+const ZONE = "America/Chicago";
+
+/** This week, Sunday to Saturday, in Central time: each day's weekday, date and whether it is today. */
+export function thisWeek(now: Date): { day: string; date: string; n: string; today: boolean }[] {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, year: "numeric", month: "numeric", day: "numeric", weekday: "short" }).formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  const dow = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday"));
+  const y = Number(get("year"));
+  const mo = Number(get("month")) - 1;
+  const d = Number(get("day"));
+  const day = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long" });
+  const date = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+  return [0, 1, 2, 3, 4, 5, 6].map((i) => {
+    const at = new Date(Date.UTC(y, mo, d - dow + i, 12));
+    return { day: day.format(at), date: date.format(at), n: String(at.getUTCDate()), today: i === dow };
+  });
+}
+
+/** What the office layout keeps for its popups between renders (React state in app/routes/_office.tsx). */
+export interface LiveLocal {
+  /** The notifications tab: needs you, or all. */
+  ntTab: "needs" | "all";
+  /** What is typed in Notes and Tasks: kept while the person works, saved by nothing until A21 to A23. */
+  note: string;
+  task: string;
+  /** Tasks: the person's own, or the team's. */
+  taskView: "mine" | "team";
+  /** The search filter: the places searched (a place set to false is left out), and its message. */
+  searchIn: Readonly<Record<string, boolean>>;
+  filtMsg: string;
+  /** The calendar's day, Sunday 0 to Saturday 6 of this week; null is today. */
+  calDay: number | null;
+  /** Activity's filter. */
+  actFilter: string;
+}
+
+export const LIVE_LOCAL: LiveLocal = { ntTab: "needs", note: "", task: "", taskView: "mine", searchIn: {}, filtMsg: "", calDay: null, actFilter: "all" };
+
+export interface LiveInput {
+  viewer: Viewer;
+  query: string;
+  offline: boolean;
+  keys: boolean;
+  onKeys: () => void;
+  local: LiveLocal;
+  onLocal: (patch: Partial<LiveLocal>) => void;
+  /** The time now (the calendar's week); the clock when not given. */
+  now?: Date;
+}
+
+/** What the office layout adds to the live values to draw the whole frame (app/routes/_office.tsx). */
+export interface OfficeInput extends LiveInput {
+  pathname: string;
+  side: { open: boolean; touched: boolean; toggle: () => void };
+  narrow: boolean;
+  onQuery: (e: { target: { value: string } }) => void;
+}
+
+/**
+ * The office frame's whole bag, as the office layout draws it: the frame's values (../bag.ts, with the popup values),
+ * the live values below, and the search field's keys. The layout and tests/unit/live-popups.test.ts both use it.
+ */
+export function officeBag(m: PopupManager, i: OfficeInput): Bag {
+  const bag = shellBag({
+    viewer: i.viewer,
+    nav: navFor(i.pathname),
+    companies: 1,
+    teams: 1,
+    counts: NO_COUNTS,
+    side: i.side,
+    narrow: i.narrow,
+    offline: i.offline,
+    keys: i.keys,
+    query: i.query,
+    onQuery: i.onQuery,
+    link: (file, hash) => shellHref(file, hash),
+    toTop,
+    // View as is the Owner's read-only preview held by the server (A16b); until then nobody is viewing as anyone.
+    backToOwner: () => undefined,
+    pop: { m, asOf: "" },
+  });
+  return {
+    ...bag,
+    ...liveValues(m, i),
+    // Esc in the search field closes its results and keeps the typing.
+    shQKey: (e: { key: string; preventDefault(): void; stopPropagation(): void }) => {
+      if (e.key === "Escape" && m.is("P-01")) {
+        e.preventDefault();
+        e.stopPropagation();
+        m.store.set({ open: null });
+      }
+    },
+    shQFocus: (e: { target: Element }) => {
+      if (i.query.trim().length >= 2 && !m.state.open) m.open("P-01", e.target);
+    },
+  };
+}
+
+/** The values the office layout's popups show now: the person's own name and role, their role's gates, empty lists. */
+export function liveValues(m: PopupManager, i: LiveInput): Bag {
+  const me = i.viewer;
+  const L = i.local;
+  const owner = me.seat === "owner";
+  const q = i.query.trim();
+  const org = me.companyName;
+  const team = me.teamName;
+  const searchIn = SEARCH_IN.filter((k) => L.searchIn[k] !== false);
+  const week = thisWeek(i.now ?? new Date());
+  const today = week.findIndex((w) => w.today);
+  const calDay = L.calDay ?? today;
+  const shown = week[calDay] ?? week[today]!;
+  // A format button puts its mark into the note at the cursor, as the shell template does, and keeps the cursor after it.
+  const insert = (before: string, after = "") => () => {
+    const el = typeof document === "undefined" ? null : (document.getElementById("sh-note-in") as HTMLTextAreaElement | null);
+    const v = L.note;
+    let a = v.length;
+    let b = v.length;
+    if (el && typeof el.selectionStart === "number") {
+      a = el.selectionStart;
+      b = el.selectionEnd;
+    }
+    i.onLocal({ note: v.slice(0, a) + before + v.slice(a, b) + after + v.slice(b) });
+    const pos = a + before.length + (b - a);
+    setTimeout(() => {
+      try {
+        el?.focus();
+        el?.setSelectionRange(pos, pos);
+      } catch {
+        // gone
+      }
+    }, 0);
+  };
+  const keyRows = i.keys ? [{ key: "/", does: "Search" }, { key: "T", does: "Tasks for today" }, { key: "?", does: "This list" }] : [];
+  return {
+    // Search (P-01, P-02): no source yet, so nothing matches (A20b).
+    shSrGroups: [],
+    shSrTail: false,
+    shSrTailRows: [],
+    shSrOff: i.offline,
+    shSrNone: !i.offline && q.length >= 2,
+    shSrNoneText: "Nothing matches " + q + ". Check the P-number or try the street name.",
+    // The places to search in are kept for when search has a source; one place at least stays on (the template's rule).
+    shFilts: SEARCH_IN.map((k) => ({
+      label: k,
+      on: L.searchIn[k] !== false,
+      checked: L.searchIn[k] !== false ? "true" : "false",
+      pick: () => {
+        const was = L.searchIn[k] !== false;
+        if (was && searchIn.length === 1) return i.onLocal({ filtMsg: "Search needs at least one place" });
+        i.onLocal({ searchIn: { ...L.searchIn, [k]: !was }, filtMsg: "" });
+      },
+    })),
+    shFiltSome: searchIn.length < SEARCH_IN.length,
+    shFiltMsg: L.filtMsg,
+    shFiltAria: searchIn.length < SEARCH_IN.length ? "Search in: " + searchIn.join(", ").toLowerCase() + " only" : "Search in: everything",
+
+    // Company and team (P-03, P-04): the one company and team there are; switching, adding and renaming come with A13.
+    shOrgEdit: false,
+    shCompanies: [{ name: org, init: initials(org), on: true, pen: false, checked: "true", popup: "false", aria: org + ", current company", tip: "Current company", pick: () => m.close() }],
+    shTeams: [{ label: team, on: true, pen: false, checked: "true", popup: "false", aria: team + ", current team", tip: "Current team", pick: () => m.close() }],
+
+    // Help (P-05): the shortcuts and their switch. The support message comes with A20c.
+    shSupForm: false,
+    shSupSent: false,
+    shSupTopics: [],
+    // No support contact is in the app yet (A20c): Help's "Message support" part is left undrawn (./live.css).
+    shSupAddr: null,
+    shKeysChecked: i.keys ? "true" : "false",
+    shKeysWord: i.keys ? "On" : "Off",
+    shKeysToggle: i.onKeys,
+    shKeyRows: keyRows.concat({ key: "Esc", does: "Close a menu or popup" }),
+
+    // Notifications (P-06): none until A20a.
+    shNtNeeds: L.ntTab === "all" ? "false" : "true",
+    shNtAll: L.ntTab === "all" ? "true" : "false",
+    shNtPickNeeds: () => i.onLocal({ ntTab: "needs" }),
+    shNtPickAll: () => i.onLocal({ ntTab: "all" }),
+    shNtEmpty: true,
+    shNtAny: false,
+    shNtRows: [],
+
+    // Profile (P-07): the person's own name and role. View as is the Owner's, from A16b; languages from A39a.
+    shPfLabel: me.name + ", " + me.roleName,
+    shPfName: me.name,
+    shPfRole: me.roleName,
+    shPfInit: me.initials,
+    shCanViewAs: false,
+    shVaRows: [],
+    // English is the one language until A39a adds Spanish.
+    shLangRows: [{ label: "English", on: true, checked: "true", lang: "en", pick: () => m.close() }],
+
+    // Settings (P-08): the Owner's switches and held settings (A16a, A18), or the person's own access (A14).
+    shSetTitle: "Settings",
+    shSetOwner: owner,
+    shSetRead: !owner,
+    shRevRows: [],
+    shSetRows: [],
+    shSetCount: "Settings held at unknown",
+    shSetWhoSets: "Each one is in All settings.",
+    shAccRows: [],
+    // Alerts on this device come with notices (A20a): unset, the switch's row is left undrawn (./live.css).
+    shAlertsOn: undefined,
+    shNfmRows: NOTICES_FOR[me.seat].map((t) => ({ t })),
+
+    // New (P-09): a task and a note open their rail tool; the sheets for leads, contacts and appointments come later.
+    shNewItems: [
+      { label: "New task", icon: "shg-tasks", key: "", popup: "dialog", pick: () => m.railOpen("P-12", "#sh-task-in") },
+      { label: "New note", icon: "shg-note", key: "", popup: "dialog", pick: () => m.railOpen("P-11", "#sh-note-in") },
+    ],
+
+    // The rail tools (P-10 to P-14): their lists are empty until A21 to A23.
+    shCalDays: week.map((w, n) => ({
+      w: w.day[0],
+      n: w.n,
+      on: n === calDay ? "true" : "false",
+      cls: w.today ? " is-today" : "",
+      label: w.day + ", " + w.date + (w.today ? ", today" : ""),
+      pick: () => i.onLocal({ calDay: n }),
+    })),
+    shCalHead: (shown.today ? "Today · " : "") + shown.day + ", " + shown.date,
+    shCalCount: "",
+    shCalNone: true,
+    shCalItems: [],
+    shBookShow: false,
+    // Notes and Tasks keep what is typed; saving it comes with their records (Save note and Add stay off).
+    shNoteDraft: L.note,
+    shNoteEmpty: true,
+    shNoteInput: (e: { target: { value: string } }) => i.onLocal({ note: e.target.value }),
+    shFmt: { bold: insert("**", "**"), italic: insert("_", "_"), check: insert("- [ ] "), mention: insert("@"), job: insert("#P-") },
+    shNotesPinned: [],
+    shNotesRecent: [],
+    shTkMine: L.taskView === "mine" ? "true" : "false",
+    shTkTeam: L.taskView === "mine" ? "false" : "true",
+    shTkPickMine: () => i.onLocal({ taskView: "mine" }),
+    shTkPickTeam: () => i.onLocal({ taskView: "team" }),
+    shTaskDraft: L.task,
+    shTaskNo: true,
+    shTaskInput: (e: { target: { value: string } }) => i.onLocal({ task: e.target.value }),
+    shTaskGroups: [],
+    shActs: [],
+    shActFilters: ACT_FILTERS.map(([k, label]) => ({ label, on: L.actFilter === k ? "true" : "false", pick: () => i.onLocal({ actFilter: k }) })),
+    shActNone: true,
+    shSiteNone: true,
+    shSiteSome: false,
+    shKpis: [],
+  };
+}

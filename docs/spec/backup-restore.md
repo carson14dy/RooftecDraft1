@@ -47,6 +47,7 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 - **Soft delete.** Deleted records can be restored. Permanent delete is admin-only, is logged, and is blocked once a record has been approved or used (S6).
 - **Retention.** `retain_until` is stored on each record (S48). Counsel and the CPA set the two retention numbers (S48) and the PII purge period (S44).
+- **Nightly backups are all kept (Carson, 2026-11-29).** The backup bucket has no expiry rule, and the server role cannot delete a backup. An expiry is added only after counsel and the CPA set the retention numbers above. The Index tab (A47) lists the backup history in full, every kept backup and not only the latest, so a longer history stays in reach there.
 
 ## Acceptance
 

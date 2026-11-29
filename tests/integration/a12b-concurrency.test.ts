@@ -233,4 +233,36 @@ describe.skipIf(!hasDatabase)("T15 concurrency over HTTP", () => {
     expect(rows[0]!.decision, text).toBe(winner.body.decision.decision);
     expect(rows[0]!.on_behalf, text).toBe(winner.body.decision.onBehalf);
   });
+
+  it("e2. the per-project work order lock is taken by both writes: while another transaction holds it, a new version and a decision wait, then complete", async () => {
+    // Race e cannot show the lock (the unique key on work_order_acceptance would still allow one winner). This holds the lock
+    // from a separate connection, widening the window to as long as it is held: a write that does not take it finishes at once.
+    const e = await executedAt(w, "10000.00");
+    const member = await crewMember();
+    const wo = await w.request(w.ownerA, "POST", `/api/projects/${e.projectId}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: null, notes: ["Tarp the porch before tear-off."] });
+    expect(wo.status, JSON.stringify(wo.body)).toBe(201);
+    const id = wo.body.workOrder.id as string;
+    const holder = await w.pool.connect();
+    const probe = async (send: () => Promise<{ status: number; body: any }>) => {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(hashtextextended('work_order:' || $1::text, 0))", [e.projectId]);
+      let settledEarly = false;
+      const pending = send().then((r) => { settledEarly = true; return r; });
+      await new Promise((r) => setTimeout(r, 700));
+      const earlyAtRelease = settledEarly;
+      await holder.query("commit");
+      const r = await pending;
+      expect(earlyAtRelease, "the write waited for the lock").toBe(false);
+      return r;
+    };
+    try {
+      const decision = await probe(() => w.request(w.ownerA, "POST", `/api/work-orders/${id}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Synthetic Owner", crewMemberId: member }));
+      expect(decision.status, JSON.stringify(decision.body)).toBe(201);
+      const next = await probe(() => w.request(w.ownerA, "POST", `/api/projects/${e.projectId}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: id, notes: ["Tarp the porch and the garden."] }));
+      expect(next.status, JSON.stringify(next.body)).toBe(201);
+    } finally {
+      await holder.query("rollback").catch(() => {});
+      holder.release();
+    }
+  });
 });

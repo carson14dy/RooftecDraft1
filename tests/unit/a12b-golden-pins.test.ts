@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -19,6 +19,11 @@ const PINS: Record<string, string> = {
 };
 
 describe("A12b: the FX06, FX07, FX09 and FX10 golden files are byte-identical to main before the task", () => {
+  it("a new fx06-*, fx07-*, fx09-* or fx10-* golden file is pinned here too", () => {
+    const present = readdirSync(join(__dirname, "..", "..", "fixtures", "golden")).filter((f) => /^fx(06|07|09|10)-/.test(f));
+    expect(present.sort()).toEqual(Object.keys(PINS).sort());
+  });
+
   for (const [file, sha] of Object.entries(PINS)) {
     it(file, () => {
       const bytes = readFileSync(join(__dirname, "..", "..", "fixtures", "golden", file));

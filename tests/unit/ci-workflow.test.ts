@@ -264,6 +264,10 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
       "app/lib/viewer.ts",
       "server/app.ts",
       "server/viewer.ts",
+      // A5: the frame's popups, the kit's menus, sheets and toast, and the springs.
+      "app/shell/popups/manager.ts",
+      "app/kit/Toast.tsx",
+      "app/motion/bounce.ts",
     ]) {
       expect(pr(f).visual, f).toBe(true);
     }

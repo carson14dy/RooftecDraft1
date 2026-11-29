@@ -10,7 +10,7 @@ import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { DcHost, boardProps, designHref, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
-import { Foot, HeaderBar, Kit, Nav, Popups, Rail, Sheets, ViewAsBar } from "../../app/ui/generated/_shell";
+import { Foot, HeaderBar, Kit, Nav, Rail, Sheets, ViewAsBar } from "../../app/ui/generated/_shell";
 import type { Bag } from "../../app/ui/runtime";
 import { NO_COUNTS, shellBag } from "../../app/shell/bag";
 import { NAV_OF } from "../../app/shell/links";
@@ -23,6 +23,10 @@ const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/*.
 const nameOf = (p: string) => p.replace(/^.*\/(.+)\.tsx$/, "$1");
 
 const ROLES = ["owner", "pm", "sales-gabe", "sales-eli", "gc"] as const;
+/** The two tests that load and draw every office page in turn (each page's modules evaluated afresh) take 2.5 to 2.9 s
+ * and 4.3 to 4.8 s alone in the pinned image on 2 cores, and the second timed out at 5.6 s with another job beside
+ * it; they get their own limit so a loaded CI runner does not fail them at the 5 s default (as in visual-gate.test.ts). */
+const SLOW_MS = 30_000;
 const strip = (html: string) => html.replace(/^(?:<link rel="preload"[^>]*>)+/, "");
 const frame = (v: Bag) => strip(renderToStaticMarkup(createElement(Fragment, null, HeaderBar(v), ViewAsBar(v), Nav(v), Foot(v), Rail(v))));
 
@@ -113,7 +117,7 @@ describe("the office frame's blocks from the layout's bag equal the design's", a
       const v = designBag(name, s, L, { viewAs: "owner" });
       expect(frame(ourBag(name, v)), name).toBe(frame(v));
     }
-  });
+  }, SLOW_MS);
 
   it("each office page drawn inside the real office frame is the design's board, markup for markup", async () => {
     for (const name of office) {
@@ -121,11 +125,11 @@ describe("the office frame's blocks from the layout's bag equal the design's", a
       const props = boardProps(s.meta, { viewAs: "owner" });
       const whole = renderToStaticMarkup(createElement(DcHost, { file: name, Logic: L, screen: s.default, props }));
       const inFrame = renderToStaticMarkup(
-        createElement(DcHost, { file: name, Logic: withInstance(L), screen: (v: Bag) => createElement(SampleOffice, { v, file: name, Page: s.Page!, PageAfter: s.PageAfter!, shared: { Popups, Kit, Sheets } }), props }),
+        createElement(DcHost, { file: name, Logic: withInstance(L), screen: (v: Bag) => createElement(SampleOffice, { v, file: name, Page: s.Page!, PageAfter: s.PageAfter!, shared: { Kit, Sheets } }), props }),
       );
       expect(strip(inFrame), name).toBe(strip(whole));
     }
-  });
+  }, SLOW_MS);
 });
 
 describe("the production viewer", () => {

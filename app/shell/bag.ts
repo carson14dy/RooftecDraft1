@@ -1,15 +1,17 @@
 // The values the office frame's markup reads (A4): the header bar, the view-as bar, the left nav card with its eight
 // tabs, the bottom-left card and the right rail, each a block generated from the pinned shell template
 // (app/ui/generated/_shell/). The design's own logic builds these values from its sample registry; this builds the
-// same values, worded the same way, from the real viewer and the real counts, with every popup closed. The popups,
-// their menus and the search results come with A5, so a button that opens one is drawn as the design draws it and
-// does nothing yet.
+// same values, worded the same way, from the real viewer and the real counts. Since A5 the popup manager's values join
+// it (./popups/values.ts): which popup is open, every popup's open and close, the rail mini popup's frame and the toast.
+// Without a manager every popup is drawn closed.
 //
-// Pure: no DOM, no storage. tests/unit/shell-bag.test.ts renders the five blocks from this bag and from the design's
-// logic, for every role and both sidebar states, and requires the same markup.
+// No storage. tests/unit/shell-bag.test.ts renders the five blocks from this bag and from the design's logic, for every
+// role and both sidebar states, and requires the same markup; tests/unit/popups.test.ts does the same with each popup open.
 import type { Bag } from "../ui/runtime";
 import { initials, type Viewer } from "../lib/viewer";
 import { NAV, type NavKey } from "./links";
+import type { PopupManager } from "./popups/manager";
+import { popupValues } from "./popups/values";
 
 /** Counts the shell shows as badges. Unknown or not yet built is 0: no badge (the design's own quiet state). */
 export interface ShellCounts {
@@ -53,8 +55,13 @@ export interface ShellInput {
   toTop: (e: { preventDefault(): void }) => void;
   /** View as: back to the Owner's own view (A16b). */
   backToOwner: () => void;
-  /** The popup open now, if any (the design's ids: P-10 to P-14 are the rail tools). Popups come with A5: none yet. */
+  /** The popup open now, if any (the design's ids: P-10 to P-14 are the rail tools), when no manager is given. */
   open?: string | null;
+  /**
+   * The popup manager (A5) and what its values need beyond the frame's: the subtitle a rail mini popup shows offline,
+   * and the page's own opening of a rail tool (the Tools page). With it, `open` is the manager's.
+   */
+  pop?: { m: PopupManager; asOf: string; toolFull?: ((tool: string) => void) | null };
 }
 
 /** The design's closed-popup answer for every popup id: "false" (and nothing for a name that is not an id). */
@@ -90,7 +97,8 @@ export function shellBag(i: ShellInput): Bag {
   const siteText = c.siteRequests + " " + plural(c.siteRequests, "request", "requests") + " not filed" + (c.siteOverdue ? ", overdue" : "");
 
   const side = i.side.open;
-  const on = (id: string) => (i.open === id ? " is-on" : "");
+  const open = i.pop ? i.pop.m.state.open : (i.open ?? null);
+  const on = (id: string) => (open === id ? " is-on" : "");
   const onDash = i.nav === "dashboard";
   const crewLogo = gc && i.narrow;
 
@@ -167,5 +175,8 @@ export function shellBag(i: ShellInput): Bag {
       },
       stats: { show: true, cls: on("P-14"), badge: site ? String(c.siteRequests) : "", aria: site ? "Website: " + siteText : "Website", tip: site ? "Website · " + siteText : "Website" },
     },
+
+    // The popups (A5): open and close, the rail mini popup's frame and the toast.
+    ...(i.pop ? popupValues(i.pop.m, { link: i.link, offline: i.offline, asOf: i.pop.asOf, toolFull: i.pop.toolFull }) : {}),
   };
 }

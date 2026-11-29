@@ -44,7 +44,7 @@ The field app wins by **never losing a photo** and never changing the layout mid
      - close-ups of each accessory, valleys and roof edges.
 
    The slots and the groups are a checklist: a missing slot shows as "not taken", never as a failure, and the required stage photos (7) are unchanged.
-   - **Status:** the shot list is a proposal for Carson to confirm.
+   - **Status:** confirmed by Carson on 2026-11-29, as written.
    - **Drone rule:** flying a drone for the business needs an FAA Part 107 remote pilot certificate.
    - **Design:** the pinned design does not draw this layout. The screen tasks that show photos (A30, A36a, A39) add it with Carson's dated line in `tests/visual/allowed-differences.md`, or after the design draws it (open item 5).
 8. **Devices.**
@@ -97,4 +97,4 @@ Offline writes are append-only (Dec. 20). Until 2026-11-17 only the crew phone w
 | 2 | Whether a crew member can accept a work-order version offline (a typed name is append-only evidence) | T8, T15 | Carson |
 | 3 | How long the crew session lasts offline (S37: it outlives a day) | T4 | Carson |
 | 4 | Behavior and thresholds under low storage. T8 built: a warning below PHO-4 (600 MB free, provisional); capture is refused only when the phone is full, with the reason shown | T8 | Implementer, with Carson |
-| 5 | The photo layout of 7a: confirm the drone shot list and the accessory list, and draw the grouped view in the design or allow it as a difference | A30, A36a, A39 | Carson |
+| 5 | The photo layout of 7a. **Settled 2026-11-29 (Carson):** the drone shot list and the accessory list stand as written, and the grouped view is allowed as a dated difference in `tests/visual/allowed-differences.md` when A30, A36a or A39 builds it | A30, A36a, A39 | Carson (settled) |

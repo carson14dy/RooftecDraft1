@@ -21,7 +21,7 @@ import { localStore } from "../../app/shell/popups/state";
 import { popupValues } from "../../app/shell/popups/values";
 import { viewerFrom, type Viewer } from "../../app/lib/viewer";
 
-type ScreenModule = { default: Screen; meta: BoardMeta; Page?: Screen; PageAfter?: Screen };
+type ScreenModule = { default: Screen; meta: BoardMeta; Page?: Screen; PageBody?: Screen; PageAfter?: Screen };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/*.tsx");
 const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/*.logic.ts");
 const strip = (html: string) => html.replace(/^(?:<link rel="preload"[^>]*>)+/, "");
@@ -54,7 +54,7 @@ async function both(name: string, viewAs: string, patch: Record<string, unknown>
   const P = prepped(L, patch);
   const whole = renderToStaticMarkup(createElement(DcHost, { file: name, Logic: P, screen: s.default, props }));
   const inFrame = renderToStaticMarkup(
-    createElement(DcHost, { file: name, Logic: withInstance(P), screen: (v: Bag) => createElement(SampleOffice, { v, file: name, Page: s.Page!, PageAfter: s.PageAfter!, shared: { Kit, Sheets } }), props }),
+    createElement(DcHost, { file: name, Logic: withInstance(P), screen: (v: Bag) => createElement(SampleOffice, { v, file: name, Page: s.Page!, PageBody: s.PageBody, PageAfter: s.PageAfter!, shared: { Kit, Sheets } }), props }),
   );
   return [strip(inFrame), strip(whole)];
 }
@@ -103,6 +103,40 @@ describe("each shell popup inside the real office frame equals the design's (A5)
       }
     }
   }, SLOW_MS);
+
+  // A6: the kit's states drawn by the kit's own pieces (app/sample/kit.ts) equal the design's, markup for markup, for
+  // every role: the chip's popover, the reason dialog with its reason left out, the evidence sheet with its fields left
+  // out, the send sheet, the hand-off, the stale-edit alert, the panel states, the toasts and the project frame.
+  it("the kit's states on the shell template, and the project frame on a project page (A6)", async () => {
+    const states: [string, Record<string, unknown>, Record<string, unknown>?][] = [
+      ["K1", { shPop: "K1", shAnch: ANCH, kitSet: "CLK10" }],
+      ["K6 required", { shPop: "K6", kitReason: { title: "Decline the booking request", label: "Reason for declining", confirm: "Decline", hint: "Roof inspection" }, kitE: { text: "Enter a reason." } }],
+      ["K6 list", { shPop: "K6", kitReason: { title: "Retire job", list: ["Went with another roofer", "Other"] }, kitF: { list: "Other", text: "" }, kitE: { text: "Say what happened." } }],
+      ["K7 required", { shPop: "K7", kitEv: { what: "Signed copy of quote v1, P-1041", version: 1, confirm: "Save the signed copy" }, kitE: { file: "Choose the signed file first.", came: "Choose how it came back.", when: "Enter the date and time, like Nov 14, 10:12 am." } }],
+      ["P-31", { shPop: "P-31", kitSend: { doc: "contract-1039" } }],
+      ["P-31 no mail", { shPop: "P-31", kitSend: { doc: "contract-1039", noMail: true } }],
+      ["P-30", { shPop: "P-30" }],
+      ["K4 stale", { shPop: "P-18", kitStale: true }],
+      ["K5 busy", { shPop: "P-18", kitBusy: true }],
+      ["K13 recorded", { shToast: { text: "Recorded · Deposit for P-1036", undo: false, ms: 4000, id: 1, link: null } }],
+      ["frame and More", { kitFrameShow: true, shPop: "FRMORE", shAnch: ANCH }],
+      ["retrying", { shPanelRetry: "loading" }],
+      ["unavailable", {}, { panelState: "unavailable" }],
+      ["first use, offline", {}, { panelState: "first use", connection: "offline" }],
+    ];
+    for (const viewAs of ["owner", "sales-gabe", "gc"]) {
+      for (const [what, patch, extra] of states) {
+        const [ours, design] = await both("_Shell", viewAs, patch, extra ?? {});
+        expect(ours, `${viewAs}: ${what}`).toBe(design);
+      }
+    }
+    for (const viewAs of ["owner", "pm", "sales-gabe", "gc"]) {
+      for (const name of ["Project-Closeout", "Survey2-Quote", "Project-Payments"]) {
+        const [ours, design] = await both(name, viewAs, { shPop: "FRMORE", shAnch: ANCH });
+        expect(ours, `${viewAs}: ${name}`).toBe(design);
+      }
+    }
+  }, SLOW_MS * 2);
 });
 
 describe("the popup manager on the office layout's own store (A5)", () => {

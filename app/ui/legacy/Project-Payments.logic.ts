@@ -632,3 +632,4 @@ pgRemText(m, i) { return 'Hello ' + String(m.j.customer || '').split(' ')[0] + '
 
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

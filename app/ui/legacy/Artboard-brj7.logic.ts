@@ -331,3 +331,4 @@ pgUnread: CHATS.reduce((a, c) => a + c[3], 0)
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

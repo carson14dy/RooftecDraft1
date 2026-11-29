@@ -246,7 +246,10 @@ export function generate({ verify = true } = {}) {
         tsxImports(r.uses, 0, null) +
         `\nexport const meta = ${JSON.stringify(meta, null, 2)} as const;\n\n` +
         (parts
-          ? fnText("Page", parts.page.jsx, "The page inside the office layout (A4): the content of <main>.") +
+          ? (parts.body
+              ? fnText("Page", "<>\n{ProjectFrame(v)}\n{PageBody(v)}\n</>", "The page inside the office layout (A4): the content of <main>, the project frame first.") +
+                fnText("PageBody", parts.body.jsx, "A project page under its project frame (A6): what app/shell/ProjectFrame.tsx draws the frame above.")
+              : fnText("Page", parts.page.jsx, "The page inside the office layout (A4): the content of <main>.")) +
             fnText("PageAfter", parts.after.jsx, "The page's own popups, after the shell's shared blocks (A4).") +
             "\n"
           : "") +
@@ -278,6 +281,15 @@ export function generate({ verify = true } = {}) {
       if (!any) throw new PortError(d.file, 0, `shared block ${c.fn} crosses a page part`);
     }
     const page = range(d, mainFrom, mainTo, calls.filter((c) => inside(c, mainFrom, mainTo)));
+    // A6: a project board's <main> opens with the project frame (FRAME:PROJECT) and nothing before it but white space;
+    // PageBody is the rest, so the project frame (app/shell/ProjectFrame.tsx) can be drawn by the app around it. Page
+    // stays as it was, so the whole board renders the same DOM.
+    let body = null;
+    if (layoutOf(d) === "project") {
+      const fr = calls.find((c) => c.fn === "ProjectFrame" && inside(c, mainFrom, mainTo));
+      if (!fr || t.slice(mainFrom, fr.from).trim() !== "") throw new PortError(d.file, 0, "a project board's <main> must open with the project frame");
+      body = range(d, fr.to, mainTo, calls.filter((c) => inside(c, fr.to, mainTo)));
+    }
     const after = range(d, afterFrom, afterTo, calls.filter((c) => inside(c, afterFrom, afterTo)));
     const outer = calls.filter((c) => !inside(c, mainFrom, mainTo) && !inside(c, afterFrom, afterTo));
     const whole0 = convertFragment(t, {
@@ -293,7 +305,7 @@ export function generate({ verify = true } = {}) {
       else if (k === "rule10") st[k] = [...st[k], ...page.stats[k], ...after.stats[k]];
     }
     st.calls = whole0.stats.calls.flatMap((f) => (f === "Page" ? page.stats.calls : f === "PageAfter" ? after.stats.calls : [f]));
-    return { whole: { jsx: whole0.jsx, uses, stats: st }, page, after };
+    return { whole: { jsx: whole0.jsx, uses, stats: st }, page, after, body };
   }
 
   put(OUT.report, buildReport({ files, by, stats, shellStats, panelStats, regNames, loadTime, verify: v, outputs: out }));

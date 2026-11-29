@@ -74,3 +74,4 @@ return { pgT: T, kitPaperShow: ok, pgShow: ok, pgNone: !d, pgDeny: !!c.deny, pgD
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

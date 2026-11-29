@@ -337,3 +337,4 @@ cpPickNoneLine: pk.kind === 'file' ? 'No files on file yet.' : 'Link a job to th
 // PANEL:CUSTOMER end
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

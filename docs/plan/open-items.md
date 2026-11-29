@@ -73,10 +73,6 @@ Sending and dates (row C7):
 - `Tools.dc.html`, Activity: a quote handed over on paper gets no Activity row. Fixed by A23.
 - `_Shell.dc.html`, recorded-time line: a typed date and time gets today's date put in front of it. Fixed by A6.
 
-Motion in Spanish (row C8):
-
-- `_Shell.dc.html`, hover motion: the selector uses English control names, so the motion is lost in Español after a re-bind. Fixed by A5.
-
 Beside the rows, found on 2026-11-23 and 2026-11-24 (row E6):
 
 - `_Shell.dc.html`, map pins: Enter or Space on a focused pin never presses it. Fixed by A41.

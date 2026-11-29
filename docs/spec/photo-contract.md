@@ -32,6 +32,20 @@ The field app wins by **never losing a photo** and never changing the layout mid
    - exposed decking and repairs;
    - underlayment and flashing before they are covered;
    - finished roof and cleanup.
+7a. **Photo layout for the contractor (Carson, 2026-11-29).** Each job's photos are organized into sections, and every photo is filed under one of them as well as its stage:
+   - **Roof sections:** one group per roof section or facet entered for the job.
+   - **Roof accessories:** one group per accessory on the job, such as each vent, pipe boot, chimney, skylight, satellite mount, gutter run and flashing area.
+   - **Sides of the house:** front, back, left and right, each its own group.
+   - **Drone images:** a recommended shot list, each shot a slot that can stay empty:
+     - straight down over the whole roof;
+     - an angled view of each side of the house, about 45 degrees;
+     - each roof section from above;
+     - close-ups of each accessory, valleys and roof edges.
+
+   The slots and the groups are a checklist: a missing slot shows as "not taken", never as a failure, and the required stage photos (7) are unchanged.
+   - **Status:** the shot list is a proposal for Carson to confirm.
+   - **Drone rule:** flying a drone for the business needs an FAA Part 107 remote pilot certificate.
+   - **Design:** the pinned design does not draw this layout. The screen tasks that show photos (A30, A36a, A39) add it with Carson's dated line in `tests/visual/allowed-differences.md`, or after the design draws it (open item 5).
 8. **Devices.**
    - Personal and company phones are allowed, each with an individual account (G17).
    - On iPhone: home-screen install and a persistent-storage request (A10/A11).
@@ -82,3 +96,4 @@ Offline writes are append-only (Dec. 20). Until 2026-11-17 only the crew phone w
 | 2 | Whether a crew member can accept a work-order version offline (a typed name is append-only evidence) | T8, T15 | Carson |
 | 3 | How long the crew session lasts offline (S37: it outlives a day) | T4 | Carson |
 | 4 | Behavior and thresholds under low storage. T8 built: a warning below PHO-4 (600 MB free, provisional); capture is refused only when the phone is full, with the reason shown | T8 | Implementer, with Carson |
+| 5 | The photo layout of 7a: confirm the drone shot list and the accessory list, and draw the grouped view in the design or allow it as a difference | A30, A36a, A39 | Carson |

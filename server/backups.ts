@@ -43,9 +43,12 @@ const when = (iso: string) => new Date(iso).toISOString().replace("T", " ").slic
 const REASONS: Array<[RegExp, string]> = [
   [/original is missing on the server and its backup copy is encrypted to an earlier key set/, "a photo's original is missing on the server, and its backup copy is still encrypted to an earlier key"],
   [/original is missing on the server(?! and its backup copy)/, "a photo's original is missing on the server"],
-  [/does not match its SHA-256/, "a photo's original did not match its fingerprint and was moved aside for the phone to send again"],
+  [/original does not match its SHA-256/, "a photo's original did not match its fingerprint and was moved aside for the phone to send again"],
   [/has an unexpected key/, "a photo record has an unexpected storage key"],
   [/the offsite copy to .+ failed/, "an offsite copy failed"],
+  [/the second offsite copy to .+ failed/, "the second copy, outside AWS, failed"],
+  [/original could not be read from the photo bucket/, "a photo's original could not be read from the photo bucket"],
+  [/original in the photo bucket does not match its SHA-256/, "a photo's original in the photo bucket did not match its fingerprint"],
   [/marking the photos durable failed/, "marking photos as backed up failed"],
   [/KEEP_DUMPS must be/, "the KEEP_DUMPS setting must be a whole number of 1 or more"],
   [/snapshot could not be taken|snapshot did not start/, "the database snapshot could not be taken"],
@@ -136,13 +139,20 @@ export interface BackupOutcome {
   photosCopied?: number;
   photosMarkedDurable?: number;
   detail?: string;
+  /** Free bytes on the backups folder's disk when the run finished (migration 034). */
+  freeDiskBytes?: number;
+  /** The copy to the storage account outside AWS: ok, failed, not_configured or skipped (migration 034). */
+  secondCopy?: SecondCopy;
 }
+
+export const SECOND_COPY_RESULTS = ["ok", "failed", "not_configured", "skipped"] as const;
+export type SecondCopy = (typeof SECOND_COPY_RESULTS)[number];
 
 export async function finishBackupRun(pool: pg.Pool, id: string, o: BackupOutcome): Promise<void> {
   const { rowCount } = await pool.query(
     `update backup_run set status = $2, finished_at = now(), snapshot_at = $3, encrypted = $4, remotes = $5, dump_file = $6,
             dump_sha256 = $7, photos_in_backup = $8, photos_copied = $9, photos_marked_durable = $10, detail = $11,
-            reason = $12
+            reason = $12, free_disk_bytes = $13, second_copy = $14
      where id = $1 and status = 'running'`,
     [
       id,
@@ -157,6 +167,8 @@ export async function finishBackupRun(pool: pg.Pool, id: string, o: BackupOutcom
       o.photosMarkedDurable ?? 0,
       o.detail?.slice(0, 2000) ?? null,
       o.status === "ok" ? null : publicReason(o.detail),
+      o.freeDiskBytes ?? null,
+      o.secondCopy ?? null,
     ],
   );
   if (rowCount !== 1) throw new Error(`backup run ${id} is not running`);

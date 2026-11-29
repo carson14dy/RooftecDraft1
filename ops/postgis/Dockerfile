@@ -1,6 +1,6 @@
-# PostgreSQL 18 with PostGIS for development, CI and the Oracle Cloud server.
+# PostgreSQL 18 with PostGIS for development, CI and the AWS server.
 # The official postgres image is multi-arch (amd64 and arm64). The postgis/postgis
-# image is amd64-only, and the Always Free A1 server is arm64, so PostGIS is installed
+# image is amd64-only, and the AWS server (t4g.small) is arm64, so PostGIS is installed
 # here from the PostgreSQL project's apt repository, which the base image already uses.
 FROM postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 

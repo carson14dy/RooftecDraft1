@@ -51,6 +51,21 @@ describe("backupNotice", () => {
     expect(publicReason(null)).toBeNull();
   });
 
+  it("words the A53 failures without remote names, bucket names or photo ids", () => {
+    expect(publicReason("the second offsite copy to b2:rooftec-private failed. 3 photos in the backup, 0 new, 0 marked durable; second copy: failed")).toBe("the second copy, outside AWS, failed");
+    // The first copy's reason is not mistaken for the second's, and both can be told together.
+    expect(publicReason("the offsite copy to :s3,provider=AWS,env_auth=true,region=us-east-2,no_check_bucket=true:rooftec-backups-111 failed; the second offsite copy to b2:x failed")).toBe(
+      "an offsite copy failed; the second copy, outside AWS, failed",
+    );
+    const id = "2f1c9e7a-1b2c-4d3e-8f90-a1b2c3d4e5f6";
+    expect(publicReason(`photo ${id}'s original could not be read from the photo bucket; photo ${id}'s original in the photo bucket does not match its SHA-256 (left as it is)`)).toBe(
+      "a photo's original could not be read from the photo bucket; a photo's original in the photo bucket did not match its fingerprint",
+    );
+    // The disk store's wording keeps its own reason: the bucket's mismatch does not claim the photo was moved aside.
+    expect(publicReason(`photo ${id}'s original does not match its SHA-256 (moved aside so the phone sends it again)`)).toMatch(/moved aside/);
+    expect(publicReason(`photo ${id}'s original in the photo bucket does not match its SHA-256 (left as it is)`)).not.toMatch(/moved aside/);
+  });
+
   it("alerts when no backup has completed within 24 hours plus the run's two", () => {
     expect(backupNotice([run("ok", 25.9)], now).level).toBe("ok");
     expect(backupNotice([run("ok", 26.1)], now)).toMatchObject({ level: "alert", message: expect.stringMatching(/No backup has completed in the last 24 hours \(PHO-2\); the last one finished/) });

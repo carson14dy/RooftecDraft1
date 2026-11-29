@@ -16,7 +16,7 @@ Rooftec is Carson DeYoung's job-file app for Sioux Falls re-roofers. It keeps on
 | [docs/decisions/](docs/decisions/), [docs/plan-review.md](docs/plan-review.md), [docs/research/](docs/research/) | November 2 planning work, superseded by revision 19 and kept as dated evidence |
 | [docs/archive/](docs/archive/) | The revision 16 plan copy |
 | `deploy/`, `infra/aws/` | Production Compose stack with Caddy (automatic HTTPS), and the OpenTofu files, first-boot file and runbook for the AWS server |
-| `.github/workflows/deploy.yml` | Deploys to the Oracle server only when Carson presses "Run workflow" in GitHub Actions |
+| `.github/workflows/deploy.yml` | Deploys to the AWS server only when Carson presses "Run workflow" in GitHub Actions, from main, with a short-lived sign-in and no stored key |
 | `api/`, `web/` | A placeholder app that came with the hosting setup; T2 replaces it with the single Rooftec app |
 
 ## Hosting

@@ -27,7 +27,7 @@ GitHub (main branch only) ──► short-lived sign-in ──► deploy role �
 | `email.tf` | Document emails and their six DNS records, only with `enable_email` |
 | `budget.tf` | The $30 monthly budget, alerts at 50, 80 and 100 percent |
 | `outputs.tf` | The address, the server's ID, the bucket names and the four GitHub values |
-| `cloud-init.yaml` | First boot: Docker, backup tools, updates, swap, folders, the three base images (Node and PostgreSQL by digest, Caddy by tag; a Caddy digest pin is A53's). No secret |
+| `cloud-init.yaml` | First boot: Docker, backup tools, updates, swap, folders, the three base images (Node and PostgreSQL by digest, Caddy by tag only: a digest pin could not be checked, so it was left). No secret |
 
 Nothing in these files can grow by itself: no NAT gateway, load balancer, managed database, alarm, container
 registry, IAM user or access key. `node scripts/infra-check.mjs` (also `npm run infra:check`) fails on any of them, and
@@ -195,7 +195,7 @@ page at any other address. The address never changes once crews use it, because 
 lines, `PHOTO_BUCKET` and `AWS_REGION`, which are names and not secrets. Later keys (the payment service, A38b) are
 typed here the same way.
 
-## Step 8: Give GitHub its four settings, then deploy (after A53)
+## Step 8: Give GitHub its four settings, then deploy
 
 In the repository on GitHub: **Settings → Secrets and variables → Actions → Variables → New repository variable.** Make four,
 with the values from `tofu output github_values` (none is a password):
@@ -209,9 +209,29 @@ with the values from `tofu output github_values` (none is a password):
 
 Also confirm the Actions spending check in plan 3.3 (no payment method, or an Actions budget of $0).
 
-**Do this step only after A53 is merged.** Until then `.github/workflows/deploy.yml` is the old Oracle workflow, which does not
-read these four settings. After A53: **Actions → Deploy to AWS → Run workflow** (from main). Until the four are set, the
-workflow says so and does nothing. The first deploy is also the first run of the PostGIS image on this arm64 server.
+Then: **Actions → Deploy to AWS → Run workflow**, Branch: `main`, Action: `deploy`. Until the four are set, the workflow says
+which are missing and does nothing. A run from any other branch is refused in its first step. The first deploy is also the
+first run of the PostGIS image on this arm64 server, and it needs Step 7's secret file first (the deploy stops at once, with
+a message, if `deploy/.env` is missing).
+
+What the run does, so you can read its log:
+
+1. Signs in to AWS with GitHub's short-lived token (no key is stored anywhere), packs the code at the merged commit with
+   `git archive` and puts it in the deploy bucket under one fixed key; the bucket keeps the earlier versions.
+2. Sends the server one command through Systems Manager. The server fetches the package with its own role (rclone), checks
+   the SHA-256 the workflow computed, unpacks it into `/opt/siouxfallsapp` without touching `deploy/.env`, and runs
+   `deploy/remote-deploy.sh`: it makes the photo and backup folders, installs the nightly backup timer, builds and starts the
+   stack with both images tagged with the commit, and runs the smoke test (`/healthz` with `"db":"ok"`).
+3. Waits for the command and prints the server's output. The run fails if the command did.
+
+**Rollback.** Run the workflow again with Action: `previous image`. It restarts the last good image already on the server (no
+build, no package). If the last deploy never passed its smoke test, that is the image before it; otherwise it is the one
+before the current release, and pressing it a second time returns to the release you left. Only the images are rolled back:
+database changes only go forward, so bad data is a restore (`ops/backup/README.md`), not a rollback. The server keeps the
+current, the last good and the previous image and removes older ones.
+
+**Never run `docker compose up` by hand in `deploy/` without `ROOFTEC_IMAGE_TAG`** (the image tags are how the rollback
+finds its way); use the workflow, or `sudo sh /opt/siouxfallsapp/deploy/remote-deploy.sh previous`.
 
 Then check the app. It answers on its name, so this works once the name exists: for the rehearsal, right away
 (`https://rehearsal.rooftecstudio.com/healthz`); for go-live, after Step 9 (`https://app.rooftecstudio.com/healthz`). It should
@@ -354,7 +374,10 @@ Settings that were on (switches, email) go back in `terraform.tfvars` before the
   `existing_github_oidc_arn` and plan again: none is made, and a destroy never touches the one that was there.
 - **The server never shows as Online.** The Ubuntu image runs the Systems Manager agent by itself. Check that the server
   has its role (EC2 → the server → Security → IAM role) and a public address, then wait five minutes. If it still fails,
-  tell Carson: the fix is one more package in `cloud-init.yaml`, at $0 (plan A53).
+  tell Carson: the fix is one more package in `cloud-init.yaml`, at $0 (plan A53; proven at A53b).
+- **A deploy fails at the fetch (`rclone` cannot read the package).** The deploy command reads the server's role through the
+  metadata service, which is version 2 only. Not yet tried on a real server (A53b does): if `rclone` cannot read the role, the
+  fix is one more package in `cloud-init.yaml`, at $0.
 - **"InvalidParameterValue ... not supported in your requested Availability Zone".** Plan 3.6: the choice is a different
   zone of the same region, which needs Carson's word.
 - **`tofu destroy` on a go-live stack stops with "Instance cannot be destroyed" (`terraform_data.go_live_guard`).** That is the

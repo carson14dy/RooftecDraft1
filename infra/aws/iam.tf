@@ -45,7 +45,8 @@ data "aws_iam_policy_document" "server" {
     resources = [aws_s3_bucket.this["photos"].arn]
 
     condition {
-      test     = "StringLike"
+      # IfExists: HeadObject on a missing key carries no s3:prefix, and must still get 404, not 403.
+      test     = "StringLikeIfExists"
       variable = "s3:prefix"
       values   = ["companies/*"]
     }

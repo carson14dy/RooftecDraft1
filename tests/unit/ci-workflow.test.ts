@@ -441,12 +441,15 @@ describe("scripts/ci-main-dedupe.mjs: does main skip what its pull request alrea
   const SHA = "a".repeat(40);
   const HEAD = "b".repeat(40);
   const TREE = "c".repeat(40);
-  const pulls = [{ number: 7, merged_at: "2026-11-29T10:00:00Z", merge_commit_sha: SHA, base: { ref: "main" }, head: { sha: HEAD } }];
+  const REPO = "o/r";
+  const pulls = [{ number: 7, merged_at: "2026-11-29T10:00:00Z", merge_commit_sha: SHA, base: { ref: "main" }, head: { sha: HEAD, ref: "feature", repo: { full_name: REPO } } }];
   const BEFORE = "1".repeat(40);
   const run = (over: Record<string, unknown> = {}) => ({
     id: 1,
     event: "pull_request",
     head_sha: HEAD,
+    head_branch: "feature",
+    head_repository: { full_name: REPO },
     pull_requests: [{ number: 7, base: { ref: "main" } }],
     status: "completed",
     conclusion: "success",
@@ -458,7 +461,7 @@ describe("scripts/ci-main-dedupe.mjs: does main skip what its pull request alrea
   const prev = (over: Record<string, unknown> = {}) => runs(run({ id: 50, event: "push", head_sha: BEFORE, head_branch: "main", pull_requests: [], ...over }));
   const cmp = { behind_by: 0, ahead_by: 2 };
   // Everything a yes needs; a test overrides one field.
-  const ok = (over: Record<string, unknown> = {}) => ({ sha: SHA, before: BEFORE, beforeRuns: prev(), pulls, runs: runs(run()), compare: cmp, headTree: TREE, mainTree: TREE, ...over });
+  const ok = (over: Record<string, unknown> = {}) => ({ repo: REPO, sha: SHA, before: BEFORE, beforeRuns: prev(), pulls, runs: runs(run()), compare: cmp, headTree: TREE, mainTree: TREE, ...over });
 
   it("the tree matches and the run succeeded: main skips", () => {
     const d = decide(ok());
@@ -481,13 +484,26 @@ describe("scripts/ci-main-dedupe.mjs: does main skip what its pull request alrea
       runs(run({ conclusion: null, status: "in_progress" })),
       runs(run({ event: "push" })),
       runs(run({ head_sha: "e".repeat(40) })),
-      // not tied to this pull request: an empty list (a fork), another number, another base
-      runs(run({ pull_requests: [] })),
-      runs(run({ pull_requests: undefined })),
-      runs(run({ pull_requests: [{ number: 8, base: { ref: "main" } }] })),
-      runs(run({ pull_requests: [{ number: 7, base: { ref: "other" } }] })),
+      // not tied to this pull request: a fork's run (empty list, head repository elsewhere), another branch, another number, another base
+      runs(run({ pull_requests: [], head_repository: { full_name: "fork/app" } })),
+      runs(run({ pull_requests: undefined, head_repository: undefined })),
+      runs(run({ pull_requests: [], head_branch: "other" })),
+      runs(run({ pull_requests: [{ number: 8, base: { ref: "main" } }], head_branch: "other" })),
+      runs(run({ pull_requests: [{ number: 7, base: { ref: "other" } }], head_repository: { full_name: "fork/app" } })),
     ]) {
       expect(decide(ok({ runs: r })).deduped, JSON.stringify(r)).toBe(false);
+    }
+  });
+
+  it("after the merge GitHub lists no pull request on the run: a run from the pull request's own branch in this repository still counts", () => {
+    // The real shape main's push sees (PR 50, run 46312368493): pull_requests is [] once the pull request merged.
+    expect(decide(ok({ runs: runs(run({ pull_requests: [] })) })).deduped).toBe(true);
+    expect(decide(ok({ runs: runs(run({ pull_requests: undefined })) })).deduped).toBe(true);
+    // ...but only when the pull request's head is in this repository, the names match, and the repository is known
+    const forkPr = [{ ...pulls[0], head: { sha: HEAD, ref: "feature", repo: { full_name: "fork/app" } } }];
+    const noRef = [{ ...pulls[0], head: { sha: HEAD, repo: { full_name: REPO } } }];
+    for (const over of [{ pulls: forkPr }, { pulls: noRef }, { repo: undefined }, { repo: "" }]) {
+      expect(decide(ok({ ...over, runs: runs(run({ pull_requests: [] })) })).deduped, JSON.stringify(over)).toBe(false);
     }
   });
 
@@ -579,6 +595,10 @@ describe("scripts/ci-main-dedupe.mjs: does main skip what its pull request alrea
         `repos/o/r/compare/${BEFORE}...${HEAD}`,
         `repos/o/r/git/commits/${HEAD}`,
       ]);
+    });
+
+    it("the post-merge run lists no pull request (as GitHub returns it): still a skip, through check()", () => {
+      expect(stub({ runs: runs(run({ pull_requests: [] })) }).result.deduped).toBe(true);
     });
 
     it("an all-zero or invalid before makes no call at all", () => {

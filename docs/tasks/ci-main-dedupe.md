@@ -31,3 +31,19 @@ This is the G7 record. Only measured values appear; anything not measured says s
 ## Checks
 
 Run on 2026-11-29 on this branch: `npm install` ok; `npm run typecheck` pass; `npm test` pass (116 files passed, 1 skipped; 2,086 tests passed, 5 skipped, 1 todo); `npm run secrets:check` pass; `npm run licenses:check` pass; `npm run constants:check` pass. actionlint 1.7.7 (downloaded locally, not checksum-pinned, not added to the repository) on `ci.yml`: two shellcheck warnings (SC2034, unused loop variable `i`) in the existing PostgreSQL start steps of the end-to-end and integration jobs, in lines this task did not change; nothing else. The workflow is also parsed and linted by `tests/unit/ci-workflow.test.ts` (48 tests before the new ones, all passing). Not run: the end-to-end, database and pixel-gate suites (no CI change touches their code).
+
+## Follow-up fix (2026-11-29, after the merge)
+
+- **The live proof failed.** Main's push run 46314083060 for the merge commit 2855c3b ran every job. Its dedupe step printed "not deduped: no CI run of pull request 50 for 74d1e3a that lists the pull request on main". This run would have run every job anyway, because it changed the workflow and the dedupe script.
+- **Cause.** Once a pull request merges, GitHub returns its CI runs with an empty `pull_requests` list. Pull request 50's run 46312368493 (pull_request event, success, head branch `claude/ci-main-dedupe`, head repository this one) came back with `pull_requests: []`. Main's push always comes after the merge, so the old match could never succeed.
+- **Fix.** A run now counts as the pull request's run in either of two cases:
+  - it lists the pull request on main, as before;
+  - it is a `pull_request` run for the head SHA, from the pull request's own branch, and both the run's head repository and the pull request's head repository are this repository.
+
+  A fork's run still never matches. `decide` takes `repo`.
+- **Tests.**
+  - A yes for the real post-merge shape: an empty or missing list from the same repository and branch, through both `decide` and `check()`.
+  - Each of these still runs every job: a fork's run, another branch, a fork pull request, a pull request with no head ref, an unknown repository.
+- **Live replay.** The fixed script, run in a checkout of 2855c3b with BEFORE 89ae8f7 against the real API, printed "deduped: pull request 50 passed CI (run 46312368493) on head 74d1e3a, which held main's green previous commit 89ae8f7, and main's tree equals its head tree".
+- **Not proven yet.** This fix's own merge changes the dedupe script, so it runs every job by design. The first deduped main run is the merge after it.
+- **Before, measured.** Main run 46301850951 (PR 45 merge): about 66 billed minutes. Each job is rounded up to the minute.

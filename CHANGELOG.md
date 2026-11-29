@@ -2,6 +2,11 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: ci-dedupe-fix, main's dedupe finds the merged pull request's run
+
+- **Scope:** [record](docs/tasks/ci-main-dedupe.md), section "Follow-up fix". CI only; no product rule, fixture or constant changed.
+  - 2026-11-29. Once a pull request is merged, GitHub lists no pull request on its runs, so the dedupe never matched (main run 46314083060). A `pull_request` run for the head SHA from the pull request's own branch in this repository now counts. A fork's run still does not.
+
 ## 2026-11-29: A12a, closeout, warranty, callback and the project summary
 
 - **Scope:** A12a of the app plan ([record](docs/tasks/A12a.md)), brought forward from the T15 draft (pull request 31) onto A11 (`claude/a12a-closeout`, stacked on A11, PR 49, not pushed), without screens. New: migrations `032_closeout_callback.sql` and `033_t15_deliveries.sql` (numbers and order as the draft; neither is on main), `closeout.ts`, `closeout-document.ts` and `project-summary.ts` in the domain, `server/closeout.ts`, `closeout-documents.ts`, `closeout-pdf.ts` and `project-summary.ts`, the closeout and delivery hunks of `deliveries.ts`, `payments.ts`, `public-links.ts`, `api.ts` and `authorize.ts` (`closeout.read`, `closeout.manage`), and the A12a tables in the record export and the restore check.

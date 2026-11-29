@@ -4,8 +4,8 @@ T9 ([docs/spec/backup-restore.md](../../docs/spec/backup-restore.md)), for Carso
 
 | What | Where |
 |---|---|
-| Photo originals | `/var/lib/rooftec/photos` on the server, content-addressed: `companies/<company>/photos/<aa>/<sha256>` |
-| Backups | `/var/lib/rooftec/backups`: `db/` (dumps), `photos/` (the encrypted photo mirror), `recipients.txt`, `backup.env` |
+| Photo originals | In the S3 photo bucket (`PHOTO_BUCKET` set), or until then on the server in `/var/lib/rooftec/photos`; either way content-addressed: `companies/<company>/photos/<aa>/<sha256>` |
+| Backups | `/var/lib/rooftec/backups`: `db/` (dumps), `photos/` (the encrypted photo mirror), `recipients.txt`, `backup.env` (copy `backup.env.example`) |
 | The nightly job | `ops/backup/backup.sh`, run by the systemd timer `rooftec-backup.timer` at 03:17 Sioux Falls time |
 | The restore drill | `ops/backup/restore-check.sh` |
 
@@ -17,16 +17,19 @@ Both folders sit outside `/opt/siouxfallsapp` on purpose: each deploy mirrors th
    - its facts (row counts, content hashes, relationships, row-level security, each company's rows), which the restore drill checks against;
    - its synced photos.
 2. **Encrypt.** Encrypts the dump and the facts with [age](https://age-encryption.org) to the public keys in `recipients.txt`. The server never holds the private key.
-3. **Photo mirror.** Keeps one encrypted copy of each photo original.
+3. **Photo mirror.** Keeps one encrypted copy of each photo original. With the S3 photo store on (`PHOTO_BUCKET`), each new original is read from the photo bucket through the server's role (get only: the role cannot list or delete there, and nothing is ever written to that bucket). Its SHA-256 is checked before it is encrypted. An original that cannot be read, or does not match, fails the run and is never copied or marked durable.
    - **Sidecar check.** A copy counts only when its sidecar (`<copy>.meta`) vouches for it: the copy's own SHA-256 and the set of keys it was encrypted to.
    - **Encrypted again.** A copy that fails the check is encrypted again from the original, which is checked against its SHA-256 first. A crash can leave a copy short, the disk can change it, or `recipients.txt` can change.
    - **Flushed to disk** before it gets its name, so a hard crash cannot leave a short copy that looks finished.
-4. **Offsite.** Copies the dump and the mirror to each remote in `RCLONE_REMOTES` with [rclone](https://rclone.org), then verifies the copies there.
+4. **Offsite, twice.** Copies the dump and the mirror with [rclone](https://rclone.org), then verifies the copies there.
+   - **First copy:** the S3 backup bucket (`BACKUP_BUCKET`), reached through the server's own role. No key is in any file; the role can add, read and list there and cannot delete.
+   - **Second copy:** the storage account outside AWS (`SECOND_COPY_REMOTES`). With no second-copy setting the run still succeeds and records "second copy: not configured". A second copy that fails fails the run, which raises the notice in the app.
+   - `RCLONE_REMOTES` still takes any further remotes.
    - It never deletes anything offsite.
    - A dump is never changed once there.
    - A photo copy that was encrypted again replaces the remote one. That is the same original, checked against its SHA-256. Sidecars stay on the server.
 5. **Durable.** Marks the photos inside this backup durable, once at least one remote has verified. Only then may the crew phones let go of them (photo-contract.md item 3).
-6. **Record.** Records the outcome, which Owner/Admin sees in the app, and keeps the newest 14 local dumps (`KEEP_DUMPS`, 1 or more).
+6. **Record.** Records the outcome, which Owner/Admin sees in the app, the free space left on the backups disk (`backup_run.free_disk_bytes`) and the second copy's result (`backup_run.second_copy`: `ok`, `failed`, `not_configured` or `skipped`), and keeps the newest 14 local dumps (`KEEP_DUMPS`, 1 or more).
 
 **More than one run.** One run at a time: a run that finds another still going ends at once (`backup skipped`) and records nothing. A run that stopped half way leaves nothing behind that counts: the next run removes its work folder and half-written copies.
 
@@ -38,7 +41,7 @@ The outcome is one of three:
 |---|---|
 | `ok` | Encrypted, copied offsite and verified; photos marked durable |
 | `local_only` | No key in `recipients.txt` (the dump stays on the server, unencrypted) or no offsite remote. Nothing leaves the server; no photo is marked durable, so the phones keep them |
-| `failed` | A step failed: a missing or changed original, a failed offsite copy, a stopped run. The full reason goes to the server's journal; photos already verified offsite are still marked durable |
+| `failed` | A step failed: a missing or changed original, a failed offsite copy (either of the two), a stopped run. The full reason goes to the server's journal; photos already verified offsite are still marked durable |
 
 Run it by hand with:
 
@@ -69,29 +72,48 @@ The file holds the private key and, in a comment, the public key (`age1…`).
 - **Add the new key first.** Test it with the restore drill, and only then remove the old key's line.
 - **Dumps keep their keys.** Each dump stays encrypted to the keys of its own night.
 
-Put **only the public key** on the server:
+Put **only the public key** on the server. Port 22 is closed, so use the AWS console's browser terminal (EC2, the server, Connect, Session Manager; then `sudo -iu ubuntu`):
 
 ```bash
-ssh ubuntu@YOUR_SERVER 'echo "age1...your public key..." >> /var/lib/rooftec/backups/recipients.txt'
+echo "age1...your public key..." >> /var/lib/rooftec/backups/recipients.txt
 ```
 
 One key per line. Add the second operator's key the same way if they make their own.
 
-### 2. Offsite copies: open item 2, once you create the accounts
+### 2. The offsite copies: the S3 backup bucket, then the storage account outside AWS
 
-Create a Cloudflare R2 bucket and a Backblaze B2 bucket in the company's name. Check whether either needs a card or bills past its free tier first (§2 row 28); the 8 GB photo cap (PHO-1) keeps the photos small. Then, on the server:
-
-```bash
-rclone config
-```
-
-Make two remotes, `r2` (S3 provider, Cloudflare) and `b2`. Give each the narrowest key the provider allows for its bucket. The keys stay in `~/.config/rclone/rclone.conf` on the server, never in git or chat. Then set the remotes in `/var/lib/rooftec/backups/backup.env`:
+**First copy: the S3 backup bucket, no key.** The OpenTofu files (`infra/aws/`) already made it, and the server's role may add, read and list there and cannot delete. Copy the example settings and put the names in (they are names, not secrets; take them from `tofu output`):
 
 ```bash
-RCLONE_REMOTES="r2:rooftec-backups b2:rooftec-backups"
+cp /opt/siouxfallsapp/ops/backup/backup.env.example /var/lib/rooftec/backups/backup.env
 ```
 
-Run the backup by hand once and check that it ends `backup ok`.
+Then edit it: `BACKUP_BUCKET` is `backup_bucket`, `PHOTO_BUCKET` is `photo_bucket`, `AWS_REGION` is `us-east-2`. Leave `PHOTO_BUCKET` out while photos are still on the server's disk. rclone reads the role's short-lived credentials from the server's metadata service by itself (`env_auth`): no access key goes in this file or in `rclone.conf`.
+
+**Second copy: the storage account outside AWS (you create it; a session never signs up).** Open item 2 in backup-restore.md.
+
+1. In the company's name, create an account at Backblaze B2 or Cloudflare R2. Before you enter a card, check on the provider's own pricing page whether the account needs one and whether it bills past its free tier (§2 row 28; not verified here). The 8 GB photo cap (PHO-1) keeps the photos small. A paid tier needs your yes first.
+2. Make one bucket, for example `rooftec-backups`, private.
+3. Make one storage key that can use only that bucket (the narrowest the provider allows). Copy it once into a password manager. Never put it in chat, in git or in `backup.env`.
+4. On the server (the AWS console's browser terminal, `sudo -iu ubuntu`), give rclone the key:
+
+   ```bash
+   rclone config
+   ```
+
+   Make one remote, `b2` (Backblaze B2) or `r2` (an S3 remote with provider Cloudflare). The key stays in `~/.config/rclone/rclone.conf` on the server.
+5. Name it in `/var/lib/rooftec/backups/backup.env`:
+
+   ```bash
+   SECOND_COPY_REMOTES="b2:rooftec-backups"
+   ```
+
+Run the backup by hand once (`sudo systemctl start rooftec-backup`) and check that it ends `backup ok` with `second copy: ok`. Until the second account exists, every run says `second copy: not configured`, which is not an error.
+
+**Outside uptime check (you create it).** A server that is completely down can tell nobody, so a free outside check emails you (plan 3.4, item 12).
+1. Create a free account at an uptime-check service of your choice. No service was verified here; a paid tier is never chosen without your yes.
+2. Add one check that loads `https://app.rooftecstudio.com/healthz` every few minutes and emails you when it fails.
+3. Look at its first email, so you know it reaches you.
 
 ### 3. A rebuilt or replaced server
 
@@ -101,7 +123,7 @@ Run the backup by hand once and check that it ends `backup ok`.
 3. Optionally, before the first night, seed the local mirror from a remote. This saves sending every copy offsite again:
 
    ```bash
-   rclone copy r2:rooftec-backups/photos /var/lib/rooftec/backups/photos
+   rclone copy b2:rooftec-backups/photos /var/lib/rooftec/backups/photos
    ```
 
    Copies without sidecars are encrypted again and replace the remote ones; nothing is lost either way.
@@ -121,16 +143,16 @@ Run the backup by hand once and check that it ends `backup ok`.
 
 ## The restore drill: second operator, within one business day
 
-Use the offsite copy, on a computer with Docker, `age` and `rclone`, and a clone of this repository.
+Use an offsite copy (the storage account outside AWS shown here; the S3 backup bucket works the same with an AWS sign-in), on a computer with Docker, `age` and `rclone`, and a clone of this repository.
 
 1. **Download the newest backup and the photo mirror:**
 
    ```bash
-   rclone copy r2:rooftec-backups/db ./drill/db --include "rooftec-<STAMP>.*"
+   rclone copy b2:rooftec-backups/db ./drill/db --include "rooftec-<STAMP>.*"
    ```
 
    ```bash
-   rclone copy r2:rooftec-backups/photos ./drill/photos
+   rclone copy b2:rooftec-backups/photos ./drill/photos
    ```
 
 2. **Start an empty stack** from the repository (`npm run stack`, ops/compose.yaml).
@@ -181,7 +203,7 @@ Owner/Admin: **Export records and photos** in the sidebar (`POST /api/exports`).
 ## Waiting on Carson (backup-restore.md open items)
 
 1. The backup key, generated on your computer, with its public key on the server (item 3).
-2. Company-owned R2 and B2 accounts. Creating them is yours; a session never signs up (item 2).
+2. The company-owned storage account outside AWS (B2 or R2) and the free outside uptime check. Creating them is yours; a session never signs up (item 2).
 3. The second restore operator, before the first real customer record (item 1).
 4. The device for the third copy (item 4).
 5. Who runs the monthly export test during the pilot (item 6).

@@ -1,92 +1,134 @@
-name: Deploy to Oracle Cloud
+name: Deploy to AWS
 
-# Deploys run only when Carson presses "Run workflow" in GitHub Actions
-# (Carson's decision, 2026-11-06): a merge or push never deploys by itself.
+# Deploys run only when Carson presses "Run workflow" in GitHub Actions (Carson's decision, 2026-11-06): a merge or
+# push never deploys by itself. They run from main only (the AWS role trusts only main, and the first step refuses
+# any other branch). A53; plan 3.5 and 3.6; runbook: infra/aws/README.md.
+#
+# No long-lived secret, no SSH key, no port 22. GitHub's short-lived token signs in to the deploy role, which may do
+# two things only: put the package in the deploy bucket, and send this one server one command through AWS Systems
+# Manager. The four settings below are repository variables (not secrets, none is a password); while any is unset
+# the workflow says which and does nothing.
+#
+# There is no `environment:` key on the job on purpose: it would change the token's subject, and the role trusts
+# exactly repo:carson14dy/SiouxFallsApp:ref:refs/heads/main.
 on:
   workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy = pack this commit and deploy it; previous image = restart the last good image already on the server"
+        type: choice
+        options:
+          - deploy
+          - previous image
+        default: deploy
 
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
-permissions:
-  contents: read
-
 jobs:
   deploy:
+    name: Deploy to AWS
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
+    permissions:
+      id-token: write
+      contents: read
     env:
-      HOST: ${{ secrets.ORACLE_HOST }}
-      SSH_USER: ${{ secrets.ORACLE_SSH_USER || 'ubuntu' }}
-      APP_DIR: /opt/siouxfallsapp
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      DEPLOY_BUCKET: ${{ vars.DEPLOY_BUCKET }}
+      ACTION: ${{ inputs.action }}
     steps:
-      - name: Check deploy secrets
+      - name: Refuse any branch but main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Deploys run from main only. This run is on '$GITHUB_REF'. Start it again with Branch: main."
+            exit 1
+          fi
+
+      - name: Check the four settings
         id: check
         run: |
-          if [ -z "$HOST" ]; then
-            echo "::notice::ORACLE_HOST secret is not set yet — skipping deploy. See infra/aws/README.md (A53 rewrites this workflow for AWS)."
+          missing=""
+          [ -n "$AWS_ROLE_ARN" ] || missing="$missing AWS_ROLE_ARN"
+          [ -n "$AWS_REGION" ] || missing="$missing AWS_REGION"
+          [ -n "$EC2_INSTANCE_ID" ] || missing="$missing EC2_INSTANCE_ID"
+          [ -n "$DEPLOY_BUCKET" ] || missing="$missing DEPLOY_BUCKET"
+          if [ -n "$missing" ]; then
+            echo "::notice::Not deploying. These repository variables are not set:$missing. Nothing was done. See infra/aws/README.md, step 8."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/checkout@v5
-        if: steps.check.outputs.ready == 'true'
+        if: steps.check.outputs.ready == 'true' && inputs.action == 'deploy'
 
-      - name: Set up SSH
+      - name: Sign in to AWS with the short-lived token
+        if: steps.check.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 3600
+
+      - name: Pack the code at this commit and put it in the deploy bucket
+        id: pack
+        if: steps.check.outputs.ready == 'true' && inputs.action == 'deploy'
+        # One fixed key: the bucket keeps the old versions itself. The server checks the SHA-256 before it unpacks.
+        run: |
+          git archive --format=tar.gz -o "$RUNNER_TEMP/package.tar.gz" HEAD -- . ':(exclude).github' ':(exclude)infra'
+          sha=$(sha256sum "$RUNNER_TEMP/package.tar.gz" | cut -d ' ' -f 1)
+          echo "package: $(du -h "$RUNNER_TEMP/package.tar.gz" | cut -f 1), commit $GITHUB_SHA, SHA-256 $sha"
+          aws s3api put-object --bucket "$DEPLOY_BUCKET" --key deploy/package.tar.gz --body "$RUNNER_TEMP/package.tar.gz" >/dev/null
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Send the server its one command, and wait for it
         if: steps.check.outputs.ready == 'true'
         env:
-          SSH_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
-          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+          PACKAGE_SHA: ${{ steps.pack.outputs.sha }}
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          if [ -n "$KNOWN_HOSTS" ]; then
-            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          set -euo pipefail
+          if [ "$ACTION" = "deploy" ]; then
+            # Fetch with the server's own role (rclone reads it; the bucket allows it to get this one package), check the
+            # SHA-256, unpack, and hand over to the script the package carries.
+            commands=$(cat <<SCRIPT
+          set -eu
+          export HOME=/root
+          tmp=\$(mktemp -d)
+          trap 'rm -rf "\$tmp"' EXIT
+          rclone copyto ':s3,provider=AWS,env_auth=true,region=$AWS_REGION,no_check_bucket=true:$DEPLOY_BUCKET/deploy/package.tar.gz' "\$tmp/package.tar.gz"
+          echo "$PACKAGE_SHA  \$tmp/package.tar.gz" | sha256sum -c -
+          mkdir "\$tmp/src"
+          tar -xzf "\$tmp/package.tar.gz" -C "\$tmp/src"
+          sh "\$tmp/src/deploy/remote-deploy.sh" deploy "$GITHUB_SHA" "\$tmp/src"
+          SCRIPT
+            )
           else
-            echo "::warning::ORACLE_SSH_KNOWN_HOSTS not set; trusting the server's current host key."
-            ssh-keyscan -H "$HOST" > ~/.ssh/known_hosts
+            commands='sh /opt/siouxfallsapp/deploy/remote-deploy.sh previous'
           fi
-          printf 'Host app\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n' \
-            "$HOST" "$SSH_USER" > ~/.ssh/config
-
-      - name: Upload code
-        if: steps.check.outputs.ready == 'true'
-        # --delete mirrors git: anything else under APP_DIR is removed, so photos and backups live in
-        # /var/lib/rooftec instead. The two excludes below also protect folders an older runbook put here.
-        run: |
-          rsync -az --delete \
-            --exclude '.git/' \
-            --exclude '.github/' \
-            --exclude 'infra/' \
-            --exclude 'deploy/.env' \
-            --exclude 'node_modules/' \
-            --exclude 'build/' \
-            --exclude '/backups/' \
-            --exclude '/data/' \
-            ./ "app:$APP_DIR/"
-
-      - name: Prepare the host (photo and backup folders, backup tools, nightly timer)
-        if: steps.check.outputs.ready == 'true'
-        # uid 1000 is node in the app image (it writes the photos) and ubuntu, the backup unit's user.
-        run: |
-          ssh app "sudo install -d -o 1000 -g 1000 -m 0750 /var/lib/rooftec /var/lib/rooftec/photos /var/lib/rooftec/backups \
-            && { command -v age >/dev/null && command -v rclone >/dev/null || { sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q age rclone; }; } \
-            && sudo install -m 0644 $APP_DIR/ops/backup/rooftec-backup.service $APP_DIR/ops/backup/rooftec-backup.timer /etc/systemd/system/ \
-            && sudo systemctl daemon-reload \
-            && sudo systemctl enable --now rooftec-backup.timer"
-
-      - name: Build and restart
-        if: steps.check.outputs.ready == 'true'
-        run: |
-          ssh app "cd $APP_DIR/deploy \
-            && docker compose up -d --build --remove-orphans --wait --wait-timeout 180 \
-            && docker image prune -f >/dev/null \
-            && docker compose ps"
-
-      - name: Smoke test
-        if: steps.check.outputs.ready == 'true'
-        run: |
-          ssh app "cd $APP_DIR/deploy && docker compose exec -T app node -e \"fetch('http://127.0.0.1:3000/healthz').then((r) => r.json()).then((j) => { console.log(JSON.stringify(j)); process.exit(j.db === 'ok' ? 0 : 1); }).catch(() => process.exit(1))\""
+          jq -n --arg c "$commands" '{commands: ($c | split("\n") | map(sub("^ +"; ""))), executionTimeout: ["1800"]}' > "$RUNNER_TEMP/parameters.json"
+          id=$(aws ssm send-command \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "Rooftec deploy: $ACTION ${GITHUB_SHA::7}" \
+            --parameters "file://$RUNNER_TEMP/parameters.json" \
+            --query Command.CommandId --output text)
+          echo "command $id sent to $EC2_INSTANCE_ID; waiting (up to 30 minutes)"
+          status=Pending
+          for _ in $(seq 1 180); do
+            sleep 10
+            status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$EC2_INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in Success | Failed | Cancelled | TimedOut) break ;; esac
+          done
+          echo "---- the server's output ----"
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$EC2_INSTANCE_ID" --query StandardOutputContent --output text || true
+          echo "---- the server's errors ----"
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$EC2_INSTANCE_ID" --query StandardErrorContent --output text || true
+          echo "command status: $status"
+          if [ "$status" != "Success" ]; then
+            echo "::error::The command on the server ended as $status. See the output above."
+            exit 1
+          fi

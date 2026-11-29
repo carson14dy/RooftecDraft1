@@ -1,5 +1,6 @@
-# Production stack on the Oracle Cloud server: Caddy (automatic HTTPS) in front of the
-# one Rooftec app, with PostgreSQL 18 + PostGIS.
+# Production stack on the AWS server: Caddy (automatic HTTPS) in front of the one Rooftec app, with PostgreSQL 18
+# + PostGIS. The deploy workflow starts it through deploy/remote-deploy.sh, which sets ROOFTEC_IMAGE_TAG to the
+# commit so each build is kept under its own tag for the rollback ("previous image"). By hand:
 #   cd deploy && docker compose up -d --build
 # deploy/.env lives only on the server and holds POSTGRES_PASSWORD, BETTER_AUTH_SECRET, BETTER_AUTH_URL,
 # ROOFTEC_DB_LOGIN_SECRET and SITE_ADDRESS; it is never committed and deploys never overwrite it.
@@ -25,6 +26,7 @@ services:
         condition: service_healthy
 
   app:
+    image: rooftec-app:${ROOFTEC_IMAGE_TAG:-local}
     build:
       context: ..
       dockerfile: Dockerfile
@@ -50,6 +52,7 @@ services:
         condition: service_healthy
 
   db:
+    image: rooftec-db:${ROOFTEC_IMAGE_TAG:-local}
     build: ../ops/postgis
     restart: unless-stopped
     environment:

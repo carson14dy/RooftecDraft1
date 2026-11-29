@@ -308,9 +308,13 @@ describe("A1a: the lists catch a new hit", () => {
   });
 });
 
+/** History keeps its text (A53's wording sweep): the changelog, old task records, research, the archive, the plans, the decision register and the recorded sign-off. */
+const isHistory = (path: string) =>
+  path === "CHANGELOG.md" || /^docs\/(tasks|research|archive|plan|decisions)\//.test(path) || path.startsWith("docs/reference/fixture-signoff");
+
 describe("A1a: the domain", () => {
-  // History keeps the old address: the changelog, the decision register, the recorded app plan and two old task
-  // records (planning file of spec changes, section 11). Two new lines of edits 65 and 66 say the old address is gone.
+  // History keeps the old address (planning file of spec changes, section 11). A53 removed the two present-tense
+  // lines that named it, so everything outside history is clean.
   const s11 = "planning file, section 11: history keeps its text";
   const history: History[] = [
     { path: "CHANGELOG.md", keptBy: s11 },
@@ -319,12 +323,10 @@ describe("A1a: the domain", () => {
     { path: "docs/tasks/T13.md", keptBy: s11 },
     { path: "docs/tasks/audit-2026-11-08.md", keptBy: s11 },
   ];
-  const sayItIsGone: Allowed[] = [
-    { path: "CURRENT_STATE.md", piece: "Carson no longer owns therooftec.com (2026-11-18).", keptBy: "edit 66, planning file section 11" },
-    { path: "docs/spec/photo-contract.md", piece: "It replaced app.therooftec.com before any crew used the app", keptBy: "edit 65, planning file section 11" },
-  ];
 
-  checkList('"therooftec"', () => grepTracked("therooftec"), sayItIsGone, history);
+  it('finds "therooftec" only in history files (A53)', () => {
+    expect(grepTracked("therooftec").filter(({ path }) => !isHistory(path)).map(({ path, line }) => `${path}: ${line.trim().slice(0, 140)}`)).toEqual([]);
+  });
 
   it.each(history)("the history file $path is tracked", ({ path }) => {
     expect(git(["ls-files", "--", path]).trim()).toBe(path);
@@ -347,7 +349,7 @@ describe("A1a: the domain", () => {
 
 describe("A1a: the hosting words", () => {
   // Section 11 searches the files its edits 58 to 83 change for "oracle". A52 deleted the Oracle folder and changed the
-  // lines of part C (C1, C4, C5, C13), so the hits left are the one history line, the comment A53 changes and edit 83's note.
+  // lines of part C (C1, C4, C5, C13); A53 removed the last words outside history, so the search covers the whole repository.
   const edited = [
     "server/buildings/import.ts",
     "server/storm/import.ts",
@@ -362,21 +364,13 @@ describe("A1a: the hosting words", () => {
     "docs/spec/backup-restore.md",
     "docs/plan/rooftec-plan-rev19.md",
   ];
-  const allowed: Allowed[] = [
-    { path: "CURRENT_STATE.md", piece: "PR 2 (Oracle hosting, deploys on demand)", keptBy: "section 11: the one history line" },
-    { path: "deploy/docker-compose.yml", piece: "# Production stack on the Oracle Cloud server", keptBy: "part C, C8 (A53)" },
-    {
-      path: "docs/plan/rooftec-plan-rev19.md",
-      piece: "- **Dated note, 2026-11-17 and 2026-11-18 (Carson).** The host is one AWS EC2 server",
-      keptBy: "edit 83's dated note itself, which quotes Carson",
-    },
-  ];
-
   it("searches files that are all tracked", () => {
     expect(git(["ls-files", "--", ...edited]).split("\n").filter(Boolean).sort()).toEqual([...edited].sort());
   });
 
-  checkList('"oracle"', () => grepTracked("oracle", edited), allowed);
+  it('finds "oracle" only in history files, in the whole repository (A53)', () => {
+    expect(grepTracked("oracle").filter(({ path }) => !isHistory(path)).map(({ path, line }) => `${path}: ${line.trim().slice(0, 140)}`)).toEqual([]);
+  });
 
   it("A52 changed the four pointers of part C (C1, C4, C5, C13) to the AWS runbook, and the Oracle folder is gone", () => {
     expect(git(["ls-files", "--", ["infra", "oracle"].join("/")]).trim()).toBe("");

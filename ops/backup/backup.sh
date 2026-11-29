@@ -10,17 +10,33 @@
 #      sidecar (<copy>.meta) vouches for it: the copy's own SHA-256 and the key set it was encrypted to. A copy
 #      that fails (a crash left it short, the disk changed it, the keys changed) is encrypted again from the
 #      original, which is checked against its SHA-256 first. Every copy is flushed to disk before it is named.
-#   4. Copies the mirror and the dump to each offsite remote and verifies them there (rclone).
+#   4. Copies the mirror and the dump to each offsite remote and verifies them there (rclone): first the S3 backup
+#      bucket, reached through the server's own role (BACKUP_BUCKET, no key anywhere), then a second time to the
+#      storage account outside AWS (SECOND_COPY_REMOTES). Without second-copy settings the run still succeeds and
+#      records "not configured"; a second copy that fails fails the run, which raises the backup notice.
 #   5. Marks the photos inside this backup durable once at least one remote verified: the phones may let go.
-#   6. Records the outcome, which Owner/Admin sees in the app, and keeps the newest KEEP_DUMPS local dumps.
+#   6. Records the outcome, which Owner/Admin sees in the app, the free disk space and the second copy's result,
+#      and keeps the newest KEEP_DUMPS local dumps.
+# With the S3 photo store on (PHOTO_BUCKET), the night's new photos are read from the photo bucket through the
+# server's role instead of from the local disk. Nothing is ever written to or deleted from the photo bucket.
 # One run at a time: a run that finds another still going stops at once and records nothing.
 #
 # Settings: environment variables, or the file BACKUP_ENV (default /var/lib/rooftec/backups/backup.env),
 # which the systemd unit reads too.
 #   BACKUP_DIR         backups folder                           default /var/lib/rooftec/backups
 #   ROOFTEC_PHOTOS     the photo originals on this host          default /var/lib/rooftec/photos
+#   PHOTO_BUCKET       the S3 photo bucket; when set, originals are read from it through the server's role
+#                                                                default unset (the disk above is the source)
+#   AWS_REGION         the region of the S3 buckets              default us-east-2
+#   BACKUP_BUCKET      the S3 backup bucket, the first offsite copy, through the server's role (no key)
+#                                                                default unset
 #   BACKUP_RECIPIENTS  age public keys, one per line             default $BACKUP_DIR/recipients.txt
-#   RCLONE_REMOTES     offsite remotes, space-separated          default none, e.g. "r2:rooftec-backups b2:rooftec-backups"
+#   RCLONE_REMOTES     more offsite remotes, space-separated     default none
+#   SECOND_COPY_REMOTES  the second copy, in the storage account outside AWS (Carson creates it), e.g.
+#                      "b2:rooftec-backups" or "r2:rooftec-backups"; its key lives in rclone's own config,
+#                      never here                                default none: the run records "not configured"
+#   PHOTO_SOURCE       test and recovery override: an rclone location to read originals from, instead of
+#                      PHOTO_BUCKET or the disk
 #   KEEP_DUMPS         local dumps to keep, 1 or more            default 14
 #   ROOFTEC_CLI        the app's CLI                             default docker compose … exec -T app node server/cli.js
 #   ROOFTEC_PG_DUMP    a custom-format pg_dump of the live database to stdout (this script adds --snapshot)
@@ -35,10 +51,22 @@ BACKUP_DIR="${BACKUP_DIR:-/var/lib/rooftec/backups}"
 ROOFTEC_PHOTOS="${ROOFTEC_PHOTOS:-/var/lib/rooftec/photos}"
 BACKUP_RECIPIENTS="${BACKUP_RECIPIENTS:-$BACKUP_DIR/recipients.txt}"
 RCLONE_REMOTES="${RCLONE_REMOTES:-}"
+SECOND_COPY_REMOTES="${SECOND_COPY_REMOTES:-}"
+AWS_REGION="${AWS_REGION:-us-east-2}"
+BACKUP_BUCKET="${BACKUP_BUCKET:-}"
+PHOTO_BUCKET="${PHOTO_BUCKET:-}"
+PHOTO_SOURCE="${PHOTO_SOURCE:-}"
 KEEP_DUMPS="${KEEP_DUMPS:-14}"
 compose="docker compose -f ${COMPOSE_FILE:-$here/../../deploy/docker-compose.yml}"
 ROOFTEC_CLI="${ROOFTEC_CLI:-$compose exec -T app node server/cli.js}"
 ROOFTEC_PG_DUMP="${ROOFTEC_PG_DUMP:-$compose exec -T db pg_dump -U rooftec -d rooftec --format=custom --no-owner}"
+
+# An S3 bucket reached with the server's role: rclone reads the short-lived credentials itself (env_auth), so no key
+# is in any file. no_check_bucket: the role cannot create or list buckets, only use the one it is given.
+s3_remote() { printf ':s3,provider=AWS,env_auth=true,region=%s,no_check_bucket=true:%s' "$AWS_REGION" "$1"; }
+if [ -n "$BACKUP_BUCKET" ]; then RCLONE_REMOTES="$(s3_remote "$BACKUP_BUCKET")${RCLONE_REMOTES:+ $RCLONE_REMOTES}"; fi
+photo_base=""
+if [ -n "$PHOTO_SOURCE" ]; then photo_base="$PHOTO_SOURCE"; elif [ -n "$PHOTO_BUCKET" ]; then photo_base=$(s3_remote "$PHOTO_BUCKET"); fi
 
 cli() { eval "$ROOFTEC_CLI" '"$@"'; }
 dump_live() { eval "$ROOFTEC_PG_DUMP" '"$@"'; }
@@ -73,6 +101,7 @@ photos_copied=0
 marked=0
 problems=""
 keep_ok=""
+second=""
 
 # Keeps the newest KEEP_DUMPS dumps, whatever the run's outcome; the newest is always this run's own.
 prune() {
@@ -86,10 +115,13 @@ finish() {
   if [ -n "$holding" ]; then exec 3>&-; fi
   if [ "$status" = "failed" ] && [ -z "$detail" ]; then detail="stopped while $step (exit $code)"; fi
   prune || true
+  # Free bytes on the backups disk, as the run leaves it (empty when df cannot say).
+  free=$(df -Pk "$BACKUP_DIR" 2>/dev/null | awk 'NR == 2 { printf "%.0f", $4 * 1024 }') || free=""
   if [ -n "$run_id" ]; then
     cli backup-finish "$run_id" --status "$status" --snapshot-at "$snapshot_at" --encrypted "$encrypted" \
       --remotes "$verified" --dump-file "$dump_name" --dump-sha256 "$dump_sha" --photos-in-backup "$photos_total" \
-      --photos-copied "$photos_copied" --marked "$marked" --detail "$detail" >/dev/null \
+      --photos-copied "$photos_copied" --marked "$marked" --detail "$detail" \
+      --free-disk-bytes "$free" --second-copy "$second" >/dev/null \
       || echo "backup: could not record the outcome in the database" >&2
   fi
   rm -rf "$work"
@@ -210,16 +242,33 @@ if [ "$encrypted" = "yes" ]; then
       echo "$id" >> "$work/in-backup.txt"
       continue
     fi
-    src="$ROOFTEC_PHOTOS/$key"
+    if [ -n "$photo_base" ]; then
+      # The S3 photo store: read this one original through the server's role (get only; the role cannot list or delete).
+      src="$work/original"
+      rm -f "$src"
+      rclone copyto --retries 2 --low-level-retries 3 "$photo_base/$key" "$src" 2> "$work/rclone-photo.err" || rm -f "$src"
+      gone="could not be read from the photo bucket"
+    else
+      src="$ROOFTEC_PHOTOS/$key"
+      gone="is missing on the server"
+    fi
     if [ ! -f "$src" ]; then
       if copy_intact "$dst"; then
         # Still a good copy for an earlier key set; keep it, but the original is needed to move it to the new keys.
-        problems="$problems; photo $id's original is missing on the server and its backup copy is encrypted to an earlier key set"
+        problems="$problems; photo $id's original $gone and its backup copy is encrypted to an earlier key set"
       else
         # An unvouched copy must never replace a good offsite copy.
         rm -f "$dst" "$dst.meta"
-        problems="$problems; photo $id's original is missing on the server"
+        problems="$problems; photo $id's original $gone"
       fi
+      continue
+    fi
+    if [ "$(sha_of "$src")" != "$sha" ] && [ -n "$photo_base" ]; then
+      # The bucket's object is not touched (the role cannot change it, and the bucket keeps old versions). Nothing
+      # from it is encrypted or marked durable, and a good earlier copy stays.
+      rm -f "$src"
+      if ! copy_intact "$dst"; then rm -f "$dst" "$dst.meta"; fi
+      problems="$problems; photo $id's original in the photo bucket does not match its SHA-256 (left as it is)"
       continue
     fi
     if [ "$(sha_of "$src")" != "$sha" ]; then
@@ -232,6 +281,7 @@ if [ "$encrypted" = "yes" ]; then
     fi
     mkdir -p "$(dirname "$dst")"
     encrypt_copy "$src" "$dst"
+    if [ -n "$photo_base" ]; then rm -f "$src"; fi
     photos_copied=$((photos_copied + 1))
     echo "$id" >> "$work/in-backup.txt"
   done < "$work/photos.txt"
@@ -242,17 +292,35 @@ step="copying offsite"
 # Dumps are named by their time, so an existing one never changes (--immutable). A photo copy may be replaced:
 # the mirror only holds copies its sidecars vouch for, and age output differs on every run, so a copy encrypted
 # again (after a lost disk, a crash or new keys) must replace the remote one. Sidecars stay on the server.
+copy_offsite() {
+  rclone copy --immutable --include "$base.*" "$BACKUP_DIR/db" "$1/db" \
+    && rclone copy --exclude '*.part*' --exclude '*.meta' "$BACKUP_DIR/photos" "$1/photos" \
+    && rclone check --one-way --include "$base.*" "$BACKUP_DIR/db" "$1/db" \
+    && rclone check --one-way --exclude '*.part*' --exclude '*.meta' "$BACKUP_DIR/photos" "$1/photos"
+}
+if [ -z "$SECOND_COPY_REMOTES" ]; then second="not_configured"; fi
 if [ "$encrypted" = "yes" ]; then
   for remote in $RCLONE_REMOTES; do
-    if rclone copy --immutable --include "$base.*" "$BACKUP_DIR/db" "$remote/db" \
-      && rclone copy --exclude '*.part*' --exclude '*.meta' "$BACKUP_DIR/photos" "$remote/photos" \
-      && rclone check --one-way --include "$base.*" "$BACKUP_DIR/db" "$remote/db" \
-      && rclone check --one-way --exclude '*.part*' --exclude '*.meta' "$BACKUP_DIR/photos" "$remote/photos"; then
+    if copy_offsite "$remote"; then
       verified="${verified:+$verified }$remote"
     else
       problems="$problems; the offsite copy to $remote failed"
     fi
   done
+  # The second copy, in the storage account outside AWS. A failure here fails the run, so the notice is raised.
+  if [ -n "$SECOND_COPY_REMOTES" ]; then
+    second="ok"
+    for remote in $SECOND_COPY_REMOTES; do
+      if copy_offsite "$remote"; then
+        verified="${verified:+$verified }$remote"
+      else
+        second="failed"
+        problems="$problems; the second offsite copy to $remote failed"
+      fi
+    done
+  fi
+elif [ -n "$SECOND_COPY_REMOTES" ]; then
+  second="skipped"
 fi
 
 # ---------- 5. durable: inside a completed, verified offsite backup ----------
@@ -267,6 +335,12 @@ fi
 
 # ---------- 6. outcome (pruning happens in finish, for every outcome) ----------
 summary="$photos_total photos in the backup, $photos_copied new, $marked marked durable"
+case "$second" in
+  not_configured) summary="$summary; second copy: not configured" ;;
+  skipped) summary="$summary; second copy: skipped, nothing went offsite" ;;
+  ok) summary="$summary; second copy: ok" ;;
+  failed) summary="$summary; second copy: failed" ;;
+esac
 if [ -n "$problems" ]; then
   status="failed"
   detail="${problems#; }. $summary"

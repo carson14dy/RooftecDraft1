@@ -948,5 +948,112 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       expect(jc.cardFee).toBeNull();
       expect(jc.direct).toEqual({ known: true, cents: "100000" });
     });
+
+    // ---------- round 3 ----------
+    const jc3 = async (e: ExecutedAt) => (await orders(e)).jobCosts;
+    const rawCost = (e: ExecutedAt, kind: string, state: string, order: string | null, tag: string) =>
+      asMember(w, w.ownerA, async (c) => {
+        try {
+          await c.query(
+            `insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, kind, amount_cents, material_order_id, idempotency_key, request_sha256) values (app_company_id(), $1, $1, 'raw', $2, $3, 100, $4, $5, $6)`,
+            [e.projectId, state, kind, order, key("raw"), sha(tag)],
+          );
+          return "written";
+        } catch (error) {
+          return `${(error as { code?: string }).code}: ${(error as Error).message}`;
+        }
+      });
+
+    it("ROUND 3 FIX 1: material delivered (or a supplier payment) with no purchase needs a cost entry; direct costs and profit read unknown until one is entered (API)", async () => {
+      const { e, order, line } = await freshJob();
+      expect((await costEntry(e, { lineKey: "labor", state: "paid", amount: "1000.00" })).status).toBe(201);
+      expect((await post(w.ownerA, `/api/projects/${e.projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "yes", status: "pulled", authority: "Synthetic City", fee: "125.00" })).status).toBe(201);
+      expect((await jc3(e)).direct).toEqual({ known: true, cents: "112500" });
+      // delivered, never purchased: the material is no longer $0
+      expect((await del(line.id, 10, await day(-2))).status).toBe(201);
+      const delivered = await jc3(e);
+      expect(delivered.direct).toEqual({ known: false, reason: "material cost not entered" });
+      expect(delivered.profit).toEqual({ known: false, reason: "material cost not entered" });
+      expect((await costEntry(e, { lineKey: "shingles", state: "invoiced", amount: "3000.00", materialOrderId: order.id })).status).toBe(201);
+      expect((await jc3(e)).direct).toEqual({ known: true, cents: "412500" });
+      // a wrong-colour delivery is received material too (an accepted substitution needs one first, so it is covered by the same query); a supplier payment alone also needs coverage
+      for (const kind of ["delivered_wrong"]) {
+        const f = await freshJob();
+        expect((await costEntry(f.e, { lineKey: "labor", state: "paid", amount: "1000.00" })).status).toBe(201);
+        expect((await post(w.ownerA, `/api/projects/${f.e.projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit" })).status).toBe(201);
+        expect((await jc3(f.e)).direct, kind).toEqual({ known: true, cents: "100000" });
+        await asMember(w, w.ownerA, (c) =>
+          c.query(`insert into material_event (company_id, line_id, kind, units, occurred_on, idempotency_key, request_sha256) values (app_company_id(), $1, $2, 3, $3::date, $4, $5)`, [f.line.id, kind, TODAY, key("raw"), sha("7")]),
+        );
+        expect((await jc3(f.e)).direct, kind).toEqual({ known: false, reason: "material cost not entered" });
+      }
+      const g = await freshJob();
+      expect((await costEntry(g.e, { lineKey: "labor", state: "paid", amount: "1000.00" })).status).toBe(201);
+      expect((await post(w.ownerA, `/api/projects/${g.e.projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit" })).status).toBe(201);
+      expect((await post(w.ownerA, `/api/material-orders/${g.order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_payment", amount: "200.00", occurredOn: TODAY })).status).toBe(201);
+      expect((await jc3(g.e)).direct).toEqual({ known: false, reason: "material cost not entered" });
+      expect((await costEntry(g.e, { lineKey: "shingles", state: "paid", amount: "200.00", materialOrderId: g.order.id })).status).toBe(201);
+      expect((await jc3(g.e)).direct).toEqual({ known: true, cents: "120000" });
+    });
+
+    it("ROUND 3 FIX 2: while the hold is on a material cost with no order named is refused in every state past the estimate (API and SQL); other costs go through", async () => {
+      const before = await count("select count(*) as n from cost_entry where project_id = $1", [held.projectId]);
+      expect((await costEntry(held, { lineKey: "shingles", state: "estimated", kind: "material", amount: "100.00" })).status).toBe(201);
+      for (const state of ["committed", "invoiced", "paid"]) {
+        const r = await costEntry(held, { lineKey: "shingles", state, kind: "material", amount: "100.00" });
+        expect(r.status, `${state}: ${JSON.stringify(r.body)}`).toBe(409);
+        expect(r.body.error).toBe("order_hold");
+      }
+      expect(await count("select count(*) as n from cost_entry where project_id = $1", [held.projectId])).toBe(before + 1);
+      expect(await rawCost(held, "material", "committed", null, "a")).toMatch(/^RT409: order_hold: /);
+      expect(await rawCost(held, "material", "paid", null, "b")).toMatch(/^RT409: order_hold: /);
+      expect(await rawCost(held, "material", "estimated", null, "c")).toBe("written");
+      expect(await rawCost(held, "other", "paid", null, "d")).toBe("written");
+      // an entry that names an order is material, whatever it says
+      const order = (await orders(held)).orders.find((o: { source: string }) => o.source === "execution_draft");
+      expect(await costEntry(held, { lineKey: "shingles", state: "estimated", kind: "other", amount: "1.00", materialOrderId: order.id })).toMatchObject({ status: 400, body: { error: "invalid", field: "kind" } });
+      // the database makes a raw entry that names an order material, so the hold cannot be dodged by the default kind
+      expect(await rawCost(held, "other", "paid", order.id, "e")).toMatch(/^RT409: order_hold: /);
+    });
+
+    it("ROUND 3 NOTE: after a cancellation a correction of an order-linked committed cost is recorded, even to a $0 no-charge entry; a new material commitment is still refused", async () => {
+      const { e, order } = await freshJob();
+      const first = await costEntry(e, { lineKey: "shingles", state: "committed", amount: "500.00", materialOrderId: order.id });
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      const loose = await costEntry(e, { lineKey: "tarp", state: "committed", kind: "material", amount: "80.00" });
+      expect(loose.status, JSON.stringify(loose.body)).toBe(201);
+      await cancel(e);
+      const fix = await costEntry(e, { lineKey: "shingles", state: "committed", amount: "450.00", materialOrderId: order.id, correctsId: first.body.costEntry.id });
+      expect(fix.status, JSON.stringify(fix.body)).toBe(201);
+      const free = await costEntry(e, { lineKey: "shingles", state: "committed", noChargeReason: "Synthetic: supplier waived it", materialOrderId: order.id, correctsId: fix.body.costEntry.id });
+      expect(free.status, JSON.stringify(free.body)).toBe(201);
+      expect(free.body.costEntry.amount).toEqual({ known: true, cents: "0" });
+      // a correction of a material cost that names no order is recorded too; a new commitment, with or without an order, is not
+      const fixLoose = await costEntry(e, { lineKey: "tarp", state: "committed", kind: "material", amount: "60.00", correctsId: loose.body.costEntry.id });
+      expect(fixLoose.status, JSON.stringify(fixLoose.body)).toBe(201);
+      for (const over of [{ materialOrderId: order.id }, { kind: "material" }]) {
+        const r = await costEntry(e, { lineKey: "new", state: "committed", amount: "10.00", ...over });
+        expect(r.status, JSON.stringify(r.body)).toBe(409);
+        expect(r.body.error).toBe("order_hold");
+      }
+      // invoicing and paying a material cost that exists, with no order named, is recorded
+      expect((await costEntry(e, { lineKey: "tarp", state: "invoiced", kind: "material", amount: "60.00" })).status).toBe(201);
+      expect((await costEntry(e, { lineKey: "tarp", state: "paid", kind: "material", amount: "60.00" })).status).toBe(201);
+      // the database: the same correction by a raw writer
+      expect(await rawCost(e, "material", "committed", null, "f")).toMatch(/^RT409: order_hold: /);
+      const raw = await asMember(w, w.ownerA, async (c) => {
+        const t = await c.query<{ id: string }>("select id from cost_entry where project_id = $1 and line_key = 'tarp' and state = 'committed' and corrects_id is not null", [e.projectId]);
+        try {
+          await c.query(
+            `insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, kind, amount_cents, corrects_id, idempotency_key, request_sha256) values (app_company_id(), $1, $1, 'tarp', 'committed', 'material', 55, $2, $3, $4)`,
+            [e.projectId, t.rows[0]!.id, key("raw"), sha("9")],
+          );
+          return "written";
+        } catch (error) {
+          return `${(error as { code?: string }).code}: ${(error as Error).message}`;
+        }
+      });
+      expect(raw).toBe("written");
+    });
   });
 });

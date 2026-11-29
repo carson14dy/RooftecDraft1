@@ -719,6 +719,10 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
     expect((await post(`/api/material-orders/${order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_credit", amount: "200.00", invoiceId: inv.body.supplierCost.id, occurredOn: day })).status).toBe(201);
     expect((await post(`/api/projects/${pid}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "shingles", state: "invoiced", amount: "3800.00", materialOrderId: order.id })).status).toBe(201);
     expect((await post(`/api/projects/${pid}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "dump", state: "committed", unknownReason: "quote not in" })).status).toBe(201);
+    // a correction (corrects_id): the first entry stays, the second names it (round 3)
+    const firstFix = await post(`/api/projects/${pid}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "cleanup", state: "estimated", amount: "300.00" });
+    expect(firstFix.status, JSON.stringify(firstFix.body)).toBe(201);
+    expect((await post(`/api/projects/${pid}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "cleanup", state: "estimated", amount: "250.00", correctsId: firstFix.body.costEntry.id })).status).toBe(201);
     // a ready world, so a readiness sign-off exists: permit, crew, schedule, review, work order and its acceptance
     expect((await post(`/api/projects/${pid}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit on this job" })).status).toBe(201);
     const crew = await post("/api/crew-members", { idempotencyKey: key("crew"), displayName: "Synthetic Crew One", trades: ["shingle"], userId: w.crewA.userId, form1099: false });
@@ -762,6 +766,7 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
     // the unknown cost line is exported with its reason and no amount
     const costs = strFromU8(files["csv/cost_entry.csv"]!);
     expect(costs).toContain("quote not in");
+    expect(header("cost_entry")).toEqual(expect.arrayContaining(["kind", "corrects_id"]));
   });
 
   describe.skipIf(!process.env.PG_DUMP && !has("pg_dump"))("isolated restore", () => {
@@ -788,6 +793,8 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
         }
         const unknownCost = await restored.query("select amount_cents, unknown_reason from cost_entry where line_key = 'dump'");
         expect(unknownCost.rows).toEqual([{ amount_cents: null, unknown_reason: "quote not in" }]);
+        const fixed = await restored.query("select c.amount_cents, c.kind, o.amount_cents as original_cents, o.id is not null as names_original from cost_entry c left join cost_entry o on o.id = c.corrects_id where c.line_key = 'cleanup' and c.corrects_id is not null");
+        expect(fixed.rows).toEqual([{ amount_cents: "25000", kind: "other", original_cents: "30000", names_original: true }]);
         const hash = await restored.query<{ ok: boolean }>("select bool_and(facts_sha256 = encode(sha256(convert_to(facts_json, 'UTF8')), 'hex')) as ok from readiness_signoff");
         expect(hash.rows[0]!.ok).toBe(true);
       } finally {

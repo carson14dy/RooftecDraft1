@@ -486,6 +486,7 @@ interface CostEntryRow {
   unknown_reason: string | null;
   crew_member_id: string | null;
   material_order_id: string | null;
+  kind: "material" | "other";
   corrects_id: string | null;
   no_charge_reason: string | null;
   paid_reference: string | null;
@@ -493,7 +494,7 @@ interface CostEntryRow {
   request_sha256: string;
 }
 const ENTRY_COLS =
-  "e.id, e.project_id, e.posts_to_project_id, e.line_key, e.state, e.amount_cents::text, e.unknown_reason, e.no_charge_reason, e.crew_member_id, e.material_order_id, e.corrects_id, e.paid_reference, e.note, e.request_sha256";
+  "e.id, e.project_id, e.posts_to_project_id, e.line_key, e.state, e.amount_cents::text, e.unknown_reason, e.no_charge_reason, e.crew_member_id, e.material_order_id, e.kind, e.corrects_id, e.paid_reference, e.note, e.request_sha256";
 const entryView = (e: CostEntryRow) => ({
   id: e.id,
   projectId: e.project_id,
@@ -503,6 +504,7 @@ const entryView = (e: CostEntryRow) => ({
   amount: e.amount_cents !== null ? { known: true as const, cents: e.amount_cents } : { known: false as const, reason: e.unknown_reason },
   crewMemberId: e.crew_member_id,
   materialOrderId: e.material_order_id,
+  kind: e.kind,
   correctsId: e.corrects_id,
   noChargeReason: e.no_charge_reason,
   paidReference: e.paid_reference,
@@ -606,14 +608,17 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
           [project.id],
         )
       ).rows[0];
-      // Only an order with a purchase or a supplier invoice needs a covering cost entry (an old cancelled agreement's draft order, or a
-      // reorder nobody bought, adds no cost line).
+      // An order needs a covering cost entry when material was bought or received, or a supplier invoiced or was paid for it: a
+      // purchase, a delivery (also a wrong one or an accepted substitution), a supplier invoice or a supplier payment. An old cancelled
+      // agreement's draft order, or a reorder nobody bought or received, adds no cost line.
       const orderIds = (
         await c.query<{ id: string }>(
           `select o.id from material_order o where o.project_id = $1
               and (exists (select 1 from material_order_line l join material_event e on e.company_id = l.company_id and e.line_id = l.id
-                            where l.company_id = o.company_id and l.order_id = o.id and e.kind = 'purchase')
-                or exists (select 1 from supplier_cost_event s where s.company_id = o.company_id and s.order_id = o.id and s.kind = 'supplier_invoice'))`,
+                            where l.company_id = o.company_id and l.order_id = o.id
+                              and e.kind in ('purchase', 'delivered', 'delivered_wrong', 'substitution_accepted'))
+                or exists (select 1 from supplier_cost_event s where s.company_id = o.company_id and s.order_id = o.id
+                            and s.kind in ('supplier_invoice', 'supplier_payment')))`,
           [project.id],
         )
       ).rows.map((r) => r.id);
@@ -968,11 +973,14 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const correctsId = uuidIn(b, "correctsId", true);
     const crewMemberId = uuidIn(b, "crewMemberId", true);
     const materialOrderId = uuidIn(b, "materialOrderId", true);
+    // 'material' for a purchase of material (an entry that names an order is always material); 'other' for labor, dump, restocking.
+    const costKind = b.kind === undefined || b.kind === null ? (materialOrderId !== null ? "material" : "other") : oneOf(b, "kind", ["material", "other"] as const);
+    if (materialOrderId !== null && costKind !== "material") throw new HttpError(400, "invalid", "A cost that names a material order is a material cost.", { field: "kind" });
     const paidReference = optionalText(b, "paidReference", 200) ?? null;
     if (paidReference !== null && state !== "paid") throw new HttpError(400, "invalid", "A payment reference goes only with the paid state.", { field: "paidReference" });
     const note = optionalText(b, "note", 500) ?? null;
     const postsTo = uuidIn(b, "postsToProjectId", true) ?? project.id;
-    const requestSha256 = sha({ kind: "cost_entry", projectId: project.id, lineKey, state, amount: amount?.toString() ?? null, unknownReason, noChargeReason, crewMemberId, materialOrderId, correctsId, paidReference, note, postsTo });
+    const requestSha256 = sha({ kind: "cost_entry", projectId: project.id, lineKey, state, amount: amount?.toString() ?? null, unknownReason, noChargeReason, crewMemberId, materialOrderId, costKind, correctsId, paidReference, note, postsTo });
     const prior = await c.query<CostEntryRow>(`select ${ENTRY_COLS} from cost_entry e where e.idempotency_key = $1`, [key]);
     if (prior.rows[0]) {
       if (prior.rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", KEY_REUSED);
@@ -982,21 +990,21 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
       const own = await c.query("select 1 from material_order where id = $1 and project_id = $2", [materialOrderId, project.id]);
       if (!own.rowCount) throw new HttpError(404, "not_found", "That material order is not on this project.");
     }
-    // The hold refuses a NEW material purchase or an order-linked commitment, never the paying or invoicing of a cost that exists and
-    // never a cost naming no material order (labor, dump, permit, restocking). While the hold is on an order-linked entry past the
-    // estimate waits; on a cancelled agreement (or none, as on a callback) a new order-linked commitment is refused, and an invoice or
-    // a payment is recorded. The guard in 030 says the same.
-    if (materialOrderId !== null && state !== "estimated") {
-      await refuseUnlessOpen(c, orderGate, project.id, state === "committed" ? ["hold", "closed"] : ["hold"]);
+    // The hold refuses a NEW material cost, with or without an order named, and never a cost of another kind (labor, dump, permit,
+    // restocking). While the hold is on every material entry past the estimate waits; on a cancelled agreement (or none, as on a
+    // callback) a new material commitment is refused, and an invoice, a payment or a correction of a cost that exists is recorded.
+    // The guard in 030 says the same.
+    if (costKind === "material" && state !== "estimated") {
+      await refuseUnlessOpen(c, orderGate, project.id, state === "committed" && correctsId === null ? ["hold", "closed"] : ["hold"]);
     }
     if (correctsId !== null) {
-      const { rows: target } = await c.query<{ project_id: string; line_key: string; state: string; crew_member_id: string | null; material_order_id: string | null }>(
-        "select project_id, line_key, state, crew_member_id, material_order_id from cost_entry where id = $1",
+      const { rows: target } = await c.query<{ project_id: string; line_key: string; state: string; crew_member_id: string | null; material_order_id: string | null; kind: string }>(
+        "select project_id, line_key, state, crew_member_id, material_order_id, kind from cost_entry where id = $1",
         [correctsId],
       );
       const t = target[0];
       if (!t || t.project_id !== project.id) throw new HttpError(404, "not_found", "That cost entry is not on this project.");
-      if (t.line_key !== lineKey || t.state !== state || t.crew_member_id !== crewMemberId || t.material_order_id !== materialOrderId) {
+      if (t.line_key !== lineKey || t.state !== state || t.crew_member_id !== crewMemberId || t.material_order_id !== materialOrderId || t.kind !== costKind) {
         throw new HttpError(409, "corrects_mismatch", "A correction names an entry of the same project, line, state, crew member and order.");
       }
       const done = await c.query("select 1 from cost_entry where corrects_id = $1", [correctsId]);
@@ -1005,10 +1013,10 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     try {
       const { rows } = await c.query<CostEntryRow>(
         `insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, unknown_reason, no_charge_reason, crew_member_id,
-                                 material_order_id, corrects_id, paid_reference, note, idempotency_key, request_sha256)
-         values (app_company_id(), $1, $2, $3, $4, $5::bigint, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                                 material_order_id, kind, corrects_id, paid_reference, note, idempotency_key, request_sha256)
+         values (app_company_id(), $1, $2, $3, $4, $5::bigint, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          returning ${ENTRY_COLS.replace(/e\./g, "")}`,
-        [project.id, postsTo, lineKey, state, amount?.toString() ?? null, unknownReason, noChargeReason, crewMemberId, materialOrderId, correctsId, paidReference, note, key, requestSha256],
+        [project.id, postsTo, lineKey, state, amount?.toString() ?? null, unknownReason, noChargeReason, crewMemberId, materialOrderId, costKind, correctsId, paidReference, note, key, requestSha256],
       );
       return { status: 201, body: { costEntry: entryView(rows[0]!) } };
     } catch (error) {

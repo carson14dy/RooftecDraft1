@@ -296,6 +296,9 @@ create table cost_entry (
   no_charge_reason text check (no_charge_reason is null or length(trim(no_charge_reason)) between 1 and 200),
   crew_member_id uuid,
   material_order_id uuid,
+  -- 'material' for a purchase of material (with or without an order named), 'other' for labor, dump, restocking and the like. The order
+  -- hold refuses a material cost past 'estimated' whether or not it names an order; an entry that names an order is always material.
+  kind text not null default 'other' check (kind in ('material', 'other')),
   -- The entry this one corrects (same project, line, state, crew member and order). Append-only: the corrected entry stays and stops counting.
   corrects_id uuid,
   paid_reference text check (paid_reference is null or length(trim(paid_reference)) between 1 and 200),
@@ -315,6 +318,7 @@ create table cost_entry (
   constraint amount_or_reason check ((amount_cents is null) <> (unknown_reason is null)),
   constraint no_charge_is_zero check (no_charge_reason is null or coalesce(amount_cents = 0, false)),
   constraint zero_has_reason check (coalesce(amount_cents, 1) <> 0 or no_charge_reason is not null),
+  constraint order_is_material check (material_order_id is null or kind = 'material'),
   constraint reference_when_paid check (paid_reference is null or state = 'paid'),
   constraint not_commission check (lower(trim(line_key)) not like '%commission%'),   -- commission is a share of the profit, never a cost line (W51)
   constraint not_permit_fee check (lower(trim(line_key)) <> 'permit_fee')           -- the permit fee is the permit record's cost line (W46), counted once
@@ -561,12 +565,16 @@ begin
   if not cost_posts_to_allowed(new.company_id, new.project_id, new.posts_to_project_id) then
     raise exception 'posts_to_not_allowed: a cost posts to its own project' using errcode = 'check_violation';
   end if;
-  -- The hold refuses a NEW material purchase or an order-linked commitment, never the paying or invoicing of a cost that exists and
-  -- never a cost that names no material order (labor, dump, permit, restocking): purchase_stage says which.
-  if new.material_order_id is not null and new.state <> 'estimated' then
+  -- The hold refuses a NEW material cost, with or without an order named, and never a cost of another kind (labor, dump, permit,
+  -- restocking). In 'hold' every material entry past 'estimated' waits; in 'closed' (cancelled or no agreement) a new material
+  -- commitment is refused, while an invoice, a payment and a correction of a cost that exists (even to a $0 no-charge entry) go through.
+  if new.material_order_id is not null then
+    new.kind := 'material';
+  end if;
+  if new.kind = 'material' and new.state <> 'estimated' then
     perform lock_project_agreements(new.company_id, new.project_id);
     stage := purchase_stage(new.company_id, new.project_id);
-    if stage = 'hold' or (stage = 'closed' and new.state = 'committed') then
+    if stage = 'hold' or (stage = 'closed' and new.state = 'committed' and new.corrects_id is null) then
       raise exception 'order_hold: nothing new is bought or committed while the order hold is on or after the agreement is cancelled' using errcode = 'RT409';
     end if;
   end if;
@@ -574,7 +582,8 @@ begin
     select * into c from cost_entry x where x.company_id = new.company_id and x.id = new.corrects_id;
     if not found
        or c.project_id is distinct from new.project_id or c.line_key is distinct from new.line_key or c.state is distinct from new.state
-       or c.crew_member_id is distinct from new.crew_member_id or c.material_order_id is distinct from new.material_order_id then
+       or c.crew_member_id is distinct from new.crew_member_id or c.material_order_id is distinct from new.material_order_id
+       or c.kind is distinct from new.kind then
       raise exception 'corrects_mismatch: a correction names an entry of the same project, line, state, crew member and order' using errcode = 'check_violation';
     end if;
   end if;

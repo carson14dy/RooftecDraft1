@@ -209,7 +209,9 @@ esac`,
   return { status: r.status, out: `${r.stdout}${r.stderr}`, calls, parameters };
 }
 
-describe("deploy/remote-deploy.sh: the server's side", () => {
+// Each case runs the real script several times in child processes (spawnSync); on a busy runner that passes 5 s,
+// the default test timeout, without anything being wrong. These cases get 30 s (CI run 46310108097 hit 5,482 ms).
+describe("deploy/remote-deploy.sh: the server's side", { timeout: 30_000 }, () => {
   const script = join(ROOT, "deploy/remote-deploy.sh");
   const uid = String(process.getuid?.() ?? 1000);
   const gid = String(process.getgid?.() ?? 1000);

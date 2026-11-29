@@ -45,7 +45,7 @@ Three layouts were built as overrides on the draft and measured at 360, 390 and 
   - The focus moves on after Finish, Undo corner, Save pin, Cancel and Esc.
   - Arrow keys, Home and End move along the toolbar.
 - **Ghost taps:** the phone's guard counts only a tap on the map, not a pan.
-- **K11 report marks:** a mark under the controls takes the nearest exit clear of every padded keep-clear rectangle, at every width. Before, two touching controls could bounce it under one of them.
+- **K11 report marks:** a mark under the controls takes the nearest exit clear of every padded keep-clear rectangle, at every width. Before, two touching controls could bounce it under one of them. Fix round 2 adds the phone's cover rule and the move caps below.
 
 ## Files
 
@@ -92,6 +92,47 @@ The full smoke ran on the build before the last CSS change: the chip head's 6 px
 - **Found by me on the screenshots:** the chip head ran the name into the reading ("Measure areaArea"). A desktop rule outranked the phone's gap. Fixed in 6f66c67.
 - **The code review's findings** reached the first fix round only in part (its prompt was cut). They are handled in the second round below.
 
+## Fix round 2 (commit 8e3d98d)
+
+A second workflow gave the fixer every code review finding from files, then ran an adversarial check and a third pass on what that check found. Each finding was reproduced in a browser before it was fixed, and again after.
+
+| Finding | Result |
+|---|---|
+| K11's exit rule changed at every width with no record | Kept (session decision 1) and pinned in a desktop-geometry test. Recorded in CHANGELOG.md and spec K11 |
+| The phone stack acted as a fence: a hail mark under the chip was shown 310 px away | Fixed. The stack is cover: a mark under it is hidden at its point; one beside it moves out at most 44 px or is hidden |
+| The adversarial check: after that fix, a mark just beside the chip showed half under it | Fixed in the third pass. Covers also push a nearby mark out, and a mark within a radius of a cover is hidden. A sweep round the chip finds no shown mark meeting it |
+| The adversarial check: the 2 radii cap also hid 59% of sampled desktop positions under the rail and band | Fixed in the third pass. The cap is per layout: 2 radii on the phone, 5 radii beside the rail (5.7% hidden). **Needs Carson decision** |
+| Found by the new mark check: a mark near the box's side edge under the credit lines showed under them on the phone | Fixed. On the phone and any coarse pointer such a mark is hidden; with a mouse it shows as before |
+| Note pins below 44 px on a finger | Already fixed in round one; confirmed, and a test now follows a media change |
+| The phone smoke skipped the riskiest states | Fixed: the states listed in CHANGELOG.md |
+| The credits check sampled three points a row and had no finally | Fixed: rectangles against every part of the layer, and try/catch/finally. A 48 px box over the last row now fails it |
+| The adversarial check: the toolbar check could not fail for a cut button | Fixed: a button cut by a non-scrolling ancestor fails, and so does a grid that scrolls. The three broken states it missed now fail |
+| A hybrid pointer read once at start: a finger's lasso drag on a touchscreen laptop drew a lasso | Fixed: the lasso decides per gesture, and coarse sizes follow (pointer: coarse) |
+| The adversarial check (minor): on a touchscreen laptop the lasso hint told a finger to drag | Fixed: the hint follows the pointer that last pressed the map |
+| The ghost-tap guard dropped real taps; the chip had no floor | Already fixed in round one; confirmed in the verify run |
+| The half-box cap with a sheet and a chip open | Not real since one sheet shows at a time; no change |
+| The tapped-point pan used one union box | Fixed: each part of the stack on its own |
+| Focus fell to the page when the grid closed after a pan | Fixed: it goes to the Tools button. A safety net for pin mode was added too |
+| Two tests claimed more than they checked | Fixed: a real one-finger gesture through fake container and adapter; Esc's second press; listeners removed on unmount |
+| Three things were named "Tools" | Fixed: the button is named "Map tools" (Proposed) |
+| A coarse 1024 × 600 tablet showed Drop pin cut to 44 × 15 | Fixed: the rail stops at its last whole button |
+
+### Checks (commit 8e3d98d)
+
+| Check | Result |
+|---|---|
+| `npx tsc --noEmit -p .` | no output, exit 0 |
+| `npx vitest run tests/unit` | 80 files; 1,218 passed, 5 skipped |
+| `npm run port:check` | 110 generated files match a fresh port |
+| `npm run licenses:check` | current, 156 production packages, no copyleft |
+| `npm run secrets:check` | 973 files, no credentials |
+| `npm run constants:check` | matches constants.md |
+| `npm run draft:build` | 29 pages; draft:check passed, 192 files, 28.46 MB |
+| `npm run draft:smoke` (full, by the fixer) | passed: 28 boards × 2 sizes, 0 page errors, 788/788 design links, 0 outside requests. The phone check took 72 s, with credits clear in 11 states and the storm day's marks whole |
+| `node draft/smoke.mjs --no-links Maps` (by me, after the commit's build) | passed, the same phone line, 78 s |
+| Desktop 1440 × 900 | the Select and Measure area screenshots are still pixel-identical to the pre-MT5 build |
+| Phone verify (the same driver; the only change is the focus name "Map tools") | 0 failures, 0 outside requests |
+
 ## Exit lines
 
 - P10 (phone toolbar): built in the draft. Not passed until Carson says yes to the Proposed layout and a real device test is done.
@@ -102,14 +143,18 @@ The full smoke ran on the build before the last CSS change: the chip head's 6 px
 
 | Field | Value |
 |---|---|
-| Wall clock | The first workflow (explore three layouts, judge, build, smoke, two reviews, fix) took 4 h 3 min (14,562,710 ms), with 9 agents and 723 tool calls |
+| Wall clock | The first workflow (explore three layouts, judge, build, smoke, two reviews, fix) took 4 h 3 min (14,562,710 ms), with 9 agents and 723 tool calls. Fix round 2 (fix, adversarial check, third pass) took 2 h 34 min (9,232,723 ms), with 3 agents and 302 tool calls |
 | Provider wait | not measured |
 | User wait | not measured |
 | Cost | not measured; Carson covers his own model usage, and nothing else was spent |
 
 ## Open
 
-- Carson's yes to the P10 layout, the full-screen rule and the P12 words.
-- A real-device test of the touch lasso, double-tap finish and ghost taps (only headless Chromium's touch emulation was used).
-- A coarse window taller than 500 px but short (1024 × 600) keeps the tablet rail, which scrolls. A `max-height: 640px` phone rule is the alternative if Carson prefers.
+- Carson's yes to the P10 layout, the full-screen rule and the P12 words, "Map tools" among them.
+- **Needs Carson decision:** how far a report mark may move beside the rail on the desktop and tablet. It is 5 radii (60 px with a mouse) now. Of 11,658 sampled desktop positions under or near the rail and band, 2 radii hides 59%, 4 radii 22% and 5 radii 5.7%. No cap would bring back moves of 302 to 512 px.
+- 230 of those positions, at the corner where the band meets the rail, were put just clear of both by the old rule and are now hidden. A two-step corner exit would show them, but it widens decision 1's rule, so it was left out.
+- With a mouse above 600 px, 0.3% of sampled positions still show a mark partly under a control, at the box's side edges under the credit lines and the top-left under the band, as before MT5.
+- Count bubbles under the phone stack are left out rather than drawn behind it.
+- A real-device test of the touch lasso, double-tap finish, ghost taps and a pen on a tablet (only headless Chromium's touch emulation and CDP touch events were used).
+- A coarse window taller than 500 px but short (1024 × 600) keeps the tablet rail, which now stops at its last whole button with a shadow below. A `max-height: 640px` phone rule is the alternative if Carson prefers.
 - After full screen is left by hand with a tool open, the 320 px box has only 6 to 24 px of free map.

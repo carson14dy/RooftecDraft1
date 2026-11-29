@@ -48,6 +48,36 @@ Newest first, with one dated entry per session or change. A change to a golden f
   - Measure area reads three tapped corners;
   - the credit lines stay clear, and Full credits stays a link, with the chip open and in pin mode.
 
+### MT5 fix round 2 (commit 8e3d98d)
+
+The code review's findings, which the first fix round only partly received, then an adversarial check and a third pass. Same files as above; the desktop at 1440 × 900 is still pixel-identical.
+
+- 2026-11-29 (session choice, MT5 fix 2; K11): a report mark under the controls takes the nearest exit, across every rectangle that holds it, that is clear of all of them, at every width. A desktop-geometry unit test pins it (the cluster above the rail, 8 px apart, a 12 px mark).
+- 2026-11-29 (session choice, MT5 fix 2; K11 on the phone): the stack (the chip and panels, the card, the notes strip, the open tool grid and the aerial caption) is cover for report marks, not a fence.
+  - A mark whose point is under it stays at that point, hidden: not drawn, out of the tab order and hidden from screen readers.
+  - A mark whose point is just beside it moves out from under its edge, at most 2 radii (44 px). If no clear place is that close, it is hidden at its point. A mark never shows partly under the stack.
+  - Only the pinned band, the Tools button and the credit lines still move marks. Count bubbles under any of them are left out, as before.
+- 2026-11-29 (session choice, MT5 fix 2; **Needs Carson decision**): the furthest a report mark is moved depends on the layout: 2 radii on the phone, 5 radii (60 px with a mouse) beside the rail on the desktop and tablet.
+  - At 5 radii every mark whose nearest way out of a control is clear moves as K11 always moved it (92.5% of sampled desktop positions are placed exactly as before MT5).
+  - Hidden instead (5.7%): marks the old rule carried further (302 px round both controls, up to 512 px along the band), marks it bounced back under a control, and marks at the corner where the band meets the rail.
+  - This replaces round two's first choice, 2 radii at every width, which hid 59% of those positions on the desktop.
+- 2026-11-29 (session choice, MT5 fix 2): on the phone and on any coarse pointer (P3), a report mark that finds no clear place and would still lie partly under a control is hidden at its point. With a mouse above 600 px such a mark still shows as K11 had it.
+- 2026-11-29 (session choice, MT5 fix 2): the lasso decides per gesture. A finger taps the corners, and its one-finger drag pans the map on every device, a touchscreen laptop included. A mouse or a pen keeps the freehand drag, on a phone or tablet too.
+  - The lasso's hint follows the pointer that last pressed the map: a finger gets LASSO_TAP_HINT, a mouse or a pen gets T17's hint. No new words.
+  - The lasso loads the drawing library when chosen on a coarse pointer, so a pen can draw at once.
+- 2026-11-29 (session choice, MT5 fix 2): the map's coarse-pointer sizes follow changes of (pointer: coarse), as the stylesheet does: 44 px bubbles and marks, the 30 px finger reach, the lasso's start, the note pins and the tap words.
+- 2026-11-29 (session choice, MT5 fix 2): the phone's tapped-point pan tests each part of the stack on its own. A building tapped beside the chip and above the Tools button no longer pans the map.
+- 2026-11-29 (session choice, MT5 fix 2): when the tool grid closes from a press on the map with the focus in it, the focus goes to the Tools button. When pin mode starts with the focus on a control it hides, the focus goes to the map box if the pin overlay did not take it.
+- 2026-11-29 (session choice, MT5 fix 2; Proposed words, spec P12): the Tools button still shows "Tools" and is named "Map tools" for screen readers and speech, apart from the main navigation's Tools link and the shell's Tools landmark.
+- 2026-11-29 (session choice, MT5 fix 2): a coarse tablet's rail in a short window (such as 1024 × 600) stops at its last whole button, so no button shows cut at rest. A shadow at its foot shows while more tools lie below.
+- 2026-11-29 (session choice, MT5 fix 2; checks only): the smoke's phone check adds:
+  - a one-finger lasso drag (it must pan and draw nothing), then tapped corners;
+  - a building's card, Filters over a chip, the aerial photo with a chip, and pin mode with the aerial photo;
+  - the storm day with a chip: a report's point 8 px above the chip must show its mark whole within 44 px; every shown mark must be whole and on top, and every hidden one out of the tab order;
+  - 360 × 780 and 844 × 390 with the grid open;
+  - a failure for any button a non-scrolling ancestor cuts, and for a tool grid that scrolls;
+  - credits checked by rectangle against every part of the map's layer, the pin bar and the caption, inside try/catch/finally.
+
 ## 2026-11-29: Draft 1's files fit the artifact host
 
 - **Cause:** the first publish of Draft 1 with the live map was refused, and nothing was published ([record](docs/tasks/mt1-map-toolbar-draft.md), "Publish fix").

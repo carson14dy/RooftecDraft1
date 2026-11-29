@@ -2,6 +2,12 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: CI budget, four lanes, tiered review (Carson)
+
+- **Scope:** records only ([CURRENT_STATE.md](CURRENT_STATE.md), the CI minutes paragraph; decision register Q26(c)). No code, fixture, constant or design file changes.
+  - 2026-11-29. Question 26(c) changes from no to yes (Carson: "I am willing to spend money"). A $75 a month GitHub Actions budget replaces the minute stop line, set by Carson in GitHub's billing settings. It is estimated at about $30 to $60 for the whole build.
+  - 2026-11-29. Up to four tasks run at once. Tasks with money, legal wording, clocks, roles or payments get three review rounds; the others get one review round and one fix round (Carson's choices of 2026-11-29).
+
 ## 2026-11-28: A5, popups, rail mini popups, toasts and Motion
 
 - **Scope:** A5 of the app plan ([record](docs/tasks/A5.md)). New: `app/shell/popups/` (the popup manager `manager.ts`, its store `state.ts`, the frame's popup values `values.ts`, the React wiring `usePopups.ts`, the popups block `Popups.tsx`, what the office layout's popups show before their data exists `live.ts`), `app/kit/Toast.tsx`, `app/kit/Sheet.tsx`, `app/kit/Menu.tsx`, `app/motion/bounce.ts`, `app/shell/signout.ts`, `tests/unit/motion-numbers.test.ts`, `tests/unit/popups.test.ts`, `tests/unit/shell-signout.test.ts`, `tests/e2e/canvas-gate/a5-popups.spec.ts`, 33 reference pictures. Changed: `app/shell/bag.ts` (takes the popup manager), `app/shell/Frame.tsx` (draws the popups), `app/shell/hooks.ts` (the shortcuts' switch; focus stays on the hide button when the sidebar collapses), `app/routes/_office.tsx`, `app/sample/office.tsx` (the design logic's popup methods hand their work to the frame's manager; the merge keeps only the design's data values), `app/sample/screen.tsx` (no `window.Motion` on office pages), the pixel gate's cases (`steps`), the canvas checks' configuration, `scripts/ci-changes.mjs`, `docs/plan/open-items.md` (A5's line removed), and the tests named in the record. `motion` was already pinned at 14.14.0 (A1b) and is in `THIRD_PARTY_NOTICES.md`; no package is added. `design/canvas/v1/`, `constants.md` and every golden fixture are unchanged.

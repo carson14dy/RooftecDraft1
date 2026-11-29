@@ -139,7 +139,7 @@ export class PopupManager {
     const st = this.state;
     if (!st.open || this.closing) return;
     if (!force && st.dirty) {
-      if (!st.ask) this.askFrom = document.activeElement;
+      if (!st.ask) this.askFrom = typeof document === "undefined" ? null : document.activeElement;
       this.store.set({ ask: true });
       return;
     }

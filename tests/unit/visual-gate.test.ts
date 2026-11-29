@@ -127,6 +127,17 @@ describe("the reference pictures (tests/visual/goldens)", () => {
     expect(new Set(ids.map((id) => manifest.pictures[id]!.sha256)).size).toBe(3);
   });
 
+  it("cover the shell's popups (A5): about 30 popup states, P-01 to P-14 among them, each picture different", () => {
+    const pops = CASES.filter((c) => c.id.startsWith("popup-"));
+    expect(pops.length).toBeGreaterThanOrEqual(30);
+    for (const c of pops) expect(c.steps?.length, `${c.id} opens something`).toBeGreaterThan(0);
+    for (const n of ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14"]) {
+      expect(pops.some((c) => c.id.startsWith(`popup-p${n}`)), `P-${n} has a picture`).toBe(true);
+    }
+    const hashes = [...pops, ...CASES.filter((c) => c.id.startsWith("dashboard-"))].map((c) => manifest.pictures[c.id]!.sha256);
+    expect(new Set(hashes).size, "no two popup states draw the same picture, and none is the closed Dashboard").toBe(hashes.length);
+  });
+
   it("were made in the pinned image, with the Playwright release package.json pins; the re-make uses the same image", () => {
     expect(manifest.image).toBe(PINNED.image);
     expect(IMAGE).toBe(PINNED.image);

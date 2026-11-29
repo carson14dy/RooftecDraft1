@@ -9,6 +9,8 @@ import { dirname, join } from "node:path";
 
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 
+import { decodePng, encodePng } from "./png";
+
 /**
  * The pinned browser: the Playwright release in package.json and the CI image built for it, by digest. CI runs the
  * gate inside this image (.github/workflows/ci.yml, the visual job), and the reference pictures are made inside it
@@ -50,7 +52,21 @@ export type Case = {
    * as the collapsed sidebar (`rooftec.side`, the key the design and the office frame share).
    */
   storage?: Record<string, string>;
+  /**
+   * What is done on the still page before the picture, on both sides (A5): presses, keys, typing and drags that open a
+   * popup or put it in a state. Each step is a Playwright action on a selector the pinned markup and the app share.
+   */
+  steps?: Step[];
 };
+
+/** One action before the picture: a press, a key, typing into a field, or a drag by a selector's top-left area. */
+export type Step = { click: string } | { press: string } | { fill: [string, string] } | { drag: [string, number, number] };
+
+/** The Dashboard with one popup state (A5): the board, its address, a 1440 x 900 window unless a size is given. */
+const pop = (id: string, steps: Step[], more: Partial<Case> = {}): Case => ({ id: `popup-${id}`, board: "Artboard-brj7", app: "/", width: 1440, height: 900, steps, ...more });
+const phone = { width: 390, height: 844 };
+const P = (id: string, sel: string) => `[data-sh-pop="${id}"] ${sel}`;
+const menuItem = (id: string, text: string) => P(id, `[role^="menuitem"]:has-text("${text}")`);
 
 /**
  * The states the gate covers. A3: the shell template at both sizes. A4: the Dashboard artboard inside the real office
@@ -65,6 +81,42 @@ export const CASES: Case[] = [
   { id: "dashboard-1440x900", board: "Artboard-brj7", app: "/", width: 1440, height: 900 },
   { id: "dashboard-collapsed-1440x900", board: "Artboard-brj7", app: "/", width: 1440, height: 900, storage: { "rooftec.side": "closed" } },
   { id: "dashboard-390x844", board: "Artboard-brj7", app: "/", width: 390, height: 844 },
+
+  // A5: the shell's popups, P-01 to P-14, the sheets, the discard question and the toast, on the Dashboard as the Owner;
+  // the role-limited ones as Gabe (Sales) and the General contractor too (`rooftec.viewAs`, View as's own key); three at 390.
+  pop("p01-search", [{ fill: ["#sv-search-in", "lind"] }]),
+  pop("p02-filter", [{ click: "#sv-filt-b" }]),
+  pop("p03-company", [{ click: "#sv-org-b" }]),
+  pop("p03a-rename-company", [{ click: "#sv-org-b" }, { click: P("P-03", '[role^="menuitem"][aria-checked="true"]') }]),
+  pop("p03b-add-company", [{ click: "#sv-org-b" }, { click: menuItem("P-03", "Add a company") }]),
+  pop("p03a-empty-name", [{ click: "#sv-org-b" }, { click: P("P-03", '[role^="menuitem"][aria-checked="true"]') }, { fill: ["#sh-sheet-in", ""] }, { click: '#sh-sheet button:has-text("Save")' }]),
+  pop("ask-discard", [{ click: "#sv-org-b" }, { click: P("P-03", '[role^="menuitem"][aria-checked="true"]') }, { fill: ["#sh-sheet-in", "Renamed company"] }, { press: "Escape" }]),
+  pop("p04-team", [{ click: "#sv-team-b" }]),
+  pop("p04b-add-team", [{ click: "#sv-team-b" }, { click: menuItem("P-04", "Add a team") }]),
+  pop("p05-help", [{ click: "#sv-help-b" }]),
+  pop("p06-notices", [{ click: "#sh-bell-b" }]),
+  pop("p06-notices-all", [{ click: "#sh-bell-b" }, { click: P("P-06", 'button:has-text("All")') }]),
+  pop("p07-profile", [{ click: "#sv-pf-b" }]),
+  pop("p07-view-as", [{ click: "#sv-pf-b" }, { click: "#sh-va-b" }]),
+  pop("p08-settings", [{ click: "#sv-pf-b" }, { click: menuItem("P-07", "Settings") }]),
+  pop("p09-new", [{ click: "#sh-new-b" }]),
+  pop("p10-calendar", [{ click: "#rt-tab-cal" }]),
+  pop("p11-notes", [{ click: "#rt-tab-notes" }]),
+  pop("p12-tasks", [{ click: "#rt-tab-tasks" }]),
+  pop("p13-activity", [{ click: "#rt-tab-inbox" }]),
+  pop("p14-website", [{ click: "#rt-tab-stats" }]),
+  pop("p11-notes-free", [{ click: "#rt-tab-notes" }, { drag: ["#rt-pop .rt-head", 520, 300] }]),
+  pop("toast-undo", [{ click: "#rt-tab-notes" }, { fill: ["#sh-note-in", "Call back about the gutters"] }, { click: '#rt-pop button:has-text("Save note")' }]),
+  pop("p21-period", [{ click: "#pg-period-b" }]),
+  pop("p22-board", [{ click: "#pg-board-b" }]),
+  pop("p07-profile-gabe", [{ click: "#sv-pf-b" }], { storage: { "rooftec.viewAs": "sales-gabe" } }),
+  pop("p08-settings-gabe", [{ click: "#sv-pf-b" }, { click: menuItem("P-07", "Settings") }], { storage: { "rooftec.viewAs": "sales-gabe" } }),
+  pop("p13-activity-gabe", [{ click: "#rt-tab-inbox" }], { storage: { "rooftec.viewAs": "sales-gabe" } }),
+  pop("p09-new-gc", [{ click: "#sh-new-b" }], { storage: { "rooftec.viewAs": "gc" } }),
+  pop("p08-settings-gc", [{ click: "#sv-pf-b" }, { click: menuItem("P-07", "Settings") }], { storage: { "rooftec.viewAs": "gc" } }),
+  pop("p07-profile-390x844", [{ click: "#sv-pf-b" }], phone),
+  pop("p06-notices-390x844", [{ click: "#sh-bell-b" }], phone),
+  pop("p05-help-390x844", [{ click: "#sv-help-b" }], phone),
 ];
 
 /** The selector that is present once a page has its board on screen. */
@@ -167,7 +219,7 @@ async function still(page: Page, quiet = 600, max = 15_000): Promise<void> {
  * caret hidden. Page errors are collected into `errors`.
  * `tweak` runs on the still page just before the picture (the gate's self-test changes one colour there).
  */
-export async function shoot(ctx: BrowserContext, url: string, ready: string, opts: { errors?: string[]; tweak?: (page: Page) => Promise<void> } = {}): Promise<Buffer> {
+export async function shoot(ctx: BrowserContext, url: string, ready: string, opts: { errors?: string[]; tweak?: (page: Page) => Promise<void>; steps?: Step[] } = {}): Promise<Buffer> {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => opts.errors?.push(e.message));
   page.on("dialog", (d) => void d.dismiss().catch(() => {}));
@@ -179,14 +231,46 @@ export async function shoot(ctx: BrowserContext, url: string, ready: string, opt
     // Every face the page asked for has loaded (a face still loading would draw the fallback font).
     await page.waitForFunction(() => [...document.fonts].every((f) => f.status !== "loading"), null, { timeout: 15_000 });
     await still(page, 300);
+    if (opts.steps?.length) {
+      for (const st of opts.steps) await step(page, st);
+      await still(page, 300);
+    }
     if (opts.tweak) {
       await opts.tweak(page);
       await still(page, 300);
     }
-    return await page.screenshot({ fullPage: true, animations: "disabled", caret: "hide", scale: "css", type: "png" });
+    // The first screen is taken as an ordinary viewport picture first, then laid over the top of the full-page picture.
+    // A full-page picture is captured past the viewport, and Chromium sometimes re-rasters the tiles already on screen
+    // during that capture and sometimes keeps them; a dotted underline then lands one pixel to either side. The main run
+    // 46198311245 (2026-11-28) failed the Dashboard at 390 wide with 38 pixels under "SD" and "FTC", and 2 to 3 runs in
+    // 40 did the same locally. The part below the first screen is always rastered afresh, so it does not vary.
+    const shot = { animations: "disabled", caret: "hide", scale: "css", type: "png" } as const;
+    const top = decodePng(await page.screenshot(shot));
+    const full = decodePng(await page.screenshot({ ...shot, fullPage: true }));
+    if (top.width !== full.width || top.height > full.height) return encodePng(top);
+    top.data.copy(full.data, 0);
+    return encodePng(full);
   } finally {
     await page.close();
   }
+}
+
+/** Does one step on the page, then lets it settle. */
+async function step(page: Page, s: Step): Promise<void> {
+  if ("click" in s) await page.click(s.click);
+  else if ("press" in s) await page.keyboard.press(s.press);
+  else if ("fill" in s) await page.fill(s.fill[0], s.fill[1]);
+  else {
+    const [sel, x, y] = s.drag;
+    const box = await page.locator(sel).boundingBox();
+    if (!box) throw new Error(`nothing to drag at ${sel}`);
+    await page.mouse.move(box.x + 60, box.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 50, box.y + 22, { steps: 2 });
+    await page.mouse.move(x, y, { steps: 10 });
+    await page.mouse.up();
+  }
+  await still(page, 150, 5_000);
 }
 
 /** The repository's goldens folder. */

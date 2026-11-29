@@ -36,10 +36,10 @@ for (const c of CASES) {
     try {
       const errors: string[] = [];
       const dctx = await newCaseContext(browser, c, srv.fontCss);
-      const design = await shoot(dctx, `${srv.base}/${c.board}.dc.html`, READY.design(), { errors });
+      const design = await shoot(dctx, `${srv.base}/${c.board}.dc.html`, READY.design(), { errors, steps: c.steps });
       await dctx.close();
       const actx = await newCaseContext(browser, c);
-      const app = await shoot(actx, baseURL + c.app, READY.app(c.board), { errors });
+      const app = await shoot(actx, baseURL + c.app, READY.app(c.board), { errors, steps: c.steps });
       await actx.close();
       expect(errors, "page errors").toEqual([]);
       const vsApp = compareImages(decodePng(design), decodePng(app));

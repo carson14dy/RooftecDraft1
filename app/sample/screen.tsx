@@ -4,7 +4,6 @@
 //
 // The screens keep the design's own behaviour: a link to another design file loads that screen's address as a new
 // page (as each click in the canvas loads the next file), and a link within the same file only changes the hash.
-import { animate, hover, press } from "motion";
 import { createElement, useEffect, useRef, type ReactNode } from "react";
 import { type MetaFunction, useMatches, useParams } from "react-router";
 
@@ -22,7 +21,7 @@ const screens = import.meta.glob<ScreenModule>("../ui/generated/*.tsx");
 const logics = import.meta.glob<LogicModule>("../ui/legacy/*.logic.ts");
 const sheets = import.meta.glob<string>("../styles/pages/*.css", { query: "?url", import: "default" });
 type Block = (v: Bag) => ReactNode;
-const shellBlocks = import.meta.glob<{ Popups: Block; Kit: Block; Sheets: Block }>("../ui/generated/_shell/index.ts");
+const shellBlocks = import.meta.glob<{ Kit: Block; Sheets: Block }>("../ui/generated/_shell/index.ts");
 
 const ROW = new Map(ROUTES.map(([path, file]) => [routeId(path), { path, file }]));
 
@@ -92,8 +91,6 @@ let wired = false;
 function wire(): void {
   if (wired) return;
   wired = true;
-  // B7: the design logic reads window.Motion for the spring on hover and press.
-  (window as unknown as { Motion: unknown }).Motion = { animate, hover, press };
   // After the page's own handlers (bubble phase on the document), so a handler that prevents the link wins.
   document.addEventListener("click", (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -154,8 +151,14 @@ async function start(el: HTMLElement, routePath: string, routeFile: string, para
   if (Page && PageAfter) {
     const [shared, { SampleOffice, withInstance }] = await Promise.all([load(shellBlocks, "../ui/generated/_shell/index.ts"), import("./office")]);
     mountBoard(el, file, withInstance(logic.default), (v) => createElement(SampleOffice, { v, file, Page, PageAfter, shared }), props);
+  } else {
+    // B7: a board outside the office frame (the phones, the link page, sign-in, the paper) keeps the design's own
+    // springs, which read window.Motion, until its own task ports it (A8a, A8b). An office page gets none: the frame
+    // moves its toolbar and mini popups itself (app/motion/bounce.ts), so the design's code there finds no Motion.
+    const { animate, hover, press } = await import("motion");
+    (window as unknown as { Motion: unknown }).Motion = { animate, hover, press };
+    mountBoard(el, file, logic.default, screen.default, props);
   }
-  else mountBoard(el, file, logic.default, screen.default, props);
   document.documentElement.setAttribute("data-dc-mounted", file);
 }
 

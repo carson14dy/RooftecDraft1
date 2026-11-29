@@ -88,7 +88,7 @@ fixtures/          Golden inputs and outputs; synthetic only
 tests/             Unit, hook and integration tests (Vitest) and Playwright (tests/e2e)
 ops/               Development Compose (compose.yaml), the PostGIS image (postgis/), and backup/: the nightly backup, the restore drill, their systemd timer and the runbook
 deploy/            Production Compose and Caddy for the AWS host
-infra/oracle/      Terraform and first-boot setup for the Oracle Cloud server
+infra/aws/          OpenTofu files, first-boot file and runbook for the AWS server
 scripts/           Secret scan, licence list, constants generator, hook installer
 .githooks/         The pre-commit secret scan
 docs/spec/ docs/plan/ docs/decisions/ docs/design/ docs/research/ docs/reference/ docs/archive/ docs/tasks/

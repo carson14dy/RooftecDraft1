@@ -13,9 +13,9 @@
 // it runs directly; elsewhere it starts itself in the image with docker, with the repository mounted.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { LOGO_SHA256, MOTION_BLOB } from "./verify-canvas.mjs";
@@ -78,10 +78,16 @@ function main(argv) {
 
   if (!inImage()) {
     // Start this tool again inside the pinned image, with the repository mounted where it is.
+    // design-ref/ may be a link to a folder outside the repository (a worktree's link to the main checkout's): that
+    // folder is mounted read-only at its own path too, so the link resolves inside the image.
+    const mounts = ["-v", `${repo}:${repo}`];
+    const real = realpathSync(REF);
+    const rel = relative(realpathSync(repo), real);
+    if (rel.startsWith("..") || rel === real) mounts.push("-v", `${real}:${real}:ro`);
     console.log(`render-canvas: running in ${IMAGE}`);
     const r = spawnSync(
       "docker",
-      ["run", "--rm", "--ipc=host", "-e", "ROOFTEC_IN_IMAGE=1", "-v", `${repo}:${repo}`, "-w", repo, IMAGE, "node", "tools/port/render-canvas.mjs", ...argv],
+      ["run", "--rm", "--ipc=host", "-e", "ROOFTEC_IN_IMAGE=1", ...mounts, "-w", repo, IMAGE, "node", "tools/port/render-canvas.mjs", ...argv],
       { stdio: "inherit" },
     );
     if (r.error) {

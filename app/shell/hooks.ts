@@ -2,7 +2,7 @@
 // useSyncExternalStore, so a server render and its first browser render agree (the sidebar open, the wide screen,
 // online) and the browser then shows the stored or measured state; a browser render without a server render (the
 // test build) shows it from the first frame.
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 /** The browser key the sidebar's state is stored under: the shell template's own key, so both remember the same choice. */
 export const SIDE_KEY = "rooftec.side";
@@ -30,10 +30,20 @@ function subscribeSide(fn: () => void): () => void {
   };
 }
 
-/** The sidebar: open unless the viewer collapsed it in this browser. A toggle is remembered and marked touched. */
+/**
+ * The sidebar: open unless the viewer collapsed it in this browser. A toggle is remembered and marked touched. When it
+ * collapses or opens with focus inside it, focus stays on the hide button (the design's collapse rule, A5).
+ */
 export function useSidebar(): { open: boolean; touched: boolean; toggle: () => void } {
   const open = useSyncExternalStore(subscribeSide, readSide, () => true);
   const [touched, setTouched] = useState(false);
+  const was = useRef(open);
+  useEffect(() => {
+    if (was.current === open) return;
+    was.current = open;
+    const b = document.getElementById("sv-hide-b");
+    if (b && document.activeElement?.closest?.("#sv-side")) b.focus();
+  }, [open]);
   const toggle = useCallback(() => {
     const next = !readSide();
     try {
@@ -92,4 +102,37 @@ export function toTop(e: { preventDefault(): void }): void {
     if (!h.hasAttribute("tabindex")) h.setAttribute("tabindex", "-1");
     h.focus({ preventScroll: true });
   }, 0);
+}
+
+/** The browser key the keyboard shortcuts' switch is stored under: the shell template's own key (Help, P-05). */
+export const KEYS_KEY = "rooftec.keys";
+
+const keysListeners = new Set<() => void>();
+let keysUnstored: boolean | null = null;
+function readKeys(): boolean {
+  if (keysUnstored !== null) return keysUnstored;
+  try {
+    return window.localStorage.getItem(KEYS_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+function subscribeKeys(fn: () => void): () => void {
+  keysListeners.add(fn);
+  return () => keysListeners.delete(fn);
+}
+
+/** The single-key shortcuts (/ ? T): on unless the viewer turned them off in Help, remembered in this browser. */
+export function useKeys(): { on: boolean; toggle: () => void } {
+  const on = useSyncExternalStore(subscribeKeys, readKeys, () => true);
+  const toggle = useCallback(() => {
+    const next = !readKeys();
+    try {
+      window.localStorage.setItem(KEYS_KEY, next ? "on" : "off");
+    } catch {
+      keysUnstored = next;
+    }
+    for (const fn of keysListeners) fn();
+  }, []);
+  return { on, toggle };
 }

@@ -347,8 +347,8 @@ describe("A1a: the domain", () => {
 });
 
 describe("A1a: the hosting words", () => {
-  // Section 11 searches the files its edits 58 to 83 change for "oracle". The Oracle runbook keeps the word until A52
-  // deletes its folder (part C, C13); the other hits are the one history line, the part C lines and edit 83's note.
+  // Section 11 searches the files its edits 58 to 83 change for "oracle". A52 deleted the Oracle folder and changed the
+  // lines of part C (C1, C4, C5, C13), so the hits left are the one history line, the comment A53 changes and edit 83's note.
   const edited = [
     "server/buildings/import.ts",
     "server/storm/import.ts",
@@ -359,18 +359,12 @@ describe("A1a: the hosting words", () => {
     "docs/spec/photo-contract.md",
     "CURRENT_STATE.md",
     "docs/reference/live-dependency-checklist.md",
-    "infra/oracle/README.md",
     "CLAUDE.md",
     "docs/spec/backup-restore.md",
     "docs/plan/rooftec-plan-rev19.md",
   ];
-  const runbook: History[] = [{ path: "infra/oracle/README.md", keptBy: "part C, C13: A52 deletes the folder" }];
   const allowed: Allowed[] = [
     { path: "CURRENT_STATE.md", piece: "PR 2 (Oracle hosting, deploys on demand)", keptBy: "section 11: the one history line" },
-    { path: "CLAUDE.md", piece: "infra/oracle/      Terraform and first-boot setup for the Oracle Cloud server", keptBy: "part C, C1 (A52)" },
-    { path: "CURRENT_STATE.md", piece: "(infra/oracle/README.md, step 4)", keptBy: "part C, C4 (A52)" },
-    { path: "CURRENT_STATE.md", piece: "infra/oracle/README.md step 6 (the link header masked", keptBy: "part C, C4 (A52)" },
-    { path: "docs/reference/live-dependency-checklist.md", piece: "Run the host check in infra/oracle/README.md step 6", keptBy: "part C, C5 (A52)" },
     { path: "deploy/docker-compose.yml", piece: "# Production stack on the Oracle Cloud server", keptBy: "part C, C8 (A53)" },
     {
       path: "docs/plan/rooftec-plan-rev19.md",
@@ -383,7 +377,17 @@ describe("A1a: the hosting words", () => {
     expect(git(["ls-files", "--", ...edited]).split("\n").filter(Boolean).sort()).toEqual([...edited].sort());
   });
 
-  checkList('"oracle"', () => grepTracked("oracle", edited), allowed, runbook);
+  checkList('"oracle"', () => grepTracked("oracle", edited), allowed);
+
+  it("A52 changed the four pointers of part C (C1, C4, C5, C13) to the AWS runbook, and the Oracle folder is gone", () => {
+    expect(git(["ls-files", "--", ["infra", "oracle"].join("/")]).trim()).toBe("");
+    expect(read("CLAUDE.md")).toContain("infra/aws/          OpenTofu files, first-boot file and runbook for the AWS server");
+    expect(read("CURRENT_STATE.md")).toContain("(infra/aws/README.md, step 7)");
+    expect(read("CURRENT_STATE.md")).toContain("infra/aws/README.md step 10 (the link header masked");
+    expect(read("docs/reference/live-dependency-checklist.md")).toContain("Run the host check in infra/aws/README.md step 10");
+    expect(read("infra/aws/README.md")).toContain("## Step 10: Check that customer links stay out of the logs");
+    expect(read("infra/aws/README.md")).toContain("## Step 7: Open a terminal on the server and write its secret file");
+  });
 });
 
 describe("A1a: the old company name", () => {
@@ -415,8 +419,6 @@ describe("A1a: the old company name", () => {
     // The old static mock, replaced by the canvas; A1a changes no code.
     { path: "docs/design/mock/ui.js", piece: 'aria-label="Company: DeYoung Roofing"', keptBy: `${s12}: the old mock` },
     { path: "docs/design/mock/history.html", piece: "Entered by DeYoung Ro", keptBy: `${s12}: the old mock` },
-    // The Oracle runbook, deleted by A52 with its folder.
-    { path: "infra/oracle/README.md", piece: 'bootstrap --company "DeYoung Roofing"', keptBy: `${s12}; part C, C13 (A52)` },
     // A sample the leftover test must still catch.
     { path: "tests/unit/design-leftovers.test.ts", piece: '"DeYoung Roofing\'s job files"', keptBy: `${s12}: a sample its test bans` },
     // This task's record, which lists these hits.

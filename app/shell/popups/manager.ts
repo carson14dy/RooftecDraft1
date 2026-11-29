@@ -349,21 +349,50 @@ export class PopupManager {
    * A resize closes the menus that hang off a control that may have moved. A docked rail mini popup stays open and is
    * measured against its rail button again: its place is the button's left edge and middle, and the rail moves with the
    * window's right edge (a wider or narrower window, browser zoom, a tablet turned), so the next render keeps it beside
-   * the rail instead of where the button was. A popup dragged free keeps its place (its place is `toolPos`; the anchor
-   * is not read while it is free), but its anchor is measured again too, so docking it later puts it beside the button
-   * in the window it is in now, not the one it was dragged in (A5, review 4).
+   * the rail instead of where the button was. Its top also depends on the window's height (values.ts), so a change of
+   * height alone draws it again too (A5, review 5). A popup dragged free keeps its place where it still fits, and is
+   * brought back inside the window, 8 px clear, the way `dragMove` keeps a dragged popup, where a narrower or shorter
+   * window left it partly or wholly outside (above 600 px wide; at 600 and narrower the shell sheet's own rule places
+   * it) (A5, review 5). Its anchor is measured again too, so docking it later puts it beside the button in the window
+   * it is in now, not the one it was dragged in (A5, review 4).
    */
   resized(): void {
     const st = this.state;
+    let W = 0;
+    let H = 0;
+    try {
+      W = window.innerWidth;
+      H = window.innerHeight;
+    } catch {
+      // no window
+    }
+    // Kept on every resize, a rail tool open or not, so a height change made while none was open still counts.
+    const heightChanged = H !== this.winH;
+    this.winH = H;
     const p = st.open;
     if (p && CLOSE_ON_RESIZE.has(p)) {
       this.close(true, true);
       return;
     }
     const a = this.railAnchor();
+    if (!a) return;
+    const patch: Partial<PopState> = {};
     const o = st.anch;
-    if (a && (!o || o.rl !== a.rl || o.mid !== a.mid)) this.store.set({ anch: a });
+    if (!o || o.rl !== a.rl || o.mid !== a.mid || (!st.toolPos && heightChanged)) patch.anch = a;
+    const tp = st.toolPos;
+    if (tp && W > 600 && !this.drag && !this.closing) {
+      const r = byId("rt-pop")?.getBoundingClientRect?.();
+      if (r && r.width > 0 && r.height > 0) {
+        const x = Math.max(8, Math.min(tp.x, W - r.width - 8));
+        const y = Math.max(8, Math.min(tp.y, H - r.height - 8));
+        if (x !== tp.x || y !== tp.y) patch.toolPos = { x, y };
+      }
+    }
+    if (patch.anch || patch.toolPos) this.store.set(patch);
   }
+
+  /** The window's height at the last resize, so a change of height alone draws a docked rail tool again. */
+  private winH = -1;
 
   /** The open rail tool's rail button measured now, or null when no rail tool is open or there is no layout. */
   private railAnchor(): Anchor | null {

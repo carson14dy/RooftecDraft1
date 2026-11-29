@@ -23,6 +23,10 @@ const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/*.
 const nameOf = (p: string) => p.replace(/^.*\/(.+)\.tsx$/, "$1");
 
 const ROLES = ["owner", "pm", "sales-gabe", "sales-eli", "gc"] as const;
+/** The two tests that load and draw every office page in turn (each page's modules evaluated afresh) take 2.5 to 2.9 s
+ * and 4.3 to 4.8 s alone in the pinned image on 2 cores, and the second timed out at 5.6 s with another job beside
+ * it; they get their own limit so a loaded CI runner does not fail them at the 5 s default (as in visual-gate.test.ts). */
+const SLOW_MS = 30_000;
 const strip = (html: string) => html.replace(/^(?:<link rel="preload"[^>]*>)+/, "");
 const frame = (v: Bag) => strip(renderToStaticMarkup(createElement(Fragment, null, HeaderBar(v), ViewAsBar(v), Nav(v), Foot(v), Rail(v))));
 
@@ -113,7 +117,7 @@ describe("the office frame's blocks from the layout's bag equal the design's", a
       const v = designBag(name, s, L, { viewAs: "owner" });
       expect(frame(ourBag(name, v)), name).toBe(frame(v));
     }
-  });
+  }, SLOW_MS);
 
   it("each office page drawn inside the real office frame is the design's board, markup for markup", async () => {
     for (const name of office) {
@@ -125,7 +129,7 @@ describe("the office frame's blocks from the layout's bag equal the design's", a
       );
       expect(strip(inFrame), name).toBe(strip(whole));
     }
-  });
+  }, SLOW_MS);
 });
 
 describe("the production viewer", () => {

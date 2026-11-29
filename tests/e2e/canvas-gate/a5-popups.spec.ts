@@ -10,6 +10,8 @@
 // - a rail tool opened while the last one is still fading out is drawn whole;
 // - a docked mini popup stays beside the rail after the window changes width and the page draws again, and one dragged
 //   free docks beside the rail after the window changed width (by its dock button or a drop near the rail);
+// - a mini popup dragged free is brought back inside a narrower or shorter window, and a docked one follows a change of
+//   the window's height alone;
 // - a shortcut that opens a popup over another one gives focus back, on Esc, to the first popup's button;
 // - the toast offers Undo;
 // - Motion: the springs lift a toolbar item and the mini popup grows in, and under reduced motion neither happens;
@@ -163,6 +165,63 @@ for (const [from, to, how] of [
     expect(errors).toEqual([]);
   });
 }
+
+// A5, review 5: a mini popup dragged free was left where it was dropped when the window got narrower or shorter (at
+// 1024 its right edge at 1,259, at 768 wholly outside the window), and a docked one kept its old top after a change of
+// the window's height alone until something else drew the page.
+test("a free mini popup is brought back inside a narrower or shorter window, and a docked one follows a height change", async ({ page }) => {
+  const errors = await dashboard(page);
+  await page.click("#rt-tab-notes");
+  const pop = page.locator("#rt-pop");
+  await expect(pop).toHaveAttribute("data-sh-pop", "P-11");
+  const head = pop.locator(".rt-head");
+  const drag = async (toX: number, toY: number) => {
+    const h = (await head.boundingBox())!;
+    await page.mouse.move(h.x + 60, h.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(h.x + 50, h.y + 22, { steps: 2 });
+    await page.mouse.move(toX, toY, { steps: 10 });
+    await page.mouse.up();
+  };
+  // Inside the window, whole; nothing else is drawn meanwhile (no typing), so the resize alone must place it.
+  const inside = async (w: number, h: number, what: string) => {
+    await expect
+      .poll(async () => {
+        const p = (await pop.boundingBox())!;
+        return p.x >= 0 && p.y >= 0 && p.x + p.width <= w && p.y + p.height <= h;
+      }, `${what}: wholly inside the ${w} x ${h} window`)
+      .toBe(true);
+  };
+  await drag(1000, 300);
+  await expect(pop, "dragged free").toHaveClass(/is-free/);
+  expect(Math.round((await pop.boundingBox())!.x), "free at about x 940").toBeGreaterThan(900);
+  for (const w of [1024, 768]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    await inside(w, 900, `free at ${w}`);
+    await expect(pop, `still free at ${w}`).toHaveClass(/is-free/);
+  }
+  // Free and low, then a shorter window.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await drag(500, 700);
+  await expect(pop).toHaveClass(/is-free/);
+  expect((await pop.boundingBox())!.y, "free and low").toBeGreaterThan(400);
+  await page.setViewportSize({ width: 1440, height: 560 });
+  await inside(1440, 560, "free and low, at 560 tall");
+  // Docked, then the window's height alone changes, both ways.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await pop.getByRole("button", { name: "Dock to the toolbar" }).click();
+  await expect(pop, "docked").not.toHaveClass(/is-free/);
+  for (const h of [600, 560, 480, 900]) {
+    await page.setViewportSize({ width: 1440, height: h });
+    await inside(1440, h, `docked at ${h} tall`);
+    await expect(pop.locator(".rt-nub"), `still docked at ${h} tall`).toHaveCount(1);
+  }
+  // Back at 900 tall it is where a fresh open puts it, beside the button's middle, not left at the short window's top.
+  const [b, p] = await Promise.all([page.locator("#rt-tab-notes").boundingBox(), pop.boundingBox()]);
+  const fresh = Math.max(12, Math.min(b!.y + b!.height / 2 - 30, 900 - 452));
+  expect(Math.abs(p!.y - fresh), "docked at 900 tall: the top a fresh open gives").toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
 
 test("a shortcut over an open popup gives focus back to the first popup's button on Esc", async ({ page }) => {
   const errors = await dashboard(page);

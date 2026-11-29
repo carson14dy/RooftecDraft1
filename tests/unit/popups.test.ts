@@ -25,6 +25,10 @@ type ScreenModule = { default: Screen; meta: BoardMeta; Page?: Screen; PageAfter
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/*.tsx");
 const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/*.logic.ts");
 const strip = (html: string) => html.replace(/^(?:<link rel="preload"[^>]*>)+/, "");
+/** The test that draws three whole boards with four popups each (12 pairs, each board's modules evaluated afresh) takes
+ * 2.9 to 3.5 s alone in the pinned image on 2 cores; it gets its own limit so a loaded CI runner does not fail it at
+ * the 5 s default (as in visual-gate.test.ts and shell-bag.test.ts). */
+const SLOW_MS = 30_000;
 
 async function load(name: string) {
   vi.resetModules();
@@ -98,7 +102,7 @@ describe("each shell popup inside the real office frame equals the design's (A5)
         expect(ours, `${name} ${id}`).toBe(design);
       }
     }
-  });
+  }, SLOW_MS);
 });
 
 describe("the popup manager on the office layout's own store (A5)", () => {
@@ -184,6 +188,97 @@ describe("the popup manager on the office layout's own store (A5)", () => {
           expect(at(m), `${how} at ${w}`).toContain("right:" + (w - r + 10) + "px");
         }
       }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // A5, review 5: a rail tool dragged free stayed where it was dropped when the window got narrower or shorter, partly
+  // or wholly outside it; and a docked one kept its old top after a change of the window's height alone.
+  it("a resize brings a free rail tool back inside the window, 8 px clear, and draws a docked one again on a height change", () => {
+    let W = 1440;
+    let H = 900;
+    const tab = { getBoundingClientRect: () => ({ left: W - 60, right: W - 20, top: 400, bottom: 440, height: 40 }) };
+    const pop = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 424 }) };
+    vi.stubGlobal("document", { getElementById: (id: string) => (id === "rt-tab-notes" ? tab : id === "rt-pop" ? pop : null), querySelector: () => null, activeElement: null });
+    vi.stubGlobal("window", {
+      scrollX: 0,
+      scrollY: 0,
+      get innerHeight() {
+        return H;
+      },
+      get innerWidth() {
+        return W;
+      },
+    });
+    try {
+      const { m, store } = mgr();
+      m.railOpen("P-11");
+      store.flush();
+      store.set({ toolPos: { x: 939, y: 287 } });
+      const at = () => store.get().toolPos;
+      // Still fits: unchanged.
+      W = 1300;
+      m.resized();
+      expect(at(), "fits at 1300").toEqual({ x: 939, y: 287 });
+      // Narrower: the right edge 8 px inside the window, as dragMove keeps it.
+      W = 1024;
+      m.resized();
+      expect(at(), "at 1024").toEqual({ x: 1024 - 320 - 8, y: 287 });
+      W = 768;
+      m.resized();
+      expect(at(), "at 768").toEqual({ x: 768 - 320 - 8, y: 287 });
+      // Wider again: it stays where the narrower window put it.
+      W = 1440;
+      m.resized();
+      expect(at(), "wider again").toEqual({ x: 440, y: 287 });
+      // Low, then a shorter window: the foot 8 px inside; a window shorter than the popup puts its top at 8.
+      store.set({ toolPos: { x: 400, y: 627 } });
+      H = 560;
+      m.resized();
+      expect(at(), "at 560 tall").toEqual({ x: 400, y: 560 - 424 - 8 });
+      H = 400;
+      m.resized();
+      expect(at(), "at 400 tall").toEqual({ x: 400, y: 8 });
+      // At 600 and narrower the shell sheet's rule places it: toolPos is left alone.
+      H = 900;
+      store.set({ toolPos: { x: 900, y: 287 } });
+      W = 600;
+      m.resized();
+      expect(at(), "at 600").toEqual({ x: 900, y: 287 });
+
+      // Docked: a change of the window's height alone draws it again, at the top the new height gives.
+      W = 1440;
+      H = 900;
+      m.redock();
+      store.flush();
+      m.resized();
+      let draws = 0;
+      const off = store.subscribe(() => draws++);
+      const top = () => /top:(\d+)px/.exec(popupValues(m, { link: (f, h) => f + h, offline: false, asOf: "" }).shPopStyle as string)![1];
+      expect(top(), "docked at 900 tall: the button's middle less 30").toBe("390");
+      H = 600;
+      m.resized();
+      expect(draws, "a height change alone draws it again").toBeGreaterThan(0);
+      expect(top(), "docked at 600 tall: 452 above the foot").toBe("148");
+      const before = draws;
+      m.resized();
+      expect(draws, "no change, no draw").toBe(before);
+      // The height changes while no rail tool is open, then comes back to the last height seen with one open: the
+      // docked tool opened in between is still drawn again (the height is kept on every resize).
+      m.close(true, true);
+      store.flush();
+      H = 900;
+      m.resized();
+      m.railOpen("P-11");
+      store.flush();
+      expect(top(), "opened docked at 900 tall").toBe("390");
+      const reopened = draws;
+      H = 600;
+      m.resized();
+      expect(draws, "back at 600 tall after a change made with no tool open: drawn again").toBeGreaterThan(reopened);
+      expect(top(), "and at the top 600 tall gives").toBe("148");
+      off();
     } finally {
       vi.unstubAllGlobals();
     }

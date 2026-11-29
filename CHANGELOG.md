@@ -2,6 +2,52 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: the map toolbar on the phone (MT5) in Draft 1
+
+- **Carson's order:** "Go ahead, start with the phone layout" (2026-11-29). See the [record](docs/tasks/mt5-map-toolbar-phone.md). Three layouts were measured at 360, 390 and 430 px; "one Tools button" won.
+- **Changed:**
+  - in `draft/`: `live-maps.ts`, `live-maps-view.ts`, `live-maps.css` and `smoke.mjs`;
+  - in `app/map/`: `live-map.ts`, `rail.ts` and `tools.ts`;
+  - tests: `live-map`, `live-maps-logic`, `map-rail` and `map-tools`.
+
+  No generated, legacy or canvas file, constant, golden fixture, production route or migration changes. The desktop above 600 px is pixel-identical at 1440 × 900.
+- 2026-11-29 (session choice, MT5; P10 layout Proposed, **needs Carson's yes**):
+  - At 600 px and narrower the rail is a tool grid opened by a Tools button at the bottom left of the map box.
+  - The options panel is a chip above the credit lines.
+  - On a coarse pointer the lasso takes tapped corners only, and a one-finger drag pans.
+  - The same layout applies to a coarse pointer in a window 500 px tall or less (a phone turned sideways).
+  - A taller coarse tablet keeps the rail, which scrolls inside a short box and hides in pin mode.
+- 2026-11-29 (session choice, MT5; Proposed, needs Carson's yes with P10): on the phone, choosing a drawing tool, Filters, Heatmap or a card enters the pinned full screen, as does a tool grid the box cannot hold whole.
+  - It is left when the last of them closes.
+  - Leaving it by hand keeps the tool in the 320 px box.
+- 2026-11-29 (session choice, MT5): one sheet at a time on the phone.
+  - Filters or Heatmap stands over the tool's chip, which keeps its state.
+  - A card and a panel replace each other.
+  - Esc closes the panel first.
+  - The chip keeps its name, reading and buttons in view; only the hint, caveat and notes scroll.
+  - In the 320 px box with a sheet showing, the aerial caption gives way and the notes strip shows one note on one line.
+  - The open grid hides the aerial caption until it closes.
+- 2026-11-29 (session choice, MT5; Proposed words, spec P12):
+  - The Tools button reads "Tools".
+  - On a coarse pointer the lasso hint is "Tap each corner around the buildings, then tap Finish."
+  - On a coarse pointer the three drawing hints drop "or press Enter".
+  - On a coarse pointer the keys footnote is not shown.
+- 2026-11-29 (session choice, MT5; a defect at every width): Undo corner on a finished measure or territory reopens it, and the next tap adds a corner. Before, every corner was lost.
+- 2026-11-29 (session choice, MT5): on a coarse pointer:
+  - note pins are drawn at radius 10 and open within 30 px;
+  - Full credits answers within a 44 px-tall area and never wraps;
+  - the phone's credit lines are 11 px.
+- 2026-11-29 (session choice, MT5):
+  - The phone's ghost-tap guard counts only a tap on the map, not a pan.
+  - The focus moves on after Finish, Undo corner, Save pin, Cancel and Esc on a panel.
+  - Arrow keys, Home and End move along the map toolbar.
+- 2026-11-29 (session choice, MT5; K11, every width): a report mark under the controls takes the nearest exit clear of every padded keep-clear rectangle. Before, two touching controls could bounce it under one of them. The 1440 screenshots did not change.
+- 2026-11-29 (session choice, MT5): draft:smoke adds a phone touch check at 390 × 844 and a sideways 844 × 390 check:
+  - the Tools button and grid stay inside the box at 44 px and up;
+  - a tool enters full screen and Cancel leaves it;
+  - Measure area reads three tapped corners;
+  - the credit lines stay clear, and Full credits stays a link, with the chip open and in pin mode.
+
 ## 2026-11-29: Draft 1's files fit the artifact host
 
 - **Cause:** the first publish of Draft 1 with the live map was refused, and nothing was published ([record](docs/tasks/mt1-map-toolbar-draft.md), "Publish fix").

@@ -239,13 +239,14 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 - The shared live-map code is in `app/map/`, for the draft now and the AWS app later.
 - `npm run draft:pack` packs the street tiles, building points, sample storm day, radar crop and aerial sample into the git-ignored `.draft-pack/`.
 - The draft's Maps board draws the live map with the eight-button rail.
+- MT5, the phone, is built in the draft (2026-11-29; [record](docs/tasks/mt5-map-toolbar-phone.md)): a Tools button opens the tool grid, the active tool's options are a chip above the credit lines, and on a finger the lasso takes tapped corners. Its layout (spec P10) and new words (P12) are Proposed and need Carson's yes; the real-device test is still to do.
 
 Still to do:
 - The production Maps screen and the live sources on the AWS host.
 - MT1's NWS alerts and SPC outlook adapters.
 - MT2's note pins, territories and walking order, saved through the server.
 - MT3's heatmap on real door knocks.
-- MT5, the phone.
+- MT5 on the phone: Carson's yes to P10 and P12, and a real-device test.
 - The Storms tab's S1, S2 and S4.
 
 Same release-freeze rule as MX.

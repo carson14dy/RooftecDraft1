@@ -25,7 +25,7 @@ jobs:
         id: check
         run: |
           if [ -z "$HOST" ]; then
-            echo "::notice::ORACLE_HOST secret is not set yet — skipping deploy. See infra/oracle/README.md."
+            echo "::notice::ORACLE_HOST secret is not set yet — skipping deploy. See infra/aws/README.md (A53 rewrites this workflow for AWS)."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"

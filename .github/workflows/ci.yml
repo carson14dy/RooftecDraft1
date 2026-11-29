@@ -29,6 +29,7 @@ jobs:
       database: ${{ steps.plan.outputs.database }}
       e2e: ${{ steps.plan.outputs.e2e }}
       visual: ${{ steps.plan.outputs.visual }}
+      infra: ${{ steps.plan.outputs.infra }}
       stack: ${{ steps.plan.outputs.stack }}
       stack_runners: ${{ steps.plan.outputs.stack_runners }}
     steps:
@@ -189,7 +190,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       # Pinned release binaries, not apt: on 2026-11-06 the runner's Ubuntu mirror served about 35-50 KB/s and
       # rclone's 17 MB package timed this step out twice. The versions are the ones Ubuntu 24.04's apt puts on
-      # the server (infra/oracle/cloud-init.yaml), so the tests run what production runs. Nothing is installed
+      # the server (infra/aws/cloud-init.yaml), so the tests run what production runs. Nothing is installed
       # until both archives match the SHA-256 here (rclone's also matches its signed SHA256SUMS; age v1.1.1
       # publishes no sums). --max-time ends a slow attempt so --retry tries again; the cap fails the step by name.
       # The names avoid RCLONE_*: rclone reads those as its own flags (RCLONE_VERSION would set --version).
@@ -232,6 +233,48 @@ jobs:
       - name: Database logs on failure
         if: failure()
         run: docker logs pg
+
+  # A52: the OpenTofu setup files in infra/aws/. On a pull request only when infra/aws/, the check script, its test or one
+  # of the three files that pin the base images changed (the infra group of scripts/ci-changes.mjs); always on main.
+  # No AWS credentials exist here and none are asked for: OpenTofu runs fmt, init without a backend, and validate, and
+  # scripts/infra-check.mjs reads the files as text. Nothing is planned, applied or created in AWS.
+  infra:
+    name: AWS setup files (OpenTofu)
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+      # --ignore-scripts: this job needs the packages (the check reads cloud-init.yaml with the yaml package), not the hooks.
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      # A pinned release binary, checked against the SHA-256 below before it is unpacked. OpenTofu 1.13.10, the newest
+      # stable 1.x release on 2026-11-29; the SHA-256 was computed from the file itself and equals the one in the
+      # release's own tofu_1.13.10_SHA256SUMS. To move to another release, change both lines together.
+      - name: Install OpenTofu
+        timeout-minutes: 3
+        env:
+          PIN_TOFU: 1.13.10
+          PIN_TOFU_SHA256: c1f0d6b34d8328f963d3b1ad10896fae30a6c6890596190ffef477dab991090f
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/tofu"
+          mkdir -p "$dir"
+          curl --fail --retry 3 --connect-timeout 20 --max-time 120 --silent --show-error --location \
+            -o "$dir/tofu.zip" "https://github.com/opentofu/opentofu/releases/download/v${PIN_TOFU}/tofu_${PIN_TOFU}_linux_amd64.zip"
+          printf '%s  %s\n' "$PIN_TOFU_SHA256" "$dir/tofu.zip" | sha256sum --check --strict
+          unzip -q "$dir/tofu.zip" tofu -d "$dir"
+          sudo install -m 0755 "$dir/tofu" /usr/local/bin/tofu
+          tofu version
+      - run: tofu fmt -check -recursive infra/aws
+      # -lockfile=readonly: the provider must match the hashes committed in .terraform.lock.hcl.
+      - run: tofu -chdir=infra/aws init -backend=false -lockfile=readonly
+      - run: tofu -chdir=infra/aws validate
+      - run: node scripts/infra-check.mjs
 
   # Main only. On x64 every time; on the arm64 runner too when a database-image or app-image file changed (A1c: the
   # recommended server is arm64; plan 3.6). The arm64 run proves the images build and start there, not 2 GB of memory.

@@ -11,6 +11,8 @@ import { readFileSync } from "node:fs";
 
 const RULES = [
   ["AWS access key ID", /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/],
+  // A 40-character AWS secret access key after a name that says so (A52). The key ID rule above catches the other half.
+  ["AWS secret access key", /(?:aws[_-]?secret[_-]?(?:access[_-]?)?key|secret[_-]?access[_-]?key)["']?\s*[:=]\s*["']?[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])/i],
   ["private key block", /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/],
   ["GitHub token", /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})\b/],
   ["Slack token", /\bxox[abprs]-[A-Za-z0-9-]{10,}/],

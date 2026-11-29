@@ -248,7 +248,7 @@ export interface ExportPlan {
    * only and counts toward that part's size; its bytes are read one at a time while the zip streams, never held with
    * the records (T13 review F31).
    */
-  returned?: Array<{ id: string; path: string; size: number; sha256: string; agreementId: string }>;
+  returned?: Array<{ id: string; path: string; size: number; sha256: string; agreementId?: string; versionId?: string }>;
   manifest: Record<string, unknown>;
 }
 
@@ -286,6 +286,10 @@ const EXPORT_PHOTOS_SQL = `select id, project_id, stage, blob_key, size_bytes, s
 const EXPORT_RETURNS_SQL = `select f.id, a.project_id, f.agreement_id, f.purpose, f.media_type, f.sha256, f.byte_size from agreement_return_file f
   join agreement a on a.company_id = f.company_id and a.id = f.agreement_id where f.created_at <= $1 order by a.project_id, f.agreement_id, f.created_at, f.id`;
 
+/** The returned signed change orders an export holds (A9): filed by `asOf`, sliced into parts with the agreement returns. */
+const EXPORT_CHANGE_RETURNS_SQL = `select f.id, v.project_id, f.version_id, f.media_type, f.sha256, f.byte_size from change_order_return_file f
+  join estimate_version v on v.company_id = f.company_id and v.id = f.version_id where f.created_at <= $1 order by v.project_id, f.version_id, f.created_at, f.id`;
+
 /** The file extension of a stored PDF or image (T13, T15). */
 const RETURN_EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
 
@@ -294,7 +298,8 @@ export async function exportParts(c: pg.PoolClient, asOf: Date): Promise<{ asOf:
   const { rows } = await c.query<{ id: string; size_bytes: string }>(EXPORT_PHOTOS_SQL, [asOf]);
   const { rows: returned } = await c.query<{ id: string; byte_size: number }>(EXPORT_RETURNS_SQL, [asOf]);
   const photos = rows.map((r) => ({ id: r.id, size: Number(r.size_bytes) }));
-  const items = [...returned.map((r) => ({ id: r.id, size: Number(r.byte_size) })), ...photos];
+  const { rows: changeReturned } = await c.query<{ id: string; byte_size: number }>(EXPORT_CHANGE_RETURNS_SQL, [asOf]);
+  const items = [...returned.map((r) => ({ id: r.id, size: Number(r.byte_size) })), ...changeReturned.map((r) => ({ id: r.id, size: Number(r.byte_size) })), ...photos];
   return { asOf: asOf.toISOString(), parts: slicePhotos(items).length, photos: photos.length, bytes: photos.reduce((n, p) => n + p.size, 0) };
 }
 
@@ -411,19 +416,6 @@ export async function planExport(
     files.push({ path, bytes });
     fileEntries.push({ path, agreementId: d.agreement_id, bytes: bytes.length, sha256: sha256(bytes) });
   }
-  // The returned signed change orders (T15). The streaming callback the server passes reads only agreement returns, so
-  // these are read here, one row at a time; each is at most PHO-3.
-  const { rows: changeFiles } = await c.query<{ id: string; project_id: string; version_id: string; media_type: string }>(
-    `select f.id, v.project_id, f.version_id, f.media_type from change_order_return_file f
-       join estimate_version v on v.company_id = f.company_id and v.id = f.version_id order by v.project_id, f.version_id, f.created_at, f.id`,
-  );
-  for (const f of changeFiles) {
-    const { rows } = await c.query<{ bytes: Buffer }>("select bytes from change_order_return_file where id = $1", [f.id]);
-    const bytes = new Uint8Array(rows[0]!.bytes);
-    const path = `change-orders/${f.project_id}/${f.version_id}-returned-${f.id}.${RETURN_EXT[f.media_type] ?? "bin"}`;
-    files.push({ path, bytes });
-    fileEntries.push({ path, versionId: f.version_id, bytes: bytes.length, sha256: sha256(bytes) });
-  }
   // Returned files and photos in parts below the zip format's 4 GiB: the returned files first, then the photos in capture
   // order; the records go in every part. The set is pinned by asOf, so the parts of one export neither overlap nor miss a
   // file uploaded or a photo synced between downloads. Returned files are listed here and read while the zip streams.
@@ -439,6 +431,20 @@ export async function planExport(
     sha256: f.sha256,
     agreementId: f.agreement_id,
     path: `agreements/${f.project_id}/${f.agreement_id}-return-${f.purpose}-${f.sha256.slice(0, 12)}.${RETURN_EXT[f.media_type] ?? "bin"}`,
+  }));
+  const { rows: changeRows } = await c.query<{ id: string; project_id: string; version_id: string; media_type: string; sha256: string; byte_size: number }>(
+    EXPORT_CHANGE_RETURNS_SQL,
+    [asOf],
+  );
+  // The returned signed change orders (A9) go the same way as the agreement returns: listed here, pinned by asOf, sliced
+  // into parts, read while the zip streams, never held whole in the plan.
+  const changeItems = changeRows.map((f) => ({
+    kind: "return" as const,
+    id: f.id,
+    size: Number(f.byte_size),
+    sha256: f.sha256,
+    versionId: f.version_id,
+    path: `change-orders/${f.project_id}/${f.version_id}-returned-${f.id}.${RETURN_EXT[f.media_type] ?? "bin"}`,
   }));
   const { rows: photoRows } = await c.query<{
     id: string;
@@ -460,13 +466,14 @@ export async function planExport(
     mime: p.mime,
     durable: p.durable_at !== null,
   }));
-  const slices = slicePhotos<{ id: string; size: number } & ({ kind: "return"; sha256: string; agreementId: string; path: string } | ({ kind: "photo" } & (typeof synced)[number]))>([
+  const slices = slicePhotos<{ id: string; size: number } & ({ kind: "return"; sha256: string; agreementId?: string; versionId?: string; path: string } | ({ kind: "photo" } & (typeof synced)[number]))>([
     ...returnedItems,
+    ...changeItems,
     ...synced.map((p) => ({ ...p, kind: "photo" as const })),
   ]);
   const part = meta.part ?? 1;
   if (!Number.isInteger(part) || part < 1 || part > slices.length) throw new NoSuchPartError(`This export has ${slices.length} part(s).`);
-  const returned = slices[part - 1]!.flatMap((r) => (r.kind === "return" ? [{ id: r.id, path: r.path, size: r.size, sha256: r.sha256, agreementId: r.agreementId }] : []));
+  const returned = slices[part - 1]!.flatMap((r) => (r.kind === "return" ? [{ id: r.id, path: r.path, size: r.size, sha256: r.sha256, ...(r.agreementId !== undefined ? { agreementId: r.agreementId } : {}), ...(r.versionId !== undefined ? { versionId: r.versionId } : {}) }] : []));
   const photos = slices[part - 1]!.flatMap((p) => (p.kind === "photo" ? [p] : [])).map((p) => ({
     id: p.id,
     path: `photos/${p.projectId}/${p.stage}/${p.id}.${EXTENSIONS[p.mime] ?? "bin"}`,
@@ -589,7 +596,7 @@ export async function streamExport(
       continue;
     }
     await addSmall(r.path, bytes);
-    returnedEntries.push({ path: r.path, agreementId: r.agreementId, bytes: bytes.length, sha256: r.sha256 });
+    returnedEntries.push({ path: r.path, ...(r.agreementId !== undefined ? { agreementId: r.agreementId } : {}), ...(r.versionId !== undefined ? { versionId: r.versionId } : {}), bytes: bytes.length, sha256: r.sha256 });
   }
 
   const photoEntries: FileEntry[] = [];

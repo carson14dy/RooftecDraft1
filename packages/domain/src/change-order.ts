@@ -3,7 +3,7 @@ import type { VersionState } from "./quote";
 import type { Cents } from "./units";
 
 // Change-order money rule (T15, CG10, C.4). Pure integer-cent code, no I/O.
-// D2 is PROPOSED for Carson and the CPA: when an accepted change moves the contract and a payment schedule exists,
+// D2 is signed 2026-11-16 (the CPA and counsel review the billing wording): when an accepted change moves the contract and a payment schedule exists,
 // schedule n+1 keeps the deposit and progress installments and the final installment absorbs the change.
 // It is refused once the final is invoiced, when any credit memo exists on the agreement, when the new final is
 // not positive, or when the new final is below what is already paid on the final.

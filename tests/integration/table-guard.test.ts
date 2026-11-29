@@ -178,7 +178,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
           and not exists (select from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = f.oid and d.deptype = 'e')
         order by 1`,
     );
-    expect(rows.length).toBeGreaterThanOrEqual(80); // A9: two change-order tables and their functions (migrations 025-027), measured on a fresh database
+    expect(rows.length).toBeGreaterThanOrEqual(81); // A9: two change-order tables and their functions (migrations 025-027), measured on a fresh database
     expect(rows.filter((r) => JSON.stringify(r.config) !== JSON.stringify(["search_path=public, pg_temp"])).map((r) => r.fn)).toEqual([]);
   });
 

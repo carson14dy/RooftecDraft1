@@ -1,4 +1,4 @@
--- T15 contract money (CG10, C.4, FX10). D2 is proposed for Carson and the CPA (awaiting Carson's confirmation).
+-- T15 contract money (CG10, C.4, FX10). D2 is signed 2026-11-16 (the CPA and counsel review the billing and final-payment wording).
 --   * One money rule when the contract total changes: an accepted change moves the contract; when a schedule exists, the
 --     same transaction writes schedule n+1 with deposit and progress unchanged and final = old final + change. It is
 --     refused when the final installment is invoiced, when any credit memo exists on the agreement, when the new final is
@@ -290,11 +290,13 @@ create or replace function payment_schedule_invoiced_guard() returns trigger
 declare
   v_old_version uuid;
 begin
-  if new.supersedes_id is not null and exists (
-    select 1 from payment_document d where d.company_id = new.company_id and d.schedule_id = new.supersedes_id and d.kind = 'invoice'
-  ) then
+  if new.supersedes_id is not null then
     select s.version_id into v_old_version from payment_schedule s where s.company_id = new.company_id and s.id = new.supersedes_id;
-    if new.version_id is not distinct from v_old_version then
+    -- Invoices are per agreement (above): after a change's schedule n+1 the invoices still sit on an earlier schedule, so the
+    -- check reads the whole agreement, not only the schedule being replaced (A9 review B1).
+    if new.version_id is not distinct from v_old_version and exists (
+      select 1 from payment_document d where d.company_id = new.company_id and d.agreement_id = new.agreement_id and d.kind = 'invoice'
+    ) then
       raise exception 'schedule_invoiced: the current schedule has an invoice, so it is not replaced' using errcode = 'RT409';
     end if;
   end if;
@@ -303,7 +305,7 @@ end
 $$;
 revoke all on function payment_schedule_invoiced_guard() from public;
 
--- ---------- D2 (proposed): the change's schedule n+1 has deposit and progress unchanged and the final absorbs the change ----------
+-- ---------- D2 (signed 2026-11-16): the change's schedule n+1 has deposit and progress unchanged and the final absorbs the change ----------
 -- Checked at commit, when the installments are in. The refusals follow RESCHEDULE_REFUSALS in order.
 create function payment_schedule_change_check() returns trigger
   language plpgsql set search_path = public, pg_temp

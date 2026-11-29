@@ -459,6 +459,31 @@ describe.skipIf(!hasDatabase)("A9: the change order in the record export", () =>
     for (const f of manifest.files) expect(files[f.path], f.path).toBeDefined();
   });
 
+  it("A9 review F3: a returned change-order file is sliced and pinned like an agreement return: once in its part, counted by the parts read, and not shown before it was filed", async () => {
+    const parts = await w.request(w.ownerA, "GET", "/api/exports/parts");
+    expect(parts.status).toBe(200);
+    const pinnedUrl = `${w.baseURL}/api/exports?part=1&asOf=${encodeURIComponent(parts.body.asOf)}`;
+    // A second returned file arrives after the parts were read.
+    const lateBytes = Buffer.from(`%PDF-1.4\n% synthetic late return ${randomUUID()}\n%%EOF\n`, "latin1");
+    const lateId = await asMember(w, w.ownerA, (c) => rawChangeReturnFile(c, changeVersion, lateBytes));
+    const latePath = `change-orders/${projectId}/${changeVersion}-returned-${lateId}.pdf`;
+    const keptPath = `change-orders/${projectId}/${changeVersion}-returned-${changeFileId}.pdf`;
+    const pinned = await fetch(pinnedUrl, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
+    expect(pinned.headers.get("x-rooftec-export-part")).toBe("1 of 1");
+    const zipped = unzipSync(new Uint8Array(await pinned.arrayBuffer()));
+    const names = Object.keys(zipped).filter((f) => f.startsWith("change-orders/"));
+    expect(names).toEqual([keptPath]);
+    const m = JSON.parse(strFromU8(zipped["manifest.json"]!));
+    expect(m.part.returnedFileIds).toContain(changeFileId);
+    expect(m.part.returnedFileIds).not.toContain(lateId);
+    expect(m.files.filter((f: { path: string }) => f.path === keptPath)).toHaveLength(1);
+    // Without asOf the later file is in, and each file is listed once.
+    const now = unzipSync(await download());
+    expect(Object.keys(now).filter((f) => f.startsWith("change-orders/")).sort()).toEqual([keptPath, latePath].sort());
+    expect(Buffer.from(now[latePath]!).equals(lateBytes)).toBe(true);
+    expect(JSON.parse(strFromU8(now["manifest.json"]!)).files.filter((f: { path: string }) => f.path === latePath)).toHaveLength(1);
+  });
+
   describe.skipIf(!process.env.PG_DUMP && !has("pg_dump"))("isolated restore", () => {
     it("keeps the change-order rows and their stored bytes", async () => {
       const u = new URL(ADMIN_URL!);

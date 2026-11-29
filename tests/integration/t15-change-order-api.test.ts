@@ -4,7 +4,7 @@ import { changeOrderFromCanonical } from "@rooftec/domain/server";
 
 import { pdfText, flat } from "../pdf-text";
 import { hasDatabase, buildRoof, type World } from "./helpers";
-import { executedAt, invoice, ledger, postSchedule, today, type ExecutedAt } from "./payment-api-helpers";
+import { executedAt, invoice, ledger, pay, postSchedule, settled, today, type ExecutedAt } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
 import { accept, approved, fixture, headOf, oneSection, prepared, CASH } from "./quote-helpers";
 import {
@@ -405,6 +405,80 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       expect(r.body.schedule).toBeNull();
       const s = await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "4000.00", final: "4200.00" });
       expect(s.status, JSON.stringify(s.body)).toBe(201);
+    });
+  });
+
+  describe("g: D2's refusal order, each of the four at the API layer (A9 review)", () => {
+    async function scheduled() {
+      const e = await executedAt(w, "10000.00");
+      expect((await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+      return e;
+    }
+    const refused = async (e: ExecutedAt, total: string, code: string) => {
+      const c = await approvedChangeWithFile(e, total);
+      const r = await acceptChangeApi(w, c.versionId, c.fileId);
+      expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, code]);
+      expect((await one<{ state: string }>("select state from estimate_version where id = $1", [c.versionId])).state).toBe("approved");
+      expect(Number((await one<{ n: string }>("select count(*) as n from payment_schedule where agreement_id = $1", [e.agreementId])).n)).toBe(1);
+    };
+    const credit = async (e: ExecutedAt) => {
+      const inv = await invoice(w, e.agreementId, "deposit");
+      expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+      const cm = await w.request(w.ownerA, "POST", `/api/payment-documents/${inv.body.document.id}/credit-memos`, { idempotencyKey: `a9-credit-${Math.random().toString(36).slice(2)}`, amount: "100.00", reason: "Goodwill adjustment" });
+      expect(cm.status, JSON.stringify(cm.body)).toBe(201);
+    };
+
+    it("credits come before not-positive: a credit memo and a change of -3,000 on a final of 3,000 answer schedule_has_credits", async () => {
+      const e = await scheduled();
+      await credit(e);
+      await refused(e, "7000.00", "schedule_has_credits");
+    });
+
+    it("not-positive comes before below-paid: a change of -3,000 with 2,000 paid on the final answers final_not_positive", async () => {
+      const e = await scheduled();
+      expect((await pay(w, e.agreementId, settled("2000.00", "final", await today(w)))).status).toBe(201);
+      await refused(e, "7000.00", "final_not_positive");
+    });
+
+    it("final_not_positive on its own: a change of -3,000 on a final of 3,000", async () => {
+      await refused(await scheduled(), "7000.00", "final_not_positive");
+    });
+
+    it("final_below_paid on its own: 2,000 paid on the final and a change of -1,500", async () => {
+      const e = await scheduled();
+      expect((await pay(w, e.agreementId, settled("2000.00", "final", await today(w)))).status).toBe(201);
+      await refused(e, "8500.00", "final_below_paid");
+    });
+
+    it("B1: after a change, an invoiced installment is not re-split by a same-version schedule 3", async () => {
+      const e = await scheduled();
+      expect((await invoice(w, e.agreementId, "deposit")).status).toBe(201);
+      expect((await postSchedule(w, e.agreementId, { deposit: "5000.00", progress: "3000.00", final: "2000.00" })).status).toBe(409);
+      const c = await approvedChangeWithFile(e);
+      const acc = await acceptChangeApi(w, c.versionId, c.fileId);
+      expect(acc.status, JSON.stringify(acc.body)).toBe(200);
+      expect(acc.body.schedule.number).toBe(2);
+      const again = await postSchedule(w, e.agreementId, { deposit: "5000.00", progress: "3000.00", final: "3200.00" });
+      expect([again.status, again.body.error], JSON.stringify(again.body)).toEqual([409, "schedule_invoiced"]);
+      expect(Number((await one<{ n: string }>("select count(*) as n from payment_schedule where agreement_id = $1", [e.agreementId])).n)).toBe(2);
+      // the deposit stays 3,000.00 on the schedule in force, and a progress invoice is not due against an $8,000 plan
+      const prog = await invoice(w, e.agreementId, "progress");
+      expect(prog.status, JSON.stringify(prog.body)).toBe(201);
+      expect(prog.body.document.dueNow).not.toBe("8000.00");
+    });
+  });
+
+  describe("h: a change order is not delivered as a quote (A9 review F1)", () => {
+    it("purpose quote on a change version is 409 change_not_a_quote and writes no delivery; the root's own quote is still deliverable", async () => {
+      const e = await executedAt(w, "10000.00");
+      const c = await approvedChangeWithFile(e);
+      const before = Number((await one<{ n: string }>("select count(*) as n from delivery where project_id = $1", [e.projectId])).n);
+      const r = await w.request(w.ownerA, "POST", "/api/deliveries", {
+        idempotencyKey: "a9-change-quote-1", mode: "manual", purpose: "quote", versionId: c.versionId, recipients: [{ projectContactId: e.owner.projectContactId, channel: "in_person" }],
+      });
+      expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "change_not_a_quote"]);
+      expect(Number((await one<{ n: string }>("select count(*) as n from delivery where project_id = $1", [e.projectId])).n)).toBe(before);
+      expect((await one<{ state: string }>("select state from estimate_version where id = $1", [c.versionId])).state).toBe("approved");
     });
   });
 

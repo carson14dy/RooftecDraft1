@@ -179,7 +179,8 @@ export async function createSchedule(
 
   const current = await currentSchedule(c, a.id);
   if (current) {
-    const inv = await c.query("select 1 from payment_document where kind = 'invoice' and schedule_id = $1 limit 1", [current.id]);
+    // Invoices are per agreement: after a change's schedule n+1 they still sit on an earlier schedule (A9 review B1).
+    const inv = await c.query("select 1 from payment_document where kind = 'invoice' and agreement_id = $1 limit 1", [a.id]);
     if (inv.rowCount && bound.version_id === current.versionId) {
       throw new HttpError(409, "schedule_invoiced", "The current schedule has an invoice, so it is not replaced.");
     }

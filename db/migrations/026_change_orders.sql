@@ -1,4 +1,4 @@
--- T15 (P05): change orders. Rules (D1, proposed: awaiting Carson's confirmation):
+-- T15 (P05): change orders. Rules (D1, signed 2026-11-16):
 --   * A change order is a new version of the accepted option that names its root in amends_id. The root, its documents,
 --     its agreement, work order and material order never change; the contract version is the accepted version with the
 --     highest number among the root and the versions that amend it.
@@ -261,7 +261,7 @@ begin
         raise exception 'version_accepted: this project has an accepted version; changes go through a change order' using errcode = 'RT409';
       end if;
     else
-      -- A change order amends the accepted root of an executed agreement (D1, proposed): same project and option.
+      -- A change order amends the accepted root of an executed agreement (D1, signed 2026-11-16): same project and option.
       select * into r from estimate_version x where x.company_id = new.company_id and x.id = new.amends_id;
       if not found or r.state <> 'accepted' or r.amends_id is not null then
         raise exception 'change_needs_accepted_root: a change order amends the accepted version of an executed agreement' using errcode = 'RT409';
@@ -557,3 +557,22 @@ end
 $$;
 revoke all on function agreement_not_on_change_order() from public;
 create trigger agreement_not_on_change_order before insert on agreement for each row execute function agreement_not_on_change_order();
+
+-- ---------- a change order is never delivered as a quote ----------
+-- A change version carries a change-order document, not a quote. Its delivery waits for A12a (a change order stays a practice
+-- copy handed over in person, questions 35 and 47), so a delivery of purpose 'quote' on a version that amends one is refused
+-- (A9 review F1). The route answers first with the same code.
+create function delivery_not_change_quote() returns trigger
+  language plpgsql set search_path = public, pg_temp
+  as $$
+begin
+  if new.purpose = 'quote' and exists (
+    select 1 from estimate_version v where v.company_id = new.company_id and v.id = new.version_id and v.amends_id is not null
+  ) then
+    raise exception 'change_not_a_quote: a change order is not sent as a quote' using errcode = 'RT409';
+  end if;
+  return new;
+end
+$$;
+revoke all on function delivery_not_change_quote() from public;
+create trigger delivery_not_change_quote before insert on delivery for each row execute function delivery_not_change_quote();

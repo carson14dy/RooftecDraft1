@@ -294,4 +294,40 @@ describe.skipIf(!hasDatabase)("T15: contract money in SQL", () => {
     const s = await one<{ version_id: string; contract_cents: string }>("select version_id, contract_cents::text from payment_schedule where agreement_id = $1", [e.agreementId]);
     expect(s).toEqual({ version_id: versionId, contract_cents: m1.ledger.contract });
   });
+  async function credited(e: ExecutedAt) {
+    const made = await invoice(w, e.agreementId, "deposit");
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const memo = await w.request(w.ownerA, "POST", `/api/payment-documents/${made.body.document.id}/credit-memos`, { idempotencyKey: key("credit"), amount: "100.00", reason: "Goodwill adjustment" });
+    expect(memo.status, JSON.stringify(memo.body)).toBe(201);
+  }
+
+  it("13 (A9 review): credits come before not-positive: a credit memo and a change of -3,000 on a final of 3,000 is schedule_has_credits", async () => {
+    const { e } = await scheduled();
+    await credited(e);
+    const versionId = await prepareChange(e, e.totalCents - 300000n);
+    expect(await outcome((c) => acceptChange(c, versionId))).toMatch(/^RT409: schedule_has_credits: /);
+    expect(await stateOf(versionId)).toBe("approved");
+  });
+
+  it("14 (A9 review): not-positive comes before below-paid: a change of -3,000 with 2,000 paid on the final is final_not_positive", async () => {
+    const { e } = await scheduled();
+    expect((await pay(w, e.agreementId, settled("2000.00", "final", await payDay()))).status).toBe(201);
+    const versionId = await prepareChange(e, e.totalCents - 300000n);
+    expect(await outcome((c) => acceptChange(c, versionId))).toMatch(/^RT409: final_not_positive: /);
+    expect(await stateOf(versionId)).toBe("approved");
+  });
+
+  it("15 (A9 review B1): after a change's schedule 2, a same-version schedule 3 over an invoiced installment is RT409 schedule_invoiced", async () => {
+    const { e, s1 } = await scheduled();
+    expect((await invoice(w, e.agreementId, "deposit")).status).toBe(201);
+    const versionId = await prepareChange(e, newTotalOf);
+    const s2 = await asOwner((c) => acceptWithSchedule(c, e, versionId, s1, ledgerAmounts, newTotalOf));
+    const out = await asOwner((c) =>
+      attemptWithMessage(c, () =>
+        rawSchedule(c, { agreementId: e.agreementId, amounts: { deposit: 500000n, progress: 300000n, final: 320000n }, scheduleNumber: 3, supersedesId: s2, versionId, contractCents: newTotalOf }),
+      ),
+    );
+    expect(out).toBe("RT409: schedule_invoiced: the current schedule has an invoice, so it is not replaced");
+    expect(Number((await one<{ n: string }>("select count(*) as n from payment_schedule where agreement_id = $1", [e.agreementId])).n)).toBe(2);
+  });
 });

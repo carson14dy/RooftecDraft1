@@ -494,4 +494,22 @@ describe.skipIf(!hasDatabase)("T15: change orders in SQL", () => {
     const doc = await asMember(w, w.estimatorA, (c) => attempt(c, () => rawChangeDocument(c, v)));
     expect(doc).toMatch(/^42501: /);
   });
+  it("A9 review F1: a delivery of purpose quote on a change version is refused by the database (change_not_a_quote); on the root it is not", async () => {
+    const e = await executedAgreement(w);
+    const insert = (c: pg.PoolClient, versionId: string, agreementId: string | null) =>
+      c.query(
+        `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
+           recipient_snapshot, files, status, idempotency_key, request_sha256)
+         values (app_company_id(), $1, $2, $3, 'quote', 'in_person', 'manual', $4, null, '-',
+                 delivery_bound_files(app_company_id(), 'quote', $2, $3), 'queued', $5, $6)`,
+        [e.projectId, versionId, agreementId, e.ownerProjectContactId, `a9-raw-${versionId}`, "0".repeat(64)],
+      );
+    const out = await scratch(async (c) => {
+      const made = await rawChangeVersion(c, { rootVersionId: e.versionId, totalCents: total(e) });
+      await rawApproveChange(c, made.versionId);
+      return { change: await attempt(c, () => insert(c, made.versionId, null)), root: await attempt(c, () => insert(c, e.versionId, null)) };
+    });
+    expect(out.change).toBe("RT409: change_not_a_quote: a change order is not sent as a quote");
+    expect(out.root).not.toMatch(/change_not_a_quote/);
+  });
 });

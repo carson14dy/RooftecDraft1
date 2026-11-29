@@ -1,5 +1,5 @@
 // The pages the canvas check suite checks (A3; plan 1.5, gate 2), and what each costs on main. canvas-gate.spec.ts runs
-// one block of ten checks per page, one page after the other (workers: 1), in the visual job of ci.yml.
+// one block of ten checks per page, one page after the other (workers: 1), in the canvas job of ci.yml.
 import type { GatePage } from "./run";
 
 /**

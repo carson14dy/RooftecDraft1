@@ -2,6 +2,13 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: ci-main-dedupe, main skips the jobs its pull request already passed
+
+- **Scope:** [record](docs/tasks/ci-main-dedupe.md). Carson's "just do recommended" (2026-11-29), relayed by the coordinating session. CI only; no product rule, fixture or constant changed.
+  - 2026-11-29. `scripts/ci-main-dedupe.mjs` (new) decides, on a push to main, whether its pull request already passed this exact code: the pull request's CI run for its head commit concluded success and main's tree equals the head commit's tree. If so, main skips the Node 26 checks, end-to-end, database, pixel gate, canvas checks and setup files; Node 24, the stack and the arm64 stack still run. Any doubt runs every job. The `changes` job alone has `actions: read` and `pull-requests: read`.
+  - 2026-11-29. The canvas crawl at full depth moved from main to pull requests (when the visual group changed) and became its own job, so the pixel gate and the crawl cannot together exceed one 30-minute cap; main uses the same depth and skips it when deduped.
+  - 2026-11-29. `tests/unit/deploy-workflow.test.ts`: the "unpacks the package" test has an explicit 30-second timeout (it took 5,992 ms in a loaded full run against the 5-second default).
+
 ## 2026-11-29: A53, deploy to AWS, backup changes and the wording sweep
 
 - **Scope:** A53 of the app plan ([record](docs/tasks/A53.md)). **Nothing was deployed, no AWS account or service was contacted, no credential exists on the machine that wrote it, and nothing was spent.** New: `deploy/remote-deploy.sh` (the script the deploy command runs on the server), `db/migrations/034_backup_run_disk_second_copy.sql`, `ops/backup/backup.env.example`, `tests/unit/deploy-workflow.test.ts`, `tests/integration/a53-backups.test.ts`. Changed: `.github/workflows/deploy.yml` (rewritten: "Deploy to AWS"), `deploy/docker-compose.yml` (both built images carry `ROOFTEC_IMAGE_TAG`), `ops/backup/backup.sh`, `ops/backup/README.md`, `server/backups.ts`, `server/cli.js`, `infra/aws/README.md` and `cloud-init.yaml` (comments), `README.md`, `ops/postgis/Dockerfile` (comment), `CURRENT_STATE.md`, `docs/spec/photo-contract.md` (one clause), `tests/unit/a1a-records.test.ts`, `tests/unit/backups.test.ts`.

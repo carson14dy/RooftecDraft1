@@ -120,9 +120,11 @@ npm is the package manager. Node 26 LTS (`.nvmrc`); 24 also works.
 - the checks on Node 26: every pull request. One that changes only documents runs only the steps that read documents (constants, unit tests, secret scan, licence list). The port checks run when a design, port-tool, screen or style file or the logo changed;
 - the Playwright tests, then the sample build and its smoke: when an app, `draft/`, server, database, fixture, test or build file changed;
 - the database tests against PostgreSQL 18 + PostGIS built from `ops/postgis`: when a server, database, migration, rule, backup, fixture or database-test file changed;
+- the pixel gate and, as its own job, the canvas checks (both at full depth, in the pinned browser image): when a screen, design, port-tool, style, office-frame or server file changed;
+- the OpenTofu setup files: when `infra/` or a base-image file changed;
 - the checks on Node 24, and `npm run stack` with a database health check: main only. The stack also runs on an arm64 runner when a database-image, app-image or package file changed.
 
-Main runs every job. A change to the workflow, its change script or the package files runs every pull-request job. A skipped job reports "skipped", which GitHub counts as passing: a pull request is green when no job failed or was cancelled.
+Main runs every job, with one exception (Carson, 2026-11-29: "just do recommended"). When the pull request that a push to main merged passed CI on a run for its head commit, and main's code tree equals that head commit's tree, main skips the jobs a pull request runs (the checks on Node 26, end-to-end, database, pixel gate, canvas checks and setup files) and runs only Node 24, the stack and, when an image file changed, the arm64 stack. `scripts/ci-main-dedupe.mjs` decides, and any doubt (no pull request, an error, a run that did not succeed, trees that differ) runs every job. A change to the workflow, its change script or the package files runs every pull-request job. A skipped job reports "skipped", which GitHub counts as passing: a pull request is green when no job failed or was cancelled.
 
 **Deploys** (`.github/workflows/deploy.yml`) run only from "Run workflow" on main; a push never deploys by itself.
 

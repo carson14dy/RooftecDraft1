@@ -7,9 +7,14 @@
 // deploy/docker-compose.yml) changed.
 // A push to main runs every job; the arm64 stack run on main runs only when a file that defines the
 // database image or the app image changes. When the list of changed files cannot be worked out, every job runs.
+// ci-main-dedupe: when the pull request merged by a push to main passed CI on exactly the code main now holds
+// (scripts/ci-main-dedupe.mjs decides, and says why the chain stays sound), main skips the jobs a pull request runs
+// (Node 26 checks, end-to-end, database, visual, canvas, setup files) and keeps the ones a pull request never runs
+// (Node 24 checks with its port steps, the stack, the arm64 stack when an image file changed). Any doubt: every job.
 //
 //   git -c core.quotePath=false diff --no-renames --name-only <base> HEAD | node scripts/ci-changes.mjs --event pull_request
 //   node scripts/ci-changes.mjs --event push --all       (the list of changed files is unknown)
+//   node scripts/ci-changes.mjs --event push --deduped true   (main's pull request already passed this exact code)
 //
 // It prints what runs and why, and writes the outputs to $GITHUB_OUTPUT when that is set. Plain Node, no packages:
 // the CI job runs it on the runner's own Node, before any install.
@@ -147,9 +152,9 @@ const ARM64 = { runner: "ubuntu-24.04-arm", arch: "arm64" };
 
 /**
  * What a run needs. `event` is the GitHub event name; `files` is the list of changed paths, or null when it is
- * not known. Pure: no I/O.
+ * not known; `deduped` is true only on a push to main whose pull request passed this exact code. Pure: no I/O.
  */
-export function plan({ event, files }) {
+export function plan({ event, files, deduped = false }) {
   const list = Array.isArray(files) ? files.map((f) => f.trim()).filter(Boolean) : [];
   // A path git printed in quoted form ("design/caf\303\251.html", core.quotePath) matches no group: the list is
   // then not trusted, and every job runs.
@@ -166,6 +171,7 @@ export function plan({ event, files }) {
       database: touched("database"),
       e2e: touched("e2e"),
       visual: touched("visual"),
+      canvas: touched("visual"),
       infra: touched("infra"),
       stack: false,
       stackRunners: [],
@@ -175,17 +181,24 @@ export function plan({ event, files }) {
   // A push to main, or any other event: every job. The arm64 stack run only when an image file changed, or when the
   // list of changed files is not known.
   const image = !known || list.some((f) => matches(f, GROUPS.image));
+  // Deduped (push to main only): the pull request's jobs are skipped; Node 24, the stack and the arm64 stack stay.
+  const skip = event === "push" && deduped === true;
   return {
     checks: "full",
-    nodes: [26, 24],
+    nodes: skip ? [24] : [26, 24],
     port: true,
-    database: true,
-    e2e: true,
-    visual: true,
-    infra: true,
+    database: !skip,
+    e2e: !skip,
+    visual: !skip,
+    canvas: !skip,
+    infra: !skip,
     stack: true,
     stackRunners: image ? [X64, ARM64] : [X64],
-    reason: event === "push" ? "main: every job" : `event ${event || "unknown"}: every job`,
+    reason: skip
+      ? "main: its pull request already passed this exact code; only the jobs a pull request never runs"
+      : event === "push"
+        ? "main: every job"
+        : `event ${event || "unknown"}: every job`,
   };
 }
 
@@ -198,6 +211,7 @@ export function outputs(p) {
     `database=${p.database}`,
     `e2e=${p.e2e}`,
     `visual=${p.visual}`,
+    `canvas=${p.canvas}`,
     `infra=${p.infra}`,
     `stack=${p.stack}`,
     `stack_runners=${JSON.stringify(p.stackRunners)}`,
@@ -215,7 +229,8 @@ function main(argv) {
       files = null;
     }
   }
-  const p = plan({ event, files });
+  const dd = argv.indexOf("--deduped");
+  const p = plan({ event, files, deduped: dd !== -1 && argv[dd + 1] === "true" });
   const lines = outputs(p);
   console.log(`${p.reason} (${files ? files.length : "unknown number of"} changed files)`);
   for (const l of lines) console.log(`  ${l}`);

@@ -45,4 +45,30 @@ describe("pre-commit secret scan (N18-20)", () => {
     expect(result.stderr).toContain("settings.txt:1: AWS access key ID");
     expect(git("log", "--oneline").stdout.trim().split("\n")).toHaveLength(1);
   });
+
+  it("blocks an AWS secret access key in each common spelling, and lets a name with no value through (A52)", () => {
+    // AWS's documented example secret, assembled at runtime so this file holds no key.
+    git("reset", "-q"); // the blocked commit above left its file staged
+    const fakeSecret = ["wJalrXUtnFEMI", "/K7MDENG/", "bPxRfiCYEXAMPLEKEY"].join("");
+    const spellings = [
+      `aws_secret_access_key = ${fakeSecret}`,
+      `AWS_SECRET_ACCESS_KEY=${fakeSecret}`,
+      `export AWS_SECRET_ACCESS_KEY="${fakeSecret}"`,
+      `"SecretAccessKey": "${fakeSecret}"`,
+      `secret_access_key: ${fakeSecret}`,
+    ];
+    spellings.forEach((line, i) => {
+      const file = `aws-${i}.txt`;
+      writeFileSync(join(repo, file), `${line}\n`);
+      git("add", file);
+      const result = git("commit", "-q", "-m", `secret ${i}`);
+      expect(result.status, line.replace(fakeSecret, "<value>")).not.toBe(0);
+      expect(result.stderr).toContain(`${file}:1: AWS secret access key`);
+      git("reset", "-q", "--", file);
+      rmSync(join(repo, file));
+    });
+    writeFileSync(join(repo, "clean-aws.txt"), "AWS_SECRET_ACCESS_KEY is never set here; the server uses its role.\nexport AWS_SECRET_ACCESS_KEY=\n");
+    git("add", "clean-aws.txt");
+    expect(git("commit", "-q", "-m", "names only").status).toBe(0);
+  });
 });

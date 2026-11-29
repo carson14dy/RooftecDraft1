@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 
+import { DRAFT_KEY } from "../../draft/overrides";
 import { decodePng, encodePng } from "./png";
 
 /**
@@ -63,10 +64,37 @@ export type Case = {
    * steps open. shoot() fails by name when it is not, so a case cannot pass on a picture of a closed popup.
    */
   shows?: string;
+  /**
+   * The picture is the first screen only, the viewport picture (A6): for a popup or sheet over a page whose whole length
+   * another case already compares (the kit's states on the shell template, against `shell-…`). The popup is compared
+   * only in the first screen anyway ("What the full-page picture does to a popup", README.md). The project frame on
+   * the Closeout tab has no whole-page case yet, so below its first screen nothing is compared until A7b adds one.
+   * A7a: the views of the Dashboard, Reports and Settings beyond their whole pages as the Owner (roles, panel states,
+   * sections and panes) are first screen only, by the open question on the 40 MB cap (docs/tasks/A7a.md).
+   */
+  firstScreen?: boolean;
+  /**
+   * The board's tweak props, on both sides (A6): the states a page is put in from outside, such as the panel state
+   * ("loading", "unavailable", "first use"), the connection ("offline") and a stale record (`conflict`). The app reads
+   * them from the sample build's draft settings (`rooftec.draft.v1`, draft/overrides.ts) before its first script; the
+   * design gets them from its runtime (`__dcSetProps` on the root board) once it is on screen, before the steps.
+   */
+  props?: Record<string, string | boolean>;
+  /**
+   * The design file's own hash for the state the app's address names (A7a): a Settings pane (`/settings/rates` and
+   * `Settings.dc.html#rates`) or a Reports section (`/reports#quality` and `Reports.dc.html#quality`). The design side
+   * opens `<board>.dc.html` with it; the app side opens `app` as it is, so the app's own address for the state is what
+   * is compared.
+   */
+  designHash?: string;
 };
 
-/** One action before the picture: a press, a key, typing into a field, or a drag by a selector's top-left area. */
-export type Step = { click: string } | { press: string } | { fill: [string, string] } | { drag: [string, number, number] };
+/**
+ * One action before the picture: a press, a key, typing into a field, a drag by a selector's top-left area, or the
+ * keyboard focus moved to an element without pressing it (A6: the map takes its keys only while it has the focus, and
+ * a press on it would pick a building).
+ */
+export type Step = { click: string } | { press: string } | { fill: [string, string] } | { drag: [string, number, number] } | { focus: string };
 
 /**
  * The Dashboard with one popup state (A5): the board, its address, a 1440 x 900 window unless a size is given, and what
@@ -134,6 +162,152 @@ export const CASES: Case[] = [
   pop("p05-help-390x844", on("P-05"), [{ click: "#sv-help-b" }], phone),
 ];
 
+/**
+ * The shell template with one kit state (A6): the kit index's trigger pressed, the state's own element on screen
+ * (`shows`), the first screen only. 1440 x 900 unless a size is given.
+ */
+const kit = (id: string, shows: string, steps: Step[], more: Partial<Case> = {}): Case => ({ id: `kit-${id}`, board: "_Shell", app: "/shell", width: 1440, height: 900, steps, shows, firstScreen: true, ...more });
+/** A kit index row's trigger, by its words. */
+const trig = (text: string) => `.pg-kit button:has-text("${text}")`;
+/** A kit sheet: the dialog the kit block draws for that popup id. */
+const sheet = (id: string) => `[data-sh-pop="${id}"]`;
+
+CASES.push(
+  // A6: the kit's states on the shell template (plan 4.1, A6: "every kit piece matches on the shell template's kit states").
+  kit("k1-chip", sheet("K1"), [{ click: ".pg-kit .kit-row .kit-chip" }]),
+  kit("k1-chip-gabe", sheet("K1"), [{ click: ".pg-kit .kit-row .kit-chip" }], { storage: { "rooftec.viewAs": "sales-gabe" } }),
+  kit("k5-new-task", sheet("P-18"), [{ click: trig("New task…") }]),
+  kit("k6-reason", sheet("K6"), [{ click: trig("Decline the booking request…") }]),
+  kit("k6-reason-required", `${sheet("K6")} #kit-f-text[aria-invalid="true"]`, [{ click: trig("Decline the booking request…") }, { click: `${sheet("K6")} button.sv-pri` }]),
+  kit("k6-reason-390x844", sheet("K6"), [{ click: trig("Decline the booking request…") }], { width: 390, height: 844 }),
+  kit("k7-evidence", sheet("K7"), [{ click: trig("Attach a signed copy of quote v1, P-1041…") }]),
+  kit("k7-evidence-required", `${sheet("K7")} #kit-f-came[aria-invalid="true"]`, [{ click: trig("Attach a signed copy of quote v1, P-1041…") }, { click: `${sheet("K7")} button.sv-pri` }]),
+  kit("k8-send", sheet("P-31"), [{ click: trig("Send the P-1039 contract…") }]),
+  kit("k8-send-no-mail", sheet("P-31"), [{ click: trig("Send when the app cannot send email…") }]),
+  kit("k8-hand-off", sheet("P-30"), [{ click: trig("Hand off Pat’s reply…") }]),
+  kit("k13-undo", ".sh-toasts .sh-toast", [{ click: trig("Show the Undo toast") }]),
+  kit("k13-recorded", ".sh-toasts .sh-toast", [{ click: trig("Show the Recorded toast") }]),
+  // The project frame switched on: its switch sits far down the kit index, so the More menu's press brings the frame
+  // back into the first screen with its menu open.
+  kit("frame-more", sheet("FRMORE"), [{ click: '.pg-kit button[role="switch"]' }, { click: "#kit-more-b" }]),
+  // The panel states (K2) and the connection (K3), set from outside by the board's tweak props (Case.props): the kit
+  // index unavailable, loading and empty, and the page offline, at the first screen.
+  kit("k2-unavailable", '.kit-panel[role="alert"]', [], { props: { panelState: "unavailable" } }),
+  kit("k2-unavailable-390x844", '.kit-panel[role="alert"]', [], { props: { panelState: "unavailable" }, ...phone }),
+  kit("k2-loading", '.kit-panel[role="status"]', [], { props: { panelState: "loading" } }),
+  kit("k2-first-use", ".kit-panel h3", [], { props: { panelState: "first use" } }),
+  kit("k3-offline", "#sh-pill-b", [], { props: { connection: "offline" } }),
+  kit("k3-offline-390x844", "#sh-pill-b", [], { props: { connection: "offline" }, ...phone }),
+  // K4: a record someone else changed (the conflict tweak): the first Save of a new task writes nothing and the alert
+  // says so; Keep my text closes it with the typing kept.
+  kit("k4-stale", `${sheet("P-18")} #kit-stale-reload`, [{ click: trig("New task…") }, { fill: [`${sheet("P-18")} #kit-f-text`, "Call Pat about the gutters"] }, { click: `${sheet("P-18")} button.sv-pri` }], { props: { conflict: true } }),
+  kit("k4-keep-mine", `${sheet("P-18")} #kit-f-text`, [{ click: trig("New task…") }, { fill: [`${sheet("P-18")} #kit-f-text`, "Call Pat about the gutters"] }, { click: `${sheet("P-18")} button.sv-pri` }, { click: `${sheet("P-18")} button:has-text("Keep my text")` }], { props: { conflict: true } }),
+  // K17: Zoom in, Enter with no building picked (the status line asks for an arrow key), then minus: the zoom clears it.
+  // The map sits far down the kit index; the press on Zoom in scrolls it to the middle of the window, and a 1200 tall
+  // window holds the status line under it whole (shows requires it whole).
+  kit("k17-zoom-clears-1440x1200", "#kit-map-st", [{ click: '.kit-mapk button[aria-label="Zoom in"]' }, { focus: "#kit-map" }, { press: "Enter" }, { press: "-" }], { height: 1200 }),
+  // K15: a page the role has no access to shows the permission panel alone: Reports as the General contractor.
+  { id: "perm-reports-gc", board: "Reports", app: "/reports", width: 1440, height: 900, storage: { "rooftec.viewAs": "gc" }, shows: ".kit-perm", firstScreen: true },
+  // A6: the project frame (app/shell/ProjectFrame.tsx) on a project artboard, the Closeout tab of P-1032, at both sizes.
+  { id: "project-closeout-1440x900", board: "Project-Closeout", app: "/projects/P-1032/closeout", width: 1440, height: 900, shows: ".kit-fr .kit-crumb", firstScreen: true },
+  { id: "project-closeout-390x844", board: "Project-Closeout", app: "/projects/P-1032/closeout", width: 390, height: 844, shows: ".kit-fr .kit-crumb", firstScreen: true },
+);
+
+/**
+ * A7a: the Dashboard, Reports and Settings (plan 4.1, A7a; plan 1.5, "every artboard as Owner, … the role views, the
+ * empty company, the panel states"). Reports and Settings as the Owner are whole pages at both sizes, as the Dashboard
+ * has been since A4. Every other view is the first screen only (`firstScreen`), the open question on the 40 MB cap
+ * (docs/tasks/A7a.md): the role views (View as: Allen the Project manager, Gabe and Eli in Sales, Jaran the General
+ * contractor; Reports as Jaran is A6's `perm-reports-gc`), the empty company (the "first use" panel state), loading,
+ * unavailable and offline, the Dashboard's Week view, Reports' five other sections and Settings' fourteen other panes.
+ * Which views were also compared outside the gate, and how (whole or first screen), is listed in the record.
+ */
+const DASH = { board: "Artboard-brj7", app: "/" };
+const REPORTS = { board: "Reports", app: "/reports" };
+const SETTINGS = { board: "Settings", app: "/settings" };
+const wide = { width: 1440, height: 900 };
+const first = { firstScreen: true };
+const viewAs = (v: string) => ({ storage: { "rooftec.viewAs": v } });
+/** The "Viewing as" bar, drawn while the Owner views as someone else. */
+const VA = '.sh-vab[aria-label="Viewing as"]';
+/** Reports' sections (its hash; the app's address keeps the hash) and the heading each draws. */
+const SECTIONS: [string, string][] = [
+  ["receivables", "#pg-rec-h"],
+  ["margin", "#pg-mar-h"],
+  ["quality", "#pg-q-h"],
+  ["canvass", "#pg-cv-h"],
+  ["exports", "#pg-ex-h"],
+];
+/** Settings' panes after the first (Company): the pane in the address (`/settings/:pane`, plan 1.2) and its name in the pane list. */
+const PANES: [string, string][] = [
+  ["roles", "Roles and visibility"],
+  ["rates", "Rates and settings"],
+  ["paperwork", "Paperwork rules"],
+  ["documents", "Documents and numbering"],
+  ["payments", "Payments"],
+  ["data", "Data and backups"],
+  ["sources", "Data sources"],
+  ["website", "Website"],
+  ["ready", "Getting ready"],
+  ["lists", "Lists"],
+  ["notices", "Notifications"],
+  ["storm", "Storm and map data"],
+  ["words", "Words"],
+  ["profile", "Your profile"],
+];
+/** The first-use panel (the empty company): a panel with no status or alert role. */
+const FIRST_USE = ".kit-panel:not([role])";
+const paneShows = (name: string) => `.pg-nav button[aria-current="page"]:has-text("${name}")`;
+
+CASES.push(
+  // The plain artboards, whole, as the Owner.
+  { id: "reports-1440x900", ...REPORTS, ...wide },
+  { id: "reports-390x844", ...REPORTS, ...phone },
+  { id: "settings-1440x900", ...SETTINGS, ...wide },
+  { id: "settings-390x844", ...SETTINGS, ...phone },
+  // The role views (permissions: the access table of the sample registry, plan 1.4): the Dashboard's cards scoped to
+  // the role; Reports' Paperwork dates as the Project manager and Sales (its default section), Speed and quality as
+  // Sales ("Your first replies") and a section only the Owner reads ("Owner only."); Settings' two panes.
+  { id: "dashboard-pm-1440x900", ...DASH, ...wide, ...viewAs("pm"), shows: VA, ...first },
+  { id: "dashboard-gabe-1440x900", ...DASH, ...wide, ...viewAs("sales-gabe"), shows: VA, ...first },
+  { id: "dashboard-gc-1440x900", ...DASH, ...wide, ...viewAs("gc"), shows: VA, ...first },
+  { id: "dashboard-eli-390x844", ...DASH, ...phone, ...viewAs("sales-eli"), shows: VA, ...first },
+  { id: "reports-pm-1440x900", ...REPORTS, ...wide, ...viewAs("pm"), shows: VA, ...first },
+  { id: "reports-gabe-1440x900", ...REPORTS, ...wide, ...viewAs("sales-gabe"), shows: VA, ...first },
+  { id: "reports-eli-390x844", ...REPORTS, ...phone, ...viewAs("sales-eli"), shows: VA, ...first },
+  { id: "reports-quality-gabe-1440x900", ...REPORTS, app: "/reports#quality", designHash: "#quality", ...wide, ...viewAs("sales-gabe"), shows: ".pg-mine h3", ...first },
+  { id: "reports-margin-gabe-1440x900", ...REPORTS, app: "/reports#margin", designHash: "#margin", ...wide, ...viewAs("sales-gabe"), shows: 'section[data-s="margin"] .kit-panel:has-text("Owner only.")', ...first },
+  { id: "settings-pm-1440x900", ...SETTINGS, ...wide, ...viewAs("pm"), shows: paneShows("Your access"), ...first },
+  { id: "settings-gabe-1440x900", ...SETTINGS, ...wide, ...viewAs("sales-gabe"), shows: paneShows("Your access"), ...first },
+  { id: "settings-eli-390x844", ...SETTINGS, ...phone, ...viewAs("sales-eli"), shows: VA, ...first },
+  { id: "settings-gc-390x844", ...SETTINGS, ...phone, ...viewAs("gc"), shows: VA, ...first },
+  // The empty company: the "first use" panel state, where each page draws it (Reports' Speed and quality table, the
+  // labor warranty on Settings' Documents pane).
+  { id: "dashboard-first-use-1440x900", ...DASH, ...wide, props: { panelState: "first use" }, shows: FIRST_USE, ...first },
+  { id: "dashboard-first-use-390x844", ...DASH, ...phone, props: { panelState: "first use" }, shows: FIRST_USE, ...first },
+  { id: "reports-quality-first-use-1440x900", ...REPORTS, app: "/reports#quality", designHash: "#quality", ...wide, props: { panelState: "first use" }, shows: "#pg-q-h", ...first },
+  { id: "settings-documents-first-use-1440x900", ...SETTINGS, app: "/settings/documents", designHash: "#documents", ...wide, props: { panelState: "first use" }, shows: paneShows("Documents and numbering"), ...first },
+  // Loading and unavailable where each page draws them (the Dashboard's Schedule and Projects, Reports' Speed and
+  // quality table, Settings' Rates table), and offline at 390 (the connection pill and each page's offline lines).
+  { id: "dashboard-loading-1440x900", ...DASH, ...wide, props: { panelState: "loading" }, shows: '.kit-panel[role="status"]', ...first },
+  { id: "dashboard-unavailable-1440x900", ...DASH, ...wide, props: { panelState: "unavailable" }, shows: '.kit-panel[role="alert"]', ...first },
+  { id: "dashboard-offline-390x844", ...DASH, ...phone, props: { connection: "offline" }, shows: "#sh-pill-b", ...first },
+  { id: "reports-quality-loading-1440x900", ...REPORTS, app: "/reports#quality", designHash: "#quality", ...wide, props: { panelState: "loading" }, shows: '.kit-panel[role="status"]', ...first },
+  { id: "reports-quality-unavailable-1440x900", ...REPORTS, app: "/reports#quality", designHash: "#quality", ...wide, props: { panelState: "unavailable" }, shows: '.kit-panel[role="alert"]', ...first },
+  { id: "reports-quality-offline-390x844", ...REPORTS, app: "/reports#quality", designHash: "#quality", ...phone, props: { connection: "offline" }, shows: "#sh-pill-b", ...first },
+  { id: "settings-rates-loading-1440x900", ...SETTINGS, app: "/settings/rates", designHash: "#rates", ...wide, props: { panelState: "loading" }, shows: '.kit-panel[role="status"]', ...first },
+  { id: "settings-rates-unavailable-1440x900", ...SETTINGS, app: "/settings/rates", designHash: "#rates", ...wide, props: { panelState: "unavailable" }, shows: '.kit-panel[role="alert"]', ...first },
+  { id: "settings-rates-offline-390x844", ...SETTINGS, app: "/settings/rates", designHash: "#rates", ...phone, props: { connection: "offline" }, shows: "#sh-pill-b", ...first },
+  // The Dashboard's Week view (the schedule's Day and Week switch, kept in rooftec.dash.view as the design keeps it).
+  { id: "dashboard-week-1440x900", ...DASH, ...wide, storage: { "rooftec.dash.view": "week" }, shows: '.sv-seg[aria-pressed="true"]:text-is("Week")', ...first },
+  // Reports' other sections and Settings' other panes, as the Owner, at the address that opens each.
+  ...SECTIONS.map(([sec, h]): Case => ({ id: `reports-${sec}-1440x900`, ...REPORTS, app: `/reports#${sec}`, designHash: `#${sec}`, ...wide, shows: h, ...first })),
+  ...PANES.map(([pane, name]): Case => ({ id: `settings-${pane}-1440x900`, ...SETTINGS, app: `/settings/${pane}`, designHash: `#${pane}`, ...wide, shows: paneShows(name), ...first })),
+  // At 390 wide the pane list is a sideways strip, scrolled to keep the open pane's button in view (pgNavShow; A7a's
+  // one difference, app/sample/office.tsx). Your profile is the last pane, the strip scrolled furthest (1,219 px).
+  { id: "settings-profile-390x844", ...SETTINGS, app: "/settings/profile", designHash: "#profile", ...phone, shows: paneShows("Your profile"), ...first },
+);
+
 /** The selector that is present once a page has its board on screen. */
 export const READY = {
   /** The sample build marks the mounted board on the root element (app/ui/dc.ts). */
@@ -176,9 +350,11 @@ export function designFontCss(base: string): { css: string; files: Map<string, s
 /**
  * A fresh context for one case: the case's viewport at device scale 1, light colours, reduced motion, US English,
  * Central time, no service worker. Only 127.0.0.1 is reachable; on the design side the Google Fonts sheet is answered
- * with `fontCss` (designFontCss), and every other outside request is refused.
+ * with `design.fontCss` (designFontCss), and every other outside request is refused. The app side gets the case's tweak
+ * props in its draft settings (Case.props).
  */
-export async function newCaseContext(browser: Browser, c: Case, fontCss?: string): Promise<BrowserContext> {
+export async function newCaseContext(browser: Browser, c: Case, design?: { fontCss: string }): Promise<BrowserContext> {
+  const fontCss = design?.fontCss;
   const ctx = await browser.newContext({
     viewport: { width: c.width, height: c.height },
     deviceScaleFactor: 1,
@@ -189,8 +365,10 @@ export async function newCaseContext(browser: Browser, c: Case, fontCss?: string
     timezoneId: "America/Chicago",
     serviceWorkers: "block",
   });
-  if (c.storage) {
-    const entries = Object.entries(c.storage);
+  // The app side reads the case's tweak props from the draft settings; the design side gets them in shoot().
+  const storage = { ...c.storage, ...(c.props && !design ? { [DRAFT_KEY]: JSON.stringify(c.props) } : {}) };
+  if (Object.keys(storage).length) {
+    const entries = Object.entries(storage);
     await ctx.addInitScript((pairs: [string, string][]) => {
       for (const [k, v] of pairs) window.localStorage.setItem(k, v);
     }, entries);
@@ -235,7 +413,12 @@ async function still(page: Page, quiet = 600, max = 15_000): Promise<void> {
  * just after the viewport picture, or the shot fails by name (a popup a resize or a slow step closed is never compared).
  * `tweak` runs on the still page just before the picture (the gate's self-test changes one colour there).
  */
-export async function shoot(ctx: BrowserContext, url: string, ready: string, opts: { errors?: string[]; tweak?: (page: Page) => Promise<void>; steps?: Step[]; shows?: string } = {}): Promise<Buffer> {
+export async function shoot(
+  ctx: BrowserContext,
+  url: string,
+  ready: string,
+  opts: { errors?: string[]; tweak?: (page: Page) => Promise<void>; steps?: Step[]; shows?: string; firstScreen?: boolean; designProps?: Record<string, string | boolean> } = {},
+): Promise<Buffer> {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => opts.errors?.push(e.message));
   page.on("dialog", (d) => void d.dismiss().catch(() => {}));
@@ -247,6 +430,16 @@ export async function shoot(ctx: BrowserContext, url: string, ready: string, opt
     // Every face the page asked for has loaded (a face still loading would draw the fallback font).
     await page.waitForFunction(() => [...document.fonts].every((f) => f.status !== "loading"), null, { timeout: 15_000 });
     await still(page, 300);
+    if (opts.designProps) {
+      // The design side's tweak props (Case.props): set on the root board through the design runtime, as its own
+      // tweak panel does, then the page settles again.
+      await page.evaluate((p) => {
+        const w = window as unknown as { __dcSetProps?: (name: string, props: unknown) => void; __dcRootName?: () => string };
+        if (!w.__dcSetProps || !w.__dcRootName) throw new Error("the design runtime does not offer __dcSetProps");
+        w.__dcSetProps(w.__dcRootName(), p);
+      }, opts.designProps);
+      await still(page, 300);
+    }
     if (opts.steps?.length) {
       for (const st of opts.steps) await step(page, st);
       await still(page, 300);
@@ -264,6 +457,7 @@ export async function shoot(ctx: BrowserContext, url: string, ready: string, opt
     if (opts.shows) await onScreen(page, opts.shows, "before");
     const top = decodePng(await page.screenshot(shot));
     if (opts.shows) await onScreen(page, opts.shows, "after");
+    if (opts.firstScreen) return encodePng(top);
     const full = decodePng(await page.screenshot({ ...shot, fullPage: true }));
     if (top.width !== full.width || top.height > full.height) return encodePng(top);
     top.data.copy(full.data, 0);
@@ -333,6 +527,7 @@ async function step(page: Page, s: Step): Promise<void> {
   if ("click" in s) await page.click(s.click);
   else if ("press" in s) await page.keyboard.press(s.press);
   else if ("fill" in s) await page.fill(s.fill[0], s.fill[1]);
+  else if ("focus" in s) await page.focus(s.focus);
   else {
     const [sel, x, y] = s.drag;
     const box = await page.locator(sel).boundingBox();

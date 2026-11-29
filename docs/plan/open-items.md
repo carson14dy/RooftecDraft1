@@ -71,12 +71,26 @@ Sending and dates (row C7):
 
 - `Tools.dc.html`, send state: a failed or only handed-over send reads "handed over". Fixed by A23.
 - `Tools.dc.html`, Activity: a quote handed over on paper gets no Activity row. Fixed by A23.
-- `_Shell.dc.html`, recorded-time line: a typed date and time gets today's date put in front of it. Fixed by A6.
 
 Beside the rows, found on 2026-11-23 and 2026-11-24 (row E6):
 
 - `_Shell.dc.html`, map pins: Enter or Space on a focused pin never presses it. Fixed by A41.
 - `Maps.dc.html`, empty text under the size tile: blames the kinds when the size tile hid the day. Fixed by A41.
+
+Found by A6 (2026-11-29), porting the kit:
+
+- `_Shell.dc.html`, kit stale-edit alert (K4, in the kit's popups block): the sentence that names who changed the record and when is typed in the markup ("… edited it at 10:09 am"), not a hole, so the kit's popups block stays in the test build; the alert must name the person and the time the server's 409 answer gives (plan 2.1). Fixed by A28.
+- `_Shell.dc.html`, kit map base (K17, the Aerial caption and the office pin): the caption types the flight date ("Aerial photo flown September 19, 2023 (about 2 ft per pixel) …") and the office pin's label types "Office, Sioux Falls" in the markup, not as holes, so the map block that production code may import (`app/kit/MapBase.tsx`) carries both; the live map reads the flight date per place, can show a range, and names the company's own office. No production route draws the block yet. Fixed by A41.
+- `_Shell.dc.html`, kit stale-edit alert after Reload latest (K4): focus falls to the page body while the sheet stays open (the same path as Keep my text); it belongs on the sheet's first field. Fixed by A28.
+- `_Shell.dc.html`, kit reason dialog with a list (K6, Retire job): Confirm with no reason chosen shows "Choose a reason." but focus stays on the Retire button, because the design asks for `kit-f-list`, which no element has; it belongs on the first reason. Fixed by A28.
+- `_Shell.dc.html`, kit panel states after Retry (K2): the Retry button goes and focus falls to the page body; it belongs on the panel. Fixed by A27a.
+- `_Shell.dc.html`, toast Undo pressed by keyboard (K13): focus falls to the page body; it belongs back where the undone action started. Fixed by A21.
+- `_Shell.dc.html`, kit send sheet, evidence sheet, next number and track (K7, K8, K14 and the project frame): the ported rules take input the sample data never has as the design takes it. The contact mask leaves a phone written without dashes ("6055550139", "+1 605 555 0139", "605.555.0139") or with an extension, and an email with no name before the @, whole; the link's last day accepts a past date ("Nov 1, 2020") and one that does not exist ("Feb 31"); the file check accepts a name that does not match its type (`virus.exe` sent as a PDF) and an empty file, shown as "1 KB"; the counter gives "P-1001" from a value it could not read; the track calls the first step "Next" for a step not in its list. The real rules mask by digits, check the date is real and ahead, refuse an empty file, and start no counter without a read value. Fixed by A13, A28, A31a, A31b, A32, A33 and A34.
+- `_Shell.dc.html`, kit sheet while its create is busy (K5, New task): Esc or Close pressed in the busy time after Add asks "Discard what you typed?", and then the create completes anyway and closes the question and the sheet (the task added once); a sheet ignores Esc and Close while its create is busy. Fixed by A20c.
+
+Found by A7a (2026-11-29), checking Dashboard, Reports and Settings against the pinned design (not a canvas gap: no design change is asked, the question is Carson's):
+
+- The Settings page's `#set-<ID>` ring (every "Open in Settings" link of a setting chip, and the Getting ready links): the design's logic (`pgRingGo`) scrolls the ringed row to the middle of the window 60 ms after it mounts and focuses its button, but the row draws after both passes (687 to 813 ms after the page opens, measured in the pinned image on `#set-LAB-4` at 1440), so the pinned design's page stays at the top with no focus on the row. The sample build draws the row sooner (634 to 766 ms), scrolls to 640 px and focuses it. No reference picture covers it, because the ring clears itself 2 seconds after the page opens, so a picture would depend on timing. Carson decides: scroll to the row (the design's logic says so; its own timing misses), or stay at the top (the sample build drops the passes). Open question 4 in `docs/tasks/A7a.md`.
 
 The sample figures of the pin (app plan 1.3, rule 2). The pin puts a sample figure in place of every supplier price, and the sample note and label of `sample-figures.json` (`pricebookNotes`) in place of the Pricebook's prices note and capture label (`PRICEBOOK.entered` and `PRICEBOOK.captured`, in the shared sample block). Words in the pages' own logic and markup that call a price a store listing stay as the canvas has them, and they are not true of the sample figures:
 

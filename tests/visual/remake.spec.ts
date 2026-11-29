@@ -49,11 +49,11 @@ for (const c of CASES) {
       // try that differed is printed with its pixel counts; a real difference differs on every try and fails.
       const tries = await freshTries(
         async () => {
-          const dctx = await newCaseContext(browser, c, srv.fontCss);
-          const design = await shoot(dctx, `${srv.base}/${c.board}.dc.html`, READY.design(), { errors, steps: c.steps, shows: c.shows });
+          const dctx = await newCaseContext(browser, c, { fontCss: srv.fontCss });
+          const design = await shoot(dctx, `${srv.base}/${c.board}.dc.html${c.designHash ?? ""}`, READY.design(), { errors, steps: c.steps, shows: c.shows, firstScreen: c.firstScreen, designProps: c.props });
           await dctx.close();
           const actx = await newCaseContext(browser, c);
-          const app = await shoot(actx, baseURL + c.app, READY.app(c.board), { errors, steps: c.steps, shows: c.shows });
+          const app = await shoot(actx, baseURL + c.app, READY.app(c.board), { errors, steps: c.steps, shows: c.shows, firstScreen: c.firstScreen });
           await actx.close();
           const vsApp = compareImages(decodePng(design), decodePng(app)).different;
           const vsCommitted = committed ? compareImages(committed, decodePng(design)).different : 0;

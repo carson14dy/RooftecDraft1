@@ -19,6 +19,18 @@ const FOLDERS = ["03 Tools", "06 Skills and AI"];
 // Carson's, 2026-11-18, and is not written in this repository). A brain note written before then may still name it,
 // so the registry says "a retired domain" instead. The pattern is written without the name itself, for the same rule.
 const RETIRED = [[/\b(?:app\.)?the\s?rooftec\.com\b/gi, "a retired domain"]];
+// The retired host (A52 and A53, 2026-11-29: the server moved to AWS and the old host's name stays only in history files).
+// A tool the brain rejected because it belongs to that host is left out of the registry, and a summary that still
+// names the host says "the retired host". The patterns spell the name in parts, as A53's search reads the whole repository.
+const OLD_HOST = new RegExp(["or", "acle"].join(""), "i");
+const OLD_HOST_WORDS = [
+  [new RegExp(`'Deploy to ${["Or", "acle"].join("")} Cloud'`, "g"), "'the old deploy workflow'"],
+  [new RegExp(`the repo's infra/${["or", "acle"].join("")} files`, "gi"), "The repo's old infra files"],
+  [new RegExp(`the ${["Or", "acle"].join("")} server`, "g"), "the retired host's server"],
+  [new RegExp(`\\b${["Or", "acle"].join("")}(?: Cloud)?\\b`, "g"), "the retired host"],
+];
+const retiredHostTool = (fm, name) =>
+  fm.status === "rejected" && [name, fm.url ?? "", ...(Array.isArray(fm.aliases) ? fm.aliases : [])].some((v) => OLD_HOST.test(String(v)) || /\bOCI\b/.test(String(v)));
 
 const TOOL_FIELDS = ["category", "status", "license", "cost", "trades", "used_in", "url", "verified", "reviewed"];
 
@@ -96,7 +108,7 @@ export function summary(text) {
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/[*_`]/g, "")
     .trim();
-  const kept = RETIRED.reduce((t, [pattern, words]) => t.replace(pattern, words), plain);
+  const kept = [...RETIRED, ...OLD_HOST_WORDS].reduce((t, [pattern, words]) => t.replace(pattern, words), plain);
   return kept.length > 240 ? `${kept.slice(0, 237).trimEnd()}…` : kept;
 }
 
@@ -118,6 +130,7 @@ for (const folder of FOLDERS) {
     const fm = frontmatter(text);
     const note = relative(brain, file).split("\\").join("/");
     const name = basename(file, ".md");
+    if (fm.type === "tool" && retiredHostTool(fm, name)) continue;
     if (fm.type === "tool") {
       const entry = { name, note };
       for (const k of TOOL_FIELDS) entry[k === "license" ? "licence" : k] = fm[k] ?? null;

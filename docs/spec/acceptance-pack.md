@@ -93,17 +93,20 @@ This case must pass before anything else ships.
   - Omit the garage measurement and leave one pitch uncertain.
   - The warnings persist on the draft and finalized quote, the material order and allowed exports.
   - Finalizing needs no acknowledgment; approval and permissions still apply.
+  - The material-order half (FX06-m1) is signed 2026-11-16 by the advisor Carson named, as Carson delegated, and golden since A11 (`fixtures/golden/fx06-material-order.json`): the order carries the version's sixteen warning codes unchanged and has no acknowledge key.
 - **FX07 Version chain.**
   - Approve and accept v1, then change a quantity, the pricebook and a manual measurement. v1, its document hash and its work and order instructions do not change.
   - An approved and accepted change v2 produces its impact list (CG10).
   - A replayed or late acceptance cannot pick another option or version.
   - An edit made against an old revision returns a conflict.
+  - The work-order and impact-list half (FX07-W) is signed 2026-11-16 by the advisor Carson named, as Carson delegated, and golden since A9 (`fixtures/golden/fx07-work-order-impact.json`); its 10% waste is a test input, not the company's waste factor.
 - **FX08 Supplier exceptions.**
   - These events all keep the original order and the accepted customer price: a wrong store, an expired price, a failed refresh, 70 of 84 bundles delivered, an accepted substitution, a return and a supplier credit.
   - On a failed refresh, the attempt time changes and the last good price keeps its time.
   - Readiness stays false while 14 bundles are outstanding. The 14 stay open on the original order, and a reorder covers only units the supplier cancelled or shorted, never fulfilled units.
   - A $4,000 supplier invoice less a $200 credit gives $3,800 cost and no change to the customer contract (synthetic).
   - An unknown price never becomes $0.
+  - Signed 2026-11-16 by the advisor Carson named, as Carson delegated, and golden since A11 (`fixtures/golden/fx08-supplier-exceptions.json`, FX08-0 to FX08-5, eight cases), expected values unchanged.
 - **FX09 Installments and refunds (synthetic).**
   - With the deposit cap off: a $10,000 contract at $3,000, $3,000 and $4,000. A settled $3,000 less a $500 refund leaves $2,500 net and $7,500 outstanding.
   - A duplicate webhook adds nothing, and pending or failed never settles.
@@ -114,10 +117,12 @@ This case must pass before anything else ships.
   - Settled $3,000 and $4,000, less a $500 refund, is $6,500 collected.
   - The $4,700 remaining is not a receivable until invoiced.
   - Replaying the $4,000 event changes nothing, and a supplier credit changes cost only.
+  - Signed 2026-11-16 by the advisor Carson named, as Carson delegated, and golden since A9 (`fixtures/golden/fx10-change-order.json`, FX10-c1 to c4): the final installment absorbs a change, and acceptance is refused in the order the fixture gives.
 - **FX11 Crew and readiness.**
   - A tentative schedule, a crew decline, a reassignment, a partial delivery and a changed accepted scope each update readiness evidence and next actions.
   - Each clears only the facts it affects.
   - Confirmation needs evidence, not a calendar color.
+  - Signed 2026-11-16 by the advisor Carson named, as Carson delegated, and golden since A11 (`fixtures/golden/fx11-readiness.json`, thirteen cases), expected values unchanged. FX11-3 stands as written: a crew reassignment clears the crew and crew-documents lines only, and the database matches it (`schedule_run`, migration 031); a parity test holds the rule code and `readiness_blockers` to each case.
 - **FX12 Field recovery.**
   - Capture 20 photos offline, cut the network, restart the browser and the phone, reconnect and retry: one original and one evidence record each.
   - Corrupt, oversized or mismatched uploads are rejected with a recovery path, and the queued and failed states show.

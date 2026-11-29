@@ -26,7 +26,8 @@ import { type Action, type Actor, authorize, can, HttpError } from "./authorize"
 import { isUuid, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { type Handler, headersOf, idParam, oneOf } from "./http";
-import { lienView, recordWorkDay } from "./lien";
+import { registerCloseoutRoutes } from "./closeout";
+import { lienView, recordMaterialDay, recordWorkDay } from "./lien";
 import { type MaybeView, getProjectRef, maybeView } from "./measurements";
 import { createCreditMemo, createInvoice, documentText, type PaymentDocumentView, paymentDocumentPdf, paymentDocumentsView, receiptAfterApply } from "./payment-documents";
 import { applyInboundEvent, type PaymentSeams, recordManualInbound, recordSimulatedInbound, resumeAgreement, resumeInboundEvents, unappliedInbound } from "./payment-inbound";
@@ -174,7 +175,8 @@ async function receiptOf(c: pg.PoolClient, agreementId: string, paymentEventId: 
 const SCHEDULE_FIELDS = new Set(["idempotencyKey", "deposit", "progress", "final", "dueUpon", "dueOn", "expectedCurrentScheduleId"]);
 const INVOICE_FIELDS = new Set(["idempotencyKey", "installment"]);
 const CREDIT_MEMO_FIELDS = new Set(["idempotencyKey", "amount", "reason"]);
-const WORK_DAY_FIELDS = new Set(["idempotencyKey", "day", "correctsId", "note"]);
+const WORK_DAY_FIELDS = new Set(["idempotencyKey", "day", "kind", "correctsId", "note"]);
+const MATERIAL_DAY_FIELDS = new Set(["idempotencyKey", "day", "kind", "correctsId", "note"]);
 
 /** A strict body: a field the route does not read is refused, so a misspelt field is never silently dropped. */
 function onlyFields(b: Record<string, unknown>, allowed: Set<string>): void {
@@ -450,14 +452,37 @@ export function registerPaymentRoutes(
     onlyFields(b, WORK_DAY_FIELDS);
     const key = idempotency(b);
     const day = dayField(b, "day") as IsoDay;
+    // A callback or a warranty visit is kept for the record and never moves the lien deadline (1.4f). The default is a work day.
+    const kind = b.kind === undefined ? "work" : oneOf(b, "kind", ["work", "callback", "warranty_visit"] as const);
     const correctsId = b.correctsId === undefined || b.correctsId === null ? null : isUuid(b.correctsId) ? b.correctsId.toLowerCase() : null;
     if (b.correctsId !== undefined && b.correctsId !== null && correctsId === null) throw new HttpError(400, "invalid", "correctsId must be an id.");
     if (b.note !== undefined && b.note !== null && typeof b.note !== "string") throw new HttpError(400, "invalid", "note is 1 to 500 characters.");
     const note = typeof b.note === "string" ? b.note : null;
-    const requestSha256 = sha256Hex(canonicalJson({ agreementId, day, correctsId, note }));
-    const out = await recordWorkDay(c, agreementId, { day, correctsId, note, key, requestSha256 }, lienInput);
+    const requestSha256 = sha256Hex(canonicalJson(kind === "work" ? { agreementId, day, correctsId, note } : { agreementId, day, kind, correctsId, note }));
+    const out = await recordWorkDay(c, agreementId, { day, kind, correctsId, note, key, requestSha256 }, lienInput);
     return { status: out.replayed ? 200 : 201, body: out };
   }));
+
+  // A material day (A10, 1.4f): a delivery, return, credit or pick-up. Only a delivery moves the lien deadline.
+  api.post("/agreements/:id/material-days", route("agreement.manage", async (req, actor, c) => {
+    if (!can(actor, "payment.read")) throw new HttpError(403, "forbidden", "Your role does not allow this.");
+    const agreementId = idParam(req);
+    const b = obj(req.body);
+    onlyFields(b, MATERIAL_DAY_FIELDS);
+    const key = idempotency(b);
+    const day = dayField(b, "day") as IsoDay;
+    const kind = oneOf(b, "kind", ["delivery", "return", "credit", "pickup"] as const);
+    const correctsId = b.correctsId === undefined || b.correctsId === null ? null : isUuid(b.correctsId) ? b.correctsId.toLowerCase() : null;
+    if (b.correctsId !== undefined && b.correctsId !== null && correctsId === null) throw new HttpError(400, "invalid", "correctsId must be an id.");
+    if (b.note !== undefined && b.note !== null && typeof b.note !== "string") throw new HttpError(400, "invalid", "note is 1 to 500 characters.");
+    const note = typeof b.note === "string" ? b.note : null;
+    const requestSha256 = sha256Hex(canonicalJson({ agreementId, day, kind, correctsId, note }));
+    const out = await recordMaterialDay(c, agreementId, { day, kind, correctsId, note, key, requestSha256 }, lienInput);
+    return { status: out.replayed ? 200 : 201, body: out };
+  }));
+
+  // Closeout (T15): the three independent completion facts, the punch list, checks and callbacks.
+  registerCloseoutRoutes(api, route, { db });
 }
 
 /** The resumer (a job): every waiting inbound row of every company, tried again; each apply is its own transaction. */

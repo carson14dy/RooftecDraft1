@@ -1,16 +1,16 @@
 {
   "version": 1,
   "about": "Every outward tool written up in the DYT Brain (03 Tools, 06 Skills and AI), with the app's runtime sources linked to their notes. Built by scripts/toolkit-build.mjs; do not edit by hand. Plan: docs/plan/toolkit.md.",
-  "brain_commit": "969ccc3",
+  "brain_commit": "7f1ce0b",
   "counts": {
-    "tools": 292,
+    "tools": 287,
     "skills_and_repos": 84,
     "runtime_sources": 12,
     "tools_by_status": {
       "available": 39,
       "evaluating": 90,
       "idea": 52,
-      "rejected": 53,
+      "rejected": 48,
       "using": 58
     },
     "tools_by_category": {
@@ -22,7 +22,7 @@
       "Database": 8,
       "Design and UI": 2,
       "Field hardware": 1,
-      "Hosting and DevOps": 47,
+      "Hosting and DevOps": 42,
       "Imagery, lidar and 3D": 36,
       "Learning and reference": 4,
       "Maps and GIS": 37,
@@ -135,7 +135,7 @@
       "category": "Weather and hail",
       "status": "available",
       "licence": "proprietary (commercial services)",
-      "cost": "OneClick Code Pro $59/mo monthly or $49/mo billed yearly (Premium $139 / $115; Business from $249/mo); AnythingWeather HailFACTS $40 per report; StormAuditor single report $2.99, Pro $4.99/mo, Pro+ $9.99/mo, Organization $29.99/mo, free YES/NO snapshot; Build-Folio free (email required); HailTrace publishes no prices (checked 2026-11-17)",
+      "cost": "OneClick Code Pro $59/mo monthly or $49/mo billed yearly (Premium $139 / $115; Business from $249/mo); AnythingWeather HailFACTS $40 per report; StormAuditor single report $2.99, Pro $4.99/mo, Pro+ $9.99/mo, Organization $29.99/mo, free YES/NO snapshot; Build-Folio free (email required); HailTrace address reports $40 Weather History, $150 Meteorologist Reviewed, $1,000 Certified, Expert hourly (hailtrace.com/hail-reports, checked 2026-11-29; subscription prices not published)",
       "trades": [],
       "used_in": [
         "Montana Hail Watch"
@@ -2456,7 +2456,7 @@
         "workflows",
         "deploy pipeline"
       ],
-      "summary": "CI checks, and the manual deploy workflow (still named 'Deploy to Oracle Cloud' in the repo; to be pointed at AWS)."
+      "summary": "CI checks, and the manual deploy workflow (still named 'the old deploy workflow' in the repo; to be pointed at AWS)."
     },
     {
       "name": "GitHub Pages",
@@ -2829,22 +2829,21 @@
       "category": "Weather and hail",
       "status": "rejected",
       "licence": "proprietary",
-      "cost": "Free tier (1-star maps) + paid plans (Maps Only, Maps & Data, Enterprise; quote); single maps purchasable",
+      "cost": "Free tier (1-star maps) + paid plans (Maps Only, Maps & Data, Enterprise; no published price); one storm map $230; reports $40 / $150 / $1,000 / hourly (checked 2026-11-29)",
       "trades": [],
       "used_in": [
         "Rooftec"
       ],
       "url": "https://hailtrace.com/",
-      "verified": "yes, at the official site or repo, 2026-11-17",
-      "reviewed": "2026-11-17",
+      "verified": "yes, at the official site, 2026-11-29",
+      "reviewed": "2026-11-29",
       "aliases": [
         "hail maps",
-        "HailRecon",
-        "Interactive Hail Maps",
         "competitor hail data",
-        "hail map service"
+        "hail map service",
+        "hailtrace data source"
       ],
-      "summary": "Competitor hail products"
+      "summary": "a competitor's hail, wind and tornado maps, per-address reports and homeowner lead lists for roofers. The full competitor note is HailTrace (competitor)."
     },
     {
       "name": "Higgsfield",
@@ -4420,101 +4419,6 @@
       "summary": "an Obsidian community plugin, listed as \"Git\" (version 2.43.0), that commits, pulls and pushes the vault with git on a schedule, and pulls when Obsidian starts."
     },
     {
-      "name": "OCI Budgets",
-      "note": "03 Tools/OCI Budgets.md",
-      "category": "Hosting and DevOps",
-      "status": "rejected",
-      "licence": "",
-      "cost": "Not stated on Oracle's budgets page (checked 2026-11-17)",
-      "trades": [
-        "any (software infrastructure)"
-      ],
-      "used_in": [
-        "Rooftec"
-      ],
-      "url": "https://docs.oracle.com/en-us/iaas/Content/Billing/Concepts/budgetsoverview.htm",
-      "verified": "partly, 2026-11-17: Oracle's budgets page doesn't say budgets are free",
-      "reviewed": "2026-11-17",
-      "aliases": [
-        "budget alert",
-        "spending alert",
-        "cloud cost alert",
-        "Oracle Cloud budgets"
-      ],
-      "summary": "Optional $1/month budget alert that emails on any real charge."
-    },
-    {
-      "name": "OCI CLI",
-      "note": "03 Tools/OCI CLI.md",
-      "category": "Hosting and DevOps",
-      "status": "rejected",
-      "licence": "UPL-1.0 OR Apache-2.0",
-      "cost": "Free",
-      "trades": [
-        "any (software infrastructure)"
-      ],
-      "used_in": [
-        "Rooftec"
-      ],
-      "url": "https://github.com/oracle/oci-cli",
-      "verified": "yes, at the official site or repo, 2026-11-17",
-      "reviewed": "2026-11-17",
-      "aliases": [
-        "Oracle command line",
-        "Oracle Cloud CLI",
-        "oci command",
-        "API key setup"
-      ],
-      "summary": "Oracle command-line tool used to set up API credentials for local Terraform."
-    },
-    {
-      "name": "OCI Resource Manager",
-      "note": "03 Tools/OCI Resource Manager.md",
-      "category": "Hosting and DevOps",
-      "status": "rejected",
-      "licence": "proprietary (Oracle service)",
-      "cost": "No dedicated charge (you pay for resources it creates)",
-      "trades": [
-        "any (software infrastructure)"
-      ],
-      "used_in": [
-        "Rooftec"
-      ],
-      "url": "https://www.oracle.com/devops/resource-manager/faq/",
-      "verified": "yes, at the official site or repo, 2026-11-17",
-      "reviewed": "2026-11-17",
-      "aliases": [
-        "Oracle Terraform runner",
-        "Terraform stack service",
-        "hosted Terraform",
-        "Oracle Cloud console"
-      ],
-      "summary": "Oracle console service that runs the Terraform stack (recommended option A)."
-    },
-    {
-      "name": "OCI Terraform provider",
-      "note": "03 Tools/OCI Terraform provider.md",
-      "category": "Hosting and DevOps",
-      "status": "rejected",
-      "licence": "MPL-2.0",
-      "cost": "Free",
-      "trades": [
-        "any (software infrastructure)"
-      ],
-      "used_in": [
-        "Rooftec"
-      ],
-      "url": "https://github.com/oracle/terraform-provider-oci",
-      "verified": "yes, at the official site or repo, 2026-11-17",
-      "reviewed": "2026-11-17",
-      "aliases": [
-        "Oracle Terraform plugin",
-        "oracle/oci provider",
-        "Terraform for Oracle Cloud"
-      ],
-      "summary": "oracle/oci provider (>= 6.0.0) for Terraform."
-    },
-    {
       "name": "Ollama",
       "note": "03 Tools/Ollama.md",
       "category": "AI and agents",
@@ -4754,32 +4658,6 @@
         "IaC"
       ],
       "summary": "Open-source fork of Terraform run by the Linux Foundation (a CNCF Sandbox project since Apr 2025). Reads the same .tf files with the tofu command."
-    },
-    {
-      "name": "Oracle Cloud",
-      "note": "03 Tools/Oracle Cloud.md",
-      "category": "Hosting and DevOps",
-      "status": "rejected",
-      "licence": "proprietary",
-      "cost": "Always Free tier (A1: 1,500 OCPU-hours + 9,000 GB-hours/month = 2 OCPU/12 GB; 200 GB block total; 10 TB/month egress)",
-      "trades": [
-        "any (software infrastructure)"
-      ],
-      "used_in": [
-        "Rooftec",
-        "Company"
-      ],
-      "url": "https://www.oracle.com/cloud/free/",
-      "verified": "yes, at the official site or repo, 2026-11-17",
-      "reviewed": "2026-11-17",
-      "aliases": [
-        "OCI",
-        "Oracle Cloud Infrastructure",
-        "free cloud server",
-        "Ampere A1 server",
-        "Always Free tier"
-      ],
-      "summary": "Was the planned pilot host (one Ampere A1 Arm server); dropped Nov 17 2026 for AWS."
     },
     {
       "name": "Overture Maps",
@@ -6302,7 +6180,7 @@
         "server provisioning",
         "HashiCorp"
       ],
-      "summary": "Infrastructure-as-code. The repo's infra/oracle files use it for the Oracle server, which is now dropped for AWS."
+      "summary": "Infrastructure-as-code. The repo's old infra files use it for the retired host's server, which is now dropped for AWS."
     },
     {
       "name": "The Weather Company HailZone",

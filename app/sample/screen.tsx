@@ -14,7 +14,7 @@ import type { Bag } from "../ui/runtime";
 import { addressFor, boardInPath, pickBoard, ROUTES, routeId } from "./addresses";
 import { mark, overviewFor, takeMark } from "./memory";
 
-type ScreenModule = { default: ScreenFn; meta: BoardMeta; Page?: (v: Bag) => ReactNode; PageAfter?: (v: Bag) => ReactNode };
+type ScreenModule = { default: ScreenFn; meta: BoardMeta; Page?: (v: Bag) => ReactNode; PageBody?: (v: Bag) => ReactNode; PageAfter?: (v: Bag) => ReactNode };
 type LogicModule = { default: LogicClass };
 
 const screens = import.meta.glob<ScreenModule>("../ui/generated/*.tsx");
@@ -43,9 +43,13 @@ function load<T>(mods: Record<string, () => Promise<T>>, path: string): Promise<
 /** The path and query for the mounted board's current hash, written over the address without a new history entry. */
 function syncPath(): void {
   if (!mounted) return;
+  seenHash = window.location.hash;
   const to = addressFor(mounted.file, window.location.hash);
   if (to && to !== window.location.pathname + window.location.search) window.history.replaceState(window.history.state, "", to + window.location.hash);
 }
+
+/** The hash the mounted board last handled: a hashchange, or the address writer after the board's own move. */
+let seenHash = "";
 
 /** The key in history.state that names the board an entry showed, so Back and Forward reopen that board. */
 const STATE_KEY = "rooftecSampleFile";
@@ -111,6 +115,18 @@ function wire(): void {
     follow(file, u.hash);
   });
   window.addEventListener("hashchange", syncPath);
+  // Back and Forward between two entries of one board that differ in path as well as hash (the address writer gives the
+  // entries their own paths): Chrome then fires popstate and no hashchange, so the design's own hash handler (which
+  // moves its pane or job) never runs and the page keeps the pane it showed. One task later, if no hashchange came and
+  // the hash is not the one the board handled, send it the event the design listens for.
+  window.addEventListener("popstate", () => {
+    setTimeout(() => {
+      if (!mounted || window.location.hash === seenHash) return;
+      const oldURL = window.location.href.replace(/#.*$/, "") + seenHash;
+      seenHash = window.location.hash;
+      window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: window.location.href }));
+    }, 0);
+  });
 }
 
 async function start(el: HTMLElement, routePath: string, routeFile: string, params: Record<string, string | undefined>): Promise<void> {
@@ -123,6 +139,7 @@ async function start(el: HTMLElement, routePath: string, routeFile: string, para
   if (pick.hash !== null) window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + pick.hash);
   const file = pick.file;
   mounted = { file, el };
+  seenHash = window.location.hash;
   window.history.replaceState(withFile(file), "", window.location.href);
   const [screen, logic, href] = await Promise.all([
     load(screens, `../ui/generated/${file}.tsx`),
@@ -146,11 +163,11 @@ async function start(el: HTMLElement, routePath: string, routeFile: string, para
   }
   document.title = screen.meta.title;
   const props = boardProps(screen.meta, readOverrides());
-  const { Page, PageAfter } = screen;
+  const { Page, PageBody, PageAfter } = screen;
   // An office page is drawn inside the office frame (A4, ./office.tsx); every other screen as its whole board.
   if (Page && PageAfter) {
     const [shared, { SampleOffice, withInstance }] = await Promise.all([load(shellBlocks, "../ui/generated/_shell/index.ts"), import("./office")]);
-    mountBoard(el, file, withInstance(logic.default), (v) => createElement(SampleOffice, { v, file, Page, PageAfter, shared }), props);
+    mountBoard(el, file, withInstance(logic.default, { onAddress: syncPath }), (v) => createElement(SampleOffice, { v, file, Page, PageBody, PageAfter, shared }), props);
   } else {
     // B7: a board outside the office frame (the phones, the link page, sign-in, the paper) keeps the design's own
     // springs, which read window.Motion, until its own task ports it (A8a, A8b). An office page gets none: the frame
@@ -159,6 +176,10 @@ async function start(el: HTMLElement, routePath: string, routeFile: string, para
     (window as unknown as { Motion: unknown }).Motion = { animate, hover, press };
     mountBoard(el, file, logic.default, screen.default, props);
   }
+  // A hand-typed or bookmarked Settings address can name a pane other than the one its hash opens (/settings#set-LAB-4
+  // opens Rates): the address is written to match, as after an in-page link. Only Settings: a project page's path
+  // names its job, which its hash may not.
+  if (file === "Settings") syncPath();
   document.documentElement.setAttribute("data-dc-mounted", file);
 }
 

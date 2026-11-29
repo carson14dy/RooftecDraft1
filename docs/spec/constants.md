@@ -6,6 +6,8 @@ The one versioned table of rates, thresholds, clocks and settings (B8). Every mi
 
 **Lines added in the app plan's first task.** The Commission, Permits, Language and Storm map sections, the CLK-10 value and the MNY-8 note come from Carson's answers of 2026-11-17 and 2026-11-18. The machine-readable block and the constants version are unchanged by them.
 
+**Lien deadline, dated note (A10, 2026-11-29).** 2026-11-17, Carson: "Must be within 120 days of last day of work or material delivery. So it will be unknown until a real project is made." The lien deadline shown is 120 days after the later of the last day of work and the last material delivery recorded on the job, counting only days up to physical completion. With neither recorded it reads "unknown". This replaces the contractor-work-days reading of 2026-11-16. The date stays provisional until counsel confirms what counts as last work and last material. The named case (2027-06-03 to 2027-10-01) is unchanged. A callback, a warranty visit, a return, a credit and a pick-up never move it; with only one of the two dates recorded the reader counts from that one. 2026-11-17, Carson: "recommended on everything" (question 52): he took the plan's reading of his words. The 120 days is a stored setting that the Owner accepts once in Settings; until it is accepted the deadline reads "unknown" on every job. This note does not type the 120 days for him. What counts as last work and last material, and whose, is for an attorney (question 44). The CLK-9 row below, the machine-readable block and the constants version are unchanged by this note.
+
 ## Statuses
 
 | Status | Meaning |
@@ -164,6 +166,7 @@ The page is signed before migration 001.
 | PHO-2 | Durability targets | At most 24 hours of data loss; recovery within one business day | Recorded | Carson | G18 |
 | PHO-3 | Largest single photo | 50 MB; a larger file is refused with a recovery path | Provisional; set in T8 by the implementer | Carson | photo-contract.md item 5 (A22, FX12) |
 | PHO-4 | Low-storage warning on a phone | Warn when Rooftec has less than 600 MB of room left on the device: one job's photos (about 100 at up to 6 MB). Capture is never refused for low storage; only a full device stops it | Provisional; set in T8 by the implementer | Carson | photo-contract.md open item 4, S38 |
+| PHO-5 | Upload link life | 15 minutes: the S3 photo store's upload link for one photo stops working after that, and the phone asks for a new one | Provisional; set in A52b by the implementer | Carson | photo-contract.md rule 4, plan A52b |
 
 ## Approvals (2026-11-06)
 
@@ -182,6 +185,7 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
 - `null` means unset, and the app shows "unknown". MNY-4 is null on purpose: no excise rate ships in code (T3).
 - DUP-2 carries only its distance, the 15 m in the table above; the matching rules are in the table and in code.
 - PHO-1, PHO-3 and PHO-4 are bytes written as text. 1 GB is read as 10⁹ bytes and 1 MB as 10⁶, the smaller readings, so a cap never passes its stated value.
+- PHO-5 is written as whole seconds (900).
 - PHO-2 carries its 24 hours of data loss, the figure in the table above; the Owner is warned when no backup has completed within it, plus two hours for the nightly run itself.
 
 ```json
@@ -211,7 +215,8 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "PHO-1": { "capBytes": "8000000000" },
   "PHO-2": { "maxDataLossHours": "24" },
   "PHO-3": { "maxBytes": "50000000" },
-  "PHO-4": { "warnBelowBytes": "600000000" }
+  "PHO-4": { "warnBelowBytes": "600000000" },
+  "PHO-5": { "linkLifeSeconds": "900" }
 }
 ```
 

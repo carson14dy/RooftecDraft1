@@ -20,6 +20,9 @@ import {
 import { type Action, type Actor, HttpError } from "./authorize";
 import { isUuid } from "./db";
 import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
+import { registerProductionRoutes } from "./production";
+import { registerSummaryRoutes } from "./project-summary";
+import { registerReadinessRoutes } from "./readiness";
 
 /**
  * Leads and Projects (T7). A lead is a stage-1 Project, and New lead and + Project are this one
@@ -493,4 +496,10 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
       : [];
     return { body: { sameAddressPropertyId: same[0]?.id ?? null, warnings } };
   }));
+
+  // Production records: the schedule, the permit and site reviews (A10).
+  registerProductionRoutes(api, route);
+  registerReadinessRoutes(api, route);
+  // The project summary (A12a).
+  registerSummaryRoutes(api, route);
 }

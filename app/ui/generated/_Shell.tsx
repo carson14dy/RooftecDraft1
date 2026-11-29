@@ -80,11 +80,20 @@ export const meta = {
 } as const;
 
 
-/** The page inside the office layout (A4): the content of <main>. */
+/** The page inside the office layout (A4): the content of <main>, the project frame first. */
 export function Page(v: Bag): ReactNode {
   return (
 <>
 {ProjectFrame(v)}
+{PageBody(v)}
+</>
+  );
+}
+
+/** A project page under its project frame (A6): what app/shell/ProjectFrame.tsx draws the frame above. */
+export function PageBody(v: Bag): ReactNode {
+  return (
+<>
 {(v.shPageOk) ? <>
 <div style={{"display": "flex", "flexWrap": "wrap", "alignItems": "baseline", "gap": "2px 12px", "padding": "2px 2px 0"}}>
 <h1 id={"pg-h1"} tabIndex={-1} style={{"margin": "0", "fontSize": "20px", "lineHeight": "26px", "fontWeight": "600", "letterSpacing": "-0.02em"}}>

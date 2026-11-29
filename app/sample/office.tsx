@@ -16,6 +16,7 @@ import { may, person, signedIn } from "../../fixtures/canvas/registry";
 import { modalBox, scrollLock, trapTab } from "../kit/Sheet";
 import { shellBag, type ShellCounts } from "../shell/bag";
 import { OfficeFrame } from "../shell/Frame";
+import { ProjectFrame } from "../shell/ProjectFrame";
 import { toTop, useNarrow, useSidebar } from "../shell/hooks";
 import { NAV_OF } from "../shell/links";
 import { PopupManager } from "../shell/popups/manager";
@@ -24,6 +25,7 @@ import { usePopupEffects } from "../shell/popups/usePopups";
 import type { Viewer } from "../lib/viewer";
 import { designHref, type DCLogic, type LogicClass } from "../ui/dc";
 import type { Bag } from "../ui/runtime";
+import { withKit } from "./kit";
 
 type DesignLogic = DCLogic & Record<string, any>;
 
@@ -67,7 +69,8 @@ const REFS: [string, (m: PopupManager) => unknown, (m: PopupManager, v: any) => 
  * toast placing and springs are switched off here: the frame's manager does each of them once.
  */
 export function withInstance(Logic: LogicClass): LogicClass {
-  const C = class extends Logic {
+  // A6: the kit's behaviour is the kit's pieces (./kit.ts); the popups' is the frame's manager (below).
+  const C = class extends withKit(Logic) {
     $pop: PopupManager;
     constructor(props?: Record<string, any>) {
       super(props);
@@ -204,10 +207,13 @@ type Block = (v: Bag) => ReactNode;
 
 /**
  * One office design page inside the office frame. `v` is the design's bag; `Page` and `PageAfter` are the page's two
- * parts and `shared` the kit and sheets blocks, which stay on the design's logic until A6 (the sample screen loads them
- * with the generated screens, ./screen.tsx). The frame draws the shell's popups itself (app/shell/popups/Popups.tsx).
+ * parts and `shared` the kit's popups and the shared sheets blocks (the sample screen loads them with the generated
+ * screens, ./screen.tsx). The kit's popups' markup still holds a typed sample sentence (the stale-edit alert names a
+ * fixed person and time), so it stays in the test build; their behaviour is the kit's pieces (./kit.ts, A6) and
+ * the frame's manager. The frame draws the shell's popups itself (app/shell/popups/Popups.tsx). A project page
+ * (`PageBody`, A6) is drawn under the project frame (app/shell/ProjectFrame.tsx), as the office frame is drawn around it.
  */
-export function SampleOffice({ v, file, Page, PageAfter, shared }: { v: Bag; file: string; Page: Block; PageAfter: Block; shared: { Kit: Block; Sheets: Block } }): ReactNode {
+export function SampleOffice({ v, file, Page, PageBody, PageAfter, shared }: { v: Bag; file: string; Page: Block; PageBody?: Block; PageAfter: Block; shared: { Kit: Block; Sheets: Block } }): ReactNode {
   const { Kit, Sheets } = shared;
   const logic = v.$logic as DesignLogic & { $pop: PopupManager };
   const m = logic.$pop;
@@ -257,7 +263,7 @@ export function SampleOffice({ v, file, Page, PageAfter, shared }: { v: Bag; fil
         </>
       }
     >
-      {Page(v)}
+      {PageBody ? <ProjectFrame bag={v}>{PageBody(v)}</ProjectFrame> : Page(v)}
     </OfficeFrame>
   );
 }

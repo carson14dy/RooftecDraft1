@@ -70,11 +70,20 @@ export const meta = {
 } as const;
 
 
-/** The page inside the office layout (A4): the content of <main>. */
+/** The page inside the office layout (A4): the content of <main>, the project frame first. */
 export function Page(v: Bag): ReactNode {
   return (
 <>
 {ProjectFrame(v)}
+{PageBody(v)}
+</>
+  );
+}
+
+/** A project page under its project frame (A6): what app/shell/ProjectFrame.tsx draws the frame above. */
+export function PageBody(v: Bag): ReactNode {
+  return (
+<>
 {(v.shPageOk) ? <>
 {(v.kitFrFull) ? <>
 {(v.pgFull) ? <>

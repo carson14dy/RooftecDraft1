@@ -452,3 +452,4 @@ try { window.scrollTo(0, 0); const h = this.shEl('pg-h1'); if (h) h.focus({ prev
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

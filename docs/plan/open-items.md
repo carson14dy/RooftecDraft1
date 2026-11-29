@@ -71,12 +71,20 @@ Sending and dates (row C7):
 
 - `Tools.dc.html`, send state: a failed or only handed-over send reads "handed over". Fixed by A23.
 - `Tools.dc.html`, Activity: a quote handed over on paper gets no Activity row. Fixed by A23.
-- `_Shell.dc.html`, recorded-time line: a typed date and time gets today's date put in front of it. Fixed by A6.
 
 Beside the rows, found on 2026-11-23 and 2026-11-24 (row E6):
 
 - `_Shell.dc.html`, map pins: Enter or Space on a focused pin never presses it. Fixed by A41.
 - `Maps.dc.html`, empty text under the size tile: blames the kinds when the size tile hid the day. Fixed by A41.
+
+Found by A6 (2026-11-29), porting the kit:
+
+- `_Shell.dc.html`, kit stale-edit alert (K4, in the kit's popups block): the sentence that names who changed the record and when is typed in the markup ("… edited it at 10:09 am"), not a hole, so the kit's popups block stays in the test build; the alert must name the person and the time the server's 409 answer gives (plan 2.1). Fixed by A28.
+- `_Shell.dc.html`, kit map base (K17, the Aerial caption and the office pin): the caption types the flight date ("Aerial photo flown September 19, 2023 (about 2 ft per pixel) …") and the office pin's label types "Office, Sioux Falls" in the markup, not as holes, so the map block that production code may import (`app/kit/MapBase.tsx`) carries both; the live map reads the flight date per place, can show a range, and names the company's own office. No production route draws the block yet. Fixed by A41.
+- `_Shell.dc.html`, kit stale-edit alert after Reload latest (K4): focus falls to the page body while the sheet stays open (the same path as Keep my text); it belongs on the sheet's first field. Fixed by A28.
+- `_Shell.dc.html`, kit reason dialog with a list (K6, Retire job): Confirm with no reason chosen shows "Choose a reason." but focus stays on the Retire button, because the design asks for `kit-f-list`, which no element has; it belongs on the first reason. Fixed by A28.
+- `_Shell.dc.html`, kit panel states after Retry (K2): the Retry button goes and focus falls to the page body; it belongs on the panel. Fixed by A27a.
+- `_Shell.dc.html`, toast Undo pressed by keyboard (K13): focus falls to the page body; it belongs back where the undone action started. Fixed by A21.
 
 The sample figures of the pin (app plan 1.3, rule 2). The pin puts a sample figure in place of every supplier price, and the sample note and label of `sample-figures.json` (`pricebookNotes`) in place of the Pricebook's prices note and capture label (`PRICEBOOK.entered` and `PRICEBOOK.captured`, in the shared sample block). Words in the pages' own logic and markup that call a price a store listing stay as the canvas has them, and they are not true of the sample figures:
 

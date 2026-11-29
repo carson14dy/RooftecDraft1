@@ -17,7 +17,7 @@ import { NAV_OF } from "../../app/shell/links";
 import { viewerFrom } from "../../app/lib/viewer";
 import { SampleOffice, sampleFrameInput, withInstance } from "../../app/sample/office";
 
-type ScreenModule = { default: Screen; meta: BoardMeta; Page?: Screen; PageAfter?: Screen };
+type ScreenModule = { default: Screen; meta: BoardMeta; Page?: Screen; PageBody?: Screen; PageAfter?: Screen };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/*.tsx");
 const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/*.logic.ts");
 const nameOf = (p: string) => p.replace(/^.*\/(.+)\.tsx$/, "$1");
@@ -125,7 +125,7 @@ describe("the office frame's blocks from the layout's bag equal the design's", a
       const props = boardProps(s.meta, { viewAs: "owner" });
       const whole = renderToStaticMarkup(createElement(DcHost, { file: name, Logic: L, screen: s.default, props }));
       const inFrame = renderToStaticMarkup(
-        createElement(DcHost, { file: name, Logic: withInstance(L), screen: (v: Bag) => createElement(SampleOffice, { v, file: name, Page: s.Page!, PageAfter: s.PageAfter!, shared: { Kit, Sheets } }), props }),
+        createElement(DcHost, { file: name, Logic: withInstance(L), screen: (v: Bag) => createElement(SampleOffice, { v, file: name, Page: s.Page!, PageBody: s.PageBody, PageAfter: s.PageAfter!, shared: { Kit, Sheets } }), props }),
       );
       expect(strip(inFrame), name).toBe(strip(whole));
     }

@@ -166,6 +166,44 @@ describe("the reference pictures (tests/visual/goldens)", () => {
     }
   }, SLOW_MS);
 
+  it("cover the kit (A6): the shell template's kit states and the project frame on a project page at both sizes", () => {
+    const kits = CASES.filter((c) => c.id.startsWith("kit-"));
+    for (const c of kits) {
+      expect(c, c.id).toMatchObject({ board: "_Shell", app: "/shell", firstScreen: true });
+      // A kit state is opened by a press (steps) or set from outside by the board's tweak props (the panel states).
+      expect((c.steps?.length ?? 0) + Object.keys(c.props ?? {}).length, `${c.id} opens something or sets a state`).toBeGreaterThan(0);
+      expect(c.shows, `${c.id} names what it shows`).toBeTruthy();
+    }
+    // The kit pieces the shell template opens with a press: the chip's popover (K1), one create per tap (K5), the
+    // reason dialog and its required reason (K6), the evidence sheet (K7), the send sheet and the hand-off (K8), the
+    // two toasts (K13), and the project frame switched on with its More menu open.
+    // two toasts (K13), and the project frame switched on with its More menu open. Set by the tweak props: the panel
+    // states (K2: unavailable at both sizes, loading, first use), offline at both sizes (K3) and the stale alert (K4).
+    // The map's zoom clearing its status message (K17), and the permission panel alone (K15) on Reports.
+    for (const k of ["k1-", "k2-unavailable", "k2-unavailable-390x844", "k2-loading", "k2-first-use", "k3-offline", "k3-offline-390x844", "k4-stale", "k4-keep-mine", "k5-", "k6-reason", "k6-reason-required", "k7-", "k8-send", "k8-hand-off", "k13-undo", "k13-recorded", "k17-zoom-clears", "frame-more"]) {
+      expect(kits.some((c) => c.id.startsWith(`kit-${k}`)), k).toBe(true);
+    }
+    expect(CASES.find((c) => c.id === "perm-reports-gc"), "K15").toMatchObject({ board: "Reports", storage: { "rooftec.viewAs": "gc" }, shows: ".kit-perm", firstScreen: true });
+    const frames = CASES.filter((c) => c.id.startsWith("project-"));
+    expect(frames.map((c) => [c.width, c.height]).sort()).toEqual([[1440, 900], [390, 844]]);
+    for (const c of frames) expect(c.shows, c.id).toMatch(/\.kit-fr/);
+    // Each kit state differs from the closed shell template's first screen, and from every other kit state. A toast
+    // (K13) and the offline pill with its "As of" line (K3, 6,784 pixels at 1440) are small: 1,000 pixels for them.
+    const MIN = 10_000;
+    const pic = (id: string) => decodePng(readFileSync(join(GOLDENS_DIR, manifest.pictures[id]!.file)));
+    const top = (img: Image, h: number): Image => ({ width: img.width, height: h, data: img.data.subarray(0, img.width * h * 4) });
+    const closed = ["shell-1440x900", "shell-390x844"].map((id) => pic(id));
+    const seen: [string, Image][] = [];
+    for (const c of kits) {
+      const img = pic(c.id);
+      expect([img.width, img.height], c.id).toEqual([c.width, c.height]);
+      const base = closed.find((b) => b.width === img.width)!;
+      expect(compareImages(top(base, img.height), img).different, `${c.id} against the closed shell template`).toBeGreaterThan(/^kit-k(13|3)-/.test(c.id) ? 1_000 : MIN);
+      for (const [id, o] of seen) if (o.width === img.width) expect(compareImages(o, img).different, `${c.id} against ${id}`).toBeGreaterThan(0);
+      seen.push([c.id, img]);
+    }
+  }, SLOW_MS);
+
   it("were made in the pinned image, with the Playwright release package.json pins; the re-make uses the same image", () => {
     expect(manifest.image).toBe(PINNED.image);
     expect(IMAGE).toBe(PINNED.image);
@@ -296,6 +334,7 @@ describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () =>
     expect(PAGES.map((p) => [p.board, pageDepth(p, "full")])).toEqual([
       ["_Shell", "full"],
       ["Artboard-brj7", "top"],
+      ["Project-Closeout", "top"],
     ]);
   });
 });

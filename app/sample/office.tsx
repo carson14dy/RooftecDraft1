@@ -20,6 +20,8 @@ import { ProjectFrame } from "../shell/ProjectFrame";
 import { toTop, useNarrow, useSidebar } from "../shell/hooks";
 import { NAV_OF } from "../shell/links";
 import { PopupManager } from "../shell/popups/manager";
+import { peopleValues } from "../shell/popups/people";
+import type { PeopleActions, PeopleResult } from "../shell/people";
 import type { PopState, PopStore } from "../shell/popups/state";
 import { usePopupEffects } from "../shell/popups/usePopups";
 import type { Viewer } from "../lib/viewer";
@@ -205,6 +207,55 @@ export function withInstance(Logic: LogicClass, opts: { onAddress?: () => void }
   return C;
 }
 
+/** The company and team sheet's typing, as the design logic keeps it (its shDraft, shDraft0 and shErr). */
+function sampleSheet(logic: DesignLogic) {
+  const st = (logic.state ?? {}) as Record<string, any>;
+  return { draft: String(st.shDraft ?? ""), draft0: String(st.shDraft0 ?? ""), err: String(st.shErr ?? ""), busy: !!st.shBusy };
+}
+
+function sheetState(patch: { draft?: string; draft0?: string; err?: string; busy?: boolean }): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (patch.draft !== undefined) out.shDraft = patch.draft;
+  if (patch.draft0 !== undefined) out.shDraft0 = patch.draft0;
+  if (patch.err !== undefined) out.shErr = patch.err;
+  if (patch.busy !== undefined) out.shBusy = patch.busy;
+  return out;
+}
+
+/**
+ * The people actions on the sample registry: the same changes the design's own sheet made to its companies and teams
+ * (`shOrgs`, `shOrg`, a company's `teams` and `team`), with no server. The live app's are app/shell/people.ts.
+ */
+function samplePeople(logic: DesignLogic): PeopleActions {
+  const orgs = () => ((logic.state ?? {}).shOrgs ?? []) as { id: string; name: string; teams: string[]; team: number }[];
+  const cur = () => {
+    const st = (logic.state ?? {}) as Record<string, any>;
+    return orgs().find((o) => o.id === st.shOrg) ?? orgs()[0]!;
+  };
+  const ok: PeopleResult = { ok: true };
+  const edit = (fn: (o: { id: string; name: string; teams: string[]; team: number }) => object, extra: Record<string, unknown> = {}): Promise<PeopleResult> => {
+    const c = cur();
+    logic.setState({ shOrgs: orgs().map((o) => (o.id === c.id ? { ...o, ...fn(o) } : o)), shDirty: false, ...extra });
+    return Promise.resolve(ok);
+  };
+  return {
+    renameCompany: (name) => edit(() => ({ name })),
+    addCompany: (name) => {
+      let k = orgs().length + 1;
+      while (orgs().some((o) => o.id === "c" + k)) k++;
+      logic.setState({ shOrgs: orgs().concat({ id: "c" + k, name, teams: ["Team 1"], team: 0 }), shOrg: "c" + k, shDirty: false });
+      return Promise.resolve(ok);
+    },
+    switchCompany: (id) => {
+      logic.setState({ shOrg: id });
+      return Promise.resolve(ok);
+    },
+    renameTeam: (_id, _revision, name) => edit((o) => ({ teams: o.teams.map((t, i) => (i === o.team ? name : t)) })),
+    addTeam: (name) => edit((o) => ({ teams: o.teams.concat(name), team: o.teams.length })),
+    switchTeam: (id) => edit(() => ({ team: Number(id.replace("team-", "")) })),
+  };
+}
+
 /** The viewer, the company and the counts the design logic shows now (its state and the sample registry). */
 export function sampleFrameInput(logic: DesignLogic) {
   const st = (logic.state ?? {}) as Record<string, any>;
@@ -216,13 +267,21 @@ export function sampleFrameInput(logic: DesignLogic) {
   const viewing = who !== "owner" && who !== signedIn();
   const viewer: Viewer = {
     userId: me.id,
+    id: me.id,
     name: me.name,
     role: me.role === "owner" ? "owner_admin" : "estimator",
+    language: "en",
+    companyId: cur.id,
     companyName: cur.name,
+    companyRevision: 1,
+    teamId: "team-" + cur.team,
+    teamName: cur.teams[cur.team]!,
+    // The sample build keeps the design's own switcher logic; these lists only mirror its registry.
+    companies: orgs.map((o) => ({ id: o.id, name: o.name, current: o.id === cur.id })),
+    teams: cur.teams.map((t, i) => ({ id: "team-" + i, name: t, revision: 1, current: i === cur.team })),
     seat: me.role,
     roleName: me.roleName,
     initials: me.init,
-    teamName: cur.teams[cur.team]!,
     viewingAs: viewing ? { name: me.name, roleName: me.roleName } : null,
   };
   // Notices that need the viewer and are still unread: the header's count.
@@ -303,6 +362,15 @@ export function SampleOffice({ v, file, Page, PageBody, PageAfter, shared }: { v
     shFiltAria: v.shFiltAria,
     shLogoGo: v.shLogoGo,
     shNav,
+    // The company and team switchers and their four sheets are the real ones (A13): the frame's own code (the same as the
+    // office layout's), on the person and companies the sample registry gives, acting on the design logic's state.
+    ...peopleValues(m, {
+      viewer: input.viewer,
+      offline: input.offline,
+      sheet: sampleSheet(logic),
+      onSheet: (patch) => logic.setState(sheetState(patch)),
+      act: samplePeople(logic),
+    }),
   };
   return (
     <OfficeFrame

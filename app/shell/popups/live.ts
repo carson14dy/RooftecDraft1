@@ -1,6 +1,6 @@
 // What the office layout's popups show before their data exists (A5). The popups open, close and move as designed
 // (./manager.ts, ./values.ts); their lists come from the tasks that build each record: notices with A20a, search with
-// A20b, Help's support message and the New menu's sheets with A20c, companies and teams with A13, the rail tools with
+// A20b, Help's support message and the New menu's sheets with A20c, companies and teams with A13 (./people.ts), the rail tools with
 // A21 to A23, the settings held at unknown with A18, revenue totals with A16a, View as with A16b, languages with A39a.
 // Until then each list is empty and the popup shows the design's own empty state. Nothing here is sample data, and no
 // person is named but the one signed in.
@@ -15,7 +15,7 @@
 //
 // Role rules (permissions.md; the shell template's own gates): only the Owner/Admin sees the revenue-total switches and
 // the settings held at unknown in Settings; everyone else sees their own access there instead. View as is the Owner's
-// and is off until A16b. Renaming or adding a company or a team is the Owner's and arrives with A13. The notices each
+// and is off until A16b. Renaming or adding a company or a team is the Owner's (A13). The notices each
 // person can choose are their role's own.
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
@@ -23,7 +23,9 @@ import { initials } from "../../lib/viewer";
 import { NO_COUNTS, shellBag } from "../bag";
 import { toTop } from "../hooks";
 import { navFor, shellHref } from "../links";
+import type { PeopleActions } from "../people";
 import type { PopupManager } from "./manager";
+import { NO_SHEET, peopleValues, type SheetState } from "./people";
 
 /** The notices a person can choose in Settings, by seat: the shell template's own words. */
 export const NOTICES_FOR: Readonly<Record<Viewer["seat"], readonly string[]>> = {
@@ -79,9 +81,11 @@ export interface LiveLocal {
   calDay: number | null;
   /** Activity's filter. */
   actFilter: string;
+  /** The company and team sheets' typing and message (A13). */
+  sheet: SheetState;
 }
 
-export const LIVE_LOCAL: LiveLocal = { ntTab: "needs", note: "", task: "", taskView: "mine", searchIn: {}, filtMsg: "", calDay: null, actFilter: "all" };
+export const LIVE_LOCAL: LiveLocal = { ntTab: "needs", note: "", task: "", taskView: "mine", searchIn: {}, filtMsg: "", calDay: null, actFilter: "all", sheet: NO_SHEET };
 
 export interface LiveInput {
   viewer: Viewer;
@@ -91,6 +95,8 @@ export interface LiveInput {
   onKeys: () => void;
   local: LiveLocal;
   onLocal: (patch: Partial<LiveLocal>) => void;
+  /** The company and team calls to the API (./people.ts, ../people.ts). */
+  act: PeopleActions;
   /** The time now (the calendar's week); the clock when not given. */
   now?: Date;
 }
@@ -111,8 +117,8 @@ export function officeBag(m: PopupManager, i: OfficeInput): Bag {
   const bag = shellBag({
     viewer: i.viewer,
     nav: navFor(i.pathname),
-    companies: 1,
-    teams: 1,
+    companies: i.viewer.companies.length,
+    teams: i.viewer.teams.length,
     counts: NO_COUNTS,
     side: i.side,
     narrow: i.narrow,
@@ -149,8 +155,6 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
   const L = i.local;
   const owner = me.seat === "owner";
   const q = i.query.trim();
-  const org = me.companyName;
-  const team = me.teamName;
   const searchIn = SEARCH_IN.filter((k) => L.searchIn[k] !== false);
   const week = thisWeek(i.now ?? new Date());
   const today = week.findIndex((w) => w.today);
@@ -201,10 +205,14 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     shFiltMsg: L.filtMsg,
     shFiltAria: searchIn.length < SEARCH_IN.length ? "Search in: " + searchIn.join(", ").toLowerCase() + " only" : "Search in: everything",
 
-    // Company and team (P-03, P-04): the one company and team there are; switching, adding and renaming come with A13.
-    shOrgEdit: false,
-    shCompanies: [{ name: org, init: initials(org), on: true, pen: false, checked: "true", popup: "false", aria: org + ", current company", tip: "Current company", pick: () => m.close() }],
-    shTeams: [{ label: team, on: true, pen: false, checked: "true", popup: "false", aria: team + ", current team", tip: "Current team", pick: () => m.close() }],
+    // Company and team (P-03, P-04) and their four sheets: the person's own companies and the company's teams (A13).
+    ...peopleValues(m, {
+      viewer: me,
+      offline: i.offline,
+      sheet: L.sheet,
+      onSheet: (patch) => i.onLocal({ sheet: { ...L.sheet, ...patch } }),
+      act: i.act,
+    }),
 
     // Help (P-05): the shortcuts and their switch. The support message comes with A20c.
     shSupForm: false,

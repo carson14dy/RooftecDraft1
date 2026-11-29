@@ -2,6 +2,17 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: A13, names, people, companies and teams
+
+- **Scope:** A13 of the app plan ([record](docs/tasks/A13.md)), on `claude/a13-people-companies` (cut from main; not pushed). New: migration `035_people_companies_teams.sql`, `server/people.ts`, `app/lib/people.ts`, `app/shell/people.ts`, `app/shell/popups/people.ts`, `tests/integration/a13-people.test.ts`, `tests/unit/people.test.ts`, `tests/support/viewer-record.ts`. Changed: `server/api.ts` (`/api/me`, the display-name rule on `PATCH /api/company`), `server/viewer.ts`, `server/export.ts`, `server/http.ts`, `app/lib/viewer.ts`, `app/routes/_office.tsx`, `app/shell/popups/live.ts`, `app/sample/office.tsx`, `docs/spec/data-model.md` and the tests the changes touch. No product rule, fixture value or constant changed; no package added.
+  - 2026-11-29. The header shows the signed-in person; the office layout reads the viewer once per page load (one tenant transaction: the person, the companies and the teams) and again only after a form is sent or after the person changes a name or a team. `/api/me` gains `id` (the membership), `name`, `roleLabel`, `language`, `teamId` and `teamName`.
+  - 2026-11-29. Companies: `GET /api/companies` lists the person's own live memberships only; `PATCH /api/companies/:id` renames the current company (display name only, 1 to 60 characters, the design's rule, quoting the revision); `POST /api/companies` adds one and switches the session to it; `POST /api/companies/:id/switch` moves the session to another of the person's own companies. Owner/Admin only for rename and add. The legal values stay with A18b.
+  - 2026-11-29. Teams: a small `team` table, "Team 1" from the day a company exists; `GET`, `POST`, `PATCH /api/teams` and `POST /api/teams/:id/switch`; Owner/Admin adds, renames and picks. A person's team is `membership.team_id`.
+  - 2026-11-29. W39 and W57: `membership.language`, `en` by default, `en` or `es` only, read back through `/api/me` and the viewer. This task stores and exposes it. The profile menu still lists English only; the setter, the word files and the Spanish screens are A39a, and an invite carrying the language is A46.
+  - 2026-11-29. The company and team switchers and their four sheets in the shell are the real ones: the same code draws them in the office layout (on the real API) and in the sample build (on the design registry's companies), so the pixel gate compares the real code with the pinned design.
+  - Open decisions taken as the plan's recommended or default answer, for Carson to overrule: see the record's open items.
+- **Checks:** see the record.
+
 ## 2026-11-29: A7a, parity on sample data: Dashboard, Reports, Settings
 
 - **Scope:** A7a of the app plan ([record](docs/tasks/A7a.md)). New: `tools/port/style-collisions.mjs` and its report `docs/tasks/A7a-style-collisions.md`, `tests/unit/style-collisions.test.ts`, `tests/unit/sample-settings-strip.test.ts`, 51 reference pictures. Changed: `app/sample/office.tsx` and `app/sample/screen.tsx` (test build only), `tests/sample/smoke.mjs`, `docs/plan/open-items.md` (one line), `tests/visual/capture.ts` (A7a's cases, `Case.designHash`), `tests/visual/remake.spec.ts`, `tests/visual/README.md`, `tests/e2e/canvas-gate/pages.ts`, `tests/unit/visual-gate.test.ts`, `tests/visual/goldens/manifest.json`. No production route, address or screen changes; no package added.

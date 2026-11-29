@@ -17,6 +17,7 @@ import { LIVE_LOCAL, liveValues, NOTICES_FOR, officeBag, thisWeek, type LiveLoca
 import { PopupManager, POPUP_IDS } from "../../app/shell/popups/manager";
 import { localStore } from "../../app/shell/popups/state";
 import { SIGN_IN_PATH } from "../../app/shell/signout";
+import { NO_PEOPLE, viewerRecord } from "../support/viewer-record";
 
 /** One element of the drawn markup: its tag, its props, and what is inside it. */
 type Node = string | { tag: string; props: Record<string, unknown>; kids: Node[] };
@@ -100,7 +101,7 @@ function problems(root: Exclude<Node, string>): string[] {
   return out;
 }
 
-const viewer = (role: "owner_admin" | "estimator"): Viewer => viewerFrom({ userId: "u1", name: "Pat Example", role, companyName: "Example Roofing" });
+const viewer = (role: "owner_admin" | "estimator"): Viewer => viewerFrom(viewerRecord({ userId: "u1", name: "Pat Example", role, companyName: "Example Roofing" }));
 
 /** The office layout's bag with `id` open, as app/routes/_office.tsx composes it. */
 function bagWith(v: Viewer, id: string | null, query = "", local: LiveLocal = LIVE_LOCAL, offline = false): Bag {
@@ -111,6 +112,7 @@ function bagWith(v: Viewer, id: string | null, query = "", local: LiveLocal = LI
     pathname: "/",
     side: { open: true, touched: false, toggle: () => undefined },
     narrow: false,
+    act: NO_PEOPLE,
     offline,
     keys: true,
     onKeys: () => undefined,
@@ -137,7 +139,7 @@ describe("the office layout's popups before their data: nothing drawn does nothi
         if (id === "P-21" || id === "P-22") return;
         const b = bagWith(viewer(role), id, id === "P-01" ? "ab" : "");
         const root = popupRoot(b, id);
-        // P-03a, P-03b, P-04a, P-04b (rename and add) are offered to nobody until A13, and CONN is drawn only offline.
+        // CONN is drawn only offline.
         if (!root) return;
         expect(problems(root)).toEqual([]);
       });
@@ -173,7 +175,7 @@ describe("the office layout's popups before their data: nothing drawn does nothi
   it("typing in Notes and Tasks is kept; saving stays off until their records exist", () => {
     let got: Partial<LiveLocal> = {};
     const m = new PopupManager(localStore());
-    const v = liveValues(m, { viewer: viewer("estimator"), query: "", offline: false, keys: true, onKeys: () => undefined, local: { ...LIVE_LOCAL, note: "Call back", task: "Order" }, onLocal: (p) => (got = { ...got, ...p }) });
+    const v = liveValues(m, { viewer: viewer("estimator"), query: "", offline: false, keys: true, onKeys: () => undefined, act: NO_PEOPLE, local: { ...LIVE_LOCAL, note: "Call back", task: "Order" }, onLocal: (p) => (got = { ...got, ...p }) });
     expect(v).toMatchObject({ shNoteDraft: "Call back", shNoteEmpty: true, shTaskDraft: "Order", shTaskNo: true });
     (v.shNoteInput as (e: { target: { value: string } }) => void)({ target: { value: "Call back today" } });
     (v.shTaskInput as (e: { target: { value: string } }) => void)({ target: { value: "Order shingles" } });
@@ -184,7 +186,7 @@ describe("the office layout's popups before their data: nothing drawn does nothi
     let got: Partial<LiveLocal> = {};
     const one = { ...LIVE_LOCAL, searchIn: { Customers: false, Addresses: false, Messages: false, Notes: false, Documents: false } };
     const m = new PopupManager(localStore());
-    const v = liveValues(m, { viewer: viewer("owner_admin"), query: "", offline: false, keys: true, onKeys: () => undefined, local: one, onLocal: (p) => (got = { ...got, ...p }) });
+    const v = liveValues(m, { viewer: viewer("owner_admin"), query: "", offline: false, keys: true, onKeys: () => undefined, act: NO_PEOPLE, local: one, onLocal: (p) => (got = { ...got, ...p }) });
     expect(v).toMatchObject({ shFiltSome: true, shFiltAria: "Search in: jobs only" });
     (v.shFilts as { pick: () => void }[])[0]!.pick();
     expect(got).toEqual({ filtMsg: "Search needs at least one place" });
@@ -231,3 +233,51 @@ describe("the office layout's popups before their data: nothing drawn does nothi
     expect(readFileSync(new URL("../../app/routes/_office.tsx", import.meta.url), "utf8")).toMatch(/import live from "\.\.\/shell\/popups\/live\.css\?url"[^]*\[shell, kit, live\]/);
   });
 });
+
+describe("the header's switchers and sheets drawn from the real viewer (A13)", () => {
+  const two = (role: "owner_admin" | "estimator") =>
+    viewerFrom(
+      viewerRecord({
+        role,
+        companyId: "c1",
+        companyName: "Acme Roofing",
+        companies: [
+          { id: "c1", name: "Acme Roofing", current: true },
+          { id: "c2", name: "Beta Roofing", current: false },
+        ],
+        teams: [
+          { id: "t1", name: "Team 1", revision: 1, current: true },
+          { id: "t2", name: "Team 2 · North", revision: 1, current: false },
+        ],
+      }),
+    );
+
+  it("the company menu lists the person's own companies and, for the Owner, offers to add one", () => {
+    const owner = text(popupRoot(bagWith(two("owner_admin"), "P-03"), "P-03")!);
+    expect(owner).toContain("Acme Roofing");
+    expect(owner).toContain("Beta Roofing");
+    expect(owner).toContain("Add a company");
+    const est = text(popupRoot(bagWith(two("estimator"), "P-03"), "P-03")!);
+    expect(est).toContain("Beta Roofing");
+    expect(est).not.toContain("Add a company");
+  });
+
+  it("the team menu lists the company's teams and, for the Owner, offers to add one", () => {
+    expect(text(popupRoot(bagWith(two("owner_admin"), "P-04"), "P-04")!)).toMatch(/Team 1[^]*Team 2 · North[^]*Add a team/);
+    expect(text(popupRoot(bagWith(two("estimator"), "P-04"), "P-04")!)).not.toContain("Add a team");
+  });
+
+  it("the four sheets are drawn with the design's title, field and button, and a limit of 60 on the field", () => {
+    const want: [string, string, string][] = [["P-03a", "Rename company", "Save"], ["P-03b", "Add a company", "Add"], ["P-04a", "Rename team", "Save"], ["P-04b", "Add a team", "Add team"]];
+    for (const [id, title, ok] of want) {
+      const root = popupRoot(bagWith(two("owner_admin"), id), id)!;
+      expect(root, id).toBeDefined();
+      const heads = [...all([root])].filter((n) => n.tag === "h2").map(text);
+      expect(heads, id).toEqual([title]);
+      const field = [...all([root])].find((n) => n.tag === "input")!;
+      expect(field.props.maxLength, id).toBe(60);
+      expect([...all([root])].some((n) => n.tag === "button" && text(n).trim() === ok), id).toBe(true);
+    }
+  });
+});
+

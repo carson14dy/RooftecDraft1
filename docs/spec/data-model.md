@@ -34,7 +34,11 @@ This file is entity-level. Column names, types and value lists the plan does not
 - **Language and words (Carson, 2026-11-17).** A membership holds the person's language, English or Español, English by default. `WordChange` holds the company's changed words (key, language, text, note, who, when) and is append-only. A job holds its sales language. Paperwork wording is a stored version with a fingerprint for each language.
 - **Membership:**
   - a role: Owner/Admin, Estimator or Crew; custom roles arrive in Stage D;
-  - the readiness sign-off grant for an authorized PM ([permissions.md](permissions.md)).
+  - the readiness sign-off grant for an authorized PM ([permissions.md](permissions.md));
+  - the person's language, `en` or `es`, `en` by default (A13, migration 035; the setter and the Spanish screens are A39a);
+  - the person's team, `team_id`, null for the company's oldest team (A13).
+- **Team (A13, migration 035).** A company's teams: a name of 1 to 60 characters, trimmed, unique per company in any letter case, with a revision. Every company starts with "Team 1". An Owner/Admin adds and renames; a team is never deleted. Row-level security, audit and the export cover it.
+- **Company display name (A13).** 1 to 60 characters; renamed by an Owner/Admin with the revision quoted. A person's companies are the companies of their own live memberships (`my_companies()`); `add_company(name)` makes another company with the caller as its Owner/Admin. The legal values stay with A18b.
 - **Rules:**
   - membership is invite-only;
   - Owner/Admin gets stronger verification;

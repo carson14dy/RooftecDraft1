@@ -19,6 +19,7 @@ import { registerMeasurementRoutes } from "./measurements";
 import { resolvePaymentSettings } from "./payment-ledger";
 import { resolvePaymentSeams, type PaymentSeams } from "./payment-inbound";
 import { registerPaymentRoutes } from "./payments";
+import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people";
 import { registerPhotoRoutes } from "./photos";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerProjectRoutes } from "./projects";
@@ -109,21 +110,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
       }
     };
 
-  api.get("/me", async (req, res, next) => {
-    try {
-      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "company.read");
-      res.json({
-        userId: actor.userId,
-        companyId: actor.companyId,
-        role: actor.role,
-        readinessGrant: actor.readinessGrant,
-        internalCostGrant: actor.internalCostGrant,
-        historyConfirmGrant: actor.historyConfirmGrant,
-      });
-    } catch (error) {
-      next(error);
-    }
-  });
+  // ---------- me, companies and teams (A13) ----------
+  registerPeopleRoutes(api, route, { auth });
 
   // ---------- company ----------
   const companyCols = "id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, labor_warranty_years, revision";
@@ -141,7 +129,10 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   ] as const;
   api.patch("/company", route("company.configure", async (req, a, c) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const params: unknown[] = [text(req.body, "name"), revision(req.body)];
+    // The display name: 1 to 60 characters (A13, the design's rule), and not one of the person's other companies' names.
+    const name = nameFrom(req.body, "company");
+    await refuseDuplicateCompany(c, name, a.companyId);
+    const params: unknown[] = [name, revision(req.body)];
     const sets: string[] = [];
     for (const [key, column] of S49_FIELDS) {
       const v = body[key];

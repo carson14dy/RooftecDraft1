@@ -37,9 +37,10 @@ const TABLES: TableSpec[] = [
   },
   {
     table: "membership",
-    sql: `select id, company_id, user_id, role, readiness_grant, internal_cost_grant, history_confirm_grant, revoked_at, revision, created_at, updated_at
+    sql: `select id, company_id, user_id, role, readiness_grant, internal_cost_grant, history_confirm_grant, revoked_at, revision, created_at, updated_at, language, team_id
           from membership order by created_at`,
   },
+  { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
   { table: "stage_definition", sql: "select id, company_id, key, label, position, revision from stage_definition order by position" },
   {
     table: "property",

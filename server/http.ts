@@ -9,6 +9,7 @@ import { isUuid } from "./db";
 /** Tables whose rows carry a revision that updates must quote (invariant 7). */
 export type RevisedTable =
   | "company"
+  | "team"
   | "membership"
   | "source_definition"
   | "property"

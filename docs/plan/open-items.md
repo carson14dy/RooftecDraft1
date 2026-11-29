@@ -108,6 +108,10 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
 - Canvas build tools: the second pass left five faults in the canvas build tools (stale four-view check logs on 42 of 84 runs, two guide lines, two pop routes in the checker, stray check servers). The canvas is not edited again after the pin, so none of them reaches the app.
 - Questions for Carson: the second pass recorded 74 points where the design draws one answer and Carson may want another (quote versions, the merged customer, cancelled jobs, hand-overs after access ends, payment states on the homeowner page, permission switches). The drawn state runs meanwhile, and none of them holds a screen back. They are listed below.
 
+## T15 engine over-refusals (A12b, 2026-11-29)
+
+- Change order, D2: any credit memo on the agreement refuses a change (`schedule_has_credits`), even a credit on the deposit or progress installment, which a change never touches. It fails closed. Narrowing it to credits on the final installment would make the refusal unreachable (a credit on the final needs a final invoice, and `final_invoiced` answers first) and would contradict FX10-c3's own wording ("a credit memo exists on the agreement"), so A12b left it as signed. Recommended: keep it until the CPA has reviewed billing; then narrow it in one task that edits FX10-c3 with Carson's dated sign-off. Until then the route for such a job is the adjustment invoice (question E8), which is not built.
+
 ## Questions for Carson from the second pass (the drawn state runs meanwhile)
 
 Row D1:

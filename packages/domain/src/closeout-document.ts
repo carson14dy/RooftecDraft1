@@ -6,6 +6,8 @@ import { type Entered, customerLine } from "./labels";
 import { NUMBER_NOT_ASSIGNED, missingS49 } from "./payment-document";
 import { formatLongDay, printableText, unprintableCharacters } from "./quote-document";
 import { frozenCopy } from "./quote";
+import { type Squares, formatSquares } from "./units";
+import type { Maybe } from "./unknown";
 
 // The two closeout customer documents (T15; S12, S49, R8, invariants 2 and 3): the completion certificate and
 // the workmanship warranty. They carry no money at all and no big integers: the three closeout flags are independent,
@@ -47,6 +49,8 @@ export interface WarrantyDocument {
   readonly startsOn: IsoDay;
   readonly product: string;
   readonly color: string;
+  /** The roof's net squares as the accepted contract version's frozen snapshot has them ("25.00"), read when the document is rendered and never stored on the warranty record (QTY-4); null when any section's area is not known. */
+  readonly squares: string | null;
   /** The key is absent unless a number was entered. */
   readonly registrationNumber?: string;
   /** Exactly [WORKMANSHIP_TERMS, CALLBACK_TERMS]. */
@@ -141,6 +145,25 @@ function contractor(s49: S49Block): ContractorText {
   };
 }
 
+const SQUARES_TEXT = /^(0|[1-9][0-9]*)\.[0-9]{2}$/;
+
+/** The warranty's squares: the sum of the contract's in-scope sections when every one is known, otherwise null (unknown is not zero). */
+export function warrantySquares(sections: readonly { readonly squares: Maybe<Squares> }[]): string | null {
+  if (sections.length === 0) return null;
+  let sum = 0n;
+  for (const s of sections) {
+    if (!s.squares.known) return null;
+    sum += s.squares.value;
+  }
+  return sum > 0n ? formatSquares(sum) : null;
+}
+
+function squaresText(v: unknown): string | null {
+  if (v === null) return null;
+  if (typeof v !== "string" || !SQUARES_TEXT.test(v)) throw new RangeError("Squares are null or a number with two decimals");
+  return v;
+}
+
 function scopeNames(scope: unknown): string[] {
   if (!Array.isArray(scope)) throw new RangeError("Scope is a list of section names");
   return (scope as string[]).map((s) => plain("A scope section name", s));
@@ -181,6 +204,8 @@ export function buildWarranty(i: {
   readonly startsOn: IsoDay;
   readonly product: Entered<string>;
   readonly color: Entered<string>;
+  /** From warrantySquares(), over the contract version's frozen customer sections. */
+  readonly squares: string | null;
   readonly registrationNumber: Entered<string> | null;
 }): WarrantyDocument {
   const c = contractor(i.s49);
@@ -194,6 +219,7 @@ export function buildWarranty(i: {
     startsOn: day("The warranty start", i.startsOn),
     product: typed("product", i.product),
     color: typed("colour", i.color),
+    squares: squaresText(i.squares),
     terms: [...TERMS],
   };
   return frozenCopy(i.registrationNumber === null ? base : { ...base, registrationNumber: typed("registration number", i.registrationNumber) }) as WarrantyDocument;
@@ -233,6 +259,7 @@ export function warrantyLines(d: WarrantyDocument): readonly AgreementLine[] {
     { text: `Starts: ${formatLongDay(d.startsOn)}` },
     { text: `Product: ${d.product}` },
     { text: `Colour: ${d.color}` },
+    { text: d.squares === null ? "Roof area: not known" : `Roof area: ${d.squares} squares` },
     ...(d.registrationNumber === undefined ? [] : [{ text: `Manufacturer registration number: ${d.registrationNumber}` }]),
     ...d.terms.map((t): AgreementLine => ({ text: t })),
     { text: FOOTNOTE, size: 8, gap: 16 },
@@ -330,7 +357,7 @@ export function completionCertificateFromCanonical(text: string): CompletionCert
 
 export function warrantyFromCanonical(text: string): WarrantyDocument {
   return typedError(() => {
-    const r = record("warranty", head(text), ["schema", "contractor", "number", "customer", "property", "laborYears", "startsOn", "product", "color", "terms"], ["registrationNumber"]);
+    const r = record("warranty", head(text), ["schema", "contractor", "number", "customer", "property", "laborYears", "startsOn", "product", "color", "squares", "terms"], ["registrationNumber"]);
     if (r.schema !== WARRANTY_SCHEMA) throw new TypeError("Not a warranty");
     if (r.number !== null) throw new TypeError("The number is not assigned");
     const base = {
@@ -343,6 +370,7 @@ export function warrantyFromCanonical(text: string): WarrantyDocument {
       startsOn: day("The warranty start", r.startsOn),
       product: check("product", r.product),
       color: check("colour", r.color),
+      squares: squaresText(r.squares),
       terms: [...exactList("terms", r.terms, TERMS)],
     };
     const d = frozenCopy(Object.hasOwn(r, "registrationNumber") ? { ...base, registrationNumber: check("registration number", r.registrationNumber) } : base) as WarrantyDocument;

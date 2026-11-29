@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { customerFromCanonical, warrantySquares } from "@rooftec/domain";
+
 import { pdfLines } from "../../server/pdf";
 import { writeChangeSchedule } from "../../server/payment-ledger";
 import { backdateExecution, sha256 } from "./agreement-helpers";
@@ -179,6 +181,14 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
       expect(t2).toContain("Labor warranty: 10 years");
       expect(t2).toContain("Manufacturer registration number: REG-SYN-77");
       expect(t2).not.toContain("Labor warranty: not set");
+      // A12b: the roof area is read from the contract version's frozen snapshot at render time, never from the record (QTY-4).
+      const snap = (await w.pool.query<{ customer_json: string; canonical_json: string }>(
+        "select v.customer_json, d.canonical_json from closeout_document d join estimate_version v on v.id = d.contract_version_id where d.id = $1", [d2.body.document.id])).rows[0]!;
+      const want = warrantySquares(customerFromCanonical(snap.customer_json).sections);
+      expect(want, "the synthetic roof is measured").not.toBeNull();
+      expect(JSON.parse(snap.canonical_json).squares).toBe(want);
+      expect(t2).toContain(`Roof area: ${want} squares`);
+      expect((await w.pool.query("select 1 from information_schema.columns where table_name = 'warranty_record' and column_name like '%squares%'")).rowCount).toBe(0);
       for (const s of ["$", "MNY-", "CLK-", "NUM-1", "simulated"]) expect(t2).not.toContain(s);
       expect(t2).toContain("pending counsel");
 

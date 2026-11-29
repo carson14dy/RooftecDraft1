@@ -314,6 +314,8 @@ export async function acceptChangeVersion(c: pg.PoolClient, actor: Actor, id: st
   const returnFileId = typeof b.returnFileId === "string" && isUuid(b.returnFileId) ? b.returnFileId.toLowerCase() : null;
 
   const v = await lockedVersion(c, id);
+  // Close takes this lock too: a change accepted while the job closes waits for it, then meets the closed record.
+  await c.query("select pg_advisory_xact_lock(hashtextextended('closeout:' || $1::text, 0))", [v.project_id]);
   const detailOf = { documentSha256: v.document_sha256, returnFileId, method: "change_order_returned", note, customerAcceptedOn };
   const { rows: keyed } = await c.query<{ id: string; accepted_evidence_id: string; detail: Record<string, unknown> }>(
     `select v.id, v.accepted_evidence_id, e.detail from estimate_version v
@@ -328,6 +330,9 @@ export async function acceptChangeVersion(c: pg.PoolClient, actor: Actor, id: st
     return { body: { version: versionHeader(await getVersion(c, id)), evidenceId: keyed[0].accepted_evidence_id, schedule: agreementId ? await scheduleOfChange(c, agreementId, id) : null } };
   }
   if (v.state === "accepted") throw new HttpError(409, "already_accepted", `Version ${v.number} is already accepted.`);
+  if ((await c.query("select 1 from completion_record where project_id = $1 and kind = 'closed'", [v.project_id])).rowCount! > 0) {
+    throw new HttpError(409, "job_closed", "The job is closed; a change cannot be accepted on it.");
+  }
   const check = acceptCheck({ state: v.state, superseded: v.superseded, validUntil: v.valid_until, today: v.today });
   if (!check.ok) throw new HttpError(409, check.code, CHANGE_ACCEPT_MESSAGES(v)[check.code]);
   if (await projectHasAcceptedVersion(c, v.project_id, id)) throw new HttpError(409, "another_version_accepted", "Another version of this project is already accepted (CG3).");

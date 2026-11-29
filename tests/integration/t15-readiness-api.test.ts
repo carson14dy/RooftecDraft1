@@ -13,7 +13,7 @@ import { acceptChangeApi, approveChange, prepareChange, uploadedChangeReturn } f
 
 // A11 (CG8, C.6, C.7, FX11, FX09-e2r, MNY7, PERMIT-U, HOLD-1, invariant 10; plan 1.4g): install readiness derived from the job's
 // records with the immutable sign-off, SQL and domain parity, the permit gate and "changed since sign-off". The base world is
-// built through the routes. The schedule, permit and site-review routes are A10's and tested there; the project summary is A12a's.
+// built through the routes. The schedule, permit and site-review routes are A10's and tested there; the project summary is A12a's, and its tests are here.
 // Every value is synthetic.
 
 const pdf = (label: string) => Buffer.from(`%PDF-1.4\n% synthetic ${label} ${randomBytes(6).toString("hex")}\n%%EOF\n`, "latin1");
@@ -82,6 +82,7 @@ describe.skipIf(!hasDatabase)("A11: readiness and its sign-off (API)", () => {
   const decide = (woId: string, over: Record<string, unknown> = {}, m: Member = w.crewA) =>
     w.request(m, "POST", `/api/work-orders/${woId}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Synthetic Crew One", ...over });
   const readiness = (pid: string, m: Member | null = w.ownerA) => w.request(m, "GET", url(pid, "readiness"));
+  const summary = (pid: string, m: Member | null = w.ownerA) => w.request(m, "GET", url(pid, "summary"));
     async function sign(pid: string, m: Member = w.ownerA, over: Record<string, unknown> = {}) {
     const g = await readiness(pid, m);
     expect(g.status, JSON.stringify(g.body)).toBe(200);
@@ -685,13 +686,63 @@ describe.skipIf(!hasDatabase)("A11: readiness and its sign-off (API)", () => {
         expect(owner.body.permit.feeCents).toBe("12500");
         expect(owner.body.facts.find((f: { line: string }) => f.line === "pre_start_payment").detail).toBeDefined();
         expect(pm.body.factsSha256).toBe(owner.body.factsSha256);
+        // summary: readiness only for the PM, money with sources for the Owner (A12a)
+        const ps = await summary(pid, w.estimatorA);
+        expect(ps.status, JSON.stringify(ps.body)).toBe(200);
+        expect(ps.body.summary).not.toHaveProperty("money");
+        expect(ps.body.summary.readiness).toMatchObject({ ready: true, blockers: 0, signedOff: false });
+        expect(JSON.stringify(ps.body)).not.toContain("$");
         // the PM signs in a ready world
         const s = await sign(pid, w.estimatorA);
         expect(s.status, JSON.stringify(s.body)).toBe(201);
         expect(s.body.signoff.signedBy).toBe(w.estimatorA.userId);
+        const os = await summary(pid);
+        expect(os.status, JSON.stringify(os.body)).toBe(200);
+        const sum = os.body.summary;
+        expect(sum.scope).toMatchObject({ value: { number: 1, changeOrderNumbers: [] }, source: { table: "estimate_version", id: j.e.versionId } });
+        expect(sum.scope.value.sections.length).toBeGreaterThan(0);
+        expect(sum.money.contract).toEqual({ value: "1000000", source: { table: "agreement", id: j.e.agreementId } });
+        expect(sum.money.collected.value).toBe("300000");
+        expect(sum.money.collected.source.table).toBe("payment_event");
+        expect(sum.money.receivable.source.table).toBe("payment_document");
+        expect(sum.readiness).toMatchObject({ ready: true, blockers: 0, signedOff: true, changedSinceSignoff: [] });
+        expect(sum.readiness.source).toMatchObject({ table: "readiness_signoff" });
+        expect(sum.exceptions).toEqual([]);
       } finally {
         await w.request(w.ownerA, "PATCH", `/api/members/${row.id}`, { role: "estimator", readinessGrant: false, revision: patched.body.revision ?? row.revision + 1 });
       }
+    });
+
+    it("the summary names a person and a next action for every exception, and refuses a Project with no accepted version", async () => {
+      const j = await build({ schedule: false, permit: "unknown" });
+      const s = await summary(j.e.projectId);
+      expect(s.status, JSON.stringify(s.body)).toBe(200);
+      const ex = s.body.summary.exceptions as { what: string; code: string; owner: string; nextAction: string }[];
+      expect(ex.map((x) => x.code).sort()).toEqual(expect.arrayContaining(["payment_unknown", "permit_unknown", "installments_unset"]));
+      for (const x of ex) {
+        expect(x.owner).toMatch(/^(owner_admin|estimator|crew)$/);
+        expect(x.nextAction.length).toBeGreaterThan(0);
+      }
+      expect(s.body.summary.money.remainingNotInvoiced.value).toMatchObject({ known: false });
+      const bare = await newProject(w, w.ownerA, "9 Synthetic No Contract Way");
+      const none = await summary(bare.projectId);
+      expect(none.status).toBe(409);
+      expect(none.body).toMatchObject({ error: "no_contract", message: "This Project has no accepted version yet." });
+      expect((await summary(j.e.projectId, w.crewA)).status).toBe(403);
+      expect((await summary(j.e.projectId, w.estimatorA)).status).toBe(403);
+      expect((await summary(j.e.projectId, w.ownerB)).status).toBe(404);
+      expect((await summary(j.e.projectId, null)).status).toBe(401);
+    });
+
+    it("after a sign-off a change shows in the summary as changed since sign-off, with the owner and the next action", async () => {
+      const { j } = await signed();
+      const pid = j.e.projectId;
+      const rev = await pay(w, j.e.agreementId, { kind: "reversal", amount: "3000.00", relatesTo: j.paymentId, payerType: "homeowner", occurredOn: await today(w) });
+      expect(rev.status, JSON.stringify(rev.body)).toBe(201);
+      const s = await summary(pid);
+      const sum = s.body.summary;
+      expect(sum.readiness).toMatchObject({ ready: false, blockers: 1, signedOff: true, changedSinceSignoff: ["pre_start_payment"] });
+      expect(sum.exceptions.map((x: { code: string }) => x.code)).toEqual(expect.arrayContaining(["deposit_not_paid", "changed_since_signoff"]));
     });
   });
 });

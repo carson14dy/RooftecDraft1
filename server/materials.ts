@@ -573,6 +573,65 @@ async function orderResponse(c: pg.PoolClient, actor: Actor, orderId: string) {
   return ordersView(actor, await loadOrders(c, "o.id = $1", [orderId]))[0]!;
 }
 
+/**
+ * W51: the job's cost entries, direct costs, contract price and profit, read in the caller's transaction and worked out by
+ * the one pure function (jobDirectCosts, jobProfit). Unknown while any cost is unknown or not entered; commission is no cost
+ * line and is not read here. The materials screen and the closeout (W52) both read it.
+ */
+export async function loadJobProfit(c: pg.PoolClient, projectId: string) {
+  const { rows } = await c.query<CostEntryRow>(`select ${ENTRY_COLS} from cost_entry e where e.posts_to_project_id = $1 order by e.created_at, e.created_xact, e.id`, [projectId]);
+  const inputs: CostEntryInput[] = rows.map((e, i) => ({
+    id: e.id,
+    projectId: e.project_id,
+    postsToProjectId: e.posts_to_project_id,
+    lineKey: e.line_key,
+    state: e.state,
+    amount: e.amount_cents !== null ? known(BigInt(e.amount_cents)) : unknown(e.unknown_reason ?? "cost not known"),
+    seq: BigInt(i + 1),
+    materialOrderId: e.material_order_id,
+    correctsId: e.corrects_id,
+    noChargeReason: e.no_charge_reason,
+  }));
+  const permit = (
+    await c.query<{ permit_required: "yes" | "no" | "unknown"; fee_cents: string | null; card_fee_cents: string | null }>(
+      `select p.permit_required, p.fee_cents::text, p.card_fee_cents::text from permit p where p.project_id = $1
+          and not exists (select 1 from permit n where n.company_id = p.company_id and n.supersedes_id = p.id) limit 1`,
+      [projectId],
+    )
+  ).rows[0];
+  // An order needs a covering cost entry when material was bought or received, or a supplier invoiced or was paid for it: a
+  // purchase, a delivery (also a wrong one or an accepted substitution), a supplier invoice or a supplier payment. An old cancelled
+  // agreement's draft order, or a reorder nobody bought or received, adds no cost line (A11 rounds 2 and 3).
+  const orderIds = (
+    await c.query<{ id: string }>(
+      `select o.id from material_order o where o.project_id = $1
+          and (exists (select 1 from material_order_line l join material_event e on e.company_id = l.company_id and e.line_id = l.id
+                        where l.company_id = o.company_id and l.order_id = o.id
+                          and e.kind in ('purchase', 'delivered', 'delivered_wrong', 'substitution_accepted'))
+            or exists (select 1 from supplier_cost_event s where s.company_id = o.company_id and s.order_id = o.id
+                        and s.kind in ('supplier_invoice', 'supplier_payment')))`,
+      [projectId],
+    )
+  ).rows.map((r) => r.id);
+  const costs = jobDirectCosts({
+    entries: inputs,
+    projectId,
+    materialOrderIds: orderIds,
+    permit: permit
+      ? {
+          required: permit.permit_required,
+          feeCents: permit.fee_cents === null ? null : BigInt(permit.fee_cents),
+          cardFeeCents: permit.card_fee_cents === null ? null : BigInt(permit.card_fee_cents),
+        }
+      : null,
+  });
+  const agreement = (await c.query<{ id: string }>("select id from agreement where project_id = $1 and state = 'executed' order by executed_at desc, id limit 1", [projectId])).rows[0];
+  const contract: Maybe<Cents> = agreement
+    ? known(BigInt((await c.query<{ t: string }>("select contract_total_cents(app_company_id(), $1)::text as t", [agreement.id])).rows[0]!.t))
+    : unknown(PROFIT_CONTRACT_UNKNOWN);
+  return { inputs, costs, contract, profit: jobProfit({ contract, direct: costs.direct }) };
+}
+
 // ---------- the routes ----------
 
 export function registerMaterialRoutes(api: express.Router, route: Route, deps: { db: RequestPool; auth: Auth; orderGate: OrderGate }): void {
@@ -585,66 +644,15 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const { rows: suppliers } = await c.query<SupplierRow>(`select ${SUPPLIER_COLS} from supplier s order by s.name, s.id`);
     const body: Record<string, unknown> = { orderGate: await orderGate(c, project.id), orders: ordersView(actor, data), suppliers: suppliers.map(supplierView) };
     if (can(actor, "cost.read")) {
-      const { rows } = await c.query<CostEntryRow>(`select ${ENTRY_COLS} from cost_entry e where e.posts_to_project_id = $1 order by e.created_at, e.created_xact, e.id`, [project.id]);
-      const inputs: CostEntryInput[] = rows.map((e, i) => ({
-        id: e.id,
-        projectId: e.project_id,
-        postsToProjectId: e.posts_to_project_id,
-        lineKey: e.line_key,
-        state: e.state,
-        amount: e.amount_cents !== null ? known(BigInt(e.amount_cents)) : unknown(e.unknown_reason ?? "cost not known"),
-        seq: BigInt(i + 1),
-        materialOrderId: e.material_order_id,
-        correctsId: e.corrects_id,
-        noChargeReason: e.no_charge_reason,
-      }));
+      const { inputs, costs, contract, profit } = await loadJobProfit(c, project.id);
       body.costViews = costViewsView(costViews(inputs, project.id));
-      // W51: the job's direct costs and profit (the contract price less the direct costs, before commission), from one pure
-      // function. Unknown while any cost is unknown or not entered; commission is no cost line and is not read here.
-      const permit = (
-        await c.query<{ permit_required: "yes" | "no" | "unknown"; fee_cents: string | null; card_fee_cents: string | null }>(
-          `select p.permit_required, p.fee_cents::text, p.card_fee_cents::text from permit p where p.project_id = $1
-              and not exists (select 1 from permit n where n.company_id = p.company_id and n.supersedes_id = p.id) limit 1`,
-          [project.id],
-        )
-      ).rows[0];
-      // An order needs a covering cost entry when material was bought or received, or a supplier invoiced or was paid for it: a
-      // purchase, a delivery (also a wrong one or an accepted substitution), a supplier invoice or a supplier payment. An old cancelled
-      // agreement's draft order, or a reorder nobody bought or received, adds no cost line.
-      const orderIds = (
-        await c.query<{ id: string }>(
-          `select o.id from material_order o where o.project_id = $1
-              and (exists (select 1 from material_order_line l join material_event e on e.company_id = l.company_id and e.line_id = l.id
-                            where l.company_id = o.company_id and l.order_id = o.id
-                              and e.kind in ('purchase', 'delivered', 'delivered_wrong', 'substitution_accepted'))
-                or exists (select 1 from supplier_cost_event s where s.company_id = o.company_id and s.order_id = o.id
-                            and s.kind in ('supplier_invoice', 'supplier_payment')))`,
-          [project.id],
-        )
-      ).rows.map((r) => r.id);
-      const costs = jobDirectCosts({
-        entries: inputs,
-        projectId: project.id,
-        materialOrderIds: orderIds,
-        permit: permit
-          ? {
-              required: permit.permit_required,
-              feeCents: permit.fee_cents === null ? null : BigInt(permit.fee_cents),
-              cardFeeCents: permit.card_fee_cents === null ? null : BigInt(permit.card_fee_cents),
-            }
-          : null,
-      });
-      const agreement = (await c.query<{ id: string }>("select id from agreement where project_id = $1 and state = 'executed' order by executed_at desc, id limit 1", [project.id])).rows[0];
-      const contract: Maybe<Cents> = agreement
-        ? known(BigInt((await c.query<{ t: string }>("select contract_total_cents(app_company_id(), $1)::text as t", [agreement.id])).rows[0]!.t))
-        : unknown(PROFIT_CONTRACT_UNKNOWN);
       body.jobCosts = {
         direct: money(costs.direct),
         recorded: money(costs.recorded),
         permitFee: costs.permitFee === null ? null : money(costs.permitFee),
         cardFee: costs.cardFee === null ? null : money(known(costs.cardFee)),
         contract: money(contract),
-        profit: money(jobProfit({ contract, direct: costs.direct })),
+        profit: money(profit),
       };
     }
     return { body };

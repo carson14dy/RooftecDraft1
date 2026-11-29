@@ -19,6 +19,7 @@ import { type Action, type Actor, HttpError } from "./authorize";
 import { isUuid } from "./db";
 import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
 import { registerProductionRoutes } from "./production";
+import { registerSummaryRoutes } from "./project-summary";
 import { registerReadinessRoutes } from "./readiness";
 
 /**
@@ -494,4 +495,6 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   // Production records: the schedule, the permit and site reviews (A10).
   registerProductionRoutes(api, route);
   registerReadinessRoutes(api, route);
+  // The project summary (A12a).
+  registerSummaryRoutes(api, route);
 }

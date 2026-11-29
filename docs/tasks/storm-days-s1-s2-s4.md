@@ -96,8 +96,8 @@ One workflow ran nine agents in order:
 | `npm run draft:build` | 29 pages; draft:check passed, 206 files, 28.69 MB |
 | `node draft/smoke.mjs --no-links Maps` | passed in 269 s: 81/81 clickables, 0 page errors, 0 outside requests; the phone line with credits clear in 11 states; the storm tools line: calendar, links followed in the page, several days (6 marks labelled), the filter (1,074 dots in view, then 190 / 919 / 1,074), a day with no radar grid (Tue Aug 5, 2025), the desktop calendar whole (Aug 2025, six weeks, with a message), and the 844, 390 and 360 px calendars |
 | `npm run draft:smoke` (full, by the third pass on the same files) | passed: 28 boards × 2 sizes, 0 page errors, click sweep 2,332 of 2,348 (99.3%), 788/788 design links, 0 outside requests. The storm tools line: calendar, links followed in the page, several days (6 marks labelled), the filter (1,074 dots in view, then 190 / 919 / 1,074 at 0.5 / 1 / 3 km), a day with no radar grid, the desktop calendar whole, and the 844, 390 and 360 px calendars |
-| Desktop 1440 × 900 | the third pass: the Select and Measure area screenshots are pixel-identical to the pre-MT5 build (0 pixels differ). My own rerun is in progress |
-| MT5 phone verify (the same driver as MT5) | the third pass: 125 results, 0 failures, 0 outside requests. My own rerun is in progress |
+| Desktop 1440 × 900 | the third pass: the Select and Measure area screenshots are pixel-identical to the pre-MT5 build (0 pixels differ). My own rerun on the committed build: 0 pixels differ in both |
+| MT5 phone verify (the same driver as MT5) | the third pass: 125 results, 0 failures, 0 outside requests. My own rerun: 0 failures, 0 outside requests, 0 errors |
 | My own screens (several days, the filter, the radar-only day, the Nov 13 link, the 390 px calendar) | 0 page errors, 0 outside requests |
 
 ## Exit lines

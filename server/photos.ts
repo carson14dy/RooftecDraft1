@@ -15,6 +15,9 @@ import { type Action, type Actor, authorize, HttpError } from "./authorize";
 import { type BlobStore, HashMismatchError, photoKey, type UploadLink } from "./blob";
 import { isUuid, withTenant } from "./db";
 import { type Handler, headersOf, idParam } from "./http";
+import { registerJobDocumentRoutes } from "./job-documents";
+import { registerCrewRecordRoutes } from "./crew-records";
+import { registerWorkOrderRoutes, workOrderStatuses } from "./work-orders";
 
 /**
  * Photos and crew assignments (T8, photo-contract.md).
@@ -239,9 +242,17 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
         order by st.name, s.name`,
       [jobs.map((j) => j.property_id)],
     );
+    // T15: Crew see the status of their own work order on each job (no money); the Owner's list and a Crew login with no crew member carry no workOrder key.
+    let statuses: Awaited<ReturnType<typeof workOrderStatuses>> | null = null;
+    if (crew) {
+      const { rows: me } = await c.query<{ id: string }>("select id from crew_member where user_id = $1", [actor.userId]);
+      if (me[0]) statuses = await workOrderStatuses(c, ids, me[0].id);
+    }
     return {
       body: jobs.map((j) => ({
         id: j.id,
+        // Present only for a Crew actor with a crew member (t8-photos pins the job's exact keys for everyone else).
+        ...(statuses ? { workOrder: statuses.get(j.id) ?? null } : {}),
         workType: WORK_TYPES[j.work_type] ?? j.work_type,
         address: [j.address_line, j.unit].filter(Boolean).join(", ") || (j.lat !== null ? `Pin at ${Number(j.lat).toFixed(5)}, ${Number(j.lng).toFixed(5)}` : "No address"),
         city: j.city,
@@ -587,4 +598,9 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
       next(error);
     }
   });
+
+  // T15 stage 3: crew records, job documents and work orders share this router, route wrapper and blob store.
+  registerJobDocumentRoutes(api, route, deps);
+  registerCrewRecordRoutes(api, route, deps);
+  registerWorkOrderRoutes(api, route, deps);
 }

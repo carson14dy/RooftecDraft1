@@ -6,7 +6,7 @@ import { pdfText, flat } from "../pdf-text";
 import { hasDatabase, buildRoof, type World } from "./helpers";
 import { executedAt, invoice, ledger, pay, postSchedule, settled, today, type ExecutedAt } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
-import { accept, approved, fixture, headOf, oneSection, prepared, CASH } from "./quote-helpers";
+import { accept, approved, fixture, headOf, key, oneSection, prepared, CASH } from "./quote-helpers";
 import {
   acceptChangeApi, approveChange, approvedChange, changeWorld, executedFor, fx10World, prepareChange, preparedChange, signedChange, uploadChangeReturn, uploadedChangeReturn,
 } from "./t15-api-helpers";
@@ -200,13 +200,28 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       expect(v3.version).toMatchObject({ number: 3, amendsId: e.versionId, supersedesId: v2 });
       const second = await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/change-orders`);
       expect(second.body.changes.map((c: { number: number }) => c.number)).toEqual([2, 3]);
-      // A9 lists the invoices item only: the material, crew, date and readiness sources arrive with A10 and A11.
-      expect(second.body.impact).toHaveLength(1);
+      // A10 lists the crew, dates and invoices items, from the work-order and schedule tables. The material order and the
+      // readiness lines arrive with A11, and an absent source is not an empty one, so those areas are not listed at all.
+      const codes = (b: { impact: { area: string; code: string }[] }) => b.impact.map((i) => `${i.area}:${i.code}`);
+      expect(second.body.impact).toHaveLength(3);
       for (const item of second.body.impact) {
         expect(item.owner, JSON.stringify(item)).toEqual(expect.any(String));
         expect(item.nextAction, JSON.stringify(item)).toEqual(expect.any(String));
       }
-      expect(second.body.impact.map((i: { area: string; code: string }) => `${i.area}:${i.code}`)).toEqual(["invoices:schedule_next"]);
+      expect(codes(second.body)).toEqual(["crew:work_order_needed", "dates:no_schedule", "invoices:schedule_next"]);
+      expect(second.body.impact[0].nextAction).toBe("Issue the work order for version 3");
+      // With a work order and an install date on the job, the list names them instead.
+      const entry = await w.request(w.ownerA, "POST", `/api/projects/${e.projectId}/schedule-entries`, {
+        idempotencyKey: key("impact-entry"), kind: "install", expectedHeadEntryId: null, startsOn: "2027-04-05", endsOn: "2027-04-06", status: "tentative",
+      });
+      expect(entry.status, JSON.stringify(entry.body)).toBe(201);
+      const wo = await w.request(w.ownerA, "POST", `/api/projects/${e.projectId}/work-orders`, { idempotencyKey: key("impact-wo"), expectedHeadWorkOrderId: null });
+      expect(wo.status, JSON.stringify(wo.body)).toBe(201);
+      const third = await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/change-orders`);
+      expect(codes(third.body)).toEqual(["crew:work_order_new_version", "dates:confirm_dates", "invoices:schedule_next"]);
+      expect(third.body.impact[0].nextAction).toBe("Issue work order v2 and ask the crew to accept it");
+      expect(third.body.impact[1].nextAction).toBe("Confirm the install date of 2027-04-05 still holds");
+      expect(codes(third.body).some((c) => c.startsWith("materials:") || c.startsWith("readiness:"))).toBe(false);
       for (const m of [w.estimatorA, w.crewA]) {
         const refused = await w.request(m, "GET", `/api/projects/${e.projectId}/change-orders`);
         expect(refused.status).toBe(403);

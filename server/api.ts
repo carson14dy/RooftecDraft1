@@ -1,9 +1,10 @@
 import { toNodeHandler } from "better-auth/node";
-import type { EngineSettings, PaymentSettings, RulesPack } from "@rooftec/domain";
+import { LIEN_DAYS_READING, type EngineSettings, type PaymentSettings, type RulesPack } from "@rooftec/domain";
+import type pg from "pg";
 import express, { type NextFunction, type Request, type Response } from "express";
 
 import { RECORDED_RATES } from "./rates";
-import { registerAgreementRoutes } from "./agreements";
+import { memberNames, registerAgreementRoutes } from "./agreements";
 import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
 import { backupNotice, recentBackups } from "./backups";
@@ -155,6 +156,32 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
       params,
     );
     return rows[0] ? { body: rows[0] } : staleOrMissing(c, "company", a.companyId);
+  }));
+  // The lien days (plan 1.4f, question 52): the Owner accepts the 120 days once in Settings. Until then every job's lien deadline
+  // reads "unknown". The constants page's CLK-9 row is not touched. Owner/Admin only; the days never change once accepted.
+  const lienDaysView = async (c: pg.PoolClient) => {
+    const { rows } = await c.query<{ days: number | null; accepted_at: Date | null; accepted_by: string | null }>(
+      "select lien_days as days, lien_days_accepted_at as accepted_at, lien_days_accepted_by as accepted_by from company where id = app_company_id()",
+    );
+    const r = rows[0]!;
+    const name = r.accepted_by ? ((await memberNames(c, [r.accepted_by])).get(r.accepted_by) ?? null) : null;
+    return {
+      accepted: r.days !== null,
+      days: r.days,
+      acceptedAt: r.accepted_at ? r.accepted_at.toISOString() : null,
+      acceptedBy: name,
+      // What the Owner may accept: the plan's reading of 2026-11-17, SDCL 44-9-15. Never applied until accepted.
+      reading: Number(LIEN_DAYS_READING),
+    };
+  };
+  api.get("/company/lien-days", route("payment.read", async (_req, _a, c) => ({ body: await lienDaysView(c) })));
+  api.post("/company/lien-days", route("company.configure", async (req, a, c) => {
+    if (a.role !== "owner_admin") throw new HttpError(403, "forbidden", "Your role does not allow this.");
+    const days = (req.body as Record<string, unknown> | undefined)?.days;
+    if (days !== Number(LIEN_DAYS_READING)) throw new HttpError(400, "invalid", `days is ${LIEN_DAYS_READING}, the reading of plan 1.4f that the Owner accepts.`);
+    const { rowCount } = await c.query("update company set lien_days = $1::smallint where id = app_company_id() and lien_days is null", [days]);
+    if (!rowCount) throw new HttpError(409, "already_accepted", "The lien days were already accepted and do not change.");
+    return { status: 201, body: await lienDaysView(c) };
   }));
   // Carson's recorded rates: money, so Crew never reaches them (FX02).
   api.get("/company/rates", route("rates.read", async () => ({ body: RECORDED_RATES })));

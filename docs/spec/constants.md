@@ -6,6 +6,8 @@ The one versioned table of rates, thresholds, clocks and settings (B8). Every mi
 
 **Lines added in the app plan's first task.** The Commission, Permits, Language and Storm map sections, the CLK-10 value and the MNY-8 note come from Carson's answers of 2026-11-17 and 2026-11-18. The machine-readable block and the constants version are unchanged by them.
 
+**Lien deadline, dated note (A10, 2026-11-29).** 2026-11-17, Carson: "Must be within 120 days of last day of work or material delivery. So it will be unknown until a real project is made." The lien deadline shown is 120 days after the later of the last day of work and the last material delivery recorded on the job, counting only days up to physical completion. With neither recorded it reads "unknown". This replaces the contractor-work-days reading of 2026-11-16. The date stays provisional until counsel confirms what counts as last work and last material. The named case (2027-06-03 to 2027-10-01) is unchanged. A callback, a warranty visit, a return, a credit and a pick-up never move it; with only one of the two dates recorded the reader counts from that one. 2026-11-17, Carson: "recommended on everything" (question 52): he took the plan's reading of his words. The 120 days is a stored setting that the Owner accepts once in Settings; until it is accepted the deadline reads "unknown" on every job. This note does not type the 120 days for him. What counts as last work and last material, and whose, is for an attorney (question 44). The CLK-9 row below, the machine-readable block and the constants version are unchanged by this note.
+
 ## Statuses
 
 | Status | Meaning |

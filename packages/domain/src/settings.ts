@@ -80,6 +80,9 @@ export interface ConstantsInput {
   readonly "CLK-11"?: unknown;
   /** Not on the page's machine-readable block yet: absent means unset (T14). */
   readonly "CLK-9"?: unknown;
+  /** Not on the page's machine-readable block yet: absent means unset (A10). */
+  readonly "PRM-1"?: unknown;
+  readonly "PRM-2"?: unknown;
   readonly "MNY-7"?: unknown;
   readonly "NUM-1"?: unknown;
 }
@@ -159,5 +162,19 @@ export function paymentSettingsFromConstants(c: ConstantsInput = CONSTANTS): Pay
     depositRule: unsetOnly("MNY-7", c["MNY-7"] ?? null),
     lienDays: unsetOnly("CLK-9", c["CLK-9"] ?? null),
     documentNumbering: unsetOnly("NUM-1", c["NUM-1"] ?? null),
+  };
+}
+
+/** The permit clock's two lines (A10, PRM-1 expiry days and PRM-2 warning days): null while unset, which is how Carson's answer of 2026-11-18 leaves them. */
+export interface PermitSettings {
+  readonly expiryDays: bigint | null;
+  readonly warningDays: bigint | null;
+}
+
+/** Reads PRM-1 and PRM-2 through unsetOnly: null while unset, and fails closed if one is set before a reader of its shape exists. */
+export function permitSettingsFromConstants(c: ConstantsInput = CONSTANTS): PermitSettings {
+  return {
+    expiryDays: unsetOnly("PRM-1", c["PRM-1"] ?? null),
+    warningDays: unsetOnly("PRM-2", c["PRM-2"] ?? null),
   };
 }

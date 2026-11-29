@@ -3,13 +3,15 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { customerFromCanonical, warrantySquares } from "@rooftec/domain";
+
 import { pdfLines } from "../../server/pdf";
 import { writeChangeSchedule } from "../../server/payment-ledger";
 import { backdateExecution, sha256 } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, invoice, paymentApiWorld, postSchedule, today, type ExecutedAt } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
-import { key } from "./quote-helpers";
+import { key, oneSection } from "./quote-helpers";
 import { acceptChange, rawApproveChange, rawChangeVersion } from "./t15-sql-helpers";
 
 // T15 (sections 4, 6, 8; R8, invariant 2): the completion certificate, the warranty records and documents, and the
@@ -179,6 +181,14 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
       expect(t2).toContain("Labor warranty: 10 years");
       expect(t2).toContain("Manufacturer registration number: REG-SYN-77");
       expect(t2).not.toContain("Labor warranty: not set");
+      // A12b: the roof area is read from the contract version's frozen snapshot at render time, never from the record (QTY-4).
+      const snap = (await w.pool.query<{ customer_json: string; canonical_json: string }>(
+        "select v.customer_json, d.canonical_json from closeout_document d join estimate_version v on v.id = d.contract_version_id where d.id = $1", [d2.body.document.id])).rows[0]!;
+      const want = warrantySquares(customerFromCanonical(snap.customer_json).sections);
+      expect(want, "the synthetic roof is measured").not.toBeNull();
+      expect(JSON.parse(snap.canonical_json).squares).toBe(want);
+      expect(t2).toContain(`Roof area: ${want} squares`);
+      expect((await w.pool.query("select 1 from information_schema.columns where table_name = 'warranty_record' and column_name like '%squares%'")).rowCount).toBe(0);
       for (const s of ["$", "MNY-", "CLK-", "NUM-1", "simulated"]) expect(t2).not.toContain(s);
       expect(t2).toContain("pending counsel");
 
@@ -187,6 +197,28 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
       const bad = await record(e.projectId, { supersedesId: r2.body.record.id, product: "Shingle MNY-7 line", color: "Charcoal", startsOn: day });
       expect(bad.status, JSON.stringify(bad.body)).toBe(409);
       expect(bad.body.error).toBe("internal_figure");
+    } finally {
+      await setYears(7);
+    }
+  });
+
+  it("b2. a section whose net area is not known: the warranty prints 'Roof area: not known', never zero, and stores null", async () => {
+    // A waste-inclusive entered report total has no known net area (the quote prints "net area not known").
+    const spec = oneSection("2750", "6.00");
+    spec.sections[0] = { ...spec.sections[0]!, roofLabel: "entered", roofIncludesWaste: true };
+    const e = await executedAt(w, "10000.00", spec);
+    try {
+      await setYears(10);
+      const snap = (await w.pool.query<{ customer_json: string }>("select customer_json from estimate_version where id = $1", [e.versionId])).rows[0]!;
+      expect(customerFromCanonical(snap.customer_json).sections.map((s) => s.squares.known), "the contract's section has no known net area").toEqual([false]);
+      expect((await record(e.projectId, { product: "Synthetic Shingle", color: "Charcoal", startsOn: await today(w) })).status).toBe(201);
+      const d = await closeout(e.projectId, { kind: "warranty" });
+      expect(d.status, JSON.stringify(d.body)).toBe(201);
+      const stored = (await w.pool.query<{ canonical_json: string }>("select canonical_json from closeout_document where id = $1", [d.body.document.id])).rows[0]!;
+      expect(JSON.parse(stored.canonical_json)).toHaveProperty("squares", null);
+      const text = await pdfText(d.body.document.id);
+      expect(text).toContain("Roof area: not known");
+      expect(text).not.toMatch(/Roof area: 0|Roof area: \d/);
     } finally {
       await setYears(7);
     }

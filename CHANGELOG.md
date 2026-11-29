@@ -2,6 +2,16 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: A12b, T15 round trip, last defects, close pull request 31
+
+- **Scope:** A12b of the app plan ([record](docs/tasks/A12b.md)), on `claude/a12b-t15-roundtrip`, cut from A12a (merged as PR 51), pushed as PR 53. No migration, no screen, no package, no constant, no golden value changed. Stage 2 is done when it merges.
+- **Warranty squares:** the warranty document gains `squares` (schema `rooftec.warranty/1`, no stored document exists outside tests) and prints "Roof area: n.nn squares", or "Roof area: not known" while any section's area is unknown; the value is read from the contract version's frozen snapshot when the document is rendered, and the warranty record stores none (QTY-4). Dated line 2026-11-29: this reading of the draft's note ("read them from the contract snapshot at render time") is the plan's default; Carson may change it with a new dated line.
+- **Credit memo, dated line 2026-11-29:** the refusal of a change when any credit memo exists on the agreement (D2, `schedule_has_credits`) stays as signed. FX10-c3 is byte-identical, but narrowing the rule would make it unreachable or contradict c3's words; the over-refusal is on the open-items list with the recommended answer (keep until the CPA has reviewed billing). A credit memo prints no contract total (A9 note j), kept by a test.
+- **Round trip:** `a12b-roundtrip` reads the 23 tables migrations 025 to 033 create, fills every one through the routes, checks each in the export (row count equal to the database's) and in an isolated restore (rows, content, document hashes).
+- **Pins:** `a12b-golden-pins` holds the sha256 of the FX06, FX07, FX09 and FX10 golden files as on `origin/main` (`89ae8f7`).
+- **Round 2 (2026-11-29):** the roundtrip seed also fills `material_day.corrects_id`, `material_order_line.reorder_of_line_id` and `supplier_cost_event.invoice_id` and asserts them after restore; race e2 checks the request is blocked in `pg_locks` and still pending at release; the record's stale PR facts and counts are fixed (15 files against main). No production code changed.
+- **Cut-off check:** the draft's stage 3 independent check was rerun against the code: all 11 modules, every route, 9 actions and the named refusals are present; the draft's `t15-concurrency` (five races) had no home on this branch and is now `a12b-concurrency`, 7 of 7 passing.
+
 ## 2026-11-29: A7a, parity on sample data: Dashboard, Reports, Settings
 
 - **Scope:** A7a of the app plan ([record](docs/tasks/A7a.md)). New: `tools/port/style-collisions.mjs` and its report `docs/tasks/A7a-style-collisions.md`, `tests/unit/style-collisions.test.ts`, `tests/unit/sample-settings-strip.test.ts`, 51 reference pictures. Changed: `app/sample/office.tsx` and `app/sample/screen.tsx` (test build only), `tests/sample/smoke.mjs`, `docs/plan/open-items.md` (one line), `tests/visual/capture.ts` (A7a's cases, `Case.designHash`), `tests/visual/remake.spec.ts`, `tests/visual/README.md`, `tests/e2e/canvas-gate/pages.ts`, `tests/unit/visual-gate.test.ts`, `tests/visual/goldens/manifest.json`. No production route, address or screen changes; no package added.

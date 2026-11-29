@@ -17,7 +17,10 @@ import {
   completionCertificateLines,
   warrantyFromCanonical,
   warrantyLines,
+  warrantySquares,
 } from "../src/closeout-document";
+import { known, unknown } from "../src/unknown";
+import { squares } from "../src/units";
 import { draft, entered } from "../src/labels";
 import { AT } from "./fixture-input";
 
@@ -48,6 +51,7 @@ const warrantyInput = (over: Record<string, unknown> = {}) => ({
   startsOn: "2027-06-10",
   product: e("Synthetic Laminate"),
   color: e("Driftwood Grey"),
+  squares: "24.50" as string | null,
   registrationNumber: null as ReturnType<typeof e> | null,
   ...over,
 });
@@ -145,6 +149,24 @@ describe("warranty", () => {
     expect(d.terms).toEqual([WORKMANSHIP_TERMS, CALLBACK_TERMS]);
     expect(t).not.toContain("$");
     expect(closeoutUnprintable(d)).toEqual([]);
+  });
+
+  it("prints the roof's squares, or says they are not known (A12b; unknown is not zero)", () => {
+    expect(joined(warrantyLines(buildWarranty(warrantyInput())))).toContain("Roof area: 24.50 squares");
+    const none = buildWarranty(warrantyInput({ squares: null }));
+    expect(joined(warrantyLines(none))).toContain("Roof area: not known");
+    expect(joined(warrantyLines(none))).not.toContain("0.00");
+    expect(warrantyFromCanonical(closeoutDocumentToCanonical(none))).toEqual(none);
+    for (const bad of ["24.5", "024.50", "-1.00", "x", 24.5]) expect(() => buildWarranty(warrantyInput({ squares: bad }))).toThrow(RangeError);
+    const text = closeoutDocumentToCanonical(buildWarranty(warrantyInput()));
+    expect(() => warrantyFromCanonical(text.replace('"squares":"24.50",', ""))).toThrow(TypeError);
+  });
+
+  it("warrantySquares sums the known sections and stays unknown when any is unknown", () => {
+    expect(warrantySquares([{ squares: known(squares("10.25")) }, { squares: known(squares("14.25")) }])).toBe("24.50");
+    expect(warrantySquares([{ squares: known(squares("10.25")) }, { squares: unknown("area not measured") }])).toBeNull();
+    expect(warrantySquares([])).toBeNull();
+    expect(warrantySquares([{ squares: known(squares("0.00")) }])).toBeNull();
   });
 
   it("prints years", () => {

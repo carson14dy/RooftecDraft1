@@ -44,13 +44,13 @@ export const sha256ToBase64 = (hex: string): string => Buffer.from(hex, "hex").t
 const base64ToHex = (b64: string): string => Buffer.from(b64, "base64").toString("hex");
 
 /**
- * Not there yet. The server's role holds PutObject and GetObject only (no ListBucket), so S3 answers a missing object
- * with 403, not 404: both mean "not there".
+ * Missing is 404 only. The server's role may list the photo bucket under companies/ (Carson, 2026-11-29), which makes S3
+ * answer a missing object with 404 instead of 403. A 403 is therefore a real denial (a role or policy fault) and is
+ * thrown, so the app answers 503 store_unavailable instead of "not there".
  */
 const isMissing = (error: unknown): boolean => {
   const e = error as { name?: string; $metadata?: { httpStatusCode?: number } };
-  const code = e?.$metadata?.httpStatusCode;
-  return e?.name === "NotFound" || e?.name === "NoSuchKey" || code === 404 || code === 403;
+  return e?.name === "NotFound" || e?.name === "NoSuchKey" || e?.$metadata?.httpStatusCode === 404;
 };
 
 export function s3Store(options: S3StoreOptions): BlobStore {

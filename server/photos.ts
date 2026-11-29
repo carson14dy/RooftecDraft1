@@ -461,6 +461,9 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
       return await work();
     } catch (error) {
       if (error instanceof HttpError) throw error;
+      // The log names the kind of failure only: no bucket name, key or message reaches the client.
+      const e = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+      console.error(`photo store: ${e?.name ?? "error"} (HTTP ${e?.$metadata?.httpStatusCode ?? "none"})`);
       throw new HttpError(503, "store_unavailable", `The photo store did not answer. ${recover} It is tried again later.`);
     }
   }

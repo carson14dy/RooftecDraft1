@@ -112,10 +112,10 @@ describe("A52b: confirm reads the object back from the bucket (stat)", () => {
     const missing = fakeClient(() => Promise.reject(Object.assign(new Error("nf"), { name: "NotFound", $metadata: { httpStatusCode: 404 } })));
     expect(await s3Store({ bucket: "b", client: missing }).stat("k")).toBeNull();
     expect(await s3Store({ bucket: "b", client: missing }).size("k")).toBeNull();
-    // The role has no ListBucket: a missing object answers 403, and that also means "not there yet".
+    // With ListBucket on companies/ a missing object is 404. A 403 is a real denial and is not "missing".
     const denied = fakeClient(() => Promise.reject(Object.assign(new Error("denied"), { name: "Forbidden", $metadata: { httpStatusCode: 403 } })));
-    expect(await s3Store({ bucket: "b", client: denied }).stat("k")).toBeNull();
-    expect(await s3Store({ bucket: "b", client: denied }).size("k")).toBeNull();
+    await expect(s3Store({ bucket: "b", client: denied }).stat("k")).rejects.toThrow(/denied/);
+    await expect(s3Store({ bucket: "b", client: denied }).size("k")).rejects.toThrow(/denied/);
     const broken = fakeClient(() => Promise.reject(Object.assign(new Error("boom"), { name: "InternalError", $metadata: { httpStatusCode: 500 } })));
     await expect(s3Store({ bucket: "b", client: broken }).stat("k")).rejects.toThrow(/boom/);
   });

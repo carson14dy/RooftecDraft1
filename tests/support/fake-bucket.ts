@@ -50,6 +50,8 @@ export interface FakeBucketOptions {
    * has no such header.
    */
   extraAllowedHeaders?: string[];
+  /** The role may list the bucket (Carson, 2026-11-29): a missing key answers 404. Off, it answers 403, as before the grant. */
+  roleMayList?: boolean;
   /** Answer every HEAD and GET with 500, as a bucket that is not answering (the app must say 503, not "missing"). */
   failReads?: boolean;
 }
@@ -113,7 +115,7 @@ async function body(req: IncomingMessage): Promise<Buffer> {
 }
 
 export async function startFakeBucket(opts: FakeBucketOptions = {}): Promise<FakeBucket> {
-  const options = { bucket: "photo-test", enforce: true, reportChecksum: true, clock: () => new Date(), failReads: false, extraAllowedHeaders: [] as string[], allowedOrigin: "http://app.test", ...opts };
+  const options = { bucket: "photo-test", enforce: true, reportChecksum: true, clock: () => new Date(), failReads: false, roleMayList: true, extraAllowedHeaders: [] as string[], allowedOrigin: "http://app.test", ...opts };
   const objects = new Map<string, StoredObject>();
   const log: FakeBucket["log"] = [];
   const reads = { head: 0, get: 0 };
@@ -177,8 +179,8 @@ export async function startFakeBucket(opts: FakeBucketOptions = {}): Promise<Fak
       if (req.method === "GET") reads.get++;
       if (options.failReads) return send(res, 500, {}, "InternalError");
       const object = objects.get(key);
-      // The server's role has no ListBucket, so a missing object answers 403, as the real bucket will.
-      if (!object) return send(res, 403, {}, "AccessDenied");
+      // With s3:ListBucket on the bucket a missing object answers 404; without it, 403.
+      if (!object) return options.roleMayList ? send(res, 404, {}, "NoSuchKey") : send(res, 403, {}, "AccessDenied");
       if (req.method === "HEAD") {
         return send(res, 200, {
           "content-length": String(object.bytes.length),

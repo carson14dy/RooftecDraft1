@@ -28,12 +28,27 @@ resource "aws_iam_instance_profile" "server" {
 }
 
 data "aws_iam_policy_document" "server" {
-  # Photos: put and get. No delete and no list.
+  # Photos: put and get. No delete.
   statement {
     sid       = "PhotosPutGet"
     effect    = "Allow"
     actions   = ["s3:PutObject", "s3:GetObject"]
     resources = ["${aws_s3_bucket.this["photos"].arn}/*"]
+  }
+
+  # Photos: list, limited to the companies/ folder, so that a missing photo answers 404 and not 403
+  # (Carson, 2026-11-29). The bucket, not its objects.
+  statement {
+    sid       = "PhotosList"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.this["photos"].arn]
+
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["companies/*"]
+    }
   }
 
   # Backups: add, read and list. No delete.

@@ -387,7 +387,7 @@ describe.skipIf(!hasDatabase)("A52b: the S3 photo store, with upload links", () 
       // Confirming a synced photo again reads nothing either.
       expect((await confirm(w.ownerA, body.id)).status).toBe(200);
       expect(bucket.reads.head).toBe(heads);
-      // /original does read the bucket; a missing object (403 for this role) is 410, and a failing bucket is 503.
+      // /original does read the bucket; a missing object (404, the role may list companies/) is 410, a failing bucket is 503, and so is a real 403 denial.
       const key = keyOf(w.companyA, body.sha256);
       const held = bucket.objects.get(key)!;
       bucket.objects.delete(key);
@@ -398,6 +398,14 @@ describe.skipIf(!hasDatabase)("A52b: the S3 photo store, with upload links", () 
       bucket.options.failReads = false;
       expect(down.status).toBe(503);
       expect(JSON.parse(down.bytes.toString()).error).toBe("store_unavailable");
+      // A 403 (the role lost its list right, or a policy fault) is a denial, not "missing": 503, with no bucket name.
+      bucket.objects.delete(key);
+      bucket.options.roleMayList = false;
+      const denied = await w.fetchBytes(w.ownerA, `/api/photos/${body.id}/original`);
+      bucket.options.roleMayList = true;
+      bucket.objects.set(key, held);
+      expect(denied.status).toBe(503);
+      expect(denied.bytes.toString()).not.toContain(bucket.bucket);
     });
 
     it("answers 503 store_unavailable, not 409, when the bucket does not answer a confirm, and marks nothing synced", async () => {
@@ -412,6 +420,20 @@ describe.skipIf(!hasDatabase)("A52b: the S3 photo store, with upload links", () 
       expect(r).toMatchObject({ status: 503, body: { error: "store_unavailable" } });
       expect((await w.request(w.ownerA, "GET", `/api/photos/${body.id}`)).body.state).toBe("pending");
       expect((await confirm(w.ownerA, body.id)).status).toBe(200);
+    });
+
+    it("answers a missing object 409 not_uploaded (404 from the bucket), but a 403 denial 503 store_unavailable", async () => {
+      const p = await newProject();
+      const bytes = jpeg(6_000);
+      const body = meta(p.id, bytes);
+      await w.request(w.ownerA, "POST", "/api/photos", body);
+      expect(await confirm(w.ownerA, body.id)).toMatchObject({ status: 409, body: { error: "not_uploaded" } });
+      bucket.options.roleMayList = false;
+      const denied = await confirm(w.ownerA, body.id);
+      bucket.options.roleMayList = true;
+      expect(denied).toMatchObject({ status: 503, body: { error: "store_unavailable" } });
+      expect(JSON.stringify(denied.body)).not.toContain(bucket.bucket);
+      expect((await w.request(w.ownerA, "GET", `/api/photos/${body.id}`)).body.state).toBe("pending");
     });
 
     it("finishes a pending photo at register, with no new link, when its object is already in the bucket (only the confirm was lost)", async () => {

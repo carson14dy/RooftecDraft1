@@ -1,16 +1,20 @@
 // draft:check (SPEC 6.4 lock 3 and 6.5).
 //   node draft/check-static.mjs          checks .draft-dist: every board page present, every reference relative,
-//                                        no outside request, fonts and logo as files, size and file-count limits;
-//                                        with the map packs (map toolbar), the packs against their manifest, the
-//                                        MapLibre worker beside its chunk, the credits page and the data notices.
+//                                        no outside request, fonts and logo as files; the artifact host's contract
+//                                        (draft/artifact-host.ts: only the types it serves, no top-level "_" name,
+//                                        its size and file-count limits); with the map packs (map toolbar), the packs
+//                                        against their manifest, decoded from their base64 copies
+//                                        (draft/pack-check.mjs), the MapLibre worker beside its chunk, the credits
+//                                        page and the data notices.
 //   node draft/check-static.mjs --prod   checks the production build (build/): no draft page, no design logic,
 //                                        no sample name. Run after `npm run build`.
-import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { creditsPage, DRAFT_CREDITS } from "../app/map/credits.ts";
+import { hostProblems, pageFile } from "./artifact-host.ts";
+import { ENCODED_COPY, LIVE_HOSTS, mapProblems, OUTSIDE_URL } from "./pack-check.mjs";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const fail = [];
@@ -29,10 +33,8 @@ const LIB_STRINGS = [
   { file: /^assets\/maplibre-gl-worker\.mjs$/, url: "github.com/maplibre/maplibre-gl-js/blob/v6.16.0/LICENSE.txt", n: 1 },
   { file: /^assets\/terra-draw\.modern-[\w-]+\.js$/, url: "raw.githubusercontent.com/JamesLMilner/terra-draw/refs/heads/main/assets/markers/marker-blue.png", n: 1 },
 ];
-// The live map's own hosts and the pack's sources: none may appear anywhere in the build but the notices (which name
-// sources as text). The pack's sources are here too, so a pack run that records the hosts it fetched from (draft-pack's
-// run.hosts) can never reach the build through a copied file.
-const LIVE_HOSTS = ["tiles.openfreemap.org", "imagery.geoplatform.gov", "api.weather.gov", "services2.arcgis.com", "spc.noaa.gov", "noaa-mrms-pds.s3.amazonaws.com"];
+// The live map's own hosts and the pack's sources (LIVE_HOSTS) and the outside-URL pattern live in draft/pack-check.mjs,
+// with the map packs' checks.
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
 
 if (process.argv.includes("--prod")) {
@@ -54,7 +56,11 @@ if (process.argv.includes("--prod")) {
   }
   const files = walk(dist);
   const gen = readdirSync(join(repo, "app/ui/generated")).filter((f) => f.endsWith(".tsx")).map((f) => f.slice(0, -4));
-  for (const b of ["index", ...gen]) if (!existsSync(join(dist, b === "index" ? "index.html" : b + ".dc.html"))) fail.push(`missing page ${b}`);
+  for (const b of ["index", ...gen]) if (!existsSync(join(dist, b === "index" ? "index.html" : pageFile(b)))) fail.push(`missing page ${b}${b === "index" ? "" : ` (${pageFile(b)})`}`);
+  const relOf = (f) => relative(dist, f).replace(/\\/g, "/");
+  // The artifact host's contract (2026-11-29): every built file of a type it serves, no top-level "_" name, each file
+  // within 16 MB (text) or 15 MB (other), and at most 255 files and 64 MB in all.
+  fail.push(...hostProblems(files.map((f) => ({ path: relOf(f), bytes: statSync(f).size }))));
   let total = 0;
   const kinds = {};
   const libSeen = new Map();
@@ -63,13 +69,16 @@ if (process.argv.includes("--prod")) {
     total += size;
     const ext = f.split(".").pop();
     kinds[ext] = (kinds[ext] ?? 0) + 1;
-    if (size > 16 * 1024 * 1024) fail.push(`${relative(dist, f)} is over 16 MB`);
-    const rel = relative(dist, f).replace(/\\/g, "/");
+    const rel = relOf(f);
+    // A map pack's base64 copy (map/*.b64.txt) is not scanned as text: base64 can hold no address. mapProblems below
+    // refuses one that is not base64 or not in the manifest, and scans its decoded bytes.
+    if (ENCODED_COPY.test(rel)) continue;
     if (rel !== "THIRD_PARTY_NOTICES.txt") {
       const bin = readFileSync(f, "latin1");
       for (const host of LIVE_HOSTS) if (bin.includes(host)) fail.push(`${rel}: names the live map host ${host}`);
     }
-    if (!/\.(html|css|m?js|json)$/.test(f)) continue;
+    // The outside-URL scan reads the code, the pages, every JSON file (map/*.json among them) and any other file in map/.
+    if (!/\.(html|css|m?js|json)$/.test(f) && !rel.startsWith("map/")) continue;
     const s = readFileSync(f, "utf8");
     if (f.endsWith(".html")) {
       for (const m of s.matchAll(/\s(?:src|href)="([^"]*)"/g)) {
@@ -86,7 +95,7 @@ if (process.argv.includes("--prod")) {
       }
       if (/@import\s/.test(s)) fail.push(`${rel}: @import`);
     }
-    for (const m of s.matchAll(/https?:\/\/[^\s"'`)<>\\]+/g)) {
+    for (const m of s.matchAll(OUTSIDE_URL)) {
       const v = m[0];
       if (/^http:\/\/www\.w3\.org\//.test(v) || /^https:\/\/rooftecstudio\.com/.test(v) || /^https?:\/\/(react\.dev|reactjs\.org)\//.test(v)) continue;
       const bare = v.replace(/^https:\/\//, "");
@@ -105,26 +114,13 @@ if (process.argv.includes("--prod")) {
     const l = LIB_STRINGS.find((x) => x.file.test(k.split(" ")[0]) && x.url === k.split(" ")[1]);
     if (l && n !== l.n) fail.push(`${k}: ${n} times, the dated allow list says ${l.n}`);
   }
-  // The map packs (map toolbar): present exactly as the copied manifest lists them, the worker beside the MapLibre
-  // chunk, the credits page with every credit line, and the data and font notices.
+  // The map packs (map toolbar): present exactly as the copied manifest lists them, each base64 copy decoded and
+  // checked (draft/pack-check.mjs), the worker beside the MapLibre chunk, the credits page with every credit line, and
+  // the data and font notices.
+  fail.push(...mapProblems(files.map(relOf), (p) => readFileSync(join(dist, p))));
   const mapManifest = join(dist, "map/manifest.json");
   const packs = existsSync(mapManifest) ? JSON.parse(readFileSync(mapManifest, "utf8")) : null;
   if (packs) {
-    for (const f of packs.files) {
-      const p = join(dist, "map", f.name);
-      if (!existsSync(p)) {
-        fail.push(`map/${f.name}: in the manifest, not in the build`);
-        continue;
-      }
-      const b = readFileSync(p);
-      if (b.length !== f.bytes) fail.push(`map/${f.name}: ${b.length} bytes, the manifest says ${f.bytes}`);
-      if (createHash("sha256").update(b).digest("hex") !== f.sha256) fail.push(`map/${f.name}: sha256 does not match the manifest`);
-      if (b.length > 15_000_000) fail.push(`map/${f.name}: over the host's 15 MB file limit`);
-    }
-    for (const f of files.filter((x) => relative(dist, x).replace(/\\/g, "/").startsWith("map/"))) {
-      const n = relative(join(dist, "map"), f).replace(/\\/g, "/");
-      if (n !== "manifest.json" && !packs.files.some((x) => x.name === n)) fail.push(`map/${n}: not in the manifest`);
-    }
     const chunk = files.find((f) => f.endsWith(".js") && readFileSync(f, "utf8").includes("maplibre-gl-worker.mjs"));
     if (!chunk) fail.push("no chunk loads maplibre-gl-worker.mjs");
     else if (!existsSync(join(dirname(chunk), "maplibre-gl-worker.mjs"))) fail.push(`${relative(dist, chunk)}: no maplibre-gl-worker.mjs beside it`);
@@ -166,9 +162,8 @@ if (process.argv.includes("--prod")) {
   if (!/href="\.\/THIRD_PARTY_NOTICES\.txt"/.test(indexHtml)) fail.push("index.html does not link to ./THIRD_PARTY_NOTICES.txt");
   if (!files.some((f) => /\.woff2$/.test(f))) fail.push("no font files in assets");
   if (!files.some((f) => /\.png$/.test(f))) fail.push("no logo file in assets");
-  if (total > 64 * 1024 * 1024) fail.push(`folder is ${total} bytes, over 64 MB`);
-  if (files.length > 255) fail.push(`folder has ${files.length} files, over 255`);
-  report(`draft build: ${files.length} files, ${(total / 1048576).toFixed(2)} MB, ${JSON.stringify(kinds)}`);
+  // Decimal megabytes, as the artifact host's limits are read (draft/artifact-host.ts).
+  report(`draft build: ${files.length} files, ${(total / 1_000_000).toFixed(2)} MB, ${JSON.stringify(kinds)}`);
 }
 
 function report(what) {

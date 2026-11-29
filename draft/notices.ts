@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 
 import type { Plugin } from "vite";
 
+import { copyName } from "./map-assets.js";
+
 export const NOTICES_FILE = "THIRD_PARTY_NOTICES.txt";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
@@ -39,14 +41,31 @@ export const PACK_MANIFEST = join(repo, ".draft-pack/map/manifest.json");
 export const DATA_NOTICES_HEADING = "PART 2: DATA AND FONTS IN THE MAP PACKS";
 
 /**
+ * What an encoded map file holds, as draft/map-assets.ts packCopy makes it: a .pack's copy rewrites only a JSON entry
+ * that names an outside source address and keeps every other entry's bytes; any other binary file is copied unchanged.
+ */
+export function storedAs(name: string): string {
+  return name.endsWith(".pack")
+    ? `the base64 text of ${name} as the build copies it: a JSON entry that names an outside source address is written without it, and every other entry is unchanged`
+    : `the base64 text of ${name}, unchanged`;
+}
+
+/**
  * The data and font notices of the map packs (docs/plan/map-toolbar-spec.md §8.3), as plain facts from each packed
- * file's licence and credit line in the manifest. Placed before the repository's notices, so the file still ends with
- * THIRD_PARTY_NOTICES.md unchanged (draft/check-static.mjs). Empty when the build carries no packs.
+ * file's licence and credit line in the manifest, under the file's name in the build (a binary pack file is written as
+ * base64 text, map/<name>.b64.txt: draft/map-assets.ts). Placed before the repository's notices, so the file still
+ * ends with THIRD_PARTY_NOTICES.md unchanged (draft/check-static.mjs). Empty when the build carries no packs.
  */
 export function dataNotices(): string[] {
   if (!existsSync(PACK_MANIFEST)) return [];
   const m = JSON.parse(readFileSync(PACK_MANIFEST, "utf8")) as { files: Array<{ name: string; kind?: string; licence?: string; credit_line?: string }> };
-  const rows = m.files.flatMap((f) => [`${f.name}${f.kind ? ` (${f.kind})` : ""}`, ...(f.licence ? [`  Licence: ${f.licence}`] : []), ...(f.credit_line ? [`  Credit: ${f.credit_line}`] : []), ""]);
+  const rows = m.files.flatMap((f) => [
+    `${copyName(f.name)}${f.kind ? ` (${f.kind})` : ""}`,
+    ...(copyName(f.name) !== f.name ? [`  Stored as: ${storedAs(f.name)}`] : []),
+    ...(f.licence ? [`  Licence: ${f.licence}`] : []),
+    ...(f.credit_line ? [`  Credit: ${f.credit_line}`] : []),
+    "",
+  ]);
   return [
     `${"=".repeat(78)}`,
     DATA_NOTICES_HEADING,

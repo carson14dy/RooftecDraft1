@@ -59,7 +59,7 @@ The work landed in five commits on the branch: d4b723b (GeoLibre parts), 80e3e2d
 | radar.json | 11,070 | MESH crop, 60 × 40 cells, max 34.4 mm |
 | style.json, manifest.json | 43,274; 10,381 | The `pack://` street style; each file's licence and credit line |
 
-The built draft has 191 files and 21.82 MB, within the host's 255 files and 64 MB per publish.
+These are the source packs in `.draft-pack/map/`. On 2026-11-28 the build copied them as they were, giving 191 files and 21.82 MB. Since 2026-11-29 the build ships the three binary packs as base64 text (see "Publish fix" below). The built draft is now 192 files and 28.43 MB, within the host's 255 files and 64 MB per publish.
 
 ## Words
 
@@ -115,7 +115,7 @@ These were run in the session on Node 26.13.1, on the committed files.
 | `npm run port:check` | 110 generated files match a fresh port of design/canvas/v1 |
 | Licences | THIRD_PARTY_NOTICES.md current, 156 production packages, no copyleft |
 | Secret scan (all files), constants check | Pass |
-| `npm run draft:build` with draft:check | Passed: 191 files, 21.82 MB |
+| `npm run draft:build` with draft:check | Passed: 191 files, 21.82 MB (2026-11-28); 192 files, 28.43 MB after the publish fix (2026-11-29) |
 | `npm run draft:smoke` | Passed (full results below) |
 | Database tests, end-to-end tests | Not run: no server, database or production route changed. CI runs them where its change list calls for them |
 | `npm run draft` (the dev server's map middleware) | Not run |
@@ -154,6 +154,72 @@ The full `draft:smoke` results:
 | Provider wait, user wait | Not measured |
 | Cost | No paid service, API or tier used; the pack used free public sources within their limits. Model usage is Carson's own (CLAUDE.md) and is not measured here |
 
+## Publish fix (2026-11-29)
+
+The first publish to "Rooftec Draft 1" was refused, and nothing was published:
+- **File types:** the artifact host serves only the file types it lists. It refused `map/street.pack`, `map/aerial.pack` and `map/buildings.bin` whatever the content type.
+- **Names:** it reserves top-level names that start with "_", which refused `_Shell.dc.html`.
+
+**What changed:**
+- **`draft/artifact-host.ts`** (new): the host's rules in one place:
+  - the served types, as a dated constant;
+  - the limits (text 16,000,000 B, other files 15,000,000 B, 255 files, 64,000,000 B);
+  - `hostProblems`, the guard draft:check runs;
+  - `pageFile`, the page name;
+  - `textCopyName`.
+- **`draft/map-assets.ts`:** writes each binary pack as one line of base64 text in `map/<name>.b64.txt`.
+  - A pack is copied byte for byte unless one of its JSON entries names an outside address. Only aerial.pack's photo index is rewritten.
+  - The copied manifest gives each copy's bytes and sha256, with the decoded size and sha256.
+  - The dev server serves the same copies.
+- **`draft/pack-load.ts`:** fetches each `.b64.txt` once, aerial only on first need. It decodes it with `Uint8Array.fromBase64`, or an `atob` loop where that is missing, and reads it with the unchanged `app/map/pack.ts`.
+- **The shell template page** is `Shell.dc.html`; the board id and the page's `dc-file` stay `_Shell`. This covers `draft/pages.mjs`, `vite.config.ts`, `index.ts` and `smoke.mjs`.
+- **draft:check** runs the host guard, reports decimal MB, and checks each decoded pack in `draft/pack-check.mjs` (new):
+  - the base64 form, and the decoded size and sha256 against the manifest;
+  - the pack index and its entry count;
+  - the RTB1 header and point count;
+  - no live map host, with JSON entries read with their escapes resolved;
+  - no map file missing from the manifest.
+- **`scripts/draft-pack.mjs`:** holds a binary pack to 12,000,000 B, so its base64 copy fits the text limit. It was not re-run; the current packs fit.
+- **Tests:**
+  - New: `draft-pack-check`.
+  - Changed: `draft-host` (the host contract, page names and design-link targets) and `draft-map-assets` (copies, encoding, the seeded base64 round trip, and the fetch cache through a stubbed fetch).
+
+**Built copies:**
+
+| File | Size | Decodes to |
+|---|---|---|
+| `street.b64.txt` | 10,894,436 B | street.pack exactly |
+| `aerial.b64.txt` | 10,262,232 B | 7,696,674 B; the photo index loses its two source addresses |
+| `buildings.b64.txt` | 963,352 B | buildings.bin exactly |
+
+**How it was done:** a workflow ran a build step, then three checkers in parallel, then a fix step:
+- the build step;
+- a full smoke and host-contract run;
+- an adversarial code review;
+- a rules and docs review;
+- the fix step.
+
+The reviewers raised 9 code findings and 15 documentation findings, all minor except one. The important one: the pack script still capped packs at the old 15,000,000 B. The fix step fixed every code finding and re-ran everything. The main session updated the docs.
+
+| Check (2026-11-29, on the committed files) | Result |
+|---|---|
+| Typecheck | Pass |
+| Unit tests | 1,166 passed, 5 skipped (80 files) |
+| port:check, licences, constants | Pass |
+| Secret scan | Pass. The new files are scanned by the pre-commit hook |
+| `draft:build` with draft:check | 192 files, 28.43 MB |
+| Host contract over `.draft-dist` | No unserved type, no top-level "_" name, nothing over its limit |
+| `draft:smoke` (full) | 28 boards × 2 sizes, 0 page errors, 0 outside requests. Click sweep 2,331 of 2,347. Live map 494 features. 788 of 788 design links. Credits page 8 lines. WebGL-off panel shown |
+| Live check on the built draft | The aerial copy is fetched once, on Aerial photo, and the photo draws. `Shell.dc.html` opens from the index with 0 errors |
+
+**Effort and time:**
+
+| Item | Value |
+|---|---|
+| Publish-fix workflow | 70.1 min wall clock; 5 agents; 1,205,607 tokens |
+| CI-minutes count | 20.1 min; 1 agent; 147,169 tokens |
+| Cost | No paid service |
+
 ## Open items
 
 - **Not built:** the Storms tab's S1 (date picker), S2 (several storm days) and S4 (filter by storm), and the Proposed tornado path (O18). Decision 2 (a) allows them; with one packed day they would show little.
@@ -175,6 +241,6 @@ The full `draft:smoke` results:
 - **Checked only by mouse or by fakes:** touch jitter on lasso taps, the stray-shape guard and reversed rings. Role switching was driven by one reviewer and covered by unit tests.
 - **Server observation, unchanged:** `importStorms`' MESH key is one day off.
 - **Unchecked on the artifact host:**
-  - the `.mjs` type for the module worker;
-  - the host's CSP for module workers;
-  - the types for `.pack` and `.bin`.
+  - the `.mjs` type for the module worker (`.mjs` is on the host's served list);
+  - the host's CSP for module workers.
+- **CI:** November's CI minutes reached 2,081 by the repository's own count, past the 1,900 line. Runs 117 and 118 got no runner (CURRENT_STATE.md, dated note of 2026-11-29). These commits are checked locally only until December.

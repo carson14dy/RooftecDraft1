@@ -630,8 +630,8 @@ For the draft only; the AWS app uses live sources. Measured 2026-11-28.
 
 **How a pack is made and loaded**
 - The pack script lives in git under `scripts/` (for example `scripts/draft-pack.mjs`), not in `draft/`. It fetches from the street-map host, the building index, NAIP and SPC by https URL, and `tests/unit/draft-host.test.ts` (l.68–73) forbids any outside host in `draft/*.ts`, `.mjs`, `.html` or `.css`. The draft module reads only the relative pack files. The script's output goes to a git-ignored folder and is never committed (R10). It also writes the draft's `pack://` style and aerial source (§11.2).
-- Each pack is one file: a JSON index followed by the blobs (the spike's format: 40 entries, a 1,519-byte index).
-- The map reads packs through `maplibregl.addProtocol('pack')`. Each pack is fetched whole once (Range requests on the host are unchecked). The aerial pack is fetched only when Aerial photo is pressed.
+- Each pack is one file: a JSON index followed by the blobs (the spike's format: 40 entries, a 1,519-byte index). The build ships each binary pack as one line of base64 text (`map/street.b64.txt`, `map/aerial.b64.txt`, `map/buildings.b64.txt`), because the artifact host serves only the file types it lists and refused `.pack` and `.bin` on 2026-11-29. The page decodes each one once and reads it with the unchanged `app/map/pack.ts`.
+- The map reads packs through `maplibregl.addProtocol('pack')`. Each pack is fetched whole once. The aerial pack is fetched only when Aerial photo is pressed.
 - Area: the measurements below are for the city box −96.85, 43.46, −96.60, 43.62. **Session choice for D-B: the service area** (−97.05, 43.35, −96.45, 43.75) for the street tiles and the building points. Then the dots match the pinned footer's 90,313, where the city box would pack 62,949, and every report of the sample day counted for the service area falls inside the packed area. It costs about 2.3 MB more raw street tiles (estimated) and about 0.22 MB more points (90,313 at 8 B is 722,504 B, computed). The map's minZoom is 10 and each source's bounds are the packed box. The aerial sample stays on the city box.
 - Downloads stay within OpenFreeMap's offline caps (P11), with a unique User-Agent naming the app and no personal email. USA Structures is asked for by named fields only. No City data.
 
@@ -657,9 +657,12 @@ For the draft only; the AWS app uses live sources. Measured 2026-11-28.
 
 With the service area (the session's choice for D-B), add about 2.5 MB raw (2.3 MB street tiles, estimated; 0.22 MB points, computed) to each row, or about 1.9 MB with gzipped tiles. The radar crop adds one file of a size not yet measured.
 
-- Every binary file stays at 15 MB or less (the host's binary limit; draft:check's own limit is 16 MB).
+- **The host's limits** (`draft/artifact-host.ts`, enforced by draft:check since 2026-11-29):
+  - a text file at most 16,000,000 B, and any other file at most 15,000,000 B;
+  - a binary pack at most 12,000,000 B, so that its base64 copy fits the text limit;
+  - only the file types the host lists, and no top-level name starting with "_".
 - "Rooftec Draft 1" has 174 files, about 4.1 MB, in its live listing (2026-11-28). With the packs it becomes 179–184 files and at most about 36 MB (with the service area and the radar crop), within draft:check's 255 files and 64 MB and the host's 255 files and 64 MB per publish.
-- **Not checked:** whether the host accepts a `.bin` file as `application/octet-stream`; whether it serves Range requests; its CSP for the module worker.
+- **Answered 2026-11-29:** the host refuses `.pack` and `.bin` whatever the content type, and reserves top-level names that start with "_". So the shell template's draft page is `Shell.dc.html`. **Not checked:** the host's CSP for the module worker.
 - **As built (2026-11-28, measured):**
   - street.pack 8,170,827 B (1,020 tiles, uncompressed);
   - buildings.bin 722,512 B;
@@ -667,7 +670,12 @@ With the service area (the session's choice for D-B), add about 2.5 MB raw (2.3 
   - storms.json 19,984 B;
   - radar.json 11,070 B (60 × 40 cells).
 
-  The built draft has 191 files and 21.82 MB ([record](../tasks/mt1-map-toolbar-draft.md)).
+  As built on 2026-11-29, the draft holds these copies:
+  - `street.b64.txt`: 10,894,436 B, decoding to street.pack exactly;
+  - `aerial.b64.txt`: 10,262,232 B, decoding to 7,696,674 B with the photo index's source addresses removed;
+  - `buildings.b64.txt`: 963,352 B.
+
+  The built draft has 192 files and 28.43 MB (28,429,531 B) ([record](../tasks/mt1-map-toolbar-draft.md)).
 
 ### 11.7 draft:check, the notices step and the licence check (E10)
 

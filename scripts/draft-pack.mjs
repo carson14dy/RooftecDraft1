@@ -34,6 +34,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 
+import { BASE64_SOURCE_MAX_BYTES, HOST_TEXT_MAX_BYTES } from "../draft/artifact-host.ts";
+
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const ROOT_URL = pathToFileURL(ROOT).href;
 const OUT = join(ROOT, ".draft-pack");
@@ -86,8 +88,14 @@ const NEIGHBOURHOOD_METRES = 1000;
  * lower qualities only if the pack would pass the size limit.
  */
 const AERIAL_QUALITIES = [null, 75, 60];
-/** The artifact host's limit for one binary file. */
-const MAX_FILE_BYTES = 15_000_000;
+/**
+ * The size limits (draft/artifact-host.ts). A binary file (.pack, .bin) may be at most 12,000,000 bytes: the largest
+ * binary pack whose base64 copy (draft/map-assets.ts) fits the artifact host's 16,000,000-byte text limit. A JSON file
+ * is served as text, so it may be up to that text limit.
+ */
+const MAX_BINARY_BYTES = BASE64_SOURCE_MAX_BYTES;
+const MAX_JSON_BYTES = HOST_TEXT_MAX_BYTES;
+const maxBytes = (name) => (name.endsWith(".json") ? MAX_JSON_BYTES : MAX_BINARY_BYTES);
 const PER_HOST = 4;
 const RETRIES = 3;
 /** USA Structures residential structures in the service area, measured 2026-11-28 with returnCountOnly (spec O2). */
@@ -322,7 +330,8 @@ const problems = [];
 /** Writes one output file, or refuses it when it passes the size limit. */
 function emit(name, data, entry) {
   const buf = Buffer.isBuffer(data) ? data : Buffer.from(typeof data === "string" ? data : `${JSON.stringify(data)}\n`, "utf8");
-  if (buf.length > MAX_FILE_BYTES) throw new Error(`${name} is ${buf.length.toLocaleString("en-US")} bytes, over the ${MAX_FILE_BYTES.toLocaleString("en-US")}-byte limit`);
+  const max = maxBytes(name);
+  if (buf.length > max) throw new Error(`${name} is ${buf.length.toLocaleString("en-US")} bytes, over the ${max.toLocaleString("en-US")}-byte limit`);
   const tmp = join(MAP, `${name}.tmp`);
   writeFileSync(tmp, buf);
   renameSync(tmp, join(MAP, name));
@@ -880,12 +889,12 @@ async function packAerial(storms, buildings) {
     );
     const { pack, entries: n, indexBytes } = writePack(entries);
     console.log(`  quality ${quality ?? "of the service (the live URL)"}: ${pack.length.toLocaleString("en-US")} bytes, ${kinds.jpeg} JPEG and ${kinds.png} PNG tiles`);
-    if (pack.length <= MAX_FILE_BYTES) {
+    if (pack.length <= MAX_BINARY_BYTES) {
       chosen = { quality, pack, n, indexBytes, kinds, sources };
       break;
     }
   }
-  if (!chosen) throw new Error(`aerial.pack stays over ${MAX_FILE_BYTES.toLocaleString("en-US")} bytes at JPEG quality ${AERIAL_QUALITIES.at(-1)}`);
+  if (!chosen) throw new Error(`aerial.pack stays over ${MAX_BINARY_BYTES.toLocaleString("en-US")} bytes at JPEG quality ${AERIAL_QUALITIES.at(-1)}`);
   const perZoom = {};
   for (const t of all) perZoom[t.z] = (perZoom[t.z] ?? 0) + 1;
   const tileBytes = chosen.pack.length - 4 - chosen.indexBytes - datesBuf.length;
@@ -935,7 +944,7 @@ const manifest = {
   note: "Packed public map data for the static draft only; never committed. Every reference is relative: the draft reads these files through pack://.",
   bounds: { serviceArea: asArray(SERVICE_AREA), cityBox: asArray(CITY_BOX) },
   stormDay: STORM_DAY,
-  maxFileBytes: MAX_FILE_BYTES,
+  maxBytes: { binary: MAX_BINARY_BYTES, json: MAX_JSON_BYTES },
   files: order.filter((n) => outputs.has(n)).map((n) => outputs.get(n)),
   missing: order.filter((n) => !outputs.has(n)),
   problems,

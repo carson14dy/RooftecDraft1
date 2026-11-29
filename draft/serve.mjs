@@ -11,8 +11,9 @@ const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k
 const root = resolve(arg("dir", fileURLToPath(new URL("../.draft-dist", import.meta.url))));
 const port = Number(arg("port", "5174"));
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".woff2": "font/woff2", ".woff": "font/woff", ".svg": "image/svg+xml", ".json": "application/json", ".txt": "text/plain; charset=utf-8",
-  // The live map (map toolbar): the MapLibre module worker needs a JavaScript type; the packs are binary.
-  ".mjs": "text/javascript", ".pack": "application/octet-stream", ".bin": "application/octet-stream", ".jpg": "image/jpeg", ".webp": "image/webp" };
+  // The live map (map toolbar): the MapLibre module worker needs a JavaScript type. The packs are base64 text in .txt
+  // files (map/*.b64.txt, 2026-11-29: the artifact host serves no .pack or .bin), served as text above.
+  ".mjs": "text/javascript", ".jpg": "image/jpeg", ".webp": "image/webp" };
 
 export function serve(dir = root, p = port) {
   const srv = createServer((req, res) => {

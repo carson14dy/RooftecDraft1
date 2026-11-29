@@ -5,12 +5,14 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vite";
 
+import { pageFile } from "./artifact-host.js";
 import { mapAssets } from "./map-assets.js";
 import { notices } from "./notices.js";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const repo = fileURLToPath(new URL("..", import.meta.url));
-const pages = readdirSync(here).filter((f) => f.endsWith(".dc.html"));
+// One page per generated board, under the name draft/pages.mjs writes (pageFile: Shell.dc.html for _Shell).
+const pages = readdirSync(new URL("../app/ui/generated/", import.meta.url)).filter((f) => f.endsWith(".tsx")).map((f) => pageFile(f.slice(0, -4)));
 
 export default defineConfig(({ command }) => ({
   root: here,

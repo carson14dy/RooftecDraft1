@@ -23,6 +23,7 @@ import { chromium } from "playwright-core";
 
 import { creditsPage, DRAFT_CREDITS, FULL_CREDITS } from "../app/map/credits.ts";
 import { compare, designEnds, followAll, pool, readRecord, settle } from "../tests/sample/links.mjs";
+import { pageFile } from "./artifact-host.ts";
 import { serve } from "./serve.mjs";
 
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
@@ -32,8 +33,13 @@ const linkCheck = !process.argv.includes("--no-links");
 const designDir = arg("design", "");
 const dist = fileURLToPath(new URL("../.draft-dist", import.meta.url));
 const only = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+// The shell template board (_Shell) is left out; its page is Shell.dc.html (pageFile, draft/artifact-host.ts). Every
+// other board's page is its own name, so the built pages give the boards, each as its page's stem: a board is opened
+// at its stem + ".dc.html", the file read from the folder.
+const SHELL_PAGE = pageFile("_Shell");
+const pageOf = (stem) => stem + ".dc.html";
 const boards = readdirSync(dist)
-  .filter((f) => f.endsWith(".dc.html") && f !== "_Shell.dc.html")
+  .filter((f) => f.endsWith(".dc.html") && f !== SHELL_PAGE)
   .map((f) => f.slice(0, -8))
   .filter((b) => !only.length || only.includes(b))
   .sort();
@@ -222,7 +228,7 @@ for (const b of boards) {
     });
     await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: `http://127.0.0.1:${port}` });
     const errs = [];
-    const url = base + b + ".dc.html";
+    const url = base + pageOf(b);
     let page;
     try {
       page = await open(ctx, url, errs);
@@ -442,7 +448,8 @@ if (linkCheck) {
     }
   }
   await ctx.close();
-  const list = boards.filter((b) => b !== "_Shell");
+  // `boards` already leaves out the shell template page.
+  const list = boards;
   const ends = designDir ? await designEnds(browser, designDir, port + 1, list, VIEWPORTS) : readRecord();
   let same = 0;
   let total = 0;
@@ -454,7 +461,7 @@ if (linkCheck) {
       try {
         // The Maps board with packs opens once its live map is ready, so the links are read from the live board.
         const go = async (page) => {
-          await page.goto(base + b + ".dc.html");
+          await page.goto(base + pageOf(b));
           if (isLive(b)) await page.waitForSelector(LIVE, { timeout: 20000 }).catch(() => {});
         };
         return { b, ...(await followAll(c, go, READY)) };

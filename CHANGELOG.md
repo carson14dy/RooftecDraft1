@@ -2,6 +2,51 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: Draft 1's files fit the artifact host
+
+- **Cause:** the first publish of Draft 1 with the live map was refused, and nothing was published ([record](docs/tasks/mt1-map-toolbar-draft.md), "Publish fix").
+  - The artifact host serves only the file types it lists, and refused `map/street.pack`, `map/aerial.pack` and `map/buildings.bin` whatever the content type.
+  - It reserves top-level names that start with "_", which refused `_Shell.dc.html`.
+- **New:**
+  - `draft/artifact-host.ts`: the host's rules;
+  - `draft/pack-check.mjs`: draft:check's map pack checks;
+  - `tests/unit/draft-pack-check.test.ts`.
+- **Changed:**
+  - in `draft/`: `map-assets.ts`, `pack-load.ts`, `check-static.mjs`, `notices.ts`, `pages.mjs`, `vite.config.ts`, `index.ts`, `smoke.mjs` and `serve.mjs`;
+  - `scripts/draft-pack.mjs`;
+  - `tests/unit/draft-host.test.ts` and `draft-map-assets.test.ts`.
+
+  No app, generated, legacy or canvas file, constant or golden fixture changes.
+- 2026-11-29 (session choice): the draft build writes the three binary map packs as base64 text: `map/street.b64.txt`, `map/aerial.b64.txt` and `map/buildings.b64.txt` (standard base64, one line).
+  - The `.draft-pack/map` sources stay binary and unchanged.
+  - A pack is copied byte for byte unless one of its JSON entries names an outside source address. Only aerial.pack's photo index is rewritten.
+  - The copied manifest gives each copy's bytes and sha256, with the decoded size and sha256.
+  - The page decodes each file once (with `Uint8Array.fromBase64`, or `atob` where that is missing) and reads it with the unchanged `app/map/pack.ts`.
+- 2026-11-29 (session choice): the shell template board's draft page is `Shell.dc.html`, not `_Shell.dc.html`. `pageFile` drops one leading underscore from the page file name only. The board id, the page's `dc-file` meta and the generated code keep `_Shell`, and no design link targets the shell page.
+- 2026-11-29 (session choice): draft:check has a host guard (`hostProblems`, with the host's served types as a dated constant). It fails the build on:
+  - a type the host does not serve;
+  - a top-level name that starts with "_";
+  - a text file over 16,000,000 B, or another file over 15,000,000 B;
+  - more than 255 files, or more than 64,000,000 B in all.
+
+  Its map pack checks decode each copy and check:
+  - the base64 form, and the decoded size and sha256 against the manifest;
+  - the pack index and its entry count;
+  - the buildings header "RTB1" and its point count;
+  - no live map host, with JSON entries read with their escapes resolved;
+  - no map file missing from the manifest.
+
+  It reports sizes in decimal MB, as the host reads its limits.
+- 2026-11-29 (session choice): draft:pack holds each `.pack` and `.bin` to 12,000,000 B (`BASE64_SOURCE_MAX_BYTES`), the largest binary file whose base64 copy fits the host's 16,000,000 B text limit. The aerial JPEG quality step-down uses the same budget. It was not re-run: the current packs fit.
+- **Checks:** all on the committed files.
+  - typecheck;
+  - unit tests: 1,166 passed, 5 skipped;
+  - port:check, licences and constants;
+  - `draft:build` with draft:check: 192 files, 28.43 MB;
+  - the full `draft:smoke`: 28 boards × 2 sizes, 0 page errors, 0 outside requests, 788 of 788 design links.
+
+  CI did not run. November's minutes reached 2,081 by the repository's count (CURRENT_STATE.md, dated note of 2026-11-29).
+
 ## 2026-11-28: the live map and the map toolbar in Draft 1's Maps board
 
 - **Scope:** the map toolbar's draft step: the front ends of MT1 to MT4, on packed data, with nothing stored. It was built under Carson's answers of 2026-11-28 (decision register part F) ([record](docs/tasks/mt1-map-toolbar-draft.md)). Spec: [map-toolbar-spec.md](docs/plan/map-toolbar-spec.md).

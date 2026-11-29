@@ -6,11 +6,14 @@
 // The formats are the pack script's own (app/map/pack.ts reads them): one uint32 LE index length, the JSON index
 // {key: [offset, length]}, then the blobs; street.pack holds tiles/{z}/{x}/{y}, fonts/{fontstack}/{range} and
 // sprites/{file}; aerial.pack holds tiles/{z}/{x}/{y} (512 px images) and dates.json; buildings.bin starts "RTB1";
-// radar.json is in mm; storms.json holds the named report fields and the archived outlook.
+// radar.json is in mm; storms.json holds the named report fields and the archived outlook. The artifact host serves no
+// .pack or .bin (2026-11-29), so the build writes the three binary files as base64 text, map/street.b64.txt,
+// map/aerial.b64.txt and map/buildings.b64.txt; each is fetched once, decoded here, and read in the formats above.
 import { flightWords, readPhotoName } from "../app/map/flight";
 import { pointInRing, type Position } from "../app/map/geometry";
 import { decodeBuildings, readPack, type BuildingPoints, type Pack } from "../app/map/pack";
 import { dayFacts, dayLabel, outlookFeatures, outlookValid, radarBandCells, type RadarBands, type StormPoint } from "../app/map/storm-day";
+import { textCopyName } from "./artifact-host";
 
 export type BoxArr = [number, number, number, number];
 
@@ -76,10 +79,38 @@ async function json<T>(name: string): Promise<T> {
   return (await r.json()) as T;
 }
 
-async function bytes(name: string): Promise<ArrayBuffer> {
+/** The built names of the binary pack files (base64 text: draft/map-assets.ts). Every fetch of one reads this. */
+export const PACK_TEXT = { street: textCopyName("street.pack"), aerial: textCopyName("aerial.pack"), buildings: textCopyName("buildings.bin") } as const;
+
+/** The built name of a pack the pack:// protocol reads ("street", "aerial"); throws for any other name. */
+export function packText(pack: string): string {
+  if (pack !== "street" && pack !== "aerial") throw new Error(`pack: no pack named ${pack}`);
+  return PACK_TEXT[pack];
+}
+
+/** Base64 text to bytes with atob, one byte per character: the path for a browser without Uint8Array.fromBase64. */
+export function base64ToBytesAtob(text: string): Uint8Array {
+  const s = atob(text.trim());
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+/**
+ * Standard base64 text (no line breaks, no prefix; surrounding whitespace is trimmed) to its bytes: with
+ * Uint8Array.fromBase64 where the browser has it, otherwise with atob. Throws on text that is not base64.
+ */
+export function base64ToBytes(text: string): Uint8Array {
+  const U = Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array };
+  return typeof U.fromBase64 === "function" ? U.fromBase64(text.trim()) : base64ToBytesAtob(text);
+}
+
+/** One base64 pack copy, fetched and decoded to a whole ArrayBuffer, as readPack and decodeBuildings take it. */
+async function packBytes(name: string): Promise<ArrayBuffer> {
   const r = await fetch(rel(name));
   if (!r.ok) throw new Error(`map/${name}: ${r.status}`);
-  return r.arrayBuffer();
+  const b = base64ToBytes(await r.text());
+  return b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? (b.buffer as ArrayBuffer) : (b.slice().buffer as ArrayBuffer);
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -140,7 +171,7 @@ export async function loadPackIndex(): Promise<Omit<Packs, "hosts"> | null> {
   const reports = stormPoints(storms.reports.items);
   const date = storms.stormDay || manifest.stormDay || "";
   const radarGeo = radar ? radarBandCells(radar) : null;
-  const aer = manifest.files.find((f) => f.name === "aerial.pack");
+  const aer = manifest.files.find((f) => f.name === PACK_TEXT.aerial);
   const ab = aer?.bounds as { z14?: BoxArr; detailTiles?: BoxArr } | undefined;
   const flown = (aer as { counts?: { dates?: unknown } } | undefined)?.counts?.dates;
   const fileOf = (n: string) => manifest.files.find((f) => f.name === n);
@@ -162,11 +193,14 @@ export async function loadPackIndex(): Promise<Omit<Packs, "hosts"> | null> {
 // ---- The pack protocol -------------------------------------------------------------------------------------------
 
 const open = new Map<string, Promise<Pack>>();
-/** One pack file, fetched whole once (aerial.pack only on the first aerial tile or date request). */
+/**
+ * One pack, its base64 copy (packText) fetched whole once (the aerial one only on the first aerial tile or date
+ * request). A failed read is not kept, so the next request fetches again.
+ */
 export function openPack(name: string): Promise<Pack> {
   let p = open.get(name);
   if (!p) {
-    p = bytes(name + ".pack").then(readPack);
+    p = (async () => readPack(await packBytes(packText(name))))();
     p.catch(() => open.delete(name));
     open.set(name, p);
   }
@@ -204,9 +238,9 @@ export function registerPackProtocol(maplibre: { addProtocol: (name: string, fn:
   });
 }
 
-/** The building points: "RTB1", the count, then int32 microdegree pairs. */
+/** The building points (buildings.b64.txt decoded): "RTB1", the count, then int32 microdegree pairs. */
 export async function loadBuildings(): Promise<BuildingPoints> {
-  return decodeBuildings(await bytes("buildings.bin"));
+  return decodeBuildings(await packBytes(PACK_TEXT.buildings));
 }
 
 // ---- The style, with the aerial sample -----------------------------------------------------------------------------
@@ -257,7 +291,7 @@ interface Photo {
 let photos: Photo[] | null = null;
 let photoArea: BoxArr | null = null;
 
-/** Reads the aerial sample's photo index (dates.json in aerial.pack). Resolves once it is read. */
+/** Reads the aerial sample's photo index (dates.json in the aerial pack). Resolves once it is read. */
 export async function loadPhotoIndex(): Promise<void> {
   if (photos) return;
   const p = await openPack("aerial");

@@ -9,6 +9,14 @@ import { Icon, type IconName } from "./Icon";
  */
 export type StateKind = "first-use" | "loading" | "unavailable" | "offline" | "permission";
 
+/** The five kinds, in the design system's order (the kit's panel states reuse them: app/kit/PanelState.ts). */
+export const STATE_KINDS: readonly StateKind[] = ["first-use", "loading", "unavailable", "offline", "permission"];
+
+/** How a panel tells assistive technology what it is: a loading panel is a busy live status; the others are plain. */
+export function stateLive(kind: StateKind): { role?: "status"; busy?: true } {
+  return kind === "loading" ? { role: "status", busy: true } : {};
+}
+
 const DEFAULTS: Record<StateKind, { icon: IconName; title: string; message: string }> = {
   "first-use": { icon: "folder", title: "First project", message: "No projects yet" },
   loading: { icon: "loader", title: "Loading", message: "Loading your records..." },
@@ -38,8 +46,9 @@ export function StatePanel({
   const d = DEFAULTS[kind];
   const H = `h${headingLevel}` as "h1" | "h2" | "h3";
   const loading = kind === "loading";
+  const live = stateLive(kind);
   return (
-    <section className={`state-panel state-${kind}`} aria-busy={loading || undefined} role={loading ? "status" : undefined} data-state={kind}>
+    <section className={`state-panel state-${kind}`} aria-busy={live.busy} role={live.role} data-state={kind}>
       <header className="state-head">
         <span className="icon-tile">
           <Icon name={icon ?? d.icon} />

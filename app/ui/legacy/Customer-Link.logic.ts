@@ -161,3 +161,4 @@ return Object.assign(base, {
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

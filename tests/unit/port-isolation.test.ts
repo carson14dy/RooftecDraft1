@@ -5,16 +5,22 @@
 // let in by the task that wires it, once its markup is free of sample names. A4 lets in the five shell blocks the
 // office frame draws (app/shell/): the header (with the view-as bar), the nav card, the bottom-left card, the rail and
 // the symbols; A5 lets in the popups block the frame draws after them (app/shell/popups/Popups.tsx: the rail mini popups,
-// the New menu, Settings, the sheets, the discard question and the toast). tests/unit/client-bundle.test.ts finds no
-// sample name in the production build that holds them.
+// the New menu, Settings, the sheets, the discard question and the toast). A6 lets in the project frame's block
+// (app/shell/ProjectFrame.tsx) and the kit's two (app/kit/: the paper sheet K16 and the map base K17), each into its own
+// folder only; none of them holds a sample name (port report), and no production route draws them before A7b. The map
+// block still types two data facts (the Aerial caption's flight date and the office pin's label; open items, fixed by
+// A41), so it is drawn by no production route before then. The kit's popups block (SHELL:KIT) stays out: its
+// stale-edit alert types a sample sentence. tests/unit/client-bundle.test.ts finds no sample name in the production build that holds them.
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 const ROOT = path.resolve(__dirname, "../..");
 const SCAN = ["app/routes", "app/root.tsx", "app/routes.ts", "app/components", "app/lib", "app/map", "app/shell", "app/kit", "app/motion", "server", "packages"];
-/** The generated blocks production code may import (A4: the office frame's five blocks; A5: its popups), and only from app/shell. */
-const LET_IN = /^app\/ui\/generated\/_shell\/(Header|Nav|Foot|Rail|Symbols|Popups)$/;
+/** The generated blocks production code may import (A4: the office frame's five blocks; A5: its popups; A6: the project frame), and only from app/shell. */
+const LET_IN = /^app\/ui\/generated\/_shell\/(Header|Nav|Foot|Rail|Symbols|Popups|ProjectFrame)$/;
+/** A6: the kit's generated blocks, and only from app/kit. */
+const LET_IN_KIT = /^app\/ui\/generated\/_shell\/(KitMap|KitPaper)$/;
 const FORBIDDEN = [/app\/ui\/legacy\b/, /(^|\/)legacy\/[^"']*\.logic/, /fixtures\/canvas\b/, /(^|\/)ui\/dc(\.ts)?$/, /^draft(\/|$)/, /ui\/generated\b/, /^app\/sample(\/|$)/];
 
 function files(rel: string): string[] {
@@ -44,12 +50,19 @@ describe("production code does not import the ported design", () => {
     expect(list.length).toBeGreaterThan(20);
     expect(list).toContain("app/shell/Frame.tsx");
   });
-  it("lets in only the office frame's six generated blocks, and only into app/shell", () => {
+  it("lets in only the office frame's seven generated blocks, and only into app/shell", () => {
     const shellImports = list
       .filter((f) => f.startsWith("app/shell/"))
       .flatMap((f) => specifiers(readFileSync(path.join(ROOT, f), "utf8")).map((s) => path.relative(ROOT, path.resolve(ROOT, path.dirname(f), s)).split(path.sep).join("/")))
       .filter((r) => /ui\/generated/.test(r));
-    expect(new Set(shellImports)).toEqual(new Set(["app/ui/generated/_shell/Header", "app/ui/generated/_shell/Nav", "app/ui/generated/_shell/Foot", "app/ui/generated/_shell/Rail", "app/ui/generated/_shell/Symbols", "app/ui/generated/_shell/Popups"]));
+    expect(new Set(shellImports)).toEqual(new Set(["app/ui/generated/_shell/Header", "app/ui/generated/_shell/Nav", "app/ui/generated/_shell/Foot", "app/ui/generated/_shell/Rail", "app/ui/generated/_shell/Symbols", "app/ui/generated/_shell/Popups", "app/ui/generated/_shell/ProjectFrame"]));
+  });
+  it("lets in only the kit's two generated blocks, and only into app/kit", () => {
+    const kitImports = list
+      .filter((f) => f.startsWith("app/kit/"))
+      .flatMap((f) => specifiers(readFileSync(path.join(ROOT, f), "utf8")).map((s) => path.relative(ROOT, path.resolve(ROOT, path.dirname(f), s)).split(path.sep).join("/")))
+      .filter((r) => /ui\/generated/.test(r));
+    expect(new Set(kitImports)).toEqual(new Set(["app/ui/generated/_shell/KitMap", "app/ui/generated/_shell/KitPaper"]));
   });
   it("finds no import of the legacy logic, the registry, the bridge, the draft, the sample build or the generated screens", () => {
     const hits: string[] = [];
@@ -58,6 +71,7 @@ describe("production code does not import the ported design", () => {
       for (const s of specifiers(readFileSync(path.join(ROOT, f), "utf8"))) {
         const r = resolved(s);
         if (LET_IN.test(r) && f.startsWith("app/shell/")) continue;
+        if (LET_IN_KIT.test(r) && f.startsWith("app/kit/")) continue;
         if (FORBIDDEN.some((re) => re.test(r))) hits.push(`${f}: ${s}`);
       }
     }

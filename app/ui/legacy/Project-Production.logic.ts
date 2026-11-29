@@ -668,3 +668,4 @@ this.setState({ pgF: Object.assign({}, S.pgF, { [k]: err ? null : { name: f0.nam
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

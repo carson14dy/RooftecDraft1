@@ -219,3 +219,4 @@ pgRmCall: (e) => this.kitOpen('P-17', e, {}, { kitFor: S().pgRow }), pgRmRetire:
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

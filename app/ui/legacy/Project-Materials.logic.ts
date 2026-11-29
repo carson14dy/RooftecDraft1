@@ -460,3 +460,4 @@ this.pgEv(job, { kind: 'cost', t: w + ' recorded' }); this.kitDone(w + ' recorde
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

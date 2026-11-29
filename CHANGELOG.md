@@ -2,6 +2,12 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: ci-main-dedupe, main skips the jobs its pull request already passed
+
+- **Scope:** [record](docs/tasks/ci-main-dedupe.md). Carson's "just do recommended" (2026-11-29), relayed by the coordinating session. CI only; no product rule, fixture or constant changed.
+  - 2026-11-29. `scripts/ci-main-dedupe.mjs` (new) decides, on a push to main, whether its pull request already passed this exact code: the pull request's CI run for its head commit concluded success and main's tree equals the head commit's tree. If so, main skips the Node 26 checks, end-to-end, database, pixel gate, canvas checks and setup files; Node 24, the stack and the arm64 stack still run. Any doubt runs every job. The `changes` job alone has `actions: read` and `pull-requests: read`.
+  - 2026-11-29. The canvas crawl at full depth moved from main to pull requests (when the visual group changed) and became its own job, so the pixel gate and the crawl cannot together exceed one 30-minute cap; main uses the same depth and skips it when deduped.
+
 ## 2026-11-29: A11, materials, costs and readiness
 
 - **Review round 3 (2026-11-29), the last:** delivered or wrong-delivered material, an accepted substitution or a supplier payment with no purchase now needs a covering cost entry (direct costs and profit read "material cost not entered" until then); a cost entry has a `kind` (`material` or `other`) and, while the order hold is on, every material cost past the estimate is refused whether or not it names an order, while a correction of a cost that exists is allowed after a cancellation. Migration 030 edited in place; no package, fixture value or constant changed.

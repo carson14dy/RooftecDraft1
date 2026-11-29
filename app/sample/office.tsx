@@ -1,33 +1,154 @@
-// The office frame on sample data (A4): each office design page of the sample test build is drawn inside the real
-// office frame (app/shell/Frame.tsx) with the real bag (app/shell/bag.ts), as app/routes/_office.tsx draws it around a
-// real page. Only the frame's inputs come from the sample: the person, the company and the badge counts are read from
-// the design logic's state and sample registry, as the session and the records will be in the live app. The page
-// inside <main> is the design page itself, on its own logic (plan 1.3, Stage 1).
+// The office frame on sample data (A4, A5): each office design page of the sample test build is drawn inside the real
+// office frame (app/shell/Frame.tsx) with the real bag (app/shell/bag.ts) and the real popup manager
+// (app/shell/popups/), as app/routes/_office.tsx draws it around a real page. Only the frame's inputs come from the
+// sample: the person, the company and the badge counts are read from the design logic's state and sample registry, as
+// the session and the records will be in the live app. The page inside <main> is the design page itself, on its own
+// logic (plan 1.3, Stage 1).
 //
-// The popups, the search results and the page hooks stay on the design's logic until A5 (plan 4.1, A5): their
-// values are taken from the design's bag. Test builds only; the production app never imports app/sample/.
+// The popups (A5): their behaviour is the frame's popup manager; what they show (search results, notices, the rail
+// tools' contents, the kit's and the page's popups) stays on the design's logic until A13 to A23 (plan 4.1, A5). So the
+// manager keeps its state in the design logic's own state fields (designStore below), which that logic's data code
+// reads and writes, and the design logic's popup methods hand their work to the manager (withInstance below). Test
+// builds only; the production app never imports app/sample/.
 import type { ReactNode } from "react";
 
-import { person, signedIn } from "../../fixtures/canvas/registry";
+import { may, person, signedIn } from "../../fixtures/canvas/registry";
+import { modalBox, scrollLock, trapTab } from "../kit/Sheet";
 import { shellBag, type ShellCounts } from "../shell/bag";
 import { OfficeFrame } from "../shell/Frame";
 import { toTop, useNarrow, useSidebar } from "../shell/hooks";
 import { NAV_OF } from "../shell/links";
+import { PopupManager } from "../shell/popups/manager";
+import type { PopState, PopStore } from "../shell/popups/state";
+import { usePopupEffects } from "../shell/popups/usePopups";
 import type { Viewer } from "../lib/viewer";
 import { designHref, type DCLogic, type LogicClass } from "../ui/dc";
 import type { Bag } from "../ui/runtime";
 
 type DesignLogic = DCLogic & Record<string, any>;
 
-/** The design logic of an office page, with its own instance in its bag, so the frame can read its state. */
-export function withInstance(Logic: LogicClass): LogicClass {
-  return class extends Logic {
-    override renderVals() {
-      return { ...super.renderVals(), $logic: this };
-    }
+/** The manager's fields under the design logic's own names (its shState). */
+const FIELD: Record<keyof PopState, string> = { open: "shPop", anch: "shAnch", ask: "shAsk", dirty: "shDirty", va: "shVa", toolPos: "shToolPos", toast: "shToast" };
+
+/** The popup manager's store on the design logic's state: the same fields the design's data code reads and writes. */
+export function designStore(logic: DesignLogic): PopStore {
+  return {
+    get() {
+      const st = (logic.state ?? {}) as Record<string, any>;
+      return { open: st.shPop ?? null, anch: st.shAnch ?? null, ask: !!st.shAsk, dirty: !!st.shDirty, va: !!st.shVa, toolPos: st.shToolPos ?? null, toast: st.shToast ?? null };
+    },
+    set(patch, extra, done) {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(patch)) out[FIELD[k as keyof PopState]] = v;
+      // A popup opening or closing clears the design's sheet error with it (its shOpen and shClose).
+      if ("open" in patch) out.shErr = "";
+      Object.assign(out, extra ?? {});
+      logic.setState(out, done);
+    },
   };
 }
 
+/** The design's instance fields that are the manager's own now: the design's data code reads and sets them. */
+const REFS: [string, (m: PopupManager) => unknown, (m: PopupManager, v: any) => void][] = [
+  ["_shBack", (m) => m.back, (m, v) => (m.back = v ?? null)],
+  ["_shFocusTo", (m) => m.focusTo, (m, v) => (m.focusTo = v ?? null)],
+  ["_shFocusSel", (m) => m.focusSel, (m, v) => (m.focusSel = v ?? null)],
+  ["_shClosing", (m) => m.closing, (m, v) => (m.closing = !!v)],
+  ["_shAskFrom", (m) => m.askFrom, (m, v) => (m.askFrom = v ?? null)],
+  ["_shDrag", (m) => m.drag, (m, v) => (m.drag = v ?? null)],
+  ["_shUndo", (m) => m.toast.undo, (m, v) => (m.toast.undo = typeof v === "function" ? v : null)],
+  ["_shToastHold", (m) => m.toast.hold, (m, v) => (m.toast.hold = !!v)],
+  ["_shToastT", (m) => m.toast.timer, (m, v) => (m.toast.timer = v)],
+];
+
+/**
+ * The design logic of an office page, bound to the frame: its own instance in its bag (so the frame can read its state),
+ * and the frame's popup manager behind the design's popup methods. The design's document listeners, focus moves,
+ * toast placing and springs are switched off here: the frame's manager does each of them once.
+ */
+export function withInstance(Logic: LogicClass): LogicClass {
+  const C = class extends Logic {
+    $pop: PopupManager;
+    constructor(props?: Record<string, any>) {
+      super(props);
+      const self = this as unknown as DesignLogic;
+      this.$pop = new PopupManager(designStore(self));
+      this.$pop.opts = {
+        openCtx: (id) => (self.kitCtx && self.shHas(id) ? self.kitCtx() : {}),
+        keysOn: () => (self.state ?? {}).shKeys !== false,
+        pageKey: (e) => !!self.pgKey?.(e),
+        canNewLead: () => !!self.shHas?.("P-15") && may((self.state ?? {}).shWho, "leads") === "do",
+      };
+    }
+    override renderVals() {
+      return { ...super.renderVals(), $logic: this };
+    }
+    shOpen(id: string, trigger?: Element | null, extra?: Record<string, unknown>) {
+      this.$pop.open(id, trigger, extra);
+    }
+    shToggle(id: string, e?: { currentTarget: EventTarget | null }) {
+      this.$pop.toggle(id, e);
+    }
+    shClose(force?: boolean, outside?: boolean) {
+      this.$pop.close(force, outside);
+    }
+    shAskKeep() {
+      this.$pop.askKeep();
+    }
+    shAskDiscard() {
+      this.$pop.askDiscard();
+    }
+    shRailOpen(id: string, focusSel?: string) {
+      this.$pop.railOpen(id, focusSel);
+    }
+    shToast(text: string, undo?: () => void, recorded?: boolean, link?: { href: string; label: string }, ms?: number) {
+      this.$pop.toast.show(text, undo, recorded, link, ms);
+    }
+    shToastArm() {
+      this.$pop.toast.arm();
+    }
+    shMenuKey(e: KeyboardEvent) {
+      this.$pop.menuKey(e as never);
+    }
+    shModal() {
+      return modalBox(!!(this.state ?? {}).shAsk);
+    }
+    shTrapTab(e: KeyboardEvent) {
+      trapTab(e, !!(this.state ?? {}).shAsk);
+    }
+    shScrollLock(on: boolean) {
+      scrollLock(on);
+    }
+    shDragStart(e: never) {
+      this.$pop.dragStart(e);
+    }
+    shDragMove(e: never) {
+      this.$pop.dragMove(e);
+    }
+    shDragEnd(e: never) {
+      this.$pop.dragEnd(e);
+    }
+    // Done once, by the frame's manager after its render (app/shell/popups/usePopups.ts) and by app/motion/bounce.ts.
+    shFocusIn() {}
+    shAnchFit() {}
+    shToastPlace() {}
+    shKeyDoc() {}
+    shPointerDoc() {}
+    shBounce() {}
+  };
+  for (const [name, get, set] of REFS) {
+    Object.defineProperty(C.prototype, name, {
+      get(this: { $pop?: PopupManager }) {
+        return this.$pop ? get(this.$pop) : undefined;
+      },
+      set(this: { $pop?: PopupManager }, v: unknown) {
+        if (this.$pop) set(this.$pop, v);
+      },
+      configurable: true,
+    });
+  }
+  return C;
+}
 
 /** The viewer, the company and the counts the design logic shows now (its state and the sample registry). */
 export function sampleFrameInput(logic: DesignLogic) {
@@ -76,7 +197,6 @@ export function sampleFrameInput(logic: DesignLogic) {
     counts,
     offline: !!logic.shOffline?.(),
     keys: st.shKeys !== false,
-    open: (st.shPop as string | null) ?? null,
   };
 }
 
@@ -84,14 +204,17 @@ type Block = (v: Bag) => ReactNode;
 
 /**
  * One office design page inside the office frame. `v` is the design's bag; `Page` and `PageAfter` are the page's two
- * parts and `shared` the shell's popups, kit and sheets blocks, which stay on the design's logic until A5 and A6 (the
- * sample screen loads them with the generated screens, ./screen.tsx).
+ * parts and `shared` the kit and sheets blocks, which stay on the design's logic until A6 (the sample screen loads them
+ * with the generated screens, ./screen.tsx). The frame draws the shell's popups itself (app/shell/popups/Popups.tsx).
  */
-export function SampleOffice({ v, file, Page, PageAfter, shared }: { v: Bag; file: string; Page: Block; PageAfter: Block; shared: { Popups: Block; Kit: Block; Sheets: Block } }): ReactNode {
-  const { Popups, Kit, Sheets } = shared;
+export function SampleOffice({ v, file, Page, PageAfter, shared }: { v: Bag; file: string; Page: Block; PageAfter: Block; shared: { Kit: Block; Sheets: Block } }): ReactNode {
+  const { Kit, Sheets } = shared;
+  const logic = v.$logic as DesignLogic & { $pop: PopupManager };
+  const m = logic.$pop;
   const side = useSidebar();
   const narrow = useNarrow();
-  const input = sampleFrameInput(v.$logic as DesignLogic);
+  usePopupEffects(m, { bounceKey: (logic.state ?? {}).shWho });
+  const input = sampleFrameInput(logic);
   const ours = shellBag({
     ...input,
     nav: NAV_OF[file] ?? null,
@@ -105,17 +228,15 @@ export function SampleOffice({ v, file, Page, PageAfter, shared }: { v: Bag; fil
     link: designHref,
     toTop,
     backToOwner: v.shBackToOwner,
+    pop: { m, asOf: v.shAsOf, toolFull: file === "Tools" && logic.pgToolFull ? (t: string) => logic.pgToolFull(t) : null },
   });
-  // Until A5 the popups, the search field's results and the page's own hooks (the current tab resets the page) are the
-  // design's: those values come from its bag; everything else the frame draws is ours.
+  // What the popups show, the search field's keys and results, and the page's own hooks (the current tab resets the
+  // page) are the design's until A13 to A23: those values come from its bag; everything else the frame draws is ours.
   const shNav: Record<string, unknown> = {};
   for (const [k, item] of Object.entries(ours.shNav as Record<string, object>)) shNav[k] = { ...item, go: v.shNav?.[k]?.go };
   const bag: Bag = {
     ...v,
     ...ours,
-    shp: v.shp,
-    shx: v.shx,
-    shOpen: v.shOpen,
     shQKey: v.shQKey,
     shQFocus: v.shQFocus,
     shSrActive: v.shSrActive,
@@ -130,7 +251,6 @@ export function SampleOffice({ v, file, Page, PageAfter, shared }: { v: Bag; fil
       bag={bag}
       after={
         <>
-          {Popups(v)}
           {Kit(v)}
           {Sheets(v)}
           {PageAfter(v)}

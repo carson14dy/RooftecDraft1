@@ -3,13 +3,18 @@
 // in allowed-differences.md with Carson's dated line is left out of the count. CI runs this in the pinned image
 // (.github/workflows/ci.yml, the visual job); it never needs design-ref/ or the design tool's runtime.
 //
+// A case that differs is taken again on a fresh page load, at most twice (FRESH_RETRIES in capture.ts), and every try
+// that differed is printed with its pixel count: one page load in about a hundred (about 4 in 100 for popup-p09-new-gc)
+// rasters the Dashboard schedule's sticky rows differently. A fresh load is usually good again, not always (1 of 10
+// retried loads was bad again; README "Whole pages"). A real difference is in every load and still fails.
+//
 // The self-test proves the gate is not blind: the same page with one colour token moved by one step must fail.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { CASES, newCaseContext, PINNED, READY, shoot } from "./capture";
+import { CASES, freshTries, newCaseContext, PINNED, READY, shoot, tryNote } from "./capture";
 import { ALLOWED, GOLDENS_DIR, masksFor, parseAllowed, readManifest, sha256 } from "./goldens";
 import { compareImages, decodePng, encodePng } from "./png";
 
@@ -30,14 +35,32 @@ for (const c of CASES) {
     const entry = manifest.pictures[c.id]!;
     const golden = readFileSync(join(GOLDENS_DIR, entry.file));
     expect(sha256(golden), `${entry.file} is the picture the manifest records`).toBe(entry.sha256);
-    const ctx = await newCaseContext(browser, c);
     const errors: string[] = [];
-    const shot = await shoot(ctx, baseURL + c.app, READY.app(c.board), { errors });
-    await ctx.close();
+    // A case that differs is taken again on a fresh page load, at most FRESH_RETRIES times (capture.ts): a page load
+    // that rasters the schedule's sticky rows usually passes on the next, though one retried load was bad again. Every
+    // try that differed is printed and annotated with its pixel count; a real difference differs on every try and fails.
+    const tries = await freshTries(
+      async () => {
+        const ctx = await newCaseContext(browser, c);
+        const shot = await shoot(ctx, baseURL + c.app, READY.app(c.board), { errors, steps: c.steps, shows: c.shows });
+        await ctx.close();
+        const cmp = compareImages(decodePng(golden), decodePng(shot), masksFor(allowed.lines, c.id));
+        return { different: cmp.different, says: `${cmp.different} different pixels against the reference`, cmp, shot };
+      },
+      (n, t) => {
+        const say = tryNote(c.id, n, t);
+        info.annotations.push({ type: "retry", description: say });
+        console.log(`pixel gate ${say}`);
+        const out = info.outputPath();
+        mkdirSync(out, { recursive: true });
+        writeFileSync(join(out, `${c.id}.try${n + 1}.actual.png`), t.shot);
+        if (t.cmp.diff) writeFileSync(join(out, `${c.id}.try${n + 1}.diff.png`), encodePng(t.cmp.diff));
+      },
+    );
+    const { cmp, shot } = tries[tries.length - 1]!;
     expect(errors, "page errors").toEqual([]);
-    const cmp = compareImages(decodePng(golden), decodePng(shot), masksFor(allowed.lines, c.id));
-    info.annotations.push({ type: "pixels", description: `${c.id}: ${cmp.different} different, ${cmp.masked} in allowed boxes, ${cmp.width}x${cmp.height}` });
-    console.log(`pixel gate ${c.id}: ${cmp.different} different pixels (${cmp.masked} in allowed boxes) of ${cmp.width * cmp.height}`);
+    info.annotations.push({ type: "pixels", description: `${c.id}: ${cmp.different} different, ${cmp.masked} in allowed boxes, ${cmp.width}x${cmp.height}, ${tries.length} ${tries.length === 1 ? "try" : "tries"}` });
+    console.log(`pixel gate ${c.id}: ${cmp.different} different pixels (${cmp.masked} in allowed boxes) of ${cmp.width * cmp.height}${tries.length > 1 ? ` on try ${tries.length}; first try ${tries[0]!.different}` : ""}`);
     if (cmp.different) {
       const out = info.outputPath();
       mkdirSync(out, { recursive: true });

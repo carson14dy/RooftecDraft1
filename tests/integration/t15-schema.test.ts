@@ -149,11 +149,11 @@ describe.skipIf(!hasDatabase)("T15: the platform template holds on every table a
     expect(problems).toEqual([]);
   });
 
-  it("every function the migrations 025 to 031 create or replace is pinned to a search path, not security definer, and not executable by PUBLIC", async () => {
+  it("every function the migrations 025 to 033 create or replace is pinned to a search path, not security definer, and not executable by PUBLIC", async () => {
     const files = readdirSync(DEFAULT_MIGRATIONS_DIR)
-      .filter((f) => /^(02[5-9]|03[01])_.*\.sql$/.test(f))
+      .filter((f) => /^(02[5-9]|03[0-3])_.*\.sql$/.test(f))
       .sort();
-    expect(files.length).toBe(7);
+    expect(files.length).toBe(9);
     const names = new Set<string>();
     for (const f of files) {
       for (const m of readFileSync(join(DEFAULT_MIGRATIONS_DIR, f), "utf8").matchAll(/create (?:or replace )?function ([a-z_0-9]+)\(/g)) {

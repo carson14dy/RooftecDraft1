@@ -33,7 +33,7 @@ interface TableSpec {
 const TABLES: TableSpec[] = [
   {
     table: "company",
-    sql: "select id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, revision, created_at, updated_at, retain_until, lien_days, lien_days_accepted_at, lien_days_accepted_by from company",
+    sql: "select id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, revision, created_at, updated_at, retain_until, lien_days, lien_days_accepted_at, lien_days_accepted_by, labor_warranty_years from company",
   },
   {
     table: "membership",
@@ -78,7 +78,7 @@ const TABLES: TableSpec[] = [
     table: "project",
     sql: `select id, company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other, status, lead_class,
             lead_class_reason, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due,
-            inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until
+            inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id
           from project order by created_at, id`,
   },
   { table: "project_contact", sql: "select id, company_id, project_id, contact_id, role, is_primary, created_at from project_contact order by created_at, id" },
@@ -177,7 +177,7 @@ const TABLES: TableSpec[] = [
     sql: `select id, company_id, project_id, version_id, agreement_id, payment_document_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
             recipient_snapshot, files, to_char(link_expires_on, 'YYYY-MM-DD') as link_expires_on, link_id, message_text, message_sha256, status,
             suppressed_reason, failed_reason, idempotency_key, request_sha256, created_by, created_at, created_xact, approved_by, approved_at,
-            handed_by, handed_at, sent_at, sent_xact, outcome_by, outcome_at, revision, updated_at
+            handed_by, handed_at, sent_at, sent_xact, outcome_by, outcome_at, revision, updated_at, closeout_document_id
           from delivery order by created_at, id`,
   },
   // Payments (T14): the schedule and its installments, each inbound event and the payment row that applied it, the money
@@ -213,6 +213,13 @@ const TABLES: TableSpec[] = [
   // bytes are binary: they go in files of their own (change-orders/), not in these rows.
   { table: "change_order", sql: `select id, company_id, project_id, option_id, version_id, root_version_id, base_version_id, kind, reason, mid_install, old_total_cents, new_total_cents, change_cents, change_lines, created_by, created_at, created_xact from change_order order by created_at, id` },
   { table: "change_order_return_file", sql: `select id, company_id, version_id, method, media_type, byte_size, sha256, document_sha256, idempotency_key, request_sha256, created_by, created_at, created_xact from change_order_return_file order by created_at, id` },
+  // Closeout (A12a): the punch list, the checklist lines, the three completion records, the stored certificate and warranty (their PDF
+  // bytes go in closeout/, not in these rows) and the warranty facts.
+  { table: "punch_item", sql: `select id, company_id, project_id, text, status, photo_id, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from punch_item order by created_at, id` },
+  { table: "closeout_check", sql: `select id, company_id, project_id, line_key, done, evidence_table, evidence_id, note, idempotency_key, request_sha256, created_by, created_at, created_xact from closeout_check order by created_at, id` },
+  { table: "completion_record", sql: `select id, company_id, project_id, kind, idempotency_key, request_sha256, created_by, created_at, created_xact from completion_record order by created_at, id` },
+  { table: "closeout_document", sql: `select id, company_id, project_id, agreement_id, kind, schema, contract_version_id, media_type, canonical_json, canonical_sha256, byte_size, sha256, number, number_unknown_reason, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from closeout_document order by created_at, id` },
+  { table: "warranty_record", sql: `select id, company_id, project_id, labor_years, manufacturer_registration_number, product, color, to_char(starts_on, 'YYYY-MM-DD') as starts_on, shift_code_document_id, receipt_document_id, registration_document_id, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from warranty_record order by created_at, id` },
   // Canvassing (MX4): statuses, notes and assignments per building of the shared index, canvassers' peddler licences
   // (W6) and territories. Coordinates come from the shared index, credited in the canvass CSV; no contact data exists.
   { table: "canvass_event", sql: `select id, company_id, building_id, kind, status, note, assigned_to, idempotency_key, request_sha256, actor, at, seq from canvass_event order by seq` },
@@ -434,6 +441,17 @@ export async function planExport(
     fileEntries.push({ path, versionId: q.version_id, bytes: bytes.length, sha256: sha256(bytes) });
   }
 
+  // The completion certificates and warranties (A12a), byte for byte as stored, hashed again as they are written.
+  const { rows: closeoutDocs } = await c.query<{ project_id: string; agreement_id: string; kind: string; id: string; pdf: Buffer }>(
+    `select d.project_id, d.agreement_id, d.kind, d.id, d.pdf from closeout_document d order by d.project_id, d.created_at, d.id`,
+  );
+  for (const d of closeoutDocs) {
+    const bytes = new Uint8Array(d.pdf);
+    const path = `closeout/${d.project_id}/${d.id}-${d.kind}.pdf`;
+    files.push({ path, bytes });
+    fileEntries.push({ path, agreementId: d.agreement_id, bytes: bytes.length, sha256: sha256(bytes) });
+  }
+
   // The agreements' documents and returned files (T13), byte for byte as stored, hashed again as they are written.
   const { rows: agreementDocs } = await c.query<{ project_id: string; agreement_id: string; kind: string; pdf: Buffer }>(
     `select a.project_id, d.agreement_id, d.kind, d.pdf from agreement_document d
@@ -562,6 +580,8 @@ export async function planExport(
         "agreements/<project id>/<agreement id>-<contract|notice|execution_record>.pdf: each agreement document byte for byte (agreement_document.sha256); agreements/<project id>/<agreement id>-return-<signature|acknowledgment|cancellation>-<first 12 of its SHA-256>.<pdf|jpg|png>: each returned file (agreement_return_file.sha256), in one part with the photos",
       payments:
         "payments/<project id>/<agreement id>-<invoice|receipt|credit_memo>-<document id>.pdf: each invoice, receipt and credit memo byte for byte (payment_document.sha256)",
+      closeout:
+        "closeout/<project id>/<document id>-<completion_certificate|warranty>.pdf: each completion certificate and warranty byte for byte (closeout_document.sha256)",
       changeOrders:
         "quotes/<project id>/<version id>-change-order.pdf: each change order's customer document (estimate_document.sha256); change-orders/<project id>/<version id>-returned-<file id>.<pdf|jpg|png>: each returned signed file (change_order_return_file.sha256)",
       jobDocuments:
@@ -749,6 +769,7 @@ export async function streamExport(
         "  - photos/ holds the photo originals by Project and stage; csv/photo.csv has each photo's record.",
         "  - quotes/ holds each approved customer quote PDF by Project and version; csv/estimate_version.csv has each version's record.",
         "  - agreements/ holds each agreement's contract, notice and execution record, and the returned signed files, by Project; csv/agreement.csv has each agreement's record.",
+        "  - closeout/ holds each completion certificate and warranty, by Project; csv/closeout_document.csv has each one's record.",
         "  - change-orders/ holds each returned signed change order, by Project; the change order's own document is in quotes/ as <version id>-change-order.pdf; csv/change_order.csv has each change's record.",
         "  - job-documents/ holds each receipt, delivery or return photo, form, permit file and crew document, by Project or crew member; csv/job_document.csv has each one's record.",
         "  - payments/ holds each invoice, receipt and credit memo, by Project; csv/payment_document.csv has each one's record, and csv/payment_event.csv the ledger.",

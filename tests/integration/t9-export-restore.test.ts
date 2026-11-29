@@ -201,18 +201,19 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(rows.map((r) => r.t).filter((t) => !exported.has(t))).toEqual([]);
     });
 
-    it("exports every column of the tables T11 to T15 (A9, A10, A11) touched, so a new column cannot be dropped silently", async () => {
+    it("exports every column of the tables T11 to T15 (A9, A10, A11, A12a) touched, so a new column cannot be dropped silently", async () => {
       const tables = ["structure", "roof_section", "membership", "measurement", "section_draft_value", "product", "price_event",
         "estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document",
         "company", "audit_event", "agreement", "agreement_signer", "agreement_document", "agreement_return_file", "agreement_signature",
         "deadline_clock", "signed_link", "delivery", "payment_schedule", "installment", "inbound_event", "payment_event",
         "payment_document", "work_day", "change_order", "change_order_return_file", "material_day", "job_document", "crew_member", "crew_document",
         "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "supplier", "material_order",
-        "material_order_line", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff"];
+        "material_order_line", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff", "project", "punch_item", "closeout_check",
+        "completion_record", "closeout_document", "warranty_record"];
       // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
       const asFiles: Record<string, string> = {
         estimate_document: "pdf", agreement_document: "pdf", agreement_return_file: "bytes", signed_link: "token_sha256", payment_document: "pdf",
-        change_order_return_file: "bytes",
+        change_order_return_file: "bytes", closeout_document: "pdf",
       };
       for (const table of tables) {
         const { rows } = await w.pool.query<{ column_name: string }>(
@@ -790,6 +791,131 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
         expect(unknownCost.rows).toEqual([{ amount_cents: null, unknown_reason: "quote not in" }]);
         const hash = await restored.query<{ ok: boolean }>("select bool_and(facts_sha256 = encode(sha256(convert_to(facts_json, 'UTF8')), 'hex')) as ok from readiness_signoff");
         expect(hash.rows[0]!.ok).toBe(true);
+      } finally {
+        await endPool(restored);
+        const a2 = new pg.Client({ connectionString: ADMIN_URL });
+        await a2.connect();
+        await a2.query(`drop database if exists ${name} with (force)`);
+        await a2.end();
+      }
+    }, 120_000);
+  });
+});
+
+// A12a: the closeout records in the record export. The completion certificate and warranty are binary: they go in
+// closeout/ byte for byte, hashed in the manifest and SHA256SUMS; their rows and the other closeout tables are CSV with no
+// bytes column. Synthetic values only.
+describe.skipIf(!hasDatabase)("A12a: closeout, warranty and callbacks in the record export", () => {
+  let w: World;
+  let projectId = "";
+  let callbackId = "";
+  let files: Record<string, Uint8Array>;
+  let manifest: any;
+  const A12A_TABLES = ["punch_item", "closeout_check", "completion_record", "closeout_document", "warranty_record"];
+  const sha = (b: Uint8Array | Buffer) => createHash("sha256").update(b).digest("hex");
+  const STAGES = ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"];
+  const post = (path: string, body: unknown) => w.request(w.ownerA, "POST", path, body);
+
+  async function download(): Promise<Uint8Array> {
+    const res = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
+    expect(res.status).toBe(200);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a12aexport");
+    const e = await executedAt(w, "10000.00");
+    projectId = e.projectId;
+    for (const [i, stage] of STAGES.entries()) {
+      const bytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2_000, i + 1)]);
+      const id = randomUUID();
+      expect((await post("/api/photos", { id, projectId, stage, capturedAt: new Date().toISOString(), mime: "image/jpeg", sizeBytes: bytes.length, sha256: sha(bytes) })).status).toBe(201);
+      const up = await w.send(w.ownerA, "PUT", `/api/photos/${id}/content`, bytes, { "content-type": "application/octet-stream", "content-range": `bytes 0-${bytes.length - 1}/${bytes.length}` });
+      expect(up.body.state).toBe("synced");
+    }
+    expect((await post(`/api/projects/${projectId}/punch-items`, { idempotencyKey: key("punch"), text: "Synthetic: touch up the vent boot", status: "open" })).status).toBe(201);
+    expect((await post(`/api/projects/${projectId}/closeout-checks`, { idempotencyKey: key("chk"), lineKey: "cleanup", done: true, note: "Synthetic: yard swept" })).status).toBe(201);
+    const open = (await w.request(w.ownerA, "GET", `/api/projects/${projectId}/closeout`)).body.punch[0];
+    expect((await post(`/api/projects/${projectId}/punch-items`, { idempotencyKey: key("punch"), text: open.text, status: "done", supersedesId: open.id })).status).toBe(201);
+    expect((await post(`/api/projects/${projectId}/completion`, { idempotencyKey: key("phys"), kind: "physical" })).status).toBe(201);
+    const co = await w.request(w.ownerA, "GET", "/api/company");
+    expect((await w.request(w.ownerA, "PATCH", "/api/company", { name: co.body.name, revision: co.body.revision, laborWarrantyYears: 10 })).status).toBe(200);
+    const day = (await w.pool.query<{ d: string }>("select to_char((now() at time zone 'America/Chicago')::date, 'YYYY-MM-DD') as d")).rows[0]!.d;
+    expect((await post(`/api/projects/${projectId}/warranty-records`, { idempotencyKey: key("war"), product: "Synthetic Shingle", color: "Charcoal", startsOn: day })).status).toBe(201);
+    for (const kind of ["completion_certificate", "warranty"]) {
+      const r = await post(`/api/projects/${projectId}/closeout-documents`, { idempotencyKey: key("cdoc"), kind });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+    }
+    const cb = await post(`/api/projects/${projectId}/callbacks`, { idempotencyKey: key("cb"), nextAction: "Synthetic: visit the vent", nextActionDue: "2099-01-05" });
+    expect(cb.status, JSON.stringify(cb.body)).toBe(201);
+    callbackId = cb.body.callback.id;
+    files = unzipSync(await download());
+    manifest = JSON.parse(strFromU8(files["manifest.json"]!));
+  }, 300_000);
+  afterAll(async () => w?.close());
+
+  it("carries the certificate and the warranty as closeout/<project>/<document>-<kind>.pdf, hashed as stored", async () => {
+    const { rows } = await w.pool.query<{ id: string; kind: string; pdf: Buffer; sha256: string }>("select id, kind, pdf, sha256 from closeout_document where project_id = $1 order by kind", [projectId]);
+    expect(rows.map((r) => r.kind)).toEqual(["completion_certificate", "warranty"]);
+    for (const d of rows) {
+      const path = `closeout/${projectId}/${d.id}-${d.kind}.pdf`;
+      expect(Object.keys(files), path).toContain(path);
+      expect(Buffer.from(files[path]!).equals(d.pdf), path).toBe(true);
+      expect(sha(files[path]!), path).toBe(d.sha256);
+      expect(manifest.files, path).toContainEqual(expect.objectContaining({ path, bytes: d.pdf.length, sha256: d.sha256 }));
+      expect(strFromU8(files.SHA256SUMS!), path).toContain(`${d.sha256}  ${path}`);
+    }
+    expect(Object.keys(files).filter((f) => f.startsWith("closeout/"))).toHaveLength(2);
+    expect(manifest.units.closeout).toMatch(/^closeout\//);
+    expect(strFromU8(files["README.txt"]!)).toContain("closeout/");
+  });
+
+  it("lists every A12a table as a CSV with at least one row, no bytes or pdf column, and no file the zip lacks", () => {
+    for (const table of A12A_TABLES) {
+      expect(manifest.files.some((f: { table?: string }) => f.table === table), table).toBe(true);
+      const lines = strFromU8(files[`csv/${table}.csv`]!).split("\r\n").filter((l) => l !== "");
+      expect(lines.length, `${table} has a row`).toBeGreaterThanOrEqual(2);
+      expect(lines[0]!.split(","), table).not.toContain("pdf");
+    }
+    for (const f of manifest.files) expect(files[f.path], f.path).toBeDefined();
+  });
+
+  it("keeps the warranty's years as written, the callback's original, and the company's labor years", () => {
+    const header = (t: string) => strFromU8(files[`csv/${t}.csv`]!).split("\r\n")[0]!.split(",");
+    expect(header("warranty_record")).toEqual(expect.arrayContaining(["labor_years", "manufacturer_registration_number", "product", "color", "starts_on"]));
+    expect(header("company")).toContain("labor_warranty_years");
+    expect(header("project")).toEqual(expect.arrayContaining(["callback_of_project_id", "callback_of_version_id"]));
+    expect(header("delivery")).toContain("closeout_document_id");
+    expect(strFromU8(files["csv/project.csv"]!)).toContain(callbackId);
+    expect(header("completion_record")).toEqual(expect.arrayContaining(["kind", "created_by", "created_at"]));
+  });
+
+  describe.skipIf(!process.env.PG_DUMP && !has("pg_dump"))("isolated restore", () => {
+    it("keeps the closeout rows, and each stored document still matches its hash", async () => {
+      const u = new URL(ADMIN_URL!);
+      u.pathname = `/${w.dbName}`;
+      const dump = spawnSync("sh", ["-c", `${PG_DUMP} --format=custom --no-owner --dbname='${u.toString()}'`], { maxBuffer: 256 * 1024 * 1024 });
+      expect(dump.status, String(dump.stderr)).toBe(0);
+      const name = `${w.dbName}_restore`;
+      const admin = new pg.Client({ connectionString: ADMIN_URL });
+      await admin.connect();
+      await admin.query(`create database ${name}`);
+      await admin.end();
+      const r = new URL(ADMIN_URL!);
+      r.pathname = `/${name}`;
+      const restored = new pg.Pool({ connectionString: r.toString(), max: 2 });
+      try {
+        const restore = spawnSync("sh", ["-c", `${PG_RESTORE} --no-owner --exit-on-error --dbname='${r.toString()}'`], { input: dump.stdout, maxBuffer: 64 * 1024 * 1024 });
+        expect(restore.status, String(restore.stderr)).toBe(0);
+        const report = await reconcile(w.pool, restored);
+        expect(report.problems).toEqual([]);
+        for (const table of A12A_TABLES) expect(report.tables.find((t) => t.table === table)?.restoredRows, table).toBeGreaterThanOrEqual(1);
+        const same = await restored.query<{ ok: boolean }>("select bool_and(encode(sha256(pdf), 'hex') = sha256) as ok from closeout_document");
+        expect(same.rows[0]!.ok).toBe(true);
+        const years = await restored.query("select labor_years from warranty_record");
+        expect(years.rows).toEqual([{ labor_years: 10 }]);
+        const callback = await restored.query("select callback_of_project_id from project where id = $1", [callbackId]);
+        expect(callback.rows).toEqual([{ callback_of_project_id: projectId }]);
       } finally {
         await endPool(restored);
         const a2 = new pg.Client({ connectionString: ADMIN_URL });

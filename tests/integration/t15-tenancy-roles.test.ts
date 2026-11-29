@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -8,10 +8,10 @@ import { executedAt, pay, paymentApiWorld, postSchedule, settled, today, type Ex
 import { CASH, headOf, key } from "./quote-helpers";
 import { signedChange } from "./t15-api-helpers";
 
-// A9, A10 and A11 (plan section 10, t15-tenancy-roles; B1 tenancy and role lines): one data-driven table of every change-order,
+// A9, A10, A11 and A12a (plan section 10, t15-tenancy-roles; B1 tenancy and role lines): one data-driven table of every change-order,
 // crew-record, job-document, work-order, schedule, permit, site-review, material-day, lien-days, material, supplier, cost-entry,
-// pick-list and readiness route, built in one shared world with company A's ids. The routes of A12a add their rows when that task
-// lands. For each route: signed out is 401; Crew, an Estimator (without
+// pick-list, readiness, project-summary, closeout, warranty-record and labor-warranty-years route, built in one shared world with
+// company A's ids. For each route: signed out is 401; Crew, an Estimator (without
 // grants, with the readiness grant, with the internal-cost grant) get the status the route's module defines; company B's
 // Owner/Admin on company A's ids is 404 (never 403, never data); the Owner/Admin's own request succeeds with the body
 // the table builds (so every refusal above is a refusal of a valid request). A refused request writes no row. No body
@@ -21,6 +21,7 @@ import { signedChange } from "./t15-api-helpers";
 const pdf = (label: string) => Buffer.from(`%PDF-1.4\n% synthetic ${label} ${randomBytes(6).toString("hex")}\n%%EOF\n`, "latin1");
 const jpeg = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(600)]);
 
+const STAGES = ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"] as const;
 const MONEY_KEY = /(cents|price|cost|total|rate|margin|amount|balance|paid|due)/i;
 
 type Exp = number | readonly number[];
@@ -74,6 +75,7 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
   let supplierId = "";
   let orderM = "";
   let lineM = "";
+  let C: ExecutedAt; // closeout
   let U: ExecutedAt; // not assigned to Crew
   let woU = "";
   /** The change version the change rows act on: the one the Owner/Admin prepared, then approved, filed and accepted. */
@@ -87,12 +89,25 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
     return e;
   }
   // ---- heads, read when a request is built ----
+  const headWarranty = async (projectId: string) =>
+    (await w.pool.query<{ id: string }>("select x.id from warranty_record x where x.project_id = $1 and not exists (select 1 from warranty_record n where n.supersedes_id = x.id)", [projectId])).rows[0]?.id ?? null;
+  const headDoc = async (projectId: string, kind: string) =>
+    (await w.pool.query<{ id: string }>("select x.id from closeout_document x where x.project_id = $1 and x.kind = $2 and not exists (select 1 from closeout_document n where n.supersedes_id = x.id)", [projectId, kind])).rows[0]?.id ?? null;
   const headChange = async (projectId: string) => {
     if (changeFocus !== null) return changeFocus;
     const r = await w.request(w.ownerA, "GET", `/api/projects/${projectId}/change-orders`);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     return r.body.changes.at(-1).versionId as string;
   };
+  async function addPhoto(projectId: string, stage: string): Promise<void> {
+    const id = randomUUID();
+    const ev = await w.pool.query<{ id: string }>("insert into evidence (company_id, kind, capability_mode, subject_table, subject_id) values ($1, 'photo', 'manual', 'photo', $2) returning id", [w.companyA, id]);
+    await w.pool.query(
+      `insert into photo (id, company_id, project_id, stage, captured_by, captured_at, mime, size_bytes, sha256, bytes_received, state, blob_key, evidence_id, uploaded_by, synced_at)
+       values ($1, $2, $3, $4, $5, now(), 'image/jpeg', 10, $6, 10, 'synced', $7, $8, $5, now())`,
+      [id, w.companyA, projectId, stage, w.crewA.userId, sha256(id), `blob/${id}`, ev.rows[0]!.id],
+    );
+  }
   async function crewMember(userId: string | null, name: string): Promise<string> {
     const r = await post(w.ownerA, "/api/crew-members", { idempotencyKey: key("crew"), displayName: name, trades: ["shingle"], ...(userId ? { userId } : {}), form1099: false });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
@@ -167,6 +182,8 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
     const sup = await post(w.ownerA, "/api/suppliers", { idempotencyKey: key("sup"), name: "Synthetic Lumber", kind: "local" });
     expect(sup.status, JSON.stringify(sup.body)).toBe(201);
     supplierId = sup.body.supplier.id;
+    C = await scheduled();
+    for (const s of STAGES) await addPhoto(C.projectId, s);
   }, 300_000);
   afterAll(async () => w?.close());
 
@@ -311,6 +328,34 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
     },
     { name: "lien days read", method: "GET", owner: 200, crew: 403, est: 403, other: 200, build: async () => ({ path: "/api/company/lien-days" }) },
     { name: "lien days accept", method: "POST", owner: 201, crew: 403, est: 403, other: null, build: async () => ({ path: "/api/company/lien-days", body: { days: 120 } }) },
+    { name: "project summary", method: "GET", owner: 200, crew: 403, est: 403, estReadiness: 200, estCost: 403, other: 404, build: async () => ({ path: PROJECT(W, "summary") }) },
+    // ---- closeout
+    { name: "closeout read", method: "GET", owner: 200, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "closeout") }) },
+    { name: "punch item", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "punch-items"), body: { idempotencyKey: idem(), text: "Synthetic: re-seal the vent boot", status: "done" } }) },
+    { name: "closeout check", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "closeout-checks"), body: { idempotencyKey: idem(), lineKey: "cleanup", done: true } }) },
+    { name: "completion record", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "completion"), body: { idempotencyKey: idem(), kind: "physical" } }) },
+    { name: "callback", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "callbacks"), body: { idempotencyKey: idem(), nextAction: "Synthetic: look at the porch flashing" } }) },
+    {
+      name: "warranty record", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: PROJECT(C, "warranty-records"), body: { idempotencyKey: idem(), supersedesId: await headWarranty(C.projectId), product: "Synthetic Shingle", color: "Charcoal", startsOn: await today(w) } }),
+    },
+    {
+      name: "closeout document", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: PROJECT(C, "closeout-documents"), body: { idempotencyKey: idem(), kind: "completion_certificate", supersedesId: await headDoc(C.projectId, "completion_certificate") } }),
+    },
+    {
+      name: "closeout document PDF", method: "GET", fetch: true, owner: 200, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: `/api/closeout-documents/${await headDoc(C.projectId, "completion_certificate")}/document.pdf` }),
+    },
+    // ---- company
+    { name: "labor warranty read", method: "GET", owner: 200, crew: 403, est: 403, other: 200, build: async () => ({ path: "/api/company/labor-warranty" }) },
+    {
+      name: "company labor warranty years", method: "PATCH", owner: 200, crew: 403, est: 403, other: null,
+      build: async () => {
+        const co = await w.request(w.ownerA, "GET", "/api/company");
+        return { path: "/api/company", body: { name: co.body.name, revision: co.body.revision, laborWarrantyYears: 2 } };
+      },
+    },
   ];
   const sha256Of = (b: Buffer) => sha256(b.toString("latin1"));
 
@@ -328,10 +373,11 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
   const COUNT_TABLES = [
     "project", "estimate_version", "change_order", "change_order_return_file", "payment_schedule", "evidence", "delivery",
     "crew_member", "crew_document", "job_document", "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "material_day",
-    "material_order", "material_order_line", "material_event", "supplier", "supplier_cost_event", "cost_entry", "readiness_signoff",
+    "material_order", "material_order_line", "material_event", "supplier", "supplier_cost_event", "cost_entry", "readiness_signoff", "punch_item",
+    "closeout_check", "completion_record", "warranty_record", "closeout_document",
   ];
   const snapshot = async () =>
-    (await w.pool.query<{ s: string }>(`select concat_ws(',', ${COUNT_TABLES.map((t) => `(select count(*) from ${t})`).join(", ")}) as s`)).rows[0]!.s;
+    (await w.pool.query<{ s: string }>(`select concat_ws(',', ${COUNT_TABLES.map((t) => `(select count(*) from ${t})`).join(", ")}, (select coalesce(sum(labor_warranty_years), 0) from company)) as s`)).rows[0]!.s;
 
   const moneyFree = (who: string, row: Row, req: Req, r: { status: number; body: any; text: string }, role: Role | null) => {
     if (r.status < 200 || r.status >= 300 || row.fetch) return;
@@ -418,8 +464,11 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
       await setGrants({ readinessGrant: false, internalCostGrant: false });
     });
 
-    it("B's own company is untouched by A's table", async () => {
-      for (const t of ["project", "estimate_version", "change_order", "change_order_return_file", "crew_member", "permit", "schedule_entry", "work_order_version", "job_document", "material_day", "supplier", "material_order", "readiness_signoff"]) {
+    it("B's own company is untouched by A's table, and A's labor warranty years are what A set", async () => {
+      // the table's PATCH row typed 2 for company A; the labor-warranty read row reads B's own (unset) company
+      expect((await one<{ y: number }>("select labor_warranty_years as y from company where id = $1", [w.companyA])).y).toBe(2);
+      expect((await one<{ y: number | null }>("select labor_warranty_years as y from company where id = $1", [w.companyB])).y).toBeNull();
+      for (const t of ["project", "estimate_version", "change_order", "change_order_return_file", "crew_member", "permit", "schedule_entry", "work_order_version", "job_document", "material_day", "supplier", "material_order", "readiness_signoff", "punch_item", "closeout_check", "completion_record", "warranty_record", "closeout_document"]) {
         expect(await count(`select count(*) as n from ${t} where company_id = $1`, [w.companyB]), `${t} rows of company B`).toBe(0);
       }
     });

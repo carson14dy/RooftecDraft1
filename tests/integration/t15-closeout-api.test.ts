@@ -1,0 +1,332 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import type pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { sha256 } from "./agreement-helpers";
+import { hasDatabase, newProject, type Member, type World } from "./helpers";
+import { executedAt, pay, paymentApiWorld, postSchedule, settled, today, type ExecutedAt } from "./payment-api-helpers";
+import { asMember } from "./payment-sql-helpers";
+import { key } from "./quote-helpers";
+
+// T15 (C.5, C.6, N18-12): the closeout routes over HTTP. Physical completion, paperwork completion and the paid balance
+// are three independent facts; paid is never stored, it comes from the ledger. Synthetic values only.
+
+const STAGES = ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"] as const;
+const PDF = Buffer.from("%PDF-1.4\n% synthetic closeout document\n", "latin1");
+const PDF_SHA = createHash("sha256").update(PDF).digest("hex");
+const hash = sha256("synthetic-request");
+
+describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
+  let w: World;
+  const at = (id: string, tail = "") => (tail.startsWith("/") ? `/api/projects/${id}${tail}` : `/api/projects/${id}/closeout${tail}`);
+  const read = (id: string, m: Member | null = w.ownerA) => w.request(m, "GET", at(id));
+  const count = async (sql: string, params: unknown[] = []) => Number((await w.pool.query<{ n: string }>(sql, params)).rows[0]!.n);
+
+  async function addPhoto(projectId: string, stage: string): Promise<string> {
+    const id = randomUUID();
+    const ev = await w.pool.query<{ id: string }>(
+      "insert into evidence (company_id, kind, capability_mode, subject_table, subject_id) values ($1, 'photo', 'manual', 'photo', $2) returning id",
+      [w.companyA, id],
+    );
+    await w.pool.query(
+      `insert into photo (id, company_id, project_id, stage, captured_by, captured_at, mime, size_bytes, sha256, bytes_received, state, blob_key, evidence_id, uploaded_by, synced_at)
+       values ($1, $2, $3, $4, $5, now(), 'image/jpeg', 10, $6, 10, 'synced', $7, $8, $5, now())`,
+      [id, w.companyA, projectId, stage, w.crewA.userId, sha256(id), `blob/${id}`, ev.rows[0]!.id],
+    );
+    return id;
+  }
+  const allStages = async (projectId: string) => {
+    for (const s of STAGES) await addPhoto(projectId, s);
+  };
+
+  const DOC = `insert into closeout_document (company_id, project_id, agreement_id, kind, schema, contract_version_id, canonical_json, canonical_sha256, pdf, byte_size, sha256,
+                                             number, number_unknown_reason, supersedes_id, idempotency_key, request_sha256)
+               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, null, 'numbering format not set', null, $12, $13) returning id`;
+  async function bothDocs(e: ExecutedAt) {
+    for (const kind of ["completion_certificate", "warranty"] as const) {
+      const schema = kind === "warranty" ? "rooftec.warranty/1" : "rooftec.completion-certificate/1";
+      const json = JSON.stringify(kind === "warranty" ? { laborYears: 7, number: null, schema } : { number: null, schema });
+      await asMember(w, w.ownerA, (c: pg.PoolClient) =>
+        c.query(DOC, [w.companyA, e.projectId, e.agreementId, kind, schema, e.versionId, json, sha256(json), PDF, PDF.length, PDF_SHA, `doc-${randomUUID()}`, hash]),
+      );
+    }
+  }
+  /** The company's own years, typed by the Owner (a test input; no number is the company's default). */
+  const setYears = async (years: number | null) => {
+    const co = await w.request(w.ownerA, "GET", "/api/company");
+    const r = await w.request(w.ownerA, "PATCH", "/api/company", { name: co.body.name, revision: co.body.revision, laborWarrantyYears: years });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+  };
+  const noPermit = async (projectId: string) => {
+    const r = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit on this job" });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+  };
+  const schedule = async (e: ExecutedAt) => {
+    const r = await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+  };
+  async function payAll(e: ExecutedAt) {
+    const day = await today(w);
+    for (const [installment, amount] of [["deposit", "3000.00"], ["progress", "4000.00"], ["final", "3000.00"]] as const) {
+      const r = await pay(w, e.agreementId, settled(amount, installment, day));
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+    }
+  }
+  const complete = (id: string, kind: string, m: Member = w.ownerA, k = key("done")) => w.request(m, "POST", at(id, "/completion"), { idempotencyKey: k, kind });
+  const punch = (id: string, body: Record<string, unknown>, m: Member = w.ownerA) =>
+    w.request(m, "POST", `/api/projects/${id}/punch-items`, { idempotencyKey: key("punch"), ...body });
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("t15closeapi");
+  }, 180_000);
+  afterAll(async () => w?.close());
+
+  it("a. C.5: complete-but-unpaid is representable; closed is refused with not_paid", async () => {
+    const e = await executedAt(w, "10000.00");
+    await schedule(e);
+    const before = await read(e.projectId);
+    expect(before.status, JSON.stringify(before.body)).toBe(200);
+    expect(before.body.flags).toEqual({ physical: false, paperwork: false, paid: { known: true, value: false } });
+    expect(before.body.note).toBe("Paid status is tracked separately.");
+    await allStages(e.projectId);
+    const physical = await complete(e.projectId, "physical");
+    expect(physical.status, JSON.stringify(physical.body)).toBe(201);
+    // Physical alone moves physical alone: paperwork and paid stay as they were (the three flags are apart).
+    expect((await read(e.projectId)).body.flags).toEqual({ physical: true, paperwork: false, paid: { known: true, value: false } });
+    await bothDocs(e);
+    const paperwork = await complete(e.projectId, "paperwork");
+    expect(paperwork.status, JSON.stringify(paperwork.body)).toBe(201);
+    const view = await read(e.projectId);
+    expect(view.body.flags).toEqual({ physical: true, paperwork: true, paid: { known: true, value: false } });
+    expect(view.body.money).toEqual({ contract: "10000.00", collected: "0.00", outstanding: "10000.00" });
+    expect(view.body.documents.map((d: { kind: string }) => d.kind).sort()).toEqual(["completion_certificate", "warranty"]);
+    expect(view.body.documents[0].contractVersionId).toBe(e.versionId);
+    const closed = await complete(e.projectId, "closed");
+    expect(closed.status).toBe(409);
+    expect(closed.body.error).toBe("not_paid");
+    expect(view.body.closeAllowed.ok).toBe(false);
+    // Closing lists every reason, in the guard's order: the money, the company's years, the permit (A12a).
+    expect(view.body.closeAllowed.reasons.map((r: { code: string }) => r.code)).toEqual(["not_paid", "labor_years_not_set", "permit_final_not_passed"]);
+    expect(view.body.closeAllowed.reasons.map((r: { message: string }) => r.message).slice(1)).toEqual(["Warranty: labor years not set", "Permit: final inspection not passed"]);
+    expect(view.body.laborWarranty).toEqual({ years: null, display: "Not set" });
+    expect(await count("select count(*) as n from completion_record where project_id = $1 and kind = 'closed'", [e.projectId])).toBe(0);
+  });
+
+  it("b. C.6: every record names who and when; no agreement means paid is unknown", async () => {
+    const e = await executedAt(w, "10000.00");
+    await allStages(e.projectId);
+    const r = await complete(e.projectId, "physical");
+    expect(r.status).toBe(201);
+    expect(r.body.record.by).toBe(w.ownerA.userId);
+    expect(typeof r.body.record.name).toBe("string");
+    expect(Number.isNaN(Date.parse(r.body.record.at))).toBe(false);
+    const view = await read(e.projectId);
+    expect(view.body.records.physical).toMatchObject({ by: w.ownerA.userId, at: r.body.record.at });
+    expect(view.body.records.paperwork).toBeNull();
+    expect(view.body.records.closed).toBeNull();
+    // a project with no executed agreement: paid is unknown, with its reason
+    const bare = await newProject(w, w.ownerA, "9 Synthetic Bare Lane");
+    const v = await read(bare.projectId);
+    expect(v.status, JSON.stringify(v.body)).toBe(200);
+    expect(v.body.flags.paid.known).toBe(false);
+    expect(v.body.flags.paid.reason).toContain("no executed agreement");
+    expect(v.body.money).toBeNull();
+    const closed = await complete(bare.projectId, "closed");
+    expect(closed.status).toBe(409);
+    expect(closed.body.error).toBe("physical_missing");
+  });
+
+  it("c. a missing stage, an open punch item, a moved punch item", async () => {
+    const e = await executedAt(w, "10000.00");
+    for (const s of ["before_work", "decking_repairs", "underlayment_flashing"]) await addPhoto(e.projectId, s);
+    const missing = await complete(e.projectId, "physical");
+    expect(missing.status).toBe(409);
+    expect(missing.body.error).toBe("missing_stage_photo");
+    expect(missing.body.stage).toBe("finished_cleanup");
+    await addPhoto(e.projectId, "finished_cleanup");
+    const open = await punch(e.projectId, { text: "Synthetic: re-seal the vent boot", status: "open" });
+    expect(open.status, JSON.stringify(open.body)).toBe(201);
+    const blocked = await complete(e.projectId, "physical");
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error).toBe("punch_open");
+    const mid = await read(e.projectId);
+    expect(mid.body.punch).toEqual([{ id: open.body.item.id, text: "Synthetic: re-seal the vent boot", status: "open", photoId: null }]);
+    expect(mid.body.stages.missing).toEqual([]);
+    const done = await punch(e.projectId, { text: "Synthetic: re-seal the vent boot", status: "done", supersedesId: open.body.item.id });
+    expect(done.status, JSON.stringify(done.body)).toBe(201);
+    const stale = await punch(e.projectId, { text: "Synthetic: something else", status: "open", supersedesId: open.body.item.id });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toBe("punch_moved");
+    expect((await read(e.projectId)).body.punch.map((p: { status: string }) => p.status)).toEqual(["done"]);
+    expect((await complete(e.projectId, "physical")).status).toBe(201);
+  });
+
+  it("d. closed after every installment is paid; replay is 200 with the same id; another key is already_recorded", async () => {
+    const e = await executedAt(w, "10000.00");
+    await schedule(e);
+    await allStages(e.projectId);
+    expect((await complete(e.projectId, "physical")).status).toBe(201);
+    await bothDocs(e);
+    expect((await complete(e.projectId, "paperwork")).status).toBe(201);
+    await payAll(e);
+    // Paid, with both documents: the two other gates still hold, each named in its own words, years first.
+    const noYears = await complete(e.projectId, "closed");
+    expect([noYears.status, noYears.body.error, noYears.body.message]).toEqual([409, "labor_years_not_set", "Warranty: labor years not set"]);
+    await setYears(7);
+    const noInspection = await complete(e.projectId, "closed");
+    expect([noInspection.status, noInspection.body.error, noInspection.body.message]).toEqual([409, "permit_final_not_passed", "Permit: final inspection not passed"]);
+    await noPermit(e.projectId);
+    const k = key("closed");
+    const closed = await complete(e.projectId, "closed", w.ownerA, k);
+    expect(closed.status, JSON.stringify(closed.body)).toBe(201);
+    // W52: closing carries the profit on the actual costs for the commission record. No cost is entered on this job, so it
+    // reads unknown (never zero), and the line itself waits for A15b.
+    expect(closed.body.commission).toMatchObject({ basis: "actual_costs", line: "waits_for_commission_record", profit: { known: false } });
+    const view = await read(e.projectId);
+    expect(view.body.flags.paid).toEqual({ known: true, value: true });
+    expect(view.body.records.closed.by).toBe(w.ownerA.userId);
+    expect(view.body.closeAllowed.ok).toBe(true);
+    const again = await complete(e.projectId, "closed", w.ownerA, k);
+    expect(again.status).toBe(200);
+    expect(again.body.record.id).toBe(closed.body.record.id);
+    const other = await complete(e.projectId, "closed");
+    expect(other.status).toBe(409);
+    expect(other.body.error).toBe("already_recorded");
+    expect(other.body.message).toBe("This completion is already recorded.");
+    expect(await count("select count(*) as n from completion_record where project_id = $1 and kind = 'closed'", [e.projectId])).toBe(1);
+    // the order of the three facts is free: closed is refused on a job whose paperwork is missing, even when paid
+    const f = await executedAt(w, "10000.00");
+    await schedule(f);
+    await payAll(f);
+    const noPaperwork = await complete(f.projectId, "closed");
+    expect(noPaperwork.status).toBe(409);
+    expect(noPaperwork.body.error).toBe("physical_missing");
+  });
+
+  it("h. W52: closing carries the profit on the actual costs through A11's function; unknown stays unknown, a loss is not clamped, and no commission line or rate is made here", async () => {
+    const e = await executedAt(w, "10000.00");
+    const post = (path: string, body: unknown) => w.request(w.ownerA, "POST", path, body);
+    await noPermit(e.projectId);
+    // No cost entered yet: the profit is unknown (never zero) and says why.
+    const before = await read(e.projectId);
+    expect(before.body.commission).toMatchObject({ basis: "actual_costs", line: "waits_for_commission_record", profit: { known: false } });
+    expect(before.body.commission.profit.reason).toBeTruthy();
+    // The job's material order needs a cost entry that names it; a labor line is the other cost.
+    const order = (await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/materials`)).body.orders[0];
+    expect((await post(`/api/projects/${e.projectId}/cost-entries`, { idempotencyKey: key("ce"), lineKey: "shingles", state: "estimated", amount: "4000.00", materialOrderId: order.id })).status).toBe(201);
+    const labor = await post(`/api/projects/${e.projectId}/cost-entries`, { idempotencyKey: key("ce"), lineKey: "labor", state: "estimated", amount: "2500.00" });
+    expect(labor.status, JSON.stringify(labor.body)).toBe(201);
+    // 10,000.00 - (4,000.00 + 2,500.00) = 3,500.00, in cents text
+    expect((await read(e.projectId)).body.commission).toEqual({ basis: "actual_costs", line: "waits_for_commission_record", profit: { known: true, value: "350000" } });
+    // an unknown cost makes it unknown again
+    expect((await post(`/api/projects/${e.projectId}/cost-entries`, { idempotencyKey: key("ce"), lineKey: "dump", state: "estimated", unknownReason: "quote not in" })).status).toBe(201);
+    expect((await read(e.projectId)).body.commission.profit).toMatchObject({ known: false });
+    // A loss reads as a negative profit; the $0 floor for the rep belongs to the commission rule (COM-7, A15b), not to this read.
+    const f = await executedAt(w, "10000.00");
+    const forder = (await w.request(w.ownerA, "GET", `/api/projects/${f.projectId}/materials`)).body.orders[0];
+    await noPermit(f.projectId);
+    expect((await post(`/api/projects/${f.projectId}/cost-entries`, { idempotencyKey: key("ce"), lineKey: "shingles", state: "estimated", amount: "12000.00", materialOrderId: forder.id })).status).toBe(201);
+    expect((await read(f.projectId)).body.commission.profit).toEqual({ known: true, value: "-200000" });
+    // nothing here makes a commission line or reads a rate
+    expect((await w.pool.query("select count(*)::int as n from cost_entry where lower(line_key) like '%commission%'")).rows[0].n).toBe(0);
+  });
+
+  it("e. a callback: needs completion, links the contract version, has no quote, posts cost to the original", async () => {
+    const e = await executedAt(w, "10000.00");
+    const body = { nextAction: "Synthetic: visit the leaking vent", nextActionDue: "2026-12-01" };
+    const early = await w.request(w.ownerA, "POST", at(e.projectId, "/callbacks"), { idempotencyKey: key("cb"), ...body });
+    expect(early.status).toBe(409);
+    expect(early.body.error).toBe("callback_needs_completion");
+    await allStages(e.projectId);
+    expect((await complete(e.projectId, "physical")).status).toBe(201);
+    const k = key("cb");
+    const made = await w.request(w.ownerA, "POST", at(e.projectId, "/callbacks"), { idempotencyKey: k, ...body });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const cb = made.body.callback.id as string;
+    const row = (await w.pool.query("select callback_of_project_id, callback_of_version_id, property_id, work_type, accountable_user_id from project where id = $1", [cb])).rows[0];
+    const orig = (await w.pool.query("select property_id, work_type from project where id = $1", [e.projectId])).rows[0];
+    expect(row.callback_of_project_id).toBe(e.projectId);
+    expect(row.callback_of_version_id).toBe(e.versionId);
+    expect(row.property_id).toBe(orig.property_id);
+    expect(row.work_type).toBe(orig.work_type);
+    expect(row.accountable_user_id).toBe(w.ownerA.userId);
+    expect((await read(e.projectId)).body.callbacks.map((c: { id: string }) => c.id)).toEqual([cb]);
+    const quote = await w.request(w.ownerA, "POST", `/api/projects/${cb}/quote-versions`, { idempotencyKey: key("q"), pricing: { mode: "final-entered", total: "100.00" }, expectedHeadVersionId: null });
+    expect(quote.status, JSON.stringify(quote.body)).toBe(409);
+    expect(quote.body.error).toBe("callback_no_charge");
+    const cost = await w.request(w.ownerA, "POST", `/api/projects/${cb}/cost-entries`, {
+      idempotencyKey: key("ce"), lineKey: "callback-labor", state: "estimated", amount: "75.00", postsToProjectId: e.projectId,
+    });
+    expect(cost.status, JSON.stringify(cost.body)).toBe(201);
+    expect(await count("select count(*) as n from cost_entry where posts_to_project_id = $1", [e.projectId])).toBe(1);
+  });
+
+  it("f. roles: Estimator and Crew get 403 on every closeout route; another company gets 404", async () => {
+    const e = await executedAt(w, "10000.00");
+    const reqs: Array<[string, string, unknown?]> = [
+      ["GET", at(e.projectId)],
+      ["POST", `/api/projects/${e.projectId}/punch-items`, { idempotencyKey: key("x"), text: "t", status: "open" }],
+      ["POST", at(e.projectId, "-checks"), { idempotencyKey: key("x"), lineKey: "cleanup", done: true }],
+      ["POST", at(e.projectId, "/completion"), { idempotencyKey: key("x"), kind: "physical" }],
+      ["POST", at(e.projectId, "/callbacks"), { idempotencyKey: key("x"), nextAction: "n" }],
+    ];
+    for (const m of [w.estimatorA, w.crewA]) {
+      for (const [method, path, b] of reqs) expect((await w.request(m, method, path, b)).status, `${method} ${path}`).toBe(403);
+    }
+    for (const [method, path, b] of reqs) expect((await w.request(w.ownerB, method, path, b)).status, `${method} ${path}`).toBe(404);
+    expect((await w.request(null, "GET", at(e.projectId))).status).toBe(401);
+    expect(await count("select count(*) as n from punch_item where project_id = $1", [e.projectId])).toBe(0);
+  });
+
+  it("g. replays add no row; the same key with another body is key_reused; checks keep the latest row per line", async () => {
+    const e = await executedAt(w, "10000.00");
+    await allStages(e.projectId);
+    const pb = { idempotencyKey: key("rp"), text: "Synthetic: touch up flashing paint", status: "open" };
+    const p1 = await punch(e.projectId, pb);
+    expect(p1.status).toBe(201);
+    const p2 = await punch(e.projectId, pb);
+    expect(p2.status).toBe(200);
+    expect(p2.body.item.id).toBe(p1.body.item.id);
+    expect(await count("select count(*) as n from punch_item where project_id = $1", [e.projectId])).toBe(1);
+    expect((await punch(e.projectId, { ...pb, text: "Synthetic: another" })).body.error).toBe("key_reused");
+
+    const cb = { idempotencyKey: key("ck"), lineKey: "cleanup", done: true, note: "Synthetic: yard swept" };
+    const c1 = await w.request(w.ownerA, "POST", at(e.projectId, "-checks"), cb);
+    expect(c1.status, JSON.stringify(c1.body)).toBe(201);
+    const c2 = await w.request(w.ownerA, "POST", at(e.projectId, "-checks"), cb);
+    expect(c2.status).toBe(200);
+    expect(c2.body.check.id).toBe(c1.body.check.id);
+    expect((await w.request(w.ownerA, "POST", at(e.projectId, "-checks"), { ...cb, done: false })).body.error).toBe("key_reused");
+    const later = await w.request(w.ownerA, "POST", at(e.projectId, "-checks"), { idempotencyKey: key("ck"), lineKey: "cleanup", done: false });
+    expect(later.status).toBe(201);
+    const latest = (await read(e.projectId)).body.checks;
+    expect(latest.filter((c: { lineKey: string }) => c.lineKey === "cleanup")).toHaveLength(1);
+    expect(latest.find((c: { lineKey: string }) => c.lineKey === "cleanup").done).toBe(false);
+    expect(latest.find((c: { lineKey: string }) => c.lineKey === "cleanup").by).toBe(w.ownerA.userId);
+    // evidence is both or neither; an unknown line is refused
+    expect((await w.request(w.ownerA, "POST", at(e.projectId, "-checks"), { idempotencyKey: key("ck"), lineKey: "cleanup", done: true, evidenceTable: "photo" })).status).toBe(400);
+    expect((await w.request(w.ownerA, "POST", at(e.projectId, "-checks"), { idempotencyKey: key("ck"), lineKey: "nope", done: true })).status).toBe(400);
+    const ev = await w.request(w.ownerA, "POST", at(e.projectId, "-checks"), { idempotencyKey: key("ck"), lineKey: "stage_photos", done: true, evidenceTable: "photo", evidenceId: randomUUID() });
+    expect(ev.status, JSON.stringify(ev.body)).toBe(201);
+
+    expect((await punch(e.projectId, { text: pb.text, status: "done", supersedesId: p1.body.item.id })).status).toBe(201);
+    const k = key("pc");
+    const d1 = await complete(e.projectId, "physical", w.ownerA, k);
+    expect(d1.status).toBe(201);
+    const d2 = await complete(e.projectId, "physical", w.ownerA, k);
+    expect(d2.status).toBe(200);
+    expect(d2.body.record.id).toBe(d1.body.record.id);
+    expect((await complete(e.projectId, "paperwork", w.ownerA, k)).body.error).toBe("key_reused");
+    expect(await count("select count(*) as n from completion_record where project_id = $1", [e.projectId])).toBe(1);
+
+    const cbBody = { idempotencyKey: key("cbk"), nextAction: "Synthetic: callback visit", nextActionDue: "2026-12-02" };
+    const k1 = await w.request(w.ownerA, "POST", at(e.projectId, "/callbacks"), cbBody);
+    expect(k1.status, JSON.stringify(k1.body)).toBe(201);
+    const k2 = await w.request(w.ownerA, "POST", at(e.projectId, "/callbacks"), cbBody);
+    expect(k2.status).toBe(200);
+    expect(k2.body.callback.id).toBe(k1.body.callback.id);
+    expect((await w.request(w.ownerA, "POST", at(e.projectId, "/callbacks"), { ...cbBody, nextAction: "Synthetic: other" })).body.error).toBe("key_reused");
+    expect(await count("select count(*) as n from project where callback_of_project_id = $1", [e.projectId])).toBe(1);
+  });
+});

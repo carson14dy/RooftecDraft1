@@ -34,6 +34,8 @@ export interface LienView {
   materialDays: MaterialDayView[];
   lastWorkDay: MaybeView<string>;
   lastMaterialDay: MaybeView<string>;
+  /** The day of physical completion (company time zone); null until recorded. Nothing dated after it counts (1.4f). */
+  physicalCompletionOn: string | null;
   /** Which recorded date the deadline counts from; null while neither is recorded. */
   lienBasis: LienBasis | null;
   lienDeadline: MaybeView<string>;
@@ -109,8 +111,17 @@ export async function lienView(c: pg.PoolClient, agreementId: string, lien: Lien
   );
   const stored = setting[0]?.days ?? null;
   const days = lien.days ?? (stored === null ? null : BigInt(stored));
-  const work = lastWorkDay(rows.map((r) => ({ id: r.id, day: r.day, correctsId: r.corrects_id, kind: r.kind })));
-  const lastMaterial = lastMaterialDay(material.map((r) => ({ id: r.id, day: r.day, correctsId: r.corrects_id, kind: r.kind })));
+  // A12a (1.4f): only a work day or a delivery up to the day of physical completion counts; the later ones stay listed and never move the deadline.
+  const completedOn = (
+    await c.query<{ day: string }>(
+      `select to_char((r.created_at at time zone co.time_zone)::date, 'YYYY-MM-DD') as day
+         from completion_record r join agreement a on a.company_id = r.company_id and a.project_id = r.project_id
+         join company co on co.id = r.company_id where a.id = $1 and r.kind = 'physical'`,
+      [agreementId],
+    )
+  ).rows[0]?.day ?? null;
+  const work = lastWorkDay(rows.map((r) => ({ id: r.id, day: r.day, correctsId: r.corrects_id, kind: r.kind })), completedOn as IsoDay | null);
+  const lastMaterial = lastMaterialDay(material.map((r) => ({ id: r.id, day: r.day, correctsId: r.corrects_id, kind: r.kind })), completedOn as IsoDay | null);
   const { last, basis } = lienLastDay({ work, material: lastMaterial });
   const deadline = lienDeadline({ last, days, coversThrough: lien.coversThrough });
   const acceptedBy = setting[0]?.accepted_by ? ((await memberNames(c, [setting[0].accepted_by])).get(setting[0].accepted_by) ?? null) : null;
@@ -119,6 +130,7 @@ export async function lienView(c: pg.PoolClient, agreementId: string, lien: Lien
     materialDays: await materialViews(c, material),
     lastWorkDay: maybeView(work, (d) => d),
     lastMaterialDay: maybeView(lastMaterial, (d) => d),
+    physicalCompletionOn: completedOn,
     lienBasis: basis,
     lienDeadline: maybeView(deadline, (d) => d),
     lienDeadlineLabel: deadline.known ? "provisional - counsel" : deadline.reason,

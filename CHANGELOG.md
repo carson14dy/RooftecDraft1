@@ -2,6 +2,11 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: pictures-oxipng, the reference pictures compressed losslessly
+
+- **Scope:** [record](docs/tasks/pictures-oxipng.md). New: `scripts/pictures-compress.mjs` (`npm run pictures:compress`), `scripts/pictures-same.mjs`, `tests/unit/pictures-compress.test.ts`; oxipng 10.2.1 (MIT) added to the tools list. Changed: the 115 pictures and each one's `sha256` and `bytes` in `tests/visual/goldens/manifest.json` (nothing else in it), `visual:remake` (compresses what it writes, refuses without oxipng), `tests/visual/README.md`. No product rule, fixture value or constant changed.
+  - 2026-11-29. Carson: "use oxipng (option 1). Yes to adding it as a new tool. Keep the 40 MB cap and confirm with the pixel gate that no pixel changed." The pictures went from 30,717,060 to 24,549,238 bytes (73.2 % to 58.5 % of the cap). Decoding the 115 originals and the 115 compressed pictures and comparing every RGBA value: 0 differing pixels. The pixel gate's run on this pull request is the second proof.
+
 ## 2026-11-29: A7a, parity on sample data: Dashboard, Reports, Settings
 
 - **Scope:** A7a of the app plan ([record](docs/tasks/A7a.md)). New: `tools/port/style-collisions.mjs` and its report `docs/tasks/A7a-style-collisions.md`, `tests/unit/style-collisions.test.ts`, `tests/unit/sample-settings-strip.test.ts`, 51 reference pictures. Changed: `app/sample/office.tsx` and `app/sample/screen.tsx` (test build only), `tests/sample/smoke.mjs`, `docs/plan/open-items.md` (one line), `tests/visual/capture.ts` (A7a's cases, `Case.designHash`), `tests/visual/remake.spec.ts`, `tests/visual/README.md`, `tests/e2e/canvas-gate/pages.ts`, `tests/unit/visual-gate.test.ts`, `tests/visual/goldens/manifest.json`. No production route, address or screen changes; no package added.

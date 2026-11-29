@@ -4,19 +4,19 @@ import type pg from "pg";
 import {
   type ChangeOrderDocument,
   type Cents,
+  type ImpactInput,
   type ImpactItem,
   type ImpactSchedule,
   type InstallmentAmounts,
   type InstallmentKind,
-  type IsoDay,
   type Maybe,
+  type ReadinessStatus,
   ChangeOrderDocumentError,
+  READINESS_LINES,
   acceptCheck,
   buildChangeOrder,
   canonicalJson,
-  crewImpact,
-  datesImpact,
-  invoiceImpact,
+  changeImpact,
   changeOrderToCanonical,
   changeOrderUnprintable,
   customerFromCanonical,
@@ -24,7 +24,9 @@ import {
   formatDollars,
   formatLongDay,
   known,
+  quoteFromSnapshot,
   rescheduleForChange,
+  snapshotFromCanonical,
   unknown,
 } from "@rooftec/domain";
 
@@ -367,25 +369,37 @@ const maybeView = (m: Maybe<bigint> | null) => (m === null ? null : m.known ? { 
 
 const itemView = (i: ImpactItem) => ({ area: i.area, code: i.code, subject: i.subject, delta: maybeView(i.delta), owner: i.owner, nextAction: i.nextAction });
 
-/**
- * What an unaccepted change would touch, from the agreement's live records: the crew (work order), the dates (schedule) and
- * the invoices. A10 added the work-order and schedule tables, so those two items are read. The material order and the
- * readiness lines arrive with A11, and an absent source is not an empty one (unknown is not zero), so those two areas are
- * left out of the list until their tables exist; A11 swaps this to changeImpact() (FX07-W), which takes every area, in the
- * fixed order materials, crew, dates, readiness, invoices.
- */
-async function impactOf(c: pg.PoolClient, project: { id: string }, contract: ChangeContract, change: { total: Cents; number: number }): Promise<readonly ImpactItem[]> {
+/** The whole units of a version's measured take-off, by line key, re-derived from its snapshot alone (unknown names its constant). */
+function takeoffUnits(snapshotJson: string): { lineKey: string; label: string; units: Maybe<bigint> }[] {
+  const result = quoteFromSnapshot(snapshotFromCanonical(snapshotJson));
+  return result.draft.takeoff.lines.map((l) => ({ lineKey: l.key as string, label: l.label, units: l.quantity.known ? known(l.quantity.value.units) : unknown(l.quantity.reason) }));
+}
+
+/** What an unaccepted change would touch, from the agreement's live records: materials, crew, dates, readiness and the invoices. */
+async function impactOf(c: pg.PoolClient, project: { id: string }, contract: ChangeContract, change: { id: string; number: number; total: Cents; snapshotJson: string }, base: { number: number }): Promise<readonly ImpactItem[]> {
+  const { rows: lines } = await c.query<{ line_key: string; label: string; ordered: string; fulfilled: string; outstanding: string }>(
+    `select l.line_key, min(l.label) as label, sum(l.ordered_units)::text as ordered, sum(f.fulfilled)::text as fulfilled, sum(f.outstanding)::text as outstanding
+       from material_order o
+       join material_order_line l on l.company_id = o.company_id and l.order_id = o.id
+       cross join lateral line_fulfilment(l.company_id, l.id) f
+      where o.agreement_id = $1 and l.reorder_of_line_id is null and l.ordered_units is not null
+      group by l.line_key order by l.line_key`,
+    [contract.agreementId],
+  );
   const { rows: wo } = await c.query<{ id: string; number: number; accepted: boolean }>(
     `select w.id, w.number, exists (select 1 from work_order_acceptance a where a.company_id = w.company_id and a.work_order_version_id = w.id and a.decision = 'accepted') as accepted
        from work_order_version w where w.project_id = $1 order by w.number desc limit 1`,
     [project.id],
   );
-  const { rows: se } = await c.query<{ id: string; starts_on: IsoDay; status: "tentative" | "confirmed" | "cancelled" }>(
+  const { rows: se } = await c.query<{ id: string; starts_on: string; status: "tentative" | "confirmed" | "cancelled" }>(
     `select e.id, to_char(e.starts_on, 'YYYY-MM-DD') as starts_on, e.status from schedule_entry e
       where e.project_id = $1 and e.kind = 'install' and not exists (select 1 from schedule_entry n where n.company_id = e.company_id and n.supersedes_id = e.id)
       order by e.created_at desc, e.id limit 1`,
     [project.id],
   );
+  const { rows: blockers } = await c.query<{ line: string; status: ReadinessStatus }>("select line, status from readiness_blockers(app_company_id(), $1)", [project.id]);
+  const facts = READINESS_LINES.map((line) => ({ line, status: blockers.find((b) => b.line === line)?.status ?? ("ready" as ReadinessStatus) }));
+
   const current = await currentSchedule(c, contract.agreementId);
   let schedule: ImpactSchedule = { kind: "none" };
   if (current) {
@@ -396,12 +410,17 @@ async function impactOf(c: pg.PoolClient, project: { id: string }, contract: Cha
     const result = rescheduleForChange(old, change.total - current.contractCents, { finalInvoiced, credits, finalPaid });
     schedule = result.ok ? { kind: "next", old, next: result.installments } : { kind: "refused", code: result.code };
   }
-  return [
-    crewImpact(wo[0] ? { versionId: wo[0].id, number: wo[0].number, accepted: wo[0].accepted } : null, change.number),
-    // A cancelled install entry is no date to confirm.
-    datesImpact(se[0] && se[0].status !== "cancelled" ? { entryId: se[0].id, startsOn: se[0].starts_on, status: se[0].status } : null),
-    invoiceImpact(schedule),
-  ];
+  const input: ImpactInput = {
+    base: { versionId: contract.baseId, number: base.number, total: contract.oldTotal },
+    next: { versionId: change.id, number: change.number, total: change.total },
+    orderLines: lines.map((l) => ({ lineKey: l.line_key, label: l.label, ordered: BigInt(l.ordered), fulfilled: BigInt(l.fulfilled), outstanding: BigInt(l.outstanding) })),
+    nextUnits: takeoffUnits(change.snapshotJson),
+    workOrder: wo[0] ? { versionId: wo[0].id, number: wo[0].number, accepted: wo[0].accepted } : null,
+    schedule: se[0] && se[0].status !== "cancelled" ? { entryId: se[0].id, startsOn: se[0].starts_on, status: se[0].status } : null,
+    facts,
+    invoices: { schedule },
+  };
+  return changeImpact(input);
 }
 
 // ---------- the routes ----------
@@ -494,9 +513,10 @@ export function registerChangeOrderRoutes(api: express.Router, route: Route, dep
       "select f.id, f.version_id, f.method, f.created_at from change_order_return_file f join change_order co on co.company_id = f.company_id and co.version_id = f.version_id where co.root_version_id = $1 order by f.created_at, f.id",
       [contract.rootId],
     );
+    const { rows: cv } = await c.query<{ number: number }>("select number from estimate_version where id = $1", [contract.baseId]);
     const live = [...changes].reverse().find((r) => r.state === "draft" || r.state === "approved" || r.state === "issued");
     const impact = live
-      ? await impactOf(c, project, contract, { total: BigInt(live.total_cents), number: live.number })
+      ? await impactOf(c, project, contract, { id: live.version_id, number: live.number, total: BigInt(live.total_cents), snapshotJson: live.snapshot_json }, { number: cv[0]!.number })
       : [];
     return {
       body: {

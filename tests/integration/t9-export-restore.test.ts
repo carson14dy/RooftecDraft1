@@ -14,7 +14,8 @@ import { withTenant } from "../../server/db";
 import { listMigrations } from "../../server/migrate";
 import { reconcile } from "../../server/reconcile";
 import { ADMIN_URL, createWorld, endPool, hasDatabase, type Member, type World } from "./helpers";
-import { executedAt, paymentApiWorld } from "./payment-api-helpers";
+import { agreementOf, backdateExecution } from "./agreement-helpers";
+import { executedAt, pay, paymentApiWorld, postSchedule, settled, today } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
 import { key } from "./quote-helpers";
 import { approvedChange, preparedChange } from "./t15-api-helpers";
@@ -200,13 +201,14 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(rows.map((r) => r.t).filter((t) => !exported.has(t))).toEqual([]);
     });
 
-    it("exports every column of the tables T11 to T15 (A9, A10) touched, so a new column cannot be dropped silently", async () => {
+    it("exports every column of the tables T11 to T15 (A9, A10, A11) touched, so a new column cannot be dropped silently", async () => {
       const tables = ["structure", "roof_section", "membership", "measurement", "section_draft_value", "product", "price_event",
         "estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document",
         "company", "audit_event", "agreement", "agreement_signer", "agreement_document", "agreement_return_file", "agreement_signature",
         "deadline_clock", "signed_link", "delivery", "payment_schedule", "installment", "inbound_event", "payment_event",
         "payment_document", "work_day", "change_order", "change_order_return_file", "material_day", "job_document", "crew_member", "crew_document",
-        "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance"];
+        "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "supplier", "material_order",
+        "material_order_line", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff"];
       // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
       const asFiles: Record<string, string> = {
         estimate_document: "pdf", agreement_document: "pdf", agreement_return_file: "bytes", signed_link: "token_sha256", payment_document: "pdf",
@@ -661,6 +663,133 @@ describe.skipIf(!hasDatabase)("A10: crew, production and lien records in the rec
         }
         const lien = await restored.query<{ lien_days: number }>("select lien_days from company where lien_days is not null");
         expect(lien.rows.map((x) => x.lien_days)).toEqual([120]);
+      } finally {
+        await endPool(restored);
+        const a2 = new pg.Client({ connectionString: ADMIN_URL });
+        await a2.connect();
+        await a2.query(`drop database if exists ${name} with (force)`);
+        await a2.end();
+      }
+    }, 120_000);
+  });
+});
+
+// A11 (plan sections 4 and 10): suppliers, material orders with their lines and events, supplier invoices and credits, job cost
+// entries and readiness sign-offs are CSVs in the record export, and the isolated restore keeps each with its relationships. A
+// delivery's material day (the lien ledger's input) travels with them. Synthetic values only.
+describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record export", () => {
+  let w: World;
+  let files: Record<string, Uint8Array>;
+  let manifest: any;
+  const A11_TABLES = ["supplier", "material_order", "material_order_line", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff"];
+
+  async function download(): Promise<Uint8Array> {
+    const res = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
+    expect(res.status).toBe(200);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+  const post = (path: string, body: unknown) => w.request(w.ownerA, "POST", path, body);
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a11export");
+    const e = await executedAt(w, "10000.00");
+    const pid = e.projectId;
+    await post(`/api/projects/${pid}/crew`, { userId: w.crewA.userId }).then((r) => expect(r.status, JSON.stringify(r.body)).toBe(201));
+    expect((await post("/api/suppliers", { idempotencyKey: key("sup"), name: "Synthetic Lumber", kind: "local" })).status).toBe(201);
+    // a schedule and the deposit, so the pre-start payment line can be ready; then the hold is released
+    const s = await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" });
+    expect(s.status, JSON.stringify(s.body)).toBe(201);
+    expect((await pay(w, e.agreementId, settled("3000.00", "deposit", await today(w)))).status).toBe(201);
+    await backdateExecution(w, e.agreementId, 30);
+    const page = await agreementOf(w, pid);
+    expect((await post(`/api/agreements/${e.agreementId}/release-hold`, { revision: page.agreement.revision, override: { reason: "Synthetic: both windows ended" } })).status).toBe(200);
+    const mats = await w.request(w.ownerA, "GET", `/api/projects/${pid}/materials`);
+    expect(mats.status, JSON.stringify(mats.body)).toBe(200);
+    const order = mats.body.orders[0];
+    const lines = (order.lines as { id: string; ordered: string | null }[]).filter((l) => l.ordered !== null);
+    const day = await today(w);
+    for (const l of lines) {
+      for (const kind of ["purchase", "delivered"]) {
+        const r = await post(`/api/material-order-lines/${l.id}/events`, { idempotencyKey: key("ev"), kind, units: l.ordered, occurredOn: day });
+        expect(r.status, JSON.stringify(r.body)).toBe(201);
+      }
+    }
+    const inv = await post(`/api/material-orders/${order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_invoice", amount: "4000.00", occurredOn: day });
+    expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+    expect((await post(`/api/material-orders/${order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_credit", amount: "200.00", invoiceId: inv.body.supplierCost.id, occurredOn: day })).status).toBe(201);
+    expect((await post(`/api/projects/${pid}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "shingles", state: "invoiced", amount: "3800.00", materialOrderId: order.id })).status).toBe(201);
+    expect((await post(`/api/projects/${pid}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "dump", state: "committed", unknownReason: "quote not in" })).status).toBe(201);
+    // a ready world, so a readiness sign-off exists: permit, crew, schedule, review, work order and its acceptance
+    expect((await post(`/api/projects/${pid}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit on this job" })).status).toBe(201);
+    const crew = await post("/api/crew-members", { idempotencyKey: key("crew"), displayName: "Synthetic Crew One", trades: ["shingle"], userId: w.crewA.userId, form1099: false });
+    expect(crew.status, JSON.stringify(crew.body)).toBe(201);
+    const ins = await w.send(w.ownerA, "POST", `/api/crew-members/${crew.body.crewMember.id}/documents`, Buffer.from(`%PDF-1.4\n% synthetic ${randomUUID()}\n%%EOF\n`, "latin1"), {
+      "content-type": "application/pdf", "x-rooftec-idempotency-key": key("up"), "x-rooftec-kind": "insurance_certificate", "x-rooftec-expires-on": "2099-12-31",
+    });
+    expect(ins.status, JSON.stringify(ins.body)).toBe(201);
+    const entry = await post(`/api/projects/${pid}/schedule-entries`, { idempotencyKey: key("entry"), kind: "install", expectedHeadEntryId: null, startsOn: "2027-03-01", endsOn: "2027-03-02", status: "confirmed", confirmationNote: "Customer confirmed by phone", crewMemberId: crew.body.crewMember.id });
+    expect(entry.status, JSON.stringify(entry.body)).toBe(201);
+    expect((await post(`/api/projects/${pid}/site-reviews`, { idempotencyKey: key("review"), scheduleEntryId: entry.body.entry.id, weatherOk: true, siteOk: true })).status).toBe(201);
+    const wo = await post(`/api/projects/${pid}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: null, notes: ["Synthetic: tarp the porch."] });
+    expect(wo.status, JSON.stringify(wo.body)).toBe(201);
+    expect((await post(`/api/work-orders/${wo.body.workOrder.id}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Synthetic Crew One", crewMemberId: crew.body.crewMember.id })).status).toBe(201);
+    const g = await w.request(w.ownerA, "GET", `/api/projects/${pid}/readiness`);
+    expect(g.status, JSON.stringify(g.body)).toBe(200);
+    const signed = await post(`/api/projects/${pid}/readiness-signoffs`, { idempotencyKey: key("sign"), expectedFactsSha256: g.body.factsSha256 });
+    expect(signed.status, JSON.stringify(signed.body)).toBe(201);
+    files = unzipSync(await download());
+    manifest = JSON.parse(strFromU8(files["manifest.json"]!));
+  }, 300_000);
+  afterAll(async () => w?.close());
+
+  it("lists every A11 table as a CSV with at least one row, and no file the zip lacks", () => {
+    for (const table of A11_TABLES) {
+      expect(manifest.files.some((f: { table?: string }) => f.table === table), table).toBe(true);
+      const lines = strFromU8(files[`csv/${table}.csv`]!).split("\r\n").filter((l) => l !== "");
+      expect(lines.length, `${table} has a row`).toBeGreaterThanOrEqual(2);
+    }
+    for (const f of manifest.files) expect(files[f.path], f.path).toBeDefined();
+  });
+
+  it("keeps an order line's quantity and unit price, a cost row's unknown as unknown, and the delivery's material day", () => {
+    const header = (t: string) => strFromU8(files[`csv/${t}.csv`]!).split("\r\n")[0]!.split(",");
+    expect(header("material_order_line")).toEqual(expect.arrayContaining(["ordered_units", "unit_cents", "quantity_unknown_reason", "price_unknown_reason"]));
+    expect(header("cost_entry")).toEqual(expect.arrayContaining(["amount_cents", "unknown_reason", "state", "line_key"]));
+    expect(header("readiness_signoff")).toEqual(expect.arrayContaining(["facts_json", "facts_sha256", "schedule_entry_id", "work_order_version_id"]));
+    const days = strFromU8(files["csv/material_day.csv"]!);
+    expect(days).toContain("delivery");
+    expect(days).toContain("credit");
+    // the unknown cost line is exported with its reason and no amount
+    const costs = strFromU8(files["csv/cost_entry.csv"]!);
+    expect(costs).toContain("quote not in");
+  });
+
+  describe.skipIf(!process.env.PG_DUMP && !has("pg_dump"))("isolated restore", () => {
+    it("keeps the A11 rows and their relationships", async () => {
+      const u = new URL(ADMIN_URL!);
+      u.pathname = `/${w.dbName}`;
+      const dump = spawnSync("sh", ["-c", `${PG_DUMP} --format=custom --no-owner --dbname='${u.toString()}'`], { maxBuffer: 256 * 1024 * 1024 });
+      expect(dump.status, String(dump.stderr)).toBe(0);
+      const name = `${w.dbName}_restore`;
+      const admin = new pg.Client({ connectionString: ADMIN_URL });
+      await admin.connect();
+      await admin.query(`create database ${name}`);
+      await admin.end();
+      const r = new URL(ADMIN_URL!);
+      r.pathname = `/${name}`;
+      const restored = new pg.Pool({ connectionString: r.toString(), max: 2 });
+      try {
+        const restore = spawnSync("sh", ["-c", `${PG_RESTORE} --no-owner --exit-on-error --dbname='${r.toString()}'`], { input: dump.stdout, maxBuffer: 64 * 1024 * 1024 });
+        expect(restore.status, String(restore.stderr)).toBe(0);
+        const report = await reconcile(w.pool, restored);
+        expect(report.problems).toEqual([]);
+        for (const table of [...A11_TABLES, "material_day"]) {
+          expect(report.tables.find((t) => t.table === table)?.restoredRows, table).toBeGreaterThanOrEqual(1);
+        }
+        const unknownCost = await restored.query("select amount_cents, unknown_reason from cost_entry where line_key = 'dump'");
+        expect(unknownCost.rows).toEqual([{ amount_cents: null, unknown_reason: "quote not in" }]);
+        const hash = await restored.query<{ ok: boolean }>("select bool_and(facts_sha256 = encode(sha256(convert_to(facts_json, 'UTF8')), 'hex')) as ok from readiness_signoff");
+        expect(hash.rows[0]!.ok).toBe(true);
       } finally {
         await endPool(restored);
         const a2 = new pg.Client({ connectionString: ADMIN_URL });

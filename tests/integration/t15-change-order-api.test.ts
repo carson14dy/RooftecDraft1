@@ -200,8 +200,8 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       expect(v3.version).toMatchObject({ number: 3, amendsId: e.versionId, supersedesId: v2 });
       const second = await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/change-orders`);
       expect(second.body.changes.map((c: { number: number }) => c.number)).toEqual([2, 3]);
-      // A10 lists the crew, dates and invoices items, from the work-order and schedule tables. The material order and the
-      // readiness lines arrive with A11, and an absent source is not an empty one, so those areas are not listed at all.
+      // The whole list (A11 switched the server to changeImpact()): materials, crew, dates, readiness, invoices, in that order. A price-only
+      // change adds no units, so the materials and readiness items are absent here; t15-readiness-api covers a change that adds units.
       const codes = (b: { impact: { area: string; code: string }[] }) => b.impact.map((i) => `${i.area}:${i.code}`);
       expect(second.body.impact).toHaveLength(3);
       for (const item of second.body.impact) {
@@ -221,6 +221,7 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       expect(codes(third.body)).toEqual(["crew:work_order_new_version", "dates:confirm_dates", "invoices:schedule_next"]);
       expect(third.body.impact[0].nextAction).toBe("Issue work order v2 and ask the crew to accept it");
       expect(third.body.impact[1].nextAction).toBe("Confirm the install date of 2027-04-05 still holds");
+      // a price-only change adds no units: no materials item, and no readiness line to re-check
       expect(codes(third.body).some((c) => c.startsWith("materials:") || c.startsWith("readiness:"))).toBe(false);
       for (const m of [w.estimatorA, w.crewA]) {
         const refused = await w.request(m, "GET", `/api/projects/${e.projectId}/change-orders`);

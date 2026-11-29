@@ -68,6 +68,8 @@ export const ACTIONS = [
   "workorder.decide", // Crew accepts or declines its own work order; Owner/Admin on its behalf
   "permit.read", // the permit record on a job (1.4g): Owner/Admin and the Estimator role (the Project manager and Sales); the fee still needs cost.read
   "permit.record", // writing the permit record (1.4g): Owner/Admin now; the General contractor joins with A14. "No permit needed" is Owner/Admin only, always
+  "material.read", // material orders, pick lists and receipts (A11): Owner/Admin, or an Estimator with the internal-cost grant; prices still need cost.read
+  "material.manage", // material orders, events, reorders, supplier costs and suppliers (A11): Owner/Admin
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -102,7 +104,7 @@ const MATRIX: Record<Role, ReadonlySet<Action>> = {
 
 /** What an Estimator's grants add (D8). A grant on any other role adds nothing; the database refuses one anyway. */
 const ESTIMATOR_GRANTS: ReadonlyArray<{ grant: "internalCostGrant" | "historyConfirmGrant" | "readinessGrant"; actions: readonly Action[] }> = [
-  { grant: "internalCostGrant", actions: ["cost.read", "rates.read"] },
+  { grant: "internalCostGrant", actions: ["cost.read", "rates.read", "material.read"] },
   { grant: "historyConfirmGrant", actions: ["history.confirm"] },
   { grant: "readinessGrant", actions: ["readiness.read", "readiness.sign"] },
 ];

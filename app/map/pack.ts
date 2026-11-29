@@ -139,13 +139,22 @@ export function buildingAt(points: BuildingPoints, i: number): [number, number] 
 }
 
 /**
- * The points as a GeoJSON FeatureCollection for a MapLibre source, each feature's id its index (0 to n - 1), with no
- * properties: the index holds positions only, no address and no owner.
+ * Which points a filter keeps (the storm filter S4, 2026-11-29): a value per point, non-zero to keep it. No mask keeps
+ * every point.
  */
-export function buildingFeatures(points: BuildingPoints) {
-  const features = new Array(points.count);
+export type PointMask = ArrayLike<number> | null | undefined;
+const kept = (keep: PointMask, i: number) => !keep || keep[i] !== 0;
+
+/**
+ * The points as a GeoJSON FeatureCollection for a MapLibre source, each feature's id its index (0 to n - 1), with no
+ * properties: the index holds positions only, no address and no owner. With `keep`, only the points it keeps, each
+ * still with its own index as its id.
+ */
+export function buildingFeatures(points: BuildingPoints, keep?: PointMask) {
+  const features: unknown[] = [];
   for (let i = 0; i < points.count; i++) {
-    features[i] = { type: "Feature" as const, id: i, properties: {}, geometry: { type: "Point" as const, coordinates: buildingAt(points, i) } };
+    if (!kept(keep, i)) continue;
+    features.push({ type: "Feature" as const, id: i, properties: {}, geometry: { type: "Point" as const, coordinates: buildingAt(points, i) } });
   }
   return { type: "FeatureCollection" as const, features: features as Array<{ type: "Feature"; id: number; properties: Record<string, never>; geometry: { type: "Point"; coordinates: [number, number] } }> };
 }
@@ -154,10 +163,11 @@ export function buildingFeatures(points: BuildingPoints) {
  * The ids of the points inside a box, ordered north to south, then west to east (spec T7: the arrow keys step through
  * the buildings in view in that order).
  */
-export function buildingsInBox(points: BuildingPoints, box: { west: number; south: number; east: number; north: number }): number[] {
+export function buildingsInBox(points: BuildingPoints, box: { west: number; south: number; east: number; north: number }, keep?: PointMask): number[] {
   const ids: number[] = [];
   const p = points.positions;
   for (let i = 0; i < points.count; i++) {
+    if (!kept(keep, i)) continue;
     const lng = p[2 * i]!;
     const lat = p[2 * i + 1]!;
     if (lng >= box.west && lng <= box.east && lat >= box.south && lat <= box.north) ids.push(i);
@@ -165,11 +175,12 @@ export function buildingsInBox(points: BuildingPoints, box: { west: number; sout
   return ids.sort((a, b) => p[2 * b + 1]! - p[2 * a + 1]! || p[2 * a]! - p[2 * b]! || a - b);
 }
 
-/** How many points lie inside a box (no ordering, so it is cheap enough for every move). */
-export function countInBox(points: BuildingPoints, box: { west: number; south: number; east: number; north: number }): number {
+/** How many points lie inside a box (no ordering, so it is cheap enough for every move); with `keep`, only the points it keeps. */
+export function countInBox(points: BuildingPoints, box: { west: number; south: number; east: number; north: number }, keep?: PointMask): number {
   let n = 0;
   const p = points.positions;
   for (let i = 0; i < points.count; i++) {
+    if (!kept(keep, i)) continue;
     const lng = p[2 * i]!;
     const lat = p[2 * i + 1]!;
     if (lng >= box.west && lng <= box.east && lat >= box.south && lat <= box.north) n++;

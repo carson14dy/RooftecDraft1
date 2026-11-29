@@ -10,7 +10,7 @@ import * as aerial from "../../app/map/aerial";
 import { attributionLines, DRAFT_CREDITS } from "../../app/map/credits";
 import * as flight from "../../app/map/flight";
 import type { Position } from "../../app/map/geometry";
-import { CLOSE_PX, committedPositions, createLiveMap, drawModeFor, hatchPattern, isGuidanceFeature, isReversedRing, LIVE_IDS, MARK_MOVE_RADII, markClearOf, placeMark, RAIL_MOVE_RADII, shapesOf, TERRA_DRAW_MODE, type LiveMapOptions } from "../../app/map/live-map";
+import { CLOSE_PX, committedPositions, createLiveMap, drawModeFor, hatchPattern, isGuidanceFeature, isReversedRing, LIVE_IDS, MARK_MOVE_RADII, markClearOf, placeMark, RAIL_MOVE_RADII, shapesOf, tagSide, TERRA_DRAW_MODE, type LiveMapOptions } from "../../app/map/live-map";
 import { decodeBuildings, encodeBuildings } from "../../app/map/pack";
 import { simplify } from "../../app/map/geometry";
 import { outlookFeatures, radarBandCells, type StormPoint } from "../../app/map/storm-day";
@@ -543,9 +543,14 @@ describe("layers and view", () => {
     expect(map.layers.get(LIVE_IDS.open).paint["circle-stroke-color"]).toBe("#2E6BFF");
     expect(LIVE_IDS.radarBands.map((id) => map.layers.get(id).paint["fill-opacity"])).toEqual([0.1, 0.2, 0.36]);
     expect(map.layers.get(LIVE_IDS.radarEdgeLine).paint).toMatchObject({ "line-color": "#475569", "line-dasharray": [4, 2.67] });
-    expect(map.layers.get(LIVE_IDS.noCoverageFill).paint["fill-pattern"]).toBe(LIVE_IDS.hatch);
+    // A cell a chosen day leaves unknown (its features name the days) is cross-hatched, apart from the outside hatch.
+    expect(map.layers.get(LIVE_IDS.noCoverageFill).paint["fill-pattern"]).toEqual(["case", ["has", "days"], LIVE_IDS.crossHatch, LIVE_IDS.hatch]);
     expect(map.layers.get(LIVE_IDS.storedOutside).paint["fill-pattern"]).toBe(LIVE_IDS.hatch);
     expect(map.images.has(LIVE_IDS.hatch)).toBe(true);
+    expect(map.images.has(LIVE_IDS.crossHatch)).toBe(true);
+    // S2: the edges between days of origin, and the day names on the cross-hatch.
+    expect(map.layers.get(LIVE_IDS.radarDayEdgeLine)).toMatchObject({ type: "line", source: LIVE_IDS.radarDayEdge, paint: { "line-color": "#475569", "line-width": 1 } });
+    expect(map.layers.get(LIVE_IDS.noCoverageDays)).toMatchObject({ type: "symbol", source: LIVE_IDS.noCoverage, filter: ["has", "dayTag"] });
     // Storm and forecast layers go under the street names, over the aerial photo.
     expect(map.layers.get(LIVE_IDS.radarBands[0]).before).toBe("street-names");
     expect(map.layers.get(LIVE_IDS.heatLayer).type).toBe("heatmap");
@@ -639,6 +644,74 @@ describe("layers and view", () => {
     expect(map.visible(LIVE_IDS.radarBands[1])).toBe(false);
     expect(map.visible(LIVE_IDS.storedOutside)).toBe(false);
     expect(attribution(map).options.customAttribution).not.toContain("NOAA");
+  });
+
+  it("labels each report mark with its storm day while several days are on (S2), and leaves one day as before", () => {
+    const reports: StormPoint[] = [
+      { id: "h1", kind: "hail", time: "2025-07-10T05:17:00Z", magnitude: 1.25, lat: 43.53, lon: -96.8, day: "2025-07-09" },
+      { id: "w1", kind: "wind", time: "2025-08-06T03:08:00Z", magnitude: null, lat: 43.5, lon: -96.7, day: "2025-08-05" },
+    ];
+    const { live, map } = make();
+    map.fire("load");
+    live.setStormDay({ day: "2025-08-05", reports, radarGeo: null, tags: { "2025-07-09": "Jul 9", "2025-08-05": "Aug 5" } });
+    const [h, w] = FakeMarker.all.slice(-2) as [FakeMarker, FakeMarker];
+    expect(h.element.dataset.day).toBe("Jul 9");
+    expect(w.element.dataset.day).toBe("Aug 5");
+    // The storm day is named first; the time stays the report's own (it came in on Jul 10, after midnight).
+    expect(h.element.attrs["aria-label"]).toBe("Hail report, storm day Wed Jul 9, 2025, 1.25 in reported, Thu Jul 10, 12:17 am. Open the report");
+    expect(h.element.attrs.title).toBe("Hail report, storm day Wed Jul 9, 2025, 1.25 in reported, Thu Jul 10, 12:17 am");
+    expect(w.element.attrs["aria-label"]).toBe("Wind report, storm day Tue Aug 5, 2025, speed unknown, Tue Aug 5, 10:08 pm. Open the report");
+    live.setStormDay({ day: "2025-07-09", reports: [reports[0]!], radarGeo: null });
+    const one = FakeMarker.all.at(-1) as FakeMarker;
+    expect(one.element.dataset.day).toBeUndefined();
+    expect(one.element.attrs.title).toBeUndefined();
+    expect(one.element.attrs["aria-label"]).toBe("Hail report, 1.25 in reported, Thu Jul 10, 12:17 am. Open the report");
+  });
+
+  it("puts a mark's day tag above it where below it would meet a control or leave the box (S2)", () => {
+    const box = { width: 800, height: 600 };
+    const tag = { w: 40, h: 16 };
+    const credits = { left: 500, top: 570, right: 800, bottom: 600 };
+    // Clear below: under the mark, as drawn.
+    expect(tagSide({ x: 300, y: 300 }, 12, tag, [credits], box)).toBe("below");
+    // Below would meet the credit lines (the mark itself is clear of them): above.
+    expect(tagSide({ x: 600, y: 540 }, 12, tag, [credits], box)).toBe("above");
+    // Below would leave the box: above.
+    expect(tagSide({ x: 100, y: 580 }, 12, tag, [], box)).toBe("above");
+    // Neither way is clear: below, as drawn.
+    expect(tagSide({ x: 600, y: 540 }, 12, tag, [credits, { left: 500, top: 480, right: 800, bottom: 515 }], box)).toBe("below");
+    // The cross-hatch is its own pattern: both diagonals, apart from the single one outside.
+    const one = hatchPattern(8), two = hatchPattern(8, true);
+    const inked = (p: { data: Uint8Array }) => p.data.filter((_, i) => i % 4 === 3 && p.data[i]! > 0).length;
+    expect(inked(two)).toBeGreaterThan(inked(one));
+  });
+
+  it("labels the radar bands with their day only where a band carries a dayTag, shown with the radar (S2)", () => {
+    const { live, map } = make();
+    map.fire("load");
+    const layer = map.layers.get(LIVE_IDS.radarDays);
+    expect(layer.source).toBe(LIVE_IDS.radar);
+    expect(layer.filter).toEqual(["has", "dayTag"]);
+    expect(layer.layout["text-field"]).toEqual(["get", "dayTag"]);
+    const radarGeo = radarBandCells({ west: -96.8, north: 43.6, nx: 2, ny: 1, dlon: 0.01, dlat: 0.01, values: [30, 10] });
+    live.setStormDay({ day: "2025-07-09", reports: [], radarGeo });
+    expect(map.visible(LIVE_IDS.radarDays)).toBe(true);
+    live.setLayers({ radar: false });
+    expect(map.visible(LIVE_IDS.radarDays)).toBe(false);
+  });
+
+  it("keeps only the building points a filter keeps (S4): dots, the view's count and the arrow keys' list", () => {
+    const { live, map, views } = make();
+    map.fire("load");
+    expect(map.sources.get(LIVE_IDS.index).data.features.map((f: { id: number }) => f.id)).toEqual([0, 1, 2]);
+    live.setIndexMask(Uint8Array.from([0, 1, 1]));
+    // Each kept point keeps its own index as its id.
+    expect(map.sources.get(LIVE_IDS.index).data.features.map((f: { id: number }) => f.id)).toEqual([1, 2]);
+    expect(live.pointsInView()).toEqual([1]);
+    expect(views.at(-1).pointsInView).toBe(1);
+    live.setIndexMask(null);
+    expect(map.sources.get(LIVE_IDS.index).data.features).toHaveLength(3);
+    expect(live.pointsInView()).toEqual([1, 0]);
   });
 
   it("shows the storm outlook on its own Layers row, with or without a storm day (O17, R2)", () => {

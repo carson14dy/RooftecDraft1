@@ -7,6 +7,10 @@
  * reads "size unknown", a wind report with no speed reads "speed unknown" and is still shown, an MRMS cell of −1 (no
  * estimate computed) is counted but never drawn and never read as "no hail", and −3 (outside radar coverage) is drawn
  * hatched. Outside the stored storm area nothing is stored, so the map hatches it and says so (§5.3).
+ *
+ * Several storm days at once (§5.4 S2, 2026-11-29): radarDaysMerge gives each cell its highest estimate and the day
+ * it came from, and keeps every unknown day unknown (−3, any other value that is not an estimate, a day with no grid);
+ * radarSpot and radarSpotLine give the building drawer each day's band or that day's unknown line.
  */
 
 import { outageFor } from "@rooftec/domain";
@@ -45,6 +49,11 @@ export interface StormPoint {
   lon: number;
   /** True for a preliminary report (the SPC daily files, §5.3): its popover line carries the pinned note "early report". */
   preliminary?: boolean;
+  /**
+   * The storm day the report belongs to (YYYY-MM-DD), as the pack's day file names it, so the marks of several days
+   * can be labelled by date (S2). It is the storm day, not the date the report came in (reportWhen gives that).
+   */
+  day?: string;
 }
 
 /** The pinned report note for a preliminary report (registry MAP_REPORTS r1 and the wind report, S0b's {note}). */
@@ -122,7 +131,11 @@ export function dayLabelShort(dateIso: string): string {
   return dayLabel(dateIso).replace(/, \d{4}$/, "");
 }
 
-/** The storm day an instant belongs to: a storm day runs from 12:00 UTC (about 6 am in Sioux Falls) to 12:00 UTC (S0). */
+/**
+ * The storm day an instant belongs to. A storm day runs from 12:00 UTC to 12:00 UTC the next day, named for the day
+ * it starts (S0). In Sioux Falls that is 6 am to 6 am in winter (CST) and 7 am to 7 am in summer (CDT); the pinned S0
+ * words say "about 6 am to 6 am Sioux Falls time".
+ */
 export function stormDayOf(instantIso: string): string {
   const t = Date.parse(instantIso);
   if (Number.isNaN(t)) throw new RangeError(`not an instant: ${instantIso}`);
@@ -146,8 +159,8 @@ export function reportTime(instantIso: string): string {
 /**
  * "Thu Jul 10, 12:42 am": when a report came in, as a date and clock time in Sioux Falls, without the year, as the
  * pinned report words print it. The date is the report's own local date, never the storm day's (R2: each value shows
- * its true time). A storm day runs to about 7 am local time, so a report after midnight belongs to the day before but
- * came in on its own date.
+ * its true time). A storm day runs to 12:00 UTC (6 am CST, 7 am CDT in Sioux Falls), so a report after midnight
+ * belongs to the day before but came in on its own date.
  */
 export function reportWhen(r: Pick<StormPoint, "time" | "occurredAt">): string {
   const p = localParts(reportInstant(r));
@@ -164,9 +177,13 @@ export function reportTitle(r: Pick<StormPoint, "kind">): string {
 /**
  * A report mark's screen-reader label (O6): "{Kind} report, {size or 'size unknown'}, {day}, {time}. Open the report".
  * The day and time are when the report came in (reportWhen), named without the year as the pinned code names them.
+ * With several storm days on the map (S2, Proposed 2026-11-29) the label names the report's storm day first, so each
+ * day's marks are told apart: "Hail report, storm day Wed Jul 9, 2025, 1.00 in reported, Thu Jul 10, 12:42 am. Open
+ * the report". The storm day comes from the report's own `day`, never from its time.
  */
-export function reportAria(r: StormPoint): string {
-  return `${KIND_WORDS[r.kind]} report, ${reportSize(r)}, ${reportWhen(r)}. Open the report`;
+export function reportAria(r: StormPoint, opts: { stormDay?: boolean } = {}): string {
+  const day = opts.stormDay && r.day ? `, storm day ${dayLabel(r.day)}` : "";
+  return `${KIND_WORDS[r.kind]} report${day}, ${reportSize(r)}, ${reportWhen(r)}. Open the report`;
 }
 
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
@@ -272,6 +289,20 @@ export function dayFacts(reports: readonly StormPoint[], opts: { date: string; r
   };
 }
 
+/**
+ * A stored storm day with no report in the service area (a radar-only day: the report files were read and held none
+ * there). Proposed words, 2026-11-29. They never say "no storm" or "no hail": the day row's note, beside the pinned
+ * "radar estimate stored", and the "On the map" box line, whose second sentence follows the pinned S0d "That is not
+ * the same as no storms." The SPC daily hail files list hail of 1 in and over only, so a smaller stone is never in them.
+ */
+export const NO_REPORT_STORED = "no storm report stored";
+export const NO_REPORT_LINE = "No storm report is stored for this storm day. That is not the same as no storms or no hail.";
+
+/** Whether a day's facts hold no report of any kind (the radar-only day): its row then carries NO_REPORT_STORED. */
+export function noReportStored(f: { hail: number; wind: number; tornado: number }): boolean {
+  return f.hail + f.wind + f.tornado === 0;
+}
+
 // ---- Radar bands (O7, O8) -----------------------------------------------------------------------------------------
 
 /** The band words for the steps: with STM-1 and STM-2, "Under 1 in", "1 in to under 2 in", "2 in and larger" (pinned MAP_HAIL). */
@@ -309,12 +340,20 @@ export interface RadarGridInput {
 type Ring = [number, number][];
 
 export interface RadarBands {
-  /** One feature per band that has cells, as a MultiPolygon of merged cells: properties {band: 0 | 1 | 2, words, cells}. */
-  bands: { type: "FeatureCollection"; features: Array<{ type: "Feature"; properties: { band: 0 | 1 | 2; words: string; cells: number }; geometry: { type: "MultiPolygon"; coordinates: Ring[][] } }> };
+  /**
+   * One feature per band that has cells, as a MultiPolygon of merged cells: properties {band: 0 | 1 | 2, words, cells}.
+   * With several storm days (radarDaysMerge), one feature per band and source days, and `days` names the day or days
+   * the cells' highest estimate came from.
+   */
+  bands: { type: "FeatureCollection"; features: Array<{ type: "Feature"; properties: { band: 0 | 1 | 2; words: string; cells: number; days?: string[] }; geometry: { type: "MultiPolygon"; coordinates: Ring[][] } }> };
   /** The outer edge of every cell above zero (the hail path's edge, drawn dashed), as a MultiLineString. */
   edge: { type: "FeatureCollection"; features: Array<{ type: "Feature"; properties: { role: "edge" }; geometry: { type: "MultiLineString"; coordinates: Ring[] } }> };
-  /** Cells outside radar coverage (−3), merged: drawn hatched, never as no hail. */
-  noCoverage: { type: "FeatureCollection"; features: Array<{ type: "Feature"; properties: { kind: "no_coverage"; cells: number }; geometry: { type: "MultiPolygon"; coordinates: Ring[][] } }> };
+  /**
+   * Cells outside radar coverage (−3), merged: drawn hatched, never as no hail. With several storm days
+   * (radarDaysMerge), `days` names the chosen days that are unknown at the cells, and kind "unknown" marks cells where
+   * one of them holds a value other than −3 that is not an estimate (radarValueKind "other").
+   */
+  noCoverage: { type: "FeatureCollection"; features: Array<{ type: "Feature"; properties: { kind: "no_coverage" | "unknown"; cells: number; days?: string[] }; geometry: { type: "MultiPolygon"; coordinates: Ring[][] } }> };
   /** Every cell counted: the three bands, zeros, −1 (no estimate computed: counted, never drawn, never "no hail"), −3 and any other value. */
   counts: { cells: number; bands: [number, number, number]; zero: number; noEstimate: number; noCoverage: number; other: number };
   /** The largest estimate above zero, in mm; null when no cell is above zero. */
@@ -336,41 +375,39 @@ function gridShape(grid: RadarGridInput) {
 const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
 
 /**
- * Bins a MESH grid into the three bands (O7): above zero and under STM-1, from STM-1 to under STM-2, and STM-2 and
- * larger. Adjacent cells of a band are merged into rectangles (runs along each row, joined down the rows where a run
- * repeats), so a band is a few polygons, not thousands of squares. Zeros and −1 cells are counted and not drawn; −3
- * cells come back separately, to be hatched. The steps are passed in (constants.md STM-1 and STM-2 by default).
+ * What one MESH value is (§5.3, MX §5 rule 2, invariant 6):
+ * - "estimate": above zero, an estimate in mm;
+ * - "zero": 0, an estimate of no hail (MESH_Max_1440min writes none in the packed grids); counted, not drawn;
+ * - "no_estimate": −1, no estimate computed there (no qualifying radar echo; decided 2026-11-08). Counted, not drawn,
+ *   never read as "no hail" and never as a gap in coverage;
+ * - "no_coverage": −3, outside radar coverage. Unknown: drawn hatched;
+ * - "other": anything else, a value that is not a number included (JSON writes a lost value as null). Unknown, never
+ *   read as zero.
  */
-export function radarBandCells(grid: RadarGridInput, stepsIn: readonly number[] = RADAR_STEPS_IN): RadarBands {
-  const { cols, rows, di, dj } = gridShape(grid);
-  const [s1, s2] = [stepsIn[0]! * MM_PER_INCH, stepsIn[1]! * MM_PER_INCH];
-  const counts: RadarBands["counts"] = { cells: rows * cols, bands: [0, 0, 0], zero: 0, noEstimate: 0, noCoverage: 0, other: 0 };
-  let maxMm: number | null = null;
-  // Class per cell: 0, 1, 2 the bands; 3 outside coverage; -1 not drawn.
-  const cls = new Int8Array(rows * cols);
-  for (let i = 0; i < rows * cols; i++) {
-    const v = Number(grid.values[i]);
-    let c = -1;
-    if (v > 0) {
-      c = v >= s2 ? 2 : v >= s1 ? 1 : 0;
-      counts.bands[c as 0 | 1 | 2]++;
-      maxMm = maxMm === null ? v : Math.max(maxMm, v);
-    } else if (v === 0) counts.zero++;
-    else if (v === -1) counts.noEstimate++;
-    else if (v === -3) {
-      c = 3;
-      counts.noCoverage++;
-    } else counts.other++;
-    cls[i] = c;
-  }
+export type RadarValueKind = "estimate" | "zero" | "no_estimate" | "no_coverage" | "other";
 
-  // Cell edges in degrees: column c spans west + (c - 0.5)·di to west + (c + 0.5)·di; row r spans north - (r + 0.5)·dj to north - (r - 0.5)·dj.
-  const x = (c: number) => round6(grid.west + (c - 0.5) * di);
-  const y = (r: number) => round6(grid.north - (r - 0.5) * dj);
-  const rect = (c0: number, c1: number, r0: number, r1: number): Ring[] => [[[x(c0), y(r1 + 1)], [x(c1 + 1), y(r1 + 1)], [x(c1 + 1), y(r0)], [x(c0), y(r0)], [x(c0), y(r1 + 1)]]];
+export function radarValueKind(v: unknown): RadarValueKind {
+  if (typeof v !== "number" || !Number.isFinite(v)) return "other";
+  if (v > 0) return "estimate";
+  if (v === 0) return "zero";
+  if (v === -1) return "no_estimate";
+  if (v === -3) return "no_coverage";
+  return "other";
+}
 
-  // Merge: runs of one class along each row; a run with the same class and columns as one in the row above extends it.
-  type Rect = { k: number; c0: number; c1: number; r0: number; r1: number };
+/** The band of an estimate in mm for the steps in inches: 0 under STM-1, 1 from STM-1 to under STM-2, 2 from STM-2. */
+export function radarBand(mm: number, stepsIn: readonly number[] = RADAR_STEPS_IN): 0 | 1 | 2 {
+  return mm >= stepsIn[1]! * MM_PER_INCH ? 2 : mm >= stepsIn[0]! * MM_PER_INCH ? 1 : 0;
+}
+
+type Rect = { k: number; c0: number; c1: number; r0: number; r1: number };
+
+/**
+ * Merges cells of one class into rectangles: runs of one class along each row, and a run with the same class and
+ * columns as one in the row above extends it. Class −1 is not drawn. The rectangles come in a fixed order: by the row
+ * where each one ends, then by column.
+ */
+function mergeRuns(cls: Int32Array, rows: number, cols: number): Rect[] {
   const done: Rect[] = [];
   let open = new Map<string, Rect>();
   for (let r = 0; r < rows; r++) {
@@ -394,20 +431,23 @@ export function radarBandCells(grid: RadarGridInput, stepsIn: readonly number[] 
     open = next;
   }
   done.push(...open.values());
+  return done;
+}
 
-  const words = bandWords(stepsIn);
-  const bands: RadarBands["bands"]["features"] = [];
-  for (const b of [0, 1, 2] as const) {
-    const polys = done.filter((d) => d.k === b).map((d) => rect(d.c0, d.c1, d.r0, d.r1));
-    if (polys.length) bands.push({ type: "Feature", properties: { band: b, words: words[b], cells: counts.bands[b] }, geometry: { type: "MultiPolygon", coordinates: polys } });
-  }
-  const gaps = done.filter((d) => d.k === 3).map((d) => rect(d.c0, d.c1, d.r0, d.r1));
-  const noCoverage: RadarBands["noCoverage"]["features"] = gaps.length
-    ? [{ type: "Feature", properties: { kind: "no_coverage", cells: counts.noCoverage }, geometry: { type: "MultiPolygon", coordinates: gaps } }]
-    : [];
+/**
+ * Cell edges in degrees for a grid's west and north cell centres and its steps: column c spans west + (c − 0.5)·di to
+ * west + (c + 0.5)·di; row r spans north − (r + 0.5)·dj to north − (r − 0.5)·dj. `rect` is a merged rectangle's ring.
+ */
+function cellGeometry(west: number, north: number, di: number, dj: number) {
+  const x = (c: number) => round6(west + (c - 0.5) * di);
+  const y = (r: number) => round6(north - (r - 0.5) * dj);
+  const rect = (d: Rect): Ring[] => [[[x(d.c0), y(d.r1 + 1)], [x(d.c1 + 1), y(d.r1 + 1)], [x(d.c1 + 1), y(d.r0)], [x(d.c0), y(d.r0)], [x(d.c0), y(d.r1 + 1)]]];
+  return { x, y, rect };
+}
 
-  // The hail path's outer edge: every cell side between a cell above zero and one that is not, joined along each grid line.
-  const above = (r: number, c: number) => r >= 0 && r < rows && c >= 0 && c < cols && cls[r * cols + c]! >= 0 && cls[r * cols + c]! <= 2;
+/** The outer edge of the cells where `isIn` holds: every cell side between such a cell and one that is not, joined along each grid line. */
+function edgeLines(isIn: (i: number) => boolean, rows: number, cols: number, x: (c: number) => number, y: (r: number) => number): Ring[] {
+  const above = (r: number, c: number) => r >= 0 && r < rows && c >= 0 && c < cols && isIn(r * cols + c);
   const lines: Ring[] = [];
   for (let b = 0; b <= rows; b++) {
     for (let c = 0; c < cols; ) {
@@ -433,9 +473,320 @@ export function radarBandCells(grid: RadarGridInput, stepsIn: readonly number[] 
       r = e + 1;
     }
   }
-  const edge: RadarBands["edge"]["features"] = lines.length ? [{ type: "Feature", properties: { role: "edge" }, geometry: { type: "MultiLineString", coordinates: lines } }] : [];
+  return lines;
+}
+
+const edgeFeatures = (lines: Ring[]): RadarBands["edge"]["features"] => (lines.length ? [{ type: "Feature", properties: { role: "edge" }, geometry: { type: "MultiLineString", coordinates: lines } }] : []);
+
+/**
+ * Bins a MESH grid into the three bands (O7): above zero and under STM-1, from STM-1 to under STM-2, and STM-2 and
+ * larger. Adjacent cells of a band are merged into rectangles (runs along each row, joined down the rows where a run
+ * repeats), so a band is a few polygons, not thousands of squares. Zeros and −1 cells are counted and not drawn; −3
+ * cells come back separately, to be hatched; any other value is counted as "other" and not drawn. The steps are
+ * passed in (constants.md STM-1 and STM-2 by default).
+ */
+export function radarBandCells(grid: RadarGridInput, stepsIn: readonly number[] = RADAR_STEPS_IN): RadarBands {
+  const { cols, rows, di, dj } = gridShape(grid);
+  const counts: RadarBands["counts"] = { cells: rows * cols, bands: [0, 0, 0], zero: 0, noEstimate: 0, noCoverage: 0, other: 0 };
+  let maxMm: number | null = null;
+  // Class per cell: 0, 1, 2 the bands; 3 outside coverage; -1 not drawn.
+  const cls = new Int32Array(rows * cols);
+  for (let i = 0; i < rows * cols; i++) {
+    const v = grid.values[i]!;
+    const kind = radarValueKind(v);
+    let c = -1;
+    if (kind === "estimate") {
+      c = radarBand(v, stepsIn);
+      counts.bands[c as 0 | 1 | 2]++;
+      maxMm = maxMm === null ? v : Math.max(maxMm, v);
+    } else if (kind === "zero") counts.zero++;
+    else if (kind === "no_estimate") counts.noEstimate++;
+    else if (kind === "no_coverage") {
+      c = 3;
+      counts.noCoverage++;
+    } else counts.other++;
+    cls[i] = c;
+  }
+
+  const { x, y, rect } = cellGeometry(grid.west, grid.north, di, dj);
+  const done = mergeRuns(cls, rows, cols);
+  const words = bandWords(stepsIn);
+  const bands: RadarBands["bands"]["features"] = [];
+  for (const b of [0, 1, 2] as const) {
+    const polys = done.filter((d) => d.k === b).map(rect);
+    if (polys.length) bands.push({ type: "Feature", properties: { band: b, words: words[b], cells: counts.bands[b] }, geometry: { type: "MultiPolygon", coordinates: polys } });
+  }
+  const gaps = done.filter((d) => d.k === 3).map(rect);
+  const noCoverage: RadarBands["noCoverage"]["features"] = gaps.length
+    ? [{ type: "Feature", properties: { kind: "no_coverage", cells: counts.noCoverage }, geometry: { type: "MultiPolygon", coordinates: gaps } }]
+    : [];
+
+  // The hail path's outer edge: every cell side between a cell above zero and one that is not.
+  const edge = edgeFeatures(edgeLines((i) => cls[i]! >= 0 && cls[i]! <= 2, rows, cols, x, y));
 
   return { bands: { type: "FeatureCollection", features: bands }, edge: { type: "FeatureCollection", features: edge }, noCoverage: { type: "FeatureCollection", features: noCoverage }, counts, maxMm };
+}
+
+// ---- Several storm days on the map (S2) ---------------------------------------------------------------------------
+
+/** One chosen storm day and its stored MESH grid, or null when no grid is stored for that day. */
+export interface RadarDay {
+  /** The storm day, YYYY-MM-DD. */
+  day: string;
+  grid: RadarGridInput | null;
+}
+
+/**
+ * Several storm days' radar as one map layer (S2), in the RadarBands shape so the map draws it as it draws one day.
+ * `bands` and `noCoverage` features carry `days`; `counts` counts each cell once per class it belongs to (a cell with
+ * an estimate from one day and −3 on another counts in a band and in noCoverage).
+ */
+export interface RadarDaysMerge extends RadarBands {
+  /** The chosen days in the order given: whether a grid is stored, and the day's largest estimate above zero (null for none). */
+  days: Array<{ day: string; stored: boolean; maxMm: number | null }>;
+  /** The chosen days with no stored grid, in the order given: unknown at every cell ("No radar estimate for {day}"). */
+  missingDays: string[];
+  /** The day or days whose grid holds maxMm, earliest first; empty when no cell is above zero. */
+  maxDays: string[];
+  /**
+   * With several days: every cell side between two cells whose estimates came from different days (S2), as one
+   * MultiLineString (role "dayEdge"), so each day's area has an edge of its own inside the outer edge. Empty for one day.
+   */
+  dayEdge: { type: "FeatureCollection"; features: Array<{ type: "Feature"; properties: { role: "dayEdge" }; geometry: { type: "MultiLineString"; coordinates: Ring[] } }> };
+}
+
+const byDate = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Several storm days' MESH grids merged cell by cell (S2; the rule is Proposed, 2026-11-29). Pure: no I/O.
+ * - A cell shows its highest estimate above zero among the chosen days, in that estimate's band, with the day it
+ *   came from. Days that tie (values are stored to 0.1 mm) are all named, earliest first: none is picked silently.
+ * - −1 (no estimate computed) and 0 add no estimate, are not unknown and are not drawn, as on one day.
+ * - −3 and any other value that is not an estimate make that day unknown at the cell. The cell is hatched with
+ *   `days` naming the unknown days, even where another day gives it an estimate: the maximum never drops an unknown
+ *   day. Kind "no_coverage" when every unknown day there is −3, "unknown" when one holds another value.
+ * - A chosen day with no stored grid is unknown everywhere. It is named once in `missingDays`, not hatched cell by
+ *   cell, so the other days stay readable.
+ * Grids are merged only when they line up (the same size, steps and outer cell centres); others are refused, never
+ * resampled. With one day the bands, edge and hatch are radarBandCells' own, plus `days`; a value radarBandCells
+ * counts as "other" is also hatched here, as unknown. A day may be chosen once only.
+ */
+export function radarDaysMerge(chosen: readonly RadarDay[], stepsIn: readonly number[] = RADAR_STEPS_IN): RadarDaysMerge {
+  const seen = new Set<string>();
+  for (const d of chosen) {
+    utcDate(d.day);
+    if (seen.has(d.day)) throw new RangeError(`the storm day ${d.day} is chosen twice`);
+    seen.add(d.day);
+  }
+  const missingDays = chosen.filter((d) => !d.grid).map((d) => d.day);
+  // Earliest first, so every list of days below reads in date order.
+  const stored = chosen.filter((d): d is RadarDay & { grid: RadarGridInput } => d.grid !== null).sort((a, b) => byDate(a.day, b.day));
+  const counts: RadarBands["counts"] = { cells: 0, bands: [0, 0, 0], zero: 0, noEstimate: 0, noCoverage: 0, other: 0 };
+  const dayMax = new Map<string, number | null>(chosen.map((d) => [d.day, null]));
+  const result = (bands: RadarBands["bands"]["features"], edge: RadarBands["edge"]["features"], noCoverage: RadarBands["noCoverage"]["features"], maxMm: number | null, dayEdge: Ring[] = []): RadarDaysMerge => ({
+    bands: { type: "FeatureCollection", features: bands },
+    edge: { type: "FeatureCollection", features: edge },
+    dayEdge: { type: "FeatureCollection", features: dayEdge.length ? [{ type: "Feature", properties: { role: "dayEdge" }, geometry: { type: "MultiLineString", coordinates: dayEdge } }] : [] },
+    noCoverage: { type: "FeatureCollection", features: noCoverage },
+    counts,
+    maxMm,
+    days: chosen.map((d) => ({ day: d.day, stored: d.grid !== null, maxMm: dayMax.get(d.day) ?? null })),
+    missingDays,
+    maxDays: maxMm === null ? [] : stored.filter((d) => dayMax.get(d.day) === maxMm).map((d) => d.day),
+  });
+  if (!stored.length) return result([], [], [], null);
+
+  const shape = gridShape(stored[0]!.grid);
+  for (const d of stored.slice(1)) {
+    const s = gridShape(d.grid);
+    if (s.cols !== shape.cols || s.rows !== shape.rows || s.di !== shape.di || s.dj !== shape.dj || d.grid.west !== stored[0]!.grid.west || d.grid.north !== stored[0]!.grid.north) {
+      throw new RangeError(`the radar grids of ${stored[0]!.day} and ${d.day} do not line up: several days are merged only on one grid`);
+    }
+  }
+  const { cols, rows, di, dj } = shape;
+  const n = rows * cols;
+  counts.cells = n;
+  // A class per merged cell: an id for each (band, source days) and each (unknown kind, unknown days); -1 for none.
+  const bandCls = new Int32Array(n).fill(-1);
+  const gapCls = new Int32Array(n).fill(-1);
+  const bandIds = new Map<string, number>();
+  const bandOf: Array<{ band: 0 | 1 | 2; days: string[]; cells: number }> = [];
+  const gapIds = new Map<string, number>();
+  const gapOf: Array<{ kind: "no_coverage" | "unknown"; days: string[]; cells: number }> = [];
+  let maxMm: number | null = null;
+  for (let i = 0; i < n; i++) {
+    let best = 0;
+    const from: string[] = [];
+    const unknown: string[] = [];
+    let zero = false;
+    let noCov = false;
+    let other = false;
+    for (const d of stored) {
+      const v = d.grid.values[i]!;
+      const kind = radarValueKind(v);
+      if (kind === "estimate") {
+        const m = dayMax.get(d.day);
+        dayMax.set(d.day, m === null || m === undefined ? v : Math.max(m, v));
+        if (v > best) {
+          best = v;
+          from.length = 0;
+          from.push(d.day);
+        } else if (v === best) from.push(d.day);
+      } else if (kind === "zero") zero = true;
+      else if (kind === "no_coverage") {
+        noCov = true;
+        unknown.push(d.day);
+      } else if (kind === "other") {
+        other = true;
+        unknown.push(d.day);
+      }
+    }
+    if (from.length) {
+      const band = radarBand(best, stepsIn);
+      counts.bands[band]++;
+      maxMm = maxMm === null ? best : Math.max(maxMm, best);
+      const key = `${band}:${from.join(",")}`;
+      let id = bandIds.get(key);
+      if (id === undefined) {
+        id = bandOf.push({ band, days: [...from], cells: 0 }) - 1;
+        bandIds.set(key, id);
+      }
+      bandOf[id]!.cells++;
+      bandCls[i] = id;
+    } else if (!unknown.length) {
+      if (zero) counts.zero++;
+      else counts.noEstimate++;
+    }
+    if (noCov) counts.noCoverage++;
+    if (other) counts.other++;
+    if (unknown.length) {
+      const kind = other ? "unknown" : "no_coverage";
+      const key = `${kind}:${unknown.join(",")}`;
+      let id = gapIds.get(key);
+      if (id === undefined) {
+        id = gapOf.push({ kind, days: [...unknown], cells: 0 }) - 1;
+        gapIds.set(key, id);
+      }
+      gapOf[id]!.cells++;
+      gapCls[i] = id;
+    }
+  }
+
+  const { x, y, rect } = cellGeometry(stored[0]!.grid.west, stored[0]!.grid.north, di, dj);
+  const words = bandWords(stepsIn);
+  const bandRects = mergeRuns(bandCls, rows, cols);
+  const bandOrder = bandOf.map((b, id) => ({ ...b, id })).sort((a, b) => a.band - b.band || byDate(a.days.join(","), b.days.join(",")));
+  const bands: RadarBands["bands"]["features"] = bandOrder.map((b) => ({
+    type: "Feature",
+    properties: { band: b.band, words: words[b.band], cells: b.cells, days: b.days },
+    geometry: { type: "MultiPolygon", coordinates: bandRects.filter((d) => d.k === b.id).map(rect) },
+  }));
+  const gapRects = mergeRuns(gapCls, rows, cols);
+  const gapOrder = gapOf.map((g, id) => ({ ...g, id })).sort((a, b) => byDate(a.kind, b.kind) || byDate(a.days.join(","), b.days.join(",")));
+  const noCoverage: RadarBands["noCoverage"]["features"] = gapOrder.map((g) => ({
+    type: "Feature",
+    properties: { kind: g.kind, cells: g.cells, days: g.days },
+    geometry: { type: "MultiPolygon", coordinates: gapRects.filter((d) => d.k === g.id).map(rect) },
+  }));
+  const edge = edgeFeatures(edgeLines((i) => bandCls[i]! >= 0, rows, cols, x, y));
+  // Several days: the edges between the areas of different days of origin (whatever their bands).
+  let dayEdge: Ring[] = [];
+  if (stored.length > 1) {
+    const dayIds = new Map<string, number>();
+    const dayCls = new Int32Array(n).fill(-1);
+    for (let i = 0; i < n; i++) {
+      if (bandCls[i]! < 0) continue;
+      const k = bandOf[bandCls[i]!]!.days.join(",");
+      if (!dayIds.has(k)) dayIds.set(k, dayIds.size);
+      dayCls[i] = dayIds.get(k)!;
+    }
+    dayEdge = betweenLines(dayCls, rows, cols, x, y);
+  }
+  return result(bands, edge, noCoverage, maxMm, dayEdge);
+}
+
+/** Every cell side between two cells of different classes, both drawn (class 0 or more), joined along each grid line. */
+function betweenLines(cls: Int32Array, rows: number, cols: number, x: (c: number) => number, y: (r: number) => number): Ring[] {
+  const at = (r: number, c: number) => cls[r * cols + c]!;
+  const differ = (a: number, b: number) => a >= 0 && b >= 0 && a !== b;
+  const lines: Ring[] = [];
+  for (let b = 1; b < rows; b++) {
+    for (let c = 0; c < cols; ) {
+      if (!differ(at(b - 1, c), at(b, c))) {
+        c++;
+        continue;
+      }
+      let e = c;
+      while (e + 1 < cols && differ(at(b - 1, e + 1), at(b, e + 1))) e++;
+      lines.push([[x(c), y(b)], [x(e + 1), y(b)]]);
+      c = e + 1;
+    }
+  }
+  for (let k = 1; k < cols; k++) {
+    for (let r = 0; r < rows; ) {
+      if (!differ(at(r, k - 1), at(r, k))) {
+        r++;
+        continue;
+      }
+      let e = r;
+      while (e + 1 < rows && differ(at(e + 1, k - 1), at(e + 1, k))) e++;
+      lines.push([[x(k), y(r)], [x(k), y(e + 1)]]);
+      r = e + 1;
+    }
+  }
+  return lines;
+}
+
+// ---- The radar estimate at one spot (S0g, S2) ---------------------------------------------------------------------
+
+/**
+ * The grid cell that holds a point, by the server's rule (server/storm/routes.ts): row = floor((north − lat) / dlat
+ * + 0.5) and col = floor((lon − west) / dlon + 0.5). Its index in the values, or null outside the grid ("not stored").
+ */
+export function radarCellIndex(grid: RadarGridInput, lat: number, lon: number): number | null {
+  const { cols, rows, di, dj } = gridShape(grid);
+  const r = Math.floor((grid.north - lat) / dj + 0.5);
+  const c = Math.floor((lon - grid.west) / di + 0.5);
+  return r >= 0 && r < rows && c >= 0 && c < cols ? r * cols + c : null;
+}
+
+/** One storm day's radar at a spot: an estimate with its band, or what the cell holds instead (radarValueKind), or "no_grid" (no grid stored for the day) or "outside" (outside the stored grid). */
+export type RadarSpot = { kind: "estimate"; mm: number; band: 0 | 1 | 2 } | { kind: Exclude<RadarValueKind, "estimate"> | "no_grid" | "outside" };
+
+export function radarSpot(grid: RadarGridInput | null, lat: number, lon: number, stepsIn: readonly number[] = RADAR_STEPS_IN): RadarSpot {
+  if (!grid) return { kind: "no_grid" };
+  const i = radarCellIndex(grid, lat, lon);
+  if (i === null) return { kind: "outside" };
+  const v = grid.values[i]!;
+  const kind = radarValueKind(v);
+  return kind === "estimate" ? { kind, mm: v, band: radarBand(v, stepsIn) } : { kind };
+}
+
+/** Whether a spot is unknown for its day (S2): −3, another value that is not an estimate, no grid stored, or outside the stored grid. */
+export function radarSpotUnknown(spot: RadarSpot): boolean {
+  return spot.kind === "no_coverage" || spot.kind === "other" || spot.kind === "no_grid" || spot.kind === "outside";
+}
+
+/** S2's unknown words for a day (decision 3): "No radar estimate for Wed Jul 9, 2025". The drawer's line adds the full stop. */
+export function noRadarEstimateFor(dateIso: string): string {
+  return `No radar estimate for ${dayLabel(dateIso)}`;
+}
+
+/**
+ * The building drawer's radar line for one chosen storm day (S0g, S2):
+ * - an estimate: the pinned "Radar hail estimate at this spot on {day}: {band}.";
+ * - −1 or 0: "No radar hail estimate at this spot on {day}." (Proposed: the pinned "No radar hail estimate at this
+ *   spot." with the day, since several days can be on);
+ * - unknown (radarSpotUnknown): S2's "No radar estimate for {day}.".
+ * The day is the storm day's label, "Wed Jul 9, 2025".
+ */
+export function radarSpotLine(dateIso: string, spot: RadarSpot, stepsIn: readonly number[] = RADAR_STEPS_IN): string {
+  if (spot.kind === "estimate") {
+    const w = bandWords(stepsIn)[spot.band];
+    return `Radar hail estimate at this spot on ${dayLabel(dateIso)}: ${w.charAt(0).toLowerCase()}${w.slice(1)}.`;
+  }
+  if (spot.kind === "zero" || spot.kind === "no_estimate") return `No radar hail estimate at this spot on ${dayLabel(dateIso)}.`;
+  return `${noRadarEstimateFor(dateIso)}.`;
 }
 
 // ---- The stored storm area (§5.3) ---------------------------------------------------------------------------------

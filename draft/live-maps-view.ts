@@ -17,6 +17,8 @@ import { createPortal } from "react-dom";
 import { assigneeOptions, ASSIGNEE_LABEL, lassoCountWords, SELECTION_NOTE, territoryCountWords, TOOLS_BUTTON, TOOLS_BUTTON_LABEL, type MapRole } from "../app/map/rail";
 import type { Screen } from "../app/ui/dc";
 import { BUILDING_STATUSES } from "../fixtures/canvas/registry";
+import { CAUTION } from "./storm-tools";
+import { calView, nearView, periodView, pickerView } from "./storm-tools-view";
 
 type Any = Record<string, any>;
 
@@ -165,6 +167,11 @@ function card(r: Any): ReactNode {
     ),
     building ? p("kit-p", NO_DOOR_RESULT) : c.note ? p("kit-p", c.note) : null,
     building ? p("kit-p kit-muted", BUILDING_FIXED) : null,
+    // S0g "Storms near here" (pinned heading), with a storm day on the map: the reports within 3 km, then each chosen
+    // day's radar at this spot, its band or that day's own line (S2), then the pinned caution.
+    building && c.storms ? h("h4", { className: "kit-h3 rt-cardst" }, "Storms near here") : null,
+    // The caution keeps its place last; on the phone it stays in view at the card's foot (draft/live-maps.css).
+    ...(building && c.storms ? c.storms.map((t: string, i: number) => p(t === CAUTION ? "kit-p rt-caution" : "kit-p", t, { key: "st" + i })) : []),
   );
 }
 
@@ -204,7 +211,21 @@ export function railView(v: Any): ReactNode {
   );
 }
 
-/** The generated screen, unchanged, plus the portal into the map box while the live map is ready. */
-export function withLiveMap(screen: Screen, hosts: { uiHost: HTMLElement }): Screen {
-  return (v) => h(Fragment, null, screen(v), v.rt ? createPortal(railView(v), hosts.uiHost) : null);
+/**
+ * The generated screen, unchanged, plus the portal into the map box while the live map is ready, and the Storms tab's
+ * storm tools (S1, S2 and S4) and the calendar in their own elements (draft/storm-tools-view.ts) while the tab can put
+ * a day on the map.
+ */
+export function withLiveMap(screen: Screen, hosts: { uiHost: HTMLElement; pickHost?: HTMLElement; perHost?: HTMLElement; nearHost?: HTMLElement; calHost?: HTMLElement }): Screen {
+  return (v) =>
+    h(
+      Fragment,
+      null,
+      screen(v),
+      v.rt ? createPortal(railView(v), hosts.uiHost) : null,
+      v.rtStorm && hosts.pickHost ? createPortal(pickerView(v), hosts.pickHost) : null,
+      v.rtStorm && v.rtStorm.periodNote && hosts.perHost ? createPortal(periodView(v), hosts.perHost) : null,
+      v.rtStorm && v.rtStorm.near && hosts.nearHost ? createPortal(nearView(v), hosts.nearHost) : null,
+      v.rtStorm && v.rtStorm.cal && hosts.calHost ? createPortal(calView(v), hosts.calHost) : null,
+    );
 }

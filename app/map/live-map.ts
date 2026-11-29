@@ -35,7 +35,7 @@ import { attributionHtml, type CreditSource } from "./credits";
 import { EDGE_LENGTH_SOURCE_ID, edgeLengthLayer } from "./geolibre/edge-lengths";
 import { clusterCirclePaint, heatmapPaint } from "./geolibre/paint";
 import { simplify, type Position } from "./geometry";
-import { buildingFeatures, buildingsInBox, countInBox, type BuildingPoints } from "./pack";
+import { buildingFeatures, buildingsInBox, countInBox, type BuildingPoints, type PointMask } from "./pack";
 import { reportAria, reportLetter, windMarked, storedAreaMask, viewLeavesStoredArea, type RadarBands, type StormPoint } from "./storm-day";
 import { drawingFeatures, LASSO_TOLERANCE_M, lassoGesture, lassoInput, TOOL_SHAPE, type Tool, type ToolEvent } from "./tools";
 import { bandEntryZoom, bandOf, ZOOM_LIMITS, type Band } from "./zoom-bands";
@@ -119,8 +119,17 @@ export interface StormDayOnMap {
   day?: string;
   /** The report points to draw: storm-day.ts reportsShown() decides which. */
   reports: readonly StormPoint[];
-  /** The radar estimate binned by radarBandCells(), or null when none is stored for the day. */
+  /**
+   * The radar estimate binned by radarBandCells(), or several days' maximum (radarDaysMerge), or null when none is
+   * stored. A band feature with a `dayTag` property is labelled on the map with it: the day its value came from (S2).
+   */
   radarGeo: RadarBands | null;
+  /**
+   * Several storm days on the map (S2, 2026-11-29): each storm day (YYYY-MM-DD) and its short tag ("Jul 9"). Each
+   * report's mark then names its storm day (StormPoint.day) in its label and title, and carries the tag as data-day,
+   * which the screen's style shows beside the mark. Left out with one day: the marks are as before.
+   */
+  tags?: Readonly<Record<string, string>>;
 }
 
 export interface GeoJsonCollection {
@@ -207,6 +216,12 @@ export interface LiveMap {
   setLayers(patch: Partial<LayerSwitches>): void;
   /** The storm day's reports and radar estimate (a reports day and its radar), or null to take the day off. */
   setStormDay(day: StormDayOnMap | null): void;
+  /**
+   * The building points a filter keeps (the storm filter, S4, 2026-11-29: a value per point, non-zero to keep it), or
+   * null for every point. The dots and count bubbles, pickAt, the view's count and pointsInView follow it; each point
+   * keeps its own id.
+   */
+  setIndexMask(keep: PointMask): void;
   /**
    * The storm outlook's areas (storm-day.ts outlookFeatures()), or null. A forecast is its own class (R2) and its own
    * Layers row (O17), so it shows with no storm day and stays when the day is taken off.
@@ -299,8 +314,15 @@ export const LIVE_IDS = {
   radarBands: ["rt-radar-0", "rt-radar-1", "rt-radar-2"] as const,
   radarEdge: "rt-radar-edge",
   radarEdgeLine: "rt-radar-edge-line",
+  /** The day each band's value came from, with several storm days on (S2): the features' dayTag. */
+  radarDays: "rt-radar-days",
+  /** The edges between the areas of different days of origin, with several storm days on (S2). */
+  radarDayEdge: "rt-radar-dayedge",
+  radarDayEdgeLine: "rt-radar-dayedge-line",
   noCoverage: "rt-nocov",
   noCoverageFill: "rt-nocov-fill",
+  /** The day or days unknown in a cross-hatched area, with several storm days on (S2): the features' dayTag. */
+  noCoverageDays: "rt-nocov-days",
   stored: "rt-stored",
   storedOutside: "rt-stored-outside",
   storedEdge: "rt-stored-edge",
@@ -314,6 +336,8 @@ export const LIVE_IDS = {
   heat: "rt-heat",
   heatLayer: "rt-heat-layer",
   hatch: "rt-hatch",
+  /** The cross-hatch for cells a chosen day leaves unknown (−3 or another value; S2), apart from the outside hatch. */
+  crossHatch: "rt-hatch-x",
   lasso: "rt-lasso",
   lassoFill: "rt-lasso-fill",
   lassoLine: "rt-lasso-line",
@@ -425,6 +449,24 @@ export function markClearOf(at: { x: number; y: number }, rects: readonly Screen
   return { x, y };
 }
 
+/**
+ * Where a mark's day tag goes (S2, with the UX check of 2026-11-29): under the mark, as drawn, unless the tag would meet
+ * a control or cover (the credit lines, the cluster, the phone's stack) or leave the box; then above the mark, when
+ * that place is clear. The tag is `w` by `h` px, 5 px from the mark's edge (draft/live-maps.css). Pure.
+ */
+export function tagSide(at: { x: number; y: number }, radius: number, tag: { w: number; h: number }, rects: readonly ScreenRect[], box: { width: number; height: number }): "below" | "above" {
+  const fits = (top: number) => {
+    const l = at.x - tag.w / 2, r = at.x + tag.w / 2, b = top + tag.h;
+    if (top < 0 || b > box.height) return false;
+    return !rects.some((c) => l < c.right && r > c.left && top < c.bottom && b > c.top);
+  };
+  if (fits(at.y + radius + 5)) return "below";
+  return fits(at.y - radius - 5 - tag.h) ? "above" : "below";
+}
+
+/** A day tag's size, in px: 10 px bold text in a 4 px padded pill (draft/live-maps.css), measured loosely. */
+const tagBox = (t: string) => ({ w: Math.ceil(t.length * 6.2) + 10, h: 16 });
+
 /** Why a report mark is hidden (placeMark): its point is outside the box, under a cover, or too far from clear. */
 export type MarkHidden = "off-box" | "covered" | "far";
 
@@ -464,11 +506,12 @@ export function placeMark(
  * The hatch for outside radar coverage and outside the stored storm area: slate diagonal lines on clear, made in
  * code (no image file), for map.addImage.
  */
-export function hatchPattern(size = 8): { width: number; height: number; data: Uint8Array } {
+export function hatchPattern(size = 8, cross = false): { width: number; height: number; data: Uint8Array } {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      if ((x + y) % size >= 2) continue;
+      // One diagonal (outside coverage, outside the stored area), or both (a chosen day unknown at the cell; S2).
+      if ((x + y) % size >= 2 && (!cross || (x - y + size) % size >= 2)) continue;
       const i = (y * size + x) * 4;
       data[i] = 0x47;
       data[i + 1] = 0x55;
@@ -572,6 +615,8 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   let aerialOn = false;
   const layers: LayerSwitches = { dots: true, colour: true, reports: true, radar: true, outlook: false, warnings: false, heatmap: false };
   let storm: StormDayOnMap | null = null;
+  /** The building points the storm filter keeps (setIndexMask), or null for every point. */
+  let indexKeep: PointMask = null;
   let forecast: GeoJsonCollection | null = null;
   let warnings: GeoJsonCollection | null = null;
   let heat: GeoJsonCollection | null = null;
@@ -672,6 +717,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     const under = labelsStart();
     const add = (layer: Record<string, unknown>, before?: string) => map.addLayer(layer, before);
     if (!map.hasImage?.(LIVE_IDS.hatch)) map.addImage(LIVE_IDS.hatch, hatchPattern(), { pixelRatio: 1 });
+    if (!map.hasImage?.(LIVE_IDS.crossHatch)) map.addImage(LIVE_IDS.crossHatch, hatchPattern(8, true), { pixelRatio: 1 });
 
     // Storm and forecast layers, under the labels and over the photo.
     map.addSource(LIVE_IDS.stored, { type: "geojson", data: options.storedArea ? storedAreaMask(options.storedArea) : NONE });
@@ -684,13 +730,23 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     add({ id: LIVE_IDS.warningsFill, type: "fill", source: LIVE_IDS.warnings, layout: { visibility: "none" }, paint: { "fill-color": LOOK.warning, "fill-opacity": 0.12 } }, under);
     add({ id: LIVE_IDS.warningsLine, type: "line", source: LIVE_IDS.warnings, layout: { visibility: "none" }, paint: { "line-color": LOOK.warning, "line-width": 1.5 } }, under);
     map.addSource(LIVE_IDS.noCoverage, { type: "geojson", data: NONE });
-    add({ id: LIVE_IDS.noCoverageFill, type: "fill", source: LIVE_IDS.noCoverage, layout: { visibility: "none" }, paint: { "fill-pattern": LIVE_IDS.hatch, "fill-antialias": false } }, under);
+    // A cell a chosen day leaves unknown (its features name the days) is cross-hatched, so it never reads as the
+    // outside hatch; the stored bands of one day (no days named) keep the plain hatch.
+    add({ id: LIVE_IDS.noCoverageFill, type: "fill", source: LIVE_IDS.noCoverage, layout: { visibility: "none" }, paint: { "fill-pattern": ["case", ["has", "days"], LIVE_IDS.crossHatch, LIVE_IDS.hatch], "fill-antialias": false } }, under);
     map.addSource(LIVE_IDS.radar, { type: "geojson", data: NONE });
     LIVE_IDS.radarBands.forEach((id, band) =>
       add({ id, type: "fill", source: LIVE_IDS.radar, filter: ["==", ["get", "band"], band], layout: { visibility: "none" }, paint: { "fill-color": LOOK.slate, "fill-opacity": LOOK.bandOpacity[band], "fill-antialias": false } }, under),
     );
     map.addSource(LIVE_IDS.radarEdge, { type: "geojson", data: NONE });
     add({ id: LIVE_IDS.radarEdgeLine, type: "line", source: LIVE_IDS.radarEdge, layout: { visibility: "none" }, paint: { "line-color": LOOK.slateEdge, "line-width": 1.5, "line-dasharray": [4, 2.67] } }, under);
+    // S2: a thin solid edge between the areas of different days of origin, so each day label belongs to a shape.
+    map.addSource(LIVE_IDS.radarDayEdge, { type: "geojson", data: NONE });
+    add({ id: LIVE_IDS.radarDayEdgeLine, type: "line", source: LIVE_IDS.radarDayEdge, layout: { visibility: "none" }, paint: { "line-color": LOOK.slateEdge, "line-width": 1, "line-opacity": 0.8 } }, under);
+    // S2: with several days on, each band area is labelled with the day its value came from (its dayTag), where there
+    // is room; the building card names every chosen day's band at a spot.
+    add({ id: LIVE_IDS.radarDays, type: "symbol", source: LIVE_IDS.radar, filter: ["has", "dayTag"], layout: { visibility: "none", "text-field": ["get", "dayTag"], "text-font": fonts.bold, "text-size": 11, "text-padding": 4, "text-max-width": 10 }, paint: { "text-color": LOOK.ink, "text-halo-color": LOOK.white, "text-halo-width": 1.5 } }, under);
+    // And each cross-hatched area names the day or days unknown there.
+    add({ id: LIVE_IDS.noCoverageDays, type: "symbol", source: LIVE_IDS.noCoverage, filter: ["has", "dayTag"], layout: { visibility: "none", "text-field": ["get", "dayTag"], "text-font": fonts.bold, "text-size": 11, "text-padding": 4, "text-max-width": 10 }, paint: { "text-color": LOOK.ink, "text-halo-color": LOOK.white, "text-halo-width": 1.5 } }, under);
     map.addSource(LIVE_IDS.heat, { type: "geojson", data: NONE });
     add({ id: LIVE_IDS.heatLayer, type: "heatmap", source: LIVE_IDS.heat, layout: { visibility: "none" }, paint: heatmapPaint() }, under);
 
@@ -700,7 +756,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     // being lost wherever bubbles are dense.
     const outlookLabel = { id: LIVE_IDS.outlookLabel, type: "symbol", source: LIVE_IDS.outlook, layout: { visibility: "none", "text-field": ["get", "label"], "text-font": fonts.regular, "text-size": 11, "text-max-width": 18, "text-variable-anchor": ["center", "top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"], "text-radial-offset": 2, "text-padding": 1 }, paint: { "text-color": "#3B4A5A", "text-halo-color": LOOK.white, "text-halo-width": 1.5 } };
     if (options.index) {
-      map.addSource(LIVE_IDS.index, { type: "geojson", data: buildingFeatures(options.index), cluster: true, clusterMaxZoom: 13, clusterRadius: 50 });
+      map.addSource(LIVE_IDS.index, { type: "geojson", data: buildingFeatures(options.index, indexKeep), cluster: true, clusterMaxZoom: 13, clusterRadius: 50 });
       // .kit-bub's shadow (0 1px 3px, ink at .15): a blurred ring a little larger than the bubble, 1 px down.
       add({ id: LIVE_IDS.bubbleShadow, type: "circle", source: LIVE_IDS.index, maxzoom: 14, paint: { "circle-color": LOOK.ink, "circle-opacity": 0.15, "circle-radius": ["+", bubbleRadius(coarse), 1.5], "circle-blur": 0.2, "circle-translate": [0, 1] } });
       add({
@@ -811,6 +867,13 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     for (const p of pts) {
       const q = placeMark({ x: p.x, y: p.y }, { x: p.tx, y: p.ty }, { clear: keepClear, cover: keepCover, box: { width: W, height: H }, radius: R, maxMove: keepMoveRadii * R, wholeOnly: keepWholeOnly });
       p.m.marker.setOffset?.([Math.round(q.x - p.x), Math.round(q.y - p.y)]);
+      // A day tag that would hang under a control or off the box sits above its mark instead.
+      const tag = p.m.el.dataset?.day;
+      if (tag) {
+        const side = q.hidden ? "below" : tagSide({ x: q.x, y: q.y }, R, tagBox(tag), [...keepClear, ...keepCover], { width: W, height: H });
+        if (side === "above") p.m.el.dataset.tag = "above";
+        else delete p.m.el.dataset.tag;
+      }
       if (!q.hidden) {
         p.m.el.removeAttribute?.("tabindex");
         p.m.el.removeAttribute?.("aria-hidden");
@@ -832,6 +895,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     if (!loaded) return;
     setData(LIVE_IDS.radar, storm?.radarGeo?.bands);
     setData(LIVE_IDS.radarEdge, storm?.radarGeo?.edge);
+    setData(LIVE_IDS.radarDayEdge, (storm?.radarGeo as { dayEdge?: unknown } | null | undefined)?.dayEdge);
     setData(LIVE_IDS.noCoverage, storm?.radarGeo?.noCoverage);
   };
 
@@ -845,7 +909,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       dotColourShown = dotColour;
     }
     const radar = Boolean(storm && layers.radar && storm.radarGeo);
-    for (const id of [...LIVE_IDS.radarBands, LIVE_IDS.radarEdgeLine, LIVE_IDS.noCoverageFill]) show(id, radar);
+    for (const id of [...LIVE_IDS.radarBands, LIVE_IDS.radarEdgeLine, LIVE_IDS.radarDayEdgeLine, LIVE_IDS.noCoverageFill, LIVE_IDS.radarDays, LIVE_IDS.noCoverageDays]) show(id, radar);
     const stored = Boolean(storm && options.storedArea && (layers.reports || layers.radar));
     show(LIVE_IDS.storedOutside, stored);
     show(LIVE_IDS.storedEdge, stored);
@@ -886,10 +950,17 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     for (const m of reportMarks) if (m.on) m.marker.remove();
     reportMarks = [];
     if (!storm || !map) return;
+    const tags = storm.tags;
     for (const r of storm.reports) {
-      const el = markButton(`kit-mark sv-f pg-rep${windMarked(r) ? " is-w58" : ""}`, reportLetter(r), reportAria(r), (b) => options.onReport?.(r.id, b), "dialog");
+      const tag = tags && r.day ? tags[r.day] : undefined;
+      const label = reportAria(r, { stormDay: Boolean(tag) });
+      const el = markButton(`kit-mark sv-f pg-rep${windMarked(r) ? " is-w58" : ""}`, reportLetter(r), label, (b) => options.onReport?.(r.id, b), "dialog");
       if (!el) continue;
       el.dataset.report = r.id;
+      if (tag) {
+        el.dataset.day = tag;
+        el.setAttribute("title", label.replace(/\. Open the report$/, ""));
+      }
       reportMarks.push({ marker: new M.Marker({ element: el, anchor: "center" }).setLngLat([r.lon, r.lat]), on: false, at: [r.lon, r.lat], id: r.id, el });
     }
   };
@@ -910,7 +981,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       center: [c.lng, c.lat],
       zoom,
       band: bandOf(zoom),
-      pointsInView: layers.dots && options.index ? countInBox(options.index, b) : 0,
+      pointsInView: layers.dots && options.index ? countInBox(options.index, b, indexKeep) : 0,
       bounds: b,
       outsideStoredArea: options.storedArea ? viewLeavesStoredArea(b, options.storedArea) : false,
     });
@@ -1377,6 +1448,11 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       buildReportMarks();
       applyLayers();
     },
+    setIndexMask(keep) {
+      indexKeep = keep ?? null;
+      if (loaded && options.index) setData(LIVE_IDS.index, buildingFeatures(options.index, indexKeep));
+      emitView();
+    },
     setOutlook(collection) {
       forecast = collection;
       if (loaded) setData(LIVE_IDS.outlook, collection);
@@ -1547,7 +1623,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     pickAt,
     pointsInView() {
       const b = bounds();
-      return b && layers.dots && options.index ? buildingsInBox(options.index, b) : [];
+      return b && layers.dots && options.index ? buildingsInBox(options.index, b, indexKeep) : [];
     },
     showMe(at) {
       meMark?.remove?.();

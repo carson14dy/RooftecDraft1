@@ -59,6 +59,37 @@ export function mapProblems(paths, read) {
     const n = p.slice("map/".length);
     if (n !== "manifest.json" && !files.some((x) => x.name === n)) out.push(`${p}: not in the manifest`);
   }
+  out.push(...gridProblems(manifest, paths, read));
+  return out;
+}
+
+const FRAME = ["west", "north", "nx", "ny", "dlon", "dlat"];
+
+/**
+ * Several storm days' radar is merged cell by cell and never resampled (S2): every packed day's grid must line up with
+ * the default day's (the same corner, size and cell). A grid that does not read is left to the page, which reads it as
+ * "no radar estimate stored".
+ */
+function gridProblems(manifest, paths, read) {
+  const days = Array.isArray(manifest?.stormDays) ? manifest.stormDays.filter((d) => d && typeof d === "object") : [];
+  const frameOf = (name) => {
+    if (typeof name !== "string" || !paths.includes(`map/${name}`)) return null;
+    try {
+      const g = JSON.parse(read(`map/${name}`).toString("utf8"));
+      return FRAME.every((k) => typeof g?.[k] === "number" && Number.isFinite(g[k])) ? FRAME.map((k) => g[k]) : null;
+    } catch {
+      return null;
+    }
+  };
+  const def = days.find((d) => d.default === true) ?? { radar: "radar.json" };
+  const base = frameOf(def.radar);
+  if (!base) return [];
+  const out = [];
+  for (const d of days) {
+    if (d === def || d.radar === def.radar) continue;
+    const g = frameOf(d.radar);
+    if (g && g.some((v, i) => Math.abs(v - base[i]) > 1e-9)) out.push(`map/${d.radar}: its radar grid does not line up with ${def.radar}'s (several days are never resampled)`);
+  }
   return out;
 }
 

@@ -10,6 +10,12 @@
 //
 // Session choices of 2026-11-28 (the main session's, recorded in the task record and CHANGELOG.md):
 // - the 2025-07-09 sample day is exempt from the Period tile, and its row title carries " (sample day)";
+// - more packed days (2026-11-29; spec §5.4 S1, S2, S4, under Carson's allowed-differences line of 2026-11-28): every
+//   packed day lists under its own date with " (sample day)", exempt from the Period tile (a note says so while the
+//   tile would hide one); the radar-only day lists while Hail is on, under Any size only; "Pick a date…" opens a
+//   calendar of the stored days; "Storm days on the map (pick several)" is the opt-in for several days (one day stays
+//   the default); "Only near the chosen storm days" keeps the building dots near the shown reports; the address
+//   (#storms=) names the days on the map, and a day the draft does not hold (the drawn Nov 13) opens the default day;
 // - the sample saved properties stay in the list and drawers with no pin on the live map;
 // - a tap on a real building opens a small card inside the map box, never the sample P-101 drawer;
 // - nothing drawn is stored: lasso selections, territories and note pins live in the page only;
@@ -31,14 +37,19 @@ import { pointInRing } from "../app/map/geometry";
 import { createLiveMap, MARK_MOVE_RADII, RAIL_MOVE_RADII } from "../app/map/live-map";
 import { escapeStep, isGhostOfMapTap, isMapTap, needsRoom, notePinRadius, notePinReach, panClearOfStack, railKeyEvent, railModel, ringSideLengths, toolbarArrow, toolGrid, wholeRailHeight } from "../app/map/rail";
 import {
-  dayPassesSize, OUTSIDE_STORED_AREA_NOTE, radarKeyLines, reportLine, reportsShown, reportTitle, shortDay, STORM_KEY, windMarked, windWords,
+  bandWords, dayLabel, NO_REPORT_STORED, noRadarEstimateFor, OUTSIDE_STORED_AREA_NOTE, radarKeyLines, reportLine, reportsShown, reportTitle, shortDay, STORM_KEY, windMarked, windWords,
 } from "../app/map/storm-day";
 import { INITIAL_TOOL_STATE, toolReducer } from "../app/map/tools";
 import { bandOf, liveMapLabel, NO_BUILDING_HERE, PICK_A_BUILDING_FIRST, statusLine, zoomButtons } from "../app/map/zoom-bands";
-import { BUILDING_STATUSES, may, person } from "../fixtures/canvas/registry";
+import { BUILDING_STATUSES, may, NOW, person } from "../fixtures/canvas/registry";
 import "./live-maps.css";
 import { withLiveMap } from "./live-maps-view";
 import { AERIAL_CITY, AERIAL_NEAR, flightAt, loadBuildings, loadPackIndex, loadPhotoIndex, loadStyle, photoIndexRead, registerPackProtocol } from "./pack-load";
+import {
+  allNotInFilter, askedLine, calDays, calendarHolds, CAUTION, cardStormLines, dayShows, dayTags, hashWithStorms, joinWords, kmOf, monthTitle, monthWeeks, nearKeep, nearLines, nearStatNote,
+  leadDayLine, noReportLine, noReports, notInFilter, notInFilterPick, offTheMap, openMonth, packedDaysOf, PERIOD_NOTE, periodKeeps, RADAR_HIGHEST, radarForDays, radarStored,
+  ROW_OFF, ROW_ON, SAMPLE_TAG, sampleLine, storedMonths, stormsInHash, unavailableLine, unknownPartLine,
+} from "./storm-tools";
 
 /** The draft map's mode, set before the board is built (the board's constructor reads it through pageState and pgHash). */
 export const RT = { mode: "drawn", packs: null };
@@ -123,13 +134,23 @@ export async function prepareMaps(Base, screen) {
   Object.assign(mapHost.style, { position: "absolute", left: "0", right: "0", bottom: "0", top: "0px", zIndex: "0" });
   const uiHost = document.createElement("div");
   uiHost.className = "rt-ui";
-  RT.packs = { ...idx, hosts: { mapHost, uiHost } };
+  // The Storms tab's storm tools (S1, S2 at the top of the day list; the Period note under the Period tiles; S4 after
+  // the "On the map" box) and the calendar's dialog at the page's foot: draft-owned elements, each left whole by the shell's Spanish pass (their words have no Spanish
+  // rows yet).
+  const own = (cls) => {
+    const e = document.createElement("div");
+    e.className = cls;
+    e.setAttribute("data-sh-nw", "");
+    e.setAttribute("lang", "en");
+    return e;
+  };
+  RT.packs = { ...idx, hosts: { mapHost, uiHost, pickHost: own("rt-s1"), perHost: own("rt-s1p"), nearHost: own("rt-s4"), calHost: own("rt-calhost") } };
   RT.mode = webglWorks() ? "live" : "failed";
   return { Logic: liveMapsClass(Base), screen: withLiveMap(screen, RT.packs.hosts) };
 }
 
-/** Counts the building points inside a ring (the drawing's corners), with a box test first. */
-export function pointsInside(index, ring) {
+/** Counts the building points inside a ring (the drawing's corners), with a box test first; with `keep`, only those it keeps (S4). */
+export function pointsInside(index, ring, keep = null) {
   if (!index || !ring || ring.length < 3) return 0;
   let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
   for (const [x, y] of ring) {
@@ -139,11 +160,20 @@ export function pointsInside(index, ring) {
   let c = 0;
   for (let i = 0; i < index.count; i++) {
     const x = p[2 * i], y = p[2 * i + 1];
-    if (x < w || x > e || y < s || y > n) continue;
+    if (x < w || x > e || y < s || y > n || (keep && !keep[i])) continue;
     if (pointInRing([x, y], ring)) c++;
   }
   return c;
 }
+
+/** Every packed storm day, newest first (draft/storm-tools.ts packedDaysOf). */
+export const packedDays = () => packedDaysOf(RT.packs);
+/** The packed day of a date, or null. */
+export const packOf = (date) => (date ? packedDays().find((p) => p.day.date === date) || null : null);
+/** The pack's default day (storms.json and radar.json). */
+export const defaultPack = () => packedDays().find((p) => p.isDefault) || packedDays()[0] || null;
+/** The days in the order they are listed and named: newest first. */
+const newest = (ps) => [...ps].sort((a, b) => (a.day.date < b.day.date ? 1 : a.day.date > b.day.date ? -1 : 0));
 
 /** The Maps board's logic with the live map: every override names a pinned method (tests/unit/live-maps-logic.test.ts). */
 export function liveMapsClass(Base) {
@@ -151,6 +181,7 @@ export function liveMapsClass(Base) {
     // ---- State and the address ----
     pageState() {
       const s = super.pageState();
+      const h = this.pgHash();
       return Object.assign(s, {
         pgLay: Object.assign({}, s.pgLay, { warn: false, outlook: false }),
         rtMode: RT.mode === "failed" ? "failed" : "loading",
@@ -162,19 +193,94 @@ export function liveMapsClass(Base) {
         rtPhone: media(PHONE), rtGrid: false, rtAutoFull: false,
         // A coarse primary pointer, as the stylesheet's P3 sizes read it (MT5's check): the engine and the words follow.
         rtCoarse: media("(pointer: coarse)"),
-      });
+        // S2: several storm days at once, by opt-in (one day stays the default, decision 8 (a)); the days in the order
+        // they were put on the map, pgDay (the pinned day on the map) last. An address naming several opts in.
+        rtMulti: h.days.length > 1, rtDays: h.days.length > 1 ? h.days : [],
+        // S1: the calendar's month while it is open, and its own message line; S4: the filter by storm and its distance.
+        rtCal: null, rtCalMsg: "", rtCalAt: 0, rtNear: false, rtNearKm: "1 km",
+        // The line for asked days the draft does not hold, kept for the status line while those days stay on (rtAskedOf).
+        rtAsked: this.rtAskedOf(h),
+      }, this.rtUnpackedMsg(h));
     }
-    pgHash() {
+    /**
+     * The address: "#storms=<date>" (pinned), or several days "#storms=<d1>,<d2>" (S2), the last the pinned day on the
+     * map. Only packed days that read are put on the map; an address that names none of them (the drawn Nov 13 of the
+     * pinned links) opens the default packed day (`fallback`). `unpacked` lists the asked days the draft does not hold,
+     * and `unavailable` the packed days whose files did not read (never "not packed": S0d's words). `raw` is the
+     * address to read (a hashchange's new URL), or the page's own.
+     */
+    pgHash(raw) {
       const h = super.pgHash();
-      let raw = "";
-      try {
-        raw = String(window.location.hash || "");
-      } catch {
-        // no window: no address
+      if (typeof raw !== "string") {
+        raw = "";
+        try {
+          raw = String(window.location.hash || "");
+        } catch {
+          // no window: no address
+        }
       }
-      const s = /storms=(\d{4}-\d{2}-\d{2})/.exec(raw);
-      // Only the packed day exists on the live map: the drawn Nov 13 (the Dashboard's link) is not put on it.
-      return Object.assign({}, h, { day: s && RT.packs && s[1] === RT.packs.day.date ? s[1] : null });
+      const s = stormsInHash(raw), asked = s.days;
+      const gone = (RT.packs && RT.packs.unavailableDays) || [];
+      const packed = RT.packs ? asked.filter((d) => packOf(d)) : [];
+      const unavailable = RT.packs ? asked.filter((d) => !packOf(d) && gone.includes(d)) : [];
+      const unpacked = RT.packs ? asked.filter((d) => !packOf(d) && !gone.includes(d)) : [];
+      const def = RT.packs ? defaultPack() : null;
+      const fallback = !packed.length && !!(unpacked.length || unavailable.length) && !!def;
+      const day = packed.length ? packed[packed.length - 1] : fallback ? def.day.date : null;
+      return Object.assign({}, h, { storms: s.storms, day, days: packed.length ? packed : day ? [day] : [], unpacked, unavailable, fallback });
+    }
+    /** The line for the asked days not put on the map (askedLine), as a pgMsg patch, or nothing. */
+    rtUnpackedMsg(h) {
+      const a = this.rtAskedOf(h);
+      return a ? { pgMsg: a.line } : {};
+    }
+    /**
+     * The same line with the days it put on the map: the status line under the map repeats it while exactly those days
+     * stay on (a phone shows the map first, and the line above the day list is far below it). Any change the person
+     * makes to the days on the map ends it (setState). Null for none.
+     */
+    rtAskedOf(h) {
+      const unpacked = h.unpacked || [], unavailable = h.unavailable || [];
+      if ((!unpacked.length && !unavailable.length) || !defaultPack()) return null;
+      return { line: askedLine(unpacked, unavailable, h.fallback ? defaultPack().day.label : null), days: h.days.join(",") };
+    }
+    /**
+     * The pinned setState, with one rule added: a change to the days on the map (a row, the calendar, the tiles, the
+     * several-days switch, Take it off the map, the pinned reset) ends a link's asked-days line, so it never comes back
+     * when the person puts the same days on again. A link's own patch sets the line anew (rtHashRead).
+     */
+    setState(patch, cb) {
+      const st = this.state || {};
+      const p = typeof patch === "function" ? patch(st) : patch;
+      if (p && st.rtAsked && !("rtAsked" in p)) {
+        const sel = (s) => (s.rtMulti ? [...(s.rtDays || []).filter((d) => d !== s.pgDay), s.pgDay] : [s.pgDay]).join(",");
+        if (sel(Object.assign({}, st, p)) !== sel(st)) return super.setState(Object.assign({}, p, { rtAsked: null }), cb);
+      }
+      return super.setState(p, cb);
+    }
+    /**
+     * The pinned mount, with its hashchange listener wrapped (S2): the pinned one sets the tab and the day on the map,
+     * and the draft's part (rtHashRead) sets the other chosen days and the line in the same pass, before the board
+     * draws. Both read the link itself, so the address the board writes back after a draw never stands in for it.
+     */
+    pgMount() {
+      super.pgMount();
+      const pinned = this._pgHash;
+      if (typeof pinned !== "function") return;
+      try {
+        window.removeEventListener("hashchange", pinned);
+      } catch {
+        // no window
+      }
+      this._pgHash = (e) => {
+        pinned(e);
+        this.rtHashRead(e);
+      };
+      try {
+        window.addEventListener("hashchange", this._pgHash);
+      } catch {
+        // no window
+      }
     }
 
     rtOk() {
@@ -182,28 +288,252 @@ export function liveMapsClass(Base) {
       return m === "loading" || m === "ready";
     }
 
-    // ---- Storm days: the packed sample day under its own date ----
+    // ---- Storm days: every packed day under its own date (S1, S2) ----
     pgDayList(st) {
-      const d = RT.packs.day, K = st.pgKinds || {};
-      // The Period tile is not applied: the sample day is 493 days before the sample clock (session choice).
-      const hail = K.Hail && d.hail > 0 && dayPassesSize(d.largestHailIn, st.pgSize || "Any size");
-      const wind = K.Wind && d.wind > 0, torn = K.Tornado && d.tornado > 0;
-      return hail || wind || torn ? [d] : [];
+      // The Period tile is not applied: every packed day is more than 12 months before the sample clock (PERIOD_NOTE).
+      const K = st.pgKinds || {}, size = st.pgSize || "Any size";
+      return packedDays().map((p) => p.day).filter((d) => dayShows(d, K, size));
     }
     pgDayOn() {
       const st = this.state || {};
       if (!this.rtOk() || !this.shPanel().ready) return null;
-      return st.pgDay && this.pgDayList(st).some((d) => d.date === st.pgDay) ? RT.packs.day : null;
+      return st.pgDay && this.pgDayList(st).some((d) => d.date === st.pgDay) ? packOf(st.pgDay).day : null;
     }
+    /**
+     * The days on the map, as packed days, in the order they were put on (the pinned day on the map, pgDay, last): one
+     * day unless several are opted in (S2). Only days whose rows show (the Kind and size tiles), as the pinned pgDayOn.
+     */
+    rtChosen(st0) {
+      const st = st0 || this.state || {};
+      if (!this.rtOk() || !this.shPanel().ready || !st.pgDay) return [];
+      const list = this.pgDayList(st), shows = (d) => list.some((x) => x.date === d);
+      if (!shows(st.pgDay)) return [];
+      const dates = st.rtMulti ? [...(st.rtDays || []).filter((d) => d !== st.pgDay && shows(d)), st.pgDay] : [st.pgDay];
+      return dates.map(packOf).filter(Boolean);
+    }
+    /** The pinned row press: one day replaces the day on the map, or comes off; with several opted in, it is added or taken off alone. */
     pgDaySet(date) {
-      const st = this.state || {}, d = RT.packs.day;
-      if (date !== d.date) return;
-      const on = st.pgDay !== date;
-      this.setState({ pgDay: on ? date : null, pgMsg: on ? "" : d.label + " is off the map.", shPop: st.shPop === "PG-REPORT" ? null : st.shPop });
+      const st = this.state || {}, p = packOf(date);
+      if (!p) return;
+      const pop = st.shPop === "PG-REPORT" ? null : st.shPop;
+      if (!st.rtMulti) {
+        const on = st.pgDay !== date;
+        this.setState({ pgDay: on ? date : null, rtDays: [], pgMsg: on ? "" : offTheMap([p.day.label]), shPop: pop });
+        return;
+      }
+      const now = this.rtChosen().map((x) => x.day.date);
+      if (now.includes(date)) {
+        const rest = now.filter((d) => d !== date);
+        this.setState({ pgDay: rest.length ? rest[rest.length - 1] : null, rtDays: rest, pgMsg: offTheMap([p.day.label]), shPop: pop });
+      } else this.setState({ pgDay: date, rtDays: [...now, date], pgMsg: "", shPop: pop });
     }
     pgRepsOn(st, day) {
       if (!day || !day.sample) return super.pgRepsOn(st, day);
-      return reportsShown(RT.packs.reports, st.pgKinds || {}, st.pgSize || "Any size", { largestHailIn: day.largestHailIn });
+      const p = packOf(day.date);
+      return reportsShown(p ? p.reports : [], st.pgKinds || {}, st.pgSize || "Any size", { largestHailIn: day.largestHailIn });
+    }
+    /** The report points of the days on the map, each day's by the tiles (pgRepsOn). */
+    rtReps(st, chosen) {
+      return chosen.flatMap((p) => this.pgRepsOn(st, p.day));
+    }
+    /** A tile change keeps each day on the map only while its row still shows (pinned); with several days, each on its own. */
+    pgFilter(patch) {
+      const st = this.state || {}, now = this.rtChosen(st);
+      if (!st.rtMulti || now.length < 2) return super.pgFilter(patch);
+      const list = this.pgDayList(Object.assign({}, st, patch));
+      const keep = now.filter((p) => list.some((d) => d.date === p.day.date)), gone = now.filter((p) => !keep.includes(p));
+      if (!gone.length) return this.setState(Object.assign({}, patch, { pgMsg: "" }));
+      if (!keep.length) return this.setState(Object.assign({}, patch, { pgDay: null, rtDays: [], pgMsg: allNotInFilter(now.length) }));
+      const dates = keep.map((p) => p.day.date);
+      this.setState(Object.assign({}, patch, { rtDays: dates, pgDay: dates.includes(st.pgDay) ? st.pgDay : dates[dates.length - 1], pgMsg: notInFilter(newest(gone).map((p) => p.day.label)) }));
+    }
+    /** The radar of the days on the map (radarForDays), kept while the days stay the same. */
+    rtRadar(chosen) {
+      const key = chosen.map((p) => p.day.date).join(",");
+      if (!this._rtRadarC || this._rtRadarC.key !== key) {
+        let r;
+        try {
+          r = radarForDays(chosen);
+        } catch (e) {
+          // Grids that do not line up are never resampled: each chosen day is then unknown (R1).
+          console.warn("draft map: the radar of the chosen days", e);
+          r = { geo: null, merged: null, missingDays: chosen.map((p) => p.day.date), unknownDays: [] };
+        }
+        this._rtRadarC = { key, r };
+      }
+      return this._rtRadarC.r;
+    }
+    /** The day whose archived outlook shows (O17): the pinned day on the map, or the default day with none on. */
+    rtOutlookDay(chosen) {
+      return chosen.length ? chosen[chosen.length - 1] : defaultPack();
+    }
+    /**
+     * S4: the building points within the chosen distance of the shown reports of the days on the map (the existing
+     * selection rule), kept while the days, the reports and the distance stay the same; null while the filter is off.
+     */
+    rtNearOf(st, chosen) {
+      if (!st.rtNear || !chosen.length || !this._rtIndex) return null;
+      const reps = this.rtReps(st, chosen), km = st.rtNearKm || "1 km";
+      const key = chosen.map((p) => p.day.date).join(",") + "|" + reps.map((r) => r.id).join(",") + "|" + km;
+      if (!this._rtNear || this._rtNear.key !== key) {
+        const r = nearKeep(this._rtIndex, reps, kmOf(km));
+        this._rtNear = { key, keep: r.keep, count: r.count, reps: reps.length };
+      }
+      return this._rtNear;
+    }
+    /**
+     * S2's opt-in: on, the day on the map stays and others can be added; off, the last one put on stays (one day). Its
+     * message goes to the calendar's own line while the calendar is open (its switch is there too), never to the
+     * pinned line behind the dialog, as a several-days pick's does (rtCalPick).
+     */
+    rtMultiTog() {
+      const st = this.state || {}, now = this.rtChosen();
+      const say = (msg) => (st.rtCal ? { rtCalMsg: msg, pgMsg: "" } : { pgMsg: msg });
+      if (!st.rtMulti) {
+        this.setState(Object.assign({ rtMulti: true, rtDays: now.map((p) => p.day.date) }, say("")));
+        return;
+      }
+      const gone = now.slice(0, -1);
+      this.setState(Object.assign({ rtMulti: false, rtDays: [] }, say(gone.length ? offTheMap(newest(gone).map((p) => p.day.label)) : "")));
+    }
+
+    // ---- S1: the calendar ----
+    rtCalOpen() {
+      const now = this.rtChosen(), m = openMonth(packedDays().filter((p) => calendarHolds(p.day)).map((p) => p.day.date), now.length ? now[now.length - 1].day.date : null);
+      if (!m) return;
+      this.setState({ rtCal: m, rtCalMsg: "", pgMsg: "" }, () => this.rtCalFocus());
+    }
+    rtCalClose(back = true) {
+      if (!(this.state || {}).rtCal) return;
+      this.setState({ rtCal: null, rtCalMsg: "" }, () => {
+        if (back) this.rtFocusEl("#rt-cal-b");
+      });
+    }
+    /**
+     * A stored day pressed in the calendar: the pinned row press (pgDaySet). One day: the calendar closes, and the focus
+     * goes back to "Pick a date…". Several: it stays open for the next day. A day the tiles hide is not put on the map,
+     * and the tiles are not changed: the calendar says so.
+     */
+    rtCalPick(date) {
+      const st = this.state || {}, p = packOf(date);
+      if (!p) return;
+      if (!this.pgDayList(st).some((d) => d.date === date)) {
+        this.setState({ rtCalMsg: notInFilterPick(p.day.label) });
+        return;
+      }
+      // One day: picking the day already on the map keeps it there (a date picker's Enter keeps its date); the rows
+      // stay the way to take a day off (UX check, 2026-11-29; Proposed).
+      if (!st.rtMulti && this.rtChosen(st).some((x) => x.day.date === date)) {
+        this.rtCalClose();
+        return;
+      }
+      this.pgDaySet(date);
+      if (!st.rtMulti) this.rtCalClose();
+      // Several: the message shows in the calendar only, so it is said once (the pinned line is behind the dialog).
+      else this.setState({ rtCalMsg: (this.state || {}).pgMsg || "", pgMsg: "" });
+    }
+    rtCalMonth(m) {
+      this.setState({ rtCal: m, rtCalMsg: "" }, () => this.rtCalFocus(true));
+    }
+    /** The focus in the calendar: the day on the map, or its first stored day, or (after a month step) the step pressed. */
+    rtCalFocus(step = false) {
+      const host = RT.packs && RT.packs.hosts && RT.packs.hosts.calHost;
+      if (!host || typeof host.querySelector !== "function") return;
+      const pick = step ? [".rt-calnav .kit-act:focus", ".rt-cald[aria-pressed=\"true\"]", ".rt-cald", ".sh-x"] : [".rt-cald[aria-pressed=\"true\"]", ".rt-cald", ".sh-x"];
+      for (const sel of pick) {
+        const el = host.querySelector(sel);
+        if (el) {
+          if (el !== document.activeElement) el.focus?.({ preventScroll: true });
+          return;
+        }
+      }
+    }
+    /** The calendar's Tab stays inside it (Esc is rtKey's, on the document, so it works wherever the focus sits). */
+    rtCalKey(e) {
+      if (e.key !== "Tab") return;
+      const box = e.currentTarget, f = [...box.querySelectorAll("button:not([disabled])")].filter((b) => b.getClientRects().length > 0);
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement);
+      if (i < 0) {
+        // The focus is on the dialog itself (a press on no control): Tab goes to its first control, Shift+Tab its last.
+        e.preventDefault();
+        f[e.shiftKey ? f.length - 1 : 0].focus();
+      } else if (e.shiftKey && i === 0) {
+        e.preventDefault();
+        f[f.length - 1].focus();
+      } else if (!e.shiftKey && i === f.length - 1) {
+        e.preventDefault();
+        f[0].focus();
+      }
+    }
+    /** "Show on the map" (the phone): the map box comes into view, and takes the focus (its live keyboard, T7). */
+    rtShowMap() {
+      try {
+        const box = this.kitMapEl(), wrap = box && box.closest ? box.closest(".pg-mapwrap") || box : box;
+        wrap?.scrollIntoView?.({ block: "start", behavior: media("(prefers-reduced-motion: reduce)") ? "auto" : "smooth" });
+        box?.focus?.({ preventScroll: true });
+      } catch {
+        // no layout
+      }
+    }
+    /** Focuses an element by selector in the page, without a scroll. */
+    rtFocusEl(sel) {
+      try {
+        document.querySelector(sel)?.focus?.({ preventScroll: true });
+      } catch {
+        // no document
+      }
+    }
+
+    // ---- The address follows the days on the map (S2: #storms= round-trips them) ----
+    /**
+     * After each change: the address names the days on the map, in the order they were put on, so a reload or a shared
+     * link opens them again. Written with replaceState (no new history entry, no hashchange). An address with no storms=
+     * part is left alone while no day is on.
+     */
+    rtHashWrite() {
+      if (!RT.packs || !this.rtOk() || !this.shPanel().ready) return;
+      let raw = "";
+      try {
+        raw = String(window.location.hash || "");
+      } catch {
+        return;
+      }
+      const now = this.rtChosen().map((p) => p.day.date), key = now.join(",");
+      if (this._rtHashKey === key) return;
+      this._rtHashKey = key;
+      const cur = stormsInHash(raw);
+      if (!cur.storms && !now.length) return;
+      if (cur.storms && cur.days.join(",") === key) return;
+      try {
+        window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hashWithStorms(raw, now));
+      } catch {
+        // no history: the address stays
+      }
+    }
+    /**
+     * A new address while the page is open, just after the pinned listener put its day on the map (pgMount): the
+     * link's days replace the chosen set (several opt in), and the asked days the draft does not hold are named. The
+     * link is read from the event, never from an address the board has since written. With no storms= part the days
+     * stay, and the next write names them again.
+     */
+    rtHashRead(e) {
+      this._rtHashKey = undefined;
+      let raw;
+      try {
+        const u = e && typeof e.newURL === "string" ? e.newURL : null;
+        if (u !== null) raw = u.indexOf("#") >= 0 ? u.slice(u.indexOf("#")) : "";
+      } catch {
+        // no event: the page's address
+      }
+      const h = this.pgHash(raw);
+      // No storms= part: the days stay on, and the address names them again now (nothing else changes to draw).
+      if (!h.storms) return this.rtHashWrite();
+      const st = this.state || {};
+      const patch = Object.assign({ pgDay: h.day, pgTab: "storms", pgMsg: "", rtAsked: this.rtAskedOf(h) }, this.rtUnpackedMsg(h));
+      if (h.days.length > 1) Object.assign(patch, { rtMulti: true, rtDays: h.days });
+      else if (st.rtMulti) patch.rtDays = h.days;
+      this.setState(patch);
     }
 
     // ---- The map: no sample pin, office or drawn mark on a real place ----
@@ -270,7 +600,8 @@ export function liveMapsClass(Base) {
     }
     pgReset() {
       super.pgReset();
-      this.setState({ rtCard: null, rtCur: null });
+      // One storm day again, the default (decision 8 (a)); the calendar closed and the filter by storm off.
+      this.setState({ rtCard: null, rtCur: null, rtMulti: false, rtDays: [], rtCal: null, rtCalMsg: "", rtNear: false });
       this._rt?.home();
     }
 
@@ -287,8 +618,13 @@ export function liveMapsClass(Base) {
       } catch {
         // no document
       }
-      // The controls' rectangles move with the window (the cluster wraps): the engine keeps the map clear of them.
-      this._rtResize = () => this.rtSync();
+      // The controls' rectangles move with the window (the cluster wraps): the engine keeps the map clear of them; an
+      // open calendar is placed again under "Pick a date…".
+      this._rtResize = () => {
+        this.rtSync();
+        if ((this.state || {}).rtCal) this.setState({ rtCalAt: Date.now() });
+      };
+      // A new address while the page is open is read by the pinned listener, wrapped in pgMount (S2).
       try {
         window.addEventListener("resize", this._rtResize);
       } catch {
@@ -342,10 +678,12 @@ export function liveMapsClass(Base) {
         });
       }
       this.rtStart();
+      this.rtHashWrite();
     }
     componentDidUpdate(...args) {
       super.componentDidUpdate(...args);
       this.rtAttach();
+      this.rtHashWrite();
       this.rtUiMeasure();
       this.rtSync();
       // Pin mode hides the phone's tools (draft/live-maps.css), and closes the grid; the focus is not left on them.
@@ -360,6 +698,7 @@ export function liveMapsClass(Base) {
       try {
         document.removeEventListener("keydown", this._rtKey, true);
         window.removeEventListener("resize", this._rtResize);
+        RT.packs?.hosts?.calHost?.remove?.();
       } catch {
         // no document
       }
@@ -411,10 +750,35 @@ export function liveMapsClass(Base) {
         sum.setAttribute("data-sh-nw", "");
         sum.setAttribute("lang", "en");
       }
+      this.rtAttachStorms();
       const g = this.kitMapGeo(this.state || {}), top = (g.T || 0) + "px";
       if (mapHost.style.top !== top) mapHost.style.top = top;
       uiHost.style.setProperty("--rt-top", top);
       uiHost.style.setProperty("--rt-rail-top", ((g.tools && g.tools[3]) || 40) + 8 + "px");
+    }
+
+    /**
+     * The Storms tab's own elements (S1, S2, S4), placed after each render: "Pick a date…" and the several-days switch
+     * right after the tiles, at the top of the day list, so they are in view when the tab opens (UX check of
+     * 2026-11-29); the Period note right under the Period tiles; the filter by storm after the "On the map" box, just
+     * before the pinned Sources. React keeps rendering the tab's own children round them (the pinned message line and
+     * the list go after the picker). The calendar's dialog sits at the page's foot.
+     */
+    rtAttachStorms() {
+      const hosts = RT.packs && RT.packs.hosts;
+      if (!hosts || !hosts.pickHost || typeof document === "undefined") return;
+      const tab = document.getElementById("pg-storms");
+      if (tab) {
+        const after = (host, el) => {
+          if (host && el && (host.parentNode !== tab || host.previousSibling !== el)) tab.insertBefore(host, el.nextSibling);
+        };
+        const sets = tab.querySelectorAll(":scope > .pg-tset");
+        after(hosts.perHost, tab.querySelector(':scope > .pg-tset[aria-labelledby="pg-per-h"]'));
+        after(hosts.pickHost, sets.length ? sets[sets.length - 1] : null);
+        const fresh = tab.querySelector(":scope > .pg-fresh");
+        if (fresh && (hosts.nearHost.parentNode !== tab || hosts.nearHost.nextSibling !== fresh)) tab.insertBefore(hosts.nearHost, fresh);
+      }
+      if (hosts.calHost.parentNode !== document.body) document.body.appendChild(hosts.calHost);
     }
 
     async rtStart() {
@@ -571,9 +935,18 @@ export function liveMapsClass(Base) {
       });
       if (ready) put("near", aerial, (on) => L.map()?.setLayoutProperty(AERIAL_NEAR, "visibility", on ? "visible" : "none"));
       put("layers", { dots: lay.dots !== false && !pn.offline, colour: lay.colour !== false, reports: lay.reports !== false, radar: lay.radar !== false, outlook: lay.outlook === true, warnings: lay.warn === true, heatmap: !!st.rtHeat }, (p) => L.setLayers(p));
-      put("outlook", "on", () => L.setOutlook(RT.packs.outlook));
-      const day = this.pgDayOn(), reps = day ? this.pgRepsOn(st, day) : [];
-      put("day", day ? day.date + ":" + reps.map((r) => r.id).join(",") : "", () => L.setStormDay(day ? { day: day.date, reports: reps, radarGeo: RT.packs.radarGeo } : null));
+      // The storm days on the map (S2: several by opt-in), each day's reports by the tiles, and the radar of every chosen
+      // day (each cell its highest estimate and its day, unknown days kept unknown: radarForDays). The archived outlook
+      // follows the day last put on the map, or the default day with none on (Proposed); it keeps its valid time (R2).
+      const chosen = this.rtChosen(st), reps = this.rtReps(st, chosen), rad = this.rtRadar(chosen), out = this.rtOutlookDay(chosen);
+      put("outlook", out ? out.day.date : "", () => L.setOutlook(out ? out.outlook : null));
+      const dates = chosen.map((p) => p.day.date);
+      put("day", dates.join(",") + ":" + reps.map((r) => r.id).join(","), () =>
+        L.setStormDay(chosen.length ? Object.assign({ day: dates[dates.length - 1], reports: reps, radarGeo: rad.geo }, chosen.length > 1 ? { tags: dayTags(dates) } : {}) : null),
+      );
+      // S4: only the building points near the shown reports, while the filter is on.
+      const near = this.rtNearOf(st, chosen);
+      put("mask", near ? near.key : "", () => L.setIndexMask?.(near ? near.keep : null));
       const ts = st.rtTool || INITIAL_TOOL_STATE;
       put("tool", ts.tool, (t) => L.setTool(t));
       const sides = (ts.tool === "measure-area" || ts.tool === "territory") && !ts.problem ? ringSideLengths(ts.points) : null;
@@ -945,6 +1318,16 @@ export function liveMapsClass(Base) {
     /** The rail's keys (T14, G7), on the document in the capture phase, after any open popup's own Esc. */
     rtKey(e) {
       const st = this.state || {};
+      // The calendar (S1) is a dialog: Esc closes it, wherever the focus sits, before the map toolbar's and the pinned
+      // Esc (pin mode, full screen); its other keys are its own (rtCalKey).
+      if (st.rtCal) {
+        if (e.key === "Escape" || e.key === "Esc") {
+          e.preventDefault();
+          e.stopPropagation();
+          this.rtCalClose();
+        }
+        return;
+      }
       if (!this._rt || st.rtMode !== "ready" || st.shPop || st.shAsk) return;
       const ts = st.rtTool || INITIAL_TOOL_STATE, t = e.target, ui = RT.packs.hosts.uiHost;
       const inUi = !!(t && ui && ui.contains && ui.contains(t)), typing = isEditableTarget(t);
@@ -1050,75 +1433,204 @@ export function captionWords(st, offline) {
   return (f ? `Aerial photo flown ${f.when} (${size}).` : `Aerial photo flown: unknown (${size}).`) + TAIL;
 }
 
-/** S0c for the sample day, with decision 9 (a)'s wind words and the stored-area note (§5.3). */
-export function stormStat(st, day, reps, view) {
-  const P = RT.packs, lay = st.pgLay || {}, K = st.pgKinds || {};
-  const kinds = [
-    K.Hail && day.hail && dayPassesSize(day.largestHailIn, st.pgSize || "Any size") ? day.hail + " hail (" + (day.largestHailIn === null ? "size unknown" : "largest " + day.largest + " reported") + ")" : "",
-    K.Wind && day.wind ? day.wind + " wind" : "",
-    K.Tornado && day.tornado ? day.tornado + " tornado" : "",
-  ].filter(Boolean);
-  const b = view && view.bounds;
-  const inView = b ? P.reports.filter((r) => inBox(r, b)) : P.reports;
-  let s = day.label + ": ";
-  if (inView.length) {
-    const bits = [];
-    const hail = reps.filter((r) => r.kind === "hail" && (!b || inBox(r, b))).length;
-    bits.push(lay.reports === false ? "report points are off in Layers" : hail + " hail report" + (hail === 1 ? "" : "s") + " shown as points");
-    // Decision 9 (a): the wind reports in view, as hail is counted, with every unknown speed said (windWords).
-    const wind = reps.filter((r) => r.kind === "wind" && (!b || inBox(r, b)));
-    if (K.Wind && wind.length && lay.reports !== false) bits.push(wind.length + " wind report" + (wind.length === 1 ? "" : "s") + ", " + windWords(wind) + ", shown as " + (wind.length === 1 ? "a point" : "points"));
-    s += bits.join("; ") + ". ";
-    s += lay.radar === false ? "Radar estimates are off in Layers." : P.radarGeo ? "Radar hail estimates are shaded in three size bands." : "";
-  } else {
-    const radarIn = P.radarBox && (!b || meets(P.radarBox, b));
-    s += kinds.join(", ") + " stored; none of this day’s reports lies in the map area." + (/^no /i.test(day.radar) || radarIn ? "" : " Its radar estimate lies outside the map area too.");
+/**
+ * S0c for the days on the map, with decision 9 (a)'s wind words and the stored-area note (§5.3). One day as before,
+ * from that day's own reports and radar. Several days (S2): a sentence per day, newest first, then one radar sentence
+ * for the highest estimate of the days shown, and "No radar estimate for {day}." for each chosen day with no grid. The
+ * radar-only day says it has no storm report stored (Proposed), never no storm. `extra` adds S4's note.
+ */
+export function stormStat(st, chosen, view, radar, extra = "") {
+  const lay = st.pgLay || {}, K = st.pgKinds || {}, b = view && view.bounds, multi = chosen.length > 1;
+  const days = newest(chosen);
+  const clauses = [];
+  let radarSaid = false;
+  for (const p of days) {
+    const day = p.day, reps = reportsShown(p.reports, K, st.pgSize || "Any size", { largestHailIn: day.largestHailIn });
+    const kinds = [
+      K.Hail && day.hail && reps.some((r) => r.kind === "hail") ? day.hail + " hail (" + (day.largestHailIn === null ? "size unknown" : "largest " + day.largest + " reported") + ")" : "",
+      K.Wind && day.wind ? day.wind + " wind" : "",
+      K.Tornado && day.tornado ? day.tornado + " tornado" : "",
+    ].filter(Boolean);
+    const inView = b ? p.reports.filter((r) => inBox(r, b)) : p.reports;
+    const radarIn = !!(p.radarBox && (!b || meets(p.radarBox, b)));
+    let s = day.label + ": ";
+    if (noReports(day)) {
+      s += NO_REPORT_STORED + ".";
+      if (!multi) {
+        s += lay.radar === false ? " Radar estimates are off in Layers." : !radar.geo ? "" : radarIn ? " Radar hail estimates are shaded in three size bands." : " Its radar estimate lies outside the map area.";
+        radarSaid = true;
+      }
+    } else if (inView.length) {
+      const bits = [];
+      const hail = reps.filter((r) => r.kind === "hail" && (!b || inBox(r, b))).length;
+      bits.push(lay.reports === false ? "report points are off in Layers" : hail + " hail report" + (hail === 1 ? "" : "s") + " shown as points");
+      // Decision 9 (a): the wind reports in view, as hail is counted, with every unknown speed said (windWords).
+      const wind = reps.filter((r) => r.kind === "wind" && (!b || inBox(r, b)));
+      if (K.Wind && wind.length && lay.reports !== false) bits.push(wind.length + " wind report" + (wind.length === 1 ? "" : "s") + ", " + windWords(wind) + ", shown as " + (wind.length === 1 ? "a point" : "points"));
+      s += bits.join("; ") + ".";
+      if (!multi) {
+        s += lay.radar === false ? " Radar estimates are off in Layers." : radar.geo ? " Radar hail estimates are shaded in three size bands." : "";
+        radarSaid = true;
+      }
+    } else {
+      s += kinds.join(", ") + " stored; none of this day’s reports lies in the map area.";
+      if (!multi) {
+        s += !radarStored(day) || radarIn ? "" : " Its radar estimate lies outside the map area too.";
+        radarSaid = true;
+      }
+    }
+    clauses.push(s);
   }
-  if (view && view.outsideStoredArea) s += " " + OUTSIDE_STORED_AREA_NOTE;
-  return s.trim();
+  if (multi && !radarSaid) {
+    const anyIn = days.some((p) => p.radarBox && (!b || meets(p.radarBox, b)));
+    if (lay.radar === false) clauses.push("Radar estimates are off in Layers.");
+    else if (radar.geo && anyIn) clauses.push("Radar hail estimates are shaded in three size bands: the highest of the days shown, each labelled with its day.");
+    else if (radar.geo) clauses.push("Their radar estimates lie outside the map area.");
+    for (const d of radar.missingDays) clauses.push(noRadarEstimateFor(d) + ".");
+  }
+  // A chosen day unknown in part of its grid: the cross-hatched area is named for it (S2), with one day or several.
+  if (lay.radar !== false) for (const d of radar.unknownDays) if (!radar.missingDays.includes(d)) clauses.push(unknownPartLine(d) + ".");
+  if (extra) clauses.push(extra);
+  if (view && view.outsideStoredArea) clauses.push(OUTSIDE_STORED_AREA_NOTE);
+  return clauses.join(" ").trim();
 }
 
 /**
  * The Map key on the live map (K1, K5): the door statuses while building dots show (K1; Do not knock left out for the
- * GC; the pinned .is-nocol rule hides them while Canvass status colors are off), no pins or office, and the day's
- * radar lines in its own date.
+ * GC; the pinned .is-nocol rule hides them while Canvass status colors are off), no pins or office, and the radar lines
+ * of the day on the map in its own date; with several days, the bands of the highest estimate of the days shown.
  */
-export function liveLegend(st, day, reps, dotsOn) {
+export function liveLegend(st, chosen, reps, dotsOn, radar) {
   const lay = st.pgLay || {}, out = [], me = person(st.shWho);
   if (dotsOn) BUILDING_STATUSES.forEach((s, i) => !(me && me.role === "gc" && s === "Do not knock") && out.push({ cls: "kit-dot kit-s" + i, t: s }));
-  if (day && lay.radar !== false && RT.packs.radarGeo) radarKeyLines(day.date).forEach((t, i) => out.push({ cls: "kit-hailk" + (i ? " is-b" + i : ""), t }));
-  if (day && lay.reports !== false && reps.some(windMarked)) out.push({ cls: "rt-w58k", t: STORM_KEY.windMark });
+  if (chosen.length && lay.radar !== false && radar.geo) {
+    const lines = chosen.length > 1 ? bandWords().map((w) => "Radar hail, highest of the days shown: " + w.charAt(0).toLowerCase() + w.slice(1)) : radarKeyLines(chosen[0].day.date);
+    lines.forEach((t, i) => out.push({ cls: "kit-hailk" + (i ? " is-b" + i : ""), t }));
+  }
+  if (chosen.length && lay.reports !== false && reps.some(windMarked)) out.push({ cls: "rt-w58k", t: STORM_KEY.windMark });
   if (lay.outlook === true) out.push({ cls: "rt-olk", t: STORM_KEY.outlook });
   if ((st.rtPins || []).length) out.push({ cls: "rt-npk", t: "Note pin" });
   return out;
 }
 
-/** The Storm key for the sample day (K4, K5). */
-export function stormKey(st, reps) {
-  const lay = st.pgLay || {}, key = [], shown = lay.reports === false ? [] : reps;
+/**
+ * The Storm key for the days on the map (K4, K5). With several days (S2): K5's line for the highest estimate, and
+ * "No radar estimate for {day}" for each chosen day with no grid (no swatch: nothing is drawn for it) or with cells
+ * hatched as unknown.
+ */
+export function stormKey(st, chosen, reps, radar) {
+  const lay = st.pgLay || {}, key = [], shown = lay.reports === false ? [] : reps, multi = chosen.length > 1;
   if (shown.some((r) => r.kind === "hail")) key.push({ cls: "pg-rk", s: "H", t: STORM_KEY.hail });
   if (shown.some((r) => r.kind === "wind" && r.magnitude !== null)) key.push({ cls: "pg-rk", s: "W", t: STORM_KEY.wind });
   if (shown.some((r) => r.kind === "wind" && r.magnitude === null)) key.push({ cls: "pg-rk", s: "W", t: STORM_KEY.windUnknown });
   if (shown.some((r) => r.kind === "tornado")) key.push({ cls: "pg-rk", s: "T", t: STORM_KEY.tornado });
-  if (lay.radar !== false && RT.packs.radarGeo) key.push({ cls: "pg-nk", s: "", t: STORM_KEY.radar });
+  if (lay.radar !== false && radar.geo) key.push({ cls: "pg-nk", s: "", t: STORM_KEY.radar });
+  if (lay.radar !== false && multi && radar.geo) key.push({ cls: "pg-nk", s: "", t: RADAR_HIGHEST });
+  if (lay.radar !== false && (multi || !radar.geo)) for (const d of radar.missingDays) key.push({ cls: "rt-nok", s: "", t: noRadarEstimateFor(d) });
+  // Cells a chosen day leaves unknown: the cross-hatch's own swatch, never the outside hatch's (one day or several).
+  if (lay.radar !== false) for (const d of radar.unknownDays) if (!radar.missingDays.includes(d)) key.push({ cls: "rt-oxk", s: "", t: unknownPartLine(d) });
   if (lay.reports !== false || lay.radar !== false) key.push({ cls: "rt-osk", s: "", t: STORM_KEY.outsideStored });
   return key;
+}
+
+/** "Jul 9, 2025" for each day: the sample line's dates. */
+const yearDay = (p) => shortDay(p.day.date) + ", " + p.day.date.slice(0, 4);
+
+/** The S1, S2 and S4 parts of the bag (draft/storm-tools-view.ts draws them), or null while no day can go on the map. */
+function stormTools(L, st, pn, chosen) {
+  if (st.rtMode === "failed" || !pn.ready || !RT.packs) return null;
+  const S = () => L.state || {}, all = packedDays(), K = st.pgKinds || {}, size = st.pgSize || "Any size";
+  // The Period tile is not applied to the packed days: said while it would hide one that the other tiles show.
+  const hidden = all.some((p) => dayShows(p.day, K, size) && !periodKeeps(p.day.date, st.pgPer || "12 months", NOW.date));
+  const gone = RT.packs.unavailableDays || [];
+  const out = {
+    multi: !!st.rtMulti,
+    multiTog: () => L.rtMultiTog(),
+    calOpen: () => (S().rtCal ? L.rtCalClose() : L.rtCalOpen()),
+    periodNote: hidden ? PERIOD_NOTE : "",
+    // On the phone the map is above the list, out of view after a pick: one press brings it back (Proposed).
+    showMap: st.rtPhone && chosen.length ? () => L.rtShowMap() : null,
+    // A day the pack lists but could not read: unavailable, never no storms (the pinned S0d words, with the day).
+    unavailable: gone.length ? [unavailableLine(gone)] : [],
+    cal: null,
+    near: null,
+  };
+  if (st.rtCal) {
+    const dates = all.filter((p) => calendarHolds(p.day)).map((p) => p.day.date), months = storedMonths(dates), i = months.indexOf(st.rtCal);
+    const prev = i > 0 ? months[i - 1] : null, next = i >= 0 && i < months.length - 1 ? months[i + 1] : null;
+    const short = (m) => (m ? monthTitle(m).replace(/^(\w{3})\w*/, "$1") : "");
+    const days = Object.fromEntries(calDays(all, chosen.map((p) => p.day.date), (d) => dayShows(d, K, size)));
+    let at = null;
+    try {
+      const r = document.getElementById("rt-cal-b")?.getBoundingClientRect();
+      if (r && r.width) {
+        // Under the button; the view moves it up once drawn, by its own height, so it shows whole (calendarTop).
+        at = { left: Math.round(Math.max(8, Math.min(r.left, window.innerWidth - 328))), top: Math.round(Math.max(8, r.bottom + 6)) };
+      }
+    } catch {
+      // no layout: the stylesheet places it
+    }
+    out.cal = {
+      month: st.rtCal,
+      title: monthTitle(st.rtCal),
+      weeks: monthWeeks(st.rtCal),
+      days,
+      prev, next, prevTitle: prev ? monthTitle(prev) : "", nextTitle: next ? monthTitle(next) : "", prevShort: short(prev), nextShort: short(next),
+      msg: st.rtCalMsg || "",
+      at,
+      // S2's opt-in inside the calendar too, so several days can be picked here (the same accepted words).
+      multi: !!st.rtMulti,
+      multiTog: () => L.rtMultiTog(),
+      go: (m) => L.rtCalMonth(m),
+      pick: (d) => L.rtCalPick(d),
+      close: () => L.rtCalClose(),
+      key: (e) => L.rtCalKey(e),
+    };
+  }
+  if (chosen.length) {
+    const km = st.rtNearKm || "1 km", near = L.rtNearOf(st, chosen), tags = dayTags(chosen.map((p) => p.day.date));
+    const withR = newest(chosen).filter((p) => L.pgRepsOn(st, p.day).length);
+    // Days whose points the tiles hide, and days with no report stored at all (the radar-only day): said apart.
+    const without = newest(chosen).filter((p) => !L.pgRepsOn(st, p.day).length && !noReports(p.day));
+    const noneStored = newest(chosen).filter((p) => noReports(p.day));
+    out.near = {
+      on: !!st.rtNear,
+      km,
+      lines: near ? nearLines(withR.map((p) => tags[p.day.date]), without.map((p) => p.day.label), km, near.count, noneStored.map((p) => p.day.label)) : [],
+      tog: () => L.setState({ rtNear: !S().rtNear }),
+      kmSet: (t) => L.setState({ rtNearKm: t }),
+    };
+  }
+  return out;
 }
 
 /** The one pass over the board's bag: words and values for the live map (mount design §2.2). */
 export function patchBag(L, v) {
   const st = L.state || {}, P = RT.packs, mode = st.rtMode, pn = L.shPanel(), lay = st.pgLay || {}, S = () => L.state || {};
-  const day = L.pgDayOn(), reps = day ? L.pgRepsOn(st, day) : [];
+  // The days on the map (S2: several by opt-in), newest first where they are named, and their report points.
+  const chosen = L.rtChosen(st), shown = newest(chosen), multi = chosen.length > 1;
+  const reps = L.rtReps(st, chosen), radar = L.rtRadar(chosen);
+  // Whether the map draws a chosen day's radar: it has a grid, and the grids could be merged (rtRadar).
+  const drawsRadar = (p) => !!(p.radarGeo || p.radar) && !radar.missingDays.includes(p.day.date);
   v.pgWrapCls = String(v.pgWrapCls || "").replace(" is-aerq", "") + " rt-live" + (mode === "failed" ? " rt-failed" : "");
   v.pgAerQ = "";
 
-  // The Storms tab: the sample day's row, sources and freshness from the pack.
-  v.pgDayRows = (v.pgDayRows || []).map((r) =>
-    r.bid === "pg-day-" + P.day.date ? Object.assign({}, r, { title: r.title + " (sample day)", on: day ? r.on : "false", act: day ? r.act : "Put it on the map" }) : r,
-  );
-  // S0e: the pack's own fetch dates, said as packed for this draft, never "checked" against the sample clock (which
-  // reads Nov 14, 2026). The pack holds no report archive, so that row reads unavailable with its reason (R1).
-  const fresh = [PACKED + P.checked.reports, NOT_PACKED, P.radarGeo ? PACKED + P.checked.radar : NOT_PACKED];
+  // The Storms tab: every packed day's row under its own date, as a sample day; the radar-only day says it holds no
+  // storm report (Proposed), and each day on the map reads as pressed (several, with S2).
+  const onSet = new Set(chosen.map((p) => p.day.date));
+  v.pgDayRows = (v.pgDayRows || []).map((r) => {
+    const p = packOf(String(r.bid || "").replace(/^pg-day-/, ""));
+    if (!p) return r;
+    const on = onSet.has(p.day.date);
+    return Object.assign({}, r, { title: r.title + SAMPLE_TAG, line: noReports(p.day) ? [NO_REPORT_STORED, p.day.radar].join(" · ") : r.line, on: on ? "true" : "false", act: on ? ROW_ON : ROW_OFF });
+  });
+  // S0e: the pack's own fetch dates (of the days on the map, or the default day's), said as packed for this draft,
+  // never "checked" against the sample clock (which reads Nov 14, 2026). The pack holds no report archive, so that row
+  // reads unavailable with its reason (R1).
+  const src = chosen.length ? shown : [defaultPack()].filter(Boolean);
+  const dates = (xs) => joinWords([...new Set(xs)]);
+  const withRadar = src.filter((p) => p.radarGeo || p.radar);
+  const fresh = [PACKED + dates(src.map((p) => p.checked.reports)), NOT_PACKED, withRadar.length ? PACKED + dates(withRadar.map((p) => p.checked.radar)) : NOT_PACKED];
   v.pgFresh = (v.pgFresh || []).map((r, i) => Object.assign({}, r, { v: fresh[i] ?? r.v }));
   if (Array.isArray(v.pgCreditRows)) {
     const flown = P.aerialDates && P.aerialDates.length ? flightWords({ dates: P.aerialDates, metresPerPixel: null }) : "";
@@ -1130,14 +1642,20 @@ export function patchBag(L, v) {
     );
   }
   const K = st.pgKinds || {};
-  v.pgSizeNote = K.Hail && st.pgSize !== "Any size" && P.day.hail && P.day.largestHailIn === null ? "A day whose largest hail size is unknown shows under Any size only." : "";
-  const rep = P.reports.find((r) => r.id === st.pgRep);
-  // The line names when the report came in (its own date) and, as the SPC daily reports are preliminary, "early report".
-  if (rep) v.pgRepV = Object.assign({}, v.pgRepV, { title: reportTitle(rep), line: reportLine(rep) });
+  const sizeUnknown = packedDays().some((p) => (p.day.hail && p.day.largestHailIn === null) || (noReports(p.day) && radarStored(p.day)));
+  v.pgSizeNote = K.Hail && st.pgSize !== "Any size" && sizeUnknown ? "A day whose largest hail size is unknown shows under Any size only." : "";
+  // The report popover: a report of any packed day. Its line names when it came in (its own date) and, as the SPC
+  // daily reports are preliminary, "early report"; with several days on, its storm day too (S2, Proposed).
+  let rep = null;
+  for (const p of packedDays()) rep = rep || p.reports.find((r) => r.id === st.pgRep) || null;
+  if (rep) v.pgRepV = Object.assign({}, v.pgRepV, { title: reportTitle(rep), line: reportLine(rep) + (multi && rep.day ? " · storm day " + dayLabel(rep.day) : "") });
 
   // Layers: the pinned five, then the two the decision 2 line adds (O16, O17), both off at first.
   const row = (k, label) => ({ label, on: lay[k] === true ? "true" : "false", off: "false", dis: false, why: "", tog: () => L.setState({ pgLay: Object.assign({}, S().pgLay, { [k]: S().pgLay[k] !== true }) }) });
   v.pgLayers = [...(v.pgLayers || []), row("warn", "Weather service warnings"), row("outlook", "Storm outlook")];
+
+  // S1, S2 and S4 in the Storms tab (draft/storm-tools-view.ts).
+  v.rtStorm = stormTools(L, st, pn, chosen);
 
   if (mode === "failed") {
     // T13: the pinned failure panel replaces the map area; nothing can be on a map.
@@ -1153,13 +1671,50 @@ export function patchBag(L, v) {
     return v;
   }
 
-  // The "On the map" box and the status line under the map, for the sample day.
-  if (v.pgOn && day) {
-    const year = day.date.slice(0, 4);
+  // "Take it off the map" (pinned words): every day on the map comes off, with the pinned message, named for each.
+  v.pgDayOff = () => {
+    const now = L.rtChosen();
+    if (now.length === 1) L.pgDaySet(now[0].day.date);
+    else if (now.length > 1) L.setState({ pgDay: null, rtDays: [], pgMsg: offTheMap(newest(now).map((p) => p.day.label)) });
+    // The pinned focus target (the tab's heading) takes no focus, so it would fall to the page: "Pick a date…" takes it.
+    L.pgFocusLater("#rt-cal-b");
+  };
+
+  // S4's dots: the building points near the shown reports, while the filter is on.
+  const near = L.rtNearOf(st, chosen), km = st.rtNearKm || "1 km";
+  const noneStored = chosen.length && chosen.every((p) => noReports(p.day)) ? newest(chosen).map((p) => p.day.label) : [];
+  const nearNote = near ? nearStatNote(km, near.reps > 0, noneStored) : "";
+  // A link that asked for a day the draft does not hold: its line repeats under the map while those days stay on.
+  const asked = st.rtAsked && st.rtAsked.days === chosen.map((p) => p.day.date).join(",") ? st.rtAsked.line : "";
+
+  // The "On the map" box and the status line under the map, for the days on the map.
+  if (v.pgOn && chosen.length) {
+    const labels = shown.map((p) => p.day.label);
+    let lines;
+    // A chosen day unknown in part of its grid (−3 or another value): named with the cross-hatch (S2).
+    const part = lay.radar === false ? [] : radar.unknownDays.filter((d) => !radar.missingDays.includes(d)).map((d) => ({ t: unknownPartLine(d) + "." }));
+    if (!multi) {
+      lines = [...part, ...(v.pgOn.lines || [])];
+      if (noReports(shown[0].day)) lines.unshift({ t: noReportLine(null) });
+    } else {
+      lines = [
+        ...shown.filter((p) => !radarStored(p.day)).map((p) => ({ t: noRadarEstimateFor(p.day.date) + "." })),
+        ...part,
+        ...shown.filter((p) => noReports(p.day)).map((p) => ({ t: noReportLine(p.day.label) })),
+        { t: CAUTION },
+      ];
+      // "Place a pin for a lead on this day": a lead keeps one storm day (W10), the one put on the map last.
+      if (v.pgCanLead) lines.push({ t: leadDayLine(chosen[chosen.length - 1].day.label) });
+    }
+    // What each day really holds on the map: its reports, and its radar only where the map draws it (S2: an unknown
+    // day is never named with radar it does not have).
+    const sample = sampleLine(shown.map((p) => ({ label: yearDay(p), reports: !noReports(p.day), radar: drawsRadar(p) })));
+    if (sample) lines.push({ t: sample });
     v.pgOn = Object.assign({}, v.pgOn, {
-      stat: stormStat(st, day, reps, st.rtView),
-      lines: [...(v.pgOn.lines || []), { t: "A sample day: real reports" + (P.radarGeo ? " and radar" : "") + " for " + shortDay(day.date) + ", " + year + ", packed for this draft." }],
-      key: stormKey(st, reps),
+      label: joinWords(labels),
+      stat: stormStat(st, chosen, st.rtView, radar, [nearNote, asked].filter(Boolean).join(" ")),
+      lines,
+      key: stormKey(st, chosen, reps, radar),
       watch: "",
       select: "",
     });
@@ -1167,21 +1722,31 @@ export function patchBag(L, v) {
 
   // The map box: no drawn layer, the live words and the live controls.
   const view = st.rtView, zoom = view ? view.zoom : HOME.zoom, band = view ? view.band : 0;
-  const dotsOn = lay.dots !== false && !pn.offline, zb = zoomButtons(zoom), d = shortDay(P.day.date);
+  const dotsOn = lay.dots !== false && !pn.offline, zb = zoomButtons(zoom);
+  const tags = dayTags(shown.map((p) => p.day.date)), tag = (p) => tags[p.day.date];
+  const outDay = L.rtOutlookDay(chosen);
+  // K8 names only what the map draws: the radar of the days whose grid it draws (S2: no maximum silently takes in an
+  // unknown day), and the reports of the days whose points show. Each unknown day is then said as the box says it.
+  const drawn = shown.filter(drawsRadar), withPoints = shown.filter((p) => L.pgRepsOn(st, p.day).length);
+  const radarOn = chosen.length && lay.radar !== false;
   const parts = [
-    dotsOn && L._rtIndex ? fmt(L._rtIndex.count) + " residential buildings from the public index" : "",
-    day && lay.radar !== false && P.radarGeo ? "the " + d + " radar hail estimate in three size bands" : "",
-    day && lay.reports !== false && reps.length ? "the " + d + " storm reports as points" : "",
-    lay.outlook === true ? "the " + d + ", " + P.day.date.slice(0, 4) + " storm outlook (a forecast)" : "",
+    // With the filter by storm on and no report point on the map, no building is drawn: no count is given for it.
+    dotsOn && L._rtIndex && !(near && !near.reps) ? (near ? fmt(near.count) + " residential buildings from the public index within " + km + " of the storm reports" : fmt(L._rtIndex.count) + " residential buildings from the public index") : "",
+    radarOn && radar.geo && drawn.length ? (drawn.length > 1 ? "the highest radar hail estimate of " + joinWords(drawn.map(tag)) + " in three size bands, each marked with its day" : "the " + tag(drawn[0]) + " radar hail estimate in three size bands") : "",
+    chosen.length && lay.reports !== false && reps.length && withPoints.length ? "the " + joinWords(withPoints.map(tag)) + " storm reports as points" + (multi ? ", each labelled with its day" : "") : "",
+    lay.outlook === true && outDay ? "the " + yearDay(outDay) + " storm outlook (a forecast)" : "",
   ].filter(Boolean);
+  const unknownSaid = radarOn
+    ? [...shown.filter((p) => !drawsRadar(p)).map((p) => noRadarEstimateFor(p.day.date) + "."), ...radar.unknownDays.filter((d) => !radar.missingDays.includes(d)).map((d) => unknownPartLine(d) + ".")]
+    : [];
   v.kitMap = Object.assign({}, v.kitMap, {
     gSty: "display:none", labels: [], dots: [], bubbles: [], leads: [], pins: [], marks: [], office: false, aerial: false,
     hailSty: "display:none", bandSty: "display:none", windSty: "display:none", dragCls: "",
     maxed: zb.maxed, minned: zb.minned,
     status: (st.kitMapV || {}).msg || statusLine(band, dotsOn && view ? view.pointsInView : 0),
     aria: liveMapLabel(dotsOn),
-    summary: "The map shows " + (parts.length ? parts.join(", ") : "the streets only") + ".",
-    legend: liveLegend(st, day, reps, dotsOn),
+    summary: ["The map shows " + (parts.length ? parts.join(", ") : "the streets only") + ".", ...unknownSaid].join(" "),
+    legend: liveLegend(st, chosen, reps, dotsOn, radar),
   });
   const noop = () => {};
   v.kitMapDown = noop;
@@ -1193,12 +1758,19 @@ export function patchBag(L, v) {
   v.kitMapKey = (e) => L.rtMapKey(e);
 
   // The rail, its panels, the building card and the notes inside the map box (draft/live-maps-view.ts).
-  v.rt = mode === "ready" ? railView(L, st, pn) : null;
+  v.rt = mode === "ready" ? railView(L, st, pn, chosen, near) : null;
   return v;
 }
 
+/** S0g and S2 on the building card: "Storms near here" for each day on the map, or null with none on. */
+function buildingStorms(L, st, id, chosen) {
+  const I = L._rtIndex;
+  if (!chosen.length || !I || !(id >= 0 && id < I.count)) return null;
+  return cardStormLines([I.positions[2 * id], I.positions[2 * id + 1]], newest(chosen), st.pgKinds || {}, st.pgSize || "Any size", L.rtRadar(chosen).missingDays);
+}
+
 /** What the portal draws, from the board's own state. */
-function railView(L, st, pn) {
+function railView(L, st, pn, chosen = [], near = null) {
   const me = person(st.shWho), role = me.role, ts = st.rtTool || INITIAL_TOOL_STATE, lay = st.pgLay || {};
   // The words follow the primary pointer (a finger taps the lasso's corners; no keys footnote), and the lasso's hint the
   // pointer that last pressed the map with it (a finger on a touchscreen laptop, a pen on a tablet).
@@ -1207,10 +1779,13 @@ function railView(L, st, pn) {
   const done = ts.done && !ts.problem;
   let count = null;
   if (done && (tool === "lasso" || tool === "territory")) {
-    const key = JSON.stringify(ts.points);
+    // A lasso counts the buildings drawn as dots: with the filter by storm on (S4), only those near the reports. A
+    // territory is an area, so it counts every building in it.
+    const keep = tool === "lasso" && near ? near.keep : null;
+    const key = JSON.stringify(ts.points) + (keep ? "|" + near.key : "");
     if (L._rtCountKey !== key) {
       L._rtCountKey = key;
-      L._rtCount = pointsInside(L._rtIndex, ts.points);
+      L._rtCount = pointsInside(L._rtIndex, ts.points, keep);
     }
     count = L._rtCount;
   }
@@ -1218,7 +1793,8 @@ function railView(L, st, pn) {
   if (lay.warn === true) notes.push("Weather service warnings are unavailable right now. That is not the same as no warnings.");
   // The outlook is archived: it is said to be a sample, so its valid time is never read as today's forecast (R2).
   // Its labels give way to the count bubbles where those are dense, so the class and valid time are said here too.
-  if (lay.outlook === true) notes.push("The storm outlook is a sample, packed for this draft: a " + (RT.packs.outlookValid || "forecast, valid time unknown") + ".");
+  const outDay = L.rtOutlookDay(chosen);
+  if (lay.outlook === true) notes.push("The storm outlook is a sample, packed for this draft: a " + ((outDay && outDay.outlookValid) || RT.packs.outlookValid || "forecast, valid time unknown") + ".");
   if (st.rtTiles) notes.push("Some map tiles did not load. The pins and the property list still work.");
   if (st.rtDrawFail && tool !== "select") notes.push("The drawing tools could not start on this device.");
   const card = st.rtCard;
@@ -1232,7 +1808,7 @@ function railView(L, st, pn) {
     pinNote: st.rtPinNote || "",
     notes,
     caption: captionWords(st, pn.offline),
-    card: card && card.kind === "pin" ? { kind: "pin", note: (st.rtPins[card.i] || {}).note || "" } : card ? { kind: "building" } : null,
+    card: card && card.kind === "pin" ? { kind: "pin", note: (st.rtPins[card.i] || {}).note || "" } : card ? { kind: "building", storms: buildingStorms(L, st, card.id, chosen) } : null,
     gc: role === "gc",
     // MT5: the phone layout and its tool grid.
     phone: !!st.rtPhone,

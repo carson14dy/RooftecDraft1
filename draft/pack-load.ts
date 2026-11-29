@@ -6,13 +6,15 @@
 // The formats are the pack script's own (app/map/pack.ts reads them): one uint32 LE index length, the JSON index
 // {key: [offset, length]}, then the blobs; street.pack holds tiles/{z}/{x}/{y}, fonts/{fontstack}/{range} and
 // sprites/{file}; aerial.pack holds tiles/{z}/{x}/{y} (512 px images) and dates.json; buildings.bin starts "RTB1";
-// radar.json is in mm; storms.json holds the named report fields and the archived outlook. The artifact host serves no
+// radar.json is in mm; storms.json holds the named report fields and the archived outlook. Each other packed storm day
+// has the same two files as storms-YYYY-MM-DD.json and radar-YYYY-MM-DD.json, listed in the manifest's stormDays; the
+// default day keeps storms.json and radar.json (spec §5.4 S1, S2, S4, 2026-11-29). The artifact host serves no
 // .pack or .bin (2026-11-29), so the build writes the three binary files as base64 text, map/street.b64.txt,
 // map/aerial.b64.txt and map/buildings.b64.txt; each is fetched once, decoded here, and read in the formats above.
 import { flightWords, readPhotoName } from "../app/map/flight";
 import { pointInRing, type Position } from "../app/map/geometry";
 import { decodeBuildings, readPack, type BuildingPoints, type Pack } from "../app/map/pack";
-import { dayFacts, dayLabel, outlookFeatures, outlookValid, radarBandCells, type RadarBands, type StormPoint } from "../app/map/storm-day";
+import { dayFacts, dayLabel, outlookFeatures, outlookValid, radarBandCells, type RadarBands, type RadarGridInput, type StormPoint } from "../app/map/storm-day";
 import { textCopyName } from "./artifact-host";
 
 export type BoxArr = [number, number, number, number];
@@ -31,8 +33,29 @@ interface ManifestFile {
   bounds?: unknown;
 }
 
+/**
+ * One packed storm day as the manifest lists it (scripts/draft-pack.mjs stormDays), so the date picker can mark it
+ * without reading its files: its file names (null for a file the pack did not write), its report counts in the
+ * service area and their kinds (null when its storms file was not written: never read as no reports), its largest
+ * reported hail size in inches, and whether a radar grid is stored.
+ */
+export interface StormDayEntry {
+  date: string;
+  default?: boolean;
+  storms: string | null;
+  radar: string | null;
+  counts?: { hail: number; wind: number; tornado: number } | null;
+  kinds?: string[] | null;
+  largestHailIn?: number | null;
+  radarStored?: boolean;
+  radarMaxMm?: number | null;
+}
+
 export interface Manifest {
+  /** The default storm day (storms.json and radar.json). */
   stormDay?: string;
+  /** Every packed storm day, newest first. An older pack lists none: then stormDay is the only day. */
+  stormDays?: StormDayEntry[];
   bounds?: { serviceArea?: BoxArr; cityBox?: BoxArr };
   files: ManifestFile[];
 }
@@ -51,13 +74,42 @@ export interface SampleDay {
   radar: string;
 }
 
+/** The outlook layer of one storm day: its categorical and hail areas, each labelled as a forecast with its valid time. */
+export type OutlookFC = { type: "FeatureCollection"; features: unknown[] };
+
+/**
+ * One packed storm day in full: its row in the pinned STORMS.days shape, its reports (each with its storm day), its
+ * archived outlook, and its radar grid with the grid's bands. A day whose radar file is missing reads "no radar
+ * estimate stored" (radar and radarGeo null).
+ */
+export interface PackedDay {
+  day: SampleDay;
+  /** The pack's default day (storms.json and radar.json). */
+  isDefault: boolean;
+  reports: StormPoint[];
+  /** The stored grid with its values (mm), for several days' maximum and the drawer's band at a spot (S2); null when none is stored. */
+  radar: RadarFile | null;
+  radarGeo: RadarBands | null;
+  /** The radar grid's outer edge, [west, south, east, north]; null when no grid is stored. */
+  radarBox: BoxArr | null;
+  outlook: OutlookFC;
+  /** The outlook's class and valid time in words ("forecast, valid … to …", or "forecast, valid time unknown"). */
+  outlookValid: string;
+  /** When the day's reports and radar were fetched for the pack, as "Nov 28, 2026" ("date not on file" when unknown). */
+  checked: { reports: string; radar: string };
+}
+
+/**
+ * The map packs. `day`, `reports`, `radarGeo`, `radarBox`, `outlook`, `outlookValid` and `checked` are the default
+ * day's (the one-day API the board reads); `days` holds every packed day, the default among them.
+ */
 export interface Packs {
   manifest: Manifest;
   day: SampleDay;
   reports: StormPoint[];
   radarGeo: RadarBands | null;
   radarBox: BoxArr | null;
-  outlook: { type: "FeatureCollection"; features: unknown[] };
+  outlook: OutlookFC;
   /** The outlook's class and valid time in words ("forecast, valid … to …", or "forecast, valid time unknown"). */
   outlookValid: string;
   /** The stored storm area and the street and building packs' area (the service area). */
@@ -68,6 +120,13 @@ export interface Packs {
   checked: { reports: string; radar: string };
   /** The aerial sample's flight dates (YYYY-MM-DD, earliest first), from the manifest; empty when it names none. */
   aerialDates: string[];
+  /** Every packed storm day that read, newest first, the default day among them (S1, S2, S4). */
+  days: PackedDay[];
+  /**
+   * Storm days the manifest lists whose storms file is missing or did not read, newest first. Such a day is
+   * "unavailable", never "no storms": it has no row, no facts and no reports.
+   */
+  unavailableDays: string[];
   hosts: { mapHost: HTMLDivElement; uiHost: HTMLDivElement };
 }
 
@@ -122,13 +181,14 @@ export function shortDate(iso: string | null | undefined): string {
   return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
 }
 
-interface StormsFile {
+export interface StormsFile {
   stormDay: string;
   reports: { items: Array<{ id: string; kind: string; time: string; magnitude: number | null; fScale?: string | null; place?: string | null; county?: string | null; lat: number; lon: number; preliminary?: boolean }> };
   outlook?: { layers?: Record<string, { features: Array<{ properties?: { valid?: string | null; expires?: string | null } | null }> }> };
 }
 
-interface RadarFile {
+/** A stored MESH grid as the pack's radar files hold it: values in mm, row by row from the north-west cell. */
+export interface RadarFile extends RadarGridInput {
   west: number;
   south: number;
   east: number;
@@ -139,16 +199,22 @@ interface RadarFile {
   dlat: number;
   units: string;
   values: number[];
+  /** The storm day the grid covers (YYYY-MM-DD). */
+  stormDay?: string;
+  /** When the 24-hour maximum ends (12:00 UTC the day after the storm day): the grid's valid time, not the hail's time. */
+  validTime?: string;
+  window?: { from: string; to: string };
 }
 
 /**
  * The storms.json report rows as the shared storm-day code reads them (named fields only). `preliminary` is kept: the
  * SPC daily reports are preliminary (§5.3), and the popover line then carries the pinned note "early report" (S0b).
+ * With `day`, each point carries the storm day it belongs to, so the marks of several days can be labelled by date.
  */
-export function stormPoints(items: StormsFile["reports"]["items"]): StormPoint[] {
+export function stormPoints(items: StormsFile["reports"]["items"], day?: string): StormPoint[] {
   return items
     .filter((r) => r.kind === "hail" || r.kind === "wind" || r.kind === "tornado")
-    .map((r) => ({ id: r.id, kind: r.kind as StormPoint["kind"], time: r.time, magnitude: r.magnitude === null || r.magnitude === undefined ? null : Number(r.magnitude), fScale: r.fScale ?? null, place: r.place ?? null, county: r.county ?? null, lat: r.lat, lon: r.lon, preliminary: r.preliminary === true }));
+    .map((r) => ({ id: r.id, kind: r.kind as StormPoint["kind"], time: r.time, magnitude: r.magnitude === null || r.magnitude === undefined ? null : Number(r.magnitude), fScale: r.fScale ?? null, place: r.place ?? null, county: r.county ?? null, lat: r.lat, lon: r.lon, preliminary: r.preliminary === true, ...(day ? { day } : {}) }));
 }
 
 /** The sample day in the pinned day-row shape: its date and label come from the pack, never from draft source. */
@@ -157,7 +223,62 @@ export function sampleDay(date: string, reports: readonly StormPoint[], radarSto
   return { date, label: dayLabel(date), sample: true, hail: f.hail, largest: f.largest, largestHailIn: f.largestHailIn, wind: f.wind, windNote: f.windNote, tornado: f.tornado, radar: f.radar };
 }
 
-/** Reads the pack's index files: null when this build carries no map packs (the drawn map stays, D-A). */
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const newestFirst = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+
+/**
+ * The packed storm days the manifest lists, each once, newest first. An older pack lists none (no stormDays): then its
+ * one stormDay is the default day, in storms.json and radar.json. Rows that are not YYYY-MM-DD dates are left out.
+ */
+export function stormDayEntries(manifest: Pick<Manifest, "stormDay" | "stormDays">): StormDayEntry[] {
+  const seen = new Set<string>();
+  const list = (Array.isArray(manifest.stormDays) ? manifest.stormDays : []).filter((d) => d && typeof d.date === "string" && ISO_DAY.test(d.date) && !seen.has(d.date) && (seen.add(d.date), true));
+  if (list.length) return [...list].sort((a, b) => newestFirst(a.date, b.date));
+  return manifest.stormDay && ISO_DAY.test(manifest.stormDay) ? [{ date: manifest.stormDay, default: true, storms: "storms.json", radar: "radar.json" }] : [];
+}
+
+/** A radar grid's outer edge, [west, south, east, north]: the outer cell centres and half a step. */
+const gridBox = (r: RadarFile): BoxArr => [r.west - r.dlon / 2, r.south - r.dlat / 2, r.east + r.dlon / 2, r.north + r.dlat / 2];
+
+/** A grid's bands, or null for a grid that cannot be read (no size, values that do not fill it, a unit other than mm). */
+function bandsOf(radar: RadarFile | null): RadarBands | null {
+  if (!radar) return null;
+  try {
+    return radarBandCells(radar);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One storm day from its files: its row in the pinned shape, its reports (each with the day), its outlook and its
+ * radar. A radar file for another day, or one that cannot be read, is not taken as this day's: the day then has no
+ * radar estimate stored. Throws on a date that is not a real YYYY-MM-DD day.
+ */
+export function packedDay(date: string, storms: StormsFile, radarFile: RadarFile | null, checked: PackedDay["checked"], isDefault: boolean): PackedDay {
+  const radar = radarFile && (radarFile.stormDay === undefined || radarFile.stormDay === date) ? radarFile : null;
+  const reports = stormPoints(storms.reports.items, date);
+  const radarGeo = bandsOf(radar);
+  return {
+    day: sampleDay(date, reports, Boolean(radarGeo)),
+    isDefault,
+    reports,
+    radar: radarGeo ? radar : null,
+    radarGeo,
+    radarBox: radar && radarGeo ? gridBox(radar) : null,
+    outlook: outlookFeatures((storms.outlook?.layers ?? {}) as never) as OutlookFC,
+    outlookValid: outlookValid(storms.outlook?.layers?.categorical?.features?.find((f) => f.properties?.valid && f.properties?.expires)?.properties ?? {}),
+    checked,
+  };
+}
+
+/**
+ * Reads the pack's index files: null when this build carries no map packs (the drawn map stays, D-A). The default day
+ * (storms.json, then radar.json when the manifest lists it) is read first, as before; every other day the manifest
+ * lists is then read at once. Each is a small relative file. A day whose storms file is missing or does not read is
+ * listed in unavailableDays, never as a day with no storms; a missing or unreadable radar file gives "no radar
+ * estimate stored", and makes a day with no report stored unavailable too (it then holds nothing to show).
+ */
 export async function loadPackIndex(): Promise<Omit<Packs, "hosts"> | null> {
   let manifest: Manifest;
   try {
@@ -165,28 +286,48 @@ export async function loadPackIndex(): Promise<Omit<Packs, "hosts"> | null> {
   } catch {
     return null;
   }
-  const has = (n: string) => manifest.files.some((f) => f.name === n);
+  const has = (n: string | null | undefined): n is string => typeof n === "string" && manifest.files.some((f) => f.name === n);
+  const fileOf = (n: string | null | undefined) => manifest.files.find((f) => f.name === n);
+  const checkedOf = (s: string | null | undefined, r: string | null | undefined) => ({ reports: shortDate(fileOf(s)?.fetched?.from), radar: shortDate(fileOf(r)?.fetched?.from) });
   const storms = await json<StormsFile>("storms.json");
   const radar = has("radar.json") ? await json<RadarFile>("radar.json").catch(() => null) : null;
-  const reports = stormPoints(storms.reports.items);
   const date = storms.stormDay || manifest.stormDay || "";
-  const radarGeo = radar ? radarBandCells(radar) : null;
+  const first = packedDay(date, storms, radar, checkedOf("storms.json", "radar.json"), true);
+  const others = stormDayEntries(manifest).filter((e) => e.date !== date);
+  const read = await Promise.all(
+    others.map(async (e): Promise<PackedDay | string> => {
+      if (!has(e.storms)) return e.date;
+      const s = await json<StormsFile>(e.storms).catch(() => null);
+      if (!s || s.stormDay !== e.date || !Array.isArray(s.reports?.items)) return e.date;
+      const r = has(e.radar) ? await json<RadarFile>(e.radar).catch(() => null) : null;
+      try {
+        const d = packedDay(e.date, s, r, checkedOf(e.storms, e.radar), false);
+        // No report stored and no radar grid that reads (the radar-only day with its file refused): the day holds
+        // nothing to show, so it is unavailable, never a day with no storms (S0d).
+        return d.reports.length || d.radar ? d : e.date;
+      } catch {
+        return e.date;
+      }
+    }),
+  );
+  const days = [first, ...read.filter((d): d is PackedDay => typeof d !== "string")].sort((a, b) => newestFirst(a.day.date, b.day.date));
   const aer = manifest.files.find((f) => f.name === PACK_TEXT.aerial);
   const ab = aer?.bounds as { z14?: BoxArr; detailTiles?: BoxArr } | undefined;
   const flown = (aer as { counts?: { dates?: unknown } } | undefined)?.counts?.dates;
-  const fileOf = (n: string) => manifest.files.find((f) => f.name === n);
   return {
     manifest,
-    day: sampleDay(date, reports, Boolean(radarGeo)),
-    reports,
-    radarGeo,
-    radarBox: radar ? [radar.west - radar.dlon / 2, radar.south - radar.dlat / 2, radar.east + radar.dlon / 2, radar.north + radar.dlat / 2] : null,
-    outlook: outlookFeatures((storms.outlook?.layers ?? {}) as never) as Packs["outlook"],
-    outlookValid: outlookValid(storms.outlook?.layers?.categorical?.features?.find((f) => f.properties?.valid && f.properties?.expires)?.properties ?? {}),
+    day: first.day,
+    reports: first.reports,
+    radarGeo: first.radarGeo,
+    radarBox: first.radarBox,
+    outlook: first.outlook,
+    outlookValid: first.outlookValid,
     stored: manifest.bounds?.serviceArea ?? SERVICE_AREA,
     aerial: ab?.z14 && ab.detailTiles ? { city: ab.z14, near: ab.detailTiles } : null,
-    checked: { reports: shortDate(fileOf("storms.json")?.fetched?.from), radar: shortDate(fileOf("radar.json")?.fetched?.from) },
-    aerialDates: Array.isArray(flown) ? flown.filter((d): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [],
+    checked: first.checked,
+    aerialDates: Array.isArray(flown) ? flown.filter((d): d is string => typeof d === "string" && ISO_DAY.test(d)).sort() : [],
+    days,
+    unavailableDays: read.filter((d): d is string => typeof d === "string").sort(newestFirst),
   };
 }
 

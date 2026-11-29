@@ -10,8 +10,9 @@
 //   style.json      the Rooftec street style with every address on pack://, no Natural Earth relief
 //   buildings.bin   USA Structures residential points ("RTB1", count, then int32 microdegree longitude, latitude pairs)
 //   aerial.pack     NAIP 2023: z14 over the city box, z15 to z17 over one 1 km² neighbourhood, and dates.json
-//   storms.json     SPC reports for the storm day and the archived SPC day-1 outlook issued at 1300 UTC
-//   radar.json      the MRMS MESH 24-hour maximum for the storm day, cropped to the service area
+//   storms.json     SPC reports for the default storm day and the archived SPC day-1 outlook issued at 1300 UTC
+//   radar.json      the MRMS MESH 24-hour maximum for the default storm day, cropped to the service area
+//   storms-YYYY-MM-DD.json, radar-YYYY-MM-DD.json   the same two files for each other packed storm day (S1, S2, S4)
 //   manifest.json   every file with its size, SHA-256, source, licence fact, credit line, fetch dates and bounds
 // Both folders are git-ignored: packed public map data is never committed.
 //
@@ -68,8 +69,23 @@ const { rooftecStreetStyle } = await import("../app/map/rooftec-style.ts");
 
 // ---- Settings ---------------------------------------------------------------------------------------------------
 
-/** The storm day of the sample: SPC's report day from 1200 UTC on this date to 1159 UTC the next. */
+/**
+ * The default storm day of the sample: SPC's report day from 1200 UTC on this date to 1159 UTC the next. Its files keep
+ * the names storms.json and radar.json, and the aerial sample is centred on one of its hail reports.
+ */
 const STORM_DAY = "2025-07-09";
+/**
+ * More real storm days for the Storms tab's date picker, several days at once and the storm filter (spec §5.4 S1, S2,
+ * S4), screened 2026-11-29 from the SPC daily reports and MRMS MESH near Sioux Falls. 2025-04-28 has a radar estimate
+ * and no report in the service area. Each day adds about 20 to 30 KB.
+ */
+const MORE_STORM_DAYS = ["2025-09-16", "2025-08-05", "2025-07-28", "2025-07-23", "2025-04-28", "2024-07-29", "2024-05-06"];
+/** Every packed storm day, newest first. */
+const STORM_DAYS = [STORM_DAY, ...MORE_STORM_DAYS].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+if (new Set(STORM_DAYS).size !== STORM_DAYS.length || !STORM_DAYS.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) throw new Error("the storm days must be distinct YYYY-MM-DD dates");
+/** A day's file names: the default day keeps storms.json and radar.json. */
+const stormsName = (day) => (day === STORM_DAY ? "storms.json" : `storms-${day}.json`);
+const radarName = (day) => (day === STORM_DAY ? "radar.json" : `radar-${day}.json`);
 /** The Sioux Falls city box (spec §11.6): the aerial sample stays inside it. */
 const CITY_BOX = { west: -96.85, south: 43.46, east: -96.6, north: 43.62 };
 /** Used only when no hail report of the storm day falls inside the city box ("else the east side"). */
@@ -363,7 +379,14 @@ function strings(value, out = []) {
   return out;
 }
 
-// ---- 1. Storm reports and the outlook (storms.json) ---------------------------------------------------------------
+// ---- 1. Storm reports and the outlook (storms.json, storms-YYYY-MM-DD.json) ---------------------------------------
+
+/** Each packed day's largest reported hail size in inches (null when no hail report gives one), for the manifest's stormDays. */
+const stormFacts = new Map();
+const largestHailIn = (items) => {
+  const sizes = items.filter((r) => r.kind === "hail" && typeof r.magnitude === "number" && Number.isFinite(r.magnitude)).map((r) => r.magnitude);
+  return sizes.length ? Math.max(...sizes) : null;
+};
 
 const OUTLOOK_LAYERS = [
   ["categorical", "cat"],
@@ -377,10 +400,10 @@ const SPC_OUTLOOK = (day, issue, layer) =>
 /** "202507091300" as an ISO instant. */
 const spcTime = (t) => (/^\d{12}$/.test(t ?? "") ? `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}T${t.slice(8, 10)}:${t.slice(10, 12)}:00Z` : null);
 
-async function packStorms() {
-  console.log(`storms.json: SPC reports and the day-1 outlook for ${STORM_DAY}`);
+async function packStorms(day, name) {
+  console.log(`${name}: SPC reports and the day-1 outlook for ${day}`);
   const sources = new Sources();
-  const yymmdd = STORM_DAY.slice(2).replaceAll("-", "");
+  const yymmdd = day.slice(2).replaceAll("-", "");
   const files = [];
   const items = [];
   for (const kind of ["hail", "wind", "tornado"]) {
@@ -389,7 +412,7 @@ async function packStorms() {
       check: (b) => (/^time,/i.test(b.toString("utf8").trimStart()) ? null : "answered something that is not an SPC report file"),
     });
     sources.add(meta);
-    const all = parseSpcDaily(kind, STORM_DAY, body.toString("utf8"));
+    const all = parseSpcDaily(kind, day, body.toString("utf8"));
     const inside = all.filter(inBox(SERVICE_AREA));
     files.push({ kind, url, fetchedAt: meta.fetchedAt, rowsInFile: all.length, inServiceArea: inside.length });
     for (const r of inside) {
@@ -416,7 +439,7 @@ async function packStorms() {
 
   const layers = {};
   for (const [name, layer] of OUTLOOK_LAYERS) {
-    const url = SPC_OUTLOOK(STORM_DAY, "1300", layer);
+    const url = SPC_OUTLOOK(day, "1300", layer);
     const { body, meta } = await cached(url, `spc/outlook/${url.split("/").at(-1)}`, {
       check: (b) => {
         try {
@@ -454,11 +477,11 @@ async function packStorms() {
 
   const counts = { hail: 0, wind: 0, tornado: 0 };
   for (const r of items) counts[r.kind]++;
-  const next = new Date(Date.parse(`${STORM_DAY}T12:00:00Z`) + 86_400_000 - 60_000).toISOString();
+  const next = new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000 - 60_000).toISOString();
   const storms = {
-    sample: `A dated sample: the real storm day ${STORM_DAY}. Reports are preliminary; the outlook is a forecast.`,
-    stormDay: STORM_DAY,
-    reportWindow: { from: `${STORM_DAY}T12:00:00Z`, to: next.replace(".000Z", "Z") },
+    sample: `A dated sample: the real storm day ${day}. Reports are preliminary; the outlook is a forecast.`,
+    stormDay: day,
+    reportWindow: { from: `${day}T12:00:00Z`, to: next.replace(".000Z", "Z") },
     area: { name: "service area", ...SERVICE_AREA },
     reports: {
       evidence: "reported",
@@ -478,7 +501,7 @@ async function packStorms() {
   };
   const outlookFeatures = Object.values(layers).reduce((n, l) => n + l.features.length, 0);
   console.log(`  reports in the service area: ${counts.hail} hail, ${counts.wind} wind, ${counts.tornado} tornado; outlook features: ${outlookFeatures}`);
-  emit("storms.json", storms, {
+  emit(name, storms, {
     kind: "storm reports and outlook",
     source: [...files.map((f) => f.url), ...Object.values(layers).map((l) => l.url)],
     licence: LICENCE.noaa,
@@ -488,18 +511,19 @@ async function packStorms() {
     bounds: { reports: asArray(SERVICE_AREA), outlook: "the whole outlook as SPC published it (national polygons)" },
     counts: { ...counts, outlookFeatures },
   });
+  stormFacts.set(day, { largestHailIn: largestHailIn(items) });
   return storms;
 }
 
-// ---- 2. The radar crop (radar.json) -------------------------------------------------------------------------------
+// ---- 2. The radar crop (radar.json, radar-YYYY-MM-DD.json) -----------------------------------------------------------
 
-async function packRadar() {
+async function packRadar(day, name) {
   // SPC's report day runs from 1200 UTC on the day to 1159 UTC the next. MESH_DAILY_KEY(d) names the 24-hour maximum
   // ending 1200 UTC on d (importMeshDay), so the file that covers the storm day is the one keyed the day after.
-  const after = new Date(Date.parse(`${STORM_DAY}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const after = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
   const key = MESH_DAILY_KEY(after);
   const url = `${MRMS_BUCKET}/${key}`;
-  console.log(`radar.json: MRMS ${key}`);
+  console.log(`${name}: MRMS ${key}`);
   const { body, meta } = await cached(url, `mrms/${key}`, {
     timeoutMs: 120_000,
     check: (b) => (isGzip(b) || b.toString("ascii", 0, 4) === "GRIB" ? null : "answered something that is not a GRIB2 file"),
@@ -507,7 +531,7 @@ async function packRadar() {
   const grib = isGzip(body) ? gunzipSync(body) : body;
   const field = readMrmsGrib2(grib, SERVICE_AREA);
   const window = meshWindow(field.validAt);
-  if (window.from !== `${STORM_DAY}T12:00:00.000Z`) throw new Error(`the MRMS file covers ${window.from} to ${window.to}, not the storm day ${STORM_DAY}`);
+  if (window.from !== `${day}T12:00:00.000Z`) throw new Error(`the MRMS file covers ${window.from} to ${window.to}, not the storm day ${day}`);
   // Rounded to 0.1 mm as the storm import stores them; -1 and -3 stay as written.
   const values = Array.from(field.crop.values, (v) => Math.round(v * 10) / 10);
   const { rows, cols, di, dj } = field.crop;
@@ -520,18 +544,20 @@ async function packRadar() {
     else if (v === -1) tally.noMesh++;
     else if (v === -3) tally.noCoverage++;
     else tally.other++;
-    if (v > max) {
+    // The largest estimate above zero only: a grid with none has no maximum (null), never -1 or -3 as a size.
+    if (v > 0 && v > max) {
       max = v;
       maxAt = { lat: round6(field.crop.north - Math.floor(i / cols) * dj), lon: round6(field.crop.west + (i % cols) * di) };
     }
   });
+  if (max === -Infinity) max = null;
   const radar = {
     product: "NOAA MRMS MESH_Max_1440min_00.50: the 24-hour maximum of the maximum estimated size of hail (MESH)",
     source: url,
     fetchedAt: meta.fetchedAt,
     validTime: field.validAt,
     window,
-    stormDay: STORM_DAY,
+    stormDay: day,
     evidence: "radar_estimated",
     units: "mm",
     west: round6(field.crop.west),
@@ -544,12 +570,12 @@ async function packRadar() {
     dlat: round6(dj),
     grid: "west, south, east and north are the outer cell centres; each value is one cell of dlon by dlat degrees around its centre",
     values,
-    note: "Values in mm, row-major from the north-west cell, north to south. -1 means MRMS computed no MESH there (missing); -3 means outside radar coverage. Neither is ever read as no hail. 0 is an estimate of no hail. A value above zero is an estimate, not a report and not a sign that any roof was hit.",
+    note: "Values in mm, row-major from the north-west cell, north to south. -1 means MRMS computed no MESH there (no estimate; not a gap in coverage); -3 means outside radar coverage (unknown). Neither is ever read as no hail. 0 is an estimate of no hail. A value above zero is an estimate, not a report and not a sign that any roof was hit.",
     summary: { maxMm: max, maxAt, cells: tally },
     credit: CREDIT.radar,
   };
   console.log(`  ${cols} × ${rows} cells at ${di}°; max ${max} mm at ${maxAt?.lat}, ${maxAt?.lon}; above zero ${tally.aboveZero}, -1 ${tally.noMesh}, -3 ${tally.noCoverage}`);
-  emit("radar.json", radar, {
+  emit(name, radar, {
     kind: "radar hail estimate",
     source: [url],
     licence: LICENCE.noaa,
@@ -923,8 +949,14 @@ mkdirSync(CACHE, { recursive: true });
 rmSync(join(MAP, "manifest.json"), { force: true });
 console.log(`draft:pack into ${MAP} (User-Agent "${USER_AGENT}")`);
 
-const storms = await step(["storms.json"], packStorms);
-await step(["radar.json"], packRadar);
+// The default day first: the aerial step below centres its neighbourhood on one of its hail reports.
+const storms = await step([stormsName(STORM_DAY)], () => packStorms(STORM_DAY, stormsName(STORM_DAY)));
+await step([radarName(STORM_DAY)], () => packRadar(STORM_DAY, radarName(STORM_DAY)));
+// Each other day's two files are their own steps: a refused source stops only that file.
+for (const day of STORM_DAYS.filter((d) => d !== STORM_DAY)) {
+  await step([stormsName(day)], () => packStorms(day, stormsName(day)));
+  await step([radarName(day)], () => packRadar(day, radarName(day)));
+}
 const buildings = await step(["buildings.bin"], packBuildings);
 const made = await step(["style.json", "street.pack"], async () => draftStyle());
 if (made) {
@@ -935,7 +967,30 @@ if (made) {
 }
 await step(["aerial.pack"], () => packAerial(storms, buildings));
 
-const order = ["street.pack", "style.json", "buildings.bin", "aerial.pack", "storms.json", "radar.json"];
+const order = ["street.pack", "style.json", "buildings.bin", "aerial.pack", ...STORM_DAYS.flatMap((d) => [stormsName(d), radarName(d)])];
+
+/**
+ * The packed storm days, newest first, so the date picker can mark each day without reading its files (S1): its file
+ * names (null for a file not written), its report counts in the service area and the kinds among them (null when its
+ * storms file was not written: never read as no reports), its largest reported hail size, and whether a radar grid is
+ * stored. File names only: no address or host name.
+ */
+function stormDayEntry(day) {
+  const s = outputs.get(stormsName(day));
+  const r = outputs.get(radarName(day));
+  const counts = s ? { hail: s.counts.hail, wind: s.counts.wind, tornado: s.counts.tornado } : null;
+  return {
+    date: day,
+    default: day === STORM_DAY,
+    storms: s ? s.name : null,
+    radar: r ? r.name : null,
+    counts,
+    kinds: counts ? ["hail", "wind", "tornado"].filter((k) => counts[k] > 0) : null,
+    largestHailIn: s ? (stormFacts.get(day)?.largestHailIn ?? null) : null,
+    radarStored: Boolean(r),
+    radarMaxMm: r ? r.counts.maxMm : null,
+  };
+}
 const manifest = {
   name: "Rooftec Draft 1 map data pack",
   made: new Date().toISOString(),
@@ -944,6 +999,7 @@ const manifest = {
   note: "Packed public map data for the static draft only; never committed. Every reference is relative: the draft reads these files through pack://.",
   bounds: { serviceArea: asArray(SERVICE_AREA), cityBox: asArray(CITY_BOX) },
   stormDay: STORM_DAY,
+  stormDays: STORM_DAYS.map(stormDayEntry),
   maxBytes: { binary: MAX_BINARY_BYTES, json: MAX_JSON_BYTES },
   files: order.filter((n) => outputs.has(n)).map((n) => outputs.get(n)),
   missing: order.filter((n) => !outputs.has(n)),
@@ -961,7 +1017,9 @@ const manifest = {
 writeFileSync(join(MAP, "manifest.json"), `${JSON.stringify(manifest, null, 1)}\n`);
 
 console.log("");
-for (const f of manifest.files) console.log(`${f.name.padEnd(14)} ${String(f.bytes.toLocaleString("en-US")).padStart(12)} bytes  sha256 ${f.sha256.slice(0, 16)}…`);
+const pad = Math.max(...manifest.files.map((f) => f.name.length));
+for (const f of manifest.files) console.log(`${f.name.padEnd(pad)} ${String(f.bytes.toLocaleString("en-US")).padStart(12)} bytes  sha256 ${f.sha256.slice(0, 16)}…`);
+for (const d of manifest.stormDays) console.log(`  storm day ${d.date}${d.default ? " (default)" : ""}: ${d.counts ? `${d.counts.hail} hail, ${d.counts.wind} wind, ${d.counts.tornado} tornado` : "storms file not written"}; ${d.radarStored ? `radar max ${d.radarMaxMm} mm` : "no radar grid"}`);
 console.log(`manifest.json written. Requests: ${stats.fetched} fetched (${stats.bytes.toLocaleString("en-US")} bytes), ${stats.fromCache} from the cache, ${stats.retries} retries.`);
 for (const [h, q] of stats.hosts) console.log(`  ${h}: ${q.requests} requests, at most ${q.peak} at once`);
 if (problems.length) {

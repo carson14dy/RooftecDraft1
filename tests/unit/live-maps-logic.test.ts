@@ -87,13 +87,15 @@ describe("the packed sample day", () => {
     expect(L.pgDayList({ pgKinds: { Hail: true, Wind: false, Tornado: true }, pgPer: "12 months", pgSize: "1.75 in or more" })).toEqual([]);
   });
 
-  it("reads #storms= only for the packed day: the drawn Nov 13 is not put on the live map", () => {
+  it("reads #storms= for a packed day, and opens the packed day for the drawn Nov 13 of the pinned links, saying so", () => {
     vi.stubGlobal("window", { location: { hash: "#storms=2025-07-09" } });
     expect(board().state.pgDay).toBe("2025-07-09");
+    expect(board().state.pgMsg).toBe("");
     vi.stubGlobal("window", { location: { hash: "#storms=2026-11-13" } });
     const L = board();
-    expect(L.state.pgDay).toBeNull();
+    expect(L.state.pgDay).toBe("2025-07-09");
     expect(L.state.pgTab).toBe("storms");
+    expect(L.state.pgMsg).toBe("Fri Nov 13, 2026 is not packed in this draft, so the sample day Wed Jul 9, 2025 is on the map instead.");
   });
 
   it("puts the day's reports on the map by the tiles (D113.13)", () => {

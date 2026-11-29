@@ -206,3 +206,79 @@ html[data-rt-map] #pg-report .kit-row { display: none }
   .rt-right { max-width: calc(100% - 76px) }
   .pg-maps.is-pin .rt-rail, .pg-maps.is-pin .rt-side, .pg-maps.is-pin .rt-right:has(> .rt-card) { display: none }
 }
+
+/* The Storms tab's storm tools (spec §5.4 S1, S2, S4; 2026-11-29): outside the map box, under Carson's
+   allowed-differences line of 2026-11-28 (decision 2 (a)). Their elements (draft/live-maps.ts rtAttachStorms) take no
+   room while empty. "Pick a date…" and the several-days switch sit after the tiles, at the top of the day list (UX check
+   of 2026-11-29), with the Period note under the Period tiles; the filter by storm after the "On the map" box. The
+   switches read as pressed tiles, as the pinned tiles do, and wrap on a narrow phone. */
+.rt-s1:empty, .rt-s1p:empty, .rt-s4:empty, .rt-calhost:empty { display: none }
+.rt-s1p > .kit-p { margin: 0 }
+.rt-pick, .rt-near { display: flex; flex-direction: column; gap: 6px }
+.rt-near { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--white) }
+.pg-tile.rt-tsw { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: 6px 12px; line-height: 18px; text-align: left; white-space: normal }
+.pg-tile.rt-tsw[aria-checked="true"], .pg-tile.rt-tsw[aria-checked="true"]:hover { border-color: var(--ink); background: var(--ink); color: var(--white) }
+.rt-nearl { display: flex; flex-direction: column; gap: 4px }
+
+/* The calendar (S1): a dialog under "Pick a date…" in the pinned popup look; at 600 px and narrower the pinned bottom
+   sheet (8 px from each side, at most 72% of the window), over a dimmed page. Only stored days are buttons, marked by
+   shape, not by colour alone: a dot for storm reports, a ring for a radar estimate only, filled ink while on the map,
+   a dashed edge while the tiles hide the day. 36 px days with a mouse, 44 px on a finger (P3). */
+.rt-calbg { position: fixed; inset: 0; z-index: 80; background: transparent }
+.rt-cal { position: fixed; top: 80px; left: 8px; z-index: 81; width: 320px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--white); border: 1px solid var(--hair); border-radius: 12px; box-shadow: 0 12px 32px -6px rgba(15, 27, 42, .18), 0 2px 6px rgba(15, 27, 42, .06); color: var(--ink) }
+.rt-cal:focus { outline: 0 }
+.rt-cal .sh-ph h2 { margin: 0 }
+.rt-calnav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px }
+.rt-calnav > :first-child { justify-self: start }
+.rt-calnav > :last-child { justify-self: end }
+.rt-calnav .kit-act { padding: 0 8px; white-space: nowrap }
+.rt-calm { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; text-align: center; color: var(--ink) }
+.rt-calg { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed }
+.rt-calg th { padding: 0 0 2px; font-size: 11px; line-height: 14px; font-weight: 600; text-align: center; color: var(--muted) }
+.rt-calg td { height: 36px; padding: 0; text-align: center; font-size: 13px; color: var(--muted) }
+.rt-cald { position: relative; width: 100%; height: 36px; box-sizing: border-box; margin: 0; padding: 0 0 6px; display: grid; place-items: center; border: 1px solid var(--ink-2); border-radius: 8px; background: var(--white); font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); cursor: pointer }
+.rt-cald::after, .rt-calk { content: ""; position: absolute; left: 50%; bottom: 4px; width: 6px; height: 6px; margin-left: -3px; box-sizing: border-box; border-radius: 50%; background: currentColor }
+.rt-cald[data-mark="radar"]::after, .rt-calk[data-mark="radar"] { background: transparent; border: 1.5px solid currentColor }
+.rt-cald[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--white) }
+.rt-cald[data-shows="false"] { border-style: dashed; color: var(--ink-2) }
+@media (hover: hover) and (pointer: fine) { .rt-cald:not([aria-pressed="true"]):hover { background: var(--hover) } }
+.rt-calkey { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; line-height: 16px; color: var(--ink-2) }
+.rt-calkey li { display: inline-flex; align-items: center; gap: 6px }
+.rt-calk { position: static; display: inline-block; margin: 0; color: var(--ink) }
+.rt-calk.is-on { width: 12px; height: 12px; border-radius: 3px; background: var(--ink) }
+/* An empty message line stays in the page (its live region is there before its first words), taking no room. */
+.rt-calmsg:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
+.rt-calk.is-out { width: 12px; height: 12px; border: 1px dashed var(--ink-2); border-radius: 3px; background: transparent }
+.rt-cal .rt-tsw { margin: 0 }
+@media (pointer: coarse) {
+  .rt-calg td, .rt-cald { height: 44px }
+  .rt-calnav .kit-act { min-width: 44px }
+}
+/* The pinned bottom sheet at 600 px and narrower, and on a phone turned sideways (P10's short coarse window). */
+@media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+  .rt-calbg { background: rgba(15, 27, 42, .3) }
+  /* 8 px in, so seven 44 px days and their 2 px gaps fit the 360 px phone's sheet (310 px). */
+  .rt-cal { top: auto !important; left: 8px !important; right: 8px; bottom: 8px; width: auto; max-width: none; max-height: 72vh; padding: 8px }
+}
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 601px) {
+  /* Sideways: the month's grid on the left, and the heading, the switch, the months, the key and the message beside
+     it, so the whole calendar fits the short window with 44 px days. */
+  .rt-cal { left: 50% !important; right: auto; width: min(660px, calc(100vw - 16px)); max-height: calc(100vh - 16px); transform: translateX(-50%); display: grid; grid-template-columns: 330px minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr; column-gap: 14px; row-gap: 6px; align-content: start }
+  .rt-cal > .rt-calg { grid-column: 1; grid-row: 1 / span 5; align-self: start }
+  .rt-cal > :not(.rt-calg) { grid-column: 2 }
+}
+
+/* S2: with several storm days on the map, each report mark carries its day's short tag under it, and the Storm key
+   names a day with no radar estimate stored (no swatch: nothing is drawn for it). The building card's storm lines
+   (S0g) follow its own lines. */
+.kit-mark.pg-rep[data-day]::after { content: attr(data-day); position: absolute; left: 50%; top: 100%; margin-top: 5px; transform: translateX(-50%); padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, .95); box-shadow: 0 0 0 1px rgba(71, 85, 105, .6); font-size: 10px; line-height: 14px; font-weight: 600; color: var(--ink); white-space: nowrap; pointer-events: none }
+/* A tag that would hang under a control or off the box sits above its mark (the engine's tagSide). */
+.kit-mark.pg-rep[data-day][data-tag="above"]::after { top: auto; bottom: 100%; margin-top: 0; margin-bottom: 5px }
+.pg-sleg .rt-nok { display: inline-block; width: 14px; height: 10px; box-sizing: border-box; border: 1px dashed #475569; border-radius: 2px }
+/* A chosen day unknown in part of its grid: the cross-hatch the map draws there, apart from the outside hatch. */
+.pg-sleg .rt-oxk { display: inline-block; width: 14px; height: 10px; box-sizing: border-box; border: 1px solid #475569; border-radius: 2px; background: repeating-linear-gradient(45deg, rgba(71, 85, 105, .55) 0 1.5px, transparent 1.5px 5px), repeating-linear-gradient(-45deg, rgba(71, 85, 105, .55) 0 1.5px, transparent 1.5px 5px) }
+.rt-card .rt-cardst { margin: 4px 0 0 }
+/* On the phone the card scrolls inside the stack: the caution stays in view at its foot (S0g's order is kept). */
+@media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+  .rt-right .rt-card .rt-caution { position: sticky; bottom: 0; margin: 0 -10px; padding: 4px 10px; background: var(--white); box-shadow: 0 -1px 0 var(--line) }
+}

@@ -636,6 +636,338 @@ async function phoneCheck(errs) {
     : `toolbar inside the box at 44 px and up, none cut, full screen for a tool, ${reading}, a finger's lasso drag pans and draws nothing, tapped lasso "${lasso}", the storm day's chip with ${marks}, credits clear in ${done.length} states (${done.join("; ")})`;
 }
 
+// The Storms tab's storm tools (spec §5.4 S1, S2, S4; 2026-11-29), with more than one packed day: every packed day
+// has its row; "Pick a date…" opens a modal calendar that takes the focus, marks only the stored days as buttons, closes
+// on Esc with the focus back, and puts a second day on the map in place of the first; "Storm days on the map (pick
+// several)" puts both on, every report mark is labelled with its storm day, the radar labels each band with its day of
+// origin, and the address names both and opens both again; a day with no stored radar grid (its file refused in this
+// check) reads "no radar estimate stored" in its row and "No radar estimate for {day}." in the box, the Storm key and a
+// building's card; "Only near the chosen storm days" lowers the dots counted in view, and its count follows the
+// distance; on a desktop window (1440 x 900 and 1280 x 640) the tallest stored month with a message line shows whole;
+// turned sideways the calendar is a sheet over a dimmed page; on a touch screen at 390 x 844 and 360 x 780 it is a
+// bottom sheet inside the window with 44 px days and close, a tap puts a day on, and the credit lines stay clear. A pack
+// that cannot exercise these steps (fewer than two usable days, no third day for the no-grid check) fails the run.
+// Returns a summary for the log.
+async function stormToolsCheck(errs) {
+  const man = JSON.parse(readFileSync(join(dist, "map/manifest.json"), "utf8"));
+  const list = Array.isArray(man.stormDays) ? man.stormDays : [];
+  const se = [], ctxs = [], seen = [];
+  const def = man.stormDay;
+  const reported = (d) => d.counts && d.counts.hail + d.counts.wind + d.counts.tornado > 0;
+  const second = (list.find((d) => !d.default && reported(d) && d.radar) || {}).date;
+  // S1, S2 and S4 are on the page whenever the map packs are: a pack that cannot exercise them fails, never passes
+  // unchecked (a draft:pack whose other days all failed lists them with no files).
+  const stop = (why) => {
+    errs.push(`storm tools: ${why}; S1, S2 and S4 were not checked`);
+    return "1 problem";
+  };
+  if (list.length < 2) return stop(`the pack lists ${list.length} storm day${list.length === 1 ? "" : "s"} (run npm run draft:pack)`);
+  const noFile = list.filter((d) => !d.storms).map((d) => d.date);
+  if (!second) return stop(`no packed day besides ${def} holds storm reports and a radar grid (${noFile.length ? `${noFile.join(", ")} ${noFile.length === 1 ? "has" : "have"} no storms file` : "every storms file was written"})`);
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const shortDay = (d) => `${MON[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8))}`;
+  const ctxFor = async (viewport, touch = false) => {
+    const c = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch });
+    ctxs.push(c);
+    await guard(c);
+    return c;
+  };
+  const facts = (page) =>
+    page.evaluate(() => ({
+      hash: location.hash,
+      on: [...document.querySelectorAll("#pg-storms .pg-day[aria-pressed=true]")].map((b) => b.id.replace(/^pg-day-/, "")),
+      rows: [...document.querySelectorAll("#pg-storms .pg-day")].map((b) => b.id.replace(/^pg-day-/, "")),
+      multi: document.querySelector("#rt-multi")?.getAttribute("aria-checked") ?? null,
+      box: document.querySelector(".pg-dayon")?.innerText ?? "",
+      stat: document.querySelector(".pg-sday")?.innerText ?? "",
+      marks: [...document.querySelectorAll(".rt-map button.pg-rep")].map((b) => ({ day: b.dataset.day ?? "", label: b.getAttribute("aria-label") })),
+      near: document.querySelector(".rt-s4 .rt-nearl")?.innerText ?? "",
+      status: document.querySelector("#kit-map-st")?.textContent ?? "",
+    }));
+  const settle = async (page, ms = 600) => {
+    await page.waitForTimeout(ms);
+    await page.evaluate(() => new Promise((ok) => {
+      const m = document.querySelector(".rt-map")?.rtEngine?.map();
+      if (!m || (m.loaded() && m.areTilesLoaded())) return setTimeout(ok, 50);
+      m.once("idle", () => ok());
+      setTimeout(ok, 6000);
+    }));
+  };
+  // The calendar's month shown, stepped with its arrows until it shows `month` (YYYY-MM).
+  const toMonth = async (page, month, tap = false) => {
+    const title = (m) => ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][Number(m.slice(5, 7)) - 1] + " " + m.slice(0, 4);
+    for (let i = 0; i < 30; i++) {
+      const now = await page.evaluate(() => document.querySelector("#rt-calm")?.textContent ?? "");
+      if (now === title(month)) return true;
+      const later = now && new Date(now + " 1") < new Date(title(month) + " 1");
+      const btn = page.locator(`#rt-cal .rt-calnav > button:${later ? "last-child" : "first-child"}`);
+      if (!(await btn.count())) return false;
+      if (tap) await btn.tap();
+      else await btn.click();
+      await page.waitForTimeout(150);
+    }
+    return false;
+  };
+  try {
+    // ---- 1440 x 900 ----
+    const ctx = await ctxFor(VIEWPORTS[0]);
+    const page = await open(ctx, base + "Maps.dc.html#storms=" + def, se);
+    await settle(page);
+    let f = await facts(page);
+    const missingRows = list.map((d) => d.date).filter((d) => !f.rows.includes(d));
+    if (missingRows.length) se.push(`no row for the packed days ${missingRows.join(", ")}`);
+    if (JSON.stringify(f.on) !== JSON.stringify([def])) se.push(`#storms=${def} put ${JSON.stringify(f.on)} on the map`);
+    // The picker sits right after the tiles, at the top of the list, in view as the tab opens; the Period note under
+    // the Period tiles.
+    const placed = await page.evaluate(() => {
+      const b = document.querySelector("#rt-cal-b"), tab = document.querySelector("#pg-storms");
+      const sets = tab ? [...tab.querySelectorAll(":scope > .pg-tset")] : [];
+      const pick = document.querySelector(".rt-s1"), per = document.querySelector(".rt-s1p");
+      const sc = b && b.closest(".pg-left");
+      const r = b ? b.getBoundingClientRect() : null, v = sc ? sc.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+      return {
+        afterTiles: !!pick && pick.previousElementSibling === sets[sets.length - 1],
+        perAfterPeriod: !per || !per.textContent || per.previousElementSibling === tab.querySelector(':scope > .pg-tset[aria-labelledby="pg-per-h"]'),
+        inView: !!r && r.top >= Math.max(0, v.top) && r.bottom <= Math.min(innerHeight, v.bottom),
+      };
+    });
+    if (!placed.afterTiles || !placed.perAfterPeriod || !placed.inView) se.push(`the picker's place: ${JSON.stringify(placed)}`);
+    // S1: the calendar.
+    await page.click("#rt-cal-b");
+    await page.waitForTimeout(300);
+    const cal = await page.evaluate(() => {
+      const d = document.querySelector("#rt-cal");
+      return d ? { modal: d.getAttribute("role") === "dialog" && d.getAttribute("aria-modal") === "true", focus: d.contains(document.activeElement), title: document.querySelector("#rt-calm")?.textContent, days: [...d.querySelectorAll("td button.rt-cald")].map((b) => b.getAttribute("aria-label")), cells: d.querySelectorAll("td").length } : null;
+    });
+    if (!cal) se.push("Pick a date… opened no calendar");
+    else {
+      const month = def.slice(0, 7), want = list.filter((d) => d.date.startsWith(month)).length;
+      if (!cal.modal || !cal.focus) se.push("the calendar is not a modal dialog holding the focus");
+      if (cal.days.length !== want) se.push(`the calendar's ${cal.title} offers ${cal.days.length} days, ${want} are stored`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(250);
+      const back = await page.evaluate(() => ({ open: !!document.querySelector("#rt-cal"), at: document.activeElement?.id }));
+      if (back.open || back.at !== "rt-cal-b") se.push(`Esc left the calendar ${back.open ? "open" : "closed"} with the focus on ${back.at}`);
+      // Enter on the day the calendar focuses (the day on the map) keeps it there and closes the calendar.
+      await page.click("#rt-cal-b");
+      await page.waitForTimeout(250);
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(300);
+      const kept = await facts(page);
+      if (JSON.stringify(kept.on) !== JSON.stringify([def]) || (await page.evaluate(() => !!document.querySelector("#rt-cal")))) se.push(`Enter in the calendar left ${JSON.stringify(kept.on)} on the map`);
+      // One day by default: a second day picked in the calendar takes the first one's place.
+      await page.click("#rt-cal-b");
+      await page.waitForTimeout(250);
+      if (!(await toMonth(page, second.slice(0, 7)))) se.push(`the calendar's arrows did not reach ${second.slice(0, 7)}`);
+      await page.click(`#rt-cal td button.rt-cald:text-is("${Number(second.slice(8))}")`);
+      await settle(page);
+      f = await facts(page);
+      if (JSON.stringify(f.on) !== JSON.stringify([second]) || f.hash !== "#storms=" + second) se.push(`a pick in the calendar left ${JSON.stringify(f.on)} on the map, address ${f.hash}`);
+      seen.push("calendar");
+    }
+    // S2: several days, by opt-in.
+    await page.click("#rt-multi");
+    await page.click("#pg-day-" + def);
+    await settle(page, 900);
+    f = await facts(page);
+    if (JSON.stringify([...f.on].sort()) !== JSON.stringify([def, second].sort())) se.push(`several days: ${JSON.stringify(f.on)} on the map`);
+    if (f.hash !== `#storms=${second},${def}`) se.push(`several days: the address reads ${f.hash}`);
+    const tags = new Set([def, second].map((d) => shortDay(d) + (def.slice(0, 4) !== second.slice(0, 4) ? ", " + d.slice(0, 4) : "")));
+    const unlabelled = f.marks.filter((m) => !m.day || !/storm day /.test(m.label));
+    if (!f.marks.length || unlabelled.length) se.push(`several days: ${unlabelled.length} of ${f.marks.length} report marks carry no storm day`);
+    const markDays = [...new Set(f.marks.map((m) => m.day))];
+    if (markDays.some((t) => ![...tags].some((x) => t.startsWith(x)))) se.push(`several days: marks labelled ${markDays.join(", ")}`);
+    // The merged radar: each band drawn carries the day (or days) its value came from.
+    await page.evaluate(() => document.querySelector(".rt-map").rtEngine.map().jumpTo({ center: [-96.75, 43.55], zoom: 12.6 }));
+    await settle(page, 800);
+    const radar = await page.evaluate(() => {
+      const m = document.querySelector(".rt-map").rtEngine.map();
+      const bands = m.queryRenderedFeatures({ layers: ["rt-radar-0", "rt-radar-1", "rt-radar-2"] });
+      const labels = m.queryRenderedFeatures({ layers: ["rt-radar-days"] });
+      return { bands: bands.length, untagged: bands.filter((b) => !b.properties.dayTag).length, labels: [...new Set(labels.map((l) => l.properties.dayTag))] };
+    });
+    if (!radar.bands || radar.untagged) se.push(`several days: ${radar.untagged} of ${radar.bands} radar bands carry no day of origin`);
+    if (!radar.labels.length || radar.labels.some((t) => !t.split(" and ").every((x) => [...tags].includes(x)))) se.push(`several days: radar day labels ${JSON.stringify(radar.labels)}`);
+    f = await facts(page);
+    if (!f.box.includes("On the map: ") || !/ and /.test(f.box.split("\n")[0])) se.push(`several days: the box heading reads "${f.box.split("\n")[0]}"`);
+    // The address opens both days again, in a new document (a goto to the same address with another fragment would only
+    // follow the fragment, so the page goes away first; the marker proves it did).
+    await page.evaluate(() => (window.__rtSame = true));
+    await page.goto("about:blank");
+    await page.goto(base + "Maps.dc.html" + f.hash);
+    await page.waitForSelector(LIVE, { timeout: 20000 }).catch(() => {});
+    await settle(page);
+    const again = await facts(page);
+    if (await page.evaluate(() => window.__rtSame === true)) se.push("the address check did not load the page again");
+    if (JSON.stringify([...again.on].sort()) !== JSON.stringify([def, second].sort()) || again.multi !== "true") se.push(`the address ${f.hash} opened ${JSON.stringify(again.on)}, several days ${again.multi}`);
+    // A link followed while the page is open (the bell, Settings, a lead's "Show this storm day"): its days replace the
+    // set, and a day the draft does not hold opens the default day with its line.
+    const follow = async (hash) => {
+      await page.evaluate((h) => (location.hash = h), hash);
+      await settle(page, 700);
+      return { ...(await facts(page)), msg: await page.evaluate(() => document.querySelector("#pg-storms > p[role=status]")?.textContent ?? "") };
+    };
+    let fl = await follow("#storms=" + second);
+    if (JSON.stringify(fl.on) !== JSON.stringify([second]) || fl.hash !== "#storms=" + second) se.push(`a link to one day with several on left ${JSON.stringify(fl.on)} on the map, address ${fl.hash}`);
+    fl = await follow("#storms=2026-11-13");
+    if (JSON.stringify(fl.on) !== JSON.stringify([def]) || fl.hash !== "#storms=" + def || !/^Fri Nov 13, 2026 is not packed in this draft, so the sample day /.test(fl.msg)) se.push(`the drawn Nov 13 link followed in the page: ${JSON.stringify(fl.on)} on the map, address ${fl.hash}, line "${fl.msg}"`);
+    fl = await follow(`#storms=${second},${def}`);
+    if (JSON.stringify([...fl.on].sort()) !== JSON.stringify([def, second].sort()) || fl.multi !== "true") se.push(`a two-day link followed in the page opened ${JSON.stringify(fl.on)}, several days ${fl.multi}`);
+    seen.push("links followed in the page");
+    seen.push(`several days (${f.marks.length} marks labelled, ${radar.labels.length} radar day labels)`);
+    // S4: the dots near the reports.
+    const firstReport = await page.evaluate(async (d) => (await (await fetch("./map/storms.json")).json()).reports.items.find((r) => r.kind === "hail") ?? null, def);
+    if (!firstReport) se.push(`the filter by storm: the default day ${def} holds no hail report to check it near`);
+    else {
+      // District view, where the status line counts the dots in view.
+      await page.evaluate(([lon, lat]) => document.querySelector(".rt-map").rtEngine.map().jumpTo({ center: [lon, lat], zoom: 14.4 }), [firstReport.lon, firstReport.lat]);
+      await settle(page, 900);
+      const count = async () => Number(((await facts(page)).status.match(/([\d,]+) buildings? drawn/) || [0, "-1"])[1].replace(/,/g, ""));
+      const all = await count();
+      await page.click("#rt-near-sw");
+      await settle(page, 900);
+      const near1 = await count(), line1 = (await facts(page)).near;
+      await page.click('.rt-s4 .pg-tile:text-is("0.5 km")');
+      await settle(page, 900);
+      const near05 = await count(), line05 = (await facts(page)).near;
+      await page.click('.rt-s4 .pg-tile:text-is("3 km")');
+      await settle(page, 900);
+      const near3 = await count();
+      if (!(all > 0) || !(near1 < all) || !(near05 <= near1) || !(near3 >= near1)) se.push(`the filter by storm: dots in view ${all}, then ${near05} / ${near1} / ${near3} at 0.5 / 1 / 3 km`);
+      if (!/^Near the .+ reports, 1 km: [\d,]+ residential buildings?\./.test(line1) || line05 === line1) se.push(`the filter by storm's count line: "${line1}", then "${line05}"`);
+      await page.click("#rt-near-sw");
+      await settle(page, 900);
+      if ((await count()) !== all) se.push("the filter by storm off: the dots did not all come back");
+      seen.push(`filter by storm (${all} dots in view, ${near05} / ${near1} / ${near3})`);
+    }
+
+    // ---- A day with no stored radar grid: its file refused in this context ----
+    const gone = list.find((d) => !d.default && d.date !== second && reported(d) && d.radar);
+    if (!gone) se.push("a day with no radar grid: no third packed day with reports and a radar grid to refuse the grid of");
+    else {
+      const uc = await ctxFor(VIEWPORTS[0]);
+      await uc.route("**/map/" + gone.radar, (r) => r.fulfill({ status: 404, body: "" }));
+      const up = await open(uc, base + `Maps.dc.html#storms=${gone.date},${def}`, se);
+      await settle(up);
+      const label = await up.evaluate((d) => document.querySelector("#pg-day-" + d + " b")?.textContent?.replace(/^Storm day | \(sample day\)$/g, "") ?? "", gone.date);
+      const u = await up.evaluate((d) => ({ row: document.querySelector("#pg-day-" + d)?.innerText ?? "", key: [...document.querySelectorAll(".pg-sleg li")].map((l) => l.innerText.trim()) }), gone.date);
+      const uf = await facts(up);
+      const line = `No radar estimate for ${label}.`;
+      if (!/no radar estimate stored/.test(u.row)) se.push(`a day with no radar grid: its row reads "${u.row.replace(/\n/g, " | ")}"`);
+      if (!uf.box.includes(line) || !uf.stat.includes(line)) se.push(`a day with no radar grid: the box or the status line does not say "${line}"`);
+      if (!u.key.includes(line.slice(0, -1))) se.push(`a day with no radar grid: the Storm key does not name it (${JSON.stringify(u.key)})`);
+      // A building's card names each chosen day's band at its spot, or that day's own line.
+      await up.evaluate(() => document.querySelector(".rt-map").rtEngine.map().jumpTo({ center: [-96.73, 43.545], zoom: 15.2 }));
+      await settle(up, 900);
+      const dot = await up.evaluate(() => {
+        const m = document.querySelector(".rt-map").rtEngine.map(), h = document.querySelector(".rt-map").getBoundingClientRect();
+        const d = m.queryRenderedFeatures({ layers: ["rt-index-dots"] }).map((x) => m.project(x.geometry.coordinates)).find((p) => p.x > 360 && p.x < h.width - 340 && p.y > 140 && p.y < h.height - 80);
+        return d ? { x: h.left + d.x, y: h.top + d.y } : null;
+      });
+      if (!dot) se.push("a day with no radar grid: no building dot to open");
+      else {
+        await up.mouse.click(dot.x, dot.y);
+        await up.waitForTimeout(600);
+        const card = await up.evaluate(() => [...document.querySelectorAll(".rt-card p")].map((p) => p.textContent));
+        if (!card.includes(line)) se.push(`a day with no radar grid: the building card does not say "${line}" (${JSON.stringify(card)})`);
+        if (!card.some((t) => /^(Radar hail estimate at this spot on |No radar hail estimate at this spot on |No radar estimate for )/.test(t) && !t.includes(label))) se.push("a day with no radar grid: the card names no other day's radar");
+      }
+      seen.push(`a day with no radar grid (${label})`);
+    }
+
+    // ---- A desktop window: the tallest stored month, with a message line, shows whole (a laptop's 1280 x 640 too) ----
+    {
+      const weeks = (m) => {
+        const [y, mo] = m.split("-").map(Number);
+        return Math.ceil((new Date(Date.UTC(y, mo - 1, 1)).getUTCDay() + new Date(Date.UTC(y, mo, 0)).getUTCDate()) / 7);
+      };
+      const held = list.filter((d) => d.storms && (reported(d) || d.radar)).map((d) => d.date);
+      const tall = held.reduce((a, d) => (weeks(d.slice(0, 7)) > weeks(a.slice(0, 7)) ? d : a), held[0]);
+      for (const vp of [VIEWPORTS[0], { width: 1280, height: 640 }]) {
+        const dc = await ctxFor(vp);
+        const dp = await open(dc, base + "Maps.dc.html#storms=" + tall, se);
+        await settle(dp);
+        await dp.click("#rt-cal-b");
+        await dp.waitForTimeout(300);
+        // Several days, then a press on the day on the map: it comes off, and the calendar's own line says so.
+        await dp.click("#rt-cal-multi");
+        await dp.waitForTimeout(200);
+        await dp.click('#rt-cal td button.rt-cald[aria-pressed="true"]');
+        await dp.waitForTimeout(300);
+        const g = await dp.evaluate(() => {
+          const d = document.querySelector("#rt-cal");
+          if (!d) return null;
+          const r = d.getBoundingClientRect(), m = d.querySelector(".rt-calmsg").getBoundingClientRect();
+          return { title: document.querySelector("#rt-calm")?.textContent, top: Math.round(r.top), bottom: Math.round(r.bottom), msg: d.querySelector(".rt-calmsg").textContent, msgBottom: Math.round(m.bottom), H: innerHeight };
+        });
+        if (!g || !g.msg || g.top < 0 || g.bottom > g.H || g.msgBottom > g.H) se.push(`${vp.width} x ${vp.height}: the calendar with its message runs out of the window (${JSON.stringify(g)})`);
+      }
+      seen.push(`desktop calendar whole (${tall.slice(0, 7)}, ${weeks(tall.slice(0, 7))} weeks, with a message)`);
+    }
+
+    // ---- A phone turned sideways: the calendar is the sheet, whole in the window ----
+    {
+      const sc = await ctxFor({ width: 844, height: 390 }, true);
+      const sp = await open(sc, base + "Maps.dc.html#storms=" + def, se);
+      await settle(sp);
+      await sp.evaluate(() => document.querySelector("#rt-cal-b").scrollIntoView({ block: "center" }));
+      await sp.locator("#rt-cal-b").tap();
+      await sp.waitForTimeout(400);
+      const side = await sp.evaluate(() => {
+        const d = document.querySelector("#rt-cal");
+        if (!d) return null;
+        const r = d.getBoundingClientRect(), k = d.querySelector(".rt-calkey").getBoundingClientRect();
+        // The page behind the sheet is dimmed, as the pinned bottom sheet's is (an alpha above 0).
+        const bg = getComputedStyle(document.querySelector(".rt-calbg")).backgroundColor, a = /rgba\([^)]*,\s*([\d.]+)\)$/.exec(bg);
+        return { inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, keyShown: k.bottom <= r.bottom + 0.5, scrolls: d.scrollHeight > d.clientHeight + 1, dim: bg, dimmed: /^rgb\(/.test(bg) || (!!a && Number(a[1]) > 0) };
+      });
+      if (!side || !side.inside || !side.keyShown || side.scrolls || !side.dimmed) se.push(`844 x 390: the calendar sheet ${JSON.stringify(side)}`);
+      seen.push("844 px calendar");
+    }
+
+    // ---- The phone: 390 x 844 and 360 x 780, touch ----
+    for (const vp of [VIEWPORTS[1], { width: 360, height: 780 }]) {
+      const pc = await ctxFor(vp, true);
+      const pp = await open(pc, base + "Maps.dc.html#storms=" + def, se);
+      await settle(pp);
+      await pp.evaluate(() => document.querySelector("#rt-cal-b").scrollIntoView({ block: "center" }));
+      await pp.waitForTimeout(200);
+      const sizes = await pp.evaluate(() => [...document.querySelectorAll("#rt-cal-b, #rt-multi")].map((b) => [b.id, Math.round(b.getBoundingClientRect().height)]));
+      for (const [id, hgt] of sizes) if (hgt < 44) se.push(`${vp.width}: #${id} is ${hgt} px tall`);
+      await pp.locator("#rt-cal-b").tap();
+      await pp.waitForTimeout(400);
+      const sheet = await pp.evaluate(() => {
+        const d = document.querySelector("#rt-cal");
+        if (!d) return null;
+        const r = d.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+        const small = [...d.querySelectorAll("button")].filter((b) => b.getClientRects().length).map((b) => [b.getAttribute("aria-label") || b.textContent, b.getBoundingClientRect()]).filter(([, q]) => q.width < 44 || q.height < 44).map(([n, q]) => `${n} ${Math.round(q.width)}x${Math.round(q.height)}`);
+        return { inside: r.left >= 0 && r.right <= W && r.top >= 0 && r.bottom <= H, small };
+      });
+      if (!sheet) se.push(`${vp.width}: Pick a date… opened no calendar`);
+      else {
+        if (!sheet.inside) se.push(`${vp.width}: the calendar sheet runs out of the window`);
+        if (sheet.small.length) se.push(`${vp.width}: calendar buttons under 44 px: ${sheet.small.join("; ")}`);
+        if (!(await toMonth(pp, second.slice(0, 7), true))) se.push(`${vp.width}: the calendar's arrows did not reach ${second.slice(0, 7)}`);
+        await pp.locator(`#rt-cal td button.rt-cald:text-is("${Number(second.slice(8))}")`).tap();
+        await settle(pp);
+        const pf = await facts(pp);
+        if (JSON.stringify(pf.on) !== JSON.stringify([second]) || (await pp.evaluate(() => !!document.querySelector("#rt-cal")))) se.push(`${vp.width}: a tap in the calendar left ${JSON.stringify(pf.on)} on the map`);
+      }
+      await pp.evaluate(() => document.querySelector(".pg-mapwrap").scrollIntoView({ block: "center" }));
+      await pp.waitForTimeout(400);
+      const c = await pp.evaluate(creditsClear);
+      if (!c.lines || c.covered || c.outside || !c.full) se.push(`${vp.width}: with the picked day on, the credit lines are covered or outside the box (${JSON.stringify(c)})`);
+      seen.push(`${vp.width} px calendar`);
+    }
+  } catch (e) {
+    se.push(`the storm tools check stopped: ${String(e && e.message).split("\n")[0]}`);
+  } finally {
+    for (const c of ctxs) await c.close().catch(() => {});
+  }
+  for (const e of se) errs.push(`storm tools: ${e}`);
+  return se.length ? `${se.length} problems` : seen.join(", ");
+}
+
 for (const b of boards) {
   for (const vp of VIEWPORTS) {
     const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1 });
@@ -787,8 +1119,12 @@ if (PACKS && boards.includes("Maps")) {
   const t0 = Date.now();
   const phone = await phoneCheck(errs);
   const phoneS = Math.round((Date.now() - t0) / 1000);
+  // The Storms tab's storm tools (S1, S2, S4), with more than one packed day.
+  const t1 = Date.now();
+  const tools = await stormToolsCheck(errs);
+  const toolsS = Math.round((Date.now() - t1) / 1000);
   for (const e of errs) failures.push(`live map: ${e.split("\n")[0].slice(0, 200)}`);
-  console.log(`live map: ${r.features} features drawn, credits "${r.attrib}"${mark ? ", a report mark opens only its popover" : ""}, closed lasso drag "${lasso}", pin mode credits ${pinned.join(", ")}, phone ${phone} (${phoneS} s)`);
+  console.log(`live map: ${r.features} features drawn, credits "${r.attrib}"${mark ? ", a report mark opens only its popover" : ""}, closed lasso drag "${lasso}", pin mode credits ${pinned.join(", ")}, phone ${phone} (${phoneS} s), storm tools ${tools} (${toolsS} s)`);
   await ctx.close();
 
   // The credits page the map's Full credits link opens.

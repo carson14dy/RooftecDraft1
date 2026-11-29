@@ -16,6 +16,7 @@ import { reconcile } from "../../server/reconcile";
 import { ADMIN_URL, createWorld, endPool, hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, paymentApiWorld } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
+import { key } from "./quote-helpers";
 import { approvedChange, preparedChange } from "./t15-api-helpers";
 import { rawChangeReturnFile } from "./t15-sql-helpers";
 
@@ -199,12 +200,13 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(rows.map((r) => r.t).filter((t) => !exported.has(t))).toEqual([]);
     });
 
-    it("exports every column of the tables T11 to T15 (A9) touched, so a new column cannot be dropped silently", async () => {
+    it("exports every column of the tables T11 to T15 (A9, A10) touched, so a new column cannot be dropped silently", async () => {
       const tables = ["structure", "roof_section", "membership", "measurement", "section_draft_value", "product", "price_event",
         "estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document",
         "company", "audit_event", "agreement", "agreement_signer", "agreement_document", "agreement_return_file", "agreement_signature",
         "deadline_clock", "signed_link", "delivery", "payment_schedule", "installment", "inbound_event", "payment_event",
-        "payment_document", "work_day", "change_order", "change_order_return_file"];
+        "payment_document", "work_day", "change_order", "change_order_return_file", "material_day", "job_document", "crew_member", "crew_document",
+        "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance"];
       // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
       const asFiles: Record<string, string> = {
         estimate_document: "pdf", agreement_document: "pdf", agreement_return_file: "bytes", signed_link: "token_sha256", payment_document: "pdf",
@@ -316,7 +318,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(pinned.headers.get("x-rooftec-export-part")).toBe("1 of 1");
       const zipped = unzipSync(new Uint8Array(await pinned.arrayBuffer()));
       expect(Object.keys(zipped).filter((f) => f.startsWith("photos/"))).toEqual([`photos/${photoProject}/before_work/${photoId}.jpg`]);
-      expect(JSON.parse(strFromU8(zipped["manifest.json"]!)).part).toEqual({ number: 1, of: 1, photosSyncedBy: parts.body.asOf, photoIds: [photoId], returnedFileIds: [expect.any(String)] }); // the agreement's returned paper, in part 1
+      expect(JSON.parse(strFromU8(zipped["manifest.json"]!)).part).toEqual({ number: 1, of: 1, photosSyncedBy: parts.body.asOf, photoIds: [photoId], returnedFileIds: [expect.any(String)], jobDocumentIds: [] }); // the agreement's returned paper, in part 1
       // Without asOf, the export takes everything synced now.
       const now = unzipSync((await download(w.ownerA)).bytes);
       expect(Object.keys(now).filter((f) => f.startsWith("photos/"))).toHaveLength(2);
@@ -510,6 +512,128 @@ describe.skipIf(!hasDatabase)("A9: the change order in the record export", () =>
         expect(file.rows[0]!.ok).toBe(true);
         const doc = await restored.query<{ ok: boolean }>("select bool_and(encode(sha256(pdf), 'hex') = sha256) as ok from estimate_document");
         expect(doc.rows[0]!.ok).toBe(true);
+      } finally {
+        await endPool(restored);
+        const a2 = new pg.Client({ connectionString: ADMIN_URL });
+        await a2.connect();
+        await a2.query(`drop database if exists ${name} with (force)`);
+        await a2.end();
+      }
+    }, 120_000);
+  });
+});
+
+// A10 (plan sections 4 and 10): the crew, production and lien records in the record export. Every job document (a project's
+// receipt and permit file, a crew member's W-9) is a file in the zip from the blob store, hashed in the manifest and
+// SHA256SUMS; every A10 table is a CSV; the permit, the material days and the company's lien days are exported whole.
+// Synthetic bytes only.
+describe.skipIf(!hasDatabase)("A10: crew, production and lien records in the record export", () => {
+  let w: World;
+  let projectId = "";
+  let files: Record<string, Uint8Array>;
+  let manifest: any;
+  const sha = (b: Uint8Array | Buffer) => createHash("sha256").update(b).digest("hex");
+  const pdf = (label: string) => Buffer.from(`%PDF-1.4\n% synthetic ${label} ${randomUUID()}\n%%EOF\n`, "latin1");
+  let receipt = { id: "", bytes: Buffer.alloc(0) };
+  let permitFile = { id: "", bytes: Buffer.alloc(0) };
+  let crewDoc = { id: "", crewMemberId: "", bytes: Buffer.alloc(0) };
+
+  async function download(): Promise<Uint8Array> {
+    const res = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
+    expect(res.status).toBe(200);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+  function expectFile(path: string, source: Buffer | Uint8Array, storedSha: string) {
+    expect(Object.keys(files), path).toContain(path);
+    expect(Buffer.from(files[path]!).equals(Buffer.from(source)), path).toBe(true);
+    expect(sha(files[path]!), path).toBe(storedSha);
+    expect(manifest.files, path).toContainEqual(expect.objectContaining({ path, bytes: source.length, sha256: storedSha }));
+    expect(strFromU8(files.SHA256SUMS!), path).toContain(`${storedSha}  ${path}`);
+  }
+  const upload = async (path: string, bytes: Buffer, kind: string) => {
+    const r = await w.send(w.ownerA, "POST", path, bytes, { "content-type": "application/pdf", "x-rooftec-idempotency-key": key("up"), "x-rooftec-kind": kind });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    return r.body.document.id as string;
+  };
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a10export");
+    const e = await executedAt(w, "10000.00");
+    projectId = e.projectId;
+    receipt = { id: "", bytes: pdf("receipt") };
+    receipt.id = await upload(`/api/projects/${projectId}/job-documents`, receipt.bytes, "receipt");
+    permitFile = { id: "", bytes: pdf("permit") };
+    permitFile.id = await upload(`/api/projects/${projectId}/job-documents`, permitFile.bytes, "permit");
+    const crew = await w.request(w.ownerA, "POST", "/api/crew-members", { idempotencyKey: key("crew"), displayName: "Synthetic Crew One", trades: ["shingle"] });
+    expect(crew.status, JSON.stringify(crew.body)).toBe(201);
+    crewDoc = { id: "", crewMemberId: crew.body.crewMember.id, bytes: pdf("w9") };
+    await upload(`/api/crew-members/${crewDoc.crewMemberId}/documents`, crewDoc.bytes, "w9");
+    crewDoc.id = (await w.pool.query<{ id: string }>("select id from job_document where crew_member_id = $1", [crewDoc.crewMemberId])).rows[0]!.id;
+    const permit = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/permits`, { idempotencyKey: key("permit"), permitRequired: "yes", status: "applied", fileIds: [permitFile.id], fee: "125.00", inspections: [{ name: "Final", on: null, result: "scheduled" }] });
+    expect(permit.status, JSON.stringify(permit.body)).toBe(201);
+    const day = (await w.pool.query<{ d: string }>("select to_char((now() at time zone 'America/Chicago')::date, 'YYYY-MM-DD') as d")).rows[0]!.d;
+    expect((await w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/material-days`, { idempotencyKey: key("mat"), day, kind: "delivery" })).status).toBe(201);
+    expect((await w.request(w.ownerA, "POST", "/api/company/lien-days", { days: 120 })).status).toBe(201);
+    files = unzipSync(await download());
+    manifest = JSON.parse(strFromU8(files["manifest.json"]!));
+  }, 240_000);
+  afterAll(async () => w?.close());
+
+  it("carries the job documents from the blob store, a project's and a crew member's, byte for byte", () => {
+    expectFile(`job-documents/${projectId}/${receipt.id}.pdf`, receipt.bytes, sha(receipt.bytes));
+    expectFile(`job-documents/${projectId}/${permitFile.id}.pdf`, permitFile.bytes, sha(permitFile.bytes));
+    expectFile(`job-documents/crew/${crewDoc.crewMemberId}/${crewDoc.id}.pdf`, crewDoc.bytes, sha(crewDoc.bytes));
+    expect(manifest.units.jobDocuments).toMatch(/^job-documents\//);
+    expect(strFromU8(files["README.txt"]!)).toContain("job-documents/");
+    expect(manifest.part.jobDocumentIds.sort()).toEqual([receipt.id, permitFile.id, crewDoc.id].sort());
+    expect(manifest.jobDocuments.included).toBe(3);
+  });
+
+  it("lists every A10 table as CSV with no bytes column, the permit's new columns, and no file the zip lacks", () => {
+    for (const table of ["job_document", "crew_member", "crew_document", "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "material_day"]) {
+      expect(manifest.files.some((f: { table?: string }) => f.table === table), table).toBe(true);
+    }
+    const permit = strFromU8(files["csv/permit.csv"]!).split("\r\n")[0]!.split(",");
+    for (const c of ["no_permit_reason", "card_fee_cents", "inspections", "posted_card_photo_id", "file_ids", "sources"]) expect(permit, c).toContain(c);
+    expect(strFromU8(files["csv/work_day.csv"]!).split("\r\n")[0]!.split(",")).toContain("kind");
+    expect(strFromU8(files["csv/company.csv"]!).split("\r\n")[0]!.split(",")).toEqual(expect.arrayContaining(["lien_days", "lien_days_accepted_at", "lien_days_accepted_by"]));
+    for (const f of manifest.files) expect(files[f.path], f.path).toBeDefined();
+  });
+
+  it("names a job document whose blob is gone in the manifest's leftOut, and still writes the rest", async () => {
+    const rm = spawnSync("sh", ["-c", `grep -rl --binary-files=text -F ${JSON.stringify(crewDoc.bytes.toString("latin1").split("\n")[1]!)} ${JSON.stringify(w.blobDir)} | xargs -r rm -f`]);
+    expect(rm.status).toBe(0);
+    const again = unzipSync(await download());
+    const m = JSON.parse(strFromU8(again["manifest.json"]!));
+    expect(m.leftOut).toContainEqual(expect.objectContaining({ what: expect.stringContaining(crewDoc.id) }));
+    expect(Object.keys(again)).not.toContain(`job-documents/crew/${crewDoc.crewMemberId}/${crewDoc.id}.pdf`);
+    expect(Object.keys(again)).toContain(`job-documents/${projectId}/${receipt.id}.pdf`);
+  });
+
+  describe.skipIf(!process.env.PG_DUMP && !has("pg_dump"))("isolated restore", () => {
+    it("keeps the A10 rows", async () => {
+      const u = new URL(ADMIN_URL!);
+      u.pathname = `/${w.dbName}`;
+      const dump = spawnSync("sh", ["-c", `${PG_DUMP} --format=custom --no-owner --dbname='${u.toString()}'`], { maxBuffer: 256 * 1024 * 1024 });
+      expect(dump.status, String(dump.stderr)).toBe(0);
+      const name = `${w.dbName}_restore`;
+      const admin = new pg.Client({ connectionString: ADMIN_URL });
+      await admin.connect();
+      await admin.query(`create database ${name}`);
+      await admin.end();
+      const r = new URL(ADMIN_URL!);
+      r.pathname = `/${name}`;
+      const restored = new pg.Pool({ connectionString: r.toString(), max: 2 });
+      try {
+        const restore = spawnSync("sh", ["-c", `${PG_RESTORE} --no-owner --exit-on-error --dbname='${r.toString()}'`], { input: dump.stdout, maxBuffer: 64 * 1024 * 1024 });
+        expect(restore.status, String(restore.stderr)).toBe(0);
+        const report = await reconcile(w.pool, restored);
+        expect(report.problems).toEqual([]);
+        for (const table of ["job_document", "crew_member", "permit", "material_day"]) {
+          expect(report.tables.find((t) => t.table === table)?.restoredRows, table).toBeGreaterThanOrEqual(1);
+        }
+        const lien = await restored.query<{ lien_days: number }>("select lien_days from company where lien_days is not null");
+        expect(lien.rows.map((x) => x.lien_days)).toEqual([120]);
       } finally {
         await endPool(restored);
         const a2 = new pg.Client({ connectionString: ADMIN_URL });

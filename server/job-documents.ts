@@ -1,0 +1,171 @@
+import { randomUUID } from "node:crypto";
+
+import { canonicalJson } from "@rooftec/domain";
+import type express from "express";
+import type { NextFunction, Request, Response } from "express";
+import type pg from "pg";
+
+import { type Auth, resolveActor } from "./auth";
+import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import type { BlobStore } from "./blob";
+import { withTenant } from "./db";
+import { headersOf, idParam } from "./http";
+import { type MediaType, rawUpload } from "./raw-upload";
+import { sha256Hex } from "./quote-pdf";
+
+/**
+ * Job documents (T15, migration 028; A10): receipts, delivery and return photos, shift code photos, inspection papers,
+ * warranty registrations and field forms of a project, and a crew member's insurance, W-9, subcontract, workers'
+ * compensation and exemption papers. The bytes live in the blob store (content-addressed, never overwritten); the row
+ * keeps the key, the SHA-256, the media type and the size. A W-9 is only a file: no taxpayer number is read or kept.
+ */
+
+type Route = (action: Action, handler: (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown }>) => express.RequestHandler;
+
+/** Kinds a project's document may have ("permit" is a permit file, A10; Crew never files one) (the crew member's kinds belong to /crew-members/:id/documents). */
+export const PROJECT_DOCUMENT_KINDS = ["receipt", "return_photo", "delivery_photo", "shift_code_photo", "inspection_document", "warranty_registration", "field_form", "permit", "other"] as const;
+/** What assigned Crew may file (the 028 guard is the backstop). */
+export const CREW_DOCUMENT_KINDS: readonly string[] = ["delivery_photo", "return_photo", "shift_code_photo", "field_form"];
+
+const EXT: Record<MediaType, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
+
+export interface StoredDocument {
+  readonly id: string;
+  readonly kind: string;
+  readonly projectId: string | null;
+  readonly crewMemberId: string | null;
+  readonly sha256: string;
+  readonly mediaType: string;
+  readonly byteSize: number;
+  readonly createdAt: string;
+}
+
+interface DocumentRow {
+  id: string;
+  kind: string;
+  project_id: string | null;
+  crew_member_id: string | null;
+  blob_key: string;
+  sha256: string;
+  media_type: string;
+  byte_size: number;
+  request_sha256: string;
+  created_at: Date;
+}
+const COLS = "id, kind, project_id, crew_member_id, blob_key, sha256, media_type, byte_size, request_sha256, created_at";
+
+const viewOf = (r: DocumentRow): StoredDocument => ({
+  id: r.id,
+  kind: r.kind,
+  projectId: r.project_id,
+  crewMemberId: r.crew_member_id,
+  sha256: r.sha256,
+  mediaType: r.media_type,
+  byteSize: r.byte_size,
+  createdAt: r.created_at.toISOString(),
+});
+
+export const keyReused = () => new HttpError(409, "key_reused", "This key was already used for a different request.");
+
+export interface StoreInput {
+  readonly projectId?: string;
+  readonly crewMemberId?: string;
+  readonly kind: string;
+  readonly bytes: Buffer;
+  readonly mediaType: MediaType;
+  readonly key: string;
+  readonly requestSha256: string;
+}
+
+/**
+ * Writes the blob (the photos' content-addressed key, so the same bytes are stored once), then the row. A replay by the
+ * same key and request returns the stored row; the same key for another request is refused. The row's guard decides who
+ * may file which kind.
+ */
+export async function storeJobDocument(c: pg.PoolClient, blobs: BlobStore, i: StoreInput): Promise<{ document: StoredDocument; created: boolean }> {
+  if ((i.projectId === undefined) === (i.crewMemberId === undefined)) throw new TypeError("a document belongs to a project or to a crew member");
+  const { rows: replay } = await c.query<DocumentRow>(`select ${COLS} from job_document where idempotency_key = $1`, [i.key]);
+  if (replay[0]) {
+    if (replay[0].request_sha256 !== i.requestSha256) throw keyReused();
+    return { document: viewOf(replay[0]), created: false };
+  }
+  const sha256 = sha256Hex(i.bytes);
+  const { rows: company } = await c.query<{ id: string }>("select app_company_id() as id");
+  const uploadId = randomUUID();
+  await blobs.writePartial(company[0]!.id, uploadId, 0, i.bytes);
+  const blobKey = await blobs.commitPartial(company[0]!.id, uploadId, sha256);
+  const { rows } = await c.query<DocumentRow>(
+    `insert into job_document (company_id, project_id, crew_member_id, kind, blob_key, sha256, media_type, byte_size, idempotency_key, request_sha256)
+     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9) returning ${COLS}`,
+    [i.projectId ?? null, i.crewMemberId ?? null, i.kind, blobKey, sha256, i.mediaType, i.bytes.length, i.key, i.requestSha256],
+  );
+  return { document: viewOf(rows[0]!), created: true };
+}
+
+/** The request fingerprint of one upload: where it belongs, its kind and the bytes' hash, never the key. */
+export const uploadFingerprint = (owner: { projectId?: string; crewMemberId?: string }, kind: string, bytes: Buffer, mediaType: string, extra: Record<string, unknown> = {}) =>
+  sha256Hex(canonicalJson({ ...owner, kind, mediaType, sha256: sha256Hex(bytes), ...extra }));
+
+export function registerJobDocumentRoutes(api: express.Router, _route: Route, deps: { db: pg.Pool; auth: Auth; blobs: BlobStore }): void {
+  const { db, auth, blobs } = deps;
+
+  // A project's document. Owner/Admin any kind; Crew only the four field kinds and only on a job assigned to them.
+  api.post(
+    "/projects/:id/job-documents",
+    rawUpload({ db, auth }, "photo.upload", async (req, actor, c, file) => {
+      const projectId = idParam(req);
+      const kind = String(req.headers["x-rooftec-kind"] ?? "");
+      if (actor.role === "crew" && !CREW_DOCUMENT_KINDS.includes(kind)) {
+        throw new HttpError(403, "forbidden", "Crew file only delivery, return and shift code photos and field forms.");
+      }
+      if (!(PROJECT_DOCUMENT_KINDS as readonly string[]).includes(kind)) {
+        throw new HttpError(400, "invalid", `x-rooftec-kind must be one of ${PROJECT_DOCUMENT_KINDS.join(", ")}.`);
+      }
+      const { rows: project } = await c.query("select 1 from project where id = $1", [projectId]);
+      if (!project[0]) throw new HttpError(404, "not_found", "Not found.");
+      if (actor.role === "crew") {
+        const { rows } = await c.query("select 1 from crew_assignment where project_id = $1 and user_id = $2 and ended_at is null", [projectId, actor.userId]);
+        if (!rows[0]) throw new HttpError(403, "not_assigned", "This job is not assigned to you.");
+      }
+      const out = await storeJobDocument(c, blobs, {
+        projectId,
+        kind,
+        bytes: file.bytes,
+        mediaType: file.mediaType,
+        key: file.key,
+        requestSha256: uploadFingerprint({ projectId }, kind, file.bytes, file.mediaType),
+      });
+      return { status: out.created ? 201 : 200, body: { document: out.document } };
+    }),
+  );
+
+  // The bytes, as stored. A project's document needs photo.read; a crew member's needs crew.manage. Never cached.
+  api.get("/job-documents/:id", async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "company.read");
+      const id = idParam(req);
+      const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+        const { rows } = await c.query<DocumentRow>(`select ${COLS} from job_document where id = $1`, [id]);
+        return rows[0];
+      });
+      if (!row) throw new HttpError(404, "not_found", "Not found.");
+      if (!can(actor, row.crew_member_id ? "crew.manage" : "photo.read")) throw new HttpError(403, "forbidden", "Your role does not allow this.");
+      const size = await blobs.size(row.blob_key);
+      if (size !== row.byte_size) throw new HttpError(410, "original_missing", "The file is not on the server. A backup holds it.");
+      res.status(200);
+      res.setHeader("content-type", row.media_type);
+      res.setHeader("content-length", String(size));
+      res.setHeader("content-disposition", `attachment; filename="${row.id}.${EXT[row.media_type as MediaType] ?? "bin"}"`);
+      res.setHeader("content-security-policy", "sandbox; default-src 'none'; frame-ancestors 'none'");
+      res.setHeader("cache-control", "private, no-store");
+      res.setHeader("x-content-type-options", "nosniff");
+      res.setHeader("x-rooftec-document-sha256", row.sha256);
+      res.setHeader("etag", `"${row.sha256}"`);
+      const stream = blobs.read(row.blob_key);
+      stream.on("error", next);
+      stream.pipe(res);
+    } catch (error) {
+      next(error);
+    }
+  });
+}

@@ -6,24 +6,30 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_MIGRATIONS_DIR } from "../../server/migrate";
 import { freshDatabase, hasDatabase } from "./helpers";
 
-// A9: the platform template on every table and function that migrations 025 to 027 add (the later T15 migrations add their own tables and functions to these lists when A10, A11 and A12a land). A check that finds a
+// A9 and A10: the platform template on every table and function that migrations 025 to 029 add (the later T15 migrations add their own tables and functions to these lists when A11 and A12a land). A check that finds a
 // defect reports it here; the migration is not edited to satisfy the check, and the check is not weakened to pass.
 
-/** The two tables A9 adds (migration 026). */
-const T15_TABLES = ["change_order", "change_order_return_file"];
-// Every A9 table is append-only; no table of migrations 025 to 027 is updated in place.
-const REVISIONED: string[] = [];
+/** The tables A9 (026) and A10 (028, 029) add. */
+const T15_TABLES = [
+  "change_order", "change_order_return_file", "job_document", "crew_member", "crew_document", "material_day", "schedule_entry", "permit",
+  "site_review", "work_order_version", "work_order_acceptance",
+];
+// Revisioned rows are updated in place under a revision counter and never deleted; every other table here is append-only.
+const REVISIONED = ["crew_member"];
 const APPEND_ONLY = T15_TABLES.filter((t) => !REVISIONED.includes(t));
-const UPDATE_GRANTS: Record<string, string[]> = {};
+// The column update grants of rooftec_app, copied from 028 (crew_member).
+const UPDATE_GRANTS: Record<string, string[]> = {
+  crew_member: ["display_name", "trades", "user_id", "pay_to", "payment_terms", "rate_override_cents", "form_1099", "active"],
+};
 
-describe.skipIf(!hasDatabase)("T15: the platform template holds on every table and function of migrations 025 to 027", () => {
+describe.skipIf(!hasDatabase)("T15: the platform template holds on every table and function of migrations 025 to 029", () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;
   beforeAll(async () => {
     db = await freshDatabase();
   });
   afterAll(async () => db?.drop());
 
-  it("every A9 table: company_id not null, row-level security enabled and forced, and exactly one policy named tenant", async () => {
+  it("every A9 and A10 table: company_id not null, row-level security enabled and forced, and exactly one policy named tenant", async () => {
     const problems: string[] = [];
     for (const t of T15_TABLES) {
       const { rows } = await db.pool.query<{ nullable: string | null; rls: boolean; force: boolean; policies: string[] }>(
@@ -48,7 +54,7 @@ describe.skipIf(!hasDatabase)("T15: the platform template holds on every table a
     expect(problems).toEqual([]);
   });
 
-  it("rooftec_app holds exactly INSERT and SELECT on each A9 table, and UPDATE on no column", async () => {
+  it("rooftec_app holds exactly INSERT and SELECT on each A9 and A10 table, and UPDATE on exactly the listed columns of crew_member", async () => {
     const problems: string[] = [];
     const { rows: tableGrants } = await db.pool.query<{ table_name: string; privs: string[] }>(
       `select table_name::text as table_name, array_agg(privilege_type::text order by privilege_type::text) as privs
@@ -79,7 +85,7 @@ describe.skipIf(!hasDatabase)("T15: the platform template holds on every table a
     expect(problems).toEqual([]);
   });
 
-  it("every A9 table has its refuse, truncate and audit triggers and refuses update and delete", async () => {
+  it("every A9 and A10 table has its refuse, truncate and audit triggers and refuses update and delete", async () => {
     const problems: string[] = [];
     const { rows } = await db.pool.query<{ t: string; names: string[] }>(
       `select c.relname::text as t, array_agg(g.tgname::text order by g.tgname::text) as names
@@ -100,12 +106,12 @@ describe.skipIf(!hasDatabase)("T15: the platform template holds on every table a
     expect(problems).toEqual([]);
   });
 
-  it("every A9 table with an idempotency_key column has a unique key on (company_id, idempotency_key)", async () => {
+  it("every A9 and A10 table with an idempotency_key column has a unique key on (company_id, idempotency_key)", async () => {
     const { rows: withKey } = await db.pool.query<{ table_name: string }>(
       "select table_name::text as table_name from information_schema.columns where table_schema = 'public' and column_name = 'idempotency_key' and table_name = any($1)",
       [T15_TABLES],
     );
-    expect(withKey.length).toBeGreaterThanOrEqual(1);
+    expect(withKey.length).toBeGreaterThan(8);
     const { rows: unique } = await db.pool.query<{ t: string; cols: string[] }>(
       `select c.relname::text as t, array_agg(a.attname::text order by k.ord) as cols
          from pg_index i
@@ -122,7 +128,7 @@ describe.skipIf(!hasDatabase)("T15: the platform template holds on every table a
     expect(problems).toEqual([]);
   });
 
-  it("every foreign key from a A9 table to a table with company_id includes company_id", async () => {
+  it("every foreign key from an A9 or A10 table to a table with company_id includes company_id", async () => {
     const { rows } = await db.pool.query<{ t: string; ref: string; name: string; local_has_company: boolean; ref_has_company: boolean }>(
       `select c.relname::text as t, rc.relname::text as ref, co.conname::text as name,
               exists (select 1 from pg_attribute a where a.attrelid = co.conrelid and a.attnum = any(co.conkey) and a.attname = 'company_id') as local_has_company,
@@ -134,25 +140,25 @@ describe.skipIf(!hasDatabase)("T15: the platform template holds on every table a
         where co.contype = 'f' and n.nspname = 'public' and c.relname = any($1)`,
       [T15_TABLES],
     );
-    expect(rows.length).toBeGreaterThan(5);
+    expect(rows.length).toBeGreaterThan(14);
     const problems = rows
       .filter((r) => r.ref_has_company && !r.local_has_company)
       .map((r) => `${r.t} -> ${r.ref} (${r.name}): foreign key without company_id`);
     expect(problems).toEqual([]);
   });
 
-  it("every function the migrations 025 to 027 create or replace is pinned to a search path, not security definer, and not executable by PUBLIC", async () => {
+  it("every function the migrations 025 to 029 create or replace is pinned to a search path, not security definer, and not executable by PUBLIC", async () => {
     const files = readdirSync(DEFAULT_MIGRATIONS_DIR)
-      .filter((f) => /^(02[5-7])_.*\.sql$/.test(f))
+      .filter((f) => /^(02[5-9])_.*\.sql$/.test(f))
       .sort();
-    expect(files.length).toBe(3);
+    expect(files.length).toBe(5);
     const names = new Set<string>();
     for (const f of files) {
       for (const m of readFileSync(join(DEFAULT_MIGRATIONS_DIR, f), "utf8").matchAll(/create (?:or replace )?function ([a-z_0-9]+)\(/g)) {
         names.add(m[1]!);
       }
     }
-    expect(names.size).toBeGreaterThan(10);
+    expect(names.size).toBeGreaterThan(20);
     const { rows } = await db.pool.query<{ name: string; config: string[] | null; secdef: boolean; public_exec: boolean }>(
       `select p.proname::text as name, p.proconfig as config, p.prosecdef as secdef,
               exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
@@ -169,6 +175,20 @@ describe.skipIf(!hasDatabase)("T15: the platform template holds on every table a
       if (r.secdef) problems.push(`${r.name}: security definer`);
       if (r.public_exec) problems.push(`${r.name}: EXECUTE granted to PUBLIC`);
     }
+    expect(problems).toEqual([]);
+  });
+
+  it("crew_member holds no tax identifier column, and permit holds no permit holder, owner, contractor or contact column", async () => {
+    const { rows } = await db.pool.query<{ t: string; c: string }>(
+      "select table_name::text as t, column_name::text as c from information_schema.columns where table_schema = 'public' and table_name = any($1)",
+      [["crew_member", "permit"]],
+    );
+    expect(rows.filter((r) => r.t === "crew_member").length).toBeGreaterThan(10);
+    expect(rows.filter((r) => r.t === "permit").length).toBeGreaterThan(15);
+    const problems = [
+      ...rows.filter((r) => r.t === "crew_member" && /tin|ssn|ein|tax/i.test(r.c)).map((r) => `crew_member.${r.c}: tax identifier`),
+      ...rows.filter((r) => r.t === "permit" && /holder|owner|contractor|contact|phone|email/i.test(r.c)).map((r) => `permit.${r.c}: holder, owner or contact data`),
+    ];
     expect(problems).toEqual([]);
   });
 

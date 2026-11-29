@@ -21,7 +21,8 @@ export type RevisedTable =
   | "product"
   | "estimate_version"
   | "agreement"
-  | "delivery";
+  | "delivery"
+  | "crew_member";
 
 export type Handler = (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown }>;
 

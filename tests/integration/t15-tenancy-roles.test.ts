@@ -4,17 +4,21 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { sha256 } from "./agreement-helpers";
 import { hasDatabase, keysOf, type Member, type World } from "./helpers";
-import { executedAt, paymentApiWorld, postSchedule, type ExecutedAt } from "./payment-api-helpers";
+import { executedAt, paymentApiWorld, postSchedule, today, type ExecutedAt } from "./payment-api-helpers";
 import { CASH, headOf, key } from "./quote-helpers";
 import { signedChange } from "./t15-api-helpers";
 
-// A9 (plan section 10, t15-tenancy-roles; B1 tenancy and role lines): one data-driven table of every change-order route, built
-// in one shared world with company A's ids. The routes of A10 and A11 add their rows when those tasks land. For each route: signed out is 401; Crew, an Estimator (without
+// A9 and A10 (plan section 10, t15-tenancy-roles; B1 tenancy and role lines): one data-driven table of every change-order,
+// crew-record, job-document, work-order, schedule, permit, site-review, material-day and lien-days route, built in one shared
+// world with company A's ids. The routes of A11 and A12a add their rows when those tasks land. For each route: signed out is 401; Crew, an Estimator (without
 // grants, with the readiness grant, with the internal-cost grant) get the status the route's module defines; company B's
 // Owner/Admin on company A's ids is 404 (never 403, never data); the Owner/Admin's own request succeeds with the body
 // the table builds (so every refusal above is a refusal of a valid request). A refused request writes no row. No body
 // that Crew or an Estimator reaches carries a dollar sign or a money key, except where the route's own contract allows
 // it for that role. Every value is synthetic.
+
+const pdf = (label: string) => Buffer.from(`%PDF-1.4\n% synthetic ${label} ${randomBytes(6).toString("hex")}\n%%EOF\n`, "latin1");
+const jpeg = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(600)]);
 
 const MONEY_KEY = /(cents|price|cost|total|rate|margin|amount|balance|paid|due)/i;
 
@@ -61,6 +65,11 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
   // company A's ids
   let X: ExecutedAt; // the change-order chain
   let Y: ExecutedAt; // a typed-total change prepare
+  let memberCM = "";
+  let memberCM2 = "";
+  let W: ExecutedAt; // assigned to Crew: work orders, schedule entries, job documents, the permit
+  let U: ExecutedAt; // not assigned to Crew
+  let woU = "";
   /** The change version the change rows act on: the one the Owner/Admin prepared, then approved, filed and accepted. */
   let changeFocus: string | null = null;
 
@@ -78,12 +87,37 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     return r.body.changes.at(-1).versionId as string;
   };
+  async function crewMember(userId: string | null, name: string): Promise<string> {
+    const r = await post(w.ownerA, "/api/crew-members", { idempotencyKey: key("crew"), displayName: name, trades: ["shingle"], ...(userId ? { userId } : {}), form1099: false });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    const id = r.body.crewMember.id as string;
+    const ins = await w.send(w.ownerA, "POST", `/api/crew-members/${id}/documents`, pdf("insurance"), {
+      "content-type": "application/pdf", "x-rooftec-idempotency-key": key("up"), "x-rooftec-kind": "insurance_certificate", "x-rooftec-expires-on": "2099-12-31",
+    });
+    expect(ins.status, JSON.stringify(ins.body)).toBe(201);
+    return id;
+  }
+  async function issueWorkOrder(e: ExecutedAt, head: string | null = null): Promise<string> {
+    const r = await post(w.ownerA, `/api/projects/${e.projectId}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: head, notes: ["Tarp the porch before tear-off."] });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    return r.body.workOrder.id as string;
+  }
+  const headWo = async (projectId: string) => (await one<{ id: string }>("select id from work_order_version where project_id = $1 order by number desc limit 1", [projectId])).id;
+  const headEntry = async (projectId: string, kind = "install") =>
+    (await w.pool.query<{ id: string }>("select e.id from schedule_entry e where e.project_id = $1 and e.kind = $2 and not exists (select 1 from schedule_entry n where n.supersedes_id = e.id)", [projectId, kind])).rows[0]?.id ?? null;
   const revisionOf = async (table: string, id: string) => Number((await one<{ r: string }>(`select revision::text as r from ${table} where id = $1`, [id])).r);
 
   beforeAll(async () => {
     w = await paymentApiWorld("a9roles");
     X = await scheduled();
     Y = await scheduled();
+    memberCM = await crewMember(w.crewA.userId, "Synthetic Crew One");
+    memberCM2 = await crewMember(null, "Synthetic Crew Two");
+    W = await executedAt(w, "10000.00");
+    expect((await post(w.ownerA, `/api/projects/${W.projectId}/crew`, { userId: w.crewA.userId })).status).toBe(201);
+    await issueWorkOrder(W);
+    U = await executedAt(w, "10000.00");
+    woU = await issueWorkOrder(U);
   }, 300_000);
   afterAll(async () => w?.close());
 
@@ -135,6 +169,60 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
       },
     },
     { name: "change orders read", method: "GET", owner: 200, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(X, "change-orders") }) },
+    // ---- crew records
+    { name: "crew members read", method: "GET", owner: 200, crew: 403, est: 403, other: 200, leaks: () => [memberCM, memberCM2], build: async () => ({ path: "/api/crew-members" }) },
+    { name: "crew member create", method: "POST", owner: 201, crew: 403, est: 403, other: null, build: async () => ({ path: "/api/crew-members", body: { idempotencyKey: idem(), displayName: "Synthetic Crew Five", trades: [], form1099: null } }) },
+    {
+      name: "crew member update", method: "PATCH", owner: 200, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: `/api/crew-members/${memberCM2}`, body: { revision: await revisionOf("crew_member", memberCM2), payTo: "Synthetic Crew Two LLC" } }),
+    },
+    {
+      name: "crew member document", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: `/api/crew-members/${memberCM2}/documents`, bytes: pdf("sub"), headers: { "content-type": "application/pdf", "x-rooftec-idempotency-key": idem(), "x-rooftec-kind": "subcontract" } }),
+    },
+    { name: "crew member 1099 view", method: "GET", owner: 200, crew: 403, est: 403, other: 404, build: async () => ({ path: `/api/crew-members/${memberCM2}/1099` }) },
+    // ---- job documents
+    {
+      name: "job document upload (delivery photo)", method: "POST", owner: 201, crew: 201, est: 403, other: 404,
+      build: async () => ({ path: PROJECT(W, "job-documents"), bytes: jpeg(), headers: { "content-type": "image/jpeg", "x-rooftec-idempotency-key": idem(), "x-rooftec-kind": "delivery_photo" } }),
+    },
+    {
+      name: "job document upload (permit file)", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: PROJECT(W, "job-documents"), bytes: pdf("permit"), headers: { "content-type": "application/pdf", "x-rooftec-idempotency-key": idem(), "x-rooftec-kind": "permit" } }),
+    },
+    {
+      name: "job document download", method: "GET", fetch: true, owner: 200, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: `/api/job-documents/${(await one<{ id: string }>("select id from job_document where project_id = $1 order by created_at desc limit 1", [W.projectId])).id}` }),
+    },
+    // ---- work orders
+    {
+      name: "work order issue", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: PROJECT(W, "work-orders"), body: { idempotencyKey: idem(), expectedHeadWorkOrderId: await headWo(W.projectId), notes: ["Tarp the porch before tear-off."] } }),
+    },
+    { name: "crew work order view", method: "GET", owner: 200, crew: 200, est: 403, other: 404, build: async () => ({ path: `/api/crew/jobs/${W.projectId}/work-order` }) },
+    {
+      name: "work order decision", method: "POST", owner: 201, crew: 201, est: 403, other: 404,
+      build: async (who) => ({ path: `/api/work-orders/${await headWo(W.projectId)}/decisions`, body: { idempotencyKey: idem(), decision: "accepted", typedName: "Synthetic Crew One", ...(who === "owner" || who === "other" ? { crewMemberId: memberCM2 } : {}) } }),
+    },
+    // ---- production records
+    {
+      name: "schedule entry", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: PROJECT(W, "schedule-entries"), body: { idempotencyKey: idem(), kind: "install", expectedHeadEntryId: await headEntry(W.projectId), startsOn: "2027-03-01", endsOn: "2027-03-02", status: "tentative", crewMemberId: memberCM, ...(await headEntry(W.projectId) ? { rescheduleReason: "customer" } : {}) } }),
+    },
+    // The permit record (1.4g): the Project manager and Sales (an Estimator here, with or without any grant) read it and are refused every write.
+    { name: "permit write", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(W, "permits"), body: { idempotencyKey: idem(), permitRequired: "yes", status: "drafted", authority: "City of Sioux Falls", fee: "125.00" } }) },
+    { name: "permit read", method: "GET", owner: 200, crew: 403, est: 200, other: 404, moneyOk: ["estimator_cost"], build: async () => ({ path: PROJECT(W, "permit") }) },
+    {
+      name: "site review", method: "POST", owner: 201, crew: 403, est: 403, estReadiness: 201, other: 404,
+      build: async () => ({ path: PROJECT(W, "site-reviews"), body: { idempotencyKey: idem(), scheduleEntryId: await headEntry(W.projectId), weatherOk: true, siteOk: true } }),
+    },
+    // ---- lien dates (1.4f)
+    {
+      name: "material day", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: `/api/agreements/${W.agreementId}/material-days`, body: { idempotencyKey: idem(), day: await today(w), kind: "delivery" } }),
+    },
+    { name: "lien days read", method: "GET", owner: 200, crew: 403, est: 403, other: 200, build: async () => ({ path: "/api/company/lien-days" }) },
+    { name: "lien days accept", method: "POST", owner: 201, crew: 403, est: 403, other: null, build: async () => ({ path: "/api/company/lien-days", body: { days: 120 } }) },
   ];
   const sha256Of = (b: Buffer) => sha256(b.toString("latin1"));
 
@@ -151,6 +239,7 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
 
   const COUNT_TABLES = [
     "project", "estimate_version", "change_order", "change_order_return_file", "payment_schedule", "evidence", "delivery",
+    "crew_member", "crew_document", "job_document", "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "material_day",
   ];
   const snapshot = async () =>
     (await w.pool.query<{ s: string }>(`select concat_ws(',', ${COUNT_TABLES.map((t) => `(select count(*) from ${t})`).join(", ")}) as s`)).rows[0]!.s;
@@ -205,26 +294,79 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
       }
     });
 
-    it("an Estimator's readiness grant and internal-cost grant add no change-order action: the table's Estimator column holds", async () => {
-      for (const grants of [{ readinessGrant: true, internalCostGrant: false }, { readinessGrant: false, internalCostGrant: true }]) {
+    it("the Estimator with the readiness grant reaches only the site review; with the internal-cost grant only the fee on the permit read; neither writes the permit", async () => {
+      for (const [grants, pick] of [
+        [{ readinessGrant: true, internalCostGrant: false }, (row: Row) => row.estReadiness ?? row.est],
+        [{ readinessGrant: false, internalCostGrant: true }, (row: Row) => row.estCost ?? row.est],
+      ] as const) {
         await setGrants(grants);
         for (const row of table()) {
+          const exp = pick(row);
           const req = await row.build("estimator");
           const before = await snapshot();
           const r = await go(w.estimatorA, row, req);
-          const msg = label(`estimator + ${JSON.stringify(grants)}`, row, req, r.status, `${r.text} (expected ${show(row.est)})`);
-          expect(isOk(r.status, row.est), msg).toBe(true);
+          const msg = label(`estimator + ${JSON.stringify(grants)}`, row, req, r.status, `${r.text} (expected ${show(exp)})`);
+          expect(isOk(r.status, exp), msg).toBe(true);
           if (r.status >= 400) expect(await snapshot(), `${msg}: a refused request wrote a row`).toBe(before);
-          moneyFree("estimator + grant", row, req, r, "estimator");
+          moneyFree("estimator + grant", row, req, r, grants.internalCostGrant ? "estimator_cost" : "estimator");
         }
       }
       await setGrants({ readinessGrant: false, internalCostGrant: false });
     });
 
+    it("the permit's fee shows to the Owner, and to an Estimator only with the internal-cost grant and never with the readiness grant", async () => {
+      const read = async () => (await w.request(w.estimatorA, "GET", PROJECT(W, "permit"))).body.permit;
+      const owner = (await w.request(w.ownerA, "GET", PROJECT(W, "permit"))).body.permit;
+      expect(owner.fee).toEqual({ known: true, value: "125.00" });
+      expect(owner.cardFee).toEqual({ known: false, reason: "not entered" });
+      await setGrants({ readinessGrant: false, internalCostGrant: false });
+      expect(Object.keys(await read())).not.toContain("fee");
+      await setGrants({ readinessGrant: false, internalCostGrant: true });
+      expect((await read()).fee).toEqual({ known: true, value: "125.00" });
+      await setGrants({ readinessGrant: true, internalCostGrant: true });
+      const pm = await read();
+      expect(Object.keys(pm).filter((k) => /fee/i.test(k))).toEqual([]);
+      await setGrants({ readinessGrant: false, internalCostGrant: false });
+    });
+
     it("B's own company is untouched by A's table", async () => {
-      for (const t of ["project", "estimate_version", "change_order", "change_order_return_file"]) {
+      for (const t of ["project", "estimate_version", "change_order", "change_order_return_file", "crew_member", "permit", "schedule_entry", "work_order_version", "job_document", "material_day"]) {
         expect(await count(`select count(*) as n from ${t} where company_id = $1`, [w.companyB]), `${t} rows of company B`).toBe(0);
       }
+    });
+  });
+
+  describe("Crew's reach: its own assigned work only", () => {
+    it("an unassigned job: the work order view is 404, a delivery photo is 403, a decision is 403", async () => {
+      const view = await w.request(w.crewA, "GET", `/api/crew/jobs/${U.projectId}/work-order`);
+      expect(view.status, JSON.stringify(view.body)).toBe(404);
+      const doc = await w.send(w.crewA, "POST", `/api/projects/${U.projectId}/job-documents`, jpeg(), { "content-type": "image/jpeg", "x-rooftec-idempotency-key": idem(), "x-rooftec-kind": "delivery_photo" });
+      expect(doc.status, JSON.stringify(doc.body)).toBe(403);
+      const before = await snapshot();
+      const dec = await post(w.crewA, `/api/work-orders/${woU}/decisions`, { idempotencyKey: idem(), decision: "accepted", typedName: "Synthetic Crew One" });
+      expect(dec.status, JSON.stringify(dec.body)).toBe(403);
+      expect(await snapshot()).toBe(before);
+      expect(await count("select count(*) as n from work_order_acceptance where work_order_version_id = $1", [woU])).toBe(0);
+    });
+
+    it("the four field kinds on the assigned job are filed; every other kind is 403; each answer is money-free", async () => {
+      for (const kind of ["delivery_photo", "return_photo", "shift_code_photo", "field_form"]) {
+        const r = await w.send(w.crewA, "POST", PROJECT(W, "job-documents"), jpeg(), { "content-type": "image/jpeg", "x-rooftec-idempotency-key": idem(), "x-rooftec-kind": kind });
+        expect(r.status, `${kind} ${JSON.stringify(r.body)}`).toBe(201);
+        expect(JSON.stringify(r.body)).not.toContain("$");
+        expect([...keysOf(r.body)].filter((k) => MONEY_KEY.test(k))).toEqual([]);
+      }
+      for (const kind of ["receipt", "w9", "warranty_registration", "inspection_document", "permit", "other"]) {
+        const r = await w.send(w.crewA, "POST", PROJECT(W, "job-documents"), pdf(kind), { "content-type": "application/pdf", "x-rooftec-idempotency-key": idem(), "x-rooftec-kind": kind });
+        expect(r.status, `${kind} ${JSON.stringify(r.body)}`).toBe(403);
+      }
+    });
+
+    it("the crew work order view carries no money key and no dollar sign", async () => {
+      const r = await w.request(w.crewA, "GET", `/api/crew/jobs/${W.projectId}/work-order`);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(JSON.stringify(r.body)).not.toContain("$");
+      expect([...keysOf(r.body)].filter((k) => MONEY_KEY.test(k))).toEqual([]);
     });
   });
 });

@@ -158,6 +158,7 @@ describe.skipIf(!hasDatabase)("A12b: export, then restore, on a seed that fills 
   let files: Record<string, Uint8Array>;
   let manifest: any;
   let changeVersion = "";
+  let shortedLineId = "";
   const tables = t15TablesFromMigrations();
   const post = (path: string, body: unknown) => w.request(w.ownerA, "POST", path, body);
   const sha = (b: Uint8Array | Buffer) => createHash("sha256").update(b).digest("hex");
@@ -167,6 +168,7 @@ describe.skipIf(!hasDatabase)("A12b: export, then restore, on a seed that fills 
   const SELF_REFERENCES = [
     ["schedule_entry", "supersedes_id"], ["permit", "supersedes_id"], ["work_order_version", "supersedes_id"], ["completion_record", "supersedes_id"],
     ["closeout_document", "supersedes_id"], ["warranty_record", "supersedes_id"], ["punch_item", "supersedes_id"], ["crew_document", "supersedes_id"], ["cost_entry", "corrects_id"],
+    ["material_day", "corrects_id"], ["material_order_line", "reorder_of_line_id"], ["supplier_cost_event", "invoice_id"],
   ] as const;
 
   beforeAll(async () => {
@@ -186,12 +188,21 @@ describe.skipIf(!hasDatabase)("A12b: export, then restore, on a seed that fills 
     expect(mats.status, JSON.stringify(mats.body)).toBe(200);
     const order = mats.body.orders[0];
     const day = await today(w);
+    // the first line has one unit shorted by the supplier, so a reorder of it is allowed later (material_order_line.reorder_of_line_id)
     for (const l of (order.lines as { id: string; ordered: string | null }[]).filter((x) => x.ordered !== null)) {
+      const shorted = shortedLineId === "" && BigInt(l.ordered!) >= 2n;
+      if (shorted) shortedLineId = l.id;
+      const delivered = shorted ? (BigInt(l.ordered!) - 1n).toString() : l.ordered;
       for (const kind of ["purchase", "delivered"]) {
-        const r = await post(`/api/material-order-lines/${l.id}/events`, { idempotencyKey: key("ev"), kind, units: l.ordered, occurredOn: day, ...(kind === "delivered" ? { receivedAs: "delivered_to_site" } : {}) });
+        const r = await post(`/api/material-order-lines/${l.id}/events`, { idempotencyKey: key("ev"), kind, units: kind === "purchase" ? l.ordered : delivered, occurredOn: day, ...(kind === "delivered" ? { receivedAs: "delivered_to_site" } : {}) });
+        expect(r.status, JSON.stringify(r.body)).toBe(201);
+      }
+      if (shorted) {
+        const r = await post(`/api/material-order-lines/${l.id}/events`, { idempotencyKey: key("ev"), kind: "shorted", units: "1", occurredOn: day });
         expect(r.status, JSON.stringify(r.body)).toBe(201);
       }
     }
+    expect(shortedLineId, "a seeded line with two or more units to short one").not.toBe("");
     const inv = await post(`/api/material-orders/${order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_invoice", amount: "4000.00", occurredOn: day });
     expect(inv.status, JSON.stringify(inv.body)).toBe(201);
     expect((await post(`/api/material-orders/${order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_credit", amount: "200.00", invoiceId: inv.body.supplierCost.id, occurredOn: day })).status).toBe(201);
@@ -269,6 +280,13 @@ describe.skipIf(!hasDatabase)("A12b: export, then restore, on a seed that fills 
       const r2 = await post(`/api/projects/${pid}/closeout-documents`, { idempotencyKey: key("cdoc"), kind, supersedesId: r.body.document.id });
       expect(r2.status, JSON.stringify(r2.body)).toBe(201);
     }
+    // a corrected delivery day names the day it replaces (material_day.corrects_id), and a reorder names its line (reorder_of_line_id)
+    const delivery = await w.pool.query<{ id: string }>("select id from material_day where agreement_id = $1 and kind = 'delivery' and corrects_id is null order by entered_at limit 1", [e.agreementId]);
+    expect(delivery.rows.length, "the recorded deliveries wrote a material day").toBe(1);
+    const fix = await post(`/api/agreements/${e.agreementId}/material-days`, { idempotencyKey: key("md"), day, kind: "delivery", correctsId: delivery.rows[0]!.id });
+    expect(fix.status, JSON.stringify(fix.body)).toBe(201);
+    const reorder = await post(`/api/material-order-lines/${shortedLineId}/reorder`, { idempotencyKey: key("reo"), units: "1" });
+    expect(reorder.status, JSON.stringify(reorder.body)).toBe(201);
     const res = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
     expect(res.status).toBe(200);
     files = unzipSync(new Uint8Array(await res.arrayBuffer()));

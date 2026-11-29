@@ -246,14 +246,20 @@ describe.skipIf(!hasDatabase)("T15 concurrency over HTTP", () => {
     const probe = async (send: () => Promise<{ status: number; body: any }>) => {
       await holder.query("begin");
       await holder.query("select pg_advisory_xact_lock(hashtextextended('work_order:' || $1::text, 0))", [e.projectId]);
-      let settledEarly = false;
-      const pending = send().then((r) => { settledEarly = true; return r; });
-      await new Promise((r) => setTimeout(r, 700));
-      const earlyAtRelease = settledEarly;
+      let settled = false;
+      const pending = send().then((r) => { settled = true; return r; });
+      // wait until a request is blocked on an advisory lock in this database (not just for time to pass), then hold a little longer
+      let blocked = false;
+      for (let i = 0; i < 100 && !blocked; i++) {
+        blocked = (await w.pool.query("select 1 from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())")).rows.length > 0;
+        if (!blocked) await new Promise((r) => setTimeout(r, 50));
+      }
+      await new Promise((r) => setTimeout(r, 300));
+      // checked at the moment of release, before the holder commits: a write that skipped the lock would already be settled
+      expect(blocked, "a request is waiting on the advisory lock").toBe(true);
+      expect(settled, "the request is still pending when the lock holder releases").toBe(false);
       await holder.query("commit");
-      const r = await pending;
-      expect(earlyAtRelease, "the write waited for the lock").toBe(false);
-      return r;
+      return pending;
     };
     try {
       const decision = await probe(() => w.request(w.ownerA, "POST", `/api/work-orders/${id}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Synthetic Owner", crewMemberId: member }));

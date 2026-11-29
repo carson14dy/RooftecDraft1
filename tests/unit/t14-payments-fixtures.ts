@@ -111,7 +111,7 @@ export function lien(known: boolean): LienView {
     { id: "w0000001-0000-4000-8000-000000000001", day: "2026-11-03", correctsId: null, note: "tear-off", superseded: true, entered },
     { id: "w0000002-0000-4000-8000-000000000002", day: "2026-11-04", correctsId: "w0000001-0000-4000-8000-000000000001", note: "date corrected", superseded: false, entered },
   ];
-  const reason = "lien days not yet accepted in Settings (CLK-9)";
+  const reason = "lien deadline days not set (CLK-9)";
   return known
     ? { workDays, lastWorkDay: { known: true, value: "2026-11-04" }, lienDeadline: { known: true, value: "2027-03-02" }, lienDeadlineLabel: "provisional - counsel" }
     : { workDays, lastWorkDay: { known: true, value: "2026-11-04" }, lienDeadline: { known: false, reason }, lienDeadlineLabel: reason };

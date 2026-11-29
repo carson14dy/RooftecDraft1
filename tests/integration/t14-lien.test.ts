@@ -64,8 +64,8 @@ describe.skipIf(!hasDatabase)("T14: work days and the lien deadline", () => {
     const r = await record(ea, t, PROD);
     expect(r.replayed).toBe(false);
     expect(r.lien.lastWorkDay).toEqual({ known: true, value: t });
-    expect(r.lien.lienDeadline).toEqual({ known: false, reason: "lien days not yet accepted in Settings (CLK-9)" });
-    expect(r.lien.lienDeadlineLabel).toBe("lien days not yet accepted in Settings (CLK-9)");
+    expect(r.lien.lienDeadline).toEqual({ known: false, reason: "lien deadline days not set (CLK-9)" });
+    expect(r.lien.lienDeadlineLabel).toBe("lien deadline days not set (CLK-9)");
   });
 
   it("synthetic 120 days: the deadline is the last work day plus 120, labelled provisional", async () => {

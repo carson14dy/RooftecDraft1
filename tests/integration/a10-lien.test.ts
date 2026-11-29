@@ -55,7 +55,7 @@ describe.skipIf(!hasDatabase)("A10: the lien reader counts the later of the last
     expect(r.lien.lastWorkDay).toEqual({ known: true, value: await today(ea, -5) });
     expect(r.lien.lastMaterialDay).toEqual({ known: true, value: await today(ea, -2) });
     expect(r.lien.lienBasis).toBe("material_delivery");
-    expect(r.lien.lienDeadline).toEqual({ known: false, reason: "lien days not yet accepted in Settings (CLK-9)" });
+    expect(r.lien.lienDeadline).toEqual({ known: false, reason: "lien deadline days not set (CLK-9)" });
     expect(r.lien.lienDays).toMatchObject({ days: null, acceptedAt: null, acceptedBy: null });
   });
 

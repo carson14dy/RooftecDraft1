@@ -410,7 +410,12 @@ export async function buildRoof(world: World, measurer: Member, addressLine: str
  * out, so every name, label and number in the body is still checked.
  */
 export function jsonWithoutIds(body: unknown): string {
-  return JSON.stringify(body).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>");
+  // Random-looking values that are not prices are taken out: ids, ISO timestamps (seconds and milliseconds such as "43.105Z" spell 43.10)
+  // and epoch-millisecond strings of ten digits or more. A price or a number of cents is far shorter and stays checked.
+  return JSON.stringify(body)
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>")
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, "<time>")
+    .replace(/"\d{10,}"/g, '"<ms>"');
 }
 
 /** Every key anywhere in a JSON value. */

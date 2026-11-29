@@ -127,6 +127,14 @@ describe("change impact (CG10)", () => {
     expect(mat(base({ nextUnits: [nu("ridge", 0n)] }))).toEqual([]);
   });
 
+  it("an order line whose ordered quantity is unknown stays unknown: quantity_unknown, never an order or a number", () => {
+    const u = { lineKey: "ridge", label: "Ridge cap", ordered: 0n, fulfilled: 0n, outstanding: 0n, orderedUnknown: "coverage not entered" };
+    const items = mat(base({ orderLines: [u], nextUnits: [nu("ridge", 5n)] }));
+    expect(items.map((x) => [x.code, x.subject, x.delta?.known])).toEqual([["quantity_unknown", "ridge", false]]);
+    expect(items[0]!.delta).toEqual(unknown("the quantity already ordered for Ridge cap is not known: coverage not entered"));
+    expect(mat(base({ orderLines: [u], nextUnits: [] })).map((x) => x.code)).toEqual(["quantity_unknown"]);
+  });
+
   it("crew, dates and invoices fallbacks", () => {
     const items = changeImpact(
       base({ workOrder: null, schedule: null, invoices: { schedule: { kind: "none" } } }),

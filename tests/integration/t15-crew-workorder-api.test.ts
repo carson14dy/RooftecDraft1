@@ -62,11 +62,11 @@ describe.skipIf(!hasDatabase)("T15: crew records, job documents and work orders 
       const w9 = await crewDoc(w.ownerA, crewMemberId, "w9");
       expect(w9.status, JSON.stringify(w9.body)).toBe(201);
 
-      // A10: what a member was paid is recorded with A11's costs, so the amount reads unknown here, never zero.
+      // A11: what a member was paid is the paid cost entries that name them; with none recorded the amount reads unknown, never zero.
       const tax = await w.request(w.ownerA, "GET", `/api/crew-members/${crewMemberId}/1099`);
       expect(tax.status, JSON.stringify(tax.body)).toBe(200);
       expect(tax.body).toMatchObject({
-        paid: { known: false, reason: "crew payments are recorded with the job costs (A11)" },
+        paid: { known: false, reason: "no payment recorded" },
         reportable: { known: true, value: true },
         w9: "on_file",
         threshold: { known: false, reason: CPA },
@@ -128,7 +128,7 @@ describe.skipIf(!hasDatabase)("T15: crew records, job documents and work orders 
       // a null 1099 flag is unknown, never false
       const tax = await w.request(w.ownerA, "GET", `/api/crew-members/${a.body.crewMember.id}/1099`);
       expect(tax.body.reportable.known).toBe(false);
-      expect(tax.body.paid).toEqual({ known: false, reason: "crew payments are recorded with the job costs (A11)" });
+      expect(tax.body.paid).toEqual({ known: false, reason: "no payment recorded" });
       expect(tax.body.w9).toBe("missing");
     });
 

@@ -57,6 +57,7 @@ import { isUuid, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef } from "./measurements";
+import { createExecutionDraftOrder, registerMaterialRoutes } from "./materials";
 import { loadLedger } from "./payment-ledger";
 import { sha256Hex } from "./quote-pdf";
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, type VersionRow, versionHeader } from "./quotes";
@@ -1271,6 +1272,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       [key, evidenceId, id, rev],
     );
     if (!moved[0]) return staleOrMissing(c, "agreement", id);
+    // The execution draft order (T15, A11): in this transaction, after the agreement is executed; a replay never reaches here.
+    await createExecutionDraftOrder(c, id);
     for (const row of clocks.rows) {
       await c.query(
         `insert into deadline_clock (company_id, agreement_id, kind, trigger, starts_at, start_local_day, due_at, due_local_day, unknown_reason, rule,
@@ -1330,7 +1333,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       [override === null ? "computed_time" : "owner_override", override?.reason ?? null, id, rev],
     );
     if (!rows[0]) return staleOrMissing(c, "agreement", id);
-    return { body: { agreement: await viewOf(c, id), note: "Hold released; work commenced recorded. Material orders arrive with T15." } };
+    return { body: { agreement: await viewOf(c, id), note: "Hold released; work commenced recorded. Material orders can now be placed." } };
   }));
 
   api.get("/projects/:id/order-gate", route("agreement.read", async (req, _actor, c) => {
@@ -1381,5 +1384,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     );
     return { body: { agreement: await viewOf(c, id) } };
   }));
+
+  registerMaterialRoutes(api, route, { db, auth, orderGate });
 }
 

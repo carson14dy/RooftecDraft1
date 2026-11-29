@@ -3,7 +3,7 @@
 import type { IsoDay } from "./clocks";
 import type { InstallmentAmounts } from "./payments";
 import type { Cents } from "./units";
-import { type Maybe, known } from "./unknown";
+import { type Maybe, known, unknown } from "./unknown";
 
 export type ImpactArea = "materials" | "crew" | "dates" | "readiness" | "invoices";
 export type ImpactOwner = "owner_admin" | "estimator" | "crew" | "supplier" | "customer";
@@ -21,6 +21,8 @@ export interface ImpactOrderLine {
   readonly ordered: bigint;
   readonly fulfilled: bigint;
   readonly outstanding: bigint;
+  /** Set when the line's ordered quantity is not known (the reason): the impact then reads quantity_unknown, never a number. */
+  readonly orderedUnknown?: string;
 }
 export interface ImpactNextUnits {
   readonly lineKey: string;
@@ -55,6 +57,7 @@ const OWNER: ImpactOwner = "owner_admin";
 function check(i: ImpactInput): void {
   if (i.base.total <= 0n || i.next.total <= 0n) throw new RangeError("contract totals must be positive");
   for (const l of i.orderLines) {
+    if (l.orderedUnknown !== undefined) continue;
     if (l.ordered < 0n || l.fulfilled < 0n || l.outstanding < 0n) {
       throw new RangeError(`order line ${l.lineKey} has a negative quantity`);
     }
@@ -93,6 +96,15 @@ function reduction(line: ImpactOrderLine, units: bigint): ImpactItem[] {
   return out;
 }
 
+const orderedUnknownItem = (l: ImpactOrderLine, reason: string): ImpactItem => ({
+  area: "materials",
+  code: "quantity_unknown",
+  subject: l.lineKey,
+  delta: unknown(`the quantity already ordered for ${l.label} is not known: ${reason}`),
+  owner: "estimator",
+  nextAction: `Enter the missing ordered quantity for ${l.label}`,
+});
+
 function materials(i: ImpactInput): ImpactItem[] {
   const out: ImpactItem[] = [];
   const byKey = new Map(i.orderLines.map((l) => [l.lineKey, l]));
@@ -112,6 +124,10 @@ function materials(i: ImpactInput): ImpactItem[] {
     }
     const units = n.units.value;
     const line = byKey.get(n.lineKey);
+    if (line?.orderedUnknown !== undefined) {
+      out.push(orderedUnknownItem(line, line.orderedUnknown));
+      continue;
+    }
     if (!line) {
       if (units > 0n) {
         out.push({
@@ -137,7 +153,11 @@ function materials(i: ImpactInput): ImpactItem[] {
       });
     } else out.push(...reduction(line, units));
   }
-  for (const l of i.orderLines) if (!seen.has(l.lineKey)) out.push(...reduction(l, 0n));
+  for (const l of i.orderLines) {
+    if (seen.has(l.lineKey)) continue;
+    if (l.orderedUnknown !== undefined) out.push(orderedUnknownItem(l, l.orderedUnknown));
+    else out.push(...reduction(l, 0n));
+  }
   return out;
 }
 

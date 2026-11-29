@@ -88,7 +88,9 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
   async function statusOf(companyId: string, row: PhotoRow): Promise<PhotoStatus> {
     const size = Number(row.size_bytes);
     const synced = row.state === "synced";
-    const originalStored = synced ? (await blobs.size(row.blob_key!)) === size : null;
+    // On the S3 store the record is the truth (state = 'synced'): the role has no delete and the bucket is versioned, so
+    // no HeadObject runs per photo for a list or a poll. On disk the file is checked, as a wiped disk can lose it.
+    const originalStored = synced ? (blobs.uploadLink ? true : (await blobs.size(row.blob_key!)) === size) : null;
     // Where an upload resumes: the partial's end, never past what the record says arrived. A synced photo whose
     // original went missing resumes from its partial too, so the phone sends the bytes again.
     const partial = originalStored ? size : await blobs.partialSize(companyId, row.id);
@@ -111,7 +113,18 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
    * and type, which the PHO-3 and PHO-1 checks and the type check have already passed. A fresh link on every answer:
    * the phone that lost its link asks again.
    */
-  async function withLink(actor: Actor, row: PhotoRow, created: boolean): Promise<{ photo: PhotoStatus; created: boolean; upload?: UploadLink }> {
+  async function withLink(c: pg.PoolClient, actor: Actor, row: PhotoRow, created: boolean): Promise<{ photo: PhotoStatus; created: boolean; upload?: UploadLink }> {
+    // A pending photo asked about again: when its object is already in the bucket with the right size and fingerprint
+    // (only the confirm was lost), finish it here and issue no link, which saves a full upload. A refusal, or a store
+    // that does not answer, falls through to a link.
+    if (!created && row.state === "pending" && blobs.uploadLink) {
+      try {
+        const out = await confirmFromBucket(c, actor, row.id);
+        if ((out.status ?? 200) === 200) return { photo: out.body as PhotoStatus, created };
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error;
+      }
+    }
     const photo = await statusOf(actor.companyId, row);
     const done = photo.state === "synced" && photo.originalStored !== false;
     if (!blobs.uploadLink || done) return { photo, created };
@@ -296,7 +309,7 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
       if (!visibleTo(actor, row)) throw new HttpError(409, "photo_id_conflict", "Another photo already has this id.");
       const same = row.project_id === projectId && row.stage === stage && row.sha256 === sha256 && Number(row.size_bytes) === sizeBytes && row.mime === mime;
       if (!same) throw new HttpError(409, "photo_id_conflict", "Another photo already has this id.");
-      return { body: await withLink(actor, row, false) };
+      return { body: await withLink(c, actor, row, false) };
     }
 
     // PHO-1: the company's store stops taking new photos at the cap. One check at a time per company; the new
@@ -314,7 +327,7 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
       if (Number(used[0]!.bytes) > PHOTO_CAP_BYTES) {
         throw new HttpError(507, "photo_cap_reached", `The company's photo store is full (PHO-1, ${PHOTO_CAP_BYTES / 1e9} GB). ${recover} Ask the Owner to make room or raise the cap.`);
       }
-      return { status: 201, body: await withLink(actor, rows[0], true) };
+      return { status: 201, body: await withLink(c, actor, rows[0], true) };
     }
     // A second request with the same id got here first (two tabs, or a retry racing the first try).
     const raced = await c.query<PhotoRow>(`select ${PHOTO_COLS} from photo where id = $1`, [id]);
@@ -322,7 +335,7 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
     if (!row || !visibleTo(actor, row) || row.sha256 !== sha256 || row.project_id !== projectId) {
       throw new HttpError(409, "photo_id_conflict", "Another photo already has this id.");
     }
-    return { body: await withLink(actor, row, false) };
+    return { body: await withLink(c, actor, row, false) };
   }));
 
   // The bytes, in chunks. Authorized before the body is read, so a stranger cannot make the server buffer it.
@@ -439,16 +452,49 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
    */
   api.post("/photos/:id/confirm", route("photo.upload", async (req, actor, c) => {
     if (!blobs.uploadLink) throw new HttpError(400, "no_upload_links", "This server takes a photo in chunks (PUT /photos/:id/content), so there is nothing to confirm.");
-    const id = idParam(req);
+    return confirmFromBucket(c, actor, idParam(req));
+  }));
+
+  /** A store call: a missing object is null from the adapter; any other failure is "the store did not answer" (503). */
+  async function storeCall<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(503, "store_unavailable", `The photo store did not answer. ${recover} It is tried again later.`);
+    }
+  }
+
+  /**
+   * The S3 confirm: read the object's size and SHA-256 from the bucket and mark the photo synced only when both match
+   * the record (and the bytes are the declared photo type). Anything else is refused with the photo still pending, so
+   * it stays on the phone and the recovery path shows. A synced photo answers as it is (the record is the truth: the
+   * role has no delete and the bucket is versioned), and a second evidence record is never made.
+   *
+   * One more rule: when the object was already there before this photo (another photo of the company holds the same
+   * key) a Crew member who did not capture that other photo cannot claim it, since holding the same bytes proves
+   * nothing about who took them; the Owner's recovery confirms it (409 existing_object). The phone's own report of a
+   * 412 adds nothing the server can check, so the record of the other photo is what decides.
+   */
+  async function confirmFromBucket(c: pg.PoolClient, actor: Actor, id: string): Promise<{ status?: number; body: unknown }> {
     const { rows } = await c.query<PhotoRow>(`select ${PHOTO_COLS} from photo where id = $1 for update`, [id]);
     const row = rows[0];
     if (!row) throw new HttpError(404, "not_found", "Not found.");
     await checkUploader(c, actor, row);
     const size = Number(row.size_bytes);
-    if (row.state === "synced" && (await blobs.size(row.blob_key!)) === size) return { body: await statusOf(actor.companyId, row) };
+    if (row.state === "synced") return { body: await statusOf(actor.companyId, row) };
 
     const key = photoKey(actor.companyId, row.sha256);
-    const found = await blobs.stat(key);
+    if (actor.role === "crew") {
+      const { rows: other } = await c.query<{ captured_by: string }>("select captured_by from photo where blob_key = $1 and id <> $2", [key, id]);
+      if (other.some((o) => o.captured_by !== actor.userId)) {
+        return {
+          status: 409,
+          body: { error: "existing_object", message: `The bucket already holds a photo with these bytes, taken by someone else. ${recover} The Owner can recover it.`, offset: 0 },
+        };
+      }
+    }
+    const found = await storeCall(() => blobs.stat(key));
     if (!found) {
       return { status: 409, body: { error: "not_uploaded", message: `The bucket does not hold this photo yet. ${recover} Send it again from the start.`, offset: 0 } };
     }
@@ -461,7 +507,7 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
         body: { error: "hash_mismatch", message: `The bytes in the bucket do not match the photo's fingerprint. Nothing was saved. ${recover} Send it again from the start.`, offset: 0 },
       };
     }
-    const head = await blobs.readHead(key, 12);
+    const head = await storeCall(() => blobs.readHead(key, 12));
     if (head.length < Math.min(12, size) || !photoTypeMatches(row.mime, head)) {
       return {
         status: 415,
@@ -469,7 +515,7 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
       };
     }
     return finishUpload(c, actor, row, key);
-  }));
+  }
 
   api.get("/photos/:id", route("photo.upload", async (req, actor, c) => {
     const { rows } = await c.query<PhotoRow>(`select ${PHOTO_COLS} from photo where id = $1`, [idParam(req)]);
@@ -520,7 +566,7 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
       });
       if (!row) throw new HttpError(404, "not_found", "Not found.");
       if (row.state !== "synced") throw new HttpError(409, "not_synced", "The photo has not finished uploading.");
-      const size = await blobs.size(row.blob_key!);
+      const size = await storeCall(() => blobs.size(row.blob_key!));
       if (size !== Number(row.size_bytes)) {
         throw new HttpError(410, "original_missing", "The original is not on the server. The phone that took it keeps it until a backup holds it.");
       }

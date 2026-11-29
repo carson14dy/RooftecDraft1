@@ -75,9 +75,9 @@ function suite(variant: "disk" | "s3") {
   test.beforeAll(async ({ baseURL: base }) => {
     baseURL = base!;
     if (variant === "s3") {
-      bucket = await startFakeBucket();
       const port = await freePort();
       baseURL = `http://127.0.0.1:${port}`;
+      bucket = await startFakeBucket({ allowedOrigin: baseURL, extraAllowedHeaders: ["x-forwarded-for"] }); // the browser rule names this one page origin; x-forwarded-for is the harness's own header on every request
       // A second server of the same build, on the same database, whose photo store is the stand-in bucket. Its client
       // has a region and nothing else: the stand-in serves the role's credentials, so no key is set anywhere.
       const env: NodeJS.ProcessEnv = { ...process.env, ...roleEnv(bucket), BETTER_AUTH_URL: baseURL, PORT: String(port) };
@@ -282,8 +282,25 @@ function suite(variant: "disk" | "s3") {
       await page.locator("#take-photo").setInputFiles({ name: "decking.jpg", mimeType: "image/jpeg", buffer: big });
       const shot = page.locator('[data-testid="stage-decking_repairs"] [data-testid="shot"]');
       await expect.poll(() => cuts, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
-      await expect(shot).toHaveAttribute("data-state", "queued", { timeout: 30_000 });
+      // Online yet cut: the app is asked once (nothing is there), the failure is counted and the photo waits out a backoff.
+      await expect(shot).toHaveAttribute("data-state", "failed", { timeout: 30_000 });
       const id = (await shot.getAttribute("data-photo-id"))!;
+      const waiting = await page.evaluate(async (photoId) => {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const r = indexedDB.open("rooftec");
+          r.onsuccess = () => resolve(r.result);
+          r.onerror = () => reject(r.error);
+        });
+        const rec = await new Promise<{ attempts?: number; nextTryAt?: string | null; error?: { next: string } }>((resolve) => {
+          const g = db.transaction("photos").objectStore("photos").get(photoId);
+          g.onsuccess = () => resolve(g.result);
+        });
+        return { attempts: rec.attempts, wait: rec.nextTryAt ? Date.parse(rec.nextTryAt) - Date.now() : null, next: rec.error?.next };
+      }, id);
+      expect(waiting.attempts).toBe(1);
+      expect(waiting.next).toBe("retry");
+      expect(waiting.wait).toBeGreaterThan(20_000); // the first wait is 30 s
+      expect(waiting.wait).toBeLessThanOrEqual(30_000);
       // Nothing of the cut send is kept: no bytes at the server, nothing in the bucket, nothing synced.
       const { rows: half } = await db.query<{ bytes_received: string; state: string }>("select bytes_received, state from photo where id = $1", [id]);
       expect(half[0]).toEqual({ bytes_received: "0", state: "pending" });
@@ -354,6 +371,57 @@ function suite(variant: "disk" | "s3") {
       const rows = await serverPhotos([id]);
       expect(rows).toEqual([expect.objectContaining({ state: "synced", sha256: sha(big) })]);
       expect(await evidenceCount([id])).toBe(1);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test("on the S3 store a refused send of a changed copy fails as changed on the phone, and the bucket keeps nothing", async ({ browser }) => {
+    test.skip(variant !== "s3", "the link path only; the disk path answers hash_mismatch");
+    test.setTimeout(120_000);
+    const ctx = await browser.newContext({ serviceWorkers: "block", baseURL, extraHTTPHeaders: client(13) });
+    try {
+      await ctx.addCookies(await cookiesOf(crew));
+      const page = await ctx.newPage();
+      await page.goto("/crew");
+      await expect(page.getByRole("heading", { name: address })).toBeVisible();
+      const [file] = await drawnJpegs(page, 1, "Changed copy");
+      await ctx.setOffline(true);
+      await page.getByLabel("Stage for the next photo").selectOption("underlayment_flashing");
+      await page.locator("#take-photo").setInputFiles(file!);
+      const shot = page.locator('[data-testid="stage-underlayment_flashing"] [data-testid="shot"]');
+      await expect(shot).toHaveAttribute("data-state", "queued");
+      const id = (await shot.getAttribute("data-photo-id"))!;
+      // The stored original changes on the phone (one byte, same size) after the fingerprint was taken.
+      await page.evaluate(async (photoId) => {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const r = indexedDB.open("rooftec");
+          r.onsuccess = () => resolve(r.result);
+          r.onerror = () => reject(r.error);
+        });
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction("bytes", "readwrite");
+          const st = tx.objectStore("bytes");
+          const g = st.get(photoId);
+          g.onsuccess = () => {
+            const bytes = new Uint8Array(g.result as ArrayBuffer);
+            bytes[bytes.length - 3] = bytes[bytes.length - 3]! ^ 0xff;
+            st.put(bytes.buffer, photoId);
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }, id);
+      const before = bucket!.log.length;
+      await ctx.setOffline(false);
+      await page.getByRole("button", { name: "Upload now" }).click();
+      await expect(shot).toHaveAttribute("data-state", "failed", { timeout: 30_000 });
+      await expect(page.getByText(/changed after it was taken/).first()).toBeVisible();
+      // The bucket refused the bytes (the link signed the original's SHA-256) and holds nothing for it.
+      expect(bucket!.log.slice(before).every((e) => e.status !== 200)).toBe(true);
+      expect([...bucket!.objects.keys()].filter((k) => k.endsWith(sha(file!.buffer)))).toEqual([]);
+      expect(await serverPhotos([id])).toEqual([expect.objectContaining({ state: "pending" })]);
+      expect(await evidenceCount([id])).toBe(0);
     } finally {
       await ctx.close();
     }

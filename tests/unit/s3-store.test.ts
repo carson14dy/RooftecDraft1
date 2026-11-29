@@ -46,7 +46,7 @@ describe("A52b: the upload link", () => {
   it("signs the size, the type and the SHA-256 as headers, so the bucket refuses other bytes", async () => {
     const out = await link();
     const signed = new URL(out.url).searchParams.get("X-Amz-SignedHeaders")!.split(";");
-    expect(signed).toEqual(expect.arrayContaining(["content-length", "content-type", "host", "x-amz-checksum-sha256"]));
+    expect(signed).toEqual(expect.arrayContaining(["content-length", "content-type", "host", "if-none-match", "x-amz-checksum-sha256"]));
     // Not hoisted into the query string, where the bucket would not enforce it.
     expect([...new URL(out.url).searchParams.keys()].map((k) => k.toLowerCase())).not.toContain("x-amz-checksum-sha256");
     // No library-added CRC32 that the phone could not send.

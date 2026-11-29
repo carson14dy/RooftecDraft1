@@ -352,12 +352,14 @@ describe.skipIf(!hasDatabase)("A52b: the S3 photo store, with upload links", () 
       expect((await w.pool.query("select count(*)::int as n from photo where id = $1", [body.id])).rows[0].n).toBe(1);
     });
 
-    it("a cut upload restarts from the first byte and still ends as one original", async () => {
+    it("a failed send leaves nothing to resume from: a second link sends the whole file from byte 0 and it ends as one original", async () => {
       const p = await newProject();
       const bytes = jpeg(200_000);
       const body = meta(p.id, bytes);
       const reg = await w.request(w.ownerA, "POST", "/api/photos", body);
-      // The connection drops mid-send: the bucket keeps nothing, and the app has nothing to resume from.
+      // What this proves: a send the bucket refuses (here a body shorter than the signed size, so the signature fails)
+      // stores nothing and the app keeps no partial to resume from. It does not cut a connection mid-body; the browser
+      // test (tests/e2e/t8-photos.spec.ts) aborts a real send. Real mid-body cuts are A53b's.
       const cut = await sendTo(reg.body.upload, bytes.subarray(0, 100_000)); // fewer bytes than signed
       expect(cut.status).not.toBe(200);
       expect((await w.request(w.ownerA, "GET", `/api/photos/${body.id}`)).body).toMatchObject({ state: "pending", bytesReceived: 0 });
@@ -371,20 +373,97 @@ describe.skipIf(!hasDatabase)("A52b: the S3 photo store, with upload links", () 
       expect([...bucket.objects.keys()].filter((k) => k.endsWith(body.sha256))).toHaveLength(1);
     });
 
-    it("takes the same bytes again when the original went missing from the bucket, and the record stays as it was", async () => {
+    it("takes the record as the truth for a synced photo: no HeadObject per photo for a list or a poll, and /original says 410 when the bucket lost it", async () => {
       const p = await newProject();
       const bytes = jpeg(33_000);
       const { body } = await phoneSends(w.ownerA, p.id, bytes);
-      const before = (await w.pool.query("select evidence_id, blob_key, synced_at from photo where id = $1", [body.id])).rows[0];
-      bucket.objects.delete(before.blob_key);
-      expect((await w.request(w.ownerA, "GET", `/api/photos?ids=${body.id}`)).body).toEqual([expect.objectContaining({ state: "synced", originalStored: false, bytesReceived: 0 })]);
+      const heads = bucket.reads.head;
+      const list = await w.request(w.ownerA, "GET", `/api/projects/${p.id}/photos`);
+      const poll = await w.request(w.ownerA, "GET", `/api/photos?ids=${body.id}`);
+      const one = await w.request(w.ownerA, "GET", `/api/photos/${body.id}`);
+      expect([list.status, poll.status, one.status]).toEqual([200, 200, 200]);
+      expect(poll.body).toEqual([expect.objectContaining({ state: "synced", originalStored: true })]);
+      expect(bucket.reads.head).toBe(heads);
+      // Confirming a synced photo again reads nothing either.
+      expect((await confirm(w.ownerA, body.id)).status).toBe(200);
+      expect(bucket.reads.head).toBe(heads);
+      // /original does read the bucket; a missing object (403 for this role) is 410, and a failing bucket is 503.
+      const key = keyOf(w.companyA, body.sha256);
+      const held = bucket.objects.get(key)!;
+      bucket.objects.delete(key);
       expect((await w.fetchBytes(w.ownerA, `/api/photos/${body.id}/original`)).status).toBe(410);
+      bucket.objects.set(key, held);
+      bucket.options.failReads = true;
+      const down = await w.fetchBytes(w.ownerA, `/api/photos/${body.id}/original`);
+      bucket.options.failReads = false;
+      expect(down.status).toBe(503);
+      expect(JSON.parse(down.bytes.toString()).error).toBe("store_unavailable");
+    });
+
+    it("answers 503 store_unavailable, not 409, when the bucket does not answer a confirm, and marks nothing synced", async () => {
+      const p = await newProject();
+      const bytes = jpeg(12_000);
+      const body = meta(p.id, bytes);
       const reg = await w.request(w.ownerA, "POST", "/api/photos", body);
-      expect(reg.body.upload).toBeDefined();
-      await sendTo(reg.body.upload, bytes);
-      expect(await confirm(w.ownerA, body.id)).toMatchObject({ status: 200, body: { state: "synced", originalStored: true } });
-      expect((await w.pool.query("select evidence_id, blob_key, synced_at from photo where id = $1", [body.id])).rows[0]).toEqual(before);
+      expect((await sendTo(reg.body.upload, bytes)).status).toBe(200);
+      bucket.options.failReads = true;
+      const r = await confirm(w.ownerA, body.id);
+      bucket.options.failReads = false;
+      expect(r).toMatchObject({ status: 503, body: { error: "store_unavailable" } });
+      expect((await w.request(w.ownerA, "GET", `/api/photos/${body.id}`)).body.state).toBe("pending");
+      expect((await confirm(w.ownerA, body.id)).status).toBe(200);
+    });
+
+    it("finishes a pending photo at register, with no new link, when its object is already in the bucket (only the confirm was lost)", async () => {
+      const p = await newProject();
+      const bytes = jpeg(18_000);
+      const body = meta(p.id, bytes);
+      const reg = await w.request(w.ownerA, "POST", "/api/photos", body);
+      expect((await sendTo(reg.body.upload, bytes)).status).toBe(200); // the confirm never happens
+      const again = await w.request(w.ownerA, "POST", "/api/photos", body);
+      expect(again).toMatchObject({ status: 200, body: { created: false, photo: { state: "synced", originalStored: true } } });
+      expect(again.body.upload).toBeUndefined();
       expect(await evidenceFor(body.id)).toHaveLength(1);
+      // Nothing in the bucket yet: a link as before.
+      const fresh = meta(p.id, jpeg(9_000));
+      await w.request(w.ownerA, "POST", "/api/photos", fresh);
+      const second = await w.request(w.ownerA, "POST", "/api/photos", fresh);
+      expect(second.body.upload).toBeDefined();
+      expect(second.body.photo.state).toBe("pending");
+    });
+
+    it("keeps Crew from claiming bytes already in the bucket under someone else's photo; the Owner's recovery confirms them (409 existing_object)", async () => {
+      const p = await newProject();
+      await assign(p.id, w.crewA);
+      const bytes = jpeg(14_000);
+      const ownerShot = await phoneSends(w.ownerA, p.id, bytes); // the Owner's photo of these bytes is synced
+      // Crew A registers the same bytes as their own photo: no fast finish, a link as usual.
+      const mine = meta(p.id, bytes);
+      const reg = await w.request(w.crewA, "POST", "/api/photos", mine);
+      expect(reg).toMatchObject({ status: 201, body: { photo: { state: "pending" } } });
+      expect(reg.body.upload).toBeDefined();
+      // The bucket already holds the object, so the send is refused (412) and the confirm is too.
+      expect((await sendTo(reg.body.upload, bytes)).status).toBe(412);
+      const refused = await confirm(w.crewA, mine.id);
+      expect(refused).toMatchObject({ status: 409, body: { error: "existing_object", offset: 0 } });
+      expect(refused.body.message).toMatch(/Owner/);
+      expect((await w.request(w.crewA, "GET", `/api/photos/${mine.id}`)).body.state).toBe("pending");
+      expect(await evidenceFor(mine.id)).toHaveLength(0);
+      // Registering again does not finish it either.
+      expect((await w.request(w.crewA, "POST", "/api/photos", mine)).body.photo.state).toBe("pending");
+      // The Owner/Admin may confirm it (recovery): one evidence record for each of the two photos.
+      expect(await confirm(w.ownerA, mine.id)).toMatchObject({ status: 200, body: { state: "synced" } });
+      expect(await evidenceFor(mine.id)).toHaveLength(1);
+      expect(await evidenceFor(ownerShot.body.id)).toHaveLength(1);
+      // A Crew member's own earlier photo of the same bytes does not block them: same capturer.
+      const q = await newProject();
+      await assign(q.id, w.crewA);
+      const own = await phoneSends(w.crewA, q.id, jpeg(7_000));
+      const again = meta(q.id, Buffer.from(bucket.objects.get(keyOf(w.companyA, own.body.sha256))!.bytes));
+      const reg2 = await w.request(w.crewA, "POST", "/api/photos", again);
+      expect(reg2.status).toBe(201);
+      expect((await sendTo(reg2.body.upload, bucket.objects.get(keyOf(w.companyA, own.body.sha256))!.bytes)).status).toBe(412);
+      expect(await confirm(w.crewA, again.id)).toMatchObject({ status: 200, body: { state: "synced" } });
     });
   });
 

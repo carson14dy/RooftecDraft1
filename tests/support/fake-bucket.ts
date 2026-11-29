@@ -15,17 +15,43 @@ import type { AddressInfo } from "node:net";
  *     reports x-amz-checksum-sha256 unless `reportChecksum` is off (a bucket that cannot say, so the app reads back).
  *   * OPTIONS answers the browser's preflight, as the bucket's browser rule will.
  *
+ * The browser rule is the one A52's `storage.tf` writes: PUT only, from one origin, with the listed request headers; a
+ * preflight asking for anything else is refused with no CORS headers (so a browser would refuse the send).
+ *
  * `enforce: false` turns the bucket's own checks off, to show that the app's confirm step still refuses wrong bytes.
  */
 export const TEST_ACCESS_KEY = "AKIATESTSTANDIN000000";
 export const TEST_SECRET = "stand-in-secret-for-tests-only";
 const REGION = "us-east-2";
 
+/** The request headers A52's bucket browser rule allows (infra/aws storage.tf). */
+export const CORS_ALLOWED_HEADERS = [
+  "content-type",
+  "content-length",
+  "content-md5",
+  "if-none-match",
+  "x-amz-checksum-sha256",
+  "x-amz-sdk-checksum-algorithm",
+  "x-amz-content-sha256",
+  "x-amz-date",
+  "x-amz-security-token",
+];
+
 export interface FakeBucketOptions {
+  /** The one page origin the browser rule names (https://app.rooftecstudio.com in production). Any other is refused. */
+  allowedOrigin?: string;
   bucket?: string;
   enforce?: boolean;
   reportChecksum?: boolean;
   clock?: () => Date;
+  /**
+   * Request headers allowed beyond A52's list. Only a browser test harness that adds a header to every request it
+   * makes (Playwright's extra headers, here x-forwarded-for, reach the cross-origin send too) sets this; the real rule
+   * has no such header.
+   */
+  extraAllowedHeaders?: string[];
+  /** Answer every HEAD and GET with 500, as a bucket that is not answering (the app must say 503, not "missing"). */
+  failReads?: boolean;
 }
 
 export interface StoredObject {
@@ -42,6 +68,8 @@ export interface FakeBucket {
   /** Every PUT that reached the bucket, with the answer it got. */
   log: Array<{ key: string; status: number; reason?: string }>;
   options: Required<FakeBucketOptions>;
+  /** HEAD and GET requests received, so a test can show a list or a poll sends none. */
+  reads: { head: number; get: number };
   setClock(clock: () => Date): void;
   close(): Promise<void>;
 }
@@ -85,19 +113,19 @@ async function body(req: IncomingMessage): Promise<Buffer> {
 }
 
 export async function startFakeBucket(opts: FakeBucketOptions = {}): Promise<FakeBucket> {
-  const options = { bucket: "photo-test", enforce: true, reportChecksum: true, clock: () => new Date(), ...opts };
+  const options = { bucket: "photo-test", enforce: true, reportChecksum: true, clock: () => new Date(), failReads: false, extraAllowedHeaders: [] as string[], allowedOrigin: "http://app.test", ...opts };
   const objects = new Map<string, StoredObject>();
   const log: FakeBucket["log"] = [];
+  const reads = { head: 0, get: 0 };
   const state = { clock: options.clock };
 
   const send = (res: ServerResponse, status: number, headers: Record<string, string> = {}, text = "") => {
     res.writeHead(status, { "content-length": Buffer.byteLength(text), ...headers });
     res.end(text);
   };
-  const cors = (req: IncomingMessage): Record<string, string> => ({
-    "access-control-allow-origin": String(req.headers.origin ?? "*"),
-    "access-control-expose-headers": "etag",
-  });
+  // CORS headers only for the one allowed origin; a request without an Origin (the app's own SDK calls) needs none.
+  const cors = (req: IncomingMessage): Record<string, string> =>
+    req.headers.origin === options.allowedOrigin ? { "access-control-allow-origin": options.allowedOrigin, "access-control-expose-headers": "etag" } : {};
 
   const server: Server = createServer((req, res) => {
     void (async () => {
@@ -107,10 +135,13 @@ export async function startFakeBucket(opts: FakeBucketOptions = {}): Promise<Fak
         return send(res, 200, { "content-type": "application/json" }, JSON.stringify({ AccessKeyId: TEST_ACCESS_KEY, SecretAccessKey: TEST_SECRET, Token: "stand-in-session", Expiration: expiration }));
       }
       if (req.method === "OPTIONS") {
-        return send(res, 204, {
+        const asked = String(req.headers["access-control-request-headers"] ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+        const ok = req.headers.origin === options.allowedOrigin && req.headers["access-control-request-method"] === "PUT" && asked.every((h) => CORS_ALLOWED_HEADERS.includes(h) || options.extraAllowedHeaders.includes(h));
+        if (!ok) return send(res, 403, {}, "CORSResponse: This CORS request is not allowed.");
+        return send(res, 200, {
           ...cors(req),
-          "access-control-allow-methods": "PUT, GET, HEAD",
-          "access-control-allow-headers": String(req.headers["access-control-request-headers"] ?? "*"),
+          "access-control-allow-methods": "PUT",
+          "access-control-allow-headers": [...CORS_ALLOWED_HEADERS, ...options.extraAllowedHeaders].join(", "),
           "access-control-max-age": "600",
         });
       }
@@ -142,6 +173,9 @@ export async function startFakeBucket(opts: FakeBucketOptions = {}): Promise<Fak
         return send(res, 200, { ...cors(req), etag: `"${sha(bytes).slice(0, 32)}"` });
       }
 
+      if (req.method === "HEAD") reads.head++;
+      if (req.method === "GET") reads.get++;
+      if (options.failReads) return send(res, 500, {}, "InternalError");
       const object = objects.get(key);
       // The server's role has no ListBucket, so a missing object answers 403, as the real bucket will.
       if (!object) return send(res, 403, {}, "AccessDenied");
@@ -171,6 +205,7 @@ export async function startFakeBucket(opts: FakeBucketOptions = {}): Promise<Fak
     bucket: options.bucket,
     objects,
     log,
+    reads,
     options,
     setClock(clock) {
       state.clock = clock;
@@ -184,7 +219,11 @@ export async function startFakeBucket(opts: FakeBucketOptions = {}): Promise<Fak
 
 export { REGION as FAKE_REGION };
 
-/** The environment that makes a store built with a region alone find the stand-in's role, with no key in sight. */
+/**
+ * The environment that makes a store built with a region alone find the stand-in's role, with no key in sight.
+ * The caller must also delete AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN and AWS_PROFILE from the
+ * environment it runs in: keys in the environment take precedence over the role in the AWS library's chain.
+ */
 export function roleEnv(bucket: FakeBucket): Record<string, string> {
   return { AWS_CONTAINER_CREDENTIALS_FULL_URI: `${bucket.url}/creds`, AWS_REGION: REGION, PHOTO_BUCKET: bucket.bucket, PHOTO_S3_ENDPOINT: bucket.url };
 }

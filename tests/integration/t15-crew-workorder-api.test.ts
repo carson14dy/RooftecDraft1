@@ -259,6 +259,21 @@ describe.skipIf(!hasDatabase)("T15: crew records, job documents and work orders 
       expect(await rows("select count(*) as n from work_order_acceptance where work_order_version_id = $1", [wo.body.workOrder.id])).toBe(1);
     });
 
+    it("concurrent work order issues under one key: one 201 and the rest replays, one row", async () => {
+      const e4 = await executedAt(w, "12000.00");
+      const body = { idempotencyKey: key("wo"), expectedHeadWorkOrderId: null, notes: ["Tarp the porch before tear-off."] };
+      const race = await Promise.all([1, 2, 3].map(() => w.request(w.ownerA, "POST", `/api/projects/${e4.projectId}/work-orders`, body)));
+      expect(race.map((r) => r.status).sort(), JSON.stringify(race.map((r) => r.body))).toEqual([200, 200, 201]);
+      expect(await rows("select count(*) as n from work_order_version where project_id = $1", [e4.projectId])).toBe(1);
+    });
+
+    it("concurrent crew member creates under one key: one 201 and the rest replays, one row", async () => {
+      const body = { idempotencyKey: key("crew"), displayName: "Synthetic Race Crew", trades: [] };
+      const race = await Promise.all([1, 2, 3].map(() => w.request(w.ownerA, "POST", "/api/crew-members", body)));
+      expect(race.map((r) => r.status).sort(), JSON.stringify(race.map((r) => r.body))).toEqual([200, 200, 201]);
+      expect(await rows("select count(*) as n from crew_member where idempotency_key = $1", [body.idempotencyKey])).toBe(1);
+    });
+
     it("lets the Owner decide on behalf only with a crew member named", async () => {
       const wo = (await w.pool.query<{ id: string }>("select id from work_order_version where project_id = $1 and number = 1", [ex2.projectId])).rows[0]!.id;
       // crewA already decided on this version above: on behalf for a second member

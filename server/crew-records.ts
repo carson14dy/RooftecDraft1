@@ -152,6 +152,8 @@ export function registerCrewRecordRoutes(api: express.Router, route: Route, deps
       form1099: b.form1099 === undefined ? null : flag(b.form1099),
     };
     const requestSha256 = sha256Hex(canonicalJson(input));
+    // Concurrent requests with one idempotency key run one after the other, so the later ones find the first's row and replay it.
+    await c.query("select pg_advisory_xact_lock(hashtextextended('record:' || $1::text, 0))", [key]);
     const { rows: replay } = await c.query<MemberRow & { request_sha256: string }>(`select ${MEMBER_COLS}, request_sha256 from crew_member where idempotency_key = $1`, [key]);
     if (replay[0]) {
       if (replay[0].request_sha256 !== requestSha256) throw keyReused();
@@ -224,6 +226,7 @@ export function registerCrewRecordRoutes(api: express.Router, route: Route, deps
       const { rows: member } = await c.query("select 1 from crew_member where id = $1", [memberId]);
       if (!member[0]) throw new HttpError(404, "not_found", "Not found.");
       const requestSha256 = sha256Hex(canonicalJson({ crewMemberId: memberId, kind, sha256: sha256Hex(file.bytes), mediaType: file.mediaType, expiresOn, supersedesId }));
+      await c.query("select pg_advisory_xact_lock(hashtextextended('record:' || $1::text, 0))", [file.key]);
       const { rows: replay } = await c.query<DocRow & { request_sha256: string }>(
         `${DOC_SELECT.replace("j.sha256,", "d.request_sha256, j.sha256,")} where d.idempotency_key = $1`,
         [file.key],

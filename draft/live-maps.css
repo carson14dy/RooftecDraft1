@@ -1,0 +1,77 @@
+/* The live map inside the draft's Maps board (draft/live-maps.ts; map toolbar, 2026-11-28). Draft only. Everything
+   here sits inside the map box (#kit-map), the allowed live map area, except the key swatches below the map and the
+   report popover's Canvass link, which leads to the drawn board and is hidden for the packed day. */
+
+/* The drawn map steps aside: the board's SVG is hidden and the box takes the well colour behind the live map. */
+.pg-maps.rt-live .kit-mbox > svg { display: none }
+.pg-maps.rt-live .kit-mbox { background: var(--well); cursor: auto }
+.pg-maps.rt-live .kit-mbox > .rt-map.maplibregl-map { position: absolute; overflow: hidden }
+
+/* The portal's layer: the whole box below the cluster band; it lets the map have every pointer it does not cover. It
+   comes after the pinned cluster in the DOM (the focus order) and paints under it (z-index 2 under the cluster's 3). */
+.rt-ui { position: absolute; left: 0; right: 0; bottom: 0; top: var(--rt-top, 0px); z-index: 2; pointer-events: none }
+.rt-ui > * { pointer-events: auto }
+
+/* The rail (T16, T22): a slim vertical bar on the left edge, below the pinned cluster. */
+.rt-rail { position: absolute; left: 8px; top: calc(var(--rt-rail-top, 48px) - var(--rt-top, 0px)) }
+.rt-tools { flex-direction: column }
+/* An open panel's button reads as pressed, as the pinned cluster's pressed buttons do. */
+.rt-tools .kit-mbtn.rt-btn[aria-expanded="true"], .rt-tools .kit-mbtn.rt-btn[aria-expanded="true"]:hover { background: var(--ink); color: var(--white) }
+.rt-btn { display: grid; place-items: center; padding: 0 }
+.rt-btn svg { display: block }
+.rt-sep { display: block; height: 1px; margin: 3px 4px; background: var(--line-2) }
+
+/* The rail's panels (T18, T21), beside it. */
+.rt-side { position: absolute; left: 56px; top: calc(var(--rt-rail-top, 48px) - var(--rt-top, 0px)); width: 292px; max-height: calc(100% - var(--rt-rail-top, 48px) + var(--rt-top, 0px) - var(--rt-ah, 0px) - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: 8px }
+.rt-panel, .rt-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--white); box-shadow: 0 2px 10px rgba(15, 27, 42, .18) }
+.rt-panel .kit-h3, .rt-card .kit-h3 { margin: 0 }
+.rt-panel .kit-p, .rt-card .kit-p { margin: 0 }
+.rt-panel .kit-row { flex-wrap: wrap }
+.rt-read { margin: 0 }
+.rt-read dd { font-weight: 600; color: var(--ink) }
+.rt-count { font-weight: 600 }
+.rt-prob { color: var(--alert, #C81E1E); font-weight: 600 }
+.rt-pinf { display: flex; flex-direction: column; gap: 4px }
+.rt-pinf textarea { width: 100%; box-sizing: border-box; resize: vertical }
+.rt-switch { align-self: flex-start }
+.rt-panel .pg-tile.rt-switch[aria-checked="true"], .rt-panel .pg-tile.rt-switch[aria-checked="true"]:hover { border-color: var(--ink); background: var(--ink); color: var(--white) }
+
+/* The building card and the notes (T13's tile note, O16's unavailable line), top right, below the cluster's band as the
+   rail is, so the cluster never covers them however narrow the box is. */
+.rt-right { position: absolute; right: 8px; top: calc(var(--rt-rail-top, 48px) - var(--rt-top, 0px)); width: 280px; max-width: calc(100% - 16px); max-height: calc(100% - var(--rt-rail-top, 48px) + var(--rt-top, 0px) - var(--rt-ah, 0px) - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: 6px }
+.rt-cardh { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px }
+.rt-note { margin: 0; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, .96); box-shadow: 0 1px 3px rgba(15, 27, 42, .15); font-size: 12px; line-height: 16px; color: var(--ink) }
+
+/* The aerial caption (B4) sits above the credit lines, and keeps the pinned lift in pin mode (--pg-capb). */
+.pg-maps.rt-live .kit-mbox .kit-mcap.rt-cap { bottom: calc(var(--pg-capb, 8px) + var(--rt-ah, 0px)); pointer-events: none }
+
+/* Pin mode (New lead): the credit lines stay readable and Full credits stays a link (R4, §8.1). The pinned pin bar sits
+   just above the credit lines, and the pinned pin overlay leaves their corner free (it takes every other tap). */
+.pg-maps.rt-live.is-pin .pg-pinbar { top: calc(var(--pg-mh, 480px) - 7px - var(--rt-ah, 0px)) }
+.pg-maps.rt-live.is-pin .pg-pinlay { clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--rt-ah, 0px)), calc(100% - var(--rt-aw, 0px)) calc(100% - var(--rt-ah, 0px)), calc(100% - var(--rt-aw, 0px)) 100%, 0 100%) }
+
+/* The credit lines: always visible (never compact), in the kit's type. */
+.pg-maps .rt-map .maplibregl-ctrl-bottom-right { max-width: 100% }
+.pg-maps .rt-map .maplibregl-ctrl.maplibregl-ctrl-attrib { margin: 0; padding: 2px 8px; border-radius: 8px 0 0 0; background: rgba(255, 255, 255, .9); font-size: 11px; line-height: 16px; color: var(--ink-2) }
+.pg-maps .rt-map .maplibregl-ctrl-attrib a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px }
+
+/* Report marks: a wind report of 58 mph and over carries a teal ring (decision 9 (a), STM-3). */
+.kit-mark.pg-rep.is-w58 { box-shadow: 0 0 0 2px #0E7490, 0 0 0 4px #FFFFFF }
+
+/* Key swatches for the live entries (K1, K5). */
+.kit-mleg .rt-w58k, .pg-sleg .rt-w58k { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 0 0 2px #0E7490; font-size: 10px; font-weight: 700; color: var(--ink) }
+.kit-mleg .rt-w58k::after { content: "W" }
+.kit-mleg .rt-olk { display: inline-block; width: 16px; height: 10px; box-sizing: border-box; border: 1.5px solid #55BB55; border-radius: 3px; background: rgba(193, 233, 193, .6) }
+.kit-mleg .rt-npk { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #0E7490; box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3px rgba(15, 27, 42, .25) }
+.pg-sleg .rt-osk { display: inline-block; width: 14px; height: 10px; box-sizing: border-box; border: 1px solid #475569; border-radius: 2px; background: repeating-linear-gradient(45deg, rgba(71, 85, 105, .55) 0 1.5px, transparent 1.5px 5px) }
+
+/* The report popover's Canvass link leads to the drawn board, which does not hold the packed day. */
+html[data-rt-map] #pg-report .kit-row { display: none }
+
+/* Desktop first (P10): the rail and its panels wait for MT5 at 600 px and narrower. */
+@media (max-width: 600px) {
+  .rt-rail, .rt-side { display: none }
+  .rt-right { width: auto; left: 8px }
+  .pg-maps .rt-map .maplibregl-ctrl.maplibregl-ctrl-attrib { padding: 1px 6px; font-size: 10px; line-height: 13px }
+}
+@media (pointer: coarse) { .rt-side { left: 68px } }

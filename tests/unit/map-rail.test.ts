@@ -226,6 +226,8 @@ describe("selection and territory counts (C1, C2)", () => {
     expect(lassoCountWords({ count: 1, complete: true })).toBe("1 residential building selected");
     expect(lassoCountWords({ count: 12_480, complete: true })).toBe("the first 2,000 of 12,480 residential buildings");
     expect(lassoCountWords({ count: 2000, complete: false })).toBe("2,000 or more residential buildings");
+    // A screen that lists nothing and has counted the whole shape (the static draft) never implies a 2,000-row list.
+    expect(lassoCountWords({ count: 4333, complete: true }, { listCap: Infinity })).toBe("4,333 residential buildings selected");
     expect(territoryCountWords(212)).toBe("212 residential buildings inside");
     expect(SELECTION_NOTE).toBe("A selection is a list to look at. It never creates leads.");
   });

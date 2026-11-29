@@ -230,7 +230,20 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 
 **Toolkit (TK, Carson 2026-11-25; [plan](docs/plan/toolkit.md)):** every outward tool in one place, working in the background: `toolkit/registry.json` (from the DYT Brain's tool, skill and repo notes), `toolkit/sources.json` (the outside services the app calls, proved against the code), `server/toolkit/registry.ts` (the app's reader), and a graphify graph sessions query first (`graphify query "…" --graph toolkit/graphify-out/graph.json`; build it with `scripts/toolkit_graph.py`). TK0 is on PR 34 with MT0; TK1 wires the app to it ([record](docs/tasks/tk0-toolkit.md)).
 
-**Map toolbar (MT, Carson 2026-11-25; [plan](docs/plan/map-toolbar.md)):** a floating tool rail on the map's left edge with storm tools, draw and select, filters and a heatmap, and measure tools, desktop first, then the phone. MT0 (the plan, `app/map/geometry.ts` and `app/map/tools.ts` with their tests; [record](docs/tasks/mt0-map-toolbar.md)) is on a draft pull request. On 2026-11-26 Carson chose the base (the build plan's Maps screen, first in the "Rooftec Draft 1" artifact) and the engine (GeoLibre); research is saved. On 2026-11-28 the build spec was written ([map-toolbar-spec.md](docs/plan/map-toolbar-spec.md)); its §13 holds 12 questions for Carson, four of which block parts of the build (the engine reading, the allowed-differences line, what Draft 1's Maps section shows, and the measure wording). Same release-freeze rule as MX.
+**Map toolbar (MT, Carson 2026-11-25; [plan](docs/plan/map-toolbar.md)):** a floating tool rail on the map's left edge with storm tools, draw and select, filters and a heatmap, and measure tools, desktop first, then the phone. MT0 (the plan, `app/map/geometry.ts` and `app/map/tools.ts` with their tests; [record](docs/tasks/mt0-map-toolbar.md)) is on a draft pull request. On 2026-11-26 Carson chose the base (the build plan's Maps screen, first in the "Rooftec Draft 1" artifact) and the engine (GeoLibre); research is saved. On 2026-11-28 the build spec was written ([map-toolbar-spec.md](docs/plan/map-toolbar-spec.md)), and Carson answered its §13 the same day (decision register part F). He chose GeoLibre's MIT parts on Rooftec's MapLibre map, the real map with no sample customers on real houses, and measure tools with side lengths. Decisions 6 to 12 take the recommended answers. **The draft step is built** ([record](docs/tasks/mt1-map-toolbar-draft.md)). The front ends of MT1 to MT4 run in Draft 1's Maps board on packed data, with nothing stored:
+- The shared live-map code is in `app/map/`, for the draft now and the AWS app later.
+- `npm run draft:pack` packs the street tiles, building points, sample storm day, radar crop and aerial sample into the git-ignored `.draft-pack/`.
+- The draft's Maps board draws the live map with the eight-button rail.
+
+Still to do:
+- The production Maps screen and the live sources on the AWS host.
+- MT1's NWS alerts and SPC outlook adapters.
+- MT2's note pins, territories and walking order, saved through the server.
+- MT3's heatmap on real door knocks.
+- MT5, the phone.
+- The Storms tab's S1, S2 and S4.
+
+Same release-freeze rule as MX.
 
 1. **T15 (Stage C, P05):** readiness, change orders and closeout (FX08, FX10, FX11): `installmentPaid` and `ledgerSummary` for readiness, adjustment invoices with change orders, the Crew entity and per-party last work, FX09-e2's readiness half; it also fills the Project overview hub's Physical work, Paperwork and Balance trio and its Inspection, Materials, Production and Closeout tiles. T14 left to it: the outbox worker (with CG16, T17), customer-quote/2 and link delivery of invoices and receipts as follow-ups.
 2. **After T15, one small task** (proposed): the unowned pilot rows above, each with a test, and the CLK-9 decision applied once Carson and counsel make it.

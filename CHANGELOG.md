@@ -2,12 +2,70 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-28: the live map and the map toolbar in Draft 1's Maps board
+
+- **Scope:** the map toolbar's draft step: the front ends of MT1 to MT4, on packed data, with nothing stored. It was built under Carson's answers of 2026-11-28 (decision register part F) ([record](docs/tasks/mt1-map-toolbar-draft.md)). Spec: [map-toolbar-spec.md](docs/plan/map-toolbar-spec.md).
+  - **GeoLibre's MIT parts** are copied with their notice into `app/map/geolibre/`: side lengths, selection modes, heading, key guard and heatmap paint. The notice is `app/map/LICENSE-geolibre.md`, with five VENDORED entries in `scripts/licenses.mjs`.
+  - **Shared map code** for the draft now and the AWS app later: `app/map/pack.ts`, `zoom-bands.ts`, `storm-day.ts`, `credits.ts`, `credits-live.ts`, `rail.ts`, `live-map.ts` and `flight.ts` (moved out of `aerial.ts`, which re-exports it).
+  - **The pack script:** `scripts/draft-pack.mjs` (`npm run draft:pack`) writes the git-ignored `.draft-pack/map/`.
+  - **The draft mount:** `draft/live-maps.ts`, `live-maps-view.ts`, `pack-load.ts`, `live-maps.css`, `map-assets.ts`, and the credits page `map-credits.html` with `map-credits.ts`.
+  - **Changed:** `draft/main.ts`, `vite.config.ts`, `check-static.mjs`, `notices.ts`, `serve.mjs`, `smoke.mjs`, `scripts/licenses.mjs`, `.gitignore`, `.dockerignore` and THIRD_PARTY_NOTICES.md (156 packages, no copyleft).
+  - **Dependencies:** terra-draw 1.40.0 and terra-draw-maplibre-gl-adapter 1.5.0 (MIT). Their licence texts are in `licenses/`, because neither npm package ships one.
+  - **Tests:** 11 new or changed unit files.
+  - **Unchanged:** no generated, legacy or canvas file, constant, golden fixture, reference picture or production route.
+- **What the draft shows** (Carson, 2026-11-28, decision 4, "Real map, no fake customers"):
+  - the live MapLibre map from packed street tiles of the service area;
+  - the 90,313 index buildings in one gray;
+  - the 2025-07-09 sample day with its reports and radar bands;
+  - the aerial option A sample;
+  - the archived day-1 outlook, labelled as a forecast.
+
+  Sample customers stay in the list and drawers, with no pin on a real house. Without the packs, the pinned drawn board is unchanged.
+- **The toolbar** has eight buttons: Select, Measure distance, Measure area, Lasso select, Draw territory, Drop pin, Filters and Heatmap.
+  - Measure readings carry the caveat, side lengths in feet and the heading (decision 5).
+  - Nothing drawn is stored.
+  - The rail is hidden at 600 px and narrower until MT5.
+- 2026-11-28 (session choice, spec §11.7): draft:check now scans `.mjs` and `.json` files too.
+  - **Allowed library strings,** each with its count, read from a real build. None is fetched.
+    - `assets/maplibre-gl-*.js`: `maplibre.org/` ×2, `maplibre.invalid/` ×1, `wiki.openstreetmap.org/wiki/This_map_requires_WebGL` ×1, `github.com/mapbox/mapbox-gl-js/issues/2907` ×1.
+    - `assets/maplibre-gl-worker.mjs`: `github.com/mapbox/mapbox-gl-js/issues/2907` ×1, `github.com/maplibre/maplibre-gl-js/blob/v6.16.0/LICENSE.txt` ×1.
+    - `assets/terra-draw.modern-*.js`: `raw.githubusercontent.com/JamesLMilner/terra-draw/refs/heads/main/assets/markers/marker-blue.png` ×1. Marker mode is never used.
+  - **Host sentinels:** these hosts must appear in no built file except THIRD_PARTY_NOTICES.txt: tiles.openfreemap.org, imagery.geoplatform.gov, api.weather.gov, services2.arcgis.com, spc.noaa.gov and noaa-mrms-pds.s3.amazonaws.com.
+- 2026-11-28, Carson (decision 4): draft:smoke's dated `LIVE_MAP_DROPS` list drops five Maps saved-property pin links from the recorded design ends at both widths: `Project-Lead.dc.html#job=P-1001`, `-P-1045`, `-P-1046`, `-P-1044` and `Survey2-Quote.dc.html#job=P-1043`. It applies only when `.draft-dist/map/manifest.json` exists.
+- 2026-11-28 (session choice): the built copies of `map/*.json`, and the photo index inside `aerial.pack`, leave out every outside source address and every key that is a host name. The copied manifest leaves out the pack run's `run` block and gives the copies' own bytes and sha256.
+- 2026-11-28 (session choice): the pack's data and font notices go in THIRD_PARTY_NOTICES.txt as PART 2. The repository notices become PART 3 and stay last, so draft:check's ends-with rule holds.
+- 2026-11-28 (session choices):
+  - The 2025-07-09 sample day is exempt from the Period tile, and its row title carries " (sample day)".
+  - Sample saved properties stay in the list and drawers, with no pin on the live map.
+  - A tap on a real building opens a small in-box card, never the sample P-101 drawer.
+  - Nothing drawn is stored, and the panel says so in one plain line.
+  - The door-knock heatmap has no data in the draft, and says so in one line.
+  - Weather service warnings show their O16 unavailable line.
+  - Locate me calls the browser's location only after the pinned dialog's Continue. The position is never stored or sent.
+- 2026-11-28 (session choice): two pinned "Select buildings near this day's reports" links are hidden on the live map, because they lead to the drawn Canvass board, which does not hold the packed day. One is in the report popover; the other is in the On-the-map box.
+- 2026-11-28 (session choice): the aerial sample uses two raster sources, the city at z14 and the neighbourhood at z15–17.
+  - Caption dates come per place from the pack's photo index, and read "unknown" where the sample holds no photo.
+  - Where the sample holds a coarser copy than the flight, the caption gives that copy's size, for example "about 11 ft per pixel in this sample".
+  - Where the sample holds no photo, the caption gives no size.
+- 2026-11-28 (session choice, S0e on the draft): the Sources values and the credits popover's freshness rows read "packed for this draft on Nov 28, 2026", not "checked …". "Checked" would clash with the sample clock of Nov 14, 2026. "Report archive" reads "unavailable at the last check (not in the pack)".
+- 2026-11-28 (session choice, O5 and K1): real buildings are drawn as K2 "Not visited" #9AA6B3 while Canvass status colors are on, and #7C8794 while they are off: one gray either way. The Map key shows the K1 door statuses while building dots show.
+- 2026-11-28 (session choice, K11's Proposed live rule):
+  - Count bubbles are left out from under the pinned cluster, the rail and the credit lines.
+  - Report marks are spread apart, and kept clear of those inside the box.
+  - Marks outside the box get no Tab stop.
+- 2026-11-28 (session choice, R4 and §8.1, live map only): in pin mode, the pinned pin bar sits just above the credit lines, and the pin overlay leaves their corner free. The lines stay readable, and Full credits stays a link.
+- 2026-11-28 (session choice, O17): outlook labels carry the valid time with its year, and give way to the count bubbles. While the layer is on, the box also says the outlook is a sample, with its class and valid time.
+- 2026-11-28 (session choice): until Spanish rows exist, the K8 summary stays wholly English rather than half translated. It is marked `data-sh-nw` and `lang="en"`.
+- **Report times:** a report is now named by its own local date. A report after midnight reads "Thu Jul 10, 12:42 am", where it had read one day early. Preliminary reports add the pinned note "early report".
+- **New words for Carson to confirm** are listed in the record's "Words" section. Among them: " (sample day)"; "Nothing drawn is stored. It is gone when the page reloads."; and the heatmap's no-data line.
+- **Checks:** typecheck; unit tests (1,131 passed, 5 skipped); port:check; licences; secrets; constants; draft:build with draft:check (191 files, 21.82 MB); and draft:smoke (28 boards × 2 sizes, 0 page errors, 0 outside requests).
+
 ## 2026-11-28: the map toolbar build spec
 
 - **New:** [docs/plan/map-toolbar-spec.md](docs/plan/map-toolbar-spec.md), the build spec for the map toolbar and map layers (plan §10.3, steps 1 and 3). It brings together, item by item with each governing source, what the pinned design, the app plan, the decision register, constants.md and the brain already decide for the Maps screen's base layers, overlay layers, keys, tool cluster, storm tools, selection and canvass tools, measure tools, credit lines, roles and phone. It adds the engine research of 2026-11-28: GeoLibre's architecture and features, the draw and measure libraries, the data sizes, an offline MapLibre test that drew a Sioux Falls street map from one packed file with no outside request, and a self-host test of GeoLibre's full app (1,533 files, offline only with workarounds, its measure add-on sending coordinates to an outside elevation service). It was checked by two rounds of three independent verifiers. §13 lists the 12 questions only Carson can answer; until he answers, the build uses each one's stated fallback.
 - **Recommended engine reading (Carson to confirm, §13 decision 1):** option 5, GeoLibre's MIT parts copied with their notice onto Rooftec's MapLibre map, with Rooftec's rail and the pinned wording. G1 needs no change under it.
 - **Carson answered** (2026-11-28; decision register part F): the engine is option 5 ("GeoLibre's parts (Recommended)"); the toolbar's Proposed words stand, with his dated allowed-differences line for the rail and its named additions outside the map box ("Yes to both (Recommended)"); Draft 1's Maps section shows the real map, with no sample customers on real houses, the aerial sample and the 2025-07-09 radar crop ("Real map, no fake customers (Recommended)"); the measure wording stands, with side lengths and heading, and nothing is saved to a note ("Yes, with side lengths (Recommended)"). Then Carson: "You don't need to ask for my permission. I give you permission for everything right now", so decisions 6 to 12 take the spec's recommended answers (register part F).
-- No code, product rule, golden fixture, constant or dependency changed.
+- The spec itself changed no code, product rule, golden fixture, constant or dependency. The build is the draft-step entry above.
 
 ## 2026-11-28: A4, the office frame as one shared layout
 

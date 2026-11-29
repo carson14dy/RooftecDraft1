@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vite";
 
+import { mapAssets } from "./map-assets.js";
 import { notices } from "./notices.js";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -15,9 +16,12 @@ export default defineConfig(({ command }) => ({
   root: here,
   base: command === "build" ? "./" : "/__draft/",
   publicDir: false,
-  plugins: [notices()],
+  // mapAssets: the map packs as map/*, the MapLibre worker beside its chunk, and the live-source guard (map toolbar).
+  plugins: [mapAssets(), notices()],
   logLevel: "warn",
   resolve: { dedupe: ["react", "react-dom"] },
+  // In dev, MapLibre stays in node_modules, so its import.meta.url finds the worker beside it (X1).
+  optimizeDeps: { exclude: ["maplibre-gl"] },
   css: { transformer: "postcss", postcss: { plugins: [] } },
   define: { "process.env.NODE_ENV": JSON.stringify(command === "build" ? "production" : "development") },
   build: {
@@ -29,7 +33,7 @@ export default defineConfig(({ command }) => ({
     modulePreload: { polyfill: false },
     chunkSizeWarningLimit: 4096,
     rolldownOptions: {
-      input: Object.fromEntries([["index", here + "index.html"], ...pages.map((p) => [p.replace(/\.html$/, ""), here + p])]),
+      input: Object.fromEntries([["index", here + "index.html"], ["map-credits", here + "map-credits.html"], ...pages.map((p) => [p.replace(/\.html$/, ""), here + p])]),
     },
   },
   server: { host: "127.0.0.1", port: 5174, strictPort: true, fs: { allow: [repo] } },

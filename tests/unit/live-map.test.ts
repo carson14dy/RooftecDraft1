@@ -28,6 +28,9 @@ class FakeElement {
   setAttribute(k: string, v: string) {
     this.attrs[k] = v;
   }
+  removeAttribute(k: string) {
+    delete this.attrs[k];
+  }
   addEventListener(type: string, fn: (e: unknown) => void) {
     (this.listeners[type] ??= []).push(fn);
   }
@@ -45,7 +48,7 @@ class FakeMap {
   sources = new Map<string, any>();
   layers = new Map<string, any>();
   images = new Map<string, any>();
-  canvas = new FakeElement("CANVAS");
+  canvas = Object.assign(new FakeElement("CANVAS"), { attrs: { role: "region", "aria-label": "Map" } as Record<string, string> });
   boxZoom = { enabled: true, enable: () => (this.boxZoom.enabled = true), disable: () => (this.boxZoom.enabled = false) };
   touchZoomRotate = { rotation: true, disableRotation: () => (this.touchZoomRotate.rotation = false) };
   zoomLevel = 15;
@@ -95,6 +98,10 @@ class FakeMap {
   }
   setFilter(id: string, f: unknown) {
     this.layers.get(id).filter = f;
+  }
+  setPaintProperty(id: string, k: string, v: unknown) {
+    const l = this.layers.get(id);
+    l.paint = { ...l.paint, [k]: v };
   }
   addImage(id: string, img: unknown) {
     this.images.set(id, img);
@@ -147,8 +154,13 @@ class FakeMarker {
     this.element = o.element;
     FakeMarker.all.push(this);
   }
+  offset: [number, number] = [0, 0];
   setLngLat(l: unknown) {
     this.lngLat = l;
+    return this;
+  }
+  setOffset(o: [number, number]) {
+    this.offset = o;
     return this;
   }
   addTo() {
@@ -333,6 +345,9 @@ describe("the map and its credits (§8.1)", () => {
   it("takes the canvas out of the tab order and hides it from screen readers", () => {
     const { map } = make();
     expect(map.canvas.attrs).toMatchObject({ tabindex: "-1", "aria-hidden": "true" });
+    // MapLibre's own "Map" region is taken off the canvas: the map box (K8) is the one thing announced.
+    expect(map.canvas.attrs.role).toBeUndefined();
+    expect(map.canvas.attrs["aria-label"]).toBeUndefined();
   });
 
   it("reads a module namespace with a default export, and never calls setWorkerUrl or setStyle", () => {
@@ -437,7 +452,14 @@ describe("layers and view", () => {
     expect(src).toMatchObject({ type: "geojson", cluster: true, clusterMaxZoom: 13 });
     expect(src.data.features.map((f: any) => f.id)).toEqual([0, 1, 2]);
     expect(map.layers.get(LIVE_IDS.bubbles)).toMatchObject({ maxzoom: 14, paint: { "circle-color": "rgba(246,247,249,0.94)", "circle-stroke-color": "#5C6673", "circle-stroke-width": 1.5 } });
-    expect(map.layers.get(LIVE_IDS.dots)).toMatchObject({ minzoom: 14, paint: { "circle-color": "#7C8794", "circle-stroke-color": "#FFFFFF" } });
+    // O5: with Canvass status colors on, every index building is "Not visited" (K2); off, the pinned #7C8794.
+    expect(map.layers.get(LIVE_IDS.dots)).toMatchObject({ minzoom: 14, paint: { "circle-color": "#9AA6B3", "circle-stroke-color": "#FFFFFF" } });
+    expect(map.layers.get(LIVE_IDS.bubbleShadow)).toMatchObject({ maxzoom: 14, paint: { "circle-color": "#0F1B2A", "circle-opacity": 0.15 } });
+    // The counts take part in placement, over the outlook labels, so a label gives way to a count (they still always show).
+    expect(map.layers.get(LIVE_IDS.counts).layout).toMatchObject({ "text-allow-overlap": true, "text-ignore-placement": false });
+    const order = [...map.layers.keys()];
+    expect(order.indexOf(LIVE_IDS.outlookLabel)).toBeLessThan(order.indexOf(LIVE_IDS.counts));
+    expect(order.indexOf(LIVE_IDS.dots)).toBeLessThan(order.indexOf(LIVE_IDS.outlookLabel));
     expect(map.layers.get(LIVE_IDS.cur).paint["circle-stroke-color"]).toBe("#0F1B2A");
     expect(map.layers.get(LIVE_IDS.open).paint["circle-stroke-color"]).toBe("#2E6BFF");
     expect(LIVE_IDS.radarBands.map((id) => map.layers.get(id).paint["fill-opacity"])).toEqual([0.1, 0.2, 0.36]);
@@ -449,6 +471,46 @@ describe("layers and view", () => {
     expect(map.layers.get(LIVE_IDS.radarBands[0]).before).toBe("street-names");
     expect(map.layers.get(LIVE_IDS.heatLayer).type).toBe("heatmap");
     expect(views.at(-1)).toMatchObject({ zoom: 15, band: 1, pointsInView: 2, outsideStoredArea: false });
+  });
+
+  it("turns the dots the pinned gray while Canvass status colors are off (O5)", () => {
+    const { live, map } = make();
+    map.fire("load");
+    live.setLayers({ colour: false });
+    expect(map.layers.get(LIVE_IDS.dots).paint["circle-color"]).toBe("#7C8794");
+    live.setLayers({ colour: true });
+    expect(map.layers.get(LIVE_IDS.dots).paint["circle-color"]).toBe("#9AA6B3");
+  });
+
+  it("leaves out the count bubbles under the controls laid over the map (K11)", () => {
+    const { live, map } = make();
+    map.fire("load");
+    map.zoomLevel = 12;
+    expect(map.layers.get(LIVE_IDS.bubbles).filter).toBeUndefined();
+    live.setKeepClear([{ left: 0, top: 0, right: 100, bottom: 40 }]);
+    for (const id of [LIVE_IDS.bubbleShadow, LIVE_IDS.bubbles, LIVE_IDS.counts]) {
+      const f = map.layers.get(id).filter;
+      expect(f[0]).toBe("!");
+      expect(f[1][0]).toBe("within");
+      expect(f[1][1].type).toBe("MultiPolygon");
+    }
+    // The rectangle, padded by the largest bubble's radius, in map positions.
+    const ring = map.layers.get(LIVE_IDS.bubbles).filter[1][1].coordinates[0][0];
+    expect(ring[0][0]).toBeCloseTo(-96.73 - 26 / 10_000, 6);
+    expect(ring[2][0]).toBeCloseTo(-96.73 + 126 / 10_000, 6);
+    live.setKeepClear([]);
+    expect(map.layers.get(LIVE_IDS.bubbles).filter).toBeNull();
+  });
+
+  it("keeps a credit line while its data shows outside its layer (R4)", () => {
+    const { live, map } = make();
+    map.fire("load");
+    live.setLayers({ dots: false });
+    expect(attribution(map).options.customAttribution).not.toContain("Buildings:");
+    live.setCreditsInUse(["buildings"]);
+    expect(attribution(map).options.customAttribution).toContain("Buildings: USA Structures, ORNL / FEMA (CC BY 4.0)");
+    live.setCreditsInUse([]);
+    expect(attribution(map).options.customAttribution).not.toContain("Buildings:");
   });
 
   it("counts no points while the dots are off, and toggles the index layers", () => {
@@ -517,6 +579,26 @@ describe("layers and view", () => {
     live.setOutlook(null);
     expect(map.visible(LIVE_IDS.outlookFill)).toBe(false);
     expect(map.sources.get(LIVE_IDS.outlook).data.features).toEqual([]);
+  });
+
+  it("spreads marks that overlap, keeps them clear of the controls, and takes marks out of view out of the tab order (K11)", () => {
+    const container = { ownerDocument: fakeDocument, clientWidth: 800, clientHeight: 600 } as unknown as HTMLElement;
+    const { live, map } = make({ container });
+    map.fire("load");
+    const at = (id: string, kind: StormPoint["kind"], lon: number, lat: number): StormPoint => ({ id, kind, time: "2025-07-10T05:44:00Z", magnitude: kind === "wind" ? 61 : 1, lat, lon });
+    // Fake projection: x = (lon + 96.73) * 10,000, y = (43.55 - lat) * 10,000.
+    live.setKeepClear([{ left: 0, top: 0, right: 400, bottom: 40 }]);
+    live.setStormDay({ day: "2025-07-09", reports: [at("w1", "wind", -96.7, 43.52), at("h1", "hail", -96.7, 43.52), at("h2", "hail", -96.5, 43.52), at("h3", "hail", -96.72, 43.549)], radarGeo: null });
+    const m = (id: string) => FakeMarker.all.find((x) => x.element.dataset.report === id)!;
+    // Two marks on one point: fanned out left and right, in id order, a mark's width apart.
+    expect(m("h1").offset).toEqual([-14, 0]);
+    expect(m("w1").offset).toEqual([14, 0]);
+    // A mark under the cluster's band moves just below it.
+    expect(m("h3").offset).toEqual([0, 44]);
+    // A mark outside the box keeps its place and is no Tab stop; the others stay in the tab order.
+    expect(m("h2").offset).toEqual([0, 0]);
+    expect(m("h2").element.attrs).toMatchObject({ tabindex: "-1", "aria-hidden": "true" });
+    expect(m("h1").element.attrs.tabindex).toBeUndefined();
   });
 
   it("picks the nearest dot within a finger's width, and rings the picked and open buildings", () => {
@@ -891,6 +973,25 @@ describe("drawing tools on terra-draw (the spike's rules)", () => {
       expect(events.at(-1)).toEqual({ type: "drag", path: path.slice(0, -1) });
       expect(lassoData(map).features ?? []).toEqual([]);
       expect(reduce(events)).toMatchObject({ done: true, points: simplify(path.slice(0, -1), LASSO_TOLERANCE_M) });
+    });
+
+    it("keeps a dragged lasso when the drag closes where it began and MapLibre also sends a click", async () => {
+      const { live, map, events } = make();
+      map.fire("load");
+      live.setTool("lasso");
+      await flush();
+      const td = FakeTerraDraw.last!;
+      // terra-draw adds no point near the first, so the path ends 100 px from where the drag began and was released.
+      const path: Position[] = [q1, q2, q3, q4, q1];
+      td.finish({ id: "f", geometry: { type: "Polygon", coordinates: [path] }, properties: { mode: "freehand" } }, "freehand");
+      // The click MapLibre sends on the release, 1 px from the press: it belongs to the drag.
+      click(map, [q1[0] + px(1), q1[1]]);
+      expect(events).toEqual([{ type: "drag", path: path.slice(0, -1) }]);
+      expect(reduce(events)).toMatchObject({ done: true });
+      expect(td.store.has("f")).toBe(true);
+      // A later tap starts a new lasso as before.
+      click(map, [-96.6, 43.6]);
+      expect(events.at(-1)).toEqual({ type: "tap", at: [-96.6, 43.6] });
     });
 
     it("undoes a corner of a dragged lasso as the reducer does, and draws the rest itself", async () => {

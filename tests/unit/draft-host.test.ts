@@ -62,6 +62,23 @@ describe("the draft stays out of git, the image and the app build", () => {
     expect(gi).toContain("/draft/*.dc.html");
     expect(readFileSync(path.join(ROOT, ".dockerignore"), "utf8").split("\n")).toContain(".draft-dist");
   });
+  it("ignores the packed map data in git and the image (map toolbar, R10)", () => {
+    expect(readFileSync(path.join(ROOT, ".gitignore"), "utf8").split("\n")).toContain("/.draft-pack/");
+    expect(readFileSync(path.join(ROOT, ".dockerignore"), "utf8").split("\n")).toContain(".draft-pack");
+  });
+  it("keeps the draft's sources flat, so the outside-host scan below reads every one", () => {
+    const entries = readdirSync(path.join(ROOT, "draft"), { withFileTypes: true });
+    expect(entries.filter((e) => e.isDirectory()).map((e) => e.name)).toEqual([]);
+    expect(entries.filter((e) => /\.(tsx|jsx)$/.test(e.name)).map((e) => e.name)).toEqual([]);
+  });
+  it("imports no module that holds live map addresses into the draft (map toolbar, §11.7)", () => {
+    for (const f of readdirSync(path.join(ROOT, "draft")).filter((n) => /\.(ts|mjs)$/.test(n))) {
+      const s = readFileSync(path.join(ROOT, "draft", f), "utf8");
+      for (const m of s.matchAll(/(?:from\s+|import\s*\(\s*)["']([^"']+)["']/g)) {
+        expect(m[1], `${f} imports ${m[1]}`).not.toMatch(/(?:^|\/)(?:rooftec-style|aerial|credits-live)(?:\.ts)?$|openfreemap-liberty\.json$|components\/MapView/);
+      }
+    }
+  });
   it("registers no draft route", () => {
     expect(readFileSync(path.join(ROOT, "app/routes.ts"), "utf8")).not.toMatch(/__draft|draft\/|\.dc\.html|ui\/generated|ui\/legacy|\/dc"/);
   });

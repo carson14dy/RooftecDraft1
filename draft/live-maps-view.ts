@@ -1,0 +1,164 @@
+// The map toolbar's rail and its panels on the draft's live Maps board (map toolbar, 2026-11-28;
+// docs/plan/map-toolbar-spec.md §4.2 T16 to T22, §6.2 C1 to C7, §7 M3 and M5; mount design §8 with the check's fixes).
+// The generated Maps screen renders unchanged; this wraps it and adds one React portal into a draft-owned element
+// inside the map box (#kit-map), so everything here sits inside the live map area, and goes into Full screen with it.
+// It keeps no state of its own: it draws the board's bag (v.rt, from draft/live-maps.ts). createElement, not JSX, so
+// the draft-host test's source scan reads it. The words come from app/map (rail.ts, tools.ts) unless noted.
+import { createElement as h, Fragment, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+
+import { assigneeOptions, ASSIGNEE_LABEL, lassoCountWords, SELECTION_NOTE, territoryCountWords, type MapRole } from "../app/map/rail";
+import type { Screen } from "../app/ui/dc";
+import { BUILDING_STATUSES } from "../fixtures/canvas/registry";
+
+type Any = Record<string, any>;
+
+/** The line every drawing tool's panel carries (session choice: nothing drawn is stored). */
+export const NOT_STORED = "Nothing drawn is stored. It is gone when the page reloads.";
+/** A real building has no door result or assignment in the draft (Proposed; the card and the Filters panel). */
+export const NO_DOOR_RESULT = "No door result is recorded for real buildings in this draft.";
+export const FILTERS_EMPTY = "No door result or assignment is recorded for real buildings in this draft, so every building still shows.";
+export const HEAT_EMPTY = "No door knocks are recorded in this draft, so the heatmap is empty.";
+/** The pinned P-101 fixed line. */
+const BUILDING_FIXED = "Not a lead or a damage report. No address yet. The footprint is not a roof outline. The index is incomplete.";
+
+const ICONS: Record<string, string> = {
+  select: "M5 3l10 6-4.6 1.4L8.6 15z",
+  "measure-distance": "M3 14l5-8 7 5M3 14h0M8 6h0M15 11h0",
+  "measure-area": "M3 13L6 4l8 2 1 8z",
+  lasso: "M9 3.5c4 0 6.5 1.9 6.5 4.2S13 12 9 12 2.5 10 2.5 7.7 5 3.5 9 3.5zM5.5 11.5c-1.5 1.2-1 3.4 1 4",
+  territory: "M4 16V3M4 3.5h9.5l-2.2 3 2.2 3H4",
+  pin: "M9 16s5-4.8 5-8.6A5 5 0 0 0 4 7.4C4 11.2 9 16 9 16zM9 9.2a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z",
+  filters: "M3 4h12l-4.6 5.6V15L7.6 13.6V9.6z",
+  heatmap: "M9 16A6 6 0 1 0 9 4a6 6 0 0 0 0 12zM9 12.6a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2z",
+};
+
+function icon(name: string): ReactNode {
+  return h(
+    "svg",
+    { width: 18, height: 18, viewBox: "0 0 18 18", "aria-hidden": "true", focusable: "false" },
+    h("path", { d: ICONS[name] ?? "", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" }),
+  );
+}
+
+const p = (cls: string, text: ReactNode, extra: Any = {}) => h("p", { className: cls, ...extra }, text);
+const act = (label: string, onClick: () => void, disabled = false, key?: string) => h("button", { type: "button", className: "kit-act sv-f", onClick, disabled, key }, label);
+
+function railButtons(r: Any): ReactNode {
+  const m = r.model;
+  return h(
+    "div",
+    { className: "kit-mseg rt-tools", role: "toolbar", "aria-label": m.label, "aria-orientation": "vertical" },
+    ...m.buttons.map((b: Any) =>
+      h("button", { key: b.tool, type: "button", className: "kit-mbtn sv-f rt-btn", "aria-pressed": b.ariaPressed, "aria-label": b.label, title: b.hint, onClick: () => r.choose(b.tool) }, icon(b.tool)),
+    ),
+    m.panels.length ? h("span", { className: "rt-sep", role: "separator", "aria-orientation": "horizontal" }) : null,
+    ...m.panels.map((q: Any) =>
+      h("button", { key: q.id, type: "button", className: "kit-mbtn sv-f rt-btn", "aria-expanded": q.ariaExpanded, "aria-controls": "rt-panel-" + q.id, "aria-label": q.label, title: q.label, onClick: () => r.panel(q.id) }, icon(q.id)),
+    ),
+  );
+}
+
+function options(r: Any): ReactNode {
+  const o = r.model.options;
+  if (!o) return null;
+  const rows: ReactNode[] = [h("h3", { key: "h", className: "kit-h3" }, o.name), p("kit-p kit-muted", o.hint, { key: "hint" })];
+  if (o.reading) rows.push(h("dl", { key: "rd", className: "kit-dl rt-read" }, h("div", null, h("dt", null, o.reading.label), h("dd", null, o.reading.value))));
+  if (o.headings.length) rows.push(h("dl", { key: "hd", className: "kit-dl rt-read" }, ...o.headings.map(([k, val]: [string, string]) => h("div", { key: k }, h("dt", null, k), h("dd", null, val)))));
+  if (o.caveat) rows.push(p("kit-p kit-muted", o.caveat, { key: "cv" }));
+  if (o.problem) rows.push(p("kit-p rt-prob", o.problem, { key: "pr", role: "alert" }));
+  if (r.done && r.tool === "lasso" && r.count !== null) {
+    // Counted whole here and listed nowhere, so the count never reads as a capped list (C1's cap is the server's list).
+    rows.push(p("kit-p rt-count", lassoCountWords({ count: r.count, complete: true }, { listCap: Infinity }), { key: "n", role: "status" }));
+    rows.push(p("kit-p", SELECTION_NOTE, { key: "sn" }));
+  }
+  if (r.done && r.tool === "territory" && r.count !== null) rows.push(p("kit-p rt-count", territoryCountWords(r.count), { key: "n", role: "status" }));
+  if (r.pinDone) {
+    rows.push(
+      h(
+        "div",
+        { key: "pin", className: "rt-pinf" },
+        h("label", { className: "sv-lab", htmlFor: "rt-pin-note" }, "Note on this pin"),
+        h("textarea", { id: "rt-pin-note", className: "sv-fld sv-f", rows: 2, maxLength: 280, value: r.pinNote, onChange: r.pinNoteIn, "aria-describedby": "rt-pin-hint" }),
+        p("kit-p kit-muted", "No names, phones or emails.", { id: "rt-pin-hint" }),
+      ),
+    );
+  }
+  const btns: ReactNode[] = [];
+  if (r.pinDone) btns.push(act("Save pin", r.pinSave, false, "save"));
+  if (o.undo) btns.push(act(o.undo.label, r.undo, o.undo.disabled, "u"));
+  if (o.finish) btns.push(act(o.finish.label, r.finish, o.finish.disabled, "f"));
+  btns.push(act(o.cancel.label, r.cancel, false, "c"));
+  rows.push(h("div", { key: "b", className: "kit-row" }, ...btns));
+  if (o.footnote) rows.push(p("kit-p kit-muted", o.footnote, { key: "fn" }));
+  if (r.tool === "lasso" || r.tool === "territory" || r.tool === "pin") rows.push(p("kit-p kit-muted", NOT_STORED, { key: "ns" }));
+  return h("section", { className: "rt-panel", role: "region", "aria-label": o.name, key: "opt" }, ...rows);
+}
+
+function tile(label: string, on: boolean, onClick: () => void): ReactNode {
+  return h("button", { key: label, type: "button", className: "pg-tile sv-f", "aria-pressed": on ? "true" : "false", onClick }, label);
+}
+
+function filters(r: Any, role: MapRole): ReactNode {
+  const statuses = (BUILDING_STATUSES as string[]).filter((s) => !(r.gc && s === "Do not knock"));
+  const who = assigneeOptions(role);
+  return h(
+    "section",
+    { className: "rt-panel", id: "rt-panel-filters", role: "region", "aria-label": "Filters", key: "filters" },
+    h("h3", { className: "kit-h3" }, "Filters"),
+    h("div", { className: "pg-tset" }, p("pg-tlab", "Canvass status (tap to hide or show)"), h("div", { className: "pg-tiles" }, ...statuses.map((s) => tile(s, !r.hide[s], () => r.hideTog(s))))),
+    who.length ? h("div", { className: "pg-tset" }, p("pg-tlab", ASSIGNEE_LABEL), h("div", { className: "pg-tiles" }, ...who.map((w) => tile(w, (r.who ?? who[0]) === w, () => r.whoSet(w))))) : null,
+    p("kit-p kit-muted", FILTERS_EMPTY),
+  );
+}
+
+function heatmap(r: Any): ReactNode {
+  return h(
+    "section",
+    { className: "rt-panel", id: "rt-panel-heatmap", role: "region", "aria-label": "Heatmap", key: "heatmap" },
+    h("h3", { className: "kit-h3" }, "Heatmap"),
+    h("button", { type: "button", className: "pg-tile sv-f rt-switch", role: "switch", "aria-checked": r.heat ? "true" : "false", onClick: r.heatTog }, "Show door-knock activity"),
+    h("div", { className: "pg-tiles" }, ...["7 days", "30 days", "Season"].map((x) => tile(x, r.heatPer === x, () => r.heatPerSet(x)))),
+    p("kit-p", "Your company's own door knocks only, placed at the buildings. No live location of anyone."),
+    p("kit-p kit-muted", HEAT_EMPTY),
+  );
+}
+
+function card(r: Any): ReactNode {
+  const c = r.card;
+  if (!c) return null;
+  const building = c.kind === "building";
+  const title = building ? "Building from the public index" : "Note pin";
+  return h(
+    "section",
+    { className: "rt-card", role: "region", "aria-label": title, key: "card" },
+    h(
+      "div",
+      { className: "rt-cardh" },
+      h("h3", { className: "kit-h3" }, title),
+      h("button", { type: "button", className: "sh-x sv-f", "aria-label": building ? "Close the building" : "Close the note pin", onClick: r.closeCard }, h("svg", { width: 14, height: 14, "aria-hidden": "true" }, h("use", { href: "#kitg-x" }))),
+    ),
+    building ? p("kit-p", NO_DOOR_RESULT) : c.note ? p("kit-p", c.note) : null,
+    building ? p("kit-p kit-muted", BUILDING_FIXED) : null,
+  );
+}
+
+/** The portal's content: the rail and its panels on the left, the card and notes on the right, the caption at the foot. */
+export function railView(v: Any): ReactNode {
+  const r = v.rt as Any;
+  const role = r.role as MapRole;
+  const side = [options(r), r.model.panels.some((q: Any) => q.open && q.id === "filters") ? filters(r, role) : null, r.model.panels.some((q: Any) => q.open && q.id === "heatmap") ? heatmap(r) : null].filter(Boolean);
+  return h(
+    Fragment,
+    null,
+    r.model.buttons.length ? h("div", { className: "rt-rail" }, railButtons(r)) : null,
+    side.length ? h("div", { className: "rt-side" }, ...side) : null,
+    r.card || r.notes.length ? h("div", { className: "rt-right" }, card(r), ...r.notes.map((t: string, i: number) => p("rt-note", t, { key: "n" + i, role: "status" }))) : null,
+    r.caption ? p("kit-mcap rt-cap", r.caption) : null,
+  );
+}
+
+/** The generated screen, unchanged, plus the portal into the map box while the live map is ready. */
+export function withLiveMap(screen: Screen, hosts: { uiHost: HTMLElement }): Screen {
+  return (v) => h(Fragment, null, screen(v), v.rt ? createPortal(railView(v), hosts.uiHost) : null);
+}

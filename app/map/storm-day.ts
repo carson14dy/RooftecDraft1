@@ -43,7 +43,12 @@ export interface StormPoint {
   county?: string | null;
   lat: number;
   lon: number;
+  /** True for a preliminary report (the SPC daily files, §5.3): its popover line carries the pinned note "early report". */
+  preliminary?: boolean;
 }
+
+/** The pinned report note for a preliminary report (registry MAP_REPORTS r1 and the wind report, S0b's {note}). */
+export const EARLY_REPORT = "early report";
 
 export const KIND_WORDS: Record<StormKind, string> = { hail: "Hail", wind: "Wind", tornado: "Tornado" };
 
@@ -138,6 +143,17 @@ export function reportTime(instantIso: string): string {
   return localParts(instantIso).time;
 }
 
+/**
+ * "Thu Jul 10, 12:42 am": when a report came in, as a date and clock time in Sioux Falls, without the year, as the
+ * pinned report words print it. The date is the report's own local date, never the storm day's (R2: each value shows
+ * its true time). A storm day runs to about 7 am local time, so a report after midnight belongs to the day before but
+ * came in on its own date.
+ */
+export function reportWhen(r: Pick<StormPoint, "time" | "occurredAt">): string {
+  const p = localParts(reportInstant(r));
+  return `${dayLabelShort(p.date)}, ${p.time}`;
+}
+
 // ---- Report words (O6, S0b) ---------------------------------------------------------------------------------------
 
 /** The report popover's title (S0b): "Hail report". */
@@ -147,10 +163,10 @@ export function reportTitle(r: Pick<StormPoint, "kind">): string {
 
 /**
  * A report mark's screen-reader label (O6): "{Kind} report, {size or 'size unknown'}, {day}, {time}. Open the report".
- * The day is the storm day the report belongs to, named without its year, as the pinned code names it.
+ * The day and time are when the report came in (reportWhen), named without the year as the pinned code names them.
  */
-export function reportAria(r: StormPoint, day = stormDayOf(reportInstant(r))): string {
-  return `${KIND_WORDS[r.kind]} report, ${reportSize(r)}, ${dayLabelShort(day)}, ${reportTime(reportInstant(r))}. Open the report`;
+export function reportAria(r: StormPoint): string {
+  return `${KIND_WORDS[r.kind]} report, ${reportSize(r)}, ${reportWhen(r)}. Open the report`;
 }
 
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
@@ -163,9 +179,14 @@ export function reportPlace(r: Pick<StormPoint, "place" | "county">): string[] {
   return parts;
 }
 
-/** The report popover's line (S0b): "{Kind} · {size or 'size unknown'} · {day}, {time} · {place parts} · {note}". */
-export function reportLine(r: StormPoint, day = stormDayOf(reportInstant(r)), note?: string): string {
-  return [KIND_WORDS[r.kind], reportSize(r), `${dayLabelShort(day)}, ${reportTime(reportInstant(r))}`, ...reportPlace(r), ...(note ? [note] : [])].join(" · ");
+/**
+ * The report popover's line (S0b): "{Kind} · {size or 'size unknown'} · {day}, {time} · {place parts} · {note}". The
+ * day and time are when the report came in (reportWhen). The note is "early report" for a preliminary report unless
+ * another is given ("" for none).
+ */
+export function reportLine(r: StormPoint, note?: string): string {
+  const n = note ?? (r.preliminary ? EARLY_REPORT : "");
+  return [KIND_WORDS[r.kind], reportSize(r), reportWhen(r), ...reportPlace(r), ...(n ? [n] : [])].join(" · ");
 }
 
 /** The report popover's fixed line (S0b, pinned). */
@@ -213,9 +234,24 @@ export function reportsShown<T extends Pick<StormPoint, "kind">>(reports: readon
 }
 
 /**
+ * The wind reports' speed in words (decision 9 (a), R1: a speed that is unknown is never hidden), or null with none.
+ * One report: its own speed, "61 mph" or "speed unknown". Several: "largest 61 mph", with "(2 speed unknown)" when some
+ * give no speed, or "speed unknown" when none gives one. Never a single speed that reads as if every report had it.
+ */
+export function windWords(reports: readonly Pick<StormPoint, "kind" | "magnitude">[]): string | null {
+  const winds = reports.filter((r) => r.kind === "wind");
+  if (!winds.length) return null;
+  if (winds.length === 1) return reportSize(winds[0]!);
+  const speeds = winds.filter((r) => r.magnitude !== null && Number.isFinite(r.magnitude)).map((r) => r.magnitude as number);
+  if (!speeds.length) return "speed unknown";
+  const unknown = winds.length - speeds.length;
+  return `largest ${Math.round(Math.max(...speeds))} mph${unknown ? ` (${unknown} speed unknown)` : ""}`;
+}
+
+/**
  * A day's counts in the pinned day-row shape (STORMS.days: hail, largest, wind, windNote, tornado, radar), so the
- * pinned row words print for it. `largest` is "1.75 in" or "size unknown"; `windNote` is the largest known speed,
- * "speed unknown" when no wind report gives one, or null with no wind report; `radar` is "radar estimate stored" or
+ * pinned row words print for it. `largest` is "1.75 in" or "size unknown"; `windNote` is windWords() for the day's wind
+ * reports ("61 mph" for one, "largest 61 mph (1 speed unknown)" for several), or null with no wind report; `radar` is "radar estimate stored" or
  * "no radar estimate stored". `outage` is the radar coverage flag for a day inside a known radar outage (§5.3: the
  * domain's "Sioux Falls radar (KFSD) outage: estimates for these dates may miss hail"), or null; the date is required
  * so the flag is never left off by accident.
@@ -223,14 +259,13 @@ export function reportsShown<T extends Pick<StormPoint, "kind">>(reports: readon
 export function dayFacts(reports: readonly StormPoint[], opts: { date: string; radarStored: boolean }) {
   const count = (k: StormKind) => reports.filter((r) => r.kind === k).length;
   const big = largestHail(reports);
-  const speeds = reports.filter((r) => r.kind === "wind" && r.magnitude !== null && Number.isFinite(r.magnitude)).map((r) => r.magnitude as number);
   utcDate(opts.date); // refuses a date that is not YYYY-MM-DD, so a bad date never reads as "no outage"
   return {
     hail: count("hail"),
     largest: big === null ? "size unknown" : `${reportedInches(big)} in`,
     largestHailIn: big,
     wind: count("wind"),
-    windNote: count("wind") === 0 ? null : speeds.length ? `${Math.round(Math.max(...speeds))} mph` : "speed unknown",
+    windNote: windWords(reports),
     tornado: count("tornado"),
     radar: opts.radarStored ? "radar estimate stored" : "no radar estimate stored",
     outage: outageFor(opts.date),
@@ -452,10 +487,13 @@ export const STORM_KEY = {
 
 // ---- The outlook (O17) --------------------------------------------------------------------------------------------
 
-/** "Wed Jul 9, 8:00 am" in Sioux Falls time. */
+/**
+ * "Wed Jul 9, 2025, 8:00 am" in Sioux Falls time. The year stays: an outlook can be shown long after its day (the
+ * draft's archived sample), and a valid time without its year would read like a current forecast (R2).
+ */
 function localDayTime(instantIso: string): string {
   const p = localParts(instantIso);
-  return `${dayLabelShort(p.date)}, ${p.time}`;
+  return `${dayLabel(p.date)}, ${p.time}`;
 }
 
 interface OutlookLayerInput {
@@ -469,18 +507,26 @@ export const OUTLOOK_TIME_UNKNOWN = "forecast, valid time unknown";
 
 /**
  * The outlook's categorical and hail areas (O17) as one FeatureCollection, each labelled as a forecast with its valid
- * time: "{words} (forecast, valid Wed Jul 9, 8:00 am to Thu Jul 10, 7:00 am)", or "{words} (forecast, valid time
+ * time: "{words} (forecast, valid Wed Jul 9, 2025, 8:00 am to Thu Jul 10, 2025, 7:00 am)", or "{words} (forecast, valid time
  * unknown)" when either time is missing. The words are the outlook's own risk words (SPC LABEL2); with none, "Outlook
  * area", never the SPC code ("TSTM", or "0.05" on the hail layer). The layers are those of the pack's storms.json
  * `outlook.layers` (categorical, hail, wind, tornado); only the named ones are kept.
  */
+/**
+ * An outlook's class and valid time in words (O17, R2): "forecast, valid Wed Jul 9, 2025, 8:00 am to Thu Jul 10, 2025,
+ * 7:00 am", or "forecast, valid time unknown" when either time is missing.
+ */
+export function outlookValid(p: { valid?: string | null; expires?: string | null }): string {
+  return p.valid && p.expires ? `forecast, valid ${localDayTime(p.valid)} to ${localDayTime(p.expires)}` : OUTLOOK_TIME_UNKNOWN;
+}
+
 export function outlookFeatures(layers: Partial<Record<string, OutlookLayerInput>>, which: readonly string[] = ["categorical", "hail"]) {
   const features: Array<{ type: "Feature"; properties: { layer: string; label: string; fill: string | null; stroke: string | null; dn: number | null }; geometry: unknown }> = [];
   for (const name of which) {
     for (const f of layers[name]?.features ?? []) {
       const p = f.properties ?? {};
       const words = p.words?.trim() ? p.words : OUTLOOK_AREA;
-      const valid = p.valid && p.expires ? `forecast, valid ${localDayTime(p.valid)} to ${localDayTime(p.expires)}` : OUTLOOK_TIME_UNKNOWN;
+      const valid = outlookValid(p);
       features.push({ type: "Feature", properties: { layer: name, label: `${words} (${valid})`, fill: p.fill ?? null, stroke: p.stroke ?? null, dn: p.dn ?? null }, geometry: f.geometry });
     }
   }

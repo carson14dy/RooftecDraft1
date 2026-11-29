@@ -1,7 +1,8 @@
 // Notices for the draft build: a Vite plugin that writes THIRD_PARTY_NOTICES.txt into .draft-dist, beside the
 // pages, so the published folder carries the licence and copyright notices of the code and fonts bundled into it.
 // The file holds, in order: the packages this build bundles (found from the bundle's own modules and assets), each
-// one's own licence file as shipped in node_modules, then the repository's THIRD_PARTY_NOTICES.md unchanged.
+// one's own licence file as shipped in node_modules, then (with the map packs, map toolbar 2026-11-28) the data and
+// fonts in the packs, then the repository's THIRD_PARTY_NOTICES.md unchanged, last.
 // The build fails when a bundled package has no licence file or is missing from THIRD_PARTY_NOTICES.md (that file
 // lists the production packages; a package outside it means the list is stale or a development package was bundled).
 // draft/check-static.mjs checks the written file.
@@ -31,6 +32,31 @@ function licenceText(dir: string, name: string): string | null {
   // A package that ships no licence file: the text read from its own repository, kept in licenses/ (licenses/README.md).
   const supplied = join(repo, "licenses", name.replace("/", "__") + ".txt");
   return existsSync(supplied) ? readFileSync(supplied, "utf8").trim() : null;
+}
+
+/** The pack manifest written by scripts/draft-pack.mjs, when this build carries map packs (map toolbar, 2026-11-28). */
+export const PACK_MANIFEST = join(repo, ".draft-pack/map/manifest.json");
+export const DATA_NOTICES_HEADING = "PART 2: DATA AND FONTS IN THE MAP PACKS";
+
+/**
+ * The data and font notices of the map packs (docs/plan/map-toolbar-spec.md §8.3), as plain facts from each packed
+ * file's licence and credit line in the manifest. Placed before the repository's notices, so the file still ends with
+ * THIRD_PARTY_NOTICES.md unchanged (draft/check-static.mjs). Empty when the build carries no packs.
+ */
+export function dataNotices(): string[] {
+  if (!existsSync(PACK_MANIFEST)) return [];
+  const m = JSON.parse(readFileSync(PACK_MANIFEST, "utf8")) as { files: Array<{ name: string; kind?: string; licence?: string; credit_line?: string }> };
+  const rows = m.files.flatMap((f) => [`${f.name}${f.kind ? ` (${f.kind})` : ""}`, ...(f.licence ? [`  Licence: ${f.licence}`] : []), ...(f.credit_line ? [`  Credit: ${f.credit_line}`] : []), ""]);
+  return [
+    `${"=".repeat(78)}`,
+    DATA_NOTICES_HEADING,
+    `${"=".repeat(78)}`,
+    "",
+    "The Maps page reads packed copies of public map data and fonts from map/. Each file's licence and credit, as the",
+    "pack records them. The credit lines also show inside the map and on map-credits.html.",
+    "",
+    ...rows,
+  ];
 }
 
 export function notices(): Plugin {
@@ -71,6 +97,7 @@ export function notices(): Plugin {
       }
       if (!names.size) missing.push("no bundled package found: the notices plugin could not read the bundle");
       if (missing.length) this.error("draft notices:\n  " + missing.join("\n  "));
+      const data = dataNotices();
       const body = [
         "Third-party notices: Rooftec draft screens",
         "",
@@ -79,14 +106,17 @@ export function notices(): Plugin {
         `Bundled into this build (${rows.length} packages):`,
         ...rows,
         "",
-        "Part 1 gives each bundled package's own licence file. Part 2 is the repository's full list of",
-        "third-party notices (THIRD_PARTY_NOTICES.md), unchanged.",
+        data.length
+          ? "Part 1 gives each bundled package's own licence file. Part 2 lists the data and fonts in the map packs (map/)."
+          : "Part 1 gives each bundled package's own licence file. Part 2 is the repository's full list of",
+        data.length ? "Part 3 is the repository's full list of third-party notices (THIRD_PARTY_NOTICES.md), unchanged." : "third-party notices (THIRD_PARTY_NOTICES.md), unchanged.",
         "",
         "PART 1: LICENCES OF THE BUNDLED PACKAGES",
         "",
         ...texts,
+        ...data,
         `${"=".repeat(78)}`,
-        "PART 2: THIRD_PARTY_NOTICES.md",
+        data.length ? "PART 3: THIRD_PARTY_NOTICES.md" : "PART 2: THIRD_PARTY_NOTICES.md",
         `${"=".repeat(78)}`,
         "",
         repoNotices,

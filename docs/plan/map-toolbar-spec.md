@@ -660,6 +660,14 @@ With the service area (the session's choice for D-B), add about 2.5 MB raw (2.3 
 - Every binary file stays at 15 MB or less (the host's binary limit; draft:check's own limit is 16 MB).
 - "Rooftec Draft 1" has 174 files, about 4.1 MB, in its live listing (2026-11-28). With the packs it becomes 179–184 files and at most about 36 MB (with the service area and the radar crop), within draft:check's 255 files and 64 MB and the host's 255 files and 64 MB per publish.
 - **Not checked:** whether the host accepts a `.bin` file as `application/octet-stream`; whether it serves Range requests; its CSP for the module worker.
+- **As built (2026-11-28, measured):**
+  - street.pack 8,170,827 B (1,020 tiles, uncompressed);
+  - buildings.bin 722,512 B;
+  - aerial.pack 7,697,200 B (178 tiles);
+  - storms.json 19,984 B;
+  - radar.json 11,070 B (60 × 40 cells).
+
+  The built draft has 191 files and 21.82 MB ([record](../tasks/mt1-map-toolbar-draft.md)).
 
 ### 11.7 draft:check, the notices step and the licence check (E10)
 
@@ -682,7 +690,7 @@ With the service area (the session's choice for D-B), add about 2.5 MB raw (2.3 
 - No artifact capability serves map tiles. The page can be given a location capability for Locate me.
 - Draft 1's Maps screen today is the generated pinned drawn map, with no MapLibre, OpenFreeMap, Esri or City code in its bundles.
 
-**Options for Carson (§13, decision 4).** Until he answers, the draft builds D-A, the design as drawn.
+**Options for Carson (§13, decision 4).** Carson chose D-B on 2026-11-28 ("Real map, no fake customers"). It is built ([record](../tasks/mt1-map-toolbar-draft.md)). Before his answer, the fallback was D-A, the design as drawn.
 - **D-A, no data packing (matches the pin outside the rail):** the toolbar runs on the drawn kit map.
   - Select, lasso and draw territory work on the drawn dots in drawing units.
   - **Measure tools and side lengths show as unavailable on the drawn map:** a drawing has no true scale, so any reading would be an invented number (R1).

@@ -15,7 +15,9 @@
  * - the pinned look (mount design §4): the building index as gray count bubbles to z13 and gray dots with a white edge
  *   from z14, with the street style's flat footprints under them from z17; the picked building ringed in ink, the open
  *   one in blue; the radar bands in slate with the outer edge dashed; outside radar coverage and outside the stored
- *   storm area hatched; storm reports as the pinned round marks (DOM buttons); the heatmap; the side lengths;
+ *   storm area hatched; storm reports as the pinned round marks (DOM buttons), spread apart and kept clear of the
+ *   controls laid over the map, with no count bubble under those controls (K11, setKeepClear); the heatmap; the side
+ *   lengths;
  * - the drawing tools through terra-draw, mapped to Rooftec's tool reducer events (app/map/tools.ts), following the
  *   terra-draw spike of 2026-11-28 on MapLibre 6.16.0; the lasso takes a drag (terra-draw's freehand mode) or tapped
  *   corners (drawn by the engine itself, since freehand mode takes drags only), as its hint says (T17);
@@ -28,7 +30,7 @@ import { EDGE_LENGTH_SOURCE_ID, edgeLengthLayer } from "./geolibre/edge-lengths"
 import { clusterCirclePaint, heatmapPaint } from "./geolibre/paint";
 import { simplify, type Position } from "./geometry";
 import { buildingFeatures, buildingsInBox, countInBox, type BuildingPoints } from "./pack";
-import { reportAria, reportLetter, stormDayOf, reportInstant, windMarked, storedAreaMask, viewLeavesStoredArea, type RadarBands, type StormPoint } from "./storm-day";
+import { reportAria, reportLetter, windMarked, storedAreaMask, viewLeavesStoredArea, type RadarBands, type StormPoint } from "./storm-day";
 import { drawingFeatures, LASSO_TOLERANCE_M, TOOL_SHAPE, type Tool, type ToolEvent } from "./tools";
 import { bandEntryZoom, bandOf, ZOOM_LIMITS, type Band } from "./zoom-bands";
 
@@ -89,7 +91,10 @@ export interface LiveMapTap {
 export interface LayerSwitches {
   /** "Building dots": the index bubbles and dots (and their rings). */
   dots: boolean;
-  /** "Canvass status colors": on the live map every real building is one gray either way, so nothing changes. */
+  /**
+   * "Canvass status colors" (O5): on, the dots take the door-status colour (K2), which is "Not visited" (#9AA6B3) for
+   * every building of the index, since the index carries no door result; off, every dot turns #7C8794. One gray either way.
+   */
   colour: boolean;
   /** "Storm reports": the report marks, with a storm day on the map. */
   reports: boolean;
@@ -104,7 +109,7 @@ export interface LayerSwitches {
 }
 
 export interface StormDayOnMap {
-  /** The storm day (YYYY-MM-DD), for the report marks' words; each report's own storm day where absent. */
+  /** The storm day (YYYY-MM-DD). The marks' words name when each report came in, its own date and time (reportWhen). */
   day?: string;
   /** The report points to draw: storm-day.ts reportsShown() decides which. */
   reports: readonly StormPoint[];
@@ -115,6 +120,14 @@ export interface StormDayOnMap {
 export interface GeoJsonCollection {
   type: "FeatureCollection";
   features: readonly unknown[];
+}
+
+/** A rectangle in the map container's pixels: a control laid over the map (the tool cluster, the rail). */
+export interface ScreenRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
 }
 
 export interface LiveMapOptions {
@@ -202,6 +215,16 @@ export interface LiveMap {
   clearDrawing(): void;
   /** The side-length labels (rail.ts sideLengths), or null to clear them. */
   setSideLengths(collection: GeoJsonCollection | null): void;
+  /**
+   * The controls laid over the map (K11, with the rail treated like the cluster): count bubbles under them are left
+   * out, and report marks are spread clear of them and of each other. Rectangles in the container's pixels.
+   */
+  setKeepClear(rects: readonly ScreenRect[]): void;
+  /**
+   * Sources whose data the screen shows in the map box outside their layer (a lasso's count of the building index while
+   * the dots are off), so their credit line stays shown (R4).
+   */
+  setCreditsInUse(sources: readonly CreditSource[]): void;
   /** The keyboard-picked building, ringed in ink (K10). */
   setCurrent(id: number | null): void;
   /** The open building, ringed in blue (K10). */
@@ -226,8 +249,10 @@ export const LOOK = {
   ink: "#0F1B2A",
   white: "#FFFFFF",
   blue: "#2E6BFF",
-  /** Maps.css .is-nocol .kit-dot: the one gray of a building with no door result. */
+  /** Maps.css .is-nocol .kit-dot: every dot while Canvass status colors are off (O5). */
   dot: "#7C8794",
+  /** K2 "Not visited" (.kit-s0): a building with no door result, while Canvass status colors are on. */
+  notVisited: "#9AA6B3",
   /** .kit-bub.is-idx: the index bubble. */
   bubbleFill: "rgba(246,247,249,0.94)",
   bubbleEdge: "#5C6673",
@@ -240,6 +265,7 @@ export const LOOK = {
 
 export const LIVE_IDS = {
   index: "rt-index",
+  bubbleShadow: "rt-index-shadow",
   bubbles: "rt-index-bubbles",
   counts: "rt-index-counts",
   dots: "rt-index-dots",
@@ -284,6 +310,18 @@ export const STRAY_MS = 600;
  * freehand drag after 1 px; its own drawing slop is 8 px): the map's click event takes it as a tap.
  */
 export const TAP_SLOP_PX = 8;
+/**
+ * MapLibre sends a click for any press released within its click tolerance (3 px) of where it was pressed: it compares
+ * the press and the release only, not the path between. So a lasso drag that closes its loop where it began also sends
+ * a click, at about where the drag began. A click this soon after a lasso drag, near where it began or ended, belongs
+ * to the drag and is dropped. (terra-draw's freehand mode adds no point within its closing distance of the first, so
+ * the path's last point can be far from the release.)
+ */
+export const DRAG_CLICK_MS = 300;
+/** Half a report mark (24 px, 44 px on a coarse pointer), for spreading the marks (K11). */
+const markRadius = (coarse: boolean) => (coarse ? 22 : 12);
+/** The largest count bubble's radius (90,313 points: round(26 + 5·log10 n) / 2), for leaving bubbles out under the controls. */
+const BUBBLE_PAD_PX = 26;
 
 /** Rooftec's tools as terra-draw modes (the spike's mapping): Select is "static"; never the marker mode. */
 export const TERRA_DRAW_MODE: Record<Tool, string> = {
@@ -405,8 +443,13 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   let sideLengths: GeoJsonCollection | null = null;
   let current: number | null = null;
   let open: number | null = null;
-  let reportMarks: Array<{ marker: any; on: boolean }> = [];
+  let reportMarks: Array<{ marker: any; on: boolean; at: Position; id: string; el: HTMLElement }> = [];
   let meMark: any = null;
+  let keepClear: ScreenRect[] = [];
+  let creditsInUse = new Set<CreditSource>();
+  let dotColourShown = "";
+  /** The keep-clear filter last set on the bubble layers, as JSON ("null": none, as the layers start). */
+  let clearShown = "null";
 
   const fail = (reason: LiveMapFailure, detail?: string) => {
     if (failed || destroyed) return;
@@ -451,6 +494,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     if (storm && layers.radar && storm.radarGeo) on.add("radar");
     if (layers.outlook && forecast) on.add("outlook");
     if (layers.warnings && warnings) on.add("warnings");
+    for (const s of creditsInUse) if (s !== "buildings" || options.index) on.add(s);
     return on;
   };
   const updateAttribution = () => {
@@ -510,8 +554,14 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     add({ id: LIVE_IDS.heatLayer, type: "heatmap", source: LIVE_IDS.heat, layout: { visibility: "none" }, paint: heatmapPaint() }, under);
 
     // The building index, over everything in the style: bubbles to z13, dots from z14 (the footprints are the style's).
+    dotColourShown = layers.colour ? LOOK.notVisited : LOOK.dot;
+    // An outlook label may move round its point to find room (variable anchors), so it gives way to the counts without
+    // being lost wherever bubbles are dense.
+    const outlookLabel = { id: LIVE_IDS.outlookLabel, type: "symbol", source: LIVE_IDS.outlook, layout: { visibility: "none", "text-field": ["get", "label"], "text-font": fonts.regular, "text-size": 11, "text-max-width": 18, "text-variable-anchor": ["center", "top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"], "text-radial-offset": 2, "text-padding": 1 }, paint: { "text-color": "#3B4A5A", "text-halo-color": LOOK.white, "text-halo-width": 1.5 } };
     if (options.index) {
       map.addSource(LIVE_IDS.index, { type: "geojson", data: buildingFeatures(options.index), cluster: true, clusterMaxZoom: 13, clusterRadius: 50 });
+      // .kit-bub's shadow (0 1px 3px, ink at .15): a blurred ring a little larger than the bubble, 1 px down.
+      add({ id: LIVE_IDS.bubbleShadow, type: "circle", source: LIVE_IDS.index, maxzoom: 14, paint: { "circle-color": LOOK.ink, "circle-opacity": 0.15, "circle-radius": ["+", bubbleRadius(coarse), 1.5], "circle-blur": 0.2, "circle-translate": [0, 1] } });
       add({
         id: LIVE_IDS.bubbles,
         type: "circle",
@@ -519,15 +569,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
         maxzoom: 14,
         paint: { ...clusterCirclePaint(LOOK.bubbleFill, LOOK.bubbleEdge), "circle-radius": bubbleRadius(coarse), "circle-stroke-width": 1.5, "circle-opacity": 1 },
       });
-      add({
-        id: LIVE_IDS.counts,
-        type: "symbol",
-        source: LIVE_IDS.index,
-        maxzoom: 14,
-        layout: { "text-field": ["number-format", ["coalesce", ["get", "point_count"], 1], { locale: "en-US" }], "text-font": fonts.bold, "text-size": 12, "text-allow-overlap": true, "text-ignore-placement": true },
-        paint: { "text-color": LOOK.ink },
-      });
-      add({ id: LIVE_IDS.dots, type: "circle", source: LIVE_IDS.index, minzoom: 14, filter: ["!", ["has", "point_count"]], paint: { "circle-color": LOOK.dot, "circle-radius": dotRadius(), "circle-stroke-color": LOOK.white, "circle-stroke-width": 1 } });
+      add({ id: LIVE_IDS.dots, type: "circle", source: LIVE_IDS.index, minzoom: 14, filter: ["!", ["has", "point_count"]], paint: { "circle-color": dotColourShown, "circle-radius": dotRadius(), "circle-stroke-color": LOOK.white, "circle-stroke-width": 1 } });
       const ring = (id: string, offset: number, colour: string, width: number, which: number | null) =>
         add({ id, type: "circle", source: LIVE_IDS.index, minzoom: 14, filter: ["==", ["id"], which ?? -1], paint: { "circle-radius": dotRadius(offset), "circle-opacity": 0, "circle-stroke-color": colour, "circle-stroke-width": width } });
       // K10: the picked building 2 px white then 2 px ink; the open one 3 px white then 2.5 px blue.
@@ -535,7 +577,19 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       ring(LIVE_IDS.open, 3, LOOK.blue, 2.5, open);
       ring(LIVE_IDS.curHalo, 0, LOOK.white, 2, current);
       ring(LIVE_IDS.cur, 2, LOOK.ink, 2, current);
-    }
+      // The outlook's labels sit over the dots, so they are read first, and under the counts. Symbols higher up are
+      // placed first, and the counts take part in placement (text-ignore-placement off, with a little padding), so a
+      // long outlook label gives way to a count instead of printing over it. The counts still always show.
+      add(outlookLabel);
+      add({
+        id: LIVE_IDS.counts,
+        type: "symbol",
+        source: LIVE_IDS.index,
+        maxzoom: 14,
+        layout: { "text-field": ["number-format", ["coalesce", ["get", "point_count"], 1], { locale: "en-US" }], "text-font": fonts.bold, "text-size": 12, "text-allow-overlap": true, "text-ignore-placement": false, "text-padding": 4 },
+        paint: { "text-color": LOOK.ink },
+      });
+    } else add(outlookLabel);
 
     // A tapped lasso, which the engine draws itself (terra-draw's freehand mode takes drags only), in the freehand look.
     map.addSource(LIVE_IDS.lasso, { type: "geojson", data: NONE });
@@ -543,10 +597,97 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     add({ id: LIVE_IDS.lassoLine, type: "line", source: LIVE_IDS.lasso, filter: ["!=", ["geometry-type"], "Point"], paint: { "line-color": LOOK.blue, "line-width": 2 } });
     add({ id: LIVE_IDS.lassoCorners, type: "circle", source: LIVE_IDS.lasso, filter: ["==", ["geometry-type"], "Point"], paint: { "circle-color": LOOK.white, "circle-radius": 3, "circle-stroke-color": LOOK.ink, "circle-stroke-width": 1.5 } });
 
-    // The outlook's labels and the side lengths sit over the dots, so they are read first.
-    add({ id: LIVE_IDS.outlookLabel, type: "symbol", source: LIVE_IDS.outlook, layout: { visibility: "none", "text-field": ["get", "label"], "text-font": fonts.regular, "text-size": 11, "text-max-width": 14 }, paint: { "text-color": "#3B4A5A", "text-halo-color": LOOK.white, "text-halo-width": 1.5 } });
+    // The side lengths sit over everything, so they are read first.
     map.addSource(EDGE_LENGTH_SOURCE_ID, { type: "geojson", data: sideLengths ?? NONE });
     add(edgeLengthLayer(fonts.bold));
+  };
+
+  // ---- Clear of the controls laid over the map (K11) ----
+
+  /** A filter that leaves out the index features under the controls, padded by the largest bubble; null with none. */
+  const clearFilter = (): unknown[] | null => {
+    if (!keepClear.length || !map?.unproject) return null;
+    const polys: Position[][][] = [];
+    for (const r of keepClear) {
+      const a = map.unproject([r.left - BUBBLE_PAD_PX, r.top - BUBBLE_PAD_PX]);
+      const b = map.unproject([r.right + BUBBLE_PAD_PX, r.bottom + BUBBLE_PAD_PX]);
+      if (!a || !b) continue;
+      const w = Math.min(a.lng, b.lng), e = Math.max(a.lng, b.lng), s = Math.min(a.lat, b.lat), n = Math.max(a.lat, b.lat);
+      polys.push([[[w, s], [e, s], [e, n], [w, n], [w, s]]]);
+    }
+    return polys.length ? ["!", ["within", { type: "MultiPolygon", coordinates: polys }]] : null;
+  };
+  /** Count bubbles are never drawn under the controls laid over the map (T1, K11). Bubbles show below z14 only. */
+  const applyKeepClear = () => {
+    if (!loaded || destroyed || !options.index || !map) return;
+    if ((map.getZoom?.() ?? 0) >= 14 && clearShown) return;
+    const f = clearFilter();
+    const key = JSON.stringify(f);
+    if (key === clearShown) return;
+    clearShown = key;
+    for (const id of [LIVE_IDS.bubbleShadow, LIVE_IDS.bubbles, LIVE_IDS.counts]) if (has(id)) map.setFilter(id, f);
+  };
+
+  /**
+   * K11 for the report marks: marks closer than a mark's width are fanned out round their middle (in id order), every
+   * mark is kept inside the box and clear of the controls, and a mark whose point is outside the box is out of the tab
+   * order and hidden from screen readers (the box clips it). The marks' points never move: only their screen offset.
+   */
+  const layoutMarks = () => {
+    if (!map || !loaded || destroyed) return;
+    const W = options.container.clientWidth;
+    const H = options.container.clientHeight;
+    const shown = reportMarks.filter((m) => m.on);
+    if (!shown.length || !W || !H || !map.project) return;
+    const R = markRadius(coarse);
+    const pts = shown.map((m) => {
+      const p = map.project(m.at);
+      return { m, x: p.x as number, y: p.y as number, tx: p.x as number, ty: p.y as number };
+    });
+    const parent = pts.map((_, i) => i);
+    const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i]!)));
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (Math.hypot(pts[i]!.x - pts[j]!.x, pts[i]!.y - pts[j]!.y) < 2 * R) parent[root(i)] = root(j);
+    const groups = new Map<number, typeof pts>();
+    pts.forEach((p, i) => {
+      const k = root(i);
+      (groups.get(k) ?? groups.set(k, []).get(k)!).push(p);
+    });
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      g.sort((a, b) => (a.m.id < b.m.id ? -1 : a.m.id > b.m.id ? 1 : 0));
+      const cx = g.reduce((t, p) => t + p.x, 0) / g.length;
+      const cy = g.reduce((t, p) => t + p.y, 0) / g.length;
+      const r = (R + 2) / Math.sin(Math.PI / g.length);
+      g.forEach((p, i) => {
+        const a = Math.PI + (2 * Math.PI * i) / g.length;
+        p.tx = cx + r * Math.cos(a);
+        p.ty = cy + r * Math.sin(a);
+      });
+    }
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    for (const p of pts) {
+      const inBox = p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H;
+      if (inBox) {
+        for (const c of keepClear) {
+          const l = c.left - R - 2, rt = c.right + R + 2, t = c.top - R - 2, b = c.bottom + R + 2;
+          if (!(p.tx > l && p.tx < rt && p.ty > t && p.ty < b)) continue;
+          const ways = ([[rt, p.ty, rt - p.tx], [l, p.ty, p.tx - l], [p.tx, b, b - p.ty], [p.tx, t, p.ty - t]] as Array<[number, number, number]>)
+            .filter(([x, y]) => x >= R && x <= W - R && y >= R && y <= H - R)
+            .sort((u, v) => u[2] - v[2]);
+          if (ways[0]) [p.tx, p.ty] = ways[0];
+        }
+        p.tx = clamp(p.tx, R, W - R);
+        p.ty = clamp(p.ty, R, H - R);
+      }
+      p.m.marker.setOffset?.([Math.round(p.tx - p.x), Math.round(p.ty - p.y)]);
+      if (inBox) {
+        p.m.el.removeAttribute?.("tabindex");
+        p.m.el.removeAttribute?.("aria-hidden");
+      } else {
+        p.m.el.setAttribute("tabindex", "-1");
+        p.m.el.setAttribute("aria-hidden", "true");
+      }
+    }
   };
 
   const applyStormData = () => {
@@ -559,7 +700,12 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   const applyLayers = () => {
     if (!loaded || destroyed) return;
     const dots = layers.dots && Boolean(options.index);
-    for (const id of [LIVE_IDS.bubbles, LIVE_IDS.counts, LIVE_IDS.dots, LIVE_IDS.curHalo, LIVE_IDS.cur, LIVE_IDS.openHalo, LIVE_IDS.open]) show(id, dots);
+    for (const id of [LIVE_IDS.bubbleShadow, LIVE_IDS.bubbles, LIVE_IDS.counts, LIVE_IDS.dots, LIVE_IDS.curHalo, LIVE_IDS.cur, LIVE_IDS.openHalo, LIVE_IDS.open]) show(id, dots);
+    const dotColour = layers.colour ? LOOK.notVisited : LOOK.dot;
+    if (has(LIVE_IDS.dots) && dotColour !== dotColourShown) {
+      map.setPaintProperty?.(LIVE_IDS.dots, "circle-color", dotColour);
+      dotColourShown = dotColour;
+    }
     const radar = Boolean(storm && layers.radar && storm.radarGeo);
     for (const id of [...LIVE_IDS.radarBands, LIVE_IDS.radarEdgeLine, LIVE_IDS.noCoverageFill]) show(id, radar);
     const stored = Boolean(storm && options.storedArea && (layers.reports || layers.radar));
@@ -577,6 +723,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       if (!marks && m.on) m.marker.remove();
       m.on = marks;
     }
+    layoutMarks();
     updateAttribution();
   };
 
@@ -602,10 +749,10 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     reportMarks = [];
     if (!storm || !map) return;
     for (const r of storm.reports) {
-      const el = markButton(`kit-mark sv-f pg-rep${windMarked(r) ? " is-w58" : ""}`, reportLetter(r), reportAria(r, storm.day ?? stormDayOf(reportInstant(r))), (b) => options.onReport?.(r.id, b), "dialog");
+      const el = markButton(`kit-mark sv-f pg-rep${windMarked(r) ? " is-w58" : ""}`, reportLetter(r), reportAria(r), (b) => options.onReport?.(r.id, b), "dialog");
       if (!el) continue;
       el.dataset.report = r.id;
-      reportMarks.push({ marker: new M.Marker({ element: el, anchor: "center" }).setLngLat([r.lon, r.lat]), on: false });
+      reportMarks.push({ marker: new M.Marker({ element: el, anchor: "center" }).setLngLat([r.lon, r.lat]), on: false, at: [r.lon, r.lat], id: r.id, el });
     }
   };
 
@@ -641,6 +788,8 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   let sentDone = false;
   let busy = 0;
   let lastFinish: { at: number; vertices: Position[] } | null = null;
+  /** The last lasso drag the engine took: when it ended, and where it began and ended (DRAG_CLICK_MS). */
+  let dragEnd: { at: number; start: Position; end: Position } | null = null;
 
   const emit = (event: ToolEvent) => options.onDraw?.(event);
   const quiet = <T>(fn: () => T): T => {
@@ -685,6 +834,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     sent = [];
     sentDone = false;
     lastFinish = null;
+    dragEnd = null;
     renderLasso();
   };
   const startsWith = (long: Position[], short: Position[]) => short.length <= long.length && short.every((p, i) => near(p, long[i]!, 1e-12));
@@ -813,6 +963,8 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       sentDone = true;
       // No double-click made it, so the next tap is never a stray.
       lastFinish = null;
+      // A drag released near where it began also sends the map a click (DRAG_CLICK_MS): it belongs to this drag.
+      dragEnd = { at: now(), start: path[0]!, end: path[path.length - 1]! };
       renderLasso();
       emit({ type: "drag", path });
       return;
@@ -911,6 +1063,9 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     const canvas = map.getCanvas?.();
     canvas?.setAttribute?.("tabindex", "-1");
     canvas?.setAttribute?.("aria-hidden", "true");
+    // MapLibre makes the canvas a region named "Map": the map box (K8) is the one thing announced, so neither stays.
+    canvas?.removeAttribute?.("role");
+    canvas?.removeAttribute?.("aria-label");
     map.touchZoomRotate?.disableRotation?.();
     updateAttribution();
     map.on("load", () => {
@@ -927,17 +1082,27 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       setData(LIVE_IDS.outlook, forecast);
       buildReportMarks();
       applyLayers();
+      applyKeepClear();
       if (tool !== "select") applyTool();
       renderLasso();
       options.onReady?.();
       emitView();
     });
-    map.on("moveend", emitView);
+    map.on("moveend", () => {
+      applyKeepClear();
+      emitView();
+    });
+    map.on("move", layoutMarks);
     map.on("click", (e: any) => {
       if (!e?.lngLat || destroyed || failed) return;
       const at: Position = [e.lngLat.lng, e.lngLat.lat];
-      // MapLibre sends a click only for a press that did not move, so a lasso drag never arrives here.
       if (tool === "lasso") {
+        // MapLibre compares only where a press began and ended, so a lasso drag that closes its loop where it began
+        // arrives here too, just after the drag's finish: that click is the drag's, not a new corner (DRAG_CLICK_MS).
+        if (dragEnd && now() - dragEnd.at < DRAG_CLICK_MS && (pxApart(dragEnd.start, at) <= CLOSE_PX || pxApart(dragEnd.end, at) <= CLOSE_PX)) {
+          dragEnd = null;
+          return;
+        }
         if (loaded) lassoTap(at);
         return;
       }
@@ -957,7 +1122,10 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     });
     map.on("webglcontextlost", () => fail("context", "the WebGL context was lost"));
     if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(() => map?.resize?.());
+      observer = new ResizeObserver(() => {
+        map?.resize?.();
+        layoutMarks();
+      });
       observer.observe(options.container);
     }
   }
@@ -1049,6 +1217,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
           sent = sent.slice(0, -1);
           sentDone = false;
           lastFinish = null;
+          dragEnd = null;
           renderLasso();
         }
         emit({ type: "undo" });
@@ -1123,6 +1292,15 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     setSideLengths(collection) {
       sideLengths = collection;
       if (loaded) setData(EDGE_LENGTH_SOURCE_ID, collection);
+    },
+    setKeepClear(rects) {
+      keepClear = rects.filter((r) => r.right > r.left && r.bottom > r.top).map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
+      applyKeepClear();
+      layoutMarks();
+    },
+    setCreditsInUse(sources) {
+      creditsInUse = new Set(sources);
+      updateAttribution();
     },
     setCurrent(id) {
       current = id;

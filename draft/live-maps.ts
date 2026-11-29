@@ -1,0 +1,844 @@
+// @ts-nocheck
+// The live map inside the draft's Maps board (map toolbar, 2026-11-28; docs/plan/map-toolbar-spec.md §11.8 D-B; Carson's
+// answers of 2026-11-28, decisions 1 to 12; mount design §0 to §9 with every fix of its adversarial check). Draft only:
+// production never imports anything under draft/.
+//
+// The board's own logic (app/ui/legacy/Maps.logic.ts, generated, never edited) is subclassed: the methods below are
+// the pinned ones, overridden, and one pass in renderVals() patches the bag the screen reads. The MapLibre map itself
+// is the shared engine (app/map/live-map.ts) in a draft-owned element inside #kit-map; the rail and its panels are a
+// React portal beside it (draft/live-maps-view.ts). Untyped, as the design logic it extends is.
+//
+// Session choices of 2026-11-28 (the main session's, recorded in the task record and CHANGELOG.md):
+// - the 2025-07-09 sample day is exempt from the Period tile, and its row title carries " (sample day)";
+// - the sample saved properties stay in the list and drawers with no pin on the live map;
+// - a tap on a real building opens a small card inside the map box, never the sample P-101 drawer;
+// - nothing drawn is stored: lasso selections, territories and note pins live in the page only;
+// - the door-knock heatmap has no data in the draft; weather service warnings show their unavailable line (O16);
+// - the Storm outlook layer shows the archived 2025-07-09 day-1 outlook, labelled a forecast with its valid time;
+// - Locate me asks the browser only after the pinned dialog's Continue; the position is never stored or sent;
+// - the rail is hidden at 600 px and narrower until MT5.
+import { attributionLines, DRAFT_CREDITS } from "../app/map/credits";
+import { flightWords } from "../app/map/flight";
+import { isEditableTarget } from "../app/map/geolibre/keys";
+import { pointInRing } from "../app/map/geometry";
+import { createLiveMap } from "../app/map/live-map";
+import { railKeyEvent, railModel, ringSideLengths } from "../app/map/rail";
+import {
+  dayPassesSize, OUTSIDE_STORED_AREA_NOTE, radarKeyLines, reportLine, reportsShown, reportTitle, shortDay, STORM_KEY, windMarked, windWords,
+} from "../app/map/storm-day";
+import { INITIAL_TOOL_STATE, toolReducer } from "../app/map/tools";
+import { bandOf, liveMapLabel, NO_BUILDING_HERE, PICK_A_BUILDING_FIRST, statusLine, zoomButtons } from "../app/map/zoom-bands";
+import { BUILDING_STATUSES, may, person } from "../fixtures/canvas/registry";
+import "./live-maps.css";
+import { withLiveMap } from "./live-maps-view";
+import { AERIAL_CITY, AERIAL_NEAR, flightAt, loadBuildings, loadPackIndex, loadPhotoIndex, loadStyle, photoIndexRead, registerPackProtocol } from "./pack-load";
+
+/** The draft map's mode, set before the board is built (the board's constructor reads it through pageState and pgHash). */
+export const RT = { mode: "drawn", packs: null };
+
+/** The start view: Town view over the city (B5: the map opens at Town view). */
+export const HOME = { center: [-96.73, 43.545], zoom: 11.4 };
+const NOTE_PINS = "rt-note-pins";
+const NOTE_PIN_COLOUR = "#0E7490";
+
+/** WebGL 2 is what MapLibre 6 asks for; the probe's context is released at once. */
+export function webglWorks() {
+  try {
+    const c = document.createElement("canvas");
+    const gl = c.getContext("webgl2");
+    if (!gl) return false;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const mark = (m) => {
+  try {
+    document.documentElement.setAttribute("data-rt-map", m);
+  } catch {
+    // no document (unit tests): nothing to mark
+  }
+};
+const pad = (b, d) => [b[0] - d, b[1] - d, b[2] + d, b[3] + d];
+const meets = (a, b) => a[0] <= b.east && a[2] >= b.west && a[1] <= b.north && a[3] >= b.south;
+const inBox = (r, b) => r.lon >= b.west && r.lon <= b.east && r.lat >= b.south && r.lat <= b.north;
+
+/**
+ * Before mountBoard: reads the pack index. No packs in this build: the pinned board, unchanged (the drawn map, D-A).
+ * Otherwise the subclass and the wrapped screen, in live mode, or failed mode where WebGL 2 is missing (T13).
+ */
+export async function prepareMaps(Base, screen) {
+  const idx = await loadPackIndex().catch((e) => {
+    console.warn("draft map: the map packs did not load", e);
+    return null;
+  });
+  if (!idx) return { Logic: Base, screen };
+  const mapHost = document.createElement("div");
+  mapHost.className = "rt-map";
+  // The shell's Spanish pass never rewrites the credit lines inside the map.
+  mapHost.setAttribute("data-sh-nw", "");
+  // Inline, so MapLibre's own .maplibregl-map rule (position: relative) cannot move it.
+  Object.assign(mapHost.style, { position: "absolute", left: "0", right: "0", bottom: "0", top: "0px", zIndex: "0" });
+  const uiHost = document.createElement("div");
+  uiHost.className = "rt-ui";
+  RT.packs = { ...idx, hosts: { mapHost, uiHost } };
+  RT.mode = webglWorks() ? "live" : "failed";
+  return { Logic: liveMapsClass(Base), screen: withLiveMap(screen, RT.packs.hosts) };
+}
+
+/** Counts the building points inside a ring (the drawing's corners), with a box test first. */
+export function pointsInside(index, ring) {
+  if (!index || !ring || ring.length < 3) return 0;
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  for (const [x, y] of ring) {
+    w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y);
+  }
+  const p = index.positions;
+  let c = 0;
+  for (let i = 0; i < index.count; i++) {
+    const x = p[2 * i], y = p[2 * i + 1];
+    if (x < w || x > e || y < s || y > n) continue;
+    if (pointInRing([x, y], ring)) c++;
+  }
+  return c;
+}
+
+/** The Maps board's logic with the live map: every override names a pinned method (tests/unit/live-maps-logic.test.ts). */
+export function liveMapsClass(Base) {
+  return class LiveMaps extends Base {
+    // ---- State and the address ----
+    pageState() {
+      const s = super.pageState();
+      return Object.assign(s, {
+        pgLay: Object.assign({}, s.pgLay, { warn: false, outlook: false }),
+        rtMode: RT.mode === "failed" ? "failed" : "loading",
+        rtTool: INITIAL_TOOL_STATE, rtPanel: null, rtView: null, rtCard: null, rtCur: null,
+        rtPins: [], rtPinNote: "", rtHide: {}, rtWho: null, rtHeat: false, rtHeatPer: "30 days",
+        rtAer: 0, rtTiles: false, rtDrawFail: false,
+      });
+    }
+    pgHash() {
+      const h = super.pgHash();
+      let raw = "";
+      try {
+        raw = String(window.location.hash || "");
+      } catch {
+        // no window: no address
+      }
+      const s = /storms=(\d{4}-\d{2}-\d{2})/.exec(raw);
+      // Only the packed day exists on the live map: the drawn Nov 13 (the Dashboard's link) is not put on it.
+      return Object.assign({}, h, { day: s && RT.packs && s[1] === RT.packs.day.date ? s[1] : null });
+    }
+
+    rtOk() {
+      const m = (this.state || {}).rtMode;
+      return m === "loading" || m === "ready";
+    }
+
+    // ---- Storm days: the packed sample day under its own date ----
+    pgDayList(st) {
+      const d = RT.packs.day, K = st.pgKinds || {};
+      // The Period tile is not applied: the sample day is 493 days before the sample clock (session choice).
+      const hail = K.Hail && d.hail > 0 && dayPassesSize(d.largestHailIn, st.pgSize || "Any size");
+      const wind = K.Wind && d.wind > 0, torn = K.Tornado && d.tornado > 0;
+      return hail || wind || torn ? [d] : [];
+    }
+    pgDayOn() {
+      const st = this.state || {};
+      if (!this.rtOk() || !this.shPanel().ready) return null;
+      return st.pgDay && this.pgDayList(st).some((d) => d.date === st.pgDay) ? RT.packs.day : null;
+    }
+    pgDaySet(date) {
+      const st = this.state || {}, d = RT.packs.day;
+      if (date !== d.date) return;
+      const on = st.pgDay !== date;
+      this.setState({ pgDay: on ? date : null, pgMsg: on ? "" : d.label + " is off the map.", shPop: st.shPop === "PG-REPORT" ? null : st.shPop });
+    }
+    pgRepsOn(st, day) {
+      if (!day || !day.sample) return super.pgRepsOn(st, day);
+      return reportsShown(RT.packs.reports, st.pgKinds || {}, st.pgSize || "Any size", { largestHailIn: day.largestHailIn });
+    }
+
+    // ---- The map: no sample pin, office or drawn mark on a real place ----
+    pgMapCfg() {
+      const c = super.pgMapCfg();
+      return Object.assign({}, c, { pins: [], leads: false, buildings: false, index: false, hail: false, wind: false, office: false, marks: [], pinSel: "" });
+    }
+    kitMapZoom(z, x, y) {
+      if (this._rt && (this.state || {}).rtMode === "ready") {
+        this._rt.easeToBand(Math.max(0, Math.min(2, z || 0)));
+        return;
+      }
+      return super.kitMapZoom(z, x, y);
+    }
+    kitMapPick(cx, cy) {
+      if (!this._rt || (this.state || {}).rtMode !== "ready") return;
+      const r = RT.packs.hosts.mapHost.getBoundingClientRect(), px = { x: cx - r.left, y: cy - r.top };
+      const zoom = this._rt.zoom(), at = this._rt.unproject(px);
+      this.rtTap({ at, px, band: bandOf(zoom), hit: this._rt.pickAt(px) });
+    }
+
+    // ---- Page actions ----
+    pgSelect(id, e, fly) {
+      return super.pgSelect(id, e, false);
+    }
+    pgShowMe() {
+      const st = this.state || {};
+      if (st.rtMode === "failed") return;
+      if (st.rtMode !== "ready" || !this._rt) {
+        this._rtMeWanted = true;
+        return;
+      }
+      const geo = typeof navigator !== "undefined" ? navigator.geolocation : null;
+      if (!geo) {
+        this.setState({ pgMe: false, pgMeAsked: false, pgMeOff: true });
+        return;
+      }
+      geo.getCurrentPosition(
+        (p) => {
+          // Kept in the mark only: never in state, the walk's story or storage, and never sent.
+          const at = [p.coords.longitude, p.coords.latitude];
+          this._rt?.showMe(at);
+          this._rt?.easeTo(at, Math.max(14, this._rt.zoom()));
+          this.setState({ pgMe: true, pgMeAsked: true, pgMeOff: false });
+        },
+        () => this.setState({ pgMe: false, pgMeAsked: false, pgMeOff: true }),
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+      );
+    }
+    pgStartPin(e) {
+      const st = this.state || {};
+      if (st.rtMode !== "failed") return super.pgStartPin(e);
+      // The map could not start: the New lead sheet opens without a pin (T13), as the pinned unavailable branch does.
+      if (may(st.shWho, "leads") !== "do") return;
+      if (st.shPop) this.shClose(true);
+      this.kitOpen("P-15", (e && e.currentTarget) || this.shEl("pg-newlead"), {}, { kitLeadPrefill: { stormDay: "" } });
+    }
+    pgPinTap(e) {
+      const st = this.state || {};
+      if (st.rtMode === "failed") return;
+      // The index holds points, not outlines, so the distance to the building is unknown (R1); no position is kept.
+      const day = this.pgDayOn(), t = this.shEl("pg-newlead") || this.kitMapEl();
+      this.setState({ pgPin: false }, () => this.kitOpen("P-15", t, {}, { kitLeadPrefill: { pin: true, pinText: "Pin you placed", pinFt: null, stormDay: day ? day.label : "" } }));
+    }
+    pgReset() {
+      super.pgReset();
+      this.setState({ rtCard: null, rtCur: null });
+      this._rt?.home();
+    }
+
+    // ---- Lifecycle ----
+    renderVals() {
+      return patchBag(this, super.renderVals());
+    }
+    componentDidMount() {
+      super.componentDidMount();
+      this.rtAttach();
+      this._rtKey = (e) => this.rtKey(e);
+      try {
+        document.addEventListener("keydown", this._rtKey, true);
+      } catch {
+        // no document
+      }
+      // The controls' rectangles move with the window (the cluster wraps): the engine keeps the map clear of them.
+      this._rtResize = () => this.rtSync();
+      try {
+        window.addEventListener("resize", this._rtResize);
+      } catch {
+        // no window
+      }
+      this.rtStart();
+    }
+    componentDidUpdate(...args) {
+      super.componentDidUpdate(...args);
+      this.rtAttach();
+      this.rtSync();
+    }
+    componentWillUnmount() {
+      this._rtGone = true;
+      try {
+        document.removeEventListener("keydown", this._rtKey, true);
+        window.removeEventListener("resize", this._rtResize);
+      } catch {
+        // no document
+      }
+      this._rtAhRO?.disconnect();
+      this._rt?.destroy();
+      this._rt = null;
+      super.componentWillUnmount();
+    }
+
+    // ---- The map element inside #kit-map (mount design §1) ----
+    // DOM order is the focus order: the pinned cluster first, then the rail and its panels (uiHost), then the map's
+    // report marks and its Full credits link (mapHost). Painting follows the z-index, not this order.
+    rtAttach() {
+      const box = this.kitMapEl(), hosts = RT.packs && RT.packs.hosts;
+      if (!box || !hosts) return;
+      const { mapHost, uiHost } = hosts;
+      const tools = [...box.children].find((c) => c.classList && c.classList.contains("kit-mtools")) || null;
+      if (uiHost.parentNode !== box || (tools ? uiHost.previousSibling !== tools : uiHost !== box.firstChild)) box.insertBefore(uiHost, tools ? tools.nextSibling : box.firstChild);
+      if (mapHost.parentNode !== box || mapHost.previousSibling !== uiHost) {
+        box.insertBefore(mapHost, uiHost.nextSibling);
+        this._rt?.resize();
+      }
+      // K8's summary is built in English parts that have no Spanish rows yet: the shell's Spanish pass leaves it whole,
+      // in English, rather than half translated.
+      const sum = box.previousElementSibling;
+      if (sum && sum.classList && sum.classList.contains("sv-vh") && !sum.hasAttribute("data-sh-nw")) {
+        sum.setAttribute("data-sh-nw", "");
+        sum.setAttribute("lang", "en");
+      }
+      const g = this.kitMapGeo(this.state || {}), top = (g.T || 0) + "px";
+      if (mapHost.style.top !== top) mapHost.style.top = top;
+      uiHost.style.setProperty("--rt-top", top);
+      uiHost.style.setProperty("--rt-rail-top", ((g.tools && g.tools[3]) || 40) + 8 + "px");
+    }
+
+    async rtStart() {
+      const st = this.state || {};
+      if (st.rtMode === "failed") {
+        mark("failed");
+        return;
+      }
+      const P = RT.packs, run = (this._rtRun = (this._rtRun || 0) + 1);
+      try {
+        const [mod] = await Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl.css")]);
+        const m = mod.addProtocol ? mod : mod.default;
+        registerPackProtocol(m);
+        const [style, index] = await Promise.all([loadStyle(P.aerial), loadBuildings()]);
+        if (this._rtGone || run !== this._rtRun) return;
+        this._rtIndex = index;
+        let coarse = false;
+        try {
+          coarse = window.matchMedia("(pointer: coarse)").matches;
+        } catch {
+          // no media queries
+        }
+        this._rt = createLiveMap({
+          maplibre: m,
+          container: P.hosts.mapHost,
+          style,
+          aerialLayerId: AERIAL_CITY,
+          home: HOME,
+          maxBounds: pad(P.stored, 0.3),
+          index,
+          storedArea: P.stored,
+          attribution: { lines: attributionLines(DRAFT_CREDITS), creditsHref: "./map-credits.html" },
+          coarse,
+          onReady: () => this.rtReady(run),
+          onFail: (reason, detail) => this.rtFail(reason, detail),
+          onView: (view) => this.rtOnView(view),
+          onTap: (tap) => this.rtTap(tap),
+          onReport: (id, el) => {
+            this.setState({ pgRep: id });
+            this.shOpen("PG-REPORT", el);
+          },
+          onMe: () => this.shToast("Your position is shown on this map only. It is never stored or sent."),
+          onDraw: (ev) => this.rtSend(ev),
+          onDrawFail: (err) => {
+            console.warn("draft map: the drawing tools did not start", err);
+            this.setState({ rtDrawFail: true });
+          },
+          onTileTrouble: () => {
+            if (!(this.state || {}).rtTiles) this.setState({ rtTiles: true });
+          },
+        });
+        this._rtApplied = {};
+        this.rtSync();
+      } catch (e) {
+        this.rtFail("style", String((e && e.message) || e));
+      }
+    }
+    rtReady(run) {
+      if (run !== this._rtRun || !this._rt) return;
+      this.setState({ rtMode: "ready" });
+      this.rtOwnLayers();
+      this._rtApplied = {};
+      this.rtSync();
+      this.rtWatchCredits();
+      // For draft:smoke and the screenshots: the engine on its element (never a global), with a rendered-feature count.
+      RT.packs.hosts.mapHost.rtEngine = this._rt;
+      RT.packs.hosts.mapHost.rtFeatures = () => this._rt?.map()?.queryRenderedFeatures()?.length ?? 0;
+      mark("ready");
+      if (this._rtMeWanted) {
+        this._rtMeWanted = false;
+        this.pgShowMe();
+      }
+    }
+    rtFail(reason, detail) {
+      console.warn("draft map: the map did not start (" + reason + ")", detail || "");
+      this._rtRun = (this._rtRun || 0) + 1;
+      this._rt?.destroy();
+      this._rt = null;
+      mark("failed");
+      this.setState({ rtMode: "failed", rtTool: INITIAL_TOOL_STATE, rtCard: null, rtPanel: null });
+    }
+    rtRetry() {
+      if (!webglWorks()) return;
+      this.setState({ rtMode: "loading" }, () => this.rtStart());
+    }
+    /**
+     * The credit lines' height and width: the aerial caption and, in pin mode, the pin bar sit above them, and the pin
+     * overlay leaves their corner free, so every line stays readable and Full credits stays a link (R4, §8.1).
+     */
+    rtWatchCredits() {
+      const ctl = RT.packs.hosts.mapHost.querySelector(".maplibregl-ctrl-bottom-right");
+      const wrap = this.kitMapEl()?.closest(".pg-mapwrap");
+      if (!ctl || !wrap || typeof ResizeObserver === "undefined") return;
+      const set = () => {
+        const w = this.kitMapEl()?.closest(".pg-mapwrap");
+        const r = ctl.getBoundingClientRect();
+        if (w) {
+          w.style.setProperty("--rt-ah", r.height + "px");
+          w.style.setProperty("--rt-aw", r.width + "px");
+        }
+        this.rtSync();
+      };
+      this._rtAhRO?.disconnect();
+      this._rtAhRO = new ResizeObserver(set);
+      this._rtAhRO.observe(ctl);
+      set();
+    }
+    /** Note pins: the page's own, drawn in teal (O20); nothing stored. */
+    rtOwnLayers() {
+      const map = this._rt?.map();
+      if (!map || map.getSource(NOTE_PINS)) return;
+      map.addSource(NOTE_PINS, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: NOTE_PINS, type: "circle", source: NOTE_PINS, paint: { "circle-color": NOTE_PIN_COLOUR, "circle-radius": 7, "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 2 } });
+    }
+
+    // ---- State to the engine (the check: compare with what was last applied, and apply it all once loaded) ----
+    rtSync() {
+      const L = this._rt;
+      if (!L) return;
+      const st = this.state || {}, A = this._rtApplied || (this._rtApplied = {}), ready = st.rtMode === "ready";
+      const put = (k, val, fn) => {
+        const key = typeof val === "string" ? val : JSON.stringify(val);
+        if (A[k] === key) return;
+        A[k] = key;
+        try {
+          fn(val);
+        } catch (e) {
+          console.warn("draft map: " + k, e);
+        }
+      };
+      const lay = st.pgLay || {}, pn = this.shPanel(), aerial = !!(st.kitMapV || {}).aerial;
+      put("aerial", aerial, (on) => {
+        L.setAerial(on);
+        if (on && !photoIndexRead()) loadPhotoIndex().then(() => this.setState({ rtAer: Date.now() }), () => this.setState({ rtAer: -1 }));
+      });
+      if (ready) put("near", aerial, (on) => L.map()?.setLayoutProperty(AERIAL_NEAR, "visibility", on ? "visible" : "none"));
+      put("layers", { dots: lay.dots !== false && !pn.offline, colour: lay.colour !== false, reports: lay.reports !== false, radar: lay.radar !== false, outlook: lay.outlook === true, warnings: lay.warn === true, heatmap: !!st.rtHeat }, (p) => L.setLayers(p));
+      put("outlook", "on", () => L.setOutlook(RT.packs.outlook));
+      const day = this.pgDayOn(), reps = day ? this.pgRepsOn(st, day) : [];
+      put("day", day ? day.date + ":" + reps.map((r) => r.id).join(",") : "", () => L.setStormDay(day ? { day: day.date, reports: reps, radarGeo: RT.packs.radarGeo } : null));
+      const ts = st.rtTool || INITIAL_TOOL_STATE;
+      put("tool", ts.tool, (t) => L.setTool(t));
+      const sides = (ts.tool === "measure-area" || ts.tool === "territory") && !ts.problem ? ringSideLengths(ts.points) : null;
+      put("sides", sides, (fc) => L.setSideLengths(fc));
+      put("cur", st.rtCur ?? -1, (id) => L.setCurrent(id < 0 ? null : id));
+      put("open", st.rtCard && st.rtCard.kind === "building" ? st.rtCard.id : -1, (id) => L.setOpen(id < 0 ? null : id));
+      put("full", !!st.pgFull, () => requestAnimationFrame(() => this._rt?.resize()));
+      if (ready) put("pins", st.rtPins || [], (pins) => L.map()?.getSource(NOTE_PINS)?.setData({ type: "FeatureCollection", features: pins.map((p, i) => ({ type: "Feature", id: i, properties: {}, geometry: { type: "Point", coordinates: p.at } })) }));
+      // K11: no count bubble under the cluster, the rail or the credit lines, and the report marks spread clear of them.
+      put("clear", this.rtClearRects(), (r) => L.setKeepClear(r));
+      // R4: a lasso's or territory's count comes from the building index, so its credit stays while the count shows.
+      const counted = ts.done && !ts.problem && (ts.tool === "lasso" || ts.tool === "territory");
+      put("inuse", counted ? ["buildings"] : [], (src) => L.setCreditsInUse(src));
+    }
+    /** The pinned cluster's, the rail's and the credit lines' rectangles, in the map element's pixels. */
+    rtClearRects() {
+      const hosts = RT.packs && RT.packs.hosts, box = this.kitMapEl();
+      if (!hosts || !box || !hosts.mapHost.getBoundingClientRect) return [];
+      const h = hosts.mapHost.getBoundingClientRect();
+      return [box.querySelector(".kit-mtools"), hosts.uiHost.querySelector?.(".rt-tools"), hosts.mapHost.querySelector?.(".maplibregl-ctrl-bottom-right")]
+        .map((e) => (e && e.getBoundingClientRect ? e.getBoundingClientRect() : null))
+        .filter((r) => r && r.width > 0 && r.height > 0)
+        .map((r) => ({ left: Math.round(r.left - h.left), top: Math.round(r.top - h.top), right: Math.round(r.right - h.left), bottom: Math.round(r.bottom - h.top) }));
+    }
+
+    rtOnView(view) {
+      const st = this.state || {}, V = st.kitMapV || {}, patch = { rtView: view };
+      // The band is the board's own kitMapV.z (0 Town, 1 District, 2 Roof); a move clears the map's message.
+      if (V.z !== view.band || V.msg) patch.kitMapV = Object.assign({}, V, { z: view.band, msg: "", cur: null });
+      this.setState(patch);
+    }
+    rtSend(ev) {
+      const st = this.state || {}, cur = st.rtTool || INITIAL_TOOL_STATE, next = toolReducer(cur, ev);
+      if (next !== cur) this.setState({ rtTool: next });
+    }
+    rtChoose(tool) {
+      this.rtSend({ type: "choose", tool });
+      this.setState({ rtCard: null, rtPinNote: "" });
+    }
+    rtPanelSet(id) {
+      const st = this.state || {};
+      this.setState({ rtPanel: st.rtPanel === id ? null : id });
+    }
+
+    // ---- Taps and keys ----
+    rtPinAt(px) {
+      const pins = (this.state || {}).rtPins || [];
+      for (let i = pins.length - 1; i >= 0; i--) {
+        const p = this._rt?.project(pins[i].at);
+        if (p && Math.hypot(p.x - px.x, p.y - px.y) <= 14) return i;
+      }
+      return -1;
+    }
+    rtTap(tap) {
+      if (!this._rt) return;
+      const pin = this.rtPinAt(tap.px);
+      if (pin >= 0) {
+        this.setState({ rtCard: { kind: "pin", i: pin } });
+        return;
+      }
+      // A tap at Town zooms in (T7); a bubble zooms in round itself.
+      if (tap.band === 0) {
+        this._rt.easeToBand(1, tap.hit ? tap.hit.at : tap.at);
+        return;
+      }
+      if (tap.hit && tap.hit.kind === "building") {
+        this.rtOpenCard(tap.hit.id);
+        return;
+      }
+      this.kitMapSet({ msg: NO_BUILDING_HERE });
+    }
+    rtOpenCard(id) {
+      this.setState({ rtCard: { kind: "building", id }, rtCur: id });
+      this.kitMapSet({ msg: "" });
+    }
+    rtCardClose() {
+      this.setState({ rtCard: null });
+      this.pgFocusLater("#kit-map");
+    }
+    /** The live keyboard on #kit-map (T7), in Select only; the rail's own keys come first (rtKey). */
+    rtMapKey(e) {
+      const st = this.state || {}, L = this._rt;
+      if (!L || st.rtMode !== "ready" || e.defaultPrevented) return;
+      if ((st.rtTool || INITIAL_TOOL_STATE).tool !== "select") return;
+      const k = e.key;
+      if (k === "+" || k === "=") {
+        e.preventDefault();
+        L.zoomIn();
+        return;
+      }
+      if (k === "-" || k === "_") {
+        e.preventDefault();
+        L.zoomOut();
+        return;
+      }
+      const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k];
+      const band = bandOf(L.zoom()), list = band && arrow ? L.pointsInView() : [];
+      if (arrow && (e.shiftKey || !list.length)) {
+        e.preventDefault();
+        const r = RT.packs.hosts.mapHost.getBoundingClientRect();
+        L.panBy(arrow[0] * r.width * 0.15, arrow[1] * r.height * 0.15);
+        return;
+      }
+      if (arrow) {
+        e.preventDefault();
+        const i = list.indexOf(st.rtCur), n = list.length, d = arrow[0] + arrow[1];
+        this.setState({ rtCur: list[i < 0 ? (d > 0 ? 0 : n - 1) : (i + d + n) % n] });
+        this.kitMapSet({ msg: "" });
+        return;
+      }
+      if (k === "Enter" || k === " ") {
+        e.preventDefault();
+        if (!band) L.easeToBand(1);
+        else if (st.rtCur !== null && st.rtCur !== undefined) this.rtOpenCard(st.rtCur);
+        else this.kitMapSet({ msg: PICK_A_BUILDING_FIRST });
+      }
+    }
+    /** The rail's keys (T14, G7), on the document in the capture phase, after any open popup's own Esc. */
+    rtKey(e) {
+      const st = this.state || {};
+      if (!this._rt || st.rtMode !== "ready" || st.shPop || st.shAsk) return;
+      const ts = st.rtTool || INITIAL_TOOL_STATE, t = e.target, ui = RT.packs.hosts.uiHost;
+      const inUi = !!(t && ui && ui.contains && ui.contains(t)), typing = isEditableTarget(t);
+      if (e.key === "Escape" || e.key === "Esc") {
+        // A field outside the rail (the search box) keeps its own Esc: the pinned pgQKey clears it first (T14).
+        if (typing && !inUi) return;
+        // In the rail's own panel (the pin's note), Esc is the rail's step too: the shape, then the tool. preventDefault
+        // keeps the pinned Esc (pin mode, then full screen) for a later press.
+        if (railKeyEvent(inUi ? { key: e.key, target: null } : e, ts)) {
+          e.preventDefault();
+          if (typing) {
+            t.blur?.();
+            this.pgFocusLater("#kit-map");
+          }
+          if (ts.tool === "pin") this.setState({ rtPinNote: "" });
+          this._rt.drawCancel();
+        } else if (st.rtCard) {
+          e.preventDefault();
+          this.rtCardClose();
+        } else if (st.rtPanel) {
+          e.preventDefault();
+          this.setState({ rtPanel: null });
+        }
+        return;
+      }
+      const box = this.kitMapEl();
+      if (!(t === box || (t && t.classList && t.classList.contains("maplibregl-canvas")))) return;
+      const ev = railKeyEvent(e, ts);
+      if (!ev) return;
+      e.preventDefault();
+      if (ev.type === "finish") this._rt.drawFinish();
+      else if (ev.type === "undo") this._rt.drawUndo();
+    }
+  };
+}
+
+// ---- The bag ------------------------------------------------------------------------------------------------------
+
+const TAIL = " Check the pin is on the right building: roofs changed since then will not show.";
+const fmt = (n) => Number(n).toLocaleString("en-US");
+
+/** S0e values for the packed data (session words): the pack's fetch date, and the form for what the pack does not hold. */
+export const PACKED = "packed for this draft on ";
+export const NOT_PACKED = "unavailable at the last check (not in the pack)";
+
+/**
+ * The size of the sample's own photo at a place and zoom, in feet per pixel, or null where the sample holds the
+ * neighbourhood at full detail (z17 tiles), so the flight's own size applies. The city is held at z14 only: 512-px
+ * tiles over about 1,772 m, about 3.5 m (11 ft) a pixel, at every zoom. The neighbourhood's tiles (256 px a tile, so
+ * MapLibre draws tile zoom round(zoom + 1)) are 6 ft (z15) and 3 ft (z16) a pixel, and full detail from z17.
+ */
+export function sampleFeet(view) {
+  const near = RT.packs && RT.packs.aerial && RT.packs.aerial.near, c = view && view.center;
+  const inNear = !!(near && c && c[0] >= near[0] && c[0] <= near[2] && c[1] >= near[1] && c[1] <= near[3]);
+  const tz = inNear ? Math.min(17, Math.round(view.zoom + 1)) : 14;
+  return tz >= 17 ? null : tz <= 14 ? 11 : tz === 15 ? 6 : 3;
+}
+
+/** Whether the aerial sample holds a photo at the centre of the view (the city's z14 copy covers its whole box). */
+export function photoHeld(view) {
+  const city = RT.packs && RT.packs.aerial && RT.packs.aerial.city, c = view && view.center;
+  return !!(city && c && c[0] >= city[0] && c[0] <= city[2] && c[1] >= city[1] && c[1] <= city[3]);
+}
+
+/**
+ * The aerial caption (B4): the pinned words, with the flight date of the place in view ("checking" or "unknown" while
+ * it is not known, as pinned) and the size of the photo shown. Where the sample holds a coarser copy than the flight,
+ * that copy's own size is given, never the flight's; and where the sample holds no photo at all, no size is stated
+ * (R1: a value that does not exist is not given).
+ */
+export function captionWords(st, offline) {
+  if (!(st.kitMapV || {}).aerial) return "";
+  const v = st.rtView;
+  if (!photoHeld(v)) return "Aerial photo flown: unknown." + TAIL;
+  const ft = sampleFeet(v), read = !offline && st.rtAer !== -1 && photoIndexRead();
+  const f = read ? flightAt(v.center) : null;
+  const size = ft !== null ? `about ${ft} ft per pixel in this sample` : f ? `about ${f.ftPerPixel} ft per pixel` : "about 1 ft per pixel in this sample";
+  if (offline || st.rtAer === -1) return `Aerial photo flown: unknown (${size}).` + TAIL;
+  if (!read) return `Aerial photo flown: checking (${size}).` + TAIL;
+  return (f ? `Aerial photo flown ${f.when} (${size}).` : `Aerial photo flown: unknown (${size}).`) + TAIL;
+}
+
+/** S0c for the sample day, with decision 9 (a)'s wind words and the stored-area note (§5.3). */
+export function stormStat(st, day, reps, view) {
+  const P = RT.packs, lay = st.pgLay || {}, K = st.pgKinds || {};
+  const kinds = [
+    K.Hail && day.hail && dayPassesSize(day.largestHailIn, st.pgSize || "Any size") ? day.hail + " hail (" + (day.largestHailIn === null ? "size unknown" : "largest " + day.largest + " reported") + ")" : "",
+    K.Wind && day.wind ? day.wind + " wind" : "",
+    K.Tornado && day.tornado ? day.tornado + " tornado" : "",
+  ].filter(Boolean);
+  const b = view && view.bounds;
+  const inView = b ? P.reports.filter((r) => inBox(r, b)) : P.reports;
+  let s = day.label + ": ";
+  if (inView.length) {
+    const bits = [];
+    const hail = reps.filter((r) => r.kind === "hail" && (!b || inBox(r, b))).length;
+    bits.push(lay.reports === false ? "report points are off in Layers" : hail + " hail report" + (hail === 1 ? "" : "s") + " shown as points");
+    // Decision 9 (a): the wind reports in view, as hail is counted, with every unknown speed said (windWords).
+    const wind = reps.filter((r) => r.kind === "wind" && (!b || inBox(r, b)));
+    if (K.Wind && wind.length && lay.reports !== false) bits.push(wind.length + " wind report" + (wind.length === 1 ? "" : "s") + ", " + windWords(wind) + ", shown as " + (wind.length === 1 ? "a point" : "points"));
+    s += bits.join("; ") + ". ";
+    s += lay.radar === false ? "Radar estimates are off in Layers." : P.radarGeo ? "Radar hail estimates are shaded in three size bands." : "";
+  } else {
+    const radarIn = P.radarBox && (!b || meets(P.radarBox, b));
+    s += kinds.join(", ") + " stored; none of this day’s reports lies in the map area." + (/^no /i.test(day.radar) || radarIn ? "" : " Its radar estimate lies outside the map area too.");
+  }
+  if (view && view.outsideStoredArea) s += " " + OUTSIDE_STORED_AREA_NOTE;
+  return s.trim();
+}
+
+/**
+ * The Map key on the live map (K1, K5): the door statuses while building dots show (K1; Do not knock left out for the
+ * GC; the pinned .is-nocol rule hides them while Canvass status colors are off), no pins or office, and the day's
+ * radar lines in its own date.
+ */
+export function liveLegend(st, day, reps, dotsOn) {
+  const lay = st.pgLay || {}, out = [], me = person(st.shWho);
+  if (dotsOn) BUILDING_STATUSES.forEach((s, i) => !(me && me.role === "gc" && s === "Do not knock") && out.push({ cls: "kit-dot kit-s" + i, t: s }));
+  if (day && lay.radar !== false && RT.packs.radarGeo) radarKeyLines(day.date).forEach((t, i) => out.push({ cls: "kit-hailk" + (i ? " is-b" + i : ""), t }));
+  if (day && lay.reports !== false && reps.some(windMarked)) out.push({ cls: "rt-w58k", t: STORM_KEY.windMark });
+  if (lay.outlook === true) out.push({ cls: "rt-olk", t: STORM_KEY.outlook });
+  if ((st.rtPins || []).length) out.push({ cls: "rt-npk", t: "Note pin" });
+  return out;
+}
+
+/** The Storm key for the sample day (K4, K5). */
+export function stormKey(st, reps) {
+  const lay = st.pgLay || {}, key = [], shown = lay.reports === false ? [] : reps;
+  if (shown.some((r) => r.kind === "hail")) key.push({ cls: "pg-rk", s: "H", t: STORM_KEY.hail });
+  if (shown.some((r) => r.kind === "wind" && r.magnitude !== null)) key.push({ cls: "pg-rk", s: "W", t: STORM_KEY.wind });
+  if (shown.some((r) => r.kind === "wind" && r.magnitude === null)) key.push({ cls: "pg-rk", s: "W", t: STORM_KEY.windUnknown });
+  if (shown.some((r) => r.kind === "tornado")) key.push({ cls: "pg-rk", s: "T", t: STORM_KEY.tornado });
+  if (lay.radar !== false && RT.packs.radarGeo) key.push({ cls: "pg-nk", s: "", t: STORM_KEY.radar });
+  if (lay.reports !== false || lay.radar !== false) key.push({ cls: "rt-osk", s: "", t: STORM_KEY.outsideStored });
+  return key;
+}
+
+/** The one pass over the board's bag: words and values for the live map (mount design §2.2). */
+export function patchBag(L, v) {
+  const st = L.state || {}, P = RT.packs, mode = st.rtMode, pn = L.shPanel(), lay = st.pgLay || {}, S = () => L.state || {};
+  const day = L.pgDayOn(), reps = day ? L.pgRepsOn(st, day) : [];
+  v.pgWrapCls = String(v.pgWrapCls || "").replace(" is-aerq", "") + " rt-live" + (mode === "failed" ? " rt-failed" : "");
+  v.pgAerQ = "";
+
+  // The Storms tab: the sample day's row, sources and freshness from the pack.
+  v.pgDayRows = (v.pgDayRows || []).map((r) =>
+    r.bid === "pg-day-" + P.day.date ? Object.assign({}, r, { title: r.title + " (sample day)", on: day ? r.on : "false", act: day ? r.act : "Put it on the map" }) : r,
+  );
+  // S0e: the pack's own fetch dates, said as packed for this draft, never "checked" against the sample clock (which
+  // reads Nov 14, 2026). The pack holds no report archive, so that row reads unavailable with its reason (R1).
+  const fresh = [PACKED + P.checked.reports, NOT_PACKED, P.radarGeo ? PACKED + P.checked.radar : NOT_PACKED];
+  v.pgFresh = (v.pgFresh || []).map((r, i) => Object.assign({}, r, { v: fresh[i] ?? r.v }));
+  if (Array.isArray(v.pgCreditRows)) {
+    const flown = P.aerialDates && P.aerialDates.length ? flightWords({ dates: P.aerialDates, metresPerPixel: null }) : "";
+    v.pgCreditRows = v.pgCreditRows.map((r) =>
+      /^National storm reports · /.test(r.t) ? { t: "National storm reports · " + fresh[0] }
+        : /^National radar mosaic · /.test(r.t) ? { t: "National radar mosaic · " + fresh[2] }
+          : P.aerial && /^Federal aerial survey, flown /.test(r.t) ? { t: "Federal aerial survey, flown " + (flown || "on a date not on file") }
+            : r,
+    );
+  }
+  const K = st.pgKinds || {};
+  v.pgSizeNote = K.Hail && st.pgSize !== "Any size" && P.day.hail && P.day.largestHailIn === null ? "A day whose largest hail size is unknown shows under Any size only." : "";
+  const rep = P.reports.find((r) => r.id === st.pgRep);
+  // The line names when the report came in (its own date) and, as the SPC daily reports are preliminary, "early report".
+  if (rep) v.pgRepV = Object.assign({}, v.pgRepV, { title: reportTitle(rep), line: reportLine(rep) });
+
+  // Layers: the pinned five, then the two the decision 2 line adds (O16, O17), both off at first.
+  const row = (k, label) => ({ label, on: lay[k] === true ? "true" : "false", off: "false", dis: false, why: "", tog: () => L.setState({ pgLay: Object.assign({}, S().pgLay, { [k]: S().pgLay[k] !== true }) }) });
+  v.pgLayers = [...(v.pgLayers || []), row("warn", "Weather service warnings"), row("outlook", "Storm outlook")];
+
+  if (mode === "failed") {
+    // T13: the pinned failure panel replaces the map area; nothing can be on a map.
+    v.kitMapShow = false;
+    v.pgMapDown = true;
+    v.pgOn = null;
+    const r = v.pgRetry;
+    v.pgRetry = () => {
+      if (typeof r === "function") r();
+      L.rtRetry();
+    };
+    v.rt = null;
+    return v;
+  }
+
+  // The "On the map" box and the status line under the map, for the sample day.
+  if (v.pgOn && day) {
+    const year = day.date.slice(0, 4);
+    v.pgOn = Object.assign({}, v.pgOn, {
+      stat: stormStat(st, day, reps, st.rtView),
+      lines: [...(v.pgOn.lines || []), { t: "A sample day: real reports" + (P.radarGeo ? " and radar" : "") + " for " + shortDay(day.date) + ", " + year + ", packed for this draft." }],
+      key: stormKey(st, reps),
+      watch: "",
+      select: "",
+    });
+  }
+
+  // The map box: no drawn layer, the live words and the live controls.
+  const view = st.rtView, zoom = view ? view.zoom : HOME.zoom, band = view ? view.band : 0;
+  const dotsOn = lay.dots !== false && !pn.offline, zb = zoomButtons(zoom), d = shortDay(P.day.date);
+  const parts = [
+    dotsOn && L._rtIndex ? fmt(L._rtIndex.count) + " residential buildings from the public index" : "",
+    day && lay.radar !== false && P.radarGeo ? "the " + d + " radar hail estimate in three size bands" : "",
+    day && lay.reports !== false && reps.length ? "the " + d + " storm reports as points" : "",
+    lay.outlook === true ? "the " + d + ", " + P.day.date.slice(0, 4) + " storm outlook (a forecast)" : "",
+  ].filter(Boolean);
+  v.kitMap = Object.assign({}, v.kitMap, {
+    gSty: "display:none", labels: [], dots: [], bubbles: [], leads: [], pins: [], marks: [], office: false, aerial: false,
+    hailSty: "display:none", bandSty: "display:none", windSty: "display:none", dragCls: "",
+    maxed: zb.maxed, minned: zb.minned,
+    status: (st.kitMapV || {}).msg || statusLine(band, dotsOn && view ? view.pointsInView : 0),
+    aria: liveMapLabel(dotsOn),
+    summary: "The map shows " + (parts.length ? parts.join(", ") : "the streets only") + ".",
+    legend: liveLegend(st, day, reps, dotsOn),
+  });
+  const noop = () => {};
+  v.kitMapDown = noop;
+  v.kitMapMove = noop;
+  v.kitMapUp = noop;
+  v.kitMapCancel = noop;
+  v.kitMapIn = () => L._rt?.zoomIn();
+  v.kitMapOut = () => L._rt?.zoomOut();
+  v.kitMapKey = (e) => L.rtMapKey(e);
+
+  // The rail, its panels, the building card and the notes inside the map box (draft/live-maps-view.ts).
+  v.rt = mode === "ready" ? railView(L, st, pn) : null;
+  return v;
+}
+
+/** What the portal draws, from the board's own state. */
+function railView(L, st, pn) {
+  const me = person(st.shWho), role = me.role, ts = st.rtTool || INITIAL_TOOL_STATE, lay = st.pgLay || {};
+  const model = railModel(ts, { role, panel: st.rtPanel });
+  const tool = model.options ? model.options.tool : "select";
+  const done = ts.done && !ts.problem;
+  let count = null;
+  if (done && (tool === "lasso" || tool === "territory")) {
+    const key = JSON.stringify(ts.points);
+    if (L._rtCountKey !== key) {
+      L._rtCountKey = key;
+      L._rtCount = pointsInside(L._rtIndex, ts.points);
+    }
+    count = L._rtCount;
+  }
+  const notes = [];
+  if (lay.warn === true) notes.push("Weather service warnings are unavailable right now. That is not the same as no warnings.");
+  // The outlook is archived: it is said to be a sample, so its valid time is never read as today's forecast (R2).
+  // Its labels give way to the count bubbles where those are dense, so the class and valid time are said here too.
+  if (lay.outlook === true) notes.push("The storm outlook is a sample, packed for this draft: a " + (RT.packs.outlookValid || "forecast, valid time unknown") + ".");
+  if (st.rtTiles) notes.push("Some map tiles did not load. The pins and the property list still work.");
+  if (st.rtDrawFail && tool !== "select") notes.push("The drawing tools could not start on this device.");
+  const card = st.rtCard;
+  return {
+    model,
+    role,
+    tool,
+    count,
+    done,
+    pinDone: tool === "pin" && ts.done,
+    pinNote: st.rtPinNote || "",
+    notes,
+    caption: captionWords(st, pn.offline),
+    card: card && card.kind === "pin" ? { kind: "pin", note: (st.rtPins[card.i] || {}).note || "" } : card ? { kind: "building" } : null,
+    gc: role === "gc",
+    hide: st.rtHide || {},
+    who: st.rtWho,
+    heat: !!st.rtHeat,
+    heatPer: st.rtHeatPer,
+    choose: (t) => L.rtChoose(t),
+    panel: (id) => L.rtPanelSet(id),
+    undo: () => L._rt?.drawUndo(),
+    finish: () => L._rt?.drawFinish(),
+    cancel: () => L._rt?.drawCancel(),
+    pinNoteIn: (e) => L.setState({ rtPinNote: e && e.target ? e.target.value : "" }),
+    pinSave: () => {
+      const s = L.state || {}, at = (s.rtTool || INITIAL_TOOL_STATE).points[0];
+      if (!at) return;
+      L.setState({ rtPins: [...(s.rtPins || []), { at, note: String(s.rtPinNote || "").trim() }], rtPinNote: "" });
+      L._rt?.clearDrawing();
+      L.rtSend({ type: "consumed" });
+    },
+    closeCard: () => L.rtCardClose(),
+    hideTog: (s) => L.setState({ rtHide: Object.assign({}, (L.state || {}).rtHide, { [s]: !((L.state || {}).rtHide || {})[s] }) }),
+    whoSet: (w) => L.setState({ rtWho: w }),
+    heatTog: () => L.setState({ rtHeat: !(L.state || {}).rtHeat }),
+    heatPerSet: (p) => L.setState({ rtHeatPer: p }),
+  };
+}

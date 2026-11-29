@@ -16,10 +16,12 @@ import {
   OUTLOOK_TIME_UNKNOWN,
   OUTSIDE_STORED_AREA_NOTE,
   outlookFeatures,
+  outlookValid,
   RADAR_STEPS_IN,
   radarBandCells,
   radarKeyLines,
   REPORT_CAUTION,
+  EARLY_REPORT,
   reportAria,
   reportLetter,
   reportLine,
@@ -28,6 +30,7 @@ import {
   reportSize,
   reportTime,
   reportTitle,
+  reportWhen,
   shortDay,
   sizeTileMin,
   STORM_KEY,
@@ -36,6 +39,7 @@ import {
   viewLeavesStoredArea,
   WIND_MARK_MPH,
   windMarked,
+  windWords,
   type StormPoint,
 } from "../../app/map/storm-day";
 
@@ -112,15 +116,35 @@ describe("report words (O6, O9, S0b)", () => {
   it("labels a mark in the pinned form: kind, size, day, time", () => {
     expect(reportAria(hailBig)).toBe("Hail report, 1.75 in reported, Wed Jul 9, 4:52 pm. Open the report");
     expect(reportAria(hailUnknown)).toBe("Hail report, size unknown, Wed Jul 9, 10:10 pm. Open the report");
-    expect(reportAria(windUnknown, "2025-07-09")).toBe("Wind report, speed unknown, Wed Jul 9, 5:05 pm. Open the report");
+    expect(reportAria(windUnknown)).toBe("Wind report, speed unknown, Wed Jul 9, 5:05 pm. Open the report");
     // The pinned template these follow.
     expect(pinned).toContain("label: r.kind + ' report, ' + (/not given/.test(r.size) ? 'size unknown' : r.size) + ', ' + day.label.replace(/, \\d{4}$/, '') + ', ' + r.at + '. Open the report'");
   });
 
   it("writes the popover line with the place parts", () => {
     expect(reportLine(hailBig)).toBe("Hail · 1.75 in reported · Wed Jul 9, 4:52 pm · 4 WSW Sioux Falls · Minnehaha County");
-    expect(reportLine(windStrong, "2025-07-09", "early report")).toBe("Wind · 60 mph · Wed Jul 9, 5:20 pm · early report");
+    expect(reportLine(windStrong, "early report")).toBe("Wind · 60 mph · Wed Jul 9, 5:20 pm · early report");
     expect(pinned).toContain(REPORT_CAUTION);
+  });
+
+  it("names a report after midnight by its own date, not the storm day's (R2)", () => {
+    // 05:42 UTC on Jul 10 is 12:42 am on Thu Jul 10 in Sioux Falls, inside the Jul 9 storm day.
+    const late: StormPoint = { id: "h9", kind: "hail", time: "2025-07-10T05:42:00.000Z", magnitude: 1, place: "5 W Sioux Falls", county: "MINNEHAHA", lat: 43.54, lon: -96.82 };
+    expect(stormDayOf(late.time!)).toBe("2025-07-09");
+    expect(reportWhen(late)).toBe("Thu Jul 10, 12:42 am");
+    expect(reportAria(late)).toBe("Hail report, 1.00 in reported, Thu Jul 10, 12:42 am. Open the report");
+    expect(reportLine(late)).toBe("Hail · 1.00 in reported · Thu Jul 10, 12:42 am · 5 W Sioux Falls · Minnehaha County");
+    // 03:10 UTC on Jul 10 is still 10:10 pm on Wed Jul 9 locally.
+    expect(reportWhen(hailUnknown)).toBe("Wed Jul 9, 10:10 pm");
+  });
+
+  it("notes a preliminary report as the pin does ('early report'), unless told otherwise", () => {
+    const prelim = { ...hailBig, preliminary: true };
+    expect(EARLY_REPORT).toBe("early report");
+    expect(reportLine(prelim)).toBe("Hail · 1.75 in reported · Wed Jul 9, 4:52 pm · 4 WSW Sioux Falls · Minnehaha County · early report");
+    expect(reportLine(prelim, "")).toBe("Hail · 1.75 in reported · Wed Jul 9, 4:52 pm · 4 WSW Sioux Falls · Minnehaha County");
+    expect(reportAria(prelim)).toBe("Hail report, 1.75 in reported, Wed Jul 9, 4:52 pm. Open the report");
+    expect(pinned).toContain("'early report'");
   });
 
   it("marks wind of 58 mph and over, and never a wind report with no speed", () => {
@@ -162,10 +186,23 @@ describe("which reports show (D113.13)", () => {
   });
 
   it("counts a day in the pinned row shape", () => {
-    expect(dayFacts(all, { date: "2025-07-09", radarStored: true })).toEqual({ hail: 2, largest: "1.75 in", largestHailIn: 1.75, wind: 2, windNote: "60 mph", tornado: 1, radar: "radar estimate stored", outage: null });
+    expect(dayFacts(all, { date: "2025-07-09", radarStored: true })).toEqual({ hail: 2, largest: "1.75 in", largestHailIn: 1.75, wind: 2, windNote: "largest 60 mph (1 speed unknown)", tornado: 1, radar: "radar estimate stored", outage: null });
     expect(dayFacts([hailUnknown, windUnknown], { date: "2025-07-09", radarStored: false })).toMatchObject({ largest: "size unknown", windNote: "speed unknown", radar: "no radar estimate stored" });
     expect(dayFacts([hailBig], { date: "2025-07-09", radarStored: false }).windNote).toBeNull();
+    expect(dayFacts([windStrong], { date: "2025-07-09", radarStored: false }).windNote).toBe("60 mph");
     expect(dayFacts([{ ...hailBig, magnitude: 1.5 }], { date: "2025-07-09", radarStored: false }).largest).toBe("1.50 in");
+  });
+
+  it("never hides a wind report whose speed is unknown (decision 9 (a), R1)", () => {
+    const w = (magnitude: number | null): StormPoint => ({ ...windStrong, magnitude });
+    expect(windWords([])).toBeNull();
+    expect(windWords([hailBig])).toBeNull();
+    expect(windWords([w(61)])).toBe("61 mph");
+    expect(windWords([w(null)])).toBe("speed unknown");
+    expect(windWords([w(61), w(null)])).toBe("largest 61 mph (1 speed unknown)");
+    expect(windWords([w(61), w(58), w(null), w(null)])).toBe("largest 61 mph (2 speed unknown)");
+    expect(windWords([w(61), w(58)])).toBe("largest 61 mph");
+    expect(windWords([w(null), w(null)])).toBe("speed unknown");
   });
 
   it("flags a day inside the Sioux Falls radar outage (§5.3), and refuses a bad date", () => {
@@ -299,7 +336,7 @@ describe("the outlook (O17)", () => {
     };
     const fc = outlookFeatures(layers);
     expect(fc.features.map((f) => f.properties.layer)).toEqual(["categorical", "hail"]);
-    expect(fc.features[0]!.properties.label).toBe("Marginal Risk (forecast, valid Wed Jul 9, 8:00 am to Thu Jul 10, 7:00 am)");
+    expect(fc.features[0]!.properties.label).toBe("Marginal Risk (forecast, valid Wed Jul 9, 2025, 8:00 am to Thu Jul 10, 2025, 7:00 am)");
     expect(fc.features[0]!.properties.fill).toBe("#7CB27C");
   });
 
@@ -310,7 +347,10 @@ describe("the outlook (O17)", () => {
     expect(label({ words: "Marginal Risk", valid: "2025-07-09T13:00:00Z", expires: null })).toBe("Marginal Risk (forecast, valid time unknown)");
     expect(label({ label: "TSTM", words: null })).toBe("Outlook area (forecast, valid time unknown)");
     expect(label({ label: "0.05", words: "  " }, ["hail"])).toBe("Outlook area (forecast, valid time unknown)");
-    expect(label({ label: "0.05", valid: "2025-07-09T13:00:00Z", expires: "2025-07-10T12:00:00Z" }, ["hail"])).toBe("Outlook area (forecast, valid Wed Jul 9, 8:00 am to Thu Jul 10, 7:00 am)");
+    expect(label({ label: "0.05", valid: "2025-07-09T13:00:00Z", expires: "2025-07-10T12:00:00Z" }, ["hail"])).toBe("Outlook area (forecast, valid Wed Jul 9, 2025, 8:00 am to Thu Jul 10, 2025, 7:00 am)");
     expect([OUTLOOK_AREA, OUTLOOK_TIME_UNKNOWN]).toEqual(["Outlook area", "forecast, valid time unknown"]);
+    // The valid time keeps its year: an archived outlook never reads like a current forecast (R2).
+    expect(outlookValid({ valid: "2025-07-09T13:00:00Z", expires: "2025-07-10T12:00:00Z" })).toBe("forecast, valid Wed Jul 9, 2025, 8:00 am to Thu Jul 10, 2025, 7:00 am");
+    expect(outlookValid({ valid: "2025-07-09T13:00:00Z" })).toBe("forecast, valid time unknown");
   });
 });

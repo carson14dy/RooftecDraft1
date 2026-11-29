@@ -97,11 +97,13 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 /**
  * A lasso's count (C1): "{n} residential buildings selected"; past the cap "the first 2,000 of {n} residential
  * buildings"; while the total is still being counted "{n} or more residential buildings". Never a part shown as the
- * total (R1).
+ * total (R1). The cap is the server's list (C1 "lists at most 2,000 buildings"); a screen that lists nothing and has
+ * counted the whole shape itself (the static draft) passes `listCap: Infinity`, so no list is implied.
  */
-export function lassoCountWords(sel: { count: number; complete: boolean }): string {
+export function lassoCountWords(sel: { count: number; complete: boolean }, opts: { listCap?: number } = {}): string {
+  const cap = opts.listCap ?? SELECTION_CAP;
   if (!sel.complete) return `${fmt(sel.count)} or more residential buildings`;
-  if (sel.count > SELECTION_CAP) return `the first ${fmt(SELECTION_CAP)} of ${fmt(sel.count)} residential buildings`;
+  if (sel.count > cap) return `the first ${fmt(cap)} of ${fmt(sel.count)} residential buildings`;
   return sel.count === 1 ? "1 residential building selected" : `${fmt(sel.count)} residential buildings selected`;
 }
 

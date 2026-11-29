@@ -1,6 +1,6 @@
 // The canvas check suite's own Playwright configuration (A3; plan 1.5, gate 2): `npm run canvas-gate`. It serves the
 // sample test build (.sample-build/, npm run sample:build) through the app's own server with no database. The main
-// end-to-end configuration (playwright.config.ts) leaves this folder out. CI runs it in the visual job, in the pinned
+// end-to-end configuration (playwright.config.ts) leaves this folder out. CI runs it in the canvas job, in the pinned
 // browser image.
 import { defineConfig } from "@playwright/test";
 

@@ -47,7 +47,11 @@ export function syntheticFull(version: string, over: Partial<EngineSettings> = {
   });
 }
 
-export const key = (prefix = "t12") => `${prefix}-${randomBytes(8).toString("hex")}`;
+/**
+ * A fresh idempotency key: 16 random hex characters with a letter after every third, so it never holds four digits in a row. Plain hex
+ * held 12 or more digits in a row about once in a hundred keys, and the card-number guard (payment-events.ts) then answered 400.
+ */
+export const key = (prefix = "t12") => `${prefix}-${randomBytes(8).toString("hex").replace(/(.{3})/g, "$1x")}`;
 
 export const ZERO_EDGES = { eave: "0", rake: "0", hip: "0", ridge: "0", valley: "0" };
 export const ZERO_COUNTS = { roof_vent: "0", pipe_boot: "0" };

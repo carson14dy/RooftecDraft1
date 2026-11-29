@@ -64,9 +64,28 @@ describe("costLineView", () => {
     expect(v.counted).toEqual(known(210_000n));
     expect(v.states.estimated).toEqual(known(200_000n));
   });
-  it("highest seq wins within a state", () => {
-    const v = costLineView([{ ...at(0), seq: 1n }, { ...at(0), id: "x", amount: known(250_000n), seq: 9n }]);
-    expect(v.counted).toEqual(known(250_000n));
+  it("entries in one state add up (round 2): labor paid 5,000 and then 4,000 is 9,000, and the direct costs agree", () => {
+    const pay = (id: string, cents: bigint, seq: bigint): CostEntryInput => ({ id, projectId: "p1", postsToProjectId: "p1", lineKey: "labor", state: "paid", amount: known(cents), seq });
+    const two = [pay("a", 500_000n, 1n), pay("b", 400_000n, 2n)];
+    expect(costLineView(two).counted).toEqual(known(900_000n));
+    expect(costViews(two, "p1").counted).toEqual(known(900_000n));
+    expect(jobDirectCosts({ entries: two, projectId: "p1", permit: { required: "no", feeCents: null } }).direct).toEqual(known(900_000n));
+  });
+  it("an entry that names the entry it corrects replaces it, in a chain, and a $0 needs its no-charge reason", () => {
+    const base: CostEntryInput = { id: "a", projectId: "p1", postsToProjectId: "p1", lineKey: "labor", state: "paid", amount: known(500_000n), seq: 1n };
+    const fix: CostEntryInput = { ...base, id: "b", amount: known(400_000n), seq: 2n, correctsId: "a" };
+    const fix2: CostEntryInput = { ...base, id: "c", amount: known(450_000n), seq: 3n, correctsId: "b" };
+    expect(costLineView([base, fix]).counted).toEqual(known(400_000n));
+    expect(costLineView([base, fix, fix2]).counted).toEqual(known(450_000n));
+    expect(costLineView([base, fix2, { ...base, id: "z", amount: known(1_000n) }, fix]).counted).toEqual(known(451_000n));
+    expect(() => costViews([{ ...base, amount: known(0n) }], "p1")).toThrow(RangeError);
+    expect(costViews([{ ...base, amount: known(0n), noChargeReason: "supplier credit memo: no charge" }], "p1").counted).toEqual(known(0n));
+  });
+  it("two orders on one line key are two lines: a covering entry never replaces another order's amount", () => {
+    const m = (id: string, order: string, cents: bigint): CostEntryInput => ({ id, projectId: "p1", postsToProjectId: "p1", lineKey: "shingles", state: "invoiced", amount: known(cents), seq: 1n, materialOrderId: order });
+    const v = costViews([m("x", "o1", 300_000n), m("y", "o2", 40_000n)], "p1");
+    expect(v.lines).toHaveLength(2);
+    expect(v.counted).toEqual(known(340_000n));
   });
   it("refuses mixed lines", () => {
     expect(() => costLineView([at(0), at(2)])).toThrow(TypeError);
@@ -128,6 +147,11 @@ describe("jobDirectCosts and jobProfit (W51)", () => {
     expect(only(null).direct).toEqual(known(13_500n));
     expect(only().direct).toEqual(known(13_500n));
     expect(only(0n).direct).toEqual(known(13_500n));
+    // "No permit needed": neither the permit fee nor the card fee counts, even with a card fee typed
+    const none = jobDirectCosts({ entries: all, projectId: "p1", permit: { required: "no", feeCents: 12_500n, cardFeeCents: 400n } });
+    expect(none.direct).toEqual(known(605_000n));
+    expect(none.permitFee).toBeNull();
+    expect(none.cardFee).toBeNull();
     // an unknown fee keeps the total unknown even with a card fee typed
     expect(jobDirectCosts({ entries: all, projectId: "p1", permit: { required: "yes", feeCents: null, cardFeeCents: 400n } }).direct).toEqual(unknown(PERMIT_FEE_NOT_ENTERED));
   });
@@ -139,6 +163,13 @@ describe("jobDirectCosts and jobProfit (W51)", () => {
     const cover = { id: "m1", projectId: "p1", postsToProjectId: "p1", lineKey: "shingles", state: "estimated" as const, amount: known(100n), seq: 9n, materialOrderId: "ord1" };
     expect(jobDirectCosts({ entries: [...all, cover], projectId: "p1", permit, materialOrderIds: ["ord1"] }).direct).toEqual(known(605_100n));
     expect(jobDirectCosts({ entries: [...all, cover], projectId: "p1", permit, materialOrderIds: ["ord1", "ord2"] }).direct).toEqual(unknown(MATERIAL_COST_NOT_ENTERED));
+    // coverage is per order: o1's entry does not cover o2, and o2's entry beside it leaves o1's amount alone
+    const cover2 = { ...cover, id: "m2", amount: known(40n), materialOrderId: "ord2" };
+    expect(jobDirectCosts({ entries: [...all, cover, cover2], projectId: "p1", permit, materialOrderIds: ["ord1", "ord2"] }).direct).toEqual(known(605_140n));
+    // an order with no purchase and no invoice is not listed, so it adds no cost line
+    expect(jobDirectCosts({ entries: all, projectId: "p1", permit, materialOrderIds: [] }).direct).toEqual(known(605_000n));
+    // a known $0 "no charge" entry with its reason covers a free order and adds nothing
+    expect(jobDirectCosts({ entries: [...all, { ...cover, amount: known(0n), noChargeReason: "replacement: supplier error" }], projectId: "p1", permit, materialOrderIds: ["ord1"] }).direct).toEqual(known(605_000n));
     // a covering entry whose amount is unknown keeps it unknown, never zero
     expect(jobDirectCosts({ entries: [...all, { ...cover, amount: unknown("quote not in") }], projectId: "p1", permit, materialOrderIds: ["ord1"] }).direct.known).toBe(false);
   });
@@ -157,24 +188,36 @@ describe("jobDirectCosts and jobProfit (W51)", () => {
 });
 
 describe("paidToCrewMember (the 1099 paid amount)", () => {
-  const e = (lineKey: string, state: CostState, amount: Maybe<bigint>, seq: bigint, projectId = "p1", paidReference: string | null = null) => ({ projectId, lineKey, state, amount, seq, paidReference });
+  let n = 0;
+  const e = (lineKey: string, state: CostState, amount: Maybe<bigint>, extra: { id?: string; correctsId?: string; year?: number } = {}) => ({ id: extra.id ?? `e${(n += 1)}`, lineKey, state, amount, ...extra });
   it("is unknown while nothing is paid, never zero; a line that is only estimated or committed is not paid", () => {
     expect(paidToCrewMember([])).toEqual(unknown(NO_PAYMENT_RECORDED));
-    expect(paidToCrewMember([e("labor", "estimated", known(200_000n), 1n), e("labor", "committed", known(210_000n), 2n)])).toEqual(unknown(NO_PAYMENT_RECORDED));
+    expect(paidToCrewMember([e("labor", "estimated", known(200_000n)), e("labor", "committed", known(210_000n))])).toEqual(unknown(NO_PAYMENT_RECORDED));
   });
-  it("adds every paid entry: two jobs on the same line key give 5,000 + 4,000 = 9,000", () => {
-    expect(paidToCrewMember([e("labor", "paid", known(500_000n), 1n, "p1"), e("labor", "paid", known(400_000n), 2n, "p2")])).toEqual(known(900_000n));
+  it("adds every paid entry: 5,000 then 4,000 on one line is 9,000, the same as the direct costs read", () => {
+    expect(paidToCrewMember([e("labor", "paid", known(500_000n)), e("labor", "paid", known(400_000n))])).toEqual(known(900_000n));
+    expect(paidToCrewMember([e("labor", "paid", known(500_000n)), e("bonus", "paid", known(100_000n))])).toEqual(known(600_000n));
   });
-  it("adds two payments on one line of one job when they carry no shared reference", () => {
-    expect(paidToCrewMember([e("labor", "paid", known(500_000n), 1n), e("labor", "paid", known(400_000n), 2n), e("labor", "paid", known(100_000n), 3n, "p1", "chk-9")])).toEqual(known(1_000_000n));
-    expect(paidToCrewMember([e("labor", "paid", known(500_000n), 1n, "p1", "chk-1"), e("labor", "paid", known(400_000n), 2n, "p1", "chk-2")])).toEqual(known(900_000n));
+  it("a reused payment reference merges nothing: two payments by \"cash\" are two payments", () => {
+    const cash = (id: string, cents: bigint) => ({ id, lineKey: "labor", state: "paid" as const, amount: known(cents), paidReference: "cash" });
+    expect(paidToCrewMember([cash("a", 100_000n), cash("b", 250_000n)] as never)).toEqual(known(350_000n));
   });
-  it("a correction (same project, line and payment reference) replaces the earlier entry and never adds", () => {
-    expect(paidToCrewMember([e("labor", "paid", known(210_000n), 1n, "p1", "chk-7"), e("labor", "paid", known(215_000n), 2n, "p1", " chk-7 "), e("bonus", "paid", known(10_000n), 3n)])).toEqual(known(225_000n));
-    // the same reference on another job is another payment
-    expect(paidToCrewMember([e("labor", "paid", known(210_000n), 1n, "p1", "chk-7"), e("labor", "paid", known(215_000n), 2n, "p2", "chk-7")])).toEqual(known(425_000n));
+  it("an entry that names the one it corrects replaces it, and only then", () => {
+    const rows = [e("labor", "paid", known(210_000n), { id: "a" }), e("labor", "paid", known(215_000n), { id: "b", correctsId: "a" }), e("bonus", "paid", known(10_000n))];
+    expect(paidToCrewMember(rows)).toEqual(known(225_000n));
+  });
+  it("the year filter reads the original entry's year after the correction is resolved: a December payment corrected in January counts once, in December's year", () => {
+    const rows = [
+      e("labor", "paid", known(500_000n), { id: "dec", year: 2026 }),
+      e("labor", "paid", known(450_000n), { id: "jan", year: 2027, correctsId: "dec" }),
+      e("labor", "paid", known(70_000n), { id: "feb", year: 2027 }),
+    ];
+    expect(paidToCrewMember(rows, 2026)).toEqual(known(450_000n));
+    expect(paidToCrewMember(rows, 2027)).toEqual(known(70_000n));
+    expect(paidToCrewMember(rows)).toEqual(known(520_000n));
+    expect(paidToCrewMember(rows, 2025)).toEqual(unknown(NO_PAYMENT_RECORDED));
   });
   it("stays unknown while any paid amount is unknown", () => {
-    expect(paidToCrewMember([e("labor", "paid", known(210_000n), 1n), e("bonus", "paid", unknown("check not seen"), 2n)])).toEqual(unknown("paid amount unknown for: bonus"));
+    expect(paidToCrewMember([e("labor", "paid", known(210_000n)), e("bonus", "paid", unknown("check not seen"))])).toEqual(unknown("paid amount unknown for: bonus"));
   });
 });

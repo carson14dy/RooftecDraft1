@@ -11,9 +11,17 @@
 --     deliveries, returns, supplier credits and the execution draft are not purchases and never wait. Each guard first takes the
 --     quote-chain locks of the project's agreements (lock_project_agreements), the locks a cancellation and a hold release take,
 --     so a purchase cannot commit beside a concurrent cancellation.
---   * The last material delivery (plan 1.4f, Carson 2026-11-17): a 'delivered' event on an order that is not a pick-up writes a
---     'delivery' material_day (028) on the order's agreement, in the same transaction, so the lien reader sees it. A pick-up never
---     moves the date. A return and a supplier credit write no material day (round 1), so they stay recordable on a cancelled job.
+--   * Hold scope (round 2): the hold (purchase_stage) refuses NEW purchases only: a 'purchase' event, a reorder or change-order
+--     order (while the hold is on and on a cancelled or unsigned job), a supplier invoice or payment and an order-linked cost entry
+--     past 'estimated' (while the hold is on), and a new order-linked 'committed' entry (also on a cancelled job). Paying or
+--     invoicing a cost that already exists, and every cost that names no material order (labor, dump, permit, restocking), are never
+--     held, so a cancelled job can still be paid and its crew labor still reaches the 1099.
+--   * The last material delivery (plan 1.4f, Carson 2026-11-17): a 'delivered' event writes a 'delivery' material_day (028) on the
+--     order's agreement, in the same transaction, so the lien reader sees it, only when the order is a delivery order, or the order is
+--     undecided and the event says the material was delivered to the site (received_as). Anything else writes no day (the safe side:
+--     a date too late is the dangerous mistake). A return and a supplier credit write no material day (round 1).
+--   * Cost entries add up within a state unless an entry names the entry it corrects (corrects_id); a known $0 'no charge' entry
+--     carries its reason; a material order needs a covering entry only when it has a purchase or a supplier invoice (round 2).
 --   * One change-order order per change version (a unique index).
 -- Locks: the quote chain, then 'mat:'||order id. No SECURITY DEFINER. Errors: RT409 for a conflict with the current state, 42501 for what is never
 -- allowed, check_violation for a malformed row, foreign_key_violation for a reference outside the company.
@@ -124,6 +132,21 @@ $$;
 revoke all on function lock_project_agreements(uuid, uuid) from public;
 grant execute on function lock_project_agreements(uuid, uuid) to rooftec_app;
 
+-- What the hold lets a NEW purchase do: 'open' (the hold is released: everything), 'hold' (an executed agreement whose hold is on:
+-- every purchase write waits), 'closed' (no executed agreement: cancelled, void or none, as on a callback: no new purchase or
+-- commitment, but a cost that exists is still invoiced and paid).
+create function purchase_stage(p_company uuid, p_project uuid) returns text
+  language sql stable set search_path = public, pg_temp
+  as $$
+  select case
+    when order_hold_allows(p_company, p_project) then 'open'
+    when exists (select 1 from agreement a where a.company_id = p_company and a.project_id = p_project and a.state = 'executed') then 'hold'
+    else 'closed'
+  end
+$$;
+revoke all on function purchase_stage(uuid, uuid) from public;
+grant execute on function purchase_stage(uuid, uuid) to rooftec_app;
+
 create function material_order_guard() returns trigger
   language plpgsql set search_path = public, pg_temp
   as $$
@@ -151,7 +174,7 @@ begin
   if cv is distinct from new.contract_version_id then
     raise exception 'contract_version_moved: the order names a version that is not the agreement''s current contract version' using errcode = 'RT409';
   end if;
-  if new.source in ('reorder', 'change_order') and not order_hold_allows(new.company_id, new.project_id) then
+  if new.source in ('reorder', 'change_order') and purchase_stage(new.company_id, new.project_id) <> 'open' then
     raise exception 'order_hold: nothing is bought while the order hold is on' using errcode = 'RT409';
   end if;
   select v.warnings into vw from estimate_version v where v.company_id = new.company_id and v.id = cv;
@@ -217,6 +240,8 @@ create table material_event (
   units bigint not null check (units > 0),
   job_document_id uuid,
   occurred_on date not null,
+  -- How a 'delivered' event's material was received, when the order's fulfilment is not decided: it decides whether the event is a lien delivery day.
+  received_as text check (received_as is null or received_as in ('delivered_to_site', 'picked_up')),
   note text check (note is null or length(trim(note)) between 1 and 500),
   idempotency_key text not null check (length(idempotency_key) between 8 and 200),
   request_sha256 text not null check (request_sha256 ~ '^[0-9a-f]{64}$'),
@@ -227,7 +252,8 @@ create table material_event (
   unique (company_id, idempotency_key),
   foreign key (company_id, line_id) references material_order_line (company_id, id),
   foreign key (company_id, job_document_id) references job_document (company_id, id),
-  constraint returned_has_document check (kind <> 'returned' or job_document_id is not null)
+  constraint returned_has_document check (kind <> 'returned' or job_document_id is not null),
+  constraint received_as_on_delivery check (received_as is null or kind = 'delivered')
 );
 create index material_event_line_idx on material_event (company_id, line_id);
 
@@ -264,10 +290,17 @@ create table cost_entry (
   posts_to_project_id uuid not null,
   line_key text not null check (length(trim(line_key)) between 1 and 100),
   state text not null check (state in ('estimated', 'committed', 'invoiced', 'paid')),
-  amount_cents bigint check (amount_cents is null or amount_cents > 0),
+  amount_cents bigint check (amount_cents is null or amount_cents >= 0),
   unknown_reason text check (unknown_reason is null or length(trim(unknown_reason)) between 1 and 200),
+  -- A known $0 "no charge" (a free reorder, a goodwill replacement) says why. A typed zero is known, unlike unknown.
+  no_charge_reason text check (no_charge_reason is null or length(trim(no_charge_reason)) between 1 and 200),
   crew_member_id uuid,
   material_order_id uuid,
+  -- 'material' for a purchase of material (with or without an order named), 'other' for labor, dump, restocking and the like. The order
+  -- hold refuses a material cost past 'estimated' whether or not it names an order; an entry that names an order is always material.
+  kind text not null default 'other' check (kind in ('material', 'other')),
+  -- The entry this one corrects (same project, line, state, crew member and order). Append-only: the corrected entry stays and stops counting.
+  corrects_id uuid,
   paid_reference text check (paid_reference is null or length(trim(paid_reference)) between 1 and 200),
   note text check (note is null or length(trim(note)) between 1 and 500),
   idempotency_key text not null check (length(idempotency_key) between 8 and 200),
@@ -281,12 +314,18 @@ create table cost_entry (
   foreign key (company_id, posts_to_project_id) references project (company_id, id),
   foreign key (company_id, crew_member_id) references crew_member (company_id, id),
   foreign key (company_id, material_order_id) references material_order (company_id, id),
+  foreign key (company_id, corrects_id) references cost_entry (company_id, id),
   constraint amount_or_reason check ((amount_cents is null) <> (unknown_reason is null)),
+  constraint no_charge_is_zero check (no_charge_reason is null or coalesce(amount_cents = 0, false)),
+  constraint zero_has_reason check (coalesce(amount_cents, 1) <> 0 or no_charge_reason is not null),
+  constraint order_is_material check (material_order_id is null or kind = 'material'),
   constraint reference_when_paid check (paid_reference is null or state = 'paid'),
   constraint not_commission check (lower(trim(line_key)) not like '%commission%'),   -- commission is a share of the profit, never a cost line (W51)
   constraint not_permit_fee check (lower(trim(line_key)) <> 'permit_fee')           -- the permit fee is the permit record's cost line (W46), counted once
 );
 create index cost_entry_project_idx on cost_entry (company_id, project_id);
+-- An entry is corrected once (the correction of a correction names the correction): two corrections of one entry would both count.
+create unique index cost_entry_one_correction on cost_entry (company_id, corrects_id) where corrects_id is not null;
 
 -- ---------- functions ----------
 -- One line's figures, the SQL twin of lineFulfilment (packages/domain/src/materials.ts). The quantity unknown: the derived figures are null.
@@ -431,7 +470,7 @@ begin
        select 1 from job_document j where j.company_id = new.company_id and j.id = new.job_document_id and j.project_id = o.project_id) then
     raise exception 'an event''s document belongs to the order''s project' using errcode = 'check_violation';
   end if;
-  if new.kind = 'purchase' and not order_hold_allows(new.company_id, o.project_id) then
+  if new.kind = 'purchase' and purchase_stage(new.company_id, o.project_id) <> 'open' then
     raise exception 'order_hold: nothing is bought while the order hold is on' using errcode = 'RT409';
   end if;
   if l.ordered_units is null then
@@ -489,7 +528,7 @@ begin
        select 1 from job_document j where j.company_id = new.company_id and j.id = new.job_document_id and j.project_id = o.project_id) then
     raise exception 'a supplier cost''s document belongs to the order''s project' using errcode = 'check_violation';
   end if;
-  if new.kind in ('supplier_invoice', 'supplier_payment') and not order_hold_allows(new.company_id, o.project_id) then
+  if new.kind in ('supplier_invoice', 'supplier_payment') and purchase_stage(new.company_id, o.project_id) = 'hold' then
     raise exception 'order_hold: nothing is bought while the order hold is on' using errcode = 'RT409';
   end if;
   if new.invoice_id is not null then
@@ -516,6 +555,9 @@ revoke all on function supplier_cost_event_guard() from public;
 create function cost_entry_guard() returns trigger
   language plpgsql set search_path = public, pg_temp
   as $$
+declare
+  stage text;
+  c cost_entry%rowtype;
 begin
   if not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
     raise exception 'only an active Owner/Admin records costs' using errcode = 'insufficient_privilege';
@@ -523,12 +565,27 @@ begin
   if not cost_posts_to_allowed(new.company_id, new.project_id, new.posts_to_project_id) then
     raise exception 'posts_to_not_allowed: a cost posts to its own project' using errcode = 'check_violation';
   end if;
-  -- A purchase-kind cost (any state past the estimate, with or without an order named) means material was bought: it waits for the order hold.
-  if new.state <> 'estimated' then
-    perform lock_project_agreements(new.company_id, new.project_id);
+  -- The hold refuses a NEW material cost, with or without an order named, and never a cost of another kind (labor, dump, permit,
+  -- restocking). In 'hold' every material entry past 'estimated' waits; in 'closed' (cancelled or no agreement) a new material
+  -- commitment is refused, while an invoice, a payment and a correction of a cost that exists (even to a $0 no-charge entry) go through.
+  if new.material_order_id is not null then
+    new.kind := 'material';
   end if;
-  if new.state <> 'estimated' and not order_hold_allows(new.company_id, new.project_id) then
-    raise exception 'order_hold: nothing is bought while the order hold is on' using errcode = 'RT409';
+  if new.kind = 'material' and new.state <> 'estimated' then
+    perform lock_project_agreements(new.company_id, new.project_id);
+    stage := purchase_stage(new.company_id, new.project_id);
+    if stage = 'hold' or (stage = 'closed' and new.state = 'committed' and new.corrects_id is null) then
+      raise exception 'order_hold: nothing new is bought or committed while the order hold is on or after the agreement is cancelled' using errcode = 'RT409';
+    end if;
+  end if;
+  if new.corrects_id is not null then
+    select * into c from cost_entry x where x.company_id = new.company_id and x.id = new.corrects_id;
+    if not found
+       or c.project_id is distinct from new.project_id or c.line_key is distinct from new.line_key or c.state is distinct from new.state
+       or c.crew_member_id is distinct from new.crew_member_id or c.material_order_id is distinct from new.material_order_id
+       or c.kind is distinct from new.kind then
+      raise exception 'corrects_mismatch: a correction names an entry of the same project, line, state, crew member and order' using errcode = 'check_violation';
+    end if;
   end if;
   new.created_by := app_user_id();
   new.created_at := now();
@@ -539,7 +596,7 @@ $$;
 revoke all on function cost_entry_guard() from public;
 
 -- ---------- the last material delivery (plan 1.4f): a recorded delivery writes its material_day in the same transaction ----------
--- Only a 'delivered' event on an order that is not a pick-up writes a day (a pick-up never moves the date, plan 1.4f). A return and a
+-- Only a 'delivered' event that is a delivery to the site writes a day (a pick-up never moves the date, plan 1.4f). A return and a
 -- supplier credit write no lien day at all (they are not deliveries), so they never touch material_day and stay recordable on a
 -- cancelled job.
 create function material_event_day() returns trigger
@@ -554,7 +611,9 @@ begin
   end if;
   select o.agreement_id, o.fulfilment into ag, ful from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id
    where l.company_id = new.company_id and l.id = new.line_id;
-  if ful = 'pickup' then
+  -- A pick-up order never writes a day. A delivery order writes one unless the event says it was picked up. An undecided order (the
+  -- execution draft always is) writes one only when the event says the material was delivered to the site: no stated receipt, no day.
+  if ful = 'pickup' or new.received_as = 'picked_up' or (ful = 'undecided' and new.received_as is distinct from 'delivered_to_site') then
     return new;
   end if;
   insert into material_day (company_id, agreement_id, kind, occurred_on, note, idempotency_key, request_sha256)

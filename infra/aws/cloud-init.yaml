@@ -3,7 +3,7 @@
 # Progress: `sudo cloud-init status --wait` / `sudo tail -f /var/log/cloud-init-output.log` (open the browser terminal
 # in the AWS console: EC2, the server, Connect, Session Manager). It runs once, when the server is created.
 #
-# Not carried over from the Oracle file: its firewall script and fail2ban. The security group is the firewall,
+# Not carried over from the earlier server file: its firewall script and fail2ban. The security group is the firewall,
 # and port 22 is closed, so nothing here listens for a remote login.
 
 # Retry package downloads: a mirror that stalls once should not fail the first boot.
@@ -50,7 +50,7 @@ runcmd:
   - systemctl restart docker
   # Pull the three base images so the first deploy starts warm. The references are the same ones the build uses
   # (Dockerfile, ops/postgis/Dockerfile, deploy/docker-compose.yml); scripts/infra-check.mjs keeps them equal.
-  # Node and PostgreSQL are pinned by digest. Caddy is pinned by tag only; a digest pin for it is A53's.
+  # Node and PostgreSQL are pinned by digest. Caddy is pinned by tag only: its digest could not be checked (the registry refused the lookup, 2026-11-29).
   - docker pull node:26.13.0-trixie-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072
   - docker pull postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
   - docker pull caddy:2.11.9-alpine

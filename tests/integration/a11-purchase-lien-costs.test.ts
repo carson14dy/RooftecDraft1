@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { lienView } from "../../server/lien";
-import { agreementOf, backdateExecution } from "./agreement-helpers";
+import { agreementOf, approvedProject, backdateExecution } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, paymentApiWorld, today, type ExecutedAt } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
@@ -14,6 +14,9 @@ import { dropExecutionDraft, md5Rows } from "./t15-sql-helpers";
 // recorded on a material order is a material day that moves the lien reader's last-material date, and a return, a credit or a
 // pick-up does not; job costs by state are never added together; the permit fee is a job cost line that reads "unknown" until
 // typed; the job's direct costs and profit are one pure function; the 1099 paid amount is read from the paid cost entries.
+// Round 2 (2026-11-29): the pick-up rule on the real execution-draft order (undecided: no stated receipt, no day), the hold's scope
+// (it refuses new purchases, never the paying or invoicing of a cost that exists nor a non-material cost), cost coverage per order
+// with a known $0 "no charge", one rule for the 1099 and the direct costs (an entry adds unless it names the one it corrects).
 // Every value is synthetic.
 
 const NOT_ACCEPTED = { days: null, coversThrough: "2028-12-31" };
@@ -37,6 +40,8 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
     order.lines.filter((l) => l.ordered !== null).sort((a, b) => Number(BigInt(b.ordered!) - BigInt(a.ordered!)))[0]!;
   const ev = (lineId: string, kind: string, units: number | string, occurredOn: string, over: Record<string, unknown> = {}) =>
     post(w.ownerA, `/api/material-order-lines/${lineId}/events`, { idempotencyKey: key("ev"), kind, units, occurredOn, ...over });
+  // The execution-draft order is always 'undecided': a delivery is a lien day only when the event says it was delivered to the site.
+  const del = (lineId: string, units: number | string, occurredOn: string, over: Record<string, unknown> = {}) => ev(lineId, "delivered", units, occurredOn, { receivedAs: "delivered_to_site", ...over });
   const lien = (e: ExecutedAt) => asMember(w, w.ownerA, (c) => lienView(c, e.agreementId, NOT_ACCEPTED));
   const costEntry = (e: ExecutedAt, over: Record<string, unknown>) =>
     post(w.ownerA, `/api/projects/${e.projectId}/cost-entries`, { idempotencyKey: key("cost"), ...over });
@@ -90,13 +95,11 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
         supplier: await count("select count(*) as n from supplier_cost_event where order_id = $1", [order.id]),
         costs: await count("select count(*) as n from cost_entry where project_id = $1", [held.projectId]),
       }).toEqual(before);
-      // an estimate is not a purchase; a cost past the estimate that names no order is one too (round 1)
+      // an estimate is not a purchase; a cost that names no material order (labor, dump, permit, restocking) is never held, in any state (round 2)
       expect((await costEntry(held, { lineKey: "shingles", state: "estimated", amount: "100.00", materialOrderId: order.id })).status).toBe(201);
-      expect((await costEntry(held, { lineKey: "dump", state: "estimated", amount: "50.00" })).status).toBe(201);
-      for (const state of ["committed", "invoiced", "paid"]) {
+      for (const state of ["estimated", "committed", "invoiced", "paid"]) {
         const r = await costEntry(held, { lineKey: "dump", state, amount: "50.00" });
-        expect(r.status, `${state}: ${JSON.stringify(r.body)}`).toBe(409);
-        expect(r.body.error).toBe("order_hold");
+        expect(r.status, `${state}: ${JSON.stringify(r.body)}`).toBe(201);
       }
     });
 
@@ -129,10 +132,10 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       expect(
         await refusal(`insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, material_order_id, idempotency_key, request_sha256) values (app_company_id(), $1, $1, 'raw', 'committed', 100, $2, $3, $4)`, [held.projectId, order.id, key("raw"), sha]),
       ).toMatch(/^RT409: order_hold: /);
-      // a cost entry past the estimate with no order named waits too
+      // a cost entry that names no material order is not held (round 2: labor, dump, permit and restocking are never blocked)
       expect(
         await refusal(`insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, idempotency_key, request_sha256) values (app_company_id(), $1, $1, 'raw', 'paid', 100, $2, $3)`, [held.projectId, key("raw"), sha]),
-      ).toMatch(/^RT409: order_hold: /);
+      ).toBe("written");
       const insertOrder = (source: string, changeVersionId: string | null) =>
         refusal(
           `insert into material_order (company_id, project_id, agreement_id, contract_version_id, fulfilment, source, change_version_id, warnings, idempotency_key, request_sha256)
@@ -196,13 +199,13 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       // a delivery 10 days ago, then one 5 days ago: the later is the last-material date
       const [d10, d8, d5, d4, d3, d2, d1] = [await day(-10), await day(-8), await day(-5), await day(-4), await day(-3), await day(-2), await day(-1)];
       expect((await ev(line.id, "purchase", 30, d10)).status).toBe(201);
-      expect((await ev(line.id, "delivered", 10, d10)).status).toBe(201);
+      expect((await del(line.id, 10, d10)).status).toBe(201);
       expect((await lien(e)).lastMaterialDay).toEqual({ known: true, value: d10 });
       expect((await lien(e)).lienBasis).toBe("material_delivery");
-      expect((await ev(line.id, "delivered", 10, d5)).status).toBe(201);
+      expect((await del(line.id, 10, d5)).status).toBe(201);
       expect((await lien(e)).lastMaterialDay).toEqual({ known: true, value: d5 });
       // an earlier delivery recorded late never moves the date backwards
-      expect((await ev(line.id, "delivered", 5, d8)).status).toBe(201);
+      expect((await del(line.id, 5, d8)).status).toBe(201);
       expect((await lien(e)).lastMaterialDay).toEqual({ known: true, value: d5 });
 
       // a return (it names its document)
@@ -227,7 +230,7 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       const kinds = (await w.pool.query<{ kind: string; n: string }>("select kind, count(*) as n from material_day where agreement_id = $1 group by kind order by kind", [e.agreementId])).rows;
       expect(Object.fromEntries(kinds.map((r) => [r.kind, Number(r.n)]))).toEqual({ delivery: 3, pickup: 1 });
       // a later delivery moves it again
-      expect((await ev(line.id, "delivered", 2, d1)).status).toBe(201);
+      expect((await del(line.id, 2, d1)).status).toBe(201);
       expect((await lien(e)).lastMaterialDay).toEqual({ known: true, value: d1 });
     });
 
@@ -248,7 +251,7 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       await release(e);
       const line = biggest((await orders(e)).orders[0]);
       for (const bad of [await day(1), await day(-400)]) {
-        const r = await ev(line.id, "delivered", 1, bad);
+        const r = await del(line.id, 1, bad);
         expect(r.status, JSON.stringify(r.body)).toBe(400);
         expect(r.body).toMatchObject({ error: "invalid", field: "occurredOn" });
         expect(r.body.message).toMatch(/between the day the agreement was signed \(\d{4}-\d{2}-\d{2}\) and today \(\d{4}-\d{2}-\d{2}\)/);
@@ -290,10 +293,11 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
     });
 
     it("nothing entered: the direct costs and the profit read unknown, never zero", async () => {
-      // the job has its execution-draft material order and no cost entry covers it (W51)
+      // the job has its execution-draft material order; with no purchase and no supplier invoice it needs no cost line (round 2), so the
+      // reason is the plain one: no cost is recorded at all
       const jc = await jobCosts();
-      expect(jc.direct).toEqual({ known: false, reason: "material cost not entered" });
-      expect(jc.profit).toEqual({ known: false, reason: "material cost not entered" });
+      expect(jc.direct).toEqual({ known: false, reason: "no cost recorded" });
+      expect(jc.profit).toEqual({ known: false, reason: "no cost recorded" });
       expect(jc.contract).toEqual({ known: true, cents: "1000000" });
       expect(jc.permitFee).toEqual({ known: false, reason: "permit record not entered" });
     });
@@ -301,11 +305,16 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
     it("a cost line's states sit side by side and each line counts once at its furthest state; they are never added together", async () => {
       for (const [lineKey, state, amount] of [["labor", "estimated", "2000.00"], ["labor", "committed", "2050.00"], ["labor", "paid", "2100.00"], ["shingles", "invoiced", "3800.00"]] as const) {
         if (lineKey === "shingles") {
-          // labor alone is known, but the job's material order has no cost entry yet: direct costs and profit stay unknown, named
+          // labor alone is known; the draft order has no purchase yet, so it needs no cost line (the permit fee is what is missing)
           const mid = await jobCosts();
           expect(mid.recorded).toEqual({ known: true, cents: "210000" });
-          expect(mid.direct).toEqual({ known: false, reason: "material cost not entered" });
-          expect(mid.profit).toEqual({ known: false, reason: "material cost not entered" });
+          expect(mid.direct).toEqual({ known: false, reason: "permit record not entered" });
+          // once the order is bought it needs a covering cost entry: direct costs and profit stay unknown, named, until one is entered
+          const line = biggest((await orders(e)).orders.find((o: { id: string }) => o.id === draftOrderId));
+          expect((await ev(line.id, "purchase", 10, TODAY)).status).toBe(201);
+          const bought = await jobCosts();
+          expect(bought.direct).toEqual({ known: false, reason: "material cost not entered" });
+          expect(bought.profit).toEqual({ known: false, reason: "material cost not entered" });
         }
         const r = await costEntry(e, {
           lineKey,
@@ -366,10 +375,12 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       // the fee is not a cost entry and not a quote line: no row of either, the quote's rows untouched
       expect(await count("select count(*) as n from cost_entry where project_id = $1 and line_key like '%permit%'", [e.projectId])).toBe(0);
       expect(await quoteProof()).toBe(before);
-      // "No permit needed" carries no fee line
-      expect((await permit({ permitRequired: "no", noPermitReason: "Synthetic: no permit on this job" })).status).toBe(201);
+      // "No permit needed" carries no fee line and no card-fee line, even when a fee and a card fee were typed on the record (round 2)
+      const none = await permit({ permitRequired: "no", noPermitReason: "Synthetic: no permit on this job", fee: "125.00", cardFee: "4.00" });
+      expect(none.status, JSON.stringify(none.body)).toBe(201);
       jc = await jobCosts();
       expect(jc.permitFee).toBeNull();
+      expect(jc.cardFee).toBeNull();
       expect(jc.direct).toEqual({ known: true, cents: "590000" });
       expect(jc.profit).toEqual({ known: true, cents: "410000" });
       // the fee, the profit and the costs are internal figures: an Estimator without the internal-cost grant reads none of them
@@ -397,7 +408,7 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       }
     });
 
-    it("the 1099 paid amount adds every paid entry that names the member across jobs; a correction (same reference) replaces; unknown with none, never zero", async () => {
+    it("the 1099 paid amount adds every paid entry that names the member across jobs; an entry that names the one it corrects replaces it; unknown with none, never zero", async () => {
       const tax = async (q = "") => (await get(w.ownerA, `/api/crew-members/${crewId}/1099${q}`)).body;
       const year = Number((await w.pool.query<{ y: number }>("select extract(year from now() at time zone 'America/Chicago')::int as y")).rows[0]!.y);
       // the labor line was paid 2100.00 and names the member
@@ -406,10 +417,13 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       // a second payment on the same line adds (no shared reference): 2100.00 + 2150.00
       expect((await costEntry(e, { lineKey: "labor", state: "paid", amount: "2150.00", crewMemberId: crewId })).status).toBe(201);
       expect((await tax()).paid).toMatchObject({ known: true, cents: "425000" });
-      // a corrected entry: the same payment reference on the same line replaces its earlier entry and is never added to it
-      expect((await costEntry(e, { lineKey: "labor", state: "paid", amount: "100.00", paidReference: "chk-100", crewMemberId: crewId })).status).toBe(201);
+      // a corrected entry: it names the entry it corrects (a payment reference merges nothing) and replaces it, never adds to it
+      const chk = await costEntry(e, { lineKey: "labor", state: "paid", amount: "100.00", paidReference: "chk-100", crewMemberId: crewId });
+      expect(chk.status, JSON.stringify(chk.body)).toBe(201);
       expect((await tax()).paid).toMatchObject({ known: true, cents: "435000" });
-      expect((await costEntry(e, { lineKey: "labor", state: "paid", amount: "150.00", paidReference: "chk-100", crewMemberId: crewId })).status).toBe(201);
+      const fix = await costEntry(e, { lineKey: "labor", state: "paid", amount: "150.00", paidReference: "chk-100", crewMemberId: crewId, correctsId: chk.body.costEntry.id });
+      expect(fix.status, JSON.stringify(fix.body)).toBe(201);
+      expect(fix.body.costEntry.correctsId).toBe(chk.body.costEntry.id);
       expect((await tax()).paid).toMatchObject({ known: true, cents: "440000" });
       // a second job, the same line key, the same member: 2100.00 + 2150.00 + 150.00 + 500.00
       const e2 = await executedAt(w, "10000.00");
@@ -463,26 +477,26 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
     });
   });
 
-  describe("round 1", () => {
-    // A raw execution-draft order with a typed fulfilment, written as the Owner (the append-only tables take no other writer).
-    async function ownOrder(e: ExecutedAt, fulfilment: "pickup" | "delivery") {
-      expect(await dropExecutionDraft(w, e.agreementId)).toBe(1);
-      return asMember(w, w.ownerA, async (c) => {
-        const o = await c.query<{ id: string }>(
-          `insert into material_order (company_id, project_id, agreement_id, contract_version_id, fulfilment, source, warnings, idempotency_key, request_sha256)
-           select app_company_id(), a.project_id, a.id, agreement_contract_version(a.company_id, a.id), $2, 'execution_draft',
-                  (select v.warnings from estimate_version v where v.id = agreement_contract_version(a.company_id, a.id)), $3, $4
-             from agreement a where a.id = $1 returning id`,
-          [e.agreementId, fulfilment, key("own"), "b".repeat(64)],
-        );
-        const l = await c.query<{ id: string }>(
-          `insert into material_order_line (company_id, order_id, line_key, label, unit, ordered_units, unit_cents) values (app_company_id(), $1, $2, 'Synthetic shingles', 'bundle', 40, 3500) returning id`,
-          [o.rows[0]!.id, `line-${key("k")}`],
-        );
-        return { orderId: o.rows[0]!.id, lineId: l.rows[0]!.id };
-      });
-    }
+  // A raw execution-draft order with a typed fulfilment, written as the Owner (the append-only tables take no other writer).
+  async function ownOrder(e: ExecutedAt, fulfilment: "pickup" | "delivery") {
+    expect(await dropExecutionDraft(w, e.agreementId)).toBe(1);
+    return asMember(w, w.ownerA, async (c) => {
+      const o = await c.query<{ id: string }>(
+        `insert into material_order (company_id, project_id, agreement_id, contract_version_id, fulfilment, source, warnings, idempotency_key, request_sha256)
+         select app_company_id(), a.project_id, a.id, agreement_contract_version(a.company_id, a.id), $2, 'execution_draft',
+                (select v.warnings from estimate_version v where v.id = agreement_contract_version(a.company_id, a.id)), $3, $4
+           from agreement a where a.id = $1 returning id`,
+        [e.agreementId, fulfilment, key("own"), "b".repeat(64)],
+      );
+      const l = await c.query<{ id: string }>(
+        `insert into material_order_line (company_id, order_id, line_key, label, unit, ordered_units, unit_cents) values (app_company_id(), $1, $2, 'Synthetic shingles', 'bundle', 40, 3500) returning id`,
+        [o.rows[0]!.id, `line-${key("k")}`],
+      );
+      return { orderId: o.rows[0]!.id, lineId: l.rows[0]!.id };
+    });
+  }
 
+  describe("round 1", () => {
     it("BLOCKER 1: a delivered event on a pick-up order writes no material day and the lien date does not move (API and SQL); a delivery order does", async () => {
       const e = await executedAt(w, "10000.00");
       await release(e);
@@ -515,7 +529,7 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       const order = (await orders(e)).orders.find((o: { source: string }) => o.source === "execution_draft");
       const line = biggest(order);
       const [d3, d2] = [await day(-3), await day(-2)];
-      expect((await ev(line.id, "delivered", 10, d3)).status).toBe(201);
+      expect((await del(line.id, 10, d3)).status).toBe(201);
       const inv = await post(w.ownerA, `/api/material-orders/${order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_invoice", amount: "500.00", occurredOn: d3 });
       expect(inv.status, JSON.stringify(inv.body)).toBe(201);
       const up = await w.send(w.ownerA, "POST", `/api/projects/${e.projectId}/job-documents`, pdf("return slip"), { "content-type": "application/pdf", "x-rooftec-idempotency-key": key("up"), "x-rooftec-kind": "return_photo" });
@@ -543,7 +557,7 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       });
       expect(await days()).toBe(1); // only the delivery's day; the return and the credits wrote none
       // a real delivery after the cancellation is still refused (material days are kept on an executed agreement)
-      const late = await ev(line.id, "delivered", 1, TODAY);
+      const late = await del(line.id, 1, TODAY);
       expect(late.status, JSON.stringify(late.body)).toBe(409);
       expect(await days()).toBe(1);
     });
@@ -569,14 +583,14 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
         await holder.query("rollback").catch(() => undefined);
         holder.release();
       }
-      // the same wait for a cost entry past the estimate and a supplier invoice
+      // the same wait for an order-linked cost entry past the estimate and a supplier invoice
       const second = await w.pool.connect();
       try {
         await second.query("begin");
         await second.query("select lock_quote_chain($1, $2)", [e.projectId, option]);
         let a = false;
         let b = false;
-        const cost = costEntry(e, { lineKey: "dump", state: "committed", amount: "50.00" }).then((r) => ((a = true), r));
+        const cost = costEntry(e, { lineKey: "shingles", state: "invoiced", amount: "50.00", materialOrderId: order.id }).then((r) => ((a = true), r));
         const inv = post(w.ownerA, `/api/material-orders/${order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_invoice", amount: "10.00", occurredOn: TODAY }).then((r) => ((b = true), r));
         await new Promise((r) => setTimeout(r, 700));
         expect([a, b]).toEqual([false, false]);
@@ -605,6 +619,441 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       const idx = await w.pool.query("select indexdef from pg_indexes where indexname = 'material_order_one_per_change'");
       expect(idx.rows[0]!.indexdef).toMatch(/\(company_id, agreement_id, change_version_id\)/);
       expect(idx.rows[0]!.indexdef).toMatch(/source = 'change_order'/);
+    });
+  });
+  describe("round 2", () => {
+    const sha = (c: string) => c.repeat(64);
+    async function cancel(e: ExecutedAt) {
+      const page = await agreementOf(w, e.projectId);
+      const r = await post(w.ownerA, `/api/agreements/${e.agreementId}/cancellation`, {
+        customerSentAt: new Date(Date.now() - 3600_000).toISOString(),
+        receivedAt: new Date(Date.now() - 1800_000).toISOString(),
+        method: "mail",
+        note: "Synthetic: signed notice copy arrived by mail",
+        revision: page.agreement.revision,
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    }
+    const freshJob = async () => {
+      const e = await executedAt(w, "10000.00");
+      await release(e);
+      const order = (await orders(e)).orders.find((o: { source: string }) => o.source === "execution_draft");
+      return { e, order, line: biggest(order) };
+    };
+    const newCrew = async (name: string) => {
+      const c = await post(w.ownerA, "/api/crew-members", { idempotencyKey: key("crew"), displayName: name, trades: ["shingle"], form1099: true });
+      expect(c.status, JSON.stringify(c.body)).toBe(201);
+      return c.body.crewMember.id as string;
+    };
+    const tax = async (crewId: string, q = "") => (await get(w.ownerA, `/api/crew-members/${crewId}/1099${q}`)).body;
+    const shiftCreated = async (entryId: string, interval: string) => {
+      const c = await w.pool.connect();
+      try {
+        await c.query("begin");
+        await c.query("set local session_replication_role = replica");
+        await c.query("update cost_entry set created_at = created_at - $2::interval where id = $1", [entryId, interval]);
+        await c.query("commit");
+      } finally {
+        c.release();
+      }
+    };
+    const days = (e: ExecutedAt) => count("select count(*) as n from material_day where agreement_id = $1", [e.agreementId]);
+
+    it("FIX 1: the real execution-draft order is undecided, so a delivered event is a lien day only when it says it was delivered to the site (API and SQL)", async () => {
+      const { e, order, line } = await freshJob();
+      expect(order.fulfilment).toBe("undecided");
+      const [d3, d2, d1] = [await day(-3), await day(-2), await day(-1)];
+      // no stated receipt: recorded (it counts as received) but never a lien day
+      const plain = await ev(line.id, "delivered", 2, d3);
+      expect(plain.status, JSON.stringify(plain.body)).toBe(201);
+      expect(plain.body.event.receivedAs).toBeNull();
+      expect(await days(e)).toBe(0);
+      expect((await lien(e)).lastMaterialDay).toEqual({ known: false, reason: "no material delivery recorded" });
+      // picked up: no day, and the day guard does not refuse a date outside the span
+      const picked = await ev(line.id, "delivered", 2, d2, { receivedAs: "picked_up" });
+      expect(picked.status, JSON.stringify(picked.body)).toBe(201);
+      expect(picked.body.event.receivedAs).toBe("picked_up");
+      expect((await ev(line.id, "delivered", 1, await day(-400), { receivedAs: "picked_up" })).status).toBe(201);
+      expect(await days(e)).toBe(0);
+      // the same rule for a raw writer
+      const rawEvent = (receivedAs: string | null, on: string) =>
+        asMember(w, w.ownerA, (c) =>
+          c.query(`insert into material_event (company_id, line_id, kind, units, occurred_on, received_as, idempotency_key, request_sha256) values (app_company_id(), $1, 'delivered', 1, $2::date, $3, $4, $5)`, [line.id, on, receivedAs, key("raw"), sha("1")]),
+        );
+      await rawEvent(null, d3);
+      await rawEvent("picked_up", d2);
+      expect(await days(e)).toBe(0);
+      // delivered to the site: a day, and the date moves
+      const site = await del(line.id, 2, d3);
+      expect(site.status, JSON.stringify(site.body)).toBe(201);
+      expect(site.body.event.receivedAs).toBe("delivered_to_site");
+      expect(await days(e)).toBe(1);
+      expect((await lien(e)).lastMaterialDay).toEqual({ known: true, value: d3 });
+      await rawEvent("delivered_to_site", d1);
+      expect(await days(e)).toBe(2);
+      expect((await lien(e)).lastMaterialDay).toEqual({ known: true, value: d1 });
+      // the receipt is part of the request: the same key with another receipt is a different request
+      const k = key("ev");
+      expect((await ev(line.id, "delivered", 1, d3, { idempotencyKey: k, receivedAs: "delivered_to_site" })).status).toBe(201);
+      expect((await ev(line.id, "delivered", 1, d3, { idempotencyKey: k, receivedAs: "picked_up" })).body.error).toBe("key_reused");
+      // receivedAs goes only with a delivered event, and only with a listed value
+      expect(await ev(line.id, "purchase", 1, d3, { receivedAs: "picked_up" })).toMatchObject({ status: 400, body: { error: "invalid", field: "receivedAs" } });
+      expect((await ev(line.id, "delivered", 1, d3, { receivedAs: "left_on_porch" })).status).toBe(400);
+      await expect(
+        asMember(w, w.ownerA, (c) =>
+          c.query(`insert into material_event (company_id, line_id, kind, units, occurred_on, received_as, idempotency_key, request_sha256) values (app_company_id(), $1, 'purchase', 1, $2::date, 'picked_up', $3, $4)`, [line.id, d3, key("raw"), sha("2")]),
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+    });
+
+    it("FIX 1: a delivery order writes a day unless the event says it was picked up; a pick-up order never does", async () => {
+      const e = await executedAt(w, "10000.00");
+      await release(e);
+      const own = await ownOrder(e, "delivery");
+      const d3 = await day(-3);
+      expect((await ev(own.lineId, "delivered", 5, d3, { receivedAs: "picked_up" })).status).toBe(201);
+      expect(await days(e)).toBe(0);
+      expect((await ev(own.lineId, "delivered", 5, d3)).status).toBe(201);
+      expect(await days(e)).toBe(1);
+      const f = await executedAt(w, "10000.00");
+      await release(f);
+      const pk = await ownOrder(f, "pickup");
+      expect((await ev(pk.lineId, "delivered", 5, d3, { receivedAs: "delivered_to_site" })).status).toBe(201);
+      expect(await days(f)).toBe(0);
+    });
+
+    it("FIX 2: after a cancellation, paying and invoicing costs that exist, crew labor and a restocking fee are all recorded; a new purchase is still refused (API and SQL)", async () => {
+      const { e, order, line } = await freshJob();
+      const crewId = await newCrew("Synthetic Crew Cancel");
+      const d3 = await day(-3);
+      // before the cancellation: a purchase, a delivery, an invoice, a committed material cost and a committed labor cost
+      expect((await ev(line.id, "purchase", 10, d3)).status).toBe(201);
+      expect((await del(line.id, 10, d3)).status).toBe(201);
+      const inv = await post(w.ownerA, `/api/material-orders/${order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_invoice", amount: "500.00", occurredOn: d3 });
+      expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+      expect((await costEntry(e, { lineKey: "shingles", state: "committed", amount: "500.00", materialOrderId: order.id })).status).toBe(201);
+      expect((await costEntry(e, { lineKey: "labor", state: "committed", amount: "2000.00", crewMemberId: crewId })).status).toBe(201);
+      await cancel(e);
+      // 1. a supplier payment for the earlier invoice (API), and a raw one
+      const pay = await post(w.ownerA, `/api/material-orders/${order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_payment", amount: "500.00", occurredOn: TODAY });
+      expect(pay.status, JSON.stringify(pay.body)).toBe(201);
+      await asMember(w, w.ownerA, (c) =>
+        c.query(`insert into supplier_cost_event (company_id, order_id, kind, amount_cents, occurred_on, idempotency_key, request_sha256) values (app_company_id(), $1, 'supplier_payment', 100, $2::date, $3, $4)`, [order.id, TODAY, key("raw"), sha("3")]),
+      );
+      // an invoice or a payment of an order-linked cost that exists
+      const invoicedCost = await costEntry(e, { lineKey: "shingles", state: "invoiced", amount: "500.00", materialOrderId: order.id });
+      expect(invoicedCost.status, JSON.stringify(invoicedCost.body)).toBe(201);
+      expect((await costEntry(e, { lineKey: "shingles", state: "paid", amount: "500.00", materialOrderId: order.id })).status).toBe(201);
+      // 2. crew labor paid after the cancellation reaches the 1099
+      const labor = await costEntry(e, { lineKey: "labor", state: "paid", amount: "2000.00", crewMemberId: crewId });
+      expect(labor.status, JSON.stringify(labor.body)).toBe(201);
+      expect((await tax(crewId)).paid).toEqual({ known: true, cents: "200000", dollars: "2000.00" });
+      // 3. a restocking fee and a dump fee, in any state, with no order named
+      for (const state of ["committed", "invoiced", "paid"]) expect((await costEntry(e, { lineKey: "restocking_fee", state, amount: "75.00" })).status, state).toBe(201);
+      await asMember(w, w.ownerA, (c) =>
+        c.query(`insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, idempotency_key, request_sha256) values (app_company_id(), $1, $1, 'dump', 'paid', 100, $2, $3)`, [e.projectId, key("raw"), sha("4")]),
+      );
+      // a NEW purchase, reorder or order-linked commitment is refused, on a cancelled agreement too
+      const before = {
+        events: await count("select count(*) as n from material_event where line_id = $1", [line.id]),
+        orders: await count("select count(*) as n from material_order where project_id = $1", [e.projectId]),
+        costs: await count("select count(*) as n from cost_entry where project_id = $1", [e.projectId]),
+      };
+      const refused = [
+        await ev(line.id, "purchase", 1, TODAY),
+        await post(w.ownerA, `/api/material-order-lines/${line.id}/reorder`, { idempotencyKey: key("re"), units: 1 }),
+        await costEntry(e, { lineKey: "shingles", state: "committed", amount: "100.00", materialOrderId: order.id }),
+      ];
+      for (const r of refused) {
+        expect(r.status, JSON.stringify(r.body)).toBe(409);
+        expect(r.body.error).toBe("order_hold");
+      }
+      const refuse = async (sql: string, params: unknown[]) => {
+        try {
+          await asMember(w, w.ownerA, (c) => c.query(sql, params));
+          return "written";
+        } catch (error) {
+          return `${(error as { code?: string }).code}: ${(error as Error).message}`;
+        }
+      };
+      expect(await refuse(`insert into material_event (company_id, line_id, kind, units, occurred_on, idempotency_key, request_sha256) values (app_company_id(), $1, 'purchase', 1, $2::date, $3, $4)`, [line.id, TODAY, key("raw"), sha("5")])).toMatch(/^RT409: order_hold: /);
+      expect(await refuse(`insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, material_order_id, idempotency_key, request_sha256) values (app_company_id(), $1, $1, 'raw', 'committed', 100, $2, $3, $4)`, [e.projectId, order.id, key("raw"), sha("6")])).toMatch(/^RT409: order_hold: /);
+      expect({
+        events: await count("select count(*) as n from material_event where line_id = $1", [line.id]),
+        orders: await count("select count(*) as n from material_order where project_id = $1", [e.projectId]),
+        costs: await count("select count(*) as n from cost_entry where project_id = $1", [e.projectId]),
+      }).toEqual(before);
+    });
+
+    it("FIX 2: a project with no agreement (a callback) takes its non-material costs in every state", async () => {
+      const ap = await approvedProject(w, false);
+      expect(await count("select count(*) as n from agreement where project_id = $1", [ap.projectId])).toBe(0);
+      const crewId = await newCrew("Synthetic Crew Callback");
+      const post1 = (over: Record<string, unknown>) => post(w.ownerA, `/api/projects/${ap.projectId}/cost-entries`, { idempotencyKey: key("cost"), ...over });
+      for (const state of ["estimated", "committed", "invoiced", "paid"]) {
+        const r = await post1({ lineKey: "callback_labor", state, amount: "300.00", ...(state === "paid" ? { crewMemberId: crewId } : {}) });
+        expect(r.status, `${state}: ${JSON.stringify(r.body)}`).toBe(201);
+      }
+      expect((await tax(crewId)).paid).toEqual({ known: true, cents: "30000", dollars: "300.00" });
+      // an order-linked cost needs an order of the project, and a project with no agreement has none
+      const none = await post1({ lineKey: "shingles", state: "committed", amount: "10.00", materialOrderId: (await orders(rel)).orders[0].id });
+      expect(none.status).toBe(404);
+    });
+
+    it("FIX 3: only an order with a purchase or a supplier invoice needs a cost entry; a known $0 no-charge entry covers a free reorder; coverage is per order", async () => {
+      const { e, order, line } = await freshJob();
+      const jc = async () => (await orders(e)).jobCosts;
+      expect((await costEntry(e, { lineKey: "labor", state: "estimated", amount: "1000.00" })).status).toBe(201);
+      expect((await post(w.ownerA, `/api/projects/${e.projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit" })).status).toBe(201);
+      // the draft order has no purchase and no invoice: no cost line is needed, and the direct costs are known
+      expect((await jc()).direct).toEqual({ known: true, cents: "100000" });
+      // a purchase makes it need one
+      expect((await ev(line.id, "purchase", 10, TODAY)).status).toBe(201);
+      expect((await jc()).direct).toEqual({ known: false, reason: "material cost not entered" });
+      const original = await costEntry(e, { lineKey: "shingles", state: "invoiced", amount: "3800.00", materialOrderId: order.id });
+      expect(original.status, JSON.stringify(original.body)).toBe(201);
+      expect((await jc()).direct).toEqual({ known: true, cents: "480000" });
+      // a reorder nobody bought needs none; once bought, it needs its own
+      expect((await ev(line.id, "shorted", 4, TODAY)).status).toBe(201);
+      const re = await post(w.ownerA, `/api/material-order-lines/${line.id}/reorder`, { idempotencyKey: key("re"), units: 4 });
+      expect(re.status, JSON.stringify(re.body)).toBe(201);
+      expect((await jc()).direct).toEqual({ known: true, cents: "480000" });
+      const reLine = re.body.order.lines[0];
+      expect((await ev(reLine.id, "purchase", 4, TODAY)).status).toBe(201);
+      expect((await jc()).direct).toEqual({ known: false, reason: "material cost not entered" });
+      // a typed zero is known: it needs a reason, in the API and in the table
+      expect((await costEntry(e, { lineKey: "shingles", state: "invoiced", amount: "0.00", materialOrderId: re.body.order.id })).status).toBe(400);
+      expect((await costEntry(e, { lineKey: "shingles", state: "invoiced", amount: "5.00", noChargeReason: "x", materialOrderId: re.body.order.id })).status).toBe(400);
+      expect((await costEntry(e, { lineKey: "shingles", state: "invoiced", materialOrderId: re.body.order.id })).status).toBe(400);
+      for (const [amount, reason] of [[0, null], [5, "free"], [-1, null]] as const) {
+        await expect(
+          asMember(w, w.ownerA, (c) =>
+            c.query(`insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, no_charge_reason, idempotency_key, request_sha256) values (app_company_id(), $1, $1, 'raw', 'invoiced', $2, $3, $4, $5)`, [e.projectId, amount, reason, key("raw"), sha("7")]),
+          ),
+        ).rejects.toMatchObject({ code: "23514" });
+      }
+      const free = await costEntry(e, { lineKey: "shingles", state: "invoiced", noChargeReason: "Supplier replaced the shorted bundles at no charge", materialOrderId: re.body.order.id });
+      expect(free.status, JSON.stringify(free.body)).toBe(201);
+      expect(free.body.costEntry.amount).toEqual({ known: true, cents: "0" });
+      expect(free.body.costEntry.noChargeReason).toMatch(/no charge/);
+      // the same line key on another order replaces nothing: the original's 3,800.00 stays, the free one adds 0
+      let body = await orders(e);
+      expect(body.jobCosts.direct).toEqual({ known: true, cents: "480000" });
+      expect(body.costViews.lines.filter((l: { lineKey: string }) => l.lineKey === "shingles")).toHaveLength(2);
+      // a priced covering entry on the same line key adds to the original's amount instead of replacing it
+      expect((await costEntry(e, { lineKey: "shingles", state: "invoiced", amount: "40.00", materialOrderId: re.body.order.id })).status).toBe(201);
+      body = await orders(e);
+      expect(body.jobCosts.direct).toEqual({ known: true, cents: "484000" });
+      expect(body.costViews.byState.invoiced.total).toBe("384000");
+    });
+
+    it("FIX 3: an old cancelled agreement's draft order never leaves the costs unknown", async () => {
+      const { e } = await freshJob();
+      expect((await costEntry(e, { lineKey: "labor", state: "estimated", amount: "1000.00" })).status).toBe(201);
+      await cancel(e);
+      const jc = (await orders(e)).jobCosts;
+      expect(jc.recorded).toEqual({ known: true, cents: "100000" });
+      expect(jc.direct).not.toEqual({ known: false, reason: "material cost not entered" });
+    });
+
+    it("FIX 4: entries add up unless one names the entry it corrects; the 1099 and the direct costs read the same sum (5,000 then 4,000 is 9,000)", async () => {
+      const { e } = await freshJob();
+      const crewId = await newCrew("Synthetic Crew Sum");
+      const a = await costEntry(e, { lineKey: "labor", state: "paid", amount: "5000.00", crewMemberId: crewId });
+      expect(a.status, JSON.stringify(a.body)).toBe(201);
+      expect((await costEntry(e, { lineKey: "labor", state: "paid", amount: "4000.00", crewMemberId: crewId })).status).toBe(201);
+      expect((await tax(crewId)).paid).toEqual({ known: true, cents: "900000", dollars: "9000.00" });
+      let body = await orders(e);
+      expect(body.costViews.byState.paid).toMatchObject({ total: "900000", lines: 1 });
+      expect(body.costViews.counted).toEqual({ known: true, cents: "900000" });
+      expect(body.jobCosts.recorded).toEqual({ known: true, cents: "900000" });
+      // a reused reference such as "cash" merges nothing
+      expect((await costEntry(e, { lineKey: "bonus", state: "paid", amount: "100.00", paidReference: "cash", crewMemberId: crewId })).status).toBe(201);
+      expect((await costEntry(e, { lineKey: "bonus", state: "paid", amount: "250.00", paidReference: "cash", crewMemberId: crewId })).status).toBe(201);
+      expect((await tax(crewId)).paid).toMatchObject({ known: true, cents: "935000" });
+      body = await orders(e);
+      expect(body.costViews.counted).toEqual({ known: true, cents: "935000" });
+      // a correction replaces the entry it names, in both reads, and nothing else
+      const fix = await costEntry(e, { lineKey: "labor", state: "paid", amount: "4500.00", crewMemberId: crewId, correctsId: a.body.costEntry.id });
+      expect(fix.status, JSON.stringify(fix.body)).toBe(201);
+      expect((await tax(crewId)).paid).toMatchObject({ known: true, cents: "885000" });
+      body = await orders(e);
+      expect(body.costViews.counted).toEqual({ known: true, cents: "885000" });
+      expect(body.jobCosts.recorded).toEqual({ known: true, cents: "885000" });
+      // the corrected entry stays on record (append-only)
+      expect(await count("select count(*) as n from cost_entry where id = $1", [a.body.costEntry.id])).toBe(1);
+      // a correction of a correction names the correction; correcting the same entry twice is refused
+      expect((await costEntry(e, { lineKey: "labor", state: "paid", amount: "4400.00", crewMemberId: crewId, correctsId: a.body.costEntry.id })).body.error).toBe("already_corrected");
+      expect((await costEntry(e, { lineKey: "labor", state: "paid", amount: "4400.00", crewMemberId: crewId, correctsId: fix.body.costEntry.id })).status).toBe(201);
+      expect((await tax(crewId)).paid).toMatchObject({ known: true, cents: "875000" });
+    });
+
+    it("FIX 4: a correction names an entry of the same project, line, state, crew member and order; the table says the same", async () => {
+      const { e } = await freshJob();
+      const other = await freshJob();
+      const crewId = await newCrew("Synthetic Crew Match");
+      const crew2 = await newCrew("Synthetic Crew Other");
+      const base = await costEntry(e, { lineKey: "labor", state: "paid", amount: "100.00", crewMemberId: crewId });
+      expect(base.status).toBe(201);
+      const id = base.body.costEntry.id as string;
+      expect((await costEntry(e, { lineKey: "other_line", state: "paid", amount: "90.00", crewMemberId: crewId, correctsId: id })).body.error).toBe("corrects_mismatch");
+      expect((await costEntry(e, { lineKey: "labor", state: "committed", amount: "90.00", crewMemberId: crewId, correctsId: id })).body.error).toBe("corrects_mismatch");
+      expect((await costEntry(e, { lineKey: "labor", state: "paid", amount: "90.00", crewMemberId: crew2, correctsId: id })).body.error).toBe("corrects_mismatch");
+      expect((await costEntry(e, { lineKey: "labor", state: "paid", amount: "90.00", correctsId: id })).body.error).toBe("corrects_mismatch");
+      expect((await costEntry(other.e, { lineKey: "labor", state: "paid", amount: "90.00", crewMemberId: crewId, correctsId: id })).status).toBe(404);
+      expect((await costEntry(e, { lineKey: "labor", state: "paid", amount: "90.00", crewMemberId: crewId, correctsId: "nope" })).status).toBe(400);
+      const raw = (over: string, correctsId: string) =>
+        asMember(w, w.ownerA, (c) =>
+          c.query(`insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, crew_member_id, corrects_id, idempotency_key, request_sha256) values (app_company_id(), $1, $1, $2, 'paid', 90, $3, $4, $5, $6)`, [e.projectId, over, crewId, correctsId, key("raw"), sha("8")]),
+        );
+      await expect(raw("other_line", id)).rejects.toMatchObject({ code: "23514" });
+      await raw("labor", id);
+      await expect(raw("labor", id)).rejects.toMatchObject({ code: "23505" }); // an entry is corrected once
+      // a correction is append-only like every entry
+      await expect(asMember(w, w.ownerA, (c) => c.query("update cost_entry set corrects_id = null where id = $1", [id]))).rejects.toBeDefined();
+    });
+
+    it("FIX 4: a December payment corrected in January counts once, in the original entry's year", async () => {
+      const { e } = await freshJob();
+      const crewId = await newCrew("Synthetic Crew Year");
+      const year = Number((await w.pool.query<{ y: number }>("select extract(year from now() at time zone 'America/Chicago')::int as y")).rows[0]!.y);
+      const dec = await costEntry(e, { lineKey: "labor", state: "paid", amount: "5000.00", crewMemberId: crewId });
+      expect(dec.status).toBe(201);
+      await shiftCreated(dec.body.costEntry.id, "400 days"); // the December entry is a year or more old
+      const lastYear = Number((await w.pool.query<{ y: number }>("select extract(year from (now() - interval '400 days') at time zone 'America/Chicago')::int as y")).rows[0]!.y);
+      expect(lastYear).toBeLessThan(year);
+      expect((await tax(crewId, `?year=${lastYear}`)).paid).toMatchObject({ known: true, cents: "500000" });
+      // the correction is entered this year; the original's year keeps the (corrected) payment and this year has none
+      const fix = await costEntry(e, { lineKey: "labor", state: "paid", amount: "4500.00", crewMemberId: crewId, correctsId: dec.body.costEntry.id });
+      expect(fix.status, JSON.stringify(fix.body)).toBe(201);
+      expect((await tax(crewId, `?year=${lastYear}`)).paid).toMatchObject({ known: true, cents: "450000" });
+      expect((await tax(crewId, `?year=${year}`)).paid).toEqual({ known: false, reason: "no payment recorded" });
+      // a payment entered this year, uncorrected, counts this year
+      expect((await costEntry(e, { lineKey: "labor", state: "paid", amount: "700.00", crewMemberId: crewId })).status).toBe(201);
+      expect((await tax(crewId, `?year=${year}`)).paid).toMatchObject({ known: true, cents: "70000" });
+      expect((await tax(crewId, `?year=${lastYear}`)).paid).toMatchObject({ known: true, cents: "450000" });
+    });
+
+    it("FIX 5: when \"No permit needed\" is recorded neither the permit fee nor the card fee counts as a cost", async () => {
+      const { e } = await freshJob();
+      expect((await costEntry(e, { lineKey: "labor", state: "estimated", amount: "1000.00" })).status).toBe(201);
+      const permit = (body: Record<string, unknown>, prior: string | null) => post(w.ownerA, `/api/projects/${e.projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: prior, ...body });
+      const first = await permit({ permitRequired: "yes", status: "pulled", authority: "Synthetic City", fee: "125.00", cardFee: "4.00" }, null);
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      expect((await orders(e)).jobCosts.direct).toEqual({ known: true, cents: "112900" });
+      const none = await permit({ permitRequired: "no", noPermitReason: "Synthetic: no permit on this job", fee: "125.00", cardFee: "4.00" }, first.body.permit.id);
+      expect(none.status, JSON.stringify(none.body)).toBe(201);
+      const jc = (await orders(e)).jobCosts;
+      expect(jc.permitFee).toBeNull();
+      expect(jc.cardFee).toBeNull();
+      expect(jc.direct).toEqual({ known: true, cents: "100000" });
+    });
+
+    // ---------- round 3 ----------
+    const jc3 = async (e: ExecutedAt) => (await orders(e)).jobCosts;
+    const rawCost = (e: ExecutedAt, kind: string, state: string, order: string | null, tag: string) =>
+      asMember(w, w.ownerA, async (c) => {
+        try {
+          await c.query(
+            `insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, kind, amount_cents, material_order_id, idempotency_key, request_sha256) values (app_company_id(), $1, $1, 'raw', $2, $3, 100, $4, $5, $6)`,
+            [e.projectId, state, kind, order, key("raw"), sha(tag)],
+          );
+          return "written";
+        } catch (error) {
+          return `${(error as { code?: string }).code}: ${(error as Error).message}`;
+        }
+      });
+
+    it("ROUND 3 FIX 1: material delivered (or a supplier payment) with no purchase needs a cost entry; direct costs and profit read unknown until one is entered (API)", async () => {
+      const { e, order, line } = await freshJob();
+      expect((await costEntry(e, { lineKey: "labor", state: "paid", amount: "1000.00" })).status).toBe(201);
+      expect((await post(w.ownerA, `/api/projects/${e.projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "yes", status: "pulled", authority: "Synthetic City", fee: "125.00" })).status).toBe(201);
+      expect((await jc3(e)).direct).toEqual({ known: true, cents: "112500" });
+      // delivered, never purchased: the material is no longer $0
+      expect((await del(line.id, 10, await day(-2))).status).toBe(201);
+      const delivered = await jc3(e);
+      expect(delivered.direct).toEqual({ known: false, reason: "material cost not entered" });
+      expect(delivered.profit).toEqual({ known: false, reason: "material cost not entered" });
+      expect((await costEntry(e, { lineKey: "shingles", state: "invoiced", amount: "3000.00", materialOrderId: order.id })).status).toBe(201);
+      expect((await jc3(e)).direct).toEqual({ known: true, cents: "412500" });
+      // a wrong-colour delivery is received material too (an accepted substitution needs one first, so it is covered by the same query); a supplier payment alone also needs coverage
+      for (const kind of ["delivered_wrong"]) {
+        const f = await freshJob();
+        expect((await costEntry(f.e, { lineKey: "labor", state: "paid", amount: "1000.00" })).status).toBe(201);
+        expect((await post(w.ownerA, `/api/projects/${f.e.projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit" })).status).toBe(201);
+        expect((await jc3(f.e)).direct, kind).toEqual({ known: true, cents: "100000" });
+        await asMember(w, w.ownerA, (c) =>
+          c.query(`insert into material_event (company_id, line_id, kind, units, occurred_on, idempotency_key, request_sha256) values (app_company_id(), $1, $2, 3, $3::date, $4, $5)`, [f.line.id, kind, TODAY, key("raw"), sha("7")]),
+        );
+        expect((await jc3(f.e)).direct, kind).toEqual({ known: false, reason: "material cost not entered" });
+      }
+      const g = await freshJob();
+      expect((await costEntry(g.e, { lineKey: "labor", state: "paid", amount: "1000.00" })).status).toBe(201);
+      expect((await post(w.ownerA, `/api/projects/${g.e.projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit" })).status).toBe(201);
+      expect((await post(w.ownerA, `/api/material-orders/${g.order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_payment", amount: "200.00", occurredOn: TODAY })).status).toBe(201);
+      expect((await jc3(g.e)).direct).toEqual({ known: false, reason: "material cost not entered" });
+      expect((await costEntry(g.e, { lineKey: "shingles", state: "paid", amount: "200.00", materialOrderId: g.order.id })).status).toBe(201);
+      expect((await jc3(g.e)).direct).toEqual({ known: true, cents: "120000" });
+    });
+
+    it("ROUND 3 FIX 2: while the hold is on a material cost with no order named is refused in every state past the estimate (API and SQL); other costs go through", async () => {
+      const before = await count("select count(*) as n from cost_entry where project_id = $1", [held.projectId]);
+      expect((await costEntry(held, { lineKey: "shingles", state: "estimated", kind: "material", amount: "100.00" })).status).toBe(201);
+      for (const state of ["committed", "invoiced", "paid"]) {
+        const r = await costEntry(held, { lineKey: "shingles", state, kind: "material", amount: "100.00" });
+        expect(r.status, `${state}: ${JSON.stringify(r.body)}`).toBe(409);
+        expect(r.body.error).toBe("order_hold");
+      }
+      expect(await count("select count(*) as n from cost_entry where project_id = $1", [held.projectId])).toBe(before + 1);
+      expect(await rawCost(held, "material", "committed", null, "a")).toMatch(/^RT409: order_hold: /);
+      expect(await rawCost(held, "material", "paid", null, "b")).toMatch(/^RT409: order_hold: /);
+      expect(await rawCost(held, "material", "estimated", null, "c")).toBe("written");
+      expect(await rawCost(held, "other", "paid", null, "d")).toBe("written");
+      // an entry that names an order is material, whatever it says
+      const order = (await orders(held)).orders.find((o: { source: string }) => o.source === "execution_draft");
+      expect(await costEntry(held, { lineKey: "shingles", state: "estimated", kind: "other", amount: "1.00", materialOrderId: order.id })).toMatchObject({ status: 400, body: { error: "invalid", field: "kind" } });
+      // the database makes a raw entry that names an order material, so the hold cannot be dodged by the default kind
+      expect(await rawCost(held, "other", "paid", order.id, "e")).toMatch(/^RT409: order_hold: /);
+    });
+
+    it("ROUND 3 NOTE: after a cancellation a correction of an order-linked committed cost is recorded, even to a $0 no-charge entry; a new material commitment is still refused", async () => {
+      const { e, order } = await freshJob();
+      const first = await costEntry(e, { lineKey: "shingles", state: "committed", amount: "500.00", materialOrderId: order.id });
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      const loose = await costEntry(e, { lineKey: "tarp", state: "committed", kind: "material", amount: "80.00" });
+      expect(loose.status, JSON.stringify(loose.body)).toBe(201);
+      await cancel(e);
+      const fix = await costEntry(e, { lineKey: "shingles", state: "committed", amount: "450.00", materialOrderId: order.id, correctsId: first.body.costEntry.id });
+      expect(fix.status, JSON.stringify(fix.body)).toBe(201);
+      const free = await costEntry(e, { lineKey: "shingles", state: "committed", noChargeReason: "Synthetic: supplier waived it", materialOrderId: order.id, correctsId: fix.body.costEntry.id });
+      expect(free.status, JSON.stringify(free.body)).toBe(201);
+      expect(free.body.costEntry.amount).toEqual({ known: true, cents: "0" });
+      // a correction of a material cost that names no order is recorded too; a new commitment, with or without an order, is not
+      const fixLoose = await costEntry(e, { lineKey: "tarp", state: "committed", kind: "material", amount: "60.00", correctsId: loose.body.costEntry.id });
+      expect(fixLoose.status, JSON.stringify(fixLoose.body)).toBe(201);
+      for (const over of [{ materialOrderId: order.id }, { kind: "material" }]) {
+        const r = await costEntry(e, { lineKey: "new", state: "committed", amount: "10.00", ...over });
+        expect(r.status, JSON.stringify(r.body)).toBe(409);
+        expect(r.body.error).toBe("order_hold");
+      }
+      // invoicing and paying a material cost that exists, with no order named, is recorded
+      expect((await costEntry(e, { lineKey: "tarp", state: "invoiced", kind: "material", amount: "60.00" })).status).toBe(201);
+      expect((await costEntry(e, { lineKey: "tarp", state: "paid", kind: "material", amount: "60.00" })).status).toBe(201);
+      // the database: the same correction by a raw writer
+      expect(await rawCost(e, "material", "committed", null, "f")).toMatch(/^RT409: order_hold: /);
+      const raw = await asMember(w, w.ownerA, async (c) => {
+        const t = await c.query<{ id: string }>("select id from cost_entry where project_id = $1 and line_key = 'tarp' and state = 'committed' and corrects_id is not null", [e.projectId]);
+        try {
+          await c.query(
+            `insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, kind, amount_cents, corrects_id, idempotency_key, request_sha256) values (app_company_id(), $1, $1, 'tarp', 'committed', 'material', 55, $2, $3, $4)`,
+            [e.projectId, t.rows[0]!.id, key("raw"), sha("9")],
+          );
+          return "written";
+        } catch (error) {
+          return `${(error as { code?: string }).code}: ${(error as Error).message}`;
+        }
+      });
+      expect(raw).toBe("written");
     });
   });
 });

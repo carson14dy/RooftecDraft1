@@ -149,6 +149,12 @@ describe.skipIf(!hasDatabase)("T14 review F27", () => {
         const x = error as { code?: string; message?: string };
         seen.push(`${label} ${x.code}`);
         if (x.code === "40P01") bad.push(`${label}: DEADLOCK ${x.message}`);
+        // 23514 "a payment is on the agreement's current schedule": the raw statement read the current schedule before the guard took the
+        // payments lock, and a concurrent supersede committed a newer one in between. The guard re-reads under the lock and refuses the stale
+        // row, which is the documented refusal (like schedule_superseded for the API writers); no row is written. That is an interleaving of
+        // the test's own two-step raw writer, not a code race, so it is an allowed outcome here and the invariant stays: no deadlock, no 5xx,
+        // no undocumented refusal, and SQL equals the domain afterwards.
+        else if (x.code === "23514" && /a payment is on the agreement's current schedule/.test(x.message ?? "")) seen.push(`${label} (stale schedule refused)`);
         else if (!(x.code === "23505" || x.code === "42501" || (x.code === "RT409" && guardCodes.test(x.message ?? "")))) bad.push(`${label}: ${x.code} ${x.message}`);
       }
     };

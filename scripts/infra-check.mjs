@@ -15,7 +15,7 @@
 //     cleared after 7 days) and, for photos and backups, versioning; a photo bucket rule other than PUT from the
 //     app's own address;
 //   - a role statement with "*" as its action, a delete right on the photo or backup bucket, a list right on the photo
-//     bucket other than s3:ListBucket on the bucket itself limited by StringLike s3:prefix = companies/*, or a GitHub trust that is not this repository's main branch;
+//     bucket other than s3:ListBucket on the bucket itself limited by StringLikeIfExists s3:prefix = companies/*, or a GitHub trust that is not this repository's main branch;
 //   - a go-live stack that a plain `tofu destroy` could take apart (the required terraform_data guard with prevent_destroy);
 //   - files OpenTofu would also read (.tf.json, .tofu, override files), and a state, plan or tfvars file in the folder;
 //   - the region default changed, the text us-east-1 anywhere in the folder, a switch that defaults to on;
@@ -594,11 +594,11 @@ export function check(dir = join(ROOT, "infra/aws"), root = ROOT) {
               actions.length === 1 &&
               resText.replaceAll(/\s/g, "") === '[aws_s3_bucket.this["photos"].arn]' &&
               cond.length === 1 &&
-              unquote(cond[0].attrs.test) === "StringLike" &&
+              unquote(cond[0].attrs.test) === "StringLikeIfExists" &&
               unquote(cond[0].attrs.variable) === "s3:prefix" &&
               strings(cond[0].attrs.values).join() === "companies/*" &&
               LITERAL_LIST.test(cond[0].attrs.values ?? "");
-            if (!ok) bad(`${where}: the photo bucket may be listed only as s3:ListBucket on the bucket with the condition StringLike s3:prefix = companies/*`);
+            if (!ok) bad(`${where}: the photo bucket may be listed only as s3:ListBucket on the bucket with the condition StringLikeIfExists s3:prefix = companies/*`);
           }
         }
         if (actions.includes("ssm:sendcommand")) {

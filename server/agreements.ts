@@ -774,7 +774,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     }
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version gets an agreement.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
-    if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", "Another version of this project is accepted; changes go through a change order (T15).");
+    if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", "Another version of this project is accepted; changes go through a change order.");
     if (v.state !== "accepted" && v.valid_until !== null && v.today > v.valid_until) throw new HttpError(409, "expired", `The price was valid until ${v.valid_until}.`);
     const { rows: live } = await c.query("select 1 from agreement where version_id = $1 and state <> 'voided'", [v.id]);
     if (live.length > 0) throw new HttpError(409, "agreement_exists", `Version ${v.number} already has a live agreement; void it first.`);

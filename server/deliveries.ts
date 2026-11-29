@@ -44,7 +44,7 @@ import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVe
  * already left his phone, so its outcome is recorded as it happened.
  */
 
-const VERSION_ACCEPTED = "Another version of this project is accepted; changes go through a change order (T15).";
+const VERSION_ACCEPTED = "Another version of this project is accepted; changes go through a change order.";
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 
@@ -410,6 +410,8 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       const { rows } = await c.query<DeliveryRow>(`${DELIVERY_SELECT} where d.idempotency_key = any($1) order by d.idempotency_key`, [keys]);
       return { body: { deliveries: await viewsOf(c, rows) } };
     }
+    // A change order stays a practice copy handed over in person; link delivery waits for A12a (questions 35 and 47).
+    if (purpose === "quote" && v.amends_id !== null) throw new HttpError(409, "change_not_a_quote", "A change order is not sent as a quote.");
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);

@@ -179,7 +179,7 @@ describe.skipIf(!hasDatabase)("T14: payment_document", () => {
     });
   });
 
-  it("2. an invoice for the deposit with nothing paid stores due = deposit; a second one for it is refused by the unique index", async () => {
+  it("2. an invoice for the deposit with nothing paid stores due = deposit; a second one for it is refused (already_invoiced, the unique index behind it)", async () => {
     const s = await fresh();
     const id = await asOwner((c) => invoice(c, s, "deposit"));
     const row = (await w.pool.query("select paid_to_date_cents::text as p, due_now_cents::text as d, contract_cents::text as k, number, number_unknown_reason as r, created_xact > 0 as forced from payment_document where id = $1", [id])).rows[0];
@@ -190,7 +190,8 @@ describe.skipIf(!hasDatabase)("T14: payment_document", () => {
     expect(Object.keys(audit.rows[0].after ?? {})).not.toContain("document_json");
     expect(Object.keys(audit.rows[0].after)).toContain("document_json_sha256");
     await asOwner(async (c) => {
-      expect(await attemptWithMessage(c, () => invoice(c, s, "deposit"))).toMatch(/^23505: /);
+      // Since T15 (027) the guard refuses it first, across the agreement's schedules; the per-agreement unique index stays behind it.
+      expect(await attemptWithMessage(c, () => invoice(c, s, "deposit"))).toMatch(/^RT409: already_invoiced: /);
     });
     expect(await countOf(s, "invoice")).toBe(1);
   });
@@ -347,7 +348,8 @@ describe.skipIf(!hasDatabase)("T14: payment_document", () => {
     const s = await fresh();
     const runs = await Promise.allSettled(Array.from({ length: 8 }, () => asOwner((c) => invoice(c, s, "deposit"))));
     expect(runs.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    for (const r of runs) if (r.status === "rejected") expect((r.reason as { code?: string }).code).toBe("23505");
+    // Since T15 (027) the losers wait on the agreement's lock and the guard answers already_invoiced (the unique index stays behind it).
+    for (const r of runs) if (r.status === "rejected") expect((r.reason as { code?: string }).code).toBe("RT409");
     expect(await countOf(s, "invoice")).toBe(1);
 
     const inv = (await w.pool.query("select id from payment_document where agreement_id = $1 and kind = 'invoice'", [s.e.agreementId])).rows[0].id as string;

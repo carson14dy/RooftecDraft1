@@ -14,6 +14,10 @@ import { withTenant } from "../../server/db";
 import { listMigrations } from "../../server/migrate";
 import { reconcile } from "../../server/reconcile";
 import { ADMIN_URL, createWorld, endPool, hasDatabase, type Member, type World } from "./helpers";
+import { executedAt, paymentApiWorld } from "./payment-api-helpers";
+import { asMember } from "./payment-sql-helpers";
+import { approvedChange, preparedChange } from "./t15-api-helpers";
+import { rawChangeReturnFile } from "./t15-sql-helpers";
 
 // T9, records part (P01): the record export opens without the app (FX13), and a restore into an isolated
 // database reconciles counts, hashes and relationships and proves tenant access afterward.
@@ -195,15 +199,16 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(rows.map((r) => r.t).filter((t) => !exported.has(t))).toEqual([]);
     });
 
-    it("exports every column of the tables T11, T12, T13 and T14 touched, so a new column cannot be dropped silently", async () => {
+    it("exports every column of the tables T11 to T15 (A9) touched, so a new column cannot be dropped silently", async () => {
       const tables = ["structure", "roof_section", "membership", "measurement", "section_draft_value", "product", "price_event",
         "estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document",
         "company", "audit_event", "agreement", "agreement_signer", "agreement_document", "agreement_return_file", "agreement_signature",
         "deadline_clock", "signed_link", "delivery", "payment_schedule", "installment", "inbound_event", "payment_event",
-        "payment_document", "work_day"];
+        "payment_document", "work_day", "change_order", "change_order_return_file"];
       // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
       const asFiles: Record<string, string> = {
         estimate_document: "pdf", agreement_document: "pdf", agreement_return_file: "bytes", signed_link: "token_sha256", payment_document: "pdf",
+        change_order_return_file: "bytes",
       };
       for (const table of tables) {
         const { rows } = await w.pool.query<{ column_name: string }>(
@@ -389,5 +394,129 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       const report = await reconcile(w.pool, restored);
       expect(report.problems).toContain("company: the same count but different content");
     });
+  });
+});
+
+// A9 (plan sections 4 and 10): the change order in the record export. Its customer document sits beside the quotes and its
+// returned signed file in change-orders/, each hashed in the manifest and SHA256SUMS. Synthetic bytes only. The rest of the
+// closeout pack (certificate, warranty, job documents) arrives with the tasks that build those records.
+describe.skipIf(!hasDatabase)("A9: the change order in the record export", () => {
+  let w: World;
+  let projectId = "";
+  let files: Record<string, Uint8Array>;
+  let manifest: any;
+  let changeVersion = "";
+  let changeFileId = "";
+  const sha = (b: Uint8Array | Buffer) => createHash("sha256").update(b).digest("hex");
+  const returnBytes = Buffer.from(`%PDF-1.4\n% synthetic signed change ${randomUUID()}\n%%EOF\n`, "latin1");
+
+  async function download(): Promise<Uint8Array> {
+    const res = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
+    expect(res.status).toBe(200);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+  /** A file is in the zip, byte for byte as stored, and the manifest and SHA256SUMS list its hash. */
+  function expectFile(path: string, source: Buffer | Uint8Array, storedSha: string) {
+    expect(Object.keys(files), path).toContain(path);
+    expect(Buffer.from(files[path]!).equals(Buffer.from(source)), path).toBe(true);
+    expect(sha(files[path]!), path).toBe(storedSha);
+    expect(manifest.files, path).toContainEqual(expect.objectContaining({ path, bytes: source.length, sha256: storedSha }));
+    expect(strFromU8(files.SHA256SUMS!), path).toContain(`${storedSha}  ${path}`);
+  }
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a9export");
+    const e = await executedAt(w, "10000.00");
+    projectId = e.projectId;
+    const change = await preparedChange(w, w.ownerA, projectId, { total: "11200.00" });
+    changeVersion = change.version.id;
+    await approvedChange(w, changeVersion);
+    changeFileId = await asMember(w, w.ownerA, (c) => rawChangeReturnFile(c, changeVersion, returnBytes));
+    files = unzipSync(await download());
+    manifest = JSON.parse(strFromU8(files["manifest.json"]!));
+  }, 240_000);
+  afterAll(async () => w?.close());
+
+  it("carries the change-order document and the returned signed file", async () => {
+    const doc = (await w.pool.query<{ pdf: Buffer; sha256: string; kind: string }>("select pdf, sha256, kind from estimate_document where version_id = $1", [changeVersion])).rows[0]!;
+    expect(doc.kind).toBe("change_order");
+    expectFile(`quotes/${projectId}/${changeVersion}-change-order.pdf`, doc.pdf, doc.sha256);
+    const file = (await w.pool.query<{ sha256: string }>("select sha256 from change_order_return_file where id = $1", [changeFileId])).rows[0]!;
+    expectFile(`change-orders/${projectId}/${changeVersion}-returned-${changeFileId}.pdf`, returnBytes, file.sha256);
+    expect(manifest.units.changeOrders).toMatch(/change-orders\//);
+    expect(strFromU8(files["README.txt"]!)).toContain("change-orders/");
+    // the first quote keeps its name; the change order is not also listed as a v<number> quote
+    expect(Object.keys(files).filter((f) => f.startsWith("quotes/") && f.includes(changeVersion))).toEqual([`quotes/${projectId}/${changeVersion}-change-order.pdf`]);
+  });
+
+  it("lists change_order and change_order_return_file as CSV with no bytes column, and no file the zip lacks", () => {
+    for (const table of ["change_order", "change_order_return_file"]) {
+      expect(manifest.files.some((f: { table?: string }) => f.table === table), table).toBe(true);
+      const header = strFromU8(files[`csv/${table}.csv`]!).split("\r\n")[0]!.split(",");
+      expect(header, table).not.toContain("bytes");
+    }
+    expect(strFromU8(files["csv/estimate_version.csv"]!).split("\r\n")[0]!.split(",")).toContain("amends_id");
+    for (const f of manifest.files) expect(files[f.path], f.path).toBeDefined();
+  });
+
+  it("A9 review F3: a returned change-order file is sliced and pinned like an agreement return: once in its part, counted by the parts read, and not shown before it was filed", async () => {
+    const parts = await w.request(w.ownerA, "GET", "/api/exports/parts");
+    expect(parts.status).toBe(200);
+    const pinnedUrl = `${w.baseURL}/api/exports?part=1&asOf=${encodeURIComponent(parts.body.asOf)}`;
+    // A second returned file arrives after the parts were read.
+    const lateBytes = Buffer.from(`%PDF-1.4\n% synthetic late return ${randomUUID()}\n%%EOF\n`, "latin1");
+    const lateId = await asMember(w, w.ownerA, (c) => rawChangeReturnFile(c, changeVersion, lateBytes));
+    const latePath = `change-orders/${projectId}/${changeVersion}-returned-${lateId}.pdf`;
+    const keptPath = `change-orders/${projectId}/${changeVersion}-returned-${changeFileId}.pdf`;
+    const pinned = await fetch(pinnedUrl, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
+    expect(pinned.headers.get("x-rooftec-export-part")).toBe("1 of 1");
+    const zipped = unzipSync(new Uint8Array(await pinned.arrayBuffer()));
+    const names = Object.keys(zipped).filter((f) => f.startsWith("change-orders/"));
+    expect(names).toEqual([keptPath]);
+    const m = JSON.parse(strFromU8(zipped["manifest.json"]!));
+    expect(m.part.returnedFileIds).toContain(changeFileId);
+    expect(m.part.returnedFileIds).not.toContain(lateId);
+    expect(m.files.filter((f: { path: string }) => f.path === keptPath)).toHaveLength(1);
+    // Without asOf the later file is in, and each file is listed once.
+    const now = unzipSync(await download());
+    expect(Object.keys(now).filter((f) => f.startsWith("change-orders/")).sort()).toEqual([keptPath, latePath].sort());
+    expect(Buffer.from(now[latePath]!).equals(lateBytes)).toBe(true);
+    expect(JSON.parse(strFromU8(now["manifest.json"]!)).files.filter((f: { path: string }) => f.path === latePath)).toHaveLength(1);
+  });
+
+  describe.skipIf(!process.env.PG_DUMP && !has("pg_dump"))("isolated restore", () => {
+    it("keeps the change-order rows and their stored bytes", async () => {
+      const u = new URL(ADMIN_URL!);
+      u.pathname = `/${w.dbName}`;
+      const dump = spawnSync("sh", ["-c", `${PG_DUMP} --format=custom --no-owner --dbname='${u.toString()}'`], { maxBuffer: 256 * 1024 * 1024 });
+      expect(dump.status, String(dump.stderr)).toBe(0);
+      const name = `${w.dbName}_restore`;
+      const admin = new pg.Client({ connectionString: ADMIN_URL });
+      await admin.connect();
+      await admin.query(`create database ${name}`);
+      await admin.end();
+      const r = new URL(ADMIN_URL!);
+      r.pathname = `/${name}`;
+      const restored = new pg.Pool({ connectionString: r.toString(), max: 2 });
+      try {
+        const restore = spawnSync("sh", ["-c", `${PG_RESTORE} --no-owner --exit-on-error --dbname='${r.toString()}'`], { input: dump.stdout, maxBuffer: 64 * 1024 * 1024 });
+        expect(restore.status, String(restore.stderr)).toBe(0);
+        const report = await reconcile(w.pool, restored);
+        expect(report.problems).toEqual([]);
+        for (const table of ["change_order", "change_order_return_file"]) {
+          expect(report.tables.find((t) => t.table === table)?.restoredRows, table).toBeGreaterThanOrEqual(1);
+        }
+        const file = await restored.query<{ ok: boolean }>("select bool_and(encode(sha256(bytes), 'hex') = sha256) as ok from change_order_return_file");
+        expect(file.rows[0]!.ok).toBe(true);
+        const doc = await restored.query<{ ok: boolean }>("select bool_and(encode(sha256(pdf), 'hex') = sha256) as ok from estimate_document");
+        expect(doc.rows[0]!.ok).toBe(true);
+      } finally {
+        await endPool(restored);
+        const a2 = new pg.Client({ connectionString: ADMIN_URL });
+        await a2.connect();
+        await a2.query(`drop database if exists ${name} with (force)`);
+        await a2.end();
+      }
+    }, 120_000);
   });
 });

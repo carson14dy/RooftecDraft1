@@ -11,9 +11,6 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-// Heavy test: it runs the deploy script and tar in a temporary server folder; 5,992 ms in a loaded full run (default cap 5 s).
-const SLOW_MS = 30_000;
-
 const ROOT = process.cwd();
 const RAW = readFileSync(join(ROOT, ".github/workflows/deploy.yml"), "utf8");
 type Step = { name?: string; id?: string; uses?: string; if?: string; run?: string; env?: Record<string, string>; with?: Record<string, string> };
@@ -294,7 +291,7 @@ exit 0
     expect(state(s)).toBe("current=aaa1111\ngood=aaa1111\nprevious=\n");
     expect(r.stdout).toContain('"db":"ok"');
     expect(tags(s)).toEqual(["aaa1111"]);
-  }, SLOW_MS);
+  });
 
   it("keeps the previous good image on the next deploy, and removes older ones", () => {
     const s = server();

@@ -58,6 +58,7 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
         run: node scripts/ci-main-dedupe.mjs || echo "deduped=false" >> "$GITHUB_OUTPUT"
       # Plain git and the runner's own Node, no install. A list that cannot be made runs every job (--all).
       # core.quotePath=false: a path with non-ASCII characters is printed as it is, not C-quoted, so it matches its group.
@@ -215,6 +216,14 @@ jobs:
       - run: npm run canvas-gate
         env:
           CANVAS_GATE_DEPTH: full
+      # On a failure only: the crawl's results, kept 7 days.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: canvas-results
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
   # On a pull request, only when a server, database, migration, rule, backup, fixture or workflow file changed.
   integration:

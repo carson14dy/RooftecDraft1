@@ -7,7 +7,6 @@ Newest first, with one dated entry per session or change. A change to a golden f
 - **Scope:** [record](docs/tasks/ci-main-dedupe.md). Carson's "just do recommended" (2026-11-29), relayed by the coordinating session. CI only; no product rule, fixture or constant changed.
   - 2026-11-29. `scripts/ci-main-dedupe.mjs` (new) decides, on a push to main, whether its pull request already passed this exact code: the pull request's CI run for its head commit concluded success and main's tree equals the head commit's tree. If so, main skips the Node 26 checks, end-to-end, database, pixel gate, canvas checks and setup files; Node 24, the stack and the arm64 stack still run. Any doubt runs every job. The `changes` job alone has `actions: read` and `pull-requests: read`.
   - 2026-11-29. The canvas crawl at full depth moved from main to pull requests (when the visual group changed) and became its own job, so the pixel gate and the crawl cannot together exceed one 30-minute cap; main uses the same depth and skips it when deduped.
-  - 2026-11-29. `tests/unit/deploy-workflow.test.ts`: the "unpacks the package" test has an explicit 30-second timeout (it took 5,992 ms in a loaded full run against the 5-second default).
 
 ## 2026-11-29: A53, deploy to AWS, backup changes and the wording sweep
 

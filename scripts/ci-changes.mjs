@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 export const EVERY_JOB = [
   ".github/workflows/ci.yml",
   "scripts/ci-changes.mjs",
+  "scripts/ci-main-dedupe.mjs",
   "package.json",
   "package-lock.json",
   ".nvmrc",

@@ -145,9 +145,9 @@ describe("ci.yml: workflow lint", () => {
     // A3: the difference pictures of a failed pixel gate, uploaded only when the visual job fails.
     for (const [id, j] of Object.entries(JOBS)) {
       for (const s of j.steps.filter((x) => x.uses === "actions/upload-artifact@v4")) {
-        expect(id).toBe("visual");
+        expect(["visual", "canvas"]).toContain(id);
         expect(s.if).toBe("failure()");
-        expect(s.with).toMatchObject({ path: "test-results/visual/", "retention-days": 7 });
+        expect(s.with).toMatchObject({ path: id === "visual" ? "test-results/visual/" : "test-results/", "retention-days": 7 });
       }
     }
     const step = JOBS.changes!.steps.find((s) => s.name === "Which jobs this run needs")!;
@@ -171,7 +171,7 @@ describe("ci.yml: workflow lint", () => {
       expect(v["timeout-minutes"], id).toBe(30);
     }
     expect(JOBS.visual!.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run visual", "actions/upload-artifact@v4"]);
-    expect(JOBS.canvas!.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run canvas-gate"]);
+    expect(JOBS.canvas!.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run canvas-gate", "actions/upload-artifact@v4"]);
     // Each page's crawl is capped at 25 minutes (tests/visual/README.md holds the measurements).
     const spec = readFileSync(join(ROOT, "tests/e2e/canvas-gate/canvas-gate.spec.ts"), "utf8");
     expect(spec).toContain("export const CRAWL_TIMEOUT_MS = 1_500_000;");
@@ -203,7 +203,7 @@ describe("ci.yml: workflow lint", () => {
     const dedupe = steps.find((s) => s.name === "Did the merged pull request already pass this exact code")! as unknown as { id: string; if: string; env: Record<string, string>; run: string };
     expect(dedupe.id).toBe("dedupe");
     expect(dedupe.if).toBe("github.event_name == 'push'");
-    expect(dedupe.env).toEqual({ GH_TOKEN: "${{ github.token }}" });
+    expect(dedupe.env).toEqual({ GH_TOKEN: "${{ github.token }}", BEFORE: "${{ github.event.before }}" });
     // A crash of the script is not a skip: the fallback writes deduped=false.
     expect(dedupe.run).toBe('node scripts/ci-main-dedupe.mjs || echo "deduped=false" >> "$GITHUB_OUTPUT"');
     expect(steps.indexOf(steps.find((s) => s === (dedupe as unknown))!)).toBeLessThan(steps.findIndex((s) => s.name === "Which jobs this run needs"));
@@ -343,7 +343,7 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
       expect(pr(f).infra, f).toBe(false);
     }
     expect(jobsThatRun(pr("infra/aws/storage.tf"))).toEqual(["changes", "checks", "infra"]);
-    for (const f of [".github/workflows/ci.yml", "scripts/ci-changes.mjs"]) expect(pr(f).infra, f).toBe(true);
+    for (const f of [".github/workflows/ci.yml", "scripts/ci-changes.mjs", "scripts/ci-main-dedupe.mjs"]) expect(pr(f).infra, f).toBe(true);
     expect((plan({ event: "push", files: ["docs/x.md"] }) as Plan).infra).toBe(true);
   });
 
@@ -371,6 +371,7 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
   });
 
   it("a change to the workflow, the script or the packages runs every pull request job", () => {
+    expect(EVERY_JOB).toContain("scripts/ci-main-dedupe.mjs");
     for (const f of EVERY_JOB) {
       expect(pr("docs/x.md", f), f).toMatchObject({ checks: "full", nodes: [26], port: true, database: true, e2e: true, visual: true, stack: false });
     }
@@ -441,11 +442,12 @@ describe("scripts/ci-main-dedupe.mjs: does main skip what its pull request alrea
   const HEAD = "b".repeat(40);
   const TREE = "c".repeat(40);
   const pulls = [{ number: 7, merged_at: "2026-11-29T10:00:00Z", merge_commit_sha: SHA, base: { ref: "main" }, head: { sha: HEAD } }];
+  const BEFORE = "1".repeat(40);
   const run = (over: Record<string, unknown> = {}) => ({
     id: 1,
     event: "pull_request",
     head_sha: HEAD,
-    path: ".github/workflows/ci.yml",
+    pull_requests: [{ number: 7, base: { ref: "main" } }],
     status: "completed",
     conclusion: "success",
     created_at: "2026-11-29T09:00:00Z",
@@ -453,16 +455,20 @@ describe("scripts/ci-main-dedupe.mjs: does main skip what its pull request alrea
     ...over,
   });
   const runs = (...r: unknown[]) => ({ workflow_runs: r });
+  const prev = (over: Record<string, unknown> = {}) => runs(run({ id: 50, event: "push", head_sha: BEFORE, head_branch: "main", pull_requests: [], ...over }));
+  const cmp = { behind_by: 0, ahead_by: 2 };
+  // Everything a yes needs; a test overrides one field.
+  const ok = (over: Record<string, unknown> = {}) => ({ sha: SHA, before: BEFORE, beforeRuns: prev(), pulls, runs: runs(run()), compare: cmp, headTree: TREE, mainTree: TREE, ...over });
 
   it("the tree matches and the run succeeded: main skips", () => {
-    const d = decide({ sha: SHA, pulls, runs: runs(run()), headTree: TREE, mainTree: TREE });
+    const d = decide(ok());
     expect(d.deduped).toBe(true);
     expect(d.reason).toContain("pull request 7");
   });
 
   it("no pull request, or one that is not this push's merge, runs everything", () => {
     for (const p of [[], null, [{ ...pulls[0], merged_at: null }], [{ ...pulls[0], merge_commit_sha: "d".repeat(40) }], [{ ...pulls[0], base: { ref: "other" } }], [...pulls, { ...pulls[0], number: 8 }]]) {
-      expect(decide({ sha: SHA, pulls: p, runs: runs(run()), headTree: TREE, mainTree: TREE }).deduped).toBe(false);
+      expect(decide(ok({ pulls: p })).deduped).toBe(false);
     }
   });
 
@@ -475,27 +481,68 @@ describe("scripts/ci-main-dedupe.mjs: does main skip what its pull request alrea
       runs(run({ conclusion: null, status: "in_progress" })),
       runs(run({ event: "push" })),
       runs(run({ head_sha: "e".repeat(40) })),
-      runs(run({ path: ".github/workflows/deploy.yml" })),
-      runs(run({ path: undefined })),
+      // not tied to this pull request: an empty list (a fork), another number, another base
+      runs(run({ pull_requests: [] })),
+      runs(run({ pull_requests: undefined })),
+      runs(run({ pull_requests: [{ number: 8, base: { ref: "main" } }] })),
+      runs(run({ pull_requests: [{ number: 7, base: { ref: "other" } }] })),
     ]) {
-      expect(decide({ sha: SHA, pulls, runs: r, headTree: TREE, mainTree: TREE }).deduped, JSON.stringify(r)).toBe(false);
+      expect(decide(ok({ runs: r })).deduped, JSON.stringify(r)).toBe(false);
     }
   });
 
   it("only the newest run of the head commit counts: a later failure beats an earlier success", () => {
     const later = runs(run({ id: 1 }), run({ id: 2, created_at: "2026-11-29T09:30:00Z", conclusion: "failure" }));
-    expect(latestPullRequestRun(later, HEAD).id).toBe(2);
-    expect(decide({ sha: SHA, pulls, runs: later, headTree: TREE, mainTree: TREE }).deduped).toBe(false);
+    expect(latestPullRequestRun(later, HEAD, 7).id).toBe(2);
+    expect(decide(ok({ runs: later })).deduped).toBe(false);
     const rerun = runs(run({ id: 1, conclusion: "failure" }), run({ id: 2, created_at: "2026-11-29T09:30:00Z" }));
-    expect(decide({ sha: SHA, pulls, runs: rerun, headTree: TREE, mainTree: TREE }).deduped).toBe(true);
+    expect(decide(ok({ runs: rerun })).deduped).toBe(true);
+  });
+
+  it("main's previous commit must have a green push run on main: failed, cancelled, missing, unfinished or newest-failed all run everything", () => {
+    expect(decide(ok()).deduped).toBe(true);
+    for (const beforeRuns of [
+      prev({ conclusion: "failure" }),
+      prev({ conclusion: "cancelled" }),
+      prev({ conclusion: null, status: "in_progress" }),
+      runs(),
+      null,
+      prev({ event: "pull_request" }),
+      prev({ head_branch: "other" }),
+      runs(run({ id: 50, event: "push", head_sha: "9".repeat(40), head_branch: "main" })),
+      runs(run({ id: 50, event: "push", head_sha: BEFORE, head_branch: "main" }), run({ id: 51, event: "push", head_sha: BEFORE, head_branch: "main", created_at: "2026-11-29T09:30:00Z", conclusion: "failure" })),
+    ]) {
+      expect(decide(ok({ beforeRuns })).deduped, JSON.stringify(beforeRuns)).toBe(false);
+    }
+    // a failed run that was re-run and turned green counts
+    const rerun = runs(run({ id: 50, event: "push", head_sha: BEFORE, head_branch: "main", conclusion: "failure" }), run({ id: 51, event: "push", head_sha: BEFORE, head_branch: "main", created_at: "2026-11-29T09:30:00Z" }));
+    expect(decide(ok({ beforeRuns: rerun })).deduped).toBe(true);
+  });
+
+  it("an unknown, all-zero or malformed previous commit, push commit or head commit runs everything", () => {
+    for (const before of [undefined, "", "0".repeat(40), "abc", "G".repeat(40), `${BEFORE}/../x`]) {
+      expect(decide(ok({ before })).deduped, String(before)).toBe(false);
+    }
+    expect(decide(ok({ sha: "nope" })).deduped).toBe(false);
+    for (const head of ["x", `${HEAD}&x=1`, "0".repeat(40)]) {
+      expect(decide(ok({ pulls: [{ ...pulls[0], head: { sha: head } }] })).deduped, head).toBe(false);
+    }
+  });
+
+  it("a head that is behind main's previous commit, or a missing compare, runs everything", () => {
+    for (const compare of [{ behind_by: 1 }, { behind_by: 3, ahead_by: 1 }, {}, null, { behind_by: "0" }]) {
+      const d = decide(ok({ compare }));
+      expect(d.deduped, JSON.stringify(compare)).toBe(false);
+      expect(d.reason).toContain("not up to date");
+    }
   });
 
   it("trees that differ (another lane merged in between) or cannot be read run everything", () => {
-    const d = decide({ sha: SHA, pulls, runs: runs(run()), headTree: TREE, mainTree: "f".repeat(40) });
+    const d = decide(ok({ mainTree: "f".repeat(40) }));
     expect(d.deduped).toBe(false);
     expect(d.reason).toContain("differs");
     for (const [headTree, mainTree] of [[undefined, TREE], [TREE, undefined], ["", ""]]) {
-      expect(decide({ sha: SHA, pulls, runs: runs(run()), headTree, mainTree }).deduped).toBe(false);
+      expect(decide(ok({ headTree, mainTree })).deduped).toBe(false);
     }
   });
 
@@ -506,24 +553,40 @@ describe("scripts/ci-main-dedupe.mjs: does main skip what its pull request alrea
   });
 
   describe("check(): the API calls are stubbed", () => {
-    const stub = (over: { pulls?: unknown; runs?: unknown; commit?: unknown; fail?: string; mainTree?: string | (() => string) } = {}) => {
+    const stub = (over: { pulls?: unknown; runs?: unknown; beforeRuns?: unknown; compare?: unknown; commit?: unknown; fail?: string; mainTree?: string | (() => string); before?: string } = {}) => {
       const seen: string[] = [];
       const api = (path: string) => {
         seen.push(path);
         if (over.fail && path.includes(over.fail)) throw new Error("HTTP 403: rate limited");
         if (path.includes("/pulls")) return over.pulls ?? pulls;
-        if (path.includes("/actions/runs")) return over.runs ?? runs(run());
+        if (path.includes("/compare/")) return over.compare ?? cmp;
+        if (path.includes("event=push")) return over.beforeRuns ?? prev();
+        if (path.includes("event=pull_request")) return over.runs ?? runs(run());
         if (path.includes("/git/commits/")) return over.commit ?? { tree: { sha: TREE } };
         throw new Error(`unexpected ${path}`);
       };
       const treeOfHead = typeof over.mainTree === "function" ? over.mainTree : () => over.mainTree ?? TREE;
-      return { seen, result: check({ repo: "o/r", sha: SHA, api, treeOfHead }) };
+      return { seen, result: check({ repo: "o/r", sha: SHA, before: over.before ?? BEFORE, api, treeOfHead }) };
     };
 
-    it("match: skip, and the three calls name the repository, the commit and the head commit", () => {
+    it("match: skip, and the calls name the repository, the workflow, main's previous commit and the head commit", () => {
       const { result, seen } = stub();
       expect(result.deduped).toBe(true);
-      expect(seen).toEqual([`repos/o/r/commits/${SHA}/pulls?per_page=100`, `repos/o/r/actions/runs?head_sha=${HEAD}&event=pull_request&per_page=100`, `repos/o/r/git/commits/${HEAD}`]);
+      expect(seen).toEqual([
+        `repos/o/r/commits/${SHA}/pulls?per_page=100`,
+        `repos/o/r/actions/workflows/ci.yml/runs?head_sha=${BEFORE}&event=push&branch=main&per_page=100`,
+        `repos/o/r/actions/workflows/ci.yml/runs?head_sha=${HEAD}&event=pull_request&per_page=100`,
+        `repos/o/r/compare/${BEFORE}...${HEAD}`,
+        `repos/o/r/git/commits/${HEAD}`,
+      ]);
+    });
+
+    it("an all-zero or invalid before makes no call at all", () => {
+      for (const before of ["0".repeat(40), "", "zz"]) {
+        const { result, seen } = stub({ before });
+        expect(result.deduped, before).toBe(false);
+        expect(seen, before).toEqual([]);
+      }
     });
 
     it("no pull request: run all, and stop after the first call", () => {
@@ -532,7 +595,17 @@ describe("scripts/ci-main-dedupe.mjs: does main skip what its pull request alrea
       expect(seen).toHaveLength(1);
     });
 
-    it("the run is not a success: run all", () => {
+    it("main's previous commit failed, was cancelled or has no run: run all", () => {
+      for (const beforeRuns of [prev({ conclusion: "failure" }), prev({ conclusion: "cancelled" }), runs()]) {
+        expect(stub({ beforeRuns }).result.deduped).toBe(false);
+      }
+    });
+
+    it("behind_by above 0: run all", () => {
+      expect(stub({ compare: { behind_by: 2 } }).result.deduped).toBe(false);
+    });
+
+    it("the pull request's run is not a success: run all", () => {
       expect(stub({ runs: runs(run({ conclusion: "failure" })) }).result.deduped).toBe(false);
     });
 
@@ -541,7 +614,7 @@ describe("scripts/ci-main-dedupe.mjs: does main skip what its pull request alrea
     });
 
     it("an API error on any call, a malformed answer or a git failure: run all, never a throw", () => {
-      for (const fail of ["/pulls", "/actions/runs", "/git/commits/"]) {
+      for (const fail of ["/pulls", "event=push", "event=pull_request", "/compare/", "/git/commits/"]) {
         const { result } = stub({ fail });
         expect(result.deduped, fail).toBe(false);
         expect(result.reason, fail).toContain("API or git error");

@@ -7,7 +7,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Task | ci-main-dedupe |
 | Approved | Carson DeYoung, 2026-11-29 ("just do recommended"), relayed by the coordinating session |
 | Goal | A push to main skips the jobs a pull request runs when its pull request already passed that exact code; main keeps Node 24, the stack and the arm64 stack; the canvas crawl at full depth moves to pull requests |
-| Files | `.github/workflows/ci.yml`; `scripts/ci-main-dedupe.mjs` (new); `scripts/ci-changes.mjs`; `tests/unit/ci-workflow.test.ts`; `tests/unit/deploy-workflow.test.ts` (timeout); `tests/e2e/canvas-gate/pages.ts` and `run.ts` (comments); `CLAUDE.md` (CI paragraph); `CURRENT_STATE.md`; `CHANGELOG.md`; this record |
+| Files | `.github/workflows/ci.yml`; `scripts/ci-main-dedupe.mjs` (new); `scripts/ci-changes.mjs`; `tests/unit/ci-workflow.test.ts`; `tests/e2e/canvas-gate/pages.ts` and `run.ts` (comments); `CLAUDE.md` (CI paragraph); `CURRENT_STATE.md`; `CHANGELOG.md`; this record |
 | Effort | Not measured |
 | Checks and defects | See "Checks" below |
 | Exit lines | None of the rev 17 exit lines is touched |
@@ -24,7 +24,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - **Canvas job.** The crawl left the visual job and is the `canvas` job, gated on the visual group, `CANVAS_GATE_DEPTH: full` on pull requests and on main. Reason: the shell template at full measured 13.3 to 17.3 minutes (all three pages 17.3, A6 review) plus install, build and the pixel gate (about 3 minutes) is close to one 30-minute cap on a runner that is not measured. Pages with `depth: "top"` stay at top.
 - **Why the chain stays sound** (also in a comment in `ci.yml`): a pull request run skips only jobs whose files did not change, and each pull request's base was a main commit that was itself fully tested or deduped from a pull request that was.
 - **Known edge.** A pull request run tests GitHub's merge of the head with the base at that time. The tree test compares main with the head commit, so a pull request whose head lacked newer main content makes the trees differ, and main then runs everything. This errs toward running.
-- **Deploy test.** "unpacks the package..." in `deploy-workflow.test.ts` took 5,992 ms in a loaded full run against Vitest's 5-second default; it has `SLOW_MS = 30_000`, as A5's heavy tests do. Not re-measured under load.
+- **Review fixes.** Dedupe also requires that main's previous commit (`github.event.before`, 40-hex, not all zero) has a newest completed push run of `ci.yml` on main that succeeded, and that `compare/{before}...{head}` has `behind_by == 0` (so the PR's merge ref tested exactly the head tree); the PR run is read from `actions/workflows/ci.yml/runs` and must list the PR number with base main; every SHA is checked as 40-hex before use in a URL; a re-run that turned a failed run green counts as success; the script is in EVERY_JOB; the canvas job uploads its test results on failure.
+- **Cost note.** A pull request's canvas run goes from about 5 to 8 minutes (depth top) to about 17 or more (depth full); estimated from local measurements, not measured on GitHub's runner. The first real time is to be recorded.
 - **Not proven here.** The first real push to main after the merge is the only live proof of the API calls (the `runs` response's `path` field is read as `.github/workflows/ci.yml`, with any `@ref` suffix ignored). If it fails, the result is every job, as before.
 
 ## Checks

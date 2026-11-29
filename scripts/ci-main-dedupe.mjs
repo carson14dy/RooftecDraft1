@@ -10,12 +10,16 @@
 // itself deduped from a pull request that was. Nothing untested reaches main by this route: the code on main equals
 // the code a passing run saw (the tree test below), or the whole run happens again.
 //
+// The chain is checked, not assumed: main's previous commit (BEFORE) must have a successful push run of ci.yml on main,
+// and the pull request's head must already contain it (compare behind_by 0), so the pull request's merge ref was exactly
+// its head tree. A run that was re-run and turned green counts as success: the newest run is the one that counts.
+//
 // Anything short of a clear yes runs everything: no pull request, more than one, a run that is missing, not a
-// pull request run, not this workflow or not "success", a head commit that cannot be read, trees that differ (another
+// pull request run, not listing this pull request on main, not "success", a head commit that cannot be read, trees that differ (another
 // lane merged in between), or any API error. The decision is a pure function; the API calls are passed in, so tests
 // stub them.
 //
-//   node scripts/ci-main-dedupe.mjs          (needs GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SHA; run in a checkout of the push)
+//   node scripts/ci-main-dedupe.mjs          (needs GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SHA, BEFORE = the push's `before`; run in a checkout of the push)
 //
 // Prints `deduped=true|false` and the reason, and writes `deduped=...` to $GITHUB_OUTPUT when that is set. Plain Node
 // and `gh api`, no packages: the CI job runs it before any install.
@@ -23,58 +27,86 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const WORKFLOW_PATH = ".github/workflows/ci.yml";
-
+const HEX40 = /^[0-9a-f]{40}$/;
+const ZERO = "0".repeat(40);
 const no = (reason) => ({ deduped: false, reason });
+const isSha = (x) => typeof x === "string" && HEX40.test(x) && x !== ZERO;
 
 /** The pull requests of `GET /repos/{repo}/commits/{sha}/pulls` that this push merged into main. */
 export function mergedBy(pulls, sha, base = "main") {
   return (Array.isArray(pulls) ? pulls : []).filter((p) => p && p.merged_at && p.merge_commit_sha === sha && p.base && p.base.ref === base);
 }
 
-/** The newest run of this workflow for a pull request head commit, from `GET /repos/{repo}/actions/runs?head_sha=`. */
-export function latestPullRequestRun(runsResponse, headSha) {
-  const runs = (runsResponse && Array.isArray(runsResponse.workflow_runs) ? runsResponse.workflow_runs : []).filter(
-    (r) => r && r.event === "pull_request" && r.head_sha === headSha && typeof r.path === "string" && r.path.split("@")[0] === WORKFLOW_PATH,
+const newestFirst = (a, b) => String(b.created_at).localeCompare(String(a.created_at)) || (b.run_attempt || 0) - (a.run_attempt || 0);
+const runsOf = (r) => (r && Array.isArray(r.workflow_runs) ? r.workflow_runs : []);
+
+/**
+ * The newest run of ci.yml for a pull request head commit, from `GET /repos/{repo}/actions/workflows/ci.yml/runs?head_sha=`.
+ * It must be a pull_request run for this head commit that lists pull request `number` with base `base` (an empty list,
+ * as on a fork, never matches).
+ */
+export function latestPullRequestRun(runsResponse, headSha, number, base = "main") {
+  const runs = runsOf(runsResponse).filter(
+    (r) =>
+      r && r.event === "pull_request" && r.head_sha === headSha && Array.isArray(r.pull_requests) && r.pull_requests.some((p) => p && p.number === number && p.base && p.base.ref === base),
   );
-  runs.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || (b.run_attempt || 0) - (a.run_attempt || 0));
+  runs.sort(newestFirst);
+  return runs[0] || null;
+}
+
+/** The newest push run of ci.yml on main for main's previous commit, from the same endpoint. */
+export function latestMainRun(runsResponse, before) {
+  const runs = runsOf(runsResponse).filter((r) => r && r.event === "push" && r.head_sha === before && r.head_branch === "main");
+  runs.sort(newestFirst);
   return runs[0] || null;
 }
 
 /**
- * The decision, pure. `pulls`: the commit's pull requests; `runs`: the runs for that pull request's head commit;
+ * The decision, pure. `before`: main's previous commit; `beforeRuns`: ci.yml runs for it; `pulls`: the push commit's
+ * pull requests; `runs`: ci.yml runs for the pull request's head commit; `compare`: `compare/{before}...{head}`;
  * `headTree`: that head commit's tree; `mainTree`: this push's tree.
  */
-export function decide({ sha, pulls, runs, headTree, mainTree }) {
+export function decide({ sha, before, beforeRuns, pulls, runs, compare, headTree, mainTree }) {
+  if (!isSha(sha)) return no("this push's commit is not a 40-hex SHA");
+  if (!isSha(before)) return no("main's previous commit is unknown (a new branch or an invalid SHA)");
   const prs = mergedBy(pulls, sha);
   if (prs.length === 0) return no("no pull request was merged by this push");
   if (prs.length > 1) return no("more than one pull request matches this push");
   const pr = prs[0];
   const headSha = pr.head && pr.head.sha;
-  if (!headSha) return no(`pull request ${pr.number} has no head commit`);
-  const run = latestPullRequestRun(runs, headSha);
-  if (!run) return no(`no CI run of pull request ${pr.number} for ${headSha.slice(0, 7)}`);
+  if (!isSha(headSha)) return no(`pull request ${pr.number} has no valid head commit`);
+  // The chain: main's previous commit must itself have a green push run, or the PR's "skipped" jobs prove nothing.
+  const prev = latestMainRun(beforeRuns, before);
+  if (!prev) return no(`no CI push run on main for the previous commit ${before.slice(0, 7)}`);
+  if (prev.status !== "completed" || prev.conclusion !== "success") return no(`the CI run on main for the previous commit ${before.slice(0, 7)} is ${prev.conclusion || prev.status}, not success`);
+  const run = latestPullRequestRun(runs, headSha, pr.number);
+  if (!run) return no(`no CI run of pull request ${pr.number} for ${headSha.slice(0, 7)} that lists the pull request on main`);
   if (run.status !== "completed" || run.conclusion !== "success") return no(`the CI run of pull request ${pr.number} for ${headSha.slice(0, 7)} is ${run.conclusion || run.status}, not success`);
+  // behind_by 0: the head already held main's previous commit, so the run's merge ref was exactly the head tree.
+  if (!compare || compare.behind_by !== 0) return no(`pull request ${pr.number}'s head is not up to date with main's previous commit ${before.slice(0, 7)}`);
   if (!headTree || !mainTree) return no("a tree could not be read");
   if (headTree !== mainTree) return no(`main's tree ${String(mainTree).slice(0, 7)} differs from pull request ${pr.number}'s head tree ${String(headTree).slice(0, 7)}`);
-  return { deduped: true, reason: `pull request ${pr.number} passed CI (run ${run.id}) on head ${headSha.slice(0, 7)}, and main's tree equals its head tree` };
+  return { deduped: true, reason: `pull request ${pr.number} passed CI (run ${run.id}) on head ${headSha.slice(0, 7)}, which held main's green previous commit ${before.slice(0, 7)}, and main's tree equals its head tree` };
 }
 
 /**
- * Makes the calls and decides. `api(path)` returns parsed JSON or throws; `treeOfHead()` returns main's tree.
- * Any failure is "not deduped".
+ * Makes the calls and decides. `api(path)` returns parsed JSON or throws; `treeOfHead()` returns main's tree. Calls stop
+ * as soon as the answer is no. Any failure is "not deduped".
  */
-export function check({ repo, sha, api, treeOfHead }) {
+export function check({ repo, sha, before, api, treeOfHead }) {
   try {
+    if (!isSha(sha) || !isSha(before)) return decide({ sha, before });
+    const base = { sha, before };
     const pulls = api(`repos/${repo}/commits/${sha}/pulls?per_page=100`);
     const prs = mergedBy(pulls, sha);
-    // Only the calls the decision needs: a push with no single pull request stops at the first call.
-    if (prs.length !== 1) return decide({ sha, pulls, runs: null, headTree: null, mainTree: null });
-    const headSha = prs[0].head && prs[0].head.sha;
-    if (!headSha) return decide({ sha, pulls, runs: null, headTree: null, mainTree: null });
-    const runs = api(`repos/${repo}/actions/runs?head_sha=${headSha}&event=pull_request&per_page=100`);
+    const headSha = prs.length === 1 && prs[0].head ? prs[0].head.sha : null;
+    if (!isSha(headSha)) return decide({ ...base, pulls });
+    const wf = `repos/${repo}/actions/workflows/ci.yml/runs`;
+    const beforeRuns = api(`${wf}?head_sha=${before}&event=push&branch=main&per_page=100`);
+    const runs = api(`${wf}?head_sha=${headSha}&event=pull_request&per_page=100`);
+    const compare = api(`repos/${repo}/compare/${before}...${headSha}`);
     const headTree = api(`repos/${repo}/git/commits/${headSha}`).tree.sha;
-    return decide({ sha, pulls, runs, headTree, mainTree: treeOfHead() });
+    return decide({ ...base, pulls, beforeRuns, runs, compare, headTree, mainTree: treeOfHead() });
   } catch (e) {
     return no(`API or git error: ${e && e.message ? String(e.message).split("\n")[0] : e}`);
   }
@@ -83,13 +115,15 @@ export function check({ repo, sha, api, treeOfHead }) {
 function main() {
   const repo = process.env.GITHUB_REPOSITORY || "";
   const sha = process.env.GITHUB_SHA || "";
+  const before = process.env.BEFORE || "";
   let result;
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[0-9a-f]{40}$/.test(sha)) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !isSha(sha) || !isSha(before)) {
     result = no("repository or commit not known");
   } else {
     result = check({
       repo,
       sha,
+      before,
       api: (path) => JSON.parse(execFileSync("gh", ["api", "-H", "Accept: application/vnd.github+json", path], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })),
       treeOfHead: () => execFileSync("git", ["rev-parse", "HEAD^{tree}"], { encoding: "utf8" }).trim(),
     });

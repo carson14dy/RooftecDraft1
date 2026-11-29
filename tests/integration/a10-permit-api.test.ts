@@ -122,6 +122,35 @@ describe.skipIf(!hasDatabase)("A10: the permit record and the lien days", () => 
     });
   });
 
+  describe("the reschedule reason", () => {
+    it("a date move, a crew move and an un-cancel are 400 naming rescheduleReason without one, and 201 with one", async () => {
+      const p = await project("Sioux Falls");
+      const crewMade = await post(w.ownerA, "/api/crew-members", { idempotencyKey: key("crew"), displayName: "Synthetic Reschedule Crew", trades: ["shingle"] });
+      expect(crewMade.status, JSON.stringify(crewMade.body)).toBe(201);
+      const crewId = crewMade.body.crewMember.id as string;
+      const head = async () => (await w.pool.query("select id from schedule_entry e where project_id = $1 and kind = 'install' and not exists (select 1 from schedule_entry n where n.supersedes_id = e.id)", [p])).rows[0]?.id ?? null;
+      const entry = async (body: Record<string, unknown>) =>
+        post(w.ownerA, `/api/projects/${p}/schedule-entries`, { idempotencyKey: key("sched"), kind: "install", expectedHeadEntryId: await head(), startsOn: "2027-06-01", endsOn: "2027-06-02", status: "tentative", ...body });
+      expect((await entry({})).status).toBe(201);
+      const cases: Array<[string, Record<string, unknown>]> = [
+        ["date move", { startsOn: "2027-06-03", endsOn: "2027-06-04" }],
+        ["crew move", { startsOn: "2027-06-03", endsOn: "2027-06-04", crewMemberId: crewId }],
+      ];
+      for (const [name, over] of cases) {
+        const bare = await entry(over);
+        expect([bare.status, bare.body.field], `${name} without a reason: ${JSON.stringify(bare.body)}`).toEqual([400, "rescheduleReason"]);
+        const ok = await entry({ ...over, rescheduleReason: "weather" });
+        expect(ok.status, `${name} with a reason: ${JSON.stringify(ok.body)}`).toBe(201);
+      }
+      const gone = await entry({ startsOn: "2027-06-03", endsOn: "2027-06-04", crewMemberId: crewId, status: "cancelled", rescheduleReason: "customer" });
+      expect(gone.status, JSON.stringify(gone.body)).toBe(201);
+      const back = { startsOn: "2027-06-03", endsOn: "2027-06-04", crewMemberId: crewId, status: "tentative" };
+      const bare = await entry(back);
+      expect([bare.status, bare.body.field], JSON.stringify(bare.body)).toEqual([400, "rescheduleReason"]);
+      expect((await entry({ ...back, rescheduleReason: "customer" })).status).toBe(201);
+    });
+  });
+
   describe('"No permit needed"', () => {
     it("is refused without a reason, with a blank one, and with a reason on a record that needs a permit", async () => {
       const p = await project("Sioux Falls");

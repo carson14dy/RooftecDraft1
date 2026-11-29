@@ -263,6 +263,8 @@ export function registerWorkOrderRoutes(api: express.Router, route: Route, _deps
     }
 
     const requestSha256 = sha256Hex(canonicalJson({ workOrderVersionId: id, crewMemberId, decision, typedName, reason, onBehalf }));
+    // Concurrent requests with one idempotency key run one after the other, so the second finds the first's row and replays it.
+    await c.query("select pg_advisory_xact_lock(hashtextextended('record:' || $1::text, 0))", [key]);
     const { rows: replay } = await c.query<AcceptanceRow>(`select ${ACCEPTANCE_COLS} from work_order_acceptance where idempotency_key = $1`, [key]);
     if (replay[0]) {
       if (replay[0].request_sha256 !== requestSha256) throw keyReused();

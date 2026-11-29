@@ -571,11 +571,16 @@ describe.skipIf(!hasDatabase)("A10: crew, production and lien records in the rec
     crewDoc.id = (await w.pool.query<{ id: string }>("select id from job_document where crew_member_id = $1", [crewDoc.crewMemberId])).rows[0]!.id;
     const permit = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "yes", status: "applied", fileIds: [permitFile.id], fee: "125.00", inspections: [{ name: "Final", on: null, result: "scheduled" }] });
     expect(permit.status, JSON.stringify(permit.body)).toBe(201);
+    // a second permit record that supersedes the first, so a non-null supersedes_id is exported and restored
+    const permit2 = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: permit.body.permit.id, permitRequired: "yes", status: "posted", fileIds: [permitFile.id], fee: "125.00", inspections: [{ name: "Final", on: null, result: "scheduled" }] });
+    expect(permit2.status, JSON.stringify(permit2.body)).toBe(201);
     // a schedule entry, a site review of it, a work order version and a crew member's acceptance of it
     const entry = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/schedule-entries`, { idempotencyKey: key("sched"), kind: "install", expectedHeadEntryId: null, startsOn: "2027-06-01", endsOn: "2027-06-02", status: "tentative" });
     expect(entry.status, JSON.stringify(entry.body)).toBe(201);
     const review = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/site-reviews`, { idempotencyKey: key("review"), scheduleEntryId: entry.body.entry.id, weatherOk: true, siteOk: true, safetyNote: "Synthetic: ladder access clear" });
     expect(review.status, JSON.stringify(review.body)).toBe(201);
+    const entry2 = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/schedule-entries`, { idempotencyKey: key("sched"), kind: "install", expectedHeadEntryId: entry.body.entry.id, startsOn: "2027-06-01", endsOn: "2027-06-02", status: "confirmed", confirmationNote: "Synthetic: confirmed by phone" });
+    expect(entry2.status, JSON.stringify(entry2.body)).toBe(201);
     const wo = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: null, notes: ["Synthetic: tarp the porch."] });
     expect(wo.status, JSON.stringify(wo.body)).toBe(201);
     const decision = await w.request(w.ownerA, "POST", `/api/work-orders/${wo.body.workOrder.id}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Synthetic Crew One", crewMemberId: crewDoc.crewMemberId });
@@ -608,6 +613,10 @@ describe.skipIf(!hasDatabase)("A10: crew, production and lien records in the rec
     for (const table of ["schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance"]) {
       const lines = strFromU8(files[`csv/${table}.csv`]!).split("\r\n").filter((l) => l !== "");
       expect(lines.length, `${table} has a row`).toBeGreaterThanOrEqual(2);
+    }
+    for (const table of ["schedule_entry", "permit"]) {
+      const lines = strFromU8(files[`csv/${table}.csv`]!).split("\r\n").filter((l) => l !== "");
+      expect(lines.length, `${table} has two rows`).toBeGreaterThanOrEqual(3);
     }
     expect(strFromU8(files["csv/work_day.csv"]!).split("\r\n")[0]!.split(",")).toContain("kind");
     expect(strFromU8(files["csv/company.csv"]!).split("\r\n")[0]!.split(",")).toEqual(expect.arrayContaining(["lien_days", "lien_days_accepted_at", "lien_days_accepted_by"]));
@@ -645,6 +654,10 @@ describe.skipIf(!hasDatabase)("A10: crew, production and lien records in the rec
         expect(report.problems).toEqual([]);
         for (const table of ["job_document", "crew_member", "permit", "material_day", "schedule_entry", "site_review", "work_order_version", "work_order_acceptance"]) {
           expect(report.tables.find((t) => t.table === table)?.restoredRows, table).toBeGreaterThanOrEqual(1);
+        }
+        for (const table of ["permit", "schedule_entry"]) {
+          const chain = await restored.query<{ n: string }>(`select count(*) as n from ${table} where supersedes_id is not null`);
+          expect(Number(chain.rows[0]!.n), `${table} keeps a non-null supersedes_id`).toBe(1);
         }
         const lien = await restored.query<{ lien_days: number }>("select lien_days from company where lien_days is not null");
         expect(lien.rows.map((x) => x.lien_days)).toEqual([120]);

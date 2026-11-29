@@ -227,6 +227,7 @@ describe.skipIf(!hasDatabase)("T15: production records (migration 029)", () => {
       expect(await tryAdd(w.ownerA, "permit", { ...row, sources: src({ fee: { on: "2026-11-20", confirmedBy: w.ownerA.userId } }) }), "a fee is never from the City").toMatch(/^23514:/);
       expect(await tryAdd(w.ownerA, "permit", { ...row, sources: src({ permitNumber: { on: "soon", confirmedBy: w.ownerA.userId } }) })).toMatch(/^23514:/);
       expect(await tryAdd(w.ownerA, "permit", { ...row, sources: src({ permitNumber: { on: "2026-11-20" } }) })).toMatch(/^23514:/);
+      expect(await tryAdd(w.ownerA, "permit", { ...row, sources: src({ permitNumber: { confirmedBy: w.ownerA.userId } }) }), "a source with no day").toMatch(/^23514:/);
       expect(await tryAdd(w.ownerA, "permit", { ...row, permit_number: null, sources: src({ permitNumber: { on: "2026-11-20", confirmedBy: w.ownerA.userId } }) }), "a source for no value").toMatch(/^23514:/);
       // another job's photo and another job's file are refused; a Permit-kind file of this job is accepted
       const other = await freshProject();

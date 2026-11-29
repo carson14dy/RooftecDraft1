@@ -198,7 +198,7 @@ begin
   -- A source line belongs to a value the City can give; inspections and fees are never in its data, so they stay typed.
   for src in select key, value from jsonb_each(new.sources) loop
     if src.key not in ('permitNumber', 'status', 'appliedOn', 'issuedOn', 'finaledOn')
-       or jsonb_typeof(src.value) <> 'object' or src.value ->> 'on' !~ '^\d{4}-\d{2}-\d{2}$' or coalesce(src.value ->> 'confirmedBy', '') = '' then
+       or jsonb_typeof(src.value) <> 'object' or coalesce(src.value ->> 'on', '') !~ '^\d{4}-\d{2}-\d{2}$' or coalesce(src.value ->> 'confirmedBy', '') = '' then
       raise exception 'a permit source names a City value, the day it was read and who confirmed it' using errcode = 'check_violation';
     end if;
     if (src.key = 'permitNumber' and new.permit_number is null) or (src.key = 'status' and new.status is null)

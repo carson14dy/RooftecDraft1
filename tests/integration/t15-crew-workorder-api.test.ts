@@ -248,6 +248,17 @@ describe.skipIf(!hasDatabase)("T15: crew records, job documents and work orders 
       expect(d3.body.error).toBe("key_reused");
     });
 
+    it("concurrent decisions under one key: one 201 and the rest replays, never a 409", async () => {
+      const e3 = await executedAt(w, "11000.00");
+      expect((await w.request(w.ownerA, "POST", `/api/projects/${e3.projectId}/crew`, { userId: w.crewA.userId })).status).toBe(201);
+      const wo = await issue(e3.projectId, null);
+      expect(wo.status, JSON.stringify(wo.body)).toBe(201);
+      const dk = key("dec");
+      const race = await Promise.all([1, 2, 3].map(() => decide(w.crewA, wo.body.workOrder.id, { idempotencyKey: dk })));
+      expect(race.map((r) => r.status).sort(), JSON.stringify(race.map((r) => r.body))).toEqual([200, 200, 201]);
+      expect(await rows("select count(*) as n from work_order_acceptance where work_order_version_id = $1", [wo.body.workOrder.id])).toBe(1);
+    });
+
     it("lets the Owner decide on behalf only with a crew member named", async () => {
       const wo = (await w.pool.query<{ id: string }>("select id from work_order_version where project_id = $1 and number = 1", [ex2.projectId])).rows[0]!.id;
       // crewA already decided on this version above: on behalf for a second member

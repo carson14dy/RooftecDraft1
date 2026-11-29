@@ -234,12 +234,23 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
       if (replay[0].request_sha256 !== requestSha256 || replay[0].project_id !== projectId) throw keyReused();
       return { body: { entry: entryView(replay[0]) } };
     }
-    const { rows: head } = await c.query<{ id: string }>(
-      `select e.id from schedule_entry e where e.project_id = $1 and e.kind = $2 and ${ENTRY_HEAD}`,
+    const { rows: head } = await c.query<{ id: string; starts_on: string; ends_on: string; crew_member_id: string | null; status: string }>(
+      `select e.id, to_char(e.starts_on, 'YYYY-MM-DD') as starts_on, to_char(e.ends_on, 'YYYY-MM-DD') as ends_on, e.crew_member_id, e.status
+         from schedule_entry e where e.project_id = $1 and e.kind = $2 and ${ENTRY_HEAD}`,
       [projectId, kind],
     );
     if ((head[0]?.id ?? null) !== expectedHead) {
       throw new HttpError(409, "schedule_moved", "The schedule changed since you read it; reload and try again.", { headEntryId: head[0]?.id ?? null });
+    }
+    // The database guard (029) is the backstop; the route names the field. A move of the dates or crew, a cancellation, or the
+    // return of a cancelled entry names its reason; any other entry has none.
+    const h = head[0];
+    const changed = h !== undefined && (startsOn !== h.starts_on || endsOn !== h.ends_on || crewMemberId !== h.crew_member_id || status === "cancelled" || h.status === "cancelled");
+    if (changed && reason === null) {
+      throw new HttpError(400, "invalid", "A move of the dates or crew, a cancellation, or the return of a cancelled entry names its reason (weather, crew, materials or customer).", { field: "rescheduleReason" });
+    }
+    if (!changed && reason !== null) {
+      throw new HttpError(400, "invalid", "A first entry or a confirmation of the same dates and crew has no reschedule reason.", { field: "rescheduleReason" });
     }
     const { rows } = await c.query<EntryRow>(
       `insert into schedule_entry (company_id, project_id, kind, starts_on, ends_on, status, crew_member_id, supersedes_id, reschedule_reason, move_group,

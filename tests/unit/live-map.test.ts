@@ -10,7 +10,8 @@ import * as aerial from "../../app/map/aerial";
 import { attributionLines, DRAFT_CREDITS } from "../../app/map/credits";
 import * as flight from "../../app/map/flight";
 import type { Position } from "../../app/map/geometry";
-import { CLOSE_PX, committedPositions, createLiveMap, drawModeFor, hatchPattern, isGuidanceFeature, isReversedRing, LIVE_IDS, MARK_MOVE_RADII, markClearOf, placeMark, RAIL_MOVE_RADII, shapesOf, tagSide, TERRA_DRAW_MODE, type LiveMapOptions } from "../../app/map/live-map";
+import { CLOSE_PX, committedPositions, createLiveMap, drawModeFor, hatchPattern, isGuidanceFeature, isReversedRing, LIVE_IDS, MARK_MOVE_RADII, markClearOf, opportunityBadge, oppReachPx, PIN_BUBBLE_PAD_PX, PIN_HALF, placeMark, RAIL_MOVE_RADII, shapesOf, tagSide, TERRA_DRAW_MODE, type JobPinOnMap, type LiveMapOptions } from "../../app/map/live-map";
+import { opportunityFeatures } from "../../app/map/layers";
 import { decodeBuildings, encodeBuildings } from "../../app/map/pack";
 import { simplify } from "../../app/map/geometry";
 import { outlookFeatures, radarBandCells, type StormPoint } from "../../app/map/storm-day";
@@ -21,6 +22,18 @@ import { INITIAL_TOOL_STATE, LASSO_TOLERANCE_M, lassoGesture, toolReducer, type 
 
 class FakeElement {
   attrs: Record<string, string> = {};
+  /** classList over className, as the DOM's. */
+  classList = {
+    toggle: (c: string, on?: boolean) => {
+      const set = new Set(this.className.split(" ").filter(Boolean));
+      const want = on ?? !set.has(c);
+      if (want) set.add(c);
+      else set.delete(c);
+      this.className = [...set].join(" ");
+      return want;
+    },
+    add: (c: string) => void this.classList.toggle(c, true),
+  };
   style: Record<string, string> = {};
   className = "";
   textContent = "";
@@ -137,6 +150,10 @@ class FakeMap {
   }
   easeTo(o: unknown) {
     this.eased.push(o);
+  }
+  fitted: any[] = [];
+  fitBounds(b: unknown, o: unknown) {
+    this.fitted.push([b, o]);
   }
   zoomIn() {}
   zoomOut() {}
@@ -1745,6 +1762,278 @@ describe("drawing tools on terra-draw (the spike's rules)", () => {
     await flush();
     expect(drawFail).toHaveBeenCalledTimes(1);
     expect(failures).toEqual([]);
+  });
+});
+
+// Job pins by pipeline step and storm opportunity leads (Carson, 2026-11-29, decision register part G).
+describe("job pins and storm opportunity leads (part G)", () => {
+  const pin = (id: string, lon: number, lat: number, x: Partial<JobPinOnMap> = {}): JobPinOnMap => ({ id, at: [lon, lat], step: "quote", digits: id.slice(2), label: `${id}, Quote, 1 Synthetic St. Open its card`, approximate: false, ...x });
+  const pinMark = (id: string) => FakeMarker.all.find((m) => m.element.dataset.pin === id)!;
+
+  it("draws each pin as a button with its step's pinned badge and its P-number digits, and opens it on a press", () => {
+    const pressed: string[] = [];
+    const { live, map } = make({ onPin: (id) => pressed.push(id) });
+    map.fire("load");
+    live.setPins([pin("P-9001", -96.72, 43.54), pin("P-9002", -96.71, 43.53, { step: "lost-dead", approximate: true, selected: true }), pin("P-9003", -96.7, 43.52, { step: null })]);
+    const a = pinMark("P-9001");
+    expect(a.added).toBe(true);
+    expect(a.element.tagName).toBe("BUTTON");
+    expect(a.element.className).toBe("rt-jpin sv-f");
+    expect((a.element as unknown as { innerHTML: string }).innerHTML).toBe('<svg aria-hidden="true" focusable="false"><use href="#rts-quote"></use></svg><i>9001</i>');
+    expect(a.element.attrs["aria-label"]).toBe("P-9001, Quote, 1 Synthetic St. Open its card");
+    expect(a.element.dataset.step).toBe("quote");
+    expect(pinMark("P-9002").element.className).toBe("rt-jpin sv-f is-approx is-sel");
+    expect((pinMark("P-9003").element as unknown as { innerHTML: string }).innerHTML).toContain("#rts-none");
+    pinMark("P-9002").element.click();
+    expect(pressed).toEqual(["P-9002"]);
+    // While a drawing tool is on, a tap on a pin goes through to the map (a corner), never to the pin.
+    expect(a.element.style.pointerEvents).toBe("");
+    live.setTool("measure-area");
+    expect(a.element.style.pointerEvents).toBe("none");
+    live.setTool("select");
+    expect(a.element.style.pointerEvents).toBe("");
+    // The pins stand on index buildings: the buildings' credit line shows while they do.
+    live.setLayers({ dots: false });
+    expect(attribution(map).options.customAttribution).toContain("USA Structures");
+    // "My properties" off: the pins come off the map; on, back.
+    live.setLayers({ pins: false });
+    expect(a.added).toBe(false);
+    expect(attribution(map).options.customAttribution).not.toContain("USA Structures");
+    live.setLayers({ pins: true });
+    expect(a.added).toBe(true);
+    live.setPins(null);
+    expect(FakeMarker.all.filter((m) => m.element.dataset.pin && m.added)).toEqual([]);
+  });
+
+  it("lays pins out with the report marks: spread apart where they meet, kept clear of the controls (K11: pins are marks)", () => {
+    const container = { ownerDocument: fakeDocument, clientWidth: 800, clientHeight: 600 } as unknown as HTMLElement;
+    const { live, map } = make({ container });
+    map.fire("load");
+    live.setStormDay({ day: "2025-07-09", reports: [{ id: "h1", kind: "hail", time: "2025-07-10T05:44:00Z", magnitude: 1, lat: 43.52, lon: -96.7 }], radarGeo: null });
+    live.setPins([pin("P-9001", -96.7, 43.52), pin("P-9002", -96.68, 43.549)]);
+    live.setKeepClear([{ left: 0, top: 0, right: 800, bottom: 40 }]);
+    const h1 = FakeMarker.all.find((m) => m.element.dataset.report === "h1")!;
+    // The hail mark and the pin on one point: fanned out left and right, by the larger radius (the pin's 19 px).
+    expect(h1.offset).toEqual([21, 0]);
+    expect(pinMark("P-9001").offset).toEqual([-21, 0]);
+    // A pin under the cluster's band moves just below it: its own radius and 2 px from the band's edge.
+    expect(pinMark("P-9002").offset).toEqual([0, 51]);
+  });
+
+  it("draws the storm opportunity leads: blue bubbles to z13, dots to z15, the badge from z16, never under the controls", () => {
+    const { live, map } = make();
+    map.fire("load");
+    for (const id of [LIVE_IDS.oppBubbles, LIVE_IDS.oppCounts, LIVE_IDS.oppDots, LIVE_IDS.oppBadges]) expect(map.visible(id), id).toBe(false);
+    expect(map.layers.get(LIVE_IDS.oppBubbles)).toMatchObject({ maxzoom: 14, paint: { "circle-color": "#2E6BFF" } });
+    // Below z16 a ring dot with a white middle (UX review 1): never a filled blue dot like an Interested door.
+    expect(map.layers.get(LIVE_IDS.oppDots)).toMatchObject({ maxzoom: 16, paint: { "circle-color": "#FFFFFF", "circle-stroke-color": "#2E6BFF", "circle-stroke-width": 2.5 } });
+    // No 2D canvas here: the badge layer falls back to a blue circle.
+    expect(map.layers.get(LIVE_IDS.oppBadges)).toMatchObject({ minzoom: 16, type: "circle" });
+    expect(map.sources.get(LIVE_IDS.opp)).toMatchObject({ cluster: true, clusterMaxZoom: 13 });
+    const fc = opportunityFeatures([{ building: 1, at: [-96.731, 43.551], day: "2025-07-09" }]);
+    live.setStormDay({ day: "2025-07-09", reports: [{ id: "h1", kind: "hail", time: "2025-07-10T05:44:00Z", magnitude: 1, lat: 43.551, lon: -96.73 }], radarGeo: null });
+    live.setOpportunities(fc);
+    expect(map.sources.get(LIVE_IDS.opp).data).toBe(fc);
+    for (const id of [LIVE_IDS.oppBubbles, LIVE_IDS.oppCounts, LIVE_IDS.oppDots, LIVE_IDS.oppBadges]) expect(map.visible(id), id).toBe(true);
+    // Under the controls laid over the map: left out at every zoom (K11), each layer keeping its own filter.
+    live.setKeepClear([{ left: 0, top: 0, right: 100, bottom: 40 }]);
+    expect(map.layers.get(LIVE_IDS.oppDots).filter[0]).toBe("all");
+    expect(map.layers.get(LIVE_IDS.oppDots).filter[1]).toEqual(["!", ["has", "point_count"]]);
+    expect(map.layers.get(LIVE_IDS.oppBubbles).filter[1]).toEqual(["has", "point_count"]);
+    live.setKeepClear([]);
+    expect(map.layers.get(LIVE_IDS.oppDots).filter).toEqual(["!", ["has", "point_count"]]);
+    // A tap on one picks its building; the layer off, it is no longer drawn or picked.
+    map.rendered = [{ id: 1, layer: { id: LIVE_IDS.oppDots }, properties: { b: 1 }, geometry: { type: "Point", coordinates: [-96.731, 43.551] } }];
+    const p = map.project([-96.731, 43.551]);
+    expect(live.pickAt({ x: p.x + 2, y: p.y })).toEqual({ kind: "building", id: 1, at: [-96.731, 43.551] });
+    live.setLayers({ opportunities: false });
+    expect(map.visible(LIVE_IDS.oppDots)).toBe(false);
+    expect(live.pickAt({ x: p.x + 2, y: p.y })).toBeNull();
+    live.setLayers({ opportunities: true });
+    live.setOpportunities(null);
+    expect(map.visible(LIVE_IDS.oppDots)).toBe(false);
+  });
+
+  // Code review 17: the old test only checked the two null cases, so the drawing code never ran in a test.
+  it("draws the opportunity badge, the pinned binoculars in #2E6BFF with its S on a blue disc, where a 2D canvas is at hand", () => {
+    expect(opportunityBadge(undefined)).toBeNull();
+    expect(opportunityBadge(fakeDocument as unknown as Document)).toBeNull();
+    const calls: Array<[string, unknown[]]> = [];
+    const styles: Array<[string, unknown]> = [];
+    const g: any = new Proxy(
+      {},
+      {
+        get(t: any, k: string) {
+          if (k === "getImageData") return (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) });
+          if (k in t) return t[k];
+          return (...a: unknown[]) => calls.push([k, a]);
+        },
+        set(t: any, k: string, v: unknown) {
+          t[k] = v;
+          styles.push([k, v]);
+          calls.push(["set:" + k, [v]]);
+          return true;
+        },
+      },
+    );
+    const canvas: any = { width: 0, height: 0, getContext: (kind: string) => (kind === "2d" ? g : null) };
+    const img = opportunityBadge({ createElement: () => canvas } as unknown as Document)!;
+    expect(img).toMatchObject({ width: 52, height: 52 });
+    expect(img.data).toHaveLength(52 * 52 * 4);
+    const fills = styles.filter(([k]) => k === "fillStyle").map(([, v]) => v);
+    // The badge's blue square, then (after the white binoculars, stroked) the blue S disc and its white letter.
+    expect(fills).toEqual(["#2E6BFF", "#2E6BFF", "#FFFFFF"]);
+    const text = calls.find(([k]) => k === "fillText")!;
+    expect(text[1][0]).toBe("S");
+    const i = calls.findIndex(([k]) => k === "fillText");
+    // The letter is drawn white, on the blue disc.
+    expect(calls.slice(0, i).reverse().find(([k]) => k === "set:fillStyle")![1][0]).toBe("#FFFFFF");
+    expect(calls.filter(([k]) => k === "stroke").length).toBeGreaterThanOrEqual(3);
+  });
+
+  // Code review 3: the bubbles were drawn 14 px right and 14 px up of their point, past the 26 px pad of the keep-clear
+  // filter, so a bubble could reach 10.5 px under the rail on a touch screen.
+  it("never draws an opportunity mark further from its point than the keep-clear pad reaches, on either pointer", () => {
+    for (const coarse of [false, true]) {
+      const { live, map } = make();
+      map.fire("load");
+      live.setCoarse?.(coarse);
+      for (const id of [LIVE_IDS.oppBubbles, LIVE_IDS.oppCounts]) {
+        expect(map.layers.get(id).paint?.["circle-translate"], id).toBeUndefined();
+        expect(map.layers.get(id).paint?.["text-translate"], id).toBeUndefined();
+      }
+      live.setOpportunities(opportunityFeatures([{ building: 1, at: [-96.731, 43.551], day: "2025-07-09" }]));
+      live.setKeepClear([{ left: 100, top: 100, right: 200, bottom: 140 }]);
+      const f = map.layers.get(LIVE_IDS.oppBubbles).filter;
+      expect(f[0]).toBe("all");
+      const ring = f[2][1][1].coordinates[0][0] as Position[];
+      const xs = ring.map((q) => map.project(q).x), ys = ring.map((q) => map.project(q).y);
+      const pad = Math.min(100 - Math.min(...xs), Math.max(...xs) - 200, 100 - Math.min(...ys), Math.max(...ys) - 140);
+      expect(pad).toBeGreaterThanOrEqual(oppReachPx(coarse) - 1e-6);
+    }
+  });
+
+  // UX review 6: each gray building bubble got a blue bubble on its upper right, two numbers per place.
+  it("lets the gray building count bubbles step aside while storm opportunity leads show, keeping the dots", () => {
+    const { live, map } = make();
+    map.fire("load");
+    expect(map.visible(LIVE_IDS.bubbles)).toBe(true);
+    live.setOpportunities(opportunityFeatures([{ building: 1, at: [-96.731, 43.551], day: "2025-07-09" }]));
+    for (const id of [LIVE_IDS.bubbleShadow, LIVE_IDS.bubbles, LIVE_IDS.counts]) expect(map.visible(id), id).toBe(false);
+    expect(map.visible(LIVE_IDS.dots)).toBe(true);
+    expect(map.visible(LIVE_IDS.oppBubbles)).toBe(true);
+    live.setLayers({ opportunities: false });
+    expect(map.visible(LIVE_IDS.bubbles)).toBe(true);
+    live.setLayers({ opportunities: true });
+    live.setOpportunities(null);
+    expect(map.visible(LIVE_IDS.bubbles)).toBe(true);
+  });
+
+  it("fits the map to bounds, padded, never past z16 (a group's or a day's opportunity leads)", () => {
+    const { live, map } = make();
+    map.fire("load");
+    live.fitTo([-96.8, 43.5, -96.7, 43.6], { padding: { top: 10, right: 20, bottom: 30, left: 60 } });
+    expect(map.fitted).toEqual([[[[-96.8, 43.5], [-96.7, 43.6]], { padding: { top: 10, right: 20, bottom: 30, left: 60 }, maxZoom: 16, duration: 300 }]]);
+    live.fitTo([1, 1, 0, 0]);
+    expect(map.fitted).toHaveLength(1);
+  });
+
+  // UX review 12: the building "Show on the map" opened looked like every other badge round it.
+  it("rings the open building's opportunity badge", () => {
+    const { live, map } = make();
+    map.fire("load");
+    live.setOpportunities(opportunityFeatures([{ building: 7, at: [-96.731, 43.551], day: "2025-07-09" }]));
+    expect(map.visible(LIVE_IDS.oppSel)).toBe(true);
+    live.setOpen(7);
+    expect(map.layers.get(LIVE_IDS.oppSel).filter).toEqual(["all", ["!", ["has", "point_count"]], ["==", ["get", "b"], 7]]);
+    live.setOpen(null);
+    expect(map.layers.get(LIVE_IDS.oppSel).filter).toEqual(["all", ["!", ["has", "point_count"]], ["==", ["get", "b"], -1]]);
+  });
+
+  // Adversarial check L4 (2026-11-29): the ring was outside the keep-clear filter, so it could be drawn under the rail.
+  it("keeps the open building's ring clear of the controls, as the badge it rings", () => {
+    const { live, map } = make();
+    map.fire("load");
+    live.setOpportunities(opportunityFeatures([{ building: 7, at: [-96.731, 43.551], day: "2025-07-09" }]));
+    live.setKeepClear([{ left: 100, top: 100, right: 200, bottom: 140 }]);
+    live.setOpen(7);
+    const ring = map.layers.get(LIVE_IDS.oppSel).filter;
+    const badges = map.layers.get(LIVE_IDS.oppBadges).filter;
+    expect(ring[0]).toBe("all");
+    expect(ring[1]).toEqual(["all", ["!", ["has", "point_count"]], ["==", ["get", "b"], 7]]);
+    // The same keep-clear part as the badges'.
+    expect(ring[2]).toEqual(badges[2]);
+    live.setOpen(null);
+    expect(map.layers.get(LIVE_IDS.oppSel).filter[1]).toEqual(["all", ["!", ["has", "point_count"]], ["==", ["get", "b"], -1]]);
+    expect(map.layers.get(LIVE_IDS.oppSel).filter[2]).toEqual(badges[2]);
+  });
+
+  // Code review 8, UX review 4: every change of the selection rebuilt every pin button, so the pressed one left the
+  // page and focus fell to the body; Enter and Space reached the map's own keys.
+  it("keeps each pin's button while only its selection or name changes, and keeps Enter and Space for the pin", () => {
+    const { live, map } = make();
+    map.fire("load");
+    live.setPins([pin("P-9001", -96.72, 43.54, { title: "P-9001 · Quote" }), pin("P-9002", -96.71, 43.53)]);
+    const el = pinMark("P-9001").element;
+    expect(el.attrs.title).toBe("P-9001 · Quote");
+    live.setPins([pin("P-9001", -96.72, 43.54, { selected: true, label: "P-9001, Quote, 1 Synthetic St. Card open" }), pin("P-9002", -96.71, 43.53)]);
+    expect(pinMark("P-9001").element).toBe(el);
+    expect(el.className).toBe("rt-jpin sv-f is-sel");
+    expect(el.attrs["aria-label"]).toBe("P-9001, Quote, 1 Synthetic St. Card open");
+    // MapLibre's own classes on the marker element stay (its absolute position): only is-sel is toggled.
+    el.classList.add("maplibregl-marker");
+    live.setPins([pin("P-9001", -96.72, 43.54, { title: "P-9001 · Quote" }), pin("P-9002", -96.71, 43.53)]);
+    expect(el.className).toBe("rt-jpin sv-f maplibregl-marker");
+    // A moved step or point builds the buttons again.
+    live.setPins([pin("P-9001", -96.72, 43.54, { step: "install" }), pin("P-9002", -96.71, 43.53)]);
+    expect(FakeMarker.all.filter((m) => m.element.dataset.pin === "P-9001" && m.added)).toHaveLength(1);
+    const now = FakeMarker.all.filter((m) => m.element.dataset.pin === "P-9001" && m.added)[0]!.element;
+    expect(now.dataset.step).toBe("install");
+    let stopped = 0;
+    for (const key of ["Enter", " ", "ArrowLeft"]) for (const fn of now.listeners.keydown ?? []) fn({ key, stopPropagation: () => stopped++ });
+    expect(stopped).toBe(2);
+  });
+
+  it("tags an approximate pin with ≈ beside its digits (shape, not only colour)", () => {
+    const { live, map } = make();
+    map.fire("load");
+    live.setPins([pin("P-9001", -96.72, 43.54, { approximate: true })]);
+    expect((pinMark("P-9001").element as unknown as { innerHTML: string }).innerHTML).toBe('<svg aria-hidden="true" focusable="false"><use href="#rts-quote"></use></svg><i>9001</i><b aria-hidden="true">≈</b>');
+  });
+
+  // UX review 7: pins whose middles were a circle apart but whose boxes met ran their digits together ("1021031").
+  it("spreads two pins whose boxes meet, even when their middles are further apart than two radii", () => {
+    const container = { ownerDocument: fakeDocument, clientWidth: 800, clientHeight: 600 } as unknown as HTMLElement;
+    const { live, map } = make({ container });
+    map.fire("load");
+    // 30 px across and 25 px down: 39 px apart (more than 2 × 19), but the boxes (40 × 42) overlap.
+    live.setPins([pin("P-9001", -96.73 + 0.03, 43.55 - 0.03), pin("P-9002", -96.73 + 0.033, 43.55 - 0.0325)]);
+    const a = pinMark("P-9001").offset, b = pinMark("P-9002").offset;
+    const pa = map.project([-96.7, 43.52]), pb = map.project([-96.697, 43.5175]);
+    const dx = Math.abs(pa.x + a[0] - (pb.x + b[0])), dy = Math.abs(pa.y + a[1] - (pb.y + b[1]));
+    expect(dx >= 2 * PIN_HALF(false).w || dy >= 2 * PIN_HALF(false).h).toBe(true);
+  });
+
+  // Code review 13, UX review 7: "1038" ran into the "459" bubble: no count bubble is drawn under a pin.
+  it("leaves the count bubbles out under each shown pin, padded past its box", () => {
+    const container = { ownerDocument: fakeDocument, clientWidth: 800, clientHeight: 600 } as unknown as HTMLElement;
+    const { live, map } = make({ container });
+    map.zoomLevel = 12;
+    map.fire("load");
+    expect(map.layers.get(LIVE_IDS.bubbles).filter).toBeUndefined();
+    live.setPins([pin("P-9001", -96.7, 43.52)]);
+    map.fire("moveend");
+    const f = map.layers.get(LIVE_IDS.bubbles).filter;
+    expect(f[0]).toBe("!");
+    const ring = f[1][1].coordinates[0][0] as Position[];
+    const p = map.project([-96.7, 43.52]);
+    const xs = ring.map((q) => map.project(q).x), ys = ring.map((q) => map.project(q).y);
+    expect(Math.min(...xs)).toBeCloseTo(p.x - PIN_HALF(false).w - PIN_BUBBLE_PAD_PX, 6);
+    expect(Math.max(...ys)).toBeCloseTo(p.y + PIN_HALF(false).h + PIN_BUBBLE_PAD_PX, 6);
+    expect(map.layers.get(LIVE_IDS.counts).filter).toEqual(f);
+    live.setLayers({ pins: false });
+    map.fire("moveend");
+    expect(map.layers.get(LIVE_IDS.bubbles).filter).toBeNull();
   });
 });
 

@@ -187,3 +187,163 @@ export function countInBox(points: BuildingPoints, box: { west: number; south: n
   }
   return n;
 }
+
+// ---- The sample jobs on real buildings (jobs.json; Carson, 2026-11-29, decision register part G) -------------------
+
+/** The twelve pipeline steps a job pin can show (design/canvas/v1/DESIGN.md:16-28, the rts-<id> badges). */
+export const PIN_STEPS = ["opportunity-leads", "leads", "inspection", "quote", "proposal", "agreement", "materials", "install", "closeout", "paid", "follow-up", "lost-dead"] as const;
+export type PinStep = (typeof PIN_STEPS)[number];
+
+/** How a job was placed: a geocoder's match of its address, or a marked approximate spot. */
+export type JobPlacement = "census" | "nominatim" | "nominatim-town" | "direction" | "side";
+
+/** One job of jobs.json, as scripts/draft-pack.mjs writes it. */
+export interface PackedJob {
+  id: string;
+  /** The job's sample step when packed; the map shows the step the board holds now. */
+  step: PinStep;
+  at: [number, number];
+  /** True for a spot that is not the job's address ("Approximate place: address not found on the map"). */
+  approximate: boolean;
+  /** The index building the pin stands on, or null. */
+  building: number | null;
+  how: JobPlacement;
+  /** The geocoder's matched address, where one was used. */
+  matched: string | null;
+  /** How far the found point was moved to the building, in metres. */
+  snapM: number | null;
+  /** Why an approximate spot is where it is, in words. */
+  note: string | null;
+}
+
+export interface PackedJobs {
+  jobs: PackedJob[];
+  notPinned: Array<{ id: string; why: string }>;
+}
+
+const HOW: readonly JobPlacement[] = ["census", "nominatim", "nominatim-town", "direction", "side"];
+/**
+ * The only fields a job row may carry (code review 1, 2026-11-29): no query text and no refused geocoder answer, so no
+ * address but the job's own (its matched address on an accepted match) is ever written or copied.
+ */
+export const JOB_FIELDS: readonly string[] = ["id", "step", "at", "approximate", "building", "how", "matched", "snapM", "note"];
+const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+
+/**
+ * The problems of a jobs.json value, one line each (none: it reads). `buildings` is the index's point count, when known:
+ * a building id must be one of its points. An exact pin (not approximate) must name how its address was matched.
+ */
+export function jobsProblems(x: unknown, buildings?: number): string[] {
+  const out: string[] = [];
+  const o = x as { jobs?: unknown; notPinned?: unknown } | null;
+  if (!o || typeof o !== "object" || !Array.isArray(o.jobs)) return ["jobs.json: no jobs list"];
+  const seen = new Set<string>();
+  o.jobs.forEach((j: any, i: number) => {
+    const at = `jobs.json job ${i + 1}`;
+    if (!j || typeof j !== "object") return void out.push(`${at}: not an object`);
+    if (typeof j.id !== "string" || !/^P-\d{4}$/.test(j.id)) out.push(`${at}: the id ${JSON.stringify(j.id)} is not a P-number`);
+    else if (seen.has(j.id)) out.push(`${at}: ${j.id} appears twice`);
+    else seen.add(j.id);
+    if (!PIN_STEPS.includes(j.step)) out.push(`${at}: the step ${JSON.stringify(j.step)} is not one of the twelve`);
+    if (!Array.isArray(j.at) || j.at.length !== 2 || !isNum(j.at[0]) || !isNum(j.at[1]) || Math.abs(j.at[0]) > 180 || Math.abs(j.at[1]) > 90) out.push(`${at}: no point`);
+    if (typeof j.approximate !== "boolean") out.push(`${at}: approximate is not true or false`);
+    if (!HOW.includes(j.how)) out.push(`${at}: placed by ${JSON.stringify(j.how)}, not a known way`);
+    else if (j.approximate === false && j.how !== "census" && j.how !== "nominatim") out.push(`${at}: an exact pin must come from an address match`);
+    if (j.building !== null && (!Number.isInteger(j.building) || j.building < 0 || (buildings !== undefined && j.building >= buildings))) out.push(`${at}: the building ${JSON.stringify(j.building)} is not in the index`);
+    for (const k of Object.keys(j)) if (!JOB_FIELDS.includes(k)) out.push(`${at}: carries ${JSON.stringify(k)}, not a job field (no query or refused match is kept)`);
+    if (j.matched !== null && j.matched !== undefined && (typeof j.matched !== "string" || !["census", "nominatim", "nominatim-town"].includes(j.how))) out.push(`${at}: a matched address on a spot no geocoder matched`);
+  });
+  if (o.notPinned !== undefined && !Array.isArray(o.notPinned)) out.push("jobs.json: notPinned is not a list");
+  return out;
+}
+
+/**
+ * jobs.json, read: the jobs that pass (a row with a problem is left out, never guessed; of a P-number that appears
+ * twice, only the first row is kept: one pin and one card per job), and those not pinned.
+ */
+export function readJobs(x: unknown, buildings?: number): PackedJobs {
+  const o = x as { jobs?: unknown[]; notPinned?: unknown[] } | null;
+  const seen = new Set<string>();
+  const jobs = (Array.isArray(o?.jobs) ? o!.jobs : []).filter((j: any) => {
+    if (jobsProblems({ jobs: [j] }, buildings).length || seen.has(j.id)) return false;
+    seen.add(j.id);
+    return true;
+  }) as PackedJob[];
+  const notPinned = (Array.isArray(o?.notPinned) ? o!.notPinned : []).filter((n: any) => n && typeof n.id === "string" && typeof n.why === "string") as PackedJobs["notPinned"];
+  return {
+    jobs: jobs.map((j) => ({ id: j.id, step: j.step, at: [j.at[0], j.at[1]], approximate: j.approximate, building: j.building ?? null, how: j.how, matched: j.matched ?? null, snapM: j.snapM ?? null, note: j.note ?? null })),
+    notPinned,
+  };
+}
+
+/**
+ * When a found point is taken to stand on an index building (adversarial check L1, 2026-11-29; session choice): a
+ * geocoder's point is placed along the street's address range and the index holds residential buildings only, so the
+ * nearest building within 60 m is the job's only when it is clearly the one: at most SNAP_SURE_M away, and the next
+ * at least SNAP_APART times as far. Never for the company's own building, which the residential index does not hold.
+ */
+export const SNAP_SURE_M = 15;
+export const SNAP_APART = 1.5;
+
+/**
+ * The building a found point stands on, from the index buildings within 60 m nearest first (`near`), and why none is
+ * taken when none is. Pure.
+ */
+export function snapChoice(near: ReadonlyArray<{ i: number; d: number }>, opts: { own?: boolean } = {}): { pick: { i: number; d: number } | null; why: string | null } {
+  if (opts.own) return { pick: null, why: "the company's own building, which the residential index does not hold" };
+  const [a, b] = near;
+  if (!a) return { pick: null, why: "no building of the index within 60 m" };
+  if (a.d > SNAP_SURE_M) return { pick: null, why: `the nearest building of the index is ${Math.round(a.d)} m away, more than ${SNAP_SURE_M} m, so it is not taken as the job's` };
+  if (b && b.d < SNAP_APART * a.d) return { pick: null, why: `the nearest buildings of the index are ${Math.round(a.d)} m and ${Math.round(b.d)} m away, too close together to tell which is the job's` };
+  return { pick: { i: a.i, d: a.d }, why: null };
+}
+
+/**
+ * Where a job goes when no geocoder found its address (code review 2, 2026-11-29), from the job's own words: a street
+ * line that names a town other than Sioux Falls ("67 Prairie Wind Rd, Brandon") goes to that town, never to a Sioux
+ * Falls building; a place with a distance and direction ("6 miles south") to that spot; "northwest of town" to a
+ * building in that part of the city; a town named alone to that town; else a building in the address's own half of
+ * the city (its N/S/E/W word), or anywhere in the city when it names none. Pure.
+ */
+export type JobFallback =
+  | { kind: "town"; town: string }
+  | { kind: "direction"; miles: number; direction: string }
+  | { kind: "side"; direction: string }
+  | { kind: "half"; half: "north" | "south" | "east" | "west" | null };
+
+const COMPASS = "northwest|northeast|southwest|southeast|north|south|east|west";
+const HALF_OF: Record<string, "north" | "south" | "east" | "west"> = { N: "north", S: "south", E: "east", W: "west" };
+
+/** The town a street line names after its comma ("67 Prairie Wind Rd, Brandon": Brandon), or null (Sioux Falls too). */
+export function townOf(addr: string | null | undefined): string | null {
+  const parts = String(addr ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  const t = parts.length > 1 ? parts[1]!.replace(/\s+(SD|South Dakota)$/i, "") : "";
+  return t && /^[A-Za-z][A-Za-z .'-]*$/.test(t) && !/^sioux falls$/i.test(t) ? t : null;
+}
+
+/** The half of the city a street line names by its direction word ("3310 S Juniper Ln": south), or null. */
+export function addressHalf(addr: string | null | undefined): "north" | "south" | "east" | "west" | null {
+  const m = /^\s*\d+[A-Z]?\s+([NSEW])\.?\s/i.exec(addr ?? "");
+  return m ? HALF_OF[m[1]!.toUpperCase()]! : null;
+}
+
+/** What a job's place words say ("9 miles northwest", "northwest of town", a town's name), or null. */
+export function placeHint(where: string | null | undefined): Exclude<JobFallback, { kind: "half" }> | null {
+  const w = String(where ?? "");
+  const miles = new RegExp(`(\\d+(?:\\.\\d+)?)\\s+miles?\\s+(${COMPASS})\\b`, "i").exec(w);
+  if (miles) return { kind: "direction", miles: Number(miles[1]), direction: miles[2]!.toLowerCase() };
+  const side = new RegExp(`\\b(${COMPASS})\\s+of\\s+town\\b`, "i").exec(w);
+  if (side) return { kind: "side", direction: side[1]!.toLowerCase() };
+  const town = /^([A-Z][a-z]+(?: [A-Z][a-z]+)*)\s*(?:,|$)/.exec(w.trim());
+  if (town && !/^(No|Sioux)$/.test(town[1]!)) return { kind: "town", town: town[1]! };
+  return null;
+}
+
+/** The fallback for a job no geocoder found (see JobFallback). */
+export function jobFallback(job: { addr?: string | null; where?: string | null }): JobFallback {
+  const town = townOf(job.addr);
+  if (town) return { kind: "town", town };
+  const hint = placeHint(job.where);
+  if (hint) return hint;
+  return { kind: "half", half: addressHalf(job.addr) };
+}

@@ -13,6 +13,9 @@
 //   storms.json     SPC reports for the default storm day and the archived SPC day-1 outlook issued at 1300 UTC
 //   radar.json      the MRMS MESH 24-hour maximum for the default storm day, cropped to the service area
 //   storms-YYYY-MM-DD.json, radar-YYYY-MM-DD.json   the same two files for each other packed storm day (S1, S2, S4)
+//   jobs.json       each sample job of the Pipeline and Index (fixtures/canvas/registry.ts JOBS) placed on a real Sioux
+//                   Falls building at or near its address (Carson, 2026-11-29, decision register part G): the US Census
+//                   Bureau geocoder first, Nominatim only where Census finds nothing, then a marked approximate spot
 //   manifest.json   every file with its size, SHA-256, source, licence fact, credit line, fetch dates and bounds
 // Both folders are git-ignored: packed public map data is never committed.
 //
@@ -23,8 +26,10 @@
 // let Node load them: an import without an extension gets ".ts", and a JSON import without `with { type: "json" }`
 // is read as JSON.
 //
-// Rules: named fields only, never outFields=*; no City of Sioux Falls data; no owner, address or contact data; a
-// User-Agent naming the app and its address and no person; at most 4 requests at once to any host; every request
+// Rules: named fields only, never outFields=*; no City of Sioux Falls data; no owner or contact data, and no address
+// but the sample jobs' own street lines in jobs.json (part G, 2026-11-29: real job data may go into the private draft;
+// still never into git: the folder is git-ignored); a User-Agent naming the app and its address and no person (the two
+// geocoders get the generic "rooftec-draft-pack", and only the address text is sent to them); at most 4 requests at once to any host; every request
 // times out and is retried up to 3 times with a growing pause. A source that refuses stops its own file only: the
 // script says which, writes the rest, lists the problem in the manifest and exits with code 1. Nothing is invented in
 // a refused source's place.
@@ -66,6 +71,8 @@ const { parseSpcDaily, meshWindow } = await import("../packages/domain/src/storm
 const { readMrmsGrib2 } = await import("../server/storm/grib2.ts");
 const { NAIP_SERVICE, PHOTO_FIELDS, AERIAL_SOURCE, readPhotoName } = await import("../app/map/aerial.ts");
 const { rooftecStreetStyle } = await import("../app/map/rooftec-style.ts");
+const { normalizeAddress } = await import("../packages/domain/src/leads.ts");
+const { jobFallback, snapChoice } = await import("../app/map/pack.ts");
 
 // ---- Settings ---------------------------------------------------------------------------------------------------
 
@@ -173,10 +180,10 @@ async function takeSlot(host) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function fetchOnce(url, timeoutMs) {
+async function fetchOnce(url, timeoutMs, userAgent = USER_AGENT) {
   const release = await takeSlot(new URL(url).host);
   try {
-    const res = await fetch(url, { headers: { "user-agent": USER_AGENT }, signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetch(url, { headers: { "user-agent": userAgent }, signal: AbortSignal.timeout(timeoutMs) });
     const body = Buffer.from(await res.arrayBuffer());
     return { ok: res.ok, status: res.status, type: res.headers.get("content-type") ?? "", body };
   } finally {
@@ -185,12 +192,13 @@ async function fetchOnce(url, timeoutMs) {
 }
 
 /** One request with up to 3 retries after 1, 2 and 4 seconds. A refusal (a 4xx other than 408 or 429) is not retried. */
-async function fetchRetry(url, { timeoutMs = 60_000, check } = {}) {
+async function fetchRetry(url, { timeoutMs = 60_000, check, userAgent, before } = {}) {
   for (let attempt = 1; ; attempt++) {
     let reason;
     let retry;
     try {
-      const r = await fetchOnce(url, timeoutMs);
+      await before?.();
+      const r = await fetchOnce(url, timeoutMs, userAgent);
       if (r.ok) {
         const bad = check?.(r.body, r.type);
         if (!bad) return r;
@@ -941,6 +949,293 @@ async function packAerial(storms, buildings) {
   });
 }
 
+// ---- 6. The sample jobs on real buildings (jobs.json) ----------------------------------------------------------------
+
+/**
+ * Carson, 2026-11-29 (decision register part G, "App's jobs on real houses"): each job of the app's Pipeline and Index
+ * is pinned on a real Sioux Falls house at or near its address, and an address not found gets a marked approximate
+ * spot. The jobs and their addresses are the sample registry's (fixtures/canvas/registry.ts, imported with Node's type
+ * stripping); only the address text is sent, to the US Census Bureau geocoder first (free, public domain) and, only
+ * where Census finds nothing, to Nominatim (OpenStreetMap; at most one request a second, a generic User-Agent). A
+ * found point is moved to the nearest index building within 60 m only when that building is clearly the job's (pack.ts
+ * snapChoice: at most 15 m away, the next at least 1.5 times as far, never the company's own building), else kept on
+ * the street at the address with no building, and the card says so. Not found: a real residential building
+ * of the index in the address's own quarter of the city (N, S, E or W), chosen by the job number, flagged approximate.
+ */
+const GEOCODE_AGENT = "rooftec-draft-pack";
+const CENSUS_GEOCODER = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress";
+const NOMINATIM = "https://nominatim.openstreetmap.org/search";
+const NOMINATIM_GAP_MS = 1100;
+const SNAP_M = 60;
+/** Downtown Sioux Falls, where the city's N/S and E/W address halves meet (approximately). */
+const CITY_CENTRE = { lat: 43.5446, lon: -96.7311 };
+const DIRECTIONS = { north: 0, northeast: 45, east: 90, southeast: 135, south: 180, southwest: 225, west: 270, northwest: 315 };
+
+const metresApart = (a, b) => {
+  const r = (d) => (d * Math.PI) / 180;
+  const dLat = r(b.lat - a.lat);
+  const dLon = r(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6_371_008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
+};
+/** The point `m` metres from `p` on a compass bearing (flat-earth step, fine at city distances). */
+const stepFrom = (p, bearingDeg, m) => {
+  const t = (bearingDeg * Math.PI) / 180;
+  return { lat: round6(p.lat + (m * Math.cos(t)) / 111_320), lon: round6(p.lon + (m * Math.sin(t)) / (111_320 * Math.cos((p.lat * Math.PI) / 180))) };
+};
+/** The index buildings within `max` metres of a point, nearest first: each one's id and distance. */
+function buildingsNear(points, p, max) {
+  const dLat = max / 111_000;
+  const dLon = dLat / Math.cos((p.lat * Math.PI) / 180);
+  const out = [];
+  points.forEach((b, i) => {
+    if (Math.abs(b.lat - p.lat) > dLat || Math.abs(b.lon - p.lon) > dLon) return;
+    const d = metresApart(p, b);
+    if (d <= max) out.push({ i, d });
+  });
+  return out.sort((a, b) => a.d - b.d || a.i - b.i);
+}
+/** The nearest index building to a point within `max` metres: its id and distance, or null. */
+function nearestBuilding(points, p, max) {
+  const dLat = max / 111_000;
+  const dLon = dLat / Math.cos((p.lat * Math.PI) / 180);
+  let best = null;
+  points.forEach((b, i) => {
+    if (Math.abs(b.lat - p.lat) > dLat || Math.abs(b.lon - p.lon) > dLon) return;
+    const d = metresApart(p, b);
+    if (d <= max && (!best || d < best.d)) best = { i, d };
+  });
+  return best;
+}
+/** A number from a job number, the same on every run. */
+const seedOf = (id) => parseInt(createHash("sha256").update(id).digest("hex").slice(0, 8), 16);
+/** The address text sent to the geocoders: the street line, the town (Sioux Falls unless the line names one) and SD. */
+function geocodeQuery(addr) {
+  return /,/.test(addr) ? `${addr}, SD` : `${addr}, Sioux Falls, SD`;
+}
+/**
+ * Whether a geocoder's matched address is the asked street line (domain normalizeAddress: case, punctuation and street
+ * words such as AVENUE/AVE made alike): the Census geocoder can answer with a near street ("1408 Synthetic Way" with
+ * "1408 S SYNTHETIC AVE"), and such a match is not the job's address.
+ */
+function sameStreetLine(asked, matched) {
+  const a = normalizeAddress(String(asked ?? "").split(",")[0]);
+  const m = normalizeAddress(String(matched ?? "").split(",")[0]);
+  return Boolean(a && m && a === m);
+}
+/** Whether a point lies in a part of the city named by a compass direction, seen from the centre. */
+const inSide = (p, dir) => {
+  const n = p.lat - CITY_CENTRE.lat;
+  const e = (p.lon - CITY_CENTRE.lon) * Math.cos((CITY_CENTRE.lat * Math.PI) / 180);
+  if (!dir) return true;
+  const want = DIRECTIONS[dir];
+  const bearing = ((Math.atan2(e, n) * 180) / Math.PI + 360) % 360;
+  const gap = Math.abs(((bearing - want + 540) % 360) - 180);
+  return gap <= 45;
+};
+/** A real residential building of the index in a part of the city, chosen by the job number (approximate spot). */
+function sideBuilding(points, id, dir) {
+  const list = [];
+  points.forEach((b, i) => {
+    if (!inBox(CITY_BOX)(b)) return;
+    const d = metresApart(CITY_CENTRE, b);
+    if (d < 1500 || d > 7000 || !inSide(b, dir)) return;
+    list.push(i);
+  });
+  if (!list.length) return null;
+  return list[seedOf(id) % list.length];
+}
+
+async function census(query) {
+  const url = `${CENSUS_GEOCODER}?${new URLSearchParams({ address: query, benchmark: "Public_AR_Current", format: "json" })}`;
+  const { body, meta } = await cached(url, `geocode/census-${shortHash(url)}.json`, {
+    userAgent: GEOCODE_AGENT,
+    check: (b) => {
+      try {
+        return Array.isArray(JSON.parse(b.toString("utf8"))?.result?.addressMatches) ? null : "answered no addressMatches list";
+      } catch {
+        return "answered something that is not JSON";
+      }
+    },
+  });
+  const m = JSON.parse(body.toString("utf8")).result.addressMatches[0];
+  const x = m?.coordinates?.x;
+  const y = m?.coordinates?.y;
+  return { meta, found: typeof x === "number" && typeof y === "number" ? { lat: round6(y), lon: round6(x), matched: typeof m.matchedAddress === "string" ? m.matchedAddress : null } : null };
+}
+
+let nominatimLast = 0;
+async function nominatim(query) {
+  const url = `${NOMINATIM}?${new URLSearchParams({ q: query, format: "jsonv2", limit: "1", countrycodes: "us" })}`;
+  const { body, meta } = await cached(url, `geocode/nominatim-${shortHash(url)}.json`, {
+    userAgent: GEOCODE_AGENT,
+    // Nominatim's usage policy: at most one request a second, from one process.
+    before: async () => {
+      const wait = nominatimLast + NOMINATIM_GAP_MS - Date.now();
+      if (wait > 0) await sleep(wait);
+      nominatimLast = Date.now();
+    },
+    check: (b) => {
+      try {
+        return Array.isArray(JSON.parse(b.toString("utf8"))) ? null : "answered something that is not a result list";
+      } catch {
+        return "answered something that is not JSON";
+      }
+    },
+  });
+  const r = JSON.parse(body.toString("utf8"))[0];
+  const lat = Number(r?.lat);
+  const lon = Number(r?.lon);
+  if (!r || !Number.isFinite(lat) || !Number.isFinite(lon)) return { meta, found: null };
+  // A house-number match, or only the street or the town (then the spot is approximate).
+  const house = r.type === "house" || r.addresstype === "building" || r.addresstype === "house";
+  return { meta, found: { lat: round6(lat), lon: round6(lon), matched: typeof r.display_name === "string" ? r.display_name : null, house, what: r.addresstype ?? r.type ?? null } };
+}
+
+async function packJobs(buildings) {
+  console.log("jobs.json: the sample jobs on real buildings (US Census Bureau geocoder, then Nominatim)");
+  if (!buildings) throw new Error("the building points were not packed, so no job can be put on a building");
+  const { JOBS, JOB_ORDER, STEPS } = await import("../fixtures/canvas/registry.ts");
+  const steps = new Set(STEPS.map((x) => x.id));
+  const sources = new Sources();
+  const points = buildings.points;
+  const camera = { west: SERVICE_AREA.west - 0.3, south: SERVICE_AREA.south - 0.3, east: SERVICE_AREA.east + 0.3, north: SERVICE_AREA.north + 0.3 };
+  const jobs = [];
+  const notPinned = [];
+  const trouble = [];
+  const tally = { census: 0, nominatim: 0, approximate: 0, snapped: 0 };
+  // A geocoder that fails (an error, not an empty answer) is not "found nothing" (code review 12): the job is not sent to
+  // the next geocoder; it gets an approximate spot that says the geocoder did not answer, and the run lists a problem.
+  const tryGeocoder = async (name, run, query) => {
+    try {
+      const r = await run(query);
+      sources.add(r.meta);
+      return { found: r.found, failed: false };
+    } catch (error) {
+      trouble.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+      return { found: null, failed: true };
+    }
+  };
+  /** The building nearest a spot within 2 km (a place given by distance and direction), or the spot. */
+  const nearSpot = (p) => {
+    const near = nearestBuilding(points, p, 2000);
+    return near ? { at: [points[near.i].lon, points[near.i].lat], building: near.i } : { at: [p.lon, p.lat], building: null };
+  };
+  for (const id of JOB_ORDER) {
+    const j = JOBS[id];
+    if (!j) continue;
+    if (!j.step || !steps.has(j.step)) {
+      const same = JOB_ORDER.find((o) => o !== id && JOBS[o]?.step && JOBS[o].addr && JOBS[o].addr === j.addr);
+      notPinned.push({ id, why: same ? `counted in no step (${j.callbackOf ? `a callback of ${j.callbackOf}` : "no step"}); its house carries ${same}'s pin` : "counted in no step" });
+      continue;
+    }
+    // Only the job's own fields are written (code review 1): no query text, and never a refused match's address.
+    const row = { id, step: j.step, at: null, approximate: false, building: null, how: null, matched: null, snapM: null, note: null };
+    let found = null;
+    let why = "";
+    if (j.addr) {
+      const query = geocodeQuery(j.addr);
+      const c = await tryGeocoder("Census", census, query);
+      if (c.found && inBox(camera)(c.found) && sameStreetLine(j.addr, c.found.matched)) {
+        found = c.found;
+        row.how = "census";
+      } else if (c.failed) why = "the Census geocoder did not answer";
+      else {
+        if (c.found) console.log(`  ${id}: Census answered another street line; refused (its answer is not kept)`);
+        const n = await tryGeocoder("Nominatim", nominatim, query);
+        if (n.found && inBox(camera)(n.found) && (!n.found.house || sameStreetLine(j.addr, n.found.matched?.replace(/^(\d+), /, "$1 ")))) {
+          found = n.found;
+          row.how = "nominatim";
+          if (!found.house) row.approximate = true;
+        } else if (n.failed) why = "Nominatim did not answer";
+      }
+    }
+    if (found) {
+      row.matched = found.matched;
+      // Only a building that is clearly the job's (pack.ts snapChoice; adversarial check L1): else the pin stays on the
+      // street at the address and stands for no index building, so it leaves no building out of a storm day.
+      const { pick, why: notSnapped } = snapChoice(buildingsNear(points, found, SNAP_M), { own: Boolean(j.ownBuilding) });
+      if (pick && !row.approximate) {
+        row.at = [points[pick.i].lon, points[pick.i].lat];
+        row.building = pick.i;
+        row.snapM = Math.round(pick.d * 10) / 10;
+        tally.snapped++;
+      } else {
+        row.at = [found.lon, found.lat];
+        if (!row.approximate && notSnapped) row.note = notSnapped;
+      }
+      if (row.how === "census") tally.census++;
+      if (row.how === "nominatim") tally.nominatim++;
+      if (row.how === "nominatim" && row.approximate) row.note = `OpenStreetMap's nearest match, ${found.what ? `a ${found.what}` : "not a house"}, not the house`;
+    } else {
+      // Not found: the job's own words say where (pack.ts jobFallback). A street line that names a town goes to that
+      // town, never to a Sioux Falls building (code review 2).
+      const fb = jobFallback(j);
+      const lead = j.addr ? "address not found" : "no street line";
+      const said = why ? `${why}; ` : "";
+      if (fb.kind === "town") {
+        const t = await tryGeocoder("Nominatim", nominatim, `${fb.town}, SD`);
+        if (t.found && inBox(camera)(t.found)) {
+          row.at = [t.found.lon, t.found.lat];
+          row.how = "nominatim-town";
+          row.matched = t.found.matched;
+          row.approximate = true;
+          row.note = `${said}the middle of ${fb.town}, the town only (${lead})`;
+        } else {
+          notPinned.push({ id, why: `${said}${lead}, and the town ${fb.town} was not found either` });
+          continue;
+        }
+      } else if (fb.kind === "direction") {
+        Object.assign(row, nearSpot(stepFrom(CITY_CENTRE, DIRECTIONS[fb.direction], fb.miles * 1609.344)));
+        row.how = "direction";
+        row.approximate = true;
+        row.note = `${said}${fb.miles} miles ${fb.direction} of downtown, as the job's place says (${lead})`;
+      } else {
+        const dir = fb.kind === "side" ? fb.direction : fb.half;
+        const i = sideBuilding(points, id, dir);
+        if (i === null) {
+          notPinned.push({ id, why: `${said}${lead}, and no building of the index to stand in for it` });
+          continue;
+        }
+        row.at = [points[i].lon, points[i].lat];
+        row.building = i;
+        row.how = "side";
+        row.approximate = true;
+        row.note = `${said}${fb.kind === "side" ? `a building ${dir} of downtown` : dir ? `a building in the ${dir} of the city` : "a building in the city"}, chosen by the job number (${lead})`;
+      }
+    }
+    if (row.approximate) tally.approximate++;
+    jobs.push(row);
+    console.log(`  ${id} ${row.step}: ${row.how}${row.approximate ? " (approximate)" : ""}${row.snapM !== null ? `, on the building ${row.snapM} m away` : ""}`);
+  }
+  for (const n of notPinned) console.log(`  ${n.id}: not pinned, ${n.why}`);
+  const file = {
+    note: "The sample jobs of the app's Pipeline and Index on real Sioux Falls buildings (Carson, 2026-11-29, decision register part G). Private draft only, never in git. A job's step here is its sample step; the map shows the step the board holds now. An approximate spot is marked: Approximate place: address not found on the map.",
+    geocoders: { census: `${CENSUS_GEOCODER} (benchmark Public_AR_Current)`, nominatim: `${NOMINATIM} (only where Census found nothing; at most one request a second)`, userAgent: GEOCODE_AGENT, sent: "the address text only" },
+    snapMetres: SNAP_M,
+    buildings: buildings.count,
+    jobs,
+    notPinned,
+  };
+  emit("jobs.json", file, {
+    kind: "job pins",
+    source: ["fixtures/canvas/registry.ts JOBS (the sample jobs and their addresses)", CENSUS_GEOCODER, NOMINATIM],
+    licence:
+      "The US Census Bureau geocoder's results: public domain (U.S. Government work). Nominatim's results: OpenStreetMap data, ODbL 1.0 (© OpenStreetMap contributors). The building points: USA Structures (see buildings.bin).",
+    // The pins stand on index buildings (its credit line); Nominatim's answers are OpenStreetMap data, whose line the
+    // street map always shows; the Census geocoder's are public domain.
+    credit_line: CREDIT.buildings,
+    credit_note: "Geocoding: U.S. Census Bureau (public domain); OpenStreetMap contributors through Nominatim (ODbL), covered by the street map's credit line.",
+    fetched: sources.span(),
+    bounds: asArray(SERVICE_AREA),
+    counts: { jobs: jobs.length, notPinned: notPinned.length, ...tally },
+    geocoder_trouble: trouble,
+  });
+  // A geocoder that refused or failed leaves its jobs approximate: the file is written, and the run says so.
+  if (trouble.length) problems.push(`jobs.json: written, but ${trouble.length} geocoder request(s) failed, so those jobs fell back to an approximate spot. First: ${trouble[0]}`);
+  return file;
+}
+
 // ---- Run --------------------------------------------------------------------------------------------------------
 
 const started = new Date();
@@ -966,8 +1261,9 @@ if (made) {
   else problems.push("style.json: not written, because street.pack was not.");
 }
 await step(["aerial.pack"], () => packAerial(storms, buildings));
+await step(["jobs.json"], () => packJobs(buildings));
 
-const order = ["street.pack", "style.json", "buildings.bin", "aerial.pack", ...STORM_DAYS.flatMap((d) => [stormsName(d), radarName(d)])];
+const order = ["street.pack", "style.json", "buildings.bin", "aerial.pack", ...STORM_DAYS.flatMap((d) => [stormsName(d), radarName(d)]), "jobs.json"];
 
 /**
  * The packed storm days, newest first, so the date picker can mark each day without reading its files (S1): its file

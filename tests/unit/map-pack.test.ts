@@ -15,6 +15,7 @@ import {
   readPack,
   writePack,
 } from "../../app/map/pack";
+import { addressHalf, jobFallback, jobsProblems, PIN_STEPS, placeHint, readJobs, snapChoice, SNAP_APART, SNAP_SURE_M, townOf } from "../../app/map/pack";
 
 const ROOT = path.resolve(__dirname, "../..");
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -166,5 +167,85 @@ describe("building points (buildings.bin)", () => {
     expect(countInBox(b, box)).toBe(4);
     expect(buildingsInBox(b, { west: -96.74, south: 43.5, east: -96.7, north: 43.56 })).toEqual([0]);
     expect(countInBox(b, { west: 0, south: 0, east: 1, north: 1 })).toBe(0);
+  });
+});
+
+// The job pins file (Carson, 2026-11-29, decision register part G): read row by row, a row with a problem left out.
+
+describe("jobs.json (the sample jobs on real buildings)", () => {
+  const job = (x: Record<string, unknown> = {}) => ({ id: "P-9001", step: "install", at: [-96.7, 43.5], approximate: true, building: 0, how: "side", matched: null, snapM: null, note: "a building in the east of the city, chosen by the job number", ...x });
+
+  it("knows the twelve pinned steps", () => {
+    expect(PIN_STEPS).toEqual(["opportunity-leads", "leads", "inspection", "quote", "proposal", "agreement", "materials", "install", "closeout", "paid", "follow-up", "lost-dead"]);
+  });
+
+  it("reads the rows that pass and leaves out the rest, never guessing", () => {
+    const r = readJobs({ jobs: [job(), job({ id: "P-9002", step: "nope" }), job({ id: "P-9003", building: 7 })], notPinned: [{ id: "P-9004", why: "counted in no step" }, { id: 4 }] }, 5);
+    expect(r.jobs.map((j) => j.id)).toEqual(["P-9001"]);
+    expect(r.jobs[0]).toEqual({ id: "P-9001", step: "install", at: [-96.7, 43.5], approximate: true, building: 0, how: "side", matched: null, snapM: null, note: "a building in the east of the city, chosen by the job number" });
+    expect(r.notPinned).toEqual([{ id: "P-9004", why: "counted in no step" }]);
+    expect(readJobs(null).jobs).toEqual([]);
+  });
+
+  it("says what is wrong with each row", () => {
+    expect(jobsProblems({ jobs: [job({ approximate: "yes" }), job({ id: "P-9002", how: "guess" })] })).toEqual(["jobs.json job 1: approximate is not true or false", 'jobs.json job 2: placed by "guess", not a known way']);
+    expect(jobsProblems({ jobs: [job({ approximate: false, how: "nominatim" })] })).toEqual([]);
+  });
+
+  // Code review 11: each row was checked alone, so a P-number twice made two pins and two cards with one id.
+  it("keeps only the first row of a P-number that appears twice", () => {
+    const r = readJobs({ jobs: [job(), job({ at: [-96.6, 43.6] }), job({ id: "P-9002" })] });
+    expect(r.jobs.map((j) => j.id)).toEqual(["P-9001", "P-9002"]);
+    expect(r.jobs[0]!.at).toEqual([-96.7, 43.5]);
+    expect(jobsProblems({ jobs: [job(), job()] })).toEqual(["jobs.json job 2: P-9001 appears twice"]);
+  });
+
+  // Code review 1: a refused geocoder answer (a stranger's real address) was written in "near", and the query in "query".
+  it("refuses any field but a job's own: no query, no refused match, no matched address on a spot no geocoder matched", () => {
+    expect(jobsProblems({ jobs: [job({ near: "Census's nearest match, 1 SYNTHETIC AVE, is another street line" })] })).toEqual(['jobs.json job 1: carries "near", not a job field (no query or refused match is kept)']);
+    expect(jobsProblems({ jobs: [job({ query: "1 Synthetic St, Sioux Falls, SD" })] })).toEqual(['jobs.json job 1: carries "query", not a job field (no query or refused match is kept)']);
+    expect(jobsProblems({ jobs: [job({ matched: "1 SYNTHETIC AVE" })] })).toEqual(["jobs.json job 1: a matched address on a spot no geocoder matched"]);
+    expect(jobsProblems({ jobs: [job({ approximate: false, how: "census", matched: "1 SYNTHETIC ST, SIOUX FALLS, SD, 57100" })] })).toEqual([]);
+    expect(readJobs({ jobs: [job({ near: "x" })] }).jobs).toEqual([]);
+  });
+
+  // Code review 2: "67 Prairie Wind Rd, Brandon" fell back to a building in Sioux Falls, about 20 km from Brandon.
+  // Adversarial check L1 (2026-11-29): a Census point is placed along the street's address range, and the index holds
+  // residential buildings only, so the nearest building within 60 m is not reliably the job's: P-1001 (the company's own
+  // building) stood on a neighbour's house 25 m away and took that house's storm opportunity away.
+  it("takes the nearest building as the job's only when it is clearly the one, and never for the company's own building", () => {
+    expect(SNAP_SURE_M).toBe(15);
+    expect(SNAP_APART).toBe(1.5);
+    expect(snapChoice([{ i: 4, d: 6 }, { i: 9, d: 20 }]).pick).toEqual({ i: 4, d: 6 });
+    expect(snapChoice([{ i: 4, d: 6 }]).pick).toEqual({ i: 4, d: 6 });
+    // 25 m away, the next 36 m: not clearly the one.
+    const far = snapChoice([{ i: 4, d: 24.8 }, { i: 9, d: 36 }, { i: 2, d: 52.9 }]);
+    expect(far.pick).toBeNull();
+    expect(far.why).toBe("the nearest building of the index is 25 m away, more than 15 m, so it is not taken as the job's");
+    // Close, but a second as close: not clearly the one.
+    const twin = snapChoice([{ i: 4, d: 8 }, { i: 9, d: 11 }]);
+    expect(twin.pick).toBeNull();
+    expect(twin.why).toBe("the nearest buildings of the index are 8 m and 11 m away, too close together to tell which is the job's");
+    // The company's own building is not a residential building of the index.
+    const own = snapChoice([{ i: 4, d: 3 }], { own: true });
+    expect(own.pick).toBeNull();
+    expect(own.why).toBe("the company's own building, which the residential index does not hold");
+    expect(snapChoice([]).pick).toBeNull();
+    expect(snapChoice([]).why).toBe("no building of the index within 60 m");
+  });
+
+  it("falls back to the town a street line names, never to a Sioux Falls building", () => {
+    expect(townOf("67 Synthetic Wind Rd, Brandon")).toBe("Brandon");
+    expect(townOf("67 Synthetic Wind Rd, Harrisburg, SD")).toBe("Harrisburg");
+    expect(townOf("67 Synthetic Wind Rd, Sioux Falls")).toBeNull();
+    expect(townOf("3310 S Synthetic Ln")).toBeNull();
+    expect(jobFallback({ addr: "67 Synthetic Wind Rd, Brandon", where: "Brandon, east of Sioux Falls" })).toEqual({ kind: "town", town: "Brandon" });
+    expect(jobFallback({ addr: "6120 S Synthetic Rd", where: "6 miles south" })).toEqual({ kind: "direction", miles: 6, direction: "south" });
+    expect(jobFallback({ addr: null, where: "pin only, northwest of town" })).toEqual({ kind: "side", direction: "northwest" });
+    expect(jobFallback({ addr: null, where: "Canton" })).toEqual({ kind: "town", town: "Canton" });
+    expect(jobFallback({ addr: "3310 S Synthetic Ln", where: "" })).toEqual({ kind: "half", half: "south" });
+    expect(jobFallback({ addr: "1408 Synthetic Way", where: "" })).toEqual({ kind: "half", half: null });
+    expect(addressHalf("915 N Synthetic Dr")).toBe("north");
+    expect(placeHint("No address yet (pin, 9 miles northwest)")).toEqual({ kind: "direction", miles: 9, direction: "northwest" });
   });
 });

@@ -13,7 +13,7 @@
 // map/aerial.b64.txt and map/buildings.b64.txt; each is fetched once, decoded here, and read in the formats above.
 import { flightWords, readPhotoName } from "../app/map/flight";
 import { pointInRing, type Position } from "../app/map/geometry";
-import { decodeBuildings, readPack, type BuildingPoints, type Pack } from "../app/map/pack";
+import { decodeBuildings, readJobs, readPack, type BuildingPoints, type Pack, type PackedJobs } from "../app/map/pack";
 import { dayFacts, dayLabel, outlookFeatures, outlookValid, radarBandCells, type RadarBands, type RadarGridInput, type StormPoint } from "../app/map/storm-day";
 import { textCopyName } from "./artifact-host";
 
@@ -127,6 +127,11 @@ export interface Packs {
    * "unavailable", never "no storms": it has no row, no facts and no reports.
    */
   unavailableDays: string[];
+  /**
+   * The sample jobs on real buildings (jobs.json, Carson's part G of 2026-11-29), or null when this pack holds none:
+   * then no job is pinned. A row that does not read is left out, never guessed.
+   */
+  jobs: PackedJobs | null;
   hosts: { mapHost: HTMLDivElement; uiHost: HTMLDivElement };
 }
 
@@ -311,6 +316,10 @@ export async function loadPackIndex(): Promise<Omit<Packs, "hosts"> | null> {
     }),
   );
   const days = [first, ...read.filter((d): d is PackedDay => typeof d !== "string")].sort((a, b) => newestFirst(a.day.date, b.day.date));
+  // The job pins: optional, and only as the manifest lists them; one that does not read pins no job (never a guess).
+  const bfile = manifest.files.find((f) => f.name === PACK_TEXT.buildings) as { counts?: { points?: unknown } } | undefined;
+  const points = typeof bfile?.counts?.points === "number" ? bfile.counts.points : undefined;
+  const jobs = has("jobs.json") ? await json<unknown>("jobs.json").then((x) => readJobs(x, points), () => null) : null;
   const aer = manifest.files.find((f) => f.name === PACK_TEXT.aerial);
   const ab = aer?.bounds as { z14?: BoxArr; detailTiles?: BoxArr } | undefined;
   const flown = (aer as { counts?: { dates?: unknown } } | undefined)?.counts?.dates;
@@ -328,6 +337,7 @@ export async function loadPackIndex(): Promise<Omit<Packs, "hosts"> | null> {
     aerialDates: Array.isArray(flown) ? flown.filter((d): d is string => typeof d === "string" && ISO_DAY.test(d)).sort() : [],
     days,
     unavailableDays: read.filter((d): d is string => typeof d === "string").sort(newestFirst),
+    jobs,
   };
 }
 

@@ -30,6 +30,8 @@ export const FILTERS_EMPTY = "No door result or assignment is recorded for real 
 export const HEAT_EMPTY = "No door knocks are recorded in this draft, so the heatmap is empty.";
 /** The pinned P-101 fixed line. */
 const BUILDING_FIXED = "Not a lead or a damage report. No address yet. The footprint is not a roof outline. The index is incomplete.";
+/** The same line on a building that is a storm opportunity lead (UX review 18): it is not a lead yet, not "not a lead". */
+export const OPP_BUILDING_FIXED = "Not a lead yet, and not a damage report. No address yet. The footprint is not a roof outline. The index is incomplete.";
 
 const ICONS: Record<string, string> = {
   select: "M5 3l10 6-4.6 1.4L8.6 15z",
@@ -53,7 +55,7 @@ function icon(name: string): ReactNode {
 }
 
 const p = (cls: string, text: ReactNode, extra: Any = {}) => h("p", { className: cls, ...extra }, text);
-const act = (label: string, onClick: () => void, disabled = false, key?: string) => h("button", { type: "button", className: "kit-act sv-f", onClick, disabled, key }, label);
+const act = (label: string, onClick: (e?: any) => void, disabled = false, key?: string) => h("button", { type: "button", className: "kit-act sv-f", onClick, disabled, key }, label);
 
 function railButtons(r: Any): ReactNode {
   const m = r.model;
@@ -151,11 +153,65 @@ function heatmap(r: Any): ReactNode {
   );
 }
 
+/** "File as a lead" (part G): a person files a storm opportunity as a full Lead. */
+export const FILE_AS_LEAD = "File as a lead";
+export const OPEN_THE_JOB = "Open the job";
+export const OPEN_ITS_PANEL = "Open its panel";
+
+/**
+ * A job pin's card (part G, 2026-11-29): its P-number and step with the step's own badge, its address, where the pin is
+ * (an approximate spot says so first), who is accountable and the next action, and any storm-day note, then the way to
+ * the job. No amount.
+ */
+function jobCard(r: Any, c: Any): ReactNode {
+  return h(
+    "section",
+    { className: "rt-card rt-jcard" + (c.approximate ? " is-approx" : ""), role: "region", "aria-label": c.title, key: "card" },
+    h(
+      "div",
+      { className: "rt-cardh" },
+      h("h3", { className: "kit-h3", tabIndex: -1 }, h("svg", { className: "rt-jbadge", width: 18, height: 18, "aria-hidden": "true", focusable: "false" }, h("use", { href: "#rts-" + c.step })), " ", c.title),
+      h("button", { type: "button", className: "sh-x sv-f", "aria-label": "Close the job's card", onClick: r.closeCard }, h("svg", { width: 14, height: 14, "aria-hidden": "true" }, h("use", { href: "#kitg-x" }))),
+    ),
+    ...c.lines.map((t: string, i: number) => p(i === 1 && c.approximate ? "kit-p rt-approx" : "kit-p", t, { key: "l" + i })),
+    // The way to the job comes before the storm notes and stays at the card's foot on a short screen (UX review 10).
+    h(
+      "div",
+      { className: "kit-row rt-jact", key: "a" },
+      h("a", { className: "kit-act sv-f", href: c.href }, OPEN_THE_JOB),
+      c.panel ? h("button", { type: "button", className: "kit-act sv-f", onClick: c.panel }, OPEN_ITS_PANEL) : null,
+    ),
+    // The roof caution belongs to the storm notes, inside their section, never stuck to the job's card (UX review 10).
+    c.notes.length
+      ? h(
+          "div",
+          { className: "rt-jstorms", key: "sh" },
+          h("h4", { className: "kit-h3 rt-cardst" }, "Storms near here"),
+          ...c.notes.map((t: string, i: number) => p(t === CAUTION ? "kit-p rt-jcaution" : "kit-p", t, { key: "n" + i })),
+        )
+      : null,
+  );
+}
+
+/** A building's storm opportunity leads on its card (part G): the day and the reasons, then "File as a lead". */
+function buildingOpps(c: Any): ReactNode[] {
+  if (!c.opps || !c.opps.length) return [];
+  return [
+    h("h4", { className: "kit-h3 rt-cardst", key: "oh" }, "Why it is a storm opportunity"),
+    ...c.opps.flatMap((o: Any) => [
+      p("kit-p rt-oppl", o.day + ": " + o.line + ".", { key: "o" + o.key }),
+      o.past ? p("kit-p kit-muted", o.past, { key: "op" + o.key }) : null,
+      o.file ? h("div", { className: "kit-row", key: "of" + o.key }, act(FILE_AS_LEAD, o.file)) : null,
+    ]),
+  ];
+}
+
 function card(r: Any): ReactNode {
   const c = r.card;
   if (!c) return null;
+  if (c.kind === "job") return jobCard(r, c);
   const building = c.kind === "building";
-  const title = building ? "Building from the public index" : "Note pin";
+  const title = building ? c.title || "Building from the public index" : "Note pin";
   return h(
     "section",
     { className: "rt-card", role: "region", "aria-label": title, key: "card" },
@@ -166,7 +222,9 @@ function card(r: Any): ReactNode {
       h("button", { type: "button", className: "sh-x sv-f", "aria-label": building ? "Close the building" : "Close the note pin", onClick: r.closeCard }, h("svg", { width: 14, height: 14, "aria-hidden": "true" }, h("use", { href: "#kitg-x" }))),
     ),
     building ? p("kit-p", NO_DOOR_RESULT) : c.note ? p("kit-p", c.note) : null,
-    building ? p("kit-p kit-muted", BUILDING_FIXED) : null,
+    building ? p("kit-p kit-muted", c.opps && c.opps.length ? OPP_BUILDING_FIXED : BUILDING_FIXED) : null,
+    // Part G: the building's storm opportunity leads on the days on the map, before its storm lines.
+    ...(building ? buildingOpps(c) : []),
     // S0g "Storms near here" (pinned heading), with a storm day on the map: the reports within 3 km, then each chosen
     // day's radar at this spot, its band or that day's own line (S2), then the pinned caution.
     building && c.storms ? h("h4", { className: "kit-h3 rt-cardst" }, "Storms near here") : null,
@@ -212,11 +270,89 @@ export function railView(v: Any): ReactNode {
 }
 
 /**
+ * The Storms tab's "Opportunity leads" (part G, 2026-11-29), after the filter by storm, for the days on the map: what an
+ * opportunity is, then each day's count, what was left out, the unknown-size note and its rows (the building, the
+ * reasons with their distance, "Show on the map" and "File as a lead"), with "Show more"; then the precision note and
+ * the caution. Each row is a list item; the list is named by its day.
+ */
+export function oppView(v: Any): ReactNode {
+  const o = v.rtStorm && v.rtStorm.opp;
+  if (!o) return null;
+  const row = (x: Any) =>
+    h(
+      "li",
+      { key: x.key, className: "rt-opprow" },
+      h("span", { className: "rt-oppk", "aria-hidden": "true" }, h("svg", { "aria-hidden": "true", focusable: "false" }, h("use", { href: "#rts-opportunity-leads" })), h("b", { "aria-hidden": "true" }, "S")),
+      h("div", { className: "rt-oppb" }, p("kit-p rt-oppt", x.title), p("kit-p", x.line + "."), x.near ? p("kit-p kit-muted", x.near) : null, x.past ? p("kit-p kit-muted", x.past) : null),
+      h("div", { className: "kit-row" }, act("Show on the map", x.show), x.file ? act(FILE_AS_LEAD, x.file) : null),
+    );
+  return h(
+    "section",
+    { className: "rt-opps", "aria-labelledby": "rt-opps-h" },
+    h("h3", { className: "kit-h3", id: "rt-opps-h" }, "Opportunity leads"),
+    p("kit-p", o.what),
+    p("kit-p kit-muted", o.address),
+    o.off ? p("kit-p", o.off, { role: "status" }) : null,
+    // UX review 5: the list follows the map when asked.
+    o.days.length
+      ? h(
+          "label",
+          { className: "rt-oppview kit-p" },
+          h("input", { type: "checkbox", className: "sv-f", checked: !!o.inView, onChange: o.inViewTog }),
+          " Only the leads in the map view",
+        )
+      : null,
+    ...o.days.map((d: Any) =>
+      h(
+        "div",
+        { className: "rt-oppday", key: d.date },
+        h("h4", { className: "kit-h3", id: "rt-opps-" + d.date }, d.label),
+        p("kit-p rt-oppn", d.count),
+        ...d.notes.map((t: string, i: number) => p("kit-p kit-muted", t, { key: "n" + i })),
+        d.none ? p("kit-p", d.none, { role: "status" }) : null,
+        d.showAll ? h("div", { className: "kit-row" }, act(d.showAllLabel, d.showAll)) : null,
+        d.groupsNote ? p("kit-p kit-muted", d.groupsNote) : null,
+        d.groups.length
+          ? h(
+              "ul",
+              { className: "rt-oppgroups", "aria-labelledby": "rt-opps-" + d.date },
+              ...d.groups.map((g: Any) =>
+                h(
+                  "li",
+                  { key: g.id, className: "rt-oppgroup" },
+                  p("kit-p rt-oppgt", g.title + (g.inView ? " (" + g.inView + ")" : "")),
+                  h(
+                    "div",
+                    { className: "kit-row" },
+                    act("Show on the map", g.show),
+                    h("button", { type: "button", className: "kit-act sv-f", "aria-expanded": g.open ? "true" : "false", "aria-controls": "rt-og-" + g.id.replace(/[^a-z0-9-]/gi, "-"), onClick: g.toggle }, g.open ? "Hide its buildings" : "Show its buildings"),
+                  ),
+                  g.open
+                    ? h(
+                        "ul",
+                        { className: "rt-opplist", id: "rt-og-" + g.id.replace(/[^a-z0-9-]/gi, "-") },
+                        ...g.rows.map(row),
+                      )
+                    : null,
+                  g.more ? h("div", { className: "kit-row" }, act(g.moreLabel, g.more)) : null,
+                ),
+              ),
+            )
+          : null,
+      ),
+    ),
+    o.filing ? p("kit-p kit-muted", o.filing) : null,
+    p("kit-p kit-muted", o.precision),
+    p("kit-p rt-caution", o.caution),
+  );
+}
+
+/**
  * The generated screen, unchanged, plus the portal into the map box while the live map is ready, and the Storms tab's
  * storm tools (S1, S2 and S4) and the calendar in their own elements (draft/storm-tools-view.ts) while the tab can put
  * a day on the map.
  */
-export function withLiveMap(screen: Screen, hosts: { uiHost: HTMLElement; pickHost?: HTMLElement; perHost?: HTMLElement; nearHost?: HTMLElement; calHost?: HTMLElement }): Screen {
+export function withLiveMap(screen: Screen, hosts: { uiHost: HTMLElement; pickHost?: HTMLElement; perHost?: HTMLElement; nearHost?: HTMLElement; oppHost?: HTMLElement; calHost?: HTMLElement }): Screen {
   return (v) =>
     h(
       Fragment,
@@ -226,6 +362,7 @@ export function withLiveMap(screen: Screen, hosts: { uiHost: HTMLElement; pickHo
       v.rtStorm && hosts.pickHost ? createPortal(pickerView(v), hosts.pickHost) : null,
       v.rtStorm && v.rtStorm.periodNote && hosts.perHost ? createPortal(periodView(v), hosts.perHost) : null,
       v.rtStorm && v.rtStorm.near && hosts.nearHost ? createPortal(nearView(v), hosts.nearHost) : null,
+      v.rtStorm && v.rtStorm.opp && hosts.oppHost ? createPortal(oppView(v), hosts.oppHost) : null,
       v.rtStorm && v.rtStorm.cal && hosts.calHost ? createPortal(calView(v), hosts.calHost) : null,
     );
 }

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { stormDayWords } from "../../app/components/StormPanel";
 import { buildingTilesUrl, radarCells, reportFeatures } from "../../app/map/layers";
+import { APPROXIMATE_PLACE, jobPinLabel, OPPORTUNITY_COLOUR, opportunityFeatures, STEP_PINS, stepBadge, stepName } from "../../app/map/layers";
+import { STEPS } from "../../fixtures/canvas/registry";
 
 // MX2 (2026-11-08): the map's layer data, built in the browser from the storm and building APIs.
 
@@ -38,5 +40,43 @@ describe("the other layer data", () => {
 
   it("names a storm day by the day it starts", () => {
     expect(stormDayWords("2025-07-09")).toBe("Storm day Jul 9, 2025");
+  });
+});
+
+// Job pins by pipeline step and storm opportunity leads (Carson, 2026-11-29, decision register part G).
+
+describe("job pins by pipeline step", () => {
+  it("take the twelve pinned steps' names and colours, word for word", () => {
+    expect(Object.keys(STEP_PINS)).toEqual(STEPS.map((s: { id: string }) => s.id));
+    for (const s of STEPS as Array<{ id: keyof typeof STEP_PINS; name: string; color: string }>) expect(STEP_PINS[s.id]).toEqual({ name: s.name, colour: s.color });
+    expect(OPPORTUNITY_COLOUR).toBe("#2E6BFF");
+    expect(Object.values(STEP_PINS).map((s) => s.colour)).not.toContain("#FF3B30");
+  });
+
+  it("badge each step with its pinned symbol, and a job in no step with the pinned no-step badge", () => {
+    expect(stepBadge("quote")).toBe("rts-quote");
+    expect(stepBadge("lost-dead")).toBe("rts-lost-dead");
+    expect(stepBadge(null)).toBe("rts-none");
+    expect(stepBadge("nope")).toBe("rts-none");
+    expect(stepName(null)).toBe("Callback");
+  });
+
+  it("name a pin in the pinned pattern, and an approximate one says so", () => {
+    expect(jobPinLabel({ id: "P-9001", step: "quote", address: "1 Synthetic St", approximate: false })).toBe("P-9001, Quote, 1 Synthetic St. Open its card");
+    expect(jobPinLabel({ id: "P-9002", step: "paid", address: "2 Synthetic St", approximate: true })).toBe(`P-9002, Paid, 2 Synthetic St. ${APPROXIMATE_PLACE}. Open its card`);
+    expect(APPROXIMATE_PLACE).toBe("Approximate place: address not found on the map");
+  });
+});
+
+describe("storm opportunity features", () => {
+  it("draw one point per building, naming every day it qualified on, with the building as the feature id and no address", () => {
+    const fc = opportunityFeatures([
+      { building: 7, at: [-96.7, 43.5], day: "2025-07-09" },
+      { building: 3, at: [-96.6, 43.4], day: "2025-07-09" },
+      { building: 7, at: [-96.7, 43.5], day: "2025-08-05" },
+    ]);
+    expect(fc.features.map((f) => f.id)).toEqual([3, 7]);
+    expect(fc.features[1]!.properties).toEqual({ b: 7, days: "2025-07-09,2025-08-05", s: "S" });
+    expect(fc.features[1]!.geometry).toEqual({ type: "Point", coordinates: [-96.7, 43.5] });
   });
 });

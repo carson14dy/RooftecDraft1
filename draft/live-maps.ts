@@ -16,7 +16,21 @@
 //   calendar of the stored days; "Storm days on the map (pick several)" is the opt-in for several days (one day stays
 //   the default); "Only near the chosen storm days" keeps the building dots near the shown reports; the address
 //   (#storms=) names the days on the map, and a day the draft does not hold (the drawn Nov 13) opens the default day;
-// - the sample saved properties stay in the list and drawers with no pin on the live map;
+// - the sample saved properties stay in the list and drawers with no pin from the pinned drawn map (its made-up
+//   coordinates) on the live map; the jobs are pinned instead by the live engine at their real places (below);
+// - job pins (Carson, 2026-11-29, decision register part G, "App's jobs on real houses"): each job of the Pipeline and
+//   Index is pinned at its place from the pack's jobs.json (scripts/draft-pack.mjs: the Census geocoder, then Nominatim,
+//   on the nearest index building), badged by the step the board holds now (kitStepNow), so a moved step recolours;
+//   an address not found has a marked approximate spot ("Approximate place: address not found on the map", in its name
+//   and card); a tap opens the job's card in the map box, with "Open the job"; "My properties" switches them;
+// - storm opportunity leads (part G, "Automatic per storm day"): computed in the page for every packed day from the
+//   index (app/map/opportunities.ts), drawn for the days on the map, listed in the Storms tab under "Opportunity leads"
+//   with the day, the reason and the distance, and named on a building's card; a person files one as a full Lead
+//   ("File as a lead": the pinned New lead sheet with the source Storm opportunity and the storm day). No door result
+//   is recorded for real buildings in the draft, so no building is left out as Do not knock here;
+// - lead sources (part G, "Straight into Leads"): the New lead sheet on this board lists Ad, Word of mouth and Storm
+//   opportunity too (Canvass is pinned), and the pinned toast "Added to Opportunity Leads." for an Interested door is
+//   not said: an Interested door stays a door status (the pinned files keep their rule);
 // - a tap on a real building opens a small card inside the map box, never the sample P-101 drawer;
 // - nothing drawn is stored: lasso selections, territories and note pins live in the page only;
 // - the door-knock heatmap has no data in the draft; weather service warnings show their unavailable line (O16);
@@ -37,11 +51,15 @@ import { pointInRing } from "../app/map/geometry";
 import { createLiveMap, MARK_MOVE_RADII, RAIL_MOVE_RADII } from "../app/map/live-map";
 import { escapeStep, isGhostOfMapTap, isMapTap, needsRoom, notePinRadius, notePinReach, panClearOfStack, railKeyEvent, railModel, ringSideLengths, toolbarArrow, toolGrid, wholeRailHeight } from "../app/map/rail";
 import {
-  bandWords, dayLabel, NO_REPORT_STORED, noRadarEstimateFor, OUTSIDE_STORED_AREA_NOTE, radarKeyLines, reportLine, reportsShown, reportTitle, shortDay, STORM_KEY, windMarked, windWords,
+  bandWords, dayLabel, KIND_WORDS, NO_REPORT_STORED, reportPlace, reportSize, reportWhen, noRadarEstimateFor, OUTSIDE_STORED_AREA_NOTE, radarKeyLines, reportLine, reportsShown, reportTitle, shortDay, STORM_KEY, windMarked, windWords,
 } from "../app/map/storm-day";
+import { APPROXIMATE_PLACE, jobPinLabel, opportunityFeatures, STEP_PINS, stepName } from "../app/map/layers";
+import {
+  dayCountLine, distanceWords, groupOpportunities, groupTitle, inBounds, jobStormNote, leftOutLines, OPPORTUNITY_CAUTION, OPPORTUNITY_NO_ADDRESS, OPPORTUNITY_PRECISION, OPPORTUNITY_WHAT, opportunityLine, stormOpportunities, unknownLines,
+} from "../app/map/opportunities";
 import { INITIAL_TOOL_STATE, toolReducer } from "../app/map/tools";
 import { bandOf, liveMapLabel, NO_BUILDING_HERE, PICK_A_BUILDING_FIRST, statusLine, zoomButtons } from "../app/map/zoom-bands";
-import { BUILDING_STATUSES, may, NOW, person } from "../fixtures/canvas/registry";
+import { BUILDING_STATUSES, JOBS, may, NOW, PEOPLE, person, story } from "../fixtures/canvas/registry";
 import "./live-maps.css";
 import { withLiveMap } from "./live-maps-view";
 import { AERIAL_CITY, AERIAL_NEAR, flightAt, loadBuildings, loadPackIndex, loadPhotoIndex, loadStyle, photoIndexRead, registerPackProtocol } from "./pack-load";
@@ -144,7 +162,7 @@ export async function prepareMaps(Base, screen) {
     e.setAttribute("lang", "en");
     return e;
   };
-  RT.packs = { ...idx, hosts: { mapHost, uiHost, pickHost: own("rt-s1"), perHost: own("rt-s1p"), nearHost: own("rt-s4"), calHost: own("rt-calhost") } };
+  RT.packs = { ...idx, hosts: { mapHost, uiHost, pickHost: own("rt-s1"), perHost: own("rt-s1p"), nearHost: own("rt-s4"), oppHost: own("rt-opp"), calHost: own("rt-calhost") } };
   RT.mode = webglWorks() ? "live" : "failed";
   return { Logic: liveMapsClass(Base), screen: withLiveMap(screen, RT.packs.hosts) };
 }
@@ -200,6 +218,8 @@ export function liveMapsClass(Base) {
         rtCal: null, rtCalMsg: "", rtCalAt: 0, rtNear: false, rtNearKm: "1 km",
         // The line for asked days the draft does not hold, kept for the status line while those days stay on (rtAskedOf).
         rtAsked: this.rtAskedOf(h),
+        // Part G: how many rows each open group of a day's opportunity list shows (none: closed), and "Only in the map view".
+        rtOppOpen: {}, rtOppInView: false,
       }, this.rtUnpackedMsg(h));
     }
     /**
@@ -286,6 +306,11 @@ export function liveMapsClass(Base) {
     rtOk() {
       const m = (this.state || {}).rtMode;
       return m === "loading" || m === "ready";
+    }
+    /** Job pins show as the pinned pins do: "My properties" on, the panel ready (or unavailable), and Maps access. */
+    rtPinsOn(st0) {
+      const st = st0 || this.state || {}, pn = this.shPanel();
+      return (st.pgLay || {}).props !== false && (pn.ready || pn.unavailable) && may(st.shWho, "maps") !== "none";
     }
 
     // ---- Storm days: every packed day under its own date (S1, S2) ----
@@ -557,7 +582,156 @@ export function liveMapsClass(Base) {
 
     // ---- Page actions ----
     pgSelect(id, e, fly) {
-      return super.pgSelect(id, e, false);
+      const r = super.pgSelect(id, e, false);
+      // A property picked from the list flies the live map to its pin (part G), with no zoom out.
+      const pin = fly ? this.rtPinJobs().find((p) => p.id === id) : null;
+      if (pin && this._rt && (this.state || {}).rtMode === "ready") this._rt.easeTo(pin.at, Math.max(15, this._rt.zoom()));
+      return r;
+    }
+    /** Part G: an Interested door stays a door status, never an Opportunity Lead (the pinned toast's last words go). */
+    shToast(msg, ...rest) {
+      return super.shToast(typeof msg === "string" ? msg.replace(/ recorded\. Added to Opportunity Leads\.$/, " recorded.") : msg, ...rest);
+    }
+    /**
+     * A lead filed from an opportunity (rtOppFile): the pinned sheet keeps the building as `prefill.building || null`,
+     * which drops building 0 (code review 9), so the draft writes the opportunity's building onto the record when the
+     * sheet lost it; then the pinned hook, after the draft forgets which opportunity it was.
+     */
+    pgLeadFiled(id, rec) {
+      const o = this._rtFiling;
+      this._rtFiling = null;
+      if (o && rec && typeof rec === "object" && !Number.isInteger(rec.building)) {
+        story("lead." + id, Object.assign({}, rec, { building: o.building }));
+        this.setState({ shStory: story() });
+      }
+      return super.pgLeadFiled(id, rec);
+    }
+    /**
+     * The saved properties of the pinned list and panel, with "Location is a draft" where the pack's pin is at an
+     * approximate place (UX review 3: one word for one fact across the list, the card, the panel and the key), and
+     * never for an exact pin from the geocoder's address match.
+     */
+    pgProps() {
+      const list = super.pgProps(), P = RT.packs && RT.packs.jobs;
+      if (!P) return list;
+      const by = new Map(P.jobs.map((j) => [j.id, j]));
+      return list.map((x) => (by.has(x.id) ? Object.assign({}, x, { draft: !!by.get(x.id).approximate }) : x));
+    }
+
+    // ---- Job pins and storm opportunity leads (Carson, 2026-11-29, decision register part G) ----
+    /**
+     * The jobs on the map: each packed job at its place, with the step the board holds now (kitStepNow: a moved step,
+     * Lost & Dead once retired), and each lead filed in this walk from an opportunity, on its building. Approximate
+     * spots keep their flag.
+     */
+    rtPinJobs() {
+      const P = RT.packs, I = this._rtIndex, out = [], seen = new Set();
+      const st = this.state || {};
+      for (const j of (P && P.jobs && P.jobs.jobs) || []) {
+        seen.add(j.id);
+        // The step the board holds (kitStepNow, adversarial check M1); the retire reason only says what the house is.
+        const at = pinStepOf({ moved: (st.kitStepOf || {})[j.id], retired: (st.kitRetired || {})[j.id], now: this.kitStepNow(j.id), base: j.step });
+        out.push({ id: j.id, at: j.at, step: at.step, role: at.role, approximate: j.approximate, building: j.building, how: j.how, note: j.note, snapM: j.snapM, filed: false });
+      }
+      const f = story() || {};
+      for (const k of Object.keys(f)) {
+        const m = /^lead\.(P-\d+)$/.exec(k), r = f[k];
+        if (!m || seen.has(m[1]) || !r || typeof r !== "object" || !I || !Number.isInteger(r.building) || r.building < 0 || r.building >= I.count) continue;
+        out.push({ id: m[1], at: [I.positions[2 * r.building], I.positions[2 * r.building + 1]], step: this.kitStepNow(m[1]) || "leads", role: stepRole(this.kitStepNow(m[1]) || "leads"), approximate: false, building: r.building, how: "opportunity", note: null, snapM: null, filed: true });
+      }
+      return out;
+    }
+    /** A job's address in words: its street line, or the pinned place words when it has none. */
+    rtJobAddr(id) {
+      const j = this.kitJobOf(id) || {};
+      return j.addr || (j.where ? String(j.where).charAt(0).toUpperCase() + String(j.where).slice(1) : "No address yet");
+    }
+    /**
+     * The jobs on each building, open and closed (a past customer), from exact pins only: an approximate spot is not the
+     * job's house, so it never leaves a building out or marks it a past customer.
+     */
+    rtJobsAt() {
+      const m = new Map();
+      for (const p of this.rtPinJobs()) {
+        if (p.approximate || p.building === null || p.building === undefined) continue;
+        // A past customer's house (paid, followed up, or retired as Completed) is marked; a lost lead's house is neither
+        // an open job nor a past customer's (code review 4): it makes an ordinary row.
+        const role = placeRole(p);
+        if (role === "none") continue;
+        const e = m.get(p.building) || { open: [], past: [] };
+        (role === "past" ? e.past : e.open).push(p.id);
+        m.set(p.building, e);
+      }
+      return m;
+    }
+    /**
+     * One packed day's storm opportunity leads (app/map/opportunities.ts, Carson's rule of 2026-11-29), kept while the
+     * jobs on the buildings stay the same: computing again gives the same rows. Null before the index has loaded.
+     */
+    rtOpps(p) {
+      if (!p || !this._rtIndex) return null;
+      const at = this.rtJobsAt();
+      const key = [...at].map(([b, e]) => b + ":" + e.open.join("+") + "/" + e.past.join("+")).join(",");
+      const C = this._rtOppC || (this._rtOppC = new Map());
+      let r = C.get(p.day.date);
+      if (!r || r.key !== key) {
+        // No door result is recorded for real buildings in this draft, so none is Do not knock here.
+        r = { key, d: stormOpportunities({ day: p.day.date, index: this._rtIndex, reports: p.reports, radar: p.radar, openJobs: (b) => at.get(b)?.open, pastJobs: (b) => at.get(b)?.past, doNotKnock: () => false }) };
+        C.set(p.day.date, r);
+      }
+      return r.d;
+    }
+    /** The job pins for the engine: the step badge, the P-number digits, the spoken name, the approximate ring. */
+    rtPinsView(st) {
+      const card = st.rtCard && st.rtCard.kind === "job" ? st.rtCard.id : null, me = person(st.shWho);
+      // The General contractor sees the pins of the jobs he works on only (UX review 15; until A14 says otherwise).
+      const mine = me && me.role === "gc" ? (id) => { const j = this.kitJobOf(id) || {}; return j.crew === me.id || j.accountable === me.id; } : () => true;
+      return this.rtPinJobs()
+        .filter((p) => mine(p.id))
+        .map((p) => ({ id: p.id, at: p.at, step: p.step || null, digits: p.id.slice(2), approximate: !!p.approximate, selected: card === p.id || st.pgSel === p.id, title: p.id + " · " + stepName(p.step) + (p.approximate ? " · approximate place" : ""), label: jobPinLabel({ id: p.id, step: p.step, address: this.rtJobAddr(p.id), approximate: !!p.approximate, action: card === p.id ? "Its card is open" : undefined }) }));
+    }
+    /** Whether storm opportunity leads are drawn and listed for this viewer: on in Layers, never for the General contractor. */
+    rtOppOn(st0) {
+      const st = st0 || this.state || {}, me = person(st.shWho);
+      return (st.pgLay || {}).opp !== false && !(me && me.role === "gc");
+    }
+    /** A pin pressed: the job's card in the map box (one sheet at a time on the phone). */
+    rtOpenPin(id) {
+      const pin = this.rtPinJobs().find((p) => p.id === id);
+      if (!pin) return;
+      this.setState(Object.assign({ rtCard: { kind: "job", id }, rtCur: null }, (this.state || {}).rtPhone ? { rtPanel: null } : {}));
+      this.rtRoom(true);
+      this.kitMapSet({ msg: "" });
+      this.rtPanLater(pin.at);
+      // Focus moves into the card it opened (code review 8), so a keyboard or screen-reader user lands on it.
+      this.pgFocusLater(".rt-jcard .rt-cardh h3");
+    }
+    /** "Show on the map" in the opportunity list: the map goes to the building and opens its card. */
+    rtOppShow(b, at) {
+      if (!this._rt || (this.state || {}).rtMode !== "ready") return;
+      // The map in view first (the phone), then the building, and only once the map has arrived is it moved clear of
+      // the card (UX review 12: the card covered it); its badge is ringed (the engine's open building).
+      if ((this.state || {}).rtPhone) this.rtShowMap();
+      this._rt.easeTo(at, Math.max(16, this._rt.zoom()));
+      this.rtOpenCard(b, at, { from: "opp", panAfterMs: 360 });
+    }
+    /** "Show on the map" for a group or a day's leads: the map fits their bounds, clear of the rail (UX review 5, 8). */
+    rtOppFit(box) {
+      if (!this._rt || (this.state || {}).rtMode !== "ready" || !box) return;
+      if ((this.state || {}).rtPhone) this.rtShowMap();
+      const left = (this.state || {}).rtPhone ? 24 : 72;
+      this._rt.fitTo(box, { padding: { top: 56, right: 32, bottom: 40, left }, maxZoom: 16 });
+    }
+    /**
+     * "File as a lead" (part G): the pinned New lead sheet, with the source Storm opportunity, the storm day (W10) and the
+     * building; a person types the rest. Filed, the house carries a Leads pin and leaves the opportunity list.
+     */
+    rtOppFile(o, e) {
+      const st = this.state || {};
+      if (may(st.shWho, "leads") !== "do") return;
+      this._rtFiling = { key: o.key, building: o.building };
+      const t = (e && e.currentTarget) || this.kitMapEl();
+      this.kitOpen("P-15", t, {}, { kitLeadPrefill: { pin: true, pinText: "Storm opportunity, " + coordWords(o.at).replace(/^Building/, "building") + ". Address not known yet: add it to the lead once you know it", building: o.building, source: STORM_SOURCE, stormDay: dayLabel(o.day), pinFt: 0, opp: o.key } });
     }
     pgShowMe() {
       const st = this.state || {};
@@ -751,12 +925,38 @@ export function liveMapsClass(Base) {
         sum.setAttribute("lang", "en");
       }
       this.rtAttachStorms();
+      this.rtKeyBadges();
       const g = this.kitMapGeo(this.state || {}), top = (g.T || 0) + "px";
       if (mapHost.style.top !== top) mapHost.style.top = top;
       uiHost.style.setProperty("--rt-top", top);
       uiHost.style.setProperty("--rt-rail-top", ((g.tools && g.tools[3]) || 40) + 8 + "px");
     }
 
+    /**
+     * The Map key's pin and opportunity swatches (part G): each swatch gets the pinned badge it names, an <svg><use> of
+     * the shell's rts-<step> symbol (the Opportunity Leads one with its S), and keeps it in step as the key changes.
+     */
+    rtKeyBadges() {
+      if (typeof document === "undefined") return;
+      for (const el of document.querySelectorAll(".pg-maps .kit-mleg .rt-stepk, .pg-maps .kit-mleg .rt-oppk")) {
+        const m = /\brt-stepk-([a-z-]+)\b/.exec(el.className), opp = el.classList.contains("rt-oppk");
+        const ring = el.classList.contains("rt-oppk-ring"), num = el.classList.contains("rt-oppk-num"), approx = m && m[1] === "approx";
+        const want = ring ? "ring" : num ? "num" : approx ? "approx" : opp ? "rts-opportunity-leads" : m ? "rts-" + m[1] : "";
+        if (el.getAttribute("data-badge") === want) continue;
+        el.setAttribute("data-badge", want);
+        // Each swatch draws what the map draws (UX review 16, 17): the opportunity badge with its S on a blue disc, the
+        // zoomed-out ring dot, the blue number, and an approximate pin's dashed ring with its ≈ tag. Letters are hidden.
+        el.innerHTML = ring
+          ? ""
+          : num
+            ? '<b aria-hidden="true">12</b>'
+            : approx
+              ? '<b aria-hidden="true">≈</b>'
+              : want
+                ? `<svg aria-hidden="true" focusable="false"><use href="#${want}"></use></svg>${opp ? '<b aria-hidden="true">S</b>' : ""}`
+                : "";
+      }
+    }
     /**
      * The Storms tab's own elements (S1, S2, S4), placed after each render: "Pick a date…" and the several-days switch
      * right after the tiles, at the top of the day list, so they are in view when the tab opens (UX check of
@@ -776,7 +976,9 @@ export function liveMapsClass(Base) {
         after(hosts.perHost, tab.querySelector(':scope > .pg-tset[aria-labelledby="pg-per-h"]'));
         after(hosts.pickHost, sets.length ? sets[sets.length - 1] : null);
         const fresh = tab.querySelector(":scope > .pg-fresh");
-        if (fresh && (hosts.nearHost.parentNode !== tab || hosts.nearHost.nextSibling !== fresh)) tab.insertBefore(hosts.nearHost, fresh);
+        if (fresh && (hosts.nearHost.parentNode !== tab || hosts.nearHost.nextSibling !== (hosts.oppHost || fresh))) tab.insertBefore(hosts.nearHost, hosts.oppHost && hosts.oppHost.parentNode === tab ? hosts.oppHost : fresh);
+        // The opportunity leads (part G) after the filter by storm, just before the pinned Sources.
+        if (fresh && hosts.oppHost && (hosts.oppHost.parentNode !== tab || hosts.oppHost.nextSibling !== fresh)) tab.insertBefore(hosts.oppHost, fresh);
       }
       if (hosts.calHost.parentNode !== document.body) document.body.appendChild(hosts.calHost);
     }
@@ -819,6 +1021,7 @@ export function liveMapsClass(Base) {
             this.setState({ pgRep: id });
             this.shOpen("PG-REPORT", el);
           },
+          onPin: (id) => this.rtOpenPin(id),
           onMe: () => this.shToast("Your position is shown on this map only. It is never stored or sent."),
           onDraw: (ev) => this.rtSend(ev),
           onDrawFail: (err) => {
@@ -934,7 +1137,8 @@ export function liveMapsClass(Base) {
         if (on && !photoIndexRead()) loadPhotoIndex().then(() => this.setState({ rtAer: Date.now() }), () => this.setState({ rtAer: -1 }));
       });
       if (ready) put("near", aerial, (on) => L.map()?.setLayoutProperty(AERIAL_NEAR, "visibility", on ? "visible" : "none"));
-      put("layers", { dots: lay.dots !== false && !pn.offline, colour: lay.colour !== false, reports: lay.reports !== false, radar: lay.radar !== false, outlook: lay.outlook === true, warnings: lay.warn === true, heatmap: !!st.rtHeat }, (p) => L.setLayers(p));
+      const pinsOn = this.rtPinsOn(st), oppOn = this.rtOppOn(st);
+      put("layers", { dots: lay.dots !== false && !pn.offline, colour: lay.colour !== false, reports: lay.reports !== false, radar: lay.radar !== false, outlook: lay.outlook === true, warnings: lay.warn === true, heatmap: !!st.rtHeat, pins: pinsOn, opportunities: oppOn }, (p) => L.setLayers(p));
       // The storm days on the map (S2: several by opt-in), each day's reports by the tiles, and the radar of every chosen
       // day (each cell its highest estimate and its day, unknown days kept unknown: radarForDays). The archived outlook
       // follows the day last put on the map, or the default day with none on (Proposed); it keeps its valid time (R2).
@@ -944,6 +1148,13 @@ export function liveMapsClass(Base) {
       put("day", dates.join(",") + ":" + reps.map((r) => r.id).join(","), () =>
         L.setStormDay(chosen.length ? Object.assign({ day: dates[dates.length - 1], reports: reps, radarGeo: rad.geo }, chosen.length > 1 ? { tags: dayTags(dates) } : {}) : null),
       );
+      // Part G: the job pins (each by the step the board holds now) and the storm opportunity leads of the days on the map.
+      put("jpins", pinsOn ? this.rtPinsView(st) : [], (list) => L.setPins?.(list));
+      const opps = oppOn ? chosen.map((p) => this.rtOpps(p)).filter(Boolean) : [];
+      put("opps", opps.map((d) => d.day + ":" + d.rows.length + ":" + d.leftOut.openJob.length).join(","), () => {
+        const rows = opps.flatMap((d) => d.rows);
+        L.setOpportunities?.(rows.length ? opportunityFeatures(rows) : null);
+      });
       // S4: only the building points near the shown reports, while the filter is on.
       const near = this.rtNearOf(st, chosen);
       put("mask", near ? near.key : "", () => L.setIndexMask?.(near ? near.keep : null));
@@ -983,7 +1194,13 @@ export function liveMapsClass(Base) {
         return r && r.width > 0 && r.height > 0 ? { left: Math.round(r.left - h.left), top: Math.round(r.top - h.top), right: Math.round(r.right - h.left), bottom: Math.round(r.bottom - h.top) } : null;
       };
       const cluster = box.querySelector(".kit-mtools"), credits = hosts.mapHost.querySelector?.(".maplibregl-ctrl-bottom-right");
-      if (!(this.state || {}).rtPhone) return { rects: [cluster, hosts.uiHost.querySelector?.(".rt-tools"), credits].map(rect).filter(Boolean), cover: [], moveRadii: RAIL_MOVE_RADII, wholeOnly: !!this._rtCoarse };
+      // Desktop: an open card (a job's, a building's or an opportunity's) is cover too (adversarial check L3, 2026-11-29):
+      // a pin or report mark under it stays at its point, hidden, and no count bubble shows under it.
+      if (!(this.state || {}).rtPhone) {
+        const right = hosts.uiHost.querySelector?.(":scope > .rt-right");
+        const card = right && typeof right.querySelector === "function" && right.querySelector(":scope > .rt-card") ? right : null;
+        return { rects: [cluster, hosts.uiHost.querySelector?.(".rt-tools"), credits].map(rect).filter(Boolean), cover: [card].map(rect).filter(Boolean), moveRadii: RAIL_MOVE_RADII, wholeOnly: !!this._rtCoarse };
+      }
       const parts = hosts.uiHost.children ? [...hosts.uiHost.children] : [];
       const tools = parts.find((e) => e.classList && e.classList.contains("rt-toolsbtn")) || null;
       return { rects: [cluster, credits, tools].map(rect).filter(Boolean), cover: parts.filter((e) => e !== tools).map(rect).filter(Boolean), moveRadii: MARK_MOVE_RADII, wholeOnly: true };
@@ -1265,22 +1482,29 @@ export function liveMapsClass(Base) {
       }
       this.kitMapSet({ msg: NO_BUILDING_HERE });
     }
-    rtOpenCard(id, at) {
+    rtOpenCard(id, at, opts = {}) {
       // One sheet at a time on the phone: the card takes the place of an open panel.
-      this.setState(Object.assign({ rtCard: { kind: "building", id }, rtCur: id }, (this.state || {}).rtPhone ? { rtPanel: null } : {}));
+      this.setState(Object.assign({ rtCard: Object.assign({ kind: "building", id }, opts.from ? { from: opts.from } : {}), rtCur: id }, (this.state || {}).rtPhone ? { rtPanel: null } : {}));
       this.rtRoom(true);
       this.kitMapSet({ msg: "" });
       const P = this._rtIndex && this._rtIndex.positions;
-      this.rtPanLater(at || (P && id >= 0 && id < this._rtIndex.count ? [P[2 * id], P[2 * id + 1]] : null));
+      const where = at || (P && id >= 0 && id < this._rtIndex.count ? [P[2 * id], P[2 * id + 1]] : null);
+      if (opts.panAfterMs && typeof setTimeout !== "undefined") setTimeout(() => this.rtPanLater(where), opts.panAfterMs);
+      else this.rtPanLater(where);
     }
     rtCardClose() {
+      const c = (this.state || {}).rtCard;
       this.setState({ rtCard: null });
-      this.pgFocusLater("#kit-map");
+      // A job's card goes back to its pin (code review 8); any other card to the map.
+      this.pgFocusLater(c && c.kind === "job" ? '.rt-jpin[data-pin="' + String(c.id).replace(/[^A-Z0-9-]/g, "") + '"]' : "#kit-map");
     }
     /** The live keyboard on #kit-map (T7), in Select only; the rail's own keys come first (rtKey). */
     rtMapKey(e) {
       const st = this.state || {}, L = this._rt;
       if (!L || st.rtMode !== "ready" || e.defaultPrevented) return;
+      // A key on a button inside the map (a job pin, a report mark) is that button's (code review 8): Enter and Space
+      // press it; only keys on the map itself move, zoom or pick.
+      if (keyOnButtonInMap(e)) return;
       if ((st.rtTool || INITIAL_TOOL_STATE).tool !== "select") return;
       const k = e.key;
       if (k === "+" || k === "=") {
@@ -1390,6 +1614,73 @@ const CHIP_CANCEL = ".rt-side > .rt-panel:not([id]) > .kit-row > .kit-act:last-c
 const RAIL_PRESSED = '.rt-tools .rt-btn[aria-pressed="true"]';
 
 const TAIL = " Check the pin is on the right building: roofs changed since then will not show.";
+
+/** The steps of a past customer's job (part G): its building is marked "Past customer", not left out as an open job. */
+export const PAST_STEPS = new Set(["paid", "follow-up"]);
+/** What a job in a step makes of its house: an open job's, a past customer's, or neither (Lost & Dead). */
+const stepRole = (step) => (step === "lost-dead" ? "none" : PAST_STEPS.has(step) ? "past" : "open");
+/**
+ * A job's pin step and what it makes of its house (adversarial check M1, 2026-11-29). The step is the one the board
+ * holds now (kitStepNow: a moved step, else Lost & Dead once retired, as the pinned retire sheet says for every
+ * reason), so the pin is coloured as the Pipeline shows the job. The retire reason says only what the house is
+ * (code review 4): a job retired as "Completed" leaves a past customer's house; any other reason (a Duplicate, a lost
+ * lead) leaves an ordinary house.
+ */
+export function pinStepOf({ moved, retired, now, base }: { moved?: string; retired?: string; now?: string; base?: string }) {
+  const step = moved || now || base;
+  if (!moved && retired) {
+    const why = String(retired).replace(/^[“"]|[”"]$/g, "").split(":")[0].trim();
+    return { step, role: why === "Completed" ? "past" : "none" };
+  }
+  return { step, role: stepRole(step) };
+}
+/** What a pinned job makes of its house: an open job's, a past customer's, or neither (a lost lead: an ordinary house). */
+export function placeRole(p) {
+  return p.role || stepRole(p.step);
+}
+/** Whether a key event comes from a button inside the map box (a pin or a report mark), not from the map itself. */
+export function keyOnButtonInMap(e) {
+  const t = e && e.target;
+  return Boolean(t && t !== e.currentTarget && typeof t.closest === "function" && t.closest("button"));
+}
+/** The source a filed storm opportunity takes (packages/domain LEAD_SOURCES.storm_opportunity). */
+export const STORM_SOURCE = "Storm opportunity";
+/**
+ * The sources part G adds to the New lead sheet's list on this board (Carson, 2026-11-29; Canvass is pinned already),
+ * each after the source it sits beside in packages/domain LEAD_SOURCES.
+ */
+export const PART_G_SOURCES: ReadonlyArray<[string, string]> = [["Ad", "Website form"], ["Word of mouth", "Referral"], [STORM_SOURCE, "Canvass"]];
+/**
+ * The sheet's source options with part G's sources added once each. Storm opportunity only on a sheet opened by File
+ * as a lead (`storm`; adversarial check L7): a phone call, website or canvass lead never takes it without a storm day.
+ */
+export function withPartGSources(list, storm = true) {
+  const out = [...list];
+  for (const [v, after] of PART_G_SOURCES) {
+    if (v === STORM_SOURCE && !storm) continue;
+    if (out.some((o) => o && o.v === v)) continue;
+    const i = out.findIndex((o) => o && o.v === after);
+    out.splice(i < 0 ? out.length : i + 1, 0, { v, label: v });
+  }
+  return out;
+}
+/** A building's point in words, since the index holds no address: "Building at 43.5521 N, 96.7012 W". */
+export function coordWords(at) {
+  return `Building at ${Number(at[1]).toFixed(4)} N, ${Math.abs(Number(at[0])).toFixed(4)} W`;
+}
+/** An exact pin that stands for no index building (adversarial check L1, Proposed). */
+export const STREET_NOT_MATCHED = "on the street at the address; the building is not matched";
+/** The words of a pin's placement on its card (Proposed). */
+export function placementWords(p) {
+  if (p.approximate) return [APPROXIMATE_PLACE + ".", p.note ? "Where the pin is: " + p.note + "." : ""].filter(Boolean);
+  // An exact pin on no index building (adversarial check L1): on the street at its address, with the pack's reason.
+  const street = (p.how === "census" || p.how === "nominatim") && (p.building === null || p.building === undefined);
+  if (street) return [(p.how === "census" ? "Placed by the U.S. Census Bureau's match of the address" : "Placed by OpenStreetMap's match of the address (Nominatim)") + ", " + STREET_NOT_MATCHED + ".", p.note ? "Why: " + p.note + "." : ""].filter(Boolean);
+  if (p.how === "census") return ["Placed by the U.S. Census Bureau's match of the address, on the nearest building of the public index" + (p.snapM !== null && p.snapM !== undefined ? " (" + Math.round(p.snapM) + " m away)" : "") + "."];
+  if (p.how === "nominatim") return ["Placed by OpenStreetMap's match of the address (Nominatim)" + (p.snapM !== null && p.snapM !== undefined ? ", on the nearest building of the public index (" + Math.round(p.snapM) + " m away)" : "") + "."];
+  if (p.how === "opportunity") return ["Filed from a storm opportunity: on its building from the public index."];
+  return [];
+}
 const fmt = (n) => Number(n).toLocaleString("en-US");
 
 /** S0e values for the packed data (session words): the pack's fetch date, and the form for what the pack does not hold. */
@@ -1496,12 +1787,24 @@ export function stormStat(st, chosen, view, radar, extra = "") {
 }
 
 /**
- * The Map key on the live map (K1, K5): the door statuses while building dots show (K1; Do not knock left out for the
- * GC; the pinned .is-nocol rule hides them while Canvass status colors are off), no pins or office, and the radar lines
+ * The Map key on the live map (K1, K5): the job pins by step and the opportunity mark (part G, `marks`), the door
+ * statuses while building dots show (K1; Do not knock left out for the
+ * GC; the pinned .is-nocol rule hides them while Canvass status colors are off), no sample pins or office, and the radar lines
  * of the day on the map in its own date; with several days, the bands of the highest estimate of the days shown.
  */
-export function liveLegend(st, chosen, reps, dotsOn, radar) {
+export function liveLegend(st, chosen, reps, dotsOn, radar, marks = {}) {
   const lay = st.pgLay || {}, out = [], me = person(st.shWho);
+  // Part G (2026-11-29; design.md §1.6 order): the job pins by the steps on the map, each its own badge, the approximate
+  // ring, then the storm opportunity mark.
+  for (const step of Object.keys(STEP_PINS)) if ((marks.steps || []).includes(step)) out.push({ cls: "rt-stepk rt-stepk-" + step, t: "Job in " + stepName(step) });
+  if (marks.approx) out.push({ cls: "rt-stepk rt-stepk-approx", t: APPROX_KEY });
+  if (marks.opps) {
+    out.push({ cls: "rt-oppk", t: OPP_KEY });
+    // UX review 1 and 6: the zoomed-out looks of the same lead, each said once.
+    out.push({ cls: "rt-oppk rt-oppk-ring", t: OPP_RING_KEY });
+    out.push({ cls: "rt-oppk rt-oppk-num", t: OPP_NUM_KEY });
+  }
+  if ((marks.steps || []).length) out.push({ cls: "rt-keynote", t: PIN_KEY_NOTE });
   if (dotsOn) BUILDING_STATUSES.forEach((s, i) => !(me && me.role === "gc" && s === "Do not knock") && out.push({ cls: "kit-dot kit-s" + i, t: s }));
   if (chosen.length && lay.radar !== false && radar.geo) {
     const lines = chosen.length > 1 ? bandWords().map((w) => "Radar hail, highest of the days shown: " + w.charAt(0).toLowerCase() + w.slice(1)) : radarKeyLines(chosen[0].day.date);
@@ -1587,6 +1890,7 @@ function stormTools(L, st, pn, chosen) {
       key: (e) => L.rtCalKey(e),
     };
   }
+  out.opp = chosen.length ? oppTools(L, st, chosen) : null;
   if (chosen.length) {
     const km = st.rtNearKm || "1 km", near = L.rtNearOf(st, chosen), tags = dayTags(chosen.map((p) => p.day.date));
     const withR = newest(chosen).filter((p) => L.pgRepsOn(st, p.day).length);
@@ -1603,6 +1907,111 @@ function stormTools(L, st, pn, chosen) {
   }
   return out;
 }
+
+/** A report named in the unknown-size note: its kind, its place and when it came in. */
+const reportNamed = (r) => KIND_WORDS[r.kind] + " report, " + reportSize(r) + ", " + (reportPlace(r)[0] || "place not given") + ", " + reportWhen(r);
+
+/** The New lead sheet's lines for a storm opportunity being filed (UX review 13, Proposed). */
+export const OPP_LEAD_FROM = "Lead from: not set. Carson decides how a filed storm opportunity counts (D11).";
+export const OPP_PIN_LINE = "Pinned on a building from the public index.";
+/** A saved property's "Location source" from its pin (UX review 3, Proposed): the words of its pin and card. */
+export function panelSource(j) {
+  if (j.approximate) return APPROXIMATE_PLACE + (j.note ? " (" + j.note + ")" : "");
+  if ((j.how === "census" || j.how === "nominatim") && (j.building === null || j.building === undefined)) return (j.how === "census" ? "U.S. Census Bureau address match" : "OpenStreetMap address match (Nominatim)") + ", " + STREET_NOT_MATCHED;
+  if (j.how === "census") return "U.S. Census Bureau address match, on the nearest building of the public index" + (j.snapM !== null && j.snapM !== undefined ? " (" + Math.round(j.snapM) + " m away)" : "");
+  if (j.how === "nominatim") return "OpenStreetMap address match (Nominatim)" + (j.snapM !== null && j.snapM !== undefined ? ", on the nearest building of the public index (" + Math.round(j.snapM) + " m away)" : "");
+  return "Not recorded";
+}
+
+/** The Map key's words for the part G marks (Proposed; UX review 9, 16, 17: one phrase, "not a lead yet"). */
+export const APPROX_KEY = "Dashed ring with ≈: approximate place, address not found on the map";
+export const OPP_KEY = "Storm opportunity lead (blue S, made by Rooftec, not a report): a reason to look, not a lead yet";
+export const OPP_RING_KEY = "Blue ring dot: a storm opportunity lead, zoomed out";
+export const OPP_NUM_KEY = "Blue number: storm opportunity leads here (the gray building counts step aside while they show)";
+/** The key's footnote for the step pins (UX review 9): colour is never the only sign. */
+export const PIN_KEY_NOTE = "Colour is never the only sign: each step's badge has its own symbol, and its name shows when you point at a pin or move to it.";
+
+/** The Owner's Do-not-knock line in the draft, where no door result is recorded for real buildings (Proposed). */
+export const NO_DNK_HERE = "Left out: no Do not knock building, as no door result is recorded for real buildings in this draft.";
+
+/** The rows an opportunity list shows at first, and how many more each "Show more" adds. */
+export const OPP_FIRST = 10;
+export const OPP_MORE = 25;
+
+/**
+ * The Storms tab's "Opportunity leads" (part G, 2026-11-29) for the days on the map, newest first: each day's count
+ * line, what was left out and why, the reports whose size is unknown, "Show all on the map", and its leads in groups
+ * (UX review 5: one per qualifying report, "Hail report of 1.75 in, {place}: 212 buildings within 1 km", then the radar
+ * bands), each with "Show on the map" (its bounds) and "Show its buildings" (its rows, nearest first, 10 at first),
+ * each row with the reason and distance, "Show on the map" and, for a person who may create leads, "File as a lead".
+ * "Only in the map view" keeps the rows on screen. Null before the index has loaded, and for the General contractor.
+ */
+function oppTools(L, st, chosen) {
+  if (!L._rtIndex || !L.rtOppOn(st)) return null;
+  const S = () => L.state || {}, me = person(st.shWho), owner = me && me.role === "owner", canLead = may(st.shWho, "leads") === "do";
+  const open = st.rtOppOpen || {}, inView = !!st.rtOppInView, b = st.rtView && st.rtView.bounds;
+  const box = b ? [b.west, b.south, b.east, b.north] : null;
+  const seen = (o) => !box || inBounds(o.at, box);
+  // A row in a report's group names that report's distance only when its own nearest report of that kind is another.
+  const row = (o, m, g) => ({
+    key: o.key,
+    title: coordWords(o.at),
+    line: opportunityLine(o),
+    near: m !== null && m !== undefined && g && g.report && !o.reasons.some((x) => x.reportId === g.report.id) ? "This group's report: placed " + distanceWords(m) + "." : "",
+    past: o.pastJobs && o.pastJobs.length ? "Past customer: " + joinWords(o.pastJobs) + "." : "",
+    show: () => L.rtOppShow(o.building, o.at),
+    file: canLead ? (e) => L.rtOppFile(o, e) : null,
+  });
+  const days = newest(chosen).map((p) => {
+    const d = L.rtOpps(p);
+    if (!d) return null;
+    const date = p.day.date, here = d.rows.filter(seen).length;
+    const groups = groupOpportunities(d).map((g) => {
+      const k = date + ":" + g.id, items = inView ? g.items.filter((x) => seen(x.o)) : g.items, n = open[k] || 0, left = items.length - n;
+      return {
+        id: k,
+        title: groupTitle(g, reportNamedShort),
+        inView: inView ? fmt(items.length) + " in the map view" : "",
+        open: n > 0,
+        toggle: () => L.setState({ rtOppOpen: Object.assign({}, S().rtOppOpen, { [k]: n > 0 ? 0 : OPP_FIRST }) }),
+        show: () => L.rtOppFit(g.box),
+        rows: n > 0 ? items.slice(0, n).map((x) => row(x.o, x.m, g)) : [],
+        more: n > 0 && left > 0 ? () => L.setState({ rtOppOpen: Object.assign({}, S().rtOppOpen, { [k]: n + OPP_MORE }) }) : null,
+        moreLabel: n > 0 && left > 0 ? "Show " + fmt(Math.min(OPP_MORE, left)) + " more (" + fmt(left) + " not shown)" : "",
+      };
+    });
+    const bb = d.rows.length ? d.rows.reduce((a, o) => [Math.min(a[0], o.at[0]), Math.min(a[1], o.at[1]), Math.max(a[2], o.at[0]), Math.max(a[3], o.at[1])], [Infinity, Infinity, -Infinity, -Infinity]) : null;
+    return {
+      date,
+      label: p.day.label,
+      count: dayCountLine(d, { day: false }),
+      // No door result is recorded for real buildings in the draft: the Owner's left-out count says why it is none.
+      notes: [...leftOutLines(d, { owner }).map((t) => (/^Left out: 0 Do not knock/.test(t) ? NO_DNK_HERE : t)), ...unknownLines(d, reportNamed)],
+      groupsNote: groups.length > 1 ? "A building can be in more than one group." : "",
+      // UX review 8: a day whose leads are all off screen says so, and offers to show them.
+      showAll: bb && d.rows.length ? () => L.rtOppFit(bb) : null,
+      showAllLabel: "Show all " + fmt(d.rows.length) + " on the map",
+      none: d.rows.length && box && !here ? noneInView(d.rows.length) : "",
+      groups,
+    };
+  }).filter(Boolean);
+  return {
+    days,
+    what: OPPORTUNITY_WHAT,
+    address: OPPORTUNITY_NO_ADDRESS,
+    precision: OPPORTUNITY_PRECISION,
+    caution: OPPORTUNITY_CAUTION,
+    inView,
+    inViewTog: () => L.setState({ rtOppInView: !S().rtOppInView }),
+    filing: canLead ? "File as a lead opens the New lead sheet with the source Storm opportunity and the storm day. In this draft the lead is kept in this browser only; in the app it is saved on the server." : "",
+    off: (st.pgLay || {}).opp === false ? "Storm opportunity leads are off in Layers, so the map does not draw them." : "",
+  };
+}
+
+/** A group's report, named briefly: its place and when it came in. */
+const reportNamedShort = (r) => (reportPlace(r)[0] || "place not given") + ", " + reportWhen(r);
+/** A day whose opportunity leads are all outside the map view (UX review 8, Proposed). */
+export const noneInView = (n) => "None of this day's " + fmt(n) + (n === 1 ? " storm opportunity lead is" : " storm opportunity leads is") + " in the map view.";
 
 /** The one pass over the board's bag: words and values for the live map (mount design §2.2). */
 export function patchBag(L, v) {
@@ -1652,7 +2061,20 @@ export function patchBag(L, v) {
 
   // Layers: the pinned five, then the two the decision 2 line adds (O16, O17), both off at first.
   const row = (k, label) => ({ label, on: lay[k] === true ? "true" : "false", off: "false", dis: false, why: "", tog: () => L.setState({ pgLay: Object.assign({}, S().pgLay, { [k]: S().pgLay[k] !== true }) }) });
-  v.pgLayers = [...(v.pgLayers || []), row("warn", "Weather service warnings"), row("outlook", "Storm outlook")];
+  // Part G: the storm opportunity leads of the days on the map, on at first.
+  const onRow = (k, label) => ({ label, on: lay[k] === false ? "false" : "true", off: "false", dis: false, why: "", tog: () => L.setState({ pgLay: Object.assign({}, S().pgLay, { [k]: S().pgLay[k] === false }) }) });
+  v.pgLayers = [...(v.pgLayers || []), row("warn", "Weather service warnings"), row("outlook", "Storm outlook"), ...(L.rtOppOn(Object.assign({}, st, { pgLay: Object.assign({}, lay, { opp: true }) })) ? [onRow("opp", "Storm opportunity leads")] : [])];
+
+  // Part G's sources in the New lead sheet's list on this board.
+  // A storm opportunity being filed (UX review 13): who the lead is from is Carson's open decision (D11), so it is not
+  // set here; the pin line says what the pin is, once, beside the pinned "A map pin is not a verified building match."
+  const pre = st.kitLeadPrefill || {};
+  if (v.kitL && Array.isArray(v.kitL.sources)) v.kitL = Object.assign({}, v.kitL, { sources: withPartGSources(v.kitL.sources, Boolean(pre.opp)) });
+  if (v.kitL && pre.opp && pre.source === STORM_SOURCE) v.kitL = Object.assign({}, v.kitL, { leadFrom: OPP_LEAD_FROM, pinDist: OPP_PIN_LINE });
+
+  // The saved property's panel (UX review 3): where its pin came from, in the words of its pin and card.
+  const pj = v.pgP && v.pgP.id && RT.packs && RT.packs.jobs ? RT.packs.jobs.jobs.find((j) => j.id === v.pgP.id) : null;
+  if (pj) v.pgP = Object.assign({}, v.pgP, { draft: false, source: panelSource(pj) });
 
   // S1, S2 and S4 in the Storms tab (draft/storm-tools-view.ts).
   v.rtStorm = stormTools(L, st, pn, chosen);
@@ -1729,9 +2151,25 @@ export function patchBag(L, v) {
   // unknown day), and the reports of the days whose points show. Each unknown day is then said as the box says it.
   const drawn = shown.filter(drawsRadar), withPoints = shown.filter((p) => L.pgRepsOn(st, p.day).length);
   const radarOn = chosen.length && lay.radar !== false;
+  // Part G: the job pins and the opportunity leads the map draws.
+  const pinList = L._rt && L.rtPinsOn(st) ? L.rtPinsView(st) : [];
+  const oppDays = L.rtOppOn(st) ? shown.map((p) => L.rtOpps(p)).filter((d) => d && d.rows.length) : [];
+  const nApprox = pinList.filter((p) => p.approximate).length;
+  // The visible line under the key (UX review 2, 8, 11): how many pins are approximate, how many are off this view,
+  // and a day whose opportunity leads are all off it.
+  const vb = view && view.bounds, inV = (at) => !vb || (at[0] >= vb.west && at[0] <= vb.east && at[1] >= vb.south && at[1] <= vb.north);
+  const off = pinList.filter((p) => !inV(p.at)).length;
+  const extra = [
+    nApprox ? fmt(nApprox) + " of " + fmt(pinList.length) + " job pins are at an approximate place (address not found on the map)." : "",
+    off ? fmt(off) + (off === 1 ? " job pin is" : " job pins are") + " outside this view." : "",
+    ...oppDays.filter((d) => vb && !d.rows.some((o) => inV(o.at))).map((d) => noneInView(d.rows.length).replace("this day's", yearDay({ day: { date: d.day } }) + "'s")),
+  ].filter(Boolean);
+  if (extra.length && typeof v.pgIndexLine === "string") v.pgIndexLine = [v.pgIndexLine, ...extra].join(" ");
   const parts = [
+    pinList.length ? fmt(pinList.length) + (pinList.length === 1 ? " job pin" : " job pins") + " by pipeline step" + (nApprox ? " (" + fmt(nApprox) + " at an approximate place)" : "") : "",
+    oppDays.length ? oppDays.map((d) => fmt(d.rows.length) + " storm opportunity leads for " + tag({ day: { date: d.day } })).join(", ") : "",
     // With the filter by storm on and no report point on the map, no building is drawn: no count is given for it.
-    dotsOn && L._rtIndex && !(near && !near.reps) ? (near ? fmt(near.count) + " residential buildings from the public index within " + km + " of the storm reports" : fmt(L._rtIndex.count) + " residential buildings from the public index") : "",
+    dotsOn && L._rtIndex && !(near && !near.reps) ? (near ? fmt(near.count) + " residential buildings from the public index within " + km + " of the storm reports" : fmt(L._rtIndex.count) + " residential buildings from the public index") + (oppDays.length ? " (as dots from street zoom: their counts step aside while storm opportunity leads show)" : "") : "",
     radarOn && radar.geo && drawn.length ? (drawn.length > 1 ? "the highest radar hail estimate of " + joinWords(drawn.map(tag)) + " in three size bands, each marked with its day" : "the " + tag(drawn[0]) + " radar hail estimate in three size bands") : "",
     chosen.length && lay.reports !== false && reps.length && withPoints.length ? "the " + joinWords(withPoints.map(tag)) + " storm reports as points" + (multi ? ", each labelled with its day" : "") : "",
     lay.outlook === true && outDay ? "the " + yearDay(outDay) + " storm outlook (a forecast)" : "",
@@ -1746,7 +2184,7 @@ export function patchBag(L, v) {
     status: (st.kitMapV || {}).msg || statusLine(band, dotsOn && view ? view.pointsInView : 0),
     aria: liveMapLabel(dotsOn),
     summary: ["The map shows " + (parts.length ? parts.join(", ") : "the streets only") + ".", ...unknownSaid].join(" "),
-    legend: liveLegend(st, chosen, reps, dotsOn, radar),
+    legend: liveLegend(st, chosen, reps, dotsOn, radar, { steps: [...new Set(pinList.map((p) => p.step).filter(Boolean))], approx: nApprox > 0, opps: oppDays.length > 0 }),
   });
   const noop = () => {};
   v.kitMapDown = noop;
@@ -1767,6 +2205,61 @@ function buildingStorms(L, st, id, chosen) {
   const I = L._rtIndex;
   if (!chosen.length || !I || !(id >= 0 && id < I.count)) return null;
   return cardStormLines([I.positions[2 * id], I.positions[2 * id + 1]], newest(chosen), st.pgKinds || {}, st.pgSize || "Any size", L.rtRadar(chosen).missingDays);
+}
+
+/**
+ * A building's card: its storm lines and, on the days on the map, its storm opportunity leads. A building that is an
+ * opportunity is titled as one, with its day (UX review 12), and its fixed line says "Not a lead yet" (UX review 18).
+ */
+function buildingCard(L, st, card, chosen) {
+  const opps = buildingOpps(L, st, card.id, chosen);
+  return { kind: "building", storms: buildingStorms(L, st, card.id, chosen), opps, title: opps.length ? "Storm opportunity lead · " + opps.map((o) => o.day).join(", ") : "" };
+}
+
+/**
+ * A building's storm opportunity leads on the days on the map (part G), for its card: the day, the reasons and the
+ * distance, and "File as a lead" for a person who may create leads. Empty when it has none.
+ */
+function buildingOpps(L, st, id, chosen) {
+  if (!L.rtOppOn(st)) return [];
+  const canLead = may(st.shWho, "leads") === "do";
+  return newest(chosen).flatMap((p) => {
+    const d = L.rtOpps(p), o = d && d.rows.find((x) => x.building === id);
+    return o ? [{ key: o.key, day: p.day.label, line: opportunityLine(o), past: o.pastJobs && o.pastJobs.length ? "Past customer: " + joinWords(o.pastJobs) + "." : "", file: canLead ? (e) => L.rtOppFile(o, e) : null }] : [];
+  });
+}
+
+/**
+ * A job pin's card (part G): the P-number and the step the board holds now, its address, where the pin is (an
+ * approximate spot says so), who is accountable and the next action (no amount), the storm-day notes of the packed days
+ * on which its house met the opportunity rule (no opportunity is made for a house with an open job), and the way to the
+ * job ("Open the job", the pinned job link) and, for a saved property, its pinned panel.
+ */
+function jobCard(L, st, id) {
+  const pin = L.rtPinJobs().find((p) => p.id === id);
+  if (!pin) return null;
+  const j = L.kitJobOf(id) || {}, who = PEOPLE[j.accountable];
+  const lines = [L.rtJobAddr(id), ...placementWords(pin)];
+  if (who || j.next) lines.push([who ? "Accountable: " + who.name : "", j.next ? "Next: " + j.next + (j.due === "not set" ? " (no due date)" : j.due ? ", due " + j.due : "") : ""].filter(Boolean).join(" · "));
+  for (const n of (RT.packs && RT.packs.jobs && RT.packs.jobs.notPinned) || []) if (n.why.includes(id + "'s pin")) lines.push("Also on this house: " + n.id + ", " + n.why.split(";")[0] + ".");
+  const notes = [];
+  if (!pin.approximate && pin.building !== null && placeRole(pin) === "open") {
+    for (const p of packedDays()) {
+      const d = L.rtOpps(p);
+      for (const x of (d && d.leftOut.openJob) || []) if (x.jobs.includes(id)) notes.push(jobStormNote(x));
+    }
+  }
+  const saved = L.pgProps().some((x) => x.id === id);
+  return {
+    kind: "job",
+    title: id + " · " + stepName(pin.step),
+    approximate: !!pin.approximate,
+    lines,
+    notes: notes.length ? [...notes.slice(0, 3), ...(notes.length > 3 ? ["And " + (notes.length - 3) + " more storm days near here."] : []), CAUTION] : [],
+    href: pin.filed || !JOBS[id] ? "Project-Lead.dc.html#job=" + id : L.shJobHref(id),
+    panel: saved ? (e) => L.pgSelect(id, e, false) : null,
+    step: pin.step || "none",
+  };
 }
 
 /** What the portal draws, from the board's own state. */
@@ -1808,7 +2301,7 @@ function railView(L, st, pn, chosen = [], near = null) {
     pinNote: st.rtPinNote || "",
     notes,
     caption: captionWords(st, pn.offline),
-    card: card && card.kind === "pin" ? { kind: "pin", note: (st.rtPins[card.i] || {}).note || "" } : card ? { kind: "building", storms: buildingStorms(L, st, card.id, chosen) } : null,
+    card: card && card.kind === "pin" ? { kind: "pin", note: (st.rtPins[card.i] || {}).note || "" } : card && card.kind === "job" ? jobCard(L, st, card.id) : card ? buildingCard(L, st, card, chosen) : null,
     gc: role === "gc",
     // MT5: the phone layout and its tool grid.
     phone: !!st.rtPhone,

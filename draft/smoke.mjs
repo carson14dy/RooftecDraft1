@@ -19,6 +19,12 @@
 // pin bar and no caption meets the credit lines (rectangles) with Full credits a link, in each of those states, on the
 // storm day's taller credit lines, at 360 x 780 and turned sideways (844 x 390); a second browser with WebGL off must
 // show the pinned map failure panel;
+// the job pins (Carson, 2026-11-29, decision register part G) at 1440 x 900 and on a touch screen at 390 x 844: one
+// pin per packed job, each with its step's pinned badge (rts-<step>, present in the page) and its P-number digits, an
+// approximate one named so, none shown under the cluster, the rail or the credit lines, each at least 44 x 44 on the
+// touch screen, and a press opening the job's card with "Open the job"; with the default storm day on, the map draws its
+// storm opportunity leads and the Storms tab lists them with the reason and "Show on the map", which opens the
+// building's card naming the opportunity, with the caution;
 // the credits page must list every credit line; and a console error from the Maps board's own logic ("[Maps] ...") or
 // a visible "renderVals:" line fails the run.
 // Usage: node draft/smoke.mjs [--port=5179] [--no-clicks] [--no-links] [--design=<dir>] [Board ...]
@@ -29,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 import { creditsPage, DRAFT_CREDITS, FULL_CREDITS } from "../app/map/credits.ts";
+import { JOBS as SAMPLE_JOBS, PEOPLE as SAMPLE_PEOPLE } from "../fixtures/canvas/registry.ts";
 import { compare, designEnds, followAll, pool, readRecord, settle } from "../tests/sample/links.mjs";
 import { pageFile } from "./artifact-host.ts";
 import { serve } from "./serve.mjs";
@@ -356,6 +363,268 @@ async function marksWhole(id) {
     if (r.width < 44 || r.height < 44) problems.push(`the mark ${name} is ${Math.round(r.width)} x ${Math.round(r.height)}, under 44 x 44`);
   }
   return { shown, hidden, problems };
+}
+
+// The job pins and the storm opportunity leads (part G, 2026-11-29), at 1440 x 900 and on a touch screen at 390 x 844.
+// Returns a summary for the log; problems go into errs.
+/** The controls laid over the map that no mark may sit under (K11): the same list the phone check reads. */
+const CONTROLS = ["#kit-map .kit-mtools", ".rt-toolsbtn", ".rt-ui > .rt-side", ".rt-ui > .rt-rail", ".rt-ui > .rt-right", ".rt-ui > .rt-cap", ".rt-map .maplibregl-ctrl-attrib"];
+
+/**
+ * K11 for the storm opportunity leads, which the map draws in GL (code review 3, 15): every rendered bubble, ring dot
+ * and badge, at its drawn size, against every control laid over the map. Returns the problems.
+ */
+async function oppMarksClear(page, w) {
+  return page.evaluate(
+    ({ CONTROLS, w }) => {
+      const host = document.querySelector(".rt-map"), m = host?.rtEngine?.map();
+      if (!m) return [`opportunities ${w}: no engine to read`];
+      const h = host.getBoundingClientRect(), coarse = matchMedia("(pointer: coarse)").matches;
+      const controls = CONTROLS.flatMap((s) => [...document.querySelectorAll(s)]).filter((e) => e.getClientRects().length && getComputedStyle(e).display !== "none" && getComputedStyle(e).visibility !== "hidden").map((e) => e.getBoundingClientRect());
+      const layers = ["rt-opp-bubbles", "rt-opp-dots", "rt-opp-badges", "rt-opp-sel"].filter((id) => m.getLayer(id) && m.getLayoutProperty(id, "visibility") !== "none");
+      const out = [];
+      for (const f of layers.length ? m.queryRenderedFeatures(undefined, { layers }) : []) {
+        const p = m.project(f.geometry.coordinates), n = f.properties?.point_count;
+        // The ring (rt-opp-sel) at its drawn size: its radius at this zoom (9 px at z14 to 17 px at z16) and half its stroke.
+        const z = m.getZoom();
+        const r = f.layer.id === "rt-opp-bubbles" ? Math.max(coarse ? 22 : 0, Math.round(18 + 3 * Math.log10(Math.max(1, n || 1))) / 2) + 1.5 : f.layer.id === "rt-opp-badges" ? 13 : f.layer.id === "rt-opp-sel" ? 9 + 8 * Math.min(1, Math.max(0, (z - 14) / 2)) + 1.25 : 7;
+        const x = h.left + p.x, y = h.top + p.y;
+        for (const c of controls) {
+          const dx = Math.max(c.left - x, 0, x - c.right), dy = Math.max(c.top - y, 0, y - c.bottom);
+          if (Math.hypot(dx, dy) < r - 0.5) {
+            out.push(`opportunities ${w}: a ${f.layer.id} mark at ${Math.round(x)},${Math.round(y)} (r ${r}) reaches under a control (K11)`);
+            break;
+          }
+        }
+      }
+      return out.slice(0, 5);
+    },
+    { CONTROLS, w },
+  );
+}
+
+/**
+ * The job pins and the storm opportunity leads (Carson, 2026-11-29, part G), at 1440 with a mouse and at 390 on a touch
+ * screen, as the Owner; then as Sales (Gabe) and as the General contractor at 1440 (code review 16). Returns a summary.
+ */
+async function pinsCheck(errs) {
+  // A pack that lists jobs.json must have it in the build (code review 14): no file is a failure, not "no pins".
+  const listed = (() => {
+    try {
+      return (JSON.parse(readFileSync(join(dist, "map/manifest.json"), "utf8")).files ?? []).some((f) => f?.name === "jobs.json");
+    } catch {
+      return false;
+    }
+  })();
+  if (!existsSync(join(dist, "map/jobs.json"))) {
+    if (listed) errs.push("pins: the manifest lists jobs.json, but the build has no map/jobs.json");
+    return "no jobs.json in the build: no pins";
+  }
+  const jobs = JSON.parse(readFileSync(join(dist, "map/jobs.json"), "utf8")).jobs ?? [];
+  const day = JSON.parse(readFileSync(join(dist, "map/manifest.json"), "utf8")).stormDay;
+  const out = [];
+  const readPins = (page) =>
+    page.evaluate((CONTROLS) => {
+      const controls = CONTROLS.flatMap((s) => [...document.querySelectorAll(s)]).filter((e) => e.getClientRects().length && getComputedStyle(e).display !== "none").map((e) => e.getBoundingClientRect());
+      const box = document.querySelector(".rt-map").getBoundingClientRect();
+      return [...document.querySelectorAll(".rt-map button.rt-jpin")].map((b) => {
+        const q = b.getBoundingClientRect(), use = b.querySelector("svg use")?.getAttribute("href") ?? "";
+        // A pin whose middle is outside the map element is the element's to clip (as the report marks: "off-box").
+        const cx = (q.left + q.right) / 2, cy = (q.top + q.bottom) / 2;
+        const shown = cx >= box.left && cx <= box.right && cy >= box.top && cy <= box.bottom && getComputedStyle(b).visibility !== "hidden";
+        const whole = q.left >= box.left && q.right <= box.right && q.top >= box.top && q.bottom <= box.bottom;
+        return {
+          id: b.dataset.pin, step: b.dataset.step, use, symbol: !!document.getElementById(use.slice(1)), digits: b.querySelector("i")?.textContent ?? "", label: b.getAttribute("aria-label") ?? "",
+          title: b.getAttribute("title") ?? "", approx: b.classList.contains("is-approx"), tag: b.querySelector("b")?.textContent ?? "", shown, whole, w: q.width, h: q.height,
+          under: shown && controls.some((c) => Math.min(c.right, q.right) - Math.max(c.left, q.left) > 0.5 && Math.min(c.bottom, q.bottom) - Math.max(c.top, q.top) > 0.5),
+        };
+      });
+    }, CONTROLS);
+  const cardOf = (page) =>
+    page.evaluate(() => {
+      const card = document.querySelector(".rt-jcard");
+      return card ? { title: card.querySelector(".kit-h3")?.textContent ?? "", open: card.querySelector("a.kit-act")?.getAttribute("href") ?? "", amount: /\$\s?\d/.test(card.textContent ?? ""), focusIn: card.contains(document.activeElement) } : null;
+    });
+  // The step the board holds (adversarial check L2, M1): one job's step is moved in the stored walk (P-23 writes
+  // story step.<job>, which the board reads back as kitStepOf), so its pin must show the moved step; every other pin
+  // shows its job's step. Checked against the board's own step, not against the pin's own data-step.
+  const movedJob = jobs.find((j) => j.step !== "install");
+  const moved = movedJob ? { [movedJob.id]: "install" } : {};
+  const boardStep = (id) => moved[id] ?? SAMPLE_JOBS[id]?.step ?? jobs.find((j) => j.id === id)?.step;
+  for (const [vp, touch] of [[VIEWPORTS[0], false], [VIEWPORTS[1], true]]) {
+    const w = vp.width;
+    const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch });
+    await guard(ctx);
+    await ctx.addInitScript((m) => {
+      try {
+        localStorage.setItem("rooftec.story.v1", JSON.stringify(Object.entries(m).map(([id, step]) => ({ k: "step." + id, v: step, at: "today" }))));
+      } catch {
+        // no storage
+      }
+    }, moved);
+    try {
+      const page = await open(ctx, base + "Maps.dc.html", errs);
+      await page.waitForTimeout(1200);
+      const r = await readPins(page);
+      if (r.length !== jobs.length) errs.push(`pins ${w}: ${r.length} pins for ${jobs.length} packed jobs`);
+      for (const p of r) {
+        const j = jobs.find((x) => x.id === p.id);
+        if (!j) errs.push(`pins ${w}: a pin ${p.id} with no packed job`);
+        if (p.step !== boardStep(p.id)) errs.push(`pins ${w}: ${p.id}'s pin shows ${p.step}, but the board holds ${boardStep(p.id)}${moved[p.id] ? " (a stored move)" : ""}`);
+        if (p.use !== `#rts-${boardStep(p.id)}` || !p.symbol) errs.push(`pins ${w}: ${p.id}'s badge ${p.use} is not its board step's pinned symbol, in the page`);
+        if (p.digits !== String(p.id).slice(2)) errs.push(`pins ${w}: ${p.id} shows the digits "${p.digits}"`);
+        if (j && j.approximate !== p.approx) errs.push(`pins ${w}: ${p.id}'s approximate ring does not match the pack`);
+        if (p.approx && !p.label.includes("Approximate place: address not found on the map")) errs.push(`pins ${w}: the approximate pin ${p.id} is not named so`);
+        if (p.approx && p.tag !== "≈") errs.push(`pins ${w}: the approximate pin ${p.id} has no ≈ tag`);
+        if (!p.title.startsWith(p.id + " · ")) errs.push(`pins ${w}: ${p.id} has no tooltip naming its step`);
+        if (p.under) errs.push(`pins ${w}: ${p.id} shows under a control (K11)`);
+        if (touch && p.shown && (p.w < 44 || p.h < 44)) errs.push(`pins ${w}: ${p.id} is ${Math.round(p.w)} x ${Math.round(p.h)}, under 44 x 44`);
+      }
+      // A press on a pin in view opens the job's card, with the way to the job.
+      const first = r.find((p) => p.shown && p.whole && !p.under);
+      if (!first) errs.push(`pins ${w}: no pin in view to press`);
+      else {
+        const b = page.locator(`.rt-map button.rt-jpin[data-pin="${first.id}"]`);
+        if (touch) await b.tap();
+        else await b.click();
+        await page.waitForTimeout(700);
+        const c = await cardOf(page);
+        // K11 with the card open (adversarial check L2, L3): no other pin shows under the card or another control.
+        for (const q of await readPins(page)) if (q.under && q.id !== first.id) errs.push(`pins ${w}: with ${first.id}'s card open, ${q.id} shows under a control (K11)`);
+        if (!c) errs.push(`pins ${w}: pressing ${first.id} opened no card`);
+        else {
+          if (!c.title.includes(first.id)) errs.push(`pins ${w}: ${first.id}'s card is titled "${c.title}"`);
+          if (!/\.dc\.html/.test(c.open)) errs.push(`pins ${w}: ${first.id}'s card has no way to the job`);
+          if (c.amount) errs.push(`pins ${w}: ${first.id}'s card shows an amount`);
+          if (!c.focusIn) errs.push(`pins ${w}: pressing ${first.id} left the focus outside its card`);
+        }
+        // The keyboard (code review 8, UX review 4): close the card, focus a pin, press Enter: its card opens.
+        if (!touch) {
+          await page.locator(".rt-jcard .sh-x").click().catch(() => {});
+          await page.waitForTimeout(300);
+          const back = await page.evaluate((id) => document.activeElement?.dataset?.pin === id, first.id);
+          if (!back) errs.push(`pins ${w}: closing ${first.id}'s card did not bring the focus back to its pin`);
+          const other = r.find((p) => p.shown && p.whole && !p.under && p.id !== first.id) ?? first;
+          await page.locator(`.rt-map button.rt-jpin[data-pin="${other.id}"]`).focus();
+          const z0 = await page.evaluate(() => document.querySelector(".rt-map")?.rtEngine?.zoom?.());
+          await page.keyboard.press("Enter");
+          await page.waitForTimeout(700);
+          const k = await cardOf(page), z1 = await page.evaluate(() => document.querySelector(".rt-map")?.rtEngine?.zoom?.());
+          if (!k || !k.title.includes(other.id)) errs.push(`pins ${w}: Enter on the focused pin ${other.id} opened no card`);
+          else if (!k.focusIn) errs.push(`pins ${w}: Enter on ${other.id} left the focus outside its card`);
+          if (z0 !== undefined && z1 !== undefined && Math.abs(z1 - z0) > 0.01) errs.push(`pins ${w}: Enter on a pin zoomed the map (${z0} to ${z1})`);
+        }
+      }
+      // The default storm day: its opportunity leads drawn and listed, on a fresh load (the card's full screen on the
+      // phone would otherwise stay over the list, as a hash change alone keeps the page).
+      await page.goto("about:blank");
+      await page.goto(base + "Maps.dc.html#storms=" + day);
+      await page.waitForSelector(LIVE, { timeout: 20000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      const o = await page.evaluate(async () => {
+        const m = document.querySelector(".rt-map")?.rtEngine?.map(), src = m?.getSource("rt-opp");
+        const data = src ? ((await src.getData?.().catch(() => null)) ?? src._data ?? null) : null;
+        const list = document.querySelector(".rt-opps");
+        return { feats: Array.isArray(data?.features) ? data.features.length : -1, groups: list ? list.querySelectorAll(".rt-oppgroup").length : -1, text: list?.textContent ?? "", gray: m?.getLayoutProperty("rt-index-bubbles", "visibility") };
+      });
+      if (!(o.feats > 0)) errs.push(`opportunities ${w}: none drawn for ${day} (${o.feats})`);
+      if (!(o.groups > 0)) errs.push(`opportunities ${w}: none listed for ${day}`);
+      if (o.gray !== "none") errs.push(`opportunities ${w}: the gray building bubbles still show beside the blue ones (UX review 6)`);
+      if (!/A reason to look, not proof that any roof was damaged\./.test(o.text)) errs.push(`opportunities ${w}: the list does not carry the caution`);
+      if (!/opportunity leads? among the residential buildings/.test(o.text)) errs.push(`opportunities ${w}: the list names no count`);
+      errs.push(...(await oppMarksClear(page, w)));
+      // A group opens (its buildings, nearest first), and a building's "Show on the map" opens its card.
+      const open1 = page.locator(".rt-oppgroup .kit-act", { hasText: "Show its buildings" }).first();
+      if (await open1.count()) {
+        if (touch) await open1.tap();
+        else await open1.click();
+        await page.waitForTimeout(400);
+      }
+      const rows = await page.locator(".rt-opprow").count();
+      if (!(rows > 0)) errs.push(`opportunities ${w}: an opened group lists no building`);
+      const show = page.locator(".rt-opprow .kit-act", { hasText: "Show on the map" }).first();
+      if (await show.count()) {
+        if (touch) await show.tap();
+        else await show.click();
+        await page.waitForTimeout(1500);
+        const card = await page.evaluate(() => ({ text: document.querySelector(".rt-card")?.textContent ?? "", title: document.querySelector(".rt-card .kit-h3")?.textContent ?? "" }));
+        if (!/^Storm opportunity lead · /.test(card.title)) errs.push(`opportunities ${w}: Show on the map opened a card titled "${card.title}"`);
+        if (!/Not a lead yet, and not a damage report\./.test(card.text)) errs.push(`opportunities ${w}: the opportunity's card does not say it is not a lead yet`);
+        // K11 at the building's zoom (adversarial check L2, L4): its badges and the open building's ring, with the card
+        // open, then with the map panned so the ring passes under the controls.
+        const ring = await page.evaluate(() => {
+          const m = document.querySelector(".rt-map")?.rtEngine?.map();
+          return m ? { z: m.getZoom(), shown: m.getLayer("rt-opp-sel") ? m.getLayoutProperty("rt-opp-sel", "visibility") !== "none" : false } : null;
+        });
+        if (!ring || !(ring.z >= 14)) errs.push(`opportunities ${w}: Show on the map left the map at zoom ${ring?.z}`);
+        else if (!ring.shown) errs.push(`opportunities ${w}: the open building's ring is not drawn`);
+        errs.push(...(await oppMarksClear(page, w + " z" + Math.round(ring?.z ?? 0) + " card open")));
+        for (const [dx, dy] of [[-w / 3, 0], [0, -200], [w / 3, 120]]) {
+          await page.evaluate(([x, y]) => document.querySelector(".rt-map")?.rtEngine?.map()?.panBy([x, y], { duration: 0 }), [dx, dy]);
+          await page.waitForTimeout(500);
+          errs.push(...(await oppMarksClear(page, `${w} panned ${Math.round(dx)},${Math.round(dy)}`)));
+        }
+      }
+      out.push(`${w}: ${r.length} pins (${r.filter((p) => p.approx).length} approximate; ${movedJob ? movedJob.id + " moved to install, its pin recoloured" : "no move"}), ${o.feats} opportunity leads drawn in ${o.groups} groups, ${rows} rows in the first`);
+    } catch (e) {
+      errs.push(`pins ${w}: ${String(e.message).split("\n")[0]}`);
+    } finally {
+      await ctx.close();
+    }
+  }
+  // Code review 16: the roles. Sales (Gabe) sees every pin with no amount on another rep's job card and may file;
+  // the General contractor sees his own jobs' pins only, and no storm opportunity lead at all (UX review 15).
+  for (const who of ["sales-gabe", "gc"]) {
+    const ctx = await browser.newContext({ viewport: VIEWPORTS[0], deviceScaleFactor: 1 });
+    await guard(ctx);
+    await ctx.addInitScript((v) => {
+      try {
+        localStorage.setItem("rooftec.viewAs", v);
+      } catch {
+        // no storage
+      }
+    }, who);
+    try {
+      const page = await open(ctx, base + "Maps.dc.html#storms=" + day, errs);
+      await page.waitForTimeout(1500);
+      const r = await readPins(page);
+      const o = await page.evaluate(() => ({ list: !!document.querySelector(".rt-opps"), drawn: ["rt-opp-bubbles", "rt-opp-dots", "rt-opp-badges"].some((id) => { const m = document.querySelector(".rt-map")?.rtEngine?.map(); return m?.getLayer(id) && m.getLayoutProperty(id, "visibility") !== "none"; }) }));
+      if (who === "gc") {
+        if (o.list || o.drawn) errs.push(`roles gc: the General contractor sees storm opportunity leads (list ${o.list}, drawn ${o.drawn})`);
+        // The exact set (adversarial check L2): the packed jobs he is crew or accountable on, from the sample registry.
+        const gc = Object.values(SAMPLE_PEOPLE).find((p) => p.role === "gc")?.id;
+        const want = jobs.filter((j) => gc && (SAMPLE_JOBS[j.id]?.crew === gc || SAMPLE_JOBS[j.id]?.accountable === gc)).map((j) => j.id).sort();
+        const got = r.map((p) => p.id).sort();
+        if (!want.length) errs.push("roles gc: no packed job of the General contractor's to check his pins with");
+        if (JSON.stringify(got) !== JSON.stringify(want)) errs.push(`roles gc: the General contractor sees the pins ${got.join(", ") || "none"}, not his jobs' ${want.join(", ")}`);
+      } else {
+        if (!o.list || !o.drawn) errs.push(`roles ${who}: no storm opportunity leads (list ${o.list}, drawn ${o.drawn})`);
+        if (r.length !== jobs.length) errs.push(`roles ${who}: ${r.length} pins for ${jobs.length} jobs`);
+        const g = page.locator(".rt-oppgroup .kit-act", { hasText: "Show its buildings" }).first();
+        if (await g.count()) await g.click();
+        await page.waitForTimeout(300);
+        if (!(await page.locator(".rt-opprow .kit-act", { hasText: "File as a lead" }).count())) errs.push(`roles ${who}: no File as a lead`);
+      }
+      // Every pin's card, for this viewer: never an amount.
+      for (const p of r.filter((x) => x.shown && x.whole && !x.under).slice(0, 6)) {
+        // An open card is cover (adversarial check L3): a pin under it is hidden, so the card is closed first.
+        if (await page.locator(".rt-jcard .sh-x").count()) {
+          await page.locator(".rt-jcard .sh-x").click();
+          await page.waitForTimeout(300);
+        }
+        await page.locator(`.rt-map button.rt-jpin[data-pin="${p.id}"]`).click();
+        await page.waitForTimeout(400);
+        const c = await cardOf(page);
+        if (c && c.amount) errs.push(`roles ${who}: ${p.id}'s card shows an amount`);
+      }
+      out.push(`${who}: ${r.length} pins, opportunity list ${o.list ? "shown" : "none"}`);
+    } catch (e) {
+      errs.push(`roles ${who}: ${String(e.message).split("\n")[0]}`);
+    } finally {
+      await ctx.close();
+    }
+  }
+  return out.join("; ");
 }
 
 // The phone (MT5): opens the Maps board on a touch screen at 390 x 844 and checks the map toolbar, a measured area, a
@@ -1123,8 +1392,12 @@ if (PACKS && boards.includes("Maps")) {
   const t1 = Date.now();
   const tools = await stormToolsCheck(errs);
   const toolsS = Math.round((Date.now() - t1) / 1000);
+  // The job pins and the storm opportunity leads (part G).
+  const t2 = Date.now();
+  const pinsDone = await pinsCheck(errs);
+  const pinsS = Math.round((Date.now() - t2) / 1000);
   for (const e of errs) failures.push(`live map: ${e.split("\n")[0].slice(0, 200)}`);
-  console.log(`live map: ${r.features} features drawn, credits "${r.attrib}"${mark ? ", a report mark opens only its popover" : ""}, closed lasso drag "${lasso}", pin mode credits ${pinned.join(", ")}, phone ${phone} (${phoneS} s), storm tools ${tools} (${toolsS} s)`);
+  console.log(`live map: ${r.features} features drawn, credits "${r.attrib}"${mark ? ", a report mark opens only its popover" : ""}, closed lasso drag "${lasso}", pin mode credits ${pinned.join(", ")}, phone ${phone} (${phoneS} s), storm tools ${tools} (${toolsS} s), pins ${pinsDone} (${pinsS} s)`);
   await ctx.close();
 
   // The credits page the map's Full credits link opens.

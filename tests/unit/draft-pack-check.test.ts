@@ -186,3 +186,52 @@ describe("draft:check's map pack checks (draft/pack-check.mjs)", () => {
     expect(packProblems(f, Buffer.from("x"))).toEqual(["map/aerial.b64.txt: not standard base64 on one line"]);
   });
 });
+
+// The job pins (Carson, 2026-11-29, decision register part G): jobs.json, when the manifest lists it, must read, and the
+// geocoders the pack's job step asks are live hosts no copied file may name.
+describe("draft:check's job pins (jobs.json)", () => {
+  const job = (x: Record<string, unknown> = {}) => ({ id: "P-9001", step: "quote", at: [-96.7, 43.5], approximate: false, building: 1, how: "census", matched: "1 SYNTHETIC ST", snapM: 4.2, note: null, ...x });
+  /** A build with a jobs.json copy (the build copies it as it copies every JSON file the manifest lists). */
+  function withJobs(file: unknown): Dist {
+    const text = Buffer.from(JSON.stringify(file));
+    const s: Record<string, Buffer> = { ...src, "jobs.json": text };
+    const m = { ...sourceManifest, files: [...sourceManifest.files, { name: "jobs.json", bytes: text.length, sha256: sha(text) }] };
+    const out = copyPacks(m, (n) => s[n] ?? null);
+    const dist: Dist = { "index.html": Buffer.from("<!doctype html>") };
+    for (const c of out.copies) dist["map/" + c.name] = Buffer.from(c.data);
+    dist["map/manifest.json"] = Buffer.from(out.manifest);
+    return dist;
+  }
+
+  it("passes a jobs.json whose rows read, against the copied index's point count", () => {
+    expect(check(withJobs({ jobs: [job(), job({ id: "P-9002", step: "lost-dead", approximate: true, how: "side", building: 2, matched: null, snapM: null, note: "a building in the south of the city, chosen by the job number" })], notPinned: [] }))).toEqual([]);
+  });
+
+  it("refuses a row with no P-number, step, point or way of placing, a building the index does not hold, and an exact pin with no address match", () => {
+    const d = withJobs({ jobs: [job({ id: "X-1" }), job({ id: "P-9003", step: "pending" }), job({ id: "P-9004", at: [1] }), job({ id: "P-9005", building: 3 }), job({ id: "P-9006", how: "side" }), job({ id: "P-9006" })] });
+    expect(check(d)).toEqual([
+      'map/jobs.json job 1: the id "X-1" is not a P-number',
+      'map/jobs.json job 2: the step "pending" is not one of the twelve',
+      "map/jobs.json job 3: no point",
+      "map/jobs.json job 4: the building 3 is not in the index",
+      "map/jobs.json job 5: an exact pin must come from an address match",
+      "map/jobs.json job 5: a matched address on a spot no geocoder matched",
+      "map/jobs.json job 6: P-9006 appears twice",
+    ]);
+    expect(check(withJobs({ pins: [] }))).toEqual(["map/jobs.json: no jobs list"]);
+  });
+
+  // Code review 1 (2026-11-29): a refused Census answer, a stranger's real address, was written in "near" and copied.
+  it("refuses a row that keeps its query or a refused geocoder answer", () => {
+    const d = withJobs({ jobs: [job({ near: "Census's nearest match, 1 SYNTHETIC AVE, SIOUX FALLS, SD, 57100, is another street line" }), job({ id: "P-9002", query: "1 Synthetic St, Sioux Falls, SD" })] });
+    expect(check(d)).toEqual(['map/jobs.json job 1: carries "near", not a job field (no query or refused match is kept)', 'map/jobs.json job 2: carries "query", not a job field (no query or refused match is kept)']);
+  });
+
+  it("names the two geocoders as live hosts, so no copied file may name them", () => {
+    expect(LIVE_HOSTS).toEqual(expect.arrayContaining(["geocoding.geo.census.gov", "nominatim.openstreetmap.org"]));
+    const d = withJobs({ jobs: [job()], geocoders: { census: "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress" } });
+    // The build leaves the address out of its copy.
+    expect(d["map/jobs.json"]!.toString("utf8")).not.toContain("geocoding.geo.census.gov");
+    expect(check(d)).toEqual([]);
+  });
+});

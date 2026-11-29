@@ -13,6 +13,9 @@ import { liveMapLabel, statusLine } from "../../app/map/zoom-bands";
 import { BUILDING_STATUSES } from "../../fixtures/canvas/registry";
 import { captionWords, liveMapsClass, NOT_PACKED, onMedia, PACKED, patchBag, PHONE, pointsInside, RT, sampleFeet } from "../../draft/live-maps";
 import { sampleDay } from "../../draft/pack-load";
+import { decodeBuildings, encodeBuildings } from "../../app/map/pack";
+import { coordWords, keyOnButtonInMap, liveLegend, NO_DNK_HERE, noneInView, OPP_LEAD_FROM, OPP_PIN_LINE, panelSource, PIN_KEY_NOTE, pinStepOf, placeRole, placementWords, STORM_SOURCE, withPartGSources } from "../../draft/live-maps";
+import { story } from "../../fixtures/canvas/registry";
 
 type Logic = Record<string, any>;
 
@@ -135,10 +138,10 @@ describe("the bag on the live map", () => {
     expect(v.pgWrapCls).not.toContain("is-aerq");
   });
 
-  it("keeps the pinned Layers rows and adds the two of the decision 2 line, off at first", () => {
+  it("keeps the pinned Layers rows and adds the two of the decision 2 line, off at first, and the storm opportunity leads, on", () => {
     const { v } = ready();
-    expect(v.pgLayers.map((r: { label: string }) => r.label)).toEqual(["Building dots", "My properties", "Canvass status colors", "Storm reports", "Radar estimates", "Weather service warnings", "Storm outlook"]);
-    expect(v.pgLayers.slice(5).map((r: { on: string }) => r.on)).toEqual(["false", "false"]);
+    expect(v.pgLayers.map((r: { label: string }) => r.label)).toEqual(["Building dots", "My properties", "Canvass status colors", "Storm reports", "Radar estimates", "Weather service warnings", "Storm outlook", "Storm opportunity leads"]);
+    expect(v.pgLayers.slice(5).map((r: { on: string }) => r.on)).toEqual(["false", "false", "true"]);
     expect(v.pgLayers.slice(3, 5).map((r: { dis: boolean }) => r.dis)).toEqual([false, false]);
   });
 
@@ -512,6 +515,16 @@ describe("the phone (MT5, 2026-11-29; P10 Proposed)", () => {
     L._rtCoarse = true;
     expect(L.rtClearRects().wholeOnly).toBe(true);
     L._rtCoarse = false;
+    // Adversarial check L3 (2026-11-29): an open card on the desktop is cover (pins and marks under it stay hidden at
+    // their points); the notes alone are not.
+    const card = el("rt-card rt-jcard", [1100, 48, 1380, 400]);
+    const deskRight: Logic = { ...el("rt-right", [1100, 48, 1380, 420], [card]), querySelector: (q: string) => (q === ":scope > .rt-card" ? card : null) };
+    const baseQ = ui.querySelector;
+    ui.querySelector = (q: string) => (q === ":scope > .rt-right" ? deskRight : baseQ(q));
+    expect(L.rtClearRects().cover).toEqual([box(deskRight)]);
+    deskRight.querySelector = () => null;
+    expect(L.rtClearRects().cover).toEqual([]);
+    ui.querySelector = baseQ;
     // The engine gets both (rtSync).
     const setKeepClear = vi.fn();
     L._rt = { setKeepClear, setAerial() {}, setLayers() {}, setOutlook() {}, setStormDay() {}, setTool() {}, setSideLengths() {}, setCurrent() {}, setOpen() {}, setCreditsInUse() {}, map: () => null };
@@ -651,5 +664,289 @@ describe("the phone (MT5, 2026-11-29; P10 Proposed)", () => {
     expect([...uiHost.on.keys()].sort()).toEqual(["click:true", "mousedown:true", "mouseup:true", "pointerdown:true"]);
     L.componentWillUnmount();
     for (const t of [doc, win, phoneQ, coarseQ, mapHost, uiHost]) expect(t.on.size).toBe(0);
+  });
+});
+
+// Job pins by pipeline step, storm opportunity leads and the lead sources (Carson, 2026-11-29, decision register part G),
+// on synthetic packed jobs and a synthetic index: no real address or building is used.
+
+describe("job pins and storm opportunity leads (part G)", () => {
+  // Synthetic: two sample job numbers placed on synthetic index points; one exact, one approximate.
+  const JOBS_FILE = {
+    jobs: [
+      { id: "P-1043", step: "quote", at: [-96.75, 43.53], approximate: false, building: 0, how: "census", matched: "SYNTHETIC", snapM: 5, note: null },
+      { id: "P-1033", step: "paid", at: [-96.73, 43.55], approximate: true, building: 1, how: "side", matched: null, snapM: null, note: "a building in the west of the city, chosen by the job number" },
+    ],
+    notPinned: [],
+  };
+  // Point 0 sits by the 1 in hail report h1 (an open job's house); 1 by the 61 mph wind w1 (an approximate pin, so not
+  // the job's house); 2 is 400 m from h1; 3 is far from every report and outside the radar grid.
+  const INDEX = decodeBuildings(encodeBuildings([[-96.75, 43.53], [-96.73, 43.55], [-96.75, 43.5336], [-96.6, 43.4]]));
+  function live(patch: Logic = {}) {
+    const L = board();
+    (RT.packs as unknown as Logic).jobs = JOBS_FILE;
+    L._rtIndex = INDEX;
+    L._rt = { zoom: () => 15, easeTo() {}, setPins() {}, setOpportunities() {}, setLayers() {}, setKeepClear() {}, setAerial() {}, setOutlook() {}, setStormDay() {}, setTool() {}, setSideLengths() {}, setCurrent() {}, setOpen() {}, setCreditsInUse() {}, map: () => null };
+    L.setState({ rtMode: "ready", rtView: VIEW, pgTab: "storms", pgDay: "2025-07-09", ...patch });
+    return L;
+  }
+
+  it("pins each packed job with the step the board holds now, so a moved step recolours its pin", () => {
+    const L = live();
+    expect(L.rtPinsView(L.state).map((p: Logic) => [p.id, p.step, p.digits, p.approximate])).toEqual([["P-1043", "quote", "1043", false], ["P-1033", "paid", "1033", true]]);
+    expect(L.rtPinsView(L.state)[1].label).toBe("P-1033, Paid, 708 W Meadowlark St. Approximate place: address not found on the map. Open its card");
+    L.setState({ kitStepOf: { "P-1043": "proposal" } });
+    expect(L.rtPinsView(L.state)[0].step).toBe("proposal");
+    L.setState({ kitRetired: { "P-1043": "“No response”" }, kitStepOf: {} });
+    expect(L.rtPinsView(L.state)[0].step).toBe("lost-dead");
+  });
+
+  it("shows the pins as the pinned pins show: My properties on and Maps access", () => {
+    const L = live();
+    expect(L.rtPinsOn()).toBe(true);
+    L.setState({ pgLay: Object.assign({}, L.state.pgLay, { props: false }) });
+    expect(L.rtPinsOn()).toBe(false);
+  });
+
+  it("opens a pin's card in the map box with its step, place, accountable person and the way to the job, never an amount", () => {
+    const L = live();
+    L.rtOpenPin("P-1033");
+    expect(L.state.rtCard).toEqual({ kind: "job", id: "P-1033" });
+    const c = L.renderVals().rt.card;
+    expect(c).toMatchObject({ kind: "job", title: "P-1033 · Paid", approximate: true, step: "paid" });
+    expect(c.lines).toEqual(["708 W Meadowlark St", "Approximate place: address not found on the map.", "Where the pin is: a building in the west of the city, chosen by the job number.", "Accountable: Carson DeYoung · Next: Follow-up call Dec 3"]);
+    expect(c.lines.join(" ")).not.toMatch(/\$/);
+    expect(c.href).toBe(L.shJobHref("P-1033"));
+    expect(placementWords({ approximate: false, how: "census", snapM: 4.6, building: 3 })).toEqual(["Placed by the U.S. Census Bureau's match of the address, on the nearest building of the public index (5 m away)."]);
+  });
+
+  // Adversarial check L1 (2026-11-29): a pin on the street at its address, no index building taken as the job's.
+  it("says when an exact pin is on the street at its address with no building matched", () => {
+    expect(placementWords({ approximate: false, how: "census", snapM: null, building: null, note: "the nearest buildings of the index are 25 m and 36 m away, too close together to tell which is the job's" })).toEqual([
+      "Placed by the U.S. Census Bureau's match of the address, on the street at the address; the building is not matched.",
+      "Why: the nearest buildings of the index are 25 m and 36 m away, too close together to tell which is the job's.",
+    ]);
+    expect(placementWords({ approximate: false, how: "nominatim", snapM: null, building: null, note: null })).toEqual(["Placed by OpenStreetMap's match of the address (Nominatim), on the street at the address; the building is not matched."]);
+  });
+
+  it("makes the day's storm opportunity leads by the rule, leaving out the open job's house with a note on its card", () => {
+    const L = live();
+    const d = L.rtOpps(L.rtChosen()[0]);
+    // 0 is P-1043's house (an open job): left out. 1 is an approximate pin's spot, not the job's house: a row.
+    expect(d.rows.map((o: Logic) => o.building).sort()).toEqual([1, 2]);
+    expect(d.leftOut.openJob).toEqual([expect.objectContaining({ building: 0, jobs: ["P-1043"] })]);
+    // Computing again gives the same rows (kept while the jobs on the buildings stay the same).
+    expect(L.rtOpps(L.rtChosen()[0])).toBe(d);
+    L.rtOpenPin("P-1043");
+    const c = L.renderVals().rt.card;
+    expect(c.notes[0]).toBe("Storm on Wed Jul 9, 2025 near here: a hail report of 1.00 in placed less than 0.1 km away. Not an opportunity lead: this house has an open job.");
+    expect(c.notes.at(-1)).toBe("A reason to look, not proof that any roof was damaged.");
+  });
+
+  it("lists the day's opportunity leads with the reason and distance, and File as a lead for a person who may create leads", () => {
+    const v = live().renderVals();
+    const o = v.rtStorm.opp;
+    expect(o.what).toMatch(/^An opportunity for a lead, not a lead yet\./);
+    expect(o.caution).toBe("A reason to look, not proof that any roof was damaged.");
+    const day = o.days[0];
+    expect(day.label).toBe("Wed Jul 9, 2025");
+    expect(day.count).toMatch(/^2 opportunity leads among the residential buildings/);
+    // UX review 5: grouped by the report that made them, closed at first; "Show its buildings" opens a group.
+    expect(day.groups.map((g: Logic) => [g.title, g.open])).toEqual([
+      ["Hail report of 1.00 in, Synthetic 1, Thu Jul 10, 12:42 am: 1 building within 1 km", false],
+      ["Wind report of 61 mph, Synthetic 3, Thu Jul 10, 12:44 am: 1 building within 1 km", false],
+    ]);
+    const L0 = live();
+    L0.renderVals().rtStorm.opp.days[0].groups[1].toggle();
+    const opened = L0.renderVals().rtStorm.opp.days[0].groups[1];
+    expect(opened.open).toBe(true);
+    expect(opened.rows[0]).toMatchObject({ title: coordWords([-96.73, 43.55]), line: "Near a wind report of 61 mph: placed less than 0.1 km away", near: "" });
+    expect(typeof opened.rows[0].file).toBe("function");
+    expect(day.notes).toContain("Left out: 1 building with an open job (P-1043). A storm-day note is on the job instead.");
+    expect(day.notes).toContain(NO_DNK_HERE);
+    // Unknown is not zero: the size-unknown hail and the unknown-speed wind are named, never used.
+    expect(day.notes.some((t: string) => /^1 hail report of unknown size \(Hail report, size unknown, Synthetic 2/.test(t))).toBe(true);
+    expect(day.notes.some((t: string) => /^1 wind report of unknown speed/.test(t))).toBe(true);
+    // Sales files them and is not told of Do not knock.
+    const sales = live({ shWho: "sales-gabe" });
+    sales.renderVals().rtStorm.opp.days[0].groups[0].toggle();
+    const sv = sales.renderVals().rtStorm.opp.days[0];
+    expect(typeof sv.groups[0].rows[0].file).toBe("function");
+    expect(sv.notes).not.toContain(NO_DNK_HERE);
+    // UX review 15: the General contractor's map has no opportunity leads (lead generation is not his work; A14).
+    const gcL = live({ shWho: "gc" });
+    expect(gcL.renderVals().rtStorm.opp).toBeNull();
+    expect(gcL.rtOppOn()).toBe(false);
+    expect(gcL.renderVals().pgLayers.map((r: Logic) => r.label)).not.toContain("Storm opportunity leads");
+  });
+
+  // UX review 5 and 8: the list follows the map when asked, and a day whose leads are all off screen says so.
+  it("keeps only the leads in the map view when asked, and says when none of a day's is in it", () => {
+    const L = live();
+    let o = L.renderVals().rtStorm.opp;
+    expect(o.days[0].none).toBe("");
+    expect(typeof o.days[0].showAll).toBe("function");
+    expect(o.days[0].showAllLabel).toBe("Show all 2 on the map");
+    L.setState({ rtView: Object.assign({}, VIEW, { bounds: { west: -96.62, south: 43.39, east: -96.58, north: 43.41 } }) });
+    o = L.renderVals().rtStorm.opp;
+    expect(o.days[0].none).toBe(noneInView(2));
+    expect(L.renderVals().pgIndexLine).toContain("None of Jul 9, 2025's 2 storm opportunity leads is in the map view.");
+    o.inViewTog();
+    o = L.renderVals().rtStorm.opp;
+    expect(o.inView).toBe(true);
+    expect(o.days[0].groups.map((g: Logic) => g.inView)).toEqual(["0 in the map view", "0 in the map view"]);
+  });
+
+  it("files an opportunity as a full Lead through the pinned New lead sheet, with the source Storm opportunity and the storm day", () => {
+    const L = live();
+    const opened: Logic[] = [];
+    L.kitOpen = (id: string, _t: unknown, _a: unknown, s: Logic) => opened.push({ id, ...s });
+    L.rtOppFile({ key: "2025-07-09:2", day: "2025-07-09", building: 2, at: [-96.75, 43.5336] }, null);
+    expect(opened).toEqual([{ id: "P-15", kitLeadPrefill: { pin: true, pinText: "Storm opportunity, building at 43.5336 N, 96.7500 W. Address not known yet: add it to the lead once you know it", building: 2, source: STORM_SOURCE, stormDay: "Wed Jul 9, 2025", pinFt: 0, opp: "2025-07-09:2" } }]);
+    expect(STORM_SOURCE).toBe("Storm opportunity");
+    // UX review 13: the sheet decides no commission (D11 is Carson's) and says what the pin is once.
+    L.setState({ kitLeadPrefill: opened[0]!.kitLeadPrefill });
+    const v = L.renderVals();
+    expect(v.kitL).toMatchObject({ leadFrom: OPP_LEAD_FROM, pinDist: OPP_PIN_LINE });
+    expect(OPP_LEAD_FROM).not.toMatch(/company lead|found by you/);
+  });
+
+  // Code review 9: the pinned sheet keeps `prefill.building || null`, so building 0 was lost and got no pin.
+  it("keeps building 0 on a lead filed from an opportunity", () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) } });
+    try {
+      const L = live();
+      L.kitOpen = () => {};
+      L.rtOppFile({ key: "2025-07-09:0", day: "2025-07-09", building: 0, at: [-96.75, 43.53] }, null);
+      story("lead.P-9101", { addr: null, where: "Storm opportunity", building: null, step: "leads" });
+      L.pgLeadFiled("P-9101", { addr: null, where: "Storm opportunity", building: null, step: "leads" });
+      expect((story as unknown as () => Logic)()["lead.P-9101"].building).toBe(0);
+      expect(L.rtPinJobs().find((p: Logic) => p.id === "P-9101")).toMatchObject({ building: 0, filed: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Code review 4: a lost lead's house read as a past customer's. Adversarial check M1 (2026-11-29): the pin's step is
+  // the step the board holds (kitStepNow: Lost & Dead for every retired job, as the pinned retire sheet says); the
+  // reason only says what the job makes of its house (a Completed job's is a past customer's).
+  it("pins a retired job in Lost & Dead, as the board shows it, and calls only a customer's house a past customer's", () => {
+    expect(pinStepOf({ retired: "“Completed”", now: "lost-dead", base: "paid" })).toEqual({ step: "lost-dead", role: "past" });
+    expect(pinStepOf({ retired: "“Completed: roof done”", now: "lost-dead", base: "install" })).toEqual({ step: "lost-dead", role: "past" });
+    expect(pinStepOf({ retired: "“Duplicate”", now: "lost-dead", base: "quote" })).toEqual({ step: "lost-dead", role: "none" });
+    expect(pinStepOf({ retired: "“No response”", now: "lost-dead", base: "quote" })).toEqual({ step: "lost-dead", role: "none" });
+    expect(pinStepOf({ moved: "proposal", retired: "“No response”", now: "proposal", base: "quote" })).toEqual({ step: "proposal", role: "open" });
+    expect(pinStepOf({ now: "paid", base: "quote" })).toEqual({ step: "paid", role: "past" });
+    expect(placeRole({ step: "lost-dead", role: "none" })).toBe("none");
+    expect(placeRole({ step: "lost-dead", role: "past" })).toBe("past");
+    expect(placeRole({ step: "paid" })).toBe("past");
+    expect(placeRole({ step: "quote" })).toBe("open");
+    const L = live();
+    // The pin shows the step the board holds, for every reason.
+    for (const why of ["“Duplicate”", "“Completed”", "“Not interested”"]) {
+      L.setState({ kitRetired: { "P-1043": why } });
+      const p = L.rtPinsView(L.state).find((x: Logic) => x.id === "P-1043");
+      expect(p?.step, why).toBe(L.kitStepNow("P-1043"));
+      expect(p?.step, why).toBe("lost-dead");
+    }
+    L.setState({ kitRetired: { "P-1043": "“Duplicate”" } });
+    // P-1043's house (building 0) is no longer an open job's: it makes a row.
+    expect(L.rtOpps(L.rtChosen()[0]).rows.map((o: Logic) => o.building).sort()).toEqual([0, 1, 2]);
+    L.setState({ kitRetired: { "P-1043": "“Not interested”" } });
+    const row0 = L.rtOpps(L.rtChosen()[0]).rows.find((o: Logic) => o.building === 0);
+    expect(row0.pastJobs).toBeUndefined();
+    L.setState({ kitRetired: { "P-1043": "“Completed”" } });
+    expect(L.rtOpps(L.rtChosen()[0]).rows.find((o: Logic) => o.building === 0).pastJobs).toEqual(["P-1043"]);
+  });
+
+  // Code review 8, UX review 4: Enter or Space on a focused pin zoomed the map; the map's keys took every key.
+  it("leaves a key on a button inside the map to the button", () => {
+    const btn = { closest: (s: string) => (s === "button" ? btn : null) };
+    const map = { closest: () => null };
+    expect(keyOnButtonInMap({ target: btn, currentTarget: map })).toBe(true);
+    expect(keyOnButtonInMap({ target: map, currentTarget: map })).toBe(false);
+    const L = live();
+    let zoomed = 0;
+    L._rt = Object.assign({}, L._rt, { easeToBand: () => zoomed++, pointsInView: () => [] });
+    let prevented = 0;
+    L.rtMapKey({ key: "Enter", target: btn, currentTarget: map, defaultPrevented: false, preventDefault: () => prevented++ });
+    expect([zoomed, prevented]).toEqual([0, 0]);
+  });
+
+  // UX review 3: the panel said "City address match" and the list said nothing of an approximate pin.
+  it("says where each saved property's pin came from in the list and the panel, in the pin's own words", () => {
+    expect(panelSource({ approximate: true, how: "side", note: "a building in the west of the city, chosen by the job number" })).toBe("Approximate place: address not found on the map (a building in the west of the city, chosen by the job number)");
+    expect(panelSource({ approximate: false, how: "census", snapM: 4.6, building: 3 })).toBe("U.S. Census Bureau address match, on the nearest building of the public index (5 m away)");
+    expect(panelSource({ approximate: false, how: "census", snapM: null, building: null })).toBe("U.S. Census Bureau address match, on the street at the address; the building is not matched");
+    const L = live();
+    const props = L.pgProps();
+    const p33 = props.find((x: Logic) => x.id === "P-1033"), p43 = props.find((x: Logic) => x.id === "P-1043");
+    if (p33) expect(p33.draft).toBe(true);
+    if (p43) expect(p43.draft).toBe(false);
+  });
+
+  // UX review 2: only the card said a pin was approximate; the line under the key now counts them.
+  it("counts the approximate pins and the pins outside the view in the line under the key", () => {
+    const L = live();
+    const line = L.renderVals().pgIndexLine;
+    expect(line).toContain("1 of 2 job pins are at an approximate place (address not found on the map).");
+  });
+
+  it("adds Ad, Word of mouth and Storm opportunity to the New lead sheet's sources, once each, beside their neighbours", () => {
+    const pinned = ["", "Phone call", "Website form", "Referral", "Yard sign", "Repeat customer", "Neighbor of a Rooftec job", "City permit record", "Canvass", "Booking", "Other"].map((v) => ({ v, label: v }));
+    const out = withPartGSources(pinned).map((o: { v: string }) => o.v);
+    expect(out).toEqual(["", "Phone call", "Website form", "Ad", "Referral", "Word of mouth", "Yard sign", "Repeat customer", "Neighbor of a Rooftec job", "City permit record", "Canvass", "Storm opportunity", "Booking", "Other"]);
+    expect(withPartGSources(withPartGSources(pinned))).toHaveLength(out.length);
+  });
+
+  // Adversarial check L7 (2026-11-29): Storm opportunity was offered on every New lead sheet, so a phone-call lead
+  // could take it with no storm day. It is offered only on a sheet opened by File as a lead.
+  it("offers Storm opportunity only on a sheet opened from a storm opportunity", () => {
+    const pinned = ["", "Phone call", "Website form", "Referral", "Canvass", "Other"].map((v) => ({ v, label: v }));
+    expect(withPartGSources(pinned, false).map((o: { v: string }) => o.v)).toEqual(["", "Phone call", "Website form", "Ad", "Referral", "Word of mouth", "Canvass", "Other"]);
+    const L = live();
+    L.setState({ kitLeadPrefill: { stormDay: "" } });
+    let v = L.renderVals();
+    expect(Array.isArray(v.kitL?.sources)).toBe(true);
+    expect(v.kitL.sources.map((o: { v: string }) => o.v)).not.toContain(STORM_SOURCE);
+    expect(v.kitL.sources.map((o: { v: string }) => o.v)).toContain("Word of mouth");
+    L.setState({ kitLeadPrefill: { pin: true, source: STORM_SOURCE, stormDay: "Wed Jul 9, 2025", opp: "2025-07-09:2", building: 2 } });
+    v = L.renderVals();
+    expect(v.kitL.sources.map((o: { v: string }) => o.v)).toContain(STORM_SOURCE);
+  });
+
+  it("keeps an Interested door a door status: the pinned toast's 'Added to Opportunity Leads.' is not said", () => {
+    const L = live();
+    const said: string[] = [];
+    const base = Object.getPrototypeOf(Object.getPrototypeOf(L));
+    const keep = base.shToast;
+    base.shToast = (m: string) => said.push(m);
+    try {
+      L.shToast("b-es-001: Interested recorded. Added to Opportunity Leads.");
+      L.shToast("b-es-002: No answer recorded.");
+    } finally {
+      base.shToast = keep;
+    }
+    expect(said).toEqual(["b-es-001: Interested recorded.", "b-es-002: No answer recorded."]);
+  });
+
+  it("puts the pins' steps, the approximate ring and the opportunity mark in the Map key, before the door statuses", () => {
+    const st = { pgLay: {}, shWho: "owner" };
+    const radar = { geo: null, missingDays: [], unknownDays: [] };
+    const key = liveLegend(st, [], [], true, radar, { steps: ["paid", "quote"], approx: true, opps: true });
+    expect(key.slice(0, 7)).toEqual([
+      { cls: "rt-stepk rt-stepk-quote", t: "Job in Quote" },
+      { cls: "rt-stepk rt-stepk-paid", t: "Job in Paid" },
+      { cls: "rt-stepk rt-stepk-approx", t: "Dashed ring with ≈: approximate place, address not found on the map" },
+      // UX review 16, 17: one phrase ("not a lead yet"), and the S said to be Rooftec's, not a report.
+      { cls: "rt-oppk", t: "Storm opportunity lead (blue S, made by Rooftec, not a report): a reason to look, not a lead yet" },
+      // UX review 1 and 6: the zoomed-out ring dot and the blue number in the key.
+      { cls: "rt-oppk rt-oppk-ring", t: "Blue ring dot: a storm opportunity lead, zoomed out" },
+      { cls: "rt-oppk rt-oppk-num", t: "Blue number: storm opportunity leads here (the gray building counts step aside while they show)" },
+      // UX review 9: colour is never the only sign.
+      { cls: "rt-keynote", t: PIN_KEY_NOTE },
+    ]);
+    expect(key[7]).toEqual({ cls: "kit-dot kit-s0", t: "Not visited" });
   });
 });

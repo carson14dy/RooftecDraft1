@@ -27,6 +27,16 @@
  *   mode as the finger touches, so a one-finger drag pans the map, and double-tap zoom is off while it taps; a mouse or
  *   a pen keeps the freehand drag. A coarse primary pointer (setCoarse, which follows the screen's media query) sets
  *   the 44 px bubbles and marks, the 30 px finger and the lasso's start;
+ * - job pins (Carson, 2026-11-29, decision register part G): each job's pinned step badge (rts-<step>) and P-number
+ *   digits as a DOM button on its point, laid out with the report marks (K11: spread apart by their boxes, kept clear
+ *   of the controls, hidden under a cover; pins are marks), with no count bubble drawn under one; an approximate spot
+ *   carries a dashed outline and a "≈" tag; a pin keeps its button while only its selection or name changes (focus
+ *   stays on it); setPins, onPin;
+ * - storm opportunity leads (part G): one point per building in the pinned Opportunity Leads blue, counted in blue
+ *   bubbles to z13 (the gray building bubbles step aside while they show: one number per place), blue ring dots with a
+ *   white middle to z15 (never a filled dot like an Interested door) and the binoculars badge with its blue S disc from
+ *   z16, the open building's badge ringed; never drawn under the controls laid over the map or under a job pin (K11);
+ *   a tap on one picks its building; setOpportunities;
  * - failure: a 15 s load timer, a WebGL error, a source that fails before load and a lost WebGL context all call
  *   onFail. Sprite, glyph and image errors never take the map down, as in MapView.tsx.
  */
@@ -35,6 +45,7 @@ import { attributionHtml, type CreditSource } from "./credits";
 import { EDGE_LENGTH_SOURCE_ID, edgeLengthLayer } from "./geolibre/edge-lengths";
 import { clusterCirclePaint, heatmapPaint } from "./geolibre/paint";
 import { simplify, type Position } from "./geometry";
+import { OPPORTUNITY_COLOUR, STORM_LETTER, stepBadge } from "./layers";
 import { buildingFeatures, buildingsInBox, countInBox, type BuildingPoints, type PointMask } from "./pack";
 import { reportAria, reportLetter, windMarked, storedAreaMask, viewLeavesStoredArea, type RadarBands, type StormPoint } from "./storm-day";
 import { drawingFeatures, LASSO_TOLERANCE_M, lassoGesture, lassoInput, TOOL_SHAPE, type Tool, type ToolEvent } from "./tools";
@@ -112,6 +123,29 @@ export interface LayerSwitches {
   warnings: boolean;
   /** The door-knock heatmap (O19), off by default. */
   heatmap: boolean;
+  /** "My properties": the job pins (part G, 2026-11-29), on by default. */
+  pins: boolean;
+  /** The storm opportunity leads (part G, 2026-11-29), on by default; they show while setOpportunities holds some. */
+  opportunities: boolean;
+}
+
+/** One job pin (Carson, 2026-11-29, decision register part G): a job at its place, badged by its pipeline step. */
+export interface JobPinOnMap {
+  /** The P-number. */
+  id: string;
+  at: Position;
+  /** The step the board holds now (one of the twelve), or null for a job counted in no step (the pinned rts-none). */
+  step: string | null;
+  /** The digits under the badge (the P-number without "P-"). */
+  digits: string;
+  /** The pin's spoken name (layers.ts jobPinLabel). */
+  label: string;
+  /** An approximate spot (the address was not found): the pinned draft ring. */
+  approximate: boolean;
+  /** The picked pin: a dark ink ring (never the opportunity blue). */
+  selected?: boolean;
+  /** The tooltip on hover and focus: the P-number and the step's name ("P-1035 · Paid"). */
+  title?: string;
 }
 
 export interface StormDayOnMap {
@@ -181,6 +215,8 @@ export interface LiveMapOptions {
   onTap?: (tap: LiveMapTap) => void;
   /** A storm report mark was pressed. */
   onReport?: (id: string, element: HTMLElement) => void;
+  /** A job pin was pressed (setPins). */
+  onPin?: (id: string, element: HTMLElement) => void;
   /** The position mark was pressed. */
   onMe?: (element: HTMLElement) => void;
   /**
@@ -209,6 +245,11 @@ export interface LiveMap {
   /** Eases to a band's entry zoom (12, 14 or 17), round `around` or the current centre. */
   easeToBand(band: Band, around?: Position): void;
   easeTo(center: Position, zoom?: number): void;
+  /**
+   * Fits the map to bounds [west, south, east, north] (UX review 5 and 8: a group's buildings, a day's opportunity
+   * leads), padded by `padding` px on each side (more on the side of a control), never past `maxZoom` (default 16).
+   */
+  fitTo(box: readonly [number, number, number, number], opts?: { padding?: { top: number; right: number; bottom: number; left: number }; maxZoom?: number }): void;
   home(): void;
   /** Pans by pixels (the T7 keys pan 15% of the box), over 200 ms unless given (0 jumps, for reduced motion). */
   panBy(dx: number, dy: number, durationMs?: number): void;
@@ -229,6 +270,13 @@ export interface LiveMap {
   setOutlook(collection: GeoJsonCollection | null): void;
   setWarnings(collection: GeoJsonCollection | null): void;
   setHeatmap(collection: GeoJsonCollection | null): void;
+  /** The job pins (part G, 2026-11-29), or null for none. Shown while the pins layer is on (LayerSwitches.pins). */
+  setPins(pins: readonly JobPinOnMap[] | null): void;
+  /**
+   * The storm opportunity leads to draw (layers.ts opportunityFeatures: one point per building, its id the building's),
+   * or null for none. Shown while the opportunities layer is on.
+   */
+  setOpportunities(collection: GeoJsonCollection | null): void;
   /** Switches the drawing tool (Select is terra-draw's static mode). A half-drawn or finished shape is dropped. */
   setTool(tool: Tool): void;
   /** "Undo corner", Backspace: removes the last corner, through terra-draw while drawing. Sends `undo` through onDraw. */
@@ -338,6 +386,15 @@ export const LIVE_IDS = {
   hatch: "rt-hatch",
   /** The cross-hatch for cells a chosen day leaves unknown (−3 or another value; S2), apart from the outside hatch. */
   crossHatch: "rt-hatch-x",
+  /** Storm opportunity leads (part G, 2026-11-29): bubbles to z13, dots to z15, badges from z16. */
+  opp: "rt-opp",
+  oppBubbles: "rt-opp-bubbles",
+  oppCounts: "rt-opp-counts",
+  oppDots: "rt-opp-dots",
+  oppBadges: "rt-opp-badges",
+  oppBadge: "rt-opp-badge",
+  /** The open building's opportunity badge, ringed (UX review 12). */
+  oppSel: "rt-opp-sel",
   lasso: "rt-lasso",
   lassoFill: "rt-lasso-fill",
   lassoLine: "rt-lasso-line",
@@ -366,6 +423,100 @@ export const TAP_SLOP_PX = 8;
 export const DRAG_CLICK_MS = 300;
 /** Half a report mark (24 px, 44 px on a coarse pointer), for spreading the marks (K11). */
 const markRadius = (coarse: boolean) => (coarse ? 22 : 12);
+/** Half a job pin (the pinned .kit-pin: 36 x 38 px, 44 px on a coarse pointer), for spreading it with the marks (K11). */
+const pinRadius = (coarse: boolean) => (coarse ? 22 : 19);
+/**
+ * Half a job pin's box, for telling when two pins meet (UX review 7): the badge over the digits is a box, not a circle,
+ * so two pins whose boxes touch are spread even when their middles are a circle's width apart. Half the widest
+ * label ("1046" in 12 px mono with its padding, 35 px) and half the badge with its digits (38 px), plus 2 px.
+ */
+export const PIN_HALF = (coarse: boolean) => (coarse ? { w: 22, h: 22 } : { w: 20, h: 21 });
+/** How far round a pin no count bubble is drawn, past the pin's own box (C13: a count never sits under a pin's digits). */
+export const PIN_BUBBLE_PAD_PX = 22;
+/** An opportunity bubble's radius: the size of an index bubble of the same count, at least a finger's on a coarse pointer. */
+function oppBubbleRadius(coarse: boolean): unknown[] {
+  const across = ["round", ["+", 18, ["*", 3, ["log10", ["max", 1, ["coalesce", ["get", "point_count"], 1]]]]]];
+  return ["max", coarse ? 22 : 0, ["/", across, 2]];
+}
+/**
+ * The furthest any opportunity mark is drawn from its point, in px (code review 3): the bubble (centred on its point;
+ * at most 22 px on a coarse pointer, round(18 + 3·log10 90,313)/2 = 17 px with a mouse) and its 1.5 px stroke, the
+ * 13 px badge, the 7 px ring dot. The keep-clear pad (BUBBLE_PAD_PX) must reach at least this far.
+ */
+export const oppReachPx = (coarse: boolean) => Math.max(coarse ? 22 : 17, 13, 7) + 1.5;
+
+/**
+ * The pinned Opportunity Leads badge (rts-opportunity-leads: the rounded square in #2E6BFF with the white binoculars,
+ * design/canvas/v1/DESIGN.md) with a white S disc at its lower right for a storm opportunity, drawn in code for
+ * map.addImage at twice the pixels. Null where no 2D canvas is at hand (the opportunity dots then show without it).
+ */
+export function opportunityBadge(doc: Document | undefined): { width: number; height: number; data: Uint8ClampedArray } | null {
+  try {
+    const c = doc?.createElement("canvas");
+    const g = c?.getContext?.("2d");
+    if (!c || !g) return null;
+    const S = 2;
+    const size = 20 * S;
+    const W = size + 6 * S;
+    c.width = W;
+    c.height = W;
+    const r = 6.4 * S;
+    g.fillStyle = OPPORTUNITY_COLOUR;
+    g.strokeStyle = "#FFFFFF";
+    g.lineWidth = 1.5 * S;
+    g.beginPath();
+    g.moveTo(r + 1, 1);
+    g.arcTo(size + 1, 1, size + 1, size + 1, r);
+    g.arcTo(size + 1, size + 1, 1, size + 1, r);
+    g.arcTo(1, size + 1, 1, 1, r);
+    g.arcTo(1, 1, size + 1, 1, r);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    // The glyph: the pinned 24-unit binoculars, placed as the badge places it (19 to 81 of 100).
+    const k = (size * 0.62) / 24;
+    const o = 1 + size * 0.19;
+    g.save();
+    g.translate(o, o);
+    g.scale(k, k);
+    g.strokeStyle = "#FFFFFF";
+    g.lineWidth = 2.5;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    g.beginPath();
+    g.arc(7.5, 15.5, 3.5, 0, Math.PI * 2);
+    g.moveTo(20, 15.5);
+    g.arc(16.5, 15.5, 3.5, 0, Math.PI * 2);
+    g.moveTo(6, 12);
+    g.lineTo(8, 5);
+    g.moveTo(18, 12);
+    g.lineTo(16, 5);
+    g.moveTo(10, 13);
+    g.lineTo(14, 13);
+    g.stroke();
+    g.restore();
+    // The S disc (UX review 17): blue with a white letter and a white edge, tucked into the lower right corner, so it
+    // reads as part of the badge and never as a third report letter in a white circle like H and W.
+    const cx = W - 6.5 * S;
+    const cy = W - 6.5 * S;
+    g.fillStyle = OPPORTUNITY_COLOUR;
+    g.beginPath();
+    g.arc(cx, cy, 6 * S, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = "#FFFFFF";
+    g.lineWidth = 1.5 * S;
+    g.stroke();
+    g.fillStyle = "#FFFFFF";
+    g.font = `700 ${9 * S}px sans-serif`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(STORM_LETTER, cx, cy + 0.5 * S);
+    const img = g.getImageData(0, 0, W, W);
+    return { width: W, height: W, data: img.data };
+  } catch {
+    return null;
+  }
+}
 /**
  * The furthest a report mark is moved to keep it clear of the phone's controls, in its own radius (MT5's check,
  * 2026-11-29): 2, a mark's width. A mark is a real report at a real point, so one that would have to go further is
@@ -613,7 +764,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   let control: any = null;
   let attributionShown = "";
   let aerialOn = false;
-  const layers: LayerSwitches = { dots: true, colour: true, reports: true, radar: true, outlook: false, warnings: false, heatmap: false };
+  const layers: LayerSwitches = { dots: true, colour: true, reports: true, radar: true, outlook: false, warnings: false, heatmap: false, pins: true, opportunities: true };
   let storm: StormDayOnMap | null = null;
   /** The building points the storm filter keeps (setIndexMask), or null for every point. */
   let indexKeep: PointMask = null;
@@ -623,7 +774,17 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   let sideLengths: GeoJsonCollection | null = null;
   let current: number | null = null;
   let open: number | null = null;
-  let reportMarks: Array<{ marker: any; on: boolean; at: Position; id: string; el: HTMLElement; veiled?: boolean }> = [];
+  type Mark = { marker: any; on: boolean; at: Position; id: string; el: HTMLElement; veiled?: boolean; pin?: boolean; off?: [number, number] };
+  let reportMarks: Mark[] = [];
+  /** The job pins' marks (setPins), laid out with the report marks (K11). */
+  let pinMarks: Mark[] = [];
+  let pins: readonly JobPinOnMap[] = [];
+  /** What the pin buttons were built from (ids, steps, points, digits, approximate): a change rebuilds them. */
+  let pinsBuilt = "";
+  /** The storm opportunity leads (setOpportunities), or null. */
+  let opps: GeoJsonCollection | null = null;
+  /** The keep-clear filter last set on the opportunity layers, as JSON. */
+  let oppClearShown = "";
   let meMark: any = null;
   let keepClear: ScreenRect[] = [];
   /** The layers a screen names as cover (setKeepClear): marks stay at their points under them, hidden. */
@@ -680,6 +841,12 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     if (storm && layers.radar && storm.radarGeo) on.add("radar");
     if (layers.outlook && forecast) on.add("outlook");
     if (layers.warnings && warnings) on.add("warnings");
+    // Pins stand on index buildings, and opportunities are index buildings near the storm data (R4).
+    if (options.index && ((layers.pins && pins.length) || (layers.opportunities && opps && opps.features.length))) on.add("buildings");
+    if (storm && layers.opportunities && opps && opps.features.length) {
+      if (storm.reports.length) on.add("reports");
+      if (storm.radarGeo) on.add("radar");
+    }
     for (const s of creditsInUse) if (s !== "buildings" || options.index) on.add(s);
     return on;
   };
@@ -788,6 +955,44 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       });
     } else add(outlookLabel);
 
+    // Storm opportunity leads (part G, 2026-11-29), over the index: blue count bubbles to z13, centred on their cluster
+    // (the gray index bubbles step aside while they show: UX review 6), blue ring dots with a white middle to z15 (never
+    // a filled dot, which is an Interested door: UX review 1), and the pinned binoculars badge with its S from z16.
+    map.addSource(LIVE_IDS.opp, { type: "geojson", data: opps ?? NONE, cluster: true, clusterMaxZoom: 13, clusterRadius: 50 });
+    add({
+      id: LIVE_IDS.oppBubbles,
+      type: "circle",
+      source: LIVE_IDS.opp,
+      maxzoom: 14,
+      filter: ["has", "point_count"],
+      layout: { visibility: "none" },
+      paint: { "circle-color": OPPORTUNITY_COLOUR, "circle-radius": oppBubbleRadius(coarse), "circle-stroke-color": LOOK.white, "circle-stroke-width": 1.5 },
+    });
+    add({
+      id: LIVE_IDS.oppCounts,
+      type: "symbol",
+      source: LIVE_IDS.opp,
+      maxzoom: 14,
+      filter: ["has", "point_count"],
+      layout: { visibility: "none", "text-field": ["number-format", ["get", "point_count"], { locale: "en-US" }], "text-font": fonts.bold, "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
+      paint: { "text-color": LOOK.white },
+    });
+    // A lone point below z14 (no cluster) shows as a dot too.
+    add({ id: LIVE_IDS.oppDots, type: "circle", source: LIVE_IDS.opp, maxzoom: 16, filter: ["!", ["has", "point_count"]], layout: { visibility: "none" }, paint: { "circle-color": LOOK.white, "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 3.5, 14, 4, 16, 5], "circle-stroke-color": OPPORTUNITY_COLOUR, "circle-stroke-width": 2.5 } });
+    const badge = opportunityBadge(doc);
+    if (badge && !map.hasImage?.(LIVE_IDS.oppBadge)) map.addImage(LIVE_IDS.oppBadge, badge, { pixelRatio: 2 });
+    add({
+      id: LIVE_IDS.oppBadges,
+      type: badge ? "symbol" : "circle",
+      source: LIVE_IDS.opp,
+      minzoom: 16,
+      filter: ["!", ["has", "point_count"]],
+      layout: badge ? { visibility: "none", "icon-image": LIVE_IDS.oppBadge, "icon-allow-overlap": true, "icon-ignore-placement": true } : { visibility: "none" },
+      ...(badge ? {} : { paint: { "circle-color": OPPORTUNITY_COLOUR, "circle-radius": 8, "circle-stroke-color": LOOK.white, "circle-stroke-width": 2 } }),
+    });
+    // The open building's opportunity mark, ringed in ink over the badge (UX review 12): the building it means.
+    add({ id: LIVE_IDS.oppSel, type: "circle", source: LIVE_IDS.opp, minzoom: 14, filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "b"], open ?? -1]], layout: { visibility: "none" }, paint: { "circle-opacity": 0, "circle-radius": ["interpolate", ["linear"], ["zoom"], 14, 9, 16, 17], "circle-stroke-color": LOOK.ink, "circle-stroke-width": 2.5 } });
+
     // A tapped lasso, which the engine draws itself (terra-draw's freehand mode takes drags only), in the freehand look.
     map.addSource(LIVE_IDS.lasso, { type: "geojson", data: NONE });
     add({ id: LIVE_IDS.lassoFill, type: "fill", source: LIVE_IDS.lasso, filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": LOOK.blue, "fill-opacity": 0.1 } });
@@ -801,21 +1006,66 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
 
   // ---- Clear of the controls laid over the map (K11) ----
 
-  /** A filter that leaves out the index features under the controls, padded by the largest bubble; null with none. */
+  /**
+   * The job pins' boxes on the screen where they show (not hidden), padded so no count bubble's middle sits under a
+   * pin's digits (code review 13, UX review 7): a count bubble steps aside for a pin as it does for a control.
+   */
+  const pinBoxes = (): ScreenRect[] => {
+    if (!map?.project) return [];
+    const { w, h } = PIN_HALF(coarse);
+    const out: ScreenRect[] = [];
+    for (const m of pinMarks) {
+      if (!m.on || m.veiled) continue;
+      const p = map.project(m.at);
+      const x = (p.x as number) + (m.off?.[0] ?? 0);
+      const y = (p.y as number) + (m.off?.[1] ?? 0);
+      out.push({ left: x - w - PIN_BUBBLE_PAD_PX, top: y - h - PIN_BUBBLE_PAD_PX, right: x + w + PIN_BUBBLE_PAD_PX, bottom: y + h + PIN_BUBBLE_PAD_PX });
+    }
+    return out;
+  };
+  /**
+   * A filter that leaves out the index features under the controls, padded by the largest bubble (and so by the
+   * furthest any opportunity mark is drawn from its point: oppReachPx), and under the job pins; null with none.
+   */
   const clearFilter = (): unknown[] | null => {
-    if ((!keepClear.length && !keepCover.length) || !map?.unproject) return null;
+    const pinsAt = pinBoxes();
+    if ((!keepClear.length && !keepCover.length && !pinsAt.length) || !map?.unproject) return null;
     const polys: Position[][][] = [];
-    for (const r of [...keepClear, ...keepCover]) {
-      const a = map.unproject([r.left - BUBBLE_PAD_PX, r.top - BUBBLE_PAD_PX]);
-      const b = map.unproject([r.right + BUBBLE_PAD_PX, r.bottom + BUBBLE_PAD_PX]);
+    const rects = [...keepClear, ...keepCover].map((r) => ({ left: r.left - BUBBLE_PAD_PX, top: r.top - BUBBLE_PAD_PX, right: r.right + BUBBLE_PAD_PX, bottom: r.bottom + BUBBLE_PAD_PX }));
+    for (const r of [...rects, ...pinsAt]) {
+      const a = map.unproject([r.left, r.top]);
+      const b = map.unproject([r.right, r.bottom]);
       if (!a || !b) continue;
       const w = Math.min(a.lng, b.lng), e = Math.max(a.lng, b.lng), s = Math.min(a.lat, b.lat), n = Math.max(a.lat, b.lat);
       polys.push([[[w, s], [e, s], [e, n], [w, n], [w, s]]]);
     }
     return polys.length ? ["!", ["within", { type: "MultiPolygon", coordinates: polys }]] : null;
   };
+  /** The open building's ring (setOpen): its own filter, before the keep-clear filter is added. */
+  const oppSelFilter = (): unknown[] => ["all", ["!", ["has", "point_count"]], ["==", ["get", "b"], open ?? -1]];
+  /**
+   * The opportunity layers' own filters, before the keep-clear filter is added; the open building's ring among them
+   * (adversarial check L4, 2026-11-29: it was drawn under the rail when the map was panned with a card open).
+   */
+  const oppFilters = (): ReadonlyArray<[string, unknown[]]> => [
+    [LIVE_IDS.oppBubbles, ["has", "point_count"]],
+    [LIVE_IDS.oppCounts, ["has", "point_count"]],
+    [LIVE_IDS.oppDots, ["!", ["has", "point_count"]]],
+    [LIVE_IDS.oppBadges, ["!", ["has", "point_count"]]],
+    [LIVE_IDS.oppSel, oppSelFilter()],
+  ];
+  /** Opportunity leads are never drawn under the controls laid over the map (K11), nor under a pin, at any zoom. */
+  const applyOppClear = () => {
+    if (!loaded || destroyed || !map) return;
+    const f = clearFilter();
+    const key = JSON.stringify([f, open ?? -1]);
+    if (key === oppClearShown) return;
+    oppClearShown = key;
+    for (const [id, base] of oppFilters()) if (has(id)) map.setFilter(id, f ? ["all", base, f] : base);
+  };
   /** Count bubbles are never drawn under the controls laid over the map (T1, K11). Bubbles show below z14 only. */
   const applyKeepClear = () => {
+    applyOppClear();
     if (!loaded || destroyed || !options.index || !map) return;
     if ((map.getZoom?.() ?? 0) >= 14 && clearShown) return;
     const f = clearFilter();
@@ -837,16 +1087,25 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     if (!map || !loaded || destroyed) return;
     const W = options.container.clientWidth;
     const H = options.container.clientHeight;
-    const shown = reportMarks.filter((m) => m.on);
+    const shown = [...reportMarks, ...pinMarks].filter((m) => m.on);
     if (!shown.length || !W || !H || !map.project) return;
-    const R = markRadius(coarse);
+    // Pins are marks (K11): spread with the report marks, each by its own size.
+    const radius = (m: Mark) => (m.pin ? pinRadius(coarse) : markRadius(coarse));
     const pts = shown.map((m) => {
       const p = map.project(m.at);
-      return { m, x: p.x as number, y: p.y as number, tx: p.x as number, ty: p.y as number };
+      return { m, R: radius(m), x: p.x as number, y: p.y as number, tx: p.x as number, ty: p.y as number };
     });
     const parent = pts.map((_, i) => i);
     const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i]!)));
-    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (Math.hypot(pts[i]!.x - pts[j]!.x, pts[i]!.y - pts[j]!.y) < 2 * R) parent[root(i)] = root(j);
+    // Two marks meet within their radii; a pin is a box (its badge over its digits: PIN_HALF), so a pin meets another
+    // mark when their boxes overlap (UX review 7: "1027" and "1031" ran together at 1280 px).
+    const half = (m: Mark, R: number) => (m.pin ? PIN_HALF(coarse) : { w: R, h: R });
+    const meet = (a: (typeof pts)[number], b: (typeof pts)[number]) => {
+      if (!a.m.pin && !b.m.pin) return Math.hypot(a.x - b.x, a.y - b.y) < a.R + b.R;
+      const ha = half(a.m, a.R), hb = half(b.m, b.R);
+      return Math.abs(a.x - b.x) < ha.w + hb.w && Math.abs(a.y - b.y) < ha.h + hb.h;
+    };
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (meet(pts[i]!, pts[j]!)) parent[root(i)] = root(j);
     const groups = new Map<number, typeof pts>();
     pts.forEach((p, i) => {
       const k = root(i);
@@ -857,7 +1116,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       g.sort((a, b) => (a.m.id < b.m.id ? -1 : a.m.id > b.m.id ? 1 : 0));
       const cx = g.reduce((t, p) => t + p.x, 0) / g.length;
       const cy = g.reduce((t, p) => t + p.y, 0) / g.length;
-      const r = (R + 2) / Math.sin(Math.PI / g.length);
+      const r = (Math.max(...g.map((p) => p.R)) + 2) / Math.sin(Math.PI / g.length);
       g.forEach((p, i) => {
         const a = Math.PI + (2 * Math.PI * i) / g.length;
         p.tx = cx + r * Math.cos(a);
@@ -865,8 +1124,10 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       });
     }
     for (const p of pts) {
+      const R = p.R;
       const q = placeMark({ x: p.x, y: p.y }, { x: p.tx, y: p.ty }, { clear: keepClear, cover: keepCover, box: { width: W, height: H }, radius: R, maxMove: keepMoveRadii * R, wholeOnly: keepWholeOnly });
-      p.m.marker.setOffset?.([Math.round(q.x - p.x), Math.round(q.y - p.y)]);
+      p.m.off = [Math.round(q.x - p.x), Math.round(q.y - p.y)];
+      p.m.marker.setOffset?.(p.m.off);
       // A day tag that would hang under a control or off the box sits above its mark instead.
       const tag = p.m.el.dataset?.day;
       if (tag) {
@@ -902,7 +1163,11 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
   const applyLayers = () => {
     if (!loaded || destroyed) return;
     const dots = layers.dots && Boolean(options.index);
-    for (const id of [LIVE_IDS.bubbleShadow, LIVE_IDS.bubbles, LIVE_IDS.counts, LIVE_IDS.dots, LIVE_IDS.curHalo, LIVE_IDS.cur, LIVE_IDS.openHalo, LIVE_IDS.open]) show(id, dots);
+    // One number per place (UX review 6): while storm opportunity leads show, their blue count bubbles stand alone and
+    // the gray building count bubbles step aside (below z14); the building dots from z14 stay.
+    const oppOn = Boolean(layers.opportunities && opps && opps.features.length);
+    for (const id of [LIVE_IDS.bubbleShadow, LIVE_IDS.bubbles, LIVE_IDS.counts]) show(id, dots && !oppOn);
+    for (const id of [LIVE_IDS.dots, LIVE_IDS.curHalo, LIVE_IDS.cur, LIVE_IDS.openHalo, LIVE_IDS.open]) show(id, dots);
     const dotColour = layers.colour ? LOOK.notVisited : LOOK.dot;
     if (has(LIVE_IDS.dots) && dotColour !== dotColourShown) {
       map.setPaintProperty?.(LIVE_IDS.dots, "circle-color", dotColour);
@@ -925,7 +1190,14 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       if (!marks && m.on) m.marker.remove();
       m.on = marks;
     }
+    for (const m of pinMarks) {
+      if (layers.pins && !m.on) m.marker.addTo(map);
+      if (!layers.pins && m.on) m.marker.remove();
+      m.on = layers.pins;
+    }
+    for (const id of [LIVE_IDS.oppBubbles, LIVE_IDS.oppCounts, LIVE_IDS.oppDots, LIVE_IDS.oppBadges, LIVE_IDS.oppSel]) show(id, oppOn);
     layoutMarks();
+    applyKeepClear();
     updateAttribution();
   };
 
@@ -962,6 +1234,54 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
         el.setAttribute("title", label.replace(/\. Open the report$/, ""));
       }
       reportMarks.push({ marker: new M.Marker({ element: el, anchor: "center" }).setLngLat([r.lon, r.lat]), on: false, at: [r.lon, r.lat], id: r.id, el });
+    }
+  };
+
+  /**
+   * While a drawing tool is on, a tap on a pin is the drawing's (a corner, a pin's place), never the pin's: the pins let
+   * the press through to the map. With Select, a press opens the pin.
+   */
+  const pinPress = (el: HTMLElement) => {
+    if (el.style) el.style.pointerEvents = tool === "select" ? "" : "none";
+  };
+  const pinClass = (p: JobPinOnMap) => `rt-jpin sv-f${p.approximate ? " is-approx" : ""}${p.selected ? " is-sel" : ""}`;
+  /**
+   * The job pins as DOM buttons in the pinned pin look: the step badge (rts-<step>) over the P-number digits, an
+   * approximate spot with its "≈" tag. Built again only when a pin's id, step, point, digits or approximate flag
+   * changes; a new selection or name updates the buttons in place, so a pressed or focused pin keeps its focus (code
+   * review 8). Enter and Space on a pin are the pin's own: they never reach the map's keys.
+   */
+  const buildPinMarks = () => {
+    if (!map || !doc) return;
+    const key = JSON.stringify(pins.map((p) => [p.id, p.step, p.at[0], p.at[1], p.digits, p.approximate]));
+    if (key === pinsBuilt && pinMarks.length === pins.length) {
+      pins.forEach((p, i) => {
+        const el = pinMarks[i]!.el;
+        // Toggled, never set whole: MapLibre's own marker classes (its absolute position) are on the same element.
+        el.classList?.toggle("is-sel", Boolean(p.selected));
+        if (el.getAttribute?.("aria-label") !== p.label) el.setAttribute("aria-label", p.label);
+        if (p.title) el.setAttribute("title", p.title);
+      });
+      return;
+    }
+    for (const m of pinMarks) if (m.on) m.marker.remove();
+    pinMarks = [];
+    pinsBuilt = key;
+    for (const p of pins) {
+      const el = markButton(pinClass(p), "", p.label, (b) => options.onPin?.(p.id, b), "dialog");
+      if (!el) continue;
+      // The badge is the page's own symbol (rts-<step>, a fixed id), and the digits are digits only.
+      el.innerHTML = `<svg aria-hidden="true" focusable="false"><use href="#${stepBadge(p.step)}"></use></svg><i>${/^\d{1,6}$/.test(p.digits) ? p.digits : ""}</i>${p.approximate ? '<b aria-hidden="true">≈</b>' : ""}`;
+      el.dataset.pin = p.id;
+      el.dataset.step = p.step ?? "none";
+      if (p.title) el.setAttribute("title", p.title);
+      // A button's own keys: Enter and Space press it (its click), and never reach the map's keyboard handler.
+      el.addEventListener("keydown", (ev: Event) => {
+        const k = (ev as KeyboardEvent).key;
+        if (k === "Enter" || k === " ") ev.stopPropagation();
+      });
+      pinPress(el);
+      pinMarks.push({ marker: new M.Marker({ element: el, anchor: "center" }).setLngLat([p.at[0], p.at[1]]), on: false, at: [p.at[0], p.at[1]], id: p.id, el, pin: true });
     }
   };
 
@@ -1340,6 +1660,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       applyStormData();
       setData(LIVE_IDS.outlook, forecast);
       buildReportMarks();
+      buildPinMarks();
       applyLayers();
       applyKeepClear();
       if (tool !== "select") applyTool();
@@ -1398,7 +1719,8 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
 
   function pickAt(px: { x: number; y: number }, radius = coarse ? 30 : 22): PickHit | null {
     if (!loaded || !map) return null;
-    const ids = [LIVE_IDS.dots, LIVE_IDS.bubbles].filter(has);
+    const oppIds = layers.opportunities && opps ? [LIVE_IDS.oppDots, LIVE_IDS.oppBadges, LIVE_IDS.oppBubbles].filter(has) : [];
+    const ids = [LIVE_IDS.dots, LIVE_IDS.bubbles, ...oppIds].filter(has);
     if (!ids.length) return null;
     const hits: any[] = map.queryRenderedFeatures([[px.x - radius, px.y - radius], [px.x + radius, px.y + radius]], { layers: ids }) ?? [];
     let best: { f: any; d: number } | null = null;
@@ -1412,6 +1734,8 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     const at: Position = [best.f.geometry.coordinates[0], best.f.geometry.coordinates[1]];
     const layer = best.f.layer?.id;
     if (layer === LIVE_IDS.dots && !best.f.properties?.point_count) return { kind: "building", id: Number(best.f.id), at };
+    // An opportunity lead is its building (its feature's b).
+    if ((layer === LIVE_IDS.oppDots || layer === LIVE_IDS.oppBadges) && !best.f.properties?.point_count && Number.isInteger(Number(best.f.properties?.b))) return { kind: "building", id: Number(best.f.properties.b), at };
     return { kind: "cluster", at, count: Number(best.f.properties?.point_count ?? 1), clusterId: best.f.properties?.cluster_id ?? null };
   }
 
@@ -1424,6 +1748,11 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     },
     easeTo(center, zoom) {
       map?.easeTo?.({ center, ...(zoom === undefined ? {} : { zoom }), duration: 300 });
+    },
+    fitTo(box, opts = {}) {
+      const pad = opts.padding ?? { top: 40, right: 40, bottom: 40, left: 40 };
+      if (!(box[0] <= box[2] && box[1] <= box[3])) return;
+      map?.fitBounds?.([[box[0], box[1]], [box[2], box[3]]], { padding: pad, maxZoom: opts.maxZoom ?? 16, duration: 300 });
     },
     home() {
       if (options.home) map?.easeTo?.({ center: options.home.center, zoom: options.home.zoom, duration: 300 });
@@ -1468,9 +1797,21 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       if (loaded) setData(LIVE_IDS.heat, collection);
       applyLayers();
     },
+    setPins(next) {
+      pins = next ? [...next] : [];
+      if (loaded) buildPinMarks();
+      applyLayers();
+    },
+    setOpportunities(collection) {
+      opps = collection && collection.features.length ? collection : null;
+      if (loaded) setData(LIVE_IDS.opp, opps);
+      applyLayers();
+      applyOppClear();
+    },
     setTool(next) {
       if (next === tool) return;
       tool = next;
+      for (const m of pinMarks) pinPress(m.el);
       hold(false);
       resetSync();
       // The lasso's Shift+drag would start a box zoom (the spike); every other tool keeps it.
@@ -1603,6 +1944,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       if (loaded && map) {
         if (has(LIVE_IDS.bubbleShadow)) map.setPaintProperty?.(LIVE_IDS.bubbleShadow, "circle-radius", ["+", bubbleRadius(coarse), 1.5]);
         if (has(LIVE_IDS.bubbles)) map.setPaintProperty?.(LIVE_IDS.bubbles, "circle-radius", bubbleRadius(coarse));
+        if (has(LIVE_IDS.oppBubbles)) map.setPaintProperty?.(LIVE_IDS.oppBubbles, "circle-radius", oppBubbleRadius(coarse));
       }
       // The lasso starts as the new primary pointer would; each gesture still goes by its own pointer.
       setLassoTaps(lassoInput(coarse) === "taps");
@@ -1619,6 +1961,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     setOpen(id) {
       open = id;
       for (const l of [LIVE_IDS.openHalo, LIVE_IDS.open]) if (has(l)) map.setFilter(l, ["==", ["id"], id ?? -1]);
+      applyOppClear();
     },
     pickAt,
     pointsInView() {
@@ -1647,8 +1990,9 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
       clearTimeout(timer);
       observer?.disconnect();
       options.container.removeEventListener?.("pointerdown", onPress as EventListener, true);
-      for (const m of reportMarks) if (m.on) m.marker.remove();
+      for (const m of [...reportMarks, ...pinMarks]) if (m.on) m.marker.remove();
       reportMarks = [];
+      pinMarks = [];
       meMark?.remove?.();
       // The spike's order: drawing off first (static), and only then stop.
       try {

@@ -4,13 +4,15 @@
 // problems as one line each (none means the files pass).
 import { createHash } from "node:crypto";
 
-import { decodeBuildings, readPack } from "../app/map/pack.ts";
+import { decodeBuildings, jobsProblems, readPack } from "../app/map/pack.ts";
 import { hostLimit } from "./artifact-host.ts";
 
 // The live map's own hosts and the pack's sources: none may appear anywhere in the build but the notices (which name
 // sources as text). The pack's sources are here too, so a pack run that records the hosts it fetched from (draft-pack's
 // run.hosts) can never reach the build through a copied file.
-export const LIVE_HOSTS = ["tiles.openfreemap.org", "imagery.geoplatform.gov", "api.weather.gov", "services2.arcgis.com", "spc.noaa.gov", "noaa-mrms-pds.s3.amazonaws.com"];
+// The two geocoders the pack's job step asks (2026-11-29) are here too: the draft never asks them, and no copied file
+// may name them.
+export const LIVE_HOSTS = ["tiles.openfreemap.org", "imagery.geoplatform.gov", "api.weather.gov", "services2.arcgis.com", "spc.noaa.gov", "noaa-mrms-pds.s3.amazonaws.com", "geocoding.geo.census.gov", "nominatim.openstreetmap.org"];
 export const OUTSIDE_URL = /https?:\/\/[^\s"'`)<>\\]+/g;
 /**
  * A binary pack file as the build writes it: base64 text directly in map/ (draft/map-assets.ts). Its text can hold no
@@ -60,7 +62,27 @@ export function mapProblems(paths, read) {
     if (n !== "manifest.json" && !files.some((x) => x.name === n)) out.push(`${p}: not in the manifest`);
   }
   out.push(...gridProblems(manifest, paths, read));
+  out.push(...jobFileProblems(files, paths, read));
   return out;
+}
+
+/**
+ * The job pins (jobs.json, Carson's part G of 2026-11-29), when the manifest lists them: the file reads, every job has
+ * a P-number, one of the twelve steps, a point, an approximate flag and a known way it was placed, an exact pin comes
+ * from an address match, and each building id is a point of the copied index.
+ */
+function jobFileProblems(files, paths, read) {
+  const f = files.find((x) => x?.name === "jobs.json");
+  if (!f || !paths.includes("map/jobs.json")) return [];
+  let x;
+  try {
+    x = JSON.parse(read("map/jobs.json").toString("utf8"));
+  } catch (e) {
+    return [`map/jobs.json: not JSON (${String(e?.message ?? e).slice(0, 120)})`];
+  }
+  const b = files.find((y) => y?.decoded?.name === "buildings.bin" || y?.name === "buildings.bin");
+  const count = typeof b?.counts?.points === "number" ? b.counts.points : undefined;
+  return jobsProblems(x, count).map((p) => `map/${p}`);
 }
 
 const FRAME = ["west", "north", "nx", "ny", "dlon", "dlat"];

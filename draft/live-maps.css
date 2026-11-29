@@ -282,3 +282,74 @@ html[data-rt-map] #pg-report .kit-row { display: none }
 @media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
   .rt-right .rt-card .rt-caution { position: sticky; bottom: 0; margin: 0 -10px; padding: 4px 10px; background: var(--white); box-shadow: 0 -1px 0 var(--line) }
 }
+
+/* Job pins (Carson, 2026-11-29, decision register part G): the pinned pin look (.kit-pin, app/styles/kit.css) on a live
+   marker: the step's badge (rts-<step>) over the P-number digits, the pinned white ring, the draft ring (#5C6673) for an
+   approximate spot and the blue ring for the picked one; 44 px on a coarse pointer (P3). The marker sets its own
+   transform, so the look is copied here rather than the pinned class used. */
+.rt-jpin { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 28px; min-height: 28px; padding: 0; border: 0; background: none; cursor: pointer; z-index: 2 }
+/* The marker is MapLibre's (position: absolute, which also places the ≈ tag); never set its position here. */
+.rt-jpin svg { display: block; width: 22px; height: 22px; border-radius: 7px; box-shadow: 0 0 0 2px #FFFFFF, 0 1px 4px rgba(15, 27, 42, .35) }
+/* An approximate spot (UX review 2): a dashed ink outline round the badge and a "≈" tag at its corner, a shape and
+   not only a colour, at every zoom. */
+.rt-jpin.is-approx { gap: 6px }
+.rt-jpin.is-approx svg { box-shadow: 0 0 0 2px #FFFFFF; outline: 2px dashed #3F4A57; outline-offset: 2px }
+.rt-jpin b { position: absolute; top: -9px; right: -11px; min-width: 14px; height: 14px; padding: 0 2px; border-radius: 7px; background: #3F4A57; color: #FFFFFF; font: 700 11px/14px 'IBM Plex Sans', system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 1.5px #FFFFFF }
+/* The picked pin (UX review 1): a dark ink ring, never the opportunity blue. */
+.rt-jpin.is-sel svg { box-shadow: 0 0 0 3px #FFFFFF, 0 0 0 5.5px #0F1B2A }
+.rt-jpin.is-sel.is-approx svg { box-shadow: 0 0 0 3px #FFFFFF, 0 0 0 5.5px #0F1B2A; outline-offset: 5px }
+/* Lost & Dead's gray badge on gray count bubbles (UX review 9): a white ring and a dark edge keep it apart. */
+.rt-jpin[data-step="lost-dead"] svg { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3.5px #0F1B2A }
+.rt-jpin i { font-style: normal; font-family: 'IBM Plex Mono', monospace; font-size: 12px; line-height: 14px; font-weight: 600; color: var(--ink); background: var(--white); border-radius: 5px; padding: 0 3px; box-shadow: 0 1px 2px rgba(15, 27, 42, .12) }
+.rt-jpin.is-approx i { box-shadow: 0 0 0 1px #3F4A57 }
+@media (pointer: coarse) { .rt-jpin { min-width: 44px; min-height: 44px; justify-content: center } }
+
+/* The Map key's pin and opportunity swatches: each step's own pinned badge (an <svg><use> of the shell's rts-<step>
+   symbol, put in each swatch by draft/live-maps.ts rtKeyBadges), the approximate ring, and the Opportunity Leads badge
+   with its S (the same in the opportunity list). */
+.kit-mleg .rt-stepk, .kit-mleg .rt-oppk, .rt-opps .rt-oppk { position: relative; display: inline-block; flex: none; width: 14px; height: 14px }
+.kit-mleg .rt-stepk svg, .rt-oppk svg { display: block; width: 100%; height: 100%; border-radius: 4px; box-shadow: 0 0 0 1.5px #FFFFFF, 0 0 0 2px rgba(15, 27, 42, .3) }
+/* The approximate swatch (UX review 16): a small badge-sized square with the pin's dashed outline and its ≈ tag. */
+.kit-mleg .rt-stepk-approx { width: 12px; height: 12px; margin: 1px; border-radius: 4px; background: #FFFFFF; outline: 1.5px dashed #3F4A57; outline-offset: 1px }
+.kit-mleg .rt-stepk-approx b { position: absolute; inset: 0; color: #3F4A57; font: 700 10px/12px 'IBM Plex Sans', system-ui, sans-serif; text-align: center }
+.kit-mleg .rt-oppk, .rt-opps .rt-oppk { width: 15px; height: 15px }
+/* The S on a blue disc tucked into the badge's corner (UX review 17), inside the swatch's box (UX review 16). */
+.rt-oppk b { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; background: #2E6BFF; box-shadow: 0 0 0 1px #FFFFFF; color: #FFFFFF; font: 700 7px/9px 'IBM Plex Sans', system-ui, sans-serif; text-align: center }
+/* The zoomed-out looks of a storm opportunity lead (UX review 1, 6): the ring dot and the blue number. */
+.kit-mleg .rt-oppk-ring { width: 10px; height: 10px; margin: 2px; border-radius: 50%; background: #FFFFFF; box-shadow: inset 0 0 0 2.5px #2E6BFF }
+.kit-mleg .rt-oppk-num { width: 16px; height: 16px; border-radius: 50%; background: #2E6BFF; box-shadow: 0 0 0 1.5px #FFFFFF }
+.kit-mleg .rt-oppk-num b { position: static; display: block; width: auto; height: auto; background: none; box-shadow: none; color: #FFFFFF; font: 700 8px/16px 'IBM Plex Sans', system-ui, sans-serif }
+/* The key's footnote for the pins has no swatch. */
+.kit-mleg .rt-keynote { display: none }
+
+/* A job's card (part G): its badge beside the title; an approximate spot's line reads first after the address. */
+.rt-card .rt-jbadge { display: inline-block; vertical-align: -3px; border-radius: 5px }
+.rt-card .rt-approx { font-weight: 600; color: #3F4A57 }
+.rt-card .kit-row a.kit-act { text-decoration: none }
+.rt-card .rt-oppl { font-weight: 500 }
+.rt-jstorms { display: flex; flex-direction: column; gap: inherit }
+.rt-jcard .rt-jcaution { font-weight: 600 }
+/* On a short screen the way to the job stays at the card's foot (UX review 10), above the credits. */
+@media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+  .rt-right .rt-jcard .rt-jact { position: sticky; bottom: 0; z-index: 1; margin: 0 -10px; padding: 6px 10px; background: var(--white); box-shadow: 0 -1px 0 var(--line) }
+}
+
+/* The Storms tab's opportunity leads (part G), after the filter by storm. */
+.rt-opps { display: flex; flex-direction: column; gap: 6px; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line) }
+.rt-opps .kit-h3, .rt-opps .kit-p { margin: 0 }
+.rt-oppday { display: flex; flex-direction: column; gap: 6px; margin-top: 6px }
+.rt-oppn { font-weight: 600 }
+.rt-opplist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px }
+.rt-opprow { display: grid; grid-template-columns: 17px minmax(0, 1fr); column-gap: 8px; row-gap: 4px; padding: 8px 0; border-top: 1px solid var(--line) }
+.rt-opprow .rt-oppk { margin-top: 2px }
+.rt-opprow .rt-oppb { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.rt-opprow .rt-oppt { font-weight: 600 }
+.rt-opprow > .kit-row { grid-column: 2; flex-wrap: wrap }
+/* The groups of a day's list (UX review 5). */
+.rt-oppview { display: flex; align-items: center; gap: 6px }
+.rt-oppgroups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column }
+.rt-oppgroup { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line) }
+.rt-oppgroup > .kit-row { flex-wrap: wrap }
+.rt-oppgt { font-weight: 600 }
+.rt-oppgroup .rt-opplist { padding-left: 8px }
+.rt-opps .rt-caution { font-weight: 600 }

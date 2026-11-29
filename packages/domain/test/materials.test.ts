@@ -17,6 +17,7 @@ import {
   pickListCsv,
   reorderAllowed,
   supplierCost,
+  writesDeliveryDay,
 } from "../src/materials";
 import { lineQuantity } from "../src/quantity";
 import { type PriceStatus } from "../src/pricebook";
@@ -231,5 +232,24 @@ describe("FX06-m1 warnings on the order", () => {
     expect(Object.isFrozen(out)).toBe(true);
     expect(JSON.stringify(out)).not.toMatch(new RegExp(fx06.expect.noKeyMatching, "i"));
     expect(pickList([], ws, { includePrices: false }).warnings.map((w) => w.code)).toEqual(fx06.versionCodes);
+  });
+});
+
+describe("writesDeliveryDay (plan 1.4f, the safe side)", () => {
+  const day = (kind: MaterialEventKind, fulfilment: "pickup" | "delivery" | "undecided", receivedAs: "delivered_to_site" | "picked_up" | null) => writesDeliveryDay({ kind, fulfilment, receivedAs });
+  it("a delivery order writes a day unless the event says it was picked up", () => {
+    expect(day("delivered", "delivery", null)).toBe(true);
+    expect(day("delivered", "delivery", "delivered_to_site")).toBe(true);
+    expect(day("delivered", "delivery", "picked_up")).toBe(false);
+  });
+  it("an undecided order writes a day only when the event says it was delivered to the site", () => {
+    expect(day("delivered", "undecided", null)).toBe(false);
+    expect(day("delivered", "undecided", "picked_up")).toBe(false);
+    expect(day("delivered", "undecided", "delivered_to_site")).toBe(true);
+  });
+  it("a pick-up order and every other kind never write a day", () => {
+    expect(day("delivered", "pickup", null)).toBe(false);
+    expect(day("delivered", "pickup", "delivered_to_site")).toBe(false);
+    for (const k of MATERIAL_EVENT_KINDS.filter((x) => x !== "delivered")) expect(day(k, "delivery", "delivered_to_site")).toBe(false);
   });
 });

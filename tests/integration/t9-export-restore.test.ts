@@ -710,7 +710,7 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
     const day = await today(w);
     for (const l of lines) {
       for (const kind of ["purchase", "delivered"]) {
-        const r = await post(`/api/material-order-lines/${l.id}/events`, { idempotencyKey: key("ev"), kind, units: l.ordered, occurredOn: day });
+        const r = await post(`/api/material-order-lines/${l.id}/events`, { idempotencyKey: key("ev"), kind, units: l.ordered, occurredOn: day, ...(kind === "delivered" ? { receivedAs: "delivered_to_site" } : {}) });
         expect(r.status, JSON.stringify(r.body)).toBe(201);
       }
     }

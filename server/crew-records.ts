@@ -252,33 +252,35 @@ export function registerCrewRecordRoutes(api: express.Router, route: Route, deps
   );
 
   // The 1099 view: the flag and the W-9 as recorded, and what the member was paid from the paid cost entries that name them (A11),
-  // every paid entry added (a correction with the same reference replaces its entry), for one tax year. With no paid entry, or an unknown paid amount, the amount reads "unknown", never zero. No threshold is worked out.
+  // every paid entry added (an entry that names the one it corrects replaces it), for one tax year (the year of the original entry's date). With no paid entry, or an unknown paid amount, the amount reads "unknown", never zero. No threshold is worked out.
   api.get("/crew-members/:id/1099", route("crew.manage", async (req, _actor, c) => {
     const id = idParam(req);
     const { rows: member } = await c.query<{ form_1099: boolean | null }>("select form_1099 from crew_member where id = $1", [id]);
     if (!member[0]) throw new HttpError(404, "not_found", "Not found.");
-    // The tax year: the calendar year (Central time) a payment was entered in; the route takes ?year=, the current year by default.
+    // The tax year: the calendar year (Central time) of the original entry's date (there is no paid-date column: CPA); the route takes ?year=, the current year by default.
     const rawYear = req.query.year;
     if (rawYear !== undefined && !(typeof rawYear === "string" && /^20[0-9]{2}$/.test(rawYear))) {
       throw new HttpError(400, "invalid", "year is a four-digit calendar year.", { field: "year" });
     }
     const { rows: nowYear } = await c.query<{ y: number }>("select extract(year from now() at time zone 'America/Chicago')::int as y");
     const year = rawYear === undefined ? nowYear[0]!.y : Number(rawYear);
-    const { rows: entries } = await c.query<{ project_id: string; line_key: string; state: "paid"; amount_cents: string | null; unknown_reason: string | null; paid_reference: string | null }>(
-      `select project_id, line_key, state, amount_cents::text, unknown_reason, paid_reference from cost_entry
-        where crew_member_id = $1 and state = 'paid' and extract(year from created_at at time zone 'America/Chicago')::int = $2
-        order by created_at, created_xact, id`,
-      [id, year],
+    // Every paid entry that names the member, all years: a correction is resolved first (the same resolution the direct costs use), and
+    // the year filter then reads the original entry's year, so a December payment corrected in January counts in December's year.
+    const { rows: entries } = await c.query<{ id: string; line_key: string; amount_cents: string | null; unknown_reason: string | null; corrects_id: string | null; year: number }>(
+      `select id, line_key, amount_cents::text, unknown_reason, corrects_id, extract(year from created_at at time zone 'America/Chicago')::int as year
+         from cost_entry where crew_member_id = $1 and state = 'paid' order by created_at, created_xact, id`,
+      [id],
     );
     const paid = paidToCrewMember(
-      entries.map((e, i) => ({
-        projectId: e.project_id,
+      entries.map((e) => ({
+        id: e.id,
         lineKey: e.line_key,
-        state: e.state,
+        state: "paid" as const,
         amount: e.amount_cents === null ? unknown(e.unknown_reason ?? "amount not known") : known(BigInt(e.amount_cents)),
-        seq: BigInt(i + 1),
-        paidReference: e.paid_reference,
+        correctsId: e.corrects_id,
+        year: e.year,
       })),
+      year,
     );
     // form1099View echoes the amount it is given; the reply below shows the Maybe, so a placeholder never reaches it.
     const v = form1099View({ paid: paid.known ? paid.value : 0n, form1099: member[0].form_1099, w9OnFile: await w9OnFile(c, id) });

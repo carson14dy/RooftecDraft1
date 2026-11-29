@@ -32,6 +32,20 @@ export const MATERIAL_EVENT_KINDS: readonly MaterialEventKind[] = [
   "returned",
 ];
 
+export type ReceivedAs = "delivered_to_site" | "picked_up";
+export const RECEIVED_AS: readonly ReceivedAs[] = ["delivered_to_site", "picked_up"];
+
+/**
+ * Whether a recorded event is a lien delivery day (plan 1.4f; migration 030 says the same). Only a `delivered` event can be. A
+ * pick-up order never writes a day; a delivery order writes one unless the event says it was picked up; an undecided order (the
+ * execution draft always is) writes one only when the event says the material was delivered to the site. The safe side: a date too late
+ * is the dangerous mistake, so no stated receipt writes no day.
+ */
+export function writesDeliveryDay(i: { readonly kind: MaterialEventKind; readonly fulfilment: "pickup" | "delivery" | "undecided"; readonly receivedAs: ReceivedAs | null }): boolean {
+  if (i.kind !== "delivered" || i.fulfilment === "pickup" || i.receivedAs === "picked_up") return false;
+  return i.fulfilment === "delivery" || i.receivedAs === "delivered_to_site";
+}
+
 export interface MaterialEventInput {
   readonly kind: MaterialEventKind;
   readonly units: bigint;

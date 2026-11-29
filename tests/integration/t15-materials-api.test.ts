@@ -440,6 +440,41 @@ describe.skipIf(!hasDatabase)("T15: materials routes", () => {
     const after = (await mats(other.projectId)).body.orders.find((o: { id: string }) => o.id === draft.id);
     expect(after.lines.map((l: { ordered: string }) => l.ordered)).toEqual(draft.lines.map((l: { ordered: string }) => l.ordered));
   });
+  it("k2. two requests for the same change version at once: one order is made, the other is 409 change_already_ordered, and a raw second insert meets the unique index", async () => {
+    const made = await owner((c) => rawChangeVersion(c, { rootVersionId: other.versionId, totalCents: other.totalCents + 300000n, lines: [{ text: "Synthetic: another section", cents: 200000n }] }));
+    const c = await w.pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query(
+        `update estimate_version set snapshot_json = replace(snapshot_json, '"2200"', '"4400"'),
+                snapshot_sha256 = encode(sha256(convert_to(replace(snapshot_json, '"2200"', '"4400"'), 'UTF8')), 'hex') where id = $1`,
+        [made.versionId],
+      );
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    await owner(async (cl) => {
+      await rawApproveChange(cl, made.versionId);
+      await acceptChange(cl, made.versionId);
+    });
+    const go = () => w.request(w.ownerA, "POST", `/api/projects/${other.projectId}/material-orders`, { idempotencyKey: key("co"), changeVersionId: made.versionId, fulfilment: "undecided" });
+    const both = await Promise.all([go(), go()]);
+    expect(both.map((r) => r.status).sort(), JSON.stringify(both.map((r) => r.body))).toEqual([201, 409]);
+    expect(both.find((r) => r.status === 409)!.body.error).toBe("change_already_ordered");
+    expect(await count("select count(*) as n from material_order where change_version_id = $1", [made.versionId])).toBe(1);
+    // a second insert straight into the table is refused by the unique index (23505), not written
+    await expect(
+      owner((cl) =>
+        cl.query(
+          `insert into material_order (company_id, project_id, agreement_id, contract_version_id, fulfilment, source, change_version_id, warnings, idempotency_key, request_sha256)
+           select o.company_id, o.project_id, o.agreement_id, o.contract_version_id, 'pickup', 'change_order', o.change_version_id, o.warnings, $2, repeat('9', 64) from material_order o where o.change_version_id = $1`,
+          [made.versionId, key("raw")],
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "23505" });
+  });
   it("l. two deliveries racing for the same units: exactly one is recorded, the other is over_fulfilled", async () => {
     const draft = (await mats(other.projectId)).body.orders.find((o: { source: string }) => o.source === "execution_draft");
     const line = draft.lines.find((l: { lineKey: string }) => l.lineKey === "underlayment");

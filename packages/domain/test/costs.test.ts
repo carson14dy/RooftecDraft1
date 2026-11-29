@@ -18,23 +18,12 @@ import {
   realizedMargin,
 } from "../src/costs";
 import { type Maybe, known, unknown } from "../src/unknown";
+import { fixture } from "./fixture-input";
 
-// T15-CB1 (T15-NAMED), inline: its golden file, fixtures/golden/t15-named-cases.json, is signed 2026-11-16 and lands with A12a
-// (as A10 did for T15-1099), which then reads it again. The values are the draft's, unchanged.
+// T15-CB1, read from the signed golden file (T15-NAMED, signed 2026-11-16, landed by A12a).
 interface Raw { id: string; projectId: string; postsToProjectId: string; lineKey: string; state: CostState; amount: string; seq: string }
-const cb1 = {
-  entries: [
-    { id: "e1", projectId: "p1", postsToProjectId: "p1", lineKey: "labor", state: "estimated", amount: "200000", seq: "1" },
-    { id: "e2", projectId: "p1", postsToProjectId: "p1", lineKey: "labor", state: "paid", amount: "210000", seq: "2" },
-    { id: "e3", projectId: "p1", postsToProjectId: "p1", lineKey: "supplies", state: "invoiced", amount: "380000", seq: "3" },
-    { id: "e4", projectId: "p2", postsToProjectId: "p1", lineKey: "callback_labor", state: "paid", amount: "15000", seq: "4" },
-  ] as Raw[],
-  expect: {
-    p1CountedBefore: "590000",
-    p1Counted: "605000",
-    p1ByState: { estimated: "200000", committed: "0", invoiced: "380000", paid: "225000" } as Record<CostState, string>,
-  },
-};
+interface Cb1 { entries: Raw[]; expect: { p1CountedBefore: string; p1Counted: string; p1ByState: Record<CostState, string> } }
+const cb1 = fixture<{ cases: { id: string }[] }>("t15-named-cases.json").cases.find((x) => x.id === "T15-CB1") as unknown as Cb1;
 const all: CostEntryInput[] = cb1.entries.map((e) => ({ ...e, amount: known(BigInt(e.amount)), seq: BigInt(e.seq) }));
 
 const at = (n: number): CostEntryInput => all[n] as CostEntryInput;

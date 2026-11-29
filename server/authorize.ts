@@ -70,6 +70,8 @@ export const ACTIONS = [
   "permit.record", // writing the permit record (1.4g): Owner/Admin now; the General contractor joins with A14. "No permit needed" is Owner/Admin only, always
   "material.read", // material orders, pick lists and receipts (A11): Owner/Admin, or an Estimator with the internal-cost grant; prices still need cost.read
   "material.manage", // material orders, events, reorders, supplier costs and suppliers (A11): Owner/Admin
+  "closeout.read", // the closeout page, certificate and warranty documents (A12a): Owner/Admin
+  "closeout.manage", // closeout flags, the certificate, warranty and callbacks (A12a): Owner/Admin
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];

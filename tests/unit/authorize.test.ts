@@ -16,7 +16,7 @@ const actor = (role: Actor["role"], grants: Partial<Pick<Actor, "readinessGrant"
 });
 
 const CREW_DENIED: Action[] = [
-  ...(["crew.manage", "schedule.manage", "readiness.read", "readiness.sign", "permit.read", "permit.record", "material.read", "material.manage"] as Action[]),
+  ...(["crew.manage", "schedule.manage", "readiness.read", "readiness.sign", "permit.read", "permit.record", "material.read", "material.manage", "closeout.read", "closeout.manage"] as Action[]),
   "company.configure",
   "member.read",
   "member.manage",
@@ -62,7 +62,9 @@ const A10_ACTIONS: Action[] = ["crew.manage", "schedule.manage", "readiness.read
 const A11_ACTIONS: Action[] = ["material.read", "material.manage"];
 
 /** The actions before A10's, for the older position checks. */
-const BEFORE_A10 = () => ACTIONS.slice(0, ACTIONS.length - A10_ACTIONS.length - A11_ACTIONS.length);
+/** A12a's two actions, at the very end of ACTIONS. */
+const A12A_ACTIONS: Action[] = ["closeout.read", "closeout.manage"];
+const BEFORE_A10 = () => ACTIONS.slice(0, ACTIONS.length - A10_ACTIONS.length - A11_ACTIONS.length - A12A_ACTIONS.length);
 
 /** MX3's action, right before MX4's (2026-11-08): the shared NOAA storm data. */
 const MX3_ACTIONS: Action[] = ["storm.read"];
@@ -171,7 +173,7 @@ describe("authorize()", () => {
   });
 
   it("places A10's seven actions at the end; Owner/Admin has all, Crew only workorder.decide, an Estimator only the permit read", () => {
-    expect(ACTIONS.slice(-9, -2)).toEqual(A10_ACTIONS);
+    expect(ACTIONS.slice(-11, -4)).toEqual(A10_ACTIONS);
     expect(A10_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(A10_ACTIONS);
     expect(A10_ACTIONS.filter((a) => can(actor("crew"), a))).toEqual(["workorder.decide"]);
     expect(A10_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(["permit.read"]);
@@ -185,12 +187,21 @@ describe("authorize()", () => {
   });
 
   it("places A11's two actions last; Owner/Admin has both, the internal-cost grant adds the read only, Crew and the readiness grant get none", () => {
-    expect(ACTIONS.slice(-2)).toEqual(A11_ACTIONS);
+    expect(ACTIONS.slice(-4, -2)).toEqual(A11_ACTIONS);
     expect(A11_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(A11_ACTIONS);
     expect(A11_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual([]);
     expect(A11_ACTIONS.filter((a) => can(actor("estimator", { internalCostGrant: true }), a))).toEqual(["material.read"]);
     expect(A11_ACTIONS.filter((a) => can(actor("estimator", { readinessGrant: true }), a))).toEqual([]);
     expect(A11_ACTIONS.filter((a) => can(actor("crew", { internalCostGrant: true, readinessGrant: true, historyConfirmGrant: true }), a))).toEqual([]);
+  });
+
+  it("places A12a's two actions last; Owner/Admin has both, an Estimator with any grant and Crew get none", () => {
+    expect(ACTIONS.slice(-2)).toEqual(A12A_ACTIONS);
+    expect(A12A_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(A12A_ACTIONS);
+    expect(A12A_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual([]);
+    const granted = { internalCostGrant: true, readinessGrant: true, historyConfirmGrant: true };
+    expect(A12A_ACTIONS.filter((a) => can(actor("estimator", granted), a))).toEqual([]);
+    expect(A12A_ACTIONS.filter((a) => can(actor("crew", granted), a))).toEqual([]);
   });
 
   it("never lets a grant widen Crew", () => {

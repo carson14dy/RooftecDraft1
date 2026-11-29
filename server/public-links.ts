@@ -45,6 +45,10 @@ const FILE_TITLES: Record<DeliveryFile["kind"], string> = {
   // T14: money documents go in person only, so no link carries these yet; the titles keep the map total.
   invoice: "Invoice",
   receipt: "Payment receipt",
+  // T15: a change order, a certificate and a warranty go in person only, so no link carries these yet either.
+  change_order: "Change order",
+  completion_certificate: "Certificate of completion",
+  warranty: "Warranty",
 };
 
 interface LinkRead {

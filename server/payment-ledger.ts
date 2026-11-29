@@ -15,6 +15,7 @@ import {
   formatDocumentBalance,
   known,
   ledgerSummary,
+  rescheduleForChange,
   unknown,
 } from "@rooftec/domain";
 import { paymentSettingsFromConstants } from "@rooftec/domain/server";
@@ -22,6 +23,7 @@ import type pg from "pg";
 
 import { lockedAgreement } from "./agreements";
 import { HttpError } from "./authorize";
+import { sha256Hex } from "./quote-pdf";
 
 // T14 (P04; C.3, C.4, CG11, invariants 6 and 10): the installment schedule and the ledger read. Money is bigint cents,
 // read from SQL as text. Collected comes only from payment_event rows (through ledgerSummary), never from payment_document.
@@ -55,6 +57,7 @@ export interface ScheduleRow {
   id: string;
   number: number;
   supersedesId: string | null;
+  versionId: string;
   contractCents: bigint;
   depositRule: StoredDepositRule;
   capCheck: "passed" | "no_cap" | "not_checked_mny7_unset";
@@ -67,6 +70,7 @@ interface ScheduleSql {
   id: string;
   schedule_number: number;
   supersedes_id: string | null;
+  version_id: string;
   contract_cents: string;
   deposit_rule: StoredDepositRule;
   cap_check: ScheduleRow["capCheck"];
@@ -74,7 +78,7 @@ interface ScheduleSql {
   created_at: Date;
 }
 
-const SCHEDULE_COLS = "id, schedule_number, supersedes_id, contract_cents::text as contract_cents, deposit_rule, cap_check, settings_version, created_at";
+const SCHEDULE_COLS = "id, schedule_number, supersedes_id, version_id, contract_cents::text as contract_cents, deposit_rule, cap_check, settings_version, created_at";
 
 async function withInstallments(c: pg.PoolClient, s: ScheduleSql): Promise<ScheduleRow> {
   const { rows } = await c.query<{ kind: InstallmentKind; amount_cents: string; due_upon: string; due_on: string | null; lien_waiver_point: InstallmentRow["lienWaiver"] }>(
@@ -90,6 +94,7 @@ async function withInstallments(c: pg.PoolClient, s: ScheduleSql): Promise<Sched
     id: s.id,
     number: s.schedule_number,
     supersedesId: s.supersedes_id,
+    versionId: s.version_id,
     contractCents: BigInt(s.contract_cents),
     depositRule: s.deposit_rule,
     capCheck: s.cap_check,
@@ -154,7 +159,12 @@ export async function createSchedule(
   }
   if (a.state !== "executed") throw new HttpError(409, "not_executed", "Only an executed agreement takes an installment schedule.");
 
-  const contract = BigInt((await c.query<{ t: string }>("select total_cents::text as t from estimate_version where id = $1", [a.version_id])).rows[0]!.t);
+  // The contract is the agreement's contract version (the accepted change when there is one), read from the database.
+  const bound = (await c.query<{ version_id: string; total: string }>(
+    "select agreement_contract_version(app_company_id(), $1) as version_id, contract_total_cents(app_company_id(), $1)::text as total",
+    [a.id],
+  )).rows[0]!;
+  const contract = BigInt(bound.total);
   const checked = checkSchedule({ contract, amounts: input.amounts, rule: settings.depositRule });
   if (!checked.ok) {
     if (checked.reason === "not_positive") throw new HttpError(400, "invalid", "Each installment is more than $0.00.");
@@ -170,8 +180,8 @@ export async function createSchedule(
   const current = await currentSchedule(c, a.id);
   if (current) {
     const inv = await c.query("select 1 from payment_document where kind = 'invoice' and schedule_id = $1 limit 1", [current.id]);
-    if (inv.rowCount) {
-      throw new HttpError(409, "schedule_invoiced", "The current schedule has an invoice, so it is not replaced (adjustment invoices come with change orders, T15).");
+    if (inv.rowCount && bound.version_id === current.versionId) {
+      throw new HttpError(409, "schedule_invoiced", "The current schedule has an invoice, so it is not replaced.");
     }
   }
 
@@ -180,7 +190,7 @@ export async function createSchedule(
                                    deposit_rule, cap_check, settings_version, idempotency_key, request_sha256, created_by, created_xact)
      values (app_company_id(), $1, $2, $3, $4, $5, $6::bigint, $7::jsonb, $8, $9, $10, $11, app_user_id(), 0)
      returning id`,
-    [a.project_id, a.id, a.version_id, (current?.number ?? 0) + 1, current?.id ?? null, contract.toString(), JSON.stringify(storedRule(settings.depositRule)), checked.capCheck, settings.version, meta.key, meta.requestSha256],
+    [a.project_id, a.id, bound.version_id, (current?.number ?? 0) + 1, current?.id ?? null, contract.toString(), JSON.stringify(storedRule(settings.depositRule)), checked.capCheck, settings.version, meta.key, meta.requestSha256],
   );
   const scheduleId = ins.rows[0]!.id;
   for (const k of INSTALLMENT_KINDS) {
@@ -276,7 +286,7 @@ export async function loadLedger(c: pg.PoolClient, agreement: { id: string; vers
   const schedule = await currentSchedule(c, agreement.id);
   const contractCents: Cents = schedule
     ? schedule.contractCents
-    : BigInt((await c.query<{ t: string }>("select total_cents::text as t from estimate_version where id = $1", [agreement.version_id])).rows[0]!.t);
+    : BigInt((await c.query<{ t: string }>("select contract_total_cents(app_company_id(), $1)::text as t", [agreement.id])).rows[0]!.t);
   const events = await paymentEvents(c, agreement.id);
 
   let invoicedThrough: InstallmentKind | null = null;
@@ -321,4 +331,52 @@ export async function loadLedger(c: pg.PoolClient, agreement: { id: string; vers
     events: events.map(toLedgerEvent),
   });
   return { contractCents, schedule, events, invoicedThrough, invoicedDue, credits, installmentCredits, summary };
+}
+
+const CHANGE_REFUSALS = {
+  final_invoiced: "The final installment is invoiced, so this change cannot be absorbed (adjustment invoices wait for Carson and the CPA).",
+  schedule_has_credits: "The agreement has a credit memo, so this change cannot be absorbed.",
+  final_not_positive: "After this change the final installment would not be more than $0.00.",
+  final_below_paid: "After this change the final installment would be below what is already paid on it.",
+} as const;
+
+/**
+ * Schedule n+1 for an accepted change (D2, signed 2026-11-16): deposit and progress unchanged, the final installment absorbs the
+ * change. Called inside the change-acceptance transaction after lockPayments(agreementId) and AFTER the change version's
+ * update to accepted (payment_schedule_guard needs version_id = agreement_contract_version, which is the change only after
+ * that update). Returns the stored row on replay, null when there is no schedule yet (the first schedule binds to the new
+ * contract then), and refuses with a 409 when the change cannot be absorbed. The new contract is the change version's total.
+ */
+export async function writeChangeSchedule(c: pg.PoolClient, agreementId: string, changeVersionId: string): Promise<ScheduleRow | null> {
+  const key = `change-schedule:${changeVersionId}`;
+  const prior = await c.query<{ id: string }>("select id from payment_schedule where agreement_id = $1 and idempotency_key = $2", [agreementId, key]);
+  if (prior.rows[0]) return scheduleById(c, prior.rows[0].id);
+  const current = await currentSchedule(c, agreementId);
+  if (current === null) return null;
+  const newContract = BigInt((await c.query<{ t: string }>("select total_cents::text as t from estimate_version where id = $1", [changeVersionId])).rows[0]!.t);
+  const change = newContract - current.contractCents;
+  const finalInvoiced = (await c.query("select 1 from payment_document where agreement_id = $1 and kind = 'invoice' and installment_kind = 'final' limit 1", [agreementId])).rowCount! > 0;
+  const credits = BigInt((await c.query<{ v: string }>("select coalesce(sum(amount_cents), 0)::text as v from payment_document where agreement_id = $1 and kind = 'credit_memo'", [agreementId])).rows[0]!.v);
+  const finalPaid = BigInt((await c.query<{ v: string }>("select installment_paid_cents(app_company_id(), $1, 'final')::text as v", [current.id])).rows[0]!.v);
+  const old: InstallmentAmounts = { deposit: current.installments.deposit.amountCents, progress: current.installments.progress.amountCents, final: current.installments.final.amountCents };
+  const result = rescheduleForChange(old, change, { finalInvoiced, credits, finalPaid });
+  if (!result.ok) throw new HttpError(409, result.code, CHANGE_REFUSALS[result.code]);
+  const ins = await c.query<{ id: string }>(
+    `insert into payment_schedule (company_id, project_id, agreement_id, version_id, schedule_number, supersedes_id, contract_cents,
+                                   deposit_rule, cap_check, settings_version, idempotency_key, request_sha256, created_by, created_xact)
+     select company_id, project_id, agreement_id, $2, $3, id, $4::bigint, deposit_rule, cap_check, settings_version, $5, $6, app_user_id(), 0
+       from payment_schedule where id = $1
+     returning id`,
+    [current.id, changeVersionId, current.number + 1, newContract.toString(), key, sha256Hex(key)],
+  );
+  const scheduleId = ins.rows[0]!.id;
+  for (const k of INSTALLMENT_KINDS) {
+    const i = current.installments[k];
+    await c.query(
+      `insert into installment (company_id, schedule_id, agreement_id, kind, amount_cents, due_upon, due_on, lien_waiver_point, created_by, created_xact)
+       values (app_company_id(), $1, $2, $3::installment_kind, $4::bigint, $5, $6::date, $7, app_user_id(), 0)`,
+      [scheduleId, agreementId, k, result.installments[k].toString(), i.dueUpon, i.dueOn, i.lienWaiver],
+    );
+  }
+  return scheduleById(c, scheduleId);
 }

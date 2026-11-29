@@ -161,13 +161,16 @@ function assertPrintableText(value: string | null | undefined, subject: string, 
   throw new HttpError(409, "required_fields", `${subject} cannot contain ${problem}: it would print on a customer document. Change it there, then try again.`, { missing: [field] });
 }
 
-interface Facts {
+export interface Facts {
   s49: ReturnType<typeof s49Block>;
   customer: Entered<string>;
 }
 
-/** The S49 block and the customer's names, or a 409 naming what is missing. */
-async function baseFacts(c: pg.PoolClient, agreementId: string): Promise<Facts> {
+/**
+ * The S49 block and the customer's names for a customer document of this agreement, or a 409 required_fields naming what
+ * is missing. Shared by the payment, change-order and closeout documents.
+ */
+export async function customerDocumentFacts(c: pg.PoolClient, agreementId: string): Promise<Facts> {
   const s49 = s49Block(await companyIdentity(c));
   const missing = missingS49(s49);
   if (missing.length > 0) throw new HttpError(409, "required_fields", "A payment document needs the contractor's legal name and address (S49) on the company record.", { missing });
@@ -183,6 +186,15 @@ async function baseFacts(c: pg.PoolClient, agreementId: string): Promise<Facts> 
   }
   if (names === null) throw new HttpError(409, "required_fields", "A payment document needs the customer's name.", { missing: ["customer"] });
   return { s49, customer: entered(names, "agreement signers", "") };
+}
+
+const baseFacts = customerDocumentFacts;
+
+/** The property address text for a customer document of this agreement (409 required_fields when it is missing). */
+export async function agreementPropertyText(c: pg.PoolClient, agreementId: string): Promise<Entered<string>> {
+  const a = (await c.query<{ version_id: string; version_number: number; project_id: string }>("select version_id, version_number, project_id from agreement where id = $1", [agreementId])).rows[0];
+  if (!a) throw new HttpError(404, "not_found", "Not found.");
+  return propertyText(c, a);
 }
 
 async function propertyText(c: pg.PoolClient, a: { version_id: string; version_number: number; project_id: string }): Promise<Entered<string>> {
@@ -290,8 +302,9 @@ export async function createInvoice(
   if (a.state !== "executed") throw new HttpError(409, "not_executed", "An invoice is written on an executed agreement.");
   const sched = (await c.query<{ id: string; contract_cents: string }>("select id, contract_cents::text from payment_schedule where agreement_id = $1 order by schedule_number desc limit 1", [a.id])).rows[0];
   if (!sched) throw new HttpError(409, "no_schedule", "Enter the installment schedule first.");
-  const existing = await c.query<{ id: string }>("select id from payment_document where schedule_id = $1 and kind = 'invoice' and installment_kind = $2::installment_kind", [sched.id, input.installment]);
-  if (existing.rows[0]) throw new HttpError(409, "already_invoiced", "This installment already has an invoice.", { documentId: existing.rows[0].id });
+  // One invoice per installment on the whole agreement: a change order's new schedule does not reopen an invoiced installment.
+  const existing = await c.query<{ id: string }>("select id from payment_document where agreement_id = $1 and kind = 'invoice' and installment_kind = $2::installment_kind", [a.id, input.installment]);
+  if (existing.rows[0]) throw new HttpError(409, "already_invoiced", "This installment already has an invoice on this agreement.", { documentId: existing.rows[0].id });
   const inst = (await c.query<{ due_upon: string; lien_waiver_point: "none" | "progress" | "final" }>("select due_upon, lien_waiver_point from installment where schedule_id = $1 and kind = $2::installment_kind", [sched.id, input.installment])).rows[0];
   if (!inst) throw new HttpError(409, "no_schedule", "The schedule has no such installment.");
   const collected = BigInt((await c.query<{ v: string }>("select money_collected(app_company_id(), $1)::text as v", [a.id])).rows[0]!.v);

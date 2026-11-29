@@ -44,7 +44,7 @@ import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVe
  * already left his phone, so its outcome is recorded as it happened.
  */
 
-const VERSION_ACCEPTED = "Another version of this project is accepted; changes go through a change order (T15).";
+const VERSION_ACCEPTED = "Another version of this project is accepted; changes go through a change order.";
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 

@@ -12,6 +12,8 @@ import { textPdf, type PdfLine } from "./pdf";
  *   * csv/<table>.csv: every company record, ids kept, times in UTC, consent flags as stored;
  *   * records-summary.pdf: a readable summary of the open Projects;
  *   * photos/<project>/<stage>/<photo id>.<ext>: the photo originals, hashed again as they are written;
+ *   * change-orders/ (T15): the returned signed change orders, each hashed in the manifest; a change order's own document
+ *     sits in quotes/;
  *   * manifest.json: ids, relationships, versions, units, counts, sizes and SHA-256 hashes, and what was left out;
  *   * SHA256SUMS: the same hashes in the format `sha256sum -c` checks;
  *   * README.txt: how to open and check it with ordinary tools.
@@ -109,7 +111,7 @@ const TABLES: TableSpec[] = [
   { table: "estimate_option", sql: "select id, company_id, project_id, position, name, idempotency_key, created_by, created_at from estimate_option order by created_at, id" },
   {
     table: "estimate_version",
-    sql: `select id, company_id, project_id, property_id, option_id, number, supersedes_id, idempotency_key, request_sha256, pricing_mode,
+    sql: `select id, company_id, project_id, property_id, option_id, number, supersedes_id, amends_id, idempotency_key, request_sha256, pricing_mode,
             price_basis, base_cents, extras_cents, total_cents, total_unknown_reason, overhead_pct, overhead_override_reason, overhead_max_pct,
             margin_pct, floor_check, constants_version, recipe_id, recipe_version, priced_at, hold_days, snapshot_json, snapshot_sha256,
             customer_json, view_estimate, view_internal, warnings, prepared_by, created_at, created_xact, state, state_reason, approved_by,
@@ -185,6 +187,10 @@ const TABLES: TableSpec[] = [
   { table: "payment_event", sql: `select id, company_id, project_id, agreement_id, schedule_id, inbound_event_id, kind, amount_cents, installment_kind, relates_to_id, payer_type, payer_contact_id, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, tender, reference, capability_mode, recorded_by, recorded_at, recorded_xact from payment_event order by recorded_at, id` },
   { table: "payment_document", sql: `select id, company_id, project_id, agreement_id, schedule_id, kind, installment_kind, payment_event_id, corrects_document_id, schema, media_type, renderer, contract_cents, paid_to_date_cents, due_now_cents, amount_cents, number, number_unknown_reason, document_json, document_json_sha256, byte_size, sha256, idempotency_key, request_sha256, created_by, created_at, created_xact from payment_document order by created_at, id` },
   { table: "work_day", sql: `select id, company_id, agreement_id, party, to_char(work_day, 'YYYY-MM-DD') as work_day, corrects_id, note, idempotency_key, request_sha256, entered_by, entered_at, entered_xact from work_day order by entered_at, id` },
+  // Change orders (T15, A9): the money and reason of each change, and the file the customer returned signed. The returned
+  // bytes are binary: they go in files of their own (change-orders/), not in these rows.
+  { table: "change_order", sql: `select id, company_id, project_id, option_id, version_id, root_version_id, base_version_id, kind, reason, mid_install, old_total_cents, new_total_cents, change_cents, change_lines, created_by, created_at, created_xact from change_order order by created_at, id` },
+  { table: "change_order_return_file", sql: `select id, company_id, version_id, method, media_type, byte_size, sha256, document_sha256, idempotency_key, request_sha256, created_by, created_at, created_xact from change_order_return_file order by created_at, id` },
   // Canvassing (MX4): statuses, notes and assignments per building of the shared index, canvassers' peddler licences
   // (W6) and territories. Coordinates come from the shared index, credited in the canvass CSV; no contact data exists.
   { table: "canvass_event", sql: `select id, company_id, building_id, kind, status, note, assigned_to, idempotency_key, request_sha256, actor, at, seq from canvass_event order by seq` },
@@ -280,6 +286,9 @@ const EXPORT_PHOTOS_SQL = `select id, project_id, stage, blob_key, size_bytes, s
 const EXPORT_RETURNS_SQL = `select f.id, a.project_id, f.agreement_id, f.purpose, f.media_type, f.sha256, f.byte_size from agreement_return_file f
   join agreement a on a.company_id = f.company_id and a.id = f.agreement_id where f.created_at <= $1 order by a.project_id, f.agreement_id, f.created_at, f.id`;
 
+/** The file extension of a stored PDF or image (T13, T15). */
+const RETURN_EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
+
 /** How many parts an export as of `asOf` has, for the Owner's export buttons. Inside a tenant transaction. */
 export async function exportParts(c: pg.PoolClient, asOf: Date): Promise<{ asOf: string; parts: number; photos: number; bytes: number }> {
   const { rows } = await c.query<{ id: string; size_bytes: string }>(EXPORT_PHOTOS_SQL, [asOf]);
@@ -368,14 +377,15 @@ export async function planExport(
   fileEntries.push({ path: "records-summary.pdf", bytes: pdf.length, sha256: sha256(pdf) });
 
   // The customer quote PDFs (T12), byte for byte as stored at approval, hashed again as they are written.
-  const { rows: quotes } = await c.query<{ project_id: string; number: number; version_id: string; pdf: Buffer }>(
-    `select v.project_id, v.number, v.id as version_id, d.pdf from estimate_document d
+  const { rows: quotes } = await c.query<{ project_id: string; number: number; version_id: string; kind: string; pdf: Buffer }>(
+    `select v.project_id, v.number, v.id as version_id, d.kind, d.pdf from estimate_document d
        join estimate_version v on v.company_id = d.company_id and v.id = d.version_id
       order by v.project_id, v.number, v.id`,
   );
   for (const q of quotes) {
     const bytes = new Uint8Array(q.pdf);
-    const path = `quotes/${q.project_id}/v${q.number}-${q.version_id}.pdf`;
+    // A change order's document (T15) sits beside the quotes under its version id.
+    const path = q.kind === "change_order" ? `quotes/${q.project_id}/${q.version_id}-change-order.pdf` : `quotes/${q.project_id}/v${q.number}-${q.version_id}.pdf`;
     files.push({ path, bytes });
     fileEntries.push({ path, versionId: q.version_id, bytes: bytes.length, sha256: sha256(bytes) });
   }
@@ -401,6 +411,19 @@ export async function planExport(
     files.push({ path, bytes });
     fileEntries.push({ path, agreementId: d.agreement_id, bytes: bytes.length, sha256: sha256(bytes) });
   }
+  // The returned signed change orders (T15). The streaming callback the server passes reads only agreement returns, so
+  // these are read here, one row at a time; each is at most PHO-3.
+  const { rows: changeFiles } = await c.query<{ id: string; project_id: string; version_id: string; media_type: string }>(
+    `select f.id, v.project_id, f.version_id, f.media_type from change_order_return_file f
+       join estimate_version v on v.company_id = f.company_id and v.id = f.version_id order by v.project_id, f.version_id, f.created_at, f.id`,
+  );
+  for (const f of changeFiles) {
+    const { rows } = await c.query<{ bytes: Buffer }>("select bytes from change_order_return_file where id = $1", [f.id]);
+    const bytes = new Uint8Array(rows[0]!.bytes);
+    const path = `change-orders/${f.project_id}/${f.version_id}-returned-${f.id}.${RETURN_EXT[f.media_type] ?? "bin"}`;
+    files.push({ path, bytes });
+    fileEntries.push({ path, versionId: f.version_id, bytes: bytes.length, sha256: sha256(bytes) });
+  }
   // Returned files and photos in parts below the zip format's 4 GiB: the returned files first, then the photos in capture
   // order; the records go in every part. The set is pinned by asOf, so the parts of one export neither overlap nor miss a
   // file uploaded or a photo synced between downloads. Returned files are listed here and read while the zip streams.
@@ -409,7 +432,6 @@ export async function planExport(
     EXPORT_RETURNS_SQL,
     [asOf],
   );
-  const RETURN_EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
   const returnedItems = returnedRows.map((f) => ({
     kind: "return" as const,
     id: f.id,
@@ -474,6 +496,8 @@ export async function planExport(
         "agreements/<project id>/<agreement id>-<contract|notice|execution_record>.pdf: each agreement document byte for byte (agreement_document.sha256); agreements/<project id>/<agreement id>-return-<signature|acknowledgment|cancellation>-<first 12 of its SHA-256>.<pdf|jpg|png>: each returned file (agreement_return_file.sha256), in one part with the photos",
       payments:
         "payments/<project id>/<agreement id>-<invoice|receipt|credit_memo>-<document id>.pdf: each invoice, receipt and credit memo byte for byte (payment_document.sha256)",
+      changeOrders:
+        "quotes/<project id>/<version id>-change-order.pdf: each change order's customer document (estimate_document.sha256); change-orders/<project id>/<version id>-returned-<file id>.<pdf|jpg|png>: each returned signed file (change_order_return_file.sha256)",
       clocks: "deadline_clock.starts_at and due_at in UTC; start_local_day, due_local_day and agreement.refund_due_by are days in agreement.time_zone (CLK-1)",
       area: "square feet (measurement.value for roof_area and plan_area; section_draft_value.value for areas)",
       length: "inches (measurement.value for eave, rake, hip, ridge and valley; roof_section.eave_overhang_in)",
@@ -628,6 +652,7 @@ export async function streamExport(
         "  - photos/ holds the photo originals by Project and stage; csv/photo.csv has each photo's record.",
         "  - quotes/ holds each approved customer quote PDF by Project and version; csv/estimate_version.csv has each version's record.",
         "  - agreements/ holds each agreement's contract, notice and execution record, and the returned signed files, by Project; csv/agreement.csv has each agreement's record.",
+        "  - change-orders/ holds each returned signed change order, by Project; the change order's own document is in quotes/ as <version id>-change-order.pdf; csv/change_order.csv has each change's record.",
         "  - payments/ holds each invoice, receipt and credit memo, by Project; csv/payment_document.csv has each one's record, and csv/payment_event.csv the ledger.",
         "Check it:",
         "  - On Linux or macOS, in this folder: sha256sum -c SHA256SUMS  (or: shasum -a 256 -c SHA256SUMS)",

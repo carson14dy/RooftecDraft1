@@ -259,7 +259,7 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
   });
 
   // F-A (Carson-delegated, 2026-11-07): once a version of the project is accepted, no other version is queued, handed
-  // off, sent or reached through a link; changes go through a change order (T15). The accepted version's own documents
+  // off, sent or reached through a link; changes go through a change order. The accepted version's own documents
   // still go, and a cancelled agreement does not lift the block: another option becomes a new Project on the Property.
   describe("F-A: once a version of the project is accepted, no other version goes out", () => {
     /** Another option of the project, prepared, approved and accepted; returns its version id. */

@@ -68,7 +68,9 @@ const REFS: [string, (m: PopupManager) => unknown, (m: PopupManager, v: any) => 
  * and the frame's popup manager behind the design's popup methods. The design's document listeners, focus moves,
  * toast placing and springs are switched off here: the frame's manager does each of them once.
  */
-export function withInstance(Logic: LogicClass): LogicClass {
+export function withInstance(Logic: LogicClass, opts: { onAddress?: () => void } = {}): LogicClass {
+  /** The design logic's own method `name`, which an override below runs at another moment. */
+  const own = (name: string) => (Logic.prototype as unknown as Record<string, ((...a: unknown[]) => unknown) | undefined>)[name];
   // A6: the kit's behaviour is the kit's pieces (./kit.ts); the popups' is the frame's manager (below).
   const C = class extends withKit(Logic) {
     $pop: PopupManager;
@@ -130,6 +132,56 @@ export function withInstance(Logic: LogicClass): LogicClass {
     }
     shDragEnd(e: never) {
       this.$pop.dragEnd(e);
+    }
+    // A7a: under 820 px Settings keeps the open pane's button in view in its sideways strip, measured 60 ms after its
+    // logic mounts (pgNavShow). The design draws its board well before its logic mounts, so the button's bold face has
+    // loaded by then; here the logic mounts as the frame first draws, and the measure fell on the fallback font (the
+    // strip 21 px short of the design's, on 9 of the 14 panes that sit past the strip's first view at 390 wide). The
+    // design's own measure runs here once the faces the page asked for have loaded. Loading the faces before the board
+    // mounts instead changed how Chromium rasters sticky text (about 7,000 pixels on each Settings pane at 1440).
+    pgNavShow(...a: unknown[]) {
+      const f = own("pgNavShow");
+      if (!f) return;
+      void document.body.offsetWidth; // lay the page out, so every face it uses is asked for
+      void document.fonts.ready.then(() => this.$gone || f.apply(this, a));
+    }
+    // A7a, review: Settings opened by a `#set-<ID>` link (every "Open in Settings" link of a setting chip, and the
+    // Getting ready links) rings that row on the Rates pane: a first pass 60 ms on scrolls the row to the middle of the
+    // window, a second pass at 320 ms only focuses it (pgRingGo). Measured in the pinned image on `#set-LAB-4` at 1440
+    // (4 loads each): the design draws the ringed row 687 to 813 ms after the page opens, after both passes have run, so
+    // its page stays at the top (scrollY 0, no scroll event); the sample build draws the row 634 to 766 ms after the
+    // page opens and scrolls to 640 px at 778 to 992 ms. Which of the two is right is an open question for Carson
+    // (docs/tasks/A7a.md); no reference picture covers a `#set-` address. The first pass also measured while the faces
+    // were still loading, so the row could land apart from one load to the next. The design's own passes run here once
+    // the faces have loaded, as pgNavShow's.
+    pgRingGo(...a: unknown[]) {
+      const f = own("pgRingGo");
+      if (!f) return;
+      void document.body.offsetWidth;
+      void document.fonts.ready.then(() => this.$gone || f.apply(this, a));
+    }
+    // A7a, review: the two passes above wait for the faces, so one can resolve after the board has unmounted (leaving
+    // Settings while a face is still loading); the design's pgUnmount has cleared its timers by then, and a late pass
+    // would start a new one that sets state on the unmounted logic. The flag stops them (a logic that mounts again, as
+    // React's development double run does, clears it).
+    $gone = false;
+    pgMount(...a: unknown[]) {
+      this.$gone = false;
+      return own("pgMount")?.apply(this, a);
+    }
+    pgUnmount(...a: unknown[]) {
+      this.$gone = true;
+      return own("pgUnmount")?.apply(this, a);
+    }
+    // A7a, review: a pane button writes its pane into the hash with history.replaceState, which fires no hashchange,
+    // so the sample build's address (/settings/:pane, plan 1.2) kept the pane it was loaded at. The screen's address
+    // writer (opts.onAddress, ./screen.tsx) runs after the design's own move.
+    pgGo(...a: unknown[]) {
+      const f = own("pgGo");
+      if (!f) return;
+      const r = f.apply(this, a);
+      opts.onAddress?.();
+      return r;
     }
     // Done once, by the frame's manager after its render (app/shell/popups/usePopups.ts) and by app/motion/bounce.ts.
     shFocusIn() {}

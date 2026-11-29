@@ -9,7 +9,7 @@ import type { GatePage } from "./run";
  * The CI minutes (tests/visual/README.md, "Depth, and the CI minutes"): a page crawled at depth full took 13.3 and 14.1
  * minutes for the shell template and 7.9 for the Dashboard on 2 cores, and the canvas job (its own job since ci-main-dedupe) is capped at 30
  * minutes with npm ci and the build inside it. So only the shell template crawls at depth full, on a pull request and on main alike; the
- * Dashboard stays at depth top there too until A7a wires it (`depth: "top"`). A second full-depth page needs a raised
+ * Dashboard stays at depth top there too (`depth: "top"`), and so do the Closeout tab (A6), Reports and Settings (A7a). A second full-depth page needs a raised
  * `timeout-minutes` with its budget first (tests/unit/visual-gate.test.ts holds the count).
  */
 export const PAGES: GatePage[] = [
@@ -18,6 +18,10 @@ export const PAGES: GatePage[] = [
   // A6: a project page under the project frame (app/shell/ProjectFrame.tsx), the Closeout tab of P-1032, at depth top
   // on main too (the frame's More menu, tabs and track are its own controls) until A7b wires the project pages.
   { board: "Project-Closeout", path: "/projects/P-1032/closeout", depth: "top" },
+  // A7a: Reports and Settings, at depth top on main too (their sections, panes, sheets and popovers are their own
+  // controls, opened at top); a full-depth crawl of a second page waits for a raised visual-job cap.
+  { board: "Reports", path: "/reports", depth: "top" },
+  { board: "Settings", path: "/settings", depth: "top" },
 ];
 
 /** The pages the canvas job crawls at depth full (pull request and main): the ones its 30 minutes are budgeted for. */

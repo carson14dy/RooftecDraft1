@@ -73,12 +73,50 @@ describe("the Settings pane strip in the sample build (A7a)", () => {
     expect(order).toEqual(["design roles", "address"]);
   });
 
+  it("runs neither pass once the board has unmounted, and again after it mounts again (A7a, review)", async () => {
+    const calls: string[] = [];
+    const { default: Settings } = (await import("../../app/ui/legacy/Settings.logic")) as unknown as { default: LogicClass };
+    let loaded!: () => void;
+    const ready = new Promise<void>((r) => (loaded = r));
+    vi.stubGlobal("document", { fonts: { ready }, body: { offsetWidth: 0 } });
+    const Probe = class extends (Settings as unknown as new (...a: unknown[]) => object) {
+      pgNavShow() {
+        calls.push("nav");
+      }
+      pgRingGo() {
+        calls.push("ring");
+      }
+      pgMount() {
+        calls.push("mount");
+      }
+      pgUnmount() {
+        calls.push("unmount");
+      }
+    } as unknown as LogicClass;
+    const C = withInstance(Probe) as unknown as { prototype: Record<string, () => void> };
+    const self = Object.create(C.prototype) as Record<string, () => void>;
+    self.pgNavShow!.call(self);
+    self.pgRingGo!.call(self);
+    self.pgUnmount!.call(self);
+    loaded();
+    await ready;
+    await Promise.resolve();
+    expect(calls, "the passes that were waiting for the faces do not run after the unmount").toEqual(["unmount"]);
+    self.pgMount!.call(self);
+    self.pgNavShow!.call(self);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual(["unmount", "mount", "nav"]);
+  });
+
   it("does nothing on a board without the strip", () => {
     class Plain {}
-    const C = withInstance(Plain as unknown as LogicClass) as unknown as { prototype: { pgNavShow: () => void; pgRingGo: () => void; pgGo: (p: string) => void } };
+    const C = withInstance(Plain as unknown as LogicClass) as unknown as { prototype: { pgNavShow: () => void; pgRingGo: () => void; pgGo: (p: string) => void; pgMount: () => void; pgUnmount: () => void } };
     vi.stubGlobal("document", { fonts: { ready: Promise.resolve() }, body: { offsetWidth: 0 } });
     expect(() => Object.create(C.prototype).pgNavShow()).not.toThrow();
     expect(() => Object.create(C.prototype).pgRingGo()).not.toThrow();
     expect(() => Object.create(C.prototype).pgGo("roles")).not.toThrow();
+    expect(() => Object.create(C.prototype).pgMount()).not.toThrow();
+    expect(() => Object.create(C.prototype).pgUnmount()).not.toThrow();
   });
 });

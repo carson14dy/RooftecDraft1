@@ -143,7 +143,7 @@ export function withInstance(Logic: LogicClass, opts: { onAddress?: () => void }
       const f = own("pgNavShow");
       if (!f) return;
       void document.body.offsetWidth; // lay the page out, so every face it uses is asked for
-      void document.fonts.ready.then(() => f.apply(this, a));
+      void document.fonts.ready.then(() => this.$gone || f.apply(this, a));
     }
     // A7a, review: Settings opened by a `#set-<ID>` link (every "Open in Settings" link of a setting chip, and the
     // Getting ready links) rings that row on the Rates pane: a first pass 60 ms on scrolls the row to the middle of the
@@ -158,7 +158,20 @@ export function withInstance(Logic: LogicClass, opts: { onAddress?: () => void }
       const f = own("pgRingGo");
       if (!f) return;
       void document.body.offsetWidth;
-      void document.fonts.ready.then(() => f.apply(this, a));
+      void document.fonts.ready.then(() => this.$gone || f.apply(this, a));
+    }
+    // A7a, review: the two passes above wait for the faces, so one can resolve after the board has unmounted (leaving
+    // Settings while a face is still loading); the design's pgUnmount has cleared its timers by then, and a late pass
+    // would start a new one that sets state on the unmounted logic. The flag stops them (a logic that mounts again, as
+    // React's development double run does, clears it).
+    $gone = false;
+    pgMount(...a: unknown[]) {
+      this.$gone = false;
+      return own("pgMount")?.apply(this, a);
+    }
+    pgUnmount(...a: unknown[]) {
+      this.$gone = true;
+      return own("pgUnmount")?.apply(this, a);
     }
     // A7a, review: a pane button writes its pane into the hash with history.replaceState, which fires no hashchange,
     // so the sample build's address (/settings/:pane, plan 1.2) kept the pane it was loaded at. The screen's address

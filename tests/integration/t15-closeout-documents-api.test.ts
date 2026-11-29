@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { pdfLines } from "../../server/pdf";
 import { writeChangeSchedule } from "../../server/payment-ledger";
-import { sha256 } from "./agreement-helpers";
+import { backdateExecution, sha256 } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, invoice, paymentApiWorld, postSchedule, today, type ExecutedAt } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
@@ -329,6 +329,44 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
     // the replaced document is no longer a thing to deliver; the newest is
     const again = await deliver({ purpose: "completion_certificate", agreementId: e.agreementId, closeoutDocumentId: cert.id, recipients: inPerson(e) });
     expect(again.status).not.toBe(201);
+    const fresh = await deliver({ purpose: "completion_certificate", agreementId: e.agreementId, closeoutDocumentId: next.body.document.id, recipients: inPerson(e) });
+    expect(fresh.status, JSON.stringify(fresh.body)).toBe(201);
+  });
+
+  it("c6. round 2: a certificate queued on v1 is suppressed at hand-over once change v2 is accepted (document_changed)", async () => {
+    const e = await executedAt(w, "10000.00");
+    await physical(e);
+    const cert = (await closeout(e.projectId, { kind: "completion_certificate" })).body.document;
+    const dc = await deliver({ purpose: "completion_certificate", agreementId: e.agreementId, closeoutDocumentId: cert.id, recipients: inPerson(e) });
+    expect(dc.status, JSON.stringify(dc.body)).toBe(201);
+    const id = dc.body.deliveries[0].id;
+    expect((await w.request(w.ownerA, "POST", `/api/deliveries/${id}/approve`, {})).status).toBe(200);
+    await asOwner(async (c) => {
+      const ch = await rawChangeVersion(c, { rootVersionId: e.versionId, totalCents: 1_120_000n });
+      await rawApproveChange(c, ch.versionId);
+      await acceptChange(c, ch.versionId);
+    });
+    const sent = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, {});
+    expect(sent.body.status, JSON.stringify(sent.body)).toBe("suppressed");
+    expect(sent.body.suppressedReason ?? sent.body.reason).toBe("document_changed");
+  });
+
+  it("c7. round 2: correcting the completion day to an earlier day suppresses the queued certificate (document_changed); a new certificate prints the corrected day", async () => {
+    const e = await executedAt(w, "10000.00");
+    await backdateExecution(w, e.agreementId, 10);
+    await physical(e);
+    const cert = (await closeout(e.projectId, { kind: "completion_certificate" })).body.document;
+    const dc = await deliver({ purpose: "completion_certificate", agreementId: e.agreementId, closeoutDocumentId: cert.id, recipients: inPerson(e) });
+    const id = dc.body.deliveries[0].id;
+    expect((await w.request(w.ownerA, "POST", `/api/deliveries/${id}/approve`, {})).status).toBe(200);
+    const head = (await w.pool.query<{ id: string }>("select id from completion_record where project_id = $1 and kind = 'physical'", [e.projectId])).rows[0]!.id;
+    const fix = await w.request(w.ownerA, "POST", `/api/projects/${e.projectId}/completion`, { idempotencyKey: key("fix"), kind: "physical", completedOn: (await w.pool.query<{ d: string }>("select to_char((now() at time zone time_zone)::date - 3, 'YYYY-MM-DD') d from company where id = $1", [w.companyA])).rows[0]!.d, supersedesId: head });
+    expect(fix.status, JSON.stringify(fix.body)).toBe(201);
+    const sent = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, {});
+    expect(sent.body.status, JSON.stringify(sent.body)).toBe("suppressed");
+    expect(sent.body.suppressedReason ?? sent.body.reason).toBe("document_changed");
+    const next = await closeout(e.projectId, { kind: "completion_certificate", supersedesId: cert.id });
+    expect(next.status, JSON.stringify(next.body)).toBe(201);
     const fresh = await deliver({ purpose: "completion_certificate", agreementId: e.agreementId, closeoutDocumentId: next.body.document.id, recipients: inPerson(e) });
     expect(fresh.status, JSON.stringify(fresh.body)).toBe(201);
   });

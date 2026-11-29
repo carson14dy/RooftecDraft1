@@ -117,8 +117,11 @@ async function closeoutFacts(c: pg.PoolClient, projectId: string) {
   const permitRow = await headPermit(c, projectId);
   const permit: ClosePermit | null = permitRow ? { required: permitRow.permit_required, status: permitRow.status as ClosePermit["status"] } : null;
   const laborYears = (await c.query<{ y: number | null }>("select labor_warranty_years as y from company where id = app_company_id()")).rows[0]!.y;
+  // A certificate counts only while it prints the completion day as it stands (a correction makes it stale: render it again).
   const rendered = async (kind: string) =>
-    version !== null && (await c.query("select 1 from closeout_document where project_id = $1 and kind = $2 and contract_version_id = $3", [projectId, kind, version])).rowCount! > 0;
+    version !== null && (await c.query(
+      "select 1 from closeout_document d where d.project_id = $1 and d.kind = $2 and d.contract_version_id = $3 and ($2 <> 'completion_certificate' or certificate_current(d.company_id, d.project_id, d.canonical_json))",
+      [projectId, kind, version])).rowCount! > 0;
   return {
     records, callback, names, flags, photos, open, facts, agreement, docs, permit, laborYears,
     documents: { certificate: await rendered("completion_certificate"), warranty: await rendered("warranty") },
@@ -136,7 +139,7 @@ function refusal(code: string): HttpError {
   }
   const words: Record<string, string> = {
     punch_open: "An open punch item remains.",
-    certificate_missing: "The completion certificate for the contract version is not rendered.",
+    certificate_missing: "The completion certificate for the contract version is not rendered, or was rendered before the completion day was corrected.",
     warranty_missing: "The warranty for the contract version is not rendered.",
     physical_missing: "Physical completion is not recorded.",
     paperwork_missing: "Paperwork completion is not recorded.",

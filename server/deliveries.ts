@@ -243,7 +243,12 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
     [d.approved_by, d.project_contact_id, d.project_id, d.agreement_id, d.contact_point_id, d.channel === "sms_carson_phone" ? "sms" : "email", isMoneyPurpose(d.purpose) || isT15Purpose(d.purpose)],
   );
   const f = rows[0]!;
-  const bound = (await filesFor(c, d.purpose, v, d.agreement_id, d.payment_document_id, d.closeout_document_id)) ?? [];
+  let bound = (await filesFor(c, d.purpose, v, d.agreement_id, d.payment_document_id, d.closeout_document_id)) ?? [];
+  // A certificate or warranty queued on one contract version is not handed over once a change moved the contract (document_changed, as 033).
+  if ((d.purpose === "completion_certificate" || d.purpose === "warranty") && d.agreement_id !== null) {
+    const now = (await c.query<{ id: string | null }>("select agreement_contract_version(app_company_id(), $1)::text as id", [d.agreement_id])).rows[0]?.id ?? null;
+    if (now !== d.version_id) bound = [];
+  }
   const amends = (await c.query<{ amends: boolean }>("select amends_id is not null as amends from estimate_version where id = $1", [v.id])).rows[0]?.amends === true;
   let payment: { installmentPaid: boolean } | undefined;
   if (d.purpose === "invoice" || d.purpose === "payment_reminder") {

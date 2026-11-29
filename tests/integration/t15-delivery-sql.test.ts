@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { approvedProject, attemptWithMessage, sha256 } from "./agreement-helpers";
+import { approvedProject, attemptWithMessage, backdateExecution, sha256 } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, invoice, paymentApiWorld, postSchedule, type ExecutedAt } from "./payment-api-helpers";
 import { asMember, rawSchedule } from "./payment-sql-helpers";
@@ -86,7 +86,8 @@ describe.skipIf(!hasDatabase)("T15: deliveries of change orders, certificates an
                values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, null, 'numbering format not set', $12, $13, $14) returning id`;
   async function closeoutDoc(e: Pick<ExecutedAt, "agreementId" | "projectId" | "versionId">, kind: "completion_certificate" | "warranty", over: { version?: string; supersedes?: string } = {}) {
     const schema = kind === "warranty" ? WARR : CERT;
-    const json = JSON.stringify(kind === "warranty" ? { laborYears: 7, number: null, schema } : { number: null, schema });
+    const day = (await w.pool.query<{ d: string }>(`select to_char(r.completed_on, 'YYYY-MM-DD') d from completion_record r where r.project_id = $1 and r.kind = 'physical' and not exists (select 1 from completion_record n where n.supersedes_id = r.id)`, [e.projectId])).rows[0]?.d ?? null;
+    const json = JSON.stringify(kind === "warranty" ? { laborYears: 7, number: null, schema } : { number: null, physicalCompletionOn: day, schema });
     return owner(
       async (c) =>
         (await c.query<{ id: string }>(DOC, [w.companyA, e.projectId, e.agreementId, kind, schema, over.version ?? e.versionId, json, sha256(json), PDF, PDF.length, PDF_SHA, over.supersedes ?? null, k(), hash]))
@@ -222,6 +223,36 @@ describe.skipIf(!hasDatabase)("T15: deliveries of change orders, certificates an
       expect(await recheck(id)).toBe("document_changed");
       expect(await tryDelivery({ e, purpose: "completion_certificate", closeout: cert1 })).not.toBe("no error");
       expect(await tryDelivery({ e, purpose: "completion_certificate", closeout: cert2 })).toBe("no error");
+    });
+
+    it("10c: round 2: a certificate or warranty queued on v1 re-checks as document_changed once change v2 is accepted", async () => {
+      const e = await physicalJob();
+      const cert = await closeoutDoc(e, "completion_certificate");
+      const warr = await closeoutDoc(e, "warranty");
+      const idCert = await queued({ e, purpose: "completion_certificate", closeout: cert });
+      const idWarr = await queued({ e, purpose: "warranty", closeout: warr });
+      expect(await recheck(idCert)).toBeNull();
+      expect(await recheck(idWarr)).toBeNull();
+      await owner(async (c) => {
+        const v = await rawChangeVersion(c, { rootVersionId: e.versionId, totalCents: e.totalCents + CHANGE });
+        await rawApproveChange(c, v.versionId);
+        await acceptChange(c, v.versionId);
+      });
+      expect(await recheck(idCert)).toBe("document_changed");
+      expect(await recheck(idWarr)).toBe("document_changed");
+    });
+
+    it("10d: round 2: a corrected completion day makes the queued certificate re-check as document_changed", async () => {
+      const e = await physicalJob();
+      await backdateExecution(w, e.agreementId, 10);
+      const cert = await closeoutDoc(e, "completion_certificate");
+      const id = await queued({ e, purpose: "completion_certificate", closeout: cert });
+      expect(await recheck(id)).toBeNull();
+      const head = (await w.pool.query<{ id: string }>("select id from completion_record where project_id = $1 and kind = 'physical'", [e.projectId])).rows[0]!.id;
+      await owner((c) =>
+        c.query("insert into completion_record (company_id, project_id, kind, idempotency_key, request_sha256, completed_on, supersedes_id) values ($1, $2, 'physical', $3, $4, (select (now() at time zone c.time_zone)::date - 3 from company c where c.id = $1), $5)", [w.companyA, e.projectId, k(), hash, head]),
+      );
+      expect(await recheck(id)).toBe("document_changed");
     });
   });
 

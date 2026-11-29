@@ -5,6 +5,8 @@
 -- Edited in place, A12a round 1 (2026-11-29): the carve-out in delivery_recheck no longer applies to a quote, an agreement or a quote reminder.
 -- Round 1 also: a certificate or warranty binds only the newest document of its kind, so a queued delivery whose document was replaced
 -- is suppressed as document_changed at the send-time recheck.
+-- Round 2: the send-time check also refuses (document_changed) a certificate or warranty whose contract version is no longer the
+-- agreement's, and a certificate that prints a completion day that was since corrected.
 -- Request SQL may not write readiness, work order, change order, closeout, material or crew evidence kinds.
 
 -- ---------- delivery: the closeout document a certificate or warranty delivery carries ----------
@@ -31,6 +33,7 @@ create function delivery_bound_files(p_company uuid, p_purpose delivery_purpose,
            from closeout_document cd
           where cd.company_id = p_company and cd.id = p_closeout_document and cd.agreement_id = p_agreement
             and cd.kind = p_purpose::text and cd.contract_version_id = p_version
+            and certificate_current(cd.company_id, cd.project_id, cd.canonical_json)
             and not exists (select 1 from closeout_document n where n.company_id = cd.company_id and n.supersedes_id = cd.id))
       when 'warranty' then
         (select jsonb_build_array(jsonb_build_object('kind', cd.kind, 'sha256', cd.sha256))
@@ -113,6 +116,10 @@ begin
   end if;
   if not exists (select 1 from membership m where m.company_id = d.company_id and m.user_id = d.approved_by and m.revoked_at is null and m.role = 'owner_admin') then
     return 'approver_not_active';
+  end if;
+  -- A certificate or warranty queued on one contract version is not handed over once a change moved the contract (round 2).
+  if d.purpose in ('completion_certificate', 'warranty') and agreement_contract_version(d.company_id, d.agreement_id) is distinct from d.version_id then
+    return 'document_changed';
   end if;
   if d.files is distinct from delivery_bound_files(d.company_id, d.purpose, d.version_id, d.agreement_id, d.payment_document_id, d.closeout_document_id) then
     return 'document_changed';

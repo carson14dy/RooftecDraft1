@@ -196,6 +196,18 @@ create function agreement_paid(p_company uuid, p_agreement uuid) returns boolean
 revoke all on function agreement_paid(uuid, uuid) from public;
 grant execute on function agreement_paid(uuid, uuid) to rooftec_app;
 
+-- A certificate is current only while it prints the physical completion day as it stands: a correction of the day (an earlier day,
+-- the safe direction for the lien) makes the rendered certificate stale, so closing needs a new one and a queued delivery of the old
+-- one is suppressed (A12a round 2, 2026-11-29).
+create function certificate_current(p_company uuid, p_project uuid, p_canonical text) returns boolean
+  language sql stable set search_path = public, pg_temp
+  as $$ select exists (select 1 from completion_record r
+                        where r.company_id = p_company and r.project_id = p_project and r.kind = 'physical'
+                          and not exists (select 1 from completion_record n where n.company_id = r.company_id and n.supersedes_id = r.id)
+                          and to_char(r.completed_on, 'YYYY-MM-DD') = (p_canonical::jsonb ->> 'physicalCompletionOn')) $$;
+revoke all on function certificate_current(uuid, uuid, text) from public;
+grant execute on function certificate_current(uuid, uuid, text) to rooftec_app;
+
 -- A cost row posts to its own project, or, for a callback, to the original job. Carries 030's function forward whole.
 create or replace function cost_posts_to_allowed(p_company uuid, p_project uuid, p_posts_to uuid) returns boolean
   language sql stable set search_path = public, pg_temp
@@ -267,6 +279,7 @@ declare
   v_callback boolean;
   v_today date;
   v_first date;
+  v_floor date;
   prev completion_record%rowtype;
 begin
   if not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
@@ -289,10 +302,20 @@ begin
       raise exception 'completed_on_future: the completion day is not in the future' using errcode = 'RT409';
     end if;
     select min(w.work_day) into v_first from work_day w join agreement x on x.company_id = w.company_id and x.id = w.agreement_id
-     where w.company_id = new.company_id and x.project_id = new.project_id and w.kind = 'work'
+     where w.company_id = new.company_id and x.project_id = new.project_id and w.kind = 'work' and w.party = 'contractor'
        and not exists (select 1 from work_day n where n.company_id = w.company_id and n.corrects_id = w.id);
     if v_first is not null and new.completed_on < v_first then
       raise exception 'completed_on_before_work: the completion day is not before the first work day' using errcode = 'RT409';
+    end if;
+    -- Nor before the job began: the agreement's execution day, or for a callback the day its project was made (round 2).
+    if v_callback then
+      select (p.created_at at time zone c.time_zone)::date into v_floor from project p, company c
+       where p.company_id = new.company_id and p.id = new.project_id and c.id = p.company_id;
+    elsif v_has then
+      select (a.executed_at at time zone c.time_zone)::date into v_floor from company c where c.id = new.company_id;
+    end if;
+    if v_floor is not null and new.completed_on < v_floor then
+      raise exception 'completed_on_before_start: the completion day is not before the job began (%)', v_floor using errcode = 'RT409';
     end if;
     if new.supersedes_id is not null then
       select * into prev from completion_record x where x.company_id = new.company_id and x.id = new.supersedes_id;
@@ -328,7 +351,8 @@ begin
       v_version := agreement_contract_version(a.company_id, a.id);
     end if;
     if not exists (select 1 from closeout_document d where d.company_id = new.company_id and d.project_id = new.project_id
-                      and d.kind = 'completion_certificate' and d.contract_version_id = v_version) then
+                      and d.kind = 'completion_certificate' and d.contract_version_id = v_version
+                      and certificate_current(d.company_id, d.project_id, d.canonical_json)) then
       raise exception 'certificate_missing: the completion certificate for the contract version is not rendered' using errcode = 'RT409';
     end if;
     if not exists (select 1 from closeout_document d where d.company_id = new.company_id and d.project_id = new.project_id
@@ -367,7 +391,8 @@ begin
       v_version := agreement_contract_version(a.company_id, a.id);
     end if;
     if not exists (select 1 from closeout_document d where d.company_id = new.company_id and d.project_id = new.project_id
-                      and d.kind = 'completion_certificate' and d.contract_version_id = v_version) then
+                      and d.kind = 'completion_certificate' and d.contract_version_id = v_version
+                      and certificate_current(d.company_id, d.project_id, d.canonical_json)) then
       raise exception 'certificate_missing: the completion certificate for the contract version is not rendered' using errcode = 'RT409';
     end if;
     if not exists (select 1 from closeout_document d where d.company_id = new.company_id and d.project_id = new.project_id
@@ -519,6 +544,23 @@ end
 $$;
 revoke all on function estimate_version_callback_guard() from public;
 create trigger estimate_version_callback_guard before insert on estimate_version for each row execute function estimate_version_callback_guard();
+
+-- Accepting a change takes the closeout lock close takes, and is refused on a closed job (A12a round 2): otherwise a change accepted
+-- while the job closes could leave a closed job on a contract nobody closed. Its name sorts after the 026 accept guard.
+create function estimate_version_change_closed_guard() returns trigger
+  language plpgsql set search_path = public, pg_temp
+  as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('closeout:' || new.project_id::text, 0));
+  if exists (select 1 from completion_record c where c.company_id = new.company_id and c.project_id = new.project_id and c.kind = 'closed') then
+    raise exception 'job_closed: the job is closed; a change cannot be accepted on it' using errcode = 'RT409';
+  end if;
+  return new;
+end
+$$;
+revoke all on function estimate_version_change_closed_guard() from public;
+create trigger estimate_version_change_closed_guard before update on estimate_version for each row
+  when (new.state = 'accepted' and old.state <> 'accepted' and old.amends_id is not null) execute function estimate_version_change_closed_guard();
 
 create function project_callback_guard() returns trigger
   language plpgsql set search_path = public, pg_temp

@@ -88,18 +88,23 @@ describe.skipIf(!hasDatabase)("T15: closeout and callbacks in SQL (migration 032
     agreementId?: string;
     projectId?: string;
   }
-  const docParams = (e: Pick<ExecutedAt, "agreementId" | "projectId" | "versionId">, o: DocOver = {}) => {
+  /** The completion day the certificate prints: the project's current physical day (round 2: a certificate is current only while it prints it). */
+  const headDay = async (projectId: string) => (await w.pool.query<{ d: string }>(`select to_char(r.completed_on, 'YYYY-MM-DD') d from completion_record r where r.project_id = $1 and r.kind = 'physical' and not exists (select 1 from completion_record n where n.supersedes_id = r.id)`, [projectId])).rows[0]?.d ?? null;
+  const docParams = async (e: Pick<ExecutedAt, "agreementId" | "projectId" | "versionId">, o: DocOver = {}) => {
     const kind = o.kind ?? "completion_certificate";
     const schema = kind === "warranty" ? WARR : CERT;
-    const json = o.json ?? JSON.stringify(kind === "warranty" ? { laborYears: 7, number: null, schema } : { number: null, schema });
+    const json = o.json ?? JSON.stringify(kind === "warranty" ? { laborYears: 7, number: null, schema } : { number: null, physicalCompletionOn: await headDay(o.projectId ?? e.projectId), schema });
     const number = o.number ?? null;
     return [
       w.companyA, o.projectId ?? e.projectId, o.agreementId ?? e.agreementId, kind, schema, o.version ?? e.versionId, json, sha256(json), PDF, PDF.length, PDF_SHA,
       number, number === null ? "numbering format not set" : null, o.supersedes ?? null, k(), hash,
     ];
   };
-  const tryDoc = (e: Parameters<typeof docParams>[0], o: DocOver = {}, m: Member = w.ownerA) => tryAs(m, DOC, docParams(e, o));
-  const doc = (e: Parameters<typeof docParams>[0], o: DocOver = {}) => owner(async (c) => (await c.query<{ id: string }>(DOC, docParams(e, o))).rows[0]!.id);
+  const tryDoc = async (e: Parameters<typeof docParams>[0], o: DocOver = {}, m: Member = w.ownerA) => tryAs(m, DOC, await docParams(e, o));
+  const doc = async (e: Parameters<typeof docParams>[0], o: DocOver = {}) => {
+    const params = await docParams(e, o);
+    return owner(async (c) => (await c.query<{ id: string }>(DOC, params)).rows[0]!.id);
+  };
 
   const WARRANTY = `insert into warranty_record (company_id, project_id, labor_years, manufacturer_registration_number, product, color, starts_on,
                                                  shift_code_document_id, receipt_document_id, registration_document_id, supersedes_id, idempotency_key, request_sha256)
@@ -772,6 +777,7 @@ describe.skipIf(!hasDatabase)("T15: closeout and callbacks in SQL (migration 032
 
     it("35b: a correction names the head, only moves the day earlier, needs no new photos, and the first row stays", async () => {
       const e = await physicalJob();
+      await backdateExecution(w, e.agreementId, 20);
       const head = (await w.pool.query<{ id: string }>("select id from completion_record where project_id = $1 and kind = 'physical'", [e.projectId])).rows[0]!.id;
       const today0 = await dayPlus(0);
       expect(await physOn(e.projectId, await dayPlus(-1))).toMatch(/^23505: /); // a second first record
@@ -804,6 +810,52 @@ describe.skipIf(!hasDatabase)("T15: closeout and callbacks in SQL (migration 032
       const cert = (await w.pool.query<{ id: string }>("select id from closeout_document where project_id = $1 and kind = 'completion_certificate'", [e.projectId])).rows[0]!.id;
       await doc(e, { version: newVersion, supersedes: cert });
       expect(await tryCompletion(e.projectId, "closed")).toMatch(/^RT409: warranty_missing: /);
+    });
+
+    it("35e: round 2: the completion day is not before the job began (the execution day; a callback's own creation day), and the first work day counts only contractor days", async () => {
+      const e = await executedAt(w, "10000.00");
+      await allStages(e.projectId);
+      expect(await physOn(e.projectId, await dayPlus(-1))).toMatch(/^RT409: completed_on_before_start: /);
+      expect(await physOn(e.projectId, await dayPlus(0))).toBe("no error");
+      const f = await physicalJob();
+      const cb = await callback(f);
+      await allStages(cb);
+      expect(await physOn(cb, await dayPlus(-1))).toMatch(/^RT409: completed_on_before_start: /);
+      expect(await physOn(cb, await dayPlus(0))).toBe("no error");
+      // a correction is bounded the same way: below the job's start is refused, an earlier day above it is taken
+      await backdateExecution(w, f.agreementId, 5);
+      const head = (await w.pool.query<{ id: string }>("select id from completion_record where project_id = $1 and kind = 'physical'", [f.projectId])).rows[0]!.id;
+      expect(await physOn(f.projectId, await dayPlus(-6), head)).toMatch(/^RT409: completed_on_before_start: /);
+      expect(await physOn(f.projectId, await dayPlus(-5), head)).toBe("no error");
+    });
+
+    it("35f: round 2: a correction of the completion day makes the rendered certificate stale; paperwork needs a new one that prints the corrected day", async () => {
+      const e = await physicalJob();
+      await backdateExecution(w, e.agreementId, 20);
+      await bothDocs(e);
+      const head = (await w.pool.query<{ id: string }>("select id from completion_record where project_id = $1 and kind = 'physical'", [e.projectId])).rows[0]!.id;
+      await physId(e.projectId, await dayPlus(-2), head);
+      expect(await tryCompletion(e.projectId, "paperwork")).toMatch(/^RT409: certificate_missing: /);
+      const cert = (await w.pool.query<{ id: string }>("select id from closeout_document where project_id = $1 and kind = 'completion_certificate'", [e.projectId])).rows[0]!.id;
+      await doc(e, { supersedes: cert });
+      expect(await tryCompletion(e.projectId, "paperwork")).toBe("no error");
+    });
+
+    it("35g: round 2: a change cannot be accepted on a closed job (RT409 job_closed); before it closes it is accepted as before", async () => {
+      const e = await physicalJob();
+      await schedule(e);
+      await payTo(e, [["deposit", "3000.00"], ["progress", "3000.00"], ["final", "4000.00"]]);
+      await bothDocs(e);
+      await record(e.projectId, "paperwork");
+      await closeGates(e.projectId);
+      const pending = await owner(async (c) => {
+        const v = await rawChangeVersion(c, { rootVersionId: e.versionId, totalCents: e.totalCents + 100000n });
+        await rawApproveChange(c, v.versionId);
+        return v.versionId;
+      });
+      await record(e.projectId, "closed");
+      const failed = await owner(async (c) => acceptChange(c, pending).then(() => "accepted", (error: Error) => error.message));
+      expect(failed).toMatch(/job_closed/);
     });
 
     it("35d: a callback closes without the paid rule, the paperwork record, the certificate, the warranty and the company's years, but needs its own physical completion and any permit it has passed", async () => {

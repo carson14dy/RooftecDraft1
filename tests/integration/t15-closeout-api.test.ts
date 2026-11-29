@@ -4,7 +4,7 @@ import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { writeChangeSchedule } from "../../server/payment-ledger";
-import { sha256 } from "./agreement-helpers";
+import { backdateExecution, sha256 } from "./agreement-helpers";
 import { hasDatabase, newProject, type Member, type World } from "./helpers";
 import { executedAt, pay, paymentApiWorld, postSchedule, settled, today, type ExecutedAt } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
@@ -48,7 +48,8 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
   async function bothDocs(e: ExecutedAt) {
     for (const kind of ["completion_certificate", "warranty"] as const) {
       const schema = kind === "warranty" ? "rooftec.warranty/1" : "rooftec.completion-certificate/1";
-      const json = JSON.stringify(kind === "warranty" ? { laborYears: 7, number: null, schema } : { number: null, schema });
+      const day = (await w.pool.query<{ d: string }>(`select to_char(r.completed_on, 'YYYY-MM-DD') d from completion_record r where r.project_id = $1 and r.kind = 'physical' and not exists (select 1 from completion_record n where n.supersedes_id = r.id)`, [e.projectId])).rows[0]?.d ?? null;
+      const json = JSON.stringify(kind === "warranty" ? { laborYears: 7, number: null, schema } : { number: null, physicalCompletionOn: day, schema });
       await asMember(w, w.ownerA, (c: pg.PoolClient) =>
         c.query(DOC, [w.companyA, e.projectId, e.agreementId, kind, schema, e.versionId, json, sha256(json), PDF, PDF.length, PDF_SHA, `doc-${randomUUID()}`, hash]),
       );
@@ -340,6 +341,7 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
 
   it("i. the completion day is entered: required, a real day, not in the future; a correction names the head and only moves earlier", async () => {
     const e = await executedAt(w, "10000.00");
+    await backdateExecution(w, e.agreementId, 20);
     await allStages(e.projectId);
     for (const bad of [undefined, null, "2026-13-01", "tomorrow", 20261101]) {
       const r = await physicalOn(e.projectId, bad);
@@ -430,5 +432,52 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     expect(view.body.closeAllowed.reasons.map((r: { code: string }) => r.code).slice(0, 2)).toEqual(["certificate_missing", "warranty_missing"]);
     const closed = await complete(e.projectId, "closed");
     expect([closed.status, closed.body.error]).toEqual([409, "certificate_missing"]);
+  });
+
+  it("l. round 2: the completion day is not before the execution day; a correction to an earlier day makes the certificate stale and closing lists it", async () => {
+    const e = await executedAt(w, "10000.00");
+    await backdateExecution(w, e.agreementId, 10);
+    await schedule(e);
+    await payAll(e);
+    await allStages(e.projectId);
+    const early = await physicalOn(e.projectId, await day(-11));
+    expect([early.status, early.body.error]).toEqual([409, "completed_on_before_start"]);
+    const made = await physicalOn(e.projectId, await day(-1));
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    await bothDocs(e);
+    expect((await complete(e.projectId, "paperwork")).status).toBe(201);
+    await setYears(7);
+    await noPermit(e.projectId);
+    expect((await read(e.projectId)).body.closeAllowed).toEqual({ ok: true });
+    // an earlier day is the safe direction, so it is taken, and the old certificate no longer counts
+    const fix = await physicalOn(e.projectId, await day(-4), { supersedesId: made.body.record.id });
+    expect(fix.status, JSON.stringify(fix.body)).toBe(201);
+    const view = await read(e.projectId);
+    expect(view.body.closeAllowed.ok).toBe(false);
+    expect(view.body.closeAllowed.reasons.map((r: { code: string }) => r.code)).toEqual(["certificate_missing"]);
+    const closed = await complete(e.projectId, "closed");
+    expect([closed.status, closed.body.error]).toEqual([409, "certificate_missing"]);
+  });
+
+  it("m. round 2: a change cannot be accepted on a closed job (409 job_closed, no evidence written)", async () => {
+    const e = await executedAt(w, "10000.00");
+    await schedule(e);
+    await payAll(e);
+    await allStages(e.projectId);
+    expect((await complete(e.projectId, "physical")).status).toBe(201);
+    await bothDocs(e);
+    expect((await complete(e.projectId, "paperwork")).status).toBe(201);
+    await setYears(7);
+    await noPermit(e.projectId);
+    const pending = await asMember(w, w.ownerA, async (c: pg.PoolClient) => {
+      const v = await rawChangeVersion(c, { rootVersionId: e.versionId, totalCents: e.totalCents + 100000n });
+      await rawApproveChange(c, v.versionId);
+      return v.versionId;
+    });
+    expect((await complete(e.projectId, "closed")).status).toBe(201);
+    const { rows: rev } = await w.pool.query<{ revision: number }>("select revision from estimate_version where id = $1", [pending]);
+    const r = await w.request(w.ownerA, "POST", `/api/quote-versions/${pending}/accept`, { revision: rev[0]!.revision, idempotencyKey: key("late"), returnFileId: randomUUID() });
+    expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "job_closed"]);
+    expect((await w.pool.query("select state from estimate_version where id = $1", [pending])).rows[0].state).not.toBe("accepted");
   });
 });

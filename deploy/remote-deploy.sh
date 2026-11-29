@@ -6,11 +6,14 @@
 #       1. replaces /opt/siouxfallsapp with the package, keeping deploy/.env (the server's secret file; it is never in
 #          the package and a deploy never touches it);
 #       2. makes the photo and backup folders, the backup tools and the nightly backup timer;
-#       3. builds and starts the stack with both images tagged with the commit;
+#       3. builds with both images tagged with the commit, keeps this release's compose files under
+#          /var/lib/rooftec/releases/<tag>/ (a rollback runs the old release's own files), then starts the stack while
+#          holding the backup's lock, so a running backup is not cut off by the database restart;
 #       4. runs the smoke test: /healthz must answer with the database "ok";
 #       5. records the tag as the last good one, keeps the one before it, and removes older images.
 #   remote-deploy.sh previous
-#       restarts the last good image that is already on the server, with no build and no package (rollback, plan 3.6).
+#       restarts the last good image that is already on the server, with no build and no package (rollback, plan 3.6),
+#       using that release's saved compose files.
 #       If the last deploy never passed its smoke test, that is the image before it; otherwise it is the one before the
 #       current release. Press it twice and you are back on the release you left. Data is not rolled back: the app's
 #       database migrations only go forward, so a rollback over a migration is for a restore (ops/backup/README.md).
@@ -30,6 +33,8 @@ DATA_GID="${DATA_GID:-1000}"
 SYSTEMD="${SYSTEMD:-1}"
 SMOKE_RETRIES="${SMOKE_RETRIES:-12}"
 SMOKE_WAIT="${SMOKE_WAIT:-5}"
+BACKUP_LOCK="${BACKUP_LOCK:-$DATA_DIR/backups/.lock}"
+RELEASES="${RELEASES:-$DATA_DIR/releases}"
 
 mode="${1:-}"
 
@@ -54,7 +59,22 @@ valid_tag() {
   esac
 }
 
-compose() { (cd "$APP_DIR/deploy" && ROOFTEC_IMAGE_TAG="$tag" "$DOCKER" compose "$@"); }
+# The folder whose compose files run: the installed deploy/ folder, or a saved release's (rollback).
+cdir="$APP_DIR/deploy"
+compose() { (cd "$cdir" && ROOFTEC_IMAGE_TAG="$tag" "$DOCKER" compose "$@"); }
+
+# Starts the stack from images that exist, holding the backup's lock (the backup script takes the same lock and skips
+# its night if a deploy holds it; a deploy waits up to 30 minutes for a running backup to finish).
+start_stack() {
+  (
+    mkdir -p "$(dirname "$BACKUP_LOCK")"
+    exec 9> "$BACKUP_LOCK"
+    flock -w 1800 9 || { echo "a backup is still running after 30 minutes; nothing was restarted" >&2; exit 1; }
+    compose up -d --no-build --remove-orphans --wait --wait-timeout 180 && compose ps
+  )
+}
+
+hint() { echo "Run the workflow again with \"previous image\" to go back to the last good release." >&2; }
 
 smoke() {
   tries=0
@@ -72,10 +92,20 @@ smoke() {
   done
 }
 
-# Removes every rooftec image tag except the ones the state file still needs, then unused layers.
+# Removes every rooftec image tag, and saved release, except the ones the state file still needs (current, good and
+# previous), then unused layers. Failed builds are pruned the same way once they are no longer current.
+prune_from_state() {
+  prune_images "$(state current)" "$(state good)" "$(state previous)"
+}
 prune_images() {
   keep=""
   for t in "$@"; do keep="$keep $t"; done
+  if [ -d "$RELEASES" ]; then
+    for d in "$RELEASES"/*; do
+      [ -d "$d" ] || continue
+      case " $keep " in *" $(basename "$d") "*) ;; *) rm -rf "$d" ;; esac
+    done
+  fi
   for repo in rooftec-app rooftec-db; do
     "$DOCKER" image ls --format '{{.Tag}}' "$repo" 2> /dev/null | while read -r t; do
       case " $keep " in *" $t "*) ;; *) "$DOCKER" image rm "$repo:$t" > /dev/null 2>&1 || true ;; esac
@@ -92,7 +122,6 @@ case "$mode" in
     [ -d "$src/deploy" ] || die "no unpacked package at '$src'"
     [ -f "$APP_DIR/deploy/.env" ] || die "$APP_DIR/deploy/.env is missing: write the server's secret file first (infra/aws/README.md, step 7)"
     tag="$commit"
-    prev_current=$(state current)
     prev_good=$(state good)
     prev_previous=$(state previous)
 
@@ -120,21 +149,37 @@ case "$mode" in
       systemctl enable --now rooftec-backup.timer
     fi
 
-    say "building and starting the stack, images tagged $tag"
+    say "building the images, tagged $tag"
     write_state "$tag" "$prev_good" "$prev_previous"
-    compose up -d --build --remove-orphans --wait --wait-timeout 180
-    compose ps
+    # Whatever happens next, older and failed images and saved releases are pruned to what the state file keeps.
+    trap prune_from_state EXIT
+    if ! compose build; then
+      echo "The build failed; the running stack was not touched." >&2
+      hint
+      exit 1
+    fi
+    mkdir -p "$RELEASES/$tag"
+    rm -rf "$RELEASES/$tag/deploy"
+    mkdir -p "$RELEASES/$tag/deploy"
+    (cd "$APP_DIR/deploy" && tar -cf - --exclude=./.env .) | tar -xf - -C "$RELEASES/$tag/deploy"
+    say "starting the stack (waiting for a running backup first)"
+    if ! start_stack; then
+      echo "The stack did not become healthy." >&2
+      hint
+      exit 1
+    fi
 
     say "smoke test: /healthz with the database ok"
     if ! smoke; then
-      echo "The smoke test failed. The last good image is $prev_good: run the workflow again with \"previous image\"." >&2
+      echo "The smoke test failed. The last good image is ${prev_good:-none}." >&2
+      hint
       exit 1
     fi
 
     # Passed: this tag is the good one; the good one before it is kept for the rollback.
     if [ "$prev_good" = "$tag" ]; then new_previous="$prev_previous"; else new_previous="$prev_good"; fi
     write_state "$tag" "$tag" "$new_previous"
-    prune_images "$tag" "$new_previous" "$prev_current"
+    prune_from_state
     say "deployed $tag; previous image: ${new_previous:-none}"
     ;;
 
@@ -153,15 +198,24 @@ case "$mode" in
     "$DOCKER" image inspect "rooftec-app:$target" > /dev/null 2>&1 || die "the image rooftec-app:$target is no longer on this server"
     "$DOCKER" image inspect "rooftec-db:$target" > /dev/null 2>&1 || die "the image rooftec-db:$target is no longer on this server"
     tag="$target"
+    [ -f "$RELEASES/$tag/deploy/docker-compose.yml" ] || die "the saved compose files of release $tag are missing from $RELEASES"
+    # The old release's own compose files run, with the server's secret file copied in for the run only.
+    cdir="$RELEASES/$tag/deploy"
+    cp -p "$APP_DIR/deploy/.env" "$cdir/.env"
+    trap 'rm -f "$cdir/.env"' EXIT
     say "restarting the last good image, $tag (no build)"
-    compose up -d --no-build --remove-orphans --wait --wait-timeout 180
-    compose ps
+    # The attempt is on record first: if it fails, the next press goes to the good release.
+    write_state "$tag" "$good" "$previous"
+    if ! start_stack; then
+      echo "The stack did not become healthy on $tag." >&2
+      exit 1
+    fi
     say "smoke test: /healthz with the database ok"
     smoke || die "the smoke test failed on $tag"
-    # What we left becomes the "previous" one, so a second press returns to it.
-    left="$cur"
-    if [ "$left" = "$tag" ]; then left="$previous"; fi
+    # What we left becomes the "previous" one, so a second press returns to it; a failed release is not kept.
+    if [ "$cur" != "$good" ]; then left="$previous"; else left="$cur"; fi
     write_state "$tag" "$tag" "$left"
+    prune_from_state
     say "running $tag; previous image: ${left:-none}"
     ;;
 

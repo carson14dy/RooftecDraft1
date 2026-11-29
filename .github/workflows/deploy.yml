@@ -34,6 +34,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
+      actions: read
     env:
       AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
       AWS_REGION: ${{ vars.AWS_REGION }}
@@ -63,12 +64,41 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/checkout@v5
+      # Each setting must look like what it is before anything uses it.
+      - name: Check the four settings' shapes
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          bad=""
+          printf '%s' "$AWS_ROLE_ARN" | grep -Eq '^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,128}$' || bad="$bad AWS_ROLE_ARN"
+          printf '%s' "$AWS_REGION" | grep -Eq '^[a-z]{2}-[a-z]+-[0-9]$' || bad="$bad AWS_REGION"
+          printf '%s' "$EC2_INSTANCE_ID" | grep -Eq '^i-[0-9a-f]{8,17}$' || bad="$bad EC2_INSTANCE_ID"
+          printf '%s' "$DEPLOY_BUCKET" | grep -Eq '^[a-z0-9.-]{3,63}$' || bad="$bad DEPLOY_BUCKET"
+          if [ -n "$bad" ]; then
+            echo "::error::These repository variables do not have the expected shape:$bad. Nothing was done."
+            exit 1
+          fi
+
+      # Only a commit whose CI run on main passed may be deployed.
+      - name: Refuse unless CI passed on this commit
         if: steps.check.outputs.ready == 'true' && inputs.action == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          concl=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&status=completed" \
+            --jq '[.workflow_runs[] | select(.head_sha == "'"$GITHUB_SHA"'")] | sort_by(.created_at) | last | .conclusion // "none"')
+          if [ "$concl" != "success" ]; then
+            echo "::error::CI on main has not passed for $GITHUB_SHA (latest completed run: $concl). Merge on green, wait for CI, then deploy."
+            exit 1
+          fi
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: steps.check.outputs.ready == 'true' && inputs.action == 'deploy'
+        with:
+          persist-credentials: false
 
       - name: Sign in to AWS with the short-lived token
         if: steps.check.outputs.ready == 'true'
-        uses: aws-actions/configure-aws-credentials@v5
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
         with:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -77,9 +107,10 @@ jobs:
       - name: Pack the code at this commit and put it in the deploy bucket
         id: pack
         if: steps.check.outputs.ready == 'true' && inputs.action == 'deploy'
+        # Left out: what the server never reads (the image build's own .dockerignore already skips docs, tests, fixtures).
         # One fixed key: the bucket keeps the old versions itself. The server checks the SHA-256 before it unpacks.
         run: |
-          git archive --format=tar.gz -o "$RUNNER_TEMP/package.tar.gz" HEAD -- . ':(exclude).github' ':(exclude)infra'
+          git archive --format=tar.gz -o "$RUNNER_TEMP/package.tar.gz" HEAD -- . ':(exclude).github' ':(exclude).githooks' ':(exclude)infra' ':(exclude)docs' ':(exclude)tests' ':(exclude)fixtures'
           sha=$(sha256sum "$RUNNER_TEMP/package.tar.gz" | cut -d ' ' -f 1)
           echo "package: $(du -h "$RUNNER_TEMP/package.tar.gz" | cut -f 1), commit $GITHUB_SHA, SHA-256 $sha"
           aws s3api put-object --bucket "$DEPLOY_BUCKET" --key deploy/package.tar.gz --body "$RUNNER_TEMP/package.tar.gz" >/dev/null

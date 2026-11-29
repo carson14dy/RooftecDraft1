@@ -42,7 +42,7 @@ describe("deploy.yml: workflow lint", () => {
   });
 
   it("asks for the sign-in token at job level only, and has no environment key (it would change the token's subject)", () => {
-    expect(JOB.permissions).toEqual({ "id-token": "write", contents: "read" });
+    expect(JOB.permissions).toEqual({ "id-token": "write", contents: "read", actions: "read" });
     expect(WF.permissions).toBeUndefined();
     expect(JOB.environment).toBeUndefined();
     expect(CODE).not.toMatch(/^\s*environment:/m);
@@ -68,12 +68,57 @@ describe("deploy.yml: workflow lint", () => {
     for (const s of rest) expect(s.if, s.name ?? s.uses).toContain("steps.check.outputs.ready == 'true'");
   });
 
+  it("refuses unless ci.yml's run for this commit on main concluded success", () => {
+    const step = JOB.steps.find((x) => x.name === "Refuse unless CI passed on this commit")!;
+    expect(step.run).toContain("actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main");
+    expect(step.run).toContain('!= "success"');
+    expect(step.if).toContain("inputs.action == 'deploy'");
+    // Run with a stand-in gh: success passes; failure, no run, and a run of another commit refuse.
+    const out = (conclusion: string) => {
+      const dir = mkdtempSync(join(tmp, "ci-"));
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      // The stand-in applies the step's own jq filter to a canned answer, so the filter is what is tested.
+      writeFileSync(join(bin, "gh"), `#!/bin/sh\nfor a in "$@"; do last="$a"; prev2="$prev"; prev="$a"; done\nprintf '%s' '${conclusion}' | jq -r "$last"\n`);
+      chmodSync(join(bin, "gh"), 0o755);
+      writeFileSync(join(dir, "s.sh"), step.run!);
+      return spawnSync("bash", [join(dir, "s.sh")], { encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_SHA: "abc123", GITHUB_REPOSITORY: "o/r" } }).status;
+    };
+    const run = (sha: string, c: string, at = "2026-11-29T10:00:00Z") => ({ head_sha: sha, conclusion: c, created_at: at });
+    expect(out(JSON.stringify({ workflow_runs: [run("abc123", "success")] }))).toBe(0);
+    expect(out(JSON.stringify({ workflow_runs: [run("abc123", "failure")] }))).toBe(1);
+    expect(out(JSON.stringify({ workflow_runs: [] }))).toBe(1);
+    expect(out(JSON.stringify({ workflow_runs: [run("other", "success")] }))).toBe(1);
+    // The latest run decides: a rerun that passed after a failure counts; a later failure does not.
+    expect(out(JSON.stringify({ workflow_runs: [run("abc123", "failure", "2026-11-29T09:00:00Z"), run("abc123", "success", "2026-11-29T10:00:00Z")] }))).toBe(0);
+    expect(out(JSON.stringify({ workflow_runs: [run("abc123", "success", "2026-11-29T09:00:00Z"), run("abc123", "failure", "2026-11-29T10:00:00Z")] }))).toBe(1);
+  });
+
+  it("checks the shape of each of the four settings before use", () => {
+    const step = JOB.steps.find((x) => x.name === "Check the four settings' shapes")!;
+    const good = { AWS_ROLE_ARN: "arn:aws:iam::123456789012:role/app-deploy", AWS_REGION: "us-east-2", EC2_INSTANCE_ID: "i-0abc123def4567890", DEPLOY_BUCKET: "app-deploy-123456789012" };
+    const status = (over: Record<string, string>) => {
+      const dir = mkdtempSync(join(tmp, "shape-"));
+      writeFileSync(join(dir, "s.sh"), step.run!);
+      return spawnSync("bash", [join(dir, "s.sh")], { encoding: "utf8", env: { PATH: process.env.PATH, ...good, ...over } }).status;
+    };
+    expect(status({})).toBe(0);
+    for (const [k, v] of [["AWS_ROLE_ARN", "arn:aws:iam::123:role/x"], ["AWS_ROLE_ARN", "x; rm -rf /"], ["AWS_REGION", "US-EAST-2"], ["AWS_REGION", "us-east-2; id"], ["EC2_INSTANCE_ID", "i-xyz"], ["EC2_INSTANCE_ID", "i-0abc123def4567890 i-1"], ["DEPLOY_BUCKET", "Bucket_Name"], ["DEPLOY_BUCKET", "ab"]] as const) {
+      expect(status({ [k]: v }), `${k}=${v}`).toBe(1);
+    }
+  });
+
   it("signs in with the pinned action, the role and the region", () => {
     const signIn = JOB.steps.find((s) => s.uses?.startsWith("aws-actions/configure-aws-credentials@"))!;
-    expect(signIn.uses).toMatch(/@v\d+$/);
+    expect(signIn.uses).toMatch(/@[0-9a-f]{40}$/);
     expect(signIn.with!["role-to-assume"]).toBe("${{ env.AWS_ROLE_ARN }}");
     expect(signIn.with!["aws-region"]).toBe("${{ env.AWS_REGION }}");
-    for (const s of JOB.steps) if (s.uses) expect(s.uses, s.uses).toMatch(/^(actions\/checkout@v5|aws-actions\/configure-aws-credentials@v5)$/);
+    // Every action is pinned to a full commit SHA, with its tag in a comment (ci.yml may keep tags).
+    for (const s of JOB.steps) if (s.uses) expect(s.uses, s.uses).toMatch(/^(actions\/checkout|aws-actions\/configure-aws-credentials)@[0-9a-f]{40}$/);
+    expect(RAW).toMatch(/actions\/checkout@[0-9a-f]{40} # v\d+\.\d+\.\d+/);
+    expect(RAW).toMatch(/configure-aws-credentials@[0-9a-f]{40} # v\d+\.\d+\.\d+/);
+    const checkout = JOB.steps.find((x) => x.uses?.startsWith("actions/checkout@"))!;
+    expect(checkout.with).toEqual({ "persist-credentials": false });
   });
 
   it("puts the package at one fixed key and sends only the document the deploy role may use", () => {
@@ -184,8 +229,8 @@ describe("deploy/remote-deploy.sh: the server's side", () => {
       `#!/bin/sh
 echo "$ROOFTEC_IMAGE_TAG: $*" >> "${log}"
 case "$1 $2" in
-  "compose up")
-    case "$*" in *--no-build*) ;; *) for r in rooftec-app rooftec-db; do echo "$r:$ROOFTEC_IMAGE_TAG" >> "${images}"; done ;; esac ;;
+  "compose build") if [ -f "${dir}/fail-build" ]; then exit 1; fi; for r in rooftec-app rooftec-db; do echo "$r:$ROOFTEC_IMAGE_TAG" >> "${images}"; done ;;
+  "compose up") if [ -f "${dir}/fail-up" ]; then exit 1; fi ;;
   "compose exec") if [ -f "${dir}/fail-smoke" ]; then echo '{"db":"down"}'; exit 1; fi; echo '{"ok":true,"db":"ok"}' ;;
   "image inspect") grep -qx "$3" "${images}"; exit $? ;;
   "image ls") grep "^$5:" "${images}" | cut -d: -f2 ;;
@@ -239,7 +284,10 @@ exit 0
     expect(readFileSync(join(s.app, "deploy/docker-compose.yml"), "utf8")).toBe("# pkg1\n");
     expect(existsSync(join(s.app, "deploy/old-file"))).toBe(false);
     for (const d of ["photos", "backups"]) expect(existsSync(join(s.dir, "data", d))).toBe(true);
-    expect(readFileSync(s.log, "utf8")).toContain("aaa1111: compose up -d --build --remove-orphans --wait");
+    expect(readFileSync(s.log, "utf8")).toContain("aaa1111: compose build");
+    expect(readFileSync(s.log, "utf8")).toContain("aaa1111: compose up -d --no-build --remove-orphans --wait");
+    expect(existsSync(join(s.dir, "data/releases/aaa1111/deploy/docker-compose.yml"))).toBe(true);
+    expect(existsSync(join(s.dir, "data/releases/aaa1111/deploy/.env"))).toBe(false);
     expect(state(s)).toBe("current=aaa1111\ngood=aaa1111\nprevious=\n");
     expect(r.stdout).toContain('"db":"ok"');
     expect(tags(s)).toEqual(["aaa1111"]);
@@ -284,7 +332,57 @@ exit 0
     const r = run(s, ["previous"]);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(readFileSync(s.log, "utf8")).toContain("aaa1111: compose up -d --no-build --remove-orphans --wait");
-    expect(state(s)).toBe("current=aaa1111\ngood=aaa1111\nprevious=bbb2222\n");
+    // The failed release is not kept as "previous".
+    expect(state(s)).toBe("current=aaa1111\ngood=aaa1111\nprevious=\n");
+    expect(readdirSync(join(s.dir, "data/releases"))).toEqual(["aaa1111"]);
+    // It ran the old release's own saved compose files, and its secret copy is gone.
+    expect(existsSync(join(s.dir, "data/releases/aaa1111/deploy/.env"))).toBe(false);
+  });
+
+  it("previous image: three presses after t0 ok, t1 ok, t2 fails its smoke test", () => {
+    const s = server();
+    run(s, ["deploy", "t0", pkg(s.dir, "p0")]);
+    run(s, ["deploy", "t1", pkg(s.dir, "p1")]);
+    writeFileSync(join(s.dir, "fail-smoke"), "");
+    expect(run(s, ["deploy", "t2", pkg(s.dir, "p2")]).status).toBe(1);
+    rmSync(join(s.dir, "fail-smoke"));
+    expect(state(s)).toBe("current=t2\ngood=t1\nprevious=t0\n");
+    expect(run(s, ["previous"]).status).toBe(0);
+    expect(state(s)).toBe("current=t1\ngood=t1\nprevious=t0\n");
+    expect(run(s, ["previous"]).status).toBe(0);
+    expect(state(s)).toBe("current=t0\ngood=t0\nprevious=t1\n");
+    expect(run(s, ["previous"]).status).toBe(0);
+    expect(state(s)).toBe("current=t1\ngood=t1\nprevious=t0\n");
+    expect(readdirSync(join(s.dir, "data/releases")).sort()).toEqual(["t0", "t1"]);
+  });
+
+  it("previous image: when its own smoke test fails, the attempt is on record and the next press goes to the good release", () => {
+    const s = server();
+    run(s, ["deploy", "t0", pkg(s.dir, "p0")]);
+    run(s, ["deploy", "t1", pkg(s.dir, "p1")]);
+    writeFileSync(join(s.dir, "fail-smoke"), "");
+    expect(run(s, ["previous"]).status).toBe(1);
+    expect(state(s)).toBe("current=t0\ngood=t1\nprevious=t0\n");
+    rmSync(join(s.dir, "fail-smoke"));
+    expect(run(s, ["previous"]).status).toBe(0);
+    expect(state(s)).toBe("current=t1\ngood=t1\nprevious=t0\n");
+  });
+
+  it("a build or start that fails prints the previous-image hint and leaves the last good image on record", () => {
+    const s = server();
+    run(s, ["deploy", "t0", pkg(s.dir, "p0")]);
+    writeFileSync(join(s.dir, "fail-build"), "");
+    let r = run(s, ["deploy", "t1", pkg(s.dir, "p1")]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/previous image/);
+    rmSync(join(s.dir, "fail-build"));
+    writeFileSync(join(s.dir, "fail-up"), "");
+    r = run(s, ["deploy", "t2", pkg(s.dir, "p2")]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/previous image/);
+    expect(state(s)).toContain("good=t0");
+    // Old and failed images are pruned to current, good and previous.
+    expect(tags(s)).toEqual(["t0", "t2"]);
   });
 
   it("previous image: after a good release it goes back one release, and a second press returns", () => {

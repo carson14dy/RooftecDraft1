@@ -292,9 +292,10 @@ step="copying offsite"
 # Dumps are named by their time, so an existing one never changes (--immutable). A photo copy may be replaced:
 # the mirror only holds copies its sidecars vouch for, and age output differs on every run, so a copy encrypted
 # again (after a lost disk, a crash or new keys) must replace the remote one. Sidecars stay on the server.
+# --checksum compares by hash, not modification time, so S3 is not asked for each object's time every night.
 copy_offsite() {
   rclone copy --immutable --include "$base.*" "$BACKUP_DIR/db" "$1/db" \
-    && rclone copy --exclude '*.part*' --exclude '*.meta' "$BACKUP_DIR/photos" "$1/photos" \
+    && rclone copy --checksum --exclude '*.part*' --exclude '*.meta' "$BACKUP_DIR/photos" "$1/photos" \
     && rclone check --one-way --include "$base.*" "$BACKUP_DIR/db" "$1/db" \
     && rclone check --one-way --exclude '*.part*' --exclude '*.meta' "$BACKUP_DIR/photos" "$1/photos"
 }

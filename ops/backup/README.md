@@ -88,7 +88,7 @@ One key per line. Add the second operator's key the same way if they make their 
 cp /opt/siouxfallsapp/ops/backup/backup.env.example /var/lib/rooftec/backups/backup.env
 ```
 
-Then edit it: `BACKUP_BUCKET` is `backup_bucket`, `PHOTO_BUCKET` is `photo_bucket`, `AWS_REGION` is `us-east-2`. Leave `PHOTO_BUCKET` out while photos are still on the server's disk. rclone reads the role's short-lived credentials from the server's metadata service by itself (`env_auth`): no access key goes in this file or in `rclone.conf`.
+Then edit it: `BACKUP_BUCKET` is `backup_bucket`, `PHOTO_BUCKET` is `photo_bucket`, `AWS_REGION` is `us-east-2`. Set `PHOTO_BUCKET` only when the app itself uses the S3 photo store (A52b); while photos are on the server's disk it stays commented out. rclone reads the role's short-lived credentials from the server's metadata service by itself (`env_auth`): no access key goes in this file or in `rclone.conf`.
 
 **Second copy: the storage account outside AWS (you create it; a session never signs up).** Open item 2 in backup-restore.md.
 

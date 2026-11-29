@@ -500,7 +500,7 @@ describe("scripts/ci-main-dedupe.mjs: does main skip what its pull request alrea
     expect(decide(ok({ runs: runs(run({ pull_requests: [] })) })).deduped).toBe(true);
     expect(decide(ok({ runs: runs(run({ pull_requests: undefined })) })).deduped).toBe(true);
     // ...but only when the pull request's head is in this repository, the names match, and the repository is known
-    const forkPr = [{ ...pulls[0], head: { ...pulls[0].head, repo: { full_name: "fork/app" } } }];
+    const forkPr = [{ ...pulls[0], head: { sha: HEAD, ref: "feature", repo: { full_name: "fork/app" } } }];
     const noRef = [{ ...pulls[0], head: { sha: HEAD, repo: { full_name: REPO } } }];
     for (const over of [{ pulls: forkPr }, { pulls: noRef }, { repo: undefined }, { repo: "" }]) {
       expect(decide(ok({ ...over, runs: runs(run({ pull_requests: [] })) })).deduped, JSON.stringify(over)).toBe(false);

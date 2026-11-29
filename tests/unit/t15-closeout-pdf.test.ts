@@ -31,6 +31,7 @@ const warranty = (over: { laborYears?: number | null; registrationNumber?: strin
     startsOn: "2026-11-05",
     product: e("Synthetic Shingle"),
     color: e("Charcoal"),
+    squares: "24.50",
     registrationNumber: over.registrationNumber === undefined || over.registrationNumber === null ? null : e(over.registrationNumber),
   });
 

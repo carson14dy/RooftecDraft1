@@ -7,6 +7,7 @@ import {
   type WarrantyDocument,
   buildCompletionCertificate,
   buildWarranty,
+  warrantySquares,
   canonicalJson,
   closeoutDocumentToCanonical,
   closeoutUnprintable,
@@ -310,6 +311,7 @@ export function registerCloseoutDocumentRoutes(api: express.Router, route: Route
           startsOn: wr.starts_on as IsoDay,
           product: typed(wr.product!, "warranty record"),
           color: typed(wr.color!, "warranty record"),
+          squares: warrantySquares(customerFromCanonical(contract.customer_json).sections),
           registrationNumber: wr.manufacturer_registration_number === null ? null : typed(wr.manufacturer_registration_number, "warranty record"),
         }),
       );

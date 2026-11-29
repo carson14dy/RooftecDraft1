@@ -90,7 +90,7 @@ Found by A6 (2026-11-29), porting the kit:
 
 Found by A7a (2026-11-29), checking Dashboard, Reports and Settings against the pinned design (not a canvas gap: no design change is asked, the question is Carson's):
 
-- The Settings page's `#set-<ID>` ring (every "Open in Settings" link of a setting chip, and the Getting ready links): the design's logic (`pgRingGo`) scrolls the ringed row to the middle of the window 60 ms after it mounts and focuses its button, but the row draws after both passes (687 to 813 ms after the page opens, measured in the pinned image on `#set-LAB-4` at 1440), so the pinned design's page stays at the top with no focus on the row. The sample build draws the row sooner (634 to 766 ms), scrolls to 640 px and focuses it. No reference picture covers it, because the ring clears itself 2 seconds after the page opens, so a picture would depend on timing. Carson decides: scroll to the row (the design's logic says so; its own timing misses), or stay at the top (the sample build drops the passes). Open question 4 in `docs/tasks/A7a.md`.
+- The Settings page's `#set-<ID>` ring (every "Open in Settings" link of a setting chip, and the Getting ready links): the design's logic (`pgRingGo`) scrolls the ringed row to the middle of the window 60 ms after it mounts and focuses its button, but the row draws after both passes (687 to 813 ms after the page opens, measured in the pinned image on `#set-LAB-4` at 1440), so the pinned design's page stays at the top with no focus on the row. The sample build draws the row sooner (634 to 766 ms), scrolls to 640 px and focuses it. No reference picture covers it, because the ring clears itself 2 seconds after the page opens, so a picture would depend on timing. Settled 2026-11-29 (Carson): keep the scroll to the row; the difference stays known and is not pictured. Open question 4 in `docs/tasks/A7a.md`.
 
 The sample figures of the pin (app plan 1.3, rule 2). The pin puts a sample figure in place of every supplier price, and the sample note and label of `sample-figures.json` (`pricebookNotes`) in place of the Pricebook's prices note and capture label (`PRICEBOOK.entered` and `PRICEBOOK.captured`, in the shared sample block). Words in the pages' own logic and markup that call a price a store listing stay as the canvas has them, and they are not true of the sample figures:
 
@@ -111,6 +111,10 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
 
 - Canvas build tools: the second pass left five faults in the canvas build tools (stale four-view check logs on 42 of 84 runs, two guide lines, two pop routes in the checker, stray check servers). The canvas is not edited again after the pin, so none of them reaches the app.
 - Questions for Carson: the second pass recorded 74 points where the design draws one answer and Carson may want another (quote versions, the merged customer, cancelled jobs, hand-overs after access ends, payment states on the homeowner page, permission switches). The drawn state runs meanwhile, and none of them holds a screen back. They are listed below.
+
+## T15 engine over-refusals (A12b, 2026-11-29)
+
+- Change order, D2: any credit memo on the agreement refuses a change (`schedule_has_credits`), even a credit on the deposit or progress installment, which a change never touches. It fails closed. Narrowing it to credits on the final installment would make the refusal unreachable (a credit on the final needs a final invoice, and `final_invoiced` answers first) and would contradict FX10-c3's own wording ("a credit memo exists on the agreement"), so A12b left it as signed. Recommended: keep it until the CPA has reviewed billing; then narrow it in one task that edits FX10-c3 with Carson's dated sign-off. Until then the route for such a job is the adjustment invoice (question E8), which is not built.
 
 ## Questions for Carson from the second pass (the drawn state runs meanwhile)
 

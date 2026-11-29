@@ -8,7 +8,8 @@ const PORT = 3201;
 
 export default defineConfig({
   testDir: ".",
-  testMatch: /canvas-gate\.spec\.ts$/,
+  // The canvas checks, and the popup behaviour of the office frame (A5).
+  testMatch: /(canvas-gate|a5-popups)\.spec\.ts$/,
   outputDir: "../../../test-results/canvas-gate",
   forbidOnly: !!process.env.CI,
   reporter: "list",

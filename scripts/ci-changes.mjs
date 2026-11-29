@@ -72,7 +72,8 @@ export const GROUPS = {
   // port-tool and style files: the pinned design and the port tool, the generated screens, the bridge and the styles,
   // the sample registry, the sample build that serves them (it imports the boards and overrides from draft/), the
   // logo, and the gates themselves with their reference pictures. A4: the office frame drawn around every office
-  // page (app/shell/, the office layout and the viewer it reads) and the server that serves the sample build.
+  // page (app/shell/, the office layout and the viewer it reads) and the server that serves the sample build. A5: the
+  // kit's menus, sheets and toast and the springs the frame's popups use (app/kit/, app/motion/).
   visual: [
     "design/",
     "tools/port/",
@@ -80,6 +81,8 @@ export const GROUPS = {
     "app/styles/",
     "app/sample/",
     "app/shell/",
+    "app/kit/",
+    "app/motion/",
     "app/routes/_office.tsx",
     "app/lib/viewer.ts",
     "server/",

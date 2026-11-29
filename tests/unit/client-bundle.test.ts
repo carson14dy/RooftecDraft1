@@ -370,3 +370,48 @@ describe("client bundle: the office shell stays off the phone and public pages (
     }
   });
 });
+
+// A5 (plan 1.1, "Motion"): the `motion` package is loaded by the office layout only (app/motion/bounce.ts). The crew
+// phone and the customer link page never carry it, nor do the sign-in pages. The markers are words of Motion's own
+// spring code that survive minifying.
+const MOTION_MARKERS: [string, RegExp][] = [
+  ["Motion's spring (restDelta)", /\brestDelta\b/],
+  ["Motion's spring (stiffness)", /\bstiffness\b/],
+];
+
+export function motionLeaks(files: Map<string, string>, set: Set<string>): string[] {
+  return [...set].flatMap((url) => MOTION_MARKERS.filter(([, re]) => re.test(files.get(join(CLIENT, url)) ?? "")).map(([what]) => `${url}: ${what}`));
+}
+
+describe("client bundle: Motion stays off the crew phone and the link page (A5)", () => {
+  const sources = new Map<string, string>();
+  beforeAll(() => {
+    for (const file of files(CLIENT)) if (/\.m?js$/.test(file)) sources.set(file, readFileSync(file, "utf8"));
+  });
+
+  it("the office layout's chunks carry Motion (so the check looks at real code)", () => {
+    const manifest = readManifest(sources);
+    const set = chunkSet(sources, manifest, "routes/_office");
+    expect(motionLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")).sort()).toEqual(MOTION_MARKERS.map(([w]) => w).sort());
+  });
+
+  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password"]) {
+    it(`${route} loads no Motion code`, () => {
+      const manifest = readManifest(sources);
+      const set = chunkSet(sources, manifest, route);
+      expect(set.size).toBeGreaterThan(2);
+      expect(motionLeaks(sources, set)).toEqual([]);
+    });
+  }
+
+  it("the check would catch Motion on the crew page (in-memory build)", () => {
+    const fake = new Map<string, string>([
+      [join(CLIENT, "assets/manifest-x.js"), `window.__reactRouterManifest=${JSON.stringify({ entry: { module: "/assets/entry.js", imports: [] }, routes: { root: { module: "/assets/root.js" }, "routes/crew": { module: "/assets/crew.js" } } })};`],
+      [join(CLIENT, "assets/entry.js"), "export const e=1;"],
+      [join(CLIENT, "assets/root.js"), "export const r=1;"],
+      [join(CLIENT, "assets/crew.js"), 'import{s}from"./spring.js";export const c=s;'],
+      [join(CLIENT, "assets/spring.js"), "export const s={stiffness:100,damping:10,restDelta:.01};"],
+    ]);
+    expect(motionLeaks(fake, chunkSet(fake, readManifest(fake), "routes/crew")).sort()).toEqual(["/assets/spring.js: Motion's spring (restDelta)", "/assets/spring.js: Motion's spring (stiffness)"]);
+  });
+});

@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import { api, ApiError } from "../lib/api";
 import { registerServiceWorker, saveShell, type StorageState, storageState } from "../lib/offline";
 import { getMeta, type LocalPhoto, listPhotos, savePhoto, setMeta } from "../lib/photo-store";
-import { isMine, type Me, onUploadEvent, retryPhoto, sha256Hex, syncPhotos } from "../lib/uploader";
+import { isMine, type Me, onUploadEvent, retryPhoto, sha256Hex, syncPhotos, uploadNow } from "../lib/uploader";
 
 export function meta() {
   return [{ title: "Today · Rooftec crew" }];
@@ -287,7 +287,7 @@ export default function CrewPage() {
         <p className="hint muted">The browser may clear this page's storage when the phone runs low. Add Rooftec to the home screen to keep it.</p>
       ) : null}
       <div className="actions" style={{ justifyContent: "flex-start", marginTop: 12 }}>
-        <button className="btn" type="button" onClick={() => void syncPhotos(me, jobIds)} disabled={!online}>
+        <button className="btn" type="button" onClick={() => void uploadNow(me, jobIds)} disabled={!online}>
           <Icon name="refresh" size={20} />
           Upload now
         </button>

@@ -244,3 +244,4 @@ this.setState({ pgPin: false }, () => this.kitOpen('P-15', t, {}, { kitLeadPrefi
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

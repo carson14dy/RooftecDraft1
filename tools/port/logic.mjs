@@ -193,6 +193,9 @@ export function pageModule(d, regNames, docs) {
     "\nsetPage(PAGE);\n\n" +
     `export default class Component extends ${base} {\n` +
     body +
-    "\n}\n"
+    "\n}\n" +
+    // A6: the page constant rides on the class too, so code that is handed the class (the sample build's kit,
+    // app/sample/kit.ts) reads this board's page and not the last one the shell logic was told about.
+    "Component.page = PAGE;\n"
   );
 }

@@ -23,7 +23,8 @@ export class ToastCore {
   show(text: string, undo?: (() => void) | null, recorded?: boolean, link?: { href: string; label: string } | null, ms?: number): void {
     clearTimeout(this.timer);
     this.hold = false;
-    this.undo = typeof undo === "function" ? undo : null;
+    // Undo only on a reversible action: a recorded fact is never undone from its toast (Recorded, no Undo).
+    this.undo = !recorded && typeof undo === "function" ? undo : null;
     const toast: Toast = {
       text: recorded ? "Recorded" + (text ? " · " + text : "") : text,
       undo: !!this.undo,

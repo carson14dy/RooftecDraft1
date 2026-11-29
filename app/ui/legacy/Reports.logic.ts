@@ -346,3 +346,4 @@ return out;
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

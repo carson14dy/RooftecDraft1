@@ -98,6 +98,7 @@ This case must pass before anything else ships.
   - An approved and accepted change v2 produces its impact list (CG10).
   - A replayed or late acceptance cannot pick another option or version.
   - An edit made against an old revision returns a conflict.
+  - The work-order and impact-list half (FX07-W) is signed 2026-11-16 by the advisor Carson named, as Carson delegated, and golden since A9 (`fixtures/golden/fx07-work-order-impact.json`); its 10% waste is a test input, not the company's waste factor.
 - **FX08 Supplier exceptions.**
   - These events all keep the original order and the accepted customer price: a wrong store, an expired price, a failed refresh, 70 of 84 bundles delivered, an accepted substitution, a return and a supplier credit.
   - On a failed refresh, the attempt time changes and the last good price keeps its time.
@@ -114,6 +115,7 @@ This case must pass before anything else ships.
   - Settled $3,000 and $4,000, less a $500 refund, is $6,500 collected.
   - The $4,700 remaining is not a receivable until invoiced.
   - Replaying the $4,000 event changes nothing, and a supplier credit changes cost only.
+  - Signed 2026-11-16 by the advisor Carson named, as Carson delegated, and golden since A9 (`fixtures/golden/fx10-change-order.json`, FX10-c1 to c4): the final installment absorbs a change, and acceptance is refused in the order the fixture gives.
 - **FX11 Crew and readiness.**
   - A tentative schedule, a crew decline, a reassignment, a partial delivery and a changed accepted scope each update readiness evidence and next actions.
   - Each clears only the facts it affects.

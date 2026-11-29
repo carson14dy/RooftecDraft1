@@ -72,3 +72,4 @@ pgRev: (e) => this.kitOpen('P-118', e, {}, { kitRevRole: 'sales' }), pgExport: (
 }
 // PAGE:LOGIC end
 }
+Component.page = PAGE;

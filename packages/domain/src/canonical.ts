@@ -6,6 +6,7 @@ import {
   NOTICE_SCHEMA,
   type NoticeDocument,
 } from "./agreement-document";
+import { CHANGE_ORDER_MAX_LINES, CHANGE_ORDER_SCHEMA, CHANGE_ORDER_TERMS, type ChangeOrderDocument } from "./change-order-document";
 import { isIsoDay } from "./clocks";
 import { COUNT_KINDS, EDGE_KINDS, ROOF_SYSTEMS } from "./measurement";
 import {
@@ -583,4 +584,52 @@ export function receiptFromJson(text: string): ReceiptDocument {
 /** The stored credit memo, decoded strictly. */
 export function creditMemoFromJson(text: string): CreditMemoDocument {
   return decode(text, creditMemo, "credit memo") as CreditMemoDocument;
+}
+
+// T15 change order: exact keys, the schema tag, a null number, positive totals with old + change = next, and lines
+// (when given) that are non-zero and add up to the change. The check is built when called, so the import cycle
+// with change-order-document (which imports changeOrderToCanonical) never reads a constant before it exists.
+function changeOrderCheck(): Check {
+  const nonZeroCents: Check = (v, p) => {
+    if (typeof v !== "bigint") return fail(p, "not a whole number");
+    if (v === 0n) fail(p, "is 0");
+  };
+  const shapeCheck = obj({
+    schema: oneOf(CHANGE_ORDER_SCHEMA),
+    contractor,
+    number: oneOf(null),
+    customer: str,
+    property: str,
+    changeTo: obj({
+      agreementOn: day,
+      versionNumber: (v, p) => {
+        if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 1) fail(p, "not a version number");
+      },
+    }),
+    reason: str,
+    lines: listOf(obj({ text: str, cents: nonZeroCents })),
+    scope: listOf(str),
+    totals: obj({ old: positiveCents, change: big, next: positiveCents }),
+    workNotIncluded: listOf(str),
+    validUntil: nullable(day),
+    terms: listOf(str),
+  });
+  return (v, p) => {
+    shapeCheck(v, p);
+    const d = v as ChangeOrderDocument;
+    if (d.totals.old + d.totals.change !== d.totals.next) fail(`${p}.totals`, "old plus change is not the new total");
+    if (d.lines.length > CHANGE_ORDER_MAX_LINES) fail(`${p}.lines`, "too many lines");
+    if (d.lines.length > 0 && d.lines.reduce((a, l) => a + l.cents, 0n) !== d.totals.change) fail(`${p}.lines`, "lines do not add up to the change");
+    if (d.terms.length !== 1 || d.terms[0] !== CHANGE_ORDER_TERMS) fail(`${p}.terms`, "terms are not the change order terms");
+  };
+}
+
+export function changeOrderToCanonical(d: ChangeOrderDocument): string {
+  if (d.schema !== CHANGE_ORDER_SCHEMA) throw new TypeError(`Not a change order: ${String((d as { schema?: unknown }).schema)}`);
+  return canonicalJson(d);
+}
+
+/** The stored change order, decoded strictly. */
+export function changeOrderFromCanonical(text: string): ChangeOrderDocument {
+  return decode(text, changeOrderCheck(), "change order") as ChangeOrderDocument;
 }

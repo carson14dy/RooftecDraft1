@@ -249,6 +249,41 @@ for (const [url, pick, wantBoard, wantPath, wantHash] of [
     fail(`${url} shared address: ${e.message.split("\n")[0]}`);
   }
 }
+// 4b. Back after an in-page link on Settings: the two entries get their own paths (/settings/ready, then
+// /settings/rates#set-NOTICE), so Back fires popstate and no hashchange; the pane the address names is the one shown.
+try {
+  const { page, errs } = await open(ctx, "/settings/ready");
+  const pane = () => page.evaluate(() => document.querySelector('.pg-nav [aria-current="page"]')?.textContent?.trim() ?? "");
+  const before = await pane();
+  const clicked = await page.evaluate(() => {
+    const a = [...document.querySelectorAll('#dc-root a[href="#set-NOTICE"]')].find((x) => x.getBoundingClientRect().width > 0);
+    if (!a) return false;
+    a.click();
+    return true;
+  });
+  if (!clicked) fail("/settings/ready: no visible link #set-NOTICE");
+  else {
+    await page.waitForFunction(() => location.pathname === "/settings/rates", null, { timeout: 5000 });
+    await page.goBack();
+    await page.waitForFunction(() => location.pathname === "/settings/ready", null, { timeout: 5000 });
+    await page.waitForFunction((want) => (document.querySelector('.pg-nav [aria-current="page"]')?.textContent ?? "").trim() === want, before, { timeout: 5000 }).catch(() => {});
+    const after = await pane();
+    if (!before || after !== before) fail(`/settings/ready: Back after #set-NOTICE shows the "${after}" pane at ${new URL(page.url()).pathname}, expected "${before}"`);
+    console.log(`  /settings/ready: #set-NOTICE, then Back -> ${new URL(page.url()).pathname} shows "${after}"`);
+    if (errs.length) fail(`/settings/ready Back: page errors: ${errs.slice(0, 3).join(" | ")}`);
+  }
+  await page.close();
+} catch (e) {
+  fail(`settings Back: ${e.message.split("\n")[0]}`);
+}
+// 4c. A Settings address that names another pane than its hash opens is tidied on load, as after an in-page link.
+try {
+  const { page } = await open(ctx, "/settings#set-LAB-4");
+  await page.waitForFunction(() => location.pathname === "/settings/rates", null, { timeout: 5000 });
+  await page.close();
+} catch (e) {
+  fail(`/settings#set-LAB-4 address: ${e.message.split("\n")[0]}`);
+}
 await ctx.close();
 
 // 5. Every visible design link on every board ends where the pinned design ends.

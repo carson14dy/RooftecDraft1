@@ -225,7 +225,7 @@ The reviewers raised 9 code findings and 15 documentation findings, all minor ex
 - **Version 3** (1795926458-612b) removed 123 files of the old build.
 - **What is live:** 193 files, the 192 built files plus the landing page. The draft's own index is `start.html`.
 - **Checked:** the published sha256 of the three `.b64.txt` copies, `start.html` and the worker match the local build. The host serves `.mjs` as text/javascript and `.b64.txt` as text/plain.
-- **Not checked:** the live map drawing on the host. A signed-in browser is needed to open the artifact, so the host's CSP for the module worker is still unseen. If the map cannot start there, the Maps screen shows the pinned failure panel.
+- **Checked by Carson (2026-11-29):** "The map works" in the published artifact, so the module worker and the base64 packs run on the host.
 
 ## Open items
 

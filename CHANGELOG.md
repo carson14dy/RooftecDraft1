@@ -2,6 +2,17 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-29: Carson's answers to seven open questions
+
+- **Scope:** records only ([photo contract](docs/spec/photo-contract.md) open item 5, [open items](docs/plan/open-items.md)). No code, fixture, constant or design file changes. Carson took the proposed answer on each.
+  - 2026-11-29. The grouped photo view (photo contract 7a) is allowed as a dated difference from the pinned design when A30, A36a or A39 builds it.
+  - 2026-11-29. The drone shot list and the roof-accessory list in the photo contract (7a) stand as written.
+  - 2026-11-29. The kit's popups block stays as A6 left it (A6 open question 3).
+  - 2026-11-29. The Settings `#set-<ID>` link keeps scrolling to its row (A7a open question 4); the difference from the pinned design stays known and unpictured.
+  - 2026-11-29. The change-order valid-until setting (CLK-10) is set during A18, the settings store; until then accepting a change order stays blocked, as A9 built it.
+  - 2026-11-29. Whether a change that lowers the contract may be refused under the deposit cap (MNY-7) is decided when Carson sets the deposit numbers.
+  - 2026-11-29. DeYoung Contracting's labor warranty is 5 years, entered at the first set-up (A54) with this line as its source; 10 years stays the standard other choice.
+
 ## 2026-11-29: A12b, T15 round trip, last defects, close pull request 31
 
 - **Scope:** A12b of the app plan ([record](docs/tasks/A12b.md)), on `claude/a12b-t15-roundtrip`, cut from A12a (merged as PR 51), pushed as PR 53. No migration, no screen, no package, no constant, no golden value changed. Stage 2 is done when it merges.

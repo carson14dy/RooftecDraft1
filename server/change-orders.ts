@@ -8,11 +8,14 @@ import {
   type ImpactSchedule,
   type InstallmentAmounts,
   type InstallmentKind,
+  type IsoDay,
   type Maybe,
   ChangeOrderDocumentError,
   acceptCheck,
   buildChangeOrder,
   canonicalJson,
+  crewImpact,
+  datesImpact,
   invoiceImpact,
   changeOrderToCanonical,
   changeOrderUnprintable,
@@ -365,12 +368,24 @@ const maybeView = (m: Maybe<bigint> | null) => (m === null ? null : m.known ? { 
 const itemView = (i: ImpactItem) => ({ area: i.area, code: i.code, subject: i.subject, delta: maybeView(i.delta), owner: i.owner, nextAction: i.nextAction });
 
 /**
- * What an unaccepted change would touch, from the agreement's live records. A9 lists the invoices item only: the material
- * order, work order, schedule and readiness records it would also read arrive with A10 and A11, and an absent source is
- * not an empty one (unknown is not zero), so those areas are left out until their tables exist. changeImpact() (FX07-W) takes
- * every area; the server swaps to it when those tasks land.
+ * What an unaccepted change would touch, from the agreement's live records: the crew (work order), the dates (schedule) and
+ * the invoices. A10 added the work-order and schedule tables, so those two items are read. The material order and the
+ * readiness lines arrive with A11, and an absent source is not an empty one (unknown is not zero), so those two areas are
+ * left out of the list until their tables exist; A11 swaps this to changeImpact() (FX07-W), which takes every area, in the
+ * fixed order materials, crew, dates, readiness, invoices.
  */
-async function impactOf(c: pg.PoolClient, contract: ChangeContract, change: { total: Cents }): Promise<readonly ImpactItem[]> {
+async function impactOf(c: pg.PoolClient, project: { id: string }, contract: ChangeContract, change: { total: Cents; number: number }): Promise<readonly ImpactItem[]> {
+  const { rows: wo } = await c.query<{ id: string; number: number; accepted: boolean }>(
+    `select w.id, w.number, exists (select 1 from work_order_acceptance a where a.company_id = w.company_id and a.work_order_version_id = w.id and a.decision = 'accepted') as accepted
+       from work_order_version w where w.project_id = $1 order by w.number desc limit 1`,
+    [project.id],
+  );
+  const { rows: se } = await c.query<{ id: string; starts_on: IsoDay; status: "tentative" | "confirmed" | "cancelled" }>(
+    `select e.id, to_char(e.starts_on, 'YYYY-MM-DD') as starts_on, e.status from schedule_entry e
+      where e.project_id = $1 and e.kind = 'install' and not exists (select 1 from schedule_entry n where n.company_id = e.company_id and n.supersedes_id = e.id)
+      order by e.created_at desc, e.id limit 1`,
+    [project.id],
+  );
   const current = await currentSchedule(c, contract.agreementId);
   let schedule: ImpactSchedule = { kind: "none" };
   if (current) {
@@ -381,7 +396,12 @@ async function impactOf(c: pg.PoolClient, contract: ChangeContract, change: { to
     const result = rescheduleForChange(old, change.total - current.contractCents, { finalInvoiced, credits, finalPaid });
     schedule = result.ok ? { kind: "next", old, next: result.installments } : { kind: "refused", code: result.code };
   }
-  return [invoiceImpact(schedule)];
+  return [
+    crewImpact(wo[0] ? { versionId: wo[0].id, number: wo[0].number, accepted: wo[0].accepted } : null, change.number),
+    // A cancelled install entry is no date to confirm.
+    datesImpact(se[0] && se[0].status !== "cancelled" ? { entryId: se[0].id, startsOn: se[0].starts_on, status: se[0].status } : null),
+    invoiceImpact(schedule),
+  ];
 }
 
 // ---------- the routes ----------
@@ -476,7 +496,7 @@ export function registerChangeOrderRoutes(api: express.Router, route: Route, dep
     );
     const live = [...changes].reverse().find((r) => r.state === "draft" || r.state === "approved" || r.state === "issued");
     const impact = live
-      ? await impactOf(c, contract, { total: BigInt(live.total_cents) })
+      ? await impactOf(c, project, contract, { total: BigInt(live.total_cents), number: live.number })
       : [];
     return {
       body: {

@@ -142,8 +142,8 @@ function materials(i: ImpactInput): ImpactItem[] {
 }
 
 /**
- * The invoices item of the impact list alone (A9). Materials, crew, dates and readiness read tables that arrive with A10
- * and A11, so until then the server lists this item only; changeImpact() below gives the whole list.
+ * The invoices item of the impact list alone (A9). The server lists the crew, dates and invoices items (A10: the work-order
+ * and schedule tables exist); materials and readiness arrive with A11, and changeImpact() below gives the whole list.
  */
 export function invoiceImpact(s: ImpactSchedule): ImpactItem {
   return invoice(s);
@@ -180,6 +180,48 @@ function invoice(s: ImpactSchedule): ImpactItem {
   };
 }
 
+/** The crew item of the impact list (A10): a new work order version, or the first work order. */
+export function crewImpact(workOrder: ImpactInput["workOrder"], nextVersionNumber: number): ImpactItem {
+  return workOrder === null
+    ? {
+        area: "crew",
+        code: "work_order_needed",
+        subject: "work order",
+        delta: null,
+        owner: OWNER,
+        nextAction: `Issue the work order for version ${nextVersionNumber}`,
+      }
+    : {
+        area: "crew",
+        code: "work_order_new_version",
+        subject: workOrder.versionId,
+        delta: null,
+        owner: OWNER,
+        nextAction: `Issue work order v${workOrder.number + 1} and ask the crew to accept it`,
+      };
+}
+
+/** The dates item of the impact list (A10): confirm the install date, or set one. */
+export function datesImpact(schedule: ImpactInput["schedule"]): ImpactItem {
+  return schedule === null
+    ? {
+        area: "dates",
+        code: "no_schedule",
+        subject: "install",
+        delta: null,
+        owner: OWNER,
+        nextAction: "Set an install date",
+      }
+    : {
+        area: "dates",
+        code: "confirm_dates",
+        subject: schedule.entryId,
+        delta: null,
+        owner: OWNER,
+        nextAction: `Confirm the install date of ${schedule.startsOn} still holds`,
+      };
+}
+
 /** The impact list of one accepted change, in the fixed order: materials, crew, dates, readiness, invoices. */
 export function changeImpact(i: ImpactInput): readonly ImpactItem[] {
   check(i);
@@ -187,44 +229,8 @@ export function changeImpact(i: ImpactInput): readonly ImpactItem[] {
   const addsMaterials = items.some(
     (x) => x.code === "order_more" || x.code === "order_new_line" || x.code === "quantity_unknown",
   );
-  items.push(
-    i.workOrder === null
-      ? {
-          area: "crew",
-          code: "work_order_needed",
-          subject: "work order",
-          delta: null,
-          owner: OWNER,
-          nextAction: `Issue the work order for version ${i.next.number}`,
-        }
-      : {
-          area: "crew",
-          code: "work_order_new_version",
-          subject: i.workOrder.versionId,
-          delta: null,
-          owner: OWNER,
-          nextAction: `Issue work order v${i.workOrder.number + 1} and ask the crew to accept it`,
-        },
-  );
-  items.push(
-    i.schedule === null
-      ? {
-          area: "dates",
-          code: "no_schedule",
-          subject: "install",
-          delta: null,
-          owner: OWNER,
-          nextAction: "Set an install date",
-        }
-      : {
-          area: "dates",
-          code: "confirm_dates",
-          subject: i.schedule.entryId,
-          delta: null,
-          owner: OWNER,
-          nextAction: `Confirm the install date of ${i.schedule.startsOn} still holds`,
-        },
-  );
+  items.push(crewImpact(i.workOrder, i.next.number));
+  items.push(datesImpact(i.schedule));
   for (const f of i.facts) {
     if (f.status !== "ready") continue;
     if (f.line === "crew" || (f.line === "materials" && addsMaterials)) {

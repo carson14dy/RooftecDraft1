@@ -1,0 +1,56 @@
+#cloud-config
+# First boot of the Ubuntu 24.04 arm64 server (A52; plan 3.5). It holds no secret.
+# Progress: `sudo cloud-init status --wait` / `sudo tail -f /var/log/cloud-init-output.log` (open the browser terminal
+# in the AWS console: EC2, the server, Connect, Session Manager). It runs once, when the server is created.
+#
+# Not carried over from the Oracle file: its firewall script and fail2ban. The security group is the firewall,
+# and port 22 is closed, so nothing here listens for a remote login.
+
+# Retry package downloads: a mirror that stalls once should not fail the first boot.
+apt:
+  conf: |
+    Acquire::Retries "5";
+
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  # The Compose build (`docker compose up --build`) needs the buildx plugin on Ubuntu 24.04.
+  - docker-buildx
+  - unattended-upgrades
+  # Nightly backups (ops/backup): age encrypts to Carson's public key; rclone copies the encrypted files offsite.
+  - age
+  - rclone
+
+write_files:
+  # Keep container logs from filling the disk.
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {
+        "log-driver": "local",
+        "log-opts": { "max-size": "10m", "max-file": "3" }
+      }
+
+runcmd:
+  # 2 GB swap: cheap insurance against running out of memory during Docker builds on a 2 GB server.
+  - |
+    if [ ! -f /swapfile ]; then
+      fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+      echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    fi
+  - usermod -aG docker ubuntu
+  # The code folder: each deploy unpacks into it and never touches deploy/.env, which lives only on the server.
+  - install -d -o ubuntu -g ubuntu -m 0755 /opt/siouxfallsapp
+  # Photos (the disk store, used until the S3 photo store is on) and backups live outside the code folder, which each
+  # deploy replaces (uid 1000 = node in the app image).
+  - install -d -o ubuntu -g ubuntu -m 0750 /var/lib/rooftec /var/lib/rooftec/photos /var/lib/rooftec/backups
+  - systemctl enable docker
+  - systemctl restart docker
+  # Pull the three base images so the first deploy starts warm. The references are the same ones the build uses
+  # (Dockerfile, ops/postgis/Dockerfile, deploy/docker-compose.yml); scripts/infra-check.mjs keeps them equal.
+  # Node and PostgreSQL are pinned by digest. Caddy is pinned by tag only; a digest pin for it is A53's.
+  - docker pull node:26.13.0-trixie-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072
+  - docker pull postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+  - docker pull caddy:2.11.9-alpine

@@ -21,9 +21,14 @@ function files(dir: string, exts: readonly string[]): string[] {
   return out;
 }
 
-const CODE = [".ts", ".tsx", ".js", ".mjs", ".cjs", ".sql", ".sh", ".yml", ".yaml"];
+const CODE = [".ts", ".tsx", ".js", ".mjs", ".cjs", ".sql", ".sh", ".yml", ".yaml", ".tf"];
 
 describe("no trigger bypass and no hand-made customer document", () => {
+  it("the scan reaches infra/aws (A52): its first-boot file and its OpenTofu files", () => {
+    const scanned = files(join(ROOT, "infra"), CODE).map((f) => relative(ROOT, f));
+    expect(scanned).toEqual(expect.arrayContaining(["infra/aws/cloud-init.yaml", "infra/aws/compute.tf", "infra/aws/iam.tf"]));
+  });
+
   it("server/, scripts/, ops/, db/, deploy/ and infra/ never disable a trigger or replication-role it away", () => {
     const bypass = /disable\s+trigger|session_replication_role/i;
     const found = ["server", "scripts", "ops", "db", "deploy", "infra"]

@@ -18,7 +18,7 @@ import { cellWords, pageGate, type Cell } from "../kit/RoleGate";
 import { settingChip, settingPopover, type SettingRow } from "../kit/SettingChip";
 import { guardSave, keepMine, reloadLatest } from "../kit/StaleEdit";
 import { goToSection, readJobHash } from "../kit/JobHash";
-import { retake, TILE_ORDER, TILE_STATES, tileView, upload, UPLOAD_MS, type TileState } from "../kit/PhotoTile";
+import { retake, TILE_ORDER, TILE_STATES, tileView, tileWord, upload, UPLOAD_MS, type TileState } from "../kit/PhotoTile";
 import { accountable, dueChip, frameActions, frameTab, trackWord } from "../shell/ProjectFrame";
 import type { LogicClass } from "../ui/dc";
 
@@ -43,6 +43,11 @@ const OFF_ACTS: Record<string, string> = {
   "P-94": "Creating a callback",
   "P-120": "Export",
 };
+/** The design's sample progress of an uploading photo (its "Uploading 40%"). */
+const SAMPLE_UPLOAD_PCT = 40;
+/** The sample registry's Owner, by first name, for the permission panel's sentence (K15). */
+const OWNER_FIRST = String((Object.values(PEOPLE as Any).find((p: Any) => p.role === "owner") as Any | undefined)?.name ?? "").split(" ")[0] || null;
+
 /** The crew phone's sheets that queue on the phone at phone width (P-73 only when it checks a delivery in). */
 const QUEUES = ["P-79", "P-89", "P-90", "P-98"];
 
@@ -225,7 +230,7 @@ export function withKit(Logic: LogicClass): LogicClass {
       const R = role(this.st.shWho);
       const area = P.area || P.tab || P.nav;
       const row = (ACCESS as Any[]).find((a) => a.area === area);
-      const g = pageGate({ area: area ?? null, cell: row ? (row[R] as Cell) : null, gc: R === "gc", title: P.title || "" });
+      const g = pageGate({ area: area ?? null, cell: row ? (row[R] as Cell) : null, gc: R === "gc", title: P.title || "", owner: OWNER_FIRST });
       return { ...out, shPageOk: g.ok, shPageDenied: g.denied, shPermTitle: g.title, shPermText: g.text, shPermLink: g.link };
     }
 
@@ -382,7 +387,7 @@ export function withKit(Logic: LogicClass): LogicClass {
       const tiles = (st.kitTiles ?? []) as { id: string; subject: string; state: TileState }[];
       out.kitTileList = (out.kitTileList as Any[]).map((row, i) => ({
         ...row,
-        ...tileView(tiles[i]!, !!row.act),
+        ...tileView(tiles[i]!, !!row.act, SAMPLE_UPLOAD_PCT),
         retake: () => {
           const t = tiles[i]!;
           const nid = "n" + Date.now();
@@ -390,7 +395,7 @@ export function withKit(Logic: LogicClass): LogicClass {
           this.me.shToast("Retake added. The first photo is kept.", () => this.me.setState({ kitTiles: ((S().kitTiles ?? []) as typeof tiles).filter((x) => x.id !== nid) }));
         },
       }));
-      out.kitTileStates = TILE_ORDER.map((k) => ({ word: TILE_STATES[k][0], icon: TILE_STATES[k][1], cls: "kit-st is-" + k }));
+      out.kitTileStates = TILE_ORDER.map((k) => ({ word: tileWord(k, SAMPLE_UPLOAD_PCT), icon: TILE_STATES[k][1], cls: "kit-st is-" + k }));
       return out;
     }
   } as unknown as LogicClass;

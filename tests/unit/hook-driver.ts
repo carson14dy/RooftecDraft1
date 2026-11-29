@@ -20,6 +20,8 @@ interface Mounted {
   render: () => void;
   unsubs: (() => void)[];
   alive: boolean;
+  /** Calls to any state setter, counted before the unmounted check drops them. */
+  sets: number;
 }
 
 let current: Mounted | null = null;
@@ -38,6 +40,7 @@ export const fakeReact = {
     const m = current!;
     const s = slot(() => (typeof init === "function" ? (init as () => T)() : init));
     const set = (v: T | ((o: T) => T)) => {
+      m.sets++;
       if (!m.alive) return;
       s.v = typeof v === "function" ? (v as (o: T) => T)(s.v as T) : v;
       m.render();
@@ -65,8 +68,11 @@ export const fakeReact = {
   },
 };
 
-/** A mounted hook: `now` is what it returned at its last render; unmount() runs its cleanups. */
-export function mountHook<T>(hook: () => T, opts: { strict?: boolean } = {}): { readonly now: T; readonly renders: number; unmount: () => void } {
+/**
+ * A mounted hook: `now` is what it returned at its last render; `sets` counts the calls to its state setters, those
+ * after unmount included (which change nothing); unmount() runs its cleanups.
+ */
+export function mountHook<T>(hook: () => T, opts: { strict?: boolean } = {}): { readonly now: T; readonly renders: number; readonly sets: number; unmount: () => void } {
   let out: T;
   let renders = 0;
   let rendering = false;
@@ -79,6 +85,7 @@ export function mountHook<T>(hook: () => T, opts: { strict?: boolean } = {}): { 
     pending: [],
     unsubs: [],
     alive: true,
+    sets: 0,
     render: () => {
       if (rendering) {
         again = true;
@@ -125,6 +132,9 @@ export function mountHook<T>(hook: () => T, opts: { strict?: boolean } = {}): { 
     },
     get renders() {
       return renders;
+    },
+    get sets() {
+      return m.sets;
     },
     unmount: () => {
       for (const e of m.effects) e?.cleanup?.();

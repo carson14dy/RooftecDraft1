@@ -60,14 +60,15 @@ for (const strict of [false, true]) {
       bad.reject(new Error("refused"));
       await settle();
       expect(h.now[0]).toBe(false);
-      // The screen goes while a request is out: nothing is written after.
+      // The screen goes while a request is out: nothing is written after. Counted as calls to the state setter (the
+      // driver's setter itself drops a call after unmount, as React does, so a render count could not see one).
       const late = deferred();
       h.now[1](() => late.promise);
-      const before = h.renders;
+      const before = h.sets;
       h.unmount();
       late.resolve();
       await settle();
-      expect(h.renders).toBe(before);
+      expect(h.sets).toBe(before);
     });
 
     it("K2 usePanel: Retry shows loading until the read settles, and a list still unavailable stays unavailable", async () => {
@@ -104,6 +105,10 @@ for (const strict of [false, true]) {
       const write = () => log.push("wrote");
       expect(h.now.save(true, null, write)).toBe("stale");
       expect(h.now.stale).toBe(true);
+      expect(log).toEqual([]);
+      // Save again while the alert is up, before choosing: still the alert, still nothing written.
+      expect(h.now.save(true, null, write)).toBe("stale");
+      expect(h.now).toMatchObject({ stale: true, staleOk: false });
       expect(log).toEqual([]);
       h.now.keep();
       expect(h.now.save(true, null, write)).toBe("saved");

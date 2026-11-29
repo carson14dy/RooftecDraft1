@@ -11,10 +11,13 @@ import { useState } from "react";
 
 export type TileState = "phone" | "uploading" | "uploaded" | "backed" | "failed" | "limit";
 
-/** Each state's words and icon, as the template draws them. */
+/**
+ * Each state's words and icon, as the template draws them. An upload's progress is the upload's own fact, so the
+ * uploading word here has no percent; `tileWord` adds the one the caller reads (the sample build passes the design's).
+ */
 export const TILE_STATES: Record<TileState, [string, string]> = {
   phone: ["On this phone", "kitg-phone"],
-  uploading: ["Uploading 40%", "kitg-up"],
+  uploading: ["Uploading", "kitg-up"],
   uploaded: ["Uploaded", "kitg-cloud"],
   backed: ["Backed up", "shg-shield"],
   failed: ["Failed", "kitg-stop"],
@@ -24,9 +27,20 @@ export const TILE_STATES: Record<TileState, [string, string]> = {
 /** The order the kit's state key lists them in. */
 export const TILE_ORDER: TileState[] = ["phone", "uploading", "uploaded", "backed", "failed", "limit"];
 
-/** A tile's values (`kitTileList` row) without its handlers: `may` is whether this person may act on the photo. */
-export function tileView(t: { subject: string; state: TileState }, may: boolean) {
-  const [word, icon] = TILE_STATES[t.state];
+/** A state's words: an upload with a known progress (a whole percent, 0 to 100) says it; unknown progress says none. */
+export function tileWord(state: TileState, pct: number | null = null): string {
+  const word = TILE_STATES[state][0];
+  if (state !== "uploading" || pct === null || !Number.isFinite(pct)) return word;
+  return word + " " + Math.round(Math.min(100, Math.max(0, pct))) + "%";
+}
+
+/**
+ * A tile's values (`kitTileList` row) without its handlers: `may` is whether this person may act on the photo, `pct` the
+ * upload's progress when it is uploading and known.
+ */
+export function tileView(t: { subject: string; state: TileState }, may: boolean, pct: number | null = null) {
+  const word = tileWord(t.state, pct);
+  const icon = TILE_STATES[t.state][1];
   return {
     subject: t.subject,
     act: may,

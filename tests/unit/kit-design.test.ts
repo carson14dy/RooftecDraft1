@@ -244,6 +244,35 @@ describe("the kit's rules do what the pinned design's logic does (A6)", () => {
     }
   }, SLOW_MS * 2);
 
+  it("K15 page gate: the shell values' gate and panel words on every board, for every viewer", async () => {
+    // shVals() itself, not the drawn values: a board may set the gate again after it (Reports does, for Sales'
+    // replies), so neither a picture nor renderVals() holds the kit's decision on every board. 29 boards, 5 viewers.
+    const names = Object.keys(screens).map((k) => k.replace(/^.*\/(.+)\.tsx$/, "$1")).filter((n) => logics[`../../app/ui/legacy/${n}.logic.ts`]);
+    const gate = async (name: string, kit: boolean) => {
+      vi.resetModules();
+      vi.setSystemTime(T0);
+      const s = await screens[`../../app/ui/generated/${name}.tsx`]!();
+      const L = (await logics[`../../app/ui/legacy/${name}.logic.ts`]!()).default;
+      const C = kit ? (await import("../../app/sample/kit")).withKit(L) : L;
+      return VIEWERS.map((viewAs) => plain((new C(boardProps(s.meta, { viewAs })) as unknown as Any).shVals()));
+    };
+    const denied: string[] = [];
+    for (const name of names) {
+      const design = await gate(name, false);
+      const ours = await gate(name, true);
+      VIEWERS.forEach((viewAs, i) => {
+        const d = design[i] as Any;
+        expect(ours[i], `${name} as ${viewAs}`).toEqual(d);
+        expect(typeof d.shPageDenied, `${name} as ${viewAs}: the gate is set`).toBe("boolean");
+        if (d.shPageDenied) denied.push(`${name} as ${viewAs}`);
+      });
+    }
+    expect(names).toHaveLength(29);
+    // Not vacuous: the denied pages, the General contractor's phones and Reports among them.
+    expect(denied).toEqual(expect.arrayContaining(["Canvass-Phone as gc", "Field-Sales as gc", "Reports as gc"]));
+    expect(denied.length).toBeLessThan(names.length * VIEWERS.length);
+  }, SLOW_MS * 2);
+
   it("K6 reason dialog: Confirm refused without a reason, a pick clears the errors, and one action for two presses", async () => {
     const asks: [string, Any][] = [
       ["no list", { title: "Decline the booking request", label: "Reason for declining", confirm: "Decline" }],

@@ -28,7 +28,12 @@ export function hashPairs(hash: string): Record<string, string> {
   return o;
 }
 
-/** The job address of `hash`: the named job when `known(job)`, else `fallback`. */
+/**
+ * The job address of `hash`: the named job when `known(job)`, else `fallback`. `known` must be an own-key or server
+ * check (a `Map`, `Object.hasOwn`, the job list): a lookup on a plain object (`JOBS[id]`) takes `constructor`,
+ * `__proto__` or `toString` for a job. The sample build's is the design's `kitJobOf`, which does that and blanks a
+ * project page addressed so; that stays until A27a's job list.
+ */
 export function readJobHash(hash: string, known: (id: string) => boolean, fallback: string): JobHash {
   const o = hashPairs(hash);
   const job = o.job && known(o.job) ? o.job : fallback;

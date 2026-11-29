@@ -12,12 +12,12 @@ import { BUSY_MS, OnceGate, OncePerTap } from "../../app/kit/OncePerTap";
 import { reasonAsk, reasonErrors, reasonGiven, reasonView, REASON_MAX } from "../../app/kit/ReasonDialog";
 import { evidenceErrors, evidenceFile, evidenceView } from "../../app/kit/EvidenceSheet";
 import { handConsent, isClockTime, mask, maySend, reaches, recordLine, rowSteps, untilCheck, whyNot, type Contact } from "../../app/kit/SendSheet";
-import { TILE_ORDER, tileView, upload } from "../../app/kit/PhotoTile";
+import { TILE_ORDER, tileView, tileWord, upload } from "../../app/kit/PhotoTile";
 import { customerFigures, labelled, LABELS, onCustomerDocument, valueClass, type Source } from "../../app/kit/DataLabel";
 import { POPUP_IDS, PopupManager, ToastCore } from "../../app/kit/Popups";
 import { jobHash, readJobHash } from "../../app/kit/JobHash";
 import { FIRST_NUMBER, nextLine, nextNumberLine, NumberCounter } from "../../app/kit/NextNumber";
-import { cellWords, pageGate } from "../../app/kit/RoleGate";
+import { cellWords, pageGate, type Cell } from "../../app/kit/RoleGate";
 import { numberLine } from "../../app/kit/PaperSheet";
 import { dragTo, inViewOrder, isDrag, panBy, stepBuilding, zoomTo } from "../../app/kit/MapBase";
 import { accountable, dueChip, frameActions, frameTab, trackWord } from "../../app/shell/ProjectFrame";
@@ -158,6 +158,19 @@ describe("K5 one create per tap: a second press of a create button does nothing"
     vi.advanceTimersByTime(BUSY_MS * 2);
     expect(create).not.toHaveBeenCalled();
   });
+  it("a busy flag the screen cleared itself (its sheet closed, no cancel) runs nothing, and the next press is taken", () => {
+    const s = busyStore();
+    const g = new OncePerTap(s);
+    const create = vi.fn();
+    expect(g.run(create)).toBe(true);
+    s.set(false);
+    vi.advanceTimersByTime(BUSY_MS * 2);
+    expect(create).not.toHaveBeenCalled();
+    expect(s.get()).toBe(false);
+    expect(g.run(create)).toBe(true);
+    vi.advanceTimersByTime(BUSY_MS);
+    expect(create).toHaveBeenCalledOnce();
+  });
 });
 
 describe("K5 on real data: busy until the request settles, with no fixed wait", () => {
@@ -280,7 +293,11 @@ describe("K8 send sheet: unknown consent stops a send; a document goes once per 
 
 describe("K9 photo tile: a photo is never called uploaded before it is", () => {
   it("words each state as it is; offline an upload fails and keeps the photo", () => {
-    expect(TILE_ORDER.map((s) => tileView({ subject: "front", state: s }, true).word)).toEqual(["On this phone", "Uploading 40%", "Uploaded", "Backed up", "Failed", "The company photo limit is reached. This photo stays on this phone."]);
+    expect(TILE_ORDER.map((s) => tileView({ subject: "front", state: s }, true, 40).word)).toEqual(["On this phone", "Uploading 40%", "Uploaded", "Backed up", "Failed", "The company photo limit is reached. This photo stays on this phone."]);
+    // The progress is the upload's own: none typed in the kit, unknown progress gives no percent, a read one is kept to 0 to 100.
+    expect(tileView({ subject: "front", state: "uploading" }, true).word).toBe("Uploading");
+    expect(tileView({ subject: "front", state: "uploading" }, true, 72.4)).toMatchObject({ word: "Uploading 72%", aria: "Photo: front. Uploading 72%. Open the photo" });
+    expect([tileWord("uploading", NaN), tileWord("uploading", 130), tileWord("uploading", -5), tileWord("uploaded", 40)]).toEqual(["Uploading", "Uploading 100%", "Uploading 0%", "Uploaded"]);
     expect(tileView({ subject: "front", state: "phone" }, true)).toMatchObject({ upload: true, failedAct: false });
     expect(tileView({ subject: "front", state: "failed" }, false)).toMatchObject({ upload: false, failedAct: false, failed: true });
     const seen: string[] = [];
@@ -382,11 +399,17 @@ describe("K14 next P-number: looking takes nothing; a number is given once", () 
 
 describe("K15 role gate: no access shows the permission panel alone", () => {
   it("denies a none cell, and the General contractor a phone he is not offered", () => {
-    expect(pageGate({ area: "reports", cell: "none", gc: false, title: "Reports" })).toMatchObject({ ok: false, title: "Reports are for the Owner." });
-    expect(pageGate({ area: "settings", cell: "none", gc: false, title: "Settings" })).toMatchObject({ denied: true, title: "This view is for the Owner", text: "Carson opens this view. Your own work is on the Dashboard." });
-    expect(pageGate({ area: "field", cell: "read", gc: true, title: "Sales phone" })).toMatchObject({ denied: true, title: "The sales phone is not offered to the General contractor." });
-    expect(pageGate({ area: "pipeline", cell: "read", gc: true, title: "Pipeline" }).ok).toBe(true);
-    expect(pageGate({ area: null, cell: null, gc: false, title: "Page title" }).ok).toBe(true);
+    expect(pageGate({ area: "reports", cell: "none", gc: false, title: "Reports", owner: "Carson" })).toMatchObject({ ok: false, title: "Reports are for the Owner." });
+    expect(pageGate({ area: "settings", cell: "none", gc: false, title: "Settings", owner: "Carson" })).toMatchObject({ denied: true, title: "This view is for the Owner", text: "Carson opens this view. Your own work is on the Dashboard." });
+    expect(pageGate({ area: "field", cell: "read", gc: true, title: "Sales phone", owner: "Carson" })).toMatchObject({ denied: true, title: "The sales phone is not offered to the General contractor.", text: "Your own work is on the Dashboard." });
+    expect(pageGate({ area: "pipeline", cell: "read", gc: true, title: "Pipeline", owner: "Carson" }).ok).toBe(true);
+    expect(pageGate({ area: null, cell: null, gc: false, title: "Page title", owner: "Carson" }).ok).toBe(true);
+    for (const cell of ["do", "read", "own", "word"] as const) expect(pageGate({ area: "pipeline", cell, gc: false, title: "Pipeline", owner: "Carson" }).ok).toBe(true);
+    // A cell the screen does not know is no access, as the role helper words it; only null (no area row) is open.
+    for (const cell of ["bogus", "", "DO", undefined] as unknown as Cell[]) expect(pageGate({ area: "reports", cell, gc: false, title: "Reports", owner: "Carson" })).toMatchObject({ ok: false, denied: true });
+    // The sentence names the company's own Owner, as passed; without a name it says "The Owner".
+    expect(pageGate({ area: "settings", cell: "none", gc: false, title: "Settings", owner: "Dana" }).text).toBe("Dana opens this view. Your own work is on the Dashboard.");
+    expect(pageGate({ area: "settings", cell: "none", gc: false, title: "Settings", owner: null }).text).toBe("The Owner opens this view. Your own work is on the Dashboard.");
     expect(cellWords("word")).toBe("sees words, never amounts");
     expect(cellWords("bogus")).toBe("no access");
   });

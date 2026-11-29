@@ -44,6 +44,12 @@ export { offlineSave };
  * the alert on the first stale Save and writes nothing; keep() closes it with the typing kept, reload() closes it with
  * the fields back to `opened` (handed to `apply`, and returned), and the Save after either goes through. A Save that
  * went through ends the choice: the next stale Save alerts again, as a new opening of the sheet does (reset()).
+ *
+ * What it does not do: it does not hold one save per press. After Keep my text, two save(true, …) calls in one handler
+ * both see the choice and both run `write`, so a screen's `write` goes through useOncePerTap (./OncePerTap), as the
+ * sample build's goes through kitRun. And it raises the alert only for a conflict known before the write (`conflict`
+ * true); a server's 409 answer, with who changed the record and when, has no way in yet beyond a second save(true, …).
+ * That answer's shape is A28's (plan 2.1).
  */
 export function useStaleEdit<F extends object>(opened: F, apply?: (fields: F) => void) {
   const [st, setSt] = useState<StaleState>({ stale: false, staleOk: false });

@@ -32,7 +32,7 @@ for (const c of CASES) {
     expect(sha256(golden), `${entry.file} is the picture the manifest records`).toBe(entry.sha256);
     const ctx = await newCaseContext(browser, c);
     const errors: string[] = [];
-    const shot = await shoot(ctx, baseURL + c.app, READY.app(c.board), { errors, steps: c.steps });
+    const shot = await shoot(ctx, baseURL + c.app, READY.app(c.board), { errors, steps: c.steps, shows: c.shows });
     await ctx.close();
     expect(errors, "page errors").toEqual([]);
     const cmp = compareImages(decodePng(golden), decodePng(shot), masksFor(allowed.lines, c.id));

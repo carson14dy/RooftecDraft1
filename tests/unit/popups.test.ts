@@ -16,7 +16,7 @@ import { Kit, Sheets } from "../../app/ui/generated/_shell";
 import type { Bag } from "../../app/ui/runtime";
 import { SampleOffice, withInstance } from "../../app/sample/office";
 import { PopupManager, POPUP_IDS } from "../../app/shell/popups/manager";
-import { liveValues, NOTICES_FOR } from "../../app/shell/popups/live";
+import { LIVE_LOCAL, liveValues, NOTICES_FOR } from "../../app/shell/popups/live";
 import { localStore } from "../../app/shell/popups/state";
 import { popupValues } from "../../app/shell/popups/values";
 import { viewerFrom, type Viewer } from "../../app/lib/viewer";
@@ -178,7 +178,7 @@ describe("what the office layout's popups show, by role (permissions.md; A5)", (
   const values = (v: Viewer) => {
     const store = localStore();
     const m = new PopupManager(store);
-    return liveValues(m, { viewer: v, query: "", offline: false, keys: true, onKeys: () => undefined, ntTab: "needs", onNtTab: () => undefined });
+    return liveValues(m, { viewer: v, query: "", offline: false, keys: true, onKeys: () => undefined, local: LIVE_LOCAL, onLocal: () => undefined });
   };
 
   it("Settings: the Owner/Admin gets the revenue switches and held settings; an Estimator gets their own access", () => {
@@ -193,7 +193,8 @@ describe("what the office layout's popups show, by role (permissions.md; A5)", (
 
   it("no list carries a row before its source exists: no sample data", () => {
     const v = values(viewer("owner_admin"));
-    for (const k of ["shSrGroups", "shNtRows", "shCalItems", "shActs", "shRevRows", "shSetRows", "shAccRows", "shLangRows"]) expect(v[k], k).toEqual([]);
+    for (const k of ["shSrGroups", "shNtRows", "shCalItems", "shActs", "shRevRows", "shSetRows", "shAccRows", "shNotesPinned", "shNotesRecent", "shTaskGroups"]) expect(v[k], k).toEqual([]);
+    expect((v.shLangRows as { label: string }[]).map((x) => x.label), "English, the one language until A39a").toEqual(["English"]);
     expect(v.shBookShow).toBe(false);
     expect((v.shNewItems as { label: string }[]).map((x) => x.label)).toEqual(["New task", "New note"]);
   });

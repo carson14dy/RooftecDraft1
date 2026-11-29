@@ -20,7 +20,9 @@ const DIR = process.env.ROOFTEC_DESIGN_RENDER;
 const MODE = process.env.ROOFTEC_REMAKE_MODE;
 const REPLACE = process.env.ROOFTEC_REMAKE_REPLACE === "1";
 
-test.describe.configure({ mode: "serial" });
+// Every case runs and reports: a failed case does not stop the rest, as serial mode did. The cases still run in order
+// in one worker, and the manifest is written only when every case passed.
+test.describe.configure({ mode: "default" });
 
 test.beforeAll(() => {
   if (!DIR || !existsSync(join(DIR, "support.js")) || (MODE !== "write" && MODE !== "check")) {
@@ -36,10 +38,10 @@ for (const c of CASES) {
     try {
       const errors: string[] = [];
       const dctx = await newCaseContext(browser, c, srv.fontCss);
-      const design = await shoot(dctx, `${srv.base}/${c.board}.dc.html`, READY.design(), { errors, steps: c.steps });
+      const design = await shoot(dctx, `${srv.base}/${c.board}.dc.html`, READY.design(), { errors, steps: c.steps, shows: c.shows });
       await dctx.close();
       const actx = await newCaseContext(browser, c);
-      const app = await shoot(actx, baseURL + c.app, READY.app(c.board), { errors, steps: c.steps });
+      const app = await shoot(actx, baseURL + c.app, READY.app(c.board), { errors, steps: c.steps, shows: c.shows });
       await actx.close();
       expect(errors, "page errors").toEqual([]);
       const vsApp = compareImages(decodePng(design), decodePng(app));
@@ -55,19 +57,25 @@ for (const c of CASES) {
         expect(cmp.different, `${file} is what the pinned design renders now`).toBe(0);
         return;
       }
-      if (existsSync(path) && !REPLACE && sha256(readFileSync(path)) !== sha256(design)) {
-        throw new Error(`${file} exists and differs: replacing a reference picture needs Carson's dated CHANGELOG line, then --replace`);
+      // A committed picture with the same pixels is kept byte for byte (a re-make adds nothing to the history); one
+      // whose pixels differ is replaced only with --replace, after Carson's dated CHANGELOG line.
+      let keep: Buffer = design;
+      if (existsSync(path)) {
+        const old = readFileSync(path);
+        const same = compareImages(decodePng(old), decodePng(design));
+        if (!same.sizeDiffers && same.different === 0) keep = old;
+        else if (!REPLACE) throw new Error(`${file} exists and differs (${same.different} pixels): replacing a reference picture needs Carson's dated CHANGELOG line, then --replace`);
       }
       mkdirSync(GOLDENS_DIR, { recursive: true });
-      writeFileSync(path, design);
+      if (keep === design) writeFileSync(path, design);
       made[c.id] = {
         file,
         board: c.board,
         width: c.width,
         height: c.height,
-        pictureHeight: decodePng(design).height,
-        sha256: sha256(design),
-        bytes: design.length,
+        pictureHeight: decodePng(keep).height,
+        sha256: sha256(keep),
+        bytes: keep.length,
         design: sha256(readFileSync(join(DIR!, `${c.board}.dc.html`))),
       };
     } finally {

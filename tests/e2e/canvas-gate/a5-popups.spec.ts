@@ -6,6 +6,8 @@
 // - Settings opens from the profile menu and keeps Tab inside;
 // - each rail tool opens its mini popup docked to its button, with its full-screen link; a mini popup drags free by its
 //   header and docks again when dropped near the rail or on its dock button;
+// - the search results close on a click outside and stay closed;
+// - a rail tool opened while the last one is still fading out is drawn whole;
 // - the toast offers Undo;
 // - Motion: the springs lift a toolbar item and the mini popup grows in, and under reduced motion neither happens.
 import { expect, test, type Page } from "@playwright/test";
@@ -48,6 +50,45 @@ test("Esc, Close and a click outside close a popup; focus goes back to its butto
   await expect.poll(() => openPops(page)).not.toContain("P-05");
   await expect.poll(() => active(page)).toBe("sv-help-b");
   expect(errors).toEqual([]);
+});
+
+test("the search results close on a click outside, and stay closed (focus is not put back in the field)", async ({ page }) => {
+  const errors = await dashboard(page);
+  await page.fill("#sv-search-in", "lind");
+  await expect.poll(() => openPops(page)).toContain("P-01");
+  await page.mouse.click(900, 20);
+  await expect.poll(() => openPops(page), "P-01 closes").not.toContain("P-01");
+  // The old fault reopened them a moment later, when focus went back into the search field.
+  await page.waitForTimeout(300);
+  expect(await openPops(page), "P-01 stays closed").not.toContain("P-01");
+  expect(await active(page)).not.toBe("sv-search-in");
+  expect(errors).toEqual([]);
+});
+
+test("a rail tool opened while the last one is still fading out is drawn whole", async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: "no-preference" });
+  const page = await ctx.newPage();
+  const errors = await dashboard(page);
+  const pop = page.locator("#rt-pop");
+  const drawn = () => pop.evaluate((el) => ({ id: el.getAttribute("data-sh-pop"), opacity: getComputedStyle(el).opacity, transform: getComputedStyle(el).transform }));
+  // Esc then T at once (the close animation takes 120 ms); then Esc then a press on another rail button.
+  for (const next of [async () => page.keyboard.press("t"), async () => page.click("#rt-tab-notes")]) {
+    await page.click("#rt-tab-cal");
+    await expect(pop).toHaveAttribute("data-sh-pop", "P-10");
+    await page.waitForTimeout(400);
+    await page.keyboard.press("Escape");
+    await next();
+    await page.waitForTimeout(500);
+    const d = await drawn();
+    expect(d.id === "P-12" || d.id === "P-11", `the next tool is open (${d.id})`).toBe(true);
+    expect(d.opacity, `${d.id} is not left transparent`).toBe("1");
+    expect(d.transform === "none" || d.transform === "matrix(1, 0, 0, 1, 0, 0)", `${d.id} is not left shrunk (${d.transform})`).toBe(true);
+    expect(await page.evaluate(() => !!document.activeElement?.closest("#rt-pop")), "focus is inside it").toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(pop).toHaveCount(0);
+  }
+  expect(errors).toEqual([]);
+  await ctx.close();
 });
 
 test("Settings opens from the profile menu, keeps Tab inside, and Esc gives focus back to the profile button", async ({ page }) => {

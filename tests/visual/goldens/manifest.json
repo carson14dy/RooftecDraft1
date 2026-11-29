@@ -1,6 +1,6 @@
 {
  "about": "What made each reference picture (A3; tests/visual/README.md). Written by node tools/port/render-canvas.mjs; do not edit. The pictures are rendered from design/canvas/v1 with the design tool's runtime from design-ref/ (not in the repository; its SHA-256 is recorded here), in the pinned image and browser below.",
- "made": "2026-11-28",
+ "made": "2026-11-29",
  "image": "mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27",
  "playwright": "1.63.0",
  "browser": "153.0.8010.12",
@@ -215,8 +215,8 @@
    "width": 1440,
    "height": 900,
    "pictureHeight": 1682,
-   "sha256": "0532f3bd06ae9ceb5f3466955fcb16f694b30f9a051cd8077ba0176e25311986",
-   "bytes": 519750,
+   "sha256": "41b3f105bcaf772a1154af6bb58a569e6488c402cb49b53d80933fb3ab0b036a",
+   "bytes": 435229,
    "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
   },
   "popup-p10-calendar": {
@@ -295,18 +295,18 @@
    "width": 1440,
    "height": 900,
    "pictureHeight": 1682,
-   "sha256": "a18eecab403150f34ce06d306e5caa5bf41c87dce0d36ba22ddafbd7f2ae4543",
-   "bytes": 519850,
+   "sha256": "574770ca1ecf9a16339a77371541f1380b3406930d0409d24a58c6ce270a8a96",
+   "bytes": 436101,
    "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
   },
-  "popup-p22-board": {
-   "file": "popup-p22-board.png",
+  "popup-p22-board-1440x1200": {
+   "file": "popup-p22-board-1440x1200.png",
    "board": "Artboard-brj7",
    "width": 1440,
-   "height": 900,
+   "height": 1200,
    "pictureHeight": 1682,
-   "sha256": "aad07f4fdc923a4c1b406e87f15b4a56b819ab435a43b5dc25e7563a5330ddcc",
-   "bytes": 519857,
+   "sha256": "c214d1fb37fc8bd88da2f351011ad0a729ad1ba0ff9faf59aed3ce452fae316d",
+   "bytes": 439601,
    "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
   },
   "popup-p07-profile-gabe": {
@@ -345,8 +345,8 @@
    "width": 1440,
    "height": 900,
    "pictureHeight": 1650,
-   "sha256": "c7d37b82b0118bc1bac3573b4ce01a3ab3e6fa4bdddae506c675d8b1928ce514",
-   "bytes": 434155,
+   "sha256": "bb71f7d327be4c5fe7d7bd26d60abbd6ff1be24ac746db0e7484f4870ce525b7",
+   "bytes": 368400,
    "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
   },
   "popup-p08-settings-gc": {

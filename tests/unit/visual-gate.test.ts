@@ -138,6 +138,30 @@ describe("the reference pictures (tests/visual/goldens)", () => {
     expect(new Set(hashes).size, "no two popup states draw the same picture, and none is the closed Dashboard").toBe(hashes.length);
   });
 
+  it("show their popup open (A5): each case names what must be on screen, and each picture is far from the closed page", () => {
+    const pops = CASES.filter((c) => c.id.startsWith("popup-"));
+    // shoot() fails a case whose `shows` is not wholly on screen in the viewport picture, on both sides.
+    for (const c of pops) expect(c.shows, `${c.id} names what it shows`).toMatch(/data-sh-pop="[A-Za-z0-9-]+"|#rt-pop|\.sh-toast/);
+    // A popup changes far more than its button's focus ring: P-09, P-21 and P-22 once passed as the closed Dashboard
+    // with only the focused button changed (5,155, 346 and 216 pixels). The smallest open popup changes 35,725.
+    const MIN = 10_000;
+    const pic = (id: string) => decodePng(readFileSync(join(GOLDENS_DIR, manifest.pictures[id]!.file)));
+    const closed = ["dashboard-1440x900", "dashboard-390x844"].map(pic);
+    const byRole = new Map<string, Image[]>();
+    for (const c of pops) {
+      const img = pic(c.id);
+      const same = closed.find((b) => b.width === img.width && b.height === img.height);
+      if (same) {
+        expect(compareImages(same, img).different, `${c.id} against the closed Dashboard`).toBeGreaterThan(MIN);
+        continue;
+      }
+      // A role's view (View as) has no closed picture: its popups must differ from each other as much.
+      const role = c.storage?.["rooftec.viewAs"] ?? c.id;
+      for (const other of byRole.get(role) ?? []) expect(compareImages(other, img).different, `${c.id} against the other ${role} popups`).toBeGreaterThan(MIN);
+      byRole.set(role, [...(byRole.get(role) ?? []), img]);
+    }
+  });
+
   it("were made in the pinned image, with the Playwright release package.json pins; the re-make uses the same image", () => {
     expect(manifest.image).toBe(PINNED.image);
     expect(IMAGE).toBe(PINNED.image);

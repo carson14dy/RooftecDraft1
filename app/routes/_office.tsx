@@ -1,17 +1,17 @@
 import { useCallback, useState, type ChangeEvent } from "react";
 import { Outlet, redirect, useLocation, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
 
-import { NO_COUNTS, shellBag } from "../shell/bag";
 import { OfficeFrame } from "../shell/Frame";
-import { toTop, useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
-import { liveValues } from "../shell/popups/live";
+import { useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
+import { LIVE_LOCAL, officeBag, type LiveLocal } from "../shell/popups/live";
 import { useOfficePopups } from "../shell/popups/usePopups";
-import { navFor, shellHref } from "../shell/links";
 import { viewerFrom, viewerSource, type Viewer } from "../lib/viewer";
 // The design's shared styles (A2): the shell and kit sheets set element-wide rules, so they load with this layout only,
 // never on the old screens, the phones or the link page. The tokens and fonts come from the root.
 import kit from "../styles/kit.css?url";
 import shell from "../styles/shell.css?url";
+// What the office layout's popups leave undrawn until their data exists (app/shell/popups/live.css).
+import live from "../shell/popups/live.css?url";
 
 // The office layout (A4; plan 1.1, 1.2, 4.1): the one shell around every office page. It reads the viewer once, on the
 // server, from the session (server/viewer.ts through the router context) and gives it to every page beneath it
@@ -25,7 +25,7 @@ import shell from "../styles/shell.css?url";
 // The popups (A5) open, close and move here as the design has them (app/shell/popups/); what they list arrives with the
 // tasks that build each record (app/shell/popups/live.ts says which), so until then each shows its empty state.
 
-export const links = () => [shell, kit].map((href) => ({ rel: "stylesheet", href }));
+export const links = () => [shell, kit, live].map((href) => ({ rel: "stylesheet", href }));
 
 export async function loader({ url, context }: LoaderFunctionArgs): Promise<Viewer> {
   const record = await context.get(viewerSource)();
@@ -45,9 +45,11 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const narrow = useNarrow();
   const online = useOnline();
   const keys = useKeys();
-  const { m, store } = useOfficePopups(loaderData.userId);
+  // The springs are bound again for each person and each page: a move between office pages draws new cards.
+  const { m, store } = useOfficePopups(loaderData.userId + " " + location.pathname);
   const [query, setQuery] = useState("");
-  const [ntTab, setNtTab] = useState<"needs" | "all">("needs");
+  const [local, setLocal] = useState<LiveLocal>(LIVE_LOCAL);
+  const onLocal = useCallback((patch: Partial<LiveLocal>) => setLocal((l) => ({ ...l, ...patch })), []);
   // The search field (S2): two letters or more open the results (P-01) under it; fewer close them.
   const onQuery = useCallback(
     (e: ChangeEvent<HTMLInputElement> | { target: { value: string } }) => {
@@ -59,45 +61,22 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     },
     [m, store],
   );
-  const offline = !online;
-  const bag = shellBag({
+  m.opts = { keysOn: () => keys.on };
+  const bag = officeBag(m, {
     viewer: loaderData,
-    nav: navFor(location.pathname),
-    companies: 1,
-    teams: 1,
-    counts: NO_COUNTS,
+    pathname: location.pathname,
     side,
     narrow,
-    offline,
+    offline: !online,
     keys: keys.on,
+    onKeys: keys.toggle,
     query,
     onQuery,
-    link: (file, hash) => shellHref(file, hash),
-    toTop,
-    // View as is the Owner's read-only preview held by the server (A16b); until then nobody is viewing as anyone.
-    backToOwner: () => undefined,
-    pop: { m, asOf: "" },
+    local,
+    onLocal,
   });
-  m.opts = { keysOn: () => keys.on };
-  const live = liveValues(m, { viewer: loaderData, query, offline, keys: keys.on, onKeys: keys.toggle, ntTab, onNtTab: setNtTab });
   return (
-    <OfficeFrame
-      bag={{
-        ...bag,
-        ...live,
-        // Esc in the search field closes its results and keeps the typing.
-        shQKey: (e: { key: string; preventDefault(): void; stopPropagation(): void }) => {
-          if (e.key === "Escape" && m.is("P-01")) {
-            e.preventDefault();
-            e.stopPropagation();
-            store.set({ open: null });
-          }
-        },
-        shQFocus: (e: { target: Element }) => {
-          if (query.trim().length >= 2 && !m.state.open) m.open("P-01", e.target);
-        },
-      }}
-    >
+    <OfficeFrame bag={bag}>
       <Outlet />
     </OfficeFrame>
   );

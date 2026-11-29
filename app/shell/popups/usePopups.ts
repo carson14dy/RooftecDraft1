@@ -1,7 +1,8 @@
 // The popup manager in React (A5): the document's keys, presses and resizes go to the manager while the frame is on
 // screen, and after every render the manager does what follows from the change (focus in and out, the modal layer,
 // the toast, the mini popup's opening). The springs of app/motion/bounce.ts are bound here too, again whenever the
-// person on screen changes (their toolbar is redrawn).
+// bounce key changes: the office layout keys them by the person on screen and the page's address, so a move between
+// office pages (no full load) binds the new page's data-bounce cards, and a redrawn toolbar is bound again.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { watchBounce } from "../../motion/bounce";

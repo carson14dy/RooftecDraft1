@@ -1,0 +1,15 @@
+/*
+ * The office layout's popups before their data (A5; ./live.ts). Two parts of the pinned shell template's markup have
+ * no value that switches them off, so they are left undrawn while their value is unset:
+ *   Help (P-05): the "Message support" heading, the support contact and its Copy button, until the support contact is
+ *   in the app (A20c). live.ts leaves shSupAddr unset, so the contact's text is empty.
+ *   Settings (P-08): the "Alerts on this device" switch, until device alerts exist (A20a). live.ts leaves shAlertsOn
+ *   unset, so the switch has no aria-checked.
+ * The sample test build never loads this sheet; there both values are set, so neither rule matches anyway.
+ */
+#sv-help:has(> .sh-addr > span:first-child:empty) > h3.sv-mg:first-of-type,
+#sv-help > .sh-addr:has(> span:first-child:empty),
+#sv-help > .sh-addr:has(> span:first-child:empty) + .sv-ms,
+.sv-setlist > li:has(> #sh-alerts:not([aria-checked])) {
+  display: none;
+}

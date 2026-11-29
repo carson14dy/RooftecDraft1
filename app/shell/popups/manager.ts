@@ -6,7 +6,10 @@
 //   trigger. Menus focus their checked or first item, sheets their first field (or their title), the search results
 //   keep focus in the field, everything else takes focus itself.
 // - Esc, the Close button and a click outside close it. A click outside moves no focus (the click put it where the
-//   person wanted it). A sheet with typing in it asks "Discard what you typed?" first.
+//   person wanted it); only when it left focus on nothing does focus go back to the trigger, and never to the search
+//   field, which would open its results again. A sheet with typing in it asks "Discard what you typed?" first.
+// - A rail mini popup closing on its short animation is called off when another rail tool opens in the meantime: the
+//   new one is drawn and animated in, never left half faded.
 // - The rail mini popups (P-10 to P-14) open docked to their rail button, drag free by their header (not on a phone),
 //   and dock again when dropped near the rail or on the dock button.
 //
@@ -14,7 +17,7 @@
 import { focusMenu, menuKey } from "../../kit/Menu";
 import { holdSheetFocus, modalBox, scrollLock, syncModal, trapTab } from "../../kit/Sheet";
 import { ToastCore } from "../../kit/Toast";
-import { popClose, popOpen } from "../../motion/bounce";
+import { popClose, popOpen, type Going } from "../../motion/bounce";
 import type { Anchor, PopState, PopStore } from "./state";
 
 /** The shell's popup ids (the design's list): the header's, the sheets, Settings, New, the rail tools, the page menus. */
@@ -90,6 +93,10 @@ export class PopupManager {
   /** A selector the next opening popup focuses instead of its default. */
   focusSel: string | null = null;
   closing = false;
+  /** The rail mini popup's closing animation while it runs. */
+  private going: Going | null = null;
+  /** A rail tool opened while the last one was closing: animate it in on the next render. */
+  private reanimate = false;
   askFrom: Element | null = null;
   drag: Drag | null = null;
   readonly toast: ToastCore;
@@ -109,6 +116,15 @@ export class PopupManager {
 
   /** Opens `id` from `trigger`, with the popup's own fields in `extra`. */
   open(id: string, trigger?: Element | null, extra?: Record<string, unknown> | null, more?: Partial<PopState>): void {
+    if (this.going) {
+      // The last rail tool is still fading out: call that off, so the element this one is drawn in is not left at the
+      // closing animation's end (transparent and shrunk) while it is open and holds focus.
+      const g = this.going;
+      this.going = null;
+      this.closing = false;
+      g.cancel();
+      this.reanimate = isRail(id);
+    }
     let back = (trigger as HTMLElement | null | undefined) ?? null;
     try {
       if (trigger?.closest?.("[data-sh-pop]") && this.back) back = this.back;
@@ -151,7 +167,8 @@ export class PopupManager {
       if (this.state.open !== closing) return;
       this.focusTo = outside ? null : back;
       this.store.set({ open: null, anch: null, ask: false, dirty: false, va: false });
-      if (outside) {
+      // Not for the search results: their trigger is the search field, and focusing it opens them again.
+      if (outside && closing !== "P-01") {
         setTimeout(() => {
           try {
             const a = document.activeElement;
@@ -167,7 +184,14 @@ export class PopupManager {
       const going = popClose(pop);
       if (going) {
         this.closing = true;
-        going.then(finish, finish);
+        this.going = going;
+        // A rail tool opened meanwhile calls the animation off (open()); then this close is over and does nothing.
+        const done = () => {
+          if (this.going !== going) return;
+          this.going = null;
+          finish();
+        };
+        going.finished.then(done, done);
         return;
       }
     }
@@ -351,12 +375,12 @@ export class PopupManager {
     syncModal(s.ask);
     if (s.open && s.anch) this.anchFit(s);
     this.toast.after(p, s);
-    if (s.open && s.open !== p.open) {
-      this.focusIn(s.open);
-      if (isRail(s.open) && !isRail(p.open)) {
-        const pop = byId("rt-pop");
-        if (pop) popOpen(pop);
-      }
+    const fresh = !!s.open && s.open !== p.open;
+    if (fresh) this.focusIn(s.open!);
+    if (isRail(s.open) && ((fresh && !isRail(p.open)) || this.reanimate)) {
+      this.reanimate = false;
+      const pop = byId("rt-pop");
+      if (pop) popOpen(pop);
     }
     if (!s.open && p.open) {
       const b = this.focusTo;

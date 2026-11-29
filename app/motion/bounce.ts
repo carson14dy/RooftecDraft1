@@ -217,8 +217,29 @@ export function popOpen(el: Element): void {
   else animate(el, { opacity: [0, 1], scale: [POP_OPEN.from, 1] }, POP_OPEN.spring);
 }
 
-/** The rail mini popup going: its promise, or null when nothing animates (reduced motion). */
-export function popClose(el: Element): Promise<unknown> | null {
+/** A closing animation: when it ends, and how to call it off (the element goes back to how it was before it). */
+export interface Going {
+  finished: Promise<unknown>;
+  cancel(): void;
+}
+
+/** The rail mini popup going: the animation, or null when nothing animates (reduced motion). */
+export function popClose(el: Element): Going | null {
   if (reducedMotion()) return null;
-  return finished(animate(el, { opacity: 0, scale: POP_CLOSE.to }, { duration: POP_CLOSE.duration, ease: POP_CLOSE.ease }));
+  const a = animate(el, { opacity: 0, scale: POP_CLOSE.to }, { duration: POP_CLOSE.duration, ease: POP_CLOSE.ease });
+  const done = finished(a);
+  if (!done) return null;
+  return {
+    finished: done,
+    cancel: () => {
+      try {
+        a.cancel();
+      } catch {
+        // already ended
+      }
+      // What the closing animation wrote goes too, so the element is drawn as it was opened.
+      (el as HTMLElement).style.removeProperty("opacity");
+      (el as HTMLElement).style.removeProperty("transform");
+    },
+  };
 }

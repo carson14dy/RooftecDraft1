@@ -85,6 +85,18 @@ function popEl(id: string): HTMLElement | null {
   }
 }
 
+/** Where a popup hangs off `trigger`: its edges in the page, below it, its middle and its left edge in the window. */
+function anchorOf(trigger: Element | null | undefined): Anchor | null {
+  try {
+    if (!trigger?.getBoundingClientRect) return null;
+    const r = trigger.getBoundingClientRect();
+    return { left: r.left + window.scrollX, right: r.right + window.scrollX, top: r.bottom + window.scrollY + 6, ttop: r.top + window.scrollY, mid: r.top + r.height / 2, rl: r.left };
+  } catch {
+    // no layout
+    return null;
+  }
+}
+
 export class PopupManager {
   /** What focus goes back to when the open popup closes. */
   back: HTMLElement | null = null;
@@ -132,15 +144,7 @@ export class PopupManager {
       // not an element
     }
     this.back = back;
-    let anch: Anchor | null = null;
-    try {
-      if (trigger?.getBoundingClientRect) {
-        const r = trigger.getBoundingClientRect();
-        anch = { left: r.left + window.scrollX, right: r.right + window.scrollX, top: r.bottom + window.scrollY + 6, ttop: r.top + window.scrollY, mid: r.top + r.height / 2, rl: r.left };
-      }
-    } catch {
-      // no layout
-    }
+    const anch = anchorOf(trigger);
     const ctx = this.opts.openCtx?.(id) ?? {};
     this.store.set({ open: id, anch, ask: false, dirty: false, va: false, ...more }, { ...ctx, ...(extra ?? {}) });
   }
@@ -284,9 +288,14 @@ export class PopupManager {
     if (tag === "input" || tag === "textarea" || tag === "select" || t?.isContentEditable || modalBox(st.ask)) return;
     if (this.opts.pageKey?.(e)) return;
     if (this.opts.keysOn && !this.opts.keysOn()) return;
+    // What focus goes back to when the popup a shortcut opens is closed: the element that had focus, or, when that is
+    // inside the popup this one replaces (a menu item, a mini popup, Help's own list), what that popup gave focus back
+    // to, since the element itself is gone once it closes; the shortcut's own button when there is neither.
+    const prev = this.back;
     const from = () => {
       const a = document.activeElement as HTMLElement | null;
-      return a && a !== document.body ? a : null;
+      if (!a || a === document.body) return null;
+      return a.closest?.("[data-sh-pop]") ? (prev?.isConnected ? prev : null) : a;
     };
     if (e.key === "/") {
       const i = byId("sv-search-in");
@@ -302,8 +311,9 @@ export class PopupManager {
         this.close();
         return;
       }
+      const back = from();
       this.open("P-05", byId("sv-help-b"));
-      this.back = from() ?? byId("sv-help-b");
+      this.back = back ?? byId("sv-help-b");
       return;
     }
     if (e.key === "t" || e.key === "T") {
@@ -335,10 +345,37 @@ export class PopupManager {
     this.close(true, true);
   }
 
-  /** A resize closes the menus that hang off a control that may have moved. */
+  /**
+   * A resize closes the menus that hang off a control that may have moved. A docked rail mini popup stays open and is
+   * measured against its rail button again: its place is the button's left edge and middle, and the rail moves with the
+   * window's right edge (a wider or narrower window, browser zoom, a tablet turned), so the next render keeps it beside
+   * the rail instead of where the button was. A popup dragged free keeps its place (its place is `toolPos`; the anchor
+   * is not read while it is free), but its anchor is measured again too, so docking it later puts it beside the button
+   * in the window it is in now, not the one it was dragged in (A5, review 4).
+   */
   resized(): void {
+    const st = this.state;
+    const p = st.open;
+    if (p && CLOSE_ON_RESIZE.has(p)) {
+      this.close(true, true);
+      return;
+    }
+    const a = this.railAnchor();
+    const o = st.anch;
+    if (a && (!o || o.rl !== a.rl || o.mid !== a.mid)) this.store.set({ anch: a });
+  }
+
+  /** The open rail tool's rail button measured now, or null when no rail tool is open or there is no layout. */
+  private railAnchor(): Anchor | null {
     const p = this.state.open;
-    if (p && CLOSE_ON_RESIZE.has(p)) this.close(true, true);
+    if (!isRail(p)) return null;
+    return anchorOf(byId(RAIL_TOOLS[p!]?.tab ?? ""));
+  }
+
+  /** Docks the open rail tool to its rail button, measured now: the window may have changed width since it opened. */
+  private dock(): void {
+    const a = this.railAnchor();
+    this.store.set(a ? { toolPos: null, anch: a } : { toolPos: null });
   }
 
   /** An anchored kit popover opens above its trigger when the room below is short, and stays inside the window. */
@@ -481,11 +518,11 @@ export class PopupManager {
         d.pop.classList.remove("is-free");
         d.pop.setAttribute("style", d.orig);
       }
-      this.store.set({ toolPos: null });
+      this.dock();
     } else this.store.set({ toolPos: { x: d.x, y: d.y } });
   }
 
   redock(): void {
-    this.store.set({ toolPos: null });
+    this.dock();
   }
 }

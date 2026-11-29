@@ -8,9 +8,10 @@
 // Every control a popup draws does something true now (tests/unit/live-popups.test.ts walks each popup for each role):
 // the search filter keeps the places to search in, Notes and Tasks keep what is typed (Save note and Add stay off until
 // A21 to A23 store them), the calendar shows this week's days in Central time, Activity's filter and Tasks' "My tasks /
-// Team" switch, the language list has English, the one language there is. Two parts of the pinned markup cannot be
-// switched off by a value: Help's support contact (A20c) and Settings' "Alerts on this device" switch (A20a). The
-// office layout's own sheet (./live.css) leaves them undrawn while their value is unset.
+// Team" switch, the language list has English, the one language there is. Three parts of the pinned markup cannot be
+// switched off by a value: Help's support contact (A20c), Settings' "Alerts on this device" switch (A20a), and, offline,
+// the design's fixed sample time "As of 10:12 am" in the connection popup and the Notifications header (until the app
+// keeps a real last-read time). The office layout's own sheet (./live.css) leaves them undrawn.
 //
 // Role rules (permissions.md; the shell template's own gates): only the Owner/Admin sees the revenue-total switches and
 // the settings held at unknown in Settings; everyone else sees their own access there instead. View as is the Owner's

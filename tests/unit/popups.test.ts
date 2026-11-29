@@ -142,6 +142,53 @@ describe("the popup manager on the office layout's own store (A5)", () => {
     expect(popupValues(m, { link: (f, h) => f + h, offline: false, asOf: "" })).toMatchObject({ shPopFree: false, shPopDocked: true, shPopCls: "", shToolTitle: "Tasks", shToolFullHref: "Tools#tool-tasks" });
   });
 
+  // A5, review 4: a rail tool dragged free, then docked again after the window changed width, was placed from its
+  // button as measured in the old window (thrown off the screen when narrower, away from the rail when wider).
+  it("a free rail tool docked after the window changed width is placed from its rail button as it is now", () => {
+    let rl = 1380;
+    let W = 1440;
+    const tab = { getBoundingClientRect: () => ({ left: rl, right: rl + 40, top: 120, bottom: 160, height: 40 }) };
+    vi.stubGlobal("document", { getElementById: (id: string) => (id === "rt-tab-notes" ? tab : null), querySelector: () => null, activeElement: null });
+    vi.stubGlobal("window", {
+      scrollX: 0,
+      scrollY: 0,
+      innerHeight: 900,
+      get innerWidth() {
+        return W;
+      },
+    });
+    try {
+      const at = (m: PopupManager) => popupValues(m, { link: (f, h) => f + h, offline: false, asOf: "" }).shPopStyle as string;
+      for (const how of ["resize then dock", "dock with no resize event"] as const) {
+        for (const [w, r] of [
+          [1024, 964],
+          [1280, 1222],
+        ] as const) {
+          rl = 1380;
+          W = 1440;
+          const { m, store } = mgr();
+          m.railOpen("P-11");
+          store.flush();
+          expect(store.get().anch).toMatchObject({ rl: 1380 });
+          store.set({ toolPos: { x: 439, y: 200 } });
+          W = w;
+          rl = r;
+          if (how === "resize then dock") {
+            m.resized();
+            expect(store.get().toolPos, "a free popup keeps its place on a resize").toEqual({ x: 439, y: 200 });
+          }
+          m.redock();
+          store.flush();
+          expect(store.get(), `${how} at ${w}`).toMatchObject({ open: "P-11", toolPos: null, anch: { rl: r } });
+          // right = window width - the button's left edge + 10: 10 px left of the button, inside the window.
+          expect(at(m), `${how} at ${w}`).toContain("right:" + (w - r + 10) + "px");
+        }
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("the toast: six seconds with Undo, four without, held while hovered, Undo runs once", () => {
     vi.useFakeTimers();
     try {

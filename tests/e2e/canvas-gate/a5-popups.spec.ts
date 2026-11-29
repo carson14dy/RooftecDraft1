@@ -8,6 +8,9 @@
 //   header and docks again when dropped near the rail or on its dock button;
 // - the search results close on a click outside and stay closed;
 // - a rail tool opened while the last one is still fading out is drawn whole;
+// - a docked mini popup stays beside the rail after the window changes width and the page draws again, and one dragged
+//   free docks beside the rail after the window changed width (by its dock button or a drop near the rail);
+// - a shortcut that opens a popup over another one gives focus back, on Esc, to the first popup's button;
 // - the toast offers Undo;
 // - Motion: the springs lift a toolbar item and the mini popup grows in, and under reduced motion neither happens;
 // - Motion in Español: after Español is picked and the page loaded again, a nav tab and a rail button still lift
@@ -91,6 +94,94 @@ test("a rail tool opened while the last one is still fading out is drawn whole",
   }
   expect(errors).toEqual([]);
   await ctx.close();
+});
+
+test("a docked mini popup stays inside the window, beside the rail, after the window changes width", async ({ page }) => {
+  const errors = await dashboard(page);
+  await page.click("#rt-tab-notes");
+  const pop = page.locator("#rt-pop");
+  await expect(pop).toHaveAttribute("data-sh-pop", "P-11");
+  let typed = "";
+  // 768 is the tablet layout: the rail is a bar at the foot of the page, and the design docks the 320 px popup to the
+  // left of the button, which leaves 6 px of it past the window's left edge on a fresh open too (inherited, unchanged);
+  // there it must be where a fresh open puts it, not thrown off the screen (it was at right: -604px).
+  for (const width of [1024, 768, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    // Anything that draws the page again (here: typing in the note) must keep the popup's place.
+    typed += "a";
+    await page.fill("#sh-note-in", typed);
+    await expect(pop, `still open at ${width}`).toHaveAttribute("data-sh-pop", "P-11");
+    await expect(pop.locator(".rt-nub"), `still docked at ${width}`).toHaveCount(1);
+    const [b, p] = await Promise.all([page.locator("#rt-tab-notes").boundingBox(), pop.boundingBox()]);
+    expect(p!.x + p!.width, `left of its rail button at ${width}`).toBeLessThanOrEqual(b!.x);
+    expect(b!.x - (p!.x + p!.width), `beside its rail button at ${width}`).toBeLessThan(40);
+    if (width === 768) {
+      expect(p!.x, "at 768, where a fresh open puts it").toBeGreaterThanOrEqual(-8);
+      continue;
+    }
+    expect(p!.x, `inside the window at ${width}`).toBeGreaterThanOrEqual(0);
+    expect(p!.x + p!.width, `inside the window at ${width}`).toBeLessThanOrEqual(width);
+  }
+  expect(errors).toEqual([]);
+});
+
+// A5, review 4: a mini popup dragged free, then docked again after the window changed width, was placed from where
+// its button was in the old window (right: -348px at 1024, wholly off the screen; away from the rail when wider).
+for (const [from, to, how] of [
+  [1440, 1024, "the dock button"],
+  [1440, 1024, "a drop near the rail"],
+  [1024, 1280, "a drop near the rail"],
+] as const) {
+  test(`a mini popup dragged free at ${from}, docked by ${how} at ${to}, is beside its rail button`, async ({ page }) => {
+    await page.setViewportSize({ width: from, height: 900 });
+    const errors = await dashboard(page);
+    await page.click("#rt-tab-notes");
+    const pop = page.locator("#rt-pop");
+    await expect(pop).toHaveAttribute("data-sh-pop", "P-11");
+    const head = pop.locator(".rt-head");
+    const drag = async (toX: number, toY: number) => {
+      const h = (await head.boundingBox())!;
+      await page.mouse.move(h.x + 60, h.y + 12);
+      await page.mouse.down();
+      await page.mouse.move(h.x + 50, h.y + 22, { steps: 2 });
+      await page.mouse.move(toX, toY, { steps: 10 });
+      await page.mouse.up();
+    };
+    await drag(from / 2 - 200, 300);
+    await expect(pop, "dragged free").toHaveClass(/is-free/);
+    await page.setViewportSize({ width: to, height: 900 });
+    if (how === "the dock button") await pop.getByRole("button", { name: "Dock to the toolbar" }).click();
+    else await drag(to - 30, 300);
+    await expect(pop, "docked").not.toHaveClass(/is-free/);
+    await expect(pop).toHaveAttribute("data-sh-pop", "P-11");
+    await expect(pop.locator(".rt-nub")).toHaveCount(1);
+    const [b, p] = await Promise.all([page.locator("#rt-tab-notes").boundingBox(), pop.boundingBox()]);
+    expect(p!.x + p!.width, "left of its rail button").toBeLessThanOrEqual(b!.x);
+    expect(b!.x - (p!.x + p!.width), "beside its rail button").toBeLessThan(40);
+    expect(p!.x, "inside the window").toBeGreaterThanOrEqual(0);
+    expect(p!.x + p!.width, "inside the window").toBeLessThanOrEqual(to);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("a shortcut over an open popup gives focus back to the first popup's button on Esc", async ({ page }) => {
+  const errors = await dashboard(page);
+  for (const [button, first, key, second] of [
+    ["rt-tab-cal", "P-10", "?", "P-05"],
+    ["sv-help-b", "P-05", "t", "P-12"],
+    ["sh-bell-b", "P-06", "?", "P-05"],
+    ["sv-pf-b", "P-07", "t", "P-12"],
+  ] as const) {
+    await page.click("#" + button);
+    await expect.poll(() => openPops(page), `${first} opens`).toContain(first);
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest("[data-sh-pop]")), `focus is inside ${first}`).toBe(true);
+    await page.keyboard.press(key);
+    await expect.poll(() => openPops(page), `${key} opens ${second} over ${first}`).toEqual([second]);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => openPops(page), `${second} closes`).toEqual([]);
+    await expect.poll(() => active(page), `${first} then ${key} then Esc: focus back on #${button}, not the page body`).toBe(button);
+  }
+  expect(errors).toEqual([]);
 });
 
 test("Settings opens from the profile menu, keeps Tab inside, and Esc gives focus back to the profile button", async ({ page }) => {

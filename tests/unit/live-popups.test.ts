@@ -1,8 +1,9 @@
 // A5: the office layout's popups before their data (app/shell/popups/live.ts). Every popup is opened in turn, for each
 // office role, and its markup is walked as React elements (so the handlers are seen, not only the HTML): no control
 // that can be used does nothing, every button has a name, no heading is empty, no menu or group is drawn without an
-// item, and no person's name from the design's sample data is shown. The two parts the office layout's own sheet leaves
-// undrawn (app/shell/popups/live.css) are left out of the walk, and the sheet is checked to hide them.
+// item, no person's name from the design's sample data and no clock time (the design's fixed sample times) is shown,
+// online and offline. The parts the office layout's own sheet leaves undrawn (app/shell/popups/live.css) are left out of
+// the walk, and the sheet is checked to hide them.
 import { readFileSync } from "node:fs";
 import { Fragment, isValidElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
@@ -33,9 +34,15 @@ function tree(n: ReactNode): Node[] {
   return [{ tag: n.type, props, kids: tree(props.children) }];
 }
 
-/** Left undrawn by live.css: Help's support contact row with no contact, and the alerts switch's row with no state. */
-function undrawn(n: Exclude<Node, string>): boolean {
+/**
+ * Left undrawn by live.css: Help's support contact row with no contact, the alerts switch's row with no state, and,
+ * offline, the design's sample time in the connection popup (`[data-sh-pop="CONN"] .sh-off`) and in the Notifications
+ * header (`#sh-ntf .sh-asof`). `pop` is the popup the node is inside.
+ */
+function undrawn(n: Exclude<Node, string>, pop: string): boolean {
   const cls = String(n.props.className ?? "");
+  if (pop === "CONN" && cls.split(" ").includes("sh-off")) return true;
+  if (pop === "P-06" && cls.split(" ").includes("sh-asof")) return true;
   if (cls === "sh-addr") {
     const first = n.kids.find((k) => typeof k !== "string");
     return !!first && typeof first !== "string" && first.tag === "span" && first.kids.length === 0;
@@ -44,18 +51,37 @@ function undrawn(n: Exclude<Node, string>): boolean {
 }
 
 const text = (n: Node): string => (typeof n === "string" ? n : n.tag === "svg" ? "" : n.kids.map(text).join(""));
-function* all(ns: Node[]): Generator<Exclude<Node, string>> {
+/** Every drawn element of `ns`, depth first; `pop` is the popup they are inside. */
+function* all(ns: Node[], pop = ""): Generator<Exclude<Node, string>> {
   for (const n of ns) {
-    if (typeof n === "string" || undrawn(n)) continue;
+    if (typeof n === "string") continue;
+    const inside = typeof n.props["data-sh-pop"] === "string" ? (n.props["data-sh-pop"] as string) : pop;
+    if (undrawn(n, inside)) continue;
     yield n;
-    yield* all(n.kids);
+    yield* all(n.kids, inside);
   }
 }
+
+/** The text a person sees in `n`: only what is drawn (live.css's undrawn parts left out). */
+function shownText(n: Exclude<Node, string>): string {
+  const own = (k: Node, pop: string): string => {
+    if (typeof k === "string") return k;
+    const inside = typeof k.props["data-sh-pop"] === "string" ? (k.props["data-sh-pop"] as string) : pop;
+    if (k.tag === "svg" || undrawn(k, inside)) return "";
+    return k.kids.map((c) => own(c, inside)).join("");
+  };
+  return own(n, "");
+}
+
+/** A clock time such as the design's "10:12 am": no popup shows one before the app keeps the real time. */
+const CLOCK = /\b\d{1,2}:\d{2}\s*[ap]\.?m/i;
 
 /** The problems in one open popup's subtree, each as a short sentence. */
 function problems(root: Exclude<Node, string>): string[] {
   const out: string[] = [];
   const fn = (x: unknown) => typeof x === "function";
+  const time = CLOCK.exec(shownText(root));
+  if (time) out.push(`a clock time is shown: "${time[0]}"`);
   for (const n of all([root])) {
     const p = n.props;
     const off = !!p.disabled;
@@ -77,7 +103,7 @@ function problems(root: Exclude<Node, string>): string[] {
 const viewer = (role: "owner_admin" | "estimator"): Viewer => viewerFrom({ userId: "u1", name: "Pat Example", role, companyName: "Example Roofing" });
 
 /** The office layout's bag with `id` open, as app/routes/_office.tsx composes it. */
-function bagWith(v: Viewer, id: string | null, query = "", local: LiveLocal = LIVE_LOCAL): Bag {
+function bagWith(v: Viewer, id: string | null, query = "", local: LiveLocal = LIVE_LOCAL, offline = false): Bag {
   const m = new PopupManager(localStore());
   if (id) m.open(id, null);
   return officeBag(m, {
@@ -85,7 +111,7 @@ function bagWith(v: Viewer, id: string | null, query = "", local: LiveLocal = LI
     pathname: "/",
     side: { open: true, touched: false, toggle: () => undefined },
     narrow: false,
-    offline: false,
+    offline,
     keys: true,
     onKeys: () => undefined,
     query,
@@ -116,6 +142,24 @@ describe("the office layout's popups before their data: nothing drawn does nothi
         expect(problems(root)).toEqual([]);
       });
     }
+  }
+
+  for (const role of ["owner_admin", "estimator"] as const) {
+    it(`offline, as ${role}: every popup, the connection popup and the Notifications header included, shows no sample time`, () => {
+      for (const id of POPUP_IDS) {
+        if (id === "P-21" || id === "P-22") continue;
+        const root = popupRoot(bagWith(viewer(role), id, id === "P-01" ? "ab" : "", LIVE_LOCAL, true), id);
+        if (!root) continue;
+        expect(problems(root), `${id} offline`).toEqual([]);
+      }
+      // Both are drawn offline, and the sample time is in their markup: the walk would see it if live.css did not hide it.
+      for (const id of ["CONN", "P-06"]) {
+        const root = popupRoot(bagWith(viewer(role), id, "", LIVE_LOCAL, true), id);
+        expect(root, `${id} is drawn offline`).toBeDefined();
+        expect(text(root!), `${id}'s markup holds the design's sample time`).toMatch(CLOCK);
+        expect(shownText(root!), `${id} shows no clock time`).not.toMatch(CLOCK);
+      }
+    });
   }
 
   it("the popups every office role can open are drawn and checked", () => {
@@ -175,13 +219,15 @@ describe("the office layout's popups before their data: nothing drawn does nothi
       expect(out, `one Sign out as ${role}`).toHaveLength(1);
       expect(out[0]!.props.href, "the address the sign-out press is caught on").toBe(SIGN_IN_PATH);
     }
-    expect(readFileSync(new URL("../../app/routes/_office.tsx", import.meta.url), "utf8")).toMatch(/import \{ useSignOut \} from "\.\.\/shell\/signout";[^]*\n  useSignOut\(\);/);
+    expect(readFileSync(new URL("../../app/routes/_office.tsx", import.meta.url), "utf8")).toMatch(/import \{ useSignOut \} from "\.\.\/shell\/signout";[^]*\n  useSignOut\(m\);/);
   });
 
   it("the office layout's sheet leaves the two unset parts undrawn, and the layout loads it", () => {
     const css = readFileSync(new URL("../../app/shell/popups/live.css", import.meta.url), "utf8");
     expect(css).toContain("#sv-help > .sh-addr:has(> span:first-child:empty)");
     expect(css).toContain(".sv-setlist > li:has(> #sh-alerts:not([aria-checked]))");
+    expect(css).toContain('[data-sh-pop="CONN"] .sh-off');
+    expect(css).toContain("#sh-ntf .sh-asof");
     expect(readFileSync(new URL("../../app/routes/_office.tsx", import.meta.url), "utf8")).toMatch(/import live from "\.\.\/shell\/popups\/live\.css\?url"[^]*\[shell, kit, live\]/);
   });
 });

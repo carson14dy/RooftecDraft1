@@ -5,13 +5,14 @@
 // For each case: the pinned design file is rendered with the design tool's own runtime, and the app's page is
 // rendered beside it, both through capture.ts in this one browser. The app must equal the design with 0 different
 // pixels before anything is written (the Done-when of A3). Mode "write" writes the pictures and the manifest; mode
-// "check" writes nothing and fails when a committed picture is not what the design renders now.
+// "check" writes nothing and fails when a committed picture is not what the design renders now. A case that differs is
+// taken again, both sides on fresh page loads, at most twice (FRESH_RETRIES in capture.ts), each differing try printed.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { CASES, newCaseContext, PINNED, READY, shoot } from "./capture";
+import { CASES, freshTries, newCaseContext, PINNED, READY, shoot, tryNote } from "./capture";
 import { serveDesign } from "./design-server";
 import { GOLDENS_DIR, MANIFEST, type Manifest, sha256 } from "./goldens";
 import { compareImages, decodePng } from "./png";
@@ -33,28 +34,45 @@ test.beforeAll(() => {
 const made: Manifest["pictures"] = {};
 
 for (const c of CASES) {
-  test(`${c.id}: ${c.board} rendered from the pinned design, and the app's ${c.app} equal to it`, async ({ browser, baseURL }) => {
+  test(`${c.id}: ${c.board} rendered from the pinned design, and the app's ${c.app} equal to it`, async ({ browser, baseURL }, info) => {
     const srv = await serveDesign(DIR!);
     try {
       const errors: string[] = [];
-      const dctx = await newCaseContext(browser, c, srv.fontCss);
-      const design = await shoot(dctx, `${srv.base}/${c.board}.dc.html`, READY.design(), { errors, steps: c.steps, shows: c.shows });
-      await dctx.close();
-      const actx = await newCaseContext(browser, c);
-      const app = await shoot(actx, baseURL + c.app, READY.app(c.board), { errors, steps: c.steps, shows: c.shows });
-      await actx.close();
-      expect(errors, "page errors").toEqual([]);
-      const vsApp = compareImages(decodePng(design), decodePng(app));
-      console.log(`re-make ${c.id}: the app against the design: ${vsApp.different} different pixels of ${vsApp.width * vsApp.height}`);
-      expect(vsApp.different, `${c.id}: the app must equal the design before a reference picture is written`).toBe(0);
-
       const file = `${c.id}.png`;
       const path = join(GOLDENS_DIR, file);
+      if (MODE === "check") expect(existsSync(path), `${file} is committed`).toBe(true);
+      // The committed picture the design must equal: in check mode, and in a write without --replace (which refuses a
+      // picture that differs, so a differing try is taken again before it refuses).
+      const committed = existsSync(path) && (MODE === "check" || !REPLACE) ? decodePng(readFileSync(path)) : null;
+      // Both sides are taken again on fresh page loads when either comparison differs, at most FRESH_RETRIES times
+      // (capture.ts): a page load that rasters the schedule's sticky rows usually passes on the next, not always. Every
+      // try that differed is printed with its pixel counts; a real difference differs on every try and fails.
+      const tries = await freshTries(
+        async () => {
+          const dctx = await newCaseContext(browser, c, srv.fontCss);
+          const design = await shoot(dctx, `${srv.base}/${c.board}.dc.html`, READY.design(), { errors, steps: c.steps, shows: c.shows });
+          await dctx.close();
+          const actx = await newCaseContext(browser, c);
+          const app = await shoot(actx, baseURL + c.app, READY.app(c.board), { errors, steps: c.steps, shows: c.shows });
+          await actx.close();
+          const vsApp = compareImages(decodePng(design), decodePng(app)).different;
+          const vsCommitted = committed ? compareImages(committed, decodePng(design)).different : 0;
+          return { different: vsApp + vsCommitted, says: `the app against the design ${vsApp} different pixels${committed ? `, the committed picture against the design ${vsCommitted}` : ""}`, design, vsApp, vsCommitted };
+        },
+        (n, t) => {
+          const say = tryNote(c.id, n, t);
+          info.annotations.push({ type: "retry", description: say });
+          console.log(`re-make ${say}`);
+        },
+      );
+      const { design, vsApp, vsCommitted } = tries[tries.length - 1]!;
+      expect(errors, "page errors").toEqual([]);
+      console.log(`re-make ${c.id}: the app against the design: ${vsApp} different pixels${tries.length > 1 ? ` on try ${tries.length}` : ""}`);
+      expect(vsApp, `${c.id}: the app must equal the design before a reference picture is written`).toBe(0);
+
       if (MODE === "check") {
-        expect(existsSync(path), `${file} is committed`).toBe(true);
-        const cmp = compareImages(decodePng(readFileSync(path)), decodePng(design));
-        console.log(`re-make check ${c.id}: the committed picture against the design: ${cmp.different} different pixels`);
-        expect(cmp.different, `${file} is what the pinned design renders now`).toBe(0);
+        console.log(`re-make check ${c.id}: the committed picture against the design: ${vsCommitted} different pixels`);
+        expect(vsCommitted, `${file} is what the pinned design renders now`).toBe(0);
         return;
       }
       // A committed picture with the same pixels is kept byte for byte (a re-make adds nothing to the history); one

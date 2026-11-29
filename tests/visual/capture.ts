@@ -273,6 +273,46 @@ export async function shoot(ctx: BrowserContext, url: string, ready: string, opt
   }
 }
 
+/**
+ * How many times a case whose picture differs is taken again, each time on a fresh page load in a new context, before
+ * it fails (A5, review 3). On about 1 page load in 100 (about 4 in 100 on a busy machine), measured 2026-11-29 in the
+ * pinned image, Chromium rasters the Dashboard schedule's sticky day header and the row under it with other
+ * anti-aliasing for the whole life of that page (913 to 1,206 pixels, always inside x 85 to 608, y 282 to 405). A fresh
+ * load is usually good again, not always: of 10 loads taken again (2026-11-29), 9 were good and 1 was bad again with
+ * the identical picture (popup-p09-new-gc, passed on try 3). The rate is not even: popup-p09-new-gc differed on its
+ * first try in 6 of 155 shots, the other Dashboard cases in 3 of 565. So a run fails only when a case's two retried
+ * loads are both bad as well, and one bad retried load has been seen. A real difference is in every load, so it still
+ * fails every try. The flags (LAUNCH_ARGS) are
+ * not changed for it: that would change the pictures already on main.
+ */
+export const FRESH_RETRIES = 2;
+
+/** One try of a case: what differed (0 is a pass) and a line saying what was compared. */
+export type Try = { different: number; says: string };
+
+/**
+ * Runs `attempt` (which must load a fresh page in a new context) until it differs by 0 pixels, at most 1 +
+ * FRESH_RETRIES times. Every try that differed is reported through `note` with its pixel count, so a flake that a later
+ * try passed is seen in the log and in the test's annotations. Returns every try; the case passes only when the last
+ * one is 0.
+ */
+export async function freshTries<T extends Try>(attempt: (n: number) => Promise<T>, note: (n: number, t: T) => void): Promise<T[]> {
+  const tries: T[] = [];
+  for (let n = 0; n <= FRESH_RETRIES; n++) {
+    const t = await attempt(n);
+    tries.push(t);
+    if (t.different === 0) break;
+    note(n, t);
+  }
+  return tries;
+}
+
+/** The note for a try that differed: printed and annotated by both specs alike. */
+export function tryNote(id: string, n: number, t: Try): string {
+  const left = FRESH_RETRIES - n;
+  return `${id}: try ${n + 1} of ${FRESH_RETRIES + 1} differed: ${t.says}; ${left ? `taken again on a fresh page load (${left} left)` : "no try left, the case fails"}`;
+}
+
 /** Fails unless `sel` matches an element that is drawn and wholly inside the window (`when`: before or after the viewport picture). */
 async function onScreen(page: Page, sel: string, when: string): Promise<void> {
   const el = page.locator(sel).first();

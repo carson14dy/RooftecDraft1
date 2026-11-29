@@ -17,7 +17,7 @@ import { describe, expect, it } from "vitest";
 import { IMAGE, pinProblems, refProblems } from "../../tools/port/render-canvas.mjs";
 import { FULL_ON_MAIN, PAGES } from "../e2e/canvas-gate/pages";
 import { depthFrom, pageDepth, readWords, wordHits } from "../e2e/canvas-gate/run";
-import { CASES, PINNED } from "../visual/capture";
+import { CASES, FRESH_RETRIES, freshTries, PINNED, tryNote } from "../visual/capture";
 import { ALLOWED, GOLDENS_DIR, goldenFiles, masksFor, parseAllowed, readManifest, sha256, SIZE_CAP, sizeCheck } from "../visual/goldens";
 import { compareImages, decodePng, encodePng, type Image } from "../visual/png";
 
@@ -297,5 +297,40 @@ describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () =>
       ["_Shell", "full"],
       ["Artboard-brj7", "top"],
     ]);
+  });
+});
+
+describe("a case that differs is taken again on a fresh page load (A5, review 3)", () => {
+  it("is configured: two retries, used by the gate and by the re-make, each on a new context", () => {
+    expect(FRESH_RETRIES).toBe(2);
+    for (const spec of ["gate.spec.ts", "remake.spec.ts"]) {
+      const src = readFileSync(join(ROOT, "tests/visual", spec), "utf8");
+      // The try itself opens a new context and shoots in it, so each retry is a fresh page load.
+      expect(src, spec).toMatch(/freshTries\(\s*async \(\) => \{\s*const \w+ = await newCaseContext\(/);
+      expect(src, `${spec} prints every try that differed`).toMatch(/tryNote\(c\.id, n, t\)[^]*console\.log\(/);
+      expect(src, `${spec} annotates every try that differed`).toMatch(/annotations\.push\(\{ type: "retry"/);
+    }
+    // Playwright's own retries would start a new worker and lose the re-make's manifest rows: they stay off.
+    expect(readFileSync(join(ROOT, "tests/visual/playwright.config.ts"), "utf8")).not.toMatch(/retries/);
+  });
+
+  it("a flake passes on the next load and is reported; a real difference fails every try", async () => {
+    const notes: string[] = [];
+    const flake = [1168, 0];
+    const t1 = await freshTries(async (n) => ({ different: flake[n] ?? 0, says: `${flake[n]} px` }), (n, t) => notes.push(tryNote("popup-p07-profile", n, t)));
+    expect(t1.map((t) => t.different)).toEqual([1168, 0]);
+    expect(notes).toEqual(["popup-p07-profile: try 1 of 3 differed: 1168 px; taken again on a fresh page load (2 left)"]);
+
+    notes.length = 0;
+    let loads = 0;
+    const t2 = await freshTries(async () => (loads++, { different: 75_683, says: "75683 px" }), (n, t) => notes.push(tryNote("shell-1440x900", n, t)));
+    expect(loads).toBe(1 + FRESH_RETRIES);
+    expect(t2[t2.length - 1]!.different, "the last try is what the case is judged on").toBe(75_683);
+    expect(notes).toHaveLength(3);
+    expect(notes[2]).toMatch(/no try left, the case fails$/);
+
+    let once = 0;
+    const t3 = await freshTries(async () => (once++, { different: 0, says: "" }), () => notes.push("none"));
+    expect([once, t3.length]).toEqual([1, 1]);
   });
 });

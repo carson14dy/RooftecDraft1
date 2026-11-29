@@ -46,10 +46,11 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const narrow = useNarrow();
   const online = useOnline();
   const keys = useKeys();
-  // "Sign out" in the profile menu ends the session, then opens the sign-in page (app/shell/signout.ts).
-  useSignOut();
   // The springs are bound again for each person and each page: a move between office pages draws new cards.
   const { m, store } = useOfficePopups(loaderData.userId + " " + location.pathname);
+  // "Sign out" in the profile menu ends the session, then opens the sign-in page; a failure stays and says so through
+  // the toast (app/shell/signout.ts).
+  useSignOut(m);
   const [query, setQuery] = useState("");
   const [local, setLocal] = useState<LiveLocal>(LIVE_LOCAL);
   const onLocal = useCallback((patch: Partial<LiveLocal>) => setLocal((l) => ({ ...l, ...patch })), []);

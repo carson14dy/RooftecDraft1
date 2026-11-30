@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import { DRAFT_KEY } from "../../draft/overrides";
+import { A7B_CASES } from "./cases-a7b";
 import { decodePng, encodePng } from "./png";
 
 /**
@@ -70,7 +71,9 @@ export type Case = {
    * only in the first screen anyway ("What the full-page picture does to a popup", README.md). The project frame on
    * the Closeout tab has no whole-page case yet, so below its first screen nothing is compared until A7b adds one.
    * A7a: the views of the Dashboard, Reports and Settings beyond their whole pages as the Owner (roles, panel states,
-   * sections and panes) are first screen only, by the open question on the 40 MB cap (docs/tasks/A7a.md).
+   * sections and panes) are first screen only, by the open question on the 40 MB cap (docs/tasks/A7a.md). A7b: the role
+   * views, the empty company and panel states of the ten pages it ports are first-screen pictures too (the picture
+   * cap), against the whole-page `page-…` case of the same page.
    */
   firstScreen?: boolean;
   /**
@@ -307,6 +310,9 @@ CASES.push(
   // one difference, app/sample/office.tsx). Your profile is the last pane, the strip scrolled furthest (1,219 px).
   { id: "settings-profile-390x844", ...SETTINGS, app: "/settings/profile", designHash: "#profile", ...phone, shows: paneShows("Your profile"), ...first },
 );
+
+// A7b: the Pipeline and the nine project pages (cases-a7b.ts).
+CASES.push(...A7B_CASES);
 
 /** The selector that is present once a page has its board on screen. */
 export const READY = {

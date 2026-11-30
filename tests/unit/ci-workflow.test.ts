@@ -168,7 +168,9 @@ describe("ci.yml: workflow lint", () => {
       expect(v.container!.image, id).toMatch(/^mcr\.microsoft\.com\/playwright:v[\d.]+-noble@sha256:[0-9a-f]{64}$/);
       // The image's Playwright release is the one package.json pins, so the browser build is the same everywhere.
       expect(v.container!.image, id).toContain(`:v${PINNED.playwright}-`);
-      expect(v["timeout-minutes"], id).toBe(30);
+      // The pixel gate keeps main's 30 minutes. The canvas job crawls twelve pages at top (A7b: 22.3 minutes on 2 cores,
+      // 2026-11-29) and the shell template at full (13.3 to 17.3), so its cap is 60, up from the 30 that three pages fitted in.
+      expect(v["timeout-minutes"], id).toBe(id === "canvas" ? 60 : 30);
     }
     expect(JOBS.visual!.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run visual", "actions/upload-artifact@v4"]);
     expect(JOBS.canvas!.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run canvas-gate", "actions/upload-artifact@v4"]);

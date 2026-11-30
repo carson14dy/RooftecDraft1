@@ -1,6 +1,6 @@
 {
  "about": "What made each reference picture (A3; tests/visual/README.md). Written by node tools/port/render-canvas.mjs; do not edit. The pictures are rendered from design/canvas/v1 with the design tool's runtime from design-ref/ (not in the repository; its SHA-256 is recorded here), in the pinned image and browser below.",
- "made": "2026-11-29",
+ "made": "2026-11-30",
  "image": "mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27",
  "playwright": "1.63.0",
  "browser": "153.0.8010.12",
@@ -1158,6 +1158,366 @@
    "sha256": "09b3a688753abc53555c6139f33ffc63e188844813ffb6a5c34ba08b49211aec",
    "bytes": 66475,
    "design": "d29b715e78125a6c63649bdacfd120a9b3437412337b27878e1d0c94baeed3ed"
+  },
+  "page-pipeline-1440x900": {
+   "file": "page-pipeline-1440x900.png",
+   "board": "Pipeline",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 906,
+   "sha256": "ab7586b6ebd13b8a767a53cece3e7b4cc41cf63019f389a7bd5217d27d3a083c",
+   "bytes": 188889,
+   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+  },
+  "page-pipeline-390x844": {
+   "file": "page-pipeline-390x844.png",
+   "board": "Pipeline",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 1627,
+   "sha256": "eac0988037e1ced1220d22bfb74cad58f59841cfc084685076d74d4ca2210c52",
+   "bytes": 140565,
+   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+  },
+  "page-overview-1440x900": {
+   "file": "page-overview-1440x900.png",
+   "board": "Survey2-Project",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 3294,
+   "sha256": "9cf529a794e3e61ccbb8c02f94fad8d6033c9641aa88ece5b6a96af5c4aac250",
+   "bytes": 539350,
+   "design": "23bdfa62a37404e1447ccb9632aebde85918bddddf490c45b3b90e19176933f3"
+  },
+  "page-overview-390x844": {
+   "file": "page-overview-390x844.png",
+   "board": "Survey2-Project",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 6470,
+   "sha256": "c42631e19d102d209f6ead5dc04409c4ba5cde200821813e664bf21dab07cde9",
+   "bytes": 442196,
+   "design": "23bdfa62a37404e1447ccb9632aebde85918bddddf490c45b3b90e19176933f3"
+  },
+  "page-lead-1440x900": {
+   "file": "page-lead-1440x900.png",
+   "board": "Project-Lead",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 1648,
+   "sha256": "4302aa95000e964a4db00d235a77eca1fa86c41c1ab85a2756416a48443723f6",
+   "bytes": 272633,
+   "design": "fc89a103cc1fbe25493c70b8127b427a1fe605132347a02e158a49441b139f1a"
+  },
+  "page-lead-390x844": {
+   "file": "page-lead-390x844.png",
+   "board": "Project-Lead",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 3244,
+   "sha256": "ba2b6cb12111221f003ca1a1fb812fc4502aa7c5c9a73af4ae43abe299a5f43c",
+   "bytes": 225654,
+   "design": "fc89a103cc1fbe25493c70b8127b427a1fe605132347a02e158a49441b139f1a"
+  },
+  "page-measure-1440x900": {
+   "file": "page-measure-1440x900.png",
+   "board": "Project-Measure",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 3034,
+   "sha256": "f73ab36dde7032a2f635e839760d8b2d294cd611f435cf5a89137e55d3d7895f",
+   "bytes": 463331,
+   "design": "a60e24f8bda8c01938859d9a458b78f7bc9f5ab33bcab7cde522b426f455bfbb"
+  },
+  "page-measure-390x844": {
+   "file": "page-measure-390x844.png",
+   "board": "Project-Measure",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 4640,
+   "sha256": "c7b4fdce444380d038e9954732540b0bc6dcb674d15741f2a4af290c1d8d70fc",
+   "bytes": 306693,
+   "design": "a60e24f8bda8c01938859d9a458b78f7bc9f5ab33bcab7cde522b426f455bfbb"
+  },
+  "page-quote-1440x900": {
+   "file": "page-quote-1440x900.png",
+   "board": "Survey2-Quote",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 2304,
+   "sha256": "e3210d92370caf233f63ac1d530ac7dab7038b2e3adc4853c9e64792ff235bb3",
+   "bytes": 433170,
+   "design": "ab69bba106c0062626183689d4459bf2797febc89b982c020698995c86fdde3a"
+  },
+  "page-quote-390x844": {
+   "file": "page-quote-390x844.png",
+   "board": "Survey2-Quote",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 4932,
+   "sha256": "5f9c0e1f2b862d632f1db79458dc64d4c1dacb236c6a1e4d05a04e96b127009d",
+   "bytes": 347635,
+   "design": "ab69bba106c0062626183689d4459bf2797febc89b982c020698995c86fdde3a"
+  },
+  "page-agreement-1440x900": {
+   "file": "page-agreement-1440x900.png",
+   "board": "Project-Agreement",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 3123,
+   "sha256": "640d3ae4ed7510b9413e0c7e21d28f4b46ef2c335ef3c99881d20d56d0d93214",
+   "bytes": 526221,
+   "design": "84bdaf4731fd1b987ba7bd0514672598cf639a20c65e37d86298cc784e12b993"
+  },
+  "page-agreement-390x844": {
+   "file": "page-agreement-390x844.png",
+   "board": "Project-Agreement",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 5429,
+   "sha256": "e986995b8b330674b0336c4ec39fbb5c869b6afd443073a4f05bf3d39aa0bd3d",
+   "bytes": 402828,
+   "design": "84bdaf4731fd1b987ba7bd0514672598cf639a20c65e37d86298cc784e12b993"
+  },
+  "page-payments-1440x900": {
+   "file": "page-payments-1440x900.png",
+   "board": "Project-Payments",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 2174,
+   "sha256": "85e59ff01b562e3d1fdffb982e245b492303321500147e12c1c9cfd6806ff502",
+   "bytes": 406039,
+   "design": "9f2797362727e8057953cd7f534325dafac0e0669e4260a343cf8321db174a57"
+  },
+  "page-payments-390x844": {
+   "file": "page-payments-390x844.png",
+   "board": "Project-Payments",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 4763,
+   "sha256": "807be4d24a78a44d46f57b7ccd7e48a43649287011caefa0742ca928383da8cb",
+   "bytes": 341293,
+   "design": "9f2797362727e8057953cd7f534325dafac0e0669e4260a343cf8321db174a57"
+  },
+  "page-materials-1440x900": {
+   "file": "page-materials-1440x900.png",
+   "board": "Project-Materials",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 1677,
+   "sha256": "3b664f8886f169eda394e2a2fd4289e88cf445f9b5e63443c2ca9f4dbf711de2",
+   "bytes": 306414,
+   "design": "c7f758e3665714d3fa737ce3226b9196a8ed7fd16c18612812ff42baac6deb0f"
+  },
+  "page-materials-390x844": {
+   "file": "page-materials-390x844.png",
+   "board": "Project-Materials",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 2999,
+   "sha256": "1381f42ab5c6bb41cab5dbd8d30ee1960f9ae94c901dd827baf5c73bff6e4d87",
+   "bytes": 216451,
+   "design": "c7f758e3665714d3fa737ce3226b9196a8ed7fd16c18612812ff42baac6deb0f"
+  },
+  "page-production-1440x900": {
+   "file": "page-production-1440x900.png",
+   "board": "Project-Production",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 2143,
+   "sha256": "e2013d2ca6efad5a241d435760a8d9c4763eff79aa0ccc47e046185a6f7d28e3",
+   "bytes": 441281,
+   "design": "2363852e2521701fdfab431e797af5ba7eba4a8b06feedcaec2883612c03bafb"
+  },
+  "page-production-390x844": {
+   "file": "page-production-390x844.png",
+   "board": "Project-Production",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 4968,
+   "sha256": "25706453d0fa37c8b2751fbb512d9828faf4207650c42a8e2f0dcfcfadf17582",
+   "bytes": 374025,
+   "design": "2363852e2521701fdfab431e797af5ba7eba4a8b06feedcaec2883612c03bafb"
+  },
+  "page-closeout-1440x900": {
+   "file": "page-closeout-1440x900.png",
+   "board": "Project-Closeout",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 2242,
+   "sha256": "177152ab6f3eb56765f6f0af28eef77ae13b7860abbe42775766349446f51997",
+   "bytes": 394260,
+   "design": "5021efcdc51bb9d371d7f2159a53d97f8aed122d1b3a9f48808a992ac99cbf3c"
+  },
+  "page-closeout-390x844": {
+   "file": "page-closeout-390x844.png",
+   "board": "Project-Closeout",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 4936,
+   "sha256": "988a7f836e68b16027764b2f81047249cd34f16e40ae9a8a007a3fd31bca8814",
+   "bytes": 332400,
+   "design": "5021efcdc51bb9d371d7f2159a53d97f8aed122d1b3a9f48808a992ac99cbf3c"
+  },
+  "role-pipeline-gabe": {
+   "file": "role-pipeline-gabe.png",
+   "board": "Pipeline",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "3c3d4551b451f78be45017339bfc919d30e0c76c38b39b98c03dd02faf83a8f0",
+   "bytes": 163596,
+   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+  },
+  "role-pipeline-eli": {
+   "file": "role-pipeline-eli.png",
+   "board": "Pipeline",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "7123a4fd4485d54f8f25385b9743eaa252ac163d63e83e5ada08a08f0925f855",
+   "bytes": 137755,
+   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+  },
+  "role-pipeline-gc": {
+   "file": "role-pipeline-gc.png",
+   "board": "Pipeline",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "aaeb4b5892f5be720743c4b2a1c06c2b4230cf138e031904f454dd037ac8953b",
+   "bytes": 172839,
+   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+  },
+  "role-overview-gc": {
+   "file": "role-overview-gc.png",
+   "board": "Survey2-Project",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "34c42ef6ac7d0fcd527c3f8d9081d58fda378a588afd4863975f967d70d471bd",
+   "bytes": 146981,
+   "design": "23bdfa62a37404e1447ccb9632aebde85918bddddf490c45b3b90e19176933f3"
+  },
+  "role-payments-gabe": {
+   "file": "role-payments-gabe.png",
+   "board": "Project-Payments",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "30dfb9a11d33205ccdef25050141ec015ce244e041fff4e94f1cc4b7e5cb49c2",
+   "bytes": 117196,
+   "design": "9f2797362727e8057953cd7f534325dafac0e0669e4260a343cf8321db174a57"
+  },
+  "role-payments-gc": {
+   "file": "role-payments-gc.png",
+   "board": "Project-Payments",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "ec3eb6d91dda686d7d6642a6b1669dc997c30983dbf7b13ac01a0ba817b85681",
+   "bytes": 118592,
+   "design": "9f2797362727e8057953cd7f534325dafac0e0669e4260a343cf8321db174a57"
+  },
+  "empty-pipeline": {
+   "file": "empty-pipeline.png",
+   "board": "Pipeline",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "e99136678245eddc9806b5f980682111d3978969ca68597054a6ad1d92dda427",
+   "bytes": 112564,
+   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+  },
+  "empty-pipeline-390x844": {
+   "file": "empty-pipeline-390x844.png",
+   "board": "Pipeline",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "951b691b5e53a5a6350929c8be149af57efe6915f69755eeff5b164c5109fdac",
+   "bytes": 68854,
+   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+  },
+  "first-use-overview-feed": {
+   "file": "first-use-overview-feed.png",
+   "board": "Survey2-Project",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "743113ed7b48844ca64aeeda810712dc3eeafe9b627a8fde811600dcab1dc5bd",
+   "bytes": 116043,
+   "design": "23bdfa62a37404e1447ccb9632aebde85918bddddf490c45b3b90e19176933f3"
+  },
+  "unavailable-materials": {
+   "file": "unavailable-materials.png",
+   "board": "Project-Materials",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "018e11e98a0dbfe0b27f89ed4ff4d681afa17b6027323eee65144613c0f3eb52",
+   "bytes": 173311,
+   "design": "c7f758e3665714d3fa737ce3226b9196a8ed7fd16c18612812ff42baac6deb0f"
+  },
+  "payments-es": {
+   "file": "payments-es.png",
+   "board": "Project-Payments",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "d15e4e1f2161e887f5f4da607397c6a3aa4e89d65a5ededd1011c38d29733590",
+   "bytes": 191324,
+   "design": "9f2797362727e8057953cd7f534325dafac0e0669e4260a343cf8321db174a57"
+  },
+  "pipeline-row-more": {
+   "file": "pipeline-row-more.png",
+   "board": "Pipeline",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "c520835864cc07a63dc4696735f098a9199ceedec69ebd91da84cbe6934dca4d",
+   "bytes": 201445,
+   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+  },
+  "quote-history": {
+   "file": "quote-history.png",
+   "board": "Survey2-Quote",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "3060e55ab3884ea90353a9ff906f3997f90254e6ec363f990d6b4a2559dfb6b1",
+   "bytes": 193973,
+   "design": "ab69bba106c0062626183689d4459bf2797febc89b982c020698995c86fdde3a"
+  },
+  "payments-record": {
+   "file": "payments-record.png",
+   "board": "Project-Payments",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "b84ec75b1d73aee97f5af903de405feeea0d36e0c63c439b1dfd446ae6fbc943",
+   "bytes": 201089,
+   "design": "9f2797362727e8057953cd7f534325dafac0e0669e4260a343cf8321db174a57"
+  },
+  "closeout-walkthrough": {
+   "file": "closeout-walkthrough.png",
+   "board": "Project-Closeout",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "05387a63f782b0d978a143dec15d6301e384fee21c9a686ae3dcc517d68f9ffe",
+   "bytes": 194472,
+   "design": "5021efcdc51bb9d371d7f2159a53d97f8aed122d1b3a9f48808a992ac99cbf3c"
+  },
+  "materials-deliveries": {
+   "file": "materials-deliveries.png",
+   "board": "Project-Materials",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "d892bc6803e151546aea8a8552822c0e5d8f4c58cf703aec465e8d5377ccb009",
+   "bytes": 122267,
+   "design": "c7f758e3665714d3fa737ce3226b9196a8ed7fd16c18612812ff42baac6deb0f"
   }
  }
 }

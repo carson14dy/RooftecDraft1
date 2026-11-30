@@ -245,6 +245,28 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 
 ## Next
 
+**Paused 2026-11-30, about 05:30 UTC, until Friday night, 2026-12-04 (Carson).** Where the build stands:
+- **On main:** A1a to A7b, A9 to A13, and A52 to A53. The job engine (Stage 2) is complete.
+- **Built, not merged:**
+  - A7c, on branch `claude/a7c-parity` at `ce6c344`, with no pull request yet. It needs main merged in and its pictures compressed with `npm run pictures:compress`.
+  - A14 (roles), in PR 58 at `ecf9a6d`. Its three review rounds are done; it needs main merged in, then CI.
+- **Lanes:** the job-engine lane and the AWS lane are paused cloud sessions. Screen-parity tasks run where the git-ignored `design-ref/` folder is present.
+- **Open for Carson:**
+  - the picture cap: pictures fill about 71% of 40 MiB after A7c, and A7d, A8a and A8b need more; proposed 60 MB;
+  - `design-ref/` for a second screen lane;
+  - the AWS rehearsal, A53b, which needs Carson's AWS account;
+  - the crew phone logo, for A8b.
+- **Tools (Carson, 2026-11-30):**
+  - graphify maps Rooftec (rebuilt after each merge; never in git), and agents query it before opening files;
+  - build and fix agents keep code small and keep the rule tests;
+  - RTK stays on;
+  - Superpowers is installed, but no lane is made to use it.
+- **On resume:**
+  1. Rebuild the graphify map from main.
+  2. Merge main into A7c and A14, then merge each on green CI, one at a time.
+  3. Go on with A7d, A15 onward and A8a.
+
+
 **The app plan, Stage 1 (Foundation: the shared shell and tokens; [plan](docs/plan/rooftec-app-plan.md)):** started on 2026-11-25 by Carson's decision of that day, with A1b in PR 35. A1b (the port tool and the regeneration check), A1c (CI minutes), A2 (tokens, fonts, base styles, stage badges), A3 (the first pixel-matched render and the visual gate), A4 (the office frame), A5 (popups, rail mini popups, toasts and Motion) and A6 (the kit and the project frame), each built from the pinned design in `design/canvas/v1/`. A canvas gap on the open-items list is fixed in the real screen by the task that builds it.
 
 **Map and storm expansion (MX, Carson 2026-11-08; [plan](docs/plan/map-storm-expansion.md)):** MX1 shared building index (USA Structures), MX2 dots, drawer, create-or-open and the full-screen button (on the Cream Maps screen), MX3 storm data and layers, MX4 canvassing, MX5 the roof-age rule (inactive) and alert and report foundations. The track runs beside the list below and never delays it; MX2 and MX4 merge before the first pilot job reaches Agreement or wait for closeout.

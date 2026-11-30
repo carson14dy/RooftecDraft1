@@ -39,7 +39,7 @@ import type { NextFunction, Request, Response } from "express";
 import type pg from "pg";
 
 import { type Auth, resolveActor } from "./auth";
-import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import { type Action, type Actor, authorize, can, canSeeCommission, HttpError } from "./authorize";
 import { isUuid, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { type Handler, headersOf, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
@@ -646,14 +646,17 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     if (can(actor, "cost.read")) {
       const { inputs, costs, contract, profit } = await loadJobProfit(c, project.id);
       body.costViews = costViewsView(costViews(inputs, project.id));
-      body.jobCosts = {
+      const jobCosts: Record<string, unknown> = {
         direct: money(costs.direct),
         recorded: money(costs.recorded),
         permitFee: costs.permitFee === null ? null : money(costs.permitFee),
         cardFee: costs.cardFee === null ? null : money(known(costs.cardFee)),
-        contract: money(contract),
-        profit: money(profit),
       };
+      // Profit is the commission lock's (Owner/Admin until A15b) and the contract total is a customer amount: a cost reader sees neither
+      // unless the lock or the amounts rule says so (A14 review round 2, fix 1).
+      if (can(actor, "amounts.read") || can(actor, "payment.read")) jobCosts.contract = money(contract);
+      if (canSeeCommission(actor)) jobCosts.profit = money(profit);
+      body.jobCosts = jobCosts;
     }
     return { body };
   }));

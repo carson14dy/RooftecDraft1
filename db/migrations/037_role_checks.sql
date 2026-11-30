@@ -74,6 +74,10 @@ begin
   if (old.role = 'owner_admin' or new.role = 'owner_admin') and not actor_is_owner and old.revoked_at is not null and new.revoked_at is null then
     raise exception 'only the Owner restores a removed Admin' using errcode = 'insufficient_privilege';
   end if;
+  -- Nor is a removed Admin's removal date rewritten by anyone but the Owner (round 2 note: history only, but it stays as it was).
+  if old.role = 'owner_admin' and old.revoked_at is not null and new.revoked_at is distinct from old.revoked_at and not actor_is_owner then
+    raise exception 'only the Owner changes a removed Admin''s record' using errcode = 'insufficient_privilege';
+  end if;
   return new;
 end
 $$;
@@ -213,6 +217,25 @@ begin
   return new;
 end
 $$;
+
+-- Products (A14 review round 2, fix 2). 008's product_guard checks shape only. A product is added or changed by the Owner or an Admin, or
+-- by Sales or a Project manager who holds "Sees internal costs": the same people who write a supplier price. The General contractor and
+-- Crew never. The table's owner (migrations, tests' setup) is outside the rule, as in price_event_guard.
+create function product_role_guard() returns trigger
+  language plpgsql
+  set search_path = public, pg_temp
+  as $$
+begin
+  if not pg_has_role(current_user, (select c.relowner from pg_catalog.pg_class c where c.oid = tg_relid), 'USAGE')
+     and not is_active_member(new.company_id, array['owner_admin']::member_role[])
+     and not exists (select 1 from membership m where m.company_id = new.company_id and m.user_id = app_user_id() and m.revoked_at is null
+                       and m.role in ('estimator', 'project_manager') and m.internal_cost_grant) then
+    raise exception 'only an active Owner/Admin, or Sales or a Project manager with "Sees internal costs", adds or changes a product' using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end
+$$;
+create trigger product_role_guard before insert or update on product for each row execute function product_role_guard();
 
 drop function a14_widen(regprocedure, text, text, text);
 drop function a14_sub(regprocedure, text, text, integer);

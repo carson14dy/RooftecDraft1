@@ -115,7 +115,7 @@ export function registerPermissionRoutes(api: express.Router, route: Route): voi
 /**
  * The level one area really gives this person: what can() answers for the area's actions, not the table's cell. So a withheld cell, an
  * added permission, a grant, the amounts rule and a fixed lock all show as the server decides them. An area with actions is Full when
- * every Full action is allowed, else Read when every Read action is, else none. An area with no action yet (screens built later) reads
+ * some Full action is allowed, else Read when every Read action is, else none. An area with no action yet (screens built later) reads
  * the lock and then the stored rules.
  */
 export function effectiveAccess(a: Actor, area: string): Level {
@@ -124,10 +124,17 @@ export function effectiveAccess(a: Actor, area: string): Level {
   if (area === "approve") return can(a, "estimate.approve") ? "full" : "none";
   const lock = FIXED_LOCKS.find((l) => l.areas.includes(area));
   if (lock && !lock.allowed.includes(a.role)) return "none";
-  const acts = AREA_ACTIONS[area];
+  // Leads has no read action of its own: reading leads is reading the job list (listing it in AREA_ACTIONS would open the list to Sales).
+  const acts = area === "leads" ? { ...AREA_ACTIONS.leads!, read: ["project.read" as Action] } : AREA_ACTIONS[area];
   if (acts) {
-    if (acts.full.length > 0 && acts.full.every((x) => can(a, x))) return "full";
-    if (acts.read.length > 0 && acts.read.every((x) => can(a, x))) return "read";
+    // Full when the person can do something the area's Full opens (the Project manager records site reviews though schedules are not his).
+    if (acts.full.length > 0 && acts.full.some((x) => can(a, x))) return "full";
+    if (acts.read.length > 0 && acts.read.every((x) => can(a, x))) {
+      // An area with no Full action yet (Maps: the property writes are the Owner's until A15) takes its Full from the cell's stored or default level.
+      return acts.full.length === 0 && effectiveLevel(a.role, area, { ...a.stored, internalCostGrant: a.internalCostGrant }) === "full" ? "full" : "read";
+    }
+    // An empty action list says nothing: the cell's stored or default level decides.
+    if (acts.read.length === 0) return effectiveLevel(a.role, area, { ...a.stored, internalCostGrant: a.internalCostGrant });
     return "none";
   }
   return effectiveLevel(a.role, area, { ...a.stored, internalCostGrant: a.internalCostGrant });

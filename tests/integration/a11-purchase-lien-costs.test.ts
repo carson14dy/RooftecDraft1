@@ -463,7 +463,7 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       expect((await get(w.ownerA, `/api/crew-members/${other.body.crewMember.id}/1099`)).body.paid).toEqual({ known: false, reason: "no payment recorded" });
     });
 
-    it("an Estimator with the internal-cost grant reads the costs and the profit; one with only the readiness grant is refused", async () => {
+    it("an Estimator with the internal-cost grant reads the costs but not the profit (the commission lock, A14 round 2); one with only the readiness grant is refused", async () => {
       const members = await get(w.ownerA, "/api/members");
       const row = members.body.find((x: { user_id: string }) => x.user_id === w.estimatorA.userId);
       const patched = await w.request(w.ownerA, "PATCH", `/api/members/${row.id}`, { role: "estimator", internalCostGrant: true, readinessGrant: false, historyConfirmGrant: false, revision: row.revision });
@@ -471,7 +471,8 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       try {
         const r = await get(w.estimatorA, `/api/projects/${e.projectId}/materials`);
         expect(r.status, JSON.stringify(r.body)).toBe(200);
-        expect(r.body.jobCosts.profit.known).toBe(false);
+        expect(r.body.jobCosts.direct).toBeDefined();
+        expect(r.body.jobCosts.profit).toBeUndefined();
         expect(r.body.costViews).toBeDefined();
         const mgr = await post(w.estimatorA, `/api/projects/${e.projectId}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "x", state: "paid", amount: "1.00" });
         expect(mgr.status).toBe(403);

@@ -396,7 +396,7 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       ["materials", "read", "GET", `/api/projects/${ZERO}/materials`],
       ["materials", "full", "POST", `/api/projects/${ZERO}/material-orders`],
       ["production", "read", "GET", `/api/projects/${ZERO}/permit`],
-      ["production", "full", "POST", `/api/projects/${ZERO}/schedule-entries`],
+      ["production", "full", "POST", `/api/projects/${ZERO}/site-reviews`],
       ["closeout", "read", "GET", `/api/projects/${ZERO}/closeout`],
       ["closeout", "full", "POST", `/api/projects/${ZERO}/punch-items`],
       ["pricebook", "read", "GET", "/api/pricebook"],
@@ -404,7 +404,8 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       ["permitRecord", "full", "POST", `/api/projects/${ZERO}/permits`],
       ["approve", "full", "POST", `/api/quote-versions/${ZERO}/approve`],
     ];
-    const PENDING = new Set(["general_contractor:pipeline", "general_contractor:quote", "general_contractor:agreement", "general_contractor:pricebook"]);
+    const PENDING = new Set(["general_contractor:pipeline", "general_contractor:quote", "general_contractor:agreement", "general_contractor:pricebook", "project_manager:production"]);
+    // The Project manager's production cell reads "read", and the server lets him record site reviews as the authorized PM (round 2): the pending list holds it.
 
     it("answers 403 or not, for each role and each built area, as the design's table says, except the listed pending cells", async () => {
       // Start from a clean store: the lock test above wrote rows past the guard.
@@ -613,7 +614,7 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
         ["payments", "read", "GET", `/api/projects/${exec.projectId}/payments`],
         ["materials", "read", "GET", `/api/projects/${exec.projectId}/materials`],
         ["materials", "full", "POST", `/api/projects/${ZERO}/material-orders`],
-        ["production", "full", "POST", `/api/projects/${ZERO}/schedule-entries`],
+        ["production", "full", "POST", `/api/projects/${ZERO}/site-reviews`],
         ["closeout", "read", "GET", `/api/projects/${exec.projectId}/closeout`],
         ["closeout", "full", "POST", `/api/projects/${ZERO}/punch-items`],
         ["pricebook", "read", "GET", "/api/pricebook"],
@@ -648,6 +649,97 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       const gcAccess = await gcAt();
       expect(gcAccess.find((a) => a.area === "pipeline")!.level).not.toBe("full");
       expect(gcAccess.find((a) => a.area === "quote")!.level).toBe("none");
+    });
+  });
+
+  describe("review round 2", () => {
+    const clearStore = async () => {
+      await w.pool.query("alter table role_permission disable trigger user");
+      await w.pool.query("alter table member_permission disable trigger user");
+      await w.pool.query("delete from role_permission");
+      await w.pool.query("delete from member_permission");
+      await w.pool.query("alter table role_permission enable trigger user");
+      await w.pool.query("alter table member_permission enable trigger user");
+    };
+    const grant = async (m: Member, role: string, on: boolean) => expect((await setRole(w.ownerA, m, role, { internalCostGrant: on })).status).toBe(200);
+    const levels = async (m: Member) => Object.fromEntries(((await get(m, "/api/me/access")).body.areas as Array<{ area: string; level: string }>).map((a) => [a.area, a.level]));
+
+    it("fix 1: job profit is the commission lock's and the contract total is a customer amount, in Materials", async () => {
+      await clearStore();
+      const mat = (m: Member) => get(m, `/api/projects/${exec.projectId}/materials`);
+      const owner = await mat(w.ownerA);
+      expect(owner.status).toBe(200);
+      expect(owner.body.jobCosts.profit).toBeDefined();
+      expect(owner.body.jobCosts.contract).toBeDefined();
+      await grant(allen, "project_manager", true);
+      await grant(gabe, "estimator", true);
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "general_contractor", area: "margin", level: "read" })).status).toBe(201);
+      for (const m of [allen, gabe, jaran]) {
+        const r = await mat(m);
+        expect(r.status, m.email).toBe(200);
+        expect(r.body.jobCosts, `${m.email} reads direct costs`).toBeDefined();
+        expect(r.body.jobCosts.direct, m.email).toBeDefined();
+        expect(Object.keys(r.body.jobCosts), `${m.email} sees no profit`).not.toContain("profit");
+      }
+      // The General contractor sees no customer amount: no contract total either.
+      expect((await mat(jaran)).body.jobCosts.contract).toBeUndefined();
+      await grant(allen, "project_manager", false);
+      await grant(gabe, "estimator", false);
+      await clearStore();
+    });
+
+    it("fix 2: a product is added or changed only by Owner/Admin or Sales/PM with the cost grant, in SQL and in the route", async () => {
+      await clearStore();
+      const book = (await get(w.ownerA, "/api/pricebook")).body as { lines: Array<{ products: Array<{ id: string }> }> };
+      const id = book.lines.flatMap((l) => l.products)[0]!.id;
+      const crew = await w.addMember(w.companyA, "crew", "crew-r2@company-a.test");
+      const upd = (m: Member) => asMember(w, m, (c) => attemptWithMessage(c, "update product set active = active where id = $1", [id]));
+      const ins = (m: Member, sku: string) => asMember(w, m, (c) => attemptWithMessage(c,
+        "insert into product (company_id, recipe_line, name, sku, package_unit, active) values (app_company_id(), 'drip_edge', 'Synthetic r2', $1, 'piece', false)", [sku]));
+      for (const m of [gabe, allen, jaran, crew]) {
+        expect(await upd(m), `${m.email} update`).toMatch(/^42501: only an active Owner\/Admin, or Sales or a Project manager with "Sees internal costs", adds or changes a product/);
+        expect(await ins(m, `R2-${m.email}`), `${m.email} insert`).toMatch(/^42501/);
+      }
+      expect(await upd(w.ownerA)).toBe("no error");
+      // A stored Margin read gives the General contractor cost.read, and still no product write: the route says what the database says.
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "general_contractor", area: "margin", level: "read" })).status).toBe(201);
+      expect((await w.request(jaran, "PATCH", `/api/pricebook/products/${id}`, { name: "Synthetic gc", revision: 1 })).status).toBe(403);
+      await clearStore();
+      await grant(gabe, "estimator", true);
+      await grant(allen, "project_manager", true);
+      for (const m of [gabe, allen]) expect(await upd(m), `${m.email} with the grant`).toBe("no error");
+      expect(await ins(gabe, "R2-GRANTED")).toBe("no error");
+      await grant(gabe, "estimator", false);
+      await grant(allen, "project_manager", false);
+      expect(await upd(gabe)).toMatch(/^42501/);
+    });
+
+    it("fix 3: /api/me/access reports Leads, Maps and Production as the roles really have them", async () => {
+      await clearStore();
+      const g = await levels(jaran);
+      expect(g.leads, "the General contractor reads leads").toBe("read");
+      expect(g.maps).toBe("read");
+      for (const m of [gabe, allen]) {
+        const l = await levels(m);
+        expect(l.maps, `${m.email} maps`).toBe("full");
+        expect(l.leads, `${m.email} leads`).toBe("full");
+      }
+      expect((await levels(allen)).production, "the Project manager records site reviews").toBe("full");
+      expect((await levels(gabe)).production).toBe("read");
+      expect((await levels(jaran)).production).toBe("full");
+      // A stored removal shows.
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "general_contractor", area: "leads", level: "none" })).status).toBe(201);
+      await clearStore();
+    });
+
+    it("note: nobody but the Owner changes a removed Admin's removal date", async () => {
+      const a1 = await w.addMember(w.companyA, "owner_admin", "admin-r2a@company-a.test");
+      const a2 = await w.addMember(w.companyA, "owner_admin", "admin-r2b@company-a.test");
+      const id2 = (await members()).find((m) => m.user_id === a2.userId)!.id;
+      expect((await w.request(w.ownerA, "DELETE", `/api/members/${id2}`)).status).toBe(200);
+      const rewrite = (as: Member) => asMember(w, as, (c) => attemptWithMessage(c, "update membership set revoked_at = revoked_at - interval '1 day' where id = $1", [id2]));
+      expect(await rewrite(a1)).toMatch(/^42501: only the Owner changes a removed Admin's record/);
+      expect(await rewrite(w.ownerA)).toBe("no error");
     });
   });
 });

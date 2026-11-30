@@ -97,16 +97,18 @@ export async function loadProducts(c: pg.PoolClient, options: { activeOnly: bool
   }));
 }
 
-/** The engine's price events from the stored rows (exact milliseconds and cents), each with its row id (T12 pins it). */
 /**
  * Plan 1.4c rule 3: you change only a price your role can see. A product or a price is written by a member who holds pricebook.manage
  * and sees supplier prices (cost.read: the Owner or an Admin, or Sales or a Project manager with "Sees internal costs"). The database's
  * price_event_guard is the floor behind it (migration 037).
  */
 function requireSeesPrices(actor: Actor): void {
-  if (!can(actor, "cost.read")) throw new HttpError(403, "forbidden", "Your role does not see supplier prices, so it does not change them.");
+  // The same people as the database's price_event_guard and product_role_guard, whatever a stored row adds (a General contractor with a stored Margin read still sees no supplier price here).
+  const mayWrite = actor.role === "owner_admin" || ((actor.role === "estimator" || actor.role === "project_manager") && actor.internalCostGrant && can(actor, "cost.read"));
+  if (!mayWrite) throw new HttpError(403, "forbidden", "Your role does not see supplier prices, so it does not change them.");
 }
 
+/** The engine's price events from the stored rows (exact milliseconds and cents), each with its row id (T12 pins it). */
 export function priceEvents(rows: readonly EventRow[]): (PriceEvent & { readonly id: string })[] {
   return rows.map((e): PriceEvent & { readonly id: string } => {
     const seq = BigInt(e.seq);

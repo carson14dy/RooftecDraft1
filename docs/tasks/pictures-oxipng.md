@@ -35,7 +35,7 @@ Manifest: only each picture's `sha256` and `bytes` changed (230 lines changed, 0
 | Check | Result |
 |---|---|
 | `node scripts/pictures-same.mjs <the 115 originals> tests/visual/goldens` | 115 files compared, 0 differing pixels, 0 files differ or are missing (every picture printed "0 differing pixels") |
-| Pixel gate (`npm run visual`) in the pinned image | Not run here (no Docker). Not run yet (this pull request's CI pixel-gate job; result to be filled in). Expected, not measured: all cases 0 px, self-test 75,683 |
+| Pixel gate (`npm run visual`) in the pinned image | Pass. Pull request 57, CI run 46326429841 (job 141546236987, head c5dae13), in the pinned image: all 115 cases 0 different pixels, self-test 75,683 different pixels, 117 passed in 4.1 min. Not run locally (no Docker) |
 | `tests/unit/visual-gate.test.ts` "stay under the 40 MB cap", and the manifest hash and size test | Pass |
 | `tests/unit/pictures-compress.test.ts` (synthetic: same pixels, other compression = 0 different; one changed pixel = 1; changed alpha counts; no lossy flag) | Pass |
 | `npm run typecheck` | Pass |

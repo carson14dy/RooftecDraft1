@@ -3,7 +3,7 @@ import { expect } from "vitest";
 
 import type { PaymentSeams } from "../../server/payment-inbound";
 import { erecordsConsent, execute, localDay, oralNotice, prepareAgreement, recordSignature, seedContact, sendAgreementSms, setS49, type SeededContact } from "./agreement-helpers";
-import { buildRoof, createWorld, type Member, type World } from "./helpers";
+import { buildRoof, createWorld, type Member, type RoofSpec, type World } from "./helpers";
 import { ODD_PRICES, addPrices, approved, key, oneSection, prepared, syntheticFull } from "./quote-helpers";
 
 // T14 API test helpers (payments over HTTP): the world, an executed agreement at a typed total, and the payment calls.
@@ -28,9 +28,9 @@ export interface ExecutedAt {
 }
 
 /** A Project with a typed final price (dollars, "10000.00"), taken through approval, signing and execution. */
-export async function executedAt(w: World, total: string): Promise<ExecutedAt> {
+export async function executedAt(w: World, total: string, spec: RoofSpec = oneSection("2200", "6.00")): Promise<ExecutedAt> {
   seq += 1;
-  const built = await buildRoof(w, w.ownerA, `${seq} Synthetic Payments Way`, oneSection("2200", "6.00"), w.ownerA);
+  const built = await buildRoof(w, w.ownerA, `${seq} Synthetic Payments Way`, spec, w.ownerA);
   const owner = await seedContact(w, w.companyA, built.projectId, `Pat Payer ${seq}`, "owner");
   const v = await prepared(w, w.ownerA, built.projectId, { pricing: { mode: "final-entered", total } });
   await approved(w, w.ownerA, v.version.id);

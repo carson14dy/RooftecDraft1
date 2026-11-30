@@ -7,6 +7,27 @@ Newest first, with one dated entry per session or change. A change to a golden f
 - **Scope:** [record](docs/tasks/pictures-oxipng.md). New: `scripts/pictures-compress.mjs` (`npm run pictures:compress`), `scripts/pictures-same.mjs`, `tests/unit/pictures-compress.test.ts`; oxipng 10.2.1 (MIT) added to the tools list. Changed: the 115 pictures and each one's `sha256` and `bytes` in `tests/visual/goldens/manifest.json` (nothing else in it), `visual:remake` (compresses what it writes, refuses without oxipng), `tests/visual/README.md`. No product rule, fixture value or constant changed.
   - 2026-11-29. Carson: "use oxipng (option 1). Yes to adding it as a new tool. Keep the 40 MB cap and confirm with the pixel gate that no pixel changed." The goldens folder, including manifest.json, went from 30,717,060 to 24,549,238 bytes (73.2 % to 58.5 % of the 40 MB cap); the 115 pictures alone went from 30,677,021 to 24,509,209 bytes. Decoding the 115 originals and the 115 compressed pictures and comparing every RGBA value: 0 differing pixels. The pixel gate's run on this pull request is the second proof.
 
+## 2026-11-29: Carson's answers to seven open questions
+
+- **Scope:** records only ([photo contract](docs/spec/photo-contract.md) open item 5, [open items](docs/plan/open-items.md)). No code, fixture, constant or design file changes. Carson took the proposed answer on each.
+  - 2026-11-29. The grouped photo view (photo contract 7a) is allowed as a dated difference from the pinned design when A30, A36a or A39 builds it.
+  - 2026-11-29. The drone shot list and the roof-accessory list in the photo contract (7a) stand as written.
+  - 2026-11-29. The kit's popups block stays as A6 left it (A6 open question 3).
+  - 2026-11-29. The Settings `#set-<ID>` link keeps scrolling to its row (A7a open question 4); the difference from the pinned design stays known and unpictured.
+  - 2026-11-29. The change-order valid-until setting (CLK-10) is set during A18, the settings store; until then accepting a change order stays blocked, as A9 built it.
+  - 2026-11-29. Whether a change that lowers the contract may be refused under the deposit cap (MNY-7) is decided when Carson sets the deposit numbers.
+  - 2026-11-29. DeYoung Contracting's labor warranty is 5 years, entered at the first set-up (A54) with this line as its source; 10 years stays the standard other choice.
+
+## 2026-11-29: A12b, T15 round trip, last defects, close pull request 31
+
+- **Scope:** A12b of the app plan ([record](docs/tasks/A12b.md)), on `claude/a12b-t15-roundtrip`, cut from A12a (merged as PR 51), pushed as PR 53. No migration, no screen, no package, no constant, no golden value changed. Stage 2 is done when it merges.
+- **Warranty squares:** the warranty document gains `squares` (schema `rooftec.warranty/1`, no stored document exists outside tests) and prints "Roof area: n.nn squares", or "Roof area: not known" while any section's area is unknown; the value is read from the contract version's frozen snapshot when the document is rendered, and the warranty record stores none (QTY-4). Dated line 2026-11-29: this reading of the draft's note ("read them from the contract snapshot at render time") is the plan's default; Carson may change it with a new dated line.
+- **Credit memo, dated line 2026-11-29:** the refusal of a change when any credit memo exists on the agreement (D2, `schedule_has_credits`) stays as signed. FX10-c3 is byte-identical, but narrowing the rule would make it unreachable or contradict c3's words; the over-refusal is on the open-items list with the recommended answer (keep until the CPA has reviewed billing). A credit memo prints no contract total (A9 note j), kept by a test.
+- **Round trip:** `a12b-roundtrip` reads the 23 tables migrations 025 to 033 create, fills every one through the routes, checks each in the export (row count equal to the database's) and in an isolated restore (rows, content, document hashes).
+- **Pins:** `a12b-golden-pins` holds the sha256 of the FX06, FX07, FX09 and FX10 golden files as on `origin/main` (`89ae8f7`).
+- **Round 2 (2026-11-29):** the roundtrip seed also fills `material_day.corrects_id`, `material_order_line.reorder_of_line_id` and `supplier_cost_event.invoice_id` and asserts them after restore; race e2 checks the request is blocked in `pg_locks` and still pending at release; the record's stale PR facts and counts are fixed (15 files against main). No production code changed.
+- **Cut-off check:** the draft's stage 3 independent check was rerun against the code: all 11 modules, every route, 9 actions and the named refusals are present; the draft's `t15-concurrency` (five races) had no home on this branch and is now `a12b-concurrency`, 7 of 7 passing.
+
 ## 2026-11-29: A7a, parity on sample data: Dashboard, Reports, Settings
 
 - **Scope:** A7a of the app plan ([record](docs/tasks/A7a.md)). New: `tools/port/style-collisions.mjs` and its report `docs/tasks/A7a-style-collisions.md`, `tests/unit/style-collisions.test.ts`, `tests/unit/sample-settings-strip.test.ts`, 51 reference pictures. Changed: `app/sample/office.tsx` and `app/sample/screen.tsx` (test build only), `tests/sample/smoke.mjs`, `docs/plan/open-items.md` (one line), `tests/visual/capture.ts` (A7a's cases, `Case.designHash`), `tests/visual/remake.spec.ts`, `tests/visual/README.md`, `tests/e2e/canvas-gate/pages.ts`, `tests/unit/visual-gate.test.ts`, `tests/visual/goldens/manifest.json`. No production route, address or screen changes; no package added.

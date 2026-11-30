@@ -1,0 +1,257 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { ACCESS_AREAS, ACCESS_TABLE, AREA_IDS, areaCell, cellLevel, effectiveLevel, FIXED_LOCKS, type Level, MEMBER_ROLES, roleLabel, STORE_RULES, storeAllows } from "@rooftec/domain";
+import { describe, expect, it } from "vitest";
+
+// @ts-expect-error the script is plain JavaScript
+import { readAccessTable } from "../../scripts/gen-access.mjs";
+import { ACTIONS, type Action, type Actor, AREA_ACTIONS, can, LOCKED_ACTIONS, type Role, roleDefaults, WITHHELD } from "../../server/authorize";
+
+// The access matrix (plan A14): every area of the design's table and of Carson's rounds 6 to 27, each role, the fixed locks and
+// the stored changes. tests/integration/a14-roles.test.ts calls the real routes; this file is the pure half.
+
+const actor = (role: Role, extra: Partial<Actor> = {}): Actor => ({
+  userId: "u",
+  companyId: "c",
+  membershipId: "m",
+  role,
+  readinessGrant: false,
+  internalCostGrant: false,
+  historyConfirmGrant: false,
+  ...extra,
+});
+const LEVELS: Level[] = ["none", "read", "full"];
+const SALES_PM_GC: Role[] = ["project_manager", "estimator", "general_contractor"];
+
+describe("the design's access table", () => {
+  it("is the generated list, and all 29 pinned artboards carry the same one", () => {
+    const dir = "design/canvas/v1";
+    const files = readdirSync(dir).filter((f) => f.endsWith(".dc.html") && f !== "Artboard-brj7.dc.html");
+    const first = JSON.stringify(readAccessTable(join(dir, "Artboard-brj7.dc.html")));
+    expect(first).toBe(JSON.stringify(ACCESS_TABLE));
+    let compared = 0;
+    for (const f of files) {
+      try {
+        expect(JSON.stringify(readAccessTable(join(dir, f))), f).toBe(first);
+        compared += 1;
+      } catch (e) {
+        if (String((e as Error).message).startsWith("gen-access: no ACCESS list")) continue;
+        throw e;
+      }
+    }
+    expect(compared).toBeGreaterThanOrEqual(27);
+  });
+
+  it("lists 28 design areas and the rounds 6 to 27 areas, each once", () => {
+    expect(ACCESS_TABLE).toHaveLength(28);
+    expect(new Set(AREA_IDS).size).toBe(AREA_IDS.length);
+    for (const area of ["commission", "paymentSchedule", "takePayment", "cityPermitFacts", "cityOwnerNames", "cityMailingContractor", "cityRefresh", "permitRecord", "words"]) {
+      expect(AREA_IDS, area).toContain(area);
+    }
+    // Carson's fifteenth and sixteenth rounds: commission is Owner/Admin full, Sales own, the General contractor and Project manager none.
+    expect([areaCell("owner_admin", "commission"), areaCell("estimator", "commission"), areaCell("general_contractor", "commission"), areaCell("project_manager", "commission")]).toEqual(["do", "own", "none", "none"]);
+    // Rounds 6 and 13: the schedule amounts, and taking money (Owner/Admin only).
+    expect([areaCell("project_manager", "paymentSchedule"), areaCell("estimator", "paymentSchedule"), areaCell("general_contractor", "paymentSchedule")]).toEqual(["read", "own", "none"]);
+    expect(MEMBER_ROLES.filter((r) => areaCell(r, "takePayment") !== "none")).toEqual(["owner_admin"]);
+    // The City's records (round 23): owner names for the Owner, an Admin, the Project manager and Sales; mailing address and contractor name for the Owner and an Admin.
+    expect(MEMBER_ROLES.filter((r) => areaCell(r, "cityOwnerNames") !== "none")).toEqual(["owner_admin", "project_manager", "estimator"]);
+    expect(MEMBER_ROLES.filter((r) => areaCell(r, "cityMailingContractor") !== "none")).toEqual(["owner_admin"]);
+    // The permit record (round 27): Owner/Admin and the General contractor write, the Project manager and Sales read.
+    expect([areaCell("owner_admin", "permitRecord"), areaCell("general_contractor", "permitRecord"), areaCell("project_manager", "permitRecord"), areaCell("estimator", "permitRecord")]).toEqual(["do", "do", "read", "read"]);
+  });
+
+  it("words the Owner and an Admin apart", () => {
+    expect(roleLabel("owner_admin", true)).toBe("Owner");
+    expect(roleLabel("owner_admin", false)).toBe("Admin");
+    expect(roleLabel("estimator", false)).toBe("Sales");
+  });
+});
+
+describe("the access matrix: the server's defaults against the table, for every area that is built", () => {
+  // Where the server is stricter than the table until a later task builds the view that leaves money out. A51 fails while one remains.
+  const PENDING = [
+    "general_contractor:pipeline", // moving a job between Materials and Closeout waits for the assigned-job rule (A15)
+    "general_contractor:quote", // the versions and their scope with no price: a view of its own (A15 sweep)
+    "general_contractor:agreement", // status, signers and clocks with no contract amount (A15 sweep)
+    "general_contractor:pricebook", // supplier prices and labor rates apart from customer rates (A43, plan 1.4c)
+  ];
+  const roleAreas = (role: Role) => Object.entries(AREA_ACTIONS).map(([area, acts]) => ({ area, ...acts, cell: areaCell(role, area) }));
+
+  it("matches the table cell by cell, except the listed pending cells", () => {
+    const diffs: string[] = [];
+    for (const role of SALES_PM_GC) {
+      const a = actor(role);
+      for (const { area, read, full, cell } of roleAreas(role)) {
+        const want = cellLevel(role, cell);
+        const readOk = read.every((x) => can(a, x));
+        const fullOk = full.every((x) => can(a, x));
+        const mismatch = (read.length > 0 && readOk !== (want !== "none")) || (full.length > 0 && fullOk !== (want === "full"));
+        if (mismatch) diffs.push(`${role}:${area}`);
+      }
+    }
+    expect(diffs.sort()).toEqual([...PENDING].sort());
+  });
+
+  it("lists Sales' own-job cells that give nothing yet: the job-scope rule and \"sold by\" are A15", () => {
+    // The table says own for these; the server gives Sales no read or change of a job until the scope exists. Creating a lead is open now.
+    const own = Object.keys(AREA_ACTIONS).filter((a) => areaCell("estimator", a) === "own");
+    // (Amounts: Sales keep reading the quote routes they have read since T12, as Read, until the scope exists; amounts.read itself opens nothing yet.)
+    expect(own).toEqual(["pipeline", "amounts"]);
+    for (const a of AREA_ACTIONS.pipeline!.read.concat(AREA_ACTIONS.pipeline!.full)) expect(can(actor("estimator"), a)).toBe(false);
+  });
+
+  it("lists every withheld action with the task that builds its view", () => {
+    expect(WITHHELD.map((w) => `${w.role}:${w.action}:${w.until}`)).toEqual(["general_contractor:project.manage:A15", "general_contractor:pricebook.manage:A43"]);
+    for (const w of WITHHELD) {
+      expect(roleDefaults(w.role).has(w.action)).toBe(false);
+      expect(can(actor(w.role), w.action)).toBe(false);
+    }
+  });
+
+  it("lists the areas not built yet, with their tasks, and no built area among them", () => {
+    const lockedWithRoute = new Set(FIXED_LOCKS.filter((l) => l.actions.length > 0 && !l.builtBy).flatMap((l) => l.areas));
+    const notBuilt = AREA_IDS.filter((a) => !(a in AREA_ACTIONS) && !lockedWithRoute.has(a));
+    expect(notBuilt).toEqual([
+      "dashboard", "commission", "tools", "teamhub", "index", "reports", "customers", "website", "companies",
+      "paymentSchedule", "takePayment", "cityPermitFacts", "cityOwnerNames", "cityMailingContractor", "cityRefresh", "words",
+    ]);
+  });
+
+  it("gives the Project manager the table's rights and the readiness sign-off, and no money", () => {
+    const pm = actor("project_manager");
+    for (const a of ["estimate.approve", "estimate.prepare", "delivery.handover", "lead.create", "project.read", "project.manage", "amounts.read", "estimate.read", "agreement.read", "readiness.sign", "sitereview.record", "job.assign", "crew.assign", "canvass.record"] as Action[]) {
+      expect(can(pm, a), a).toBe(true);
+    }
+    for (const a of ["payment.read", "payment.manage", "cost.read", "rates.read", "purchase.read", "permit.fee", "estimate.void", "changeorder.approve", "estimate.price_final", "agreement.manage", "material.manage", "schedule.manage", "member.manage", "permission.manage", "export.create", "company.configure", "job.close", "closeout.paperwork"] as Action[]) {
+      expect(can(pm, a), a).toBe(false);
+    }
+    // The permit fee stays hidden from the Project manager with "Sees internal costs" on (W46); the costs open for him.
+    expect(can(actor("project_manager", { internalCostGrant: true }), "permit.fee")).toBe(false);
+    expect(can(actor("project_manager", { internalCostGrant: true }), "cost.read")).toBe(true);
+  });
+
+  it("gives the General contractor his work and no customer amount", () => {
+    const gc = actor("general_contractor");
+    for (const a of ["material.read", "material.manage", "purchase.read", "cost.record", "schedule.manage", "permit.record", "permit.read", "permit.fee", "sitereview.record", "closeout.read", "closeout.manage", "crew.assign", "crew.rate", "photo.read", "measurement.read", "canvass.read", "property.read"] as Action[]) {
+      expect(can(gc, a), a).toBe(true);
+    }
+    for (const a of ["estimate.read", "agreement.read", "amounts.read", "payment.read", "payment.manage", "cost.read", "rates.read", "estimate.prepare", "estimate.approve", "estimate.void", "changeorder.approve", "agreement.manage", "closeout.paperwork", "job.close", "job.assign", "member.manage", "permission.manage", "crew.manage", "lead.create", "delivery.handover", "delivery.send", "pricebook.manage", "project.manage", "readiness.sign", "history.confirm"] as Action[]) {
+      expect(can(gc, a), a).toBe(false);
+    }
+  });
+
+  it("gives Sales leads and the hand-over of an approved version, never approval or money", () => {
+    const sales = actor("estimator");
+    expect(["lead.create", "delivery.handover", "estimate.prepare", "estimate.read"].every((a) => can(sales, a as Action))).toBe(true);
+    for (const a of ["estimate.approve", "estimate.void", "payment.read", "payment.take", "material.manage", "amounts.read", "purchase.read", "permit.fee"] as Action[]) expect(can(sales, a), a).toBe(false);
+    expect(can(actor("estimator", { internalCostGrant: true }), "permit.fee")).toBe(true);
+  });
+});
+
+describe("the fixed locks", () => {
+  it("name only real actions, and every lock's areas are outside the store's rules", () => {
+    for (const lock of FIXED_LOCKS) {
+      for (const a of lock.actions) expect(ACTIONS as readonly string[], a).toContain(a);
+      for (const area of lock.areas) {
+        expect(AREA_IDS, area).toContain(area);
+        // A locked area takes no stored change, except the City's owner names, which the owner may narrow among the roles the lock allows.
+        if (area !== "cityOwnerNames") expect(STORE_RULES[area], area).toBeUndefined();
+      }
+    }
+    expect(LOCKED_ACTIONS.length).toBeGreaterThanOrEqual(13);
+  });
+
+  it("is not opened by any stored row, for any role, area, level or grant (every locked action)", () => {
+    const everyArea = (level: Level) => Object.fromEntries(AREA_IDS.map((a) => [a, level]));
+    const added = Object.fromEntries(AREA_IDS.map((a) => [a, "full" as const]));
+    for (const { action, allowed } of LOCKED_ACTIONS) {
+      for (const role of MEMBER_ROLES) {
+        if (allowed.includes(role)) continue;
+        for (const grants of [{}, { internalCostGrant: true, readinessGrant: true, historyConfirmGrant: true }]) {
+          for (const level of LEVELS) {
+            const a = actor(role, { ...grants, stored: { roleChanges: everyArea(level), added } });
+            expect(can(a, action), `${role} ${action} ${level}`).toBe(false);
+          }
+        }
+      }
+      // And a stored row never takes it from the roles the lock names.
+      for (const role of allowed) expect(can(actor(role, { stored: { roleChanges: everyArea("none") } }), action), `${role} ${action}`).toBe(true);
+    }
+  });
+
+  it("keeps Payments, Customer amounts and Margin at Read, and the City's owner names from the General contractor and Crew", () => {
+    for (const role of SALES_PM_GC) {
+      for (const area of ["payments", "amounts", "margin"]) {
+        expect(storeAllows(role, area, "read"), `${role} ${area}`).toBe(true);
+        expect(storeAllows(role, area, "full"), `${role} ${area}`).toBe(false);
+      }
+    }
+    for (const role of ["general_contractor", "crew", "owner_admin"] as Role[]) for (const level of LEVELS) expect(storeAllows(role, "cityOwnerNames", level)).toBe(false);
+    for (const role of ["general_contractor", "crew"] as Role[]) {
+      for (const area of ["cityOwnerNames", "cityMailingContractor", "cityRefresh"]) {
+        for (const level of LEVELS) expect(effectiveLevel(role, area, { roleChanges: { [area]: level }, added: { [area]: "full" } }), `${role} ${area}`).toBe("none");
+      }
+    }
+    // Commission: a stored row never opens it for the Project manager or the General contractor, even with Customer amounts added (rows W36, W54).
+    const gc = { roleChanges: { commission: "full" as const }, added: { commission: "full" as const, amounts: "read" as const } };
+    expect(effectiveLevel("general_contractor", "commission", gc)).toBe("none");
+    expect(effectiveLevel("project_manager", "commission", gc)).toBe("none");
+    expect(storeAllows("general_contractor", "commission", "read")).toBe(false);
+  });
+
+  it("gives Crew no stored change at all: no price through any row (FX02)", () => {
+    const a = actor("crew", { stored: { roleChanges: Object.fromEntries(AREA_IDS.map((x) => [x, "full"])), added: Object.fromEntries(AREA_IDS.map((x) => [x, "full" as const])) } });
+    expect(ACTIONS.filter((x) => can(a, x))).toEqual(["company.read", "evidence.append", "job.read", "photo.upload", "workorder.decide"]);
+  });
+});
+
+describe("the order: locks, then the person's additions, then the role's stored change, then the default", () => {
+  it("lets a stored change narrow and widen a role, and an added permission widen one person", () => {
+    // Narrow: the Project manager's Quote set to Read takes away estimate.prepare but keeps estimate.read.
+    const narrowed = actor("project_manager", { stored: { roleChanges: { quote: "read" } } });
+    expect(can(narrowed, "estimate.prepare")).toBe(false);
+    expect(can(narrowed, "estimate.read")).toBe(true);
+    // The approval lock does not move with it.
+    expect(can(narrowed, "estimate.approve")).toBe(true);
+    // Widen: Sales' Materials set to Full opens writes; Production to Read does not open the General contractor's writes.
+    expect(can(actor("estimator", { stored: { roleChanges: { materials: "full" } } }), "material.manage")).toBe(true);
+    expect(can(actor("general_contractor", { stored: { roleChanges: { production: "read" } } }), "schedule.manage")).toBe(false);
+    // One person's addition: Customer amounts (Read) lets the General contractor read the quote; no more.
+    const withAmounts = actor("general_contractor", { stored: { added: { amounts: "read", quote: "read" } } });
+    expect(can(withAmounts, "estimate.read")).toBe(true);
+    expect(can(withAmounts, "estimate.prepare")).toBe(false);
+    expect(can(withAmounts, "payment.read")).toBe(false);
+    expect(can(actor("general_contractor", { stored: { added: { payments: "read" } } }), "payment.read")).toBe(true);
+    expect(can(actor("general_contractor", { stored: { added: { payments: "read" } } }), "payment.manage")).toBe(false);
+    // A row the rules refuse is ignored, even if it reached the table.
+    expect(can(actor("general_contractor", { stored: { added: { payments: "full" } } }), "payment.read")).toBe(false);
+  });
+});
+
+describe("the constants page after A14's dated note", () => {
+  // Plan A14: the note goes in the header, not in the PRC-11 row, so no stamped value moves. These hashes are of the block, the version
+  // and the row as they were on main before the task.
+  const md = readFileSync("docs/spec/constants.md", "utf8");
+  const sha = (x: string) => createHash("sha256").update(x).digest("hex");
+  it("leaves the machine-readable block, the constants version and the PRC-11 row byte for byte as they were", () => {
+    const block = md.split("## Machine-readable values")[1]!.match(/```json\n([\s\S]*?)\n```/)![1]!;
+    expect(sha(block)).toBe("133fe05cd74693e88e5e7af5aa97b5942514540fc55ebcea982e0d12d010c93b");
+    expect(JSON.parse(block).version).toBe("0.5");
+    expect(sha(md.split("\n").find((l) => l.startsWith("| PRC-11 |"))!)).toBe("5ec2a0c85dd3655ab62048c04a62ce99b5e9e6afe334b83e796ccfd19bebac26");
+  });
+  it("carries the dated note in the header, with its one added sentence", () => {
+    const header = md.split("## Statuses")[0]!;
+    expect(header).toContain("This note covers the sentences in this file that say a version needs Owner/Admin approval. Who types a final price is unchanged (PRC-11).");
+    expect(header).toContain("owner, admin, or project manager");
+  });
+  it("notes the two sentences of c-asphalt.md and the invariant, and brings CLAUDE.md up to date", () => {
+    const c = readFileSync("docs/spec/c-asphalt.md", "utf8");
+    expect(c.match(/Dated note \(A14, 2026-11-30\)/g)).toHaveLength(2);
+    expect(readFileSync("docs/spec/invariants.md", "utf8")).toContain("Dated note (A14, 2026-11-30");
+    const claude = readFileSync("CLAUDE.md", "utf8");
+    expect(claude).toContain("The Owner, an Admin or a Project manager approves every quote version");
+    expect(claude).toContain("custom price");
+  });
+});

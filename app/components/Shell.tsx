@@ -6,11 +6,12 @@ import { ExportRecords } from "./ExportRecords";
 import { Icon, type IconName } from "./Icon";
 import { PLANNED_NAV, plannedItem } from "./Planned";
 import { StatePanel } from "./StatePanel";
+import type { RoleKey } from "../lib/people";
 
 export interface Me {
   userId: string;
   companyId: string;
-  role: "owner_admin" | "estimator" | "crew";
+  role: RoleKey;
   /** An Estimator's explicit permissions (D8); always false for anyone else. */
   internalCostGrant?: boolean;
   historyConfirmGrant?: boolean;
@@ -61,7 +62,7 @@ export const NAV: readonly NavEntry[] = [
   { key: "settings", to: "/settings", label: "Settings", icon: "gear", planned: false, current: (p) => p === "/settings" || p === "/pricebook" || p.startsWith("/pricebook/") || SETTINGS_PLANNED.has(p) },
 ];
 
-const ROLE_NAME: Record<Me["role"], string> = { owner_admin: "Owner/Admin", estimator: "Estimator", crew: "Crew" };
+const ROLE_NAME: Record<Me["role"], string> = { owner_admin: "Owner/Admin", project_manager: "Project manager", estimator: "Estimator", general_contractor: "General contractor", crew: "Crew" };
 const COLLAPSED_KEY = "rooftec.nav.collapsed";
 
 /** The remembered sidebar state: per browser, and the page works the same when storage is unavailable. */

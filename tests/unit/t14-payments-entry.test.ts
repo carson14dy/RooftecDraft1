@@ -18,7 +18,7 @@ const html = (el: Parameters<typeof createElement>[0] | ReturnType<typeof create
   renderToStaticMarkup(createElement(MemoryRouter, null, el as never));
 
 describe("canReadPayments parity with server can()", () => {
-  const roles: Role[] = ["owner_admin", "estimator", "crew"];
+  const roles: Role[] = ["owner_admin", "project_manager", "estimator", "general_contractor", "crew"];
   for (const role of roles) {
     for (const internalCostGrant of [false, true]) {
       for (const historyConfirmGrant of [false, true]) {

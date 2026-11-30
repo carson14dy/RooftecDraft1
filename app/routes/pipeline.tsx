@@ -30,7 +30,7 @@ interface Member {
   revoked_at: string | null;
 }
 
-const ROLE: Record<Me["role"], string> = { owner_admin: "Owner/Admin", estimator: "Estimator", crew: "Crew" };
+const ROLE: Record<Me["role"], string> = { owner_admin: "Owner/Admin", project_manager: "Project manager", estimator: "Estimator", general_contractor: "General contractor", crew: "Crew" };
 const addressOf = (p: ProjectRow) => (p.address_line ? `${p.address_line}${p.unit ? `, ${p.unit}` : ""}` : "Pinned property");
 const sourceOf = (p: ProjectRow) =>
   p.lead_source === "other" && p.lead_source_other ? `Other: ${p.lead_source_other}` : (LEAD_SOURCES[p.lead_source] ?? String(p.lead_source));

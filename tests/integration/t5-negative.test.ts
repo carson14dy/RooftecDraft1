@@ -176,7 +176,15 @@ describe.skipIf(!hasDatabase)("T5: tenant and authorization negative tests", () 
     const promote = await w.request(w.ownerA, "PATCH", `/api/members/${w.crewA.membershipId}`, { role: "owner_admin", revision: 1 });
     expect(promote.status).toBe(200);
     expect((await w.request(w.crewA, "GET", "/api/company/rates")).status).toBe(200);
-    const demote = await w.request(w.ownerA, "PATCH", `/api/members/${w.crewA.membershipId}`, { role: "crew", revision: promote.body.revision });
+    // A14: the new roles are real values, a person may be moved to each, and none of them is Owner/Admin.
+    const gc = await w.request(w.ownerA, "PATCH", `/api/members/${w.crewA.membershipId}`, { role: "general_contractor", revision: promote.body.revision });
+    expect(gc.status, JSON.stringify(gc.body)).toBe(200);
+    expect((await w.request(w.crewA, "GET", "/api/company/rates")).status).toBe(403);
+    expect((await w.request(w.crewA, "GET", "/api/audit")).status).toBe(403);
+    const pm = await w.request(w.ownerA, "PATCH", `/api/members/${w.crewA.membershipId}`, { role: "project_manager", revision: gc.body.revision });
+    expect(pm.status, JSON.stringify(pm.body)).toBe(200);
+    expect((await w.request(w.crewA, "GET", "/api/members")).status).toBe(403);
+    const demote = await w.request(w.ownerA, "PATCH", `/api/members/${w.crewA.membershipId}`, { role: "crew", revision: pm.body.revision });
     expect(demote.status).toBe(200);
     expect((await w.request(w.crewA, "GET", "/api/company/rates")).status).toBe(403);
   });

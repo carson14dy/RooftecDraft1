@@ -244,7 +244,7 @@ export function factsCanonical(facts: readonly ReadinessFact[]): string {
 }
 
 /** What a viewer may see: Crew sees none; money detail only for Owner/Admin or a payment reader. */
-export function factsForRole(facts: readonly ReadinessFact[], viewer: { readonly role: "owner_admin" | "estimator" | "crew"; readonly paymentRead: boolean }): readonly ReadinessFact[] {
+export function factsForRole(facts: readonly ReadinessFact[], viewer: { readonly role: string; readonly paymentRead: boolean }): readonly ReadinessFact[] {
   if (viewer.role === "crew") return [];
   const money = viewer.role === "owner_admin" || viewer.paymentRead;
   return facts.map((f) => {

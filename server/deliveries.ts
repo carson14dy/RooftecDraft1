@@ -488,10 +488,13 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
   }
 
   // Queue a delivery, one row per recipient. Files come from the bound documents; a reminder starts as a draft.
-  api.post("/deliveries", route("delivery.send", async (req, _actor, c) => {
+  api.post("/deliveries", route("delivery.handover", async (req, actor, c) => {
     const b = obj(req.body);
     const key = idempotency(b);
     const purpose = oneOf(b, "purpose", ["quote", "agreement", "reminder", "invoice", "receipt", "payment_reminder", "change_order", "completion_certificate", "warranty"] as const);
+    // Sales and a Project manager hand over an approved quote or agreement and nothing else; the Owner or an Admin queues every delivery (A14).
+    const handoverOnly = !can(actor, "delivery.send");
+    if (handoverOnly && purpose !== "quote" && purpose !== "agreement") throw new HttpError(403, "forbidden", "Your role hands over an approved quote or agreement only.");
     const money = isMoneyPurpose(purpose);
     const t15 = isT15Purpose(purpose);
     const paymentDocumentId = money ? uuidField(b, "paymentDocumentId") : null;
@@ -531,6 +534,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     }
     // A change order stays a practice copy handed over in person; link delivery waits for A12a (questions 35 and 47).
     if (purpose === "quote" && v.amends_id !== null) throw new HttpError(409, "change_not_a_quote", "A change order is not sent as a quote.");
+    if (handoverOnly && v.state !== "approved") throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved version is handed over.`);
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.`);
     if (await isSuperseded(c, v.id, purpose)) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);

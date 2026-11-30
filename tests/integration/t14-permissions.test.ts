@@ -89,6 +89,13 @@ describe.skipIf(!hasDatabase)("T14 permissions: the money routes", () => {
       await sweep("estimator", w.estimatorA, 403);
     });
 
+    it("Project manager and General contractor (A14): every money route answers 403, as for Sales", async () => {
+      const pm = await w.addMember(w.companyA, "project_manager", "pm-t14@company-a.test");
+      const gc = await w.addMember(w.companyA, "general_contractor", "gc-t14@company-a.test");
+      await sweep("project manager", pm, 403);
+      await sweep("general contractor", gc, 403);
+    });
+
     it("no session: every money route answers 401", async () => {
       await sweep("no session", null, 401);
     });

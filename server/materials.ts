@@ -353,9 +353,9 @@ async function loadOrders(c: pg.PoolClient, where: string, params: unknown[]): P
   return { orders, lines, events, costs };
 }
 
-/** The orders as a screen reads them. Prices, supplier costs and totals only with cost.read; nothing of them exists without it. */
+/** The orders as a screen reads them. Prices, supplier costs and totals only with purchase.read (the Owner, an Admin, the General contractor, and a member with "Sees internal costs"); nothing of them exists without it. */
 function ordersView(actor: Actor, data: { orders: OrderRow[]; lines: LineRow[]; events: EventRow[]; costs: SupplierCostRow[] }) {
-  const costs = can(actor, "cost.read");
+  const costs = can(actor, "purchase.read");
   const reorderedOf = new Map<string, bigint>();
   for (const l of data.lines) {
     if (l.reorder_of_line_id !== null && l.ordered_n !== null) reorderedOf.set(l.reorder_of_line_id, (reorderedOf.get(l.reorder_of_line_id) ?? 0n) + l.ordered_n);
@@ -642,7 +642,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const project = await getProjectRef(c, idParam(req));
     const data = await loadOrders(c, "o.project_id = $1", [project.id]);
     const { rows: suppliers } = await c.query<SupplierRow>(`select ${SUPPLIER_COLS} from supplier s order by s.name, s.id`);
-    const body: Record<string, unknown> = { orderGate: await orderGate(c, project.id), orders: ordersView(actor, data), suppliers: suppliers.map(supplierView) };
+    const body: Record<string, unknown> = { orderGate: await orderGate(c, project.id), orders: ordersView(actor, data), suppliers: can(actor, "purchase.read") ? suppliers.map(supplierView) : [] };
     if (can(actor, "cost.read")) {
       const { inputs, costs, contract, profit } = await loadJobProfit(c, project.id);
       body.costViews = costViewsView(costViews(inputs, project.id));
@@ -890,7 +890,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
   const optionalField = (body: Record<string, unknown>, key: string, max: number): string | null | undefined =>
     body[key] === undefined ? undefined : body[key] === null ? null : (optionalText(body, key, max) ?? null);
 
-  api.get("/suppliers", route("material.read", async (_req, _actor, c) => {
+  api.get("/suppliers", route("purchase.read", async (_req, _actor, c) => {
     const { rows } = await c.query<SupplierRow>(`select ${SUPPLIER_COLS} from supplier s order by s.name, s.id`);
     return { body: { suppliers: rows.map(supplierView) } };
   }));
@@ -958,7 +958,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
 
   // ---------- cost entries ----------
 
-  api.post("/projects/:id/cost-entries", route("payment.manage", async (req, _actor, c) => {
+  api.post("/projects/:id/cost-entries", route("cost.record", async (req, _actor, c) => {
     const project = await getProjectRef(c, idParam(req));
     const b = obj(req.body);
     const key = idempotency(b);

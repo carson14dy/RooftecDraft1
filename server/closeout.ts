@@ -207,7 +207,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
         callbacks: callbacks.map((k) => ({ id: k.id, status: k.status, nextAction: k.next_action, createdAt: k.created_at.toISOString() })),
         closeAllowed: close.ok ? { ok: true } : { ok: false, reasons: reasons(close.codes) },
         commission: can(actor, "cost.read") ? await commissionBasis(c, project.id) : null,
-        money: s === null ? null : { contract: formatDollars(s.contract), collected: formatDollars(s.collected), outstanding: formatDollars(s.outstanding) },
+        money: s === null || !can(actor, "payment.read") ? null : { contract: formatDollars(s.contract), collected: formatDollars(s.collected), outstanding: formatDollars(s.outstanding) },
         note: "Paid status is tracked separately.",
       },
     };
@@ -266,6 +266,9 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
     onlyFields(b, FIELDS.completion);
     const key = idempotency(b);
     const kind = oneOf(b, "kind", COMPLETION_KINDS);
+    // The General contractor records physical completion; paperwork completion is the Owner's or an Admin's, and so is closing the job.
+    if (kind === "paperwork" && !can(actor, "closeout.paperwork")) throw new HttpError(403, "forbidden", "Only the Owner or an Admin records paperwork completion.");
+    if (kind === "closed" && !can(actor, "job.close")) throw new HttpError(403, "forbidden", "Only the Owner or an Admin closes a job.");
     // Physical completion carries the day the work was finished, entered (not the day it is recorded): not in the future, not before the
     // first work day (the database checks both). A correction names the head and only moves the day earlier.
     const supersedesId = optionalUuid(b, "supersedesId");

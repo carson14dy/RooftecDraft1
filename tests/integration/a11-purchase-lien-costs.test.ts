@@ -384,8 +384,12 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       expect(jc.direct).toEqual({ known: true, cents: "590000" });
       expect(jc.profit).toEqual({ known: true, cents: "410000" });
       // the fee, the profit and the costs are internal figures: an Estimator without the internal-cost grant reads none of them
+      // (A14: Sales read Materials as the design's table says, status and quantities, with none of the money)
       const est = await get(w.estimatorA, `/api/projects/${e.projectId}/materials`);
-      expect(est.status).toBe(403);
+      expect(est.status).toBe(200);
+      expect(est.body.jobCosts).toBeUndefined();
+      expect(est.body.costViews).toBeUndefined();
+      expect(est.body.suppliers).toEqual([]);
     });
 
     it("an unknown cost keeps the direct costs and the profit unknown; commission is no cost line and the permit fee is not typed as one", async () => {

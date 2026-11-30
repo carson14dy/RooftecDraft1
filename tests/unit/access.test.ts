@@ -103,7 +103,7 @@ describe("the access matrix: the server's defaults against the table, for every 
   });
 
   it("lists every withheld action with the task that builds its view", () => {
-    expect(WITHHELD.map((w) => `${w.role}:${w.action}:${w.until}`)).toEqual(["general_contractor:project.manage:A15", "general_contractor:pricebook.manage:A43"]);
+    expect(WITHHELD.map((w) => `${w.role}:${w.action}:${w.until}`)).toEqual(["general_contractor:project.manage:A15", "general_contractor:pricebook.manage:A43", "estimator:property.manage:A15", "project_manager:property.manage:A15"]);
     for (const w of WITHHELD) {
       expect(roleDefaults(w.role).has(w.action)).toBe(false);
       expect(can(actor(w.role), w.action)).toBe(false);

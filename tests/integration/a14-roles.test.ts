@@ -396,7 +396,7 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       ["materials", "read", "GET", `/api/projects/${ZERO}/materials`],
       ["materials", "full", "POST", `/api/projects/${ZERO}/material-orders`],
       ["production", "read", "GET", `/api/projects/${ZERO}/permit`],
-      ["production", "full", "POST", `/api/projects/${ZERO}/site-reviews`],
+      ["production", "full", "POST", `/api/projects/${ZERO}/schedule-entries`],
       ["closeout", "read", "GET", `/api/projects/${ZERO}/closeout`],
       ["closeout", "full", "POST", `/api/projects/${ZERO}/punch-items`],
       ["pricebook", "read", "GET", "/api/pricebook"],
@@ -404,8 +404,8 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       ["permitRecord", "full", "POST", `/api/projects/${ZERO}/permits`],
       ["approve", "full", "POST", `/api/quote-versions/${ZERO}/approve`],
     ];
-    const PENDING = new Set(["general_contractor:pipeline", "general_contractor:quote", "general_contractor:agreement", "general_contractor:pricebook", "project_manager:production"]);
-    // The Project manager's production cell reads "read", and the server lets him record site reviews as the authorized PM (round 2): the pending list holds it.
+    const PENDING = new Set(["general_contractor:pipeline", "general_contractor:quote", "general_contractor:agreement", "general_contractor:pricebook"]);
+    // Round 3: the Production Full probe is the schedule (schedule.manage), which the Project manager does not hold, as the table says; his site reviews show as a partial right in /api/me/access, so he is no longer pending.
 
     it("answers 403 or not, for each role and each built area, as the design's table says, except the listed pending cells", async () => {
       // Start from a clean store: the lock test above wrote rows past the guard.
@@ -614,7 +614,7 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
         ["payments", "read", "GET", `/api/projects/${exec.projectId}/payments`],
         ["materials", "read", "GET", `/api/projects/${exec.projectId}/materials`],
         ["materials", "full", "POST", `/api/projects/${ZERO}/material-orders`],
-        ["production", "full", "POST", `/api/projects/${ZERO}/site-reviews`],
+        ["production", "full", "POST", `/api/projects/${ZERO}/schedule-entries`],
         ["closeout", "read", "GET", `/api/projects/${exec.projectId}/closeout`],
         ["closeout", "full", "POST", `/api/projects/${ZERO}/punch-items`],
         ["pricebook", "read", "GET", "/api/pricebook"],
@@ -719,12 +719,11 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       const g = await levels(jaran);
       expect(g.leads, "the General contractor reads leads").toBe("read");
       expect(g.maps).toBe("read");
-      for (const m of [gabe, allen]) {
-        const l = await levels(m);
-        expect(l.maps, `${m.email} maps`).toBe("full");
-        expect(l.leads, `${m.email} leads`).toBe("full");
-      }
-      expect((await levels(allen)).production, "the Project manager records site reviews").toBe("full");
+      for (const m of [gabe, allen]) expect((await levels(m)).maps, `${m.email} maps`).toBe("full");
+      // Round 3: Leads is Full only where jobs can be listed and leads created: the Project manager yes, Sales no.
+      expect((await levels(allen)).leads).toBe("full");
+      expect((await levels(gabe)).leads).not.toBe("full");
+      expect((await levels(allen)).production, "the Project manager records site reviews but does not schedule: Read, not Full").toBe("read");
       expect((await levels(gabe)).production).toBe("read");
       expect((await levels(jaran)).production).toBe("full");
       // A stored removal shows.
@@ -740,6 +739,87 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       const rewrite = (as: Member) => asMember(w, as, (c) => attemptWithMessage(c, "update membership set revoked_at = revoked_at - interval '1 day' where id = $1", [id2]));
       expect(await rewrite(a1)).toMatch(/^42501: only the Owner changes a removed Admin's record/);
       expect(await rewrite(w.ownerA)).toBe("no error");
+    });
+  });
+
+  describe("review round 3", () => {
+    const clearStore = async () => {
+      await w.pool.query("alter table role_permission disable trigger user");
+      await w.pool.query("alter table member_permission disable trigger user");
+      await w.pool.query("delete from role_permission");
+      await w.pool.query("delete from member_permission");
+      await w.pool.query("alter table role_permission enable trigger user");
+      await w.pool.query("alter table member_permission enable trigger user");
+    };
+    const grant = async (m: Member, role: string, on: boolean) => expect((await setRole(w.ownerA, m, role, { internalCostGrant: on })).status).toBe(200);
+    const access = async (m: Member) => (await get(m, "/api/me/access")).body.areas as Array<{ area: string; level: string; partial: string[] }>;
+    const keys = async (m: Member) => {
+      const r = await get(m, `/api/projects/${exec.projectId}/materials`);
+      expect(r.status, m.email).toBe(200);
+      return r.body.jobCosts as Record<string, unknown> | undefined;
+    };
+
+    it("fix 1: the permit fee, the card fee and the totals that include them go only to those who see the permit fee", async () => {
+      await clearStore();
+      const both = ["cardFee", "direct", "permitFee", "recorded"];
+      expect(Object.keys((await keys(w.ownerA))!).filter((k) => both.includes(k)).sort()).toEqual(both);
+      // The Project manager with the grant: never the fee, and the totals are marked withheld (never zero).
+      await grant(allen, "project_manager", true);
+      const pm = (await keys(allen))!;
+      expect(Object.keys(pm).filter((k) => both.includes(k)).sort()).toEqual(["direct", "recorded"]);
+      expect(pm.direct).toEqual({ withheld: true });
+      expect(pm.recorded).toEqual({ withheld: true });
+      // Sales with the grant sees the fee (the table and permissions.md).
+      await grant(gabe, "estimator", true);
+      expect(Object.keys((await keys(gabe))!).filter((k) => both.includes(k)).sort()).toEqual(both);
+      await grant(gabe, "estimator", false);
+      await grant(allen, "project_manager", false);
+      // A stored role-wide Margin read gives Sales and the Project manager cost.read, not the fee: Sales has no permit.fee without the grant.
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "project_manager", area: "margin", level: "read" })).status).toBe(201);
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "estimator", area: "margin", level: "read" })).status).toBe(201);
+      for (const m of [allen, gabe]) {
+        const k = await keys(m);
+        expect(k, `${m.email} reads costs under the stored Margin read`).toBeDefined();
+        expect(Object.keys(k!), m.email).not.toContain("permitFee");
+        expect(Object.keys(k!), m.email).not.toContain("cardFee");
+        expect(k!.direct, m.email).toEqual({ withheld: true });
+        expect(k!.recorded, m.email).toEqual({ withheld: true });
+      }
+      await clearStore();
+      // The General contractor: no cost.read, so no job costs; with a stored Margin read he holds permit.fee and sees every line.
+      expect(await keys(jaran)).toBeUndefined();
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "general_contractor", area: "margin", level: "read" })).status).toBe(201);
+      expect(Object.keys((await keys(jaran))!).filter((k) => both.includes(k)).sort()).toEqual(both);
+      await clearStore();
+    });
+
+    it("fix 2: /api/me/access says Full only when the area's read and all its Full actions pass", async () => {
+      await clearStore();
+      const sales = await access(gabe);
+      const pmA = await access(allen);
+      const at = (l: Array<{ area: string; level: string; partial: string[] }>, a: string) => l.find((x) => x.area === a)!;
+      // Leads: Sales cannot list jobs (GET /api/projects is 403), so not Full; creating a lead shows as a partial right.
+      expect((await w.request(gabe, "GET", "/api/projects")).status).toBe(403);
+      expect(at(sales, "leads").level).not.toBe("full");
+      expect(at(sales, "leads").partial).toContain("lead.create");
+      // Production: Allen records site reviews but does not schedule (POST schedule-entries is 403): Read plus a partial right.
+      expect((await w.request(allen, "POST", `/api/projects/${ZERO}/schedule-entries`, {})).status).toBe(403);
+      expect(at(pmA, "production").level).toBe("read");
+      expect(at(pmA, "production").partial).toEqual(["sitereview.record"]);
+      // Sales with the readiness grant records site reviews too, and is still not Full on Production.
+      expect((await setRole(w.ownerA, gabe, "estimator", { readinessGrant: true })).status).toBe(200);
+      expect((await w.request(gabe, "POST", `/api/projects/${ZERO}/schedule-entries`, {})).status).toBe(403);
+      expect(at(await access(gabe), "production").level).toBe("read");
+      expect((await setRole(w.ownerA, gabe, "estimator", { readinessGrant: false })).status).toBe(200);
+      // A Project manager whose Pipeline is stored None cannot list jobs: Leads is not Full.
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "project_manager", area: "pipeline", level: "none" })).status).toBe(201);
+      expect((await w.request(allen, "GET", "/api/projects")).status).toBe(403);
+      expect(at(await access(allen), "leads").level).not.toBe("full");
+      await clearStore();
+      // Maps still reads its Full from the cell for Sales and the Project manager; the General contractor reads.
+      expect(at(await access(gabe), "maps").level).toBe("full");
+      expect(at(await access(allen), "maps").level).toBe("full");
+      expect(at(await access(jaran), "maps").level).toBe("read");
     });
   });
 });

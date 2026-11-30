@@ -156,6 +156,8 @@ const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
 export const WITHHELD: ReadonlyArray<{ role: Role; action: Action; until: string; why: string }> = [
   { role: "general_contractor", action: "project.manage", until: "A15", why: "moving a job between Materials and Closeout waits for the assigned-job rule; creating and editing leads is not his" },
   { role: "general_contractor", action: "pricebook.manage", until: "A43", why: "a supplier price is written only by a role that sees it (1.4c rule 3), and the pricebook shows prices with cost.read, which he does not hold; his own supplier prices and labor rates arrive with A43. (Customer base rates are read-only from constants: they were never the reason.)" },
+  { role: "estimator", action: "property.manage", until: "A15", why: "the table gives Sales and the Project manager Maps \"do\", but the property writes (location, roof history and its sources) are not granted: they need the property edit screens with their source lines, and the Owner decides the scope. Maps shows Full from the cell only" },
+  { role: "project_manager", action: "property.manage", until: "A15", why: "same as Sales: Maps \"do\" is not backed by the property writes yet" },
 ];
 
 /** The role's default actions: the table's cells at their default level, the extras, minus what is withheld. */

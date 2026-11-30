@@ -107,15 +107,25 @@ export function registerPermissionRoutes(api: express.Router, route: Route): voi
   api.get("/me/access", route("company.read", async (_req, a: Actor) => ({
     body: {
       role: a.role,
-      areas: ACCESS_AREAS.map((x) => ({ area: x.area, label: x.label, cell: areaCell(a.role, x.area), level: effectiveAccess(a, x.area) })),
+      areas: ACCESS_AREAS.map((x) => ({ area: x.area, label: x.label, cell: areaCell(a.role, x.area), level: effectiveAccess(a, x.area), partial: partialRights(a, x.area) })),
     },
   })));
 }
 
 /**
+ * The Full actions of an area a person can do while the area as a whole is not Full (the Project manager records site reviews though he
+ * does not schedule; Sales create leads though they cannot list jobs). A46 shows these as "can do part of this".
+ */
+export function partialRights(a: Actor, area: string): Action[] {
+  const acts = AREA_ACTIONS[area];
+  if (!acts || a.role === "owner_admin" || a.role === "crew" || effectiveAccess(a, area) === "full") return [];
+  return acts.full.filter((x) => can(a, x));
+}
+
+/**
  * The level one area really gives this person: what can() answers for the area's actions, not the table's cell. So a withheld cell, an
  * added permission, a grant, the amounts rule and a fixed lock all show as the server decides them. An area with actions is Full when
- * some Full action is allowed, else Read when every Read action is, else none. An area with no action yet (screens built later) reads
+ * its read check and all its Full actions are allowed, Read when only the read check is, else none. An area with no action yet (screens built later) reads
  * the lock and then the stored rules.
  */
 export function effectiveAccess(a: Actor, area: string): Level {
@@ -127,11 +137,12 @@ export function effectiveAccess(a: Actor, area: string): Level {
   // Leads has no read action of its own: reading leads is reading the job list (listing it in AREA_ACTIONS would open the list to Sales).
   const acts = area === "leads" ? { ...AREA_ACTIONS.leads!, read: ["project.read" as Action] } : AREA_ACTIONS[area];
   if (acts) {
-    // Full when the person can do something the area's Full opens (the Project manager records site reviews though schedules are not his).
-    if (acts.full.length > 0 && acts.full.some((x) => can(a, x))) return "full";
+    // Read must pass first. Full needs every Full action of the area (round 3: "any one" over-reported Leads for Sales, who cannot list jobs,
+    // and Production for the Project manager, who cannot schedule). What a person can do in a part of an area shows in `partialRights`.
     if (acts.read.length > 0 && acts.read.every((x) => can(a, x))) {
+      if (acts.full.length > 0) return acts.full.every((x) => can(a, x)) ? "full" : "read";
       // An area with no Full action yet (Maps: the property writes are the Owner's until A15) takes its Full from the cell's stored or default level.
-      return acts.full.length === 0 && effectiveLevel(a.role, area, { ...a.stored, internalCostGrant: a.internalCostGrant }) === "full" ? "full" : "read";
+      return effectiveLevel(a.role, area, { ...a.stored, internalCostGrant: a.internalCostGrant }) === "full" ? "full" : "read";
     }
     // An empty action list says nothing: the cell's stored or default level decides.
     if (acts.read.length === 0) return effectiveLevel(a.role, area, { ...a.stored, internalCostGrant: a.internalCostGrant });

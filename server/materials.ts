@@ -646,12 +646,19 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     if (can(actor, "cost.read")) {
       const { inputs, costs, contract, profit } = await loadJobProfit(c, project.id);
       body.costViews = costViewsView(costViews(inputs, project.id));
-      const jobCosts: Record<string, unknown> = {
-        direct: money(costs.direct),
-        recorded: money(costs.recorded),
-        permitFee: costs.permitFee === null ? null : money(costs.permitFee),
-        cardFee: costs.cardFee === null ? null : money(known(costs.cardFee)),
-      };
+      // The permit fee and card fee are the permit record's (W46): the Project manager never sees them, with the grant or without it.
+      // The totals include the fee, so a reader who cannot see it gets "withheld" for them too (never a zero, never unknown), or the fee
+      // could be worked out as the total less the other lines (A14 review round 3, fix 1).
+      const withheld = { withheld: true as const };
+      const feeOk = can(actor, "permit.fee"); // = canSeePermitFee (production.ts)
+      const jobCosts: Record<string, unknown> = feeOk
+        ? {
+            direct: money(costs.direct),
+            recorded: money(costs.recorded),
+            permitFee: costs.permitFee === null ? null : money(costs.permitFee),
+            cardFee: costs.cardFee === null ? null : money(known(costs.cardFee)),
+          }
+        : { direct: withheld, recorded: withheld };
       // Profit is the commission lock's (Owner/Admin until A15b) and the contract total is a customer amount: a cost reader sees neither
       // unless the lock or the amounts rule says so (A14 review round 2, fix 1).
       if (can(actor, "amounts.read") || can(actor, "payment.read")) jobCosts.contract = money(contract);

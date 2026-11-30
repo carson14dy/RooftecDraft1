@@ -34,6 +34,11 @@ Newest first, with one dated entry per session or change. A change to a golden f
 - **Checks:** see the record.
 - **Review round 1 (2026-11-29):** the name rule and duplicate check on `PATCH /api/company` run only when the name changes; a per-person advisory lock closes the duplicate-name race in adds and renames; the session moves after the commit; names count characters; the sheet keeps typing during a failing save. Migration 035 edited in place (not on main). Record only: the shell offers switching to an Owner/Admin seat only, and "Owner" labels every owner_admin until A14.
 
+## 2026-11-29: pictures-oxipng, the reference pictures compressed losslessly
+
+- **Scope:** [record](docs/tasks/pictures-oxipng.md). New: `scripts/pictures-compress.mjs` (`npm run pictures:compress`), `scripts/pictures-same.mjs`, `tests/unit/pictures-compress.test.ts`; oxipng 10.2.1 (MIT) added to the tools list. Changed: the 115 pictures and each one's `sha256` and `bytes` in `tests/visual/goldens/manifest.json` (nothing else in it), `visual:remake` (compresses what it writes, refuses without oxipng), `tests/visual/README.md`. No product rule, fixture value or constant changed.
+  - 2026-11-29. Carson: "use oxipng (option 1). Yes to adding it as a new tool. Keep the 40 MB cap and confirm with the pixel gate that no pixel changed." The goldens folder, including manifest.json, went from 30,717,060 to 24,549,238 bytes (73.2 % to 58.5 % of the 40 MB cap); the 115 pictures alone went from 30,677,021 to 24,509,209 bytes. Decoding the 115 originals and the 115 compressed pictures and comparing every RGBA value: 0 differing pixels. The pixel gate's run on this pull request is the second proof.
+
 ## 2026-11-29: Carson's answers to seven open questions
 
 - **Scope:** records only ([photo contract](docs/spec/photo-contract.md) open item 5, [open items](docs/plan/open-items.md)). No code, fixture, constant or design file changes. Carson took the proposed answer on each.

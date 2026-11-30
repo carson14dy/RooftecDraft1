@@ -22,20 +22,26 @@ export function comparePngBytes(a, b) {
   return { sizeDiffers: false, different };
 }
 
-function main(oldDir, newDir) {
+export function main(oldDir, newDir) {
   if (!oldDir || !newDir) {
     console.error("usage: node scripts/pictures-same.mjs <oldFolder> <newFolder>");
     return 2;
   }
   const list = (d) => readdirSync(d).filter((n) => n.endsWith(".png"));
+  if (list(oldDir).length === 0) {
+    console.error(`pictures-same: no PNG files in the old folder (${oldDir}); nothing to compare, so this is not a pass.`);
+    return 1;
+  }
   const names = [...new Set([...list(oldDir), ...list(newDir)])].sort();
   let bad = 0;
   let total = 0;
+  let compared = 0;
   for (const n of names) {
     let line;
     try {
       const r = comparePngBytes(readFileSync(join(oldDir, n)), readFileSync(join(newDir, n)));
       total += r.different;
+      compared++;
       line = r.sizeDiffers ? "SIZE DIFFERS" : `${r.different} differing pixels`;
       if (r.sizeDiffers || r.different) bad++;
     } catch (e) {
@@ -45,6 +51,10 @@ function main(oldDir, newDir) {
     console.log(`${n}: ${line}`);
   }
   console.log(`pictures-same: ${names.length} files compared, ${total} differing pixels, ${bad} files differ or are missing.`);
+  if (compared === 0) {
+    console.error("pictures-same: no file could be compared, so this is not a pass.");
+    return 1;
+  }
   return bad ? 1 : 0;
 }
 

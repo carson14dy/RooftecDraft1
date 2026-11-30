@@ -15,7 +15,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 - oxipng 10.2.1 (MIT, Copyright (c) 2016 Joshua Holmer; LICENSE read in the crate). Listed in `scripts/licenses.mjs` and `THIRD_PARTY_NOTICES.md` as a separate tool, not an npm package, not in `package.json` dependencies, the app image or any client.
 - Installed with `cargo install oxipng --locked --version 10.2.1` (the GitHub release download was refused by this environment's proxy, 403). The binary built here: SHA-256 `62ecb3c076651b281a5d1a86c8aac997d08d3b395ef02eefddc8b24e200650d2` (x86_64 linux, glibc; the hash is of this build, not of an upstream release asset).
-- Flags, fixed in `scripts/pictures-compress.mjs`: `-o max --strip safe --nb --np --ng` (plus `-q`). All lossless. Never `--alpha` or `--scale16`. oxipng's default colour-type reduction stays on: 34 of the 115 pictures had an RGBA header with every pixel opaque, and are now RGB, which `tests/visual/png.ts` reads as the same pixels (alpha 255). The bit-depth, palette and grayscale reductions are off so the output stays 8-bit truecolour, the only kind the gate's reader accepts. Measured: with and without those three flags the total was the same, 24,509,209 bytes.
+- Flags, fixed in `scripts/pictures-compress.mjs`: `-o max --strip safe --nb --np --ng` (plus `-q`). All lossless. Never `--alpha` or `--scale16`. oxipng's default colour-type reduction stays on: 81 of the 115 pictures had an RGBA header (colour type 6) and 34 were already RGB (type 2) at HEAD (0974a3b); all 115 are now RGB (type 2), read from each file's IHDR byte 25. Every RGBA picture was all-opaque, so the decoded pixels are the same (alpha 255), which `tests/visual/png.ts` reads as the same pixels (alpha 255). The bit-depth, palette and grayscale reductions are off so the output stays 8-bit truecolour, the only kind the gate's reader accepts. Measured: with and without those three flags the total was the same, 24,509,209 bytes.
 - The re-make (`npm run visual:remake`) refuses before rendering when oxipng is not found (`OXIPNG` or `PATH`), and writes each new picture compressed, with the manifest's `sha256` and `bytes` from the compressed file. Pictures whose pixels are unchanged keep their committed bytes. Inside the pinned image the binary is mounted read-only at its own path and passed as `OXIPNG`; that Docker path was not run here (no Docker daemon).
 
 ## Result
@@ -35,7 +35,7 @@ Manifest: only each picture's `sha256` and `bytes` changed (230 lines changed, 0
 | Check | Result |
 |---|---|
 | `node scripts/pictures-same.mjs <the 115 originals> tests/visual/goldens` | 115 files compared, 0 differing pixels, 0 files differ or are missing (every picture printed "0 differing pixels") |
-| Pixel gate (`npm run visual`) in the pinned image | Not run here (no Docker). Proven by this pull request's CI pixel-gate job: all cases 0 px, self-test 75,683. Run number: to be filled in by Carson |
+| Pixel gate (`npm run visual`) in the pinned image | Not run here (no Docker). Not run yet (this pull request's CI pixel-gate job; result to be filled in). Expected, not measured: all cases 0 px, self-test 75,683 |
 | `tests/unit/visual-gate.test.ts` "stay under the 40 MB cap", and the manifest hash and size test | Pass |
 | `tests/unit/pictures-compress.test.ts` (synthetic: same pixels, other compression = 0 different; one changed pixel = 1; changed alpha counts; no lossy flag) | Pass |
 | `npm run typecheck` | Pass |

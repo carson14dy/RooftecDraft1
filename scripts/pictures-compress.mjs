@@ -56,6 +56,11 @@ export function compressPng(bytes, bin) {
   }
 }
 
+/** True only for a plain picture file name: no path separator, no "..", ending in .png. */
+export function isPlainPngName(file) {
+  return typeof file === "string" && file.endsWith(".png") && !/[\\/]/.test(file) && !file.includes("..");
+}
+
 function main(folder) {
   const bin = requireOxipng("pictures-compress");
   const names = readdirSync(folder).filter((n) => n.endsWith(".png")).sort();
@@ -72,6 +77,10 @@ function main(folder) {
   if (existsSync(path)) {
     const manifest = JSON.parse(readFileSync(path, "utf8"));
     for (const e of Object.values(manifest.pictures)) {
+      if (!isPlainPngName(e.file)) {
+        console.error(`pictures-compress: refused. The manifest names "${e.file}", which is not a plain .png file name in the pictures folder. The manifest was not written.`);
+        return 1;
+      }
       const b = readFileSync(join(folder, e.file));
       e.sha256 = createHash("sha256").update(b).digest("hex");
       e.bytes = b.length;

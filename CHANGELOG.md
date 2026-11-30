@@ -5,7 +5,7 @@ Newest first, with one dated entry per session or change. A change to a golden f
 ## 2026-11-29: pictures-oxipng, the reference pictures compressed losslessly
 
 - **Scope:** [record](docs/tasks/pictures-oxipng.md). New: `scripts/pictures-compress.mjs` (`npm run pictures:compress`), `scripts/pictures-same.mjs`, `tests/unit/pictures-compress.test.ts`; oxipng 10.2.1 (MIT) added to the tools list. Changed: the 115 pictures and each one's `sha256` and `bytes` in `tests/visual/goldens/manifest.json` (nothing else in it), `visual:remake` (compresses what it writes, refuses without oxipng), `tests/visual/README.md`. No product rule, fixture value or constant changed.
-  - 2026-11-29. Carson: "use oxipng (option 1). Yes to adding it as a new tool. Keep the 40 MB cap and confirm with the pixel gate that no pixel changed." The pictures went from 30,717,060 to 24,549,238 bytes (73.2 % to 58.5 % of the cap). Decoding the 115 originals and the 115 compressed pictures and comparing every RGBA value: 0 differing pixels. The pixel gate's run on this pull request is the second proof.
+  - 2026-11-29. Carson: "use oxipng (option 1). Yes to adding it as a new tool. Keep the 40 MB cap and confirm with the pixel gate that no pixel changed." The goldens folder, including manifest.json, went from 30,717,060 to 24,549,238 bytes (73.2 % to 58.5 % of the 40 MB cap); the 115 pictures alone went from 30,677,021 to 24,509,209 bytes. Decoding the 115 originals and the 115 compressed pictures and comparing every RGBA value: 0 differing pixels. The pixel gate's run on this pull request is the second proof.
 
 ## 2026-11-29: A7a, parity on sample data: Dashboard, Reports, Settings
 

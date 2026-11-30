@@ -1,13 +1,16 @@
 // The picture tools (Carson, 2026-11-29: oxipng, "confirm ... that no pixel changed"): the pixel comparison of
 // scripts/pictures-same.mjs and the lossless flag list of scripts/pictures-compress.mjs. Synthetic pixels only.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 // @ts-expect-error: plain JavaScript module without type declarations
-import { comparePngBytes } from "../../scripts/pictures-same.mjs";
+import { comparePngBytes, main as picturesSame } from "../../scripts/pictures-same.mjs";
 // @ts-expect-error: plain JavaScript module without type declarations
-import { FLAGS, findOxipng } from "../../scripts/pictures-compress.mjs";
+import { FLAGS, findOxipng, isPlainPngName } from "../../scripts/pictures-compress.mjs";
 import { encodePng } from "../visual/png";
 
 const img = (px: number[][], width = 2, height = 2) => ({ width, height, data: Buffer.from(px.flat()) });
@@ -77,5 +80,54 @@ describe("pictures-compress: lossless flags only", () => {
   it("finds oxipng by OXIPNG, and reports none when it is not there", () => {
     expect(findOxipng({ OXIPNG: "/nonexistent/oxipng" })).toBeNull();
     expect(findOxipng({ PATH: "/nonexistent" })).toBeNull();
+  });
+});
+
+describe("pictures-same: an empty comparison is not a pass", () => {
+  const quiet = () => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    return () => (spy.mockRestore(), err.mockRestore());
+  };
+  const folder = () => mkdtempSync(join(tmpdir(), "pictures-same-"));
+
+  it("exits 1 when the old folder has no PNGs, and 0 for identical folders", () => {
+    const a = folder();
+    const b = folder();
+    const restore = quiet();
+    try {
+      writeFileSync(join(b, "x.png"), encodePng(img(base)));
+      expect(picturesSame(a, b)).toBe(1);
+      writeFileSync(join(a, "x.png"), encodePng(img(base)));
+      expect(picturesSame(a, b)).toBe(0);
+    } finally {
+      restore();
+      rmSync(a, { recursive: true, force: true });
+      rmSync(b, { recursive: true, force: true });
+    }
+  });
+
+  it("exits 1 when no file could be compared", () => {
+    const a = folder();
+    const b = folder();
+    const restore = quiet();
+    try {
+      writeFileSync(join(a, "x.png"), encodePng(img(base)));
+      mkdirSync(join(b, "keep"));
+      expect(picturesSame(a, b)).toBe(1);
+    } finally {
+      restore();
+      rmSync(a, { recursive: true, force: true });
+      rmSync(b, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("pictures-compress: manifest file names", () => {
+  it("accepts a plain .png basename only", () => {
+    expect(isPlainPngName("a-b_1.png")).toBe(true);
+    for (const bad of ["../x.png", "a/b.png", "a\\b.png", "..png", "x..y.png", "x.jpg", "x", "", "/etc/x.png", 5, undefined]) {
+      expect(isPlainPngName(bad)).toBe(false);
+    }
   });
 });

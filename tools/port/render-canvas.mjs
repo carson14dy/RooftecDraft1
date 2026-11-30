@@ -85,6 +85,11 @@ function main(argv) {
     return 1;
   }
 
+  if (oxipng && !check && !inImage() && realpathSync(oxipng).includes(":")) {
+    console.error(`render-canvas: refused. The oxipng path "${realpathSync(oxipng)}" contains ":", which breaks the Docker -v mount. Copy oxipng to a path without ":" and set OXIPNG. Nothing was rendered or written.`);
+    return 1;
+  }
+
   if (!inImage()) {
     // Start this tool again inside the pinned image, with the repository mounted where it is.
     // design-ref/ may be a link to a folder outside the repository (a worktree's link to the main checkout's): that
@@ -95,6 +100,15 @@ function main(argv) {
     if (rel.startsWith("..") || rel === real) mounts.push("-v", `${real}:${real}:ro`);
     // oxipng is mounted read-only at its own path, so it runs inside the image too.
     if (oxipng && !check) mounts.push("-v", `${realpathSync(oxipng)}:${realpathSync(oxipng)}:ro`);
+    // Before anything is rendered: the host's oxipng must run inside the image, or no picture or manifest is written.
+    if (oxipng && !check) {
+      const o = realpathSync(oxipng);
+      const v = spawnSync("docker", ["run", "--rm", "-v", `${o}:${o}:ro`, IMAGE, o, "--version"], { stdio: "pipe" });
+      if (v.error || v.status !== 0) {
+        console.error(`render-canvas: refused. oxipng (${o}) did not run inside ${IMAGE} (\`oxipng --version\` did not exit 0${v.error ? ": " + v.error.message : ""}). Likely cause: the host binary is not runnable in the Linux image (wrong OS or glibc); use a static musl build. Nothing was rendered or written.`);
+        return 1;
+      }
+    }
     console.log(`render-canvas: running in ${IMAGE}`);
     const r = spawnSync(
       "docker",

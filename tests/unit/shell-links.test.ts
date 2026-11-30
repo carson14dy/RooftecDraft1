@@ -10,6 +10,7 @@ import { viewerSource, type ViewerRecord } from "../../app/lib/viewer";
 import { NAV, NAV_OF, navFor, newAddress, OLD, REPLACED, shellHref } from "../../app/shell/links";
 import { addressFor, FILES } from "../../app/sample/addresses";
 import { plannedItem } from "../../app/components/Planned";
+import { viewerRecord } from "../support/viewer-record";
 
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
@@ -108,7 +109,7 @@ describe("the address map (app/shell/links.ts)", () => {
 });
 
 describe("the office layout reads the viewer once (app/routes/_office.tsx)", () => {
-  const record: ViewerRecord = { userId: "u-1", name: "Test Owner", role: "owner_admin", companyName: "Test Roofing" };
+  const record: ViewerRecord = viewerRecord();
   const run = async (r: ViewerRecord | null, url = "http://x.test/pipeline?q=1", raw = url) => {
     let calls = 0;
     const context = new RouterContextProvider(

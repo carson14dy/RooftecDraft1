@@ -5,8 +5,9 @@ import { OfficeFrame } from "../shell/Frame";
 import { useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
 import { LIVE_LOCAL, officeBag, type LiveLocal } from "../shell/popups/live";
 import { useOfficePopups } from "../shell/popups/usePopups";
+import { usePeopleActions } from "../shell/people";
 import { useSignOut } from "../shell/signout";
-import { viewerFrom, viewerSource, type Viewer } from "../lib/viewer";
+import { takeViewerStale, viewerFrom, viewerSource, type Viewer } from "../lib/viewer";
 // The design's shared styles (A2): the shell and kit sheets set element-wide rules, so they load with this layout only,
 // never on the old screens, the phones or the link page. The tokens and fonts come from the root.
 import kit from "../styles/kit.css?url";
@@ -38,7 +39,8 @@ export async function loader({ url, context }: LoaderFunctionArgs): Promise<View
 
 /** The viewer is read once: moving between office pages does not read it again; a form sent from a page does. */
 export const shouldRevalidate: ShouldRevalidateFunction = ({ formMethod, defaultShouldRevalidate }) =>
-  formMethod ? defaultShouldRevalidate : false;
+  // markViewerStale(): the person changed a name or a team in the header, so the next read is let through, once (A13).
+  takeViewerStale() ? true : formMethod ? defaultShouldRevalidate : false;
 
 export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const location = useLocation();
@@ -53,7 +55,12 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   useSignOut(m);
   const [query, setQuery] = useState("");
   const [local, setLocal] = useState<LiveLocal>(LIVE_LOCAL);
-  const onLocal = useCallback((patch: Partial<LiveLocal>) => setLocal((l) => ({ ...l, ...patch })), []);
+  const onLocal = useCallback(
+    (patch: Partial<LiveLocal> | ((latest: LiveLocal) => Partial<LiveLocal>)) => setLocal((l) => ({ ...l, ...(typeof patch === "function" ? patch(l) : patch) })),
+    [],
+  );
+  // The company and team switchers call the real API (app/shell/people.ts); a rename or a team change is read back once.
+  const act = usePeopleActions(loaderData);
   // The search field (S2): two letters or more open the results (P-01) under it; fewer close them.
   const onQuery = useCallback(
     (e: ChangeEvent<HTMLInputElement> | { target: { value: string } }) => {
@@ -78,6 +85,7 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     onQuery,
     local,
     onLocal,
+    act,
   });
   return (
     <OfficeFrame bag={bag}>

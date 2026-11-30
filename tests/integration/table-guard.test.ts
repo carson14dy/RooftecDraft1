@@ -135,16 +135,20 @@ describe.skipIf(!hasDatabase)("table guard", () => {
         where n.nspname = 'public' and p.prosecdef order by 1`,
     );
     expect(rows.map((r) => r.fn)).toEqual([
+      "add_company(text)",
       "app_request_context()",
       "app_tenant_context()",
       "auth_first_company_id(text)",
       "company_member_names()",
+      "my_companies()",
       "resolve_signed_link(text)",
       "schema_version()",
     ]);
     for (const r of rows) expect(r.config, r.fn).toEqual(["search_path=public, pg_temp"]);
     // escape-3: a new function's default is EXECUTE to PUBLIC, which every login inherits.
     expect(Object.fromEntries(rows.map((r) => [r.fn, r.runners]))).toEqual({
+      "add_company(text)": ["rooftec_app"], // A13: an Owner/Admin adds a company; checked inside
+      "my_companies()": ["rooftec_app"], // A13: the person's own live memberships, by app_user_id()
       "app_request_context()": ["rooftec_app"],
       "app_tenant_context()": ["rooftec_app"],
       "auth_first_company_id(text)": ["rooftec_auth"],
@@ -178,7 +182,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
           and not exists (select from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = f.oid and d.deptype = 'e')
         order by 1`,
     );
-    expect(rows.length).toBeGreaterThanOrEqual(116); // A12a: five more tables and their functions (migrations 032-033), measured on a fresh database
+    expect(rows.length).toBeGreaterThanOrEqual(123); // A13: four more functions (migration 035); measured on a fresh database: 123
     expect(rows.filter((r) => JSON.stringify(r.config) !== JSON.stringify(["search_path=public, pg_temp"])).map((r) => r.fn)).toEqual([]);
   });
 
@@ -193,7 +197,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
          from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity order by 1`,
     );
-    expect(rows.length).toBeGreaterThanOrEqual(71); // A12a: five more tables (migrations 032-033), measured on a fresh database
+    expect(rows.length).toBeGreaterThanOrEqual(72); // A13: the team table (migration 035); measured on a fresh database: 72
     const exempt = ["agreement_signature", "audit_event", "evidence"];
     expect(rows.filter((r) => !exempt.includes(r.t) && !r.trigger).map((r) => r.t)).toEqual([]);
     expect(rows.filter((r) => exempt.includes(r.t)).map((r) => `${r.t}:${r.trigger}`)).toEqual(exempt.map((t) => `${t}:false`));
@@ -212,7 +216,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       `select c.relname as t, pg_get_expr(p.polqual, p.polrelid) as qual, pg_get_expr(p.polwithcheck, p.polrelid) as chk
          from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public'`,
     );
-    expect(rows.length).toBeGreaterThanOrEqual(71); // A12a: five more tables (migrations 032-033), measured on a fresh database
+    expect(rows.length).toBeGreaterThanOrEqual(72); // A13: the team table (migration 035); measured on a fresh database: 72
     const shape = (col: string) => `(${col} = ( SELECT app_company_id() AS app_company_id))`;
     const bad = rows.filter((r) => {
       const col = r.t === "company" ? "id" : "company_id";

@@ -201,7 +201,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       expect(rows.map((r) => r.t).filter((t) => !exported.has(t))).toEqual([]);
     });
 
-    it("exports every column of the tables T11 to T15 (A9, A10, A11, A12a) touched, so a new column cannot be dropped silently", async () => {
+    it("exports every column of the tables T11 to T15 and A13 (A9, A10, A11, A12a, A13) touched, so a new column cannot be dropped silently", async () => {
       const tables = ["structure", "roof_section", "membership", "measurement", "section_draft_value", "product", "price_event",
         "estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document",
         "company", "audit_event", "agreement", "agreement_signer", "agreement_document", "agreement_return_file", "agreement_signature",
@@ -209,7 +209,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
         "payment_document", "work_day", "change_order", "change_order_return_file", "material_day", "job_document", "crew_member", "crew_document",
         "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "supplier", "material_order",
         "material_order_line", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff", "project", "punch_item", "closeout_check",
-        "completion_record", "closeout_document", "warranty_record"];
+        "completion_record", "closeout_document", "warranty_record", "team"];
       // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
       const asFiles: Record<string, string> = {
         estimate_document: "pdf", agreement_document: "pdf", agreement_return_file: "bytes", signed_link: "token_sha256", payment_document: "pdf",
@@ -818,7 +818,7 @@ describe.skipIf(!hasDatabase)("A12a: closeout, warranty and callbacks in the rec
   let callbackId = "";
   let files: Record<string, Uint8Array>;
   let manifest: any;
-  const A12A_TABLES = ["punch_item", "closeout_check", "completion_record", "closeout_document", "warranty_record"];
+  const A12A_TABLES = ["punch_item", "closeout_check", "completion_record", "closeout_document", "warranty_record", "team"];
   const sha = (b: Uint8Array | Buffer) => createHash("sha256").update(b).digest("hex");
   const STAGES = ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"];
   const post = (path: string, body: unknown) => w.request(w.ownerA, "POST", path, body);

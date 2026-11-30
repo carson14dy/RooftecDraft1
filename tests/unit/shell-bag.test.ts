@@ -16,6 +16,7 @@ import { NO_COUNTS, shellBag } from "../../app/shell/bag";
 import { NAV_OF } from "../../app/shell/links";
 import { viewerFrom } from "../../app/lib/viewer";
 import { SampleOffice, sampleFrameInput, withInstance } from "../../app/sample/office";
+import { viewerRecord } from "../support/viewer-record";
 
 type ScreenModule = { default: Screen; meta: BoardMeta; Page?: Screen; PageBody?: Screen; PageAfter?: Screen };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/*.tsx");
@@ -134,7 +135,7 @@ describe("the office frame's blocks from the layout's bag equal the design's", a
 
 describe("the production viewer", () => {
   it("draws the Owner/Admin in the Owner's seat with the company's one team, and no badge without counts", () => {
-    const viewer = viewerFrom({ userId: "u1", name: "Carson DeYoung", role: "owner_admin", companyName: "DeYoung Contracting" });
+    const viewer = viewerFrom(viewerRecord({ userId: "u1", name: "Carson DeYoung", role: "owner_admin", companyName: "DeYoung Contracting" }));
     expect(viewer).toMatchObject({ seat: "owner", roleName: "Owner", initials: "CD", teamName: "Team 1", viewingAs: null });
     const bag = shellBag({
       viewer,

@@ -68,9 +68,9 @@ export type Case = {
   /**
    * The picture is the first screen only, the viewport picture (A6): for a popup or sheet over a page whose whole length
    * another case already compares (the kit's states on the shell template, against `shell-…`). The popup is compared
-   * only in the first screen anyway ("What the full-page picture does to a popup", README.md). The project frame on
-   * the Closeout tab and the permission panel on Reports have no whole-page case yet, so below their first screen
-   * nothing is compared until A7b (the project pages) and A7a (Reports) add one.
+   * only in the first screen anyway ("What the full-page picture does to a popup", README.md). A7b: the role views, the
+   * empty company and panel states of the ten pages it ports are first-screen pictures too (the picture cap), against
+   * the whole-page `page-…` case of the same page. The permission panel on Reports has no whole-page case until A7a adds one.
    */
   firstScreen?: boolean;
   /**

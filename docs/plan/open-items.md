@@ -92,6 +92,7 @@ The sample figures of the pin (app plan 1.3, rule 2). The pin puts a sample figu
 
 - `Pricebook.dc.html`, price source label and price history: a default price reads "Store web listing · Sample price", "store web listing · the default" and "before mail-in rebates and tax", which names a store listing the sample figures do not come from. Fixed by A43.
 - `Project-Materials.dc.html`, pick list prices note: "Prices come from the stores’ online listings, captured Nov 15, before mail-in rebates and tax." is not true of the sample figures; the real note names the source of the prices it shows. Fixed by A35.
+- `Project-Materials.dc.html`, pick list price source label: prints "Sample price" (the pin's `PRICEBOOK.captured`, the sample note of the sample figures), which is not a source. The canvas checks' word list sets the exact phrase "Sample price" aside on every page it reads, not on Materials alone (`tests/e2e/canvas-gate/words.txt`, list C, A7b), so Pricebook's "Store web listing · Sample price" (A43, above) passes it too when A7c adds that page; any other use of "sample" still fails. The real label names the price's source. Fixed by A35.
 - `Project-Measure.dc.html`, takeoff prices note: "Unit prices come from the stores’ online listings, captured Nov 15, before mail-in rebates and tax." is not true of the sample figures. Fixed by A30.
 - `Tools.dc.html`, price check notice: its next step reads "Prices stay as captured from the stores’ online listings on Nov 15.", which is not true of the sample figures. Fixed by A20a.
 

@@ -146,7 +146,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.visual == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
       options: --ipc=host
@@ -155,12 +155,12 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run sample:build
       - run: npm run visual
-      # The canvas checks crawl two pages, one after the other (tests/e2e/canvas-gate/pages.ts). On a pull request both
-      # stop at the page's own controls and popups; on main the shell template goes one level into each popup and the
-      # Dashboard stays at that top depth until A7a, so one full-depth crawl fits this job's 30 minutes. Measured in this
-      # image on 2 cores (2026-11-28): the shell template at full 13.3 and 14.1 minutes; both pages at top 5.1 and 5.4;
-      # main's setting 16.2 in all. Each page's crawl is capped at 25 minutes (canvas-gate.spec.ts); GitHub's runner is
-      # not measured: tests/visual/README.md.
+      # The canvas checks crawl twelve pages since A7b, one after the other (tests/e2e/canvas-gate/pages.ts). On a pull
+      # request every page stops at its own controls and popups; on main the shell template goes one level into each
+      # popup and the others stay at that top depth, so one full-depth crawl runs. Measured in this image on 2 cores
+      # (2026-11-29, A7b): the twelve pages at top 21.9 minutes; the shell template at full 13.3 and 14.1 (2026-11-28). The
+      # job's cap was 30 minutes for three pages; with twelve (and A7a's three to come) it is 60. Each page's crawl is
+      # still capped at 25 minutes (canvas-gate.spec.ts); GitHub's runner is not measured: tests/visual/README.md.
       - run: npm run canvas-gate
         env:
           CANVAS_GATE_DEPTH: ${{ github.event_name == 'push' && 'full' || 'top' }}

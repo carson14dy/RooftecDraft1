@@ -143,12 +143,12 @@ export function peopleValues(m: PopupManager, i: PeopleInput): Bag {
     shSheetOk: sh ? sh[2] : "Save",
     shSheetHint: sh ? sh[3] : "",
     shDraft: sheet.draft,
-    shSheetCount: sheet.draft.length + " / " + NAME_MAX,
-    shSheetFull: sheet.draft.length >= NAME_MAX,
+    shSheetCount: [...sheet.draft].length + " / " + NAME_MAX,
+    shSheetFull: [...sheet.draft].length >= NAME_MAX,
     shErr: sheet.err,
     shSheetBad: sheet.err ? "true" : "false",
     shDraftInput: (e: { target: { value: string } }) => {
-      const v = e.target.value.slice(0, NAME_MAX);
+      const v = [...e.target.value].slice(0, NAME_MAX).join("");
       i.onSheet({ draft: v, err: "" });
       m.store.set({ dirty: v !== sheet.draft0 });
     },

@@ -72,6 +72,9 @@ alter table membership add column team_id uuid;
 alter table membership add foreign key (company_id, team_id) references team (company_id, id);
 
 -- ---------- the person's own companies ----------
+-- my_companies() and add_company() are security definer and read or write across companies (membership and company are
+-- row-level secured per company). They rely on the function owner (the migration owner) bypassing row-level security:
+-- a superuser or a BYPASSRLS role. The server checks this at start (server/owner-reach.ts) and says so when it is not.
 create function my_companies() returns table (id uuid, name text, role member_role)
   language sql stable security definer set search_path = public, pg_temp
   as $$
@@ -100,6 +103,10 @@ begin
   if length(v_name) < 1 or length(v_name) > 60 then
     raise exception 'a company name is 1 to 60 characters' using errcode = 'check_violation';
   end if;
+  -- One add or rename of this person's company names at a time: the check below and the insert are not one statement, so
+  -- parallel adds of the same name would all pass it. The lock is held to the end of the transaction (the rename routes take
+  -- the same lock, server/people.ts).
+  perform pg_advisory_xact_lock(hashtextextended('companies:' || v_user, 0));
   if exists (select 1 from my_companies() c where lower(btrim(c.name)) = lower(v_name)) then
     raise exception 'duplicate_name: a company with that name already exists.' using errcode = 'RT409';
   end if;

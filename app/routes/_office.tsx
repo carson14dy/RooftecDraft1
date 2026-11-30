@@ -55,7 +55,10 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   useSignOut(m);
   const [query, setQuery] = useState("");
   const [local, setLocal] = useState<LiveLocal>(LIVE_LOCAL);
-  const onLocal = useCallback((patch: Partial<LiveLocal>) => setLocal((l) => ({ ...l, ...patch })), []);
+  const onLocal = useCallback(
+    (patch: Partial<LiveLocal> | ((latest: LiveLocal) => Partial<LiveLocal>)) => setLocal((l) => ({ ...l, ...(typeof patch === "function" ? patch(l) : patch) })),
+    [],
+  );
   // The company and team switchers call the real API (app/shell/people.ts); a rename or a team change is read back once.
   const act = usePeopleActions(loaderData);
   // The search field (S2): two letters or more open the results (P-01) under it; fewer close them.

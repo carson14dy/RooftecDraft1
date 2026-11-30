@@ -94,7 +94,8 @@ export interface LiveInput {
   keys: boolean;
   onKeys: () => void;
   local: LiveLocal;
-  onLocal: (patch: Partial<LiveLocal>) => void;
+  /** A patch, or a function of the latest state (a handler that outlives its render reads the newest value). */
+  onLocal: (patch: Partial<LiveLocal> | ((latest: LiveLocal) => Partial<LiveLocal>)) => void;
   /** The company and team calls to the API (./people.ts, ../people.ts). */
   act: PeopleActions;
   /** The time now (the calendar's week); the clock when not given. */
@@ -210,7 +211,8 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
       viewer: me,
       offline: i.offline,
       sheet: L.sheet,
-      onSheet: (patch) => i.onLocal({ sheet: { ...L.sheet, ...patch } }),
+      // The newest sheet state, not this render's: typing during a failing save is kept.
+      onSheet: (patch) => i.onLocal((latest) => ({ sheet: { ...latest.sheet, ...patch } })),
       act: i.act,
     }),
 

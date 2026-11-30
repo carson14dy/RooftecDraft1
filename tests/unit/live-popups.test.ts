@@ -267,6 +267,19 @@ describe("the header's switchers and sheets drawn from the real viewer (A13)", (
     expect(text(popupRoot(bagWith(two("estimator"), "P-04"), "P-04")!)).not.toContain("Add a team");
   });
 
+  it("the sheet's patch merges into the newest sheet state, not the one drawn", () => {
+    const m = new PopupManager(localStore());
+    let latest: LiveLocal = { ...LIVE_LOCAL, sheet: { ...LIVE_LOCAL.sheet, draft: "typed later", busy: true } };
+    const v = liveValues(m, {
+      viewer: two("owner_admin"), query: "", offline: false, keys: true, onKeys: () => undefined, act: NO_PEOPLE,
+      local: LIVE_LOCAL, // the render this handler was made in: its draft is empty
+      onLocal: (p) => (latest = { ...latest, ...(typeof p === "function" ? p(latest) : p) }),
+    }) as Record<string, any>;
+    v.shDraftInput({ target: { value: "typed later too" } });
+    expect(latest.sheet.draft).toBe("typed later too");
+    expect(latest.sheet.busy).toBe(true); // the render's own (not busy) sheet did not overwrite the newer one
+  });
+
   it("the four sheets are drawn with the design's title, field and button, and a limit of 60 on the field", () => {
     const want: [string, string, string][] = [["P-03a", "Rename company", "Save"], ["P-03b", "Add a company", "Add"], ["P-04a", "Rename team", "Save"], ["P-04b", "Add a team", "Add team"]];
     for (const [id, title, ok] of want) {

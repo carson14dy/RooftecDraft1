@@ -221,6 +221,45 @@ describe.skipIf(!hasDatabase)("A13: names, people, companies and teams", () => {
       const rev = (await w.request(w.ownerB, "GET", "/api/company")).body.revision;
       expect((await w.request(w.ownerB, "PATCH", `/api/companies/${w.companyB}`, { name: "c".repeat(60), revision: rev })).status).toBe(409);
     });
+
+    it("PATCH /company checks the name only when it changes: a long legacy name and a name another company holds still save the legal fields", async () => {
+      const rev = async () => (await w.request(w.ownerA, "GET", "/api/company")).body.revision as number;
+      const legacy = "L".repeat(120);
+      await w.pool.query("update company set name = $2 where id = $1", [w.companyA, legacy]);
+      const same = await w.request(w.ownerA, "PATCH", "/api/company", { name: legacy, revision: await rev(), legalName: "Legacy Roofing LLC", laborWarrantyYears: 5 });
+      expect(same.status).toBe(200);
+      expect(same.body).toMatchObject({ name: legacy, legal_name: "Legacy Roofing LLC", labor_warranty_years: 5 });
+      // A changed name past 60 is refused; the legacy name stays.
+      const longer = await w.request(w.ownerA, "PATCH", "/api/company", { name: "M".repeat(61), revision: await rev() });
+      expect(longer.status).toBe(400);
+      // A duplicate held already (another of the person's companies has the same name) still saves unchanged.
+      await w.pool.query("update company set name = 'Company A Roofing' where id = $1", [w.companyA]);
+      const dupId = (await w.pool.query<{ id: string }>("insert into company (name) values ('Held Twice') returning id")).rows[0]!.id;
+      await w.pool.query("insert into membership (company_id, user_id, role) values ($1, $2, 'owner_admin')", [dupId, w.ownerA.userId]);
+      await w.pool.query("update company set name = 'company a roofing' where id = $1", [dupId]);
+      const dup = await w.request(w.ownerA, "PATCH", "/api/company", { name: "Company A Roofing", revision: await rev(), legalName: "Held Roofing LLC" });
+      expect(dup.status).toBe(200);
+      // A changed name that repeats another company's is refused.
+      expect((await w.request(w.ownerA, "PATCH", "/api/company", { name: "company a roofing", revision: await rev() })).status).toBe(409);
+      await w.pool.query("update company set name = 'Company A Roofing' where id = $1", [w.companyA]);
+      await w.pool.query("update membership set revoked_at = now() where company_id = $1 and user_id = $2", [dupId, w.ownerA.userId]);
+    });
+
+    it("parallel adds of one name: one 201, the rest 409; an add and a rename of one name race the same way", async () => {
+      const adds = await Promise.all([1, 2, 3].map(() => w.request(w.ownerA, "POST", "/api/companies", { name: "Race Roofing" })));
+      expect(adds.map((r) => r.status).sort()).toEqual([201, 409, 409]);
+      expect((await w.request(w.ownerA, "POST", `/api/companies/${w.companyA}/switch`, {})).status).toBe(200);
+      const rev = (await w.request(w.ownerA, "GET", "/api/company")).body.revision as number;
+      const race = await Promise.all([
+        w.request(w.ownerA, "PATCH", `/api/companies/${w.companyA}`, { name: "Race Rename", revision: rev }),
+        w.request(w.ownerA, "POST", "/api/companies", { name: "race rename" }),
+      ]);
+      expect(race.filter((r) => r.status === 409)).toHaveLength(1);
+      expect(race.filter((r) => r.status === 200 || r.status === 201)).toHaveLength(1);
+      expect((await w.request(w.ownerA, "POST", `/api/companies/${w.companyA}/switch`, {})).status).toBe(200);
+      const now = (await w.request(w.ownerA, "GET", "/api/company")).body;
+      expect((await w.request(w.ownerA, "PATCH", `/api/companies/${w.companyA}`, { name: "Company A Roofing", revision: now.revision })).status).toBe(200);
+    });
   });
 
   describe("teams", () => {

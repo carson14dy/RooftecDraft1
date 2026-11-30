@@ -93,6 +93,9 @@ export function nameFrom(body: unknown, kind: "company" | "team"): string {
 
 /** Refuses a company name that one of the person's other companies already has (any letter case), as the design does. */
 export async function refuseDuplicateCompany(c: pg.PoolClient, name: string, exceptId: string | null): Promise<void> {
+  // A per-person lock to the end of the transaction, taken before the read, so parallel adds and renames of this person's
+  // company names are checked one at a time (the same key add_company takes, migration 035).
+  await c.query("select pg_advisory_xact_lock(hashtextextended('companies:' || app_user_id(), 0))");
   const { rows } = await c.query<{ id: string; name: string }>("select id, name from my_companies()");
   if (rows.some((r) => r.id !== exceptId && sameName(r.name, name))) {
     throw new HttpError(409, "duplicate_name", "A company with that name already exists.");
@@ -158,8 +161,19 @@ export function registerPeopleRoutes(api: express.Router, route: Route, deps: { 
     await refuseDuplicateCompany(c, name, null);
     const { rows } = await c.query<{ id: string }>("select add_company($1) as id", [name]);
     const id = rows[0]!.id;
-    await setActiveCompany(auth, sessionId, id);
-    return { status: 201, body: { id, name, switched: true } };
+    // The session moves after the transaction commits (afterCommit): a failed commit leaves the person where they were.
+    const body = { id, name, switched: true };
+    return {
+      status: 201,
+      body,
+      afterCommit: async () => {
+        try {
+          await setActiveCompany(auth, sessionId, id);
+        } catch {
+          body.switched = false; // the company exists; the person stays in the current one and can switch
+        }
+      },
+    };
   }));
   // Renames the company this request acts for. Another company's id, or one of the person's others, is not found: a
   // rename acts on the current company only (switch first).

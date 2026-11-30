@@ -29,6 +29,11 @@ describe("the name rule (app/lib/people.ts)", () => {
     expect(checkName("Two\nlines", "team").ok).toBe(false);
   });
 
+  it("counts characters, not UTF-16 units: 60 emoji is the limit, 61 is past it", () => {
+    expect(checkName("😀".repeat(60), "company").ok).toBe(true);
+    expect(checkName("😀".repeat(61), "company")).toEqual({ ok: false, message: "A company name is 60 characters or fewer." });
+  });
+
   it("names the same company when only the letter case or the outer spaces differ", () => {
     expect(sameName(" Acme ", "acme")).toBe(true);
     expect(sameName("Acme", "Acme Roofing")).toBe(false);

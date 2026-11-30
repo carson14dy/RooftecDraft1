@@ -2,7 +2,7 @@
 // design's own sample logic (the sample registry's companies and teams stay in the sample build only). Each call answers
 // ok or the sentence the sheet shows under its field. A change of a name or a team is read back through the office
 // layout's one viewer read (refresh); a change of company reloads the page, because every record on it is the other
-// company's. Pure but for the injected calls: tests/unit/people-actions.test.ts runs it with fakes.
+// company's. Pure but for the injected calls: tests/unit/people.test.ts runs it with fakes.
 import { useCallback, useMemo } from "react";
 import { useRevalidator } from "react-router";
 

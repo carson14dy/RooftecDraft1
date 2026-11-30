@@ -22,13 +22,15 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 
 /**
  * A company's or a team's display name, as the design's sheet checks it: trimmed, not empty, at most 60 characters.
- * The sheet itself stops typing at 60 (maxlength); the server refuses what is longer, and never cuts it.
+ * Counted in characters (code points), as the database counts them, not UTF-16 units. The sheet itself stops typing at 60
+ * (maxlength, which counts UTF-16 units, so a name of astral characters stops sooner, never later); the server refuses what
+ * is longer, and never cuts it.
  */
 export function checkName(value: unknown, kind: "company" | "team"): NameCheck {
   if (typeof value !== "string") return { ok: false, message: `Enter a ${kind} name.` };
   const name = value.trim();
   if (!name) return { ok: false, message: `Enter a ${kind} name.` };
-  if (name.length > NAME_MAX) return { ok: false, message: `A ${kind} name is ${NAME_MAX} characters or fewer.` };
+  if ([...name].length > NAME_MAX) return { ok: false, message: `A ${kind} name is ${NAME_MAX} characters or fewer.` };
   if (CONTROL.test(name)) return { ok: false, message: `A ${kind} name has letters, digits and ordinary punctuation.` };
   return { ok: true, name };
 }

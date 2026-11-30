@@ -26,7 +26,7 @@ export type RevisedTable =
   | "crew_member"
   | "supplier";
 
-export type Handler = (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown }>;
+export type Handler = (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown; afterCommit?: () => Promise<void> }>;
 
 export const ROLES = ["owner_admin", "estimator", "crew"] as const;
 export const MODES = ["simulated", "manual", "live"] as const;

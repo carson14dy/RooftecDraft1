@@ -21,6 +21,7 @@ The field app wins by **never losing a photo** and never changing the layout mid
 4. **Exactly once.**
    - 20 offline photos survive a restart and upload once each (T8).
    - A half-cut upload resumes without a duplicate (T8).
+   - On the S3 store a cut upload of one photo starts that photo again from its first byte, where on disk it resumes from the byte it had reached. It still ends as one original, because the object's name is the photo's own fingerprint (Carson, 2026-11-18, round 31; written in A52b).
    - Each photo ends as one original and one evidence record (FX12).
 5. **Validation.** Uploads are checked by type and size. A corrupt, oversized or mismatched upload is rejected with a recovery path (A22, FX12).
 6. **Revocation and recovery.**
@@ -32,11 +33,25 @@ The field app wins by **never losing a photo** and never changing the layout mid
    - exposed decking and repairs;
    - underlayment and flashing before they are covered;
    - finished roof and cleanup.
+7a. **Photo layout for the contractor (Carson, 2026-11-29).** Each job's photos are organized into sections, and every photo is filed under one of them as well as its stage:
+   - **Roof sections:** one group per roof section or facet entered for the job.
+   - **Roof accessories:** one group per accessory on the job, such as each vent, pipe boot, chimney, skylight, satellite mount, gutter run and flashing area.
+   - **Sides of the house:** front, back, left and right, each its own group.
+   - **Drone images:** a recommended shot list, each shot a slot that can stay empty:
+     - straight down over the whole roof;
+     - an angled view of each side of the house, about 45 degrees;
+     - each roof section from above;
+     - close-ups of each accessory, valleys and roof edges.
+
+   The slots and the groups are a checklist: a missing slot shows as "not taken", never as a failure, and the required stage photos (7) are unchanged.
+   - **Status:** confirmed by Carson on 2026-11-29, as written.
+   - **Drone rule:** flying a drone for the business needs an FAA Part 107 remote pilot certificate.
+   - **Design:** the pinned design does not draw this layout. The screen tasks that show photos (A30, A36a, A39) add it with Carson's dated line in `tests/visual/allowed-differences.md`, or after the design draws it (open item 5).
 8. **Devices.**
    - Personal and company phones are allowed, each with an individual account (G17).
    - On iPhone: home-screen install and a persistent-storage request (A10/A11).
    - Safari can delete a site's storage after seven days without use (WebKit). Morning pre-sync, home-screen install and the durability rule cover that risk; test it on the real pilot phones.
-9. **Stable hostname.** Browsers tie the crew app's offline storage to its hostname, so the field address never changes once crews use it (§19). The address is https://app.rooftecstudio.com (Carson, 2026-11-18). It replaced app.therooftec.com before any crew used the app, so no phone's stored photos were tied to the old name.
+9. **Stable hostname.** Browsers tie the crew app's offline storage to its hostname, so the field address never changes once crews use it (§19). The address is https://app.rooftecstudio.com (Carson, 2026-11-18). It replaced an earlier address before any crew used the app, so no phone's stored photos were tied to the old name.
 10. **Storage budget (S38).**
     - Five jobs come to about 2–3 GB: roughly 100 photos per job at 4–6 MB each, plus a copy.
     - Uploads stop at the cap ([constants.md](constants.md) PHO-1).
@@ -82,3 +97,4 @@ Offline writes are append-only (Dec. 20). Until 2026-11-17 only the crew phone w
 | 2 | Whether a crew member can accept a work-order version offline (a typed name is append-only evidence) | T8, T15 | Carson |
 | 3 | How long the crew session lasts offline (S37: it outlives a day) | T4 | Carson |
 | 4 | Behavior and thresholds under low storage. T8 built: a warning below PHO-4 (600 MB free, provisional); capture is refused only when the phone is full, with the reason shown | T8 | Implementer, with Carson |
+| 5 | The photo layout of 7a. **Settled 2026-11-29 (Carson):** the drone shot list and the accessory list stand as written, and the grouped view is allowed as a dated difference in `tests/visual/allowed-differences.md` when A30, A36a or A39 builds it | A30, A36a, A39 | Carson (settled) |

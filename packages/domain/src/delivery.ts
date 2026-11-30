@@ -9,11 +9,30 @@ import { type Maybe, known, unknown } from "./unknown";
 // pre-send check (CG5) on facts the server re-reads under the quote-chain locks; a failed check suppresses the
 // send with its reason and no link. A simulated delivery is labelled, carries no link and satisfies no gate.
 
-export type DeliveryPurpose = "quote" | "agreement" | "executed_copy" | "reminder" | "invoice" | "receipt" | "payment_reminder";
+export type DeliveryPurpose =
+  | "quote"
+  | "agreement"
+  | "executed_copy"
+  | "reminder"
+  | "change_order"
+  | "completion_certificate"
+  | "warranty"
+  | "invoice"
+  | "receipt"
+  | "payment_reminder";
 export type DeliveryChannel = "sms_carson_phone" | "email_carson_mailbox" | "in_person";
 export type DeliveryStatus = "draft" | "queued" | "handed" | "sent" | "failed" | "suppressed";
 
-export const DELIVERY_PURPOSES: readonly DeliveryPurpose[] = ["quote", "agreement", "executed_copy", "reminder", "invoice", "receipt", "payment_reminder"];
+export const DELIVERY_PURPOSES: readonly DeliveryPurpose[] = ["quote", "agreement", "executed_copy", "reminder", "change_order", "completion_certificate", "warranty", "invoice", "receipt", "payment_reminder"];
+
+/**
+ * The T15 documents (migration 033): a change order, a completion certificate and a warranty. Each starts as a draft for
+ * Owner/Admin review, goes in person only (link delivery waits) and needs an executed agreement. They are not money documents.
+ */
+export const T15_PURPOSES: readonly DeliveryPurpose[] = ["change_order", "completion_certificate", "warranty"];
+export const isT15Purpose = (p: DeliveryPurpose): boolean => T15_PURPOSES.includes(p);
+/** The purposes that are handed over in person only: the money documents and the T15 documents. */
+export const isInPersonOnly = (p: DeliveryPurpose): boolean => isMoneyPurpose(p) || isT15Purpose(p);
 
 /** The money documents (T14): an invoice, a receipt and a payment reminder. They need an executed agreement and go in person only. */
 export const MONEY_PURPOSES: readonly DeliveryPurpose[] = ["invoice", "receipt", "payment_reminder"];
@@ -40,13 +59,13 @@ export function canMoveDelivery(from: DeliveryStatus, to: DeliveryStatus): boole
 }
 
 /** The first status of a new delivery: a reminder or any money document waits for Owner/Admin review (FX15-d, T14); everything else is queued. */
-export const initialDeliveryStatus = (purpose: DeliveryPurpose): "draft" | "queued" => (purpose === "reminder" || isMoneyPurpose(purpose) ? "draft" : "queued");
+export const initialDeliveryStatus = (purpose: DeliveryPurpose): "draft" | "queued" => (purpose === "reminder" || isMoneyPurpose(purpose) || isT15Purpose(purpose) ? "draft" : "queued");
 
 /** The channels that send electronically, and so need channel consent and e-records consent (N18-7). */
 export const isElectronic = (channel: DeliveryChannel): boolean => channel !== "in_person";
 
 /** The file kinds a delivery may carry, each bound by its SHA-256. */
-export type DeliveryFileKind = "customer_quote" | "contract" | "notice" | "execution_record" | "invoice" | "receipt";
+export type DeliveryFileKind = "customer_quote" | "contract" | "notice" | "execution_record" | "invoice" | "receipt" | "change_order" | "completion_certificate" | "warranty";
 
 export interface DeliveryFile {
   readonly kind: DeliveryFileKind;
@@ -56,12 +75,21 @@ export interface DeliveryFile {
 /**
  * The files a delivery must carry, from the bound documents only (never the request): the quote's document for
  * a quote; the contract and notice for an agreement or a reminder; plus the execution record for an executed copy;
- * the stored invoice for an invoice or a payment reminder (a reminder binds its invoice), the receipt for a receipt.
+ * the stored invoice for an invoice or a payment reminder (a reminder binds its invoice), the receipt for a receipt; the
+ * change-order document for a change order, the stored closeout document of its own kind for a certificate or warranty.
  */
 export function boundFiles(
   purpose: DeliveryPurpose,
-  docs: { readonly quoteSha256: string | null; readonly contractSha256: string | null; readonly noticeSha256: string | null; readonly executionRecordSha256: string | null; readonly paymentDocument?: { readonly kind: "invoice" | "receipt"; readonly sha256: string } | null },
+  docs: { readonly quoteSha256: string | null; readonly contractSha256: string | null; readonly noticeSha256: string | null; readonly executionRecordSha256: string | null; readonly paymentDocument?: { readonly kind: "invoice" | "receipt"; readonly sha256: string } | null; readonly changeOrderSha256?: string | null; readonly closeoutDocument?: { readonly kind: "completion_certificate" | "warranty"; readonly sha256: string } | null },
 ): Maybe<readonly DeliveryFile[]> {
+  if (purpose === "change_order") {
+    return docs.changeOrderSha256 === undefined || docs.changeOrderSha256 === null ? unknown("a change_order delivery has no stored document to carry") : known([{ kind: "change_order", sha256: docs.changeOrderSha256 }]);
+  }
+  if (purpose === "completion_certificate" || purpose === "warranty") {
+    const d = docs.closeoutDocument;
+    if (d === undefined || d === null || d.kind !== purpose) return unknown(`a ${purpose} delivery has no stored document to carry`);
+    return known([{ kind: d.kind, sha256: d.sha256 }]);
+  }
   if (isMoneyPurpose(purpose)) {
     const want = purpose === "receipt" ? "receipt" : "invoice";
     const d = docs.paymentDocument;
@@ -132,6 +160,8 @@ export interface RecheckInput {
   };
   /** The live agreement bound to the delivery; null for a quote. */
   readonly agreement: { readonly state: AgreementStoredState } | null;
+  /** For a change order: the version amends an accepted root (SQL: amends_id is not null). A change order of a version that amends nothing is refused. */
+  readonly versionAmends?: boolean;
   /** The approver of the delivery is still an active Owner/Admin. */
   readonly approverActive: boolean;
   /** The files recorded on the delivery, and the files its bound documents give now (boundFiles()). */
@@ -176,6 +206,8 @@ export function deliveryRecheck(i: RecheckInput): RecheckResult {
   const money = isMoneyPurpose(i.purpose);
   const payable = i.purpose === "invoice" || i.purpose === "payment_reminder";
   if (money && isElectronic(i.channel)) throw new TypeError("A money document is delivered in person only (T14)");
+  const t15 = isT15Purpose(i.purpose);
+  if (t15 && isElectronic(i.channel)) throw new TypeError("A change order, certificate or warranty is delivered in person only (T15)");
   if (payable && i.payment === undefined) throw new TypeError(`A ${i.purpose} delivery needs the installment's payment state`);
   const no = (reason: SuppressReason): RecheckResult => ({ ok: false, reason });
   if (!OPEN_VERSION.includes(v.state)) return no("approval_revoked");
@@ -189,6 +221,9 @@ export function deliveryRecheck(i: RecheckInput): RecheckResult {
     if (money) {
       if (a !== "executed") return no("approval_revoked");
       if (payable && i.payment?.installmentPaid === true) return no("already_paid");
+    } else if (t15) {
+      // An executed agreement only; a change order also only on a version that amends one.
+      if (a !== "executed" || (i.purpose === "change_order" && i.versionAmends !== true)) return no("approval_revoked");
     } else if (i.purpose === "executed_copy" ? a !== "executed" : a !== "approved") return no(a === "executed" ? "already_executed" : "approval_revoked");
   }
   if (i.linkExpiresOn !== undefined && i.linkExpiresOn !== null) {
@@ -298,6 +333,9 @@ const PURPOSE_TEXT: Readonly<Record<DeliveryPurpose, string>> = {
   agreement: "your roof replacement agreement and notice of cancellation",
   executed_copy: "your copy of the signed roof replacement agreement",
   reminder: "a reminder: your roof replacement agreement and notice of cancellation",
+  change_order: "your change order",
+  completion_certificate: "your certificate of completion",
+  warranty: "your warranty",
   invoice: "your invoice",
   receipt: "your payment receipt",
   payment_reminder: "a reminder: your invoice",
@@ -403,4 +441,22 @@ export function linkClosed(i: {
   if (i.versionState !== "accepted" && i.validUntil !== null && i.today > i.validUntil) return true;
   if (i.purpose === "review_and_sign") return i.agreementState !== "approved";
   return i.agreementState === "voided";
+}
+
+export interface SupersedeVersion {
+  readonly id: string;
+  readonly state: VersionState;
+  readonly amendsId: string | null;
+}
+
+/**
+ * The domain twin of SQL version_is_superseded (T15): a version is superseded once a successor exists, except where
+ * it is accepted and every successor amends its root (coalesce(amendsId, id)), so an executed copy, invoice, receipt
+ * or payment reminder of the contract survives a change order. The server computes RecheckInput.version.superseded with it.
+ */
+export function versionIsSuperseded(v: SupersedeVersion, successors: readonly { readonly supersedesId: string; readonly amendsId: string | null }[]): boolean {
+  const direct = successors.filter((s) => s.supersedesId === v.id);
+  if (direct.length === 0) return false;
+  const root = v.amendsId ?? v.id;
+  return !(v.state === "accepted" && direct.every((s) => s.amendsId === root));
 }

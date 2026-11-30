@@ -15,13 +15,13 @@ Rooftec is Carson DeYoung's job-file app for Sioux Falls re-roofers. It keeps on
 | [docs/tasks/](docs/tasks/) | One record per build task |
 | [docs/decisions/](docs/decisions/), [docs/plan-review.md](docs/plan-review.md), [docs/research/](docs/research/) | November 2 planning work, superseded by revision 19 and kept as dated evidence |
 | [docs/archive/](docs/archive/) | The revision 16 plan copy |
-| `deploy/`, `infra/oracle/` | Production Compose stack with Caddy (automatic HTTPS), and Terraform for the free Oracle Cloud server, the planned pilot host |
-| `.github/workflows/deploy.yml` | Deploys to the Oracle server only when Carson presses "Run workflow" in GitHub Actions |
+| `deploy/`, `infra/aws/` | Production Compose stack with Caddy (automatic HTTPS), and the OpenTofu files, first-boot file and runbook for the AWS server |
+| `.github/workflows/deploy.yml` | Deploys to the AWS server only when Carson presses "Run workflow" in GitHub Actions, from main, with a short-lived sign-in and no stored key |
 | `api/`, `web/` | A placeholder app that came with the hosting setup; T2 replaces it with the single Rooftec app |
 
 ## Hosting
 
-The planned pilot host is an Oracle Cloud Always Free server; setup steps are in [infra/oracle/README.md](infra/oracle/README.md). A merge or push never deploys by itself. Deploys run only from GitHub Actions' "Run workflow" button (Carson's decision, 2026-11-06).
+The planned pilot host is one AWS server (EC2 `t4g.small` in Ohio), set up with OpenTofu files; the runbook is [infra/aws/README.md](infra/aws/README.md). A merge or push never deploys by itself. Deploys run only from GitHub Actions' "Run workflow" button (Carson's decision, 2026-11-06).
 
 ## Run it locally
 

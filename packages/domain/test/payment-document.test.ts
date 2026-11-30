@@ -191,6 +191,12 @@ describe("payment documents (T14)", () => {
     }
   });
 
+  it("A12b (A9 note j): a credit memo carries and prints no contract total, so a superseded schedule's total cannot reach the page", () => {
+    const memo = buildCreditMemo(memoInput());
+    expect(Object.keys(memo).sort()).toEqual(["amount", "contractor", "corrects", "issuedOn", "number", "reason", "customer", "schema"].sort());
+    expect(joined(creditMemoLines(memo))).not.toMatch(/contract/i);
+  });
+
   it("is deterministic and canonical-friendly", () => {
     expect(canonicalJson(buildInvoice(invoiceInput()))).toBe(canonicalJson(buildInvoice(invoiceInput())));
     expect(canonicalJson(buildReceipt(receiptInput()))).toBe(canonicalJson(buildReceipt(receiptInput())));

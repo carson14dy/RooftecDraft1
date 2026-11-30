@@ -1,9 +1,10 @@
 import { toNodeHandler } from "better-auth/node";
-import type { EngineSettings, PaymentSettings, RulesPack } from "@rooftec/domain";
+import { LABOR_WARRANTY_NOT_SET, LABOR_WARRANTY_SUGGESTION, LIEN_DAYS_READING, type EngineSettings, type PaymentSettings, type RulesPack, laborYearsSet } from "@rooftec/domain";
+import type pg from "pg";
 import express, { type NextFunction, type Request, type Response } from "express";
 
 import { RECORDED_RATES } from "./rates";
-import { registerAgreementRoutes } from "./agreements";
+import { memberNames, registerAgreementRoutes } from "./agreements";
 import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
 import { backupNotice, recentBackups } from "./backups";
@@ -101,6 +102,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
         const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => handler(req, actor, c));
         res.status(200).type(out.contentType);
         if (out.cacheControl) res.setHeader("Cache-Control", out.cacheControl);
+        for (const [k, v] of Object.entries(out.headers ?? {})) res.setHeader(k, v);
         res.send(out.body);
       } catch (error) {
         next(error);
@@ -124,7 +126,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   });
 
   // ---------- company ----------
-  const companyCols = "id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, revision";
+  const companyCols = "id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, labor_warranty_years, revision";
   api.get("/company", route("company.read", async (_req, _a, c) => {
     const { rows } = await c.query(`select ${companyCols} from company`);
     return { body: rows[0] };
@@ -150,11 +152,55 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
       params.push(v === null ? null : printable(v.trim(), key));
       sets.push(`${column} = $${params.length}::text`);
     }
+    // The labor warranty term (T15): a whole number of years from 1 to 99, or null to clear it. No default exists.
+    const years = body.laborWarrantyYears;
+    if (years !== undefined) {
+      if (a.role !== "owner_admin") throw new HttpError(403, "forbidden", "Your role does not allow this.");
+      if (years !== null && (typeof years !== "number" || !Number.isInteger(years) || years < 1 || years > 99)) {
+        throw new HttpError(400, "invalid", "laborWarrantyYears is a whole number of years from 1 to 99, or null to clear it.");
+      }
+      params.push(years);
+      sets.push(`labor_warranty_years = $${params.length}::smallint`);
+    }
     const { rows } = await c.query(
       `update company set ${["name = $1", ...sets].join(", ")} where id = app_company_id() and revision = $2 returning ${companyCols}`,
       params,
     );
     return rows[0] ? { body: rows[0] } : staleOrMissing(c, "company", a.companyId);
+  }));
+  // The labor warranty years (question 58, A12a): the company's own value, typed by the Owner or an Admin (PATCH /company, laborWarrantyYears).
+  // It is Not set until then. Settings offers 5 years as the default and 10 as the standard other choice, with Carson's dated line of
+  // 2026-11-17 as the source; this read shows them and sets nothing.
+  api.get("/company/labor-warranty", route("company.configure", async (_req, a, c) => {
+    if (a.role !== "owner_admin") throw new HttpError(403, "forbidden", "Your role does not allow this.");
+    const years = (await c.query<{ y: number | null }>("select labor_warranty_years as y from company where id = app_company_id()")).rows[0]!.y;
+    return { body: { years, display: laborYearsSet(years) ? `${years} ${years === 1 ? "year" : "years"}` : LABOR_WARRANTY_NOT_SET, suggestion: LABOR_WARRANTY_SUGGESTION } };
+  }));
+  // The lien days (plan 1.4f, question 52): the Owner accepts the 120 days once in Settings. Until then every job's lien deadline
+  // reads "unknown". The constants page's CLK-9 row is not touched. Owner/Admin only; the days never change once accepted.
+  const lienDaysView = async (c: pg.PoolClient) => {
+    const { rows } = await c.query<{ days: number | null; accepted_at: Date | null; accepted_by: string | null }>(
+      "select lien_days as days, lien_days_accepted_at as accepted_at, lien_days_accepted_by as accepted_by from company where id = app_company_id()",
+    );
+    const r = rows[0]!;
+    const name = r.accepted_by ? ((await memberNames(c, [r.accepted_by])).get(r.accepted_by) ?? null) : null;
+    return {
+      accepted: r.days !== null,
+      days: r.days,
+      acceptedAt: r.accepted_at ? r.accepted_at.toISOString() : null,
+      acceptedBy: name,
+      // What the Owner may accept: the plan's reading of 2026-11-17, SDCL 44-9-15. Never applied until accepted.
+      reading: Number(LIEN_DAYS_READING),
+    };
+  };
+  api.get("/company/lien-days", route("payment.read", async (_req, _a, c) => ({ body: await lienDaysView(c) })));
+  api.post("/company/lien-days", route("company.configure", async (req, a, c) => {
+    if (a.role !== "owner_admin") throw new HttpError(403, "forbidden", "Your role does not allow this.");
+    const days = (req.body as Record<string, unknown> | undefined)?.days;
+    if (days !== Number(LIEN_DAYS_READING)) throw new HttpError(400, "invalid", `days is ${LIEN_DAYS_READING}, the reading of plan 1.4f that the Owner accepts.`);
+    const { rowCount } = await c.query("update company set lien_days = $1::smallint where id = app_company_id() and lien_days is null", [days]);
+    if (!rowCount) throw new HttpError(409, "already_accepted", "The lien days were already accepted and do not change.");
+    return { status: 201, body: await lienDaysView(c) };
   }));
   // Carson's recorded rates: money, so Crew never reaches them (FX02).
   api.get("/company/rates", route("rates.read", async () => ({ body: RECORDED_RATES })));
@@ -286,7 +332,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- agreements, clocks, the order hold and deliveries at $0 (T13) ----------
   registerAgreementRoutes(api, route, { db, auth, rulesPack });
-  registerDeliveryRoutes(api, route, { db, linkOrigin });
+  registerDeliveryRoutes(api, route, { db, linkOrigin }, binaryRoute);
 
   // ---------- the payment ledger, installment schedule, receipts, invoices, credit memos and work days (T14) ----------
   registerPaymentRoutes(api, route, { db, auth, settings: paymentSettings, seams: paymentSeams, rulesPack });
@@ -349,7 +395,11 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
       // Returned files (T13) are read one at a time as the zip streams, in their own tenant transaction each.
       const readReturned = (id: string) =>
         withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
-          const { rows } = await c.query<{ bytes: Buffer }>("select bytes from agreement_return_file where id = $1", [id]);
+          // An agreement's returned paper (T13) or a change order's returned signed file (A9); ids are unique across both.
+          const { rows } = await c.query<{ bytes: Buffer }>(
+            "select bytes from agreement_return_file where id = $1 union all select bytes from change_order_return_file where id = $1",
+            [id],
+          );
           return rows[0] ? new Uint8Array(rows[0].bytes) : null;
         });
       await streamExport(plan, blobs, res, readReturned);

@@ -114,13 +114,14 @@ describe("A1a: the ten golden files signed on 2026-11-17", () => {
 
 describe("A1a: the constants page's machine-readable block and version", () => {
   // The SHA-256 of each block as signed at constants 0.5 and rules pack 0.1 (main at 4fd481d). A1a adds table lines
-  // only. A later task that changes a block on purpose changes these hashes with its own dated line.
+  // only. A later task that changes a block on purpose changes these hashes with its own dated line: the machine
+  // block's hash changed on 2026-11-29 for A52b's one new line, PHO-5 (upload link life), see CHANGELOG.md.
   const page = read("docs/spec/constants.md");
   const block = (heading: string) => page.split(heading)[1]?.match(/```json\n([\s\S]*?)\n```/)?.[1] ?? "";
 
   it("the machine-readable block is unchanged", () => {
     expect(sha256(block("## Machine-readable values"))).toBe(
-      "37e6b4a2d3e8e36cf04f2a544ea29354890ff539363e194eeb77abed54ebfba0",
+      "133fe05cd74693e88e5e7af5aa97b5942514540fc55ebcea982e0d12d010c93b",
     );
     expect(JSON.parse(block("## Machine-readable values")).version).toBe("0.5");
   });
@@ -308,9 +309,13 @@ describe("A1a: the lists catch a new hit", () => {
   });
 });
 
+/** History keeps its text (A53's wording sweep): the changelog, old task records, research, the archive, the plans, the decision register and the recorded sign-off. */
+const isHistory = (path: string) =>
+  path === "CHANGELOG.md" || /^docs\/(tasks|research|archive|plan|decisions)\//.test(path) || path.startsWith("docs/reference/fixture-signoff");
+
 describe("A1a: the domain", () => {
-  // History keeps the old address: the changelog, the decision register, the recorded app plan and two old task
-  // records (planning file of spec changes, section 11). Two new lines of edits 65 and 66 say the old address is gone.
+  // History keeps the old address (planning file of spec changes, section 11). A53 removed the two present-tense
+  // lines that named it, so everything outside history is clean.
   const s11 = "planning file, section 11: history keeps its text";
   const history: History[] = [
     { path: "CHANGELOG.md", keptBy: s11 },
@@ -319,12 +324,10 @@ describe("A1a: the domain", () => {
     { path: "docs/tasks/T13.md", keptBy: s11 },
     { path: "docs/tasks/audit-2026-11-08.md", keptBy: s11 },
   ];
-  const sayItIsGone: Allowed[] = [
-    { path: "CURRENT_STATE.md", piece: "Carson no longer owns therooftec.com (2026-11-18).", keptBy: "edit 66, planning file section 11" },
-    { path: "docs/spec/photo-contract.md", piece: "It replaced app.therooftec.com before any crew used the app", keptBy: "edit 65, planning file section 11" },
-  ];
 
-  checkList('"therooftec"', () => grepTracked("therooftec"), sayItIsGone, history);
+  it('finds "therooftec" only in history files (A53)', () => {
+    expect(grepTracked("therooftec").filter(({ path }) => !isHistory(path)).map(({ path, line }) => `${path}: ${line.trim().slice(0, 140)}`)).toEqual([]);
+  });
 
   it.each(history)("the history file $path is tracked", ({ path }) => {
     expect(git(["ls-files", "--", path]).trim()).toBe(path);
@@ -346,8 +349,8 @@ describe("A1a: the domain", () => {
 });
 
 describe("A1a: the hosting words", () => {
-  // Section 11 searches the files its edits 58 to 83 change for "oracle". The Oracle runbook keeps the word until A52
-  // deletes its folder (part C, C13); the other hits are the one history line, the part C lines and edit 83's note.
+  // Section 11 searches the files its edits 58 to 83 change for "oracle". A52 deleted the Oracle folder and changed the
+  // lines of part C (C1, C4, C5, C13); A53 removed the last words outside history, so the search covers the whole repository.
   const edited = [
     "server/buildings/import.ts",
     "server/storm/import.ts",
@@ -358,31 +361,27 @@ describe("A1a: the hosting words", () => {
     "docs/spec/photo-contract.md",
     "CURRENT_STATE.md",
     "docs/reference/live-dependency-checklist.md",
-    "infra/oracle/README.md",
     "CLAUDE.md",
     "docs/spec/backup-restore.md",
     "docs/plan/rooftec-plan-rev19.md",
   ];
-  const runbook: History[] = [{ path: "infra/oracle/README.md", keptBy: "part C, C13: A52 deletes the folder" }];
-  const allowed: Allowed[] = [
-    { path: "CURRENT_STATE.md", piece: "PR 2 (Oracle hosting, deploys on demand)", keptBy: "section 11: the one history line" },
-    { path: "CLAUDE.md", piece: "infra/oracle/      Terraform and first-boot setup for the Oracle Cloud server", keptBy: "part C, C1 (A52)" },
-    { path: "CURRENT_STATE.md", piece: "(infra/oracle/README.md, step 4)", keptBy: "part C, C4 (A52)" },
-    { path: "CURRENT_STATE.md", piece: "infra/oracle/README.md step 6 (the link header masked", keptBy: "part C, C4 (A52)" },
-    { path: "docs/reference/live-dependency-checklist.md", piece: "Run the host check in infra/oracle/README.md step 6", keptBy: "part C, C5 (A52)" },
-    { path: "deploy/docker-compose.yml", piece: "# Production stack on the Oracle Cloud server", keptBy: "part C, C8 (A53)" },
-    {
-      path: "docs/plan/rooftec-plan-rev19.md",
-      piece: "- **Dated note, 2026-11-17 and 2026-11-18 (Carson).** The host is one AWS EC2 server",
-      keptBy: "edit 83's dated note itself, which quotes Carson",
-    },
-  ];
-
   it("searches files that are all tracked", () => {
     expect(git(["ls-files", "--", ...edited]).split("\n").filter(Boolean).sort()).toEqual([...edited].sort());
   });
 
-  checkList('"oracle"', () => grepTracked("oracle", edited), allowed, runbook);
+  it('finds "oracle" only in history files, in the whole repository (A53)', () => {
+    expect(grepTracked("oracle").filter(({ path }) => !isHistory(path)).map(({ path, line }) => `${path}: ${line.trim().slice(0, 140)}`)).toEqual([]);
+  });
+
+  it("A52 changed the four pointers of part C (C1, C4, C5, C13) to the AWS runbook, and the Oracle folder is gone", () => {
+    expect(git(["ls-files", "--", ["infra", "oracle"].join("/")]).trim()).toBe("");
+    expect(read("CLAUDE.md")).toContain("infra/aws/          OpenTofu files, first-boot file and runbook for the AWS server");
+    expect(read("CURRENT_STATE.md")).toContain("(infra/aws/README.md, step 7)");
+    expect(read("CURRENT_STATE.md")).toContain("infra/aws/README.md step 10 (the link header masked");
+    expect(read("docs/reference/live-dependency-checklist.md")).toContain("Run the host check in infra/aws/README.md step 10");
+    expect(read("infra/aws/README.md")).toContain("## Step 10: Check that customer links stay out of the logs");
+    expect(read("infra/aws/README.md")).toContain("## Step 7: Open a terminal on the server and write its secret file");
+  });
 });
 
 describe("A1a: the old company name", () => {
@@ -414,8 +413,6 @@ describe("A1a: the old company name", () => {
     // The old static mock, replaced by the canvas; A1a changes no code.
     { path: "docs/design/mock/ui.js", piece: 'aria-label="Company: DeYoung Roofing"', keptBy: `${s12}: the old mock` },
     { path: "docs/design/mock/history.html", piece: "Entered by DeYoung Ro", keptBy: `${s12}: the old mock` },
-    // The Oracle runbook, deleted by A52 with its folder.
-    { path: "infra/oracle/README.md", piece: 'bootstrap --company "DeYoung Roofing"', keptBy: `${s12}; part C, C13 (A52)` },
     // A sample the leftover test must still catch.
     { path: "tests/unit/design-leftovers.test.ts", piece: '"DeYoung Roofing\'s job files"', keptBy: `${s12}: a sample its test bans` },
     // This task's record, which lists these hits.

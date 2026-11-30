@@ -24,8 +24,7 @@ export type GatePage = {
   /** View as (the design's viewer keys): written to rooftec.viewAs before the page runs. Default the Owner. */
   view?: "owner" | "sales-gabe" | "sales-eli" | "gc" | "pm";
   /**
-   * The deepest this page is crawled. "top" keeps it at depth top even where CANVAS_GATE_DEPTH asks for full (main in
-   * CI), to hold the visual job inside its minutes (pages.ts). Default: what CANVAS_GATE_DEPTH asks for.
+   * The deepest this page is crawled. "top" keeps it at depth top even where CANVAS_GATE_DEPTH asks for full (CI), to hold the canvas job inside its minutes (pages.ts). Default: what CANVAS_GATE_DEPTH asks for.
    */
   depth?: Depth;
 };
@@ -65,9 +64,8 @@ export type Gathered = {
 /**
  * How deep the two crawls go. "full", as the canvas build ran them: every control, then one level into each popup it
  * opens (check 9), and every popup, then the popups inside it (check 8). "top": every control and every popup on the
- * page, without the second level. CI runs "top" on a pull request and "full" on main (ci.yml, the visual job), to keep
- * the job's minutes down, and a page with `depth: "top"` (pages.ts) stays at "top" on main too; locally the default is
- * "full".
+ * page, without the second level. CI runs "full" on a pull request and on main alike (ci.yml, the canvas job; main skips it when its pull
+ * request passed), and a page with `depth: "top"` (pages.ts) stays at "top" in both; locally the default is "full".
  */
 export type Depth = "full" | "top";
 export const depthFrom = (v: string | undefined): Depth => (v === "top" ? "top" : "full");

@@ -68,9 +68,12 @@ export type Case = {
   /**
    * The picture is the first screen only, the viewport picture (A6): for a popup or sheet over a page whose whole length
    * another case already compares (the kit's states on the shell template, against `shell-…`). The popup is compared
-   * only in the first screen anyway ("What the full-page picture does to a popup", README.md). A7b: the role views, the
-   * empty company and panel states of the ten pages it ports are first-screen pictures too (the picture cap), against
-   * the whole-page `page-…` case of the same page. The permission panel on Reports has no whole-page case until A7a adds one.
+   * only in the first screen anyway ("What the full-page picture does to a popup", README.md). The project frame on
+   * the Closeout tab has no whole-page case yet, so below its first screen nothing is compared until A7b adds one.
+   * A7a: the views of the Dashboard, Reports and Settings beyond their whole pages as the Owner (roles, panel states,
+   * sections and panes) are first screen only, by the open question on the 40 MB cap (docs/tasks/A7a.md). A7b: the role
+   * views, the empty company and panel states of the ten pages it ports are first-screen pictures too (the picture
+   * cap), against the whole-page `page-…` case of the same page.
    */
   firstScreen?: boolean;
   /**
@@ -80,6 +83,13 @@ export type Case = {
    * design gets them from its runtime (`__dcSetProps` on the root board) once it is on screen, before the steps.
    */
   props?: Record<string, string | boolean>;
+  /**
+   * The design file's own hash for the state the app's address names (A7a): a Settings pane (`/settings/rates` and
+   * `Settings.dc.html#rates`) or a Reports section (`/reports#quality` and `Reports.dc.html#quality`). The design side
+   * opens `<board>.dc.html` with it; the app side opens `app` as it is, so the app's own address for the state is what
+   * is compared.
+   */
+  designHash?: string;
 };
 
 /**
@@ -204,6 +214,101 @@ CASES.push(
   // A6: the project frame (app/shell/ProjectFrame.tsx) on a project artboard, the Closeout tab of P-1032, at both sizes.
   { id: "project-closeout-1440x900", board: "Project-Closeout", app: "/projects/P-1032/closeout", width: 1440, height: 900, shows: ".kit-fr .kit-crumb", firstScreen: true },
   { id: "project-closeout-390x844", board: "Project-Closeout", app: "/projects/P-1032/closeout", width: 390, height: 844, shows: ".kit-fr .kit-crumb", firstScreen: true },
+);
+
+/**
+ * A7a: the Dashboard, Reports and Settings (plan 4.1, A7a; plan 1.5, "every artboard as Owner, … the role views, the
+ * empty company, the panel states"). Reports and Settings as the Owner are whole pages at both sizes, as the Dashboard
+ * has been since A4. Every other view is the first screen only (`firstScreen`), the open question on the 40 MB cap
+ * (docs/tasks/A7a.md): the role views (View as: Allen the Project manager, Gabe and Eli in Sales, Jaran the General
+ * contractor; Reports as Jaran is A6's `perm-reports-gc`), the empty company (the "first use" panel state), loading,
+ * unavailable and offline, the Dashboard's Week view, Reports' five other sections and Settings' fourteen other panes.
+ * Which views were also compared outside the gate, and how (whole or first screen), is listed in the record.
+ */
+const DASH = { board: "Artboard-brj7", app: "/" };
+const REPORTS = { board: "Reports", app: "/reports" };
+const SETTINGS = { board: "Settings", app: "/settings" };
+const wide = { width: 1440, height: 900 };
+const first = { firstScreen: true };
+const viewAs = (v: string) => ({ storage: { "rooftec.viewAs": v } });
+/** The "Viewing as" bar, drawn while the Owner views as someone else. */
+const VA = '.sh-vab[aria-label="Viewing as"]';
+/** Reports' sections (its hash; the app's address keeps the hash) and the heading each draws. */
+const SECTIONS: [string, string][] = [
+  ["receivables", "#pg-rec-h"],
+  ["margin", "#pg-mar-h"],
+  ["quality", "#pg-q-h"],
+  ["canvass", "#pg-cv-h"],
+  ["exports", "#pg-ex-h"],
+];
+/** Settings' panes after the first (Company): the pane in the address (`/settings/:pane`, plan 1.2) and its name in the pane list. */
+const PANES: [string, string][] = [
+  ["roles", "Roles and visibility"],
+  ["rates", "Rates and settings"],
+  ["paperwork", "Paperwork rules"],
+  ["documents", "Documents and numbering"],
+  ["payments", "Payments"],
+  ["data", "Data and backups"],
+  ["sources", "Data sources"],
+  ["website", "Website"],
+  ["ready", "Getting ready"],
+  ["lists", "Lists"],
+  ["notices", "Notifications"],
+  ["storm", "Storm and map data"],
+  ["words", "Words"],
+  ["profile", "Your profile"],
+];
+/** The first-use panel (the empty company): a panel with no status or alert role. */
+const FIRST_USE = ".kit-panel:not([role])";
+const paneShows = (name: string) => `.pg-nav button[aria-current="page"]:has-text("${name}")`;
+
+CASES.push(
+  // The plain artboards, whole, as the Owner.
+  { id: "reports-1440x900", ...REPORTS, ...wide },
+  { id: "reports-390x844", ...REPORTS, ...phone },
+  { id: "settings-1440x900", ...SETTINGS, ...wide },
+  { id: "settings-390x844", ...SETTINGS, ...phone },
+  // The role views (permissions: the access table of the sample registry, plan 1.4): the Dashboard's cards scoped to
+  // the role; Reports' Paperwork dates as the Project manager and Sales (its default section), Speed and quality as
+  // Sales ("Your first replies") and a section only the Owner reads ("Owner only."); Settings' two panes.
+  { id: "dashboard-pm-1440x900", ...DASH, ...wide, ...viewAs("pm"), shows: VA, ...first },
+  { id: "dashboard-gabe-1440x900", ...DASH, ...wide, ...viewAs("sales-gabe"), shows: VA, ...first },
+  { id: "dashboard-gc-1440x900", ...DASH, ...wide, ...viewAs("gc"), shows: VA, ...first },
+  { id: "dashboard-eli-390x844", ...DASH, ...phone, ...viewAs("sales-eli"), shows: VA, ...first },
+  { id: "reports-pm-1440x900", ...REPORTS, ...wide, ...viewAs("pm"), shows: VA, ...first },
+  { id: "reports-gabe-1440x900", ...REPORTS, ...wide, ...viewAs("sales-gabe"), shows: VA, ...first },
+  { id: "reports-eli-390x844", ...REPORTS, ...phone, ...viewAs("sales-eli"), shows: VA, ...first },
+  { id: "reports-quality-gabe-1440x900", ...REPORTS, app: "/reports#quality", designHash: "#quality", ...wide, ...viewAs("sales-gabe"), shows: ".pg-mine h3", ...first },
+  { id: "reports-margin-gabe-1440x900", ...REPORTS, app: "/reports#margin", designHash: "#margin", ...wide, ...viewAs("sales-gabe"), shows: 'section[data-s="margin"] .kit-panel:has-text("Owner only.")', ...first },
+  { id: "settings-pm-1440x900", ...SETTINGS, ...wide, ...viewAs("pm"), shows: paneShows("Your access"), ...first },
+  { id: "settings-gabe-1440x900", ...SETTINGS, ...wide, ...viewAs("sales-gabe"), shows: paneShows("Your access"), ...first },
+  { id: "settings-eli-390x844", ...SETTINGS, ...phone, ...viewAs("sales-eli"), shows: VA, ...first },
+  { id: "settings-gc-390x844", ...SETTINGS, ...phone, ...viewAs("gc"), shows: VA, ...first },
+  // The empty company: the "first use" panel state, where each page draws it (Reports' Speed and quality table, the
+  // labor warranty on Settings' Documents pane).
+  { id: "dashboard-first-use-1440x900", ...DASH, ...wide, props: { panelState: "first use" }, shows: FIRST_USE, ...first },
+  { id: "dashboard-first-use-390x844", ...DASH, ...phone, props: { panelState: "first use" }, shows: FIRST_USE, ...first },
+  { id: "reports-quality-first-use-1440x900", ...REPORTS, app: "/reports#quality", designHash: "#quality", ...wide, props: { panelState: "first use" }, shows: "#pg-q-h", ...first },
+  { id: "settings-documents-first-use-1440x900", ...SETTINGS, app: "/settings/documents", designHash: "#documents", ...wide, props: { panelState: "first use" }, shows: paneShows("Documents and numbering"), ...first },
+  // Loading and unavailable where each page draws them (the Dashboard's Schedule and Projects, Reports' Speed and
+  // quality table, Settings' Rates table), and offline at 390 (the connection pill and each page's offline lines).
+  { id: "dashboard-loading-1440x900", ...DASH, ...wide, props: { panelState: "loading" }, shows: '.kit-panel[role="status"]', ...first },
+  { id: "dashboard-unavailable-1440x900", ...DASH, ...wide, props: { panelState: "unavailable" }, shows: '.kit-panel[role="alert"]', ...first },
+  { id: "dashboard-offline-390x844", ...DASH, ...phone, props: { connection: "offline" }, shows: "#sh-pill-b", ...first },
+  { id: "reports-quality-loading-1440x900", ...REPORTS, app: "/reports#quality", designHash: "#quality", ...wide, props: { panelState: "loading" }, shows: '.kit-panel[role="status"]', ...first },
+  { id: "reports-quality-unavailable-1440x900", ...REPORTS, app: "/reports#quality", designHash: "#quality", ...wide, props: { panelState: "unavailable" }, shows: '.kit-panel[role="alert"]', ...first },
+  { id: "reports-quality-offline-390x844", ...REPORTS, app: "/reports#quality", designHash: "#quality", ...phone, props: { connection: "offline" }, shows: "#sh-pill-b", ...first },
+  { id: "settings-rates-loading-1440x900", ...SETTINGS, app: "/settings/rates", designHash: "#rates", ...wide, props: { panelState: "loading" }, shows: '.kit-panel[role="status"]', ...first },
+  { id: "settings-rates-unavailable-1440x900", ...SETTINGS, app: "/settings/rates", designHash: "#rates", ...wide, props: { panelState: "unavailable" }, shows: '.kit-panel[role="alert"]', ...first },
+  { id: "settings-rates-offline-390x844", ...SETTINGS, app: "/settings/rates", designHash: "#rates", ...phone, props: { connection: "offline" }, shows: "#sh-pill-b", ...first },
+  // The Dashboard's Week view (the schedule's Day and Week switch, kept in rooftec.dash.view as the design keeps it).
+  { id: "dashboard-week-1440x900", ...DASH, ...wide, storage: { "rooftec.dash.view": "week" }, shows: '.sv-seg[aria-pressed="true"]:text-is("Week")', ...first },
+  // Reports' other sections and Settings' other panes, as the Owner, at the address that opens each.
+  ...SECTIONS.map(([sec, h]): Case => ({ id: `reports-${sec}-1440x900`, ...REPORTS, app: `/reports#${sec}`, designHash: `#${sec}`, ...wide, shows: h, ...first })),
+  ...PANES.map(([pane, name]): Case => ({ id: `settings-${pane}-1440x900`, ...SETTINGS, app: `/settings/${pane}`, designHash: `#${pane}`, ...wide, shows: paneShows(name), ...first })),
+  // At 390 wide the pane list is a sideways strip, scrolled to keep the open pane's button in view (pgNavShow; A7a's
+  // one difference, app/sample/office.tsx). Your profile is the last pane, the strip scrolled furthest (1,219 px).
+  { id: "settings-profile-390x844", ...SETTINGS, app: "/settings/profile", designHash: "#profile", ...phone, shows: paneShows("Your profile"), ...first },
 );
 
 // A7b: the Pipeline and the nine project pages (cases-a7b.ts).

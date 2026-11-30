@@ -204,7 +204,8 @@ describe.skipIf(!hasDatabase)("T14 review F25/F26: document and schedule guard c
     expect(other.projectId).not.toBe(a.projectId);
     expect(other.versionId).not.toBe(a.versionId);
     const amounts = splitThree(a.totalCents);
-    const MSG = "23514: a schedule is for its agreement's project and accepted version";
+    // Since T15 (027) the schedule binds to the agreement's contract version (the accepted root until a change is accepted).
+    const MSG = "23514: a schedule is for its agreement's project and contract version";
     const before = await schedCount(a.agreementId);
     await asOwner(async (c) => {
       expect(await attemptWithMessage(c, () => rawSchedule(c, { agreementId: a.agreementId, amounts, projectId: other.projectId })), "other project").toBe(MSG);

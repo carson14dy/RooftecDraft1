@@ -14,6 +14,9 @@ export const CLIENT_CONSTANTS = {
   },
   "PHO-4": {
     "warnBelowBytes": "600000000"
+  },
+  "PHO-5": {
+    "linkLifeSeconds": "900"
   }
 } as const;
 

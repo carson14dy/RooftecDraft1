@@ -18,7 +18,7 @@ import { USA_STRUCTURES_CREDIT } from "./import";
  */
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
-export type BinaryHandler = (req: express.Request, actor: unknown, c: import("pg").PoolClient) => Promise<{ body: Buffer; contentType: string; cacheControl?: string }>;
+export type BinaryHandler = (req: express.Request, actor: unknown, c: import("pg").PoolClient) => Promise<{ body: Buffer; contentType: string; cacheControl?: string; headers?: Record<string, string> }>;
 type BinaryRoute = (action: Action, handler: BinaryHandler) => express.RequestHandler;
 
 /** Zoom levels: none below 10 (the whole service area is a few tiles), clusters to 13, points from 14. */

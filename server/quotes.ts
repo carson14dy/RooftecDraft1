@@ -24,6 +24,9 @@ import {
   type VersionState,
   QuoteInputError,
   acceptCheck,
+  changeOrderFromCanonical,
+  changeOrderLines,
+  changeOrderUnprintable,
   customerDocument,
   declineCheck,
   customerFromCanonical,
@@ -53,6 +56,19 @@ import { isUuid, withTenant } from "./db";
 import { loadPricingInputs, money, percentSetting, shapeDraftQuote } from "./draft-quote";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef, maybeView } from "./measurements";
+import {
+  VERSION_ACCEPTED_MESSAGE,
+  acceptChangeVersion,
+  changeContract,
+  changeDocumentPreview,
+  changeOrderView,
+  holdDays,
+  insertChangeOrder,
+  registerChangeOrderRoutes,
+  renderChangeDocument,
+  signedDollars,
+  type ChangeContract,
+} from "./change-orders";
 import { pdfLines } from "./pdf";
 import { renderQuotePdf, sha256Hex } from "./quote-pdf";
 
@@ -161,6 +177,37 @@ function sectionRef(v: unknown, key: string): string {
   return v.toLowerCase();
 }
 
+/** The change-order block of a prepare request (T15): what the change is and the lines the customer reads. */
+interface ChangeOrderRequest {
+  readonly kind: "scope" | "price" | "hidden_condition" | "credit";
+  readonly reason: string;
+  readonly midInstall: boolean;
+  readonly lines: readonly { text: string; cents: Cents }[];
+}
+
+const CHANGE_LINES_MAX = 50;
+
+/** Dollars as text with an optional leading minus ("-300.00"): a change line may be a credit; never zero. */
+function signedCents(value: unknown, key: string): Cents {
+  if (typeof value !== "string") throw new HttpError(400, "invalid", `${key} is dollars as text, for example "1200.00" or "-300.00".`);
+  const negative = value.trim().startsWith("-");
+  const parsed = cents(negative ? value.trim().slice(1) : value.trim(), key);
+  if (parsed === 0n) throw new HttpError(400, "invalid", `${key} is not zero: a line that changes nothing is left out.`);
+  return negative ? -parsed : parsed;
+}
+
+function parseChangeOrder(raw: unknown): ChangeOrderRequest {
+  const o = obj(raw);
+  const kind = oneOf(o, "kind", ["scope", "price", "hidden_condition", "credit"] as const);
+  const reason = line(o, "reason", 1000, "changeOrder.reason");
+  if (o.midInstall !== undefined && typeof o.midInstall !== "boolean") throw new HttpError(400, "invalid", "changeOrder.midInstall is true or false.");
+  const lines = list(o, "lines", CHANGE_LINES_MAX).map((l, i) => ({
+    text: line(l, "text", 500, `changeOrder.lines[${i}].text`),
+    cents: signedCents(obj(l).amount, `changeOrder.lines[${i}].amount`),
+  }));
+  return { kind, reason, midInstall: o.midInstall === true, lines };
+}
+
 /** A version request, validated and normalised: the same request always has the same fingerprint. */
 interface PrepareRequest {
   readonly projectId: string;
@@ -172,6 +219,8 @@ interface PrepareRequest {
   readonly laborOverrides: readonly { sectionId: string; amount: Cents; reason: string }[];
   readonly steepAddOns: readonly { sectionId: string; perSquare: Cents; reason: string }[];
   readonly overheadOverride: { percent: Percent; reason: string } | null;
+  /** Present only for a change order, so every other request keeps the fingerprint it always had. */
+  readonly changeOrder?: ChangeOrderRequest;
 }
 
 function parsePrepare(projectId: string, raw: unknown): PrepareRequest {
@@ -216,6 +265,7 @@ function parsePrepare(projectId: string, raw: unknown): PrepareRequest {
     // A missing reason is the domain's refusal (PRC-8), named as such.
     overheadOverride = { percent: percentText(o.percent, "overheadOverride.percent"), reason: printable(reason.trim(), "overheadOverride.reason") };
   }
+  const changeOrder = b.changeOrder === undefined || b.changeOrder === null ? null : parseChangeOrder(b.changeOrder);
   return {
     projectId,
     optionId: b.optionId === undefined || b.optionId === null ? null : String(b.optionId).toLowerCase(),
@@ -226,6 +276,7 @@ function parsePrepare(projectId: string, raw: unknown): PrepareRequest {
     laborOverrides,
     steepAddOns,
     overheadOverride,
+    ...(changeOrder === null ? {} : { changeOrder }),
   };
 }
 
@@ -309,6 +360,7 @@ export interface VersionRow {
   option_name: string;
   number: number;
   supersedes_id: string | null;
+  amends_id: string | null;
   state: VersionState;
   state_reason: string | null;
   pricing_mode: VersionPricing["mode"];
@@ -346,7 +398,7 @@ export interface VersionRow {
 }
 
 const VERSION_SELECT = `
-  select v.id, v.project_id, v.option_id, o.position as option_position, o.name as option_name, v.number, v.supersedes_id, v.state,
+  select v.id, v.project_id, v.option_id, o.position as option_position, o.name as option_name, v.number, v.supersedes_id, v.amends_id, v.state,
          v.state_reason, v.pricing_mode, v.price_basis, v.total_cents::text as total_cents, v.total_unknown_reason, v.hold_days,
          to_char(v.valid_until, 'YYYY-MM-DD') as valid_until, v.document_sha256, v.snapshot_sha256, v.constants_version, v.priced_at,
          v.prepared_by, (select n.name from company_member_names() n where n.user_id = v.prepared_by) as prepared_name, v.created_at,
@@ -356,7 +408,7 @@ const VERSION_SELECT = `
          v.accepted_evidence_id, v.issued_by, (select n.name from company_member_names() n where n.user_id = v.issued_by) as issued_name,
          v.issued_at, v.issued_delivery_id,
          v.revision, to_char((v.approved_at at time zone c.time_zone)::date, 'YYYY-MM-DD') as approved_day,
-         exists (select 1 from estimate_version s where s.company_id = v.company_id and s.supersedes_id = v.id) as superseded,
+         version_is_superseded(v.company_id, v.id) as superseded,
          to_char((now() at time zone c.time_zone)::date, 'YYYY-MM-DD') as today
     from estimate_version v
     join estimate_option o on o.company_id = v.company_id and o.id = v.option_id
@@ -397,6 +449,7 @@ export function versionHeader(r: VersionRow) {
     optionName: r.option_name,
     number: r.number,
     supersedesId: r.supersedes_id,
+    amendsId: r.amends_id,
     state: r.state,
     stateReason: r.state_reason,
     superseded: r.superseded,
@@ -576,7 +629,15 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     // (1) The option, under the project's lock and then its own.
     await withProjectLock(c, project.id);
     let optionId: string;
-    if (r.optionId === null) optionId = await firstOption(c, project.id);
+    // A change order goes on the executed agreement's own option (T15): the root's option, never another.
+    let contract: ChangeContract | null = null;
+    if (r.changeOrder !== undefined) {
+      contract = await changeContract(c, project.id);
+      if (r.optionId !== null && r.optionId !== contract.optionId) {
+        throw new HttpError(409, "change_needs_accepted_root", "A change order goes on the option of the accepted version.");
+      }
+      optionId = contract.optionId;
+    } else if (r.optionId === null) optionId = await firstOption(c, project.id);
     else {
       const { rows } = await c.query<{ id: string }>("select id from estimate_option where id = $1 and project_id = $2", [r.optionId, project.id]);
       if (!rows[0]) throw new HttpError(404, "not_found", "That option is not on this Project.");
@@ -609,8 +670,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     if ((head?.number ?? 0) >= MAX_VERSIONS) {
       throw new HttpError(409, "version_limit", `An option holds at most ${MAX_VERSIONS} versions; start another option.`);
     }
-    if (await projectHasAcceptedVersion(c, project.id, null)) {
-      throw new HttpError(409, "version_accepted", "This project has an accepted version; changes go through a change order (T15).");
+    if (r.changeOrder === undefined && (await projectHasAcceptedVersion(c, project.id, null))) {
+      throw new HttpError(409, "version_accepted", VERSION_ACCEPTED_MESSAGE);
     }
 
     // (4) Freeze and price from the snapshot alone.
@@ -659,14 +720,25 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       return reason.includes("pitch add-on") && missing.length > 0 ? `${reason} (${missing.join(", ")})` : reason;
     };
     const totalReason = total !== null ? null : !result.total.known ? citing(result.total.reason) : "the roof price is not more than zero";
+    if (contract !== null && r.changeOrder !== undefined) {
+      // A change records a known total (its change is new total minus old total); its lines, when given, add up to it.
+      if (total === null) throw new HttpError(409, "total_unknown", `A change with an unknown total cannot be recorded: ${totalReason}.`);
+      if (r.changeOrder.lines.length > 0) {
+        const sum = r.changeOrder.lines.reduce((acc, l) => acc + l.cents, 0n);
+        const change = total - contract.oldTotal;
+        if (sum !== change) {
+          throw new HttpError(409, "lines_mismatch", `The change lines add up to ${signedDollars(sum)}, but the new total changes the contract by ${signedDollars(change)}.`);
+        }
+      }
+    }
     const i = result.internal;
     const { rows } = await c.query<{ id: string }>(
       `insert into estimate_version (company_id, project_id, property_id, option_id, number, supersedes_id, idempotency_key, request_sha256,
          pricing_mode, price_basis, base_cents, extras_cents, total_cents, total_unknown_reason, overhead_pct, overhead_override_reason,
          overhead_max_pct, margin_pct, floor_check, constants_version, recipe_id, recipe_version, priced_at, hold_days, snapshot_json,
-         snapshot_sha256, customer_json, view_estimate, view_internal, warnings)
+         snapshot_sha256, customer_json, view_estimate, view_internal, warnings, amends_id)
        values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-               $24, $25, $26, $27, $28, $29)
+               $24, $25, $26, $27, $28, $29, $30)
        on conflict (company_id, idempotency_key) do nothing returning id`,
       [
         project.id,
@@ -698,6 +770,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         JSON.stringify(versionView(result, { costs: false, pins })),
         JSON.stringify(versionView(result, { costs: true, pins })),
         JSON.stringify(result.warnings),
+        contract?.rootId ?? null,
       ],
     );
     if (!rows[0]) {
@@ -716,6 +789,10 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       "insert into estimate_version_price_event (company_id, version_id, price_event_id) select app_company_id(), $1, e from unnest($2::uuid[]) as e",
       [id, pins.priceEventIds],
     );
+    // A change's money and reason are written with its version, in this transaction (the database checks them again).
+    if (contract !== null && r.changeOrder !== undefined) {
+      await insertChangeOrder(c, { projectId: project.id, optionId, versionId: id, contract, kind: r.changeOrder.kind, reason: r.changeOrder.reason, midInstall: r.changeOrder.midInstall, newTotal: total!, lines: r.changeOrder.lines });
+    }
     return { status: 201, body: await detail(c, actor, id) };
   }));
 
@@ -737,8 +814,14 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     const doc = docs[0] ?? null;
     // A draft shows what approval would print, with the frozen price-hold days (review F24). An approved version
     // shows its stored PDF, read back from the bytes its SHA-256 binds, never re-laid out by today's code (review F23).
-    const shown = doc !== null ? documentFromCanonical(doc.document_json) : customerDocument(customerFromCanonical(row.customer_json), await customerContext(c, v, null, null, v.hold_days));
-    const lines: readonly DocumentLine[] = doc !== null ? pdfLines(doc.pdf) : documentLines(shown);
+    // A change version shows its change-order document (stored, or what approval would print); any other version its quote.
+    const changeDoc = v.amends_id === null ? null : doc !== null ? changeOrderFromCanonical(doc.document_json) : await changeDocumentPreview(c, v);
+    const shown = v.amends_id !== null ? null : doc !== null ? documentFromCanonical(doc.document_json) : customerDocument(customerFromCanonical(row.customer_json), await customerContext(c, v, null, null, v.hold_days));
+    const lines: readonly DocumentLine[] =
+      doc !== null ? pdfLines(doc.pdf) : changeDoc !== null ? changeOrderLines(changeDoc).map((l) => ({ ...l })) : shown !== null ? documentLines(shown) : [];
+    const changeOrder = v.amends_id === null ? null : await changeOrderView(c, id);
+    const unprintableFields = shown !== null ? unprintable(shown) : changeDoc !== null ? changeOrderUnprintable(changeDoc) : [];
+    const advice = shown !== null ? unprintableAdvice(shown) : unprintableFields.length > 0 ? ["Correct the text on the change, then prepare the change again."] : [];
     const snapshot = snapshotFromCanonical(row.snapshot_json);
     const { rows: measured } = await c.query<{ id: string }>("select measurement_id as id from estimate_version_measurement where version_id = $1 order by measurement_id", [id]);
     const { rows: events } = costs
@@ -754,7 +837,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         reasons: totalKnown ? row.view.approvable.reasons : row.view.approvable.reasons.length > 0 ? row.view.approvable.reasons : [v.total_unknown_reason ?? "the total is unknown"],
       },
       // What the PDF cannot print, by field, and for each what to correct and where (approval refuses it).
-      customerPreview: { fromStoredDocument: doc !== null, lines, unprintable: unprintable(shown), advice: unprintableAdvice(shown) },
+      customerPreview: { fromStoredDocument: doc !== null, lines, unprintable: unprintableFields, advice },
+      ...(changeOrder === null ? {} : { changeOrder }),
       pins: {
         measurementIds: measured.map((m) => m.id),
         sectionRevisions: Object.fromEntries(snapshot.sections.map((s) => [s.id, s.revision])),
@@ -781,9 +865,10 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     const v = await lockedVersion(c, id);
     if (v.state !== "draft") throw new HttpError(409, "not_draft", `Version ${v.number} is ${v.state}; only a draft is approved.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version; approve the latest one.`);
-    // Once a version of the project is accepted, no other version gets a sendable customer document (CG3, review F2).
-    if (await projectHasAcceptedVersion(c, v.project_id, null)) {
-      throw new HttpError(409, "version_accepted", "This project has an accepted version; changes go through a change order (T15).");
+    // Once a version of the project is accepted, no other version gets a sendable customer document (CG3, review F2); a
+    // change order's own lineage is the one exception (the database's function exempts it, T15).
+    if (await projectHasAcceptedVersion(c, v.project_id, v.amends_id === null ? null : id)) {
+      throw new HttpError(409, "version_accepted", VERSION_ACCEPTED_MESSAGE);
     }
     if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
     if (snapshotSha256 !== v.snapshot_sha256) throw new HttpError(409, "snapshot_changed", "This is not the snapshot you reviewed.");
@@ -799,29 +884,31 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         body: { error: "total_unknown", message: `A version with an unknown total cannot be approved: ${reasons.join("; ")}.`, reasons },
       };
     }
-    const { rows: days } = await c.query<{ dated: string; valid_until: string | null }>(
-      `select to_char(d, 'YYYY-MM-DD') as dated, case when $1::int is null then null else to_char(d + $1::int, 'YYYY-MM-DD') end as valid_until
-         from (select (now() at time zone time_zone)::date as d from company where id = app_company_id()) x`,
-      [v.hold_days],
-    );
-    const { dated, valid_until: validUntil } = days[0]!;
-    const doc = customerDocument(customerFromCanonical(s.customer_json), await customerContext(c, v, dated, validUntil));
-    const fields = unprintable(doc);
-    if (fields.length > 0) {
-      // Each field says where to correct it: a heading record, then approve again; a frozen line, then a new version.
-      const advice = unprintableAdvice(doc);
-      return {
-        status: 409,
-        body: { error: "unprintable_text", message: `The customer PDF cannot print some of this version's text. ${advice.join(" ")}`, fields, advice },
-      };
+    const { dated, validUntil } = await holdDays(c, v.hold_days);
+    let pdf: Uint8Array;
+    let documentJson: string;
+    if (v.amends_id !== null) {
+      // A change order prints its own document (kind change_order): the totals, the lines and the scope, nothing internal.
+      ({ pdf, documentJson } = await renderChangeDocument(c, v, validUntil));
+    } else {
+      const doc = customerDocument(customerFromCanonical(s.customer_json), await customerContext(c, v, dated, validUntil));
+      const fields = unprintable(doc);
+      if (fields.length > 0) {
+        // Each field says where to correct it: a heading record, then approve again; a frozen line, then a new version.
+        const advice = unprintableAdvice(doc);
+        return {
+          status: 409,
+          body: { error: "unprintable_text", message: `The customer PDF cannot print some of this version's text. ${advice.join(" ")}`, fields, advice },
+        };
+      }
+      pdf = renderQuotePdf(doc);
+      documentJson = documentToCanonical(doc);
     }
-    const pdf = renderQuotePdf(doc);
-    const documentJson = documentToCanonical(doc);
     const documentSha256 = sha256Hex(pdf);
     await c.query(
-      `insert into estimate_document (company_id, version_id, document_json, document_json_sha256, pdf, byte_size, sha256)
-       values (app_company_id(), $1, $2, $3, $4, $5, $6)`,
-      [id, documentJson, sha256Hex(documentJson), Buffer.from(pdf), pdf.length, documentSha256],
+      `insert into estimate_document (company_id, version_id, kind, document_json, document_json_sha256, pdf, byte_size, sha256)
+       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7)`,
+      [id, v.amends_id === null ? "customer_quote" : "change_order", documentJson, sha256Hex(documentJson), Buffer.from(pdf), pdf.length, documentSha256],
     );
     const { rows } = await c.query(
       `update estimate_version set state = 'approved', approved_snapshot_sha256 = $1, document_sha256 = $2, valid_until = $3::date
@@ -866,6 +953,9 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
   api.post("/quote-versions/:id/accept", route("estimate.accept", async (req, actor, c) => {
     const id = idParam(req);
     const b = obj(req.body);
+    // A change order is accepted on its returned signed file, with schedule n+1 in the same transaction (T15).
+    const { rows: kindOf } = await c.query<{ change: boolean }>("select amends_id is not null as change from estimate_version where id = $1", [id]);
+    if (kindOf[0]?.change === true) return acceptChangeVersion(c, actor, id, b);
     const rev = revision(b);
     const key = idempotency(b);
     const documentSha256 = b.documentSha256;
@@ -954,8 +1044,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       const actor = authorize(await resolveActor(auth, db, headersOf(req)), "estimate.read");
       const id = idParam(req);
       const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
-        const { rows } = await c.query<{ number: number; state: VersionState; pdf: Buffer | null; sha256: string | null }>(
-          `select v.number, v.state, d.pdf, d.sha256 from estimate_version v
+        const { rows } = await c.query<{ number: number; state: VersionState; amends_id: string | null; pdf: Buffer | null; sha256: string | null }>(
+          `select v.number, v.state, v.amends_id, d.pdf, d.sha256 from estimate_version v
              left join estimate_document d on d.company_id = v.company_id and d.version_id = v.id
             where v.id = $1`,
           [id],
@@ -969,7 +1059,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       res.status(200);
       res.setHeader("content-type", "application/pdf");
       res.setHeader("content-length", String(row.pdf.length));
-      res.setHeader("content-disposition", `inline; filename="quote-v${row.number}.pdf"`);
+      res.setHeader("content-disposition", `inline; filename="${row.amends_id === null ? "quote" : "change-order"}-v${row.number}.pdf"`);
       res.setHeader("cache-control", "private, no-store");
       res.setHeader("etag", `"${row.sha256}"`);
       res.setHeader("x-rooftec-document-sha256", row.sha256);
@@ -979,4 +1069,6 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       next(error);
     }
   });
+
+  registerChangeOrderRoutes(api, route, { db, auth });
 }

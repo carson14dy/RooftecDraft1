@@ -413,7 +413,7 @@ test("executed, no schedule: the cap notice names MNY-7, unknowns name their IDs
     await expect(figure(page, "payout")).not.toContainText("$");
     await expect(page.getByTestId("lien-deadline")).toContainText("unknown");
     // With no work day logged the deadline is unknown for that reason; once one is logged it names CLK-9 (ledger state below).
-    await expect(page.getByTestId("lien-deadline")).toContainText("no contractor work day recorded");
+    await expect(page.getByTestId("lien-deadline")).toContainText("no work day or material delivery recorded");
     await expect(page.getByTestId("lien-deadline")).not.toContainText("$0.00");
     await expect(page.getByTestId("manual-ledger-note")).toContainText("Manual ledger");
     const text = await page.locator("main").innerText();

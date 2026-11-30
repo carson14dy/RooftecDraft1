@@ -4,13 +4,16 @@
 //
 // For each case: the pinned design file is rendered with the design tool's own runtime, and the app's page is
 // rendered beside it, both through capture.ts in this one browser. The app must equal the design with 0 different
-// pixels before anything is written (the Done-when of A3). Mode "write" writes the pictures and the manifest; mode
+// pixels before anything is written (the Done-when of A3). Mode "write" writes the pictures (each compressed with oxipng, losslessly) and the manifest; mode
 // "check" writes nothing and fails when a committed picture is not what the design renders now. A case that differs is
 // taken again, both sides on fresh page loads, at most twice (FRESH_RETRIES in capture.ts), each differing try printed.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
+
+// @ts-expect-error: plain JavaScript module without type declarations
+import { compressPng, findOxipng } from "../../scripts/pictures-compress.mjs";
 
 import { CASES, freshTries, newCaseContext, PINNED, READY, shoot, tryNote } from "./capture";
 import { serveDesign } from "./design-server";
@@ -85,7 +88,14 @@ for (const c of CASES) {
         else if (!REPLACE) throw new Error(`${file} exists and differs (${same.different} pixels): replacing a reference picture needs Carson's dated CHANGELOG line, then --replace`);
       }
       mkdirSync(GOLDENS_DIR, { recursive: true });
-      if (keep === design) writeFileSync(path, design);
+      if (keep === design) {
+        // A new picture arrives compressed (oxipng, lossless; scripts/pictures-compress.mjs), and the manifest records
+        // the compressed file. Without oxipng nothing is written: never an uncompressed picture.
+        const bin = findOxipng();
+        if (!bin) throw new Error("oxipng was not found (set OXIPNG or put it on PATH): a new reference picture is written compressed or not at all");
+        keep = compressPng(design, bin);
+        writeFileSync(path, keep);
+      }
       made[c.id] = {
         file,
         board: c.board,

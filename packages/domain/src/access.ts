@@ -85,25 +85,43 @@ export const covers = (have: Level, need: Level): boolean => LEVEL_RANK[have] >=
  * missing from this list is behind a fixed lock: nothing stored changes it for anyone. Payments, customer amounts and margin open to
  * Read at most, because recording a payment and approving a price are locked; the City's owner names never reach the General
  * contractor or Crew; the commission area keeps its cells (rows W36, W54).
+ *
+ * The store never claims a right the database refuses (A14 review round 1, fix 3). "fullRoles" names the roles the area may open to
+ * Full: the database guards behind the area's full actions name those roles and no others (migrations 009, 014, 024, 026, 029, 030,
+ * 032 as 037 rewrote them), so a stored Full for another role stops at Read. The guards do not read the store; where the plan wants a
+ * per-person grant to widen a write, "grantFull" names the roles and the grant ("Sees internal costs": the pricebook's supplier
+ * prices, plan 1.4c rule 3: you change only a price your role can see).
  */
 const SALES_PM_GC = ["project_manager", "estimator", "general_contractor"] as const;
-export const STORE_RULES: Readonly<Record<string, { roles: readonly MemberRole[]; max: "read" | "full" }>> = {
+const SALES_PM = ["project_manager", "estimator"] as const;
+export interface StoreRule {
+  roles: readonly MemberRole[];
+  /** The highest level the area takes at all. */
+  max: "read" | "full";
+  /** The roles that may hold Full; every other listed role stops at Read. Absent: every listed role (when max is full). */
+  fullRoles?: readonly MemberRole[];
+  /** Roles that may hold Full for one person only, with "Sees internal costs" (never as a role-wide change). */
+  grantFull?: readonly MemberRole[];
+}
+export const STORE_RULES: Readonly<Record<string, StoreRule>> = {
   dashboard: { roles: SALES_PM_GC, max: "full" },
   pipeline: { roles: SALES_PM_GC, max: "full" },
   leads: { roles: SALES_PM_GC, max: "full" },
   maps: { roles: SALES_PM_GC, max: "full" },
-  canvass: { roles: SALES_PM_GC, max: "full" },
+  canvass: { roles: SALES_PM_GC, max: "full", fullRoles: SALES_PM },
   measure: { roles: SALES_PM_GC, max: "full" },
-  quote: { roles: SALES_PM_GC, max: "full" },
-  cost: { roles: SALES_PM_GC, max: "full" },
+  quote: { roles: SALES_PM_GC, max: "full", fullRoles: SALES_PM },
+  cost: { roles: SALES_PM_GC, max: "full", fullRoles: ["general_contractor"] },
   margin: { roles: SALES_PM_GC, max: "read" },
   amounts: { roles: SALES_PM_GC, max: "read" },
   agreement: { roles: SALES_PM_GC, max: "read" },
   payments: { roles: SALES_PM_GC, max: "read" },
-  materials: { roles: SALES_PM_GC, max: "full" },
-  production: { roles: SALES_PM_GC, max: "full" },
-  closeout: { roles: SALES_PM_GC, max: "full" },
-  pricebook: { roles: SALES_PM_GC, max: "full" },
+  materials: { roles: SALES_PM_GC, max: "full", fullRoles: ["general_contractor"] },
+  production: { roles: SALES_PM_GC, max: "full", fullRoles: ["general_contractor"] },
+  closeout: { roles: SALES_PM_GC, max: "full", fullRoles: ["general_contractor"] },
+  // Supplier prices: Sales and the Project manager write one only with "Sees internal costs" (one person, never a role-wide Full); the
+  // General contractor's own supplier prices arrive with A43's split, so his Full waits.
+  pricebook: { roles: SALES_PM_GC, max: "full", fullRoles: [], grantFull: SALES_PM },
   tools: { roles: SALES_PM_GC, max: "full" },
   teamhub: { roles: SALES_PM_GC, max: "full" },
   index: { roles: SALES_PM_GC, max: "full" },
@@ -114,14 +132,26 @@ export const STORE_RULES: Readonly<Record<string, { roles: readonly MemberRole[]
   paymentSchedule: { roles: SALES_PM_GC, max: "read" },
   cityPermitFacts: { roles: SALES_PM_GC, max: "read" },
   cityOwnerNames: { roles: ["project_manager", "estimator"], max: "read" },
-  permitRecord: { roles: SALES_PM_GC, max: "full" },
+  permitRecord: { roles: SALES_PM_GC, max: "full", fullRoles: ["general_contractor"] },
 };
 
-/** Whether a stored change or an added permission may say this level for this role on this area. Level none is a stored change only. */
-export function storeAllows(role: MemberRole, area: string, level: Level): boolean {
+/** The highest level a stored change may give this role on this area ("none" when the area never takes the role). */
+export function storeMax(role: MemberRole, area: string): Level {
   const rule = STORE_RULES[area];
-  if (!rule || !rule.roles.includes(role)) return false;
-  return level === "none" || level === "read" || rule.max === "full";
+  if (!rule || !rule.roles.includes(role)) return "none";
+  if (rule.max === "read") return "read";
+  return (rule.fullRoles ?? rule.roles).includes(role) ? "full" : "read";
+}
+
+/**
+ * Whether a stored change or an added permission may say this level for this role on this area. Level none is a stored change only.
+ * "internalCostGrant" is the person's grant, known only for one person (an added permission), never for a whole role.
+ */
+export function storeAllows(role: MemberRole, area: string, level: Level, opts: { internalCostGrant?: boolean } = {}): boolean {
+  if (level === "none") return STORE_RULES[area]?.roles.includes(role) === true;
+  if (LEVEL_RANK[level] <= LEVEL_RANK[storeMax(role, area)]) return true;
+  const rule = STORE_RULES[area];
+  return level === "full" && rule?.grantFull?.includes(role) === true && opts.internalCostGrant === true;
 }
 
 /**
@@ -174,6 +204,8 @@ export interface StoredAccess {
   roleChanges?: Readonly<Record<string, Level>>;
   /** What Owner/Admin added for the person, by area (read or full). */
   added?: Readonly<Record<string, "read" | "full">>;
+  /** The person's "Sees internal costs" grant: an added Full on a grant-only area (the pricebook) counts only while it is held. */
+  internalCostGrant?: boolean;
 }
 
 /**
@@ -185,7 +217,7 @@ export function effectiveLevel(role: MemberRole, area: string, stored: StoredAcc
   if (role === "owner_admin") return "full";
   if (role === "crew") return "none";
   const added = stored.added?.[area];
-  if (added && storeAllows(role, area, added)) return added;
+  if (added && storeAllows(role, area, added, { internalCostGrant: stored.internalCostGrant })) return added;
   const changed = stored.roleChanges?.[area];
   if (changed && storeAllows(role, area, changed)) return changed;
   return defaultLevel(role, area);

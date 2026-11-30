@@ -3,7 +3,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { AREA_ACTIONS, LOCKED_ACTIONS, type Role } from "../../server/authorize";
-import { attemptWithMessage, approvedProject, seedContact } from "./agreement-helpers";
+import { attemptWithMessage, approvedProject, prepareAgreement, queue, seedContact } from "./agreement-helpers";
 import { buildRoof, type Member, type World } from "./helpers";
 import { type ExecutedAt, executedAt, paymentApiWorld, today } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
@@ -442,6 +442,212 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       expect((await get(jaran, `/api/projects/${exec.projectId}/payments`)).status).toBe(403);
       const day = await today(w);
       expect(day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    });
+  });
+
+  // ---------- review round 1 ----------
+  describe("review round 1", () => {
+    const clearStore = async () => {
+      await w.pool.query("alter table role_permission disable trigger user");
+      await w.pool.query("alter table member_permission disable trigger user");
+      await w.pool.query("delete from role_permission");
+      await w.pool.query("delete from member_permission");
+      await w.pool.query("alter table role_permission enable trigger user");
+      await w.pool.query("alter table member_permission enable trigger user");
+    };
+    const grantCosts = async (m: Member, on: boolean) => {
+      const role = m === allen ? "project_manager" : "estimator";
+      expect((await setRole(w.ownerA, m, role, { internalCostGrant: on })).status).toBe(200);
+    };
+
+    it("fix 1: a supplier price is written only by a person who sees it: pricebook.manage plus the cost grant, in the route and the database", async () => {
+      await clearStore();
+      const book = (await get(w.ownerA, "/api/pricebook")).body as { lines: Array<{ products: Array<{ id: string }> }> };
+      const id = book.lines.flatMap((l) => l.products)[0]!.id;
+      const price = (m: Member) => post(m, `/api/pricebook/products/${id}/prices`, { price: "12.34", source: "Synthetic store" });
+      // The store never gives Sales or the Project manager a role-wide Full on the pricebook, nor the General contractor any Full.
+      for (const role of ["estimator", "project_manager", "general_contractor"]) {
+        expect((await post(w.ownerA, "/api/permissions/roles", { role, area: "pricebook", level: "full" })).status, role).toBe(403);
+        expect((await post(w.ownerA, "/api/permissions/roles", { role, area: "pricebook", level: "read" })).status, role).toBe(201);
+        const raw = await asMember(w, w.ownerA, (c) => attemptWithMessage(c, "insert into role_permission (company_id, role, area, level) values (app_company_id(), $1, 'pricebook', 'full')", [role]));
+        expect(raw, role).toMatch(/^42501/);
+      }
+      // One person's Full needs the grant: refused without it, in the route and the database; the General contractor never gets it.
+      expect((await post(w.ownerA, "/api/permissions/members", { membershipId: gabe.membershipId, area: "pricebook", level: "full" })).status).toBe(403);
+      expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, "insert into member_permission (company_id, membership_id, area, level) values (app_company_id(), $1, 'pricebook', 'full')", [gabe.membershipId]))).toMatch(/^42501/);
+      expect((await post(w.ownerA, "/api/permissions/members", { membershipId: jaran.membershipId, area: "pricebook", level: "full" })).status).toBe(403);
+      for (const m of [gabe, allen, jaran]) expect((await price(m)).status, `${m.email} before`).toBe(403);
+      // With the grant and Full for the person: the write works. Take the grant away and the stored Full opens nothing.
+      await grantCosts(allen, true);
+      expect((await post(w.ownerA, "/api/permissions/members", { membershipId: allen.membershipId, area: "pricebook", level: "full" })).status).toBe(201);
+      const ok = await price(allen);
+      expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+      expect((await post(allen, `/api/pricebook/products/${id}/flags`, { kind: "stale", reason: "Synthetic" })).status).toBe(201);
+      expect((await get(allen, "/api/me/access")).body.areas.find((a: { area: string }) => a.area === "pricebook").level).toBe("full");
+      await grantCosts(allen, false);
+      expect((await price(allen)).status).toBe(403);
+      expect((await get(allen, "/api/me/access")).body.areas.find((a: { area: string }) => a.area === "pricebook").level).toBe("read");
+      // The database floor: a price event by Sales or the Project manager without the grant, even from a stored row, is refused; with it, written.
+      const raw = (m: Member) => asMember(w, m, (c) => attemptWithMessage(c,
+        "insert into price_event (company_id, product_id, kind, price_cents, source, observed_at, store_label, entered_by) values (app_company_id(), $1, 'observed', 999, 'Synthetic', now(), 'Synthetic store', app_user_id())", [id]));
+      expect(await raw(gabe)).toMatch(/^42501: only an active Owner\/Admin, or Sales or a Project manager with "Sees internal costs"/);
+      expect(await raw(allen)).toMatch(/^42501/);
+      expect(await raw(jaran)).toMatch(/^42501/);
+      await grantCosts(allen, true);
+      expect(await raw(allen)).toBe("no error");
+      expect(await raw(w.ownerA)).toBe("no error");
+      await grantCosts(allen, false);
+      await clearStore();
+    });
+
+    it("fix 1: the General contractor's pricebook write stays withheld, with a reason that no longer blames customer rates", async () => {
+      expect((await post(jaran, "/api/pricebook/products", { recipeLine: "drip_edge", packageUnit: "piece", name: "Synthetic gc" })).status).toBe(403);
+      const { WITHHELD } = await import("../../server/authorize");
+      expect(WITHHELD.find((x) => x.role === "general_contractor" && x.action === "pricebook.manage")!.why).not.toMatch(/customer base rates/);
+    });
+
+    it("fix 2: only the Owner brings a removed Admin back, in SQL (nothing in the routes does)", async () => {
+      const a1 = await w.addMember(w.companyA, "owner_admin", "admin-r1a@company-a.test");
+      const a2 = await w.addMember(w.companyA, "owner_admin", "admin-r1b@company-a.test");
+      const row = async (m: Member) => (await w.pool.query<{ id: string }>("select id from membership where company_id = $1 and user_id = $2", [w.companyA, m.userId])).rows[0]!.id;
+      expect((await w.request(w.ownerA, "DELETE", `/api/members/${(await members()).find((m) => m.user_id === a2.userId)!.id}`)).status).toBe(200);
+      const unrevoke = (as: Member, id: string) => asMember(w, as, (c) => attemptWithMessage(c, "update membership set revoked_at = null where id = $1", [id]));
+      const id2 = await row(a2);
+      expect(await unrevoke(a1, id2)).toMatch(/^42501: only the Owner restores a removed Admin/);
+      // A removed Sales member is not an Admin: an Admin may still bring that seat back (the Owner's rule is for Admin seats).
+      expect(await unrevoke(w.ownerA, id2)).toBe("no error");
+      await w.pool.query("update membership set revoked_at = now() where company_id = $1 and role = 'owner_admin' and not is_owner", [w.companyA]);
+      expect((await w.pool.query("select count(*)::int as n from membership where id = $1 and revoked_at is not null", [id2])).rows[0]!.n).toBe(1);
+      expect(a1.userId).toBeTruthy();
+    });
+
+    it("fix 3: the store refuses a level the database guards refuse, and the matching write is refused in the route and the database either way", async () => {
+      await clearStore();
+      const cases: Array<[string, string, Member, string, string]> = [
+        ["estimator", "materials", gabe, "POST", "/api/suppliers"],
+        ["estimator", "cost", gabe, "POST", `/api/projects/${exec.projectId}/cost-entries`],
+        ["estimator", "production", gabe, "POST", `/api/projects/${exec.projectId}/schedule-entries`],
+        ["general_contractor", "quote", jaran, "POST", `/api/projects/${exec.projectId}/estimate-options`],
+        ["project_manager", "permitRecord", allen, "POST", `/api/projects/${exec.projectId}/permits`],
+        ["project_manager", "closeout", allen, "POST", `/api/projects/${exec.projectId}/punch-items`],
+      ];
+      for (const [role, area, m, method, path] of cases) {
+        const r = await post(w.ownerA, "/api/permissions/roles", { role, area, level: "full" });
+        expect(r.status, `${role} ${area} ${JSON.stringify(r.body)}`).toBe(403);
+        expect((await post(w.ownerA, "/api/permissions/members", { membershipId: m.membershipId, area, level: "full" })).status, `${role} ${area} member`).toBe(403);
+        expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, "insert into role_permission (company_id, role, area, level) values (app_company_id(), $1, $2, 'full')", [role, area]))).toMatch(/^42501/);
+        expect((await w.pool.query<{ ok: boolean }>("select permission_cell_ok($1::member_role, $2, 'full') as ok", [role, area])).rows[0]!.ok).toBe(false);
+        // Read is allowed, and still opens no write; the write answers 403 whatever is stored.
+        expect((await post(w.ownerA, "/api/permissions/roles", { role, area, level: "read" })).status, `${role} ${area} read`).toBe(201);
+        expect((await w.request(m, method, path, {})).status, `${role} ${area} write`).toBe(403);
+      }
+      // Rows that reached the table past the guard open nothing either.
+      for (const [role, area, m, method, path] of cases) {
+        await w.pool.query("insert into role_permission (company_id, role, area, level, created_by) values ($1, $2, $3, 'full', $4)", [w.companyA, role, area, w.ownerA.userId]);
+        await w.pool.query("insert into member_permission (company_id, membership_id, area, level, created_by) values ($1, $2, $3, 'full', $4)", [w.companyA, m.membershipId, area, w.ownerA.userId]);
+        expect((await w.request(m, method, path, {})).status, `${role} ${area} past the guard`).toBe(403);
+      }
+      // Where the database does accept the role, the stored Full works end to end: the General contractor's own areas.
+      await clearStore();
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "general_contractor", area: "materials", level: "full" })).status).toBe(201);
+      expect((await post(jaran, "/api/suppliers", { idempotencyKey: key("sup"), name: "Synthetic Yard R1", kind: "other" })).status).toBe(201);
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "estimator", area: "quote", level: "full" })).status).toBe(201);
+      await clearStore();
+    });
+
+    it("fix 5: the commission basis is the commission lock's: the Owner or an Admin only, whatever cost or margin a person holds", async () => {
+      await clearStore();
+      const closeout = (m: Member) => get(m, `/api/projects/${exec.projectId}/closeout`);
+      const owner = await closeout(w.ownerA);
+      expect(owner.status, JSON.stringify(owner.body)).toBe(200);
+      expect(owner.body.commission, "the Owner sees the basis").not.toBeNull();
+      await grantCosts(allen, true);
+      await grantCosts(gabe, true);
+      expect((await post(w.ownerA, "/api/permissions/members", { membershipId: jaran.membershipId, area: "margin", level: "read" })).status).toBe(201);
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "project_manager", area: "margin", level: "read" })).status).toBe(201);
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "general_contractor", area: "margin", level: "read" })).status).toBe(201);
+      for (const m of [allen, gabe, jaran]) {
+        const r = await closeout(m);
+        expect(r.status, `${m.email} ${JSON.stringify(r.body)}`).toBe(200);
+        expect(r.body.commission, `${m.email} sees no commission basis`).toBeNull();
+        expect(JSON.stringify(r.body)).not.toMatch(/profit/i);
+      }
+      await grantCosts(allen, false);
+      await grantCosts(gabe, false);
+      await clearStore();
+    });
+
+    it("note: Sales and the Project manager hand over an agreement while the agreement is approved, though its quote version is already issued", async () => {
+      const p = await approvedProject(w, false);
+      const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+      // The Owner hands over the quote in person first: the version becomes issued, which is the normal time for an agreement.
+      const [first] = await queue(w, { purpose: "quote", versionId: p.versionId, recipients: [{ projectContactId: p.owner.projectContactId, channel: "in_person" }] });
+      expect((await post(w.ownerA, `/api/deliveries/${first!.id}/handoff`, {})).status).toBe(200);
+      expect((await w.pool.query<{ state: string }>("select state from estimate_version where id = $1", [p.versionId])).rows[0]!.state).toBe("issued");
+      const hand = (m: Member, purpose: string) => post(m, "/api/deliveries", { idempotencyKey: key("hand"), purpose, versionId: p.versionId, agreementId: agreement.id, mode: "manual", recipients: [{ projectContactId: p.owner.projectContactId, channel: "in_person" }] });
+      expect((await hand(gabe, "quote")).status).toBe(409); // a quote still goes only while its version is approved
+      for (const m of [gabe, allen]) {
+        const r = await hand(m, "agreement");
+        expect(r.status, `${m.email} ${JSON.stringify(r.body)}`).toBe(201);
+      }
+      expect((await hand(jaran, "agreement")).status).toBe(403);
+      // An executed agreement is no longer sent for signing: refused for Sales in the route (and the database's agreement check).
+      const done = await post(gabe, "/api/deliveries", { idempotencyKey: key("hand"), purpose: "agreement", versionId: exec.versionId, agreementId: exec.agreementId, mode: "manual", recipients: [{ projectContactId: exec.owner.projectContactId, channel: "in_person" }] });
+      expect(done.status, JSON.stringify(done.body)).toBe(409);
+      // In the database, a direct insert by Sales for an issued version's approved agreement passes the role and version checks.
+      const rawSql = `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, recipient_snapshot, files, status, idempotency_key, request_sha256)
+         values (app_company_id(), '${p.projectId}', '${p.versionId}', '${agreement.id}', 'agreement', 'in_person', 'manual', '${p.owner.projectContactId}', '-', '[]', 'queued', '${key("raw")}', '${"0".repeat(64)}')`;
+      expect(await asMember(w, gabe, (c) => attemptWithMessage(c, rawSql))).not.toMatch(/queues a delivery|version_closed|agreement_closed/);
+    });
+
+    it("note: /api/me/access reports what the server really answers, for each role over a sample of areas", async () => {
+      await clearStore();
+      const sample: Array<[string, "read" | "full", string, string]> = [
+        ["pipeline", "read", "GET", "/api/projects"],
+        ["quote", "read", "GET", `/api/projects/${exec.projectId}/quote`],
+        ["quote", "full", "POST", `/api/projects/${ZERO}/estimate-options`],
+        ["cost", "read", "GET", "/api/suppliers"],
+        ["cost", "full", "POST", `/api/projects/${ZERO}/cost-entries`],
+        ["margin", "read", "GET", "/api/company/rates"],
+        ["agreement", "read", "GET", `/api/projects/${exec.projectId}/agreement`],
+        ["payments", "read", "GET", `/api/projects/${exec.projectId}/payments`],
+        ["materials", "read", "GET", `/api/projects/${exec.projectId}/materials`],
+        ["materials", "full", "POST", `/api/projects/${ZERO}/material-orders`],
+        ["production", "full", "POST", `/api/projects/${ZERO}/schedule-entries`],
+        ["closeout", "read", "GET", `/api/projects/${exec.projectId}/closeout`],
+        ["closeout", "full", "POST", `/api/projects/${ZERO}/punch-items`],
+        ["pricebook", "read", "GET", "/api/pricebook"],
+        ["pricebook", "full", "POST", "/api/pricebook/products"],
+        ["permitRecord", "full", "POST", `/api/projects/${ZERO}/permits`],
+      ];
+      // Two states: the defaults, then with Customer amounts and Margin read stored for the General contractor and Cost read for Sales.
+      for (const state of ["defaults", "stored"]) {
+        if (state === "stored") {
+          for (const [role, area] of [["general_contractor", "amounts"], ["general_contractor", "margin"], ["estimator", "cost"], ["project_manager", "closeout"]]) {
+            expect((await post(w.ownerA, "/api/permissions/roles", { role, area, level: "read" })).status).toBe(201);
+          }
+        }
+        for (const [role, m] of [["project_manager", allen], ["estimator", gabe], ["general_contractor", jaran]] as Array<[string, Member]>) {
+          const access = (await get(m, "/api/me/access")).body.areas as Array<{ area: string; level: string }>;
+          const mismatches: string[] = [];
+          for (const [area, need, method, path] of sample) {
+            const level = access.find((a) => a.area === area)!.level;
+            const allowed = need === "read" ? level !== "none" : level === "full";
+            const r = await w.request(m, method, path, method === "GET" ? undefined : {});
+            const gave = r.status !== 403 && r.status !== 401;
+            if (gave !== allowed) mismatches.push(`${state} ${role} ${area} ${need}: access says ${level}, server answered ${r.status}`);
+          }
+          expect(mismatches).toEqual([]);
+        }
+      }
+      // Once the stored amounts and margin rows are gone, the reported cases hold: the General contractor's Pipeline is not "full" and Quote is not "read"
+      // (the server refuses both); with Customer amounts read added, Quote reads.
+      const gcAt = async () => (await get(jaran, "/api/me/access")).body.areas as Array<{ area: string; level: string }>;
+      expect((await gcAt()).find((a) => a.area === "quote")!.level).toBe("read");
+      await clearStore();
+      const gcAccess = await gcAt();
+      expect(gcAccess.find((a) => a.area === "pipeline")!.level).not.toBe("full");
+      expect(gcAccess.find((a) => a.area === "quote")!.level).toBe("none");
     });
   });
 });

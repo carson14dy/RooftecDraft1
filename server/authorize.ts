@@ -155,7 +155,7 @@ const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
  */
 export const WITHHELD: ReadonlyArray<{ role: Role; action: Action; until: string; why: string }> = [
   { role: "general_contractor", action: "project.manage", until: "A15", why: "moving a job between Materials and Closeout waits for the assigned-job rule; creating and editing leads is not his" },
-  { role: "general_contractor", action: "pricebook.manage", until: "A43", why: "the route also sets customer base rates; his supplier prices and labor rates arrive with the split of costs from customer rates (1.4c)" },
+  { role: "general_contractor", action: "pricebook.manage", until: "A43", why: "a supplier price is written only by a role that sees it (1.4c rule 3), and the pricebook shows prices with cost.read, which he does not hold; his own supplier prices and labor rates arrive with A43. (Customer base rates are read-only from constants: they were never the reason.)" },
 ];
 
 /** The role's default actions: the table's cells at their default level, the extras, minus what is withheld. */
@@ -203,7 +203,7 @@ const grantAllows = (actor: Actor, action: Action): boolean =>
 
 const validAdded = (actor: Actor, area: string): "read" | "full" | undefined => {
   const level = actor.stored?.added?.[area];
-  return level && storeAllows(actor.role, area, level) ? level : undefined;
+  return level && storeAllows(actor.role, area, level, { internalCostGrant: actor.internalCostGrant }) ? level : undefined;
 };
 const validChange = (actor: Actor, area: string): Level | undefined => {
   const level = actor.stored?.roleChanges?.[area];
@@ -244,6 +244,13 @@ export function can(actor: Actor, action: Action): boolean {
   }
   return EXTRAS[actor.role].includes(action) && !storedDeny;
 }
+
+/**
+ * Whether the person sees the commission basis (the job's profit that closing hands to the commission record). The commission area is a
+ * fixed lock: the Owner or an Admin read all, Sales read their own (A15b builds that), a Project manager and a General contractor never
+ * (rows W36, W54). No grant, no cost.read and no stored change opens it; until A15b only the Owner or an Admin.
+ */
+export const canSeeCommission = (actor: Actor): boolean => actor.role === "owner_admin";
 
 /** Every locked action and the roles it names, for the lock test and the Settings pane. */
 export const LOCKED_ACTIONS: ReadonlyArray<{ action: Action; allowed: readonly Role[] }> = FIXED_LOCKS.flatMap((l) =>

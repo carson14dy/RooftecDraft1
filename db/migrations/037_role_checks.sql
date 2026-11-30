@@ -70,6 +70,10 @@ begin
      and (new.role is distinct from old.role or (old.revoked_at is null and new.revoked_at is not null)) then
     raise exception 'only the Owner makes or removes an Admin' using errcode = 'insufficient_privilege';
   end if;
+  -- A removed Admin comes back only by the Owner's hand (A14 review round 1, fix 2): un-removing is making an Admin again.
+  if (old.role = 'owner_admin' or new.role = 'owner_admin') and not actor_is_owner and old.revoked_at is not null and new.revoked_at is null then
+    raise exception 'only the Owner restores a removed Admin' using errcode = 'insufficient_privilege';
+  end if;
   return new;
 end
 $$;
@@ -179,10 +183,36 @@ select a14_sub('delivery_guard()',
   'if not is_active_member\(new\.company_id, array\[''owner_admin''\]::member_role\[\]\) then(\s+)raise exception ''only an active Owner/Admin queues a delivery''',
   'if not is_active_member(new.company_id, array[''owner_admin'']::member_role[])
        and not (is_active_member(new.company_id, array[''estimator'', ''project_manager'']::member_role[]) and new.purpose in (''quote'', ''agreement'')) then\1raise exception ''only an active Owner/Admin queues a delivery; Sales and a Project manager hand over an approved quote or agreement''');
+-- A quote goes only while its version is approved. An agreement's hand-over reads the agreement's own state instead (the agreement is
+-- prepared and approved by the Owner or an Admin, then handed over for signing; the quote version is normally issued or accepted by then):
+-- the guard's later check, "the agreement is no longer sent for signing" unless it is approved, holds it for everyone.
 select a14_sub('delivery_guard()',
   'if ver\.state not in \(''approved'', ''issued'', ''accepted''\) then',
   'if ver.state not in (''approved'', ''issued'', ''accepted'')
-       or (ver.state <> ''approved'' and not is_active_member(new.company_id, array[''owner_admin'']::member_role[])) then');
+       or (ver.state <> ''approved'' and new.purpose = ''quote'' and not is_active_member(new.company_id, array[''owner_admin'']::member_role[])) then');
+
+-- Supplier prices (plan 1.4c rule 3: you change only a price your role can see; A14 review round 1, fix 1). A price or a stale or
+-- unavailable flag is written by the Owner or an Admin, or by Sales or a Project manager who holds "Sees internal costs". The
+-- General contractor's own supplier prices wait for A43. The route asks for the same (pricebook.manage and cost.read).
+create or replace function price_event_guard() returns trigger
+  language plpgsql
+  set search_path = public, pg_temp
+  as $$
+begin
+  if new.entered_at > now() + interval '5 minutes' then
+    raise exception 'a price event cannot be entered later than the database clock'
+      using errcode = 'check_violation';
+  end if;
+  if new.kind <> 'refresh_attempt'
+     and not pg_has_role(current_user, (select c.relowner from pg_catalog.pg_class c where c.oid = tg_relid), 'USAGE')
+     and not is_active_member(new.company_id, array['owner_admin']::member_role[])
+     and not exists (select 1 from membership m where m.company_id = new.company_id and m.user_id = app_user_id() and m.revoked_at is null
+                       and m.role in ('estimator', 'project_manager') and m.internal_cost_grant) then
+    raise exception 'only an active Owner/Admin, or Sales or a Project manager with "Sees internal costs", writes a supplier price' using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end
+$$;
 
 drop function a14_widen(regprocedure, text, text, text);
 drop function a14_sub(regprocedure, text, text, integer);

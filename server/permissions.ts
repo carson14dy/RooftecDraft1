@@ -1,8 +1,8 @@
-import { ACCESS_AREAS, areaCell, defaultLevel, effectiveLevel, FIXED_LOCKS, type Level, type MemberRole, STORE_RULES, storeAllows } from "@rooftec/domain";
+import { ACCESS_AREAS, areaCell, defaultLevel, effectiveLevel, FIXED_LOCKS, type Level, type MemberRole, STORE_RULES, storeAllows, storeMax } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
 
-import { type Action, type Actor, HttpError } from "./authorize";
+import { type Action, type Actor, AREA_ACTIONS, can, HttpError } from "./authorize";
 import { isUuid } from "./db";
 import { type Handler, oneOf } from "./http";
 
@@ -32,6 +32,8 @@ export function refusalFor(role: MemberRole, area: string, level: Level): string
   const rule = STORE_RULES[area];
   if (rule && !rule.roles.includes(role)) return "This area is never given to that role.";
   if (rule && level === "full" && rule.max === "read") return "This area opens to Read at most: recording a payment and approving a price are locked.";
+  if (rule && level === "full" && STORE_RULES[area]?.grantFull?.includes(role)) return "Supplier prices are written only by a person who holds \"Sees internal costs\": add Full for that person after the grant, not for the whole role.";
+  if (rule && level === "full") return "The database refuses this role's writes in this area, so the store does not claim them.";
   return "That permission cannot be stored.";
 }
 
@@ -66,6 +68,7 @@ export function registerPermissionRoutes(api: express.Router, route: Route): voi
           cells: { project_manager: areaCell("project_manager", a.area), estimator: areaCell("estimator", a.area), general_contractor: areaCell("general_contractor", a.area) },
           storable: STORE_RULES[a.area] !== undefined,
           max: STORE_RULES[a.area]?.max ?? null,
+          maxByRole: Object.fromEntries(STORABLE_ROLES.map((r) => [r, storeMax(r, a.area)])),
           roles: STORE_RULES[a.area]?.roles ?? [],
         })),
         locks: FIXED_LOCKS.map((l) => ({ id: l.id, line: l.line, allowed: l.allowed, areas: l.areas })),
@@ -90,9 +93,9 @@ export function registerPermissionRoutes(api: express.Router, route: Route): voi
     if (typeof membershipId !== "string" || !isUuid(membershipId)) throw new HttpError(400, "invalid", "membershipId is required.");
     const level = oneOf(req.body, "level", MEMBER_LEVELS);
     const area = areaOf(req.body);
-    const { rows: m } = await c.query<{ role: MemberRole }>("select role from membership where id = $1 and revoked_at is null", [membershipId]);
+    const { rows: m } = await c.query<{ role: MemberRole; internalCostGrant: boolean }>("select role, internal_cost_grant as \"internalCostGrant\" from membership where id = $1 and revoked_at is null", [membershipId]);
     if (!m[0]) throw new HttpError(404, "not_found", "Not found.");
-    if (level !== "removed" && !storeAllows(m[0].role, area, level)) throw new HttpError(403, "locked", refusalFor(m[0].role, area, level));
+    if (level !== "removed" && !storeAllows(m[0].role, area, level, { internalCostGrant: m[0].internalCostGrant })) throw new HttpError(403, "locked", refusalFor(m[0].role, area, level));
     const { rows } = await c.query(
       "insert into member_permission (company_id, membership_id, area, level, created_by) values (app_company_id(), $1, $2, $3, app_user_id()) returning seq, membership_id, area, level, created_at",
       [membershipId, area, level],
@@ -100,11 +103,32 @@ export function registerPermissionRoutes(api: express.Router, route: Route): voi
     return { status: 201, body: { change: rows[0] } };
   }));
 
-  // "Your access": the person's own level on every area, after the stored changes and added permissions (the settings pane lists it).
+  // "Your access": the person's own level on every area, as the server answers it (A14 review round 1).
   api.get("/me/access", route("company.read", async (_req, a: Actor) => ({
     body: {
       role: a.role,
-      areas: ACCESS_AREAS.map((x) => ({ area: x.area, label: x.label, cell: areaCell(a.role, x.area), level: effectiveLevel(a.role, x.area, a.stored) })),
+      areas: ACCESS_AREAS.map((x) => ({ area: x.area, label: x.label, cell: areaCell(a.role, x.area), level: effectiveAccess(a, x.area) })),
     },
   })));
+}
+
+/**
+ * The level one area really gives this person: what can() answers for the area's actions, not the table's cell. So a withheld cell, an
+ * added permission, a grant, the amounts rule and a fixed lock all show as the server decides them. An area with actions is Full when
+ * every Full action is allowed, else Read when every Read action is, else none. An area with no action yet (screens built later) reads
+ * the lock and then the stored rules.
+ */
+export function effectiveAccess(a: Actor, area: string): Level {
+  if (a.role === "owner_admin") return "full";
+  if (a.role === "crew") return "none";
+  if (area === "approve") return can(a, "estimate.approve") ? "full" : "none";
+  const lock = FIXED_LOCKS.find((l) => l.areas.includes(area));
+  if (lock && !lock.allowed.includes(a.role)) return "none";
+  const acts = AREA_ACTIONS[area];
+  if (acts) {
+    if (acts.full.length > 0 && acts.full.every((x) => can(a, x))) return "full";
+    if (acts.read.length > 0 && acts.read.every((x) => can(a, x))) return "read";
+    return "none";
+  }
+  return effectiveLevel(a.role, area, { ...a.stored, internalCostGrant: a.internalCostGrant });
 }

@@ -11,42 +11,46 @@
 -- or Crew; Crew and the Owner/Admin take no stored change. Only an active Owner/Admin writes either table (the owner's own sessions are
 -- not request SQL, as membership_guard).
 
+-- Columns: area, the roles the area takes at all, the roles it may open to Full (the others stop at Read), the highest level
+-- the area takes. The database guards behind an area's full actions name the Full roles and no others, so the store never claims a right
+-- the database refuses (A14 review round 1, fix 3). The pricebook's Full is never role-wide: Sales and the Project manager hold it for one
+-- person with "Sees internal costs" (member_permission_guard checks the grant; price_event_guard, migration 037, is the floor).
 create function permission_cell_ok(p_role member_role, p_area text, p_level text) returns boolean
   language sql immutable set search_path = public, pg_temp
   as $$
     select p_level in ('none', 'read', 'full') and exists (
       select 1
         from (values
-          ('dashboard', 'full', 'project_manager,estimator,general_contractor'),
-          ('pipeline', 'full', 'project_manager,estimator,general_contractor'),
-          ('leads', 'full', 'project_manager,estimator,general_contractor'),
-          ('maps', 'full', 'project_manager,estimator,general_contractor'),
-          ('canvass', 'full', 'project_manager,estimator,general_contractor'),
-          ('measure', 'full', 'project_manager,estimator,general_contractor'),
-          ('quote', 'full', 'project_manager,estimator,general_contractor'),
-          ('cost', 'full', 'project_manager,estimator,general_contractor'),
-          ('margin', 'read', 'project_manager,estimator,general_contractor'),
-          ('amounts', 'read', 'project_manager,estimator,general_contractor'),
-          ('agreement', 'read', 'project_manager,estimator,general_contractor'),
-          ('payments', 'read', 'project_manager,estimator,general_contractor'),
-          ('materials', 'full', 'project_manager,estimator,general_contractor'),
-          ('production', 'full', 'project_manager,estimator,general_contractor'),
-          ('closeout', 'full', 'project_manager,estimator,general_contractor'),
-          ('pricebook', 'full', 'project_manager,estimator,general_contractor'),
-          ('tools', 'full', 'project_manager,estimator,general_contractor'),
-          ('teamhub', 'full', 'project_manager,estimator,general_contractor'),
-          ('index', 'full', 'project_manager,estimator,general_contractor'),
-          ('reports', 'read', 'project_manager,estimator,general_contractor'),
-          ('customers', 'full', 'project_manager,estimator,general_contractor'),
-          ('website', 'full', 'project_manager,estimator,general_contractor'),
-          ('companies', 'full', 'project_manager,estimator,general_contractor'),
-          ('paymentSchedule', 'read', 'project_manager,estimator,general_contractor'),
-          ('cityPermitFacts', 'read', 'project_manager,estimator,general_contractor'),
-          ('cityOwnerNames', 'read', 'project_manager,estimator'),
-          ('permitRecord', 'full', 'project_manager,estimator,general_contractor')
-        ) r (area, max_level, roles)
+          ('dashboard', 'project_manager,estimator,general_contractor', 'project_manager,estimator,general_contractor', 'full'),
+          ('pipeline', 'project_manager,estimator,general_contractor', 'project_manager,estimator,general_contractor', 'full'),
+          ('leads', 'project_manager,estimator,general_contractor', 'project_manager,estimator,general_contractor', 'full'),
+          ('maps', 'project_manager,estimator,general_contractor', 'project_manager,estimator,general_contractor', 'full'),
+          ('canvass', 'project_manager,estimator,general_contractor', 'project_manager,estimator', 'full'),
+          ('measure', 'project_manager,estimator,general_contractor', 'project_manager,estimator,general_contractor', 'full'),
+          ('quote', 'project_manager,estimator,general_contractor', 'project_manager,estimator', 'full'),
+          ('cost', 'project_manager,estimator,general_contractor', 'general_contractor', 'full'),
+          ('margin', 'project_manager,estimator,general_contractor', '', 'read'),
+          ('amounts', 'project_manager,estimator,general_contractor', '', 'read'),
+          ('agreement', 'project_manager,estimator,general_contractor', '', 'read'),
+          ('payments', 'project_manager,estimator,general_contractor', '', 'read'),
+          ('materials', 'project_manager,estimator,general_contractor', 'general_contractor', 'full'),
+          ('production', 'project_manager,estimator,general_contractor', 'general_contractor', 'full'),
+          ('closeout', 'project_manager,estimator,general_contractor', 'general_contractor', 'full'),
+          ('pricebook', 'project_manager,estimator,general_contractor', '', 'full'),
+          ('tools', 'project_manager,estimator,general_contractor', 'project_manager,estimator,general_contractor', 'full'),
+          ('teamhub', 'project_manager,estimator,general_contractor', 'project_manager,estimator,general_contractor', 'full'),
+          ('index', 'project_manager,estimator,general_contractor', 'project_manager,estimator,general_contractor', 'full'),
+          ('reports', 'project_manager,estimator,general_contractor', '', 'read'),
+          ('customers', 'project_manager,estimator,general_contractor', 'project_manager,estimator,general_contractor', 'full'),
+          ('website', 'project_manager,estimator,general_contractor', 'project_manager,estimator,general_contractor', 'full'),
+          ('companies', 'project_manager,estimator,general_contractor', 'project_manager,estimator,general_contractor', 'full'),
+          ('paymentSchedule', 'project_manager,estimator,general_contractor', '', 'read'),
+          ('cityPermitFacts', 'project_manager,estimator,general_contractor', '', 'read'),
+          ('cityOwnerNames', 'project_manager,estimator', '', 'read'),
+          ('permitRecord', 'project_manager,estimator,general_contractor', 'general_contractor', 'full')
+        ) r (area, roles, full_roles, max_level)
        where r.area = p_area and p_role::text = any (string_to_array(r.roles, ','))
-         and (p_level in ('none', 'read') or r.max_level = 'full'))
+         and (p_level = 'none' or p_level = 'read' or p_role::text = any (string_to_array(r.full_roles, ','))))
   $$;
 grant execute on function permission_cell_ok(member_role, text, text) to rooftec_app;
 
@@ -112,7 +116,11 @@ begin
       raise exception 'a permission is added for an active member of the company' using errcode = 'check_violation';
     end if;
     if new.level <> 'removed' and not permission_cell_ok(m_role, new.area, new.level) then
-      raise exception 'a fixed lock, or the limit of this area, refuses this permission for this person' using errcode = 'insufficient_privilege';
+      -- The one exception: the pricebook's Full, for Sales or a Project manager who holds "Sees internal costs" (plan 1.4c rule 3).
+      if not (new.area = 'pricebook' and new.level = 'full' and m_role in ('estimator', 'project_manager') and exists (
+               select 1 from membership g where g.company_id = new.company_id and g.id = new.membership_id and g.internal_cost_grant)) then
+        raise exception 'a fixed lock, or the limit of this area, refuses this permission for this person' using errcode = 'insufficient_privilege';
+      end if;
     end if;
   end if;
   new.created_by := coalesce(app_user_id(), new.created_by);

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { ACCESS_AREAS, ACCESS_TABLE, AREA_IDS, areaCell, cellLevel, effectiveLevel, FIXED_LOCKS, type Level, MEMBER_ROLES, roleLabel, STORE_RULES, storeAllows } from "@rooftec/domain";
+import { ACCESS_AREAS, ACCESS_TABLE, AREA_IDS, areaCell, cellLevel, effectiveLevel, FIXED_LOCKS, type Level, MEMBER_ROLES, roleLabel, STORE_RULES, storeAllows, storeMax } from "@rooftec/domain";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error the script is plain JavaScript
@@ -215,8 +215,10 @@ describe("the order: locks, then the person's additions, then the role's stored 
     expect(can(narrowed, "estimate.read")).toBe(true);
     // The approval lock does not move with it.
     expect(can(narrowed, "estimate.approve")).toBe(true);
-    // Widen: Sales' Materials set to Full opens writes; Production to Read does not open the General contractor's writes.
-    expect(can(actor("estimator", { stored: { roleChanges: { materials: "full" } } }), "material.manage")).toBe(true);
+    // Widen: Sales' Cost set to Read opens purchase prices; a Full on Materials is past what the database lets Sales write, so it opens nothing
+    // (review round 1, fix 3). Production to Read does not open the General contractor's writes.
+    expect(can(actor("estimator", { stored: { roleChanges: { cost: "read" } } }), "purchase.read")).toBe(true);
+    expect(can(actor("estimator", { stored: { roleChanges: { materials: "full" } } }), "material.manage")).toBe(false);
     expect(can(actor("general_contractor", { stored: { roleChanges: { production: "read" } } }), "schedule.manage")).toBe(false);
     // One person's addition: Customer amounts (Read) lets the General contractor read the quote; no more.
     const withAmounts = actor("general_contractor", { stored: { added: { amounts: "read", quote: "read" } } });
@@ -227,6 +229,63 @@ describe("the order: locks, then the person's additions, then the role's stored 
     expect(can(actor("general_contractor", { stored: { added: { payments: "read" } } }), "payment.manage")).toBe(false);
     // A row the rules refuse is ignored, even if it reached the table.
     expect(can(actor("general_contractor", { stored: { added: { payments: "full" } } }), "payment.read")).toBe(false);
+  });
+});
+
+// Review round 1, fix 3: the store never claims a right the database refuses. The guards behind each write action name these roles
+// (migrations 009, 014, 024, 026, 029, 030, 032 as 037 rewrote them); the guards do not read the store.
+const DB_WRITERS: Partial<Record<Action, readonly Role[]>> = {
+  "material.manage": ["general_contractor"],
+  "cost.record": ["general_contractor"],
+  "schedule.manage": ["general_contractor"],
+  "closeout.manage": ["general_contractor"],
+  "permit.record": ["general_contractor"],
+  "estimate.prepare": ["estimator", "project_manager"],
+  "delivery.handover": ["estimator", "project_manager"],
+  "canvass.record": ["estimator", "project_manager"],
+  "pricebook.manage": [],
+};
+
+describe("the store never claims what the database refuses", () => {
+  it("lets a stored Full or an added Full stand only where every write behind the area is one the role's database guards accept", () => {
+    for (const role of SALES_PM_GC) {
+      for (const area of AREA_IDS) {
+        if (!storeAllows(role, area, "full")) continue;
+        for (const action of AREA_ACTIONS[area]?.full ?? []) {
+          const writers = DB_WRITERS[action];
+          if (writers) expect(writers, `${role} ${area} ${action}`).toContain(role);
+        }
+      }
+    }
+    // Each reproduced case: stored Full is refused, and the right is not there.
+    const cases: Array<[Role, string, Action]> = [
+      ["estimator", "materials", "material.manage"], ["estimator", "cost", "cost.record"], ["estimator", "production", "schedule.manage"],
+      ["general_contractor", "quote", "estimate.prepare"], ["project_manager", "permitRecord", "permit.record"], ["project_manager", "closeout", "closeout.manage"],
+    ];
+    for (const [role, area, action] of cases) {
+      expect(storeAllows(role, area, "full"), `${role} ${area}`).toBe(false);
+      expect(storeAllows(role, area, "read"), `${role} ${area}`).toBe(true);
+      expect(storeMax(role, area), `${role} ${area}`).toBe("read");
+      expect(can(actor(role, { stored: { roleChanges: { [area]: "full" }, added: { [area]: "full" } } }), action), `${role} ${area}`).toBe(false);
+    }
+  });
+
+  it("opens a supplier-price write only for a person who sees supplier prices (plan 1.4c rule 3)", () => {
+    for (const role of SALES_PM_GC) expect(storeMax(role, "pricebook"), role).toBe("read");
+    // No role-wide Full, with or without the grant; one person's Full only with the grant, for Sales and the Project manager.
+    for (const role of SALES_PM_GC) expect(storeAllows(role, "pricebook", "full", { internalCostGrant: true }) && role === "general_contractor", role).toBe(false);
+    for (const role of ["estimator", "project_manager"] as Role[]) {
+      const stored = (grant: boolean) => ({ stored: { added: { pricebook: "full" as const } }, internalCostGrant: grant });
+      expect(can(actor(role, stored(false)), "pricebook.manage"), `${role} without the grant`).toBe(false);
+      expect(can(actor(role, { ...stored(true) }), "pricebook.manage"), `${role} with the grant`).toBe(true);
+      expect(can(actor(role, { ...stored(true) }), "cost.read"), `${role} sees prices with the grant`).toBe(true);
+      expect(can(actor(role, { stored: { roleChanges: { pricebook: "full" } }, internalCostGrant: true }), "pricebook.manage"), `${role} role-wide`).toBe(false);
+    }
+    // The General contractor's Full waits for A43, even added for one person; the withheld reason no longer blames customer rates.
+    expect(can(actor("general_contractor", { stored: { added: { pricebook: "full" } }, internalCostGrant: false }), "pricebook.manage")).toBe(false);
+    const w = WITHHELD.find((x) => x.role === "general_contractor" && x.action === "pricebook.manage")!;
+    expect(w.why).not.toMatch(/the route also sets customer base rates/);
+    expect(w.why).toMatch(/1\.4c rule 3/);
   });
 });
 

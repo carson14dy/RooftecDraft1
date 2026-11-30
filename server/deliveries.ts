@@ -534,7 +534,9 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     }
     // A change order stays a practice copy handed over in person; link delivery waits for A12a (questions 35 and 47).
     if (purpose === "quote" && v.amends_id !== null) throw new HttpError(409, "change_not_a_quote", "A change order is not sent as a quote.");
-    if (handoverOnly && v.state !== "approved") throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved version is handed over.`);
+    // A quote goes while its version is approved; an agreement goes while the agreement itself is approved (prepared and approved by the Owner
+    // or an Admin), whatever state its quote version has reached (issued or accepted): the check below holds it for everyone.
+    if (handoverOnly && purpose === "quote" && v.state !== "approved") throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved version is handed over.`);
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.`);
     if (await isSuperseded(c, v.id, purpose)) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);

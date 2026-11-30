@@ -950,3 +950,340 @@ describe("job pins and storm opportunity leads (part G)", () => {
     expect(key[7]).toEqual({ cls: "kit-dot kit-s0", t: "Not visited" });
   });
 });
+
+describe("the filled page (Carson, 2026-11-29, part G; the judged layout A, Proposed)", () => {
+  function ready(patch: Logic = {}) {
+    const L = board();
+    L.setState({ rtMode: "ready", rtView: VIEW, rtPhone: false, rtRoomy: true, ...patch });
+    return L;
+  }
+  /** A fake element: a rectangle, attributes, children with siblings, and the few DOM calls the board makes. */
+  class Node {
+    children: Node[] = [];
+    parentNode: Node | null = null;
+    attrs = new Map<string, string>();
+    id = "";
+    style: Record<string, string> = {};
+    constructor(public cls: string, public r: [number, number, number, number] | null = null, public text = "") {}
+    get className() { return this.cls; }
+    get textContent(): string { return this.text + this.children.map((c): string => c.textContent).join(""); }
+    get classList() { return { contains: (c: string) => this.cls.split(" ").includes(c) }; }
+    get nextSibling(): Node | null { const p = this.parentNode; return p ? p.children[p.children.indexOf(this) + 1] ?? null : null; }
+    get previousSibling(): Node | null { const p = this.parentNode; return p ? p.children[p.children.indexOf(this) - 1] ?? null : null; }
+    get lastChild(): Node | null { return this.children[this.children.length - 1] ?? null; }
+    getAttribute(k: string) { return this.attrs.has(k) ? this.attrs.get(k)! : null; }
+    setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+    getBoundingClientRect() { const [left, top, right, bottom] = this.r ?? [0, 0, 0, 0]; return { left, top, right, bottom, width: right - left, height: bottom - top }; }
+    getClientRects() { return this.r ? [1] : []; }
+    remove() { if (this.parentNode) this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1); this.parentNode = null; }
+    insertBefore(n: Node, ref: Node | null) { n.remove(); const i = ref ? this.children.indexOf(ref) : -1; if (i < 0) this.children.push(n); else this.children.splice(i, 0, n); n.parentNode = this; return n; }
+    appendChild(n: Node) { return this.insertBefore(n, null); }
+    querySelector(q: string): Node | null {
+      if (q === "button") return this.children.find((c) => c.cls === "button") ?? null;
+      const m = /^:scope > \.([\w-]+)$/.exec(q);
+      return m ? this.children.find((c) => c.classList.contains(m[1]!)) ?? null : null;
+    }
+  }
+  const box = (n: Node) => { const q = n.getBoundingClientRect(); return { left: q.left - 186, top: q.top, right: q.right - 186, bottom: q.bottom }; };
+
+  it("is on only for the live map above the phone layout, out of the pinned full screen", () => {
+    const L = ready();
+    expect(L.rtFillOn()).toBe(true);
+    expect(L.rtFillOn({ ...L.state, rtPhone: true })).toBe(false);
+    expect(L.rtFillOn({ ...L.state, pgFull: true })).toBe(false);
+    expect(L.rtFillOn({ ...L.state, rtMode: "failed" })).toBe(false);
+    expect(L.rtFillOn({ ...L.state, rtMode: "loading" })).toBe(true);
+    // A window under 900 px (the shell's header wraps there): the page as built.
+    expect(L.rtFillOn({ ...L.state, rtRoomy: false })).toBe(false);
+  });
+
+  it("keeps marks clear of the floating controls and hides them under the floating bars and panels (K11; judge.md)", () => {
+    const L = ready();
+    const map = Object.assign(new Node("rt-map", [186, 0, 1440, 900]), { querySelector: () => null });
+    (RT.packs as unknown as Logic).hosts = { mapHost: map, uiHost: new Node("rt-ui", [186, 0, 1440, 900]) };
+    L.kitMapEl = () => new Node("kit-mbox", [186, 0, 1440, 900]);
+    const at: Record<string, Node[]> = {
+      '#kit-map .kit-mseg[data-rt="layers"]': [new Node("kit-mseg", [1303, 72, 1367, 116])],
+      '#kit-map .kit-mseg[data-rt="pic"]': [new Node("kit-mseg", [556, 808, 713, 852])],
+      '#kit-map .kit-mseg[data-rt="locate"]': [new Node("kit-mseg", [1337, 714, 1423, 758])],
+      '#kit-map .kit-mseg[data-rt="zoom"]': [new Node("kit-mseg", [1379, 766, 1423, 852])],
+      ".rt-ui > .rt-rail .rt-tools": [new Node("rt-tools", [556, 72, 592, 355])],
+      ".rt-map .maplibregl-ctrl-bottom-right": [new Node("maplibregl-ctrl-bottom-right", [556, 864, 1440, 900])],
+      ".rt-keyb": [new Node("rt-keyb", [968, 788, 1328, 824])],
+      // Left of the line: outside the map, so it counts for nothing.
+      ".sv-hd .sv-logo": [new Node("sv-logo", [28, 12, 150, 60])],
+      ".sv-hd .sv-search": [new Node("sv-search", [192, 19, 752, 55])],
+      ".sv-main > .pg-head": [new Node("pg-head", [198, 72, 544, 124])],
+      ".pg-maps > .pg-left": [new Node("pg-left", [198, 124, 544, 888])],
+      ".kit-mapk > .kit-mstat": [new Node("kit-mstat", [968, 824, 1328, 844])],
+      ".pg-mapcol > .pg-foot": [new Node("pg-foot", [968, 844, 1328, 852])],
+      // Hidden (the key folded): nothing.
+      ".kit-mapk > .kit-mleg": [new Node("kit-mleg hidden", [968, 600, 1328, 788])],
+    };
+    vi.stubGlobal("document", { querySelectorAll: (q: string) => at[q] ?? [] });
+    vi.stubGlobal("getComputedStyle", (e: Node) => ({ visibility: e.cls.includes("hidden") ? "hidden" : "visible" }));
+    const n = (q: string) => box(at[q]![0]!);
+    expect(L.rtClearRects()).toEqual({
+      rects: ['#kit-map .kit-mseg[data-rt="layers"]', '#kit-map .kit-mseg[data-rt="pic"]', '#kit-map .kit-mseg[data-rt="locate"]', '#kit-map .kit-mseg[data-rt="zoom"]', ".rt-ui > .rt-rail .rt-tools", ".rt-map .maplibregl-ctrl-bottom-right", ".rt-keyb"].map(n),
+      cover: [".sv-hd .sv-search", ".sv-main > .pg-head", ".pg-maps > .pg-left", ".kit-mapk > .kit-mstat", ".pg-mapcol > .pg-foot"].map(n),
+      moveRadii: RAIL_MOVE_RADII,
+      // A mark shows only whole: one the box's edge keeps partly under the credit lines is hidden, not drawn under them.
+      wholeOnly: true,
+    });
+    // A finger (UX review 8): every rectangle grows by 6 px, so a pin's 44 px target never reaches under the rail.
+    L._rtCoarse = true;
+    const grown = (q: string) => { const b = n(q); return { left: b.left - 6, top: b.top - 6, right: b.right + 6, bottom: b.bottom + 6 }; };
+    expect(L.rtClearRects().rects[4]).toEqual(grown(".rt-ui > .rt-rail .rt-tools"));
+    expect(L.rtClearRects().cover[2]).toEqual(grown(".pg-maps > .pg-left"));
+    L._rtCoarse = false;
+    // The phone keeps its own (MT5): no filled-page part.
+    L.setState({ rtPhone: true });
+    expect(L.rtClearRects().moveRadii).not.toBe(RAIL_MOVE_RADII);
+  });
+
+  it("opens the list by default at 1200 px and wider, and keeps the viewer's choice in this browser (or renders without it)", () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } });
+    const L = ready({ rtWide: false });
+    expect(L.rtListOpen()).toBe(false);
+    L.setState({ rtWide: true });
+    expect(L.rtListOpen()).toBe(true);
+    expect(L.renderVals().rtFill).toMatchObject({ open: true, key: false, tab: "props" });
+    L.rtListTog();
+    expect(L.state.rtList).toBe(false);
+    expect(kept.get("rooftec.mapsLayout.v1")).toBe('{"list":false,"key":false}');
+    L.rtKeyTog();
+    expect(kept.get("rooftec.mapsLayout.v1")).toBe('{"list":false,"key":true}');
+    // A new board reads them back.
+    const again = board();
+    expect([again.state.rtList, again.state.rtKeyOpen]).toEqual([false, true]);
+    // The pill's Storms opens the list on that tab, with the focus on the tab.
+    const focus = vi.fn();
+    L.pgFocusLater = focus;
+    L.rtListShow("storms");
+    expect([L.state.rtList, L.state.pgTab]).toEqual([true, "storms"]);
+    expect(focus).toHaveBeenCalledWith("#pg-tab-storms");
+    // A store that throws: the defaults, and the buttons still work.
+    vi.stubGlobal("window", { get localStorage() { throw new Error("blocked"); } });
+    const blocked = board();
+    expect([blocked.state.rtList, blocked.state.rtKeyOpen]).toEqual([null, false]);
+    expect(() => blocked.rtKeyTog()).not.toThrow();
+    expect(blocked.state.rtKeyOpen).toBe(true);
+  });
+
+  it("names what Map key opens (the storm key only with a storm day on) and draws nothing while the map failed", () => {
+    const L = ready({ pgTab: "storms", pgDay: "2025-07-09" });
+    expect(L.renderVals().rtFill.keyIds).toBe("rt-keyleg rt-keysleg rt-keyfoot");
+    const plain = ready();
+    expect(plain.renderVals().rtFill.keyIds).toBe("rt-keyleg rt-keyfoot");
+    const failed = board("failed");
+    expect(failed.renderVals().rtFill).toBeNull();
+  });
+
+  it("folds the open key card on Esc inside it and gives the focus to Map key (judge's graft from C)", () => {
+    const L = ready({ rtKeyOpen: true });
+    const keyb = { focus: vi.fn() };
+    vi.stubGlobal("document", { getElementById: (id: string) => (id === "rt-keyb" ? keyb : null) });
+    const e = { key: "Escape", target: { closest: () => ({}) }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    L.rtKey(e);
+    expect(L.state.rtKeyOpen).toBe(false);
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(keyb.focus).toHaveBeenCalledWith({ preventScroll: true });
+    // Outside the key card, Esc is the map toolbar's as before.
+    L.setState({ rtKeyOpen: true });
+    L.rtKey({ key: "Escape", target: { closest: () => null }, preventDefault() {}, stopPropagation() {} });
+    expect(L.state.rtKeyOpen).toBe(true);
+  });
+
+  it("puts the cluster's groups in the page's focus order, places its own buttons, and gives the pinned order back on the phone", () => {
+    const L = ready();
+    // The groups as the shell's Spanish pass leaves them (code review 1): every word rewritten, the structure the same.
+    const seg = (label: string | null, text: string, btn: Record<string, string>) => {
+      const n = new Node("kit-mseg", [0, 0, 1, 1]);
+      if (label) {
+        n.setAttribute("aria-label", label);
+        n.setAttribute("role", "group");
+      }
+      const b = new Node("button", [0, 0, 1, 1], text);
+      for (const [k, v] of Object.entries(btn)) b.setAttribute(k, v);
+      n.appendChild(b);
+      return n;
+    };
+    const tools = new Node("kit-mtools");
+    for (const s of [
+      seg("Imagen del mapa", "CalleFoto aérea", { "aria-pressed": "true" }), seg("Acercar o alejar", "+−", { "aria-label": "Acercar" }), seg(null, "Capas", { "aria-haspopup": "menu" }),
+      seg(null, "Pantalla completa", { "aria-haspopup": "false" }), seg(null, "Ubicarme", { "aria-haspopup": "false" }),
+    ]) tools.appendChild(s);
+    const kitMapk = new Node("kit-mapk"), mbox = new Node("kit-mbox"), stat = new Node("kit-mstat");
+    kitMapk.appendChild(mbox);
+    kitMapk.appendChild(stat);
+    const head = new Node("pg-head"), title = new Node("pg-title"), lead = new Node("sv-btn"), date = new Node("pg-date", null, "Saturday, November 14");
+    head.appendChild(title);
+    head.appendChild(lead);
+    title.appendChild(date);
+    head.querySelector = (q: string) => (q === ":scope > .pg-title" ? title : q === ".pg-date" ? date : null);
+    const left = new Node("pg-left"), leg = new Node("kit-mleg");
+    const sel: Record<string, Node> = { ".sv-main > .pg-head": head, ".pg-maps > .pg-left": left, ".pg-maps .kit-mapk > .kit-mleg": leg };
+    vi.stubGlobal("document", { querySelector: (q: string) => sel[q] ?? null });
+    const hosts = { handleHost: new Node("rt-fillhost"), switchHost: new Node("rt-fillhost"), keyHost: new Node("rt-fillhost") };
+    (RT.packs as unknown as Logic).hosts = { ...(RT.packs as unknown as Logic).hosts, ...hosts };
+    L.rtAttachFill(mbox, tools);
+    const order = () => tools.children.map((c) => c.getAttribute("data-rt"));
+    expect(order()).toEqual(["layers", "pic", "locate", "zoom", "full"]);
+    expect(head.children).toEqual([title, hosts.switchHost, lead, hosts.handleHost]);
+    expect(date.getAttribute("title")).toBe("Saturday, November 14");
+    expect(kitMapk.children).toEqual([mbox, hosts.keyHost, stat]);
+    expect([left.id, leg.id]).toEqual(["rt-list", "rt-keyleg"]);
+    // Again: nothing moves.
+    L.rtAttachFill(mbox, tools);
+    expect(order()).toEqual(["layers", "pic", "locate", "zoom", "full"]);
+    L.setState({ rtPhone: true });
+    L.rtAttachFill(mbox, tools);
+    expect(order()).toEqual(["pic", "zoom", "layers", "full", "locate"]);
+  });
+
+  it("sets html.pg-fill and the layout's variables while filled, and takes them off on the phone and as the board goes", () => {
+    const L = ready({ rtWide: true });
+    const classes = new Set<string>(), vars = new Map<string, string>();
+    const html = {
+      clientWidth: 1440,
+      classList: { contains: (c: string) => classes.has(c), toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)), remove: (...cs: string[]) => cs.forEach((c) => classes.delete(c)) },
+      style: { getPropertyValue: (k: string) => vars.get(k) ?? "", setProperty: (k: string, v: string) => vars.set(k, v), removeProperty: (k: string) => vars.delete(k) },
+    };
+    const side = new Node("sv-sidecol", [12, 73, 180, 453]);
+    const head = Object.assign(new Node("pg-head", [198, 72, 544, 124]), { offsetHeight: 52 });
+    const layers = new Node("kit-mseg", [1303, 72, 1367, 116]);
+    const sel: Record<string, Node> = { ".sv-sidecol": side, ".sv-main > .pg-head": head, '#kit-map > .kit-mtools > .kit-mseg[data-rt="layers"]': layers };
+    vi.stubGlobal("document", { documentElement: html, querySelector: (q: string) => sel[q] ?? null, querySelectorAll: () => [] });
+    vi.stubGlobal("window", { innerWidth: 1440, innerHeight: 900 });
+    vi.stubGlobal("getComputedStyle", () => ({ display: "block", overflowY: "visible" }));
+    const credits = new Node("maplibregl-ctrl-bottom-right", [556, 864, 1440, 900]);
+    (RT.packs as unknown as Logic).hosts = { mapHost: Object.assign(new Node("rt-map", [186, 0, 1440, 900]), { querySelector: () => credits }), uiHost: Object.assign(new Node("rt-ui"), { querySelector: () => null }) };
+    expect(L.rtLayout()).toBe(true);
+    expect([...classes]).toEqual(["pg-fill"]);
+    expect(Object.fromEntries([...vars].filter(([k]) => ["--rt-L", "--rt-pw", "--rt-off", "--rt-railtop", "--rt-fah", "--rt-kw", "--rt-layb", "--rt-keytop", "--rt-pinl"].includes(k)))).toEqual({
+      "--rt-L": "186px", "--rt-pw": "346px", "--rt-off": "370px", "--rt-railtop": "72px", "--rt-fah": "36px", "--rt-kw": "360px", "--rt-layb": "116px", "--rt-keytop": "402px", "--rt-pinl": "422px",
+    });
+    expect(vars.get("--rt-top")).toBe("72px");
+    // Nothing changed: nothing is set again.
+    expect(L.rtLayout()).toBe(false);
+    // The list folded and the key card open; a finger's 60 px pill puts the rail under its foot (code review 5).
+    L.setState({ rtList: false, rtKeyOpen: true });
+    head.offsetHeight = 60;
+    head.r = [198, 72, 560, 132];
+    L.rtLayout();
+    expect([...classes].sort()).toEqual(["pg-fill", "pg-fold", "pg-keyon"]);
+    expect([vars.get("--rt-off"), vars.get("--rt-railtop")]).toEqual(["12px", "140px"]);
+    // The view-as bar (UX review 2): every floating part starts 8 px under it.
+    sel[".sh-vab"] = new Node("sh-vab", [198, 72, 1423, 114]);
+    L.rtLayout();
+    expect([vars.get("--rt-top"), vars.get("--rt-railtop")]).toEqual(["122px", "190px"]);
+    delete sel[".sh-vab"];
+    // A navigation column taller than the window (code review 7): it scrolls on its own.
+    const navCard = Object.assign(new Node("sv-side"), { offsetHeight: 800 }), foot = Object.assign(new Node("sv-foot"), { offsetHeight: 90 });
+    side.appendChild(navCard);
+    side.appendChild(foot);
+    L.rtLayout();
+    expect(classes.has("pg-sidescroll")).toBe(true);
+    expect(vars.get("--rt-sidet")).toBe("73px");
+    navCard.offsetHeight = 400;
+    L.rtLayout();
+    expect(classes.has("pg-sidescroll")).toBe(false);
+    // The phone (MT5): none of it.
+    L.setState({ rtPhone: true });
+    L.rtLayout();
+    expect([...classes]).toEqual([]);
+    expect(vars.size).toBe(0);
+    L.setState({ rtPhone: false });
+    L.rtLayout();
+    expect(classes.has("pg-fill")).toBe(true);
+    L.rtLayoutOff();
+    expect([...classes]).toEqual([]);
+    expect(vars.size).toBe(0);
+  });
+
+  it("puts a property drawer in the list's place, and gives the focus to the handle when the list folds itself (adversarial A2, A3)", () => {
+    const L = ready({ rtWide: true });
+    const classes = new Set<string>(), vars = new Map<string, string>();
+    const html = {
+      clientWidth: 1024,
+      classList: { contains: (c: string) => classes.has(c), toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)), remove: (...cs: string[]) => cs.forEach((c) => classes.delete(c)) },
+      style: { getPropertyValue: (k: string) => vars.get(k) ?? "", setProperty: (k: string, v: string) => vars.set(k, v), removeProperty: (k: string) => vars.delete(k) },
+    };
+    const input = new Node("sv-fld", [210, 180, 500, 220]);
+    const list = Object.assign(new Node("pg-left", [198, 124, 518, 756]), { contains: (e: unknown) => e === input });
+    const handle = { focus: vi.fn() };
+    const sel: Record<string, Node> = {
+      ".sv-sidecol": new Node("sv-sidecol", [12, 73, 180, 453]),
+      ".sv-main > .pg-head": Object.assign(new Node("pg-head", [198, 72, 518, 124]), { offsetHeight: 52 }),
+      '#kit-map > .kit-mtools > .kit-mseg[data-rt="layers"]': new Node("kit-mseg", [887, 72, 951, 116]),
+      ".pg-maps > .pg-left": list,
+    };
+    const doc = { documentElement: html, activeElement: input as unknown, querySelector: (q: string) => sel[q] ?? null, querySelectorAll: () => [], getElementById: (id: string) => (id === "rt-lhandle-b" ? handle : null) };
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("window", { innerWidth: 1024, innerHeight: 768 });
+    vi.stubGlobal("getComputedStyle", () => ({ display: "block", overflowY: "visible" }));
+    const credits = new Node("maplibregl-ctrl-bottom-right", [530, 732, 1024, 768]);
+    (RT.packs as unknown as Logic).hosts = { mapHost: Object.assign(new Node("rt-map", [186, 0, 1024, 768]), { querySelector: () => credits }), uiHost: Object.assign(new Node("rt-ui"), { querySelector: () => null }) };
+    L.rtLayout();
+    expect(classes.has("pg-fold")).toBe(false);
+    expect(handle.focus).not.toHaveBeenCalled();
+    // The window narrows under 1200 px with the focus in the list's search field: the list folds, and the focus goes to
+    // the handle rather than to nowhere.
+    L.setState({ rtWide: false });
+    L.rtLayout();
+    expect(classes.has("pg-fold")).toBe(true);
+    expect(handle.focus).toHaveBeenCalledWith({ preventScroll: true });
+    doc.activeElement = null;
+    // A property drawer (here over the folded list): it stands in the list's place, so the layout is the open list's
+    // (the rail right of it) and nothing on the right moves for it.
+    sel[".kit-drawer"] = new Node("kit-drawer", [198, 72, 518, 756]);
+    L.rtLayout();
+    expect([classes.has("pg-drawer"), classes.has("pg-fold")]).toEqual([true, false]);
+    expect([vars.get("--rt-off"), vars.get("--rt-railtop"), vars.get("--rt-rx"), vars.get("--rt-crx")]).toEqual(["344px", "72px", "0px", "0px"]);
+    // 1024 with the list's room: the key card stacks above Locate me, 360 px wide, left of the app rail.
+    expect([vars.get("--rt-kw"), vars.get("--rt-keyr")]).toEqual(["360px", "73px"]);
+    delete sel[".kit-drawer"];
+    L.rtLayout();
+    expect([classes.has("pg-drawer"), classes.has("pg-fold")]).toEqual([false, true]);
+    expect(vars.get("--rt-off")).toBe("12px");
+  });
+
+  it("resizes the map before it keeps the view in place, so a window crossing 900 or 1200 px keeps the town on screen (code review 2)", () => {
+    const L = ready();
+    const calls: string[] = [];
+    let size = { w: 1254, h: 900 };
+    const m = {
+      getPadding: () => ({ top: 60, right: 80, bottom: 96, left: 414 }),
+      getCanvas: () => ({ clientWidth: size.w, clientHeight: size.h }),
+      resize: () => { calls.push("resize"); size = { w: 614, h: 900 }; },
+      unproject: () => { calls.push("unproject " + size.w); return { lng: -96.73, lat: 43.54 }; },
+      setPadding() {},
+      jumpTo: () => calls.push("jumpTo"),
+    };
+    L._rt = { map: () => m };
+    L._rtPadded = true;
+    (RT.packs as unknown as Logic).hosts = { mapHost: new Node("rt-map", [186, 0, 800, 900]), uiHost: Object.assign(new Node("rt-ui"), { querySelector: () => null }) };
+    L.rtPad(null);
+    expect(calls).toEqual(["resize", "unproject 614", "jumpTo"]);
+    // Same size: no resize.
+    calls.length = 0;
+    L.rtPad(null);
+    expect(calls).toEqual(["unproject 614", "jumpTo"]);
+  });
+
+  it("keeps a fit clear of Layers and the open key card (UX review 3)", () => {
+    const L = ready({ rtKeyOpen: true });
+    const fitTo = vi.fn();
+    L._rt = { fitTo, map: () => ({ getPadding: () => ({ top: 60, right: 80, bottom: 96, left: 414 }) }) };
+    (RT.packs as unknown as Logic).hosts = { mapHost: new Node("rt-map", [186, 0, 1440, 900]), uiHost: new Node("rt-ui") };
+    const sel: Record<string, Node> = { ".rt-keyb": new Node("rt-keyb", [968, 500, 1328, 536]), '#kit-map > .kit-mtools > .kit-mseg[data-rt="layers"]': new Node("kit-mseg", [1303, 72, 1367, 116]) };
+    vi.stubGlobal("document", { querySelector: (q: string) => sel[q] ?? null });
+    L.rtOppFit([-96.8, 43.5, -96.7, 43.6]);
+    expect(fitTo).toHaveBeenCalledWith([-96.8, 43.5, -96.7, 43.6], { padding: { top: 68, right: 1254 - 782 + 12 - 80, bottom: 24, left: 24 }, maxZoom: 16 });
+    // Folded: 24 px at the right.
+    L.setState({ rtKeyOpen: false });
+    L.rtOppFit([-96.8, 43.5, -96.7, 43.6]);
+    expect(fitTo).toHaveBeenLastCalledWith([-96.8, 43.5, -96.7, 43.6], { padding: { top: 68, right: 24, bottom: 24, left: 24 }, maxZoom: 16 });
+  });
+});

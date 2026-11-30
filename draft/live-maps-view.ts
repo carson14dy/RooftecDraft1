@@ -14,6 +14,7 @@
 import { createElement as h, Fragment, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { HIDE_THE_LIST, LIST_SWITCH_LABEL, MAP_KEY, SHOW_THE_LIST } from "../app/map/fill-layout";
 import { assigneeOptions, ASSIGNEE_LABEL, lassoCountWords, SELECTION_NOTE, territoryCountWords, TOOLS_BUTTON, TOOLS_BUTTON_LABEL, type MapRole } from "../app/map/rail";
 import type { Screen } from "../app/ui/dc";
 import { BUILDING_STATUSES } from "../fixtures/canvas/registry";
@@ -348,16 +349,62 @@ export function oppView(v: Any): ReactNode {
 }
 
 /**
+ * The filled page's own controls (Carson, 2026-11-29, part G; the judged layout A, Proposed), each a real button in a
+ * draft-owned element the board's logic places (draft/live-maps.ts rtAttach), shown by draft/live-maps.css only while
+ * the page is filled (html.pg-fill, above the phone layout). No new icon: the handle and Map key draw the kit's
+ * chevron (#kitg-right), turned (the handle's points at the list it folds; not the shell's "Hide sidebar" glyph, which
+ * looked the same and did something else: UX review 10).
+ */
+/** The list's handle, at the end of the title band (after New lead). */
+export function listHandle(v: Any): ReactNode {
+  const f = v.rtFill;
+  if (!f) return null;
+  const name = f.open ? HIDE_THE_LIST : SHOW_THE_LIST;
+  return h(
+    "button",
+    { type: "button", id: "rt-lhandle-b", className: "rt-lhandle sv-f", "aria-label": name, title: name, "aria-expanded": f.open ? "true" : "false", "aria-controls": "rt-list", onClick: f.listTog },
+    h("svg", { width: 18, height: 18, "aria-hidden": "true", focusable: "false" }, h("use", { href: "#kitg-right" })),
+  );
+}
+
+/** The folded pill's switch: Properties | Storms; choosing one opens the list on that tab (judge's graft from B). */
+export function listSwitch(v: Any): ReactNode {
+  const f = v.rtFill;
+  if (!f || f.open) return null;
+  const b = (tab: string, label: string) =>
+    h("button", { key: tab, type: "button", className: "rt-lsw sv-f", "aria-pressed": f.tab === tab ? "true" : "false", onClick: () => f.show(tab) }, label);
+  return h("div", { className: "rt-lswitch", role: "group", "aria-label": LIST_SWITCH_LABEL }, b("props", "Properties"), b("storms", "Storms"));
+}
+
+/** The key card's button: the status lines always show; the key, the storm key and the summary while it is open. */
+export function keyButton(v: Any): ReactNode {
+  const f = v.rtFill;
+  if (!f) return null;
+  return h(
+    "button",
+    { type: "button", id: "rt-keyb", className: "rt-keyb sv-f", "aria-expanded": f.key ? "true" : "false", "aria-controls": f.keyIds, onClick: f.keyTog },
+    h("span", null, MAP_KEY),
+    h("svg", { width: 16, height: 16, "aria-hidden": "true", focusable: "false" }, h("use", { href: "#kitg-right" })),
+  );
+}
+
+/**
  * The generated screen, unchanged, plus the portal into the map box while the live map is ready, and the Storms tab's
  * storm tools (S1, S2 and S4) and the calendar in their own elements (draft/storm-tools-view.ts) while the tab can put
- * a day on the map.
+ * a day on the map; and the filled page's handle, pill switch and Map key button in their own elements.
  */
-export function withLiveMap(screen: Screen, hosts: { uiHost: HTMLElement; pickHost?: HTMLElement; perHost?: HTMLElement; nearHost?: HTMLElement; oppHost?: HTMLElement; calHost?: HTMLElement }): Screen {
+export function withLiveMap(
+  screen: Screen,
+  hosts: { uiHost: HTMLElement; pickHost?: HTMLElement; perHost?: HTMLElement; nearHost?: HTMLElement; oppHost?: HTMLElement; calHost?: HTMLElement; handleHost?: HTMLElement; switchHost?: HTMLElement; keyHost?: HTMLElement },
+): Screen {
   return (v) =>
     h(
       Fragment,
       null,
       screen(v),
+      v.rtFill && hosts.handleHost ? createPortal(listHandle(v), hosts.handleHost) : null,
+      v.rtFill && hosts.switchHost ? createPortal(listSwitch(v), hosts.switchHost) : null,
+      v.rtFill && hosts.keyHost ? createPortal(keyButton(v), hosts.keyHost) : null,
       v.rt ? createPortal(railView(v), hosts.uiHost) : null,
       v.rtStorm && hosts.pickHost ? createPortal(pickerView(v), hosts.pickHost) : null,
       v.rtStorm && v.rtStorm.periodNote && hosts.perHost ? createPortal(periodView(v), hosts.perHost) : null,

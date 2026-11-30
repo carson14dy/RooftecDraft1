@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 import { creditsPage, DRAFT_CREDITS, FULL_CREDITS } from "../app/map/credits.ts";
+import { KEY_MIN_W, LAYOUT_KEY } from "../app/map/fill-layout.ts";
 import { JOBS as SAMPLE_JOBS, PEOPLE as SAMPLE_PEOPLE } from "../fixtures/canvas/registry.ts";
 import { compare, designEnds, followAll, pool, readRecord, settle } from "../tests/sample/links.mjs";
 import { pageFile } from "./artifact-host.ts";
@@ -166,6 +167,15 @@ async function clickOne(page, i) {
 }
 
 async function fresh(page, url, errs) {
+  // A fresh load is the board as it opens: the Maps page's remembered layout (the list folded, the key card open, which
+  // the sweep's clicks on the handle and Map key keep in this browser) is forgotten first.
+  await page.evaluate((k) => {
+    try {
+      localStorage.removeItem(k);
+    } catch {
+      // no storage
+    }
+  }, LAYOUT_KEY).catch(() => {});
   // A click may have started a delayed load of another board; retry until this board is the one loaded.
   for (let t = 0; t < 4; t++) {
     try {
@@ -368,7 +378,14 @@ async function marksWhole(id) {
 // The job pins and the storm opportunity leads (part G, 2026-11-29), at 1440 x 900 and on a touch screen at 390 x 844.
 // Returns a summary for the log; problems go into errs.
 /** The controls laid over the map that no mark may sit under (K11): the same list the phone check reads. */
-const CONTROLS = ["#kit-map .kit-mtools", ".rt-toolsbtn", ".rt-ui > .rt-side", ".rt-ui > .rt-rail", ".rt-ui > .rt-right", ".rt-ui > .rt-cap", ".rt-map .maplibregl-ctrl-attrib"];
+// On the filled page (part G, 2026-11-29; html.pg-fill, above the phone layout) the cluster's groups float on their own
+// (its .kit-mtools takes no box), and the bars and panels laid over the map count too: the header's bars, the app rail,
+// the title band, the list, the key card and the Layers menu.
+const CONTROLS = [
+  "#kit-map .kit-mtools", "#kit-map .kit-mtools > .kit-mseg", ".rt-toolsbtn", ".rt-ui > .rt-side", ".rt-ui > .rt-rail", ".rt-ui > .rt-right", ".rt-ui > .rt-cap", ".rt-map .maplibregl-ctrl-attrib",
+  "html.pg-fill .sv-hd .sv-search", "html.pg-fill .sv-hd .sv-hdr-r", "html.pg-fill .sv-rail .sv-rbox", "html.pg-fill .sv-main > .pg-head", "html.pg-fill .pg-maps > .pg-left",
+  "html.pg-fill .rt-keyb", "html.pg-fill .kit-mapk > .kit-mstat", "html.pg-fill .kit-mapk > .kit-mleg", "html.pg-fill .pg-mapcol > .pg-sday", "html.pg-fill .pg-mapcol > .pg-foot", "html.pg-fill #pg-layers", "html.pg-fill .sh-vab",
+];
 
 /**
  * K11 for the storm opportunity leads, which the map draws in GL (code review 3, 15): every rendered bubble, ring dot
@@ -625,6 +642,284 @@ async function pinsCheck(errs) {
     }
   }
   return out.join("; ");
+}
+
+// The filled page (part G, 2026-11-29; code review 3 of 2026-11-30: no step checked that the page is filled). At
+// 1440 x 900: html.pg-fill, the map from the navigation column's right edge + 6 to the window's right and foot, no page
+// scroll, Layers top right, Locate me over zoom bottom right, the picture tile bottom left, Full screen hidden; the
+// handle folds the list (out of the tab order) and opens it; Map key opens the key card and Esc folds it with the focus
+// back on Map key; a fixed place stays on screen across 1440 -> 800 -> 1440 and 1440 -> 1100 -> 1440 (code review 2);
+// in Spanish every group is still placed (code review 1). At 1024 x 768 touch: 44 px chips, handle and Map key, and
+// the folded rail under the pill (code review 5). Viewing as the General contractor: the view-as bar whole, Back to
+// Carson reachable, the band under it (UX review 2). A storm day at 1280 x 720: the status counts no hail report that
+// is hidden under the list or the header (UX review 1). Returns a summary for the log; problems go into errs.
+/**
+ * In the page: the filled page's floating parts, any two that overlap (the band over its list and the Layers menu
+ * under its chip are one each), the key card's whole box, whether Map key takes a click at its centre, the property
+ * drawer, and the credit lines' 15 hit points (R4).
+ */
+const FILL_AUDIT = () => {
+  const shown = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).display !== "none" && getComputedStyle(e).visibility !== "hidden";
+  const R = (e) => {
+    const b = e.getBoundingClientRect();
+    return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height };
+  };
+  const one = (q) => {
+    const e = document.querySelector(q);
+    return shown(e) && e.getBoundingClientRect().width > 0 ? R(e) : null;
+  };
+  const seg = (k) => one(`#kit-map > .kit-mtools > .kit-mseg[data-rt="${k}"]`);
+  const parts = {
+    search: one(".sv-hd .sv-search"), hdr: one(".sv-hd .sv-hdr-r"), apprail: one(".sv-rail .sv-rbox"), band: one(".sv-main > .pg-head"), list: one(".pg-maps > .pg-left"),
+    rail: one(".rt-ui > .rt-rail .rt-tools"), card: one(".rt-ui > .rt-right"), cap: one(".rt-ui > .rt-cap"), layers: seg("layers"), pic: seg("pic"), locate: seg("locate"), zoom: seg("zoom"),
+    credits: one(".rt-map .maplibregl-ctrl-attrib"), drawer: one(".kit-drawer"),
+  };
+  const kp = [...document.querySelectorAll(".pg-maps .rt-keyb, .pg-maps .kit-mapk > .kit-mstat, .pg-maps .kit-mapk > .kit-mleg, .pg-maps .pg-mapcol > p:not(.sv-vh), .pg-maps .pg-mapcol > .pg-sday, .pg-maps .pg-mapcol > .pg-foot")].filter(shown).map(R).filter((r) => r.h > 0);
+  const key = kp.length ? { l: Math.min(...kp.map((r) => r.l)), t: Math.min(...kp.map((r) => r.t)), r: Math.max(...kp.map((r) => r.r)), b: Math.max(...kp.map((r) => r.b)) } : null;
+  if (key) key.w = key.r - key.l;
+  const all = { ...parts, key };
+  const ov = (a, b) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+  const ks = Object.keys(all).filter((k) => all[k]);
+  const overlaps = [];
+  for (let i = 0; i < ks.length; i++) for (let j = i + 1; j < ks.length; j++) {
+    const a = ks[i], b = ks[j];
+    if ((a === "band" && b === "list") || (a === "list" && b === "band")) continue;
+    const o = ov(all[a], all[b]);
+    if (o > 1) overlaps.push(`${a} overlaps ${b} (${Math.round(o)} px²)`);
+  }
+  for (const k of ks) {
+    const r = all[k];
+    if (r.l < -1 || r.t < -1 || r.r > innerWidth + 1 || r.b > innerHeight + 1) overlaps.push(`${k} runs off the window`);
+  }
+  const kb = document.querySelector("#rt-keyb");
+  let keybHit = false;
+  if (shown(kb)) {
+    const q = kb.getBoundingClientRect(), e = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+    keybHit = !!e && (e === kb || kb.contains(e));
+  }
+  const ce = document.querySelector(".rt-map .maplibregl-ctrl-attrib");
+  const creditsBlocked = [];
+  let creditsIn = false;
+  if (ce) {
+    const r = R(ce);
+    creditsIn = r.l >= 0 && r.t >= 0 && r.r <= innerWidth + 0.5 && r.b <= innerHeight + 0.5;
+    for (const fx of [0.02, 0.25, 0.5, 0.75, 0.98]) for (const fy of [0.1, 0.5, 0.9]) {
+      const x = r.l + r.w * fx, y = r.t + r.h * fy, e = document.elementFromPoint(x, y);
+      if (!e || !ce.contains(e)) creditsBlocked.push(`${Math.round(x)},${Math.round(y)}`);
+    }
+  }
+  return { ...all, side: one(".sv-sidecol"), overlaps, keybHit, creditsBlocked, creditsIn, listShown: !!parts.list, bandShown: !!parts.band };
+};
+
+async function fillCheck(errs) {
+  const fe = [], done = [];
+  const TOWN = [-96.7311, 43.5446];
+  const page = async (viewport, hash = "", { touch = false, who = "" } = {}) => {
+    const c = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: touch });
+    await guard(c);
+    await c.addInitScript(
+      ([k, v]) => {
+        try {
+          localStorage.removeItem(k);
+          if (v) localStorage.setItem("rooftec.viewAs", v);
+        } catch {
+          // no storage
+        }
+      },
+      [LAYOUT_KEY, who],
+    );
+    const pg = await open(c, base + "Maps.dc.html" + hash, fe);
+    await pg.waitForTimeout(800);
+    return { c, pg };
+  };
+  const layout = (pg) =>
+    pg.evaluate(() => {
+      const r = (q) => {
+        const e = document.querySelector(q);
+        if (!e || !e.getClientRects().length || getComputedStyle(e).display === "none") return null;
+        const b = e.getBoundingClientRect();
+        return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height };
+      };
+      const seg = (k) => r(`#kit-map > .kit-mtools > .kit-mseg[data-rt="${k}"]`);
+      return {
+        fill: document.documentElement.classList.contains("pg-fill"), vw: innerWidth, vh: innerHeight, scroll: document.scrollingElement.scrollHeight > innerHeight + 1,
+        side: r(".sv-sidecol"), map: r(".rt-map"), layers: seg("layers"), pic: seg("pic"), zoom: seg("zoom"), locate: seg("locate"), full: seg("full"), rail: r(".rt-ui > .rt-rail .rt-tools"), head: r(".sv-main > .pg-head"),
+        list: (() => { const e = document.querySelector(".pg-maps > .pg-left"); return e ? getComputedStyle(e).visibility : null; })(),
+        handle: document.querySelector("#rt-lhandle-b")?.getAttribute("aria-expanded") ?? null, keyb: r("#rt-keyb"), keyx: document.querySelector("#rt-keyb")?.getAttribute("aria-expanded") ?? null,
+        vab: r(".sh-vab"), back: (() => { const b = document.querySelector("#sh-back-b"); if (!b) return null; const q = b.getBoundingClientRect(); const e = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return !!e && (e === b || b.contains(e)); })(),
+      };
+    });
+  const town = (pg) => pg.evaluate((at) => { const h = document.querySelector(".rt-map"), q = h.rtEngine.map().project(at), b = h.getBoundingClientRect(); return { x: b.left + q.x, y: b.top + q.y }; }, TOWN);
+  const placed = (L, tag) => {
+    const near = (a, b) => Math.abs(a - b) <= 2;
+    if (!L.fill) return fe.push(`${tag}: html.pg-fill is not set`);
+    if (L.scroll) fe.push(`${tag}: the page scrolls`);
+    if (!L.map || !L.side || !near(L.map.l, L.side.r + 6) || !near(L.map.t, 0) || !near(L.map.r, L.vw) || !near(L.map.b, L.vh)) fe.push(`${tag}: the map does not run from the navigation column to the window's right and foot (${JSON.stringify(L.map)})`);
+    // Exact places (adversarial A4: the thresholds were loose): Layers 73 px from the right at the floating top, Locate
+    // me and zoom 17 px from it, zoom's foot level with the picture tile's, the picture tile under the rail's left edge.
+    const top = L.head ? L.head.t : 72;
+    if (!L.layers || !near(L.layers.r, L.vw - 73) || !near(L.layers.t, top)) fe.push(`${tag}: Layers is not top right (${JSON.stringify(L.layers)})`);
+    if (!L.zoom || !L.locate || !near(L.zoom.r, L.vw - 17) || !near(L.locate.r, L.vw - 17) || L.locate.b > L.zoom.t || L.zoom.b < L.vh - 140) fe.push(`${tag}: Locate me over zoom is not bottom right`);
+    if (!L.pic || !L.rail || !L.zoom || !near(L.pic.l, L.rail.l) || !near(L.pic.b, L.zoom.b)) fe.push(`${tag}: the picture tile is not bottom left`);
+    if (L.full) fe.push(`${tag}: Full screen shows on the filled page`);
+  };
+  const close = [];
+  try {
+    // 1440 x 900, mouse.
+    const { c, pg } = await page({ width: 1440, height: 900 });
+    close.push(c);
+    let L = await layout(pg);
+    placed(L, "1440");
+    await pg.click("#rt-lhandle-b");
+    await pg.waitForTimeout(500);
+    L = await layout(pg);
+    if (L.handle !== "false" || L.list !== "hidden") fe.push(`1440: the handle does not fold the list (${L.handle}, ${L.list})`);
+    await pg.click("#rt-lhandle-b");
+    await pg.waitForTimeout(500);
+    L = await layout(pg);
+    if (L.handle !== "true" || L.list !== "visible") fe.push("1440: the handle does not open the list again");
+    await pg.click("#rt-keyb");
+    await pg.waitForTimeout(400);
+    if ((await layout(pg)).keyx !== "true") fe.push("1440: Map key does not open the key card");
+    await pg.focus(".pg-mapcol > .pg-foot a, .pg-mapcol > .pg-foot button").catch(() => fe.push("1440: nothing to focus in the open key card"));
+    await pg.keyboard.press("Escape");
+    await pg.waitForTimeout(400);
+    const esc = await pg.evaluate(() => [document.querySelector("#rt-keyb")?.getAttribute("aria-expanded"), document.activeElement?.id]);
+    if (esc[0] !== "false" || esc[1] !== "rt-keyb") fe.push(`1440: Esc in the key card does not fold it onto Map key (${esc})`);
+    done.push("1440 placed, handle, key card, Esc");
+    // A fixed place stays on screen as the window crosses 900 and 1200 px.
+    for (const w of [800, 1100]) {
+      const s0 = await town(pg);
+      await pg.setViewportSize({ width: w, height: 900 });
+      await pg.waitForTimeout(900);
+      const a = await town(pg);
+      await pg.setViewportSize({ width: 1440, height: 900 });
+      await pg.waitForTimeout(900);
+      const b = await town(pg);
+      if (!(a.x >= 0 && a.x <= w)) fe.push(`resize 1440 -> ${w}: the town leaves the screen (${Math.round(a.x)})`);
+      // Back at 1440 the town is where it was (adversarial A4: a jump that stayed on screen passed).
+      if (Math.hypot(b.x - s0.x, b.y - s0.y) > 3) fe.push(`resize 1440 -> ${w} -> 1440: the town moves ${Math.round(s0.x)},${Math.round(s0.y)} -> ${Math.round(b.x)},${Math.round(b.y)}`);
+    }
+    done.push("resize keeps the town in place");
+    // The list folding itself as the window narrows, with the focus in its search field: the focus goes to the handle
+    // (adversarial A3: it went to nowhere, and typed keys were lost). A fresh page: no choice of the viewer's, so the
+    // list follows the window.
+    const fr = await page({ width: 1440, height: 900 });
+    close.push(fr.c);
+    await fr.pg.focus("#pg-q");
+    await fr.pg.setViewportSize({ width: 1100, height: 900 });
+    await fr.pg.waitForTimeout(900);
+    const fo = await fr.pg.evaluate(() => [document.activeElement?.id ?? "", document.querySelector("#rt-lhandle-b")?.getAttribute("aria-expanded")]);
+    if (fo[1] !== "false") fe.push(`resize 1440 -> 1100 with no choice made: the list does not fold (${fo[1]})`);
+    else if (fo[0] !== "rt-lhandle-b") fe.push(`resize 1440 -> 1100 with the focus in the list: the focus goes to "${fo[0] || "nothing"}", not the handle`);
+    await fr.c.close();
+    done.push("focus kept as the list folds itself");
+    // Spanish (the avatar's menu, then Español): every group still placed.
+    await pg.locator('.sv-hd button[aria-label*="profile"]').first().click();
+    await pg.waitForTimeout(300);
+    await pg.locator('text="Español"').first().click();
+    await pg.waitForTimeout(1200);
+    const lang = await pg.evaluate(() => document.documentElement.lang);
+    if (lang !== "es") fe.push(`Spanish: the page did not switch (${lang})`);
+    placed(await layout(pg), "Spanish 1440");
+    done.push("Spanish placed");
+    // 1024 x 768 touch: 44 px targets, the folded rail under the pill.
+    const t = await page({ width: 1024, height: 768 }, "", { touch: true });
+    close.push(t.c);
+    L = await layout(t.pg);
+    placed(L, "1024 touch");
+    const small = await t.pg.evaluate(() => [...document.querySelectorAll("#kit-map > .kit-mtools .kit-mbtn, #rt-lhandle-b, #rt-keyb, .rt-lsw, #pg-newlead, .rt-ui > .rt-rail .rt-tools button, .rt-map .maplibregl-ctrl-attrib a, .rt-map button.rt-jpin")].filter((b) => b.getClientRects().length && getComputedStyle(b).display !== "none").filter((b) => { const q = b.getBoundingClientRect(); return q.width < 43.5 || q.height < 43.5; }).map((b) => b.textContent || b.id));
+    if (small.length) fe.push("1024 touch: under 44 px: " + small.join(", "));
+    // A gap of at least 4 px between the pill's foot and the rail (code review 5: they touched at 132).
+    if (!L.head || !L.rail || L.rail.t < L.head.b + 4) fe.push(`1024 touch: the rail does not start under the pill's foot (${L.rail?.t} < ${L.head?.b} + 4)`);
+    done.push("1024 touch 44 px");
+    // Viewing as the General contractor: the view-as bar floats whole, Back to Carson reachable, the band under it.
+    const g = await page({ width: 1440, height: 900 }, "", { who: "gc" });
+    close.push(g.c);
+    L = await layout(g.pg);
+    if (!L.vab || !L.back) fe.push("viewing as: the view-as bar or Back to Carson is hidden under the map");
+    else if (!L.head || L.head.t < L.vab.b || !L.layers || L.layers.t < L.vab.b) fe.push("viewing as: the band or Layers starts above the view-as bar's foot");
+    done.push("view-as bar");
+    // A storm day at 1280 x 720: no hail report counted that is hidden or under the list.
+    const day = JSON.parse(readFileSync(join(dist, "map/manifest.json"), "utf8")).stormDay;
+    const sd = await page({ width: 1280, height: 720 }, "#storms=" + day);
+    close.push(sd.c);
+    const cnt = await sd.pg.evaluate(() => {
+      const said = /(\d+) hail reports? shown as points/.exec(document.querySelector(".pg-sday")?.textContent ?? "");
+      const map = document.querySelector(".rt-map").getBoundingClientRect();
+      const panels = [".pg-maps > .pg-left", ".sv-main > .pg-head", ".rt-ui > .rt-rail", ".sv-hd .sv-search", ".sv-hd .sv-hdr-r"].map((q) => document.querySelector(q)).filter((e) => e && e.getClientRects().length).map((e) => e.getBoundingClientRect());
+      const seen = [...document.querySelectorAll(".rt-map button.pg-rep")].filter((b) => /^Hail report/.test(b.getAttribute("aria-label") ?? "") && getComputedStyle(b).visibility !== "hidden").filter((b) => {
+        const q = b.getBoundingClientRect(), x = (q.left + q.right) / 2, y = (q.top + q.bottom) / 2;
+        return x >= map.left && x <= map.right && y >= map.top && y <= map.bottom && !panels.some((p) => x >= p.left && x <= p.right && y >= p.top && y <= p.bottom);
+      }).length;
+      return { said: said ? Number(said[1]) : null, seen };
+    });
+    // The sentence must be there (adversarial A4: a wording change passed vacuously).
+    if (cnt.said === null) fe.push("storm day 1280: no \"hail reports shown as points\" sentence to check");
+    else if (cnt.said > cnt.seen) fe.push(`storm day 1280: the status counts ${cnt.said} hail reports, ${cnt.seen} show in the open map`);
+    done.push(`storm day counted ${cnt.said ?? "none"} of ${cnt.seen} seen`);
+    // Viewing as Sales (Gabe) at 1280: every group placed, the view-as bar whole.
+    const gb = await page({ width: 1280, height: 720 }, "", { who: "sales-gabe" });
+    close.push(gb.c);
+    L = await layout(gb.pg);
+    placed(L, "Sales 1280");
+    if (!L.vab || !L.back) fe.push("Sales 1280: the view-as bar or Back to Carson is hidden");
+    done.push("Sales placed");
+    // The list opened in a narrow window, with the key card open (adversarial A1: the key card climbed above the
+    // window, under the header and Layers, and the mouse could not fold it).
+    for (const [w, h, hash] of [[900, 600, ""], [900, 600, "#storms=" + day], [960, 600, "#storms=" + day], [900, 560, "#storms=" + day]]) {
+      const n = await page({ width: w, height: h }, hash);
+      close.push(n.c);
+      const tag = `${w}x${h}${hash ? " storm day" : ""} list open`;
+      await n.pg.click("#rt-lhandle-b");
+      await n.pg.waitForTimeout(500);
+      await n.pg.click("#rt-keyb");
+      await n.pg.waitForTimeout(600);
+      const a = await n.pg.evaluate(FILL_AUDIT);
+      for (const o of a.overlaps) fe.push(`${tag}: ${o}`);
+      if (!a.key || a.key.w < KEY_MIN_W) fe.push(`${tag}: the key card is ${a.key ? Math.round(a.key.w) : "not"} px wide`);
+      if (!a.key || !a.layers || a.key.t < a.layers.b) fe.push(`${tag}: the open key card rises above Layers' foot (${a.key?.t} < ${a.layers?.b})`);
+      if (!a.keybHit) fe.push(`${tag}: Map key is covered`);
+      await n.pg.click("#rt-keyb", { timeout: 3000 }).catch(() => fe.push(`${tag}: the mouse cannot fold the key card`));
+      await n.pg.waitForTimeout(400);
+      if ((await layout(n.pg)).keyx !== "false") fe.push(`${tag}: Map key does not fold the key card`);
+      await n.c.close();
+    }
+    done.push("narrow list open: key card whole and folds");
+    // A property drawer (adversarial A2: at the right it piled the right-hand controls up and put the credit lines
+    // under the list): it stands in the list's place, nothing overlaps, the credit lines are whole, and "Back to the
+    // list" brings the list back.
+    for (const [w, h, openIt] of [[1024, 768, true], [1200, 800, false]]) {
+      const d = await page({ width: w, height: h });
+      close.push(d.c);
+      const tag = `${w}x${h} drawer`;
+      if (openIt) {
+        await d.pg.click("#rt-lhandle-b");
+        await d.pg.waitForTimeout(500);
+      }
+      await d.pg.locator(".pg-left button", { hasText: "P-1032" }).first().click();
+      await d.pg.waitForTimeout(1200);
+      const a = await d.pg.evaluate(FILL_AUDIT);
+      if (!a.drawer) fe.push(`${tag}: no property drawer`);
+      else if (!a.side || Math.abs(a.drawer.l - (a.side.r + 18)) > 2) fe.push(`${tag}: the drawer is not in the list's place (${Math.round(a.drawer.l)})`);
+      if (a.listShown || a.bandShown) fe.push(`${tag}: the list or the band shows beside the drawer`);
+      for (const o of a.overlaps) fe.push(`${tag}: ${o}`);
+      if (!a.key || a.key.w < KEY_MIN_W) fe.push(`${tag}: the key card is ${a.key ? Math.round(a.key.w) : "not"} px wide`);
+      if (a.creditsBlocked.length || !a.creditsIn) fe.push(`${tag}: the credit lines are not whole (${a.creditsBlocked.join(" ")})`);
+      await d.pg.locator(".kit-drawer button", { hasText: "Back to the list" }).first().click();
+      await d.pg.waitForTimeout(700);
+      const b = await d.pg.evaluate(FILL_AUDIT);
+      if (b.drawer || !b.listShown) fe.push(`${tag}: Back to the list does not bring the list back`);
+      await d.c.close();
+    }
+    done.push("drawer in the list's place");
+  } catch (e) {
+    fe.push("the filled-page check threw: " + String(e?.message ?? e).split("\n")[0]);
+  } finally {
+    for (const c of close) await c.close().catch(() => {});
+  }
+  for (const e of fe) errs.push("filled page: " + e);
+  return done.join(", ");
 }
 
 // The phone (MT5): opens the Maps board on a touch screen at 390 x 844 and checks the map toolbar, a measured area, a
@@ -1130,7 +1425,10 @@ async function stormToolsCheck(errs) {
       await settle(up, 900);
       const dot = await up.evaluate(() => {
         const m = document.querySelector(".rt-map").rtEngine.map(), h = document.querySelector(".rt-map").getBoundingClientRect();
-        const d = m.queryRenderedFeatures({ layers: ["rt-index-dots"] }).map((x) => m.project(x.geometry.coordinates)).find((p) => p.x > 360 && p.x < h.width - 340 && p.y > 140 && p.y < h.height - 80);
+        // A dot in the open map: on the filled page (part G) the list, the rail and the key card float over the map's
+        // edges, so the dot must be the map itself at its point.
+        const open = (p) => document.elementFromPoint(h.left + p.x, h.top + p.y)?.classList?.contains("maplibregl-canvas");
+        const d = m.queryRenderedFeatures({ layers: ["rt-index-dots"] }).map((x) => m.project(x.geometry.coordinates)).find((p) => p.x > 360 && p.x < h.width - 340 && p.y > 140 && p.y < h.height - 80 && open(p));
         return d ? { x: h.left + d.x, y: h.top + d.y } : null;
       });
       if (!dot) se.push("a day with no radar grid: no building dot to open");
@@ -1396,8 +1694,12 @@ if (PACKS && boards.includes("Maps")) {
   const t2 = Date.now();
   const pinsDone = await pinsCheck(errs);
   const pinsS = Math.round((Date.now() - t2) / 1000);
+  // The filled page (part G, 2026-11-29).
+  const t3 = Date.now();
+  const filled = await fillCheck(errs);
+  const fillS = Math.round((Date.now() - t3) / 1000);
   for (const e of errs) failures.push(`live map: ${e.split("\n")[0].slice(0, 200)}`);
-  console.log(`live map: ${r.features} features drawn, credits "${r.attrib}"${mark ? ", a report mark opens only its popover" : ""}, closed lasso drag "${lasso}", pin mode credits ${pinned.join(", ")}, phone ${phone} (${phoneS} s), storm tools ${tools} (${toolsS} s), pins ${pinsDone} (${pinsS} s)`);
+  console.log(`live map: ${r.features} features drawn, credits "${r.attrib}"${mark ? ", a report mark opens only its popover" : ""}, closed lasso drag "${lasso}", pin mode credits ${pinned.join(", ")}, phone ${phone} (${phoneS} s), storm tools ${tools} (${toolsS} s), pins ${pinsDone} (${pinsS} s), filled page ${filled} (${fillS} s)`);
   await ctx.close();
 
   // The credits page the map's Full credits link opens.

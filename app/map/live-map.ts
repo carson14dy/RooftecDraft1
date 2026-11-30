@@ -1287,7 +1287,16 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
 
   // ---- The view ----
 
+  // The view's box: the padded part of the map where a page pads it (the filled Maps page floats its list, rail and
+  // header bars over the map's edges, UX review 1, 2026-11-30), so what lies under them is not "in the map area";
+  // MapLibre's own bounds (the whole canvas) where there is no padding, as before.
   const bounds = (): Box | null => {
+    const p = map?.getPadding?.(), cv = map?.getCanvas?.() as { clientWidth?: number; clientHeight?: number } | undefined;
+    const w = cv?.clientWidth ?? 0, h = cv?.clientHeight ?? 0;
+    if (map && p && (p.top || p.right || p.bottom || p.left) && w - p.left - p.right > 0 && h - p.top - p.bottom > 0) {
+      const a = map.unproject([p.left, p.top]), z = map.unproject([w - p.right, h - p.bottom]);
+      return { west: Math.min(a.lng, z.lng), south: Math.min(a.lat, z.lat), east: Math.max(a.lng, z.lng), north: Math.max(a.lat, z.lat) };
+    }
     const b = map?.getBounds?.();
     return b ? { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() } : null;
   };

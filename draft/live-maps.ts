@@ -47,6 +47,7 @@
 import { attributionLines, DRAFT_CREDITS } from "../app/map/credits";
 import { flightWords } from "../app/map/flight";
 import { isEditableTarget } from "../app/map/geolibre/keys";
+import { COARSE_HIT_PAD, FILL_COVER, FILL_MOVE_OUT, FILL_QUERY, fillLayout, fillPadding, fitExtra, keyFloor, listOpen, LIST_OPEN_MIN_WIDTH, paddedCentre, padRects, readLayoutPrefs, rightSide, segKinds, segOrder, TOP, writeLayoutPrefs } from "../app/map/fill-layout";
 import { pointInRing } from "../app/map/geometry";
 import { createLiveMap, MARK_MOVE_RADII, RAIL_MOVE_RADII } from "../app/map/live-map";
 import { escapeStep, isGhostOfMapTap, isMapTap, needsRoom, notePinRadius, notePinReach, panClearOfStack, railKeyEvent, railModel, ringSideLengths, toolbarArrow, toolGrid, wholeRailHeight } from "../app/map/rail";
@@ -162,7 +163,16 @@ export async function prepareMaps(Base, screen) {
     e.setAttribute("lang", "en");
     return e;
   };
-  RT.packs = { ...idx, hosts: { mapHost, uiHost, pickHost: own("rt-s1"), perHost: own("rt-s1p"), nearHost: own("rt-s4"), oppHost: own("rt-opp"), calHost: own("rt-calhost") } };
+  // The filled page's own controls (part G, 2026-11-29): the list's handle and the folded pill's switch in the title
+  // band, the key card's Map key button before the status line (rtAttach places them; draft/live-maps-view.ts draws).
+  const fillHost = (cls) => own("rt-fillhost " + cls);
+  RT.packs = {
+    ...idx,
+    hosts: {
+      mapHost, uiHost, pickHost: own("rt-s1"), perHost: own("rt-s1p"), nearHost: own("rt-s4"), oppHost: own("rt-opp"), calHost: own("rt-calhost"),
+      handleHost: fillHost("rt-handlehost"), switchHost: fillHost("rt-switchhost"), keyHost: fillHost("rt-keyhost"),
+    },
+  };
   RT.mode = webglWorks() ? "live" : "failed";
   return { Logic: liveMapsClass(Base), screen: withLiveMap(screen, RT.packs.hosts) };
 }
@@ -200,6 +210,7 @@ export function liveMapsClass(Base) {
     pageState() {
       const s = super.pageState();
       const h = this.pgHash();
+      const prefs = readLayoutPrefs(this.rtStore());
       return Object.assign(s, {
         pgLay: Object.assign({}, s.pgLay, { warn: false, outlook: false }),
         rtMode: RT.mode === "failed" ? "failed" : "loading",
@@ -220,6 +231,12 @@ export function liveMapsClass(Base) {
         rtAsked: this.rtAskedOf(h),
         // Part G: how many rows each open group of a day's opportunity list shows (none: closed), and "Only in the map view".
         rtOppOpen: {}, rtOppInView: false,
+        // The filled page (part G, 2026-11-29): the viewer's own choices, kept in this browser (rtPrefs): the list open
+        // or folded (null: none made, so it follows the window, open at 1200 px and wider) and the key card open.
+        rtList: prefs.list, rtKeyOpen: prefs.key, rtWide: media("(min-width: " + LIST_OPEN_MIN_WIDTH + "px)"),
+        // A window wide and tall enough to fill (FILL_QUERY: the shell's header keeps one row, and the right-hand column
+        // stands under the app rail).
+        rtRoomy: media(FILL_QUERY),
       }, this.rtUnpackedMsg(h));
     }
     /**
@@ -719,6 +736,19 @@ export function liveMapsClass(Base) {
     rtOppFit(box) {
       if (!this._rt || (this.state || {}).rtMode !== "ready" || !box) return;
       if ((this.state || {}).rtPhone) this.rtShowMap();
+      // On the filled page the map's own padding already keeps the fit right of the rail and above the bottom row; the
+      // fit's own padding adds Layers' foot at the top and the open key card at the right (fitExtra; UX review 3).
+      if (this.rtFillOn()) {
+        const m = this._rt.map?.(), pad = (m && typeof m.getPadding === "function" && m.getPadding()) || { top: 0, right: 0, bottom: 0, left: 0 };
+        const hr = RT.packs.hosts.mapHost.getBoundingClientRect();
+        const q = (sel) => {
+          const e = typeof document !== "undefined" && document.querySelector ? document.querySelector(sel) : null;
+          return e && e.getBoundingClientRect ? e.getBoundingClientRect() : null;
+        };
+        const layers = q('#kit-map > .kit-mtools > .kit-mseg[data-rt="layers"]'), keyb = (this.state || {}).rtKeyOpen ? q(".rt-keyb") : null;
+        const padding = fitExtra({ pad, mapW: hr.width, layersBottom: layers ? layers.bottom - hr.top : TOP + 44, keyLeft: keyb && keyb.width > 0 ? keyb.left - hr.left : null });
+        return this._rt.fitTo(box, { padding, maxZoom: 16 });
+      }
       const left = (this.state || {}).rtPhone ? 24 : 72;
       this._rt.fitTo(box, { padding: { top: 56, right: 32, bottom: 40, left }, maxZoom: 16 });
     }
@@ -786,6 +816,16 @@ export function liveMapsClass(Base) {
     componentDidMount() {
       super.componentDidMount();
       this.rtAttach();
+      this.rtLayout();
+      // The filled page: crossing 1200 px opens or folds the list while the viewer has made no choice of their own.
+      this._rtWideOff = onMedia("(min-width: " + LIST_OPEN_MIN_WIDTH + "px)", (e) => {
+        const wide = !!(e && e.matches);
+        if (wide !== !!(this.state || {}).rtWide) this.setState({ rtWide: wide });
+      });
+      this._rtRoomyOff = onMedia(FILL_QUERY, (e) => {
+        const roomy = !!(e && e.matches);
+        if (roomy !== !!(this.state || {}).rtRoomy) this.setState({ rtRoomy: roomy });
+      });
       this._rtKey = (e) => this.rtKey(e);
       try {
         document.addEventListener("keydown", this._rtKey, true);
@@ -795,6 +835,7 @@ export function liveMapsClass(Base) {
       // The controls' rectangles move with the window (the cluster wraps): the engine keeps the map clear of them; an
       // open calendar is placed again under "Pick a date…".
       this._rtResize = () => {
+        this.rtLayout();
         this.rtSync();
         if ((this.state || {}).rtCal) this.setState({ rtCalAt: Date.now() });
       };
@@ -857,6 +898,7 @@ export function liveMapsClass(Base) {
     componentDidUpdate(...args) {
       super.componentDidUpdate(...args);
       this.rtAttach();
+      this.rtLayout();
       this.rtHashWrite();
       this.rtUiMeasure();
       this.rtSync();
@@ -878,6 +920,9 @@ export function liveMapsClass(Base) {
       }
       this._rtPhoneOff?.();
       this._rtCoarseOff?.();
+      this._rtWideOff?.();
+      this._rtRoomyOff?.();
+      this.rtLayoutOff();
       RT.packs?.hosts?.mapHost?.removeEventListener?.("pointerdown", this._rtDown, true);
       RT.packs?.hosts?.mapHost?.removeEventListener?.("pointerup", this._rtLift, true);
       RT.packs?.hosts?.uiHost?.removeEventListener?.("pointerdown", this._rtUiPress, true);
@@ -912,11 +957,22 @@ export function liveMapsClass(Base) {
         this._rtBox = box;
       }
       const tools = [...box.children].find((c) => c.classList && c.classList.contains("kit-mtools")) || null;
-      if (uiHost.parentNode !== box || (tools ? uiHost.previousSibling !== tools : uiHost !== box.firstChild)) box.insertBefore(uiHost, tools ? tools.nextSibling : box.firstChild);
-      if (mapHost.parentNode !== box || mapHost.previousSibling !== uiHost) {
-        box.insertBefore(mapHost, uiHost.nextSibling);
-        this._rt?.resize();
+      if (tools && this.rtFillOn()) {
+        // The filled page (part G): the rail and its panels first, then the cluster's groups, then the pins and Full
+        // credits, so the focus runs rail, Layers, Street, Aerial photo, Locate me, zoom, pins (judge.md).
+        if (uiHost.parentNode !== box || uiHost.nextSibling !== tools) box.insertBefore(uiHost, tools);
+        if (mapHost.parentNode !== box || mapHost.previousSibling !== tools) {
+          box.insertBefore(mapHost, tools.nextSibling);
+          this._rt?.resize();
+        }
+      } else {
+        if (uiHost.parentNode !== box || (tools ? uiHost.previousSibling !== tools : uiHost !== box.firstChild)) box.insertBefore(uiHost, tools ? tools.nextSibling : box.firstChild);
+        if (mapHost.parentNode !== box || mapHost.previousSibling !== uiHost) {
+          box.insertBefore(mapHost, uiHost.nextSibling);
+          this._rt?.resize();
+        }
       }
+      this.rtAttachFill(box, tools);
       // K8's summary is built in English parts that have no Spanish rows yet: the shell's Spanish pass leaves it whole,
       // in English, rather than half translated.
       const sum = box.previousElementSibling;
@@ -930,6 +986,284 @@ export function liveMapsClass(Base) {
       if (mapHost.style.top !== top) mapHost.style.top = top;
       uiHost.style.setProperty("--rt-top", top);
       uiHost.style.setProperty("--rt-rail-top", ((g.tools && g.tools[3]) || 40) + 8 + "px");
+    }
+
+    // ---- The filled page (Carson, 2026-11-29, decision register part G; the judged layout A of 2026-11-30, Proposed) ----
+    // Above the phone layout the live map covers everything right of the navigation column, top to bottom of the window,
+    // and every Maps control floats over it (app/map/fill-layout.ts holds the rules, draft/live-maps.css the looks).
+
+    /** The viewer's browser store, or null where it cannot be read (a private window, blocked site data, unit tests). */
+    rtStore() {
+      try {
+        return typeof window !== "undefined" && window.localStorage ? window.localStorage : null;
+      } catch {
+        return null;
+      }
+    }
+    /**
+     * Whether the page is filled: the live map on (or loading), in a window FILL_QUERY takes (900 px wide, 560 tall; so above the
+     * phone layout, MT5, too), out of the pinned full screen.
+     */
+    rtFillOn(st = this.state || {}) {
+      return !!(RT.packs && RT.packs.hosts) && st.rtMode !== "failed" && !!st.rtRoomy && !st.rtPhone && !st.pgFull;
+    }
+    /** The list open: the viewer's choice, else open at 1200 px and wider (judge's graft from layout B). */
+    rtListOpen(st = this.state || {}) {
+      return listOpen(st.rtList, st.rtWide ? LIST_OPEN_MIN_WIDTH : 0);
+    }
+    /** Keeps the viewer's choices in this browser only; the page renders the same without them. */
+    rtPrefsKeep(patch) {
+      const st = Object.assign({}, this.state || {}, patch);
+      writeLayoutPrefs(this.rtStore(), { list: typeof st.rtList === "boolean" ? st.rtList : null, key: !!st.rtKeyOpen });
+    }
+    /** The handle: folds the list to the pill, or opens it again. The focus stays on the handle. */
+    rtListTog() {
+      const open = !this.rtListOpen();
+      this.setState({ rtList: open });
+      this.rtPrefsKeep({ rtList: open });
+    }
+    /** The pill's Properties | Storms: opens the list on that tab, with the focus on the tab (the switch goes). */
+    rtListShow(tab) {
+      const t = tab === "storms" ? "storms" : "props";
+      this.setState({ rtList: true, pgTab: t, pgMsg: "" });
+      this.rtPrefsKeep({ rtList: true });
+      this.pgFocusLater("#pg-tab-" + t);
+    }
+    /** Map key: opens or folds the key card (the status lines always show). */
+    rtKeyTog(open = !(this.state || {}).rtKeyOpen) {
+      this.setState({ rtKeyOpen: !!open });
+      this.rtPrefsKeep({ rtKeyOpen: !!open });
+    }
+    /** After the next frame (at once with no frames: unit tests). */
+    rtLater(fn) {
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => !this._rtGone && fn());
+      else fn();
+    }
+    /**
+     * The filled page's own parts in the board's DOM, after each render: the cluster's groups named by what they hold
+     * (data-rt) and put in the page's focus order (Layers, Street | Aerial photo, Locate me, zoom; the pinned order again
+     * on the phone, whose band reads left to right in it); the pill's switch after the title and the handle last in the
+     * title band; the Map key button just before the status line; and the ids the handle and Map key control.
+     */
+    rtAttachFill(box, tools) {
+      const hosts = RT.packs && RT.packs.hosts;
+      if (!hosts || !hosts.handleHost || typeof document === "undefined" || !document.querySelector) return;
+      const fill = this.rtFillOn();
+      if (tools && tools.children) {
+        const segs = [...tools.children];
+        // By structure and pinned place, never by words: the shell's Spanish pass rewrites them (code review 1). A group
+        // keeps the name it was given (segKinds), as the reorder below moves it from its pinned place.
+        const shapes = segs.map((g) => {
+          const b = g.querySelector ? g.querySelector("button") : null;
+          return { group: g.getAttribute("role") === "group", labelled: !!b && b.getAttribute("aria-label") !== null, popup: b ? b.getAttribute("aria-haspopup") : null, button: !!b };
+        });
+        const kinds = segKinds(shapes, segs.map((g) => g.getAttribute("data-rt")));
+        segs.forEach((g, i) => {
+          if (g.getAttribute("data-rt") !== kinds[i]) g.setAttribute("data-rt", kinds[i]);
+        });
+        const want = segOrder(segs, (g) => g.getAttribute("data-rt"), fill);
+        if (want.some((g, i) => g !== segs[i])) for (const g of want) tools.appendChild(g);
+      }
+      const head = document.querySelector(".sv-main > .pg-head") || document.querySelector(".pg-head");
+      if (head) {
+        const title = head.querySelector(":scope > .pg-title");
+        if (title && (hosts.switchHost.parentNode !== head || hosts.switchHost.previousSibling !== title)) head.insertBefore(hosts.switchHost, title.nextSibling);
+        if (head.lastChild !== hosts.handleHost) head.appendChild(hosts.handleHost);
+        const date = head.querySelector(".pg-date");
+        if (date && date.getAttribute("title") !== (date.textContent || "")) date.setAttribute("title", date.textContent || "");
+      }
+      const left = document.querySelector(".pg-maps > .pg-left");
+      if (left && left.id !== "rt-list") left.id = "rt-list";
+      const stat = box.parentNode && box.parentNode.querySelector ? box.parentNode.querySelector(":scope > .kit-mstat") : null;
+      if (stat && (hosts.keyHost.parentNode !== stat.parentNode || hosts.keyHost.nextSibling !== stat)) stat.parentNode.insertBefore(hosts.keyHost, stat);
+      for (const [q, id] of KEY_IDS) {
+        const e = document.querySelector(q);
+        if (e && e.id !== id) e.id = id;
+      }
+    }
+    /**
+     * The filled page's layout pass (after each render, on a resize and as a watched part changes size): sets html.pg-fill
+     * (with pg-fold while the list is folded, pg-drawer while a property drawer stands in its place, and pg-keyon while
+     * the key card is open) only while the page is filled, and
+     * the variables draft/live-maps.css reads, from fillLayout and rightSide with the measured parts; then the map's
+     * padding. Off (the phone, the pinned full screen, the map failed, unmounted), the classes and variables go. Returns
+     * whether anything changed, so the keep-clear rectangles can follow (rtSync).
+     */
+    rtLayout() {
+      if (typeof document === "undefined" || !document.documentElement || typeof window === "undefined") return false;
+      const H = document.documentElement, st = this.state || {}, fill = this.rtFillOn(st) && !this._rtGone;
+      const shownEl = (q) => {
+        const e = document.querySelector(q);
+        return e && e.getClientRects().length ? e : null;
+      };
+      // A property drawer stands in the list's place (adversarial A2: at the right it left the right-hand controls no
+      // room below about 1300 px): the layout is the open list's while it shows, the band and the list hidden under it.
+      const drawerOn = fill && !!shownEl(".kit-drawer");
+      const was = H.classList.contains("pg-fill"), open = this.rtListOpen(st) || drawerOn;
+      // The list folding itself (the window narrowing under 1200 px) with the focus inside it: the focus goes to the
+      // handle, not to nowhere (adversarial A3).
+      const list = fill && !open ? document.querySelector(".pg-maps > .pg-left") : null;
+      const focusOut = !!list && typeof list.contains === "function" && !!document.activeElement && list.contains(document.activeElement);
+      let changed = false;
+      const cls = (c, on) => {
+        if (H.classList.contains(c) === on) return;
+        H.classList.toggle(c, on);
+        changed = true;
+      };
+      cls("pg-fill", fill);
+      cls("pg-fold", fill && !open);
+      cls("pg-drawer", drawerOn);
+      cls("pg-keyon", fill && !!st.rtKeyOpen);
+      if (focusOut) document.getElementById?.("rt-lhandle-b")?.focus?.({ preventScroll: true });
+      // The navigation column scrolls on its own where its cards are taller than the window (the page does not scroll;
+      // code review 7). Its children's own heights, so the class does not change what it measures.
+      const sideEl = fill ? document.querySelector(".sv-sidecol") : null;
+      let sideTall = false;
+      if (sideEl && sideEl.children) {
+        const kids = [...sideEl.children].filter((c) => (c.offsetHeight || 0) > 0);
+        const need = kids.reduce((t, c) => t + c.offsetHeight, 0) + 10 * Math.max(0, kids.length - 1);
+        sideTall = need > window.innerHeight - sideEl.getBoundingClientRect().top - 12;
+      }
+      cls("pg-sidescroll", sideTall);
+      if (!fill) {
+        if (was) {
+          for (const k of FILL_VARS) H.style.removeProperty(k);
+          this.rtPad(null);
+          this.rtLater(() => this._rt?.resize?.());
+        }
+        return changed;
+      }
+      if (!was) this.rtLater(() => this._rt?.resize?.());
+      const set = (k, v) => {
+        if (H.style.getPropertyValue(k) === v) return;
+        H.style.setProperty(k, v);
+        changed = true;
+      };
+      const box = (q) => {
+        const e = document.querySelector(q);
+        return e && e.getClientRects().length ? e.getBoundingClientRect() : null;
+      };
+      const vw = H.clientWidth || window.innerWidth, vh = window.innerHeight;
+      const side = box(".sv-sidecol");
+      const ctl = RT.packs.hosts.mapHost.querySelector?.(".maplibregl-ctrl-bottom-right");
+      const cr = ctl && ctl.getClientRects().length ? ctl.getBoundingClientRect() : null;
+      const head = document.querySelector(".sv-main > .pg-head");
+      const zoom = box('#kit-map > .kit-mtools > .kit-mseg[data-rt="zoom"]'), layers = box('#kit-map > .kit-mtools > .kit-mseg[data-rt="layers"]');
+      // The view-as bar floats at the top while an Owner views as someone else: every floating part starts under it.
+      const vab = box(".sh-vab");
+      const railT = box(".rt-ui > .rt-rail .rt-tools"), cap = box(".rt-ui > .rt-cap");
+      const g = fillLayout({
+        vw, vh, navRight: side && side.width > 0 ? side.right : 0, open, creditsH: cr ? Math.ceil(cr.height) : 36, bandH: head && head.offsetHeight ? head.offsetHeight : undefined,
+        zoomH: zoom ? Math.ceil(zoom.height) : undefined, drawerW: 0, railW: railT && railT.width > 0 ? Math.ceil(railT.width) : undefined, capH: cap ? Math.ceil(cap.height) : 0,
+        top: vab && vab.height > 0 ? Math.ceil(vab.bottom) + 8 : TOP,
+      });
+      set("--rt-top", g.band.top + "px");
+      set("--rt-sidet", Math.round(side ? side.top : 73) + "px");
+      set("--rt-L", g.left + "px");
+      set("--rt-pw", g.pw + "px");
+      set("--rt-off", g.off + "px");
+      set("--rt-railtop", g.railTop + "px");
+      set("--rt-fah", g.creditsH + "px");
+      set("--rt-kw", g.keyW + "px");
+      // The key card's right edge and foot (the bottom row, or stacked above Locate me), and the aerial caption's right.
+      set("--rt-keyr", vw - g.key.right + "px");
+      set("--rt-keypb", vh - g.key.bottom + "px");
+      set("--rt-capr", g.capRight + "px");
+      set("--rt-rx", g.rightX + "px");
+      set("--rt-zh", (zoom ? Math.ceil(zoom.height) : 86) + "px");
+      set("--rt-bandh", (head && head.offsetHeight ? head.offsetHeight : 52) + "px");
+      const layb = layers ? Math.ceil(layers.bottom) : g.layers.bottom;
+      set("--rt-layb", layb + "px");
+      // The credit lines keep the window's right edge (a property drawer stands at the left now), and the pin bar (New
+      // lead) is centred between the rail, or the folded pill, and Layers.
+      set("--rt-crx", "0px");
+      const hr = head ? head.getBoundingClientRect() : null;
+      set("--rt-pinl", Math.round(open || !hr ? g.off + 52 : Math.max(g.off + 52, hr.right - g.left + 12)) + "px");
+      // The key card's highest top: Layers' foot, or the folded pill's where the pill reaches over it (code review 4).
+      const floor = keyFloor({ layersBottom: layb, keyLeft: g.key.left, pill: !open && hr && hr.width > 0 ? hr : null });
+      // The right-hand side: the card stops above the key card but keeps 45% of the map's height; the open key card then
+      // starts under it and its key scrolls (rightSide). The key card's whole height counts its parts unscrolled.
+      let keyNatural = 0;
+      for (const e of document.querySelectorAll(KEY_PARTS)) {
+        if (!e.getClientRects().length) continue;
+        const cs = getComputedStyle(e);
+        if (cs.display === "none") continue;
+        keyNatural += /auto|scroll/.test(cs.overflowY) ? e.scrollHeight + (e.offsetHeight - e.clientHeight) : e.offsetHeight;
+      }
+      const right = RT.packs.hosts.uiHost.querySelector?.(":scope > .rt-right");
+      const cardH = right && right.getClientRects().length ? right.scrollHeight : 0;
+      const rs = rightSide({ mapH: vh, creditsH: g.creditsH, keyNatural, cardH, floor, keyBottom: g.key.bottom });
+      set("--rt-cardmax", rs.cardMax + "px");
+      set("--rt-keytop", rs.keyTop + "px");
+      this.rtPad(g);
+      this.rtLayoutWatch(ctl);
+      return changed;
+    }
+    /**
+     * The map's padding on the filled page (fillPadding): its centre and its fits land in the open part, right of the
+     * rail and above the bottom row. The first time, the view's centre moves into the open part (the start view); after
+     * that the map stays where it is on the screen as the padding changes (the list folded or opened, a resize), and
+     * off the filled page the padding goes the same way.
+     */
+    rtPad(g) {
+      const m = this._rt && (this.state || {}).rtMode === "ready" ? this._rt.map?.() : null;
+      if (!m || typeof m.getPadding !== "function") return;
+      const host = RT.packs.hosts.mapHost, hr = host.getBoundingClientRect();
+      // The map element has just changed size (the page filled or unfilled, the list folded at 1200 px): MapLibre's
+      // transform still has the old size until it resizes, and a place read from it lands far off (code review 2).
+      const cv = typeof m.getCanvas === "function" ? m.getCanvas() : null;
+      if (cv && typeof m.resize === "function" && (Math.abs((cv.clientWidth || 0) - hr.width) > 1 || Math.abs((cv.clientHeight || 0) - hr.height) > 1)) m.resize();
+      let pad = { top: 0, right: 0, bottom: 0, left: 0 };
+      if (g) {
+        const rail = RT.packs.hosts.uiHost.querySelector?.(":scope > .rt-rail .rt-tools");
+        const rr = rail && rail.getClientRects().length ? rail.getBoundingClientRect() : null;
+        pad = fillPadding({ railRight: rr ? rr.right - hr.left : g.off + 36, creditsH: g.creditsH, rightX: g.rightX });
+      }
+      const cur = m.getPadding();
+      if (cur && cur.top === pad.top && cur.right === pad.right && cur.bottom === pad.bottom && cur.left === pad.left) return;
+      if (!this._rtPadded && g) {
+        this._rtPadded = true;
+        m.setPadding(pad);
+        return;
+      }
+      const c = paddedCentre(hr.width, hr.height, pad);
+      const at = m.unproject([c.x, c.y]);
+      m.jumpTo({ center: at, padding: pad });
+    }
+    /** Watches the parts the layout reads (rtLayout): each change of size runs the pass again, a frame later. */
+    rtLayoutWatch(ctl) {
+      if (typeof ResizeObserver === "undefined" || typeof document === "undefined") return;
+      if (!this._rtFillRO) {
+        this._rtFillSeen = new Set();
+        this._rtFillRO = new ResizeObserver(() => {
+          if (this._rtFillRaf) return;
+          this._rtFillRaf = true;
+          this.rtLater(() => {
+            this._rtFillRaf = false;
+            if (this.rtLayout()) this.rtSync();
+          });
+        });
+      }
+      const now = new Set([ctl, ...document.querySelectorAll(WATCHED)].filter(Boolean));
+      const ui = RT.packs.hosts.uiHost.querySelector?.(":scope > .rt-right");
+      if (ui) now.add(ui);
+      for (const e of this._rtFillSeen) if (!now.has(e)) {
+        this._rtFillRO.unobserve(e);
+        this._rtFillSeen.delete(e);
+      }
+      for (const e of now) if (!this._rtFillSeen.has(e)) {
+        this._rtFillRO.observe(e);
+        this._rtFillSeen.add(e);
+      }
+    }
+    /** The board goes: its classes and variables go with it, so no other page is filled. */
+    rtLayoutOff() {
+      this._rtFillRO?.disconnect();
+      this._rtFillRO = null;
+      if (typeof document === "undefined" || !document.documentElement) return;
+      const H = document.documentElement;
+      H.classList.remove("pg-fill", "pg-fold", "pg-drawer", "pg-keyon", "pg-sidescroll");
+      for (const k of FILL_VARS) H.style.removeProperty(k);
     }
 
     /**
@@ -1197,6 +1531,21 @@ export function liveMapsClass(Base) {
       // Desktop: an open card (a job's, a building's or an opportunity's) is cover too (adversarial check L3, 2026-11-29):
       // a pin or report mark under it stays at its point, hidden, and no count bubble shows under it.
       if (!(this.state || {}).rtPhone) {
+        // The filled page (part G; judge.md): the small floating controls are moved out from (Layers, the picture tile,
+        // Locate me, zoom, the rail, the credit lines, Map key); the bars and panels are cover (the header's bars and
+        // logo, the app rail, the title band or pill, the list, the key card's body, the tool panels, the card and
+        // notes, the aerial caption, the Layers menu, the pin bar, a property drawer). Hidden parts (the folded list)
+        // and parts outside the map count for nothing. A mark shows only whole (wholeOnly): with the credit lines across
+        // the window's foot and the zoom column at its edge, a mark the box's edge keeps partly under one is hidden at its
+        // point rather than drawn under it (K11: marks and pins never under controls).
+        if (this.rtFillOn() && typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+          const shown = (e) => !!e && typeof e.getClientRects === "function" && e.getClientRects().length > 0 && (typeof getComputedStyle !== "function" || getComputedStyle(e).visibility !== "hidden");
+          const inMap = (o) => !!o && o.right > 0 && o.bottom > 0 && o.left < h.width && o.top < h.height;
+          // A finger's 44 px target is larger than the drawn pin or mark: the rectangles grow by COARSE_HIT_PAD (UX review 8).
+          const pad = this._rtCoarse ? COARSE_HIT_PAD : 0;
+          const all = (qs) => padRects(qs.flatMap((q) => [...document.querySelectorAll(q)]).filter(shown).map(rect).filter(inMap), pad);
+          return { rects: all(FILL_MOVE_OUT), cover: all(FILL_COVER), moveRadii: RAIL_MOVE_RADII, wholeOnly: true };
+        }
         const right = hosts.uiHost.querySelector?.(":scope > .rt-right");
         const card = right && typeof right.querySelector === "function" && right.querySelector(":scope > .rt-card") ? right : null;
         return { rects: [cluster, hosts.uiHost.querySelector?.(".rt-tools"), credits].map(rect).filter(Boolean), cover: [card].map(rect).filter(Boolean), moveRadii: RAIL_MOVE_RADII, wholeOnly: !!this._rtCoarse };
@@ -1542,6 +1891,17 @@ export function liveMapsClass(Base) {
     /** The rail's keys (T14, G7), on the document in the capture phase, after any open popup's own Esc. */
     rtKey(e) {
       const st = this.state || {};
+      // The filled page's open key card: Esc inside it folds it and gives the focus to Map key (judge's graft from C).
+      if ((e.key === "Escape" || e.key === "Esc") && st.rtKeyOpen && !st.rtCal && !st.shPop && !st.shAsk && this.rtFillOn(st)) {
+        const t = e.target;
+        if (t && typeof t.closest === "function" && t.closest(KEY_PARTS)) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.rtKeyTog(false);
+          document.getElementById?.("rt-keyb")?.focus?.({ preventScroll: true });
+          return;
+        }
+      }
       // The calendar (S1) is a dialog: Esc closes it, wherever the focus sits, before the map toolbar's and the pinned
       // Esc (pin mode, full screen); its other keys are its own (rtCalKey).
       if (st.rtCal) {
@@ -1612,6 +1972,14 @@ export function liveMapsClass(Base) {
 /** The options panel's Cancel (always its last button), and the rail's pressed tool: where the focus goes on (rtRefocus). */
 const CHIP_CANCEL = ".rt-side > .rt-panel:not([id]) > .kit-row > .kit-act:last-child";
 const RAIL_PRESSED = '.rt-tools .rt-btn[aria-pressed="true"]';
+/** The filled page's key card: its parts (Map key, the status line, the key, the notes under the map, the storm day's part, the summary). */
+const KEY_PARTS = ".pg-maps .rt-keyb, .pg-maps .kit-mapk > .kit-mstat, .pg-maps .kit-mapk > .kit-mleg, .pg-maps .pg-mapcol > p:not(.sv-vh), .pg-maps .pg-mapcol > .pg-sday, .pg-maps .pg-mapcol > .pg-foot";
+/** The ids Map key's aria-controls names (the key, the storm key, the summary), set on the pinned elements by rtAttachFill. */
+const KEY_IDS = [[".pg-maps .kit-mapk > .kit-mleg", "rt-keyleg"], [".pg-maps .pg-mapcol > .pg-sday > .pg-sleg", "rt-keysleg"], [".pg-maps .pg-mapcol > .pg-foot", "rt-keyfoot"]];
+/** The variables rtLayout sets on <html> for draft/live-maps.css. */
+const FILL_VARS = ["--rt-keyr", "--rt-keypb", "--rt-capr", "--rt-L", "--rt-pw", "--rt-off", "--rt-railtop", "--rt-fah", "--rt-kw", "--rt-rx", "--rt-zh", "--rt-bandh", "--rt-layb", "--rt-crx", "--rt-pinl", "--rt-cardmax", "--rt-keytop", "--rt-top", "--rt-sidet"];
+/** The parts whose size the layout reads (rtLayoutWatch): the navigation column, the title band, a property drawer, the zoom pair, the key card. */
+const WATCHED = ".sv-sidecol, .sv-main > .pg-head, .kit-drawer, .sh-vab, .rt-ui > .rt-cap, .rt-ui > .rt-rail .rt-tools, #kit-map > .kit-mtools > .kit-mseg[data-rt=\"zoom\"], " + KEY_PARTS;
 
 const TAIL = " Check the pin is on the right building: roofs changed since then will not show.";
 
@@ -2078,6 +2446,21 @@ export function patchBag(L, v) {
 
   // S1, S2 and S4 in the Storms tab (draft/storm-tools-view.ts).
   v.rtStorm = stormTools(L, st, pn, chosen);
+
+  // The filled page's handle, pill switch and Map key (part G; draft/live-maps-view.ts): drawn always, shown by the
+  // stylesheet only while the page is filled. None while the map failed (the pinned failure panel shows, unfilled).
+  v.rtFill =
+    mode === "failed"
+      ? null
+      : {
+          open: L.rtListOpen(st),
+          key: !!st.rtKeyOpen,
+          tab: st.pgTab === "storms" ? "storms" : "props",
+          listTog: () => L.rtListTog(),
+          keyTog: () => L.rtKeyTog(),
+          show: (t) => L.rtListShow(t),
+          keyIds: ["rt-keyleg", v.pgOn ? "rt-keysleg" : "", "rt-keyfoot"].filter(Boolean).join(" "),
+        };
 
   if (mode === "failed") {
     // T13: the pinned failure panel replaces the map area; nothing can be on a map.

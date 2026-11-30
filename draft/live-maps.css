@@ -353,3 +353,155 @@ html[data-rt-map] #pg-report .kit-row { display: none }
 .rt-oppgt { font-weight: 600 }
 .rt-oppgroup .rt-opplist { padding-left: 8px }
 .rt-opps .rt-caution { font-weight: 600 }
+
+/* ---- The filled page (Carson, 2026-11-29, decision register part G: "I want the map to take up all of the background
+   to roughly the right of the line ... and rearrange the maps tabs specific buttons"; the judged layout A of
+   2026-11-30 with its grafts, Proposed; app/map/fill-layout.ts holds the rules). Above the phone layout only: every rule
+   below is under html.pg-fill, which draft/live-maps.ts sets while the Maps board's live map is on and neither the
+   phone layout (MT5) nor the pinned full screen shows, and takes off as the board unmounts, so nothing here reaches
+   another board or the pixel gate's sample render. The numbers come from fillLayout as variables on <html>: --rt-L (the
+   map's left edge: the navigation column's right + 6), --rt-pw (the list's width), --rt-off (the floating parts' offset
+   in the map: 12 + list + 12, or 12 folded), --rt-railtop, --rt-fah (the credit lines' height), --rt-kw (the key card's
+   width), --rt-rx (room taken at the right: 0, a property drawer stands in the list's place), --rt-zh (the zoom pair's height), --rt-bandh, --rt-layb (Layers'
+   foot), --rt-keytop and --rt-cardmax (the right-hand side, rightSide), --rt-keyr and --rt-keypb (the key card's right
+   edge and foot: the bottom row, or stacked above Locate me), --rt-capr (the aerial caption's right), --rt-top (the floating parts' top: 72, or under
+   the view-as bar), --rt-sidet (the navigation column's top, for its own scroll in short windows). No new icon: the
+   handle and Map key draw the kit's chevron. ---- */
+.rt-fillhost { display: contents }
+.rt-lhandle, .rt-lswitch, .rt-keyb { display: none }
+html.pg-fill { --rt-shadow: 0 2px 10px rgba(15, 27, 42, .18) }
+html.pg-fill, html.pg-fill body { height: 100%; overflow: hidden }
+
+/* The app header floats: its strip is see-through over the map; the search and the right-hand group are white bars,
+   and the logo stays left of the line. The app rail floats at the right edge. */
+html.pg-fill .sv-hd { background: transparent; pointer-events: none }
+html.pg-fill .sv-hd > * { pointer-events: auto }
+html.pg-fill .sv-hd .sv-search { background: var(--white); box-shadow: var(--rt-shadow) }
+html.pg-fill .sv-hd .sv-hdr-r { border-radius: 12px; padding: 4px 6px; margin: -4px -6px -4px 0; background: rgba(255, 255, 255, .96); box-shadow: var(--rt-shadow) }
+html.pg-fill .sv-rail { position: fixed; right: 17px; top: var(--rt-top, 72px); width: 48px; flex: none }
+html.pg-fill .sv-rail .sv-rbox { box-shadow: var(--rt-shadow) }
+/* While an Owner views as someone else, the view-as bar floats at the top, across the map, and every floating part
+   starts under it (--rt-top), so "Back to Carson" stays whole and reachable (UX review 2). */
+html.pg-fill .sh-vab { position: fixed; left: calc(var(--rt-L, 186px) + 12px); right: 17px; top: 72px; z-index: 26; margin: 0; box-shadow: var(--rt-shadow) }
+/* With Hide sidebar the map starts at 66 px, under the logo: the logo gets a white backing like the other bars (UX
+   review 9). */
+html.pg-fill body:has(.sv-sidecol.is-col) .sv-hd .sv-logo { background: var(--white); border-radius: 12px; box-shadow: var(--rt-shadow); padding: 0 12px !important }
+/* The page does not scroll, so in a short window the navigation column scrolls on its own, with its foot (Hide
+   sidebar, Settings) kept at its bottom (code review 7; set by draft/live-maps.ts only where the column overflows). */
+html.pg-fill.pg-sidescroll .sv-sidecol { align-self: flex-start; max-height: calc(100vh - var(--rt-sidet, 73px)); overflow-y: auto; overscroll-behavior: contain }
+/* A property drawer stands in the list's place, where "Back to the list" returns (adversarial check A2: at the shell's
+   place on the right it left Layers, zoom, the key card and the credit lines no room below about 1300 px). While it
+   shows, the layout is the open list's (pg-drawer) and the band and the list are hidden under it. */
+html.pg-fill .kit-drawer { left: calc(var(--rt-L, 186px) + 12px); right: auto; top: var(--rt-top, 72px); bottom: 12px; width: var(--rt-pw, 346px); max-width: none; border: 0; border-radius: 12px; box-shadow: var(--rt-shadow) }
+html.pg-fill.pg-drawer .sv-main > .pg-head, html.pg-fill.pg-drawer .pg-maps.rt-live > .pg-left { visibility: hidden }
+
+/* The title band: Maps, New lead and the handle on its first row, the date on one line under them (the full date in its
+   title where it is cut). Folded, the band alone is a pill: Maps, Properties | Storms, New lead, the handle; the date
+   stays readable to screen readers only. */
+html.pg-fill .sv-main > .pg-head { position: fixed; left: calc(var(--rt-L, 186px) + 12px); top: var(--rt-top, 72px); z-index: 25; width: var(--rt-pw, 346px); min-height: 52px; box-sizing: border-box; margin: 0; padding: 6px 6px 6px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0 8px; background: var(--white); border-radius: 12px 12px 0 0; box-shadow: var(--rt-shadow) }
+html.pg-fill .sv-main > .pg-head .pg-title { display: contents }
+html.pg-fill .sv-main > .pg-head #pg-h1 { flex: 1 1 0; min-width: 0; margin: 0; font-size: 17px; line-height: 22px }
+html.pg-fill .sv-main > .pg-head .pg-date { order: 1; flex: 0 0 100%; min-width: 0; margin: 0 0 2px; font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+html.pg-fill .sv-main > .pg-head #pg-newlead { flex: none; margin: 0 }
+html.pg-fill .rt-lhandle { display: grid; place-items: center; flex: none; width: 36px; height: 36px; margin: 0; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer }
+html.pg-fill .rt-lhandle svg { display: block; transform: rotate(180deg) }
+html.pg-fill.pg-fold .rt-lhandle svg { transform: none }
+html.pg-fill.pg-fold .sv-main > .pg-head { width: auto; max-width: calc(100vw - var(--rt-L, 186px) - 24px - 73px - var(--rt-rx, 0px)); border-radius: 12px }
+html.pg-fill.pg-fold .sv-main > .pg-head #pg-h1 { flex: none; margin-right: 4px }
+html.pg-fill.pg-fold .sv-main > .pg-head .pg-date { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+html.pg-fill.pg-fold .rt-lswitch { display: flex; flex: none; gap: 2px; padding: 2px; border-radius: 10px; background: var(--well) }
+html.pg-fill.pg-fold .rt-lsw { min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink-2); cursor: pointer }
+html.pg-fill.pg-fold .rt-lsw[aria-pressed="true"] { background: var(--white); color: var(--ink); box-shadow: 0 1px 2px rgba(15, 27, 42, .12) }
+@media (hover: hover) and (pointer: fine) { html.pg-fill .rt-lhandle:hover, html.pg-fill.pg-fold .rt-lsw:not([aria-pressed="true"]):hover { background: var(--hover) } }
+
+/* The list panel, under its band, to 12 px above the window's foot, scrolling inside. Folded, it is hidden (out of the
+   tab order and the accessibility tree; its state is kept). */
+html.pg-fill .pg-maps.rt-live { display: block }
+html.pg-fill .pg-maps.rt-live > .pg-left { position: fixed; left: calc(var(--rt-L, 186px) + 12px); top: calc(var(--rt-top, 72px) + var(--rt-bandh, 52px)); bottom: 12px; z-index: 25; width: var(--rt-pw, 346px); max-height: none; box-sizing: border-box; margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; box-shadow: var(--rt-shadow); overflow-y: auto; overscroll-behavior: contain }
+html.pg-fill.pg-fold .pg-maps.rt-live > .pg-left { visibility: hidden }
+
+/* The map: everything right of the navigation column, top to foot. The column is a see-through layer holding the map
+   box and, at its foot on the right, the key card; it lets the map have every pointer its parts do not take. */
+html.pg-fill .pg-maps.rt-live > .pg-mapcol { position: fixed; left: var(--rt-L, 186px); top: 0; right: 0; bottom: 0; z-index: 1; margin: 0; display: flex; flex-direction: column; justify-content: safe flex-end; align-items: flex-end; gap: 0; box-sizing: border-box; padding: var(--rt-keytop, 116px) var(--rt-keyr, 112px) var(--rt-keypb, 48px) 0; pointer-events: none }
+html.pg-fill .pg-maps.rt-live .pg-mapwrap { display: contents; --pg-mh: 100vh }
+html.pg-fill .pg-maps.rt-live .kit-mapk { display: contents }
+html.pg-fill .pg-maps.rt-live .pg-mapcol > :not(.kit-mcap), html.pg-fill .pg-maps.rt-live .pg-mapwrap > :not(.kit-mcap), html.pg-fill .pg-maps.rt-live .kit-mapk > :not(.kit-mcap) { pointer-events: auto }
+html.pg-fill .pg-maps.rt-live .kit-mbox { position: absolute; left: 0; top: 0; right: 0; bottom: 0; width: auto; height: auto; margin: 0; border: 0; border-radius: 0; z-index: auto }
+
+/* The pinned cluster, taken apart (its DOM order is Layers, Street | Aerial photo, Locate me, zoom: rtAttach): Layers top
+   right, the picture tile bottom left right of the list, Locate me over the zoom pair bottom right; 40 px buttons, so
+   each chip is 44 px. Full screen is not shown: the map already fills the page (the phone keeps it). */
+html.pg-fill #kit-map > .kit-mtools { display: contents }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg { position: absolute; z-index: 6; margin: 0; box-shadow: var(--rt-shadow) }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg > .kit-mbtn { min-width: 40px; min-height: 40px }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg[data-rt="pic"] { left: var(--rt-off, 370px); bottom: calc(var(--rt-fah, 36px) + 12px) }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg[data-rt="zoom"] { right: calc(17px + var(--rt-rx, 0px)); bottom: calc(var(--rt-fah, 36px) + 12px); flex-direction: column }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg[data-rt="locate"] { right: calc(17px + var(--rt-rx, 0px)); bottom: calc(var(--rt-fah, 36px) + 12px + var(--rt-zh, 86px) + 8px) }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg[data-rt="layers"] { right: calc(73px + var(--rt-rx, 0px)); top: var(--rt-top, 72px) }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg[data-rt="full"] { display: none }
+
+/* The rail and its panels, just right of the list (under the pill while folded); the card and the notes top right under
+   Layers, never lower than the key card allows (--rt-cardmax); the aerial caption above the picture tile. */
+html.pg-fill .rt-ui { top: 0 }
+html.pg-fill .rt-ui > .rt-rail { left: var(--rt-off, 370px); top: var(--rt-railtop, 72px) }
+html.pg-fill .rt-ui > .rt-rail .rt-tools { box-shadow: var(--rt-shadow) }
+html.pg-fill .rt-ui > .rt-side { left: calc(var(--rt-off, 370px) + 52px); top: var(--rt-railtop, 72px); max-width: calc(100% - var(--rt-off, 370px) - 52px - 73px - var(--rt-rx, 0px)); max-height: calc(100% - var(--rt-railtop, 72px) - var(--rt-fah, 36px) - 12px - 44px - 12px) }
+html.pg-fill .rt-ui > .rt-right { right: calc(73px + var(--rt-rx, 0px)); top: calc(var(--rt-layb, 116px) + 0px); width: 340px; max-width: calc(100% - var(--rt-off, 370px) - 52px - 73px - var(--rt-rx, 0px)); max-height: var(--rt-cardmax, 45%) }
+html.pg-fill .pg-maps.rt-live .kit-mbox .kit-mcap.rt-cap { left: var(--rt-off, 370px); right: var(--rt-capr, 484px); bottom: calc(var(--rt-fah, 36px) + 12px + 44px + 8px) }
+
+/* The credit lines (R4): always whole, right of the list, never under it. */
+html.pg-fill .pg-maps .rt-map .maplibregl-ctrl-bottom-right { right: var(--rt-crx, 0px); max-width: calc(100% - var(--rt-off, 370px) - var(--rt-crx, 0px)) }
+/* Full credits: a 24 px target (44 px by finger, below), its words unchanged (UX review 11). */
+html.pg-fill .pg-maps .rt-map .maplibregl-ctrl-attrib a { display: inline-block; min-height: 24px; line-height: 24px }
+
+/* The key card, bottom right: the Map key button, the status line, the storm day's status and storm key, the key, the
+   summary with "Map and data credits". Its parts are the column's own (white, one card, one shadow); folded it shows
+   the button and the status lines only. Only the key and the storm day's part scroll; the card never rises above
+   --rt-keytop (Layers' foot, or under an open card). */
+html.pg-fill .pg-maps.rt-live .rt-keyb,
+html.pg-fill .pg-maps.rt-live .kit-mapk > .kit-mstat,
+html.pg-fill .pg-maps.rt-live .kit-mapk > .kit-mleg,
+html.pg-fill .pg-maps.rt-live .pg-mapcol > p:not(.sv-vh),
+html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-sday,
+html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-foot { position: relative; z-index: 6; flex: none; box-sizing: border-box; width: var(--rt-kw, 360px); margin: 0; padding: 2px 12px; background: var(--white); box-shadow: var(--rt-shadow); clip-path: inset(0 -16px) }
+html.pg-fill .pg-maps.rt-live .rt-keyb { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 6px 12px; border: 0; border-radius: 12px 12px 0 0; clip-path: inset(-16px -16px 0 -16px); font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); text-align: left; cursor: pointer }
+html.pg-fill .pg-maps.rt-live .rt-keyb svg { flex: none; transform: rotate(-90deg); transition: transform .15s }
+html.pg-fill.pg-keyon .pg-maps.rt-live .rt-keyb svg { transform: rotate(90deg) }
+/* The two parts that scroll: a shadow at the foot while more lies below (the white cover scrolls with the content and
+   hides it at the end, as the phone's sheets do); the storm day's part gives up less room than the key. */
+html.pg-fill .pg-maps.rt-live .kit-mapk > .kit-mleg, html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-sday { overflow-y: auto; overscroll-behavior: contain; background: linear-gradient(rgba(255, 255, 255, 0), var(--white) 70%) 0 100% / 100% 14px no-repeat local, radial-gradient(farthest-side at 50% 100%, rgba(15, 27, 42, .45), rgba(15, 27, 42, 0)) 0 100% / 100% 10px no-repeat scroll, var(--white) }
+html.pg-fill .pg-maps.rt-live .kit-mapk > .kit-mleg { flex: 0 1 auto; min-height: 44px; padding-top: 6px; padding-bottom: 6px }
+html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-sday { flex: 0 .25 auto; min-height: 44px; display: flex; flex-direction: column; gap: 6px; padding-top: 6px; padding-bottom: 6px; border-top: 1px solid var(--line) }
+html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-sday > * { flex: none; margin: 0 }
+/* The key card never rises above --rt-keytop (adversarial check A1): its status lines, notes and summary shrink and
+   scroll as the key does, and the column aligns safely (an overflow would run down, never up past the window). */
+html.pg-fill .pg-maps.rt-live .kit-mapk > .kit-mstat, html.pg-fill .pg-maps.rt-live .pg-mapcol > p:not(.sv-vh), html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-foot { flex: 0 1 auto; min-height: 20px; overflow-y: auto; overscroll-behavior: contain }
+html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-foot { padding-top: 6px; padding-bottom: 10px; border-radius: 0 0 12px 12px; clip-path: inset(0 -16px -16px -16px); font-size: 12px }
+html.pg-fill.pg-keyon .pg-maps.rt-live .pg-mapcol > .pg-foot { border-top: 1px solid var(--line) }
+html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-foot p { margin: 0 }
+html.pg-fill:not(.pg-keyon) .pg-maps.rt-live .kit-mapk > .kit-mleg,
+html.pg-fill:not(.pg-keyon) .pg-maps.rt-live .pg-mapcol > .pg-sday > .pg-sleg,
+html.pg-fill:not(.pg-keyon) .pg-maps.rt-live .pg-mapcol > .pg-foot > * { display: none }
+html.pg-fill:not(.pg-keyon) .pg-maps.rt-live .pg-mapcol > .pg-foot { min-height: 0; padding: 0 0 8px }
+html.pg-fill:not(.pg-keyon) .pg-maps.rt-live .pg-mapcol > .pg-sday { min-height: 0 }
+
+/* Pin mode (New lead): the pin bar at the top, centred between the rail and Layers; the overlay still takes every tap
+   but the credits' corner, and the chips stay above it. */
+html.pg-fill .pg-maps.rt-live .pg-pinlay { border-radius: 0 }
+html.pg-fill .pg-maps.rt-live.is-pin .pg-pinbar { top: var(--rt-top, 72px); left: calc(var(--rt-pinl, 422px) + (100% - var(--rt-pinl, 422px) - 73px - var(--rt-rx, 0px) - 80px) / 2); transform: translate(-50%, 0); max-width: calc(100% - var(--rt-pinl, 422px) - 73px - var(--rt-rx, 0px) - 80px - 16px) }
+/* The overlay leaves the credits' corner free where they now stand (left of an open property drawer). */
+html.pg-fill .pg-maps.rt-live.is-pin .pg-pinlay { clip-path: polygon(0 0, 100% 0, 100% 100%, calc(100% - var(--rt-crx, 0px)) 100%, calc(100% - var(--rt-crx, 0px)) calc(100% - var(--rt-ah, 0px)), calc(100% - var(--rt-crx, 0px) - var(--rt-aw, 0px)) calc(100% - var(--rt-ah, 0px)), calc(100% - var(--rt-crx, 0px) - var(--rt-aw, 0px)) 100%, 0 100%) }
+
+/* The Layers menu opens under its chip, its right edge on the chip's, left of the app rail (judge's graft from C). */
+html.pg-fill #pg-layers.sh-anch { position: fixed; top: calc(var(--rt-layb, 116px) + 6px) !important; left: auto !important; right: calc(73px + var(--rt-rx, 0px)) !important; max-height: calc(100vh - var(--rt-layb, 116px) - 18px); overflow-y: auto }
+
+/* A finger (a tablet above the phone layout): 44 px for the handle, the pill's switch, New lead and Map key; the panels
+   clear of the 44 px rail, which stops above the picture tile and scrolls (with --rt-railfit, as built). */
+@media (pointer: coarse) {
+  html.pg-fill #kit-map > .kit-mtools > .kit-mseg > .kit-mbtn { min-width: 44px; min-height: 44px }
+  html.pg-fill .rt-lhandle { width: 44px; height: 44px }
+  html.pg-fill .pg-maps .rt-map .maplibregl-ctrl-attrib a { min-height: 44px; line-height: 44px }
+  html.pg-fill.pg-fold .rt-lsw, html.pg-fill .sv-main > .pg-head #pg-newlead, html.pg-fill .pg-maps.rt-live .rt-keyb { min-height: 44px }
+  html.pg-fill .rt-ui > .rt-side { left: calc(var(--rt-off, 370px) + 64px); max-width: calc(100% - var(--rt-off, 370px) - 64px - 73px - var(--rt-rx, 0px)) }
+  html.pg-fill .rt-ui > .rt-rail { max-height: min(calc(100% - var(--rt-railtop, 72px) - var(--rt-fah, 36px) - 12px - 48px - 12px - 12px), var(--rt-railfit, 100000px)) }
+}

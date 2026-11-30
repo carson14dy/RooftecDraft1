@@ -614,6 +614,23 @@ describe("layers and view", () => {
     expect(attribution(map).options.customAttribution).not.toContain("Buildings:");
   });
 
+  it("gives the view as the padded open part of the map, where the filled Maps page floats its panels (UX review 1)", () => {
+    const { map, views } = make();
+    map.fire("load");
+    // No padding (every layout but the filled page): MapLibre's own bounds, as before.
+    expect(views.at(-1).bounds).toEqual({ west: -96.76, south: 43.53, east: -96.7, north: 43.57 });
+    // The filled page pads the map (its list and rail at the left, the header at the top): what lies under them is not
+    // "in the map area" for the status line's counts or "Only the leads in the map view".
+    Object.assign(map, { getPadding: () => ({ top: 100, right: 0, bottom: 0, left: 200 }) });
+    Object.assign(map.canvas, { clientWidth: 600, clientHeight: 400 });
+    map.fire("moveend");
+    const b = views.at(-1).bounds;
+    expect(b.west).toBeCloseTo(-96.71, 9);
+    expect(b.east).toBeCloseTo(-96.67, 9);
+    expect(b.north).toBeCloseTo(43.54, 9);
+    expect(b.south).toBeCloseTo(43.51, 9);
+  });
+
   it("counts no points while the dots are off, and toggles the index layers", () => {
     const { live, map, views } = make();
     map.fire("load");

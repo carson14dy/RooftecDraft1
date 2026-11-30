@@ -6,20 +6,54 @@
 // Pure types and functions apart from the two hooks; no request, no storage.
 import { createContext, useRouteLoaderData } from "react-router";
 
+import { type Language, ROLE_LABEL, type RoleKey } from "./people";
+
 /** The membership roles the server knows today (permissions.md). The design's other seats arrive with A14. */
-export type MemberRole = "owner_admin" | "estimator" | "crew";
+export type MemberRole = RoleKey;
 
 /** The design's seats, which decide what the shell draws (the role rules of the shell template). */
 export type ShellRole = "owner" | "pm" | "sales" | "gc";
 
-/** What the server reads for the signed-in person: nothing more than the shell needs. */
+/** A company the person belongs to, for the company switcher (A13). */
+export interface CompanyChoice {
+  id: string;
+  name: string;
+  current: boolean;
+}
+
+/** A team of the current company, for the team switcher (A13). */
+export interface TeamChoice {
+  id: string;
+  name: string;
+  revision: number;
+  current: boolean;
+}
+
+/**
+ * What the server reads for the signed-in person (server/people.ts, one read inside the tenant context): the shell's
+ * header, profile menu and switchers draw from this and from nothing else.
+ */
 export interface ViewerRecord {
   userId: string;
+  /** The person's membership in this company. */
+  id: string;
   /** The person's display name (the account's name). */
   name: string;
   role: MemberRole;
+  /** The person's language: English by default (W39); it sets the language of every screen for them (W57, A39a). */
+  language: Language;
+  companyId: string;
   /** The company's display name (the company record; E5: screens show the display name, never the legal name). */
   companyName: string;
+  /** The revision a rename quotes (invariant 7). */
+  companyRevision: number;
+  teamId: string;
+  /** The person's team in this company; every company starts with "Team 1". */
+  teamName: string;
+  /** The companies the person belongs to, and only those. */
+  companies: CompanyChoice[];
+  /** The teams of the current company. */
+  teams: TeamChoice[];
 }
 
 export interface Viewer extends ViewerRecord {
@@ -33,20 +67,11 @@ export interface Viewer extends ViewerRecord {
   roleName: string;
   /** Up to two letters for the avatar. */
   initials: string;
-  /**
-   * The team the header names. Teams arrive with A13; until then a company has one team, named as the design names a
-   * new company's first team ("Team 1").
-   */
-  teamName: string;
   /** View as (A16b): the person the Owner is previewing, or null. The view-as bar shows only when this is set. */
   viewingAs: { name: string; roleName: string } | null;
 }
 
 const SEAT: Record<MemberRole, ShellRole> = { owner_admin: "owner", estimator: "sales", crew: "gc" };
-const ROLE_NAME: Record<MemberRole, string> = { owner_admin: "Owner", estimator: "Estimator", crew: "Crew" };
-
-/** The design's first team of a new company (the shell template's "Add a company" starts it with this one team). */
-export const FIRST_TEAM = "Team 1";
 
 /** Up to two initials, as the shell template makes them (the first letter of the first two words). */
 export function initials(name: string): string {
@@ -61,7 +86,7 @@ export function initials(name: string): string {
 /** The viewer the shell draws from what the server read. */
 export function viewerFrom(r: ViewerRecord): Viewer {
   const name = r.name.trim() || "Signed in";
-  return { ...r, name, seat: SEAT[r.role], roleName: ROLE_NAME[r.role], initials: initials(name), teamName: FIRST_TEAM, viewingAs: null };
+  return { ...r, name, seat: SEAT[r.role], roleName: ROLE_LABEL[r.role], initials: initials(name), viewingAs: null };
 }
 
 /** Reads the signed-in person for one request, or null when nobody is signed in (the server sets it; server/viewer.ts). */
@@ -78,4 +103,21 @@ export function useViewer(): Viewer {
   const v = useRouteLoaderData(OFFICE_ROUTE_ID) as Viewer | undefined;
   if (!v) throw new Error("useViewer is for pages inside the office layout (app/routes/_office.tsx)");
   return v;
+}
+
+let stale = false;
+
+/**
+ * The office layout keeps the viewer between pages (one read per page load). A change the person just made to what the
+ * header shows (a name, a team) marks it stale, and the next revalidation reads it again, once.
+ */
+export function markViewerStale(): void {
+  stale = true;
+}
+
+/** True once after markViewerStale(): the layout's shouldRevalidate lets that one read through. */
+export function takeViewerStale(): boolean {
+  const was = stale;
+  stale = false;
+  return was;
 }

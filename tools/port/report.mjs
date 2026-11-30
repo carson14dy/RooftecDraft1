@@ -158,7 +158,7 @@ function findHeading(n) {
 const clean = (s) => s.replace(/\{\{\s*([^}]+?)\s*\}\}/g, "{$1}").replace(/\s+/g, " ").trim();
 
 /** CSS rules of a sheet as [selector-with-context, body] (top level and inside at-rules). */
-function cssRules(text) {
+export function cssRules(text) {
   const t = text.replace(/\/\*[\s\S]*?\*\//g, "");
   const rules = [];
   const parse = (s, ctx) => {

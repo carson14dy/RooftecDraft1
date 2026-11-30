@@ -26,7 +26,7 @@ describe.skipIf(!hasDatabase)("A4: the viewer the office layout reads", () => {
       [w.ownerB, "owner_admin", "Company B Roofing"],
     ] as const) {
       const v = await readViewer(w.auth, w.requests, headers(m.cookie));
-      expect(v, m.email).toEqual({ userId: m.userId, name: m.email.split("@")[0], role, companyName: company });
+      expect(v, m.email).toMatchObject({ userId: m.userId, id: m.membershipId, name: m.email.split("@")[0], role, companyName: company, language: "en", teamName: "Team 1" });
     }
   });
 

@@ -341,13 +341,18 @@ describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () =>
     const by = (l: string) => words.filter((w) => w.list === l).length;
     expect(by("A")).toBeGreaterThan(30);
     expect(by("B")).toBeGreaterThan(30);
-    expect(by("C")).toBe(4);
+    expect(by("C")).toBe(5);
     expect(readFileSync(join(ROOT, "tests/e2e/canvas-gate/words.txt"), "utf8")).toMatch(/^b64:/m);
   });
 
   it("finds unfinished wording, sets aside an allowed use, and never writes a list B name out", () => {
     expect(wordHits(words, ["Coming soon"]).hits).toHaveLength(1);
     expect(wordHits(words, ["A sample job"]).hits).toHaveLength(1);
+    // A7b: the exact phrase "Sample price" is set aside on every page; nothing else with "sample" is.
+    expect(wordHits(words, ["Store web listing · Sample price"]).hits).toEqual([]);
+    expect(wordHits(words, ["Store web listing · Sample price"]).allowed).toHaveLength(1);
+    expect(wordHits(words, ["Sample prices are shown"]).hits).toHaveLength(1);
+    expect(wordHits(words, ["Sample price, and a sample job"]).hits).toHaveLength(1);
     expect(wordHits(words, ["Synthetic underlayment"]).hits).toEqual([]);
     expect(wordHits(words, ["Synthetic underlayment"]).allowed).toHaveLength(1);
     expect(wordHits(words, ["(pending counsel)"]).hits).toEqual([]);
@@ -374,10 +379,10 @@ describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () =>
     expect(pageDepth({ depth: "full" }, "top")).toBe("top");
   });
 
-  // A4 review: the pages run one after the other inside the visual job's 30 minutes (ci.yml), and one page at depth
+  // A4 review: the pages run one after the other inside the canvas job's minutes (ci.yml: 30 for three pages, 60 since A7b's twelve), and one page at depth
   // full takes 13.3 to 14.1 minutes on 2 cores (tests/visual/README.md). A second full-depth page needs a raised
-  // timeout-minutes with its budget first (tests/unit/ci-workflow.test.ts holds the 30), then this count.
-  it("main crawls one page at depth full, the shell template, inside the visual job's 30 minutes", () => {
+  // timeout-minutes with its budget first (tests/unit/ci-workflow.test.ts holds the 60), then this count.
+  it("main crawls one page at depth full, the shell template, inside the canvas job's minutes", () => {
     expect(FULL_ON_MAIN).toEqual(["_Shell"]);
     expect(PAGES.map((p) => [p.board, pageDepth(p, "full")])).toEqual([
       ["_Shell", "full"],
@@ -385,6 +390,15 @@ describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () =>
       ["Project-Closeout", "top"],
       ["Reports", "top"],
       ["Settings", "top"],
+      ["Pipeline", "top"],
+      ["Survey2-Project", "top"],
+      ["Project-Lead", "top"],
+      ["Project-Measure", "top"],
+      ["Survey2-Quote", "top"],
+      ["Project-Agreement", "top"],
+      ["Project-Payments", "top"],
+      ["Project-Materials", "top"],
+      ["Project-Production", "top"],
     ]);
   });
 });

@@ -194,17 +194,18 @@ jobs:
   # The canvas checks (A3; plan 1.5), in the same pinned image and for the same files as the pixel gate (the visual
   # group), on a pull request and on main alike, and skipped on main when its pull request already passed this exact
   # code. They crawl the pages of tests/e2e/canvas-gate/pages.ts one after the other: the shell template goes one level
-  # into each popup (depth full) and the other pages stay at depth top until A7a. Measured in this image on 2 cores
-  # with CI=true (2026-11-29): the three pages 17.3 minutes in all, 40 passed and 6 skipped (the shell template at full
-  # 13.3 to 17.3 minutes); the install and sample build come on top. The pixel gate (about 3 minutes) is a separate job
-  # so that a slower GitHub runner cannot push the two together over one 30-minute cap; each page's crawl is capped at
-  # 25 minutes (canvas-gate.spec.ts). GitHub's runner is not measured: tests/visual/README.md.
+  # into each popup (depth full) and the other pages stay at depth top. Measured in this image on 2 cores with CI=true
+  # (2026-11-29, A7b, before A7a's two pages joined): the twelve pages at top 22.3 minutes (about 2 minutes each), and the shell template at full 13.3
+  # to 17.3 minutes in place of its top crawl; the install and sample build come on top, and A7a's pages and A7c's and
+  # A7d's are still to come. So the cap is 60 minutes (it was 30 for three pages). The pixel gate (about 3 minutes) is a
+  # separate job so that a slower GitHub runner cannot push the two together over one cap; each page's crawl is capped
+  # at 25 minutes (canvas-gate.spec.ts). GitHub's runner is not measured: tests/visual/README.md.
   canvas:
     name: Canvas checks (pinned browser image)
     needs: changes
     if: needs.changes.outputs.canvas == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
       options: --ipc=host

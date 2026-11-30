@@ -71,7 +71,7 @@ export interface World {
   close(): Promise<void>;
 }
 
-async function createDatabase(): Promise<{ url: string; dbName: string; drop: () => Promise<void> }> {
+export async function createDatabase(): Promise<{ url: string; dbName: string; drop: () => Promise<void> }> {
   const dbName = `rooftec_t_${randomBytes(6).toString("hex")}`;
   const admin = new pg.Client({ connectionString: ADMIN_URL });
   await admin.connect();

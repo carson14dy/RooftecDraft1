@@ -78,6 +78,12 @@ const TOOLS = [
     license: "MPL-2.0",
     use: "downloaded by OpenTofu from its registry, pinned in infra/aws/.terraform.lock.hcl; not part of the app or any client",
   },
+  {
+    name: "oxipng",
+    version: "10.2.1",
+    license: "MIT",
+    use: "development tool: lossless compression of the pixel gate's reference pictures (`npm run pictures:compress` and `visual:remake`, tests/visual/README.md); installed by hand (cargo install oxipng --locked), never in package.json, the app image or any client",
+  },
 ];
 
 const problems = [
@@ -130,7 +136,7 @@ for (const v of VENDORED) lines.push(`### ${v.file}`, "", "```text", readFileSyn
 lines.push(
   "## Tools that are not npm packages",
   "",
-  "Separate programs for the AWS setup files (A52). They are not installed by `npm`, are not shipped in the app or any client, and run unmodified (W9). MPL-2.0 is a file-level licence that asks only for changes to its own files to be shared, and none are made.",
+  "Separate programs: the AWS setup files' OpenTofu (A52) and oxipng for the reference pictures (2026-11-29). They are not installed by `npm`, are not shipped in the app or any client, and run unmodified (W9). MPL-2.0 is a file-level licence that asks only for changes to its own files to be shared, and none are made.",
   "",
   "| Tool | Version | Licence | How it is used |",
   "|---|---|---|---|",

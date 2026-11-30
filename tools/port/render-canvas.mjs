@@ -4,6 +4,8 @@
 //   node tools/port/render-canvas.mjs            write the pictures that are missing, and the manifest
 //   node tools/port/render-canvas.mjs --check    write nothing: each committed picture must be what the design renders
 //   node tools/port/render-canvas.mjs --replace  also replace pictures that differ (needs Carson's dated CHANGELOG line)
+//   node tools/port/render-canvas.mjs --only=<regex>  run only the cases whose names match (A7b: a task's own cases; the
+//                                                    manifest is written only by a run of every case)
 //
 // The pictures are rendered with the design tool's own runtime (support.js), which is not ours and is never committed,
 // built or shipped. It lives in design-ref/ at the repository root (git- and docker-ignored), which Carson holds and
@@ -18,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { findOxipng } from "../../scripts/pictures-compress.mjs";
 import { LOGO_SHA256, MOTION_BLOB } from "./verify-canvas.mjs";
 
 const repo = fileURLToPath(new URL("../..", import.meta.url));
@@ -76,6 +79,19 @@ function main(argv) {
     return 1;
   }
 
+  // A re-make writes compressed pictures (oxipng, lossless), so oxipng must be there before anything is rendered; with
+  // --check nothing is written and it is not needed.
+  const oxipng = findOxipng();
+  if (!check && !oxipng) {
+    console.error("render-canvas: refused. oxipng was not found; set OXIPNG to its path or put it on PATH (a development tool, THIRD_PARTY_NOTICES.md). New pictures are written compressed or not at all. Nothing was rendered or written.");
+    return 1;
+  }
+
+  if (oxipng && !check && !inImage() && realpathSync(oxipng).includes(":")) {
+    console.error(`render-canvas: refused. The oxipng path "${realpathSync(oxipng)}" contains ":", which breaks the Docker -v mount. Copy oxipng to a path without ":" and set OXIPNG. Nothing was rendered or written.`);
+    return 1;
+  }
+
   if (!inImage()) {
     // Start this tool again inside the pinned image, with the repository mounted where it is.
     // design-ref/ may be a link to a folder outside the repository (a worktree's link to the main checkout's): that
@@ -84,10 +100,21 @@ function main(argv) {
     const real = realpathSync(REF);
     const rel = relative(realpathSync(repo), real);
     if (rel.startsWith("..") || rel === real) mounts.push("-v", `${real}:${real}:ro`);
+    // oxipng is mounted read-only at its own path, so it runs inside the image too.
+    if (oxipng && !check) mounts.push("-v", `${realpathSync(oxipng)}:${realpathSync(oxipng)}:ro`);
+    // Before anything is rendered: the host's oxipng must run inside the image, or no picture or manifest is written.
+    if (oxipng && !check) {
+      const o = realpathSync(oxipng);
+      const v = spawnSync("docker", ["run", "--rm", "-v", `${o}:${o}:ro`, IMAGE, o, "--version"], { stdio: "pipe" });
+      if (v.error || v.status !== 0) {
+        console.error(`render-canvas: refused. oxipng (${o}) did not run inside ${IMAGE} (\`oxipng --version\` did not exit 0${v.error ? ": " + v.error.message : ""}). Likely cause: the host binary is not runnable in the Linux image (wrong OS or glibc); use a static musl build. Nothing was rendered or written.`);
+        return 1;
+      }
+    }
     console.log(`render-canvas: running in ${IMAGE}`);
     const r = spawnSync(
       "docker",
-      ["run", "--rm", "--ipc=host", "-e", "ROOFTEC_IN_IMAGE=1", ...mounts, "-w", repo, IMAGE, "node", "tools/port/render-canvas.mjs", ...argv],
+      ["run", "--rm", "--ipc=host", "-e", "ROOFTEC_IN_IMAGE=1", ...(oxipng && !check ? ["-e", `OXIPNG=${realpathSync(oxipng)}`] : []), ...mounts, "-w", repo, IMAGE, "node", "tools/port/render-canvas.mjs", ...argv],
       { stdio: "inherit" },
     );
     if (r.error) {
@@ -117,8 +144,10 @@ function main(argv) {
       ROOFTEC_RUNTIME_SHA: sha256(readFileSync(join(REF, "support.js"))),
       ROOFTEC_MOTION_SHA: sha256(readFileSync(join(REF, "_blob", MOTION_ID))),
     };
-    r = spawnSync(process.execPath, ["node_modules/@playwright/test/cli.js", "test", "-c", "tests/visual/playwright.config.ts", "--project=remake"], { cwd: repo, env, stdio: "inherit" });
-    if (r.status === 0 && !check) console.log("render-canvas: pictures and manifest written to tests/visual/goldens/. A changed picture needs Carson's dated CHANGELOG line (plan 1.5).");
+    const only = argv.find((a) => a.startsWith("--only="))?.slice("--only=".length);
+    const pwArgs = ["node_modules/@playwright/test/cli.js", "test", "-c", "tests/visual/playwright.config.ts", "--project=remake", ...(only ? ["--grep", only] : [])];
+    r = spawnSync(process.execPath, pwArgs, { cwd: repo, env, stdio: "inherit" });
+    if (r.status === 0 && !check && !only) console.log("render-canvas: pictures and manifest written to tests/visual/goldens/. A changed picture needs Carson's dated CHANGELOG line (plan 1.5).");
     return r.status ?? 1;
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -2,6 +2,25 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-30: the map fills the Maps page right of the navigation (Draft 1)
+
+- **Carson's order:** "I want the map to take up all of the background to roughly the right of the line… And then I want you to rearrange the maps tabs specific buttons", with "make sure we are still using apple icons", settled as the design's own icons (decision register part G, 2026-11-29 and 2026-11-30). See the [record](docs/tasks/maps-full-page-layout.md).
+- **New:** `app/map/fill-layout.ts` and `tests/unit/map-fill-layout.test.ts`.
+- **Changed:** `draft/live-maps.ts`, `live-maps-view.ts`, `live-maps.css`, `smoke.mjs`, `app/map/live-map.ts` and their unit tests.
+
+  No generated, legacy or canvas file, constant, golden fixture, server file or dependency changes. Other boards and the phone layout are unchanged.
+- 2026-11-29 (Carson): the map is the whole background of the Maps page right of the navigation column, top to bottom, and the Maps buttons are rearranged over it.
+- 2026-11-29 (session choice): layout A won of three measured (8.5, 7.2, 7.1).
+  - **Header and rail:** floating header bars and a floating app rail.
+  - **The list:** a floating panel under a title band (Maps, the date, New lead, a handle), folding to a pill with Properties | Storms. It is open by default at 1200 px and wider, and remembered in this browser only. A property drawer stands in the list's place.
+  - **The buttons:** the tool rail beside the list; Layers top right; Street | Aerial photo bottom left; Locate me over zoom bottom right. Full screen is hidden on the filled page and kept on the phone.
+  - **The key card:** bottom right, folded by default, never narrower than 240 px.
+  - **Credits:** across the foot, right of the list.
+- 2026-11-29 (session choice): the page fills only in windows at least 900 × 560 px. Narrower or shorter windows keep the page as built, and the phone keeps MT5.
+- 2026-11-29 (session choice): on the filled page every floating panel is cover for marks and pins (K11), and a mark or pin shows only whole. The map's padding, counts and fits follow the open part of the map.
+- 2026-11-29 (Proposed): the words "Hide the list", "Show the list", "Map key" and "Map lists".
+- **Reviews:** a code review (8), a UX review (14) and an adversarial check (5). The fixes are in, and the open items are in the record.
+
 ## 2026-11-29: job pins coloured by pipeline step, storm opportunity leads and lead sources in Draft 1 (part G)
 
 - **Carson's order:** "I want the pins to be colored like they are labeled in the pipeline and what stage we are on with that current address…", the two rule changes and his four answers of 2026-11-29 (decision register part G). See the [record](docs/tasks/pins-by-stage-opportunity-leads.md).

@@ -34,9 +34,9 @@ export interface ShellInput {
   viewer: Viewer;
   /** The design file of the page on screen, if it is one (the logo and the current tab scroll to the top on their own page). */
   nav: NavKey | null;
-  /** Companies the viewer can switch between (one until A13). */
+  /** Companies the viewer belongs to (A13: the viewer's own list; the sample build passes the design registry's count). */
   companies: number;
-  /** Teams in the current company (one until A13). */
+  /** Teams in the current company (A13). */
   teams: number;
   counts: ShellCounts;
   /** The sidebar: open or collapsed, and whether the viewer has toggled it on this page (the design animates only then). */
@@ -80,7 +80,7 @@ export function shellBag(i: ShellInput): Bag {
   const canEdit = owner;
   const c = i.counts;
 
-  // Company and team switchers (S4, S5): the buttons only; their menus come with A5.
+  // Company and team switchers (S4, S5): the buttons only; their menus and sheets are app/shell/popups/people.ts (A13).
   const org = me.companyName;
   const team = me.teamName;
   const cut = team.indexOf(" · ");

@@ -43,6 +43,10 @@ function ensureApi(): Promise<express.Router | null> {
     const authOptions = authOptionsFromEnv();
     await migrate(owner);
     runtime = await startRuntime(owner, process.env.DATABASE_URL!, secret, authOptions);
+    // my_companies() and add_company() (migration 035) run as the owner and read across companies: say so when it cannot.
+    if (!(await ownerReadsAllCompanies(owner))) {
+      console.error("the owner login is neither superuser nor BYPASSRLS: the company list and add-a-company (migration 035) will not work");
+    }
     return runtime.router;
   })().catch((error: unknown) => {
     api = null;

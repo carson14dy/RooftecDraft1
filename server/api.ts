@@ -19,6 +19,7 @@ import { registerMeasurementRoutes } from "./measurements";
 import { resolvePaymentSettings } from "./payment-ledger";
 import { resolvePaymentSeams, type PaymentSeams } from "./payment-inbound";
 import { registerPaymentRoutes } from "./payments";
+import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people";
 import { registerPhotoRoutes } from "./photos";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerProjectRoutes } from "./projects";
@@ -87,6 +88,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
       try {
         const actor = authorize(await resolveActor(auth, db, headersOf(req)), action);
         const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => handler(req, actor, c));
+        await out.afterCommit?.(); // work that must follow a committed transaction (a session move)
         res.status(out.status ?? 200).json(out.body);
       } catch (error) {
         next(error);
@@ -109,21 +111,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
       }
     };
 
-  api.get("/me", async (req, res, next) => {
-    try {
-      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "company.read");
-      res.json({
-        userId: actor.userId,
-        companyId: actor.companyId,
-        role: actor.role,
-        readinessGrant: actor.readinessGrant,
-        internalCostGrant: actor.internalCostGrant,
-        historyConfirmGrant: actor.historyConfirmGrant,
-      });
-    } catch (error) {
-      next(error);
-    }
-  });
+  // ---------- me, companies and teams (A13) ----------
+  registerPeopleRoutes(api, route, { auth });
 
   // ---------- company ----------
   const companyCols = "id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, labor_warranty_years, revision";
@@ -141,7 +130,15 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   ] as const;
   api.patch("/company", route("company.configure", async (req, a, c) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const params: unknown[] = [text(req.body, "name"), revision(req.body)];
+    // The display name: 1 to 60 characters (A13, the design's rule), and not one of the person's other companies' names.
+    // Only a changed name is checked: a company with a longer legacy name, or a name another of the person's companies also
+    // holds, keeps saving its legal values and warranty years with the name sent back as it is.
+    const current = (await c.query<{ name: string }>("select name from company where id = app_company_id()")).rows[0]?.name;
+    const sent = body.name;
+    const unchanged = typeof sent === "string" && current !== undefined && sent.trim() === current;
+    const name = unchanged ? current : nameFrom(req.body, "company");
+    if (!unchanged) await refuseDuplicateCompany(c, name, a.companyId);
+    const params: unknown[] = [name, revision(req.body)];
     const sets: string[] = [];
     for (const [key, column] of S49_FIELDS) {
       const v = body[key];

@@ -20,6 +20,7 @@ import { LIVE_LOCAL, liveValues, NOTICES_FOR } from "../../app/shell/popups/live
 import { localStore } from "../../app/shell/popups/state";
 import { popupValues } from "../../app/shell/popups/values";
 import { viewerFrom, type Viewer } from "../../app/lib/viewer";
+import { NO_PEOPLE, viewerRecord } from "../support/viewer-record";
 
 type ScreenModule = { default: Screen; meta: BoardMeta; Page?: Screen; PageBody?: Screen; PageAfter?: Screen };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/*.tsx");
@@ -350,11 +351,11 @@ describe("the popup manager on the office layout's own store (A5)", () => {
 });
 
 describe("what the office layout's popups show, by role (permissions.md; A5)", () => {
-  const viewer = (role: "owner_admin" | "estimator"): Viewer => viewerFrom({ userId: "u", name: "Pat Example", role, companyName: "Example Roofing" });
+  const viewer = (role: "owner_admin" | "estimator"): Viewer => viewerFrom(viewerRecord({ userId: "u", name: "Pat Example", role, companyName: "Example Roofing" }));
   const values = (v: Viewer) => {
     const store = localStore();
     const m = new PopupManager(store);
-    return liveValues(m, { viewer: v, query: "", offline: false, keys: true, onKeys: () => undefined, local: LIVE_LOCAL, onLocal: () => undefined });
+    return liveValues(m, { viewer: v, query: "", offline: false, keys: true, onKeys: () => undefined, act: NO_PEOPLE, local: LIVE_LOCAL, onLocal: () => undefined });
   };
 
   it("Settings: the Owner/Admin gets the revenue switches and held settings; an Estimator gets their own access", () => {
@@ -363,8 +364,10 @@ describe("what the office layout's popups show, by role (permissions.md; A5)", (
     expect(values(viewer("estimator")).shNfmRows).toEqual(NOTICES_FOR.sales.map((t) => ({ t })));
   });
 
-  it("View as and renaming a company or team are offered to nobody until their tasks (A16b, A13)", () => {
-    for (const r of ["owner_admin", "estimator"] as const) expect(values(viewer(r))).toMatchObject({ shCanViewAs: false, shOrgEdit: false, shVaRows: [] });
+  it("View as is offered to nobody until A16b; renaming and adding a company or team is the Owner's alone (A13)", () => {
+    for (const r of ["owner_admin", "estimator"] as const) expect(values(viewer(r))).toMatchObject({ shCanViewAs: false, shVaRows: [] });
+    expect(values(viewer("owner_admin")).shOrgEdit).toBe(true);
+    expect(values(viewer("estimator")).shOrgEdit).toBe(false);
   });
 
   it("no list carries a row before its source exists: no sample data", () => {

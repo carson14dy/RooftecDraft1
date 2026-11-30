@@ -385,6 +385,9 @@ describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () =>
       ["Project-Closeout", "top"],
       ["Reports", "top"],
       ["Settings", "top"],
+      ["Maps", "top"],
+      ["Canvass", "top"],
+      ["Pricebook", "top"],
     ]);
   });
 });

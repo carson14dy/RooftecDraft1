@@ -1,6 +1,6 @@
 {
  "about": "What made each reference picture (A3; tests/visual/README.md). Written by node tools/port/render-canvas.mjs; do not edit. The pictures are rendered from design/canvas/v1 with the design tool's runtime from design-ref/ (not in the repository; its SHA-256 is recorded here), in the pinned image and browser below.",
- "made": "2026-11-29",
+ "made": "2026-11-30",
  "image": "mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27",
  "playwright": "1.63.0",
  "browser": "153.0.8010.12",
@@ -1158,6 +1158,516 @@
    "sha256": "09b3a688753abc53555c6139f33ffc63e188844813ffb6a5c34ba08b49211aec",
    "bytes": 66475,
    "design": "d29b715e78125a6c63649bdacfd120a9b3437412337b27878e1d0c94baeed3ed"
+  },
+  "maps-1440x900": {
+   "file": "maps-1440x900.png",
+   "board": "Maps",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "dcf6bdb71c6632c3e2ddad35aa94724107f1561ade5e542090cc03cddb03f4a7",
+   "bytes": 214495,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-390x844": {
+   "file": "maps-390x844.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 1840,
+   "sha256": "d2cb476cc7566d81ac4c1297b4b7a0ce71f837920bd95fd4b5f0f829f3c5b6a4",
+   "bytes": 178344,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "canvass-1440x900": {
+   "file": "canvass-1440x900.png",
+   "board": "Canvass",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 1740,
+   "sha256": "b2a4acb3fc7081edc84686e90c66e70b3453e37046e10975fbeb30d7a2a0b00c",
+   "bytes": 282594,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-390x844": {
+   "file": "canvass-390x844.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 10802,
+   "sha256": "5c0d0b2dc0b99f0eb02a77273adb01396c7c7de51795b63fdf0ee09de954272b",
+   "bytes": 885664,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "pricebook-1440x900": {
+   "file": "pricebook-1440x900.png",
+   "board": "Pricebook",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 2139,
+   "sha256": "c4b80c3fdf270ae1b0f09517678e93e8732952b569d6cf761498f5dc1363de25",
+   "bytes": 362297,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-390x844": {
+   "file": "pricebook-390x844.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 2694,
+   "sha256": "ada695800e47a3239177e46409082961f3f051b4eee728334ee09f48a4526ae9",
+   "bytes": 144259,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "maps-storm-day": {
+   "file": "maps-storm-day.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "532c5226565ac6753ab95f51e707c1e886f36bfaeaabbd38b39798cf770ddeb8",
+   "bytes": 74775,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-storm-report": {
+   "file": "maps-storm-report.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "ce900184c0cafb320ea507e95a2c0d4cc9734d8d59334d51b5d3450a79c0d6a9",
+   "bytes": 102010,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-storm-def": {
+   "file": "maps-storm-def.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "1bfac4967cde3bf566a94cfdf664569c19a4207422f698e350354d646e5a033f",
+   "bytes": 86038,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-property": {
+   "file": "maps-property.png",
+   "board": "Maps",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "8eba1f3811985a67a1ed489be339cf0840492a595bbf3979d3c1f4f2f6d713f9",
+   "bytes": 209573,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-layers": {
+   "file": "maps-layers.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "e47882301a12c706e9f99737d50a8fb2378e07faaec545bb7349eee6f86be81b",
+   "bytes": 78412,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-locate": {
+   "file": "maps-locate.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "b8644e4d66b38b80489875195cff97563bb4877eeb21bcedac02429c6816f4ed",
+   "bytes": 95392,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-credits": {
+   "file": "maps-credits.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "30e2becd80de3c44ecec627524314b26c3d28f682478351ae5091e561ce0912c",
+   "bytes": 91274,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-pin": {
+   "file": "maps-pin.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "b8809b8fbb9c6e0a13f27443cefa2e786d293206c5f3b880e400e5b9bd880820",
+   "bytes": 90419,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-gabe": {
+   "file": "maps-gabe.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "8b46d8a127c30493bd156329e58890d3763c617a3711464da22713f1154f732c",
+   "bytes": 101623,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-gc-property": {
+   "file": "maps-gc-property.png",
+   "board": "Maps",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "ac74a221b511a7501d690a5b92cb241d0e83722a75285b4d97b6cc5004ab44f9",
+   "bytes": 204785,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-first-use": {
+   "file": "maps-first-use.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "5f72b621c541aaa9ee41914292075997c72b336e8c167a01483e408392dfce75",
+   "bytes": 79036,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-loading": {
+   "file": "maps-loading.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "ba58743701a84b078e0c480ccddeec3375f9394dba1350473dbca62c964cddc3",
+   "bytes": 70658,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-unavailable": {
+   "file": "maps-unavailable.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "64452658bec8db6757f2450373b60fab933ae234ff97eee7eb9f9054adc0eb77",
+   "bytes": 56596,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "maps-offline": {
+   "file": "maps-offline.png",
+   "board": "Maps",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "ed452e4e15a2f53da7ffd1b1ba21782ca6528ec6100e4ffaeb1a9ec4654c2450",
+   "bytes": 81860,
+   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+  },
+  "canvass-storm": {
+   "file": "canvass-storm.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "f541af935be64785b0bf4135b02afe7b247cd45b2266e4fe7b0c16fbbb6474d5",
+   "bytes": 78866,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-tile": {
+   "file": "canvass-tile.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "7673d057c1c8fa844612407ac474fd250df4c91124581c01823c895315cbe99c",
+   "bytes": 53646,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-building": {
+   "file": "canvass-building.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "572558b3d6256d4980b896a8a3d1219a3de2f8e8f16fa41ae50e982bab57497c",
+   "bytes": 59698,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-assign": {
+   "file": "canvass-assign.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "910ce4e70162bf7d59cbf66769ddc2da49750941d2713b27c5fccbf5c8a0ff4f",
+   "bytes": 8336,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-territory": {
+   "file": "canvass-territory.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "d0f30d9d5457181341fd1899dc9bd88018c35acde6fdf84dd721e9ad14565da2",
+   "bytes": 15773,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-retire": {
+   "file": "canvass-retire.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "fcdf4daa6fb7635961ef5533c6a179c76af6640297e3d8b66cfb0bdeb1ac9eaf",
+   "bytes": 11319,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-csv": {
+   "file": "canvass-csv.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "b4b5ea5aa00da0dbd92f8b738028367d3835561ad2c2c6262d60189652eb1436",
+   "bytes": 23404,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-licenses": {
+   "file": "canvass-licenses.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "4f1c686d5556f82f42fd5df315b007cf2e4e5f672e6102777665f4979862e34e",
+   "bytes": 64314,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-gabe": {
+   "file": "canvass-gabe.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "0f068bd5875f37cb4f59aa1aed86968be0590d01bd0668a3ec1def4824666143",
+   "bytes": 86883,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-gc": {
+   "file": "canvass-gc.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "53370b1872053e73f4bb3e00982238dbcd24fedcd375dae1e84077f1b369ef2e",
+   "bytes": 62767,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-pm": {
+   "file": "canvass-pm.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "964e620dadf0d9ec6d37f1a190c309cf7246aa207e163915d91af087074bf648",
+   "bytes": 50312,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-first-use": {
+   "file": "canvass-first-use.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "64bb084bace9e37099fe57eb38e7c04a44fb0480230e425bdb635c534468ee1b",
+   "bytes": 48334,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-loading": {
+   "file": "canvass-loading.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "e17fc66d3d4dcf908b67faf5500a00f1540c2dbf679e08a5daeb98335517ea68",
+   "bytes": 38280,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-unavailable": {
+   "file": "canvass-unavailable.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "467f33d47e4ddb0d4c89225e98b4f90d881ca106ae55e836a58648bc3cb69de9",
+   "bytes": 48554,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "canvass-offline": {
+   "file": "canvass-offline.png",
+   "board": "Canvass",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "faa01181e02acd5dec4cd4799ee2928370095eb2ae0d48d6b3b63d02797722dc",
+   "bytes": 89191,
+   "design": "8a03a5cb90481a04a083fd33c5efcebba4b7634e40c1c7df0954997ecbc68794"
+  },
+  "pricebook-stale": {
+   "file": "pricebook-stale.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "794dd3b1ddb3529c0ec4b9315ecfc4783c06f436ff6c7ae54bfa30cdc5ee8642",
+   "bytes": 73193,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-tab-rates": {
+   "file": "pricebook-tab-rates.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "8b32f1571a67e746e1f92686f5f8146faf1230eee7f79ed9d476e987471c8473",
+   "bytes": 71372,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-tab-recipe": {
+   "file": "pricebook-tab-recipe.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "ba71b1309333c9bedb46ae71fc33037dac67429e76702abac1e2046178ba8af1",
+   "bytes": 72319,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-tab-hidden": {
+   "file": "pricebook-tab-hidden.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "6e0c63124ee605fda6e1b763a17cfece07de1d40ac52749294725997e8d3796c",
+   "bytes": 70519,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-tab-suppliers": {
+   "file": "pricebook-tab-suppliers.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "b2d13474e90e94b35a308bc9ea11796f1783b66f584604193b7a03a2114708b5",
+   "bytes": 68850,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-import": {
+   "file": "pricebook-import.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "229e5d2647e1eb91c9aea604cba4a3f81ddb9c02c0f9a44e65c91f2becc9dd08",
+   "bytes": 14307,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-rate": {
+   "file": "pricebook-rate.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "643b7502d51621ed864a9dff1e576b08d882364e9c7a0425817378e2950c6267",
+   "bytes": 17083,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-history": {
+   "file": "pricebook-history.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "45e6c92e0743aa0cc7b9373c33ac432d7acf79a71cf9ef64ba0ebb4ddcdd2d9c",
+   "bytes": 25467,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-gabe": {
+   "file": "pricebook-gabe.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "5191fd98bad38716ce21119421c6394ce1417b41a7878b81c75b5d5ab85d43c2",
+   "bytes": 65318,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-gc": {
+   "file": "pricebook-gc.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "bf4c7b98f5c6a166545692e327d8d71a6022e9924ab6e5667c8e76fc1cdf8a39",
+   "bytes": 71391,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-eli": {
+   "file": "pricebook-eli.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "b2525a1ffdbda37569d7a9bf53fd2a2825f4230926bd0cd494161eb3681cbcff",
+   "bytes": 64976,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-pm": {
+   "file": "pricebook-pm.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "f831c9d337ccac3c211bcb38a4ab5cdbacfa0ebd9c54d28766a9d964f58b5daf",
+   "bytes": 65704,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-first-use": {
+   "file": "pricebook-first-use.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "478266fa1862492c2d1cd51eb759c980d12041f55e81610652dc16b91ab00026",
+   "bytes": 73017,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-loading": {
+   "file": "pricebook-loading.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "c954711c04f3058044ebea0c2c84da5889a08a87a5fb7a65182bd0a056b109ca",
+   "bytes": 53629,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-unavailable": {
+   "file": "pricebook-unavailable.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "618056d41d90d0a74407a427304d993a15e3d04194bfa3a6499e2818afde5691",
+   "bytes": 66560,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
+  },
+  "pricebook-offline": {
+   "file": "pricebook-offline.png",
+   "board": "Pricebook",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "1409099a6044beba594c80211a1e01a50e144c656c7f0b3f94454f21636c5657",
+   "bytes": 72415,
+   "design": "fe87c3bc24c2d2e516b192327399c22ef5d0195037c27d62b8aebc90102570f5"
   }
  }
 }

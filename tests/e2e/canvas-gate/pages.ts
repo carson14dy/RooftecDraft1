@@ -22,6 +22,11 @@ export const PAGES: GatePage[] = [
   // controls, opened at top); a full-depth crawl of a second page waits for a raised visual-job cap.
   { board: "Reports", path: "/reports", depth: "top" },
   { board: "Settings", path: "/settings", depth: "top" },
+  // A7c: Maps, Canvass and Pricebook, at depth top on main too (their tabs, map tools, sheets and lists are their own
+  // controls, opened at top); a full-depth crawl of another page waits for a raised visual-job cap.
+  { board: "Maps", path: "/maps", depth: "top" },
+  { board: "Canvass", path: "/canvass", depth: "top" },
+  { board: "Pricebook", path: "/pricebook", depth: "top" },
 ];
 
 /** The pages the canvas job crawls at depth full (pull request and main): the ones its 30 minutes are budgeted for. */

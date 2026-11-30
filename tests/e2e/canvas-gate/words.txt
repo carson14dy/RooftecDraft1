@@ -33,7 +33,7 @@ mock-up
 mock
 placeholder
 stand-in
-sample
+sample | Sample price|sample figures for the design
 demo
 simulated
 synthetic | Synthetic underlayment

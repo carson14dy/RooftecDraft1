@@ -75,7 +75,9 @@ One workflow ran in the shape Carson asked for on 2026-12-07:
 | The workflow's final run, in order | tsc exit 0; vitest 110 files, 1,913 passed, 5 skipped; port:check 110 files match; licences current (182 packages, no copyleft); secrets 1,313 files clean; constants match (0.5, rules pack 0.1); draft:check passed (207 files, 28.80 MB) |
 | Maps smoke (`node draft/smoke.mjs --no-links Maps`) | passed in 9 min 20 s: 117 of 117 clickables, 0 page errors, 0 outside requests, the opening view A to F in 25 s, and the MT5 phone, storm tools, pins and filled-page steps |
 | Before the commit (cd2deb5) | secrets 1,315 files clean; constants match |
-| CI on PR 61 | not yet run when this was written |
+| My run on the final tree (edf118f), in order | tsc exit 0; vitest 110 files, 1,915 passed, 5 skipped; port:check 110 files match; licences current (182 packages); secrets 1,316 files clean; constants match; draft:check passed (207 files, 28.80 MB); Maps smoke passed in 535 s, the opening view A to F in 23 s, 0 page errors, 0 outside requests |
+| Published | "Rooftec Draft 1" version 11 on 2026-12-07; the file list (208 = 207 + the landing page) and the hashes checked against the build |
+| CI on PR 61 | running on edf118f when this was written; Checks (Node 26) and the pixel gate had passed |
 
 ## Effort
 

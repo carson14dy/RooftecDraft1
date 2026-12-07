@@ -5,19 +5,25 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vite";
 
+import { pageFile } from "./artifact-host.js";
+import { mapAssets } from "./map-assets.js";
 import { notices } from "./notices.js";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const repo = fileURLToPath(new URL("..", import.meta.url));
-const pages = readdirSync(here).filter((f) => f.endsWith(".dc.html"));
+// One page per generated board, under the name draft/pages.mjs writes (pageFile: Shell.dc.html for _Shell).
+const pages = readdirSync(new URL("../app/ui/generated/", import.meta.url)).filter((f) => f.endsWith(".tsx")).map((f) => pageFile(f.slice(0, -4)));
 
 export default defineConfig(({ command }) => ({
   root: here,
   base: command === "build" ? "./" : "/__draft/",
   publicDir: false,
-  plugins: [notices()],
+  // mapAssets: the map packs as map/*, the MapLibre worker beside its chunk, and the live-source guard (map toolbar).
+  plugins: [mapAssets(), notices()],
   logLevel: "warn",
   resolve: { dedupe: ["react", "react-dom"] },
+  // In dev, MapLibre stays in node_modules, so its import.meta.url finds the worker beside it (X1).
+  optimizeDeps: { exclude: ["maplibre-gl"] },
   css: { transformer: "postcss", postcss: { plugins: [] } },
   define: { "process.env.NODE_ENV": JSON.stringify(command === "build" ? "production" : "development") },
   build: {
@@ -29,7 +35,7 @@ export default defineConfig(({ command }) => ({
     modulePreload: { polyfill: false },
     chunkSizeWarningLimit: 4096,
     rolldownOptions: {
-      input: Object.fromEntries([["index", here + "index.html"], ...pages.map((p) => [p.replace(/\.html$/, ""), here + p])]),
+      input: Object.fromEntries([["index", here + "index.html"], ["map-credits", here + "map-credits.html"], ...pages.map((p) => [p.replace(/\.html$/, ""), here + p])]),
     },
   },
   server: { host: "127.0.0.1", port: 5174, strictPort: true, fs: { allow: [repo] } },

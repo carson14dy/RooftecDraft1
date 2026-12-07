@@ -16,5 +16,6 @@ ops
 .env
 *.log
 .draft-dist
+.draft-pack
 .sample-build
 design-ref

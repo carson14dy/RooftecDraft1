@@ -31,6 +31,36 @@ const VENDORED = [
     license: "BSD-3-Clause (style code); CC-BY-4.0 (design); MIT (OpenFreeMap changes); CC0-1.0 (Maki icons)",
     text: "app/map/LICENSE-openfreemap-liberty.md",
   },
+  {
+    file: "app/map/geolibre/edge-lengths.ts",
+    what: "GeoLibre (opengeos/geolibre) commit 28c9a8a0d0a1, side lengths of a drawn shape, copied or adapted 2026-11-28",
+    license: "MIT",
+    text: "app/map/LICENSE-geolibre.md",
+  },
+  {
+    file: "app/map/geolibre/selection.ts",
+    what: "GeoLibre (opengeos/geolibre) commit 28c9a8a0d0a1, lasso selection modes and camera handlers, copied or adapted 2026-11-28",
+    license: "MIT",
+    text: "app/map/LICENSE-geolibre.md",
+  },
+  {
+    file: "app/map/geolibre/heading.ts",
+    what: "GeoLibre (opengeos/geolibre) commit 28c9a8a0d0a1, heading of a measured line, copied or adapted 2026-11-28",
+    license: "MIT",
+    text: "app/map/LICENSE-geolibre.md",
+  },
+  {
+    file: "app/map/geolibre/keys.ts",
+    what: "GeoLibre (opengeos/geolibre) commit 28c9a8a0d0a1, the editable-target key guard, copied or adapted 2026-11-28",
+    license: "MIT",
+    text: "app/map/LICENSE-geolibre.md",
+  },
+  {
+    file: "app/map/geolibre/paint.ts",
+    what: "GeoLibre (opengeos/geolibre) commit 28c9a8a0d0a1, heatmap and count-bubble paint, copied or adapted 2026-11-28",
+    license: "MIT",
+    text: "app/map/LICENSE-geolibre.md",
+  },
 ];
 
 // Tools that run as separate programs, on Carson's computer or in one CI job, and ship nothing into the app (W9, A52).
@@ -66,7 +96,10 @@ function licenseText(name) {
   const dir = join("node_modules", name);
   if (!existsSync(dir)) return null;
   const file = readdirSync(dir).find((f) => /^(licen[cs]e|copying)(\.(md|txt))?$/i.test(f));
-  return file ? readFileSync(join(dir, file), "utf8").trim() : null;
+  if (file) return readFileSync(join(dir, file), "utf8").trim();
+  // A package that ships no licence file: the text read from its own repository, kept in licenses/ (licenses/README.md).
+  const supplied = join("licenses", name.replace("/", "__") + ".txt");
+  return existsSync(supplied) ? readFileSync(supplied, "utf8").trim() : null;
 }
 
 const lines = [

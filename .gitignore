@@ -38,9 +38,14 @@ test-results/
 /.draft-dist/
 /draft/*.dc.html
 
+# The draft's map data pack (scripts/draft-pack.mjs, npm run draft:pack): packed public map data, never committed
+/.draft-pack/
+
 # The sample test build (scripts/sample.mjs; test builds only, never committed or shipped)
 /.sample-build/
 
+# The toolkit graph (scripts/toolkit_graph.py): built on each machine, like the DYT Brain's graphify-out
+toolkit/graphify-out/
 # The design tool's own runtime for re-making reference pictures (A3; tests/visual/README.md). Not ours: never committed,
 # built or shipped. Carson holds it and hands it to a session when a re-make is needed.
 /design-ref/

@@ -2,6 +2,128 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-11-30: the map fills the Maps page right of the navigation (Draft 1)
+
+- **Carson's order:** "I want the map to take up all of the background to roughly the right of the line… And then I want you to rearrange the maps tabs specific buttons", with "make sure we are still using apple icons", settled as the design's own icons (decision register part G, 2026-11-29 and 2026-11-30). See the [record](docs/tasks/maps-full-page-layout.md).
+- **New:** `app/map/fill-layout.ts` and `tests/unit/map-fill-layout.test.ts`.
+- **Changed:** `draft/live-maps.ts`, `live-maps-view.ts`, `live-maps.css`, `smoke.mjs`, `app/map/live-map.ts` and their unit tests.
+
+  No generated, legacy or canvas file, constant, golden fixture, server file or dependency changes. Other boards and the phone layout are unchanged.
+- 2026-11-29 (Carson): the map is the whole background of the Maps page right of the navigation column, top to bottom, and the Maps buttons are rearranged over it.
+- 2026-11-29 (session choice): layout A won of three measured (8.5, 7.2, 7.1).
+  - **Header and rail:** floating header bars and a floating app rail.
+  - **The list:** a floating panel under a title band (Maps, the date, New lead, a handle), folding to a pill with Properties | Storms. It is open by default at 1200 px and wider, and remembered in this browser only. A property drawer stands in the list's place.
+  - **The buttons:** the tool rail beside the list; Layers top right; Street | Aerial photo bottom left; Locate me over zoom bottom right. Full screen is hidden on the filled page and kept on the phone.
+  - **The key card:** bottom right, folded by default, never narrower than 240 px.
+  - **Credits:** across the foot, right of the list.
+- 2026-11-29 (session choice): the page fills only in windows at least 900 × 560 px. Narrower or shorter windows keep the page as built, and the phone keeps MT5.
+- 2026-11-29 (session choice): on the filled page every floating panel is cover for marks and pins (K11), and a mark or pin shows only whole. The map's padding, counts and fits follow the open part of the map.
+- 2026-11-29 (Proposed): the words "Hide the list", "Show the list", "Map key" and "Map lists".
+- **Reviews:** a code review (8), a UX review (14) and an adversarial check (5). The fixes are in, and the open items are in the record.
+
+## 2026-11-29: job pins coloured by pipeline step, storm opportunity leads and lead sources in Draft 1 (part G)
+
+- **Carson's order:** "I want the pins to be colored like they are labeled in the pipeline and what stage we are on with that current address…", the two rule changes and his four answers of 2026-11-29 (decision register part G). See the [record](docs/tasks/pins-by-stage-opportunity-leads.md).
+- **New:** `app/map/opportunities.ts`, `draft/part-g.ts`, and the tests `opportunities`, `lead-sources` and `part-g`.
+- **Changed:**
+  - in `app/map/`: `layers.ts`, `live-map.ts` and `pack.ts`;
+  - in `draft/`: `live-maps.ts`, `live-maps-view.ts`, `live-maps.css`, `main.ts`, `pack-load.ts`, `pack-check.mjs` and `smoke.mjs`;
+  - `packages/domain/src/leads.ts`, `scripts/draft-pack.mjs` and `server/projects.ts`, and their tests.
+
+  No generated, legacy or canvas file, constant, golden fixture, migration or dependency changes. Job places stay in the git-ignored `.draft-pack/`.
+- 2026-11-29 (Carson, part G): each job is pinned on the real map in its pipeline step's colour and badge, the step the board holds now. A place not found is drawn with a dashed ring and a ≈ tag, and its card says "Approximate place: address not found on the map". 17 of the 18 sample jobs are approximate, because their street lines are invented.
+- 2026-11-29 (session choice): job addresses are placed by the U.S. Census Bureau geocoder, with Nominatim only when Census finds nothing. Only the address line is sent. A match counts only when its street line is the one asked. A point is put on an index building only when that building is clearly the job's: at most 15 m away, the next at least 1.5 times as far, and never the company's own building.
+- 2026-11-29 (Carson, part G): every index building within 1 km of a hail report of 1 in or more (STM-1), within 1 km of a wind report of 58 mph or more (STM-3), or under radar hail of 1 in or more becomes an opportunity lead for that storm day.
+  - Do-not-knock buildings make no row. An open job's house gets a storm-day note instead.
+  - Unknown hail sizes and wind speeds never qualify, and each is named.
+  - There is one row per building per day.
+  - The list, in the Storms tab, is grouped per report and radar band, with "Show on the map", "Show its buildings" and "File as a lead". It always says it is an opportunity for a lead, not a lead, that nobody is contacted, and "A reason to look, not proof that any roof was damaged."
+- 2026-11-29 (Carson, part G): the lead sources add Ad, Word of mouth, Canvass and Storm opportunity, and every source starts in Leads. The server refuses the four new sources until the migration that adds them.
+  - In the draft, the door toast no longer says "Added to Opportunity Leads.", and the Pipeline's Opportunity Leads drop Interested doors.
+  - "Storm opportunity" is offered only on a sheet opened by "File as a lead".
+- 2026-11-29 (session choice): on the desktop an open card counts as cover for pins and marks. The General contractor sees only his own jobs' pins and no opportunity leads. No amount shows on the Maps page.
+- **Reviews:** a code review (17 findings), a UX review (19) and an adversarial check (9; it also recounted the rule by brute force on all eight days). All were fixed except two:
+  - L6, a lead filed through the ordinary sheet gets no pin until the server places it;
+  - the start view centred on the jobs, left to Carson.
+- **Needs Carson decision:** how a filed storm opportunity counts for commission (D11).
+
+## 2026-11-29: real storm days, the date picker, several days and the storm filter (S1, S2, S4) in Draft 1
+
+- **Carson's order:** "Go ahead with your whole plan. I give you all permissions to push and commit for improvements and updates" (2026-11-29). The place is his 2026-11-28 answer to decisions 2 and 3, and one day by default is decision 8 (a). See the [record](docs/tasks/storm-days-s1-s2-s4.md).
+- **Changed:**
+  - `scripts/draft-pack.mjs`;
+  - in `draft/`: `pack-load.ts`, `pack-check.mjs`, `live-maps.ts`, `live-maps-view.ts`, `live-maps.css` and `smoke.mjs`;
+  - in `app/map/`: `storm-day.ts`, `pack.ts` and `live-map.ts`;
+  - tests: `live-map` and `live-maps-logic`.
+- **New:** `draft/storm-tools.ts`, `draft/storm-tools-view.ts`, and the tests `storm-days` and `storm-tools` (synthetic values only).
+
+  No generated, legacy or canvas file, constant, golden fixture, production route, migration or dependency changes. The desktop at 1440 × 900 is pixel-identical with no storm tool open. The packed data stays in the git-ignored `.draft-pack/`.
+- 2026-11-29 (session choice): Draft 1 packs eight real storm days:
+  - 2025: Sep 16, Aug 5, Jul 28, Jul 23, Jul 9 and Apr 28 (radar only);
+  - 2024: Jul 29 and May 6.
+
+  Jul 9, 2025 stays the default day, in `storms.json` and `radar.json`. The other days are `storms-YYYY-MM-DD.json` and `radar-YYYY-MM-DD.json`, and the manifest lists all of them in `stormDays`. Each day comes from:
+  - the SPC preliminary daily reports;
+  - the archived 1300 UTC day-1 outlook;
+  - the MRMS MESH 24-hour maximum valid at 12:00 UTC the next day.
+- 2026-11-29 (session choice): in the pack's radar files:
+  - `maxMm` is the largest estimate above zero, or null when there is none;
+  - the radar note reads −1 as "no estimate; not a gap in coverage";
+  - `radarBandCells` counts a value that is not a number as "other", not as zero (invariant 6).
+- 2026-11-29 (session choice): draft:check refuses a packed day whose radar grid does not line up with the default day's. Several days are never resampled.
+- 2026-11-29 (Proposed, S2): with several storm days on the map:
+  - Each radar cell shows its highest estimate above zero and the day it came from. Days that tie are all named, earliest first.
+  - A −1 or 0 on a chosen day adds no estimate, is not unknown and is not drawn (the decided rule of 2026-11-08).
+  - A −3, any other negative value, or a value that is not a number makes that day unknown at that cell. The cell is cross-hatched for that day even where another day gives it an estimate, and the card says "No radar estimate for {day}."
+  - A chosen day with no stored grid is unknown everywhere and is named once.
+  - No maximum drops an unknown day. One day goes through the same rule.
+- 2026-11-29 (Proposed, S2): one storm day is on the map by default.
+  - The switch "Storm days on the map (pick several)" sits under "Pick a date…". Off, a pick replaces the day; on, a pick adds or removes one. Turning it off keeps the day put on last.
+  - The day put on last sets the outlook shown, a lead's storm day ("A lead placed now gets the storm day {day}.") and the last date in the address.
+  - The address reads `#storms=<d1>,<d2>` in the order the days went on, and an address naming several days turns the switch on.
+  - With several days on, the pinned "Take it off the map" takes every chosen day off. Its words stay as pinned.
+- 2026-11-29 (Proposed, S2): with several days on:
+  - each report mark carries a visible short-date tag, above the mark where below would meet a control;
+  - each mark names its storm day in its label, title and popover;
+  - radar areas are labelled with their day where the map has room, with a thin edge between days;
+  - the building card names every chosen day's band at a spot.
+- 2026-11-29 (Proposed, S2): the map's summary (K8) and the box's sample line name only what each chosen day holds on the map. Each unknown day is said with "No radar estimate for {day}.".
+- 2026-11-29 (Proposed, S1): the calendar.
+  - "Pick a date…" and the switch sit right after the tiles, at the top of the day list, and the switch is repeated inside the calendar.
+  - Only stored days are buttons, marked by shape; the arrows step between months that hold a stored day.
+  - A day the tiles hide is dashed; a pick does not put it on the map and does not change the tiles.
+  - With one day on, picking that day keeps it and closes the calendar.
+  - On a desktop window it opens under the button and moves up by its own height, so it always shows whole 8 px from the window's edges.
+  - On a phone, and a phone turned sideways, it is the bottom sheet. On the phone, "Show on the map" sits beside the button while a day is on.
+  - The several-days switch inside the calendar says its message in the calendar's own line.
+- 2026-11-29 (Proposed, S4): "Only near the chosen storm days", with "0.5 km", "1 km" (the default) and "3 km".
+  - It filters the building dots and bubbles, the status count, the arrow keys and the lasso count.
+  - It does not filter a drawn territory's count, the report marks, the radar or the saved list.
+  - It follows the Kind and size tiles.
+- 2026-11-29 (Proposed): Draft 1 lists every packed sample day under its own date and does not apply the Period tile to them. The sample clock stays Nov 14, 2026. A note under the Period tiles says "Period does not filter these sample days: each is listed under its own date." The draft's building card leaves out the D55 period count for the same reason.
+- 2026-11-29 (Proposed): the radar-only day (no report stored) lists while Hail is on, under Any size only.
+  - Its row reads "no storm report stored · radar estimate stored".
+  - Its box line is "No storm report is stored for this storm day. That is not the same as no storms or no hail."
+  - Nothing ever says there was no storm or no hail.
+- 2026-11-29 (Proposed): a packed day with no report stored and no radar grid that reads is unavailable, with no row and no calendar mark. It is never a day with no storms.
+- 2026-11-29 (Proposed): the pinned links to `#storms=2026-11-13` (Dashboard, bell notices, Settings, the lead) open Draft 1's default packed day. The line reads "Fri Nov 13, 2026 is not packed in this draft, so the sample day Wed Jul 9, 2025 is on the map instead.", and the address is rewritten.
+  - A link followed while Maps is open puts its days on the map in place of the chosen set.
+  - Asked days the draft does not hold are named: "{day} is not packed in this draft."
+  - A packed day whose files did not read uses S0d's "unavailable" words, never "not packed".
+  - The line ends when the person changes the days on the map.
+- 2026-11-29 (Proposed): when the drawer names the day, a −1 or 0 cell reads "No radar hail estimate at this spot on {day}.".
+- 2026-11-29 (Proposed): on the phone, the building card's caution stays in view at the card's foot.
+- 2026-11-29 (session choice): the storm-day comments in `storm-day.ts` say 12:00 UTC is 6 am CST and 7 am CDT; the code was already right.
+- 2026-11-29 (session choice): draft:smoke checks the storm tools:
+  - the calendar, links followed in the page, several days with their tags, the filter at the three distances, and a day with no radar grid;
+  - the calendar whole at 1440 × 900 and 1280 × 640, and as a sheet at 844, 390 and 360 px.
+
+  It fails when the pack cannot exercise them.
+- **Reviews:** a code review (8 findings), a UX review (16) and an adversarial check (6). All are fixed except:
+  - two partly fixed: the lead's day with several days on; tags on count bubbles;
+  - one left unchanged: "0 hail reports shown as points" on a wind-only day, the pinned S0c form, **Needs Carson decision**.
+- **Needs Carson decision:** "Take it off the map" says "it" with several days on, which is pinned wording. Also open: Carson's yes to the Proposed words above, and their Spanish rows.
+
 ## 2026-11-30: Build paused until Friday night (Carson)
 
 - **Scope:** records only (CURRENT_STATE.md, the top of Next). No code, fixture, constant or design file changes.
@@ -196,6 +318,192 @@ Newest first, with one dated entry per session or change. A change to a golden f
   - 2026-11-29. Question 26(c) changes from no to yes (Carson: "I am willing to spend money"). A $75 a month GitHub Actions budget replaces the minute stop line, set by Carson in GitHub's billing settings. It is estimated at about $30 to $60 for the whole build.
   - 2026-11-29. Up to four tasks run at once. Tasks with money, legal wording, clocks, roles or payments get three review rounds; the others get one review round and one fix round (Carson's choices of 2026-11-29).
 
+## 2026-11-29: the map toolbar on the phone (MT5) in Draft 1
+
+- **Carson's order:** "Go ahead, start with the phone layout" (2026-11-29). See the [record](docs/tasks/mt5-map-toolbar-phone.md). Three layouts were measured at 360, 390 and 430 px; "one Tools button" won.
+- **Changed:**
+  - in `draft/`: `live-maps.ts`, `live-maps-view.ts`, `live-maps.css` and `smoke.mjs`;
+  - in `app/map/`: `live-map.ts`, `rail.ts` and `tools.ts`;
+  - tests: `live-map`, `live-maps-logic`, `map-rail` and `map-tools`.
+
+  No generated, legacy or canvas file, constant, golden fixture, production route or migration changes. The desktop above 600 px is pixel-identical at 1440 × 900.
+- 2026-11-29 (session choice, MT5; P10 layout Proposed, **needs Carson's yes**):
+  - At 600 px and narrower the rail is a tool grid opened by a Tools button at the bottom left of the map box.
+  - The options panel is a chip above the credit lines.
+  - On a coarse pointer the lasso takes tapped corners only, and a one-finger drag pans.
+  - The same layout applies to a coarse pointer in a window 500 px tall or less (a phone turned sideways).
+  - A taller coarse tablet keeps the rail, which scrolls inside a short box and hides in pin mode.
+- 2026-11-29 (session choice, MT5; Proposed, needs Carson's yes with P10): on the phone, choosing a drawing tool, Filters, Heatmap or a card enters the pinned full screen, as does a tool grid the box cannot hold whole.
+  - It is left when the last of them closes.
+  - Leaving it by hand keeps the tool in the 320 px box.
+- 2026-11-29 (session choice, MT5): one sheet at a time on the phone.
+  - Filters or Heatmap stands over the tool's chip, which keeps its state.
+  - A card and a panel replace each other.
+  - Esc closes the panel first.
+  - The chip keeps its name, reading and buttons in view; only the hint, caveat and notes scroll.
+  - In the 320 px box with a sheet showing, the aerial caption gives way and the notes strip shows one note on one line.
+  - The open grid hides the aerial caption until it closes.
+- 2026-11-29 (session choice, MT5; Proposed words, spec P12):
+  - The Tools button reads "Tools".
+  - On a coarse pointer the lasso hint is "Tap each corner around the buildings, then tap Finish."
+  - On a coarse pointer the three drawing hints drop "or press Enter".
+  - On a coarse pointer the keys footnote is not shown.
+- 2026-11-29 (session choice, MT5; a defect at every width): Undo corner on a finished measure or territory reopens it, and the next tap adds a corner. Before, every corner was lost.
+- 2026-11-29 (session choice, MT5): on a coarse pointer:
+  - note pins are drawn at radius 10 and open within 30 px;
+  - Full credits answers within a 44 px-tall area and never wraps;
+  - the phone's credit lines are 11 px.
+- 2026-11-29 (session choice, MT5):
+  - The phone's ghost-tap guard counts only a tap on the map, not a pan.
+  - The focus moves on after Finish, Undo corner, Save pin, Cancel and Esc on a panel.
+  - Arrow keys, Home and End move along the map toolbar.
+- 2026-11-29 (session choice, MT5; K11, every width): a report mark under the controls takes the nearest exit clear of every padded keep-clear rectangle. Before, two touching controls could bounce it under one of them. The 1440 screenshots did not change.
+- 2026-11-29 (session choice, MT5): draft:smoke adds a phone touch check at 390 × 844 and a sideways 844 × 390 check:
+  - the Tools button and grid stay inside the box at 44 px and up;
+  - a tool enters full screen and Cancel leaves it;
+  - Measure area reads three tapped corners;
+  - the credit lines stay clear, and Full credits stays a link, with the chip open and in pin mode.
+
+### MT5 fix round 2 (commit 8e3d98d)
+
+The code review's findings, which the first fix round only partly received, then an adversarial check and a third pass. Same files as above; the desktop at 1440 × 900 is still pixel-identical.
+
+- 2026-11-29 (session choice, MT5 fix 2; K11): a report mark under the controls takes the nearest exit, across every rectangle that holds it, that is clear of all of them, at every width. A desktop-geometry unit test pins it (the cluster above the rail, 8 px apart, a 12 px mark).
+- 2026-11-29 (session choice, MT5 fix 2; K11 on the phone): the stack (the chip and panels, the card, the notes strip, the open tool grid and the aerial caption) is cover for report marks, not a fence.
+  - A mark whose point is under it stays at that point, hidden: not drawn, out of the tab order and hidden from screen readers.
+  - A mark whose point is just beside it moves out from under its edge, at most 2 radii (44 px). If no clear place is that close, it is hidden at its point. A mark never shows partly under the stack.
+  - Only the pinned band, the Tools button and the credit lines still move marks. Count bubbles under any of them are left out, as before.
+- 2026-11-29 (session choice, MT5 fix 2; **Needs Carson decision**): the furthest a report mark is moved depends on the layout: 2 radii on the phone, 5 radii (60 px with a mouse) beside the rail on the desktop and tablet.
+  - At 5 radii every mark whose nearest way out of a control is clear moves as K11 always moved it (92.5% of sampled desktop positions are placed exactly as before MT5).
+  - Hidden instead (5.7%): marks the old rule carried further (302 px round both controls, up to 512 px along the band), marks it bounced back under a control, and marks at the corner where the band meets the rail.
+  - This replaces round two's first choice, 2 radii at every width, which hid 59% of those positions on the desktop.
+- 2026-11-29 (session choice, MT5 fix 2): on the phone and on any coarse pointer (P3), a report mark that finds no clear place and would still lie partly under a control is hidden at its point. With a mouse above 600 px such a mark still shows as K11 had it.
+- 2026-11-29 (session choice, MT5 fix 2): the lasso decides per gesture. A finger taps the corners, and its one-finger drag pans the map on every device, a touchscreen laptop included. A mouse or a pen keeps the freehand drag, on a phone or tablet too.
+  - The lasso's hint follows the pointer that last pressed the map: a finger gets LASSO_TAP_HINT, a mouse or a pen gets T17's hint. No new words.
+  - The lasso loads the drawing library when chosen on a coarse pointer, so a pen can draw at once.
+- 2026-11-29 (session choice, MT5 fix 2): the map's coarse-pointer sizes follow changes of (pointer: coarse), as the stylesheet does: 44 px bubbles and marks, the 30 px finger reach, the lasso's start, the note pins and the tap words.
+- 2026-11-29 (session choice, MT5 fix 2): the phone's tapped-point pan tests each part of the stack on its own. A building tapped beside the chip and above the Tools button no longer pans the map.
+- 2026-11-29 (session choice, MT5 fix 2): when the tool grid closes from a press on the map with the focus in it, the focus goes to the Tools button. When pin mode starts with the focus on a control it hides, the focus goes to the map box if the pin overlay did not take it.
+- 2026-11-29 (session choice, MT5 fix 2; Proposed words, spec P12): the Tools button still shows "Tools" and is named "Map tools" for screen readers and speech, apart from the main navigation's Tools link and the shell's Tools landmark.
+- 2026-11-29 (session choice, MT5 fix 2): a coarse tablet's rail in a short window (such as 1024 × 600) stops at its last whole button, so no button shows cut at rest. A shadow at its foot shows while more tools lie below.
+- 2026-11-29 (session choice, MT5 fix 2; checks only): the smoke's phone check adds:
+  - a one-finger lasso drag (it must pan and draw nothing), then tapped corners;
+  - a building's card, Filters over a chip, the aerial photo with a chip, and pin mode with the aerial photo;
+  - the storm day with a chip: a report's point 8 px above the chip must show its mark whole within 44 px; every shown mark must be whole and on top, and every hidden one out of the tab order;
+  - 360 × 780 and 844 × 390 with the grid open;
+  - a failure for any button a non-scrolling ancestor cuts, and for a tool grid that scrolls;
+  - credits checked by rectangle against every part of the map's layer, the pin bar and the caption, inside try/catch/finally.
+
+## 2026-11-29: Draft 1's files fit the artifact host
+
+- **Cause:** the first publish of Draft 1 with the live map was refused, and nothing was published ([record](docs/tasks/mt1-map-toolbar-draft.md), "Publish fix").
+  - The artifact host serves only the file types it lists, and refused `map/street.pack`, `map/aerial.pack` and `map/buildings.bin` whatever the content type.
+  - It reserves top-level names that start with "_", which refused `_Shell.dc.html`.
+- **New:**
+  - `draft/artifact-host.ts`: the host's rules;
+  - `draft/pack-check.mjs`: draft:check's map pack checks;
+  - `tests/unit/draft-pack-check.test.ts`.
+- **Changed:**
+  - in `draft/`: `map-assets.ts`, `pack-load.ts`, `check-static.mjs`, `notices.ts`, `pages.mjs`, `vite.config.ts`, `index.ts`, `smoke.mjs` and `serve.mjs`;
+  - `scripts/draft-pack.mjs`;
+  - `tests/unit/draft-host.test.ts` and `draft-map-assets.test.ts`.
+
+  No app, generated, legacy or canvas file, constant or golden fixture changes.
+- 2026-11-29 (session choice): the draft build writes the three binary map packs as base64 text: `map/street.b64.txt`, `map/aerial.b64.txt` and `map/buildings.b64.txt` (standard base64, one line).
+  - The `.draft-pack/map` sources stay binary and unchanged.
+  - A pack is copied byte for byte unless one of its JSON entries names an outside source address. Only aerial.pack's photo index is rewritten.
+  - The copied manifest gives each copy's bytes and sha256, with the decoded size and sha256.
+  - The page decodes each file once (with `Uint8Array.fromBase64`, or `atob` where that is missing) and reads it with the unchanged `app/map/pack.ts`.
+- 2026-11-29 (session choice): the shell template board's draft page is `Shell.dc.html`, not `_Shell.dc.html`. `pageFile` drops one leading underscore from the page file name only. The board id, the page's `dc-file` meta and the generated code keep `_Shell`, and no design link targets the shell page.
+- 2026-11-29 (session choice): draft:check has a host guard (`hostProblems`, with the host's served types as a dated constant). It fails the build on:
+  - a type the host does not serve;
+  - a top-level name that starts with "_";
+  - a text file over 16,000,000 B, or another file over 15,000,000 B;
+  - more than 255 files, or more than 64,000,000 B in all.
+
+  Its map pack checks decode each copy and check:
+  - the base64 form, and the decoded size and sha256 against the manifest;
+  - the pack index and its entry count;
+  - the buildings header "RTB1" and its point count;
+  - no live map host, with JSON entries read with their escapes resolved;
+  - no map file missing from the manifest.
+
+  It reports sizes in decimal MB, as the host reads its limits.
+- 2026-11-29 (session choice): draft:pack holds each `.pack` and `.bin` to 12,000,000 B (`BASE64_SOURCE_MAX_BYTES`), the largest binary file whose base64 copy fits the host's 16,000,000 B text limit. The aerial JPEG quality step-down uses the same budget. It was not re-run: the current packs fit.
+- **Checks:** all on the committed files.
+  - typecheck;
+  - unit tests: 1,166 passed, 5 skipped;
+  - port:check, licences and constants;
+  - `draft:build` with draft:check: 192 files, 28.43 MB;
+  - the full `draft:smoke`: 28 boards × 2 sizes, 0 page errors, 0 outside requests, 788 of 788 design links.
+
+  CI did not run. November's minutes reached 2,081 by the repository's count (CURRENT_STATE.md, dated note of 2026-11-29).
+
+## 2026-11-28: the live map and the map toolbar in Draft 1's Maps board
+
+- **Scope:** the map toolbar's draft step: the front ends of MT1 to MT4, on packed data, with nothing stored. It was built under Carson's answers of 2026-11-28 (decision register part F) ([record](docs/tasks/mt1-map-toolbar-draft.md)). Spec: [map-toolbar-spec.md](docs/plan/map-toolbar-spec.md).
+  - **GeoLibre's MIT parts** are copied with their notice into `app/map/geolibre/`: side lengths, selection modes, heading, key guard and heatmap paint. The notice is `app/map/LICENSE-geolibre.md`, with five VENDORED entries in `scripts/licenses.mjs`.
+  - **Shared map code** for the draft now and the AWS app later: `app/map/pack.ts`, `zoom-bands.ts`, `storm-day.ts`, `credits.ts`, `credits-live.ts`, `rail.ts`, `live-map.ts` and `flight.ts` (moved out of `aerial.ts`, which re-exports it).
+  - **The pack script:** `scripts/draft-pack.mjs` (`npm run draft:pack`) writes the git-ignored `.draft-pack/map/`.
+  - **The draft mount:** `draft/live-maps.ts`, `live-maps-view.ts`, `pack-load.ts`, `live-maps.css`, `map-assets.ts`, and the credits page `map-credits.html` with `map-credits.ts`.
+  - **Changed:** `draft/main.ts`, `vite.config.ts`, `check-static.mjs`, `notices.ts`, `serve.mjs`, `smoke.mjs`, `scripts/licenses.mjs`, `.gitignore`, `.dockerignore` and THIRD_PARTY_NOTICES.md (156 packages, no copyleft).
+  - **Dependencies:** terra-draw 1.40.0 and terra-draw-maplibre-gl-adapter 1.5.0 (MIT). Their licence texts are in `licenses/`, because neither npm package ships one.
+  - **Tests:** 11 new or changed unit files.
+  - **Unchanged:** no generated, legacy or canvas file, constant, golden fixture, reference picture or production route.
+- **What the draft shows** (Carson, 2026-11-28, decision 4, "Real map, no fake customers"):
+  - the live MapLibre map from packed street tiles of the service area;
+  - the 90,313 index buildings in one gray;
+  - the 2025-07-09 sample day with its reports and radar bands;
+  - the aerial option A sample;
+  - the archived day-1 outlook, labelled as a forecast.
+
+  Sample customers stay in the list and drawers, with no pin on a real house. Without the packs, the pinned drawn board is unchanged.
+- **The toolbar** has eight buttons: Select, Measure distance, Measure area, Lasso select, Draw territory, Drop pin, Filters and Heatmap.
+  - Measure readings carry the caveat, side lengths in feet and the heading (decision 5).
+  - Nothing drawn is stored.
+  - The rail is hidden at 600 px and narrower until MT5.
+- 2026-11-28 (session choice, spec §11.7): draft:check now scans `.mjs` and `.json` files too.
+  - **Allowed library strings,** each with its count, read from a real build. None is fetched.
+    - `assets/maplibre-gl-*.js`: `maplibre.org/` ×2, `maplibre.invalid/` ×1, `wiki.openstreetmap.org/wiki/This_map_requires_WebGL` ×1, `github.com/mapbox/mapbox-gl-js/issues/2907` ×1.
+    - `assets/maplibre-gl-worker.mjs`: `github.com/mapbox/mapbox-gl-js/issues/2907` ×1, `github.com/maplibre/maplibre-gl-js/blob/v6.16.0/LICENSE.txt` ×1.
+    - `assets/terra-draw.modern-*.js`: `raw.githubusercontent.com/JamesLMilner/terra-draw/refs/heads/main/assets/markers/marker-blue.png` ×1. Marker mode is never used.
+  - **Host sentinels:** these hosts must appear in no built file except THIRD_PARTY_NOTICES.txt: tiles.openfreemap.org, imagery.geoplatform.gov, api.weather.gov, services2.arcgis.com, spc.noaa.gov and noaa-mrms-pds.s3.amazonaws.com.
+- 2026-11-28, Carson (decision 4): draft:smoke's dated `LIVE_MAP_DROPS` list drops five Maps saved-property pin links from the recorded design ends at both widths: `Project-Lead.dc.html#job=P-1001`, `-P-1045`, `-P-1046`, `-P-1044` and `Survey2-Quote.dc.html#job=P-1043`. It applies only when `.draft-dist/map/manifest.json` exists.
+- 2026-11-28 (session choice): the built copies of `map/*.json`, and the photo index inside `aerial.pack`, leave out every outside source address and every key that is a host name. The copied manifest leaves out the pack run's `run` block and gives the copies' own bytes and sha256.
+- 2026-11-28 (session choice): the pack's data and font notices go in THIRD_PARTY_NOTICES.txt as PART 2. The repository notices become PART 3 and stay last, so draft:check's ends-with rule holds.
+- 2026-11-28 (session choices):
+  - The 2025-07-09 sample day is exempt from the Period tile, and its row title carries " (sample day)".
+  - Sample saved properties stay in the list and drawers, with no pin on the live map.
+  - A tap on a real building opens a small in-box card, never the sample P-101 drawer.
+  - Nothing drawn is stored, and the panel says so in one plain line.
+  - The door-knock heatmap has no data in the draft, and says so in one line.
+  - Weather service warnings show their O16 unavailable line.
+  - Locate me calls the browser's location only after the pinned dialog's Continue. The position is never stored or sent.
+- 2026-11-28 (session choice): two pinned "Select buildings near this day's reports" links are hidden on the live map, because they lead to the drawn Canvass board, which does not hold the packed day. One is in the report popover; the other is in the On-the-map box.
+- 2026-11-28 (session choice): the aerial sample uses two raster sources, the city at z14 and the neighbourhood at z15–17.
+  - Caption dates come per place from the pack's photo index, and read "unknown" where the sample holds no photo.
+  - Where the sample holds a coarser copy than the flight, the caption gives that copy's size, for example "about 11 ft per pixel in this sample".
+  - Where the sample holds no photo, the caption gives no size.
+- 2026-11-28 (session choice, S0e on the draft): the Sources values and the credits popover's freshness rows read "packed for this draft on Nov 28, 2026", not "checked …". "Checked" would clash with the sample clock of Nov 14, 2026. "Report archive" reads "unavailable at the last check (not in the pack)".
+- 2026-11-28 (session choice, O5 and K1): real buildings are drawn as K2 "Not visited" #9AA6B3 while Canvass status colors are on, and #7C8794 while they are off: one gray either way. The Map key shows the K1 door statuses while building dots show.
+- 2026-11-28 (session choice, K11's Proposed live rule):
+  - Count bubbles are left out from under the pinned cluster, the rail and the credit lines.
+  - Report marks are spread apart, and kept clear of those inside the box.
+  - Marks outside the box get no Tab stop.
+- 2026-11-28 (session choice, R4 and §8.1, live map only): in pin mode, the pinned pin bar sits just above the credit lines, and the pin overlay leaves their corner free. The lines stay readable, and Full credits stays a link.
+- 2026-11-28 (session choice, O17): outlook labels carry the valid time with its year, and give way to the count bubbles. While the layer is on, the box also says the outlook is a sample, with its class and valid time.
+- 2026-11-28 (session choice): until Spanish rows exist, the K8 summary stays wholly English rather than half translated. It is marked `data-sh-nw` and `lang="en"`.
+- **Report times:** a report is now named by its own local date. A report after midnight reads "Thu Jul 10, 12:42 am", where it had read one day early. Preliminary reports add the pinned note "early report".
+- **New words for Carson to confirm** are listed in the record's "Words" section. Among them: " (sample day)"; "Nothing drawn is stored. It is gone when the page reloads."; and the heatmap's no-data line.
+- **Checks:** typecheck; unit tests (1,131 passed, 5 skipped); port:check; licences; secrets; constants; draft:build with draft:check (191 files, 21.82 MB); and draft:smoke (28 boards × 2 sizes, 0 page errors, 0 outside requests).
+
+## 2026-11-28: the map toolbar build spec
+
+- **New:** [docs/plan/map-toolbar-spec.md](docs/plan/map-toolbar-spec.md), the build spec for the map toolbar and map layers (plan §10.3, steps 1 and 3). It brings together, item by item with each governing source, what the pinned design, the app plan, the decision register, constants.md and the brain already decide for the Maps screen's base layers, overlay layers, keys, tool cluster, storm tools, selection and canvass tools, measure tools, credit lines, roles and phone. It adds the engine research of 2026-11-28: GeoLibre's architecture and features, the draw and measure libraries, the data sizes, an offline MapLibre test that drew a Sioux Falls street map from one packed file with no outside request, and a self-host test of GeoLibre's full app (1,533 files, offline only with workarounds, its measure add-on sending coordinates to an outside elevation service). It was checked by two rounds of three independent verifiers. §13 lists the 12 questions only Carson can answer; until he answers, the build uses each one's stated fallback.
+- **Recommended engine reading (Carson to confirm, §13 decision 1):** option 5, GeoLibre's MIT parts copied with their notice onto Rooftec's MapLibre map, with Rooftec's rail and the pinned wording. G1 needs no change under it.
+- **Carson answered** (2026-11-28; decision register part F): the engine is option 5 ("GeoLibre's parts (Recommended)"); the toolbar's Proposed words stand, with his dated allowed-differences line for the rail and its named additions outside the map box ("Yes to both (Recommended)"); Draft 1's Maps section shows the real map, with no sample customers on real houses, the aerial sample and the 2025-07-09 radar crop ("Real map, no fake customers (Recommended)"); the measure wording stands, with side lengths and heading, and nothing is saved to a note ("Yes, with side lengths (Recommended)"). Then Carson: "You don't need to ask for my permission. I give you permission for everything right now", so decisions 6 to 12 take the spec's recommended answers (register part F).
+- The spec itself changed no code, product rule, golden fixture, constant or dependency. The build is the draft-step entry above.
+
 ## 2026-11-28: A5, popups, rail mini popups, toasts and Motion
 
 - **Scope:** A5 of the app plan ([record](docs/tasks/A5.md)). New: `app/shell/popups/` (the popup manager `manager.ts`, its store `state.ts`, the frame's popup values `values.ts`, the React wiring `usePopups.ts`, the popups block `Popups.tsx`, what the office layout's popups show before their data exists `live.ts`), `app/kit/Toast.tsx`, `app/kit/Sheet.tsx`, `app/kit/Menu.tsx`, `app/motion/bounce.ts`, `app/shell/signout.ts`, `tests/unit/motion-numbers.test.ts`, `tests/unit/popups.test.ts`, `tests/unit/shell-signout.test.ts`, `tests/e2e/canvas-gate/a5-popups.spec.ts`, 33 reference pictures. Changed: `app/shell/bag.ts` (takes the popup manager), `app/shell/Frame.tsx` (draws the popups), `app/shell/hooks.ts` (the shortcuts' switch; focus stays on the hide button when the sidebar collapses), `app/routes/_office.tsx`, `app/sample/office.tsx` (the design logic's popup methods hand their work to the frame's manager; the merge keeps only the design's data values), `app/sample/screen.tsx` (no `window.Motion` on office pages), the pixel gate's cases (`steps`), the canvas checks' configuration, `scripts/ci-changes.mjs`, `docs/plan/open-items.md` (A5's line removed), and the tests named in the record. `motion` was already pinned at 14.14.0 (A1b) and is in `THIRD_PARTY_NOTICES.md`; no package is added. `design/canvas/v1/`, `constants.md` and every golden fixture are unchanged.
@@ -254,6 +562,12 @@ Newest first, with one dated entry per session or change. A change to a golden f
   - 2026-11-26. No CI minutes are bought (question 26(c), answered on 2026-11-17: "recommended on everything"). The stop line stays: when the build's own count reaches 1,500 billed minutes in a month, no new pull request is opened and Carson is told. Measured on 2026-11-26: 1,434 billed minutes in November over 92 completed runs at about 07:30 UTC, with runs 92 and 93 final and none in progress; 66 minutes remain, about what A1c's own two runs need, so any re-run in November crosses the line.
   - 2026-11-26. The end-to-end job's time cap goes from 15 to 25 minutes in `ci.yml`. Since A1b's sample build and smoke the job takes 14 to 15 minutes, and main's run 92 for the A1b merge (head 389ec1c) was cancelled when the job ran 916 seconds against the 15-minute cap, so main is not green on 389ec1c until A1c's merge run. A cap bills nothing unless the time is used.
 
+## 2026-11-26: the map toolbar, Carson's decisions and the research (paused)
+
+- **Carson decided** (2026-11-26): the map toolbar goes on the Maps screen of the build plan ("pull the maps we talked about earlier in our build plan"), first in the "Rooftec Draft 1" artifact's Maps section; it is built to what the plan, the design and the brain already decided; it uses GeoLibre ("Geolibre is better for what I want then just maplibre"; "You can trust geolibre", "It's mit licensed"); the fully live map comes with the AWS server, and getting it there is the session's job. Then: "Do the research and setup and plan but we will do the build on Saturday" and "Pause this at a good spot". Recorded in [docs/plan/map-toolbar.md](docs/plan/map-toolbar.md) §10.
+- **Research saved:** [docs/research/map-toolbar-2026-11-26.md](docs/research/map-toolbar-2026-11-26.md) (the finished readers' reports) and the three research scripts in `docs/research/map-toolbar-runs/`. Main findings: the full GeoLibre web build (1,533 files, 207 MiB, three files over 16 MB, with GPL, LGPL and proprietary parts) does not fit the artifact or W9 as built; its MIT parts (`@geolibre/map`, the `maplibre-gl-*` plugins) can run inside Rooftec's own map.
+- No code, product rule, golden fixture, constant or dependency changed.
+
 ## 2026-11-26: A1b, the port tool and the sample test build
 
 - **Scope:** A1b of the app plan ([record](docs/tasks/A1b.md)). New: the port tool in `tools/port/` (`npm run port`, `port:check`, `port:verify-canvas`, `port:report`); the 29 generated screens with their styles, the design logic and the pinned sample registry (test builds only); the bridge in `app/ui/`; the static copy in `draft/`; the sample test build in `app/sample/` and `scripts/sample.mjs`; the [port report](docs/tasks/A1b-port-report.md). Changed: `react-router.config.ts` (the `ROOFTEC_TEST_BUILD=sample` switch, to the app directory `app/sample/` and the output folder `.sample-build/`), `server/index.js` (`--build-dir`, default `build`), the CI workflow (the regeneration check, the production-bundle sentinel check, the sample build and its smoke), the licence list (154 production packages, no copyleft) and the plan (two dated notes). The production build, the old screens, every golden fixture value and `docs/spec/constants.md` are unchanged. The dated lines:
@@ -261,6 +575,19 @@ Newest first, with one dated entry per session or change. A change to a golden f
   - 2026-11-26. The noon private link is the static draft build (`npm run draft:build`): the app's own generated screens and bridge, on the design's sample data. It is not the app's server, sign-in or database, because a private artifact link serves static files only. The sample mode (`npm run sample:start`) runs the same screens at the app's own addresses, locally and in CI. Wiring the screens to sign-in and real data is tasks A13 onward.
   - 2026-11-26. The static draft build carries its third-party notices: `npm run draft:build` writes `THIRD_PARTY_NOTICES.txt` (the bundled packages, their own licence files, then `THIRD_PARTY_NOTICES.md` unchanged) into `.draft-dist/`, the draft index links to it, and `draft:check` fails without it.
   - 2026-11-26. A1b measured the page logic of the 28 design files at the pin and recorded the table in plan 4.1. Under the size rule it forces splits of A28, A29, A30, A33, A34, A35, A36a and A36b, A42, A45 and A46; the document logic shared by three files has no task yet. Each split task names its parts before it starts.
+
+## 2026-11-25: TK0, the toolkit: every outward tool in a registry and a graph
+
+- **Carson asked** (2026-11-25): "When I said toolkit. I meant a database like a brain to fit all our outward tools in the background for maximum efficiency. Using /graphify". His answers: everything across all products; used by both sessions and the app; kept in both the DYT Brain and this repository, linked.
+- **Built:** `toolkit/registry.json` (291 tool notes and 84 skill, connector and repo notes from the DYT Brain, generated by `scripts/toolkit-build.mjs`), `toolkit/sources.json` (the 12 outside services the app calls or will, in the order it tries them, each linked to its brain note), `server/toolkit/registry.ts` (the app's reader: sources by kind, the first one up, credit lines), and `scripts/toolkit_graph.py` (a graphify graph of all of it plus the map's code and the public-apis catalogue: 2,955 nodes, 0 model tokens). `tests/unit/toolkit-sources.test.ts` (23 tests) proves each source in use against the constant the code calls. Plan: [docs/plan/toolkit.md](docs/plan/toolkit.md); [record](docs/tasks/tk0-toolkit.md).
+- **No app behaviour changes:** nothing reads the registry yet (TK1). No product rule, golden fixture, constant, migration or dependency changed; `toolkit/graphify-out/` stays out of git.
+
+## 2026-11-25: MT0, the map toolbar plan and its first modules
+
+- **Carson asked** (2026-11-25): tools integrated into the map, desktop first and the phone later, designed and built in one main session; "We will work on it on Saturday. But you can do all the setup leading up to it now."
+- **Carson's choices** (asked in the session): build on the new three-toolbar layout once he pushes it; all four tool groups first (storm tools, draw and select, filters and heatmap, measure tools); a floating tool rail on the map's left edge. Recorded in [docs/plan/map-toolbar.md](docs/plan/map-toolbar.md) §1. Renamed the same day from "map toolkit" (Carson: "we will keep the wording separate. Like toolbar instead of toolkit"); the toolkit is the registry of outward tools (entry above).
+- **Rule to confirm:** the measure tools change the Dec. 3 rule that nothing is measured from the aerial view. Carson chose them as "rough and internal only"; the proposed wording (plan §4: a flat map estimate, never in squares, never stored as a measurement, never on a customer document) waits for his confirmation before MT4.
+- **Built:** `app/map/geometry.ts` and `app/map/tools.ts`, pure modules with 38 new unit tests; nothing on a screen changes yet. No product rule, golden fixture, constant, migration or dependency changed ([record](docs/tasks/mt0-map-toolbar.md)).
 
 ## 2026-11-25: A1a, the canvas pin
 

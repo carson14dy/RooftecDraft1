@@ -234,3 +234,61 @@ export function nearestFeature(map: any, point: { x: number; y: number }, layers
   }
   return best?.feature ?? null;
 }
+
+// ---- Job pins by pipeline step and storm opportunity leads (Carson, 2026-11-29, decision register part G) ----------
+
+/**
+ * The twelve pipeline steps as the pin badges show them: the pinned names and colours (design/canvas/v1/DESIGN.md:16-28,
+ * fixtures/canvas/registry.ts STEPS) and the badge symbol rts-<id> (app/ui/StageSprite.tsx). Each badge carries its own
+ * glyph and every pin its P-number digits, so colour is never the only signal. Red stays for alerts, never a step.
+ */
+export const STEP_PINS = {
+  "opportunity-leads": { name: "Opportunity Leads", colour: "#2E6BFF" },
+  leads: { name: "Leads", colour: "#7A1FC2" },
+  inspection: { name: "Inspection", colour: "#FF6800" },
+  quote: { name: "Quote", colour: "#FFBA0A" },
+  proposal: { name: "Proposal", colour: "#00A0A8" },
+  agreement: { name: "Agreement", colour: "#10236C" },
+  materials: { name: "Materials", colour: "#6B4A27" },
+  install: { name: "Install", colour: "#B3381C" },
+  closeout: { name: "Closeout", colour: "#977909" },
+  paid: { name: "Paid", colour: "#0FA14A" },
+  "follow-up": { name: "Follow Up", colour: "#FF6FB5" },
+  "lost-dead": { name: "Lost & Dead", colour: "#7C7C82" },
+} as const;
+export type StepId = keyof typeof STEP_PINS;
+
+/** The badge symbol of a step (the pinned rts-<id>), or the pinned no-step badge rts-none. */
+export const stepBadge = (step: string | null | undefined): string => (step && step in STEP_PINS ? `rts-${step}` : "rts-none");
+/** A step's pinned name, or "Callback" for a job counted in no step (the pinned pin's aria name). */
+export const stepName = (step: string | null | undefined): string => (step && step in STEP_PINS ? STEP_PINS[step as StepId].name : "Callback");
+
+/** The words an approximate pin carries in its name and card (part G). */
+export const APPROXIMATE_PLACE = "Approximate place: address not found on the map";
+
+/** A job pin's spoken name, in the pinned pattern "{P-number}, {step}, {address}" (_shell.logic.ts:2260). */
+export function jobPinLabel(p: { id: string; step: string | null; address: string; approximate: boolean; action?: string }): string {
+  return `${p.id}, ${stepName(p.step)}, ${p.address}${p.approximate ? `. ${APPROXIMATE_PLACE}` : ""}. ${p.action ?? "Open its card"}`;
+}
+
+/** The pinned Opportunity Leads blue (step 1, #2E6BFF), and the letter of a storm opportunity on its mark. */
+export const OPPORTUNITY_COLOUR = STEP_PINS["opportunity-leads"].colour;
+export const STORM_LETTER = "S";
+
+/**
+ * Storm opportunity leads as map features: one point per building, with the storm days it qualified on (a building can
+ * qualify on several of the days shown), and its building id as the feature id. No address, owner or contact.
+ */
+export function opportunityFeatures(rows: ReadonlyArray<{ building: number; at: readonly [number, number]; day: string }>) {
+  const by = new Map<number, { at: readonly [number, number]; days: string[] }>();
+  for (const r of rows) {
+    const x = by.get(r.building);
+    if (x) {
+      if (!x.days.includes(r.day)) x.days.push(r.day);
+    } else by.set(r.building, { at: r.at, days: [r.day] });
+  }
+  const features = [...by.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([b, x]) => ({ type: "Feature" as const, id: b, properties: { b, days: [...x.days].sort().join(","), s: STORM_LETTER }, geometry: { type: "Point" as const, coordinates: [x.at[0], x.at[1]] as [number, number] } }));
+  return { type: "FeatureCollection" as const, features };
+}

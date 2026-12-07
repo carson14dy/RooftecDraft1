@@ -6,18 +6,42 @@
  * enums in db/migrations/002 hold the same values; a migration changes both when he decides.
  */
 
-/** PROPOSED beyond LP1's two values and "other". Required at create (N18-2). */
+/**
+ * PROPOSED beyond LP1's two values and "other". Required at create (N18-2). Carson, 2026-11-29 (decision register
+ * part G, "Straight into Leads"): phone calls, website, ads, canvassing, referrals and word of mouth each start as a
+ * full Lead with its source, and a storm opportunity filed by a person becomes a Lead with the source "Storm
+ * opportunity"; the four sources Ad, Word of mouth, Canvass and Storm opportunity are added. The database enum
+ * (db/migrations/002) gains them with the server step's migration: until then it holds the other eight only
+ * (LEAD_SOURCES_AWAITING_MIGRATION).
+ */
 export const LEAD_SOURCES = {
   phone_call: "Phone call",
   website_form: "Website form",
+  ad: "Ad", // Carson, 2026-11-29
   referral: "Referral",
+  word_of_mouth: "Word of mouth", // Carson, 2026-11-29
   yard_sign: "Yard sign",
   repeat_customer: "Repeat customer",
   neighbor_of_rooftec_job: "Neighbor of a Rooftec job", // LP1
   city_permit_record: "City permit record", // LP1
+  canvass: "Canvass", // Carson, 2026-11-29
+  storm_opportunity: "Storm opportunity", // Carson, 2026-11-29: an opportunity lead a person filed as a lead
   other: "Other",
 } as const;
 export type LeadSource = keyof typeof LEAD_SOURCES;
+
+/** The sources added on 2026-11-29 that the database enum does not hold yet (the server step adds them in a migration). */
+export const LEAD_SOURCES_AWAITING_MIGRATION = ["ad", "word_of_mouth", "canvass", "storm_opportunity"] as const satisfies readonly LeadSource[];
+
+/**
+ * The sources the database can store today (db/migrations/002's lead_source enum): LEAD_SOURCES less the four awaiting
+ * the server step's migration. The server validates a create against this list, so a source the enum would refuse is
+ * answered with a clear message before anything is written (code review 7, 2026-11-29).
+ */
+export const STORED_LEAD_SOURCES = (Object.keys(LEAD_SOURCES) as LeadSource[]).filter((k) => !(LEAD_SOURCES_AWAITING_MIGRATION as readonly string[]).includes(k));
+
+/** The message for a source the domain knows but the database cannot store yet. */
+export const SOURCE_NOT_STORED_YET = "This lead source is not stored yet: it needs the server step's migration.";
 
 /** PROPOSED (open item 5). */
 export const WORK_TYPES = {

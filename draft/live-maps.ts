@@ -720,6 +720,8 @@ export function liveMapsClass(Base) {
     rtOpenPin(id) {
       const pin = this.rtPinJobs().find((p) => p.id === id);
       if (!pin) return;
+      // The person picked a place: a late location answer leaves the map here (code audit, 2026-12-07).
+      this._rtMoved = true;
       this.setState(Object.assign({ rtCard: { kind: "job", id }, rtCur: null }, (this.state || {}).rtPhone ? { rtPanel: null } : {}));
       this.rtRoom(true);
       this.kitMapSet({ msg: "" });
@@ -1442,8 +1444,8 @@ export function liveMapsClass(Base) {
               this._rt.showMe(at);
               this.setState({ pgMe: true, pgMeAsked: true, pgMeOff: false });
               this._rtOpen = v;
-              // A person who has moved the map, or picked a place, is not pulled away.
-              if (!this._rtMoved) {
+              // A person who has moved the map, or picked a place (a card open now or opened before), is not pulled away.
+              if (!this._rtMoved && !(this.state || {}).rtCard) {
                 this._rtBase = [v.center[0], v.center[1], v.zoom];
                 this.rtOwn(() => this._rt.easeTo(v.center, v.zoom));
               }
@@ -1931,6 +1933,8 @@ export function liveMapsClass(Base) {
       this.kitMapSet({ msg: NO_BUILDING_HERE });
     }
     rtOpenCard(id, at, opts = {}) {
+      // The person picked a place: a late location answer leaves the map here (code audit, 2026-12-07).
+      this._rtMoved = true;
       // One sheet at a time on the phone: the card takes the place of an open panel.
       this.setState(Object.assign({ rtCard: Object.assign({ kind: "building", id }, opts.from ? { from: opts.from } : {}), rtCur: id }, (this.state || {}).rtPhone ? { rtPanel: null } : {}));
       this.rtRoom(true);

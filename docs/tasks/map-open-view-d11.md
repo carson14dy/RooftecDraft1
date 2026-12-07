@@ -27,6 +27,7 @@ This is the G7 record. It gives measured values only; anything not measured says
   - A device outside the stored area is ignored, so the map's bounds never clamp it to an edge.
   - An answer moves the map only if the person has not moved it. A resize and the board's own moves do not count as the person's. Otherwise only the dot shows.
   - Only flags are kept, never coordinates: nothing goes into the address, the page state, storage or a request.
+- **A picked place wins:** opening a building's or a job's card counts as the person picking a place, so a late answer shows only the dot.
 - **Reset** returns to the opening view. **Locate me** zooms to at least 15 (it was 14); its flow and words are as pinned.
 - **D11:** the draft's own "Lead from: not set" line is removed. The pinned role rule decides: a Sales person filing a storm opportunity gets "Lead from: found by you. The Owner or an Admin can change this." (COM-4, 20%); anyone else gets "Lead from: company lead." (COM-3, 12%). No words change.
 - **The smoke** has a new opening-view step with six cases:
@@ -43,7 +44,7 @@ This is the G7 record. It gives measured values only; anything not measured says
 - **Changed:**
   - `app/map/zoom-bands.ts`;
   - `draft/live-maps.ts` and `draft/smoke.mjs`;
-  - `tests/unit/live-maps-logic.test.ts`: the D11 test is replaced, and 15 opening-view tests are added;
+  - `tests/unit/live-maps-logic.test.ts`: the D11 test is replaced, and 17 opening-view tests are added;
   - `docs/spec/constants.md`: the MAP-1 row.
 - **Docs:** CHANGELOG.md, CURRENT_STATE.md, dated pointers on the toolbar spec's B5 and O11 rows, and the D11 and opening-view lines of the pins record marked decided.
 - **Not changed:** generated, legacy and canvas files; golden fixtures; the server and migrations; the engine `app/map/live-map.ts`; no dependency added.
@@ -64,7 +65,8 @@ One workflow ran in the shape Carson asked for on 2026-12-07:
 | Build smoke | 2: a resize counted as the person moving the map, which blocked the late move; a frame barred by policy logged a console violation | Both fixed in the build: a move now counts only when the map ends somewhere other than where the board put it, and the policy is read first |
 | Browser audit | 24 criteria; 23 passed | The one not met is the MT5 phone layout (the map is a box above the credit lines), unchanged by this task. Not a defect |
 | Code audit | Wrote no report | The fix round read the whole diff itself and ran five more browser cases (a late answer, a resize before it, a zoom before it, 1,100 px and 700 px windows): no defect |
-| Done review | Verdict "ready"; one optional nit | Before the first view arrives, the zoom falls back to 15 while the band still falls back to Town. There is no visible effect, because the view is set at load |
+| Done review | Verdict "ready"; one optional nit | Before the first view arrives, the zoom fell back to 15 while the band still fell back to Town. There was no visible effect. Fixed anyway in 7c11568: both now fall back to District |
+| My code audit, after the workflow (two auditors, each finding checked by an advisor told to refute it) | 2 claimed, 1 confirmed | Confirmed: on a desktop, a person who opened a building's or a job's card before a slow location answer arrived was pulled away to the device, leaving the card on a building off screen. Fixed: opening a card counts as picking a place, and an open card also blocks the late move. Two tests failed on the old code and pass now. Refuted: the map's viewport centre in page memory can equal the device position, but it goes to no address, storage or request |
 
 ## Checks
 

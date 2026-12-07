@@ -14,12 +14,12 @@ Newest first, with one dated entry per session or change. A change to a golden f
   - The map is drawn at once at the company, or at the linked pin, and the browser is asked only after the map is ready. Nothing waits on the answer.
   - A refusal, an error, a 10 s timeout, a frame whose permissions policy bars location (the artifact's frame), a Permissions answer of "denied", or no geolocation in the browser all open at the company with no message. Locate me keeps its pinned dialog and off line.
   - A device outside the stored area is ignored, so the map's bounds never clamp it to an edge.
-  - A late answer moves the map only if the person has not moved it; otherwise only the dot shows.
+  - A late answer moves the map only if the person has not moved it or opened a card; otherwise only the dot shows.
   - No coordinate goes into the address, the page state, storage or a request.
   - Reset returns to the opening view, and Locate me zooms to at least 15 (it was 14).
 - 2026-12-07: MAP-1 supersedes the toolbar spec's B5 "The map opens at Town view" and O11's "Shows only after Locate me is allowed"; both rows carry a dated pointer.
 - 2026-11-30 (Carson, D11): a storm opportunity filed by Sales counts as a lead the rep found (COM-4, 20%); one filed by anyone else is a company lead (COM-3, 12%). The draft uses the pinned role rule and the pinned "Lead from" lines, so no words change. The open D11 line in the [pins record](docs/tasks/pins-by-stage-opportunity-leads.md) is marked decided.
-- **Reviews:** an Opus plan review, a code audit and a browser audit, a fix round and an Opus done review ("ready"). The open items are in the record.
+- **Reviews:** a plan review, a browser audit, a fix round, a done review ("ready") and, after the workflow, a code audit whose one confirmed finding (a card opened before a slow answer was pulled off screen) is fixed with tests. The open items are in the record.
 
 ## 2026-11-30: the map fills the Maps page right of the navigation (Draft 1)
 

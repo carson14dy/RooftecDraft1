@@ -1394,6 +1394,27 @@ describe("the opening view of the live map", () => {
     expect(showMe).toHaveBeenCalled();
   });
 
+  it("leaves the map where it is when the person opened a card before the answer came (code audit, 2026-12-07)", async () => {
+    const { L, moves, showMe } = opening();
+    browser("ok");
+    L.setState({ rtCard: { kind: "building", id: 7 } });
+    L.rtOpenLocate(1);
+    await flush();
+    expect(moves).toEqual([]);
+    expect(showMe).toHaveBeenCalled();
+  });
+
+  it("counts opening a pin's card as the person picking a place, even once the card is closed", async () => {
+    const { L, moves } = opening();
+    browser("ok");
+    L.rtOpenPin("P-1043");
+    L.setState({ rtCard: null });
+    L.rtOpenLocate(1);
+    await flush();
+    expect(L._rtMoved).toBe(true);
+    expect(moves).toEqual([]);
+  });
+
   it("counts a move the person makes, but not a resize, nor the board's own moves", () => {
     const { L } = opening();
     const on: Record<string, () => void> = {};

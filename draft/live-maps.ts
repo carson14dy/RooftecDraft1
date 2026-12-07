@@ -2625,7 +2625,7 @@ export function patchBag(L, v) {
   }
 
   // The map box: no drawn layer, the live words and the live controls.
-  const view = st.rtView, zoom = view ? view.zoom : (L._rtOpen || HOME).zoom, band = view ? view.band : 0;
+  const view = st.rtView, zoom = view ? view.zoom : (L._rtOpen || HOME).zoom, band = view ? view.band : bandOf(zoom);
   const dotsOn = lay.dots !== false && !pn.offline, zb = zoomButtons(zoom);
   const tags = dayTags(shown.map((p) => p.day.date)), tag = (p) => tags[p.day.date];
   const outDay = L.rtOutlookDay(chosen);

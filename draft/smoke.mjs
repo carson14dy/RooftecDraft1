@@ -713,7 +713,8 @@ const FILL_AUDIT = () => {
 
 async function fillCheck(errs) {
   const fe = [], done = [];
-  const TOWN = [-96.7311, 43.5446];
+  // A fixed place near the middle of the opening view: the company's own building (MAP-1), read from the packed jobs.
+  const TOWN = JSON.parse(readFileSync(join(dist, "map/jobs.json"), "utf8")).jobs.find((j) => j.id === "P-1001")?.at;
   const page = async (viewport, hash = "", { touch = false, who = "" } = {}) => {
     const c = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: touch });
     await guard(c);
@@ -844,6 +845,9 @@ async function fillCheck(errs) {
     const day = JSON.parse(readFileSync(join(dist, "map/manifest.json"), "utf8")).stormDay;
     const sd = await page({ width: 1280, height: 720 }, "#storms=" + day);
     close.push(sd.c);
+    // The map opens at the company now (MAP-1), a few blocks wide; the city view is where the day's reports are counted.
+    await sd.pg.evaluate(() => document.querySelector(".rt-map").rtEngine.map().jumpTo({ center: [-96.73, 43.545], zoom: 11.4 }));
+    await sd.pg.waitForTimeout(800);
     const cnt = await sd.pg.evaluate(() => {
       const said = /(\d+) hail reports? shown as points/.exec(document.querySelector(".pg-sday")?.textContent ?? "");
       const map = document.querySelector(".rt-map").getBoundingClientRect();
@@ -920,6 +924,146 @@ async function fillCheck(errs) {
   }
   for (const e of fe) errs.push("filled page: " + e);
   return done.join(", ");
+}
+
+// The opening view (Carson, 2026-11-30; constants.md MAP-1): the map opens around the device's location, else the
+// company's own building, at zoom 15, and never waits on the browser. Every context is guarded (no outside request).
+// A: a desktop with a location. B: a phone (touch, MT5) with one, whose credits and tools are checked. C: location
+// refused. D: a location far outside the stored area. E: a link to a pin. F: the artifact's iframe, which bars it.
+async function openViewCheck(errs) {
+  const oe = [], ctxs = [], done = [];
+  const jobs = JSON.parse(readFileSync(join(dist, "map/jobs.json"), "utf8")).jobs;
+  const co = jobs.find((j) => j.id === "P-1001")?.at;
+  const other = jobs.find((j) => j.id !== "P-1001")?.at;
+  if (!co || !other) {
+    errs.push("open view: the packed jobs do not hold P-1001 and a second job");
+    return "no jobs";
+  }
+  const device = [co[0] + 0.02, co[1] + 0.01]; // about 2 km from the company, inside the stored area
+  const minneapolis = [-93.265, 44.978];
+  const metres = (a, b) => Math.hypot((a[0] - b[0]) * Math.cos((a[1] * Math.PI) / 180), a[1] - b[1]) * 111320;
+  const shots = arg("shots", "");
+  const read = (page) =>
+    page.evaluate(() => {
+      const m = document.querySelector(".rt-map").rtEngine.map(), c = m.getCenter(), me = document.querySelector(".pg-me"), r = me?.getBoundingClientRect();
+      return { at: [c.lng, c.lat], zoom: m.getZoom(), dot: !!r && r.width > 0 && r.height > 0, off: document.querySelectorAll(".pg-meoff").length };
+    });
+  // Polls until the view is at `want` (within 30 m, zoom 15 +-0.05); the move to a device is a 300 ms ease.
+  const arrive = async (page, want, tag, dot) => {
+    let v = null;
+    for (let i = 0; i < 40; i++) {
+      v = await read(page);
+      if (metres(v.at, want) <= 30 && Math.abs(v.zoom - 15) <= 0.05 && v.dot === dot) break;
+      await page.waitForTimeout(150);
+    }
+    if (metres(v.at, want) > 30 || Math.abs(v.zoom - 15) > 0.05) oe.push(`${tag}: the map is ${Math.round(metres(v.at, want))} m from where it should open, at zoom ${v.zoom.toFixed(2)}`);
+    if (v.dot !== dot) oe.push(`${tag}: the position mark is ${v.dot ? "shown" : "not shown"}`);
+    if (v.off) oe.push(`${tag}: the "Location is off" line shows`);
+    return v;
+  };
+  const start = async (tag, viewport, touch, ctxOpts, hash = "") => {
+    const c = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch, ...ctxOpts });
+    ctxs.push(c);
+    await guard(c);
+    if (ctxOpts.permissions === undefined) await c.clearPermissions();
+    const t = Date.now();
+    const page = await open(c, base + "Maps.dc.html" + hash, oe);
+    if (Date.now() - t > 15000) oe.push(`${tag}: the map took ${Date.now() - t} ms to open`);
+    return { c, page };
+  };
+  try {
+    const grant = (at) => ({ geolocation: { longitude: at[0], latitude: at[1] }, permissions: ["geolocation"] });
+    // A: desktop, location allowed.
+    const a = await start("A desktop with a location", VIEWPORTS[0], false, grant(device));
+    await arrive(a.page, device, "A desktop with a location", true);
+    if (shots) await a.page.screenshot({ path: join(shots, "open-allowed-1440.png") });
+    done.push("A");
+    // B: phone, location allowed; credits and tools still whole.
+    const b = await start("B phone with a location", { width: 390, height: 844 }, true, grant(device));
+    await arrive(b.page, device, "B phone with a location", true);
+    await b.page.evaluate(() => document.querySelector(".pg-mapwrap").scrollIntoView({ block: "center" }));
+    await b.page.waitForTimeout(300);
+    const cr = await b.page.evaluate(creditsClear);
+    if (!cr.lines || cr.covered || cr.outside || !cr.full) oe.push(`B phone with a location: the credit lines or Full credits are covered (${JSON.stringify(cr)})`);
+    for (const e of (await b.page.evaluate(toolbarButtons)).problems) oe.push(`B phone with a location: ${e}`);
+    if (shots) await b.page.screenshot({ path: join(shots, "open-allowed-390.png") });
+    done.push("B");
+    // C: location refused: the company, no message, Locate me still asks first and then says it is off.
+    const c = await start("C location refused", { width: 1440, height: 900 }, false, {});
+    await arrive(c.page, co, "C location refused", false);
+    if (shots) await c.page.screenshot({ path: join(shots, "open-denied-1440.png") });
+    const loc = c.page.locator('#kit-map .kit-mseg[data-rt="locate"]');
+    await loc.click();
+    await c.page.waitForSelector("#pg-locate", { timeout: 5000 }).catch(() => oe.push("C location refused: Locate me did not open its dialog"));
+    await c.page.click('#pg-locate button:has-text("Continue")').catch(() => oe.push("C location refused: no Continue in the Locate me dialog"));
+    await c.page.waitForSelector(".pg-meoff", { timeout: 5000 }).catch(() => oe.push("C location refused: Locate me did not say location is off after Continue"));
+    done.push("C");
+    // C2: the phone with location refused.
+    const c2 = await start("C2 phone, location refused", { width: 390, height: 844 }, true, {});
+    await arrive(c2.page, co, "C2 phone, location refused", false);
+    if (shots) await c2.page.screenshot({ path: join(shots, "open-denied-390.png") });
+    // D: a position far outside the stored area counts as unavailable.
+    const d = await start("D location far away", VIEWPORTS[0], false, grant(minneapolis));
+    await d.page.waitForTimeout(1200);
+    await arrive(d.page, co, "D location far away", false);
+    done.push("D");
+    // E: a link to a pin keeps its pin, location or not.
+    const hash = "#property=" + jobs.find((j) => j.at === other).id;
+    const e = await start("E link to a pin", { width: 1440, height: 900 }, false, grant(device), hash);
+    await e.page.waitForTimeout(1200);
+    await arrive(e.page, other, "E link to a pin", false);
+    done.push("E");
+    // F: the artifact's iframe (no allow="geolocation"), from another origin, with a location granted to the browser.
+    const f = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, ...grant(device) });
+    ctxs.push(f);
+    await f.route("**/*", (r) => {
+      const u = r.request().url();
+      if (/^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(u) || /^(data|blob):/.test(u)) return r.continue();
+      outside.push(u);
+      return r.abort();
+    });
+    const fp = await f.newPage();
+    fp.on("pageerror", (x) => oe.push("F iframe: " + x.message));
+    fp.on("console", (m) => {
+      if (m.type() === "error") oe.push("F iframe: console error: " + m.text().slice(0, 160));
+    });
+    await fp.goto(base + "map-credits.html");
+    await fp.evaluate((src) => {
+      const i = document.createElement("iframe");
+      i.src = src;
+      i.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+      document.body.appendChild(i);
+    }, base.replace("127.0.0.1", "localhost") + "Maps.dc.html");
+    const t0 = Date.now();
+    const fr = await (async () => {
+      for (let i = 0; i < 80; i++) {
+        const x = fp.frames().find((q) => /localhost/.test(q.url()));
+        if (x) return x;
+        await fp.waitForTimeout(100);
+      }
+      return null;
+    })();
+    if (!fr) oe.push("F iframe: the frame did not load");
+    else {
+      await fr.waitForSelector(LIVE, { timeout: 20000 }).catch(() => oe.push("F iframe: the live map did not start within 20 s"));
+      const st = await fr.evaluate(() => document.documentElement.getAttribute("data-rt-map")).catch(() => null);
+      if (st !== "ready") oe.push(`F iframe: the live map is ${st}, not ready`);
+      if (Date.now() - t0 > 15000) oe.push(`F iframe: the map took ${Date.now() - t0} ms to open`);
+      await fp.waitForTimeout(1200);
+      const v = await fr.evaluate(() => {
+        const m = document.querySelector(".rt-map").rtEngine.map(), c = m.getCenter();
+        return { at: [c.lng, c.lat], zoom: m.getZoom(), off: document.querySelectorAll(".pg-meoff").length, dot: !!document.querySelector(".pg-me") };
+      });
+      if (metres(v.at, co) > 30 || Math.abs(v.zoom - 15) > 0.05 || v.off || v.dot) oe.push(`F iframe: not at the company at zoom 15 with no dot and no off line (${JSON.stringify(v)})`);
+    }
+    done.push("F");
+  } catch (x) {
+    oe.push("open view check failed: " + String((x && x.message) || x).split("\n")[0]);
+  } finally {
+    for (const c of ctxs) await c.close().catch(() => {});
+  }
+  for (const e of oe) errs.push("open view: " + e);
+  return done.join("") || "none";
 }
 
 // The phone (MT5): opens the Maps board on a touch screen at 390 x 844 and checks the map toolbar, a measured area, a
@@ -1690,6 +1834,10 @@ if (PACKS && boards.includes("Maps")) {
   const t1 = Date.now();
   const tools = await stormToolsCheck(errs);
   const toolsS = Math.round((Date.now() - t1) / 1000);
+  // The opening view (MAP-1, 2026-11-30).
+  const t4 = Date.now();
+  const opened = await openViewCheck(errs);
+  const openS = Math.round((Date.now() - t4) / 1000);
   // The job pins and the storm opportunity leads (part G).
   const t2 = Date.now();
   const pinsDone = await pinsCheck(errs);
@@ -1699,7 +1847,7 @@ if (PACKS && boards.includes("Maps")) {
   const filled = await fillCheck(errs);
   const fillS = Math.round((Date.now() - t3) / 1000);
   for (const e of errs) failures.push(`live map: ${e.split("\n")[0].slice(0, 200)}`);
-  console.log(`live map: ${r.features} features drawn, credits "${r.attrib}"${mark ? ", a report mark opens only its popover" : ""}, closed lasso drag "${lasso}", pin mode credits ${pinned.join(", ")}, phone ${phone} (${phoneS} s), storm tools ${tools} (${toolsS} s), pins ${pinsDone} (${pinsS} s), filled page ${filled} (${fillS} s)`);
+  console.log(`live map: ${r.features} features drawn, credits "${r.attrib}"${mark ? ", a report mark opens only its popover" : ""}, closed lasso drag "${lasso}", pin mode credits ${pinned.join(", ")}, phone ${phone} (${phoneS} s), open view ${opened} (${openS} s), storm tools ${tools} (${toolsS} s), pins ${pinsDone} (${pinsS} s), filled page ${filled} (${fillS} s)`);
   await ctx.close();
 
   // The credits page the map's Full credits link opens.

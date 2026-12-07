@@ -289,6 +289,10 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - S4: "Only near the chosen storm days" at 0.5, 1 or 3 km.
 
   Their words and behaviour are Proposed and need Carson's yes.
+- Job pins coloured by pipeline step, storm opportunity leads and the new lead sources are built in the draft (2026-11-29, decision register part G; [record](docs/tasks/pins-by-stage-opportunity-leads.md)). The server refuses the four new lead sources until their migration.
+- The map fills the Maps page right of the navigation in windows at least 900 x 560 px, with the Maps buttons rearranged over it (2026-11-29; [record](docs/tasks/maps-full-page-layout.md)).
+- PR 34, carrying the map toolkit through the full-page layout, was merged on 2026-12-07 at the head 38f634d, with CI green.
+- The map opens at zoom 15 around the device's location, or the company's when location is not allowed (MAP-1), and a storm opportunity filed by Sales counts like a canvassing lead (D11: COM-4; anyone else, COM-3). Both are Carson's answers of 2026-11-30, built in the draft on 2026-12-07 ([record](docs/tasks/map-open-view-d11.md)); zoom 15 is matched to Google Maps by eye (unchecked).
 
 Still to do:
 - The production Maps screen and the live sources on the AWS host.

@@ -96,7 +96,9 @@ The adversarial check recounted the rule by brute force on all eight packed days
 ## Open
 
 - **Needs Carson decision (D11):** how a filed storm opportunity counts for commission. The sheet says "Lead from: not set. Carson decides how a filed storm opportunity counts (D11)."
+  - *Decided 2026-11-30 (Carson): "It's the same as a canvassing lead. Company leads will be less." Built 2026-12-07 ([record](map-open-view-d11.md)): filed by Sales, COM-4; by anyone else, COM-3.*
 - **Needs Carson decision:** whether the map should open centred on the jobs rather than the city.
+  - *Decided 2026-11-30 (Carson): around the device's location, or the company's (MAP-1). Built 2026-12-07 ([record](map-open-view-d11.md)).*
 - 17 of 18 pins are approximate, because the sample addresses are invented streets. Real customers' addresses will place exactly.
 - The Pipeline's website form, booking and referral rows still sit in Opportunity Leads as pinned. Part G makes them full Leads, which needs P-numbers from the server. The Index's "Opportunity Leads, not filed yet" list and the Dashboard tile still count the sample's door leads.
 - L6: a lead filed through the ordinary New lead sheet has no pin until the server places it by its address.

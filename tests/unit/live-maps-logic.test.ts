@@ -14,8 +14,9 @@ import { BUILDING_STATUSES } from "../../fixtures/canvas/registry";
 import { captionWords, liveMapsClass, NOT_PACKED, onMedia, PACKED, patchBag, PHONE, pointsInside, RT, sampleFeet } from "../../draft/live-maps";
 import { sampleDay } from "../../draft/pack-load";
 import { decodeBuildings, encodeBuildings } from "../../app/map/pack";
-import { coordWords, keyOnButtonInMap, liveLegend, NO_DNK_HERE, noneInView, OPP_LEAD_FROM, OPP_PIN_LINE, panelSource, PIN_KEY_NOTE, pinStepOf, placeRole, placementWords, STORM_SOURCE, withPartGSources } from "../../draft/live-maps";
-import { story } from "../../fixtures/canvas/registry";
+import { coordWords, keyOnButtonInMap, liveLegend, NO_DNK_HERE, noneInView, OPP_PIN_LINE, panelSource, PIN_KEY_NOTE, pinStepOf, placeRole, placementWords, STORM_SOURCE, withPartGSources } from "../../draft/live-maps";
+import { PEOPLE, story } from "../../fixtures/canvas/registry";
+import { OPEN_ZOOM } from "../../app/map/zoom-bands";
 
 type Logic = Record<string, any>;
 
@@ -804,11 +805,32 @@ describe("job pins and storm opportunity leads (part G)", () => {
     L.rtOppFile({ key: "2025-07-09:2", day: "2025-07-09", building: 2, at: [-96.75, 43.5336] }, null);
     expect(opened).toEqual([{ id: "P-15", kitLeadPrefill: { pin: true, pinText: "Storm opportunity, building at 43.5336 N, 96.7500 W. Address not known yet: add it to the lead once you know it", building: 2, source: STORM_SOURCE, stormDay: "Wed Jul 9, 2025", pinFt: 0, opp: "2025-07-09:2" } }]);
     expect(STORM_SOURCE).toBe("Storm opportunity");
-    // UX review 13: the sheet decides no commission (D11 is Carson's) and says what the pin is once.
+    // D11 (Carson, 2026-11-30): a storm opportunity counts like a lead found canvassing; the pinned role rule says who it is from.
     L.setState({ kitLeadPrefill: opened[0]!.kitLeadPrefill });
     const v = L.renderVals();
-    expect(v.kitL).toMatchObject({ leadFrom: OPP_LEAD_FROM, pinDist: OPP_PIN_LINE });
-    expect(OPP_LEAD_FROM).not.toMatch(/company lead|found by you/);
+    expect(v.kitL).toMatchObject({ leadFrom: "Lead from: company lead.", pinDist: OPP_PIN_LINE });
+  });
+
+  it("D11: a Sales person's filed storm opportunity is found by you (COM-4), anyone else's a company lead (COM-3)", () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) } });
+    vi.useFakeTimers();
+    try {
+      for (const [who, text, from] of [["sales-gabe", "Lead from: found by you. The Owner or an Admin can change this.", "rep"], ["owner", "Lead from: company lead.", "company"]] as const) {
+        const L = live({ shWho: who });
+        L.kitOpen = () => {};
+        L.setState({ kitLeadPrefill: { pin: true, pinText: "Storm opportunity, building at 43.5336 N, 96.7500 W", building: 2, source: STORM_SOURCE, stormDay: "Wed Jul 9, 2025", pinFt: 0, opp: "2025-07-09:2" } });
+        expect(L.renderVals().kitL.leadFrom, who).toBe(text);
+        L.setState({ kitF: Object.assign(L.kitBlank(), L.kitSsDefaults("P-15", L.state, PEOPLE[who === "owner" ? "carson" : "gabe"]), { place: { kind: "pin", text: "Pin" }, source: STORM_SOURCE, next: "Call", due: "Mon", pinFt: 0 }) });
+        L.renderVals().kitLCreate();
+        vi.advanceTimersByTime(1500);
+        const made = Object.entries((story as unknown as () => Logic)()).filter(([k]) => /^lead\.P-/.test(k)).map(([, r]) => r as Logic);
+        expect(made.at(-1)?.leadFrom, who).toBe(from);
+      }
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   // Code review 9: the pinned sheet keeps `prefill.building || null`, so building 0 was lost and got no pin.
@@ -1285,5 +1307,227 @@ describe("the filled page (Carson, 2026-11-29, part G; the judged layout A, Prop
     L.setState({ rtKeyOpen: false });
     L.rtOppFit([-96.8, 43.5, -96.7, 43.6]);
     expect(fitTo).toHaveBeenLastCalledWith([-96.8, 43.5, -96.7, 43.6], { padding: { top: 68, right: 24, bottom: 24, left: 24 }, maxZoom: 16 });
+  });
+});
+
+// The map opens around the device's location, else the company (Carson, 2026-11-30; constants.md MAP-1).
+describe("the opening view of the live map", () => {
+  const COMPANY: [number, number] = [-96.82, 43.53];
+  const JOBS_FILE = {
+    jobs: [
+      { id: "P-1001", step: "leads", at: COMPANY, approximate: false, building: null, how: "census", matched: "SYNTHETIC", snapM: null, note: "the company's own building" },
+      { id: "P-1043", step: "quote", at: [-96.75, 43.6], approximate: false, building: null, how: "census", matched: "SYNTHETIC", snapM: 5, note: null },
+    ],
+    notPinned: [],
+  };
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+  function opening(hash = "") {
+    vi.stubGlobal("window", { location: { hash } });
+    const L = board();
+    (RT.packs as unknown as Logic).jobs = JOBS_FILE;
+    const moves: unknown[][] = [];
+    const showMe = vi.fn();
+    L._rt = { easeTo: (...a: unknown[]) => moves.push(a), showMe, zoom: () => 15, map: () => null };
+    L._rtRun = 1;
+    L.setState({ rtMode: "ready" });
+    L.rtOpenResolve();
+    return { L, moves, showMe };
+  }
+  /** A stubbed browser: its position call answers with `answer`, and the permission says `perm`. */
+  function browser(answer: "ok" | "error" | "never", perm: "granted" | "prompt" | "denied" | "none" = "prompt", at = [-96.78, 43.56]) {
+    const getCurrentPosition = vi.fn((ok: (p: Logic) => void, fail: (e: Logic) => void, _opts?: Logic) => {
+      if (answer === "ok") ok({ coords: { longitude: at[0], latitude: at[1] } });
+      else if (answer === "error") fail({ code: 1 });
+    });
+    const query = vi.fn(() => Promise.resolve({ state: perm }));
+    vi.stubGlobal("navigator", { geolocation: { getCurrentPosition }, ...(perm === "none" ? {} : { permissions: { query } }) });
+    return { getCurrentPosition, query };
+  }
+
+  it("starts at the company at the opening zoom, read from the packed job whose own building it is", () => {
+    const { L } = opening();
+    expect(L._rtOpen).toEqual({ center: COMPANY, zoom: OPEN_ZOOM, from: "company" });
+  });
+
+  it("starts at the city view only when the company's job is not packed", () => {
+    const { L } = opening();
+    (RT.packs as unknown as Logic).jobs = { jobs: [JOBS_FILE.jobs[1]], notPinned: [] };
+    L.rtOpenResolve();
+    expect(L._rtOpen.from).toBe("city");
+  });
+
+  it("opens at the pin a link names, and asks the browser nothing", async () => {
+    const { L, moves } = opening("#property=P-1043");
+    const b = browser("ok");
+    expect(L._rtOpen).toEqual({ center: [-96.75, 43.6], zoom: OPEN_ZOOM, from: "link" });
+    L.rtOpenLocate(1);
+    await flush();
+    expect(b.getCurrentPosition).not.toHaveBeenCalled();
+    expect(b.query).not.toHaveBeenCalled();
+    expect(moves).toEqual([]);
+  });
+
+  it("moves to the device at the opening zoom when it answers before the person touched the map, and shows the dot", async () => {
+    const { L, moves, showMe } = opening();
+    const b = browser("ok");
+    L.rtOpenLocate(1);
+    await flush();
+    expect(b.getCurrentPosition).toHaveBeenCalledTimes(1);
+    expect(b.getCurrentPosition.mock.calls[0]![2]).toMatchObject({ enableHighAccuracy: false, timeout: 10000 });
+    expect(moves).toEqual([[[-96.78, 43.56], OPEN_ZOOM]]);
+    expect(showMe).toHaveBeenCalledWith([-96.78, 43.56]);
+    expect(L.state).toMatchObject({ pgMe: true, pgMeAsked: true, pgMeOff: false });
+    expect(L._rtOpen).toEqual({ center: [-96.78, 43.56], zoom: OPEN_ZOOM, from: "device" });
+    // The position is never kept in state.
+    expect(JSON.stringify(L.state)).not.toContain("43.56");
+  });
+
+  it("shows the dot but leaves the map where it is when the person moved it first", async () => {
+    const { L, moves, showMe } = opening();
+    browser("ok");
+    L._rtMoved = true;
+    L.rtOpenLocate(1);
+    await flush();
+    expect(moves).toEqual([]);
+    expect(showMe).toHaveBeenCalled();
+  });
+
+  it("counts a move the person makes, but not a resize, nor the board's own moves", () => {
+    const { L } = opening();
+    const on: Record<string, () => void> = {};
+    let at = { lng: -96.82, lat: 43.53 }, zoom = 15;
+    L._rt.map = () => ({ on: (ev: string, fn: () => void) => (on[ev] = fn), getCenter: () => at, getZoom: () => zoom });
+    L.rtWatchMoves();
+    // A resize ends where it began.
+    on.moveend!();
+    expect(L._rtMoved).toBeFalsy();
+    // The board's own padding jump moves the centre, and the new place is the base.
+    L.rtOwn(() => {
+      at = { lng: -96.81, lat: 43.53 };
+      on.moveend!();
+    });
+    on.moveend!();
+    expect(L._rtMoved).toBeFalsy();
+    // A drag, a wheel or a zoom button ends elsewhere.
+    zoom = 16;
+    on.moveend!();
+    expect(L._rtMoved).toBe(true);
+  });
+
+  it("does not take its own late move to the device for the person's", async () => {
+    const { L } = opening();
+    const on: Record<string, () => void> = {};
+    let at = { lng: -96.82, lat: 43.53 };
+    L._rt.map = () => ({ on: (ev: string, fn: () => void) => (on[ev] = fn), getCenter: () => at, getZoom: () => 15 });
+    L._rt.easeTo = () => {};
+    L.rtWatchMoves();
+    browser("ok");
+    L.rtOpenLocate(1);
+    await flush();
+    at = { lng: -96.78, lat: 43.56 };
+    on.moveend!();
+    expect(L._rtMoved).toBeFalsy();
+  });
+
+  it("does not call the browser in a frame whose policy bars geolocation", async () => {
+    const { L, moves } = opening();
+    const b = browser("ok", "granted");
+    vi.stubGlobal("document", { permissionsPolicy: { allowsFeature: (f: string) => f !== "geolocation" } });
+    L.rtOpenLocate(1);
+    await flush();
+    expect(b.query).not.toHaveBeenCalled();
+    expect(b.getCurrentPosition).not.toHaveBeenCalled();
+    expect(moves).toEqual([]);
+  });
+
+  it("does nothing visible when the position fails or times out", async () => {
+    const { L, moves, showMe } = opening();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    browser("error");
+    L.rtOpenLocate(1);
+    await flush();
+    expect(moves).toEqual([]);
+    expect(showMe).not.toHaveBeenCalled();
+    expect(L.state).toMatchObject({ pgMe: false, pgMeAsked: false, pgMeOff: false, pgMsg: "" });
+    expect(warn).not.toHaveBeenCalled();
+    expect(err).not.toHaveBeenCalled();
+    warn.mockRestore();
+    err.mockRestore();
+  });
+
+  it("does not hang or move when the browser never answers", async () => {
+    const { L, moves } = opening();
+    browser("never");
+    L.rtOpenLocate(1);
+    await flush();
+    expect(moves).toEqual([]);
+    expect(L._rtOpen.from).toBe("company");
+  });
+
+  it("does not call the browser when the permission is already denied (an iframe without the policy reads as denied)", async () => {
+    const { L, moves } = opening();
+    const b = browser("ok", "denied");
+    L.rtOpenLocate(1);
+    await flush();
+    expect(b.query).toHaveBeenCalledWith({ name: "geolocation" });
+    expect(b.getCurrentPosition).not.toHaveBeenCalled();
+    expect(moves).toEqual([]);
+  });
+
+  it("asks without a permission query, and does nothing without geolocation at all", async () => {
+    const { L, moves } = opening();
+    const b = browser("ok", "none");
+    L.rtOpenLocate(1);
+    await flush();
+    expect(b.getCurrentPosition).toHaveBeenCalledTimes(1);
+    expect(moves.length).toBe(1);
+    vi.stubGlobal("navigator", {});
+    expect(() => opening().L.rtOpenLocate(1)).not.toThrow();
+  });
+
+  it("keeps the company when the device is outside the stored area: no dot, no move", async () => {
+    const { L, moves, showMe } = opening();
+    browser("ok", "granted", [-93.27, 44.98]);
+    L.rtOpenLocate(1);
+    await flush();
+    expect(moves).toEqual([]);
+    expect(showMe).not.toHaveBeenCalled();
+    expect(L._rtOpen.from).toBe("company");
+  });
+
+  it("drops an answer that comes after the map was left or restarted", async () => {
+    const { L, moves } = opening();
+    browser("ok", "granted");
+    L.rtOpenLocate(1);
+    L._rtGone = true;
+    await flush();
+    expect(moves).toEqual([]);
+    const second = opening();
+    browser("ok", "granted");
+    second.L._rtRun = 2;
+    second.L.rtOpenLocate(1);
+    await flush();
+    expect(second.moves).toEqual([]);
+  });
+
+  it("returns to the resolved opening view on Reset, the device's when it was found", async () => {
+    const { L, moves } = opening();
+    L.pgReset();
+    expect(moves.at(-1)).toEqual([COMPANY, OPEN_ZOOM]);
+    browser("ok", "granted");
+    L.rtOpenLocate(1);
+    await flush();
+    L.pgReset();
+    expect(moves.at(-1)).toEqual([[-96.78, 43.56], OPEN_ZOOM]);
+  });
+
+  it("Locate me zooms in to at least the opening zoom", () => {
+    const { L, moves } = opening();
+    browser("ok");
+    L.pgShowMe();
+    expect(moves).toEqual([[[-96.78, 43.56], OPEN_ZOOM]]);
   });
 });

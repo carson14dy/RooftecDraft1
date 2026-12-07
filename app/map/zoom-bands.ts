@@ -15,6 +15,9 @@ export const BANDS = [
   { band: 2, name: "Roof", from: 17, below: Infinity, entryZoom: 17 },
 ] as const satisfies ReadonlyArray<{ band: Band; name: string; from: number; below: number; entryZoom: number }>;
 
+/** The zoom the Maps page opens at, around the device's location or the company's (constants.md MAP-1; District band). */
+export const OPEN_ZOOM = 15;
+
 /** The closest and farthest zooms (B5: the draft pack's minZoom is 10). */
 export const ZOOM_LIMITS = { min: 10, max: 19 } as const;
 

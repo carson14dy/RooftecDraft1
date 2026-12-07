@@ -35,7 +35,10 @@
 // - nothing drawn is stored: lasso selections, territories and note pins live in the page only;
 // - the door-knock heatmap has no data in the draft; weather service warnings show their unavailable line (O16);
 // - the Storm outlook layer shows the archived 2025-07-09 day-1 outlook, labelled a forecast with its valid time;
-// - Locate me asks the browser only after the pinned dialog's Continue; the position is never stored or sent;
+// - the map opens around the device's location, else the company's own building (Carson, 2026-11-30; MAP-1, zoom 15):
+//   it opens at the company at once and asks the browser once, without waiting; a late answer moves it only while
+//   the person has not touched it, a refusal or an error is silent, and the position is shown only, never stored or
+//   sent (state holds the pgMe flags, never coordinates). Locate me still asks after the pinned dialog's Continue;
 // - at 600 px and narrower, and on a phone turned sideways (MT5, 2026-11-29; P10 Proposed, variant C "one Tools
 //   button"): the rail is a tool grid one Tools button opens, the options panel a chip above the credit lines, all
 //   inside the map box (draft/live-maps.css); choosing a tool, a panel or a card there enters the pinned full screen,
@@ -59,7 +62,8 @@ import {
   dayCountLine, distanceWords, groupOpportunities, groupTitle, inBounds, jobStormNote, leftOutLines, OPPORTUNITY_CAUTION, OPPORTUNITY_NO_ADDRESS, OPPORTUNITY_PRECISION, OPPORTUNITY_WHAT, opportunityLine, stormOpportunities, unknownLines,
 } from "../app/map/opportunities";
 import { INITIAL_TOOL_STATE, toolReducer } from "../app/map/tools";
-import { bandOf, liveMapLabel, NO_BUILDING_HERE, PICK_A_BUILDING_FIRST, statusLine, zoomButtons } from "../app/map/zoom-bands";
+import { openView } from "../app/map/open-view";
+import { bandOf, liveMapLabel, NO_BUILDING_HERE, OPEN_ZOOM, PICK_A_BUILDING_FIRST, statusLine, zoomButtons } from "../app/map/zoom-bands";
 import { BUILDING_STATUSES, JOBS, may, NOW, PEOPLE, person, story } from "../fixtures/canvas/registry";
 import "./live-maps.css";
 import { withLiveMap } from "./live-maps-view";
@@ -73,7 +77,7 @@ import {
 /** The draft map's mode, set before the board is built (the board's constructor reads it through pageState and pgHash). */
 export const RT = { mode: "drawn", packs: null };
 
-/** The start view: Town view over the city (B5: the map opens at Town view). */
+/** The city view: the last resort start, only when the company's own building is not in the pack (MAP-1; app/map/open-view.ts). */
 export const HOME = { center: [-96.73, 43.545], zoom: 11.4 };
 const NOTE_PINS = "rt-note-pins";
 const NOTE_PIN_COLOUR = "#0E7490";
@@ -780,7 +784,7 @@ export function liveMapsClass(Base) {
           // Kept in the mark only: never in state, the walk's story or storage, and never sent.
           const at = [p.coords.longitude, p.coords.latitude];
           this._rt?.showMe(at);
-          this._rt?.easeTo(at, Math.max(14, this._rt.zoom()));
+          this._rt?.easeTo(at, Math.max(OPEN_ZOOM, this._rt.zoom()));
           this.setState({ pgMe: true, pgMeAsked: true, pgMeOff: false });
         },
         () => this.setState({ pgMe: false, pgMeAsked: false, pgMeOff: true }),
@@ -806,7 +810,7 @@ export function liveMapsClass(Base) {
       super.pgReset();
       // One storm day again, the default (decision 8 (a)); the calendar closed and the filter by storm off.
       this.setState({ rtCard: null, rtCur: null, rtMulti: false, rtDays: [], rtCal: null, rtCalMsg: "", rtNear: false });
-      this._rt?.home();
+      if (this._rtOpen) this._rt?.easeTo(this._rtOpen.center, this._rtOpen.zoom);
     }
 
     // ---- Lifecycle ----
@@ -1228,7 +1232,7 @@ export function liveMapsClass(Base) {
       }
       const c = paddedCentre(hr.width, hr.height, pad);
       const at = m.unproject([c.x, c.y]);
-      m.jumpTo({ center: at, padding: pad });
+      this.rtOwn(() => m.jumpTo({ center: at, padding: pad }));
     }
     /** Watches the parts the layout reads (rtLayout): each change of size runs the pass again, a frame later. */
     rtLayoutWatch(ctl) {
@@ -1331,6 +1335,8 @@ export function liveMapsClass(Base) {
         const [style, index] = await Promise.all([loadStyle(P.aerial), loadBuildings()]);
         if (this._rtGone || run !== this._rtRun) return;
         this._rtIndex = index;
+        this._rtMoved = false;
+        this.rtOpenResolve();
         // A coarse pointer: 44 px bubbles and marks, a 30 px finger, and the lasso by tapped corners only (MT5, P10).
         // The rail's words follow the same answer (railView), so the hint always says what the engine does.
         const coarse = media("(pointer: coarse)");
@@ -1341,7 +1347,7 @@ export function liveMapsClass(Base) {
           container: P.hosts.mapHost,
           style,
           aerialLayerId: AERIAL_CITY,
-          home: HOME,
+          home: this._rtOpen,
           maxBounds: pad(P.stored, 0.3),
           index,
           storedArea: P.stored,
@@ -1387,10 +1393,103 @@ export function liveMapsClass(Base) {
       RT.packs.hosts.mapHost.rtEngine = this._rt;
       RT.packs.hosts.mapHost.rtFeatures = () => this._rt?.map()?.queryRenderedFeatures()?.length ?? 0;
       mark("ready");
+      this.rtWatchMoves();
       if (this._rtMeWanted) {
         this._rtMeWanted = false;
         this.pgShowMe();
+      } else this.rtOpenLocate(run);
+    }
+    /**
+     * The opening view (MAP-1): the pin a link names, else the company's own building (the packed job the registry marks
+     * ownBuilding; no coordinates in code), else the city. The device's position joins it in rtOpenLocate.
+     */
+    rtOpenResolve() {
+      const id = this.pgHash().id, link = id ? this.rtPinJobs().find((p) => p.id === id) || null : null;
+      this._rtOpen = openView({ link: link ? { at: link.at } : null, device: null, company: this.rtCompany(), area: RT.packs.stored, city: HOME });
+      return this._rtOpen;
+    }
+    /** The company's own building: the packed job the registry marks ownBuilding, or null when it is not packed. */
+    rtCompany() {
+      const own = ((RT.packs && RT.packs.jobs && RT.packs.jobs.jobs) || []).find((j) => JOBS[j.id] && JOBS[j.id].ownBuilding);
+      return own ? own.at : null;
+    }
+    /**
+     * Asks the browser for the device's position once, as the map opens (Carson, 2026-11-30). Nothing waits for it: the map
+     * is already open at the company and fully usable while a prompt is up. A refusal, an error, a timeout, no
+     * geolocation, an iframe the policy bars and a position outside the stored area all leave it where it is, with no
+     * message and no log. A link to a pin keeps its pin. The position is shown, never stored or sent.
+     */
+    rtOpenLocate(run) {
+      const nav = typeof navigator !== "undefined" ? navigator : null, geo = nav && nav.geolocation;
+      if (!geo || !this._rtOpen || this._rtOpen.from === "link") return;
+      // A frame the page's policy bars from geolocation (the artifact's iframe): no call, so no console violation either.
+      try {
+        const pp = typeof document !== "undefined" ? document.permissionsPolicy || document.featurePolicy : null;
+        if (pp && typeof pp.allowsFeature === "function" && !pp.allowsFeature("geolocation")) return;
+      } catch {
+        // no policy object: go on
       }
+      const stale = () => this._rtGone || run !== this._rtRun || !this._rt;
+      const ask = () => {
+        if (stale()) return;
+        try {
+          geo.getCurrentPosition(
+            (p) => {
+              if (stale()) return;
+              const at = [p.coords.longitude, p.coords.latitude];
+              const v = openView({ link: null, device: at, company: this.rtCompany(), area: RT.packs.stored, city: HOME });
+              if (v.from !== "device") return;
+              this._rt.showMe(at);
+              this.setState({ pgMe: true, pgMeAsked: true, pgMeOff: false });
+              this._rtOpen = v;
+              // A person who has moved the map, or picked a place, is not pulled away.
+              if (!this._rtMoved) {
+                this._rtBase = [v.center[0], v.center[1], v.zoom];
+                this.rtOwn(() => this._rt.easeTo(v.center, v.zoom));
+              }
+            },
+            () => {},
+            { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 },
+          );
+        } catch {
+          // a policy that bars geolocation: the map stays at the company
+        }
+      };
+      let q = null;
+      try {
+        q = nav.permissions && nav.permissions.query ? nav.permissions.query({ name: "geolocation" }) : null;
+      } catch {
+        // no permission query: ask
+      }
+      if (q && typeof q.then === "function") q.then((s) => (s && s.state === "denied" ? undefined : ask()), ask);
+      else ask();
+    }
+    /** Runs a move of the board's own: it does not count as the person moving the map. */
+    rtOwn(fn) {
+      this._rtOwnMove = true;
+      try {
+        fn();
+      } finally {
+        this._rtOwnMove = false;
+      }
+    }
+    /**
+     * Ends the late move to the device once the person moves the map: a move that ends somewhere other than the last
+     * place the board put it (a resize keeps the centre, so it is no move; the board's own moves reset the place).
+     */
+    rtWatchMoves() {
+      const m = this._rt?.map?.();
+      if (!m || typeof m.on !== "function") return;
+      const here = () => {
+        const c = m.getCenter();
+        return [c.lng, c.lat, m.getZoom()];
+      };
+      this._rtBase = here();
+      m.on("moveend", () => {
+        const h = here(), b = this._rtBase || h;
+        if (this._rtOwnMove || (Math.abs(h[0] - b[0]) < 1e-6 && Math.abs(h[1] - b[1]) < 1e-6 && Math.abs(h[2] - b[2]) < 1e-3)) this._rtBase = h;
+        else this._rtMoved = true;
+      });
     }
     rtFail(reason, detail) {
       console.warn("draft map: the map did not start (" + reason + ")", detail || "");
@@ -2279,8 +2378,7 @@ function stormTools(L, st, pn, chosen) {
 /** A report named in the unknown-size note: its kind, its place and when it came in. */
 const reportNamed = (r) => KIND_WORDS[r.kind] + " report, " + reportSize(r) + ", " + (reportPlace(r)[0] || "place not given") + ", " + reportWhen(r);
 
-/** The New lead sheet's lines for a storm opportunity being filed (UX review 13, Proposed). */
-export const OPP_LEAD_FROM = "Lead from: not set. Carson decides how a filed storm opportunity counts (D11).";
+/** The New lead sheet's pin line for a storm opportunity being filed (UX review 13, Proposed). */
 export const OPP_PIN_LINE = "Pinned on a building from the public index.";
 /** A saved property's "Location source" from its pin (UX review 3, Proposed): the words of its pin and card. */
 export function panelSource(j) {
@@ -2434,11 +2532,12 @@ export function patchBag(L, v) {
   v.pgLayers = [...(v.pgLayers || []), row("warn", "Weather service warnings"), row("outlook", "Storm outlook"), ...(L.rtOppOn(Object.assign({}, st, { pgLay: Object.assign({}, lay, { opp: true }) })) ? [onRow("opp", "Storm opportunity leads")] : [])];
 
   // Part G's sources in the New lead sheet's list on this board.
-  // A storm opportunity being filed (UX review 13): who the lead is from is Carson's open decision (D11), so it is not
-  // set here; the pin line says what the pin is, once, beside the pinned "A map pin is not a verified building match."
+  // A storm opportunity being filed: it counts like a lead found canvassing (D11, Carson, 2026-11-30), so the pinned role
+  // rule says who it is from (a Sales person files it found by you, COM-4; anyone else, a company lead, COM-3). The
+  // pin line says what the pin is, once, beside the pinned "A map pin is not a verified building match."
   const pre = st.kitLeadPrefill || {};
   if (v.kitL && Array.isArray(v.kitL.sources)) v.kitL = Object.assign({}, v.kitL, { sources: withPartGSources(v.kitL.sources, Boolean(pre.opp)) });
-  if (v.kitL && pre.opp && pre.source === STORM_SOURCE) v.kitL = Object.assign({}, v.kitL, { leadFrom: OPP_LEAD_FROM, pinDist: OPP_PIN_LINE });
+  if (v.kitL && pre.opp && pre.source === STORM_SOURCE) v.kitL = Object.assign({}, v.kitL, { pinDist: OPP_PIN_LINE });
 
   // The saved property's panel (UX review 3): where its pin came from, in the words of its pin and card.
   const pj = v.pgP && v.pgP.id && RT.packs && RT.packs.jobs ? RT.packs.jobs.jobs.find((j) => j.id === v.pgP.id) : null;
@@ -2526,7 +2625,7 @@ export function patchBag(L, v) {
   }
 
   // The map box: no drawn layer, the live words and the live controls.
-  const view = st.rtView, zoom = view ? view.zoom : HOME.zoom, band = view ? view.band : 0;
+  const view = st.rtView, zoom = view ? view.zoom : (L._rtOpen || HOME).zoom, band = view ? view.band : 0;
   const dotsOn = lay.dots !== false && !pn.offline, zb = zoomButtons(zoom);
   const tags = dayTags(shown.map((p) => p.day.date)), tag = (p) => tags[p.day.date];
   const outDay = L.rtOutlookDay(chosen);

@@ -149,6 +149,7 @@ The page is signed before migration 001.
 | STM-2 | Hail shading, second step | 2 inches | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
 | STM-3 | Wind line | 58 mph and over | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
 | STM-4 | Pin warning distance from the nearest building outline | 15 metres | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17 |
+| MAP-1 | Opening zoom of the Maps page, around the device's location, or the company's when location is not allowed | Zoom 15 (Google Maps' "your location" view, a few blocks; Google does not publish it, matched by eye, adjustable (unchecked)) | Confirmed 2026-11-30 (value matched by eye) | Carson | Carson, 2026-11-30 |
 
 ## Duplicates and numbering (S42, S43, P15, S46)
 

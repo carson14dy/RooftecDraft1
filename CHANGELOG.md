@@ -2,6 +2,25 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-07: the map opens around the device's location, and a filed storm opportunity pays like canvassing (Draft 1)
+
+- **Carson's order:** his answers of 2026-11-30 (decision register, part G): "I want to map to default open to a specific distance from your location. Or if you don't allow location on the device. The location of the company.", "I want the distance to be the same as Google Maps", and, on D11, "It's the same as a canvassing lead. Company leads will be less." See the [record](docs/tasks/map-open-view-d11.md).
+- **New:** `app/map/open-view.ts` and `tests/unit/open-view.test.ts`.
+- **Changed:** `app/map/zoom-bands.ts` (`OPEN_ZOOM`), `draft/live-maps.ts`, `draft/smoke.mjs`, `tests/unit/live-maps-logic.test.ts`, and one row in `docs/spec/constants.md`.
+
+  No generated, legacy or canvas file, golden fixture, server file, migration or dependency changes. No coordinate is in code: the company's place is read from the packed jobs at run time.
+- 2026-11-30 (Carson, MAP-1): the Maps page opens at zoom 15 around the device's location, and at the company's location when location is not allowed. Zoom 15 matches Google Maps' "your location" view by eye; Google does not publish its number, so the row is marked "(unchecked)" and stays adjustable. `OPEN_ZOOM` in `app/map/zoom-bands.ts` is kept equal to the row by a test.
+- 2026-12-07 (session choice): the order is a link naming a pin, then the device inside the stored area, then the company, then the whole city (only if the company's job is not packed).
+  - The map is drawn at once at the company, or at the linked pin, and the browser is asked only after the map is ready. Nothing waits on the answer.
+  - A refusal, an error, a 10 s timeout, a frame whose permissions policy bars location (the artifact's frame), a Permissions answer of "denied", or no geolocation in the browser all open at the company with no message. Locate me keeps its pinned dialog and off line.
+  - A device outside the stored area is ignored, so the map's bounds never clamp it to an edge.
+  - A late answer moves the map only if the person has not moved it; otherwise only the dot shows.
+  - No coordinate goes into the address, the page state, storage or a request.
+  - Reset returns to the opening view, and Locate me zooms to at least 15 (it was 14).
+- 2026-12-07: MAP-1 supersedes the toolbar spec's B5 "The map opens at Town view" and O11's "Shows only after Locate me is allowed"; both rows carry a dated pointer.
+- 2026-11-30 (Carson, D11): a storm opportunity filed by Sales counts as a lead the rep found (COM-4, 20%); one filed by anyone else is a company lead (COM-3, 12%). The draft uses the pinned role rule and the pinned "Lead from" lines, so no words change. The open D11 line in the [pins record](docs/tasks/pins-by-stage-opportunity-leads.md) is marked decided.
+- **Reviews:** an Opus plan review, a code audit and a browser audit, a fix round and an Opus done review ("ready"). The open items are in the record.
+
 ## 2026-11-30: the map fills the Maps page right of the navigation (Draft 1)
 
 - **Carson's order:** "I want the map to take up all of the background to roughly the right of the line… And then I want you to rearrange the maps tabs specific buttons", with "make sure we are still using apple icons", settled as the design's own icons (decision register part G, 2026-11-29 and 2026-11-30). See the [record](docs/tasks/maps-full-page-layout.md).

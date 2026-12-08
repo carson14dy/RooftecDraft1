@@ -48,6 +48,7 @@ const TABLES: TableSpec[] = [
   { table: "project_step_entered", sql: "select seq, id, company_id, project_id, step, entered_at from project_step_entered order by seq" },
   // Typed settings and custom rates (A18, migrations 043 and 044): append-only; the latest row for a constant is the value in use.
   { table: "setting_value", sql: "select seq, id, company_id, constant_id, value, source, created_by, created_at from setting_value order by seq" },
+  { table: "company_legal_value", sql: "select seq, id, company_id, field, value, generated, created_by, created_at from company_legal_value order by seq" },
   { table: "custom_rate", sql: "select seq, id, company_id, constant_id, value_before, value_after, source, created_by, created_at from custom_rate order by seq" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
   // The company's changed words (A39a, migration 039): append-only; the latest row for a key and language is the word shown.

@@ -33,6 +33,8 @@ export interface S49Block {
   readonly address: Entered<string> | null;
   readonly cityLicense: Entered<string> | null;
   readonly exciseLicense: Entered<string> | null;
+  /** A18b: the signature block ("X LLC, by Y, Member"), when the company's legal settings give one. Only the contract carries it. */
+  readonly signature?: Entered<string> | null;
 }
 
 /** The S49 block as it prints. */
@@ -41,6 +43,7 @@ export interface ContractorText {
   readonly address: string;
   readonly cityLicense: string;
   readonly exciseLicense: string;
+  readonly signature?: string;
 }
 
 /** Type-only brands: each document comes from its builder or the strict decoder, never a literal. */
@@ -160,6 +163,7 @@ export function contractorText(c: S49Block): ContractorText {
     address: enteredOrNotSet("address", c.address),
     cityLicense: enteredOrNotSet("City license no.", c.cityLicense),
     exciseLicense: enteredOrNotSet("SD excise license no.", c.exciseLicense),
+    ...(c.signature ? { signature: enteredOrNotSet("signature", c.signature) } : {}),
   };
 }
 
@@ -481,7 +485,7 @@ function contractLines(d: ContractDocument): AgreementLine[] {
     lines.push({ text: `Signature: ${BLANK}   date and time: ${BLANK}` });
     lines.push({ text: `I received two copies of the Notice of Cancellation: ${BLANK}${PENDING}` });
   }
-  lines.push({ text: `For the contractor (${d.contractor.legalName}), countersignature: ${BLANK}   date and time: ${BLANK}`, gap: 8 });
+  lines.push({ text: `For the contractor (${d.contractor.signature ?? d.contractor.legalName}), countersignature: ${BLANK}   date and time: ${BLANK}`, gap: 8 });
   lines.push({ text: FOOTNOTE, size: 8, gap: 16 });
   return lines;
 }

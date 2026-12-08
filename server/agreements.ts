@@ -44,11 +44,15 @@ import {
   signerWarnings,
   unknown,
   unprintableCharacters,
+  NOT_SET,
+  partyLine,
+  signatureBlock,
 } from "@rooftec/domain";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import type pg from "pg";
 
+import { storedLegal } from "./settings";
 import { renderContractPdf, renderExecutionRecordPdf, renderNoticePdf } from "./agreement-pdf";
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
@@ -211,11 +215,18 @@ export interface CompanyIdentity {
   legal_address: string | null;
   city_license_no: string | null;
   excise_license_no: string | null;
+  /** A18b: the signature block, from the legal settings (null with none stored). */
+  signature: string | null;
 }
 
 export async function companyIdentity(c: pg.PoolClient): Promise<CompanyIdentity> {
-  const { rows } = await c.query<CompanyIdentity>("select name, time_zone, legal_name, legal_address, city_license_no, excise_license_no from company");
-  return rows[0]!;
+  const { rows } = await c.query<CompanyIdentity>("select name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, null::text as signature from company");
+  const co = rows[0]!;
+  // A18b: once a company has legal settings, the party line is read from them ("Not set" is no name). A company with none keeps the plain column.
+  const legal = await storedLegal(c);
+  if (legal === null) return co;
+  const party = partyLine(legal);
+  return { ...co, legal_name: party === NOT_SET ? null : party, signature: party === NOT_SET ? null : signatureBlock(legal) };
 }
 
 export function s49Block(co: CompanyIdentity): S49Block {
@@ -285,7 +296,7 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
     quoteSha256: v.document_sha256,
     agreementId,
     rulesPack: pack,
-    contractor,
+    contractor: co.signature === null ? contractor : { ...contractor, signature: entered(co.signature, "company legal settings (A18b)", "") },
     signers: input.signers.map((s) => ({ name: entered(byId.get(s.projectContactId)!, "project contact", ""), relationship: s.relationship })),
     ownerCheck: input.ownerCheck,
     propertyText: quote.heading.property === null ? null : entered(quote.heading.property, "the quote document", ""),

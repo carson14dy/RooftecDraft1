@@ -7,6 +7,7 @@ import {
   OWNER_ONLY_PRICE_IDS,
   READ_TYPED_IDS,
   SETTINGS_LIST,
+  type CompanyLegal,
   type EngineSettings,
   type SettingsListEntry,
   displayWord,
@@ -53,6 +54,16 @@ async function storedValues(c: pg.PoolClient): Promise<Stored> {
   const custom = await c.query<{ constant_id: string; v: string | null }>("select distinct on (constant_id) constant_id, value_after as v from custom_rate order by constant_id, seq desc");
   const keep = (rows: { constant_id: string; v: string | null }[]) => Object.fromEntries(rows.filter((r) => r.v !== null).map((r) => [r.constant_id, r.v!]));
   return { typed: keep(typed.rows), custom: keep(custom.rows) };
+}
+
+const LEGAL_FIELDS = { businessForm: "business_form", legalName: "legal_name", signerName: "signer_name", signerTitle: "signer_title" } as const;
+
+/** The company's four legal values (A18b), newest row each; null when nothing was ever stored (an older company keeps the plain column). */
+export async function storedLegal(c: pg.PoolClient): Promise<CompanyLegal | null> {
+  const { rows } = await c.query<{ field: string; value: string | null }>("select distinct on (field) field, value from company_legal_value order by field, seq desc");
+  if (rows.length === 0) return null;
+  const v = (f: string) => rows.find((r) => r.field === f)?.value ?? null;
+  return { businessForm: v("business_form"), legalName: v("legal_name"), signerName: v("signer_name"), signerTitle: v("signer_title") };
 }
 
 /** The engine settings for this company, for a new draft or a new quote version. */
@@ -149,6 +160,25 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
   api.get("/company/rates", route("rates.read", async (_req, _a, c) => {
     const { typed, custom } = await storedValues(c);
     return { body: { ...ratesOf(effectiveConstants(typed, custom)), custom: Object.keys(custom) } };
+  }));
+
+  // A18b: the company's legal settings. Read: every role that reads the company. Write: Owner/Admin (the database checks it again).
+  api.get("/company/legal", route("company.read", async (_req, _a, c) => {
+    const rows = await c.query("select seq, field, value, generated, created_by, created_at from company_legal_value order by seq");
+    return { body: { values: (await storedLegal(c)) ?? {}, history: rows.rows } };
+  }));
+  api.put("/company/legal", route("company.configure", async (req, actor, c) => {
+    if (actor.role !== "owner_admin") throw new HttpError(403, "forbidden", "Only the Owner or an Admin changes the company's legal settings.");
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const keys = Object.keys(LEGAL_FIELDS) as (keyof typeof LEGAL_FIELDS)[];
+    const sent = keys.filter((k) => body[k] !== undefined);
+    if (sent.length === 0) throw new HttpError(400, "invalid", `Send at least one of ${keys.join(", ")}.`);
+    for (const k of sent) {
+      const v = body[k];
+      if (v !== null && (typeof v !== "string" || !v.trim() || v.trim().length > 200)) throw new HttpError(400, "invalid", `${k} is text of 1 to 200 characters, or null to clear it.`);
+      await c.query("insert into company_legal_value (company_id, field, value) values (app_company_id(), $1, $2)", [LEGAL_FIELDS[k], v === null ? null : (v as string).trim()]);
+    }
+    return { status: 201, body: { values: await storedLegal(c) } };
   }));
 
   api.get("/settings", route("company.read", async (_req, actor, c) => {

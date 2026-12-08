@@ -271,7 +271,7 @@ export function sampleFrameInput(logic: DesignLogic) {
     userId: me.id,
     id: me.id,
     name: me.name,
-    role: me.role === "owner" ? "owner_admin" : "estimator",
+    role: { owner: "owner_admin", pm: "project_manager", gc: "general_contractor", sales: "estimator" }[me.role] as Viewer["role"],
     language: "en",
     companyId: cur.id,
     companyName: cur.name,

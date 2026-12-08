@@ -266,7 +266,7 @@ describe.skipIf(!hasDatabase)("T12: the quote-version schema refuses what the ru
             await rawApprove(c, d.id, doc.rows[0]!.sha256);
           }),
           who,
-        ).rejects.toThrow(/only an active Owner\/Admin approves/);
+        ).rejects.toThrow(/only an active Owner, Admin or Project manager approves/);
       }
       const earlier = await draft();
       const doc = await tx(owner, (c) => rawDocument(c, earlier.id));
@@ -278,9 +278,9 @@ describe.skipIf(!hasDatabase)("T12: the quote-version schema refuses what the ru
           await rawApprove(c, wrong.id, d2.rows[0]!.sha256, "(now() at time zone 'America/Chicago')::date + hold_days + 1");
         }),
       ).rejects.toThrow(/valid_until is the approval day/);
-      // The document guard: only an active Owner/Admin renders it, and only while its version is a draft.
+      // The document guard: only an active Owner/Admin (or a Project manager, for a quote) renders it, and only while its version is a draft.
       const est = await draft();
-      await expect(tx(w.estimatorA.userId, (c) => rawDocument(c, est.id))).rejects.toThrow(/only an active Owner\/Admin renders/);
+      await expect(tx(w.estimatorA.userId, (c) => rawDocument(c, est.id))).rejects.toThrow(/only an active Owner, Admin or Project manager renders/);
     });
 
     it("checks the document's bytes, size and JSON against their SHA-256 (check_violation)", async () => {
@@ -544,7 +544,7 @@ describe.skipIf(!hasDatabase)("T12: the quote-version schema refuses what the ru
         expect(
           await refusal(tx(w.estimatorA.userId, (c) => c.query("update estimate_version set state = $2, state_reason = 'Synthetic: x' where id = $1", [d.id, to]))),
           to,
-        ).toMatch(/^42501: only an active Owner\/Admin returns or voids/);
+        ).toMatch(/^42501: only an active Owner, Admin or Project manager returns a quote version/);
       }
       expect((await w.pool.query("select state from estimate_version where id = any($1)", [[a.id, d.id]])).rows.map((r) => r.state).sort()).toEqual(["approved", "draft"]);
 
@@ -553,7 +553,7 @@ describe.skipIf(!hasDatabase)("T12: the quote-version schema refuses what the ru
       const copy = (user: string | null) => tx(user, (c) => copyVersion(c, typed.version.id, { idempotency_key: key("typed"), option_id: optionId, number: 1, supersedes_id: null }));
       expect(await refusal(copy(w.estimatorA.userId))).toMatch(/^42501: a typed final price is entered by Owner\/Admin \(PRC-11\)/);
       // No member at all prepares nothing.
-      expect(await refusal(copy(null))).toMatch(/^42501: only an active Owner\/Admin or Estimator prepares a quote version/);
+      expect(await refusal(copy(null))).toMatch(/^42501: only an active Owner\/Admin, Project manager or Estimator prepares a quote version/);
       expect((await w.pool.query("select count(*)::int as n from estimate_version where option_id = $1", [optionId])).rows[0].n).toBe(0);
     });
 

@@ -102,7 +102,7 @@ describe("CI routes the new files to the jobs that read them", () => {
     for (const f of ["public/words/es.json", "public/words/en.json", "app/words/rules.json", "scripts/words-check.mjs", "app/lib/words.ts", "tests/unit/words.test.ts"]) expect(pr(f).checks, f).toBe("full");
     expect(pr("public/words/es.json")).toMatchObject({ e2e: true, database: false });
     expect(pr("public/sw.js").e2e).toBe(true);
-    expect(pr("db/migrations/036_word_change.sql")).toMatchObject({ database: true, e2e: true });
+    expect(pr("db/migrations/039_word_change.sql")).toMatchObject({ database: true, e2e: true });
     expect(pr("server/words.ts").database).toBe(true);
     expect(pr("tests/integration/a39a-words.test.ts").database).toBe(true);
     expect(pr("app/shell/words.ts").visual).toBe(true);
@@ -243,7 +243,7 @@ describe("a changed word", () => {
 });
 
 describe("the migration and routes", () => {
-  const sql = readFileSync(join(ROOT, "db/migrations/036_word_change.sql"), "utf8");
+  const sql = readFileSync(join(ROOT, "db/migrations/039_word_change.sql"), "utf8");
   it("makes the changed words append-only with the house pattern: tenant row security, Owner/Admin guard, audit, no update, no delete, no truncate", () => {
     expect(sql).toMatch(/create table word_change/);
     expect(sql).toMatch(/force row level security/);
@@ -259,8 +259,8 @@ describe("the migration and routes", () => {
   });
   it("is the only migration this task adds, numbered after the highest", () => {
     const all = readdirSync(join(ROOT, "db/migrations")).filter((f) => f.endsWith(".sql")).sort();
-    expect(all.at(-1)).toBe("036_word_change.sql");
-    expect(all.at(-2)).toBe("035_people_companies_teams.sql");
+    expect(all.at(-1)).toBe("039_word_change.sql");
+    expect(all.filter((f) => /word_change/.test(f))).toEqual(["039_word_change.sql"]);
   });
 });
 

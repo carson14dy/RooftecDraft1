@@ -70,7 +70,7 @@ async function canvassers(c: pg.PoolClient) {
        left join company_member_names() n on n.user_id = m.user_id
        left join lateral (select licence_number, expires_on from canvasser_licence x
                            where x.membership_id = m.id order by x.seq desc limit 1) l on true
-      where m.revoked_at is null and m.role in ('owner_admin', 'estimator')
+      where m.revoked_at is null and m.role in ('owner_admin', 'estimator', 'project_manager')
       order by n.name, m.id`,
   );
   return rows;

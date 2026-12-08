@@ -9,7 +9,7 @@ export function meta() {
   return [{ title: "New project · Rooftec" }];
 }
 
-const ROLE_LABEL = { owner_admin: "Owner/Admin", estimator: "Estimator", crew: "Crew" } as const;
+const ROLE_LABEL = { owner_admin: "Owner/Admin", project_manager: "Project manager", estimator: "Estimator", general_contractor: "General contractor", crew: "Crew" } as const;
 
 /**
  * New project (template 27): the "+ Project" target. It sends what the map's New lead form sends (POST /api/projects,

@@ -1,3 +1,4 @@
+import type { RoleKey } from "../../lib/people";
 import { Unknown } from "../measurements/bits";
 import { money } from "../measurements/view";
 
@@ -6,7 +7,7 @@ import { money } from "../measurements/view";
  * only, with no Estimator grant. Pinned to the server's can() by tests/unit/t14-payments-entry.test.ts. The project
  * tab bar (ProjectTabs) gates its Payments tab on this on every project page.
  */
-export function canReadPayments(me: { role: "owner_admin" | "estimator" | "crew" }): boolean {
+export function canReadPayments(me: { role: RoleKey }): boolean {
   return me.role === "owner_admin";
 }
 

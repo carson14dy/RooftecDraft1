@@ -18,13 +18,13 @@ import { sha256Hex } from "./quote-pdf";
  *
  * - The word files (public/words/en.json and es.json) are read here as part of the build, so the server and the browser
  *   hold the same words. `words()` is the lookup over them; the pure rules are app/lib/words.ts.
- * - The company's changed words are word_change rows (migration 036), append-only. `readChanges` answers the latest text for
+ * - The company's changed words are word_change rows (migration 039), append-only. `readChanges` answers the latest text for
  *   each key and language; `changeWord` appends a row after checking it (a word of the files, not paperwork, not empty, every
  *   value marker kept, not a bare number); `restoreWord` appends a row that brings an earlier text back; nothing is updated
  *   or deleted, so every earlier text is kept.
  * - Reading is every member's (company.read): every member reading that language sees a changed word. Changing is
  *   Owner/Admin's (company.configure; the database refuses anyone else as well).
- * - Each member sets their own language through set_my_language() (migration 036): their own membership and nothing else.
+ * - Each member sets their own language through set_my_language() (migration 039): their own membership and nothing else.
  */
 
 export const WORD_FILES: WordFiles = { en, es };

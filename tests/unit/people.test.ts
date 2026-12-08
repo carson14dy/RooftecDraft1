@@ -45,14 +45,14 @@ describe("the name rule (app/lib/people.ts)", () => {
   });
 
   it("words each role as the shell does", () => {
-    expect(ROLE_LABEL).toEqual({ owner_admin: "Owner", estimator: "Estimator", crew: "Crew" });
+    expect(ROLE_LABEL).toEqual({ owner_admin: "Owner", project_manager: "Project manager", estimator: "Sales", general_contractor: "General contractor", crew: "Crew" });
   });
 });
 
 describe("the viewer the shell draws (app/lib/viewer.ts)", () => {
   it("is the server's record with the seat, the role's word and the initials", () => {
     const v = viewerFrom(viewerRecord({ name: "Pat Example", role: "estimator", language: "es" }));
-    expect(v).toMatchObject({ seat: "sales", roleName: "Estimator", initials: "PE", language: "es", viewingAs: null, teamName: "Team 1" });
+    expect(v).toMatchObject({ seat: "sales", roleName: "Sales", initials: "PE", language: "es", viewingAs: null, teamName: "Team 1" });
     expect(viewerFrom(viewerRecord({ name: "  " })).name).toBe("Signed in");
     expect(initials("one")).toBe("O");
   });

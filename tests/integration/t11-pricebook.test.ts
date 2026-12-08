@@ -374,8 +374,9 @@ describe.skipIf(!hasDatabase)("T11: the manual pricebook", () => {
       expect(seqs).toEqual(seqs.map((_, i) => i + 1));
     });
 
-    it("never sends a price in the prices or flags response to a manager without cost.read (F15)", async () => {
-      // No role holds pricebook.manage without cost.read today; this builds that actor through the route seam.
+    it("refuses a manager without cost.read the prices and flags routes, so no price is sent or written (F15; A14 review round 1, plan 1.4c rule 3)", async () => {
+      // Before A14's round 1 this actor (pricebook.manage without cost.read) was built through the route seam and the response left prices out. The
+      // routes now refuse it: you change only a price your role can see.
       const actor: Actor = { userId: w.estimatorA.userId, companyId: w.companyA, membershipId: w.estimatorA.membershipId, role: "estimator", readinessGrant: false, internalCostGrant: false, historyConfirmGrant: false };
       const router = express.Router();
       router.use(express.json());
@@ -399,17 +400,14 @@ describe.skipIf(!hasDatabase)("T11: the manual pricebook", () => {
         const p = (await lineProducts("drip_edge")).find((x: { active: boolean }) => x.active);
         const post = async (path: string, body: unknown) => {
           const res = await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-          return { status: res.status, body: (await res.json()) as any };
+          return { status: res.status, body: (await res.text()) as any };
         };
         const r = await post(`/api/pricebook/products/${p.id}/prices`, { price: "9.71", source: "synthetic seam tag" });
-        expect(r.status).toBe(201);
+        expect(r.status).toBe(403);
         const f = await post(`/api/pricebook/products/${p.id}/flags`, { kind: "stale", reason: "synthetic seam notice" });
-        expect(f.status).toBe(201);
-        for (const out of [r.body, f.body]) {
-          expect(out.status).not.toHaveProperty("unitPrice");
-          expect(out.status).not.toHaveProperty("reasons");
-          expect(JSON.stringify(out)).not.toMatch(/9\.71|seam notice|seam tag/);
-        }
+        expect(f.status).toBe(403);
+        const { rows } = await w.pool.query("select count(*)::int as n from price_event where product_id = $1 and (source = 'synthetic seam tag' or reason = 'synthetic seam notice')", [p.id]);
+        expect(rows[0].n).toBe(0);
       } finally {
         await new Promise<void>((resolve) => listener.close(() => resolve()));
       }

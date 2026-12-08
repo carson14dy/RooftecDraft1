@@ -20,6 +20,7 @@ import { resolvePaymentSettings } from "./payment-ledger";
 import { resolvePaymentSeams, type PaymentSeams } from "./payment-inbound";
 import { registerPaymentRoutes } from "./payments";
 import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people";
+import { registerPermissionRoutes } from "./permissions";
 import { registerPhotoRoutes } from "./photos";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
@@ -114,6 +115,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- me, companies and teams (A13) ----------
   registerPeopleRoutes(api, route, { auth });
+  registerPermissionRoutes(api, route);
 
   // ---------- words and each person's language (A39a) ----------
   registerWordRoutes(api, route);

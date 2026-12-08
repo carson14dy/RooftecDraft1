@@ -8,8 +8,8 @@ export const LANGUAGES = ["en", "es"] as const;
 export type Language = (typeof LANGUAGES)[number];
 export const DEFAULT_LANGUAGE: Language = "en";
 
-/** The role as the shell words it (the profile button and the header). The design's other seats arrive with A14. */
-export const ROLE_LABEL = { owner_admin: "Owner", estimator: "Estimator", crew: "Crew" } as const;
+/** The role as the shell words it (the profile button and the header). An Admin (an Owner/Admin who is not the Owner) reads "Admin". */
+export const ROLE_LABEL = { owner_admin: "Owner", project_manager: "Project manager", estimator: "Sales", general_contractor: "General contractor", crew: "Crew" } as const;
 export type RoleKey = keyof typeof ROLE_LABEL;
 
 /** The design's first team of a new company (the shell template's "Add a company" starts it with this one team). */

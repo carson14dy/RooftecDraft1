@@ -85,8 +85,14 @@ describe.skipIf(!hasDatabase)("a lead from a building dot (MX2)", () => {
     expect((await w.request(w.ownerA, "POST", "/api/projects", lead({ buildingId: randomUUID(), lat: 43.5, lng: -96.7, locationSource: "manual_pin" }))).status).toBe(400);
   });
 
-  it("still lets only Owner/Admin start a lead: an Estimator is refused", async () => {
+  it("lets Sales and a Project manager start a lead from a dot (A14: 'sales may create leads'), and refuses Crew and the General contractor", async () => {
     const b = await building(w, 43.55, -96.75);
-    expect((await w.request(w.estimatorA, "POST", "/api/projects", lead({ buildingId: b, lat: 43.55, lng: -96.75, locationSource: "manual_pin" }))).status).toBe(403);
+    const made = await w.request(w.estimatorA, "POST", "/api/projects", lead({ buildingId: b, lat: 43.55, lng: -96.75, locationSource: "manual_pin" }));
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const gc = await w.addMember(w.companyA, "general_contractor", "gc-mx2@company-a.test");
+    const b2 = await building(w, 43.56, -96.76);
+    for (const m of [w.crewA, gc]) {
+      expect((await w.request(m, "POST", "/api/projects", lead({ buildingId: b2, lat: 43.56, lng: -96.76, locationSource: "manual_pin" }))).status).toBe(403);
+    }
   });
 });

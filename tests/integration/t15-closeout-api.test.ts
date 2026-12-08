@@ -250,6 +250,8 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     const cb = made.body.callback.id as string;
     const row = (await w.pool.query("select callback_of_project_id, callback_of_version_id, property_id, work_type, accountable_user_id from project where id = $1", [cb])).rows[0];
     const orig = (await w.pool.query("select property_id, work_type from project where id = $1", [e.projectId])).rows[0];
+    // A17: a callback job starts on Leads in the step log.
+    expect((await w.pool.query("select step from project_step_entered where project_id = $1 order by seq", [cb])).rows.map((r) => r.step)).toEqual(["leads"]);
     expect(row.callback_of_project_id).toBe(e.projectId);
     expect(row.callback_of_version_id).toBe(e.versionId);
     expect(row.property_id).toBe(orig.property_id);

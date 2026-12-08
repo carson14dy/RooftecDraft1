@@ -10,6 +10,13 @@ Newest first, with one dated entry per session or change. A change to a golden f
 - **Not changed:** English rendering, the public pages (sign-in, set-password, the customer's link), paperwork (`paper.` rows), money, clocks, roles and permissions, the design's word table and every file under `app/ui/`, any reference picture, any golden fixture value, the dependency list, the database (no migration), `public/sw.js`.
 - The new Spanish rows are this task's own draft wording (Carson, 2026-11-18): no person who reads Spanish has checked them.
 
+## 2026-12-08: A17, job numbers and the 12-step track
+
+- **Scope:** A17 of the app plan ([record](docs/tasks/A17.md)), pull request 64. New: migration `040_job_numbers_steps.sql` (`job_counter`, `project.job_number`, `project_step_entered`, five lead sources), `packages/domain/src/steps.ts`, `server/steps.ts`, `tests/unit/steps.test.ts`, `tests/integration/a17-job-steps.test.ts`. Changed: `packages/domain/src/leads.ts` (every listed source is stored), `server/projects.ts`, `quotes.ts`, `agreements.ts`, `change-orders.ts`, `deliveries.ts`, `closeout.ts`, `export.ts`, and the tests that list tables and security-definer functions. `tests/unit/words.test.ts` now pins A39a's migration after 038 rather than as the newest. No package, constant, golden value or design file changed.
+  - 2026-11-17, Carson (question 7): the first real job is 1601 S Discovery Ave and takes P-1001; the 12 steps are worked out from the 8 stages. No task creates that job.
+  - 2026-12-08, our reading (the plan's default, for Carson to overrule): "booking" and "canvass" are lead sources; Proposal is an issued quote with none accepted; Follow Up is paid and closed, or retired as completed; a held stage counts as reached.
+- **Checks:** typecheck, 2,939 unit tests, secret scan, constants check; CI on `3fa9c35` green, including the database tests.
+
 ## 2026-12-08: Reference-picture cap raised to 60 MB (Carson)
 
 - **Scope:** `tests/visual/goldens.ts` (`SIZE_CAP`), `tests/unit/visual-gate.test.ts`, plan 1.5.

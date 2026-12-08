@@ -12,6 +12,12 @@ Newest first, with one dated entry per session or change. A change to a golden f
 - constants.md version 0.6: COM-3 (12) and COM-4 (20) copied into the machine-readable block exactly as the table states them; **for Carson's confirmation:** the golden fixtures' stamp moved from 0.5 to 0.6 (twenty golden files; each file differs by that one stamp line only); no expected value and no other constants value changed. Only the block's hash pin moved; the hashes of the ten signed files and of the FX06, FX07, FX09 and FX10 files are the original ones, checked with the stamp put back to 0.5. The app now starts with the pair; the Owner or an Admin enters a later pair with a start day after today.
 - 2026-12-08 (coordinator, under 'just do recommended'): COM-3 12% and COM-4 20%, confirmed by Carson 2026-11-17 in the constants table, copied into the machine-readable block (0.6); no value changed. For Carson to confirm.
 
+## 2026-12-08: A19, lead intake: opportunity leads, business hours, wait timers
+
+- **Scope:** A19 of the app plan ([record](docs/tasks/A19.md)), pull request 67. New: migration `041_inquiries_business_hours.sql` (`inquiry`, `business_hours`), `packages/domain/src/business-minutes.ts`, `server/inquiries.ts`, `tests/unit/business-minutes.test.ts`, `tests/integration/a19-inquiries.test.ts`. Changed: `server/api.ts`, `server/projects.ts` (`getProject` exported), `server/export.ts`, the t9 table list, and `tests/integration/a10-permit-api.test.ts` (a unique street per job; a repeated random house number made it fail about once in a hundred runs). No package, constant, golden value or design file changed.
+  - 2026-11-17, Carson (question 17): no website, so no public intake route is built; the inquiry lists show their first-use state.
+  - 2026-12-08, our reading (the plan's default, for Carson to overrule): business hours default to Monday to Friday 08:00 to 17:00 in the company's time zone until the Owner or an Admin sets them; filing onto a house with an open job of the same work links to that job and keeps its source.
+- **Checks:** typecheck, 2,958 unit tests, secret scan, constants and licence checks; CI on `db0ef7b` green, including the database tests.
 ## 2026-12-08: CI Integration job limit
 
 - 2026-12-08: Integration job limit 20 to 30 minutes; the suite ran 19-20 min and one run was cancelled at the limit.
@@ -22,6 +28,13 @@ Newest first, with one dated entry per session or change. A change to a golden f
 - Sales read every open job and see its amounts only on a job they sold or are accountable for. The General contractor's Materials, Production and Closeout writes cover every job while he is the only one, and only the jobs assigned to him once there are two (refused with "This job is not assigned to you.", route and database); photos and readiness follow the assignment in both cases. The Owner, an Admin or a Project manager assigns. The balance word and the schedule's amounts are `GET /projects/:id/balance`; the crew phone's job list carries the hold as a word. Review round 1: Sales act only on their own jobs (route and database), the General contractor reads supplier prices and labor rates at `GET /pricebook/costs`, and the sweeps are stricter (see the record).
 - **Review rounds 2 and 3 (2026-12-08):** Sales, the General contractor and the Project manager read quotes and agreements with every customer amount left out and `amountsWithheld: true` where the job or the stored "Customer amounts" level does not allow them (the quote and agreement screens show the permission panel; a change order's `change` amount is stripped too); the General contractor's Pipeline moves a job between Materials and Closeout; `property.manage` for Sales and the Project manager moves to A41; the payment schedule's amounts follow the new action `schedule.read`; "accountable for" and a General contractor's project writes are guarded in the database. Details: [record](docs/tasks/A15.md).
 - 2026-12-08 (coordinator, under Carson's 'just do recommended'): A15 stays one PR at about 37 hand-written files, over plan 4.1's ~30, because 21 are tests and a split would cost about a day and two review cycles.
+
+## 2026-12-08: A8a, Sign in, Customer document and Customer link parity on sample data
+
+- **Plan task:** A8a (plan 4.1). The [record](docs/tasks/A8a.md) has the cases, the checks and the open questions.
+- **New:** the empty paper layout `app/routes/_paper.tsx` (plan 1.1 tree 3: no office shell, no viewer read, no shell, kit or live sheet), held by `tests/unit/paper-layout.test.ts` and the client-bundle tests (they read the built chunks); `tests/visual/cases-a8a.ts` (43 cases: 5 whole pages, the Document also at 1440, and 38 first screens) and their 43 reference pictures made from the pinned design; the style-collision report and its test.
+- **Changed:** the canvas checks take Sign in, the customer link page and the Document at depth top: a page flag `popups: false` makes check 8 require that no popup opens (stricter), and a page load waits up to 5 s for no `[aria-busy="true"]`.
+- **Not changed:** any production address (sign-in, set-password and the link page stay on their old screens until A13 and A34), any generated screen, page sheet or design logic file, any golden fixture value.
 
 ## 2026-12-08: A39a part 2, the screens already on main and the crew phone in Español
 

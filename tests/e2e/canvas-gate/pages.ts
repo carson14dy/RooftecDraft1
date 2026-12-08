@@ -15,6 +15,12 @@ import type { GatePage } from "./run";
 export const PAGES: GatePage[] = [
   { board: "_Shell", path: "/shell" },
   { board: "Artboard-brj7", path: "/", depth: "top" },
+  // A8a: the three paper pages (no office frame), at depth top on main too. Sign in has no popup, so it declares
+  // `popups: false` and check 8 asserts that none opens; the link page's busy state ("Opening your documents") is waited
+  // out by the gate's load; the Document is at the design's default document.
+  { board: "SignIn", path: "/sign-in", depth: "top", popups: false },
+  { board: "Customer-Link", path: "/l#link=executed-1039", depth: "top" },
+  { board: "Document", path: "/documents/contract-1039", depth: "top" },
   // A6: a project page under the project frame (app/shell/ProjectFrame.tsx), the Closeout tab of P-1032, at depth top
   // on main too (the frame's More menu, tabs and track are its own controls) until A7b wires the project pages.
   { board: "Project-Closeout", path: "/projects/P-1032/closeout", depth: "top" },

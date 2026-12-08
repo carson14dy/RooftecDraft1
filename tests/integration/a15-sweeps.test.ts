@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { uploadReturn } from "./agreement-helpers";
+import { approvedProject, prepareAgreement, uploadReturn } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, type ExecutedAt, invoice, paymentApiWorld, pay, postSchedule, settled, today } from "./payment-api-helpers";
 import { key, prepared } from "./quote-helpers";
@@ -42,7 +42,7 @@ function entries(value: unknown, path = "", out: Array<{ path: string; key: stri
 }
 
 // What a role must never be sent (plan A15, the sweep lines). Keys are matched whole, in any letter case.
-const CUSTOMER_AMOUNT = /^(contract(Total|Price|Amount|Cents)?|quoteTotal|estimateTotal|total(Cents)?|grandTotal|subtotal\w*|sellingPrice\w*|customer(Price|Rate|Amount|Total)\w*|finalPrice\w*|changeOrder(Total|Amount)\w*|oldTotal|newTotal|delta\w*|deposit\w*|installment\w*|schedule(Total|Amount)\w*|payment(Amount|Total)\w*|paid\w*|isPaid|collected\w*|received\w*|outstanding\w*|receivable\w*|invoice(d|Amount|Total)\w*|receiptAmount|credited|refund\w*|margin\w*|overhead\w*|revenue\w*|profit\w*|discount\w*|tax\w*|rate(Card|Cents)?|amount|price|cents|value|unitPrice\w*|lineTotal\w*)$/i;
+const CUSTOMER_AMOUNT = /^(contract(Total|Price|Amount|Cents)?|quoteTotal|estimateTotal|total(Cents)?|grandTotal|subtotal\w*|sellingPrice\w*|customer(Price|Rate|Amount|Total)\w*|finalPrice\w*|changeOrder(Total|Amount)\w*|oldTotal|newTotal|delta\w*|deposit\w*|installment\w*|schedule(Total|Amount)\w*|payment(Amount|Total)\w*|paid\w*|isPaid|collected\w*|received\w*|outstanding\w*|receivable\w*|invoice(d|Amount|Total)\w*|receiptAmount|credited|refund\w*|margin\w*|overhead\w*|revenue\w*|profit\w*|discount\w*|tax\w*|rate(Card|Cents)?|baseCashPerSquare|baseInsurancePerSquare|pitchAddOnPerSquare|perSquare|base|directRate|amount|price|cents|value|unitPrice\w*|lineTotal\w*)$/i;
 const PAY_RATE = /^(payRate\w*|pay_rate|payTo|pay_to|paymentTerms|hourlyRate\w*|form1099|w9OnFile)$/i;
 // Sixteenth round (W54): Sales never get a profit figure, a cost, a received amount or a clearing date; the ledger's keys belong to the Owner's office.
 const SALES_HIDDEN = /^(profit\w*|cost\w*|unitCost\w*|received\w*|clear(ed|ing)\w*|margin\w*|overhead\w*)$/i;
@@ -59,17 +59,19 @@ const ANY_MONEY_KEY = /(cents|amount|price|total|cost|rate|margin|overhead|fee|d
  * The few keys that match a money word and are not a customer's money (each with its reason). A value of null is never a leak: the key
  * names nothing the role was given. Nothing else is skipped: a route is never skipped, only a named key on a named route.
  */
-const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string }> = [
-  { route: /^GET \/projects\/:id\/materials$/, path: /^\.orders\[\d+\]\.total$/, why: "the General contractor's purchase total (purchase costs are his)" },
+const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string }> = [
+  { route: /^GET \/projects\/:id\/materials$/, only: "gc", path: /^\.orders\[\d+\]\.total$/, why: "the General contractor's purchase total (purchase costs are his)" },
   { route: /./, path: /\.fulfilment\./, why: "units still to deliver, not dollars" },
   { route: /^GET \/projects\/:id\/closeout$/, path: /^\.flags\.paid$/, why: "the paid state that the word Paid, Not paid or Unknown comes from; no amount" },
   { route: /^GET \/me$/, path: /^\.internalCostGrant$/, why: "the person's own permission flag" },
-  { route: /^GET \/pricebook\/costs$/, path: /./, why: "the General contractor's supplier prices and labor rates (what the company pays, never a customer rate)" },
+  { route: /^GET \/pricebook\/costs$/, path: /./, only: "gc", why: "the General contractor's supplier prices and labor rates (what the company pays, never a customer rate)" },
   { route: /^GET \/projects\/:id\/materials$/, path: /^\.orders\[\d+\]\.(lines\[\d+\]\.)?(unitPrice|lineTotal|total|supplierCosts)\b/, why: "purchase prices and totals on his own Materials screen" },
   { route: /^GET \/(projects\/:id\/(measurements|summary)|projects\/:id|projects\/:id\/materials|projects\/:id\/closeout)$/, path: /\.(value|current\.value|measured\.value|squares\.value|ready\.value|points\[\d+\]\.value|slopeFactor\.value)$|\.value\.value$/, why: "a measurement, a contact point or a state wrapper's value: lengths, counts, squares, a phone or an email, never dollars" },
-  { route: /^GET \/(projects\/:id\/draft-quote|quote-versions\/:id)$/, path: /\.costDerived$/, why: "the name of a pricing mode (its customer total, on a job the person may read); overhead and margin sit under it only with cost.read" },
+  { route: /^(GET|POST) \/(projects\/:id\/draft-quote|quote-versions\/:id|projects\/:id\/quote-versions)$/, path: /\.costDerived$/, why: "the name of a pricing mode (its customer total, on a job the person may read); overhead and margin sit under it only with cost.read" },
   { route: /^GET \/(storms\/\w+|buildings\/:id)$/, path: /\.credit$/, why: "the data source's attribution line" },
-  { route: /^GET \/(suppliers|crew-members)$/, path: /./, why: "supplier records and the crew rate override, which are his" },
+  { route: /^GET \/suppliers$/, path: /./, only: "gc", why: "supplier records, which are his" },
+  { route: /^GET \/crew-members$/, path: /^\.crewMembers\[\d+\]\.rateOverride(Cents)?$/, only: "gc", why: "the crew rate override, which he reads and changes" },
+  { route: /./, path: /\.(quantity|squares|slopeFactor|measured|validUntil|current|scope)\.value$/, why: "a quantity, an area, a slope factor, a measurement or a date wrapped as known or unknown, never dollars" },
   { route: /^GET \/me\/access$/, path: /\.area$/, why: "an area's name" },
 ];
 /** Routes that answer bytes or text, each with the reason it holds no customer money for the roles that can open it. */
@@ -164,18 +166,18 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     return { answers, unreached, count: routes.length };
   }
 
-  function leaks(answers: Array<{ route: string; body: unknown }>, forbidden: RegExp[], also: (k: { path: string; key: string; value: unknown }) => boolean = () => false, strictText = false) {
+  function leaks(answers: Array<{ route: string; body: unknown }>, forbidden: RegExp[], also: (k: { path: string; key: string; value: unknown }) => boolean = () => false, strictText: boolean | ((route: string) => boolean) = false, role = "") {
     const out: string[] = [];
     for (const a of answers) {
       const text = typeof a.body === "string" ? a.body : null;
       if (text !== null) {
         // A non-JSON answer (text, PDF, CSV) fails unless its route is named with a reason; a dollar sign in it always fails where dollars are forbidden.
         if (!NON_JSON.some((n) => n.route.test(a.route))) out.push(`${a.route}: an unnamed non-JSON answer`);
-        if (strictText && DOLLAR_TEXT.test(text)) out.push(`${a.route}: a dollar amount in text`);
+        if ((typeof strictText === "function" ? strictText(a.route) : strictText) && DOLLAR_TEXT.test(text)) out.push(`${a.route}: a dollar amount in text`);
         continue;
       }
       for (const e of entries(a.body)) {
-        if (e.value === null || typeof e.value === "boolean" || NOT_MONEY.some((n) => n.route.test(a.route) && n.path.test(e.path))) continue;
+        if (e.value === null || typeof e.value === "boolean" || NOT_MONEY.some((n) => (!n.only || n.only === role) && n.route.test(a.route) && n.path.test(e.path))) continue;
         if (forbidden.some((f) => f.test(e.key)) || also(e)) out.push(`${a.route} ${e.path}`);
       }
     }
@@ -264,13 +266,14 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     expect(found.some((f) => f.startsWith("GET /projects/:id/payments"))).toBe(true);
     expect(found.some((f) => f.startsWith("GET /projects/:id/quote"))).toBe(true);
     expect(found.some((f) => f.startsWith("GET /crew-members"))).toBe(true);
+    expect(found.some((f) => f.startsWith("GET /company/rates"))).toBe(true);
   });
 
   describe("the General contractor sweep", () => {
     it("holds no estimate, quote, contract or change-order amount, customer rate, payment amount, margin or overhead, pay rate, company total, commission, owner name, mailing address or contractor name", async () => {
       const { answers, unreached } = await sweep(jaran, gabes.projectId);
       expect(unreached).toEqual([]);
-      const found = leaks(answers, [CUSTOMER_AMOUNT, PAY_RATE, COMMISSION, OWNER_NAME, MAILING, CONTRACTOR_NAME, COMPANY_TOTAL], () => false, true);
+      const found = leaks(answers, [CUSTOMER_AMOUNT, PAY_RATE, COMMISSION, OWNER_NAME, MAILING, CONTRACTOR_NAME, COMPANY_TOTAL], () => false, true, "gc");
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `GC:\n${found.join("\n")}\n`, { flag: "a" });
       expect(found).toEqual([]);
       // He does get his own: purchase costs and the rate override, and he reads the work.
@@ -282,16 +285,25 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     });
 
     it("with Customer amounts added for him, the same routes return the amounts (and still no commission, pay rate, owner name, mailing address or contractor name)", async () => {
-      const before = await w.request(jaran, "GET", `/api/projects/${gabes.projectId}/quote`);
-      expect(before.status).toBe(403);
+      // Without the permission he reads the quote and the agreement with every amount left out, and opens no customer paper.
+      for (const path of [`/api/projects/${gabes.projectId}/quote`, `/api/projects/${gabes.projectId}/agreement`]) {
+        const r = await w.request(jaran, "GET", path);
+        expect(r.status, path).toBe(200);
+        expect(entries(r.body).filter((e) => e.value !== null && typeof e.value !== "boolean" && CUSTOMER_AMOUNT.test(e.key) && !/\.value$/.test(e.path)).map((e) => e.path), path).toEqual([]);
+      }
+      expect((await w.request(jaran, "GET", `/api/quote-versions/${gabes.versionId}/document.pdf`)).status).toBe(403);
       const added = await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: jaran.membershipId, area: "amounts", level: "read" });
       expect(added.status, JSON.stringify(added.body)).toBe(201);
       const after = await w.request(jaran, "GET", `/api/projects/${gabes.projectId}/quote`);
       expect(after.status).toBe(200);
       expect(entries(after.body).some((e) => CUSTOMER_AMOUNT.test(e.key) || /total|price/i.test(e.key))).toBe(true);
+      const agr = await w.request(jaran, "GET", `/api/projects/${gabes.projectId}/agreement`);
+      expect(agr.status).toBe(200);
+      expect(entries(agr.body).some((e) => /total|contract|amount|price/i.test(e.key))).toBe(true); // the same route returns the amounts now
       const { answers } = await sweep(jaran, gabes.projectId, ["GET"]);
-      // His quote and agreement papers print the customer's amounts once he has them, so text is not checked for a dollar sign here.
-      const rest = leaks(answers, [PAY_RATE, COMMISSION, OWNER_NAME, MAILING, CONTRACTOR_NAME, COMPANY_TOTAL]);
+      // Only his customer papers (the quote and agreement PDFs) print dollars once he has the permission; every other text answer is checked.
+      const papers = /^GET \/(quote-versions\/:id\/document\.pdf|agreements\/:id\/documents\/:file|agreements\/:id\/returns\/:fileId|quote-versions\/:id\/change-return-files\/:fileId)$/;
+      const rest = leaks(answers, [PAY_RATE, COMMISSION, OWNER_NAME, MAILING, CONTRACTOR_NAME, COMPANY_TOTAL, LEDGER, /^(margin\w*|overhead\w*)$/i], () => false, (route) => !papers.test(route), "gc");
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `GC+amounts:\n${rest.join("\n")}\n`, { flag: "a" });
       expect(rest).toEqual([]);
       // The ledger stays the Owner's: Customer amounts reads at most the amounts, never a payment.
@@ -301,32 +313,44 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
 
   describe("the amount-bearing writes, with valid bodies", () => {
     const CASH = { mode: "direct-rate", basis: "cash" };
-    const writes = async (m: Member, projectId: string, versionId: string, agreementId: string) => {
-      const page = await w.request(w.ownerA, "GET", `/api/projects/${projectId}/quote`);
+    /** A job with an approved version that is not yet accepted and an approved agreement that is not yet executed, sold by `seller`. */
+    const fresh = async (seller: Member) => {
+      const p = await approvedProject(w, false);
+      const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+      await w.pool.query("update project set sold_by = $2 where id = $1", [p.projectId, seller.userId]);
+      return { ...p, agreementId: agreement.id as string };
+    };
+    const writes = async (m: Member, p: { projectId: string; versionId: string; agreementId: string; owner: { projectContactId: string } }) => {
+      const page = await w.request(w.ownerA, "GET", `/api/projects/${p.projectId}/quote`);
       const head = page.body.versions.at(-1)?.id ?? null;
       const answers: Array<{ route: string; status: number; body: unknown }> = [];
       const call = async (route: string, method: string, path: string, body: unknown) => {
         const r = await w.request(m, method, path, body);
         answers.push({ route, status: r.status, body: r.body });
       };
-      await call("POST /projects/:id/quote-versions", "POST", `/api/projects/${projectId}/quote-versions`, { idempotencyKey: key("prep"), pricing: CASH, expectedHeadVersionId: head });
-      await call("POST /projects/:id/estimate-options", "POST", `/api/projects/${projectId}/estimate-options`, { idempotencyKey: key("opt"), name: "Option B" });
-      await call("POST /deliveries", "POST", "/api/deliveries", { idempotencyKey: key("dlv"), mode: "manual", purpose: "quote", versionId, recipients: [{ projectContactId: randomUUID(), channel: "in_person" }] });
-      await call("POST /deliveries", "POST", "/api/deliveries", { idempotencyKey: key("dlv"), mode: "manual", purpose: "agreement", versionId, agreementId, recipients: [{ projectContactId: randomUUID(), channel: "in_person" }] });
+      const to = [{ projectContactId: p.owner.projectContactId, channel: "in_person" }];
+      await call("POST /deliveries", "POST", "/api/deliveries", { idempotencyKey: key("dlv"), mode: "manual", purpose: "quote", versionId: p.versionId, recipients: to });
+      await call("POST /deliveries", "POST", "/api/deliveries", { idempotencyKey: key("dlv"), mode: "manual", purpose: "agreement", versionId: p.versionId, agreementId: p.agreementId, recipients: to });
+      await call("POST /projects/:id/estimate-options", "POST", `/api/projects/${p.projectId}/estimate-options`, { idempotencyKey: key("opt"), name: "Option B" });
+      await call("POST /projects/:id/quote-versions", "POST", `/api/projects/${p.projectId}/quote-versions`, { idempotencyKey: key("prep"), pricing: CASH, expectedHeadVersionId: head });
       return answers;
     };
-    it("answers no amount to the General contractor and to Sales on a job they did not sell, and refuses the writes (403, no total)", async () => {
-      for (const [m, p] of [[jaran, elis], [gabe, elis], [eli, gabes]] as Array<[Member, ExecutedAt]>) {
-        const answers = await writes(m, p.projectId, p.versionId, p.agreementId);
+    it("answers no amount to the General contractor and to Sales on a job they did not sell, and refuses every write (403, no total)", async () => {
+      const job = await fresh(eli);
+      for (const m of [jaran, gabe]) {
+        const answers = await writes(m, job);
         for (const a of answers) expect(a.status, `${m.email} ${a.route}`).toBe(403);
         expect(leaks(answers, [CUSTOMER_AMOUNT, LEDGER, SALES_HIDDEN, COMMISSION, PAY_RATE, MAILING, CONTRACTOR_NAME])).toEqual([]);
         expect(JSON.stringify(answers)).not.toMatch(/\d{4,}\.\d\d|total/i);
       }
     });
-    it("holds no ledger, commission, profit or cost in the answers a Project manager and a Sales person get on a job they may act on", async () => {
-      for (const [m, p] of [[allen, elis], [gabe, gabes]] as Array<[Member, ExecutedAt]>) {
-        const answers = await writes(m, p.projectId, p.versionId, p.agreementId);
-        expect(leaks(answers, [LEDGER, SALES_HIDDEN, COMMISSION, PERMIT_FEE, MAILING, CONTRACTOR_NAME])).toEqual([]);
+    it("takes every write from a Project manager and from Sales on their own job (201), and its answers hold no ledger, commission, profit or cost", async () => {
+      for (const [m, seller] of [[allen, eli], [gabe, gabe]] as Array<[Member, Member]>) {
+        const answers = await writes(m, await fresh(seller));
+        for (const a of answers) expect(a.status, `${m.email} ${a.route} ${JSON.stringify(a.body)}`).toBe(201);
+        const found = leaks(answers, [LEDGER, SALES_HIDDEN, COMMISSION, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
+        writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `WRITES ${m.email}:\n${found.join("\n")}\n`, { flag: "a" });
+        expect(found).toEqual([]);
       }
     });
   });

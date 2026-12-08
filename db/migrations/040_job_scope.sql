@@ -30,6 +30,16 @@ begin
       raise exception 'only an active Owner/Admin names who sold a job' using errcode = 'insufficient_privilege';
     end if;
   end if;
+  -- "Accountable for" makes a job a Sales person's own, so it is not theirs to take: only the Owner, an Admin or a Project manager changes it;
+  -- a lead Sales enter themselves names themselves.
+  if tg_op = 'UPDATE' and new.accountable_user_id is distinct from old.accountable_user_id
+     and not is_active_member(new.company_id, array['owner_admin', 'project_manager']::member_role[]) then
+    raise exception 'only an active Owner, Admin or Project manager changes who is accountable for a job' using errcode = 'insufficient_privilege';
+  end if;
+  if tg_op = 'INSERT' and new.accountable_user_id is distinct from app_user_id()
+     and is_active_member(new.company_id, array['estimator']::member_role[]) then
+    raise exception 'Sales name themselves as accountable on a lead they enter' using errcode = 'insufficient_privilege';
+  end if;
   if tg_op = 'UPDATE' and new.sold_by is distinct from old.sold_by and not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
     raise exception 'only an active Owner/Admin changes who sold a job' using errcode = 'insufficient_privilege';
   end if;
@@ -203,7 +213,7 @@ declare t text;
 begin
   -- "a15_" sorts before the tables' own guards, so the one plain reason answers first.
   foreach t in array array['material_order', 'material_order_line', 'material_event', 'supplier_cost_event', 'cost_entry', 'schedule_entry',
-                           'work_order_version', 'permit', 'site_review', 'punch_item', 'closeout_check', 'completion_record', 'warranty_record', 'crew_assignment', 'project'] loop
+                           'work_order_version', 'permit', 'site_review', 'punch_item', 'closeout_check', 'completion_record', 'warranty_record', 'crew_assignment', 'project_stage_status', 'project'] loop
     execute format('create trigger a15_gc_job_scope before insert or update on %I for each row execute function gc_job_scope_guard()', t);
   end loop;
   foreach t in array array['photo', 'readiness_signoff'] loop

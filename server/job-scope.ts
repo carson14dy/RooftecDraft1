@@ -85,7 +85,7 @@ async function projectOfPath(c: pg.PoolClient, path: string): Promise<string | n
     "material-orders": "select project_id from material_order where id = $1",
     "material-order-lines": "select o.project_id from material_order_line l join material_order o on o.id = l.order_id where l.id = $1",
   };
-  const { rows } = await c.query<{ project_id: string }>(sql[m[1]!]!, [id]);
+  const { rows } = await c.query<{ project_id: string }>(sql[m[1]!.toLowerCase()]!, [id]);
   return rows[0]?.project_id ?? null;
 }
 
@@ -94,7 +94,8 @@ async function projectOfPath(c: pg.PoolClient, path: string): Promise<string | n
  * his is refused; Sales' read of an amount-bearing answer on a job that is not theirs is refused. A path that names no job passes on:
  * the database's guards (040) are the second layer for every write.
  */
-export async function jobScopeFor(c: pg.PoolClient, actor: Actor, action: Action, req: Request): Promise<void> {
+export async function jobScopeFor(c: pg.PoolClient, actor: Actor, action: Action, req: Request, how: "refuse" | "strip" = "refuse"): Promise<{ strip: boolean }> {
+  const out = { strip: false };
   const write = req.method !== "GET" && req.method !== "HEAD";
   // Sales act on their own jobs only (plan 1.4b): preparing a quote or option, handing one over, any agreement step. The job comes from the
   // path, or from the version or agreement a hand-over names in its body.
@@ -105,21 +106,37 @@ export async function jobScopeFor(c: pg.PoolClient, actor: Actor, action: Action
       (typeof b.versionId === "string" && isUuid(b.versionId) ? (await c.query<{ project_id: string }>("select project_id from estimate_version where id = $1", [b.versionId.toLowerCase()])).rows[0]?.project_id : undefined) ??
       (typeof b.agreementId === "string" && isUuid(b.agreementId) ? (await c.query<{ project_id: string }>("select project_id from agreement where id = $1", [b.agreementId.toLowerCase()])).rows[0]?.project_id : undefined);
     if (projectId && !(await jobFacts(c, actor, projectId)).own) throw new HttpError(403, "not_your_job", SALES_NOT_YOURS);
-    return;
+    return out;
   }
   const gcWrite = actor.role === "general_contractor" && write;
-  const salesAmounts = actor.role === "estimator" && !write && AMOUNT_BEARING.has(action);
-  if (!gcWrite && !salesAmounts) return;
+  // The General contractor's Pipeline: he moves a job between Materials and Closeout, and edits no lead, call, appointment or retirement.
+  if (gcWrite && action === "project.manage" && !/^\/projects\/[^/]+\/stages\/(materials|install|closeout)$/.test(req.path)) {
+    throw new HttpError(403, "forbidden", "A General contractor moves a job between Materials and Closeout; the lead is not his to change.");
+  }
+  const amountRead = (actor.role === "estimator" || actor.role === "general_contractor") && !write && AMOUNT_BEARING.has(action);
+  if (!gcWrite && !amountRead) return out;
   const projectId = await projectOfPath(c, req.path);
-  if (!projectId) return;
+  if (!projectId) return out;
   if (gcWrite) {
     await assertGcScope(c, actor, projectId, /^\/projects\/[^/]+\/readiness-signoffs$/.test(req.path) ? "assigned" : "count");
-    return;
+    return out;
   }
   const f = await jobFacts(c, actor, projectId);
   if (!mayReadJobAmounts(actor.role, f.own, can(actor, "amounts.read"))) {
-    throw new HttpError(403, "not_your_job", "Amounts show only on a job you sold.");
+    if (how === "refuse") throw new HttpError(403, "not_your_job", actor.role === "estimator" ? "Amounts show only on a job you sold." : "Customer amounts are not part of your role.");
+    out.strip = true;
   }
+  return out;
+}
+
+/** Keys that carry a customer amount, or the pricing that makes one. A quote or agreement answer for a role that may not read amounts loses every one of them. */
+const AMOUNT_KEY = /^(contract\w*|total\w*|subtotal\w*|grand\w*|selling\w*|customer(Price|Rate|Amount|Total)\w*|final(Price|Total)\w*|deposit\w*|installment\w*|schedule(Total|Amount)\w*|payment(Amount|Total)\w*|paid\w*|isPaid|collected\w*|received\w*|outstanding\w*|receivable\w*|invoice(d|Amount|Total)\w*|receipt\w*|credit\w*|refund\w*|margin\w*|overhead\w*|revenue\w*|profit\w*|discount\w*|tax\w*|rate\w*|amount\w*|price\w*|cents\w*|\w*Cents|\w*Price|\w*Total|customerPreview|customerView|directRate|costDerived|floor|baseCashPerSquare|pitchAddOnPerSquare|perSquare|base|changeCents|oldTotal|newTotal|delta\w*)$/i;
+export function stripAmounts(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripAmounts);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).filter(([k]) => !AMOUNT_KEY.test(k)).map(([k, v]) => [k, stripAmounts(v)]));
+  }
+  return value;
 }
 
 /** A job's money as one word: Paid when every installment is, Outstanding when one is not, Unknown when there is no agreement or schedule yet. */
@@ -202,7 +219,7 @@ export function registerJobScopeRoutes(api: express.Router, route: Route): void 
     const f = await jobFacts(c, actor, projectId);
     const { state, agreement } = await balanceState(c, projectId);
     const body: Record<string, unknown> = { balance: { word: balanceWord(actor.role, state) } };
-    if (agreement && mayReadScheduleAmounts(actor.role, f.own)) {
+    if (agreement && mayReadScheduleAmounts(actor.role, f.own, can(actor, "schedule.read"))) {
       const facts = await loadLedger(c, agreement);
       body.schedule = facts.schedule
         ? { known: true, installments: INSTALLMENT_KINDS.map((k) => ({ kind: k, amount: formatDollars(facts.schedule!.installments[k].amountCents), dueUpon: facts.schedule!.installments[k].dueUpon, dueOn: facts.schedule!.installments[k].dueOn })) }

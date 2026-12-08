@@ -70,7 +70,7 @@ const A14_ACTIONS: Action[] = [
   "sitereview.record", "crew.rate", "closeout.paperwork", "job.close", "job.assign", "payment.take", "permission.manage",
 ];
 /** A15's action, after A14's (the balance word of a job). */
-const A15_ACTIONS: Action[] = ["job.balance"];
+const A15_ACTIONS: Action[] = ["job.balance", "schedule.read"];
 const BEFORE_A14 = () => ACTIONS.slice(0, ACTIONS.length - A14_ACTIONS.length - A15_ACTIONS.length);
 const BEFORE_A10 = () => BEFORE_A14().slice(0, BEFORE_A14().length - A10_ACTIONS.length - A11_ACTIONS.length - A12A_ACTIONS.length);
 
@@ -97,6 +97,7 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "evidence.append",
   "project.read", // A15: Sales read every open job, without amounts on a job they did not sell
   "job.balance", // A15: the balance word of a job; the amounts of a job they did not sell are left out by the server
+  "schedule.read", // A15: the payment schedule's amounts, on their own jobs (the job scope)
   "property.read",
   "measurement.read",
   "measurement.write",

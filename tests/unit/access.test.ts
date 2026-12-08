@@ -73,9 +73,7 @@ describe("the access matrix: the server's defaults against the table, for every 
   // Where the server is stricter than the table until a later task builds the view that leaves money out. A51 fails while one remains.
   const PENDING = [
     "estimator:pipeline", // the table says own; Sales read every open job (2026-11-16) and the server leaves the amounts of another's job out (A15, job-scope.ts)
-    "general_contractor:pipeline", // moving a job between Materials and Closeout waits for the assigned-job rule (A15)
-    "general_contractor:quote", // the versions and their scope with no price: a view of its own (A15 sweep)
-    "general_contractor:agreement", // status, signers and clocks with no contract amount (A15 sweep)
+    "estimator:paymentSchedule", // the table says own; Sales read the schedule's amounts through the role's extras and the job scope (A15)
     "general_contractor:pricebook", // supplier prices and labor rates apart from customer rates (A43, plan 1.4c)
   ];
   const roleAreas = (role: Role) => Object.entries(AREA_ACTIONS).map(([area, acts]) => ({ area, ...acts, cell: areaCell(role, area) }));
@@ -97,7 +95,7 @@ describe("the access matrix: the server's defaults against the table, for every 
 
   it("reads Sales' own-job cells as a read of every open job (2026-11-16); the amounts follow the job scope, not the cell", () => {
     const own = Object.keys(AREA_ACTIONS).filter((a) => areaCell("estimator", a) === "own");
-    expect(own).toEqual(["pipeline", "amounts"]);
+    expect(own).toEqual(["pipeline", "amounts", "paymentSchedule"]);
     for (const a of AREA_ACTIONS.pipeline!.read) expect(can(actor("estimator"), a)).toBe(true);
     for (const a of AREA_ACTIONS.pipeline!.full) expect(can(actor("estimator"), a)).toBe(false);
     expect(can(actor("estimator"), "amounts.read")).toBe(false); // the quote routes read a job's own amounts through the scope
@@ -106,7 +104,7 @@ describe("the access matrix: the server's defaults against the table, for every 
   });
 
   it("lists every withheld action with the task that builds its view", () => {
-    expect(WITHHELD.map((w) => `${w.role}:${w.action}:${w.until}`)).toEqual(["general_contractor:project.manage:A15", "general_contractor:pricebook.manage:A43", "estimator:property.manage:A15", "project_manager:property.manage:A15"]);
+    expect(WITHHELD.map((w) => `${w.role}:${w.action}:${w.until}`)).toEqual(["general_contractor:pricebook.manage:A43", "estimator:property.manage:A41", "project_manager:property.manage:A41"]);
     for (const w of WITHHELD) {
       expect(roleDefaults(w.role).has(w.action)).toBe(false);
       expect(can(actor(w.role), w.action)).toBe(false);
@@ -118,7 +116,7 @@ describe("the access matrix: the server's defaults against the table, for every 
     const notBuilt = AREA_IDS.filter((a) => !(a in AREA_ACTIONS) && !lockedWithRoute.has(a));
     expect(notBuilt).toEqual([
       "dashboard", "commission", "tools", "teamhub", "index", "reports", "customers", "website", "companies",
-      "paymentSchedule", "takePayment", "cityPermitFacts", "cityOwnerNames", "cityMailingContractor", "cityRefresh", "words",
+      "takePayment", "cityPermitFacts", "cityOwnerNames", "cityMailingContractor", "cityRefresh", "words",
     ]);
   });
 
@@ -137,10 +135,10 @@ describe("the access matrix: the server's defaults against the table, for every 
 
   it("gives the General contractor his work and no customer amount", () => {
     const gc = actor("general_contractor");
-    for (const a of ["material.read", "material.manage", "purchase.read", "cost.record", "schedule.manage", "permit.record", "permit.read", "permit.fee", "sitereview.record", "closeout.read", "closeout.manage", "crew.assign", "crew.rate", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "measurement.read", "canvass.read", "property.read"] as Action[]) {
+    for (const a of ["material.read", "material.manage", "purchase.read", "cost.record", "estimate.read", "agreement.read", "project.manage", "schedule.manage", "permit.record", "permit.read", "permit.fee", "sitereview.record", "closeout.read", "closeout.manage", "crew.assign", "crew.rate", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "measurement.read", "canvass.read", "property.read"] as Action[]) {
       expect(can(gc, a), a).toBe(true);
     }
-    for (const a of ["estimate.read", "agreement.read", "amounts.read", "payment.read", "payment.manage", "cost.read", "rates.read", "estimate.prepare", "estimate.approve", "estimate.void", "changeorder.approve", "agreement.manage", "closeout.paperwork", "job.close", "job.assign", "member.manage", "permission.manage", "crew.manage", "lead.create", "delivery.handover", "delivery.send", "pricebook.manage", "project.manage", "history.confirm"] as Action[]) {
+    for (const a of ["amounts.read", "payment.read", "payment.manage", "cost.read", "rates.read", "estimate.prepare", "estimate.approve", "estimate.void", "changeorder.approve", "agreement.manage", "closeout.paperwork", "job.close", "job.assign", "member.manage", "permission.manage", "crew.manage", "lead.create", "delivery.handover", "delivery.send", "pricebook.manage", "history.confirm"] as Action[]) {
       expect(can(gc, a), a).toBe(false);
     }
   });
@@ -365,7 +363,8 @@ describe("A15: own jobs, assigned jobs and money by role (the pure rules)", () =
     expect(mayReadScheduleAmounts("estimator", true)).toBe(true);
     expect(mayReadScheduleAmounts("estimator", false)).toBe(false);
     expect(mayReadScheduleAmounts("project_manager", false)).toBe(true);
-    expect(mayReadScheduleAmounts("general_contractor", true)).toBe(false);
+    expect(mayReadScheduleAmounts("general_contractor", true, false)).toBe(false);
+    expect(mayReadScheduleAmounts("project_manager", false, false)).toBe(false); // a stored change that removes it applies
     expect(mayReadScheduleAmounts("crew", true)).toBe(false);
     expect(MEMBER_ROLES.filter(mayReadPaymentMoney)).toEqual(["owner_admin"]);
   });

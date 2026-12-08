@@ -440,7 +440,10 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
 
   describe("the General contractor's amounts and the Project manager's amounts", () => {
     it("shows the General contractor no customer amount unless the Owner adds it, and the Project manager the amounts on every job", async () => {
-      expect((await get(jaran, `/api/projects/${exec.projectId}/quote`)).status).toBe(403);
+      // A15: he reads the quote with every amount left out until the Owner adds the permission; the Project manager reads the amounts.
+      const bare = await get(jaran, `/api/projects/${exec.projectId}/quote`);
+      expect(bare.status).toBe(200);
+      expect(JSON.stringify(bare.body)).not.toMatch(/total|"price|cents/i);
       expect((await get(allen, `/api/projects/${exec.projectId}/quote`)).status).toBe(200);
       // "Customer amounts" (Read) plus the quote area opens the same routes for him; payments stay shut.
       for (const area of ["amounts", "quote"]) expect((await post(w.ownerA, "/api/permissions/members", { membershipId: jaran.membershipId, area, level: "read" })).status).toBe(201);
@@ -647,14 +650,14 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
           expect(mismatches).toEqual([]);
         }
       }
-      // Once the stored amounts and margin rows are gone, the reported cases hold: the General contractor's Pipeline is not "full" and Quote is not "read"
-      // (the server refuses both); with Customer amounts read added, Quote reads.
+      // A15: the General contractor's Pipeline is Full (he moves a job between Materials and Closeout) and he reads Quote and Agreement with every
+      // amount left out, so the levels hold with or without a stored row.
       const gcAt = async () => (await get(jaran, "/api/me/access")).body.areas as Array<{ area: string; level: string }>;
       expect((await gcAt()).find((a) => a.area === "quote")!.level).toBe("read");
       await clearStore();
       const gcAccess = await gcAt();
-      expect(gcAccess.find((a) => a.area === "pipeline")!.level).not.toBe("full");
-      expect(gcAccess.find((a) => a.area === "quote")!.level).toBe("none");
+      expect(gcAccess.find((a) => a.area === "pipeline")!.level).toBe("full");
+      expect(gcAccess.find((a) => a.area === "quote")!.level).toBe("read");
     });
   });
 

@@ -63,23 +63,30 @@ describe.skipIf(!hasDatabase)("A15: own jobs, assigned jobs and money by role", 
   });
 
   describe("Sales: the amount on a job they sold, none on another", () => {
-    it("gives Gabe the quote, the version and the agreement on his job and 403 on Eli's (own job: sold or accountable)", async () => {
+    it("gives Gabe the quote, the version and the agreement on his job, and the same answers with every amount left out on Eli's (own job: sold or accountable); the customer paper stays refused", async () => {
       const mine = [`/api/projects/${gabes.projectId}/quote`, `/api/quote-versions/${gabes.versionId}`, `/api/projects/${gabes.projectId}/agreement`];
-      const theirs = [`/api/projects/${elis.projectId}/quote`, `/api/quote-versions/${elis.versionId}`, `/api/projects/${elis.projectId}/agreement`, `/api/quote-versions/${elis.versionId}/document.pdf`];
+      const theirs = [`/api/projects/${elis.projectId}/quote`, `/api/quote-versions/${elis.versionId}`, `/api/projects/${elis.projectId}/agreement`];
       for (const p of mine) expect((await get(gabe, p)).status, p).toBe(200);
+      const ownTotal = JSON.stringify((await get(gabe, mine[0]!)).body);
+      expect(ownTotal).toMatch(/total/i);
       for (const p of theirs) {
         const r = await get(gabe, p);
-        expect(r.status, p).toBe(403);
-        expect(JSON.stringify(r.body), p).not.toMatch(/12000|1200000/);
+        expect(r.status, p).toBe(200);
+        const hit = JSON.stringify(r.body).match(/.{40}(12000|1200000|total|"price|deposit|installment).{20}/i);
+        expect(hit?.[0] ?? null, p).toBeNull();
       }
+      expect((await get(gabe, `/api/quote-versions/${elis.versionId}/document.pdf`)).status).toBe(403);
+      expect((await get(gabe, `/api/QUOTE-VERSIONS/${elis.versionId}/document.pdf`)).status).toBe(403); // any letter case reaches the same rule, never a 500
+      expect((await get(gabe, `/api/QUOTE-VERSIONS/${elis.versionId}`)).status).toBe(200);
+      expect((await get(gabe, `/api/QUOTE-VERSIONS/${elis.versionId}`)).body.version).toBeDefined();
       // The job's balance is still a word to him, with no amount, and Eli reads his own.
       expect((await get(gabe, `/api/projects/${elis.projectId}/balance`)).status).toBe(200);
       expect((await get(eli, `/api/projects/${elis.projectId}/quote`)).status).toBe(200);
       // "Accountable for" counts as own too.
       await w.pool.query("update project set accountable_user_id = $2 where id = $1", [elis.projectId, gabe.userId]);
-      expect((await get(gabe, `/api/projects/${elis.projectId}/quote`)).status).toBe(200);
+      expect(JSON.stringify((await get(gabe, `/api/projects/${elis.projectId}/quote`)).body)).toMatch(/total/i);
       await w.pool.query("update project set accountable_user_id = $2 where id = $1", [elis.projectId, w.ownerA.userId]);
-      expect((await get(gabe, `/api/projects/${elis.projectId}/quote`)).status).toBe(403);
+      expect(JSON.stringify((await get(gabe, `/api/projects/${elis.projectId}/quote`)).body)).not.toMatch(/total/i);
     });
 
     it("lets only the Owner or an Admin name the seller, in the route and the database; a Sales lead is its entering rep's sale", async () => {
@@ -275,6 +282,48 @@ describe.skipIf(!hasDatabase)("A15: own jobs, assigned jobs and money by role", 
       );
       expect(await asMember(w, jaran, (c) => attemptWithMessage(c, "update photo set bytes_received = 1 where id = $1", [meta.id]))).toMatch(/not assigned to you/);
       await w.pool.query("update membership set revoked_at = now() where id = $1", [second.membershipId]);
+    });
+  });
+
+  describe("review round 2", () => {
+    it("keeps \"accountable for\" out of Sales' hands: only the Owner, an Admin or a Project manager changes it, in the database; a Sales lead names its own rep", async () => {
+      const upd = "update project set accountable_user_id = $2 where id = $1";
+      expect(await asMember(w, gabe, (c) => attemptWithMessage(c, upd, [elis.projectId, gabe.userId]))).toMatch(/^42501.*accountable/);
+      expect(await asMember(w, jaran, (c) => attemptWithMessage(c, upd, [elis.projectId, jaran.userId]))).toMatch(/^42501.*(accountable|not assigned)/);
+      expect(await asMember(w, allen, (c) => attemptWithMessage(c, upd, [elis.projectId, allen.userId]))).not.toMatch(/accountable/);
+      await w.pool.query("update project set accountable_user_id = $2 where id = $1", [elis.projectId, w.ownerA.userId]);
+      const made = await post(gabe, "/api/projects", { idempotencyKey: randomUUID(), workType: "replacement", leadSource: "phone_call", accountableUserId: w.ownerA.userId, nextAction: "Call", nextActionDue: "2026-12-20", property: { lat: 43.7, lng: -96.72 } });
+      expect(made.status).toBe(403);
+    });
+
+    it("lets the General contractor move a job between Materials and Closeout (through the job-count rule) and edit no lead", async () => {
+      const stage = (m: Member, projectId: string, key: string) => post(m, `/api/projects/${projectId}/stages/${key}`, { state: "in_progress", revision: 1 });
+      const ok = await stage(jaran, jarans.projectId, "materials");
+      expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+      expect((await stage(jaran, jarans.projectId, "quote")).status).toBe(403);
+      expect((await post(jaran, `/api/projects/${jarans.projectId}/retire`, { reason: "x" })).status).toBe(403);
+      expect((await w.request(jaran, "PATCH", `/api/projects/${jarans.projectId}`, {})).status).toBe(403);
+      // With two General contractors (Kai and Mia hold the seat from the earlier tests) a job that is not his is refused with the one line.
+      const other = await stage(jaran, gabes.projectId, "closeout");
+      expect(other.status).toBe(403);
+      expect(other.body.message).toBe(JOB_NOT_ASSIGNED);
+      const raw = "update project_stage_status set state = 'in_progress' where project_id = $1 and stage_key = 'closeout'";
+      expect(await asMember(w, jaran, (c) => attemptWithMessage(c, raw, [gabes.projectId]))).toMatch(/not assigned to you/);
+    });
+
+    it("applies a stored change to the payment schedule's amounts at the person's next action", async () => {
+      const amounts = async (m: Member, p: string) => ((await get(m, `/api/projects/${p}/balance`)).body.schedule?.installments ?? []).length;
+      expect(await amounts(allen, gabes.projectId)).toBe(3);
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "project_manager", area: "paymentSchedule", level: "none" })).status).toBe(201);
+      expect(await amounts(allen, gabes.projectId)).toBe(0);
+      expect((await get(allen, `/api/projects/${gabes.projectId}/balance`)).body.balance.word).toBeDefined(); // the word stays
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "project_manager", area: "paymentSchedule", level: "read" })).status).toBe(201);
+      expect(await amounts(allen, gabes.projectId)).toBe(3);
+      // The General contractor can be given it for one person; Sales can lose it for their own job.
+      expect((await post(w.ownerA, "/api/permissions/members", { membershipId: jaran.membershipId, area: "paymentSchedule", level: "read" })).status).toBe(201);
+      expect(await amounts(jaran, gabes.projectId)).toBe(3);
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "estimator", area: "paymentSchedule", level: "none" })).status).toBe(201);
+      expect(await amounts(gabe, gabes.projectId)).toBe(0);
     });
   });
 });

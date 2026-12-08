@@ -266,9 +266,11 @@ export function mayReadJobAmounts(role: MemberRole, own: boolean, amountsGranted
   return true;
 }
 
-/** The deposit and installment amounts (the payment schedule): the Owner and an Admin, the Project manager on every job, Sales on their own jobs. */
-export function mayReadScheduleAmounts(role: MemberRole, own: boolean): boolean {
-  return role === "owner_admin" || role === "project_manager" || (role === "estimator" && own);
+/** The deposit and installment amounts (the payment schedule): whoever the schedule area permits, and Sales only on their own jobs (default: the Owner, an Admin, the Project manager on every job, Sales on their own jobs). */
+export function mayReadScheduleAmounts(role: MemberRole, own: boolean, permitted = true): boolean {
+  if (role === "crew") return false;
+  // `permitted` is what can() says for the schedule area: the role's default, with any stored change or added permission applied.
+  return permitted && (role !== "estimator" || own);
 }
 
 /** The ledger, received payments, receipts, invoices, credit memos and the outstanding amount: the Owner and an Admin only. */

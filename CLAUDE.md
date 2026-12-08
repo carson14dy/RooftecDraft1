@@ -20,7 +20,7 @@ Rooftec is DeYoung Technologies LLC's job-file app for Sioux Falls re-roofers; D
 ## Before the first write in a session
 
 1. **Remote and branch.** `git remote get-url origin` prints `https://github.com/carson14dy/SiouxFallsApp`, and `git status -sb` shows the branch Carson named.
-2. **Visibility.** The repository is private. Done when this prints exactly `carson14dy/SiouxFallsApp PRIVATE`:
+2. **Visibility.** The repository is public (Carson, 2026-12-08: made public for free Actions minutes; Rooftec is not being sold as software for now). Done when this prints exactly `carson14dy/SiouxFallsApp PUBLIC`:
    ```
    gh api -X GET search/repositories -f q='repo:carson14dy/SiouxFallsApp' --jq '.items[0] | .full_name+" "+(.visibility|ascii_upcase)'
    ```

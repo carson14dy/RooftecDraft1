@@ -2,6 +2,11 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: The repository is public (Carson)
+
+- **Scope:** `CLAUDE.md` (the session-start visibility check), plan 4.1 and its failed-check row.
+  - 2026-12-08. Carson: "We are going to need to make it public. For now the plan is to not sell it as a software right now anyways." Public repositories get free standard Actions minutes. The visibility check now expects `carson14dy/SiouxFallsApp PUBLIC`. Before the switch, a scan of every commit found no real credential (only test stand-ins such as `AKIATESTSTANDIN000000`). The git guardrails are unchanged: no secrets, customer data, private photos, supplier costs or public-source owner data in git.
+
 ## 2026-12-08: A39a part 2, the screens already on main and the crew phone in Español
 
 - **Plan task:** A39a part 2 (plan 4.1, "Words": a screen already on main gets its words in A39a; the split is recorded in [A39a](docs/tasks/A39a.md)). The [record](docs/tasks/A39a-part2.md) has the files, the checks and what is left in English.

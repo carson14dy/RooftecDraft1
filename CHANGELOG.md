@@ -2,6 +2,11 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A15c, the City permit store and the parcel store
+
+- **Scope:** A15c of the app plan ([record](docs/tasks/A15c.md)), on `claude/a15c-city-stores`, on main `4fce281`. New: migration `051_city_stores.sql` (`city_permit`, `city_parcel`, `city_source`; `city_tag_change`, `city_refresh_run`, `city_export_upload`; six role-limited views; three guarded write functions), `packages/domain/src/permit-tag.ts` and `roof-age.ts`, `server/city-data.ts`, `city-export.ts` and `city-routes.ts`, the actions `city.read`, `city.owner`, `city.private` and `city.refresh`, and tests on invented layers only. No golden fixture value changed, no package added, no constant changed.
+- Both stores copy the City's layers whole and are refreshed only when an Owner or an Admin presses the button (no schedule, timer or queue entry); the upload joins the export's descriptions by permit number. The routes and the database views give each role what 1.4i says; the sweeps cover the new routes. Roof age is labelled inferred and is on no customer document. The first real refresh, the layer addresses and the store sizes are Carson's (not measured).
+
 ## 2026-12-08: CI Integration job limit
 
 - 2026-12-08: Integration job limit 20 to 30 minutes; the suite ran 19-20 min and one run was cancelled at the limit.

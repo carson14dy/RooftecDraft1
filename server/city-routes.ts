@@ -1,0 +1,313 @@
+import {
+  CITY_CREDIT, cityAsOf, isCompletedWork, layerDay, NOT_COMPLETED_STATUSES, PERMIT_TAGS, type PermitTag, ROOF_AGE_WORDS, roofAge, tagPermit,
+} from "@rooftec/domain";
+import type express from "express";
+import type pg from "pg";
+
+import type { Auth } from "./auth";
+import { type Actor, type Action, can, HttpError } from "./authorize";
+import { type CityDeps, CITY_LAYERS, type CityLayer, driveRun, isDriving, RUN_COLS, type RunRow, startRun } from "./city-data";
+import { cityUploadRoute } from "./city-export";
+import { type Handler, idParam } from "./http";
+
+/**
+ * The City's records, read by role (A15c; plan 1.4i; docs/spec/permissions.md "The City's records").
+ *
+ * Every answer carries "City data as of <date>" and the credit line. A role gets a column only through the database view that holds it
+ * (migration 051 repeats the table of 1.4i), and the route repeats the check with can(), so a stored change that narrows a role applies here
+ * and nothing widens what a view gives:
+ *   permit facts  city.read     Owner/Admin, Project manager, Sales, General contractor
+ *   owner names   city.owner    Owner/Admin, Project manager, Sales
+ *   mailing, contractor name    city.private    Owner/Admin
+ *   refresh, upload, tag change city.refresh    Owner/Admin
+ * Crew and the crew phone read the job's saved permit line only (A10), never these routes.
+ */
+
+type Route = (action: Action, handler: Handler) => express.RequestHandler;
+
+/** The address as the store's address_key writes it: lower case, runs of other characters become one space. */
+export const addressKey = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+const provenance = (asOf: string | null) => ({ cityDataAsOf: asOf, cityDataAsOfText: cityAsOf(asOf), credit: CITY_CREDIT });
+
+interface PermitDb {
+  permit_number: string;
+  permit_type: string | null;
+  work_class: string | null;
+  status: string | null;
+  address: string | null;
+  valuation: string | null;
+  applied_ms: string | null;
+  issued_ms: string | null;
+  finalized_ms: string | null;
+  lat: number | null;
+  lon: number | null;
+  description: string | null;
+  description_source: string | null;
+  read_at: Date;
+  data_as_of: Date | string;
+  source_line: string;
+  contractor_name?: string | null;
+}
+
+const day = (v: Date | string): string => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+const ms = (v: string | null): number | null => (v === null ? null : Number(v));
+const shown = (v: string | null) => {
+  const d = layerDay(ms(v));
+  return d ? d.day : null;
+};
+
+const NOT_COMPLETED_WORDS = "Not completed work";
+
+/** The permit's tag in force: the tagger's, or the latest tag change of this company. */
+async function tagsFor(c: pg.PoolClient, rows: PermitDb[]): Promise<Map<string, { tag: PermitTag; by: string; at: string; note: string | null }>> {
+  if (!rows.length) return new Map();
+  const { rows: changes } = await c.query<{ permit_number: string; tag: PermitTag; created_by: string; created_at: Date; note: string | null }>(
+    "select distinct on (permit_number) permit_number, tag, created_by, created_at, note from city_tag_change where permit_number = any($1) order by permit_number, seq desc",
+    [rows.map((r) => r.permit_number)],
+  );
+  return new Map(changes.map((r) => [r.permit_number, { tag: r.tag, by: r.created_by, at: r.created_at.toISOString(), note: r.note }]));
+}
+
+function permitView(r: PermitDb, change: { tag: PermitTag; by: string; at: string; note: string | null } | undefined, withContractor: boolean) {
+  const auto = tagPermit({ workClass: r.work_class, description: r.description });
+  const finalized = layerDay(ms(r.finalized_ms));
+  const issued = layerDay(ms(r.issued_ms));
+  const completed = isCompletedWork(r.status);
+  // A Finaled row with no finalize date shows the issue date and a flag (LP2).
+  const completedOn = completed ? (finalized?.day ?? issued?.day ?? null) : null;
+  return {
+    permitNumber: r.permit_number,
+    permitType: r.permit_type,
+    workClass: r.work_class,
+    status: r.status,
+    // Issued, Cancelled, Withdrawn, Expired, Void and Denied never show as completed work.
+    completedWork: completed,
+    completedOn,
+    completedFlag: completed && !finalized ? "No finalize date: the issue date is shown" : null,
+    statusNote: !completed && r.status && (NOT_COMPLETED_STATUSES as readonly string[]).some((s) => s.toLowerCase() === r.status!.trim().toLowerCase()) ? NOT_COMPLETED_WORDS : null,
+    address: r.address,
+    valuation: r.valuation === null ? null : Number(r.valuation),
+    appliedOn: shown(r.applied_ms),
+    issuedOn: shown(r.issued_ms),
+    finalizedOn: shown(r.finalized_ms),
+    description: r.description,
+    descriptionSource: r.description_source,
+    tag: change?.tag ?? auto.tag,
+    tagReason: change ? `set by Owner/Admin on ${change.at.slice(0, 10)}` : auto.reason,
+    tagMarked: change !== undefined,
+    point: r.lat !== null && r.lon !== null ? { lat: r.lat, lon: r.lon } : null,
+    readAt: r.read_at.toISOString(),
+    sourceLine: r.source_line,
+    ...provenance(day(r.data_as_of)),
+    ...(withContractor ? { contractorName: r.contractor_name ?? null } : {}),
+  };
+}
+
+const PERMIT_COLS = `permit_number, permit_type, work_class, status, address, valuation, applied_ms, issued_ms, finalized_ms, lat, lon, description,
+  description_source, read_at, data_as_of, source_line`;
+
+/** The view the actor reads: the private one for Owner/Admin (city.private), the facts for the rest. The view filters rows by role as well. */
+const permitSource = (a: Actor) => (can(a, "city.private") ? "city_permit_private" : "city_permit_facts");
+
+interface ParcelDb {
+  parcel_id: string;
+  address: string | null;
+  outline: string | null;
+  read_at: Date;
+  data_as_of: Date | string;
+  source_line: string;
+  owner_name1?: string | null;
+  owner_name2?: string | null;
+  owner_occ_status?: string | null;
+  own_address?: string | null;
+  own_city?: string | null;
+  own_state?: string | null;
+  own_zip?: string | null;
+  own_zip2?: string | null;
+}
+
+const OWNER_OCC = (v: string | null | undefined): "Owner occupied" | "Not owner occupied" | null => {
+  const s = (v ?? "").trim().toLowerCase();
+  if (!s) return null;
+  return /^(o|y|owner|yes)/.test(s) && !/not|non|no\b/.test(s) ? "Owner occupied" : "Not owner occupied";
+};
+
+function parcelView(r: ParcelDb, tier: "site" | "owner" | "private") {
+  return {
+    parcelId: r.parcel_id,
+    address: r.address,
+    outline: r.outline ? JSON.parse(r.outline) : null,
+    readAt: r.read_at.toISOString(),
+    sourceLine: r.source_line,
+    ...provenance(day(r.data_as_of)),
+    ...(tier !== "site" ? { ownerNames: [r.owner_name1, r.owner_name2].filter((x): x is string => !!x), ownerOccupied: OWNER_OCC(r.owner_occ_status) } : {}),
+    ...(tier === "private" ? { mailingAddress: { line: r.own_address ?? null, city: r.own_city ?? null, state: r.own_state ?? null, zip: [r.own_zip, r.own_zip2].filter((x): x is string => !!x).join("-") || null } } : {}),
+  };
+}
+
+const parcelTier = (a: Actor): "site" | "owner" | "private" => (can(a, "city.private") ? "private" : can(a, "city.owner") ? "owner" : "site");
+const PARCEL_VIEW = { site: "city_parcel_site", owner: "city_parcel_owner", private: "city_parcel_private" } as const;
+
+const searchLimit = (req: express.Request): number => {
+  const n = Number(req.query.limit ?? 50);
+  return Number.isInteger(n) && n >= 1 && n <= 200 ? n : 50;
+};
+const addressParam = (req: express.Request): string => {
+  const q = typeof req.query.address === "string" ? addressKey(req.query.address) : "";
+  if (q.length < 3) throw new HttpError(400, "invalid", "address is at least 3 letters or digits.");
+  return q;
+};
+
+export function registerCityRoutes(api: express.Router, route: Route, deps: { db: pg.Pool; auth: Auth; city: CityDeps }): void {
+  const tenantOf = (a: Actor) => ({ companyId: a.companyId, userId: a.userId });
+
+  // ---------- reads ----------
+  api.get("/city/permits", route("city.read", async (req, a, c) => {
+    const number = typeof req.query.number === "string" ? req.query.number.trim() : "";
+    let rows: PermitDb[];
+    if (number) {
+      rows = (await c.query<PermitDb>(`select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where permit_number = $1`, [number])).rows;
+    } else {
+      const q = addressParam(req);
+      rows = (await c.query<PermitDb>(
+        `select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where address_key like $1 || '%' order by issued_ms desc nulls last, permit_number limit $2`,
+        [q, searchLimit(req)],
+      )).rows;
+    }
+    const tags = await tagsFor(c, rows);
+    const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts")).rows[0]?.d ?? null);
+    return { body: { permits: rows.map((r) => permitView(r, tags.get(r.permit_number), can(a, "city.private"))), ...provenance(asOf) } };
+  }));
+
+  api.get("/city/permits/:number", route("city.read", async (req, a, c) => {
+    const { rows } = await c.query<PermitDb>(`select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where permit_number = $1`, [req.params.number]);
+    if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    const tags = await tagsFor(c, rows);
+    return { body: { permit: permitView(rows[0], tags.get(rows[0].permit_number), can(a, "city.private")), ...provenance(day(rows[0].data_as_of)) } };
+  }));
+
+  api.get("/city/permits/:number/tags", route("city.read", async (req, _a, c) => {
+    const { rows } = await c.query<{ tag: PermitTag; note: string | null; created_by: string; created_at: Date }>(
+      "select tag, note, created_by, created_at from city_tag_change where permit_number = $1 order by seq desc", [req.params.number]);
+    return { body: { permitNumber: req.params.number, changes: rows.map((r) => ({ tag: r.tag, note: r.note, by: r.created_by, at: r.created_at.toISOString() })), credit: CITY_CREDIT } };
+  }));
+
+  api.get("/city/parcels", route("city.read", async (req, a, c) => {
+    const tier = parcelTier(a);
+    const q = addressParam(req);
+    const { rows } = await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where address_key like $1 || '%' order by parcel_id limit $2`, [q, searchLimit(req)]);
+    const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_parcel_site")).rows[0]?.d ?? null);
+    return { body: { parcels: rows.map((r) => parcelView(r, tier)), ...provenance(asOf) } };
+  }));
+
+  api.get("/city/parcels/:parcelId", route("city.read", async (req, a, c) => {
+    const tier = parcelTier(a);
+    const { rows } = await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where parcel_id = $1`, [req.params.parcelId]);
+    if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    return { body: { parcel: parcelView(rows[0], tier), ...provenance(day(rows[0].data_as_of)) } };
+  }));
+
+  // The roof age at an address, read from the stored permits (inferred, never a customer figure). A15d builds the History and the lookup on it.
+  api.get("/city/roof-age", route("city.read", async (req, _a, c) => {
+    const q = addressParam(req);
+    const { rows } = await c.query<PermitDb>(`select ${PERMIT_COLS} from city_permit_facts where address_key = $1 order by issued_ms desc nulls last`, [q]);
+    const tags = await tagsFor(c, rows);
+    const age = roofAge(
+      rows.map((r) => {
+        const change = tags.get(r.permit_number);
+        return {
+          permitNumber: r.permit_number,
+          status: r.status,
+          tag: change?.tag ?? tagPermit({ workClass: r.work_class, description: r.description }).tag,
+          marked: change !== undefined,
+          newHome: /^new\b/i.test(r.work_class ?? ""),
+          finalizedMs: ms(r.finalized_ms),
+          issuedMs: ms(r.issued_ms),
+        };
+      }),
+      new Date().getUTCFullYear(),
+    );
+    const asOf = rows[0] ? day(rows[0].data_as_of) : null;
+    return {
+      body: {
+        address: q,
+        // Always "inferred": the print rule keeps it off every customer document (R8).
+        label: "inferred",
+        words: ROOF_AGE_WORDS,
+        roofAge: age.known ? { roofYear: age.value.value.roofYear, ageYears: age.value.value.ageYears, basis: age.value.value.basis, permitNumber: age.value.value.permitNumber, flag: age.value.value.flag } : null,
+        unknownReason: age.known ? null : age.reason,
+        permitsRead: rows.length,
+        ...provenance(asOf),
+      },
+    };
+  }));
+
+  // ---------- the Owner's and an Admin's: refresh, upload, tag change ----------
+  const runOf = async (c: pg.PoolClient, id: string): Promise<RunRow> => {
+    const { rows } = await c.query<RunRow>(`select ${RUN_COLS} from city_refresh_run where id = $1`, [id]);
+    if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    return rows[0];
+  };
+
+  api.get("/city/status", route("city.refresh", async (_req, _a, c) => {
+    const out: Record<string, unknown> = {};
+    for (const layer of CITY_LAYERS) {
+      const store = (await c.query("select to_char(data_as_of, 'YYYY-MM-DD') as \"dataAsOf\", last_read_at as \"lastReadAt\", row_count::int as \"rowCount\", stored_rows::int as \"storedRows\" from city_store_status where layer = $1", [layer])).rows[0] ?? null;
+      const last = (await c.query<RunRow>(`select ${RUN_COLS} from city_refresh_run where layer = $1 order by started_at desc limit 1`, [layer])).rows[0] ?? null;
+      const unavailable = last?.state === "failed";
+      out[layer] = {
+        store,
+        lastRun: last,
+        message: unavailable ? `City data unavailable. The stored copy from ${store?.dataAsOf ?? "no date"} stays in use.` : last?.state === "done" ? `Updated: ${last.rowsNew} new, ${last.rowsChanged} changed` : null,
+      };
+    }
+    const upload = (await c.query("select id, uploaded_at as \"uploadedAt\", file_sha256 as \"fileSha256\", rows_in_file as \"rowsInFile\", matched, unmatched from city_export_upload order by seq desc limit 1")).rows[0] ?? null;
+    return { body: { ...out, lastUpload: upload, schedule: null, credit: CITY_CREDIT } };
+  }));
+
+  api.post("/city/refresh", route("city.refresh", async (req, a, c) => {
+    const layer = (req.body as { layer?: unknown } | undefined)?.layer;
+    if (typeof layer !== "string" || !(CITY_LAYERS as readonly string[]).includes(layer)) throw new HttpError(400, "invalid", "layer is permits or parcels.");
+    const run = await startRun(c, deps.city, layer as CityLayer);
+    return { status: 202, body: { run }, afterCommit: async () => void driveRun(deps.db, deps.city, tenantOf(a), run.id) };
+  }));
+
+  api.get("/city/refresh/:id", route("city.refresh", async (req, _a, c) => ({ body: { run: await runOf(c, idParam(req)) } })));
+
+  api.post("/city/refresh/:id/resume", route("city.refresh", async (req, a, c) => {
+    const run = await runOf(c, idParam(req));
+    if (run.state === "done") throw new HttpError(409, "finished", "This refresh has finished.");
+    if (run.state === "running" && isDriving(run.id)) throw new HttpError(409, "already_running", "This refresh is still running.");
+    if (!deps.city.layers[run.layer]) throw new HttpError(409, "not_configured", `The City's ${run.layer} layer address is not set.`);
+    if (run.state === "failed") await c.query("update city_refresh_run set state = 'running' where id = $1", [run.id]);
+    return { status: 202, body: { run: await runOf(c, run.id) }, afterCommit: async () => void driveRun(deps.db, deps.city, tenantOf(a), run.id) };
+  }));
+
+  api.post("/city/export-uploads", cityUploadRoute({ db: deps.db, auth: deps.auth }));
+
+  api.get("/city/export-uploads", route("city.refresh", async (_req, _a, c) => {
+    const { rows } = await c.query(
+      "select id, uploaded_by as \"uploadedBy\", uploaded_at as \"uploadedAt\", file_name as \"fileName\", file_sha256 as \"fileSha256\", rows_in_file as \"rowsInFile\", matched, unmatched, has_contractor_column as \"hasContractorColumn\" from city_export_upload order by seq desc limit 100");
+    return { body: { uploads: rows } };
+  }));
+
+  api.get("/city/export-uploads/:id", route("city.refresh", async (req, _a, c) => {
+    const { rows } = await c.query(
+      "select id, uploaded_by as \"uploadedBy\", uploaded_at as \"uploadedAt\", file_name as \"fileName\", file_sha256 as \"fileSha256\", rows_in_file as \"rowsInFile\", matched, unmatched, has_contractor_column as \"hasContractorColumn\", unmatched_rows as \"unmatchedRows\" from city_export_upload where id = $1", [idParam(req)]);
+    if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    return { body: { upload: rows[0] } };
+  }));
+
+  api.post("/city/permits/:number/tag", route("city.refresh", async (req, _a, c) => {
+    const body = (req.body ?? {}) as { tag?: unknown; note?: unknown };
+    if (typeof body.tag !== "string" || !(PERMIT_TAGS as readonly string[]).includes(body.tag)) throw new HttpError(400, "invalid", `tag is one of ${PERMIT_TAGS.join(", ")}.`);
+    const note = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 300) : null;
+    const exists = await c.query("select 1 from city_permit_private where permit_number = $1", [req.params.number]);
+    if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    const { rows } = await c.query<{ id: string; created_by: string; created_at: Date }>(
+      "insert into city_tag_change (company_id, permit_number, tag, note, created_by) values (app_company_id(), $1, $2, $3, app_user_id()) returning id, created_by, created_at",
+      [req.params.number, body.tag, note]);
+    return { status: 201, body: { id: rows[0]!.id, permitNumber: req.params.number, tag: body.tag, by: rows[0]!.created_by, at: rows[0]!.created_at.toISOString() } };
+  }));
+}

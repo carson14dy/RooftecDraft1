@@ -1,0 +1,423 @@
+-- 051: the City permit store and the City parcel store (A15c; plan 1.4i; docs/spec/permits-lead-source.md, data-model.md "City permits and parcels").
+--
+-- Two shared reference tables, the same for every company like the building index (022): city_permit and city_parcel hold every field the City
+-- publishes, the permit's contractor name and the parcel's owner names and mailing address among them (Carson, 2026-11-17), with the raw record,
+-- the raw dates as sent, the read time, the layer's "data as of" date and a source line. They hold no phone number and no email address. They are
+-- never in git or a fixture: a person starts each refresh (nothing here is scheduled).
+--
+-- Request SQL (rooftec_app) has no grant on either table. It reads only through four role-limited views that leave out the columns a role may not
+-- read (the database repeats the route's role filter, 1.4i), and it writes only through three SECURITY DEFINER functions, each of which checks an
+-- active Owner/Admin and, for a refresh page, the Owner/Admin's own open refresh run.
+--
+-- Company tables under row-level security: city_tag_change (append-only), city_refresh_run and city_export_upload (append-only).
+
+-- ---------- the stores ----------
+create table city_permit (
+  permit_number text primary key check (length(permit_number) between 1 and 80),
+  permit_type text,
+  work_class text,
+  status text,
+  address text,
+  address_key text generated always as (lower(btrim(regexp_replace(coalesce(address, ''), '[^A-Za-z0-9]+', ' ', 'g')))) stored,
+  contractor_name text,
+  valuation numeric(14, 2),
+  -- Dates as the layer sent them: epoch milliseconds, kept as sent (docs/spec/permits-lead-source.md "Dates"); never shifted.
+  applied_ms bigint,
+  issued_ms bigint,
+  finalized_ms bigint,
+  raw_dates jsonb not null default '{}',
+  point geography(point, 4326),
+  -- The whole record as the layer published it: every field, including those without a typed column.
+  raw jsonb not null,
+  -- From the City's export (the upload), joined by permit number; the feed itself has no description.
+  description text,
+  description_source text,
+  description_at timestamptz,
+  export_contractor_name text,
+  read_at timestamptz not null default now(),
+  data_as_of date not null,
+  source_line text not null check (length(source_line) between 10 and 300)
+);
+create index city_permit_address_idx on city_permit (address_key text_pattern_ops);
+create index city_permit_point_idx on city_permit using gist (point);
+create index city_permit_status_idx on city_permit (status);
+
+create table city_parcel (
+  parcel_id text primary key check (length(parcel_id) between 1 and 80),
+  address text,
+  address_key text generated always as (lower(btrim(regexp_replace(coalesce(address, ''), '[^A-Za-z0-9]+', ' ', 'g')))) stored,
+  owner_name1 text,
+  owner_name2 text,
+  own_address text,
+  own_city text,
+  own_state text,
+  own_zip text,
+  own_zip2 text,
+  owner_occ_status text,
+  outline geometry(multipolygon, 4326),
+  raw jsonb not null,
+  read_at timestamptz not null default now(),
+  data_as_of date not null,
+  source_line text not null check (length(source_line) between 10 and 300)
+);
+create index city_parcel_address_idx on city_parcel (address_key text_pattern_ops);
+create index city_parcel_outline_idx on city_parcel using gist (outline);
+
+-- When each layer was last read completely, its "data as of" date and how many rows it holds.
+create table city_source (
+  layer text primary key check (layer in ('permits', 'parcels')),
+  data_as_of date not null,
+  last_read_at timestamptz not null,
+  row_count bigint not null check (row_count >= 0),
+  source_line text not null
+);
+
+revoke all on city_permit, city_parcel, city_source from public;
+
+-- ---------- company tables ----------
+create table city_refresh_run (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references company (id),
+  layer text not null check (layer in ('permits', 'parcels')),
+  started_by text not null references auth_user ("id"),
+  started_at timestamptz not null default now(),
+  state text not null default 'running' check (state in ('running', 'done', 'failed')),
+  pages integer not null default 0 check (pages >= 0),
+  rows_read integer not null default 0 check (rows_read >= 0),
+  rows_new integer not null default 0 check (rows_new >= 0),
+  rows_changed integer not null default 0 check (rows_changed >= 0),
+  -- The place to resume from: the next row offset to ask the layer for.
+  resume_offset integer not null default 0 check (resume_offset >= 0),
+  data_as_of date,
+  finished_at timestamptz,
+  failure text check (failure is null or length(failure) <= 500),
+  unique (company_id, id)
+);
+-- One refresh of a layer runs at a time in a company.
+create unique index city_refresh_run_one_running on city_refresh_run (company_id, layer) where state = 'running';
+create index city_refresh_run_recent on city_refresh_run (company_id, layer, started_at desc);
+
+create function city_refresh_run_guard() returns trigger
+  language plpgsql set search_path = public, pg_temp
+  as $$
+begin
+  -- The refresh functions below run as the owner and write the counters; a request writes only the start, a failure and a resume.
+  if pg_has_role(current_user, (select c.relowner from pg_catalog.pg_class c where c.oid = tg_relid), 'USAGE') then
+    return new;
+  end if;
+  if not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
+    raise exception 'only an active Owner/Admin refreshes the City records' using errcode = 'insufficient_privilege';
+  end if;
+  if tg_op = 'INSERT' then
+    new.started_by := app_user_id();
+    new.started_at := now();
+    if new.state <> 'running' or new.pages <> 0 or new.rows_read <> 0 or new.rows_new <> 0 or new.rows_changed <> 0 or new.resume_offset <> 0
+       or new.finished_at is not null or new.failure is not null or new.data_as_of is not null then
+      raise exception 'a refresh run starts empty and running' using errcode = 'check_violation';
+    end if;
+    return new;
+  end if;
+  if new.id <> old.id or new.company_id <> old.company_id or new.layer <> old.layer or new.started_by <> old.started_by or new.started_at <> old.started_at
+     or new.pages <> old.pages or new.rows_read <> old.rows_read or new.rows_new <> old.rows_new or new.rows_changed <> old.rows_changed
+     or new.resume_offset <> old.resume_offset or new.data_as_of is distinct from old.data_as_of then
+    raise exception 'a request changes only the state and the failure line of a refresh run' using errcode = 'insufficient_privilege';
+  end if;
+  if old.state = 'done' then
+    raise exception 'a finished refresh run stays as it is' using errcode = 'insufficient_privilege';
+  end if;
+  if not ((old.state = 'running' and new.state = 'failed') or (old.state = 'failed' and new.state = 'running') or old.state = new.state) then
+    raise exception 'a refresh run goes from running to failed, and from failed back to running' using errcode = 'check_violation';
+  end if;
+  new.started_by := old.started_by;
+  new.finished_at := case when new.state = 'failed' then now() else null end;
+  if new.state = 'running' then new.failure := null; end if;
+  return new;
+end
+$$;
+create trigger city_refresh_run_guard before insert or update on city_refresh_run for each row execute function city_refresh_run_guard();
+create trigger city_refresh_run_no_delete before delete on city_refresh_run for each row execute function append_only();
+create trigger city_refresh_run_no_truncate before truncate on city_refresh_run for each statement execute function append_only();
+create trigger city_refresh_run_audit after insert or update on city_refresh_run for each row execute function audit_row();
+create trigger refuse_link_writes before insert or update or delete on city_refresh_run for each statement execute function refuse_link_writes();
+revoke all on function city_refresh_run_guard() from public;
+
+-- A tag change: who set which tag on which permit, and when. Append-only; the latest row for a permit is the tag in force for the company.
+create table city_tag_change (
+  seq bigint generated always as identity primary key,
+  id uuid not null default gen_random_uuid() unique,
+  company_id uuid not null references company (id),
+  permit_number text not null references city_permit (permit_number),
+  tag text not null check (tag in ('Roof', 'Roof related', 'Not roof', 'Unclear')),
+  note text check (note is null or length(note) <= 300),
+  created_by text not null references auth_user ("id"),
+  created_at timestamptz not null default now(),
+  unique (company_id, id)
+);
+create index city_tag_change_head on city_tag_change (company_id, permit_number, seq desc);
+
+create function city_tag_change_guard() returns trigger
+  language plpgsql set search_path = public, pg_temp
+  as $$
+begin
+  if not pg_has_role(current_user, (select c.relowner from pg_catalog.pg_class c where c.oid = tg_relid), 'USAGE') then
+    if not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
+      raise exception 'only an active Owner/Admin changes a permit tag' using errcode = 'insufficient_privilege';
+    end if;
+    new.created_by := app_user_id();
+    new.created_at := now();
+  end if;
+  return new;
+end
+$$;
+create trigger city_tag_change_guard before insert on city_tag_change for each row execute function city_tag_change_guard();
+create trigger city_tag_change_no_update before update or delete on city_tag_change for each row execute function append_only();
+create trigger city_tag_change_no_truncate before truncate on city_tag_change for each statement execute function append_only();
+create trigger city_tag_change_audit after insert on city_tag_change for each row execute function audit_row();
+create trigger refuse_link_writes before insert or update or delete on city_tag_change for each statement execute function refuse_link_writes();
+revoke all on function city_tag_change_guard() from public;
+
+-- An export upload: who, when, the file's hash, what matched and what did not. The unmatched rows are kept.
+create table city_export_upload (
+  seq bigint generated always as identity primary key,
+  id uuid not null default gen_random_uuid() unique,
+  company_id uuid not null references company (id),
+  uploaded_by text not null references auth_user ("id"),
+  uploaded_at timestamptz not null default now(),
+  file_name text check (file_name is null or length(file_name) <= 200),
+  file_sha256 text not null check (file_sha256 ~ '^[0-9a-f]{64}$'),
+  rows_in_file integer not null check (rows_in_file >= 0),
+  matched integer not null check (matched >= 0),
+  unmatched integer not null check (unmatched >= 0),
+  has_contractor_column boolean not null,
+  unmatched_rows jsonb not null default '[]',
+  unique (company_id, id),
+  constraint upload_counts check (matched + unmatched <= rows_in_file)
+);
+create index city_export_upload_recent on city_export_upload (company_id, seq desc);
+
+create function city_export_upload_guard() returns trigger
+  language plpgsql set search_path = public, pg_temp
+  as $$
+begin
+  if not pg_has_role(current_user, (select c.relowner from pg_catalog.pg_class c where c.oid = tg_relid), 'USAGE') then
+    if not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
+      raise exception 'only an active Owner/Admin uploads a City export' using errcode = 'insufficient_privilege';
+    end if;
+    new.uploaded_by := app_user_id();
+    new.uploaded_at := now();
+  end if;
+  return new;
+end
+$$;
+create trigger city_export_upload_guard before insert on city_export_upload for each row execute function city_export_upload_guard();
+create trigger city_export_upload_no_update before update or delete on city_export_upload for each row execute function append_only();
+create trigger city_export_upload_no_truncate before truncate on city_export_upload for each statement execute function append_only();
+create trigger city_export_upload_audit after insert on city_export_upload for each row execute function audit_row();
+create trigger refuse_link_writes before insert or update or delete on city_export_upload for each statement execute function refuse_link_writes();
+revoke all on function city_export_upload_guard() from public;
+
+alter table city_refresh_run enable row level security;
+alter table city_refresh_run force row level security;
+create policy tenant on city_refresh_run using (company_id = (select app_company_id())) with check (company_id = (select app_company_id()));
+alter table city_tag_change enable row level security;
+alter table city_tag_change force row level security;
+create policy tenant on city_tag_change using (company_id = (select app_company_id())) with check (company_id = (select app_company_id()));
+alter table city_export_upload enable row level security;
+alter table city_export_upload force row level security;
+create policy tenant on city_export_upload using (company_id = (select app_company_id())) with check (company_id = (select app_company_id()));
+grant select, insert, update on city_refresh_run to rooftec_app;
+grant select, insert on city_tag_change, city_export_upload to rooftec_app;
+
+-- ---------- the role-limited views (plan 1.4i: the database repeats the route's role filter) ----------
+-- Each view lists its columns and filters its rows by the request user's active role, so a role that may not read a column has no view that
+-- holds it. They run with the owner's rights (the base tables have no grant for requests). The roles are the defaults of the table in 1.4i;
+-- a stored change that narrows a role is applied by the route (can()) and never widens what these views give.
+--   permit facts:      Owner/Admin, Project manager, Sales, General contractor   (Crew: none; the crew phone reads the job's saved permit line)
+--   parcel site:       the same four roles: address and outline only
+--   parcel owner:      Owner/Admin, Project manager, Sales: the site columns, owner names on record and the owner-occupied status
+--   permit private:    Owner/Admin: the facts and the contractor name
+--   parcel private:    Owner/Admin: the owner columns and the owner's mailing address
+create view city_permit_facts as
+  select permit_number, permit_type, work_class, status, address, address_key, valuation, applied_ms, issued_ms, finalized_ms, raw_dates,
+         st_y(point::geometry) as lat, st_x(point::geometry) as lon, description, description_source, read_at, data_as_of, source_line
+    from city_permit
+   where is_active_member((select app_company_id()), array['owner_admin', 'project_manager', 'estimator', 'general_contractor']::member_role[]);
+
+create view city_permit_private as
+  select permit_number, permit_type, work_class, status, address, address_key, valuation, applied_ms, issued_ms, finalized_ms, raw_dates,
+         st_y(point::geometry) as lat, st_x(point::geometry) as lon, description, description_source, read_at, data_as_of, source_line,
+         coalesce(contractor_name, export_contractor_name) as contractor_name
+    from city_permit
+   where is_active_member((select app_company_id()), array['owner_admin']::member_role[]);
+
+create view city_parcel_site as
+  select parcel_id, address, address_key, st_asgeojson(outline, 6) as outline, read_at, data_as_of, source_line
+    from city_parcel
+   where is_active_member((select app_company_id()), array['owner_admin', 'project_manager', 'estimator', 'general_contractor']::member_role[]);
+
+create view city_parcel_owner as
+  select parcel_id, address, address_key, st_asgeojson(outline, 6) as outline, read_at, data_as_of, source_line,
+         owner_name1, owner_name2, owner_occ_status
+    from city_parcel
+   where is_active_member((select app_company_id()), array['owner_admin', 'project_manager', 'estimator']::member_role[]);
+
+create view city_parcel_private as
+  select parcel_id, address, address_key, st_asgeojson(outline, 6) as outline, read_at, data_as_of, source_line,
+         owner_name1, owner_name2, owner_occ_status, own_address, own_city, own_state, own_zip, own_zip2
+    from city_parcel
+   where is_active_member((select app_company_id()), array['owner_admin']::member_role[]);
+
+-- The stores' size and freshness, for the Data sources pane (Owner/Admin).
+create view city_store_status as
+  select s.layer, s.data_as_of, s.last_read_at, s.row_count, s.source_line,
+         case s.layer when 'permits' then (select count(*) from city_permit) else (select count(*) from city_parcel) end as stored_rows
+    from city_source s
+   where is_active_member((select app_company_id()), array['owner_admin']::member_role[]);
+
+grant select on city_permit_facts, city_permit_private, city_parcel_site, city_parcel_owner, city_parcel_private, city_store_status to rooftec_app;
+
+-- ---------- the three writes to the shared stores ----------
+-- Each checks the caller is an active Owner/Admin of the company the signed request context names. A page also checks that the run is the
+-- caller's own, still running and of the right layer, so a store changes only inside a refresh a person started and is still following.
+create function city_check_run(p_run uuid, p_layer text) returns uuid
+  language plpgsql set search_path = public, pg_temp
+  as $$
+declare
+  v_company uuid := (select app_company_id());
+begin
+  if not is_active_member(v_company, array['owner_admin']::member_role[]) then
+    raise exception 'only an active Owner/Admin refreshes the City records' using errcode = 'insufficient_privilege';
+  end if;
+  perform 1 from city_refresh_run r
+   where r.id = p_run and r.company_id = v_company and r.started_by = app_user_id() and r.layer = p_layer and r.state = 'running' for update;
+  if not found then
+    raise exception 'this refresh run is not yours, not running, or for another layer' using errcode = 'insufficient_privilege';
+  end if;
+  return v_company;
+end
+$$;
+revoke all on function city_check_run(uuid, text) from public;
+
+create function city_finish_page(p_run uuid, p_layer text, p_read integer, p_new integer, p_changed integer, p_next integer, p_done boolean, p_as_of date) returns void
+  language plpgsql set search_path = public, pg_temp
+  as $$
+declare
+  v_line text := format('City of Sioux Falls %s layer, read %s', case p_layer when 'permits' then 'Building Permits' else 'parcel' end, to_char(now(), 'YYYY-MM-DD'));
+begin
+  update city_refresh_run
+     set pages = pages + 1, rows_read = rows_read + p_read, rows_new = rows_new + p_new, rows_changed = rows_changed + p_changed,
+         resume_offset = p_next, data_as_of = p_as_of, state = case when p_done then 'done' else state end,
+         finished_at = case when p_done then now() else null end
+   where id = p_run;
+  if p_done then
+    insert into city_source (layer, data_as_of, last_read_at, row_count, source_line)
+    values (p_layer, p_as_of, now(), case p_layer when 'permits' then (select count(*) from city_permit) else (select count(*) from city_parcel) end, v_line)
+    on conflict (layer) do update set data_as_of = excluded.data_as_of, last_read_at = excluded.last_read_at, row_count = excluded.row_count, source_line = excluded.source_line;
+  end if;
+end
+$$;
+revoke all on function city_finish_page(uuid, text, integer, integer, integer, integer, boolean, date) from public;
+
+-- One page of permits, an update by key: the same page twice gives the same rows. A description joined from an export is never overwritten.
+create function city_store_permit_page(p_run uuid, p_rows jsonb, p_next integer, p_done boolean, p_as_of date) returns table (rows_new integer, rows_changed integer)
+  language plpgsql security definer set search_path = public, pg_temp
+  as $$
+declare
+  n_new integer;
+  n_changed integer;
+begin
+  perform city_check_run(p_run, 'permits');
+  with src as (
+    select distinct on (x.permit_number) x.*
+      from jsonb_to_recordset(p_rows) as x (permit_number text, permit_type text, work_class text, status text, address text, contractor_name text,
+                                            valuation numeric, applied_ms bigint, issued_ms bigint, finalized_ms bigint, raw_dates jsonb,
+                                            lon double precision, lat double precision, raw jsonb)
+     where x.permit_number is not null and btrim(x.permit_number) <> ''
+     order by x.permit_number
+  ), up as (
+    insert into city_permit as t (permit_number, permit_type, work_class, status, address, contractor_name, valuation, applied_ms, issued_ms, finalized_ms,
+                                  raw_dates, point, raw, read_at, data_as_of, source_line)
+    select permit_number, permit_type, work_class, status, address, contractor_name, valuation, applied_ms, issued_ms, finalized_ms,
+           coalesce(raw_dates, '{}'::jsonb), case when lon is not null and lat is not null then st_setsrid(st_makepoint(lon, lat), 4326)::geography end,
+           raw, now(), p_as_of, format('City of Sioux Falls Building Permits layer, read %s', to_char(now(), 'YYYY-MM-DD'))
+      from src
+    on conflict (permit_number) do update
+       set permit_type = excluded.permit_type, work_class = excluded.work_class, status = excluded.status, address = excluded.address,
+           contractor_name = excluded.contractor_name, valuation = excluded.valuation, applied_ms = excluded.applied_ms, issued_ms = excluded.issued_ms,
+           finalized_ms = excluded.finalized_ms, raw_dates = excluded.raw_dates, point = excluded.point, raw = excluded.raw,
+           read_at = excluded.read_at, data_as_of = excluded.data_as_of, source_line = excluded.source_line
+     where t.raw is distinct from excluded.raw
+    returning (xmax = 0) as inserted
+  )
+  select count(*) filter (where inserted)::integer, count(*) filter (where not inserted)::integer into n_new, n_changed from up;
+  perform city_finish_page(p_run, 'permits', coalesce(jsonb_array_length(p_rows), 0), n_new, n_changed, p_next, p_done, p_as_of);
+  return query select n_new, n_changed;
+end
+$$;
+
+-- One page of parcels, the same way. The outline arrives as GeoJSON text.
+create function city_store_parcel_page(p_run uuid, p_rows jsonb, p_next integer, p_done boolean, p_as_of date) returns table (rows_new integer, rows_changed integer)
+  language plpgsql security definer set search_path = public, pg_temp
+  as $$
+declare
+  n_new integer;
+  n_changed integer;
+begin
+  perform city_check_run(p_run, 'parcels');
+  with src as (
+    select distinct on (x.parcel_id) x.*
+      from jsonb_to_recordset(p_rows) as x (parcel_id text, address text, owner_name1 text, owner_name2 text, own_address text, own_city text, own_state text,
+                                            own_zip text, own_zip2 text, owner_occ_status text, outline text, raw jsonb)
+     where x.parcel_id is not null and btrim(x.parcel_id) <> ''
+     order by x.parcel_id
+  ), up as (
+    insert into city_parcel as t (parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, own_zip2, owner_occ_status,
+                                  outline, raw, read_at, data_as_of, source_line)
+    select parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, own_zip2, owner_occ_status,
+           case when outline is not null then st_multi(st_setsrid(st_geomfromgeojson(outline), 4326)) end,
+           raw, now(), p_as_of, format('City of Sioux Falls parcel layer, read %s', to_char(now(), 'YYYY-MM-DD'))
+      from src
+    on conflict (parcel_id) do update
+       set address = excluded.address, owner_name1 = excluded.owner_name1, owner_name2 = excluded.owner_name2, own_address = excluded.own_address,
+           own_city = excluded.own_city, own_state = excluded.own_state, own_zip = excluded.own_zip, own_zip2 = excluded.own_zip2,
+           owner_occ_status = excluded.owner_occ_status, outline = excluded.outline, raw = excluded.raw, read_at = excluded.read_at,
+           data_as_of = excluded.data_as_of, source_line = excluded.source_line
+     where t.raw is distinct from excluded.raw
+    returning (xmax = 0) as inserted
+  )
+  select count(*) filter (where inserted)::integer, count(*) filter (where not inserted)::integer into n_new, n_changed from up;
+  perform city_finish_page(p_run, 'parcels', coalesce(jsonb_array_length(p_rows), 0), n_new, n_changed, p_next, p_done, p_as_of);
+  return query select n_new, n_changed;
+end
+$$;
+
+-- An export's rows joined by permit number: the description (and the contractor column when the file has one). Returns the permit numbers that matched.
+-- A blank cell never overwrites a stored value, so the same file twice gives the same store.
+create function city_store_export_rows(p_rows jsonb, p_source text) returns table (permit_number text)
+  language plpgsql security definer set search_path = public, pg_temp
+  as $$
+begin
+  if not is_active_member((select app_company_id()), array['owner_admin']::member_role[]) then
+    raise exception 'only an active Owner/Admin uploads a City export' using errcode = 'insufficient_privilege';
+  end if;
+  return query
+    with src as (
+      select distinct on (x.permit_number) x.permit_number, nullif(btrim(x.description), '') as description, nullif(btrim(x.contractor), '') as contractor
+        from jsonb_to_recordset(p_rows) as x (permit_number text, description text, contractor text)
+       order by x.permit_number
+    )
+    update city_permit p
+       set description = coalesce(s.description, p.description),
+           description_source = case when s.description is not null then p_source else p.description_source end,
+           description_at = case when s.description is not null then coalesce(p.description_at, now()) else p.description_at end,
+           export_contractor_name = coalesce(s.contractor, p.export_contractor_name)
+      from src s
+     where p.permit_number = s.permit_number
+    returning p.permit_number;
+end
+$$;
+
+revoke all on function city_store_permit_page(uuid, jsonb, integer, boolean, date), city_store_parcel_page(uuid, jsonb, integer, boolean, date),
+  city_store_export_rows(jsonb, text) from public;
+grant execute on function city_store_permit_page(uuid, jsonb, integer, boolean, date), city_store_parcel_page(uuid, jsonb, integer, boolean, date),
+  city_store_export_rows(jsonb, text) to rooftec_app;

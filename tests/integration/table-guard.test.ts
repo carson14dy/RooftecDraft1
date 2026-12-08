@@ -20,6 +20,9 @@ const GLOBAL_TABLES: Record<string, string> = {
   storm_grid: "public NOAA MRMS radar hail estimates, the same for every company (MX3, migration 021); written by the import, read-only to requests",
   storm_source_check: "when each public storm source was last checked and what it held (MX3, migration 021); read-only to requests",
   building_index: "the shared building index from USA Structures, the same for every company (MX1, migration 022); written by the import, read-only to requests",
+  city_permit: "the City's permit layer, copied whole, the same for every company (A15c, migration 051); written only by the Owner/Admin's refresh through city_store_permit_page, read only through the role-limited views",
+  city_parcel: "the City's parcel layer with the owner on record, the same for every company (A15c, migration 051); written only through city_store_parcel_page, read only through the role-limited views",
+  city_source: "when each City layer was last read completely and its \"data as of\" date (A15c, migration 051); written by the refresh, read through city_store_status (Owner/Admin)",
   building_source: "each building source's release, counts and credit (MX1, migration 022); read-only to requests",
 };
 
@@ -139,6 +142,9 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "app_request_context()",
       "app_tenant_context()",
       "auth_first_company_id(text)",
+      "city_store_export_rows(jsonb,text)",
+      "city_store_parcel_page(uuid,jsonb,integer,boolean,date)",
+      "city_store_permit_page(uuid,jsonb,integer,boolean,date)",
       "company_member_names()",
       "my_companies()",
       "project_take_job_number()",
@@ -152,6 +158,9 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "add_company(text)": ["rooftec_app"], // A13: an Owner/Admin adds a company; checked inside
       "my_companies()": ["rooftec_app"], // A13: the person's own live memberships, by app_user_id()
       "project_take_job_number()": [], // A17: a trigger function, not executable by any request role
+      "city_store_export_rows(jsonb,text)": ["rooftec_app"], // A15c: an Owner/Admin's export upload, checked inside
+      "city_store_parcel_page(uuid,jsonb,integer,boolean,date)": ["rooftec_app"], // A15c: a page of the Owner/Admin's own running refresh, checked inside
+      "city_store_permit_page(uuid,jsonb,integer,boolean,date)": ["rooftec_app"], // A15c: the same, for permits
       "app_request_context()": ["rooftec_app"],
       "app_tenant_context()": ["rooftec_app"],
       "auth_first_company_id(text)": ["rooftec_auth"],

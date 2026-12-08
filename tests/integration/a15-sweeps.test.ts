@@ -69,6 +69,7 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   { route: /^GET \/(projects\/:id\/(measurements|summary)|projects\/:id|projects\/:id\/materials|projects\/:id\/closeout)$/, path: /\.(value|current\.value|measured\.value|squares\.value|ready\.value|points\[\d+\]\.value|slopeFactor\.value)$|\.value\.value$/, why: "a measurement, a contact point or a state wrapper's value: lengths, counts, squares, a phone or an email, never dollars" },
   { route: /^(GET|POST) \/(projects\/:id\/draft-quote|quote-versions\/:id|projects\/:id\/quote-versions)$/, path: /\.costDerived$/, why: "the name of a pricing mode (its customer total, on a job the person may read); overhead and margin sit under it only with cost.read" },
   { route: /^GET \/(storms\/\w+|buildings\/:id)$/, path: /\.credit$/, why: "the data source's attribution line" },
+  { route: /^GET \/city\//, path: /\.credit$/, why: "the City's attribution line (CC BY 4.0)" },
   { route: /^GET \/suppliers$/, path: /./, only: "gc", why: "supplier records, which are his" },
   { route: /^GET \/crew-members$/, path: /^\.crewMembers\[\d+\]\.rateOverride(Cents)?$/, only: "gc", why: "the crew rate override, which he reads and changes" },
   { route: /./, path: /\.(quantity|squares|slopeFactor|measured|validUntil|current|scope)\.value$/, why: "a quantity, an area, a slope factor, a measurement or a date wrapped as known or unknown, never dollars" },
@@ -85,6 +86,12 @@ const NON_JSON: Array<{ route: RegExp; why: string }> = [
   { route: /^GET \/canvass\/export\.csv$/, why: "the Owner's canvass export" },
 ];
 const DOLLAR_TEXT = /\$\s?\d/;
+// A15c: the invented values behind the City's three private fields. Whatever the key is called, the text must not appear in a role's answers.
+const CITY_OWNER_TEXT = /SYNTHETIC OWNER/;
+const CITY_MAILING_TEXT = /Example Mailing|Samplecity/;
+const CITY_CONTRACTOR_TEXT = /SYNTHETIC ROOFING/;
+const cityTextLeaks = (answers: Array<{ route: string; body: unknown }>, which: RegExp[]): string[] =>
+  answers.filter((a) => which.some((r) => r.test(typeof a.body === "string" ? a.body : JSON.stringify(a.body)))).map((a) => `${a.route}: a City owner name, mailing address or contractor name`);
 
 describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () => {
   let w: World;
@@ -102,7 +109,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
-    products: "product", jobs: "project", suppliers: "supplier", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature",
+    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature",
   };
   const hasProject = new Set<string>();
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 3), Buffer.from([0xff, 0xd9])]);
@@ -116,6 +123,9 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     if (param === "x" || param === "y") return "8";
     if (param === "userId") return w.crewA.userId;
     if (param === "file") return "contract.pdf";
+    // A15c: the City's records are shared tables, keyed by the City's own numbers.
+    if (param === "number") return (await w.pool.query<{ k: string }>("select permit_number as k from city_permit limit 1")).rows[0]?.k ?? null;
+    if (param === "parcelId") return (await w.pool.query<{ k: string }>("select parcel_id as k from city_parcel limit 1")).rows[0]?.k ?? null;
     if (param === "key") return (await w.pool.query<{ key: string }>("select key from stage_definition order by position limit 1")).rows[0]?.key ?? null;
     const table = TABLE[before];
     if (!table) return null;
@@ -244,6 +254,18 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
        values ('usa_structures', $1, 'Single Family', 1200, 'Manual', st_setsrid(st_makepoint(-96.7, 43.5), 4326), st_multi(st_makeenvelope(-96.70008, 43.49992, -96.69992, 43.50008, 4326)), 'synthetic', now())`,
       [randomUUID()],
     );
+    // A15c: one invented permit, one invented parcel (owners, a mailing address, a contractor) and a finished refresh run, so every City route has a record.
+    await w.pool.query(
+      `insert into city_permit (permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, description, data_as_of, source_line)
+       values ('SYN-B-SWEEP', 'Residential Building', 'Reshingle', 'Finaled', '1 Synthetic Ave', 'SYNTHETIC ROOFING SWEEP CO', 5000, 1420502400000, 1420545600000, '{}', 'Reroof', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
+    );
+    await w.pool.query(
+      `insert into city_parcel (parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, raw, data_as_of, source_line)
+       values ('SYN-P-SWEEP', '1 Synthetic Ave', 'SYNTHETIC OWNER SWEEP ONE', 'SYNTHETIC OWNER SWEEP TWO', '1 Example Mailing Rd', 'Samplecity', 'ZZ', '00000', 'Owner Occupied', '{}', current_date, 'City of Sioux Falls parcel layer, read synthetic')`,
+    );
+    await w.pool.query("insert into city_source (layer, data_as_of, last_read_at, row_count, source_line) values ('permits', current_date, now(), 1, 'synthetic'), ('parcels', current_date, now(), 1, 'synthetic')");
+    await w.pool.query("insert into city_refresh_run (company_id, layer, started_by, state, pages, rows_read, rows_new, data_as_of, finished_at) values ($1, 'permits', $2, 'done', 1, 1, 1, current_date, now())", [w.companyA, w.ownerA.userId]);
+    await w.pool.query("insert into city_export_upload (company_id, uploaded_by, file_sha256, rows_in_file, matched, unmatched, has_contractor_column) values ($1, $2, repeat('a', 64), 1, 1, 0, false)", [w.companyA, w.ownerA.userId]);
     for (const t of Object.values(TABLE)) {
       const { rows } = await w.pool.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = $1 and column_name = 'project_id'", [t]);
       if (rows[0]) hasProject.add(t);
@@ -276,6 +298,10 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     expect(found.some((f) => f.startsWith("GET /projects/:id/quote"))).toBe(true);
     expect(found.some((f) => f.startsWith("GET /crew-members"))).toBe(true);
     expect(found.some((f) => f.startsWith("GET /company/rates"))).toBe(true);
+    // A15c: the Owner's answers hold the City's private text, so the value checks below can fail.
+    expect(cityTextLeaks(answers, [CITY_OWNER_TEXT])).toContain("GET /city/parcels/:parcelId: a City owner name, mailing address or contractor name");
+    expect(cityTextLeaks(answers, [CITY_CONTRACTOR_TEXT]).length).toBeGreaterThan(0);
+    expect(cityTextLeaks(answers, [CITY_MAILING_TEXT]).length).toBeGreaterThan(0);
   });
 
   describe("the General contractor sweep", () => {
@@ -285,6 +311,11 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       const found = leaks(answers, [CUSTOMER_AMOUNT, PAY_RATE, COMMISSION, OWNER_NAME, MAILING, CONTRACTOR_NAME, COMPANY_TOTAL], () => false, true, "gc");
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `GC:\n${found.join("\n")}\n`, { flag: "a" });
       expect(found).toEqual([]);
+      // A15c: no City owner name, mailing address or contractor name in any answer, by value; he does read the permit facts.
+      expect(cityTextLeaks(answers, [CITY_OWNER_TEXT, CITY_MAILING_TEXT, CITY_CONTRACTOR_TEXT])).toEqual([]);
+      expect(answers.find((a) => a.route === "GET /city/permits/:number")?.status).toBe(200);
+      expect(answers.find((a) => a.route === "GET /city/parcels/:parcelId")?.status).toBe(200);
+      expect(answers.find((a) => a.route === "GET /city/status")?.status).toBe(403);
       // He does get his own: purchase costs and the rate override, and he reads the work.
       const mats = answers.find((a) => a.route === "GET /projects/:id/materials")!;
       expect(mats.status).toBe(200);
@@ -390,6 +421,9 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
         const found = leaks(answers, [COMMISSION, LEDGER, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
         writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `PM:\n${found.join("\n")}\n`, { flag: "a" });
         expect(found).toEqual([]);
+        // A15c: owner names show to the Project manager; the mailing address and the contractor name never.
+        expect(cityTextLeaks(answers, [CITY_MAILING_TEXT, CITY_CONTRACTOR_TEXT])).toEqual([]);
+        expect(cityTextLeaks(answers, [CITY_OWNER_TEXT]).length).toBeGreaterThan(0);
       }
     });
   });
@@ -406,6 +440,11 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `SALES:\n${found.join("\n")}\n${foundOwn.join("\n")}\n`, { flag: "a" });
       expect(found).toEqual([]);
       expect(foundOwn).toEqual([]);
+      // A15c: Sales read owner names on record, never a mailing address or a contractor name.
+      for (const a of [answers, own.answers]) {
+        expect(cityTextLeaks(a, [CITY_MAILING_TEXT, CITY_CONTRACTOR_TEXT])).toEqual([]);
+        expect(cityTextLeaks(a, [CITY_OWNER_TEXT]).length).toBeGreaterThan(0);
+      }
     });
   });
 
@@ -420,6 +459,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       const { answers } = await sweep(w.crewA, gabes.projectId);
       expect(leaks(answers, [ANY_MONEY_KEY, OWNER_NAME, MAILING, CONTRACTOR_NAME], (e) => typeof e.value === "string" && DOLLAR_TEXT.test(e.value), true)).toEqual([]);
       for (const a of answers.filter((x) => /quote|payments|pricebook|rates/.test(x.route) && x.route.startsWith("GET"))) expect(a.status, a.route).toBe(403);
+      expect(cityTextLeaks(answers, [CITY_OWNER_TEXT, CITY_MAILING_TEXT, CITY_CONTRACTOR_TEXT])).toEqual([]);
       await w.pool.query("alter table member_permission disable trigger user");
       await w.pool.query("delete from member_permission where membership_id = $1", [w.crewA.membershipId]);
       await w.pool.query("alter table member_permission enable trigger user");
@@ -431,6 +471,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       const found = leaks(answers, [ANY_MONEY_KEY, OWNER_NAME, MAILING, CONTRACTOR_NAME], (e) => typeof e.value === "string" && DOLLAR_TEXT.test(e.value), true);
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `CREW:\n${found.join("\n")}\n`, { flag: "a" });
       expect(found).toEqual([]);
+      expect(cityTextLeaks(answers, [CITY_OWNER_TEXT, CITY_MAILING_TEXT, CITY_CONTRACTOR_TEXT])).toEqual([]);
+      for (const a of answers.filter((x) => x.route.includes("/city/") && x.route.startsWith("GET"))) expect(a.status, a.route).toBe(403);
     });
 
     it("holds no dollar field in the crew phone's answers for any viewer (Crew, the General contractor, Sales, the Project manager and the Owner)", async () => {

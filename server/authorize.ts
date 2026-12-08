@@ -101,6 +101,10 @@ export const ACTIONS = [
   "permission.manage", // a role's rights and one person's added permissions: Owner/Admin (fixed lock)
   "job.balance", // A15: a job's balance as one word (Paid, Outstanding or Not paid, Unknown) and the payment schedule's amounts where the role may read them: every office role, never Crew
   "schedule.read", // A15: the payment schedule's deposit and installment amounts: the Owner, an Admin, the Project manager; Sales on their own jobs (job-scope.ts); a stored change applies
+  "city.read", // A15c: the City's permit facts and parcel sites (number, type, status, dates, tag, description, address, outline): Owner/Admin, the Project manager, Sales, the General contractor
+  "city.owner", // A15c: owner names on record and the owner-occupied status: Owner/Admin, the Project manager, Sales; never the General contractor or Crew
+  "city.private", // A15c: an owner's mailing address and a permit's contractor name: Owner/Admin only (fixed lock)
+  "city.refresh", // A15c: refresh a City store, upload a City export, change a permit tag: Owner/Admin only (fixed lock)
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -124,6 +128,8 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   closeout: { read: ["closeout.read"], full: ["closeout.manage"] },
   pricebook: { read: ["pricebook.read"], full: ["pricebook.manage"] },
   permitRecord: { read: ["permit.read"], full: ["permit.record"] },
+  cityPermitFacts: { read: ["city.read"], full: [] },
+  cityOwnerNames: { read: ["city.owner"], full: [] },
 };
 
 /** The areas an action belongs to, with the level it needs there: a person may use it when any of them covers it. */

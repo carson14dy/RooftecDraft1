@@ -180,8 +180,8 @@ export const FIXED_LOCKS: readonly FixedLock[] = [
   { id: "settings", line: "Change a setting or the revenue-totals switch: the Owner or an Admin", actions: ["company.configure"], areas: ["settings"], allowed: OWNER },
   { id: "export-everything", line: "Delete for good; export everything: the Owner or an Admin", actions: ["export.create"], areas: [], allowed: OWNER },
   { id: "commission", line: "Sales commission: the Owner or an Admin read all and Sales read their own; a Project manager and a General contractor never (rows W36, W54)", actions: [], areas: ["commission"], allowed: ["owner_admin", "estimator"], builtBy: "A15b" },
-  { id: "city-private", line: "An owner's mailing address and a permit's contractor name, and refreshing the City's records: the Owner or an Admin", actions: [], areas: ["cityMailingContractor", "cityRefresh"], allowed: OWNER, builtBy: "A15c" },
-  { id: "city-owner-names", line: "Owner names on record: never the General contractor or Crew", actions: [], areas: ["cityOwnerNames"], allowed: ["owner_admin", "project_manager", "estimator"], builtBy: "A15c" },
+  { id: "city-private", line: "An owner's mailing address and a permit's contractor name, and refreshing the City's records: the Owner or an Admin", actions: ["city.private", "city.refresh"], areas: ["cityMailingContractor", "cityRefresh"], allowed: OWNER },
+  { id: "city-owner-names", line: "Owner names on record: never the General contractor or Crew", actions: [], areas: ["cityOwnerNames"], allowed: ["owner_admin", "project_manager", "estimator"] },
   { id: "words", line: "Change a word or approve a paperwork version: the Owner or an Admin", actions: [], areas: ["words"], allowed: OWNER, builtBy: "A39a" },
 ];
 

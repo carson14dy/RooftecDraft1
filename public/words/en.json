@@ -3130,5 +3130,6 @@
  "app.each-one-is-in-all-settings": "Each one is in All settings.",
  "app.role-estimator": "Estimator",
  "app.x-estimator": "{1}, Estimator",
- "app.company-totals-are-off-for-your-role": "Company totals are off for your role. The Owner or an Admin turns them on in Settings."
+ "app.company-totals-are-off-for-your-role": "Company totals are off for your role. The Owner or an Admin turns them on in Settings.",
+ "app.viewing-as-x-read-only": "Viewing as {1}: read only"
 }

@@ -55,7 +55,11 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
     user: { modelName: "auth_user" },
     session: {
       modelName: "auth_session",
-      additionalFields: { activeCompanyId: { type: "string", required: false, input: false } },
+      additionalFields: {
+        activeCompanyId: { type: "string", required: false, input: false },
+        // View as (A16b, migration 046): the membership an Owner/Admin previews; set only by server/view-as.ts, never by input.
+        viewAsMembershipId: { type: "string", required: false, input: false },
+      },
       // A revoked session must fail at its next request (G11), so no cookie copy of the session.
       cookieCache: { enabled: false },
     },
@@ -81,48 +85,78 @@ export type Auth = ReturnType<typeof createAuth>;
  * Returns null when there is no valid session, or the session's company has no active membership for this user.
  * The session comes from Better Auth's pool; the membership is read through withTenant on `db`, the request pool.
  */
-export async function resolveActor(auth: Auth, db: pg.Pool, headers: Headers): Promise<Actor | null> {
+export async function resolveActor(auth: Auth, db: pg.Pool, headers: Headers, opts: { real?: boolean } = {}): Promise<Actor | null> {
   const found = await auth.api.getSession({ headers });
   if (!found) return null;
   const userId = found.user.id;
   const companyId = (found.session as { activeCompanyId?: string | null }).activeCompanyId;
   if (!companyId) return null;
+  const viewId = opts.real ? null : (found.session as { viewAsMembershipId?: string | null }).viewAsMembershipId;
   return withTenant(db, { companyId, userId }, async (c) => {
-    // The grants and the stored permissions are read with the role on every request, so a revoked grant, a changed role or a stored
-    // change stops or starts at the next action (FX02). The newest row per area wins; a person's "removed" row ends that addition.
-    const { rows } = await c.query<{
-      id: string;
-      role: Role;
-      is_owner: boolean;
-      readiness_grant: boolean;
-      internal_cost_grant: boolean;
-      history_confirm_grant: boolean;
-      role_changes: Record<string, Level>;
-      added: Record<string, "read" | "full">;
-    }>(
-      `select m.id, m.role, m.is_owner, m.readiness_grant, m.internal_cost_grant, m.history_confirm_grant,
-              (select coalesce(jsonb_object_agg(r.area, r.level), '{}'::jsonb)
-                 from (select distinct on (area) area, level from role_permission where role = m.role order by area, seq desc) r) as role_changes,
-              (select coalesce(jsonb_object_agg(p.area, p.level) filter (where p.level <> 'removed'), '{}'::jsonb)
-                 from (select distinct on (area) area, level from member_permission where membership_id = m.id order by area, seq desc) p) as added
-         from membership m
-        where m.user_id = app_user_id() and m.revoked_at is null`,
-    );
-    const m = rows[0];
-    return m
-      ? {
-          userId,
-          companyId,
-          membershipId: m.id,
-          role: m.role,
-          readinessGrant: m.readiness_grant,
-          internalCostGrant: m.internal_cost_grant,
-          historyConfirmGrant: m.history_confirm_grant,
-          isOwner: m.is_owner,
-          stored: { roleChanges: m.role_changes, added: m.added },
-        }
-      : null;
+    const real = await memberActor(c, userId, companyId, "m.user_id = app_user_id() and m.revoked_at is null", []);
+    if (!real) return null;
+    // View as (A16b): the answer is the previewed person's own actor, so every read is theirs. It narrows only: the viewer must be an
+    // active Owner/Admin and the person an active Project manager, Sales or General contractor of this company; any other flag is ignored.
+    if (!viewId || real.role !== "owner_admin") return real;
+    const as = (await viewableMembers(c)).find((v) => v.id === viewId);
+    const seen = as && (await memberActor(c, as.userId, companyId, "m.id = $1 and m.revoked_at is null", [as.id]));
+    return seen ? { ...seen, viewingAs: { name: as.name, realUserId: userId, realMembershipId: real.membershipId } } : real;
   });
+}
+
+/** The roles an Owner/Admin may preview: never an Owner/Admin (nothing to narrow), and never Crew, who have no office screens. */
+export const VIEWABLE_ROLES: readonly Role[] = ["project_manager", "estimator", "general_contractor"];
+
+/** The members the signed-in Owner/Admin may view as: active, of this company, one of VIEWABLE_ROLES. */
+export async function viewableMembers(c: pg.PoolClient): Promise<Array<{ id: string; userId: string; name: string; role: Role }>> {
+  const { rows } = await c.query<{ id: string; user_id: string; name: string; role: Role }>(
+    `select m.id, m.user_id, coalesce(n.name, '') as name, m.role
+       from membership m left join company_member_names() n on n.user_id = m.user_id
+      where m.company_id = app_company_id() and m.revoked_at is null and m.role = any ($1::member_role[])
+      order by coalesce(n.name, ''), m.id`,
+    [VIEWABLE_ROLES],
+  );
+  return rows.map((r) => ({ id: r.id, userId: r.user_id, name: r.name, role: r.role }));
+}
+
+/**
+ * One member as an Actor. The grants and the stored permissions are read with the role on every request, so a revoked grant, a changed
+ * role or a stored change stops or starts at the next action (FX02). The newest row per area wins; a person's "removed" row ends that addition.
+ */
+async function memberActor(c: pg.PoolClient, userId: string, companyId: string, where: string, params: unknown[]): Promise<Actor | null> {
+  const { rows } = await c.query<{
+    id: string;
+    role: Role;
+    is_owner: boolean;
+    readiness_grant: boolean;
+    internal_cost_grant: boolean;
+    history_confirm_grant: boolean;
+    role_changes: Record<string, Level>;
+    added: Record<string, "read" | "full">;
+  }>(
+    `select m.id, m.role, m.is_owner, m.readiness_grant, m.internal_cost_grant, m.history_confirm_grant,
+            (select coalesce(jsonb_object_agg(r.area, r.level), '{}'::jsonb)
+               from (select distinct on (area) area, level from role_permission where role = m.role order by area, seq desc) r) as role_changes,
+            (select coalesce(jsonb_object_agg(p.area, p.level) filter (where p.level <> 'removed'), '{}'::jsonb)
+               from (select distinct on (area) area, level from member_permission where membership_id = m.id order by area, seq desc) p) as added
+       from membership m
+      where ${where}`,
+    params,
+  );
+  const m = rows[0];
+  return m
+    ? {
+        userId,
+        companyId,
+        membershipId: m.id,
+        role: m.role,
+        readinessGrant: m.readiness_grant,
+        internalCostGrant: m.internal_cost_grant,
+        historyConfirmGrant: m.history_confirm_grant,
+        isOwner: m.is_owner,
+        stored: { roleChanges: m.role_changes, added: m.added },
+      }
+    : null;
 }
 
 /**

@@ -3130,5 +3130,6 @@
  "app.each-one-is-in-all-settings": "Cada una está en Todas las configuraciones.",
  "app.role-estimator": "Estimador",
  "app.x-estimator": "{1}, Estimador",
- "app.company-totals-are-off-for-your-role": "Los totales de la empresa están desactivados para su rol. El propietario o un administrador los activa en Configuración."
+ "app.company-totals-are-off-for-your-role": "Los totales de la empresa están desactivados para su rol. El propietario o un administrador los activa en Configuración.",
+ "app.viewing-as-x-read-only": "Viendo como {1}: solo lectura"
 }

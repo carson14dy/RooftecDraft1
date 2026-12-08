@@ -24,6 +24,7 @@ import { registerPermissionRoutes } from "./permissions";
 import { jobScopeFor, registerJobScopeRoutes, stripAmounts } from "./job-scope";
 import { registerPhotoRoutes } from "./photos";
 import { registerVisibilityRoutes } from "./visibility";
+import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerProjectRoutes } from "./projects";
@@ -85,6 +86,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
     next(same ? undefined : new HttpError(403, "cross_origin", "This request did not come from this app's own page."));
   });
   api.use(express.json({ limit: "100kb" }));
+  // View as (A16b): while the Owner or an Admin previews someone, every change is refused before a route runs.
+  api.use(refuseWritesWhileViewing(auth, db));
 
   const route =
     (action: Action, handler: Handler) =>
@@ -126,6 +129,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- me, companies and teams (A13) ----------
   registerPeopleRoutes(api, route, { auth });
   registerPermissionRoutes(api, route);
+  registerViewAsRoutes(api, { auth, db });
 
   // ---------- Show revenue totals, per role (A16a) ----------
   registerVisibilityRoutes(api, route);

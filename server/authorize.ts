@@ -29,6 +29,8 @@ export interface Actor {
   isOwner?: boolean;
   /** What Owner/Admin stored for this person's role and for this person, read with the membership on every request. */
   stored?: StoredAccess;
+  /** View as (A16b): set when this actor is the previewed person, answered for the Owner/Admin who started the preview. Reads only. */
+  viewingAs?: { name: string; realUserId: string; realMembershipId: string };
 }
 
 export const ACTIONS = [

@@ -2,6 +2,14 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A16b, View as
+
+- **Scope:** A16b of the app plan ([record](docs/tasks/A16b.md)), on `claude/a16b-view-as`, cut from A16a's branch (pull request 74). New: migration `046_view_as_session.sql` (one column on the server's session record), `server/view-as.ts` (`POST` and `DELETE /api/view-as`, the write refusal), the view-as actor in `server/auth.ts`, the viewer's preview in `server/viewer.ts` and the shell's profile list and Back, `tests/integration/a16b-view-as.test.ts`.
+- While an Owner or an Admin views as a Project manager, Sales or General contractor, every read is that person's own (their role, added permissions, job scope and revenue switch), every change is refused with "Viewing as Gabe: read only", and the start and stop are audit rows. The flag lives only on the server's session record.
+- 2026-11-16, Carson: "Let's keep it as read-only preview checked by the server for now." Invariant 8 now reads: the role comes from membership; an Owner's view-as flag on the server session may narrow it for reads, never widens it and never writes.
+- 2026-12-08 (coordinator, under Carson's "just do recommended"): an Admin and Crew cannot be viewed as; any request that is not a read is refused while viewing as; the preview ends with the session or a move to another company. Open for Carson to overturn.
+- The integration tests are written and were not run in this container (no database login); the plan's role pictures are covered by the existing role cases (see the record).
+
 ## 2026-12-08: A16a, Show revenue totals
 
 - **Scope:** A16a of the app plan ([record](docs/tasks/A16a.md)), on `claude/a16a-revenue-totals`, cut from A15's head (pull request 65). New: migration `045_revenue_visibility.sql` (`revenue_visibility`, append-only, audited, in the record export), `server/visibility.ts` (the switch, the `totals()` gate every company-total route is wrapped in, `GET` and `POST /api/company/revenue-switch`), `app/shell/popups/revenue.ts` and the P-118 confirm sheet in the office frame, `revenueTotals` on `/api/me` and the viewer, `tests/integration/a16a-visibility.test.ts`, a sweep in `a15-sweeps.test.ts`, three groups of unit tests. No money calculation changes; no package added.

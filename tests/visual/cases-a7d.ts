@@ -65,7 +65,7 @@ export const A7D: Case[] = [
   tools("inbox-eli", "inbox", AS, { storage: ELI }),
   tools("inbox-gc", "inbox", AS, { storage: GC }),
   tools("stats-gabe", "stats", AS, { storage: GABE }),
-  tools("cal-first-use", "cal", "#pg-panel", { props: { panelState: "first use" } }),
+  tools("cal-first-use", "cal", "#pg-panel .kit-panel:not([role])", { props: { panelState: "first use" } }),
   tools("cal-unavailable", "cal", '.kit-panel[role="alert"]', { props: { panelState: "unavailable" } }),
   tools("cal-offline-390x844", "cal", "#sh-pill-b", { props: { connection: "offline" }, ...phone }),
   toolsSteps("new-appointment", "cal", sheet("P-20"), [{ click: "#pg-newappt" }]),
@@ -76,6 +76,7 @@ export const A7D: Case[] = [
   team("channels", 'button.sv-seg[aria-pressed="true"]:has-text("Channels")', [{ click: 'button.sv-seg:has-text("Channels")' }]),
   team("gabe", AS, [], { storage: GABE }),
   team("gc", AS, [], { storage: GC }),
+  team("pm", AS, [], { storage: PM }),
   team("first-use", '.th-none:has-text("No conversations yet")', [], { props: { panelState: "first use" } }),
   team("offline-390x844", "#sh-pill-b", [], { props: { connection: "offline" }, ...phone }),
   team("new-chat", sheet("PG-NEW"), [{ click: 'button:has-text("New chat")' }]),
@@ -88,6 +89,7 @@ export const A7D: Case[] = [
 
   // Team Hub, People: the role views, the panel states and the popups.
   people("pm", AS, [], { storage: PM }),
+  people("gabe", "#pg-com-h", [{ scroll: '[data-s="commission"]' }], { storage: GABE }),
   people("gc", AS, [], { storage: GC }),
   people("first-use", '.th-none:has-text("Only you so far")', [], { props: { panelState: "first use" } }),
   people("unavailable", '.th-none[role="alert"]', [], { props: { panelState: "unavailable" } }),
@@ -98,6 +100,7 @@ export const A7D: Case[] = [
   // Customer panel: the role views, the panel states and the popups.
   panel("gabe", AS, [], { storage: GABE }),
   panel("gc", AS, [], { storage: GC }),
+  panel("pm", '.cp-consent:has-text("Carson reviews every customer message")', [], { storage: PM }),
   panel("unavailable", '.th-empty[role="alert"]', [], { props: { panelState: "unavailable" } }),
   panel("switch", sheet("PG-SWITCH"), [{ click: "#pg-sw-b" }]),
 

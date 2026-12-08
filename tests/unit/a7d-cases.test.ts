@@ -65,20 +65,35 @@ describe("A7d cases", () => {
     // People's own-profile view, the Customer panel's read-only view, the Index's lists and exports.
     const roles = (b: string) => [...new Set(of(b).map((c) => c.storage?.["rooftec.viewAs"]).filter(Boolean))].sort();
     expect(roles("Tools")).toEqual(["gc", "sales-eli", "sales-gabe"]);
-    expect(roles("TeamHub")).toEqual(["gc", "sales-gabe"]);
+    expect(roles("TeamHub")).toEqual(["gc", "pm", "sales-gabe"]);
     expect(roles("TeamHub-Customers")).toEqual(["gc", "sales-gabe"]);
-    expect(roles("TeamHub-People")).toEqual(["gc", "pm"]);
-    expect(roles("CustomerDrawer")).toEqual(["gc", "sales-gabe"]);
+    expect(roles("TeamHub-People")).toEqual(["gc", "pm", "sales-gabe"]);
+    expect(roles("CustomerDrawer")).toEqual(["gc", "pm", "sales-gabe"]);
     expect(roles("Index")).toEqual(["gc", "pm", "sales-eli", "sales-gabe"]);
-    // Each role case shows the "Viewing as" banner, so it fails if the role was not applied.
-    for (const c of A7D.filter((x) => x.storage?.["rooftec.viewAs"])) expect(c.shows, c.id).toContain(".sh-vab");
+    // Each role case shows the "Viewing as" banner, so it fails if the role was not applied, except the two that show
+    // the element only that role is given: Gabe's own Commission section on People (below the first screen, scrolled to)
+    // and the Project manager's draft-review line on the Customer panel (the Owner's composer has no such line).
+    const own: Record<string, string> = { "teamhub-people-gabe": "#pg-com-h", "customer-panel-pm": '.cp-consent:has-text("Carson reviews every customer message")' };
+    for (const c of A7D.filter((x) => x.storage?.["rooftec.viewAs"])) {
+      if (own[c.id]) expect(c.shows, c.id).toBe(own[c.id]);
+      else expect(c.shows, c.id).toContain(".sh-vab");
+    }
+    expect(A7D.find((c) => c.id === "teamhub-people-gabe")!.steps).toEqual([{ scroll: '[data-s="commission"]' }]);
     // Every panel state and the offline pill is compared on some page.
     expect(new Set(A7D.map((c) => c.props?.panelState ?? c.props?.connection).filter(Boolean))).toEqual(new Set(["first use", "loading", "unavailable", "offline"]));
     // The popups a press opens: each names its own element.
     const pops = A7D.filter((c) => c.steps?.length && /^\[data-sh-pop/.test(c.shows ?? "")).map((c) => c.shows);
     expect(pops.length).toBeGreaterThanOrEqual(10);
-    // The Team Hub's Channels tab is the one pressed view that is a tab, not a popup: it shows its own pressed tab.
-    expect(A7D.filter((c) => c.steps?.length && !/^\[data-sh-pop/.test(c.shows ?? "")).map((c) => c.id)).toEqual(["teamhub-channels"]);
+    // The Team Hub's Channels tab is the one pressed view that is a tab, not a popup: it shows its own pressed tab. The
+    // other is Gabe's People page, scrolled to his Commission section.
+    expect(A7D.filter((c) => c.steps?.length && !/^\[data-sh-pop/.test(c.shows ?? "")).map((c) => c.id)).toEqual(["teamhub-channels", "teamhub-people-gabe"]);
+    // A panel state is shown by the element that state draws (a panel or an empty-state element of its own), never by
+    // the page's panel that is drawn in every state (the Tools tab panel, #pg-panel, is on screen whatever the state).
+    for (const c of A7D.filter((x) => x.props?.panelState)) {
+      expect(c.shows, c.id).toMatch(/\.(kit-panel|th-none|th-empty)\b/);
+      expect(c.shows, c.id).not.toMatch(/^#pg-panel$/);
+    }
+    expect(A7D.find((c) => c.id === "tools-cal-first-use")!.shows).toBe("#pg-panel .kit-panel:not([role])");
   });
 
   it("is in the canvas gate at depth top, the Customer panel at its address with the query", () => {

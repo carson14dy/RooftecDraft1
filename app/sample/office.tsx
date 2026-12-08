@@ -147,6 +147,16 @@ export function withInstance(Logic: LogicClass, opts: { onAddress?: () => void }
       void document.body.offsetWidth; // lay the page out, so every face it uses is asked for
       void document.fonts.ready.then(() => this.$gone || f.apply(this, a));
     }
+    // A7d: the Team Hub, its Customers page and the Customer panel scroll each chat thread to its newest message when
+    // their logic mounts (pgScrollEnd), measured a tick later. Here the logic mounts as the frame first draws, so the
+    // measure fell on the fallback font and the thread's scrollTop differed from one load to the next; the design mounts
+    // it after its faces have loaded. The design's own scroll runs here once the faces have loaded, as pgNavShow's.
+    pgScrollEnd(...a: unknown[]) {
+      const f = own("pgScrollEnd");
+      if (!f) return;
+      void document.body.offsetWidth;
+      void document.fonts.ready.then(() => this.$gone || f.apply(this, a));
+    }
     // A7a, review: Settings opened by a `#set-<ID>` link (every "Open in Settings" link of a setting chip, and the
     // Getting ready links) rings that row on the Rates pane: a first pass 60 ms on scrolls the row to the middle of the
     // window, a second pass at 320 ms only focuses it (pgRingGo). Measured in the pinned image on `#set-LAB-4` at 1440

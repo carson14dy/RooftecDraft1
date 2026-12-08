@@ -10,7 +10,7 @@
 // manager keeps its state in the design logic's own state fields (designStore below), which that logic's data code
 // reads and writes, and the design logic's popup methods hand their work to the manager (withInstance below). Test
 // builds only; the production app never imports app/sample/.
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import { may, person, signedIn } from "../../fixtures/canvas/registry";
 import { modalBox, scrollLock, trapTab } from "../kit/Sheet";
@@ -341,6 +341,27 @@ export function SampleOffice({ v, file, Page, PageBody, PageAfter, shared }: { v
   const side = useSidebar();
   const narrow = useNarrow();
   usePopupEffects(m, { bounceKey: (logic.state ?? {}).shWho });
+  // A7d: a native select lays its text out once, with the face it has at that moment. The board draws before its faces
+  // have loaded, so a select's text kept the fallback face's line box for good and sat 1 px above the design's, whose
+  // logic (and so its select options) mounts after the faces (Team Hub People "Screens read in" and the Index's "Step"
+  // and "Source" at 390 wide; the others rounded the same either way). Once the faces the page asked for have loaded,
+  // each select is laid out again.
+  useEffect(() => {
+    let gone = false;
+    void document.body.offsetWidth; // lay the page out, so every face it uses is asked for
+    void document.fonts.ready.then(() => {
+      if (gone) return;
+      for (const el of Array.from(document.querySelectorAll("select"))) {
+        const was = el.style.display;
+        el.style.display = "none";
+        void el.offsetHeight;
+        el.style.display = was;
+      }
+    });
+    return () => {
+      gone = true;
+    };
+  }, []);
   const input = sampleFrameInput(logic);
   const ours = shellBag({
     ...input,

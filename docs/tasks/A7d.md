@@ -57,6 +57,10 @@ A scratch spec (not committed) ran each case through `capture.ts`'s own `newCase
 
 **Pending the coordinator's re-make.** Not measured: the design side, the reference pictures, `npm run visual`, `visual:remake -- --check`, and the picture size. `visual-gate.test.ts` fails two tests until the pictures exist (below).
 
+## The coordinator's first re-make (2026-12-08) and the select fix
+
+The coordinator made 57 of A7d's 60 pictures from the pinned design (`235f1b2`). Three cases differed on every try: `teamhub-people-390x844` (272 pixels, the "Screens read in" select) and `index-390x844` and `index-offline-390x844` (761 pixels each, the "Step" and "Source" selects). In each, the app's select text was 1 px above the design's, at 390 wide only. Cause, measured on the app side: a native select lays its text out once, with the face it has then; the sample build draws the board before the faces load, and the design mounts its logic after them. The three selects sit at fractional heights (y 1192.89, 610.5 and 678.89), so the fallback face's line box rounded 1 px higher; hiding and showing them again after the faces load moved their text down exactly 1 px. Fix (`app/sample/office.tsx`, sample build only): once `document.fonts.ready` resolves, each select is laid out again. Measured after the fix (pinned image, 1 load of each of the 211 app pictures before and after): only those three pictures changed, with 761 and 272 changed pixels in the regions the coordinator named; the 208 cases with a reference picture (A7d's 57 included) are at 0 different pixels against it; 6 loads of each of the three are byte-identical. The design side was not run here (no `design-ref/`); the coordinator's next full re-make checks it.
+
 ## Checks
 
 | Check | Result |

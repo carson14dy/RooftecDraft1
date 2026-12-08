@@ -108,11 +108,11 @@ function Detail({ id, isOwner, canConfirm }: { id: string; isOwner: boolean; can
     <main className="canvas property-page">
       <div className="page">
         <PageHead
-          crumbs={[{ label: "Maps", to: `/map?property=${p.id}` }, { label: addressOf(p) }]}
+          crumbs={[{ label: "Maps", to: `/map?property=${p.id}` }, { typed: true, label: addressOf(p) }]}
           title={
             <span className="prop-title">
               <span className="icon-tile"><Icon name="house" /></span>
-              <span data-testid="property-address">{addressOf(p)}</span>
+              <span data-testid="property-address" data-sh-nw>{addressOf(p)}</span>
             </span>
           }
           sub={locationText(p)}

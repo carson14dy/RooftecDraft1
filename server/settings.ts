@@ -1,0 +1,207 @@
+import type express from "express";
+import type pg from "pg";
+
+import {
+  CONSTANTS,
+  CUSTOM_PRICE_IDS,
+  OWNER_ONLY_PRICE_IDS,
+  READ_TYPED_IDS,
+  SETTINGS_LIST,
+  type EngineSettings,
+  type SettingsListEntry,
+  designWord,
+  effectiveConstants,
+  isTypeable,
+  parseCustom,
+  priceKind,
+  resolvePrice,
+  resolveTyped,
+  settingsFromConstants,
+} from "@rooftec/domain/server";
+
+import { type Action, type Actor, can, HttpError } from "./authorize";
+import type { Handler } from "./http";
+import { ratesOf } from "./rates";
+
+/**
+ * The settings store (A18; plan 1.4c). docs/spec/constants.md stays the signed list. A value typed in the app (setting_value, migration 043)
+ * fills only a line the list leaves unset and only on an Owner-set line; a custom price (custom_rate, migration 044) goes first on the
+ * customer base rates, the labor lines and LAB-2 / LAB-4, then the signed default, then unknown. MAT-2 takes no custom value.
+ * Both are append-only. The readers below give a NEW draft or quote version the effective settings; a version already made keeps the
+ * settings it froze. The lien days (company.lien_days) and the labor warranty years (company.labor_warranty_years) stay company columns,
+ * read here beside the rest.
+ *
+ *   GET  /api/settings                 every constants line: status word, who sets it, what it holds back, the value where the role may see it
+ *   GET  /api/settings/:id/history     the stored rows for one line
+ *   PUT  /api/settings/:id             { value: string | null }: type (or clear) a value; Owner/Admin, an Owner-set line the page leaves unset
+ *   PUT  /api/rates/:id                { value }: a custom price; the role must see that kind of price (LAB-2 and LAB-4: Owner/Admin only)
+ *   POST /api/rates/:id/restore        a new row back to the signed value; the history stays
+ *   GET  /api/company/rates            the rates in effect
+ */
+
+type Route = (action: Action, handler: Handler) => express.RequestHandler;
+export type SettingsFor = (c: pg.PoolClient) => Promise<EngineSettings>;
+
+interface Stored {
+  readonly typed: Record<string, string>;
+  readonly custom: Record<string, string>;
+}
+
+/** The newest row per line; a cleared or restored line has no value in use. */
+async function storedValues(c: pg.PoolClient): Promise<Stored> {
+  const typed = await c.query<{ constant_id: string; v: string | null }>("select distinct on (constant_id) constant_id, value as v from setting_value order by constant_id, seq desc");
+  const custom = await c.query<{ constant_id: string; v: string | null }>("select distinct on (constant_id) constant_id, value_after as v from custom_rate order by constant_id, seq desc");
+  const keep = (rows: { constant_id: string; v: string | null }[]) => Object.fromEntries(rows.filter((r) => r.v !== null).map((r) => [r.constant_id, r.v!]));
+  return { typed: keep(typed.rows), custom: keep(custom.rows) };
+}
+
+/** The engine settings for this company, for a new draft or a new quote version. */
+export const effectiveEngineSettings: SettingsFor = async (c) => {
+  const { typed, custom } = await storedValues(c);
+  return settingsFromConstants(effectiveConstants(typed, custom));
+};
+
+const entryOf = (id: string): SettingsListEntry => {
+  const e = SETTINGS_LIST.find((x) => x.id === id);
+  if (!e) throw new HttpError(404, "not_found", `No constants line ${id}.`);
+  return e;
+};
+
+/** Whether this person may see (and so change) a price of this kind (1.4c rule 3). Customer rates need the customer amounts; labor and pitch lines need rates.read. */
+const maySee = (actor: Actor, id: string): boolean => {
+  const kind = priceKind(id);
+  if (kind === "customer") return can(actor, "estimate.read");
+  return can(actor, "rates.read");
+};
+
+/** The signed value of a line: the machine-readable block for lines code reads, else the page's own words unless the line is unset. */
+const signedOf = (e: SettingsListEntry): unknown => (e.id in CONSTANTS ? (CONSTANTS as Record<string, unknown>)[e.id] : e.signed === "Unset" ? null : e.value);
+
+function lineView(e: SettingsListEntry, s: Stored, actor: Actor) {
+  const signed = signedOf(e);
+  const custom = s.custom[e.id];
+  const resolved = custom !== undefined ? resolvePrice(e.id, signed, parseCustom(e.id, custom)) : resolveTyped(e, signed, s.typed[e.id]);
+  const visible = actor.role === "owner_admin" || (CUSTOM_PRICE_IDS.includes(e.id) && maySee(actor, e.id));
+  return {
+    id: e.id,
+    name: e.name,
+    status: e.status,
+    word: resolved.source === "custom" || resolved.source === "typed" ? "Set" : designWord(e),
+    setters: e.setters,
+    holdsBack: e.holdsBack,
+    typeable: isTypeable(e),
+    customizable: CUSTOM_PRICE_IDS.includes(e.id),
+    source: resolved.source,
+    ...(visible ? { value: resolved.value, signedValue: signed } : {}),
+  };
+}
+
+const MONEY = /^\d{1,7}(\.\d{1,2})?$/;
+const RISE = /^\d{1,2}(\.\d{1,2})?$/;
+const twoPlaces = (t: string) => (t.includes(".") ? t.padEnd(t.indexOf(".") + 3, "0") : `${t}.00`);
+
+/** A custom value as the text stored: money and a pitch as two-place decimals, LAB-4 as JSON {rise, inclusive}. */
+function customText(id: string, v: unknown): string {
+  const bad = (m: string) => new HttpError(400, "invalid", m);
+  if (id === "LAB-4") {
+    const { rise, inclusive } = (v ?? {}) as { rise?: unknown; inclusive?: unknown };
+    if (typeof rise !== "string" || !RISE.test(rise) || typeof inclusive !== "boolean") throw bad('LAB-4 is {"rise": "12.00", "inclusive": true}.');
+    return JSON.stringify({ rise: twoPlaces(rise), inclusive });
+  }
+  if (typeof v !== "string") throw bad("value is text such as \"385.00\".");
+  const t = v.trim();
+  if (id === "LAB-2" ? !RISE.test(t) || Number(t) <= 0 || Number(t) > 24 : !MONEY.test(t)) throw bad(id === "LAB-2" ? "LAB-2 is a rise per 12 above 0 and up to 24." : "A price is dollars with up to two places.");
+  return twoPlaces(t);
+}
+
+/** Who may change a custom price: MAT-2 nobody; LAB-2 and LAB-4 the Owner or an Admin; the rest a role that sees that kind of price. */
+function checkRateRole(actor: Actor, id: string): void {
+  const kind = priceKind(id);
+  if (kind === null) throw new HttpError(404, "not_found", `${id} is not a price line.`);
+  if (kind === "coverage") throw new HttpError(403, "no_custom_value", `${id} takes no custom value: it is read from the signed list or the product's own coverage.`);
+  if (OWNER_ONLY_PRICE_IDS.includes(id) && actor.role !== "owner_admin") throw new HttpError(403, "forbidden", `Only the Owner or an Admin sets a custom ${id}.`);
+  if (!maySee(actor, id)) throw new HttpError(403, "forbidden", "Your role does not see this kind of price, so it does not change it.");
+}
+
+/** A value that the engine would refuse is refused here, before it is stored. */
+function checkReads(typed: Record<string, string>, custom: Record<string, string>): void {
+  try {
+    settingsFromConstants(effectiveConstants(typed, custom));
+  } catch (e) {
+    throw new HttpError(400, "invalid", e instanceof Error ? e.message : "The engine cannot read this value.");
+  }
+}
+
+export function registerSettingsRoutes(api: express.Router, route: Route): void {
+  api.get("/company/rates", route("rates.read", async (_req, _a, c) => {
+    const { typed, custom } = await storedValues(c);
+    return { body: { ...ratesOf(effectiveConstants(typed, custom)), custom: Object.keys(custom) } };
+  }));
+
+  api.get("/settings", route("company.read", async (_req, actor, c) => {
+    const s = await storedValues(c);
+    const company = actor.role === "owner_admin"
+      ? (await c.query<{ lien_days: number | null; years: number | null }>("select lien_days, labor_warranty_years as years from company where id = app_company_id()")).rows[0]!
+      : null;
+    return {
+      body: {
+        constantsVersion: CONSTANTS.version,
+        settings: SETTINGS_LIST.map((e) => lineView(e, s, actor)),
+        ...(company ? { companyValues: { lienDays: company.lien_days, laborWarrantyYears: company.years } } : {}),
+      },
+    };
+  }));
+
+  api.get("/settings/:id/history", route("company.read", async (req, actor, c) => {
+    const id = String(req.params.id);
+    entryOf(id);
+    if (CUSTOM_PRICE_IDS.includes(id)) {
+      if (!maySee(actor, id)) throw new HttpError(403, "forbidden", "Your role does not see this kind of price.");
+      const rows = await c.query("select seq, value_before, value_after, source, created_by, created_at from custom_rate where constant_id = $1 order by seq", [id]);
+      return { body: { id, history: rows.rows } };
+    }
+    if (actor.role !== "owner_admin") throw new HttpError(403, "forbidden", "Your role does not allow this.");
+    const rows = await c.query("select seq, value, source, created_by, created_at from setting_value where constant_id = $1 order by seq", [id]);
+    return { body: { id, history: rows.rows } };
+  }));
+
+  api.put("/settings/:id", route("company.configure", async (req, actor, c) => {
+    const id = String(req.params.id);
+    const e = entryOf(id);
+    if (CUSTOM_PRICE_IDS.includes(id) || id === "MAT-2") throw new HttpError(400, "price_line", `${id} is a price line: use /api/rates/${id}.`);
+    if (e.signed !== "Unset") throw new HttpError(409, "signed_wins", `${id} is on the signed list (${e.status}); a typed value fills only a line the list leaves unset.`);
+    if (!isTypeable(e)) throw new HttpError(403, "not_owner_set", `${id} is set by ${e.setters.join(" and ")}, not by a typed value; it needs its recorded answer.`);
+    const value = (req.body as { value?: unknown } | undefined)?.value;
+    if (value !== null && (typeof value !== "string" || value.trim().length < 1 || value.length > 500)) throw new HttpError(400, "invalid", "value is text up to 500 characters, or null to clear it.");
+    const s = await storedValues(c);
+    const next = { ...s.typed };
+    if (value === null) delete next[id];
+    else next[id] = value.trim();
+    if (READ_TYPED_IDS.includes(id)) checkReads(next, s.custom);
+    await c.query("insert into setting_value (company_id, constant_id, value) values (app_company_id(), $1, $2)", [id, value === null ? null : value.trim()]);
+    return { status: 201, body: lineView(e, { ...s, typed: next }, actor) };
+  }));
+
+  const writeRate = (restore: boolean): Handler => async (req, actor, c) => {
+    const id = String(req.params.id);
+    const e = entryOf(id);
+    checkRateRole(actor, id);
+    const s = await storedValues(c);
+    const sv = signedOf(e);
+    const before = s.custom[id] ?? (sv === null ? null : typeof sv === "string" ? sv : JSON.stringify(sv));
+    const next = { ...s.custom };
+    let after: string | null = null;
+    if (restore) {
+      if (next[id] === undefined) throw new HttpError(409, "no_custom", `${id} has no custom price to restore.`);
+      delete next[id];
+    } else {
+      after = customText(id, (req.body as { value?: unknown } | undefined)?.value);
+      next[id] = after;
+    }
+    checkReads(s.typed, next);
+    await c.query("insert into custom_rate (company_id, constant_id, value_before, value_after) values (app_company_id(), $1, $2, $3)", [id, before, after]);
+    return { status: restore ? 200 : 201, body: lineView(e, { ...s, custom: next }, actor) };
+  };
+  api.put("/rates/:id", route("company.read", writeRate(false)));
+  api.post("/rates/:id/restore", route("company.read", writeRate(true)));
+}

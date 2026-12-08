@@ -2,6 +2,12 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A18, the settings store and unknown chips
+
+- **Scope:** A18 of the app plan ([record](docs/tasks/A18.md)). New: migrations `043_setting_values.sql` and `044_custom_rates.sql`, `server/settings.ts`, the settings list generated from `docs/spec/constants.md`, the status mapping and resolvers in `packages/domain/src/settings.ts`. Readers in `draft-quote.ts`, `measurements.ts` and `quotes.ts` use the effective settings for new drafts and new versions only.
+  - Header of `docs/spec/constants.md` gains two dated notes (2026-11-16 question 3; 2026-11-16 and 2026-11-17 for prices and question 31). No row, value or version changed; every golden fixture is unchanged.
+- **Checks:** typecheck, 2,965 unit tests, secret scan, constants check, licence check. The database tests were not run (no PostGIS).
+
 ## 2026-12-08: A17, job numbers and the 12-step track
 
 - **Scope:** A17 of the app plan ([record](docs/tasks/A17.md)), pull request 64. New: migration `040_job_numbers_steps.sql` (`job_counter`, `project.job_number`, `project_step_entered`, five lead sources), `packages/domain/src/steps.ts`, `server/steps.ts`, `tests/unit/steps.test.ts`, `tests/integration/a17-job-steps.test.ts`. Changed: `packages/domain/src/leads.ts` (every listed source is stored), `server/projects.ts`, `quotes.ts`, `agreements.ts`, `change-orders.ts`, `deliveries.ts`, `closeout.ts`, `export.ts`, and the tests that list tables and security-definer functions. `tests/unit/words.test.ts` now pins A39a's migration after 038 rather than as the newest. No package, constant, golden value or design file changed.

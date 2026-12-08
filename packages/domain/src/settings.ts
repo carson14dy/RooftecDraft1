@@ -1,4 +1,5 @@
 import { CONSTANTS } from "./constants.generated";
+import { SETTINGS_LIST, type SettingsListEntry } from "./settings-list.generated";
 import type { LaborRates } from "./labor";
 import type { TwoModeTolerance } from "./measurement";
 import type { FirstBandUpper } from "./pitch";
@@ -177,4 +178,82 @@ export function permitSettingsFromConstants(c: ConstantsInput = CONSTANTS): Perm
     expiryDays: unsetOnly("PRM-1", c["PRM-1"] ?? null),
     warningDays: unsetOnly("PRM-2", c["PRM-2"] ?? null),
   };
+}
+
+// ---------- The settings store (A18; plan 1.4c and the A18 section) ----------
+// docs/spec/constants.md stays the signed list. Values typed in the app and custom prices are read beside it, never over it:
+// a signed line wins over a typed value; a typed value fills only a line the list leaves unset; a custom price takes the first place
+// only on the lines of 1.4c. Pure: server/settings.ts reads the stored rows and passes them in.
+
+/** The design's status words (the unknown chip and its popover). */
+export type DesignWord = "Set" | "Provisional" | "Unknown" | "Off";
+
+/** Lines that are a switch: they read "Off" until the Owner turns the service on (MNY-8, live payment links). */
+const SWITCH_LINES: readonly string[] = ["MNY-8"];
+
+/** The one mapping from the signed list's words (Recorded, Confirmed, Provisional, Unset) to the design's. */
+export function designWord(entry: Pick<SettingsListEntry, "id" | "signed">): DesignWord {
+  if (SWITCH_LINES.includes(entry.id)) return "Off";
+  switch (entry.signed) {
+    case "Recorded":
+    case "Confirmed":
+      return "Set";
+    case "Provisional":
+      return "Provisional";
+    case "Unset":
+      return "Unknown";
+  }
+}
+
+/** What a price is, for who may see and change it (1.4c rule 3): a customer rate, a labor line, a pitch line (not a price), a coverage (not a price). */
+export type PriceKind = "customer" | "labor" | "pitch" | "coverage";
+const PRICE_KIND: Readonly<Record<string, PriceKind>> = { "PRC-1": "customer", "PRC-2": "customer", "LAB-1": "labor", "LAB-3": "labor", "LAB-2": "pitch", "LAB-4": "pitch", "MAT-2": "coverage" };
+export const priceKind = (id: string): PriceKind | null => PRICE_KIND[id] ?? null;
+/** The lines that take a custom value. MAT-2 does not: it is read from the signed list or the product's own coverage (1.4c part 10). */
+export const CUSTOM_PRICE_IDS: readonly string[] = ["PRC-1", "PRC-2", "LAB-1", "LAB-2", "LAB-3", "LAB-4"];
+/** The pitch lines are set by the Owner or an Admin only (1.4c part 10). */
+export const OWNER_ONLY_PRICE_IDS: readonly string[] = ["LAB-2", "LAB-4"];
+
+/** A line a typed value may fill: unset on the signed list and set only by the Owner (never Counsel, the CPA or the roofing reviewer), and not a custom-price line. */
+export function isTypeable(entry: Pick<SettingsListEntry, "id" | "signed" | "setters">): boolean {
+  return entry.signed === "Unset" && entry.setters.length === 1 && entry.setters[0] === "Owner" && !CUSTOM_PRICE_IDS.includes(entry.id);
+}
+
+/** The typed lines an engine reader reads today (settingsFromConstants); a typed value on any other line is stored and shown, not yet read. */
+export const READ_TYPED_IDS: readonly string[] = ["PRC-3", "PRC-6", "PRC-7", "PRC-8"];
+
+export type ValueSource = "signed" | "typed" | "custom" | "unknown";
+
+/** Signed wins; a typed value fills only an unset signed line of a typeable entry; otherwise unknown. Never 0. */
+export function resolveTyped<T>(entry: Pick<SettingsListEntry, "id" | "signed" | "setters">, signed: T | null | undefined, typed: T | null | undefined): { value: T | null; source: ValueSource } {
+  if (signed !== null && signed !== undefined) return { value: signed, source: "signed" };
+  if (typed !== null && typed !== undefined && isTypeable(entry)) return { value: typed, source: "typed" };
+  return { value: null, source: "unknown" };
+}
+
+/** A price's order (1.4c): the custom value, then the signed default, then unknown. MAT-2 refuses a custom value. */
+export function resolvePrice<T>(id: string, signed: T | null | undefined, custom: T | null | undefined): { value: T | null; source: ValueSource } {
+  if (custom !== null && custom !== undefined) {
+    if (!CUSTOM_PRICE_IDS.includes(id)) throw new RangeError(`${id} takes no custom value (1.4c part 10)`);
+    return { value: custom, source: "custom" };
+  }
+  if (signed !== null && signed !== undefined) return { value: signed, source: "signed" };
+  return { value: null, source: "unknown" };
+}
+
+/** A custom LAB-4 is stored as JSON text {rise, inclusive}; every other custom value is its text. */
+export const parseCustom = (id: string, text: string): unknown => (id === "LAB-4" ? JSON.parse(text) : text);
+
+/**
+ * The constants the engine reads for one company: the signed page, then typed values on lines it leaves unset (READ_TYPED_IDS),
+ * then custom prices on their lines. With nothing stored this is the page itself, so every golden fixture is unchanged.
+ */
+export function effectiveConstants(typed: Readonly<Record<string, string>> = {}, custom: Readonly<Record<string, string>> = {}, base: ConstantsInput = CONSTANTS): ConstantsInput {
+  const out: Record<string, unknown> = { ...base };
+  for (const entry of SETTINGS_LIST) {
+    if (!READ_TYPED_IDS.includes(entry.id)) continue;
+    out[entry.id] = resolveTyped(entry, out[entry.id], typed[entry.id]).value;
+  }
+  for (const [id, text] of Object.entries(custom)) out[id] = resolvePrice(id, out[id], parseCustom(id, text)).value;
+  return out as unknown as ConstantsInput;
 }

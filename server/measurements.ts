@@ -41,6 +41,7 @@ import {
 import { type Action, HttpError } from "./authorize";
 import { isUuid } from "./db";
 import { type Handler, idParam, oneOf, optionalText, text } from "./http";
+import { type SettingsFor } from "./settings";
 
 /**
  * Measurements (T11, D1–D4). Rows are append-only on the Property's structures and sections; the Project in the
@@ -571,12 +572,12 @@ async function replayMeasurement(c: pg.PoolClient, key: string, want: Wanted): P
   return row.id as string;
 }
 
-export function registerMeasurementRoutes(api: express.Router, route: Route, options: { settings: EngineSettings }): void {
-  const { settings } = options;
+export function registerMeasurementRoutes(api: express.Router, route: Route, options: { settingsFor: SettingsFor }): void {
+  const { settingsFor } = options;
 
   api.get("/projects/:id/measurements", route("measurement.read", async (req, _a, c) => {
     const project = await getProjectRef(c, idParam(req));
-    return { body: await measurementsView(c, project, settings) };
+    return { body: await measurementsView(c, project, await settingsFor(c)) };
   }));
 
   api.post("/projects/:id/measurements", route("measurement.write", async (req, actor, c) => {
@@ -647,7 +648,7 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
     };
 
     const done = async (id: string, status: number) => {
-      const view = await measurementsView(c, project, settings);
+      const view = await measurementsView(c, project, await settingsFor(c));
       const st = view.structures.find((s) => s.id === structureId)!;
       const { rows } = await c.query<MeasurementDbRow>(`select ${MEASUREMENT_JSON} as m from measurement m where m.id = $1`, [id]);
       const row = (rows[0] as unknown as { m: MeasurementDbRow }).m;

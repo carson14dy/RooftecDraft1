@@ -52,6 +52,7 @@ import {
 } from "@rooftec/domain";
 
 import { type Auth, resolveActor } from "./auth";
+import { type SettingsFor } from "./settings";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
 import { isUuid, withTenant } from "./db";
 import { loadPricingInputs, money, percentSetting, shapeDraftQuote } from "./draft-quote";
@@ -537,11 +538,12 @@ export async function projectHasAcceptedVersion(c: pg.PoolClient, projectId: str
 
 // ---------- the routes ----------
 
-export function registerQuoteRoutes(api: express.Router, route: Route, options: { settings: EngineSettings; db: pg.Pool; auth: Auth }): void {
-  const { settings, db, auth } = options;
+export function registerQuoteRoutes(api: express.Router, route: Route, options: { settingsFor: SettingsFor; db: pg.Pool; auth: Auth }): void {
+  const { settingsFor, db, auth } = options;
 
   // The Quote page's data: the options and every version in order, with what this person may do. Always 200.
   api.get("/projects/:id/quote", route("estimate.read", async (req, actor, c) => {
+    const settings = await settingsFor(c);
     const project = await getProjectRef(c, idParam(req));
     const { rows: opts } = await c.query<{ id: string; position: number; name: string; created_at: Date }>(
       "select id, position, name, created_at from estimate_option where project_id = $1 order by position",
@@ -615,6 +617,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
   // Prepare: freeze the live inputs and the choices into a new version. One transaction; a refused choice writes
   // nothing. A version with an unknown total is still created: finalizing needs no acknowledgment (FX06).
   api.post("/projects/:id/quote-versions", route("estimate.prepare", async (req, actor, c) => {
+    // A new version reads the settings as they are now; a version already made keeps the ones it froze (A18).
+    const settings = await settingsFor(c);
     const project = await getProjectRef(c, idParam(req));
     const body = obj(req.body);
     const key = idempotency(body);

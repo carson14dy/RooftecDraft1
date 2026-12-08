@@ -3,7 +3,7 @@ import { LABOR_WARRANTY_NOT_SET, LABOR_WARRANTY_SUGGESTION, LIEN_DAYS_READING, t
 import type pg from "pg";
 import express, { type NextFunction, type Request, type Response } from "express";
 
-import { RECORDED_RATES } from "./rates";
+import { effectiveEngineSettings, registerSettingsRoutes, type SettingsFor } from "./settings";
 import { memberNames, registerAgreementRoutes } from "./agreements";
 import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
@@ -58,6 +58,8 @@ export interface ApiOptions {
 export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {}): express.Router {
   // First, so a test seam that reaches production fails before anything is built.
   const settings = resolveEngineSettings(options.engineSettings);
+  // New drafts read the company's effective settings (signed, typed, custom); the test seam stays fixed (A18).
+  const settingsFor: SettingsFor = options.engineSettings ? async () => settings : effectiveEngineSettings;
   const rulesPack = resolveRulesPack(options.rulesPack);
   const paymentSettings = resolvePaymentSettings(options.paymentSettings);
   const paymentSeams = resolvePaymentSeams(options.paymentSeams);
@@ -119,6 +121,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- words and each person's language (A39a) ----------
   registerWordRoutes(api, route);
+
+  // ---------- settings and custom prices (A18) ----------
+  registerSettingsRoutes(api, route);
 
   // ---------- company ----------
   const companyCols = "id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, labor_warranty_years, revision";
@@ -206,7 +211,6 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
     return { status: 201, body: await lienDaysView(c) };
   }));
   // Carson's recorded rates: money, so Crew never reaches them (FX02).
-  api.get("/company/rates", route("rates.read", async () => ({ body: RECORDED_RATES })));
 
   // ---------- members ----------
   api.get("/members", route("member.read", async (_req, _a, c) => {
@@ -326,12 +330,12 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerPhotoRoutes(api, route, { db, auth, blobs });
 
   // ---------- measurements, the pricebook and the draft quote (T11) ----------
-  registerMeasurementRoutes(api, route, { settings });
+  registerMeasurementRoutes(api, route, { settingsFor });
   registerPricebookRoutes(api, route, { settings });
-  registerDraftQuoteRoutes(api, route, { settings });
+  registerDraftQuoteRoutes(api, route, { settingsFor });
 
   // ---------- quote versions, approval, the customer PDF and acceptance (T12) ----------
-  registerQuoteRoutes(api, route, { settings, db, auth });
+  registerQuoteRoutes(api, route, { settingsFor, db, auth });
 
   // ---------- agreements, clocks, the order hold and deliveries at $0 (T13) ----------
   registerAgreementRoutes(api, route, { db, auth, rulesPack });

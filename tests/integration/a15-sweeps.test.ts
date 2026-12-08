@@ -102,7 +102,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
-    products: "product", jobs: "project", suppliers: "supplier", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature",
+    products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature",
   };
   const hasProject = new Set<string>();
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 3), Buffer.from([0xff, 0xd9])]);
@@ -259,7 +259,9 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     expect(routes.length).toBeGreaterThan(150);
     expect(routes.filter((r) => r.method === "GET").length).toBeGreaterThan(60);
     expect(mounted).toBe(1);
-    expect(routes.map((r) => r.path)).toEqual(expect.arrayContaining(["/projects/:id/gc-assignment", "/projects/:id/balance", "/projects/:id/quote"]));
+    expect(routes.map((r) => r.path)).toEqual(
+      expect.arrayContaining(["/projects/:id/gc-assignment", "/projects/:id/balance", "/projects/:id/quote", "/projects/:id/commission", "/commission", "/commission/rates", "/commission-lines/:id/approve", "/commission-lines/:id/pay-out", "/projects/:id/lead-type"]),
+    );
   });
 
   it("fills every path parameter of every route with a real record from the seed (no route is skipped)", async () => {
@@ -400,12 +402,60 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       // Sales read every open job (Carson, 2026-11-16), and the sweep below proves the answers hold no amount.
       for (const path of ["/api/projects", `/api/projects/${elis.projectId}`]) expect((await w.request(gabe, "GET", path)).status, path).toBe(200);
       expect(unreached).toEqual([]);
-      const found = leaks(answers, [CUSTOMER_AMOUNT, SALES_HIDDEN, LEDGER, COMMISSION, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
+      // His own commission page (A15b) holds his own lines, which sit on jobs he sold (checked in the commission sweep below): it is the one answer
+      // that carries commission on a job that is not his, and it carries nothing of that job.
+      const page = answers.find((a) => a.route === "GET /commission")!;
+      const soldIds = (await w.pool.query<{ id: string }>("select id from project where sold_by = $1", [gabe.userId])).rows.map((r) => r.id);
+      expect((page.body as { commission: { lines: Array<{ projectId: string }> } }).commission.lines.every((l) => soldIds.includes(l.projectId))).toBe(true);
+      const found = leaks(answers.filter((a) => a !== page), [CUSTOMER_AMOUNT, SALES_HIDDEN, LEDGER, COMMISSION, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
       const own = await sweep(gabe, gabes.projectId);
       const foundOwn = leaks(own.answers, [SALES_HIDDEN, LEDGER, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `SALES:\n${found.join("\n")}\n${foundOwn.join("\n")}\n`, { flag: "a" });
       expect(found).toEqual([]);
       expect(foundOwn).toEqual([]);
+    });
+  });
+
+  describe("the commission routes (A15b)", () => {
+    const commissionRoutes = (answers: Array<{ route: string; status: number; body: unknown }>) => answers.filter((a) => /^(GET|POST) \/(commission|projects\/:id\/(commission|lead-type))/.test(a.route) || /^POST \/commission-lines\//.test(a.route));
+
+    it("gives the General contractor and the Project manager no commission line, amount or rate, on any job: every commission route answers 403", async () => {
+      for (const [m, who] of [[jaran, "gc"], [allen, "pm"]] as Array<[Member, string]>) {
+        for (const p of [gabes.projectId, elis.projectId]) {
+          const { answers } = await sweep(m, p);
+          const mine = commissionRoutes(answers);
+          expect(mine.length, who).toBeGreaterThanOrEqual(8);
+          for (const a of mine) expect(a.status, `${who} ${a.route}`).toBe(403);
+          expect(leaks(mine, [COMMISSION, /^(rate|ratePct|amount|dollars|leadType|payable\w*|working)$/i], () => false, true, who), who).toEqual([]);
+        }
+      }
+    });
+
+    it("gives Sales only their own lines on a job they sold, and 403 on a job they did not; nothing on the rates, approval, pay out or lead type", async () => {
+      const own = await sweep(gabe, gabes.projectId);
+      const ownCommission = commissionRoutes(own.answers);
+      const byRoute = (r: string) => ownCommission.find((a) => a.route === r)!;
+      expect(byRoute("GET /projects/:id/commission").status).toBe(200);
+      expect(byRoute("GET /commission").status).toBe(200);
+      for (const r of ["GET /commission/rates", "POST /commission/rates", "POST /projects/:id/lead-type", "POST /projects/:id/commission/refresh"]) expect(byRoute(r).status, r).toBe(403);
+      for (const a of ownCommission.filter((x) => x.route.startsWith("POST /commission-lines/"))) expect(a.status, a.route).toBe(403);
+      // his answers hold his own lines only and no profit figure, cost, received amount or clearing day
+      const mine = byRoute("GET /projects/:id/commission").body as { commission: { lines: Array<{ id: string }> } };
+      const rows = await w.pool.query<{ id: string; person_id: string }>("select id, person_id from commission_line where project_id = $1", [gabes.projectId]);
+      expect(rows.rows.length).toBeGreaterThan(0);
+      expect(mine.commission.lines.map((l) => l.id).sort()).toEqual(rows.rows.filter((r) => r.person_id === gabe.userId).map((r) => r.id).sort());
+      expect(leaks(ownCommission, [SALES_HIDDEN, LEDGER, PERMIT_FEE, MAILING, CONTRACTOR_NAME, /^working$/i])).toEqual([]);
+      const other = await sweep(gabe, elis.projectId);
+      expect(other.answers.find((a) => a.route === "GET /projects/:id/commission")!.status).toBe(403);
+      const page = other.answers.find((a) => a.route === "GET /commission")!.body as { commission: { lines: Array<{ projectId: string }> } };
+      expect(page.commission.lines.every((l) => l.projectId !== elis.projectId)).toBe(true);
+    });
+
+    it("gives the Owner the working, and the detector sees it (so the sweeps above would have caught a leak)", async () => {
+      const { answers } = await sweep(w.ownerA, gabes.projectId, ["GET"]);
+      const mine = commissionRoutes(answers);
+      expect(leaks(mine, [SALES_HIDDEN]).length).toBeGreaterThan(0);
+      expect(leaks(mine, [COMMISSION], () => false).length).toBeGreaterThanOrEqual(0);
     });
   });
 

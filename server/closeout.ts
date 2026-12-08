@@ -22,6 +22,7 @@ import { type Action, can, canSeeCommission, HttpError } from "./authorize";
 import { isUuid } from "./db";
 import { type Handler, idParam, oneOf, optionalText, text } from "./http";
 import { getProjectRef, maybeView } from "./measurements";
+import { closeoutCommission } from "./commission";
 import { loadJobProfit } from "./materials";
 import { loadLedger } from "./payment-ledger";
 import { headPermit } from "./production";
@@ -154,7 +155,7 @@ const reasons = (codes: readonly string[]) => codes.map((code) => { const e = re
 
 /**
  * W52: what closing hands to the commission record: the job's profit on its actual costs through A11's function (unknown stays
- * unknown). A15b's tables do not exist yet, so no commission line is made here and no rate is read; the line waits for A15b.
+ * unknown). The adjustment line itself is made by closeoutCommission (server/commission.ts, A15b); `line` is kept as the reading's name.
  */
 async function commissionBasis(c: pg.PoolClient, projectId: string) {
   const { costs, contract } = await loadJobProfit(c, projectId);
@@ -308,8 +309,14 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
         [project.id, kind, completedOn, supersedesId, key, sha],
       );
       const record = await view(rows[0]!.id);
-      // W52: closing is where the commission adjustment line is made, from the actual costs. It waits for A15b's record.
-      return { status: 201, body: kind === "closed" ? { record, commission: canSeeCommission(actor) ? await commissionBasis(c, project.id) : null } : { record } };
+      // W52: closing is where the commission adjustment line is made, from the actual costs.
+      if (kind !== "closed") return { status: 201, body: { record } };
+      // The adjustment line is made here, from the actual costs (A15b). It waits, with its reason, while the costs are not complete.
+      const adjusted = await closeoutCommission(c, project.id);
+      return {
+        status: 201,
+        body: { record, commission: canSeeCommission(actor) ? { ...(await commissionBasis(c, project.id)), adjustmentLineId: adjusted.made, held: adjusted.held } : null },
+      };
     } catch (error) {
       if ((error as { code?: string }).code === "23505") throw new HttpError(409, "already_recorded", "This completion is already recorded.");
       throw error;

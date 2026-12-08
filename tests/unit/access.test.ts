@@ -111,11 +111,11 @@ describe("the access matrix: the server's defaults against the table, for every 
     }
   });
 
-  it("lists the areas not built yet, with their tasks, and no built area among them", () => {
+  it("lists the areas not built yet, with their tasks, and no built area among them (A15b built commission: a fixed lock with its routes)", () => {
     const lockedWithRoute = new Set(FIXED_LOCKS.filter((l) => l.actions.length > 0 && !l.builtBy).flatMap((l) => l.areas));
     const notBuilt = AREA_IDS.filter((a) => !(a in AREA_ACTIONS) && !lockedWithRoute.has(a));
     expect(notBuilt).toEqual([
-      "dashboard", "commission", "tools", "teamhub", "index", "reports", "customers", "website", "companies",
+      "dashboard", "tools", "teamhub", "index", "reports", "customers", "website", "companies",
       "takePayment", "cityPermitFacts", "cityOwnerNames", "cityMailingContractor", "cityRefresh", "words",
     ]);
   });

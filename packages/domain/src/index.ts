@@ -17,6 +17,7 @@ export * from "./change-order-document";
 export * from "./clocks";
 export * from "./closeout";
 export * from "./closeout-document";
+export * from "./commission";
 export * from "./costs";
 export * from "./crew";
 export * from "./delivery";

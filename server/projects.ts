@@ -263,6 +263,13 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
     return { created: false, reason: "open_project_exists", project: await getProject(c, open.rows[0]!.id), warnings };
   }
   const projectId = inserted.rows[0].id;
+  // A15b (W51): a lead a Sales person enters himself is found by him; every other lead reads as a company lead until the Owner or an Admin changes it.
+  if (actor.role === "estimator") {
+    await c.query(
+      "insert into project_lead_type (company_id, project_id, previous_lead_type, lead_type, reason, changed_by) values (app_company_id(), $1, null, 'found', 'Entered by the seller', app_user_id())",
+      [projectId],
+    );
+  }
 
   // 5. Eight independent stage statuses, the lead stage in progress.
   await c.query(

@@ -61,17 +61,27 @@ const shown = (v: string | null) => {
 
 const NOT_COMPLETED_WORDS = "Not completed work";
 
-/** The permit's tag in force: the tagger's, or the latest tag change of this company. */
-async function tagsFor(c: pg.PoolClient, rows: PermitDb[]): Promise<Map<string, { tag: PermitTag; by: string; at: string; note: string | null }>> {
-  if (!rows.length) return new Map();
-  const { rows: changes } = await c.query<{ permit_number: string; tag: PermitTag; created_by: string; created_at: Date; note: string | null }>(
-    "select distinct on (permit_number) permit_number, tag, created_by, created_at, note from city_tag_change where permit_number = any($1) order by permit_number, seq desc",
-    [rows.map((r) => r.permit_number)],
+type TagChange = { tag: PermitTag; by: string; at: string; note: string | null };
+
+/**
+ * The tag change in force for a row: the latest change of this company that names the row's number and either no address (it covers every row with
+ * the number) or the row's own address (permit numbers repeat across rows, so a tag may be set for one row only).
+ */
+async function tagsFor(c: pg.PoolClient, rows: PermitDb[]): Promise<(r: PermitDb) => TagChange | undefined> {
+  const numbers = [...new Set(rows.map((r) => r.permit_number).filter((n): n is string => n !== null))];
+  if (!numbers.length) return () => undefined;
+  const { rows: changes } = await c.query<{ permit_number: string; address_key: string | null; tag: PermitTag; created_by: string; created_at: Date; note: string | null }>(
+    "select permit_number, address_key, tag, created_by, created_at, note from city_tag_change where permit_number = any($1) order by seq desc",
+    [numbers],
   );
-  return new Map(changes.map((r) => [r.permit_number, { tag: r.tag, by: r.created_by, at: r.created_at.toISOString(), note: r.note }]));
+  return (r) => {
+    const key = addressKey(r.address ?? "");
+    const hit = changes.find((x) => x.permit_number === r.permit_number && (x.address_key === null || x.address_key === key));
+    return hit ? { tag: hit.tag, by: hit.created_by, at: hit.created_at.toISOString(), note: hit.note } : undefined;
+  };
 }
 
-function permitView(r: PermitDb, change: { tag: PermitTag; by: string; at: string; note: string | null } | undefined, withContractor: boolean) {
+function permitView(r: PermitDb, change: TagChange | undefined, withContractor: boolean) {
   const auto = tagPermit({ workClass: r.work_class, description: r.description });
   const finalized = layerDay(ms(r.finalized_ms));
   const issued = layerDay(ms(r.issued_ms));
@@ -182,23 +192,23 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
     }
     const tags = await tagsFor(c, rows);
     const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts")).rows[0]?.d ?? null);
-    return { body: { permits: rows.map((r) => permitView(r, tags.get(r.permit_number ?? ""), can(a, "city.private"))), ...provenance(asOf) } };
+    return { body: { permits: rows.map((r) => permitView(r, tags(r), can(a, "city.private"))), ...provenance(asOf) } };
   }));
 
   api.get("/city/permits/:number", route("city.read", async (req, a, c) => {
-    // The City reuses permit numbers: every row with this number comes back (`permits`), the first as `permit`.
+    // Permit numbers repeat across rows (MR-08, cause unexplained): every row with this number comes back (`permits`), the first as `permit`.
     const { rows } = await c.query<PermitDb>(`select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where permit_number = $1 order by object_id`, [req.params.number]);
     if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
     const tags = await tagsFor(c, rows);
-    const views = rows.map((r) => permitView(r, tags.get(r.permit_number ?? ""), can(a, "city.private")));
+    const views = rows.map((r) => permitView(r, tags(r), can(a, "city.private")));
     return { body: { permit: views[0], permits: views, ...provenance(day(rows[0].data_as_of)) } };
   }));
 
   api.get("/city/permits/:number/tags", route("city.read", async (req, _a, c) => {
-    const { rows } = await c.query<{ tag: PermitTag; note: string | null; created_by: string; created_at: Date }>(
-      "select tag, note, created_by, created_at from city_tag_change where permit_number = $1 order by seq desc", [req.params.number]);
+    const { rows } = await c.query<{ tag: PermitTag; note: string | null; address_key: string | null; created_by: string; created_at: Date }>(
+      "select tag, note, address_key, created_by, created_at from city_tag_change where permit_number = $1 order by seq desc", [req.params.number]);
     const asOf = (await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts")).rows[0]?.d ?? null;
-    return { body: { permitNumber: req.params.number, changes: rows.map((r) => ({ tag: r.tag, note: r.note, by: r.created_by, at: r.created_at.toISOString() })), ...provenance(asOf) } };
+    return { body: { permitNumber: req.params.number, changes: rows.map((r) => ({ tag: r.tag, note: r.note, addressKey: r.address_key, by: r.created_by, at: r.created_at.toISOString() })), ...provenance(asOf) } };
   }));
 
   api.get("/city/parcels", route("city.read", async (req, a, c) => {
@@ -227,7 +237,7 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
     const tags = await tagsFor(c, rows);
     const age = roofAge(
       rows.map((r) => {
-        const change = tags.get(r.permit_number ?? "");
+        const change = tags(r);
         return {
           permitNumber: r.permit_number ?? `OBJECTID ${r.object_id}`,
           status: r.status,
@@ -313,14 +323,23 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
   }));
 
   api.post("/city/permits/:number/tag", route("city.refresh", async (req, _a, c) => {
-    const body = (req.body ?? {}) as { tag?: unknown; note?: unknown };
+    const body = (req.body ?? {}) as { tag?: unknown; note?: unknown; objectId?: unknown };
     if (typeof body.tag !== "string" || !(PERMIT_TAGS as readonly string[]).includes(body.tag)) throw new HttpError(400, "invalid", `tag is one of ${PERMIT_TAGS.join(", ")}.`);
     const note = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 300) : null;
-    const exists = await c.query("select 1 from city_permit_private where permit_number = $1", [req.params.number]);
-    if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    // Permit numbers repeat across rows. Without objectId the tag covers every row with the number; with it, only the row at that row's address.
+    let addressKey: string | null = null;
+    if (body.objectId !== undefined) {
+      if (!Number.isSafeInteger(body.objectId)) throw new HttpError(400, "invalid", "objectId is the whole number of the row tagged.");
+      const row = await c.query<{ address_key: string | null }>("select address_key from city_permit_private where permit_number = $1 and object_id = $2", [req.params.number, body.objectId]);
+      if (!row.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+      addressKey = row.rows[0].address_key;
+    } else {
+      const exists = await c.query("select 1 from city_permit_private where permit_number = $1", [req.params.number]);
+      if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    }
     const { rows } = await c.query<{ id: string; created_by: string; created_at: Date }>(
-      "insert into city_tag_change (company_id, permit_number, tag, note, created_by) values (app_company_id(), $1, $2, $3, app_user_id()) returning id, created_by, created_at",
-      [req.params.number, body.tag, note]);
+      "insert into city_tag_change (company_id, permit_number, address_key, tag, note, created_by) values (app_company_id(), $1, $2, $3, $4, app_user_id()) returning id, created_by, created_at",
+      [req.params.number, addressKey, body.tag, note]);
     return { status: 201, body: { id: rows[0]!.id, permitNumber: req.params.number, tag: body.tag, by: rows[0]!.created_by, at: rows[0]!.created_at.toISOString() } };
   }));
 }

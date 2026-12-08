@@ -116,11 +116,13 @@ export function recordedLayers(permits: Feature[], parcels: Feature[]): Recorded
       return new Response("unavailable", { status: 503 });
     }
     if (state.failAfterQueries !== null) state.failAfterQueries -= 1;
-    const all = layer === "permits" ? state.permits : state.parcels;
-    const offset = Number(u.searchParams.get("resultOffset") ?? 0);
+    // In OBJECTID order, from the first row after `OBJECTID > n` when the request names one (the app never pages by offset).
+    const after = /^OBJECTID > (\d+)$/.exec(u.searchParams.get("where") ?? "")?.[1];
+    const all = (layer === "permits" ? state.permits : state.parcels)
+      .filter((f) => after === undefined || Number(f.attributes!.OBJECTID) > Number(after))
+      .sort((x, y) => Number(x.attributes!.OBJECTID) - Number(y.attributes!.OBJECTID));
     const count = Math.min(Number(u.searchParams.get("resultRecordCount") ?? 1000), 1000);
-    const features = all.slice(offset, offset + count);
-    return json({ features, exceededTransferLimit: offset + count < all.length });
+    return json({ features: all.slice(0, count), exceededTransferLimit: count < all.length });
   }) as typeof fetch;
   return state;
 }

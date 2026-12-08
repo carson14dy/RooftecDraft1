@@ -39,7 +39,7 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
         permitFeature(9002, { MAINADDRESS: REAL_ADDRESS, WORKCLASS: "Reshingle", PERMITSTATUS: "Issued", FINALIZEDATE: null }),
         permitFeature(9003, { MAINADDRESS: REAL_ADDRESS, WORKCLASS: "Repair", PERMITSTATUS: "Finaled" }),
         permitFeature(9004, { MAINADDRESS: REAL_ADDRESS, WORKCLASS: "Repair", PERMITSTATUS: "Finaled" }),
-        // The City reuses permit numbers (MR-08): two rows share one number at two addresses.
+        // Permit numbers repeat across rows (MR-08, cause unexplained): two rows share one number at two addresses.
         permitFeature(9100, { PERMITNUMBER: permitNumber(9100), MAINADDRESS: DUP_A, WORKCLASS: "Reshingle", FINALIZEDATE: Date.UTC(2012, 5, 1, 18) }),
         permitFeature(9101, { PERMITNUMBER: permitNumber(9100), MAINADDRESS: DUP_B, WORKCLASS: "Reshingle", FINALIZEDATE: Date.UTC(2019, 5, 1, 18) }),
         // A blank where a date should be: not 1970, and the issue date stands in with a flag.
@@ -84,7 +84,7 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     expect(done).toMatchObject({ state: "done", pages: 3, rowsRead: 2357, rowsNew: 2357, rowsChanged: 0, resumeOffset: 2357, failure: null });
     expect(done.dataAsOf).toBe("2026-11-20");
     const queries = layers.requests.filter((u) => u.includes("/query"));
-    expect(queries.map((u) => new URL(u).searchParams.get("resultOffset"))).toEqual(["0", "1000", "2000"]);
+    expect(queries.map((u) => new URL(u).searchParams.get("where"))).toEqual(["1=1", "OBJECTID > 1000", "OBJECTID > 2000"]);
     for (const u of queries) expect(new URL(u).searchParams.get("resultRecordCount")).toBe("1000");
     expect(await count("city_permit")).toBe(2357);
     const row = (await w.pool.query("select * from city_permit where permit_number = $1", [permitNumber(7)])).rows[0];
@@ -120,10 +120,10 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
   });
 
   it("gives the same rows when run twice, and counts only what changed", async () => {
-    const before = (await w.pool.query("select md5(string_agg(t::text, '' order by permit_number)) as h from city_permit t")).rows[0].h;
+    const before = (await w.pool.query("select md5(string_agg((to_jsonb(t) - 'last_run')::text, '' order by object_id)) as h from city_permit t")).rows[0].h;
     const r = await refresh("permits");
     expect(await run(r.body.run.id)).toMatchObject({ state: "done", rowsRead: 2357, rowsNew: 0, rowsChanged: 0 });
-    expect((await w.pool.query("select md5(string_agg(t::text, '' order by permit_number)) as h from city_permit t")).rows[0].h).toBe(before);
+    expect((await w.pool.query("select md5(string_agg((to_jsonb(t) - 'last_run')::text, '' order by object_id)) as h from city_permit t")).rows[0].h).toBe(before);
     expect(await count("city_permit")).toBe(2357);
     layers.permits[0]!.attributes!.PERMITSTATUS = "Cancelled";
     const again = await refresh("permits");
@@ -166,7 +166,7 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     await settleCityRuns();
     const done = await run(r.body.run.id);
     expect(done).toMatchObject({ state: "done", pages: 3, rowsRead: 2357, resumeOffset: 2357, failure: null });
-    expect(layers.requests.slice(before).filter((u) => u.includes("/query")).map((u) => new URL(u).searchParams.get("resultOffset"))).toEqual(["1000", "2000"]);
+    expect(layers.requests.slice(before).filter((u) => u.includes("/query")).map((u) => new URL(u).searchParams.get("where"))).toEqual(["OBJECTID > 1000", "OBJECTID > 2000"]);
     expect(await count("city_permit")).toBe(2357);
     expect((await w.request(w.ownerA, "POST", `/api/city/refresh/${r.body.run.id}/resume`, {})).status).toBe(409); // a finished run stays finished
   });
@@ -224,7 +224,7 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     expect(parseCsv("﻿a,b\n1,\"two\nlines\"")).toEqual([["a", "b"], ["1", "two\nlines"]]);
   });
 
-  const storeHash = async () => (await w.pool.query("select md5(string_agg(t::text, '' order by permit_number)) as h from city_permit t")).rows[0].h;
+  const storeHash = async () => (await w.pool.query("select md5(string_agg((to_jsonb(t) - 'last_run')::text, '' order by object_id)) as h from city_permit t")).rows[0].h;
   const permitBody = async (m: Member, n: string) => (await w.request(m, "GET", `/api/city/permits/${encodeURIComponent(n)}`)).body.permit;
 
   it("joins descriptions by permit number into the company's own record, keeps the unmatched rows without the contractor, and gives the same result twice", async () => {
@@ -407,6 +407,14 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     expect(await ageOf(DUP_B)).toBeNull();
     expect((await w.request(w.ownerA, "POST", `/api/city/permits/${permitNumber(9100)}/tag`, { tag: "Roof" })).status).toBe(201);
     expect(await ageOf(DUP_B)).toMatchObject({ roofYear: 2019 });
+    // A tag set on one row (by its OBJECTID) covers that address only: 702's roof age stays as it was.
+    expect((await w.request(w.ownerA, "POST", `/api/city/permits/${permitNumber(9100)}/tag`, { tag: "Not roof", objectId: 9100 })).status).toBe(201);
+    expect(await ageOf(DUP_A)).toBeNull();
+    expect(await ageOf(DUP_B)).toMatchObject({ roofYear: 2019 });
+    expect((await w.request(w.ownerA, "POST", `/api/city/permits/${permitNumber(9100)}/tag`, { tag: "Not roof", objectId: 1 })).status).toBe(404); // that row is not this number's
+    expect((await w.request(w.ownerA, "POST", `/api/city/permits/${permitNumber(9100)}/tag`, { tag: "Not roof", objectId: "9100" })).status).toBe(400);
+    const rowTags = (await w.request(w.ownerA, "GET", `/api/city/permits/${permitNumber(9100)}`)).body.permits.map((p: { address: string; tag: string }) => [p.address, p.tag]);
+    expect(rowTags).toEqual([[DUP_A, "Not roof"], [DUP_B, "Roof"]]);
   });
 
   it("keeps two parcels that share a TAG, with their own owners", async () => {

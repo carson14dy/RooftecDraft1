@@ -12,7 +12,7 @@ import { type Tenant, withTenant } from "./db";
  *   page, an update by key (so the same layer twice gives the same rows), resumable from the run's `resume_offset`.
  * - **An outage keeps the stored copy.** A failed page marks the run failed with a reason and changes nothing already stored.
  * - **No phone number and no email address** is kept from a public source: a key that names one is dropped from the raw record.
- * - The stores are written only by the three SECURITY DEFINER functions of migration 051, each of which checks an active Owner/Admin and the
+ * - The stores are written only by the two SECURITY DEFINER functions of migration 051, each of which checks an active Owner/Admin and the
  *   caller's own running run. Rows are read only through the role-limited views (city-routes.ts).
  * - Nothing here is requested but by the run. Tests give `fetch` a recorded synthetic layer: no test calls the City.
  */
@@ -39,11 +39,19 @@ export interface Feature {
   geometry?: { x?: number; y?: number; rings?: number[][][] } | null;
 }
 
-const CONTACT_KEY = /(phone|e-?mail|fax|cell|mobile|telephone)/i;
+/**
+ * A key that names a phone number or an email address, by whole name segment (split at underscores, hyphens and lower-to-upper case changes):
+ * PHONE, OWNER_EMAIL, OwnerEmail and E_MAIL are dropped; CANCELLEDDATE and MOBILEHOME are kept.
+ */
+const CONTACT_WORDS = new Set(["phone", "email", "fax", "cell", "cellphone", "mobile", "mobilephone", "tel", "telephone"]);
+export function isContactKey(key: string): boolean {
+  const parts = key.split(/[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])/).filter(Boolean).map((p) => p.toLowerCase());
+  return parts.some((p, i) => CONTACT_WORDS.has(p) || (p === "e" && parts[i + 1] === "mail"));
+}
 
 /** The record as published, minus any key that names a phone number or an email address (none is taken from a public source). */
 export function cleanRaw(attrs: Attrs): Attrs {
-  return Object.fromEntries(Object.entries(attrs).filter(([k]) => !CONTACT_KEY.test(k)));
+  return Object.fromEntries(Object.entries(attrs).filter(([k]) => !isContactKey(k)));
 }
 
 const pick = (attrs: Attrs, ...names: string[]): unknown => {
@@ -55,19 +63,23 @@ const pick = (attrs: Attrs, ...names: string[]): unknown => {
   return null;
 };
 const str = (v: unknown): string | null => (v === null || v === undefined ? null : String(v).trim() || null);
-/** A finite number, from a number or a string of digits (with an optional single point); anything else (a blank, "0x10", a boolean) is null. */
-const num = (v: unknown): number | null => {
-  if (typeof v === "number") return Number.isFinite(v) ? v : null;
-  if (typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v)) {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
+/**
+ * A finite number, from a number or a string of digits (with an optional single point), and inside the column's bound (`limit`: the absolute value
+ * must be below it); anything else (a blank, "0x10", a boolean, a value too large for its column) is null, and the raw value stays in raw.
+ */
+const num = (v: unknown, limit = Number.MAX_SAFE_INTEGER): number | null => {
+  let n: number | null = null;
+  if (typeof v === "number") n = Number.isFinite(v) ? v : null;
+  else if (typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v)) n = Number(v);
+  return n !== null && Number.isFinite(n) && Math.abs(n) < limit ? n : null;
 };
 /** A whole number of epoch milliseconds, or an id, as the layer sent it: a whole number, or a string of digits only. Anything else is null (the raw value stays in raw_dates). */
 const epoch = (v: unknown): number | null => {
   if (typeof v === "number") return Number.isSafeInteger(v) ? v : null;
-  if (typeof v === "string" && /^-?\d{1,16}$/.test(v)) return Number(v);
+  if (typeof v === "string" && /^-?\d{1,16}$/.test(v)) {
+    const n = Number(v);
+    return Number.isSafeInteger(n) ? n : null;
+  }
   return null;
 };
 
@@ -104,6 +116,7 @@ export function mapPermit(f: Feature): PermitRow | null {
   const objectId = epoch(pick(a, "OBJECTID"));
   if (objectId === null) return null;
   const number = str(pick(a, "PERMITNUMBER", "PERMIT_NUMBER", "PERMITNO"));
+  const shortNumber = number !== null && number.length <= 80 ? number : null; // longer than the column: the raw record keeps it
   const dates: Record<string, unknown> = {};
   const cols: Record<string, number | null> = { applied_ms: null, issued_ms: null, finalized_ms: null };
   for (const d of DATE_FIELDS) {
@@ -113,15 +126,15 @@ export function mapPermit(f: Feature): PermitRow | null {
   }
   const g = f.geometry;
   return {
-    permit_number: number,
+    permit_number: shortNumber,
     object_id: objectId,
-    dwelling_units: num(pick(a, "DwellingUnits")),
+    dwelling_units: num(pick(a, "DwellingUnits"), 1e6), // numeric(8,2)
     permit_type: str(pick(a, "PERMITTYPE")),
     work_class: str(pick(a, "WORKCLASS")),
     status: str(pick(a, "PERMITSTATUS", "STATUS")),
     address: str(pick(a, "MAINADDRESS", "ADDRESS")),
     contractor_name: str(pick(a, "contractor_name", "CONTRACTORNAME")),
-    valuation: num(pick(a, "VALUATION")),
+    valuation: num(pick(a, "VALUATION"), 1e12), // numeric(14,2)
     applied_ms: cols.applied_ms ?? null,
     issued_ms: cols.issued_ms ?? null,
     finalized_ms: cols.finalized_ms ?? null,
@@ -177,7 +190,7 @@ export function mapParcel(f: Feature): ParcelRow | null {
   const objectId = epoch(pick(a, "OBJECTID"));
   if (objectId === null) return null;
   return {
-    parcel_id: str(pick(a, "TAG")),
+    parcel_id: ((t) => (t !== null && t.length <= 80 ? t : null))(str(pick(a, "TAG"))),
     object_id: objectId,
     county_id: str(pick(a, "COUNTYID")),
     county: str(pick(a, "COUNTY")),
@@ -228,11 +241,12 @@ async function getJson(deps: CityDeps, url: string): Promise<any> {
   return body;
 }
 
-const queryUrl = (base: string, offset: number): string => {
+/** One page, in OBJECTID order. A resume asks for OBJECTID greater than the last one stored, so an edit between a failure and the resume cannot skip or repeat a row. */
+const queryUrl = (base: string, after: number | null): string => {
   const u = new URL(base.replace(/\/+$/, "") + "/query");
   u.search = new URLSearchParams({
-    where: "1=1", outFields: "*", returnGeometry: "true", outSR: "4326", f: "json", orderByFields: "OBJECTID",
-    resultOffset: String(offset), resultRecordCount: String(PAGE_SIZE),
+    where: after === null ? "1=1" : `OBJECTID > ${after}`, outFields: "*", returnGeometry: "true", outSR: "4326", f: "json", orderByFields: "OBJECTID",
+    resultRecordCount: String(PAGE_SIZE),
   }).toString();
   return u.toString();
 };
@@ -249,6 +263,7 @@ export interface RunRow {
   rowsNew: number;
   rowsChanged: number;
   resumeOffset: number;
+  resumeAfter: string | null;
   dataAsOf: string | null;
   startedAt: string;
   finishedAt: string | null;
@@ -258,7 +273,7 @@ export interface RunRow {
   resumedAt: string | null;
 }
 
-export const RUN_COLS = `id, layer, state, pages, rows_read as "rowsRead", rows_new as "rowsNew", rows_changed as "rowsChanged", resume_offset as "resumeOffset",
+export const RUN_COLS = `id, layer, state, pages, rows_read as "rowsRead", rows_new as "rowsNew", rows_changed as "rowsChanged", resume_offset as "resumeOffset", resume_after::text as "resumeAfter",
   to_char(data_as_of, 'YYYY-MM-DD') as "dataAsOf", started_at as "startedAt", finished_at as "finishedAt", failure, started_by as "startedBy", resumed_by as "resumedBy", resumed_at as "resumedAt"`;
 
 /** Runs this process is driving now, so a "running" row nobody drives (the server restarted) can be resumed. */
@@ -296,22 +311,26 @@ export function driveRun(db: pg.Pool, deps: CityDeps, tenant: Tenant, runId: str
 }
 
 async function drive(db: pg.Pool, deps: CityDeps, tenant: Tenant, runId: string): Promise<void> {
-  const run = await withTenant(db, tenant, async (c) => (await c.query<{ layer: CityLayer; offset: number; state: string }>("select layer, resume_offset as offset, state from city_refresh_run where id = $1", [runId])).rows[0]);
+  const run = await withTenant(db, tenant, async (c) => (await c.query<{ layer: CityLayer; offset: number; after: string | null; state: string }>("select layer, resume_offset as offset, resume_after::text as after, state from city_refresh_run where id = $1", [runId])).rows[0]);
   if (!run || run.state !== "running") return;
   const base = deps.layers[run.layer];
   try {
     if (!base) throw new CityUnavailable("the layer address is not set");
     const asOf = asOfDay(await getJson(deps, metaUrl(base)), new Date());
     let offset = run.offset;
+    let after = run.after === null ? null : Number(run.after);
     for (;;) {
-      const body = await getJson(deps, queryUrl(base, offset));
+      const body = await getJson(deps, queryUrl(base, after));
       const features: Feature[] = Array.isArray(body?.features) ? body.features : [];
       const rows = (run.layer === "permits" ? features.map(mapPermit) : features.map(mapParcel)).filter((r) => r !== null);
+      const last = rows.reduce((m, r) => Math.max(m, r!.object_id), Number.NEGATIVE_INFINITY);
       const done = features.length === 0 || (features.length < PAGE_SIZE && body?.exceededTransferLimit !== true);
       const fn = run.layer === "permits" ? "city_store_permit_page" : "city_store_parcel_page";
+      if (!done && !(last > (after ?? Number.NEGATIVE_INFINITY))) throw new CityUnavailable("a page of the layer has no OBJECTID past the last one stored");
       await withTenant(db, tenant, (c) => c.query(`select * from ${fn}($1, $2::jsonb, $3, $4, $5::date)`, [runId, JSON.stringify(rows), offset + features.length, done, asOf]));
       if (done) return;
       offset += features.length;
+      after = last;
     }
   } catch (error) {
     // The stored copy stays as it was: a page that did not commit changed nothing, and the pages before it are kept for the resume.

@@ -13,7 +13,7 @@
 -- What a company's export upload says (a description, a contractor) is that company's own record (city_permit_export), never written on the shared
 -- permit row, so one company's file cannot change another company's tags or roof age.
 --
--- Both stores are keyed by the layer's own OBJECTID, not by PERMITNUMBER or TAG: the City reuses permit numbers (MR-08: 21,367 Reshingle rows, 21,264
+-- Both stores are keyed by the layer's own OBJECTID, not by PERMITNUMBER or TAG: permit numbers repeat across rows (MR-08, cause unexplained: 21,367 Reshingle rows, 21,264
 -- numbers), so a number is indexed and never unique. A tag change, an export line, a lookup and the roof age all go by number and apply to every
 -- row with that number.
 --
@@ -51,7 +51,9 @@ create table city_permit (
   raw jsonb not null,
   read_at timestamptz not null default now(),
   data_as_of date not null,
-  source_line text not null check (length(source_line) between 10 and 300)
+  source_line text not null check (length(source_line) between 10 and 300),
+  -- The refresh run that last saw this row. A run that has read the whole layer removes the rows no run of its own saw (a permit that left the layer).
+  last_run uuid
 );
 create index city_permit_number_idx on city_permit (permit_number);
 create index city_permit_address_idx on city_permit (address_key text_pattern_ops);
@@ -81,7 +83,8 @@ create table city_parcel (
   raw jsonb not null,
   read_at timestamptz not null default now(),
   data_as_of date not null,
-  source_line text not null check (length(source_line) between 10 and 300)
+  source_line text not null check (length(source_line) between 10 and 300),
+  last_run uuid
 );
 create index city_parcel_tag_idx on city_parcel (parcel_id);
 create index city_parcel_address_idx on city_parcel (address_key text_pattern_ops);
@@ -112,6 +115,8 @@ create table city_refresh_run (
   rows_changed integer not null default 0 check (rows_changed >= 0),
   -- The place to resume from: the next row offset to ask the layer for.
   resume_offset integer not null default 0 check (resume_offset >= 0),
+  -- The largest OBJECTID stored so far: a resume asks the layer for OBJECTID greater than this, so an edit between a failure and the resume cannot skip or repeat a row.
+  resume_after bigint,
   data_as_of date,
   finished_at timestamptz,
   failure text check (failure is null or length(failure) <= 500),
@@ -146,7 +151,7 @@ begin
   end if;
   if new.id <> old.id or new.company_id <> old.company_id or new.layer <> old.layer or new.started_by <> old.started_by or new.started_at <> old.started_at
      or new.pages <> old.pages or new.rows_read <> old.rows_read or new.rows_new <> old.rows_new or new.rows_changed <> old.rows_changed
-     or new.resume_offset <> old.resume_offset or new.data_as_of is distinct from old.data_as_of then
+     or new.resume_offset <> old.resume_offset or new.resume_after is distinct from old.resume_after or new.data_as_of is distinct from old.data_as_of then
     raise exception 'a request changes only the state and the failure line of a refresh run' using errcode = 'insufficient_privilege';
   end if;
   if old.state = 'done' then
@@ -180,6 +185,8 @@ create table city_tag_change (
   id uuid not null default gen_random_uuid() unique,
   company_id uuid not null references company (id),
   permit_number text not null check (length(permit_number) between 1 and 80),
+  -- Null: the tag covers every row with the number. Set: it covers only the row at that address (permit numbers repeat across rows).
+  address_key text,
   tag text not null check (tag in ('Roof', 'Roof related', 'Not roof', 'Unclear')),
   note text check (note is null or length(note) <= 300),
   created_by text not null references auth_user ("id"),
@@ -383,7 +390,7 @@ create view city_permit_export_log as
 grant select on city_permit_export_log to rooftec_app;
 grant select on city_permit_facts, city_permit_private, city_parcel_site, city_parcel_owner, city_parcel_private, city_store_status, city_export_upload_log to rooftec_app;
 
--- ---------- the three writes to the shared stores ----------
+-- ---------- the two writes to the shared stores ----------
 -- Each checks the caller is an active Owner/Admin of the company the signed request context names. A page also checks that the run is the
 -- caller's own, still running and of the right layer, so a store changes only inside a refresh a person started and is still following.
 create function city_check_run(p_run uuid, p_layer text) returns uuid
@@ -405,7 +412,7 @@ end
 $$;
 revoke all on function city_check_run(uuid, text) from public;
 
-create function city_finish_page(p_run uuid, p_layer text, p_read integer, p_new integer, p_changed integer, p_next integer, p_done boolean, p_as_of date) returns void
+create function city_finish_page(p_run uuid, p_layer text, p_read integer, p_new integer, p_changed integer, p_next integer, p_last bigint, p_done boolean, p_as_of date) returns void
   language plpgsql set search_path = public, pg_temp
   as $$
 declare
@@ -413,17 +420,25 @@ declare
 begin
   update city_refresh_run
      set pages = pages + 1, rows_read = rows_read + p_read, rows_new = rows_new + p_new, rows_changed = rows_changed + p_changed,
-         resume_offset = p_next, data_as_of = p_as_of, state = case when p_done then 'done' else state end,
+         resume_offset = p_next, resume_after = greatest(coalesce(resume_after, p_last), coalesce(p_last, resume_after)), data_as_of = p_as_of, state = case when p_done then 'done' else state end,
          finished_at = case when p_done then now() else null end
    where id = p_run;
   if p_done then
+    -- This run has read the whole layer (every page, across any resumes): a row no page of this run saw has left the layer. A failed or partial run never gets here.
+    if (select rows_read from city_refresh_run where id = p_run) > 0 then
+      if p_layer = 'permits' then
+        delete from city_permit where last_run is distinct from p_run;
+      else
+        delete from city_parcel where last_run is distinct from p_run;
+      end if;
+    end if;
     insert into city_source (layer, data_as_of, last_read_at, row_count, source_line)
     values (p_layer, p_as_of, now(), case p_layer when 'permits' then (select count(*) from city_permit) else (select count(*) from city_parcel) end, v_line)
     on conflict (layer) do update set data_as_of = excluded.data_as_of, last_read_at = excluded.last_read_at, row_count = excluded.row_count, source_line = excluded.source_line;
   end if;
 end
 $$;
-revoke all on function city_finish_page(uuid, text, integer, integer, integer, integer, boolean, date) from public;
+revoke all on function city_finish_page(uuid, text, integer, integer, integer, integer, bigint, boolean, date) from public;
 
 -- One page of permits, an update by key: the same page twice gives the same rows.
 create function city_store_permit_page(p_run uuid, p_rows jsonb, p_next integer, p_done boolean, p_as_of date) returns table (rows_new integer, rows_changed integer)
@@ -441,23 +456,27 @@ begin
                                             lon double precision, lat double precision, raw jsonb)
      where x.object_id is not null
      order by x.object_id
+  ), stamp as (
+    -- A row the layer still holds and that has not changed is stamped as seen by this run.
+    update city_permit t set last_run = p_run from src s where t.object_id = s.object_id and t.raw = s.raw
+    returning t.object_id
   ), up as (
     insert into city_permit as t (permit_number, object_id, dwelling_units, permit_type, work_class, status, address, contractor_name, valuation, applied_ms, issued_ms, finalized_ms,
-                                  raw_dates, point, raw, read_at, data_as_of, source_line)
+                                  raw_dates, point, raw, read_at, data_as_of, source_line, last_run)
     select permit_number, object_id, dwelling_units, permit_type, work_class, status, address, contractor_name, valuation, applied_ms, issued_ms, finalized_ms,
            coalesce(raw_dates, '{}'::jsonb), case when lon is not null and lat is not null then st_setsrid(st_makepoint(lon, lat), 4326)::geography end,
-           raw, now(), p_as_of, format('City of Sioux Falls Building Permits layer, read %s', to_char(now(), 'YYYY-MM-DD'))
+           raw, now(), p_as_of, format('City of Sioux Falls Building Permits layer, read %s', to_char(now(), 'YYYY-MM-DD')), p_run
       from src
     on conflict (object_id) do update
        set permit_number = excluded.permit_number, dwelling_units = excluded.dwelling_units, permit_type = excluded.permit_type, work_class = excluded.work_class, status = excluded.status, address = excluded.address,
            contractor_name = excluded.contractor_name, valuation = excluded.valuation, applied_ms = excluded.applied_ms, issued_ms = excluded.issued_ms,
            finalized_ms = excluded.finalized_ms, raw_dates = excluded.raw_dates, point = excluded.point, raw = excluded.raw,
-           read_at = excluded.read_at, data_as_of = excluded.data_as_of, source_line = excluded.source_line
+           read_at = excluded.read_at, data_as_of = excluded.data_as_of, source_line = excluded.source_line, last_run = p_run
      where t.raw is distinct from excluded.raw
     returning (xmax = 0) as inserted
   )
   select count(*) filter (where inserted)::integer, count(*) filter (where not inserted)::integer into n_new, n_changed from up;
-  perform city_finish_page(p_run, 'permits', coalesce(jsonb_array_length(p_rows), 0), n_new, n_changed, p_next, p_done, p_as_of);
+  perform city_finish_page(p_run, 'permits', coalesce(jsonb_array_length(p_rows), 0), n_new, n_changed, p_next, (select max((x ->> 'object_id')::bigint) from jsonb_array_elements(p_rows) x), p_done, p_as_of);
   return query select n_new, n_changed;
 end
 $$;
@@ -477,24 +496,27 @@ begin
                                             own_zip text, own_zip2 text, owner_occ_status text, outline text, raw jsonb)
      where x.object_id is not null
      order by x.object_id
+  ), stamp as (
+    update city_parcel t set last_run = p_run from src s where t.object_id = s.object_id and t.raw = s.raw
+    returning t.object_id
   ), up as (
     insert into city_parcel as t (parcel_id, object_id, county_id, county, legal, form_signedby, form_comments, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, own_zip2, owner_occ_status,
-                                  outline, raw, read_at, data_as_of, source_line)
+                                  outline, raw, read_at, data_as_of, source_line, last_run)
     select parcel_id, object_id, county_id, county, legal, form_signedby, form_comments, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, own_zip2, owner_occ_status,
            case when outline is not null then st_multi(st_setsrid(st_geomfromgeojson(outline), 4326)) end,
-           raw, now(), p_as_of, format('City of Sioux Falls parcel layer, read %s', to_char(now(), 'YYYY-MM-DD'))
+           raw, now(), p_as_of, format('City of Sioux Falls parcel layer, read %s', to_char(now(), 'YYYY-MM-DD')), p_run
       from src
     on conflict (object_id) do update
        set parcel_id = excluded.parcel_id, county_id = excluded.county_id, county = excluded.county, legal = excluded.legal, form_signedby = excluded.form_signedby,
            form_comments = excluded.form_comments, address = excluded.address, owner_name1 = excluded.owner_name1, owner_name2 = excluded.owner_name2, own_address = excluded.own_address,
            own_city = excluded.own_city, own_state = excluded.own_state, own_zip = excluded.own_zip, own_zip2 = excluded.own_zip2,
            owner_occ_status = excluded.owner_occ_status, outline = excluded.outline, raw = excluded.raw, read_at = excluded.read_at,
-           data_as_of = excluded.data_as_of, source_line = excluded.source_line
+           data_as_of = excluded.data_as_of, source_line = excluded.source_line, last_run = p_run
      where t.raw is distinct from excluded.raw
     returning (xmax = 0) as inserted
   )
   select count(*) filter (where inserted)::integer, count(*) filter (where not inserted)::integer into n_new, n_changed from up;
-  perform city_finish_page(p_run, 'parcels', coalesce(jsonb_array_length(p_rows), 0), n_new, n_changed, p_next, p_done, p_as_of);
+  perform city_finish_page(p_run, 'parcels', coalesce(jsonb_array_length(p_rows), 0), n_new, n_changed, p_next, (select max((x ->> 'object_id')::bigint) from jsonb_array_elements(p_rows) x), p_done, p_as_of);
   return query select n_new, n_changed;
 end
 $$;

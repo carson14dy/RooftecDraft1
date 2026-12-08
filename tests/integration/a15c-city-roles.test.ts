@@ -171,7 +171,7 @@ describe.skipIf(!hasDatabase)("A15c: the 1.4i role table in the route and in the
       }
     });
 
-    it("the three writing functions refuse everyone but an active Owner/Admin, and a run that is not theirs", async () => {
+    it("the two writing functions and the company tables refuse everyone but an active Owner/Admin, and a run that is not theirs", async () => {
       for (const s of seats.filter((x) => !x.priv)) {
         await expect(rows(s.m, "insert into city_permit_export (company_id, upload_id, line, permit_number, source) values (app_company_id(), gen_random_uuid(), 1, 'x', 'a source')"), s.name).rejects.toThrow(/only an active Owner\/Admin/);
         await expect(rows(s.m, "select * from city_store_permit_page('00000000-0000-4000-8000-000000000000'::uuid, '[]'::jsonb, 0, true, current_date)"), s.name).rejects.toThrow(/only an active Owner\/Admin/);
@@ -183,16 +183,17 @@ describe.skipIf(!hasDatabase)("A15c: the 1.4i role table in the route and in the
   });
 
   describe("backup, restore and export", () => {
-    it("the backup's facts cover both stores (the restore check compares their rows and hashes); the company export holds the three company tables (t9-export-restore checks every company table is exported)", async () => {
+    it("the backup's facts cover both stores (the restore check compares their rows and hashes); the company export holds the four company tables (t9-export-restore checks every company table is exported)", async () => {
       const client = await w.pool.connect();
       try {
         const facts = await describeDatabase(client);
         expect(facts.tables.city_permit).toMatchObject({ rows: 2 });
         expect(facts.tables.city_parcel).toMatchObject({ rows: 3 });
         expect(facts.tables.city_source).toMatchObject({ rows: 2 });
-        expect(facts.companyTables).toEqual(expect.arrayContaining(["city_tag_change", "city_refresh_run", "city_export_upload"]));
+        expect(facts.companyTables).toEqual(expect.arrayContaining(["city_tag_change", "city_refresh_run", "city_export_upload", "city_permit_export"]));
         expect(facts.companyTables).not.toContain("city_permit");
         expect(facts.rowLevelSecurity.city_tag_change).toBe("true/true/1");
+        expect(facts.rowLevelSecurity.city_permit_export).toBe("true/true/1");
       } finally {
         client.release();
       }

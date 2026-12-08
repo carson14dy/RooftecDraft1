@@ -180,6 +180,17 @@ describe("mapping a feature", () => {
     expect(mapPermit({ attributes: { PERMITNUMBER: "X" } })).toBeNull(); // no OBJECTID, no key
     expect(mapPermit({ attributes: { OBJECTID: 5, VALUATION: "0x10", DwellingUnits: true } })).toMatchObject({ valuation: null, dwelling_units: null, permit_number: null });
   });
+  it("drops a key that names a phone or an email by whole name segment, and keeps CANCELLEDDATE and MOBILEHOME", () => {
+    expect(cleanRaw({ PHONE: 1, OWNER_EMAIL: 2, home_phone: 3, FAX: 4, CELL: 5, mobile: 6, TELEPHONE: 7, email: 8, E_MAIL: 9, OwnerEmail: 10 })).toEqual({});
+    expect(cleanRaw({ CANCELLEDDATE: 1, MOBILEHOME: 2, TELEMETRY: 3, FAXINATED: 4, CELLAR: 5, EMAILED: 6 })).toEqual({ CANCELLEDDATE: 1, MOBILEHOME: 2, TELEMETRY: 3, FAXINATED: 4, CELLAR: 5, EMAILED: 6 });
+  });
+  it("accepts only a safe whole number as a date: 9999999999999999 is null", () => {
+    expect(mapPermit({ attributes: { OBJECTID: 1, ISSUEDATE: "9999999999999999" } })!.issued_ms).toBeNull();
+    expect(mapPermit({ attributes: { OBJECTID: 1, ISSUEDATE: "9007199254740991" } })!.issued_ms).toBe(9007199254740991);
+    expect(mapPermit({ attributes: { OBJECTID: 1, ISSUEDATE: 9007199254740993 } })!.issued_ms).toBeNull();
+    expect(mapPermit({ attributes: { OBJECTID: 1, VALUATION: 1e12 } })!.valuation).toBeNull();
+    expect(mapPermit({ attributes: { OBJECTID: 1, VALUATION: 999999999999.99 } })!.valuation).toBe(999999999999.99);
+  });
   it("reads the layer's last edit date as 'data as of', else the day it was read", () => {
     expect(asOfDay({ editingInfo: { lastEditDate: Date.UTC(2026, 10, 20) } }, new Date("2026-12-01T00:00:00Z"))).toBe("2026-11-20");
     expect(asOfDay({}, new Date("2026-12-01T10:00:00Z"))).toBe("2026-12-01");

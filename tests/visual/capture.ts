@@ -145,6 +145,8 @@ export const CASES: Case[] = [
   pop("p07-profile", on("P-07"), [{ click: "#sv-pf-b" }]),
   pop("p07-view-as", `${on("P-07")} #sh-va-b[aria-expanded="true"]`, [{ click: "#sv-pf-b" }, { click: "#sh-va-b" }]),
   pop("p08-settings", on("P-08"), [{ click: "#sv-pf-b" }, { click: menuItem("P-07", "Settings") }]),
+  // A16a: the confirm that stands in front of turning Show revenue totals on (P-118), opened from the Owner's switch in Settings.
+  pop("p118-revenue-confirm", on("P-118"), [{ click: "#sv-pf-b" }, { click: menuItem("P-07", "Settings") }, { click: "#sv-rev-owner" }]),
   pop("p09-new", on("P-09"), [{ click: "#sh-new-b" }]),
   pop("p10-calendar", rail("P-10"), [{ click: "#rt-tab-cal" }]),
   pop("p11-notes", rail("P-11"), [{ click: "#rt-tab-notes" }]),

@@ -28,15 +28,16 @@ type RevenueRole = RevenueSwitch["role"];
 /** The keys a company total goes by in an answer: the sweeps look for these. */
 export const COMPANY_TOTAL_KEY = /^(companyTotal\w*|revenueTotal\w*|pipelineTotal\w*|paidTotal\w*|outstandingTotal\w*)$/i;
 
+/** The sentence for a role with its switch off; the word files carry it as app.company-totals-are-off-for-your-role. */
 export const REVENUE_OFF = "Company totals are off for your role. The Owner or an Admin turns them on in Settings.";
 
 /** Every role's switch, with the members who hold it. A role with no row is off. */
 export async function revenueSwitches(c: pg.PoolClient): Promise<RevenueSwitch[]> {
-  const stored = await c.query<{ role: RevenueRole; shown: boolean }>("select distinct on (role) role, shown from revenue_visibility order by role, seq desc");
+  const stored = await c.query<{ role: RevenueRole; shown: boolean }>("select distinct on (role) role, shown from revenue_visibility where company_id = app_company_id() order by role, seq desc");
   const people = await c.query<{ role: RevenueRole; who: string }>(
     `select m.role, string_agg(n.name, ', ' order by n.name) as who
        from membership m join company_member_names() n on n.user_id = m.user_id
-      where m.revoked_at is null group by m.role`,
+      where m.company_id = app_company_id() and m.revoked_at is null group by m.role`,
   );
   return REVENUE_ROLES.map((role) => ({
     role,
@@ -48,7 +49,7 @@ export async function revenueSwitches(c: pg.PoolClient): Promise<RevenueSwitch[]
 /** Whether company totals are on for this role. Crew never. */
 export async function revenueTotalsOn(c: pg.PoolClient, role: Role): Promise<boolean> {
   if (!(REVENUE_ROLES as readonly string[]).includes(role)) return false;
-  const { rows } = await c.query<{ shown: boolean }>("select shown from revenue_visibility where role = $1 order by seq desc limit 1", [role]);
+  const { rows } = await c.query<{ shown: boolean }>("select shown from revenue_visibility where company_id = app_company_id() and role = $1 order by seq desc limit 1", [role]);
   return rows[0]?.shown === true;
 }
 
@@ -74,6 +75,8 @@ export function registerVisibilityRoutes(api: express.Router, route: Route): voi
     if (typeof on !== "boolean") throw new HttpError(400, "invalid", "on is true or false.");
     // The design's confirm (P-118) stands in front of turning a role on; turning one off needs none.
     if (on && (req.body as Record<string, unknown>).confirmed !== true) throw new HttpError(400, "confirm_required", "Confirm before turning company totals on for a role.");
+    // One change at a time per company and role, so two requests cannot both read the old value and write twice.
+    await c.query("select pg_advisory_xact_lock(hashtextextended('revenue:' || app_company_id()::text || $1, 0))", [role]);
     if ((await revenueTotalsOn(c, role)) !== on) await c.query("insert into revenue_visibility (company_id, role, shown, created_by) values (app_company_id(), $1, $2, app_user_id())", [role, on]);
     return { body: { switches: await revenueSwitches(c) } };
   }));

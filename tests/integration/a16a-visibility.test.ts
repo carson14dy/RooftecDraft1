@@ -122,12 +122,33 @@ describe.skipIf(!hasDatabase)("A16a: Show revenue totals", () => {
   });
 
   it("keeps another company's switches apart, and sends the Owner's viewer the four rows and nobody else's", async () => {
-    expect(await gate(w.ownerB, "owner_admin")).toBe("403 revenue_totals_off");
+    // Company A has its General contractor on (test 3): B's stays off, so a gate with no tenant filter would open here.
+    expect(await gate(w.ownerB, "general_contractor")).toBe("403 revenue_totals_off");
     expect((await switches(w.ownerB)).every((s) => s.on === false)).toBe(true);
     const owner = await readViewer(w.auth, w.requests, new Headers({ cookie: w.ownerA.cookie }));
     expect(owner?.revenueSwitches?.map((s) => s.role)).toEqual([...ROLES]);
     expect(owner?.revenueTotals).toBe(false);
     for (const m of [allen, jaran, w.estimatorA]) expect((await readViewer(w.auth, w.requests, new Headers({ cookie: m.cookie })))?.revenueSwitches, m.email).toBeUndefined();
+  });
+
+  it("refuses a revoked Admin, through the route and through direct SQL", async () => {
+    const gone = await w.addMember(w.companyA, "owner_admin", "gone@company-a.test");
+    expect((await w.request(gone, "POST", "/api/company/revenue-switch", { role: "estimator", on: true, confirmed: true })).status).toBe(200);
+    await w.pool.query("update membership set revoked_at = now() where id = $1", [gone.membershipId]);
+    const r = await w.request(gone, "POST", "/api/company/revenue-switch", { role: "estimator", on: false });
+    expect([401, 403]).toContain(r.status);
+    expect(await asMember(w, gone, (c) => attemptWithMessage(c, "insert into revenue_visibility (company_id, role, shown, created_by) values (app_company_id(), 'estimator', false, app_user_id())"))).toMatch(/^(42501|P0001|\w+): /);
+    expect((await switches()).find((s) => s.role === "estimator")?.on).toBe(true);
+    await set("estimator", false, {});
+  });
+
+  it("answers 403 to the Owner on every dashboard, reports and commission route while its switch is off (a new totals route without totals() fails here)", async () => {
+    const stack = (w.runtime.router as unknown as { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> }).stack;
+    const paths = stack.flatMap((l) => (l.route && l.route.methods.get ? [l.route.path] : [])).filter((p) => /^\/(dashboard|reports|commission)(\/|$)/.test(p));
+    for (const p of paths) {
+      const res = await w.request(w.ownerA, "GET", "/api" + p.replace(/:\w+/g, "00000000-0000-4000-8000-000000000000"));
+      expect([res.status, res.body.error], p).toEqual([403, "revenue_totals_off"]);
+    }
   });
 
   it("names a company total by its key: the detector the sweeps use", () => {

@@ -209,6 +209,16 @@
    "bytes": 371830,
    "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
   },
+  "popup-p118-revenue-confirm": {
+   "file": "popup-p118-revenue-confirm.png",
+   "board": "Artboard-brj7",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 1682,
+   "sha256": "955629992d3cc21872e08704d6e73b9eb8553925a103085b27eff5146826aa4d",
+   "bytes": 372479,
+   "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
+  },
   "popup-p09-new": {
    "file": "popup-p09-new.png",
    "board": "Artboard-brj7",

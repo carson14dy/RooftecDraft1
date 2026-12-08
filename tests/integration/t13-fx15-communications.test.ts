@@ -194,6 +194,9 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
       const o1 = await w.request(w.ownerA, "POST", `/api/deliveries/${q.delivery.id}/outcome`, { outcome: "sent", sentAt, revision: h.body.delivery.revision });
       expect(o1.status, JSON.stringify(o1.body)).toBe(200);
       expect(o1.body.version.state).toBe("issued");
+      // A17: issuing the quote logs Proposal with no stage move (the stage statuses are untouched).
+      const steps = await w.pool.query("select step from project_step_entered where project_id = $1 order by seq", [q.projectId]);
+      expect(steps.rows.at(-1).step).toBe("proposal");
       const o2 = await w.request(w.ownerA, "POST", `/api/deliveries/${q.delivery.id}/outcome`, { outcome: "sent", sentAt, revision: h.body.delivery.revision });
       expect(o2.status).toBe(200);
       expect(o2.body.replayed).toBe(true);

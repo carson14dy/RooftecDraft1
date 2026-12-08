@@ -3,7 +3,7 @@
   "title": "FX10 change half: a 10,000 contract plus an accepted 1,200 change; the final installment absorbs it",
   "source": "docs/spec/acceptance-pack.md (FX10); T15 plan sections 1, 5 and 7; decision D2 (proposed)",
   "status": "signed 2026-11-16 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged",
-  "constantsVersion": "0.5",
+  "constantsVersion": "0.6",
   "note": "Synthetic. Integer cents as decimal strings. D2 (the final installment absorbs the change; refused once the final is invoiced, with any credit memo, when the new final is not positive, or below what is paid on the final) is a proposed rule for Carson and the CPA. FX10-m1 in fx09-installments.json holds the ledger values this file ties to; none of its values move.",
   "cases": [
     {

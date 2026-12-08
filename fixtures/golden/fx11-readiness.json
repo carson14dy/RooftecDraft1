@@ -3,7 +3,7 @@
   "title": "Crew and readiness: each change clears only the facts it affects, with who and the next action",
   "source": "docs/spec/acceptance-pack.md (FX11; FX09 e2; FX10); c-asphalt.md (Readiness, CG8, C.6, C.7); T15 plan sections 1, 5, 7 and 10",
   "status": "signed 2026-11-16 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged",
-  "constantsVersion": "0.5",
+  "constantsVersion": "0.6",
   "note": "Synthetic. Cents and units as decimal strings. Each case applies its patch to base as a JSON merge (objects merge key by key, arrays and null replace) and lists exactly the lines whose fact changes against base (staleLines), in READINESS_LINES order, with the new code of each. The deposit ledger is run through ledgerSummary (invoicedThrough null, invoicedDue 0, credits 0); installments null means unset (MNY-7). deposit.schedule is the current payment schedule row and deposit.lastEvent the latest ledger row on the deposit (a settlement, refund or reversal), so a reversal that clears the line names the reversal and its actor. Unknown blocks sign-off; there is no measurement line (C.7).",
   "base": {
     "contractVersionId": "v1",

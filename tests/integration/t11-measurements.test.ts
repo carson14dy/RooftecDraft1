@@ -346,7 +346,7 @@ describe.skipIf(!hasDatabase)("T11: structures, sections and measurements", () =
     expect(st.edges.eave.current.value).toMatchObject({ value: "2550", display: "212 ft 6 in" });
     expect(st.counts.pipe_boot.current.value.value).toBe("2");
     expect(st.sections[0].area).toEqual({ squares: { known: true, value: "21.46" }, method: "footprint", exactSqFt: "2146.63" });
-    expect(v.body.constantsVersion).toBe("0.5");
+    expect(v.body.constantsVersion).toBe("0.6");
     expect(JSON.stringify(v.body)).not.toMatch(/\$|labor|price/i);
   });
 

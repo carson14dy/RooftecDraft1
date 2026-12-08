@@ -160,11 +160,11 @@ function Pipeline({ me }: { me: Me }) {
                 <tr key={p.id} data-testid="pipeline-row">
                   <td>
                     <Link className="pl-link" to={`/projects/${p.id}`}>
-                      <b>{addressOf(p)}</b>
+                      <b data-sh-nw={p.address_line ? "" : undefined}>{addressOf(p)}</b>
                       <span className="sub">{WORK_TYPES[p.work_type] ?? p.work_type}</span>
                     </Link>
                   </td>
-                  <td>{p.next_action ?? <span className="unknown">unknown</span>}</td>
+                  <td data-sh-nw={p.next_action ? "" : undefined}>{p.next_action ?? <span className="unknown">unknown</span>}</td>
                   <td>{dueText(p.next_action_due)}</td>
                   <td>{sourceOf(p)}</td>
                   <td>{who(p)}</td>
@@ -177,7 +177,7 @@ function Pipeline({ me }: { me: Me }) {
           {rows.map((p) => (
             <li key={p.id} data-testid="pipeline-card">
               <Link className="pl-link" to={`/projects/${p.id}`}>
-                <b>{addressOf(p)}</b>
+                <b data-sh-nw={p.address_line ? "" : undefined}>{addressOf(p)}</b>
                 <span className="sub">{WORK_TYPES[p.work_type] ?? p.work_type}</span>
               </Link>
               <dl>

@@ -145,6 +145,9 @@ describe("A18 round 1: stored-not-read, canonical prices, LAB-4 above LAB-2", ()
     for (const bad of ["0", "0.00", "-5.00", "007.00", "05", "385.001", "", "1e3"]) expect(() => customText("PRC-1", bad), bad).toThrow(/positive/);
     expect(() => customText("LAB-2", "0")).toThrow();
     expect(() => customText("LAB-4", { rise: "012.00", inclusive: true })).toThrow();
+    expect(() => customText("LAB-4", { rise: "25.00", inclusive: true })).toThrow();
+    // An unrelated write is not held to the LAB-2 / LAB-4 pair; a pair write is.
+    expect(() => checkReads({}, { "LAB-4": JSON.stringify({ rise: "6.00", inclusive: true }), "LAB-1": "101.00" }, false)).not.toThrow();
   });
   it("a custom LAB-4 must be above the effective LAB-2", () => {
     const band = (rise: string) => JSON.stringify({ rise, inclusive: true });

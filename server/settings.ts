@@ -114,7 +114,7 @@ export function customText(id: string, v: unknown): string {
   const bad = (m: string) => new HttpError(400, "invalid", m);
   if (id === "LAB-4") {
     const { rise, inclusive } = (v ?? {}) as { rise?: unknown; inclusive?: unknown };
-    if (typeof rise !== "string" || !RISE.test(rise) || typeof inclusive !== "boolean") throw bad('LAB-4 is {"rise": "12.00", "inclusive": true}.');
+    if (typeof rise !== "string" || !RISE.test(rise) || Number(rise) > 24 || typeof inclusive !== "boolean") throw bad('LAB-4 is {"rise": "12.00", "inclusive": true}.');
     return JSON.stringify({ rise: twoPlaces(rise), inclusive });
   }
   if (typeof v !== "string") throw bad("value is text such as \"385.00\".");
@@ -133,12 +133,13 @@ function checkRateRole(actor: Actor, id: string): void {
 }
 
 /** A value that the engine would refuse is refused here, before it is stored. */
-export function checkReads(typed: Record<string, string>, custom: Record<string, string>): void {
+export function checkReads(typed: Record<string, string>, custom: Record<string, string>, pair = true): void {
   try {
     const eff = effectiveConstants(typed, custom);
     settingsFromConstants(eff);
     const band = eff["LAB-4"] as { rise?: string } | null;
-    if (band && Number(band.rise) <= Number(eff["LAB-2"])) throw new RangeError("LAB-4 must be above LAB-2 (the first band is above the first pitch step)");
+    // Only a write of LAB-2 or LAB-4 is held to the pair, so an unrelated price is never blocked by one.
+    if (pair && band && Number(band.rise) <= Number(eff["LAB-2"])) throw new RangeError("LAB-4 must be above LAB-2 (the first band is above the first pitch step)");
   } catch (e) {
     throw new HttpError(400, "invalid", e instanceof Error ? e.message : "The engine cannot read this value.");
   }
@@ -189,7 +190,7 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
     const next = { ...s.typed };
     if (value === null) delete next[id];
     else next[id] = value.trim();
-    if (READ_TYPED_IDS.includes(id)) checkReads(next, s.custom);
+    if (READ_TYPED_IDS.includes(id)) checkReads(next, s.custom, false);
     await c.query("insert into setting_value (company_id, constant_id, value) values (app_company_id(), $1, $2)", [id, value === null ? null : value.trim()]);
     return { status: 201, body: lineView(e, { ...s, typed: next }, actor) };
   }));
@@ -198,6 +199,8 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
     const id = String(req.params.id);
     const e = entryOf(id);
     checkRateRole(actor, id);
+    // One custom-rate write at a time per company, so the LAB-2 / LAB-4 pair check cannot interleave.
+    await c.query("select pg_advisory_xact_lock(hashtextextended('rates:' || app_company_id()::text, 0))");
     const s = await storedValues(c);
     const sv = signedOf(e);
     const before = s.custom[id] ?? (sv === null ? null : typeof sv === "string" ? sv : JSON.stringify(sv));
@@ -210,7 +213,7 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
       after = customText(id, (req.body as { value?: unknown } | undefined)?.value);
       next[id] = after;
     }
-    checkReads(s.typed, next);
+    checkReads(s.typed, next, id === "LAB-2" || id === "LAB-4");
     await c.query("insert into custom_rate (company_id, constant_id, value_before, value_after) values (app_company_id(), $1, $2, $3)", [id, before, after]);
     return { status: restore ? 200 : 201, body: lineView(e, { ...s, custom: next }, actor) };
   };

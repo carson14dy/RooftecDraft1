@@ -543,8 +543,14 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
 
   // The Quote page's data: the options and every version in order, with what this person may do. Always 200.
   api.get("/projects/:id/quote", route("estimate.read", async (req, actor, c) => {
-    let settings = await settingsFor(c);
     const project = await getProjectRef(c, idParam(req));
+    // With an executed agreement, any change order prices with the root's frozen settings, so the page reports from them too (A18).
+    const rootSnapshot = await c.query<{ snapshot_json: string }>(
+      `select v.snapshot_json from agreement a join estimate_version v on v.company_id = a.company_id and v.id = a.version_id
+        where a.project_id = $1 and a.state = 'executed' order by a.executed_at desc, a.id limit 1`,
+      [project.id],
+    );
+    const settings = rootSnapshot.rows[0] ? snapshotFromCanonical(rootSnapshot.rows[0].snapshot_json).settings : await settingsFor(c);
     const { rows: opts } = await c.query<{ id: string; position: number; name: string; created_at: Date }>(
       "select id, position, name, created_at from estimate_option where project_id = $1 order by position",
       [project.id],

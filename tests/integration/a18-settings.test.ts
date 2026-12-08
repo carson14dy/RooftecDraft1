@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
-import { erecordsConsent, execute, localDay, oralNotice, prepareAgreement, recordSignature, seedContact, sendAgreementSms, setS49 } from "./agreement-helpers";
+import { withTenant } from "../../server/db";
+import { erecordsConsent, localDay, oralNotice, prepareAgreement, rawAcceptAndRecord, rawExecuteMove, recordSignature, seedContact, sendAgreementSms, setS49 } from "./agreement-helpers";
 import { prepareChange } from "./t15-api-helpers";
 import { CASH, ODD_PRICES, addPrices, approved, oneSection, prepared } from "./quote-helpers";
 
@@ -118,6 +119,7 @@ describe.skipIf(!hasDatabase)("A18: the settings store", () => {
   it("a custom price is a positive amount in canonical form, and LAB-4 must be above LAB-2", async () => {
     for (const bad of ["0", "0.00", "-5.00", "007.00", "05", "385.001", ""]) expect((await put(w.ownerA, "PRC-1", bad)).status, bad).toBe(400);
     expect((await put(w.ownerA, "LAB-4", { rise: "7.00", inclusive: true })).status).toBe(400);
+    expect((await put(w.ownerA, "LAB-4", { rise: "25.00", inclusive: true })).status).toBe(400);
     expect((await put(w.ownerA, "LAB-4", { rise: "06.00", inclusive: true })).status).toBe(400);
     expect((await put(w.ownerA, "LAB-4", { rise: "12.00", inclusive: true })).status).toBe(201);
     expect((await put(w.ownerA, "LAB-2", "12.00")).status).toBe(400); // LAB-2 may not reach the custom LAB-4
@@ -135,12 +137,17 @@ describe.skipIf(!hasDatabase)("A18: the settings store", () => {
     await erecordsConsent(w, owner, built.projectId, "sms");
     await sendAgreementSms(w, { versionId: v.version.id, agreementId: agreement.id, contact: owner, linkExpiresOn: await localDay(w, 7) });
     const sig = await recordSignature(w, agreement, owner);
-    const ran = await execute(w, await oralNotice(w, agreement.id, sig.body.agreement.revision), owner);
-    expect(ran.status, JSON.stringify(ran.body)).toBe(200);
+    await oralNotice(w, agreement.id, sig.body.agreement.revision);
+    // The signed list leaves CLK-10 unset here, so the execute route would refuse (validity_unknown): execute in raw SQL, as the t15 tests do.
+    await withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, async (c) => {
+      await rawExecuteMove(c, agreement.id, await rawAcceptAndRecord(c, { versionId: v.version.id, agreementId: agreement.id }));
+    });
     const total = async (id: string) => (await w.pool.query("select total_cents::text as t from estimate_version where id = $1", [id])).rows[0].t;
     expect(await total(v.version.id)).toBe("814000"); // 22.00 squares at the signed $370
 
     expect((await put(w.ownerA, "PRC-1", "385.00")).status).toBe(201);
+    // The Quote page of a job with an executed agreement reports from the root's frozen settings, as the change order prices.
+    expect((await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/quote`)).status).toBe(200);
     expect(await baseCash(built.projectId)).toBe("8470.00"); // a new draft reads the custom price
     const change = await prepareChange(w, w.ownerA, built.projectId, { pricing: CASH, kind: "scope", total: undefined, lines: [] });
     expect(change.status, JSON.stringify(change.body)).toBe(201);

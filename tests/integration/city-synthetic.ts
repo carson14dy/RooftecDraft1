@@ -18,7 +18,11 @@ export const TIMED_EPOCH = Date.UTC(2021, 5, 15, 17, 30);
 
 export const permitNumber = (n: number) => `SYN-B-${String(n).padStart(5, "0")}`;
 
-/** A permit feature; `n` makes the number, the rest is invented. */
+/**
+ * A permit feature in the shape of the real layer: the field NAMES are the City's own (docs/research/city-permits.md, MR-01: OBJECTID, PERMITNUMBER,
+ * PERMITTYPE, PERMITSTATUS, WORKCLASS, APPLYDATE, ISSUEDATE, FINALIZEDATE, VALUATION, DwellingUnits, MAINADDRESS, contractor_name), which are schema;
+ * every value is invented. `n` makes the number.
+ */
 export function permitFeature(n: number, over: Record<string, unknown> = {}): Feature {
   return {
     attributes: {
@@ -26,13 +30,14 @@ export function permitFeature(n: number, over: Record<string, unknown> = {}): Fe
       PERMITNUMBER: permitNumber(n),
       PERMITTYPE: "Residential Building",
       WORKCLASS: n % 3 === 0 ? "Reshingle" : n % 3 === 1 ? "Repair" : "Remodel",
-      STATUS: "Finaled",
-      ADDRESS: `${100 + (n % 400)} Synthetic Ave`,
-      APPLIEDDATE: DATE_ONLY_EPOCH + (n % 700) * DAY,
-      ISSUEDDATE: DATE_ONLY_EPOCH + (n % 700) * DAY + DAY,
-      FINALIZEDDATE: TIMED_EPOCH + (n % 700) * DAY,
+      PERMITSTATUS: "Finaled",
+      MAINADDRESS: `${100 + (n % 400)} Synthetic Ave`,
+      APPLYDATE: DATE_ONLY_EPOCH + (n % 700) * DAY,
+      ISSUEDATE: DATE_ONLY_EPOCH + (n % 700) * DAY + DAY,
+      FINALIZEDATE: TIMED_EPOCH + (n % 700) * DAY,
       VALUATION: 4000 + n,
-      CONTRACTOR_NAME: "SYNTHETIC ROOFING COMPANY (invented)",
+      DwellingUnits: 1,
+      contractor_name: "SYNTHETIC ROOFING COMPANY (invented)",
       SYNTHETIC_EXTRA_FIELD: `extra-${n}`,
       CONTACT_PHONE: "000-000-0000",
       ...over,
@@ -43,13 +48,17 @@ export function permitFeature(n: number, over: Record<string, unknown> = {}): Fe
 
 const ring = (x: number, y: number): number[][] => [[x, y], [x, y + 0.0002], [x + 0.0002, y + 0.0002], [x + 0.0002, y], [x, y]];
 
-/** A parcel feature with invented owners and a mailing address on an invented street. */
+/** A parcel feature in the real layer's shape (Property/MapServer/1, MR-22): keyed by TAG, with the owner fields; invented values. */
 export function parcelFeature(n: number, over: Record<string, unknown> = {}): Feature {
   return {
     attributes: {
       OBJECTID: n,
-      PARCELID: `SYN-P${String(n).padStart(5, "0")}`,
-      ADDRESS: `${100 + (n % 400)} Synthetic Ave`,
+      TAG: `SYN-P${String(n).padStart(5, "0")}`,
+      COUNTYID: `ZZ-${n}`,
+      COUNTY: "Synthetic",
+      LEGAL: `LOT ${n} BLOCK 1 SYNTHETIC ADDITION`,
+      FORM_SIGNEDBY: "SYNTHETIC STAFF NAME",
+      FORM_COMMENTS: "synthetic comment",
       OWNNAME1: `SYNTHETIC OWNER ONE ${n}`,
       OWNNAME2: `SYNTHETIC OWNER TWO ${n}`,
       OWNADDRESS: `${n} Example Mailing Rd`,

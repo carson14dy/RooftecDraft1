@@ -67,13 +67,16 @@ const epoch = (v: unknown): number | null => {
 };
 
 const DATE_FIELDS: Array<{ column: "applied_ms" | "issued_ms" | "finalized_ms"; names: string[] }> = [
-  { column: "applied_ms", names: ["APPLIEDDATE", "APPLIED_DATE", "APPLICATIONDATE"] },
-  { column: "issued_ms", names: ["ISSUEDDATE", "ISSUED_DATE", "ISSUEDATE"] },
-  { column: "finalized_ms", names: ["FINALIZEDDATE", "FINALEDDATE", "FINALDATE", "FINALIZED_DATE"] },
+  // The layer's own names (docs/research/city-permits.md, MR-01): APPLYDATE, ISSUEDATE and FINALIZEDATE.
+  { column: "applied_ms", names: ["APPLYDATE", "APPLIEDDATE"] },
+  { column: "issued_ms", names: ["ISSUEDATE", "ISSUEDDATE"] },
+  { column: "finalized_ms", names: ["FINALIZEDATE", "FINALIZEDDATE", "FINALDATE"] },
 ];
 
 export interface PermitRow {
   permit_number: string;
+  object_id: number | null;
+  dwelling_units: number | null;
   permit_type: string | null;
   work_class: string | null;
   status: string | null;
@@ -104,11 +107,13 @@ export function mapPermit(f: Feature): PermitRow | null {
   const g = f.geometry;
   return {
     permit_number: number,
-    permit_type: str(pick(a, "PERMITTYPE", "TYPE")),
-    work_class: str(pick(a, "WORKCLASS", "WORK_CLASS")),
-    status: str(pick(a, "STATUS", "PERMITSTATUS")),
-    address: str(pick(a, "ADDRESS", "SITEADDRESS", "FULLADDRESS")),
-    contractor_name: str(pick(a, "CONTRACTOR_NAME", "CONTRACTORNAME", "CONTRACTOR")),
+    object_id: epoch(pick(a, "OBJECTID")),
+    dwelling_units: num(pick(a, "DwellingUnits")),
+    permit_type: str(pick(a, "PERMITTYPE")),
+    work_class: str(pick(a, "WORKCLASS")),
+    status: str(pick(a, "PERMITSTATUS", "STATUS")),
+    address: str(pick(a, "MAINADDRESS", "ADDRESS")),
+    contractor_name: str(pick(a, "contractor_name", "CONTRACTORNAME")),
     valuation: num(pick(a, "VALUATION")),
     applied_ms: cols.applied_ms ?? null,
     issued_ms: cols.issued_ms ?? null,
@@ -122,6 +127,12 @@ export function mapPermit(f: Feature): PermitRow | null {
 
 export interface ParcelRow {
   parcel_id: string;
+  object_id: number | null;
+  county_id: string | null;
+  county: string | null;
+  legal: string | null;
+  form_signedby: string | null;
+  form_comments: string | null;
   address: string | null;
   owner_name1: string | null;
   owner_name2: string | null;
@@ -155,11 +166,19 @@ export function ringsToGeoJson(rings: number[][][] | undefined): string | null {
 
 export function mapParcel(f: Feature): ParcelRow | null {
   const a = f.attributes ?? {};
-  const id = str(pick(a, "PARCELID", "PARCEL_ID", "PIN", "APN", "TAXID"));
+  // The parcel key is the layer's TAG (docs/research/city-permits.md, MR-22).
+  const id = str(pick(a, "TAG"));
   if (!id) return null;
   return {
     parcel_id: id,
-    address: str(pick(a, "ADDRESS", "SITEADDRESS", "PROPADDRESS", "PARCELADDRESS")),
+    object_id: epoch(pick(a, "OBJECTID")),
+    county_id: str(pick(a, "COUNTYID")),
+    county: str(pick(a, "COUNTY")),
+    legal: str(pick(a, "LEGAL")),
+    form_signedby: str(pick(a, "FORM_SIGNEDBY")),
+    form_comments: str(pick(a, "FORM_COMMENTS")),
+    // No address field is recorded for the parcel layer; one is kept if the layer publishes it under a common name.
+    address: str(pick(a, "MAINADDRESS", "ADDRESS", "SITEADDRESS", "PROPADDRESS")),
     owner_name1: str(pick(a, "OWNNAME1")),
     owner_name2: str(pick(a, "OWNNAME2")),
     own_address: str(pick(a, "OWNADDRESS")),
@@ -228,10 +247,12 @@ export interface RunRow {
   finishedAt: string | null;
   failure: string | null;
   startedBy: string;
+  resumedBy: string | null;
+  resumedAt: string | null;
 }
 
 export const RUN_COLS = `id, layer, state, pages, rows_read as "rowsRead", rows_new as "rowsNew", rows_changed as "rowsChanged", resume_offset as "resumeOffset",
-  to_char(data_as_of, 'YYYY-MM-DD') as "dataAsOf", started_at as "startedAt", finished_at as "finishedAt", failure, started_by as "startedBy"`;
+  to_char(data_as_of, 'YYYY-MM-DD') as "dataAsOf", started_at as "startedAt", finished_at as "finishedAt", failure, started_by as "startedBy", resumed_by as "resumedBy", resumed_at as "resumedAt"`;
 
 /** Runs this process is driving now, so a "running" row nobody drives (the server restarted) can be resumed. */
 const driving = new Map<string, Promise<void>>();

@@ -142,7 +142,6 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "app_request_context()",
       "app_tenant_context()",
       "auth_first_company_id(text)",
-      "city_store_export_rows(jsonb,text)",
       "city_store_parcel_page(uuid,jsonb,integer,boolean,date)",
       "city_store_permit_page(uuid,jsonb,integer,boolean,date)",
       "company_member_names()",
@@ -158,7 +157,6 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "add_company(text)": ["rooftec_app"], // A13: an Owner/Admin adds a company; checked inside
       "my_companies()": ["rooftec_app"], // A13: the person's own live memberships, by app_user_id()
       "project_take_job_number()": [], // A17: a trigger function, not executable by any request role
-      "city_store_export_rows(jsonb,text)": ["rooftec_app"], // A15c: an Owner/Admin's export upload, checked inside
       "city_store_parcel_page(uuid,jsonb,integer,boolean,date)": ["rooftec_app"], // A15c: a page of the Owner/Admin's own running refresh, checked inside
       "city_store_permit_page(uuid,jsonb,integer,boolean,date)": ["rooftec_app"], // A15c: the same, for permits
       "app_request_context()": ["rooftec_app"],

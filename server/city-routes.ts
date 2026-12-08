@@ -1,5 +1,5 @@
 import {
-  CITY_CREDIT, cityAsOf, isCompletedWork, layerDay, NOT_COMPLETED_STATUSES, PERMIT_TAGS, type PermitTag, ROOF_AGE_WORDS, roofAge, tagPermit,
+  CITY_CREDIT, cityAsOf, isCompletedWork, isNewHome, layerDay, NOT_COMPLETED_STATUSES, PERMIT_TAGS, type PermitTag, ROOF_AGE_WORDS, roofAge, tagPermit,
 } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
@@ -37,6 +37,7 @@ interface PermitDb {
   status: string | null;
   address: string | null;
   valuation: string | null;
+  dwelling_units: string | null;
   applied_ms: string | null;
   issued_ms: string | null;
   finalized_ms: string | null;
@@ -104,7 +105,7 @@ function permitView(r: PermitDb, change: { tag: PermitTag; by: string; at: strin
   };
 }
 
-const PERMIT_COLS = `permit_number, permit_type, work_class, status, address, valuation, applied_ms, issued_ms, finalized_ms, lat, lon, description,
+const PERMIT_COLS = `permit_number, permit_type, work_class, status, address, valuation, dwelling_units, applied_ms, issued_ms, finalized_ms, lat, lon, description,
   description_source, read_at, data_as_of, source_line`;
 
 /** The view the actor reads: the private one for Owner/Admin (city.private), the facts for the rest. The view filters rows by role as well. */
@@ -190,13 +191,17 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
   api.get("/city/permits/:number/tags", route("city.read", async (req, _a, c) => {
     const { rows } = await c.query<{ tag: PermitTag; note: string | null; created_by: string; created_at: Date }>(
       "select tag, note, created_by, created_at from city_tag_change where permit_number = $1 order by seq desc", [req.params.number]);
-    return { body: { permitNumber: req.params.number, changes: rows.map((r) => ({ tag: r.tag, note: r.note, by: r.created_by, at: r.created_at.toISOString() })), credit: CITY_CREDIT } };
+    const asOf = (await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts")).rows[0]?.d ?? null;
+    return { body: { permitNumber: req.params.number, changes: rows.map((r) => ({ tag: r.tag, note: r.note, by: r.created_by, at: r.created_at.toISOString() })), ...provenance(asOf) } };
   }));
 
   api.get("/city/parcels", route("city.read", async (req, a, c) => {
     const tier = parcelTier(a);
-    const q = addressParam(req);
-    const { rows } = await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where address_key like $1 || '%' order by parcel_id limit $2`, [q, searchLimit(req)]);
+    // By the layer's TAG (the parcel key), or by address when the layer publishes one.
+    const tag = typeof req.query.tag === "string" ? req.query.tag.trim() : "";
+    const { rows } = tag
+      ? await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where parcel_id = $1`, [tag])
+      : await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where address_key like $1 || '%' order by parcel_id limit $2`, [addressParam(req), searchLimit(req)]);
     const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_parcel_site")).rows[0]?.d ?? null);
     return { body: { parcels: rows.map((r) => parcelView(r, tier)), ...provenance(asOf) } };
   }));
@@ -221,14 +226,14 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
           status: r.status,
           tag: change?.tag ?? tagPermit({ workClass: r.work_class, description: r.description }).tag,
           marked: change !== undefined,
-          newHome: /^new\b/i.test(r.work_class ?? ""),
+          newHome: isNewHome({ workClass: r.work_class, permitType: r.permit_type, dwellingUnits: r.dwelling_units === null ? null : Number(r.dwelling_units) }),
           finalizedMs: ms(r.finalized_ms),
           issuedMs: ms(r.issued_ms),
         };
       }),
       new Date().getUTCFullYear(),
     );
-    const asOf = rows[0] ? day(rows[0].data_as_of) : null;
+    const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts")).rows[0]?.d ?? null);
     return {
       body: {
         address: q,
@@ -262,7 +267,7 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
         message: unavailable ? `City data unavailable. The stored copy from ${store?.dataAsOf ?? "no date"} stays in use.` : last?.state === "done" ? `Updated: ${last.rowsNew} new, ${last.rowsChanged} changed` : null,
       };
     }
-    const upload = (await c.query("select id, uploaded_at as \"uploadedAt\", file_sha256 as \"fileSha256\", rows_in_file as \"rowsInFile\", matched, unmatched from city_export_upload order by seq desc limit 1")).rows[0] ?? null;
+    const upload = (await c.query("select id, uploaded_at as \"uploadedAt\", file_sha256 as \"fileSha256\", rows_in_file as \"rowsInFile\", matched, unmatched from city_export_upload_log order by uploaded_at desc limit 1")).rows[0] ?? null;
     return { body: { ...out, lastUpload: upload, schedule: null, credit: CITY_CREDIT } };
   }));
 
@@ -280,7 +285,8 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
     if (run.state === "done") throw new HttpError(409, "finished", "This refresh has finished.");
     if (run.state === "running" && isDriving(run.id)) throw new HttpError(409, "already_running", "This refresh is still running.");
     if (!deps.city.layers[run.layer]) throw new HttpError(409, "not_configured", `The City's ${run.layer} layer address is not set.`);
-    if (run.state === "failed") await c.query("update city_refresh_run set state = 'running' where id = $1", [run.id]);
+    // Any Owner or Admin may resume; the database keeps who resumed it beside who started it.
+    await c.query("update city_refresh_run set state = 'running' where id = $1", [run.id]);
     return { status: 202, body: { run: await runOf(c, run.id) }, afterCommit: async () => void driveRun(deps.db, deps.city, tenantOf(a), run.id) };
   }));
 
@@ -288,13 +294,13 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
 
   api.get("/city/export-uploads", route("city.refresh", async (_req, _a, c) => {
     const { rows } = await c.query(
-      "select id, uploaded_by as \"uploadedBy\", uploaded_at as \"uploadedAt\", file_name as \"fileName\", file_sha256 as \"fileSha256\", rows_in_file as \"rowsInFile\", matched, unmatched, has_contractor_column as \"hasContractorColumn\" from city_export_upload order by seq desc limit 100");
+      "select id, uploaded_by as \"uploadedBy\", uploaded_at as \"uploadedAt\", file_name as \"fileName\", file_sha256 as \"fileSha256\", rows_in_file as \"rowsInFile\", matched, unmatched, has_contractor_column as \"hasContractorColumn\" from city_export_upload_log order by uploaded_at desc limit 100");
     return { body: { uploads: rows } };
   }));
 
   api.get("/city/export-uploads/:id", route("city.refresh", async (req, _a, c) => {
     const { rows } = await c.query(
-      "select id, uploaded_by as \"uploadedBy\", uploaded_at as \"uploadedAt\", file_name as \"fileName\", file_sha256 as \"fileSha256\", rows_in_file as \"rowsInFile\", matched, unmatched, has_contractor_column as \"hasContractorColumn\", unmatched_rows as \"unmatchedRows\" from city_export_upload where id = $1", [idParam(req)]);
+      "select id, uploaded_by as \"uploadedBy\", uploaded_at as \"uploadedAt\", file_name as \"fileName\", file_sha256 as \"fileSha256\", rows_in_file as \"rowsInFile\", matched, unmatched, has_contractor_column as \"hasContractorColumn\", unmatched_rows as \"unmatchedRows\" from city_export_upload_log where id = $1", [idParam(req)]);
     if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
     return { body: { upload: rows[0] } };
   }));

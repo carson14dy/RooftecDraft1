@@ -256,8 +256,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     );
     // A15c: one invented permit, one invented parcel (owners, a mailing address, a contractor) and a finished refresh run, so every City route has a record.
     await w.pool.query(
-      `insert into city_permit (permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, description, data_as_of, source_line)
-       values ('SYN-B-SWEEP', 'Residential Building', 'Reshingle', 'Finaled', '1 Synthetic Ave', 'SYNTHETIC ROOFING SWEEP CO', 5000, 1420502400000, 1420545600000, '{}', 'Reroof', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
+      `insert into city_permit (permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
+       values ('SYN-B-SWEEP', 'Residential Building', 'Reshingle', 'Finaled', '1 Synthetic Ave', 'SYNTHETIC ROOFING SWEEP CO', 5000, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
     );
     await w.pool.query(
       `insert into city_parcel (parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, raw, data_as_of, source_line)

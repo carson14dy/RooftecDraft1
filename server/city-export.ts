@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import express, { type NextFunction, type Request, type Response } from "express";
 import type pg from "pg";
@@ -13,8 +13,9 @@ import { headersOf } from "./http";
  * description the layer does not publish), joined to the permit store by permit number.
  *
  * - Started only by the Owner or an Admin (city.refresh), who attaches the file. Nothing fetches it.
- * - The join: each row's permit number to city_permit; the description, and the contractor column when the file has one, are stored on the
- *   permit. A blank cell never overwrites a stored value, so the same file twice gives the same store and the same counts.
+ * - The join: each row's permit number to the permit store; the description, and the contractor column when the file has one, are kept as this
+ *   company's own record (city_permit_export), not on the shared permit row. A blank cell never overrides an earlier value, so the same file twice
+ *   gives the same result and the same counts.
  * - Every row that did not match is kept on the upload record. The file's hash, who and when are kept too (append-only).
  * - Only three columns are read: the permit number, the description and the contractor. Any other column (a phone number, an email address)
  *   is ignored and never stored.
@@ -102,36 +103,51 @@ export interface UploadResult {
 
 const CHUNK = 1000;
 
-/** Joins the file to the store and records the upload, inside the caller's tenant transaction. */
+/**
+ * Records the upload and joins the file to the store, inside the caller's tenant transaction. The file's lines are this company's own record
+ * (city_permit_export, in line order, so a later duplicate line wins and a re-upload gives the same result); nothing is written on the shared
+ * permit row. A line whose permit the store does not hold yet is kept and applies when a refresh brings the permit in. The unmatched rows kept on
+ * the upload record hold the permit number and the description, never the contractor.
+ */
 export async function applyExport(c: pg.PoolClient, bytes: Buffer, fileName: string | null, today: string): Promise<UploadResult> {
   const sha = createHash("sha256").update(bytes).digest("hex");
   const parsed = readExport(bytes.toString("utf8"));
   const matchedNumbers = new Set<string>();
-  const source = `City Building Permit Database export, uploaded ${today}`;
   const keyed = parsed.rows.filter((r) => r.permit_number !== "");
-  for (let i = 0; i < keyed.length; i += CHUNK) {
-    const part = keyed.slice(i, i + CHUNK).map((r) => ({ permit_number: r.permit_number, description: r.description, contractor: r.contractor }));
-    const { rows } = await c.query<{ permit_number: string }>("select permit_number from city_store_export_rows($1::jsonb, $2)", [JSON.stringify(part), source]);
+  const numbers = [...new Set(keyed.map((r) => r.permit_number))];
+  for (let i = 0; i < numbers.length; i += CHUNK) {
+    const { rows } = await c.query<{ permit_number: string }>("select permit_number from city_permit_facts where permit_number = any($1)", [numbers.slice(i, i + CHUNK)]);
     for (const r of rows) matchedNumbers.add(r.permit_number);
   }
   const hit = (r: ExportRow) => matchedNumbers.has(r.permit_number);
-  const unmatchedRows = parsed.rows.filter((r) => !hit(r)).map((r) => ({ line: r.line, permitNumber: r.permit_number, description: r.description, contractor: r.contractor }));
+  const unmatchedRows = parsed.rows.filter((r) => !hit(r)).map((r) => ({ line: r.line, permitNumber: r.permit_number, description: r.description }));
   const matched = parsed.rows.length - unmatchedRows.length;
   const added = parsed.rows.filter((r) => hit(r) && r.description !== "").length;
-  const { rows } = await c.query<{ id: string }>(
-    `insert into city_export_upload (company_id, uploaded_by, file_name, file_sha256, rows_in_file, matched, unmatched, has_contractor_column, unmatched_rows)
-     values (app_company_id(), app_user_id(), $1, $2, $3, $4, $5, $6, $7::jsonb) returning id`,
-    [fileName, sha, parsed.rows.length, matched, unmatchedRows.length, parsed.hasContractorColumn, JSON.stringify(unmatchedRows)],
+  const id = randomUUID();
+  await c.query(
+    `insert into city_export_upload (id, company_id, uploaded_by, file_name, file_sha256, rows_in_file, matched, unmatched, has_contractor_column, unmatched_rows)
+     values ($1, app_company_id(), app_user_id(), $2, $3, $4, $5, $6, $7, $8::jsonb)`,
+    [id, fileName, sha, parsed.rows.length, matched, unmatchedRows.length, parsed.hasContractorColumn, JSON.stringify(unmatchedRows)],
   );
+  const source = `City Building Permit Database export, uploaded ${today}`;
+  for (let i = 0; i < keyed.length; i += CHUNK) {
+    const part = keyed.slice(i, i + CHUNK);
+    await c.query(
+      `insert into city_permit_export (company_id, upload_id, line, permit_number, description, contractor, source)
+       select app_company_id(), $1, l, n, nullif(d, ''), nullif(k, ''), $6
+         from unnest($2::int[], $3::text[], $4::text[], $5::text[]) with ordinality as t (l, n, d, k, o) order by o`,
+      [id, part.map((r) => r.line), part.map((r) => r.permit_number), part.map((r) => r.description), part.map((r) => r.contractor), source],
+    );
+  }
   return {
-    id: rows[0]!.id,
+    id,
     fileSha256: sha,
     rowsInFile: parsed.rows.length,
     matched,
     unmatched: unmatchedRows.length,
     descriptionsAdded: added,
     hasContractorColumn: parsed.hasContractorColumn,
-    unmatchedRows: unmatchedRows.slice(0, 100).map(({ line, permitNumber, description }) => ({ line, permitNumber, description })),
+    unmatchedRows: unmatchedRows.slice(0, 100),
     summary: `${added} descriptions added · ${unmatchedRows.length} not matched`,
   };
 }

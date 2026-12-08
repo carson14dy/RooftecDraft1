@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isCompletedWork, layerDay, NOT_COMPLETED_STATUSES, tagPermit, roofAge, type RoofAgeRow, customerLine } from "@rooftec/domain";
+import { isNewHome, isCompletedWork, layerDay, NOT_COMPLETED_STATUSES, tagPermit, roofAge, type RoofAgeRow, customerLine } from "@rooftec/domain";
 
 import { cleanRaw, mapParcel, mapPermit, ringsToGeoJson, asOfDay } from "../../server/city-data";
 import { addressKey } from "../../server/city-routes";
@@ -15,6 +15,17 @@ describe("the permit tagger", () => {
     expect(t("Repair", "Tear off and replace roof shingles")).toBe("Roof");
     expect(t("Remodel", "Re-roof of dwelling")).toBe("Roof");
     expect(t("Repair", "ROOFING - reshingle 28 squares")).toBe("Roof");
+  });
+  it("never tags other work as Roof: a roof named only in passing, or left alone, is not roofing", () => {
+    for (const d of [
+      "Install roof-mounted solar PV system", "Replace gutters and roof flashing", "Basement finish, no roof work", "Remodel kitchen; roof untouched",
+      "solar panels on roof", "gutters and roof vents", "shingle siding",
+    ]) expect(t("Repair", d), d).not.toBe("Roof");
+    expect(t("Repair", "Install roof-mounted solar PV system")).toBe("Roof related");
+    expect(t("Repair", "Basement finish, no roof work")).toBe("Not roof");
+    expect(t("Remodel", "Remodel kitchen; roof untouched")).toBe("Not roof");
+    expect(t("Repair", "shingle siding")).toBe("Not roof");
+    expect(t("Repair", "Roof")).toBe("Unclear"); // a bare word is not enough
   });
   it("Roof related: gutters, solar, skylights and the like", () => {
     expect(t("Repair", "Replace gutters and downspouts")).toBe("Roof related");
@@ -95,6 +106,21 @@ describe("roof age", () => {
     const a = roofAge([row({ finalizedMs: null })], 2026);
     expect(a.known && a.value.value).toMatchObject({ roofYear: 2016, flag: expect.stringContaining("issue date") });
   });
+  it("a row marked Not roof or Unclear is out even when it is a new home", () => {
+    const home = row({ tag: "Not roof", marked: true, newHome: true });
+    expect(roofAge([home], 2026).known).toBe(false);
+    expect(roofAge([{ ...home, tag: "Unclear" }], 2026).known).toBe(false);
+    expect(roofAge([{ ...home, marked: false, tag: "Not roof" }], 2026).known).toBe(true); // the tagger's guess alone does not remove a new home
+  });
+  it("a new home is a residential dwelling permit with a work class starting New", () => {
+    const h = { workClass: "New", permitType: "Residential Building", dwellingUnits: 1 };
+    expect(isNewHome(h)).toBe(true);
+    expect(isNewHome({ ...h, dwellingUnits: 0 })).toBe(false); // a garage
+    expect(isNewHome({ ...h, dwellingUnits: null })).toBe(false);
+    expect(isNewHome({ ...h, permitType: "Commercial Building" })).toBe(false);
+    expect(isNewHome({ ...h, permitType: "Residential Shed" })).toBe(false);
+    expect(isNewHome({ ...h, workClass: "Remodel" })).toBe(false);
+  });
   it("no permit is unknown, never zero", () => {
     const a = roofAge([], 2026);
     expect(a).toEqual({ known: false, reason: expect.stringContaining("no City record since 2015") });
@@ -111,20 +137,20 @@ describe("roof age", () => {
 describe("mapping a feature", () => {
   it("keeps the raw record minus any phone or email key, and the dates as sent", () => {
     const row = mapPermit({
-      attributes: { PERMITNUMBER: " SYN-B-1 ", WORKCLASS: "Reshingle", STATUS: "Finaled", ADDRESS: "1 Synthetic Ave", ISSUEDDATE: 1420502400000, APPLIEDDATE: "2015-01-01", CONTRACTOR_NAME: "SYNTHETIC CO", CONTACT_PHONE: "1", OwnerEmail: "x@example.invalid", EXTRA: 5 },
+      attributes: { OBJECTID: 7, PERMITNUMBER: " SYN-B-1 ", WORKCLASS: "Reshingle", PERMITSTATUS: "Finaled", MAINADDRESS: "1 Synthetic Ave", DwellingUnits: 1, ISSUEDATE: 1420502400000, APPLYDATE: "2015-01-01", FINALIZEDATE: 1420545600000, contractor_name: "SYNTHETIC CO", CONTACT_PHONE: "1", OwnerEmail: "x@example.invalid", EXTRA: 5 },
       geometry: { x: -96.7, y: 43.5 },
     })!;
-    expect(row).toMatchObject({ permit_number: "SYN-B-1", work_class: "Reshingle", issued_ms: 1420502400000, applied_ms: null, contractor_name: "SYNTHETIC CO", lon: -96.7, lat: 43.5 });
-    expect(row.raw_dates).toEqual({ APPLIEDDATE: "2015-01-01", ISSUEDDATE: 1420502400000 });
-    expect(Object.keys(row.raw).sort()).toEqual(["ADDRESS", "APPLIEDDATE", "CONTRACTOR_NAME", "EXTRA", "ISSUEDDATE", "PERMITNUMBER", "STATUS", "WORKCLASS"]);
-    expect(mapPermit({ attributes: { STATUS: "x" } })).toBeNull();
+    expect(row).toMatchObject({ permit_number: "SYN-B-1", work_class: "Reshingle", issued_ms: 1420502400000, finalized_ms: 1420545600000, applied_ms: null, object_id: 7, dwelling_units: 1, status: "Finaled", address: "1 Synthetic Ave", contractor_name: "SYNTHETIC CO", lon: -96.7, lat: 43.5 });
+    expect(row.raw_dates).toEqual({ APPLYDATE: "2015-01-01", ISSUEDATE: 1420502400000, FINALIZEDATE: 1420545600000 });
+    expect(Object.keys(row.raw).sort()).toEqual(["APPLYDATE", "DwellingUnits", "EXTRA", "FINALIZEDATE", "ISSUEDATE", "MAINADDRESS", "OBJECTID", "PERMITNUMBER", "PERMITSTATUS", "WORKCLASS", "contractor_name"]);
+    expect(mapPermit({ attributes: { PERMITSTATUS: "x" } })).toBeNull();
   });
   it("maps a parcel with its owners and mailing address, and the rings to a multipolygon", () => {
     const row = mapParcel({
-      attributes: { PARCELID: "SYN-P1", OWNNAME1: "SYNTHETIC ONE", OWNADDRESS: "1 Example Mailing Rd", OWNZIP2: "0000", OWNEROCCSTATUS: "Owner Occupied" },
+      attributes: { TAG: "SYN-P1", COUNTYID: "ZZ-1", LEGAL: "LOT 1", OWNNAME1: "SYNTHETIC ONE", OWNADDRESS: "1 Example Mailing Rd", OWNZIP2: "0000", OWNEROCCSTATUS: "Owner Occupied" },
       geometry: { rings: [[[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]] },
     })!;
-    expect(row).toMatchObject({ parcel_id: "SYN-P1", owner_name1: "SYNTHETIC ONE", own_address: "1 Example Mailing Rd", own_zip2: "0000", owner_occ_status: "Owner Occupied" });
+    expect(row).toMatchObject({ parcel_id: "SYN-P1", county_id: "ZZ-1", legal: "LOT 1", owner_name1: "SYNTHETIC ONE", own_address: "1 Example Mailing Rd", own_zip2: "0000", owner_occ_status: "Owner Occupied" });
     expect(JSON.parse(row.outline!)).toMatchObject({ type: "MultiPolygon" });
     expect(ringsToGeoJson([])).toBeNull();
     expect(cleanRaw({ a: 1, phone: 2, Mobile: 3, EMAIL_ADDR: 4 })).toEqual({ a: 1 });

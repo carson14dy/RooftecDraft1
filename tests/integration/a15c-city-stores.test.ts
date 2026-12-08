@@ -19,6 +19,7 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
   let w: World;
   let layers: RecordedLayers;
   let pm: Member;
+  let admin: Member;
   const count = async (table: string) => Number((await w.pool.query(`select count(*) as n from ${table}`)).rows[0].n);
   const refresh = async (layer: "permits" | "parcels", as: Member = w.ownerA) => {
     const r = await w.request(as, "POST", "/api/city/refresh", { layer });
@@ -31,15 +32,16 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
   beforeAll(async () => {
     layers = recordedLayers(
       permitsHaving([
-        permitFeature(9001, { ADDRESS: REAL_ADDRESS, WORKCLASS: "Reshingle", STATUS: "Finaled" }),
-        permitFeature(9002, { ADDRESS: REAL_ADDRESS, WORKCLASS: "Reshingle", STATUS: "Issued", FINALIZEDDATE: null }),
-        permitFeature(9003, { ADDRESS: REAL_ADDRESS, WORKCLASS: "Repair", STATUS: "Finaled" }),
-        permitFeature(9004, { ADDRESS: REAL_ADDRESS, WORKCLASS: "Repair", STATUS: "Finaled" }),
+        permitFeature(9001, { MAINADDRESS: REAL_ADDRESS, WORKCLASS: "Reshingle", PERMITSTATUS: "Finaled" }),
+        permitFeature(9002, { MAINADDRESS: REAL_ADDRESS, WORKCLASS: "Reshingle", PERMITSTATUS: "Issued", FINALIZEDATE: null }),
+        permitFeature(9003, { MAINADDRESS: REAL_ADDRESS, WORKCLASS: "Repair", PERMITSTATUS: "Finaled" }),
+        permitFeature(9004, { MAINADDRESS: REAL_ADDRESS, WORKCLASS: "Repair", PERMITSTATUS: "Finaled" }),
       ]),
       syntheticParcels(30),
     );
     w = await createWorld({ city: layers.deps });
     pm = await w.addMember(w.companyA, "project_manager", "pm@company-a.test");
+    admin = await w.addMember(w.companyA, "owner_admin", "admin@company-a.test");
   }, 120_000);
   afterAll(async () => w?.close());
 
@@ -81,12 +83,32 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     expect(row.raw.SYNTHETIC_EXTRA_FIELD).toBe("extra-7"); // a field with no typed column is kept
     expect(JSON.stringify(row.raw)).not.toMatch(/PHONE|EMAIL/i);
     expect(row.contractor_name).toContain("SYNTHETIC");
-    expect(row.raw_dates.APPLIEDDATE).toBe(row.applied_ms === null ? null : Number(row.applied_ms)); // the dates as the layer sent them
+    expect(row.raw_dates.APPLYDATE).toBe(row.applied_ms === null ? null : Number(row.applied_ms)); // the dates as the layer sent them
     expect(row.data_as_of.toISOString().slice(0, 10)).toBe("2026-11-20");
     expect(row.source_line).toContain("Building Permits");
     expect(row.point).not.toBeNull();
     const cols = (await w.pool.query("select column_name from information_schema.columns where table_name in ('city_permit', 'city_parcel')")).rows.map((x) => x.column_name);
     expect(cols.filter((c) => /phone|e_?mail|fax/i.test(c))).toEqual([]);
+  });
+
+  it("reads a page shaped like the real layer: its own field names fill address, the three dates, valuation and dwelling units, and parcels land by TAG", async () => {
+    const row = (await w.pool.query("select * from city_permit where permit_number = $1", [permitNumber(9001)])).rows[0];
+    expect(row).toMatchObject({ address: REAL_ADDRESS, permit_type: "Residential Building", work_class: "Reshingle", status: "Finaled", object_id: "9001" });
+    expect(Number(row.dwelling_units)).toBe(1);
+    expect(Number(row.valuation)).toBe(4000 + 9001);
+    for (const c of ["applied_ms", "issued_ms", "finalized_ms"]) expect(row[c], c).not.toBeNull();
+    expect(row.raw_dates).toMatchObject({ APPLYDATE: Number(row.applied_ms), ISSUEDATE: Number(row.issued_ms), FINALIZEDATE: Number(row.finalized_ms) });
+    expect(row.address_key).toBe("500 roofage test st");
+    const p = await permit(w.ownerA, permitNumber(9001));
+    expect(p).toMatchObject({ address: REAL_ADDRESS, appliedOn: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), issuedOn: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), finalizedOn: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) });
+    const r = await refresh("parcels");
+    expect(await run(r.body.run.id)).toMatchObject({ state: "done", rowsRead: 30, rowsNew: 30 });
+    const parcel = (await w.pool.query("select * from city_parcel where parcel_id = 'SYN-P00001'")).rows[0];
+    expect(parcel).toMatchObject({ parcel_id: "SYN-P00001", object_id: "1", county_id: "ZZ-1", county: "Synthetic", owner_name1: "SYNTHETIC OWNER ONE 1", own_zip2: "0000" });
+    expect(parcel.legal).toContain("SYNTHETIC ADDITION");
+    expect(parcel.form_signedby).toBe("SYNTHETIC STAFF NAME");
+    expect(parcel.outline).not.toBeNull();
+    expect(JSON.stringify(parcel.raw)).not.toMatch(/EMAIL/i);
   });
 
   it("gives the same rows when run twice, and counts only what changed", async () => {
@@ -95,7 +117,7 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     expect(await run(r.body.run.id)).toMatchObject({ state: "done", rowsRead: 2354, rowsNew: 0, rowsChanged: 0 });
     expect((await w.pool.query("select md5(string_agg(t::text, '' order by permit_number)) as h from city_permit t")).rows[0].h).toBe(before);
     expect(await count("city_permit")).toBe(2354);
-    layers.permits[0]!.attributes!.STATUS = "Cancelled";
+    layers.permits[0]!.attributes!.PERMITSTATUS = "Cancelled";
     const again = await refresh("permits");
     expect(await run(again.body.run.id)).toMatchObject({ state: "done", rowsNew: 0, rowsChanged: 1 });
     expect((await w.pool.query("select status from city_permit where permit_number = $1", [permitNumber(1)])).rows[0].status).toBe("Cancelled");
@@ -141,6 +163,16 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     expect((await w.request(w.ownerA, "POST", `/api/city/refresh/${r.body.run.id}/resume`, {})).status).toBe(409); // a finished run stays finished
   });
 
+  it("lets any Owner or Admin resume a run and keeps who resumed it", async () => {
+    layers.failAfterQueries = 1;
+    const r = await refresh("permits");
+    expect(await run(r.body.run.id)).toMatchObject({ state: "failed", startedBy: w.ownerA.userId, resumedBy: null });
+    expect((await w.request(pm, "POST", `/api/city/refresh/${r.body.run.id}/resume`, {})).status).toBe(403);
+    expect((await w.request(admin, "POST", `/api/city/refresh/${r.body.run.id}/resume`, {})).status).toBe(202);
+    await settleCityRuns();
+    expect(await run(r.body.run.id)).toMatchObject({ state: "done", pages: 3, startedBy: w.ownerA.userId, resumedBy: admin.userId, failure: null });
+  });
+
   it("keeps the stored copy and reports its date when the City is down", async () => {
     const stored = await count("city_permit");
     layers.outage = true;
@@ -184,37 +216,101 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     expect(parseCsv("﻿a,b\n1,\"two\nlines\"")).toEqual([["a", "b"], ["1", "two\nlines"]]);
   });
 
-  it("joins descriptions by permit number, keeps the contractor column and the unmatched rows, and gives the same result twice", async () => {
+  const storeHash = async () => (await w.pool.query("select md5(string_agg(t::text, '' order by permit_number)) as h from city_permit t")).rows[0].h;
+  const permitBody = async (m: Member, n: string) => (await w.request(m, "GET", `/api/city/permits/${encodeURIComponent(n)}`)).body.permit;
+
+  it("joins descriptions by permit number into the company's own record, keeps the unmatched rows without the contractor, and gives the same result twice", async () => {
     for (const m of [pm, w.estimatorA, w.crewA]) expect((await upload(m, csv)).status, m.email).toBe(403);
     expect((await upload(null, csv)).status).toBe(401);
     expect((await w.request(w.ownerA, "POST", "/api/city/export-uploads", {})).status).toBe(400);
     expect((await upload(w.ownerA, "Foo,Bar\n1,2\n")).status).toBe(400); // no Permit Number column
+    const shared = await storeHash();
     const first = await upload(w.ownerA, csv);
     expect(first.status).toBe(201);
     const a = await first.json();
     expect(a).toMatchObject({ rowsInFile: 5, matched: 3, unmatched: 2, descriptionsAdded: 2, hasContractorColumn: true, summary: "2 descriptions added · 2 not matched" });
     expect(a.fileSha256).toMatch(/^[0-9a-f]{64}$/);
-    const stored = (await w.pool.query("select description, description_source, export_contractor_name from city_permit where permit_number = $1", [permitNumber(9001)])).rows[0];
-    expect(stored).toMatchObject({ description: "Tear off and replace roof shingles, 25 squares", export_contractor_name: "SYNTHETIC ROOFING CO (invented)" });
-    expect(stored.description_source).toContain("export");
-    expect((await w.pool.query("select description from city_permit where permit_number = $1", [permitNumber(9003)])).rows[0].description).toBe('Replace "rain" gutters and downspouts');
+    // The shared permit row is not touched by a company's file.
+    expect(await storeHash()).toBe(shared);
+    expect((await permitBody(w.ownerA, permitNumber(9001))).description).toBe("Tear off and replace roof shingles, 25 squares");
+    expect((await permitBody(w.ownerA, permitNumber(9001))).descriptionSource).toContain("export");
+    expect((await permitBody(w.ownerA, permitNumber(9003))).description).toBe('Replace "rain" gutters and downspouts');
+    const kept = (await w.pool.query("select line, permit_number, contractor from city_permit_export where upload_id = $1 order by seq", [a.id])).rows;
+    expect(kept.map((r) => r.line)).toEqual([2, 3, 4, 5]); // every line with a permit number, matched or not, in line order
+    expect(kept[0].contractor).toBe("SYNTHETIC ROOFING CO (invented)");
     const rec = (await w.pool.query("select * from city_export_upload where id = $1", [a.id])).rows[0];
-    expect(rec.unmatched_rows.map((r: { permitNumber: string }) => r.permitNumber)).toEqual(["SYN-B-NOPE", ""]);
+    expect(rec.unmatched_rows).toEqual([
+      { line: 5, permitNumber: "SYN-B-NOPE", description: "Description of a permit the store does not hold" },
+      { line: 6, permitNumber: "", description: "A row with no permit number" },
+    ]);
+    expect(JSON.stringify(rec.unmatched_rows)).not.toMatch(/SYNTHETIC OTHER CO/); // the contractor is not kept on the upload record
     expect(rec).toMatchObject({ rows_in_file: 5, matched: 3, unmatched: 2, uploaded_by: w.ownerA.userId });
-    const storeHash = async () => (await w.pool.query("select md5(string_agg(t::text, '' order by permit_number)) as h from city_permit t")).rows[0].h;
-    const h1 = await storeHash();
     const b = await (await upload(w.ownerA, csv)).json();
-    expect({ ...b, id: null, unmatchedRows: null }).toEqual({ ...a, id: null, unmatchedRows: null });
-    expect(await storeHash()).toBe(h1);
-    // A blank description does not overwrite one that is stored.
-    expect((await w.pool.query("select description from city_permit where permit_number = $1", [permitNumber(9004)])).rows[0].description).toBeNull();
+    expect({ ...b, id: null }).toEqual({ ...a, id: null });
+    expect(await storeHash()).toBe(shared);
+    expect((await permitBody(w.ownerA, permitNumber(9001))).description).toBe("Tear off and replace roof shingles, 25 squares");
+    // A blank description does not give a permit one.
+    expect((await permitBody(w.ownerA, permitNumber(9004))).description).toBeNull();
     // The detail keeps the unmatched rows for the Owner and an Admin only.
     const detail = await w.request(w.ownerA, "GET", `/api/city/export-uploads/${a.id}`);
     expect(detail.body.upload.unmatchedRows).toHaveLength(2);
     expect((await w.request(pm, "GET", `/api/city/export-uploads/${a.id}`)).status).toBe(403);
-    // The upload record cannot be changed or deleted.
     await expect(w.pool.query("update city_export_upload set matched = 0")).rejects.toThrow(/append-only/);
     await expect(w.pool.query("delete from city_export_upload")).rejects.toThrow(/append-only/);
+    await expect(w.pool.query("update city_permit_export set description = 'x'")).rejects.toThrow(/append-only/);
+  });
+
+  it("the last line wins for a permit named twice in one file, and a re-upload gives the same description", async () => {
+    const dup = ["Permit Number,Description", `${permitNumber(11)},Install new deck`, `${permitNumber(11)},Tear off and replace roof shingles`, `${permitNumber(11)},`].join("\n");
+    expect((await upload(w.ownerA, dup)).status).toBe(201);
+    const first = (await permitBody(w.ownerA, permitNumber(11))).description;
+    expect(first).toBe("Tear off and replace roof shingles"); // the last non-blank line
+    expect((await upload(w.ownerA, dup)).status).toBe(201);
+    expect((await permitBody(w.ownerA, permitNumber(11))).description).toBe(first);
+  });
+
+  it("keeps a line for a permit the store does not hold yet, and applies it when a refresh brings the permit in", async () => {
+    const late = permitNumber(9500);
+    const file = ["Permit Number,Description,Contractor", `${late},Replace roof shingles and underlayment,SYNTHETIC LATE CO`].join("\n");
+    const r = await (await upload(w.ownerA, file)).json();
+    expect(r).toMatchObject({ matched: 0, unmatched: 1 });
+    expect((await w.request(w.ownerA, "GET", `/api/city/permits?number=${late}`)).body.permits).toEqual([]);
+    layers.permits.push(permitFeature(9500, { MAINADDRESS: "900 Late Test St", WORKCLASS: "Repair", contractor_name: null }));
+    await refresh("permits");
+    const p = await permitBody(w.ownerA, late);
+    expect(p).toMatchObject({ description: "Replace roof shingles and underlayment", tag: "Roof", contractorName: "SYNTHETIC LATE CO" });
+  });
+
+  it("one company's export upload changes nothing for another: company B's roof description leaves company A's tag and roof age as they were", async () => {
+    const n = permitNumber(9003);
+    const ageA = async () => (await w.request(w.ownerA, "GET", `/api/city/roof-age?address=${encodeURIComponent(REAL_ADDRESS)}`)).body;
+    const beforeTag = (await permitBody(w.ownerA, n)).tag;
+    const beforeAge = await ageA();
+    const shared = await storeHash();
+    expect(beforeTag).toBe("Roof related");
+    const file = ["Permit Number,Description,Contractor", `${n},Tear off and replace roof shingles 30 squares,SYNTHETIC B ROOFING`].join("\n");
+    const up = await fetch(`${w.baseURL}/api/city/export-uploads`, { method: "POST", headers: { origin: w.baseURL, "content-type": "text/csv", cookie: w.ownerB.cookie }, body: file });
+    expect(up.status).toBe(201);
+    expect((await permitBody(w.ownerB, n))).toMatchObject({ tag: "Roof", description: "Tear off and replace roof shingles 30 squares", contractorName: "SYNTHETIC ROOFING COMPANY (invented)" });
+    expect(await storeHash()).toBe(shared);
+    expect((await permitBody(w.ownerA, n)).tag).toBe(beforeTag);
+    expect((await permitBody(w.ownerA, n)).description).toBe('Replace "rain" gutters and downspouts');
+    expect(await ageA()).toEqual(beforeAge);
+  });
+
+  it("no one but the Owner or an Admin reads a company's export lines or their contractor column: Crew and a link session are refused", async () => {
+    const { withSignedLink } = await import("../../server/db");
+    const crewAs = (sql: string) => asOwner(sql, w.crewA);
+    await expect(crewAs("select contractor from city_permit_export")).rejects.toThrow(/permission denied/);
+    await expect(crewAs("select unmatched_rows from city_export_upload")).rejects.toThrow(/permission denied/);
+    expect((await crewAs("select * from city_export_upload_log")).rowCount).toBe(0);
+    for (const m of [pm, w.estimatorA]) expect((await asOwner("select * from city_export_upload_log", m)).rowCount, m.email).toBe(0);
+    const link = { companyId: w.companyA, linkId: "11111111-1111-4111-8111-111111111111" };
+    await expect(withSignedLink(w.requests, link, (c) => c.query("select contractor from city_permit_export"))).rejects.toThrow(/permission denied/);
+    await expect(withSignedLink(w.requests, link, (c) => c.query("select unmatched_rows from city_export_upload"))).rejects.toThrow(/permission denied/);
+    expect((await withSignedLink(w.requests, link, (c) => c.query("select * from city_export_upload_log"))).rowCount).toBe(0);
+    expect((await withSignedLink(w.requests, link, (c) => c.query("select * from city_permit_private"))).rowCount).toBe(0);
+    await expect(withSignedLink(w.requests, link, (c) => c.query("insert into city_permit_export (company_id, upload_id, line, permit_number, source) values (app_company_id(), gen_random_uuid(), 1, 'x', 'a source')"))).rejects.toThrow();
   });
 
   // ---------- tags ----------
@@ -265,6 +361,28 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     expect(none.body.cityDataAsOfText).toMatch(/^City data as of/);
   });
 
+  it("counts a new home only on a residential dwelling permit, and a row Owner/Admin marked Not roof or Unclear is out", async () => {
+    const addr = "700 Newhome Test Ct";
+    const ins = (n: string, type: string, units: number | null) =>
+      w.pool.query(
+        `insert into city_permit (permit_number, permit_type, work_class, status, address, dwelling_units, issued_ms, finalized_ms, raw, data_as_of, source_line)
+         values ($1, $2, 'New', 'Finaled', $3, $4, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`, [n, type, addr, units]);
+    const age = async () => (await w.request(w.ownerA, "GET", `/api/city/roof-age?address=${encodeURIComponent(addr)}`)).body.roofAge;
+    await ins("SYN-N-GARAGE", "Residential Building", 0);
+    await ins("SYN-N-SHED", "Residential Shed", 1);
+    await ins("SYN-N-COM", "Commercial Building", 1);
+    await ins("SYN-N-UNKNOWN", "Residential Building", null);
+    expect(await age()).toBeNull(); // none of them is a new home
+    await ins("SYN-N-HOME", "Residential Building", 1);
+    expect(await age()).toMatchObject({ basis: "new home", roofYear: 2015, permitNumber: "SYN-N-HOME" });
+    for (const tag of ["Not roof", "Unclear"]) {
+      expect((await w.request(w.ownerA, "POST", `/api/city/permits/SYN-N-HOME/tag`, { tag })).status).toBe(201);
+      expect(await age(), tag).toBeNull();
+    }
+    expect((await w.request(w.ownerA, "POST", `/api/city/permits/SYN-N-HOME/tag`, { tag: "Roof" })).status).toBe(201);
+    expect(await age()).toMatchObject({ permitNumber: "SYN-N-HOME" });
+  });
+
   it("shows a Finaled row with no finalize date as its issue date with a flag, and no Issued, Cancelled or other row as completed work", async () => {
     await w.pool.query("update city_permit set finalized_ms = null where permit_number = $1", [permitNumber(9001)]);
     const p = await permit(w.ownerA, permitNumber(9001));
@@ -307,7 +425,7 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
       "/api/city/permits?address=zzz%20no%20such%20street",
       `/api/city/permits/${permitNumber(3)}`,
       `/api/city/permits/${permitNumber(3)}/tags`,
-      "/api/city/parcels?address=100%20Synthetic",
+      `/api/city/parcels?tag=${parcel}`,
       "/api/city/parcels?address=zzz%20no%20such%20street",
       `/api/city/parcels/${parcel}`,
       "/api/city/roof-age?address=zzz%20no%20such%20street",
@@ -316,7 +434,7 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
       const r = await w.request(w.ownerA, "GET", path);
       expect(r.status, path).toBe(200);
       expect(r.body.credit, path).toBe(CITY_CREDIT);
-      if (!path.endsWith("/tags")) expect(r.body.cityDataAsOfText, path).toMatch(/^City data as of(: unknown| \d{4}-\d\d-\d\d)$/);
+      expect(r.body.cityDataAsOfText, path).toMatch(/^City data as of(: unknown| \d{4}-\d\d-\d\d)$/);
     }
     expect((await w.request(w.ownerA, "GET", `/api/city/permits/${permitNumber(3)}`)).body.permit.cityDataAsOf).toBe("2026-11-20");
     expect(CITY_CREDIT).toContain("City of Sioux Falls, CC BY 4.0");
@@ -326,6 +444,8 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     expect((await w.request(w.ownerB, "GET", `/api/city/permits?number=${permitNumber(3)}`)).body.permits).toHaveLength(1);
     const runs = (await w.pool.query("select id from city_refresh_run where company_id = $1 limit 1", [w.companyA])).rows[0].id;
     expect((await w.request(w.ownerB, "GET", `/api/city/refresh/${runs}`)).status).toBe(404);
-    expect((await w.request(w.ownerB, "GET", "/api/city/export-uploads")).body.uploads).toEqual([]);
+    const bUploads = (await w.request(w.ownerB, "GET", "/api/city/export-uploads")).body.uploads;
+    expect(bUploads).toHaveLength(1); // its own, from the test above; none of company A's
+    expect(bUploads.every((u: { uploadedBy: string }) => u.uploadedBy === w.ownerB.userId)).toBe(true);
   });
 });

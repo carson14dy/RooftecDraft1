@@ -86,7 +86,7 @@ describe.skipIf(!hasDatabase)("A15c: the 1.4i role table in the route and in the
         expect("mailingAddress" in r.body.parcel, `${s.name} mailing`).toBe(s.priv);
         expect(SECRETS.mailing.test(text), `${s.name} mailing text`).toBe(s.priv);
         // The search answers the same tiers.
-        const list = JSON.stringify((await w.request(s.m, "GET", "/api/city/parcels?address=101%20Synthetic")).body);
+        const list = JSON.stringify((await w.request(s.m, "GET", `/api/city/parcels?tag=${parcelId}`)).body);
         expect(SECRETS.owner.test(list), `${s.name} search owner`).toBe(s.owner);
         expect(SECRETS.mailing.test(list), `${s.name} search mailing`).toBe(s.priv);
       }
@@ -159,7 +159,7 @@ describe.skipIf(!hasDatabase)("A15c: the 1.4i role table in the route and in the
 
     it("the three writing functions refuse everyone but an active Owner/Admin, and a run that is not theirs", async () => {
       for (const s of seats.filter((x) => !x.priv)) {
-        await expect(rows(s.m, "select * from city_store_export_rows('[]'::jsonb, 'x')"), s.name).rejects.toThrow(/only an active Owner\/Admin/);
+        await expect(rows(s.m, "insert into city_permit_export (company_id, upload_id, line, permit_number, source) values (app_company_id(), gen_random_uuid(), 1, 'x', 'a source')"), s.name).rejects.toThrow(/only an active Owner\/Admin/);
         await expect(rows(s.m, "select * from city_store_permit_page('00000000-0000-4000-8000-000000000000'::uuid, '[]'::jsonb, 0, true, current_date)"), s.name).rejects.toThrow(/only an active Owner\/Admin/);
         await expect(rows(s.m, "insert into city_refresh_run (company_id, layer) values (app_company_id(), 'permits')"), s.name).rejects.toThrow(/only an active Owner\/Admin/);
       }

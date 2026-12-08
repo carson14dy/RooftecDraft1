@@ -33,9 +33,20 @@ export interface RoofAgeFact {
 export const ROOF_AGE_NO_PERMIT = "no City record since 2015; the work may be unpermitted, older or outside the City";
 export const ROOF_AGE_WORDS = "Roof age (inferred from City permits)";
 
+/**
+ * A new-home permit: work class starting "New" on a residential dwelling permit that makes at least one dwelling unit. A garage, a shed or a
+ * commercial building does not count, and an unknown unit count does not count.
+ */
+export function isNewHome(p: { readonly workClass: string | null; readonly permitType: string | null; readonly dwellingUnits: number | null }): boolean {
+  const type = (p.permitType ?? "").toLowerCase();
+  return /^new\b/i.test((p.workClass ?? "").trim()) && /\bresidential\b/.test(type) && !/(commercial|garage|shed|accessory)/.test(type) && p.dwellingUnits !== null && p.dwellingUnits >= 1;
+}
+
 /** Whether the row counts toward roof age at all. */
 export function countsTowardRoofAge(row: RoofAgeRow): boolean {
   if (!isCompletedWork(row.status)) return false;
+  // A tag Owner/Admin set to Not roof or Unclear takes the row out, a new-home row included.
+  if (row.marked && (row.tag === "Not roof" || row.tag === "Unclear")) return false;
   if (row.newHome) return true;
   if (row.tag === "Roof") return true;
   if (row.tag === "Roof related") return row.marked;

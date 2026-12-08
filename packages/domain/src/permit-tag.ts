@@ -22,22 +22,29 @@ export interface Tagged {
 
 const flat = (s: string | null): string => (s ?? "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
 
-/** Words that say the work is the roof itself. */
-const ROOF = /\b(re-?roof\w*|roofing|roof (replacement|replace|repair|install\w*|covering|leak\w*|deck\w*|tear[- ]?off)|re-?shingle\w*|shingle\w*|tear[- ]?off|new roof|roof)\b/;
+/** Words that say the work is the roof itself. A bare "roof" or "shingle" is not enough: "roof-mounted solar" and "shingle siding" are other work. */
+const ROOF =
+  /\b(re-?roof\w*|roofing|roof (replacement|replace|repair|install\w*|covering|leak\w*|deck\w*|tear[- ]?off|shingles?)|re-?shingle\w*|tear[- ]?off|new roof|(replace|remove|install) (the )?(a |an )?(new )?(asphalt |roof )?shingles?(?! siding))\b/;
 /** Words that say the work touches the roof's edges or what sits on it. */
 const ROOF_RELATED = /\b(gutters?|downspouts?|fascia|soffits?|eaves?|flashing|chimney|skylights?|solar|photovoltaic|pv (system|array|panels?)|roof[- ]?mount\w*|attic vent\w*|ridge vent\w*|vents?)\b/;
 /** Words that name another kind of work. */
 const NOT_ROOF = /\b(kitchen|bath(room)?|basement|deck|fence|window\w*|door\w*|siding|furnace|hvac|a\/c|air condition\w*|plumbing|electrical|water heater|sewer|driveway|sidewalk|pool|sign|finish\w*|remodel (of )?(the )?(interior|inside)|interior|garage door|demolition|egress|retaining wall|carport|shed)\b/;
+/** "no roof work", "without re-roofing", "roof untouched", "roof not included": the roof is named to say it is left alone. */
+const ROOF_LEFT_ALONE = [
+  /\b(no|without|not|non|excluding|except)\s+(any\s+)?(re-?)?roof\w*(\s+(work|repairs?|replacement|replace|install\w*|changes?|involved))?/g,
+  /\b(re-?)?roof\w*\s+(is\s+|are\s+|will\s+be\s+)?(untouched|unchanged|unaffected|not\s+(included|involved|part\s+of|affected|touched)|excluded|remains?|stays?)/g,
+];
 
 /**
- * The tag for one row. WORKCLASS = 'Reshingle' is Roof whatever the description says. Otherwise the description decides: a roof word is
- * Roof; a roof-edge or roof-mounted word is Roof related; another kind of work is Not roof; a description that names none of them is
- * Unclear; no description is Unclear.
+ * The tag for one row. WORKCLASS = 'Reshingle' is Roof whatever the description says. Otherwise the description decides, in this order: a roof
+ * named only to be left alone is dropped first; clear roofing words are Roof; a roof-edge or roof-mounted word is Roof related; another kind of
+ * work is Not roof; a description that names none of them is Unclear; no description is Unclear.
  */
 export function tagPermit(input: TaggerInput): Tagged {
   if (flat(input.workClass) === "reshingle") return { tag: "Roof", reason: "work class Reshingle" };
-  const d = flat(input.description);
+  let d = flat(input.description);
   if (d === "") return { tag: "Unclear", reason: "no description" };
+  for (const left of ROOF_LEFT_ALONE) d = d.replace(left, " ");
   if (ROOF.test(d)) return { tag: "Roof", reason: "the description names roofing" };
   if (ROOF_RELATED.test(d)) return { tag: "Roof related", reason: "the description names gutters, solar or another roof-side part" };
   if (NOT_ROOF.test(d)) return { tag: "Not roof", reason: "the description names other work" };

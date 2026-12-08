@@ -88,6 +88,9 @@ const PINNED_SHELL_WORDS: Record<string, string[]> = {
   "app/ui/generated/_shell/Header.tsx": ["bell"],
   "app/ui/generated/_shell/Symbols.tsx": ["bell"],
   "app/shell/bag.ts": ["bell"],
+  // The word files hold the pinned design's own rows for those words (A39a); every other rule still scans them (F33).
+  "public/words/en.json": ["bell"],
+  "public/words/es.json": ["bell"],
 };
 const allowedHere = (path: string, short: string) => (PINNED_SHELL_WORDS[path] ?? []).includes(short);
 

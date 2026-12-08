@@ -236,15 +236,25 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     shNtAny: false,
     shNtRows: [],
 
-    // Profile (P-07): the person's own name and role. View as is the Owner's, from A16b; languages from A39a.
+    // Profile (P-07): the person's own name and role. View as is the Owner's, from A16b; languages from A39a (below).
     shPfLabel: me.name + ", " + me.roleName,
     shPfName: me.name,
     shPfRole: me.roleName,
     shPfInit: me.initials,
     shCanViewAs: false,
     shVaRows: [],
-    // English is the one language until A39a adds Spanish.
-    shLangRows: [{ label: "English", on: true, checked: "true", lang: "en", pick: () => m.close() }],
+    // The person's own language (A39a, W57): the design's two rows, the language names in their own language. A pick saves
+    // it on the person's membership and reads the viewer again; the frame's words follow (app/shell/words.ts).
+    shLangRows: ([["English", "en"], ["Español", "es"]] as const).map(([label, code]) => ({
+      label,
+      on: me.language === code,
+      checked: me.language === code ? "true" : "false",
+      lang: code,
+      pick: () => {
+        m.close();
+        if (me.language !== code) void i.act.setLanguage(code);
+      },
+    })),
 
     // Settings (P-08): the Owner's switches and held settings (A16a, A18), or the person's own access (A14).
     shSetTitle: "Settings",

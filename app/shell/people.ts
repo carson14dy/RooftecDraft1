@@ -7,6 +7,7 @@ import { useCallback, useMemo } from "react";
 import { useRevalidator } from "react-router";
 
 import { api, ApiError } from "../lib/api";
+import type { Language } from "../lib/people";
 import type { Viewer } from "../lib/viewer";
 import { markViewerStale } from "../lib/viewer";
 
@@ -19,6 +20,8 @@ export interface PeopleActions {
   renameTeam(id: string, revision: number, name: string): Promise<PeopleResult>;
   addTeam(name: string): Promise<PeopleResult>;
   switchTeam(id: string): Promise<PeopleResult>;
+  /** The person's own language (A39a): saved on their membership; the viewer is read again. */
+  setLanguage(language: Language): Promise<PeopleResult>;
 }
 
 export const SAVE_FAILED = "Could not save. Check the connection and try again.";
@@ -55,6 +58,7 @@ export function makePeopleActions(d: PeopleDeps): PeopleActions {
     renameTeam: (id, revision, name) => run(() => d.call("PATCH", `/api/teams/${id}`, { name, revision }), d.refresh),
     addTeam: (name) => run(() => d.call("POST", "/api/teams", { name }), d.refresh),
     switchTeam: (id) => run(() => d.call("POST", `/api/teams/${id}/switch`, {}), d.refresh),
+    setLanguage: (language) => run(() => d.call("PUT", "/api/me/language", { language }), d.refresh),
   };
 }
 

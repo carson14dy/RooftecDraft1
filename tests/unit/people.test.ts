@@ -94,6 +94,7 @@ function world(over: Partial<Parameters<typeof viewerRecord>[0]> = {}, offline =
     renameTeam: async (id, rev, n) => (calls.push(`renameTeam ${id} ${rev} ${n}`), result.next),
     addTeam: async (n) => (calls.push("addTeam " + n), result.next),
     switchTeam: async (id) => (calls.push("switchTeam " + id), result.next),
+    setLanguage: async (l) => (calls.push("setLanguage " + l), result.next),
   };
   let sheet: SheetState = NO_SHEET;
   const values = () =>

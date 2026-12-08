@@ -24,6 +24,7 @@ import { registerPermissionRoutes } from "./permissions";
 import { registerPhotoRoutes } from "./photos";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
+import { registerInquiryRoutes } from "./inquiries";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
@@ -311,6 +312,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- leads and Projects (T7) ----------
   registerProjectRoutes(api, route);
+  registerInquiryRoutes(api, route);
 
   // ---------- properties, the map and address search (T6) ----------
   registerPropertyRoutes(api, route);

@@ -117,7 +117,7 @@ const PROJECT_COLUMNS = `p.id, p.property_id, p.work_type, p.repeat_of, p.lead_s
 const withStep = <T extends { id: string; job_number: number }>(rows: T[], steps: Map<string, Step>) =>
   rows.map((r) => ({ ...r, jobNumber: formatJobNumber(r.job_number), step: steps.get(r.id)! }));
 
-async function getProject(c: pg.PoolClient, id: string) {
+export async function getProject(c: pg.PoolClient, id: string) {
   const { rows } = await c.query(`select ${PROJECT_COLUMNS} from project p join property pr on pr.id = p.property_id where p.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
   return withStep(rows, await stepsOf(c, [id]))[0]!;

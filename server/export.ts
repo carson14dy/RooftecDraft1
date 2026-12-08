@@ -46,6 +46,9 @@ const TABLES: TableSpec[] = [
   // Job numbers and the step log (A17).
   { table: "job_counter", sql: "select id, company_id, last_number, updated_at from job_counter order by company_id" },
   { table: "project_step_entered", sql: "select seq, id, company_id, project_id, step, entered_at from project_step_entered order by seq" },
+  // Opportunity leads and business hours (A19).
+  { table: "inquiry", sql: "select id, company_id, property_id, address_line, city, source_kind, received_at, notes, filed_project_id, dismissed_at, dismissed_by, dismissed_reason, revision, created_at, updated_at from inquiry order by received_at, id" },
+  { table: "business_hours", sql: "select id, company_id, week, revision, updated_at from business_hours order by company_id" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
   // The company's changed words (A39a, migration 039): append-only; the latest row for a key and language is the word shown.
   { table: "word_change", sql: "select id, company_id, key, language, text, note, restores_id, idempotency_key, request_sha256, created_by, created_at from word_change order by created_at, id" },

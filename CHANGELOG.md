@@ -2,6 +2,13 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A7d, Tools, Team Hub (three), Customer panel and Index parity on sample data
+
+- **Plan task:** A7d (plan 4.1). The [record](docs/tasks/A7d.md) has the cases, the checks and the open questions.
+- **New:** `tests/visual/cases-a7d.ts` (60 cases: the six boards whole as the Owner at 1440 x 900 and 390 x 844, and 48 first screens: each Tools tool, the page sheets, the role views, the panel states), 60 reference pictures made from the pinned design (9,511,900 bytes; the folder 48.8 MB of the 60 MB cap), `tests/unit/a7d-cases.test.ts`, the style-collision report `docs/tasks/A7d-style-collisions.md` with its test; the six pages in the canvas checks at depth top.
+- **Changed (sample build only):** `app/sample/office.tsx` runs the design's `pgScrollEnd` once the faces have loaded, and lays out each select again then, as the design (which mounts its logic after its faces) does; without them the Customers thread scrolled to one of three places and three selects sat 1 px high at 390 wide.
+- **Not changed:** any generated screen, page sheet or design logic file; any production address; any golden fixture value.
+
 ## 2026-12-08: Reference-picture cap raised to 60 MB (Carson)
 
 - **Scope:** `tests/visual/goldens.ts` (`SIZE_CAP`), `tests/unit/visual-gate.test.ts`, plan 1.5.

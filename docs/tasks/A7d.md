@@ -1,6 +1,6 @@
 # Task record: A7d, parity on sample data: Tools, Team Hub (three), Customer panel, Index
 
-This is the G7 record. Only measured values appear; anything not measured says so. **Draft:** the reference pictures do not exist yet. This lane had no `design-ref/`, so the design side was never rendered and nothing was compared at 0 pixels; the pictures and their gate results are the coordinator's re-make (marked "pending" below).
+This is the G7 record. Only measured values appear; anything not measured says so. This lane had no `design-ref/`: the reference pictures were made from the pinned design by the coordinator's re-make, on this branch, and this lane ran the gate against them (below).
 
 | Field | Value |
 |---|---|
@@ -55,7 +55,12 @@ A scratch spec (not committed) ran each case through `capture.ts`'s own `newCase
 
 ## Pixel results
 
-**Pending the coordinator's re-make.** Not measured: the design side, the reference pictures, `npm run visual`, `visual:remake -- --check`, and the picture size. `visual-gate.test.ts` fails two tests until the pictures exist (below).
+| Run | Result |
+|---|---|
+| Coordinator's first re-make (`npm run visual:remake`, pinned image, 2026-12-08, `235f1b2`) | 57 of A7d's 60 pictures written; 3 cases differed on every try (the select text, below) |
+| Coordinator's full re-make after the select fix and main merged (`b286515`) | Every case: **262 passed, 0 failed**; the last 3 pictures and the manifest written |
+| Gate (`npm run visual`, pinned image, `--cpus=2`, `CI=true`, after `npm run sample:build`), this lane, 2026-12-08 18:38:52 to 18:48:18 UTC | **264 passed** in 9.4 min (262 cases, the manifest check and the self-test); the self-test moves `--ink` one step: 75,683 different pixels |
+| Size | A7d's 60 pictures: 9,511,900 bytes (as committed by the coordinator). The goldens folder with the manifest: 48,819,573 bytes, 262 pictures, under the 60 MB cap (81.4 %) |
 
 ## The coordinator's first re-make (2026-12-08) and the select fix
 
@@ -65,7 +70,7 @@ The coordinator made 57 of A7d's 60 pictures from the pinned design (`235f1b2`).
 
 | Check | Result |
 |---|---|
-| `npm test`, 2026-12-08, after the fix round | 156 files passed, 1 file failed, 1 skipped (158): 2,896 tests passed, **2 failed**, 5 skipped, 1 to do, 82.8 s. Both failures are in `tests/unit/visual-gate.test.ts` and have the one cause, that the 60 new cases have no reference picture yet (the comparator test reads `tools-1440x900.png`, the manifest list lacks the 60). No other test failed |
+| `npm test`, 2026-12-08 18:48:59 to 18:50:12 UTC, on the final tree (pictures and manifest in, main merged) | Passed: 160 files (1 skipped), 2,938 tests passed, 5 skipped, 1 to do. Before the pictures existed, the two `visual-gate.test.ts` tests that read the manifest failed, as they must |
 | `npm run typecheck` | Passed |
 | `npm run port:check` | Passed: 110 generated files match a fresh port |
 | `npm run secrets:check` | Passed: 1,316 files, no credentials |
@@ -74,7 +79,8 @@ The coordinator made 57 of A7d's 60 pictures from the pinned design (`235f1b2`).
 | `npm run build`, `draft:check:prod` | Passed (163 files scanned, 11 sentinels); no production file changed |
 | `npm run canvas-gate` for the six pages (`-g`), `CANVAS_GATE_DEPTH` unset as `pages.ts` sets depth top, `--cpus=2`, `CI=true`, pinned image, 16:35:43 to 16:42:33 UTC, after `sample:build` | 48 passed, 12 skipped (checks 1 and 2, the outside detector, on each page), 0 failed, 6.8 min of tests. Presses and popups: Tools 87 and 52; TeamHub 81 and 39; TeamHub-Customers 99 and 38; TeamHub-People 76 and 37; CustomerDrawer 71 and 38; Index 93 and 29. Check 10 (the word list) had no hit on any of the six: `words.txt` is unchanged. See CI minutes below |
 | Canvas gate again after the `pgScrollEnd` change, `-g "TeamHub|CustomerDrawer"` (the three Team Hub pages and the Customer panel), same image, `--cpus=2`, `CI=true`, after `sample:build` | 32 passed, 8 skipped (the outside detector), 0 failed, 4.7 min of tests. The Tools and Index pages were not re-run (the change reaches only logic with `pgScrollEnd`) |
-| `visual`, `visual:remake`, `sample:smoke`, `test:e2e` | Not run (no `design-ref/` here; no app, server or database file changed) |
+| `npm run visual` | Passed: 264 in 9.4 min (Pixel results) |
+| `visual:remake`, `sample:smoke`, `test:e2e` | The re-make was run by the coordinator (Pixel results); the smoke and e2e not run here (no production, server or database file changed; CI runs them) |
 
 ## CI minutes (the canvas job)
 

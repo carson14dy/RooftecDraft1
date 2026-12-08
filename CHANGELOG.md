@@ -2,6 +2,12 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A19, lead intake: opportunity leads, business hours, wait timers
+
+- **Scope:** A19 of the app plan ([record](docs/tasks/A19.md)), pull request 67. New: migration `041_inquiries_business_hours.sql` (`inquiry`, `business_hours`), `packages/domain/src/business-minutes.ts`, `server/inquiries.ts`, `tests/unit/business-minutes.test.ts`, `tests/integration/a19-inquiries.test.ts`. Changed: `server/api.ts`, `server/projects.ts` (`getProject` exported), `server/export.ts`, the t9 table list, and `tests/integration/a10-permit-api.test.ts` (a unique street per job; a repeated random house number made it fail about once in a hundred runs). No package, constant, golden value or design file changed.
+  - 2026-11-17, Carson (question 17): no website, so no public intake route is built; the inquiry lists show their first-use state.
+  - 2026-12-08, our reading (the plan's default, for Carson to overrule): business hours default to Monday to Friday 08:00 to 17:00 in the company's time zone until the Owner or an Admin sets them; filing onto a house with an open job of the same work links to that job and keeps its source.
+- **Checks:** typecheck, 2,958 unit tests, secret scan, constants and licence checks; CI on `db0ef7b` green, including the database tests.
 ## 2026-12-08: CI Integration job limit
 
 - 2026-12-08: Integration job limit 20 to 30 minutes; the suite ran 19-20 min and one run was cancelled at the limit.

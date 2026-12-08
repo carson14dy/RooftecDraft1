@@ -106,7 +106,7 @@ describe("the reference pictures (tests/visual/goldens)", () => {
       { name: "b.png", bytes: 1 },
     ]);
     expect(over.ok).toBe(false);
-    expect(over.message).toContain("over the 40.00 MB cap");
+    expect(over.message).toContain("over the 60.00 MB cap");
   });
 
   it("are exactly the manifest's pictures, one per case, each with its recorded hash", () => {

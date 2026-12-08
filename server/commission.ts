@@ -20,6 +20,7 @@ import {
   percent,
   type RateRow,
   rateFor,
+  RATES_NOT_SET,
   rateStartAllowed,
   reversalAmount,
   known,
@@ -188,6 +189,9 @@ async function insertLine(
  * nothing when the payment made no line. Running it again makes nothing new. Called inside the transaction that applies a payment (the
  * Owner's or an Admin's), when a job closes, and by "refresh". Returns the lines it made.
  */
+/** The `seq` of a line made in this pass: after every line already stored. */
+const LATER = "99999999999999999999";
+
 export async function syncCommission(c: pg.PoolClient, projectId: string): Promise<string[]> {
   await lockCommission(c, projectId);
   const b = await basisOf(c, projectId);
@@ -199,8 +203,8 @@ export async function syncCommission(c: pg.PoolClient, projectId: string): Promi
     )
   ).rows;
   const byId = new Map(events.map((e) => [e.id, e]));
-  const lines = (await c.query<{ id: string; payment_event_id: string; kind: string; amount_cents: string | null; unknown_reason: string | null }>(
-    "select id, payment_event_id, kind, amount_cents::text, unknown_reason from commission_line where project_id = $1 and payment_event_id is not null",
+  const lines = (await c.query<{ id: string; payment_event_id: string; kind: string; amount_cents: string | null; unknown_reason: string | null; seq: string }>(
+    "select id, payment_event_id, kind, amount_cents::text, unknown_reason, seq::text from commission_line where project_id = $1 and payment_event_id is not null",
     [projectId],
   )).rows;
   const lineOfEvent = new Map(lines.map((l) => [l.payment_event_id, l]));
@@ -211,17 +215,29 @@ export async function syncCommission(c: pg.PoolClient, projectId: string): Promi
     const payment = BigInt(e.amount_cents);
     const amount = commissionAmount({ payment, contract: b.contract, profit: b.profit, rate: b.rate });
     const id = await insertLine(c, projectId, b, { kind: "payment", paymentEventId: e.id, reversesLineId: null, paymentCents: payment, amount, clearedOn: e.occurred_on });
-    lineOfEvent.set(e.id, { id, payment_event_id: e.id, kind: "payment", amount_cents: amount.known ? amount.value.toString() : null, unknown_reason: amount.known ? null : amount.reason });
+    lineOfEvent.set(e.id, { id, seq: LATER, payment_event_id: e.id, kind: "payment", amount_cents: amount.known ? amount.value.toString() : null, unknown_reason: amount.known ? null : amount.reason });
     made.push(id);
   }
   // Reversals, in the order the refunds were recorded. A part refund reverses round(original x refunded to date / payment) less what was
   // reversed before, so two half refunds reverse the whole line and never a cent more (round 1, item 4). A job already closed, with its
   // adjustment made, is reversed on the actual-cost basis (payment x profit / contract x rate), because the adjustment counted the full
   // cleared amount on that basis (item 3).
-  const adjustmentSeq = b.source === "actual_costs"
-    ? ((await c.query<{ seq: string }>("select seq::text from commission_line where project_id = $1 and kind = 'closeout_adjustment'", [projectId])).rows[0]?.seq ?? null)
+  // The adjustment line carries the basis the job was settled on: a payment cleared before it is reversed on that basis (its lead type, rate,
+  // contract and profit), not on today's, so a later lead-type change or later cost never makes a reversal larger or smaller than what the
+  // adjustment credited. A payment cleared after it is reversed on its own line (the proportion of its original), which was made on actual costs.
+  const adjustment = (await c.query<{ seq: string; lead_type: LeadType; rate_pct: string | null; contract_cents: string | null; profit_cents: string | null }>(
+    "select seq::text, lead_type, rate_pct::text, contract_cents::text, profit_cents::text from commission_line where project_id = $1 and kind = 'closeout_adjustment'", [projectId])).rows[0] ?? null;
+  const adjustmentSeq = adjustment ? BigInt(adjustment.seq) : null;
+  const adjBasis = adjustment
+    ? {
+        leadType: adjustment.lead_type,
+        rate: adjustment.rate_pct === null ? unknown(RATES_NOT_SET) : known(BigInt(adjustment.rate_pct)),
+        contract: adjustment.contract_cents === null ? unknown("contract") : known(BigInt(adjustment.contract_cents)),
+        profit: adjustment.profit_cents === null ? unknown(COSTS_INCOMPLETE) : known(BigInt(adjustment.profit_cents)),
+      }
     : null;
-  const adjusted = adjustmentSeq !== null;
+  /** Whether a payment's line came before the adjustment, so the adjustment counted its money. */
+  const inAdjustment = (lineSeq: string): boolean => adjustmentSeq !== null && BigInt(lineSeq) < adjustmentSeq;
   const rootOf = (e: EventRow): EventRow | undefined => {
     let r: EventRow | undefined = e;
     for (let hops = 0; r && r.kind !== "settled" && hops < 6; hops += 1) r = r.relates_to_id ? byId.get(r.relates_to_id) : undefined;
@@ -244,7 +260,7 @@ export async function syncCommission(c: pg.PoolClient, projectId: string): Promi
       if (had.amount_cents !== null) acc.reversed += -BigInt(had.amount_cents);
       // Only a reversal made after the adjustment was sized on the actual-cost basis: an earlier one (made while the costs were unknown, or on the
       // estimate) is inside what the adjustment counted already.
-      if (adjustmentSeq !== null && BigInt(had.seq) > BigInt(adjustmentSeq)) {
+      if (adjustmentSeq !== null && BigInt(had.seq) > adjustmentSeq && inAdjustment(original.seq)) {
         acc.refundedActual += refunded;
         if (had.amount_cents !== null) acc.reversedActual += -BigInt(had.amount_cents);
       }
@@ -261,18 +277,19 @@ export async function syncCommission(c: pg.PoolClient, projectId: string): Promi
       profit: orig.profit_cents === null ? unknown(COSTS_INCOMPLETE) : known(BigInt(orig.profit_cents)),
       source: orig.profit_source,
     };
-    if (adjusted) {
+    if (adjBasis && inAdjustment(orig.seq)) {
       acc.refundedActual += refunded;
-      const actualTotal = commissionAmount({ payment: acc.refundedActual > payment ? payment : acc.refundedActual, contract: b.contract, profit: b.profit, rate: b.rate });
+      const actualTotal = commissionAmount({ payment: acc.refundedActual > payment ? payment : acc.refundedActual, contract: adjBasis.contract, profit: adjBasis.profit, rate: adjBasis.rate });
       if (actualTotal.known) {
-        amount = known(-(actualTotal.value - acc.reversedActual));
-        basis = { leadType: b.leadType, rate: b.rate, contract: b.contract, profit: b.profit, source: "actual_costs" };
+        // never more than the adjustment credited for this payment's money, so the rep is never charged
+        amount = known(-(actualTotal.value > acc.reversedActual ? actualTotal.value - acc.reversedActual : 0n));
+        basis = { ...adjBasis, source: "actual_costs" };
         acc.reversedActual += -amount.value;
       }
     }
     const id = await insertLine(c, projectId, b, { kind: "reversal", paymentEventId: e.id, reversesLineId: orig.id, paymentCents: refunded, amount, clearedOn: e.occurred_on, personId: orig.person_id, ...basis });
     if (amount.known) acc.reversed += -amount.value;
-    lineOfEvent.set(e.id, { id, payment_event_id: e.id, kind: "reversal", amount_cents: amount.known ? amount.value.toString() : null, unknown_reason: amount.known ? null : amount.reason });
+    lineOfEvent.set(e.id, { id, seq: LATER, payment_event_id: e.id, kind: "reversal", amount_cents: amount.known ? amount.value.toString() : null, unknown_reason: amount.known ? null : amount.reason });
     made.push(id);
   }
   return made;

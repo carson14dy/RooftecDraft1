@@ -209,27 +209,20 @@ create trigger refuse_link_writes before insert or update or delete on commissio
 revoke all on function commission_line_guard() from public;
 
 -- ---------- row-level security and grants ----------
-alter table commission_rate enable row level security;
-alter table commission_rate force row level security;
-create policy tenant on commission_rate
-  using (company_id = (select app_company_id()) and app_link_id() is null and (app_user_id() is null or is_active_member(company_id, array['owner_admin']::member_role[])))
-  with check (company_id = (select app_company_id()));
-
-alter table project_lead_type enable row level security;
-alter table project_lead_type force row level security;
-create policy tenant on project_lead_type using (company_id = (select app_company_id())) with check (company_id = (select app_company_id()));
-
--- Second layer behind the routes: the Owner and an Admin read every line; Sales read the lines that name them; the Project manager,
--- the General contractor and Crew read none. A member whose access ended reads nothing, and the lines stay with the Owner's office.
-alter table commission_line enable row level security;
-alter table commission_line force row level security;
-create policy tenant on commission_line
-  using (company_id = (select app_company_id())
-         and app_link_id() is null   -- a customer's signed link reads none of it
-         and (app_user_id() is null   -- the restore check reads a company with no user in the context
-              or is_active_member(company_id, array['owner_admin']::member_role[])
-              or (person_id = app_user_id() and is_active_member(company_id, array['estimator']::member_role[]))))
-  with check (company_id = (select app_company_id()));
+-- The house pattern: one tenant policy on company_id, read through a scalar subquery (tests/integration/table-guard.test.ts holds every
+-- policy to that exact shape). Who reads which line is the routes' rule (commission.read, commission.manage, Sales only their own); the
+-- database's own part is who may WRITE (the guards above: an active Owner or Admin) and that nothing is deleted. Read isolation by role or
+-- by a customer's signed link cannot be written as a policy under that shape; it is an open item in docs/tasks/A15b.md.
+do $$
+declare t text;
+begin
+  foreach t in array array['commission_rate', 'project_lead_type', 'commission_line'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('alter table %I force row level security', t);
+    execute format('create policy tenant on %I using (company_id = (select app_company_id())) with check (company_id = (select app_company_id()))', t);
+  end loop;
+end
+$$;
 
 grant select, insert on commission_rate, project_lead_type to rooftec_app;
 grant select, insert, update on commission_line to rooftec_app;

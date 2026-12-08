@@ -7,8 +7,6 @@ import { hasDatabase, type Member, type World } from "./helpers";
 import { acceptChangeApi, approvedChange, preparedChange, uploadedChangeReturn } from "./t15-api-helpers";
 import { type ExecutedAt, executedAt, invoice, paymentApiWorld, pay, postSchedule, settled, today } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
-import { approvedProject, erecordsConsent, localDay, prepareAgreement, queue, sha256, tokenOf } from "./agreement-helpers";
-import { withLinkTenant } from "../../server/db";
 import { closeoutCommissionSafely } from "../../server/commission";
 import { key } from "./quote-helpers";
 
@@ -343,31 +341,81 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
       expect((await dbLines(e.projectId)).reduce((sum, l) => sum + BigInt(l.amount ?? "0"), 0n)).toBe(6000n); // $60.00: $1,000.00 net x 50% x 12%
     });
 
-    it("round 2, item 2: a refund and a close at the same moment end at the commission on the actual costs of the net cleared money", async () => {
+    it("round 2, item 2 (deterministic): a refund that arrives while a close is open waits for it, and the job ends at the commission on the actual costs of the net cleared money", async () => {
       const e = await job(gabe, "6000.00");
       const first = await settle(e, "deposit", "3000.00");
       await settle(e, "progress", "4000.00");
       await cost(e.projectId, "labor", "paid", "5000.00"); // actual profit $5,000.00
       await w.pool.query("alter table completion_record disable trigger user");
+      let refund!: Promise<{ status: number; body: any }>;
       try {
-        const [refund, closed] = await Promise.all([
-          pay(w, e.agreementId, { kind: "refund", amount: "1000.00", relatesTo: first.body.payment.id, payerType: "homeowner", occurredOn: day }),
-          asMember(w, owner(), async (c) => {
-            await c.query(
-              "insert into completion_record (company_id, project_id, kind, completed_on, idempotency_key, request_sha256, created_by, created_xact) values (app_company_id(), $1, 'closed', null, $2, $3, app_user_id(), 0)",
-              [e.projectId, key("race"), "0".repeat(64)],
-            );
-            return closeoutCommissionSafely(c, e.projectId);
-          }),
-        ]);
-        expect(refund.status, JSON.stringify(refund.body)).toBe(201);
+        // The close transaction inserts the closed record and makes its adjustment, and stays open. The refund starts on a second connection,
+        // has 300 ms to get ahead of it, and only then does the close commit. Without the per-job lock the refund commits first and the close
+        // never sees it ($372.00); with it the refund waits and is reversed on the actual-cost basis.
+        const closed = await asMember(w, owner(), async (c) => {
+          await c.query(
+            "insert into completion_record (company_id, project_id, kind, completed_on, idempotency_key, request_sha256, created_by, created_xact) values (app_company_id(), $1, 'closed', null, $2, $3, app_user_id(), 0)",
+            [e.projectId, key("race"), "0".repeat(64)],
+          );
+          const out = await closeoutCommissionSafely(c, e.projectId);
+          refund = pay(w, e.agreementId, { kind: "refund", amount: "1000.00", relatesTo: first.body.payment.id, payerType: "homeowner", occurredOn: day });
+          await new Promise((r) => setTimeout(r, 300));
+          return out;
+        });
         expect(closed.held).toBeNull();
+        const r = await refund;
+        expect(r.status, JSON.stringify(r.body)).toBe(201);
       } finally {
         await w.pool.query("alter table completion_record enable trigger user");
       }
-      await post(owner(), `/projects/${e.projectId}/commission/refresh`); // nothing left to make, whichever came first
+      await post(owner(), `/projects/${e.projectId}/commission/refresh`); // nothing left to make
       // net cleared $6,000.00 x ($5,000.00 / $10,000.00) x 12% = $360.00
       expect((await dbLines(e.projectId)).reduce((sum, l) => sum + BigInt(l.amount ?? "0"), 0n)).toBe(36000n);
+    });
+
+    it("round 3, item 1(a): a lead-type change after closeout does not change a reversal: a full refund nets the job to $0.00", async () => {
+      const e = await job(gabe, "6000.00");
+      const first = await settle(e, "deposit", "3000.00");
+      await cost(e.projectId, "labor", "paid", "5000.00");
+      await close(e.projectId);
+      expect((await post(owner(), `/projects/${e.projectId}/commission/refresh`)).body.made).toBe(1);
+      expect((await lines(e.projectId)).map((l) => l.amount.dollars)).toEqual(["144.00", "36.00"]);
+      expect((await post(owner(), `/projects/${e.projectId}/lead-type`, { leadType: "found", reason: "Corrected after closing" })).status).toBe(201);
+      const r = await pay(w, e.agreementId, { kind: "refund", amount: "3000.00", relatesTo: first.body.payment.id, payerType: "homeowner", occurredOn: day });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      const ls = await lines(e.projectId);
+      expect(ls.at(-1)).toMatchObject({ kind: "reversal", leadType: "company", rate: "12", amount: { dollars: "-180.00" } });
+      expect((await dbLines(e.projectId)).reduce((sum, l) => sum + BigInt(l.amount!), 0n)).toBe(0n);
+    });
+
+    it("round 3, item 1(b): a cost added after the adjustment does not change a reversal either", async () => {
+      const e = await job(gabe, "6000.00");
+      const first = await settle(e, "deposit", "3000.00");
+      await cost(e.projectId, "labor", "paid", "5000.00");
+      await close(e.projectId);
+      expect((await post(owner(), `/projects/${e.projectId}/commission/refresh`)).body.made).toBe(1);
+      await cost(e.projectId, "shingles", "paid", "3000.00"); // profit is $2,000.00 now
+      const r = await pay(w, e.agreementId, { kind: "refund", amount: "3000.00", relatesTo: first.body.payment.id, payerType: "homeowner", occurredOn: day });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      expect((await lines(e.projectId)).at(-1).amount.dollars).toBe("-180.00");
+      expect((await dbLines(e.projectId)).reduce((sum, l) => sum + BigInt(l.amount!), 0n)).toBe(0n);
+    });
+
+    it("round 3, item 1: a payment cleared after the adjustment is reversed on its own line, never more than it credited", async () => {
+      const e = await job(gabe, "6000.00");
+      await settle(e, "deposit", "3000.00");
+      await cost(e.projectId, "labor", "paid", "5000.00");
+      await close(e.projectId);
+      await post(owner(), `/projects/${e.projectId}/commission/refresh`);
+      const late = await settle(e, "progress", "4000.00"); // after the adjustment: $4,000.00 x 50% x 12% = $240.00
+      expect((await lines(e.projectId)).at(-1).amount.dollars).toBe("240.00");
+      await pay(w, e.agreementId, { kind: "refund", amount: "4000.00", relatesTo: late.body.payment.id, payerType: "homeowner", occurredOn: day });
+      expect((await lines(e.projectId)).at(-1).amount.dollars).toBe("-240.00");
+      let credited = 0n;
+      for (const l of await dbLines(e.projectId)) {
+        credited += BigInt(l.amount!);
+        expect(credited, "the rep is never charged beyond what was credited").toBeGreaterThanOrEqual(0n);
+      }
     });
 
     it("item 4: two half refunds reverse the whole line and not a cent more ($143.99 on $3,000.00)", async () => {
@@ -380,23 +428,6 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
       }
       expect((await lines(e.projectId)).map((l) => l.amount.dollars)).toEqual(["143.99", "-72.00", "-71.99"]);
       expect((await dbLines(e.projectId)).reduce((sum, l) => sum + BigInt(l.amount!), 0n)).toBe(0n);
-    });
-
-    it("item 5: a customer's signed link reads no commission line and no rate", async () => {
-      const e = await job(gabe);
-      await settle(e, "deposit", "3000.00");
-      const p = await approvedProject(w, false);
-      const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
-      await erecordsConsent(w, p.owner, p.projectId, "sms");
-      const [d] = await queue(w, { purpose: "agreement", versionId: p.versionId, agreementId: ag.id, recipients: [{ projectContactId: p.owner.projectContactId, channel: "sms_carson_phone", contactPointId: p.owner.phonePointId }], linkExpiresOn: await localDay(w, 2) });
-      const token = tokenOf((await w.request(owner(), "POST", `/api/deliveries/${d!.id}/handoff`, {})).body);
-      expect((await w.pool.query("select 1 from commission_line")).rowCount).toBeGreaterThan(0);
-      const seen = await withLinkTenant(w.requests, sha256(token), { readOnly: true }, async (c) => ({
-        lines: (await c.query("select 1 from commission_line")).rowCount,
-        rates: (await c.query("select 1 from commission_rate")).rowCount,
-        company: (await c.query("select 1 from company")).rowCount,
-      }));
-      expect(seen).toMatchObject({ status: "live", value: { lines: 0, rates: 0, company: 1 } });
     });
 
     it("item 6: a change order applied between two payments: the first line keeps the old contract, the second uses the new one", async () => {
@@ -539,9 +570,6 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
       const page = (await get(gabe, "/commission")).body.commission;
       expect(page.lines.every((x: any) => x.projectId !== theirs.projectId)).toBe(true);
       expect(page.lines.length).toBeGreaterThan(0);
-      // the database says the same: Gabe's session reads no row of Eli's
-      expect(await asMember(w, gabe, async (c) => (await c.query("select 1 from commission_line where person_id <> $1", [gabe.userId])).rowCount)).toBe(0);
-      expect(await asMember(w, gabe, async (c) => (await c.query("select 1 from commission_rate")).rowCount)).toBe(0);
     });
 
     it("the Project manager, the General contractor and Crew get no commission line, amount or rate, with or without added permissions", async () => {

@@ -679,7 +679,7 @@ Your words. Twenty-fifth round: "All the tools will be kept in the brain under D
 Three automatic gates run on every pull request that touches a screen.
 
 1. **Pixel gate.** The app page and the design page are rendered in the same pinned browser, same fonts, frozen clock, motion off, at 1440 x 900 and 390 x 844, and compared with zero tolerance. The trial matched 38 of 38 runs with 0 different pixels, including open popups, menus and View as Gabe. A one-step colour change showed up as 11,261 different pixels, so the gate is not blind.
-   - Reference pictures are committed to `tests/visual/goldens/` (sample data only). They are capped at 40 MB in total. Every re-make adds to the repository's history for good, so re-making them is rare and deliberate.
+   - Reference pictures are committed to `tests/visual/goldens/` (sample data only). They are capped at 60 MB in total (40 MB until Carson raised it on 2026-12-08). Every re-make adds to the repository's history for good, so re-making them is rare and deliberate.
    - States covered: every artboard as Owner; every shell popup; six key screens as Gabe, Eli and Jaran; every artboard on an empty company; loading, unavailable and offline states; the kit sheets.
    - It runs against the production build, so a build step that alters a style is caught.
    - **Where the reference pictures come from.** They are rendered from the pinned design files with the design tool's own runtime script. That script is not ours and is never committed. It lives in an untracked folder, `design-ref/`, that you hold and hand to a session when a re-make is needed. CI only compares against the committed pictures and never needs the folder. A session without the folder refuses to re-make a reference picture; it does not guess.

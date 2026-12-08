@@ -147,13 +147,14 @@ export function collisions(pages) {
 const code = (s) => "`" + s.replace(/`/g, "\\`").replace(/\|/g, "\\|") + "`";
 
 /** The report as Markdown. */
-export function report(pages = A7A, title = "A7a") {
+/** `test` is the unit-test file that holds this report, named in its text. */
+export function report(pages = A7A, title = "A7a", test = "tests/unit/style-collisions.test.ts") {
   const facts = collisions(pages);
   const L = [];
   L.push(`# ${title} style-collision report`);
   L.push("");
   L.push(
-    `Written by \`node tools/port/style-collisions.mjs\` from the generated sheets (do not edit; \`tests/unit/style-collisions.test.ts\` fails when it is stale). The design files reuse class names with different rules, so each page's style block is its own sheet, \`app/styles/pages/<File>.css\`, loaded only on that page and after the shared sheets (${SHARED.map(code).join(", ")}), in the order the design file has them (plan 1.1). The sample build loads exactly one page sheet per document (\`app/sample/screen.tsx\`), so the collisions below draw each page as its design file does; the pixel gate holds that.`,
+    `Written by \`node tools/port/style-collisions.mjs\` from the generated sheets (do not edit; \`${test}\` fails when it is stale). The design files reuse class names with different rules, so each page's style block is its own sheet, \`app/styles/pages/<File>.css\`, loaded only on that page and after the shared sheets (${SHARED.map(code).join(", ")}), in the order the design file has them (plan 1.1). The sample build loads exactly one page sheet per document (\`app/sample/screen.tsx\`), so the collisions below draw each page as its design file does; the pixel gate holds that.`,
   );
   L.push("");
   L.push("| Page | Selectors in its sheet | Shared selectors it restyles | Shared selectors it repeats unchanged | Shared classes it restyles in its own rules | Other page sheets that give one of its selectors a different rule |");
@@ -166,7 +167,7 @@ export function report(pages = A7A, title = "A7a") {
     "- **A page sheet that restyles a shared selector or class** changes that piece on its own page only, as the design file does there; the pixel gate holds it on each page. A shared piece is never restyled for every page from a page sheet.",
   );
   L.push(
-    "- **Two page sheets with a different rule for one selector** must never be in one document. The sample build loads one page sheet per document and loads a new document to move to another page. No production route draws these pages yet (A7a changes no production address); the task that puts a page live loads its sheet on that route only, so a move between two office pages drops the last page's sheet.",
+    `- **Two page sheets with a different rule for one selector** must never be in one document. The sample build loads one page sheet per document and loads a new document to move to another page. No production route draws these pages yet (${title} changes no production address); the task that puts a page live loads its sheet on that route only, so a move between two office pages drops the last page's sheet.`,
   );
   for (const f of facts) {
     L.push("");

@@ -794,6 +794,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     if (contract !== null && r.changeOrder !== undefined) {
       await insertChangeOrder(c, { projectId: project.id, optionId, versionId: id, contract, kind: r.changeOrder.kind, reason: r.changeOrder.reason, midInstall: r.changeOrder.midInstall, newTotal: total!, lines: r.changeOrder.lines });
     }
+    await recordStep(c, project.id);
     return { status: 201, body: await detail(c, actor, id) };
   }));
 

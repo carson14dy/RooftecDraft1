@@ -18,9 +18,10 @@ export async function stepsOf(c: pg.PoolClient, ids: string[]): Promise<Map<stri
 }
 
 /**
- * Logs the step a job is in when it differs from the last one logged (the "entered this period" count). The server calls it after
- * the writes in this file; a quote or closeout write elsewhere is logged at the job's next write here, shortcut: log it
- * from those writes too when a report needs the exact moment.
+ * Logs the step a job is in when it differs from the last one logged (the "entered this period" count). Every write that can
+ * change a job's step calls it in the same transaction: project create, stage move, retire and restore; quote draft, approve,
+ * return, void, accept and decline; agreement execution; change-order accept; a version's issue on delivery; a completion
+ * record and a callback create.
  */
 export async function recordStep(c: pg.PoolClient, projectId: string): Promise<Step> {
   // The row lock makes two writes of one job log in order, and the later one sees the earlier one's entry.

@@ -107,7 +107,7 @@ export function pgError(error: unknown): HttpError | null {
     const text = String((error as { message?: string }).message ?? "");
     const m = /^internal_figure: (.+)$/s.exec(text);
     if (m) return new HttpError(409, "internal_figure", m[1]!.charAt(0).toUpperCase() + m[1]!.slice(1));
-    // A15 (migration 040): the General contractor's write on a job that is not assigned to him.
+    // A15 (migration 041): the General contractor's write on a job that is not assigned to him.
     const scoped = /^(not_assigned|not_your_job): (.+)$/s.exec(text);
     if (scoped) return new HttpError(403, scoped[1]!, scoped[2]!);
     return new HttpError(403, "forbidden", "Not allowed.");

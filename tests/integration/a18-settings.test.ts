@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { RULES_PACK } from "@rooftec/domain/server";
 
 import { buildRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
 import { withTenant } from "../../server/db";
-import { erecordsConsent, localDay, oralNotice, prepareAgreement, rawAcceptAndRecord, rawExecuteMove, recordSignature, seedContact, sendAgreementSms, setS49 } from "./agreement-helpers";
+import { erecordsConsent, localDay, oralNotice, prepareAgreement, rawAcceptAndRecord, rawClocks, rawExecutedCopy, rawExecuteMove, recordSignature, seedContact, sendAgreementSms, setS49 } from "./agreement-helpers";
 import { prepareChange } from "./t15-api-helpers";
 import { CASH, ODD_PRICES, addPrices, approved, oneSection, prepared, syntheticFull } from "./quote-helpers";
 
@@ -141,6 +142,8 @@ describe.skipIf(!hasDatabase)("A18: the settings store", () => {
     // Executed in raw SQL, as the t15 tests do.
     await withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, async (c) => {
       await rawExecuteMove(c, agreement.id, await rawAcceptAndRecord(c, { versionId: v.version.id, agreementId: agreement.id }));
+      await rawClocks(c, agreement.id, RULES_PACK);
+      await rawExecutedCopy(c, { projectId: built.projectId, versionId: v.version.id, agreementId: agreement.id, projectContactId: owner.projectContactId });
     });
     const total = async (id: string) => (await w.pool.query("select total_cents::text as t from estimate_version where id = $1", [id])).rows[0].t;
     expect(await total(v.version.id)).toBe("814000"); // 22.00 squares at the signed $370

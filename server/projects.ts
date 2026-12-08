@@ -2,9 +2,14 @@ import type express from "express";
 import type pg from "pg";
 
 import {
+  deriveStep,
   DUPLICATE_RADIUS_METERS,
+  formatJobNumber,
+  type QuoteState,
+  type StageState,
+  type Step,
+  STEPS,
   LEAD_CLASSES,
-  LEAD_SOURCES_AWAITING_MIGRATION,
   type LeadClass,
   nextActionProblems,
   normalizeAddress,
@@ -12,7 +17,6 @@ import {
   normalizePhone,
   normalizeUnit,
   RETIREMENT_REASONS,
-  SOURCE_NOT_STORED_YET,
   STORED_LEAD_SOURCES,
   WORK_TYPES,
 } from "@rooftec/domain/server";
@@ -36,8 +40,6 @@ import { registerReadinessRoutes } from "./readiness";
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 
-// Only the sources the database's lead_source enum holds (code review 7, 2026-11-29): the four added on 2026-11-29 wait
-// for the server step's migration, and a create naming one is refused here, before any write.
 const leadSources = STORED_LEAD_SOURCES;
 const workTypes = Object.keys(WORK_TYPES) as (keyof typeof WORK_TYPES)[];
 const retirementReasons = Object.keys(RETIREMENT_REASONS) as (keyof typeof RETIREMENT_REASONS)[];
@@ -111,13 +113,46 @@ export async function duplicateWarnings(
 
 const PROJECT_COLUMNS = `p.id, p.property_id, p.work_type, p.repeat_of, p.lead_source, p.lead_source_other, p.status, p.lead_class,
   p.lead_class_reason, p.accountable_user_id, p.next_action, to_char(p.next_action_due, 'YYYY-MM-DD') as next_action_due,
-  p.inquiry_received_at, p.first_contact_at, p.retirement_reason, p.retired_at, p.revision,
+  p.job_number, p.inquiry_received_at, p.first_contact_at, p.retirement_reason, p.retired_at, p.revision,
   pr.address_line, pr.unit, pr.city`;
+
+/** The step of each job (A17), worked out from its stages, quote versions, closeout records and retirement. */
+async function stepsOf(c: pg.PoolClient, ids: string[]): Promise<Map<string, Step>> {
+  const { rows } = await c.query<{ id: string; retired_reason: string | null; stages: Record<string, StageState>; quote_states: QuoteState[]; completions: string[] }>(
+    `select p.id, case when p.status = 'retired' then p.retirement_reason::text end as retired_reason,
+       (select coalesce(json_object_agg(s.stage_key, s.state), '{}') from project_stage_status s where s.project_id = p.id) as stages,
+       (select coalesce(array_agg(distinct v.state::text), '{}') from estimate_version v where v.project_id = p.id) as quote_states,
+       (select coalesce(array_agg(distinct r.kind), '{}') from completion_record r where r.project_id = p.id) as completions
+     from project p where p.id = any($1::uuid[])`,
+    [ids],
+  );
+  return new Map(rows.map((r) => [r.id, deriveStep({
+    stages: r.stages, quoteStates: r.quote_states, physicalComplete: r.completions.includes("physical"), closed: r.completions.includes("closed"), retiredReason: r.retired_reason,
+  })]));
+}
+
+const withStep = <T extends { id: string; job_number: number }>(rows: T[], steps: Map<string, Step>) =>
+  rows.map((r) => ({ ...r, jobNumber: formatJobNumber(r.job_number), step: steps.get(r.id)! }));
+
+/**
+ * Logs the step a job is in when it differs from the last one logged (the "entered this period" count). The server calls it after
+ * the writes in this file; a quote or closeout write elsewhere is logged at the job's next write here, shortcut: log it
+ * from those writes too when a report needs the exact moment.
+ */
+export async function recordStep(c: pg.PoolClient, projectId: string): Promise<Step> {
+  const step = (await stepsOf(c, [projectId])).get(projectId)!;
+  await c.query(
+    `insert into project_step_entered (company_id, project_id, step)
+     select app_company_id(), $1, $2 where (select step from project_step_entered where project_id = $1 order by seq desc limit 1) is distinct from $2`,
+    [projectId, step],
+  );
+  return step;
+}
 
 async function getProject(c: pg.PoolClient, id: string) {
   const { rows } = await c.query(`select ${PROJECT_COLUMNS} from project p join property pr on pr.id = p.property_id where p.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
-  return rows[0];
+  return withStep(rows, await stepsOf(c, [id]))[0]!;
 }
 
 /** The create-or-open action. */
@@ -132,7 +167,6 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
 
   // 2. Validate before writing anything.
   const workType = oneOf(b, "workType", workTypes);
-  if ((LEAD_SOURCES_AWAITING_MIGRATION as readonly unknown[]).includes(b.leadSource)) throw new HttpError(400, "invalid", SOURCE_NOT_STORED_YET);
   const leadSource = oneOf(b, "leadSource", leadSources);
   const leadSourceOther = optionalText(b, "leadSourceOther", 200);
   if (leadSource === "other" && !leadSourceOther) throw new HttpError(400, "invalid", "Name the lead source when it is Other.");
@@ -271,6 +305,8 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
     [projectId],
   );
 
+  await recordStep(c, projectId);
+
   // 6. The person, with consent per channel (G9).
   if (contactName) {
     const contactId = (await c.query<{ id: string }>("insert into contact (company_id, name) values (app_company_id(), $1) returning id", [contactName])).rows[0]!.id;
@@ -309,7 +345,19 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
        order by p.next_action_due, p.created_at`,
       [status],
     );
-    return { body: rows };
+    return { body: withStep(rows, await stepsOf(c, rows.map((r) => r.id))) };
+  }));
+
+  // "Entered this period": how many jobs entered each step between two dates (A17). `to` is exclusive.
+  api.get("/steps/entered", route("project.read", async (req, _a, c) => {
+    const date = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+    const [from, to] = [date(req.query.from), date(req.query.to)];
+    if (!from || !to) throw new HttpError(400, "invalid", "from and to must be dates.");
+    const { rows } = await c.query<{ step: Step; jobs: number }>(
+      "select step, count(distinct project_id)::int as jobs from project_step_entered where entered_at >= $1 and entered_at < $2 group by step",
+      [from, to],
+    );
+    return { body: Object.fromEntries(STEPS.map((k) => [k, rows.find((r) => r.step === k)?.jobs ?? 0])) };
   }));
 
   api.get("/projects/:id", route("project.read", async (req, _a, c) => {
@@ -377,7 +425,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
       "update project_stage_status set state = $1 where project_id = $2 and stage_key = $3 and revision = $4 returning stage_key as key, state, revision",
       [state, id, stageKey, revision(b)],
     );
-    if (rows[0]) return { body: rows[0] };
+    if (rows[0]) return { body: { ...rows[0], step: await recordStep(c, id) } };
     const exists = await c.query<{ revision: number }>("select revision from project_stage_status where project_id = $1 and stage_key = $2", [id, stageKey]);
     if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
     throw new HttpError(409, "stale_revision", `This stage changed since you read it; it is now at revision ${exists.rows[0].revision}.`);
@@ -391,6 +439,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
       "update project set status = 'retired', retirement_reason = $1, retired_at = now() where id = $2 and revision = $3 and status = 'open' returning id",
       [oneOf(b, "reason", retirementReasons), id, revision(b)],
     );
+    if (rows[0]) await recordStep(c, id);
     return rows[0] ? { body: await getProject(c, id) } : staleOrMissing(c, "project", id);
   }));
   api.post("/projects/:id/restore", route("project.manage", async (req, _a, c) => {
@@ -401,6 +450,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
        where id = $2 and revision = $3 and status = 'retired' returning id`,
       [text(b, "reason", 500), id, revision(b)],
     );
+    if (rows[0]) await recordStep(c, id);
     return rows[0] ? { body: await getProject(c, id) } : staleOrMissing(c, "project", id);
   }));
 

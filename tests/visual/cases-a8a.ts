@@ -120,11 +120,11 @@ export const A8A: Case[] = [
 
   // The Customer link page: the other link kinds, the failure states, the staff view, the document sheet and the
   // agreement to electronic records. A link lists only stored papers, so the agreement, change order and completion
-  // links are seeded with the story facts that store their papers (above); each `shows` names the heading the kind draws.
-  link("agreement-1041", "link=agreement-1041", '#pg-h1:has-text("Your agreement")', [], { storage: PREPARED_1041 }),
+  // links are seeded with the story facts that store their papers (above); each `shows` names a stored paper's view button (drawn only for a stored paper; the heading is drawn from the kind even for an empty list).
+  link("agreement-1041", "link=agreement-1041", "#pg-v-contract-1041", [], { storage: PREPARED_1041 }),
   link("executed-1039", "link=executed-1039", '#pg-h1:has-text("Your signed agreement")'),
-  link("changeorder-1036", "link=changeorder-1036", '#pg-h1:has-text("Your change order")', [], { storage: APPROVED_1036 }),
-  link("closeout-1032", "link=closeout-1032", '#pg-h1:has-text("Your completion papers")', [], { storage: STORED_1032 }),
+  link("changeorder-1036", "link=changeorder-1036", "#pg-v-changeorder-1036-v3", [], { storage: APPROVED_1036 }),
+  link("closeout-1032", "link=closeout-1032", "#pg-v-certificate-1032", [], { storage: STORED_1032 }),
   link("invoice-1032", "link=invoice-1032", '#pg-h1:has-text("Your invoice")'),
   link("expired", "link=review-1041&state=expired", '#pg-h1:has-text("This link has expired")'),
   link("withdrawn", "link=review-1041&state=withdrawn", '#pg-h1:has-text("withdrawn by your contractor")'),

@@ -43,6 +43,11 @@ describe("A8a cases", () => {
     expect(facts("customer-link-agreement-1041-390x844")).toEqual(["1041.agreementPrepared"]);
     expect(facts("customer-link-changeorder-1036-390x844")).toEqual(["1036.changeOrderApproved"]);
     expect(facts("customer-link-closeout-1032-390x844")).toEqual(["1032.docs"]);
+    // The heading is drawn from the link kind even for an empty list, so `shows` is a stored paper's view button (`pg-v-<id>`), drawn only for a stored paper.
+    const shows = (id: string) => A8A.find((c) => c.id === id)!.shows;
+    expect(shows("customer-link-agreement-1041-390x844")).toBe("#pg-v-contract-1041");
+    expect(shows("customer-link-changeorder-1036-390x844")).toBe("#pg-v-changeorder-1036-v3");
+    expect(shows("customer-link-closeout-1032-390x844")).toBe("#pg-v-certificate-1032");
   });
 
   it("covers the states of the first review: the popover, the send sheet, not on file, the Project manager and Sales refusals, the link's failures, staff bar, refused paper and sign block, and the differing passwords", () => {

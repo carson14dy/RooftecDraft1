@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 
+import { recordStep } from "./steps";
 import {
   DELIVERY_CHANNELS,
   type DeliveryChannel,
@@ -679,6 +680,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     // not: only a quote or agreement issues a version (migration 026), and a change is accepted from its approved state.
     if (d.capability_mode === "manual" && v.state === "approved" && !isT15Purpose(d.purpose)) {
       await c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2 and revision = $3", [id, v.id, v.revision]);
+      await recordStep(c, v.project_id);
     }
     return { body: { status: "sent", message, simulatedPrefix: d.capability_mode === "simulated" ? SIMULATED_PREFIX : null, uri: null, delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0] } };
   }));
@@ -726,6 +728,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     if (outcome === "sent" && d.capability_mode === "manual" && v.state === "approved" && !(await isSuperseded(c, v.id, d.purpose))) {
       if (!(await projectHasAcceptedVersion(c, v.project_id, v.id))) {
         await c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2 and revision = $3", [id, v.id, v.revision]);
+        await recordStep(c, v.project_id);
       }
     }
     return { body: { delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0], version: { id: v.id, state: (await getVersion(c, v.id)).state } } };

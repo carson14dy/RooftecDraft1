@@ -3,8 +3,10 @@ import type pg from "pg";
 
 import {
   DUPLICATE_RADIUS_METERS,
+  formatJobNumber,
+  type Step,
+  STEPS,
   LEAD_CLASSES,
-  LEAD_SOURCES_AWAITING_MIGRATION,
   type LeadClass,
   nextActionProblems,
   normalizeAddress,
@@ -12,13 +14,13 @@ import {
   normalizePhone,
   normalizeUnit,
   RETIREMENT_REASONS,
-  SOURCE_NOT_STORED_YET,
   STORED_LEAD_SOURCES,
   WORK_TYPES,
 } from "@rooftec/domain/server";
 
 import { type Action, type Actor, HttpError } from "./authorize";
 import { isUuid } from "./db";
+import { recordStep, stepsOf } from "./steps";
 import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
 import { registerProductionRoutes } from "./production";
 import { registerSummaryRoutes } from "./project-summary";
@@ -36,8 +38,6 @@ import { registerReadinessRoutes } from "./readiness";
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 
-// Only the sources the database's lead_source enum holds (code review 7, 2026-11-29): the four added on 2026-11-29 wait
-// for the server step's migration, and a create naming one is refused here, before any write.
 const leadSources = STORED_LEAD_SOURCES;
 const workTypes = Object.keys(WORK_TYPES) as (keyof typeof WORK_TYPES)[];
 const retirementReasons = Object.keys(RETIREMENT_REASONS) as (keyof typeof RETIREMENT_REASONS)[];
@@ -111,13 +111,16 @@ export async function duplicateWarnings(
 
 const PROJECT_COLUMNS = `p.id, p.property_id, p.work_type, p.repeat_of, p.lead_source, p.lead_source_other, p.status, p.lead_class,
   p.lead_class_reason, p.accountable_user_id, p.next_action, to_char(p.next_action_due, 'YYYY-MM-DD') as next_action_due,
-  p.inquiry_received_at, p.first_contact_at, p.retirement_reason, p.retired_at, p.revision,
+  p.job_number, p.inquiry_received_at, p.first_contact_at, p.retirement_reason, p.retired_at, p.revision,
   pr.address_line, pr.unit, pr.city`;
+
+const withStep = <T extends { id: string; job_number: number }>(rows: T[], steps: Map<string, Step>) =>
+  rows.map((r) => ({ ...r, jobNumber: formatJobNumber(r.job_number), step: steps.get(r.id)! }));
 
 async function getProject(c: pg.PoolClient, id: string) {
   const { rows } = await c.query(`select ${PROJECT_COLUMNS} from project p join property pr on pr.id = p.property_id where p.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
-  return rows[0];
+  return withStep(rows, await stepsOf(c, [id]))[0]!;
 }
 
 /** The create-or-open action. */
@@ -132,7 +135,6 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
 
   // 2. Validate before writing anything.
   const workType = oneOf(b, "workType", workTypes);
-  if ((LEAD_SOURCES_AWAITING_MIGRATION as readonly unknown[]).includes(b.leadSource)) throw new HttpError(400, "invalid", SOURCE_NOT_STORED_YET);
   const leadSource = oneOf(b, "leadSource", leadSources);
   const leadSourceOther = optionalText(b, "leadSourceOther", 200);
   if (leadSource === "other" && !leadSourceOther) throw new HttpError(400, "invalid", "Name the lead source when it is Other.");
@@ -271,6 +273,8 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
     [projectId],
   );
 
+  await recordStep(c, projectId);
+
   // 6. The person, with consent per channel (G9).
   if (contactName) {
     const contactId = (await c.query<{ id: string }>("insert into contact (company_id, name) values (app_company_id(), $1) returning id", [contactName])).rows[0]!.id;
@@ -309,7 +313,22 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
        order by p.next_action_due, p.created_at`,
       [status],
     );
-    return { body: rows };
+    return { body: withStep(rows, await stepsOf(c, rows.map((r) => r.id))) };
+  }));
+
+  // "Entered this period": how many jobs entered each step from the start of `from` up to the start of `to`, both YYYY-MM-DD,
+  // midnight in the company's own time zone (Sioux Falls: America/Chicago).
+  api.get("/steps/entered", route("project.read", async (req, _a, c) => {
+    const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(v).toISOString().startsWith(v) ? v : null);
+    const [from, to] = [day(req.query.from), day(req.query.to)];
+    if (!from || !to || from >= to) throw new HttpError(400, "invalid", "from and to must be days such as 2026-12-01, with from before to.");
+    const { rows } = await c.query<{ step: Step; jobs: number }>(
+      `select step, count(distinct project_id)::int as jobs from project_step_entered
+        where entered_at >= ($1::date)::timestamp at time zone (select time_zone from company)
+          and entered_at < ($2::date)::timestamp at time zone (select time_zone from company) group by step`,
+      [from, to],
+    );
+    return { body: Object.fromEntries(STEPS.map((k) => [k, rows.find((r) => r.step === k)?.jobs ?? 0])) };
   }));
 
   api.get("/projects/:id", route("project.read", async (req, _a, c) => {
@@ -377,7 +396,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
       "update project_stage_status set state = $1 where project_id = $2 and stage_key = $3 and revision = $4 returning stage_key as key, state, revision",
       [state, id, stageKey, revision(b)],
     );
-    if (rows[0]) return { body: rows[0] };
+    if (rows[0]) return { body: { ...rows[0], step: await recordStep(c, id) } };
     const exists = await c.query<{ revision: number }>("select revision from project_stage_status where project_id = $1 and stage_key = $2", [id, stageKey]);
     if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
     throw new HttpError(409, "stale_revision", `This stage changed since you read it; it is now at revision ${exists.rows[0].revision}.`);
@@ -391,6 +410,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
       "update project set status = 'retired', retirement_reason = $1, retired_at = now() where id = $2 and revision = $3 and status = 'open' returning id",
       [oneOf(b, "reason", retirementReasons), id, revision(b)],
     );
+    if (rows[0]) await recordStep(c, id);
     return rows[0] ? { body: await getProject(c, id) } : staleOrMissing(c, "project", id);
   }));
   api.post("/projects/:id/restore", route("project.manage", async (req, _a, c) => {
@@ -401,6 +421,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
        where id = $2 and revision = $3 and status = 'retired' returning id`,
       [text(b, "reason", 500), id, revision(b)],
     );
+    if (rows[0]) await recordStep(c, id);
     return rows[0] ? { body: await getProject(c, id) } : staleOrMissing(c, "project", id);
   }));
 

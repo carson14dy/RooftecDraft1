@@ -1,4 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from "express";
+import { recordStep } from "./steps";
 import type pg from "pg";
 
 import {
@@ -364,6 +365,7 @@ export async function acceptChangeVersion(c: pg.PoolClient, actor: Actor, id: st
     [evidenceId, key, id, rev],
   );
   if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
+  await recordStep(c, v.project_id);
   const schedule = await writeChangeSchedule(c, agreementId, id);
   return { body: { version: versionHeader(await getVersion(c, id)), evidenceId, schedule: schedule ? { id: schedule.id, number: schedule.number } : null } };
 }

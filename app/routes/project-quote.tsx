@@ -97,7 +97,7 @@ function Quote({ id, me }: { id: string; me: Me }) {
   if (withheld) {
     return (
       <main className="canvas">
-        <StatePanel kind="permission" headingLevel={1} title="Permission needed" message="Amounts show only on a job you sold. Ask the Owner or the seller." />
+        <StatePanel kind="permission" headingLevel={1} title="Permission needed" message={me.role === "estimator" ? "Amounts show only on a job you sold. Ask the Owner or the seller." : "Customer amounts need the Owner's permission."} />
       </main>
     );
   }

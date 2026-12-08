@@ -113,7 +113,7 @@ export async function jobScopeFor(c: pg.PoolClient, actor: Actor, action: Action
   if (gcWrite && action === "project.manage" && !/^\/projects\/[^/]+\/stages\/(materials|install|closeout)$/.test(req.path)) {
     throw new HttpError(403, "forbidden", "A General contractor moves a job between Materials and Closeout; the lead is not his to change.");
   }
-  const amountRead = (actor.role === "estimator" || actor.role === "general_contractor") && !write && AMOUNT_BEARING.has(action);
+  const amountRead = actor.role !== "owner_admin" && !write && AMOUNT_BEARING.has(action);
   if (!gcWrite && !amountRead) return out;
   const projectId = await projectOfPath(c, req.path);
   if (!projectId) return out;
@@ -122,15 +122,16 @@ export async function jobScopeFor(c: pg.PoolClient, actor: Actor, action: Action
     return out;
   }
   const f = await jobFacts(c, actor, projectId);
-  if (!mayReadJobAmounts(actor.role, f.own, can(actor, "amounts.read"))) {
-    if (how === "refuse") throw new HttpError(403, "not_your_job", actor.role === "estimator" ? "Amounts show only on a job you sold." : "Customer amounts are not part of your role.");
+  const removed = actor.stored?.roleChanges?.amounts === "none";
+  if (!mayReadJobAmounts(actor.role, f.own, can(actor, "amounts.read"), removed)) {
+    if (how === "refuse") throw new HttpError(403, "not_your_job", actor.role === "estimator" && !removed ? "Amounts show only on a job you sold." : "Customer amounts need the Owner's permission.");
     out.strip = true;
   }
   return out;
 }
 
 /** Keys that carry a customer amount, or the pricing that makes one. A quote or agreement answer for a role that may not read amounts loses every one of them. */
-const AMOUNT_KEY = /^(contract\w*|total\w*|subtotal\w*|grand\w*|selling\w*|customer(Price|Rate|Amount|Total)\w*|final(Price|Total)\w*|deposit\w*|installment\w*|schedule(Total|Amount)\w*|payment(Amount|Total)\w*|paid\w*|isPaid|collected\w*|received\w*|outstanding\w*|receivable\w*|invoice(d|Amount|Total)\w*|receipt\w*|credit\w*|refund\w*|margin\w*|overhead\w*|revenue\w*|profit\w*|discount\w*|tax\w*|rate\w*|amount\w*|price\w*|cents\w*|\w*Cents|\w*Price|\w*Total|customerPreview|customerView|directRate|costDerived|floor|baseCashPerSquare|pitchAddOnPerSquare|perSquare|base|changeCents|oldTotal|newTotal|delta\w*)$/i;
+const AMOUNT_KEY = /^(contract\w*|total\w*|subtotal\w*|grand\w*|selling\w*|customer(Price|Rate|Amount|Total)\w*|final(Price|Total)\w*|deposit\w*|installment\w*|schedule(Total|Amount)\w*|payment(Amount|Total)\w*|paid\w*|isPaid|collected\w*|received\w*|outstanding\w*|receivable\w*|invoice(d|Amount|Total)\w*|receipt\w*|credit\w*|refund\w*|margin\w*|overhead\w*|revenue\w*|profit\w*|discount\w*|tax\w*|rate\w*|amount\w*|price\w*|cents\w*|\w*Cents|\w*Price|\w*Total|change|customerPreview|customerView|directRate|costDerived|floor|baseCashPerSquare|pitchAddOnPerSquare|perSquare|base|changeCents|oldTotal|newTotal|delta\w*)$/i;
 export function stripAmounts(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripAmounts);
   if (value && typeof value === "object") {

@@ -37,8 +37,12 @@ begin
     raise exception 'only an active Owner, Admin or Project manager changes who is accountable for a job' using errcode = 'insufficient_privilege';
   end if;
   if tg_op = 'INSERT' and new.accountable_user_id is distinct from app_user_id()
-     and is_active_member(new.company_id, array['estimator']::member_role[]) then
-    raise exception 'Sales name themselves as accountable on a lead they enter' using errcode = 'insufficient_privilege';
+     and not is_active_member(new.company_id, array['owner_admin', 'project_manager']::member_role[]) then
+    raise exception 'only an active Owner, Admin or Project manager names someone else as accountable for a lead' using errcode = 'insufficient_privilege';
+  end if;
+  -- The General contractor moves a job between stages through project_stage_status; he changes no column of the job itself.
+  if tg_op = 'UPDATE' and is_active_member(new.company_id, array['general_contractor']::member_role[]) then
+    raise exception 'a General contractor changes no lead: stage moves go through the stage status' using errcode = 'insufficient_privilege';
   end if;
   if tg_op = 'UPDATE' and new.sold_by is distinct from old.sold_by and not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
     raise exception 'only an active Owner/Admin changes who sold a job' using errcode = 'insufficient_privilege';

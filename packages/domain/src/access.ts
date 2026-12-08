@@ -256,14 +256,15 @@ export function isOwnJob(role: MemberRole, userId: string, job: { soldBy: string
 /**
  * The customer amounts (estimate, quote, contract and change-order amounts, customer rates) on one job: the Owner and an Admin always;
  * the Project manager on every job; Sales on their own jobs; the General contractor only when the Owner or an Admin added "Customer
- * amounts" for him (`amountsGranted`, a stored permission); Crew never.
+ * amounts" for him (a stored permission); Crew never. The Project manager reads them by default and loses them with a stored "none".
  */
-export function mayReadJobAmounts(role: MemberRole, own: boolean, amountsGranted: boolean): boolean {
+export function mayReadJobAmounts(role: MemberRole, own: boolean, amountsPermitted: boolean, amountsRemoved = false): boolean {
   if (role === "owner_admin") return true;
   if (role === "crew") return false;
-  if (role === "general_contractor") return amountsGranted;
-  if (role === "estimator") return own || amountsGranted;
-  return true;
+  // `amountsPermitted` is what can() says for amounts.read (the role's default with any stored change or added permission applied); a stored
+  // "none" for Customer amounts (`amountsRemoved`) takes the amounts from Sales on their own jobs too (permissions.md, 1.4).
+  if (role === "estimator") return (own && !amountsRemoved) || amountsPermitted;
+  return amountsPermitted; // the General contractor (only with the permission) and the Project manager (by default, until it is removed)
 }
 
 /** The deposit and installment amounts (the payment schedule): whoever the schedule area permits, and Sales only on their own jobs (default: the Owner, an Admin, the Project manager on every job, Sales on their own jobs). */

@@ -351,7 +351,10 @@ describe("A15: own jobs, assigned jobs and money by role (the pure rules)", () =
 
   it("gives a customer amount to the Owner, the Project manager, Sales on their own job, and the General contractor only with the permission", () => {
     expect(mayReadJobAmounts("owner_admin", false, false)).toBe(true);
-    expect(mayReadJobAmounts("project_manager", false, false)).toBe(true);
+    expect(mayReadJobAmounts("project_manager", false, true)).toBe(true);
+    expect(mayReadJobAmounts("project_manager", false, false)).toBe(false); // a stored "none" for Customer amounts takes it from the Project manager
+    expect(mayReadJobAmounts("estimator", true, false, true)).toBe(false); // and from Sales on their own job
+    expect(mayReadJobAmounts("estimator", true, true, true)).toBe(true); // unless the Owner added it for the person
     expect(mayReadJobAmounts("estimator", true, false)).toBe(true);
     expect(mayReadJobAmounts("estimator", false, false)).toBe(false);
     expect(mayReadJobAmounts("general_contractor", true, false)).toBe(false);

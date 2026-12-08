@@ -289,7 +289,7 @@ describe.skipIf(!hasDatabase)("A15: own jobs, assigned jobs and money by role", 
     it("keeps \"accountable for\" out of Sales' hands: only the Owner, an Admin or a Project manager changes it, in the database; a Sales lead names its own rep", async () => {
       const upd = "update project set accountable_user_id = $2 where id = $1";
       expect(await asMember(w, gabe, (c) => attemptWithMessage(c, upd, [elis.projectId, gabe.userId]))).toMatch(/^42501.*accountable/);
-      expect(await asMember(w, jaran, (c) => attemptWithMessage(c, upd, [elis.projectId, jaran.userId]))).toMatch(/^42501.*(accountable|not assigned)/);
+      expect(await asMember(w, jaran, (c) => attemptWithMessage(c, upd, [elis.projectId, jaran.userId]))).toMatch(/^42501.*(accountable|not assigned|changes no lead)/);
       expect(await asMember(w, allen, (c) => attemptWithMessage(c, upd, [elis.projectId, allen.userId]))).not.toMatch(/accountable/);
       await w.pool.query("update project set accountable_user_id = $2 where id = $1", [elis.projectId, w.ownerA.userId]);
       const made = await post(gabe, "/api/projects", { idempotencyKey: randomUUID(), workType: "replacement", leadSource: "phone_call", accountableUserId: w.ownerA.userId, nextAction: "Call", nextActionDue: "2026-12-20", property: { lat: 43.7, lng: -96.72 } });
@@ -324,6 +324,38 @@ describe.skipIf(!hasDatabase)("A15: own jobs, assigned jobs and money by role", 
       expect(await amounts(jaran, gabes.projectId)).toBe(3);
       expect((await post(w.ownerA, "/api/permissions/roles", { role: "estimator", area: "paymentSchedule", level: "none" })).status).toBe(201);
       expect(await amounts(gabe, gabes.projectId)).toBe(0);
+    });
+  });
+
+  describe("review round 3", () => {
+    it("takes the amounts from the Project manager, and from Sales on their own job, when Customer amounts is stored as none (answer 200 with amountsWithheld, the PDF 403)", async () => {
+      const quote = (m: Member, p: string) => get(m, `/api/projects/${p}/quote`);
+      const pdf = (m: Member) => get(m, `/api/quote-versions/${gabes.versionId}/document.pdf`);
+      expect(JSON.stringify((await quote(allen, gabes.projectId)).body)).toMatch(/total/i);
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "project_manager", area: "amounts", level: "none" })).status).toBe(201);
+      const pm = await quote(allen, gabes.projectId);
+      expect(pm.status).toBe(200);
+      expect(pm.body.amountsWithheld).toBe(true);
+      expect(JSON.stringify(pm.body)).not.toMatch(/total/i);
+      expect((await pdf(allen)).status).toBe(403);
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "estimator", area: "amounts", level: "none" })).status).toBe(201);
+      const own = await quote(gabe, gabes.projectId); // his own job
+      expect(own.status).toBe(200);
+      expect(own.body.amountsWithheld).toBe(true);
+      expect((await pdf(gabe)).status).toBe(403);
+      // The Owner's own answer is whole, and putting the permission back restores the amounts.
+      expect(JSON.stringify((await quote(w.ownerA, gabes.projectId)).body)).toMatch(/total/i);
+      for (const role of ["project_manager", "estimator"]) expect((await post(w.ownerA, "/api/permissions/roles", { role, area: "amounts", level: "read" })).status).toBe(201);
+      expect(JSON.stringify((await quote(allen, gabes.projectId)).body)).toMatch(/total/i);
+      expect(JSON.stringify((await quote(gabe, gabes.projectId)).body)).toMatch(/total/i);
+    });
+
+    it("lets a General contractor change no column of a job, and only the Owner, an Admin or a Project manager name someone else as accountable on a new lead (the runtime role)", async () => {
+      expect(await asMember(w, jaran, (c) => attemptWithMessage(c, "update project set next_action = 'Mine' where id = $1", [jarans.projectId]))).toMatch(/^42501/);
+      const insert = "insert into project (company_id, property_id, work_type, idempotency_key, lead_source, accountable_user_id, next_action, next_action_due) select company_id, property_id, 'repair', $2, 'phone_call', $3, 'x', current_date from project where id = $1";
+      expect(await asMember(w, gabe, (c) => attemptWithMessage(c, insert, [jarans.projectId, key("raw"), w.ownerA.userId]))).toMatch(/^42501.*names someone else/);
+      expect(await asMember(w, jaran, (c) => attemptWithMessage(c, insert, [jarans.projectId, key("raw"), w.ownerA.userId]))).toMatch(/^42501.*names someone else/);
+      expect(await asMember(w, allen, (c) => attemptWithMessage(c, insert, [jarans.projectId, key("raw"), w.ownerA.userId]))).not.toMatch(/names someone else/);
     });
   });
 });

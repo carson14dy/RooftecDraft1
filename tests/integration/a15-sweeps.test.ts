@@ -42,7 +42,7 @@ function entries(value: unknown, path = "", out: Array<{ path: string; key: stri
 }
 
 // What a role must never be sent (plan A15, the sweep lines). Keys are matched whole, in any letter case.
-const CUSTOMER_AMOUNT = /^(contract(Total|Price|Amount|Cents)?|quoteTotal|estimateTotal|total(Cents)?|grandTotal|subtotal\w*|sellingPrice\w*|customer(Price|Rate|Amount|Total)\w*|finalPrice\w*|changeOrder(Total|Amount)\w*|oldTotal|newTotal|delta\w*|deposit\w*|installment\w*|schedule(Total|Amount)\w*|payment(Amount|Total)\w*|paid\w*|isPaid|collected\w*|received\w*|outstanding\w*|receivable\w*|invoice(d|Amount|Total)\w*|receiptAmount|credited|refund\w*|margin\w*|overhead\w*|revenue\w*|profit\w*|discount\w*|tax\w*|rate(Card|Cents)?|baseCashPerSquare|baseInsurancePerSquare|pitchAddOnPerSquare|perSquare|base|directRate|amount|price|cents|value|unitPrice\w*|lineTotal\w*)$/i;
+const CUSTOMER_AMOUNT = /^(contract(Total|Price|Amount|Cents)?|quoteTotal|estimateTotal|total(Cents)?|grandTotal|subtotal\w*|sellingPrice\w*|customer(Price|Rate|Amount|Total)\w*|finalPrice\w*|changeOrder(Total|Amount)\w*|oldTotal|newTotal|delta\w*|deposit\w*|installment\w*|schedule(Total|Amount)\w*|payment(Amount|Total)\w*|paid\w*|isPaid|collected\w*|received\w*|outstanding\w*|receivable\w*|invoice(d|Amount|Total)\w*|receiptAmount|credited|refund\w*|margin\w*|overhead\w*|revenue\w*|profit\w*|discount\w*|tax\w*|rate(Card|Cents)?|change|baseCashPerSquare|baseInsurancePerSquare|pitchAddOnPerSquare|perSquare|base|directRate|amount|price|cents|value|unitPrice\w*|lineTotal\w*)$/i;
 const PAY_RATE = /^(payRate\w*|pay_rate|payTo|pay_to|paymentTerms|hourlyRate\w*|form1099|w9OnFile)$/i;
 // Sixteenth round (W54): Sales never get a profit figure, a cost, a received amount or a clearing date; the ledger's keys belong to the Owner's office.
 const SALES_HIDDEN = /^(profit\w*|cost\w*|unitCost\w*|received\w*|clear(ed|ing)\w*|margin\w*|overhead\w*)$/i;
@@ -161,6 +161,15 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       }
       const res = await w.request(m, r.method, u.url, r.method === "GET" ? undefined : {});
       answers.push({ route: `${r.method} ${r.path}`, status: res.status, body: res.body });
+      // A quote version's answer is read for EVERY version of the job (a change order is one), not the first row only.
+      if (r.method === "GET" && /^\/quote-versions\/:id(\/document\.pdf)?$/.test(r.path)) {
+        const first = /\/quote-versions\/([0-9a-f-]{36})/.exec(u.url)![1]!;
+        const all = await w.pool.query<{ id: string }>("select id from estimate_version where project_id = $1 and id <> $2", [projectId, first]);
+        for (const v of all.rows) {
+          const more = await w.request(m, "GET", u.url.replace(first, v.id));
+          answers.push({ route: `GET ${r.path}`, status: more.status, body: more.body });
+        }
+      }
     }
     if (unreached.length) writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `unreached:\n${unreached.join("\n")}\n`, { flag: "a" });
     return { answers, unreached, count: routes.length };
@@ -289,7 +298,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       for (const path of [`/api/projects/${gabes.projectId}/quote`, `/api/projects/${gabes.projectId}/agreement`]) {
         const r = await w.request(jaran, "GET", path);
         expect(r.status, path).toBe(200);
-        expect(entries(r.body).filter((e) => e.value !== null && typeof e.value !== "boolean" && CUSTOMER_AMOUNT.test(e.key) && !/\.value$/.test(e.path)).map((e) => e.path), path).toEqual([]);
+        expect(leaks([{ route: `GET ${path.replace(gabes.projectId, ":id").replace("/api", "")}`, body: r.body }], [CUSTOMER_AMOUNT], () => false, false, "gc"), path).toEqual([]);
       }
       expect((await w.request(jaran, "GET", `/api/quote-versions/${gabes.versionId}/document.pdf`)).status).toBe(403);
       const added = await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: jaran.membershipId, area: "amounts", level: "read" });
@@ -351,6 +360,24 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
         const found = leaks(answers, [LEDGER, SALES_HIDDEN, COMMISSION, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
         writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `WRITES ${m.email}:\n${found.join("\n")}\n`, { flag: "a" });
         expect(found).toEqual([]);
+      }
+    });
+  });
+
+  describe("a change order's amount", () => {
+    it("is left out for the General contractor (no grant) and for Sales on another rep's job, and shown to the Owner", async () => {
+      const change = await preparedChange(w, w.ownerA, elis.projectId, { total: "13300.00" });
+      const id = change.version.id as string;
+      const owner = await w.request(w.ownerA, "GET", `/api/quote-versions/${id}`);
+      expect(JSON.stringify(owner.body)).toContain("13300");
+      const lee = await w.addMember(w.companyA, "general_contractor", "lee@company-a.test"); // a General contractor with no grant (Jaran has one by now)
+      for (const m of [lee, gabe]) {
+        const r = await w.request(m, "GET", `/api/quote-versions/${id}`);
+        expect(r.status, m.email).toBe(200);
+        expect(r.body.amountsWithheld).toBe(true);
+        expect(JSON.stringify(r.body), m.email).not.toMatch(/13300|"change"|"newTotal"|"oldTotal"/);
+        expect(leaks([{ route: "GET /quote-versions/:id", body: r.body }], [CUSTOMER_AMOUNT], () => false, false, m === lee ? "gc" : "sales"), m.email).toEqual([]);
+        expect((await w.request(m, "GET", `/api/quote-versions/${id}/document.pdf`)).status, m.email).not.toBe(200);
       }
     });
   });

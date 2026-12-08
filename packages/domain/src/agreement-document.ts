@@ -447,18 +447,20 @@ const HEADING_GAP = 12;
 const heading = (text: string): AgreementLine => ({ text, size: 12, bold: true, gap: HEADING_GAP });
 const BLANK = "____________________";
 
-export function contractorLines(c: ContractorText): AgreementLine[] {
+export function contractorLines(c: ContractorText, withSignature = true): AgreementLine[] {
   return [
     { text: c.legalName === "not set" ? "Contractor: legal name not set" : c.legalName, size: 14, bold: true },
     { text: `Address: ${c.address}` },
     { text: `City license no.: ${c.cityLicense}` },
     { text: `SD excise license no.: ${c.exciseLicense}` },
+    // A18b: the signature block, once the company's legal settings give one. The contract prints it at its countersignature line instead.
+    ...(withSignature && c.signature ? [{ text: `Signed for the contractor as: ${c.signature}` }] : []),
   ];
 }
 
 function contractLines(d: ContractDocument): AgreementLine[] {
   const lines: AgreementLine[] = [
-    ...contractorLines(d.contractor),
+    ...contractorLines(d.contractor, false),
     { text: d.heading.title, size: 16, bold: true, gap: HEADING_GAP },
     { text: `Agreement ${d.heading.agreementId}` },
     { text: `For quote version ${d.heading.versionNumber}; quote document SHA-256 ${d.heading.quoteSha256}` },

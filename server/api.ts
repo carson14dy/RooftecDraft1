@@ -159,6 +159,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
       }
       params.push(v === null ? null : printable(v.trim(), key));
       sets.push(`${column} = $${params.length}::text`);
+      // A18b: the legal name's one source is its history. The column is kept in step only because the agreement trigger (013) reads it.
+      if (key === "legalName") await c.query("insert into company_legal_value (company_id, field, value) values (app_company_id(), 'legal_name', $1)", [v === null ? null : (v as string).trim()]);
     }
     // The labor warranty term (T15): a whole number of years from 1 to 99, or null to clear it. No default exists.
     const years = body.laborWarrantyYears;

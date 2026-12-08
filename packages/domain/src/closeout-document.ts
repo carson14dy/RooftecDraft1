@@ -142,6 +142,7 @@ function contractor(s49: S49Block): ContractorText {
     address: check("address", c.address),
     cityLicense: check("City license no.", c.cityLicense),
     exciseLicense: check("SD excise license no.", c.exciseLicense),
+    ...(c.signature ? { signature: check("signature", c.signature) } : {}),
   };
 }
 
@@ -309,12 +310,13 @@ function exactList(name: string, v: unknown, want: readonly string[]): readonly 
 }
 
 function decodeContractor(v: unknown): ContractorText {
-  const r = record("contractor", v, ["legalName", "address", "cityLicense", "exciseLicense"], []);
+  const r = record("contractor", v, ["legalName", "address", "cityLicense", "exciseLicense"], ["signature"]);
   return {
     legalName: check("legal name", r.legalName),
     address: check("address", r.address),
     cityLicense: check("City license no.", r.cityLicense),
     exciseLicense: check("SD excise license no.", r.exciseLicense),
+    ...(r.signature !== undefined ? { signature: check("signature", r.signature) } : {}),
   };
 }
 

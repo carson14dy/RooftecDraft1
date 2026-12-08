@@ -8,6 +8,8 @@ import {
   READ_TYPED_IDS,
   SETTINGS_LIST,
   type CompanyLegal,
+  NOT_SET,
+  partyLine,
   type EngineSettings,
   type SettingsListEntry,
   displayWord,
@@ -59,11 +61,13 @@ async function storedValues(c: pg.PoolClient): Promise<Stored> {
 const LEGAL_FIELDS = { businessForm: "business_form", legalName: "legal_name", signerName: "signer_name", signerTitle: "signer_title" } as const;
 
 /** The company's four legal values (A18b), newest row each; null when nothing was ever stored (an older company keeps the plain column). */
-export async function storedLegal(c: pg.PoolClient): Promise<CompanyLegal | null> {
+export async function storedLegal(c: pg.PoolClient, columnName: string | null = null): Promise<CompanyLegal | null> {
   const { rows } = await c.query<{ field: string; value: string | null }>("select distinct on (field) field, value from company_legal_value order by field, seq desc");
   if (rows.length === 0) return null;
   const v = (f: string) => rows.find((r) => r.field === f)?.value ?? null;
-  return { businessForm: v("business_form"), legalName: v("legal_name"), signerName: v("signer_name"), signerTitle: v("signer_title") };
+  // Only the legal name may fall back to the older company column, and only when it never had a row (a cleared name stays cleared).
+  const legalName = rows.some((r) => r.field === "legal_name") ? v("legal_name") : columnName;
+  return { businessForm: v("business_form"), legalName, signerName: v("signer_name"), signerTitle: v("signer_title") };
 }
 
 /** The engine settings for this company, for a new draft or a new quote version. */
@@ -165,7 +169,8 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
   // A18b: the company's legal settings. Read: every role that reads the company. Write: Owner/Admin (the database checks it again).
   api.get("/company/legal", route("company.read", async (_req, _a, c) => {
     const rows = await c.query("select seq, field, value, generated, created_by, created_at from company_legal_value order by seq");
-    return { body: { values: (await storedLegal(c)) ?? {}, history: rows.rows } };
+    const generated = rows.rows.filter((r) => r.field === "legal_name").at(-1)?.generated ?? false;
+    return { body: { values: (await storedLegal(c)) ?? {}, legalNameGenerated: generated, history: rows.rows } };
   }));
   api.put("/company/legal", route("company.configure", async (req, actor, c) => {
     if (actor.role !== "owner_admin") throw new HttpError(403, "forbidden", "Only the Owner or an Admin changes the company's legal settings.");
@@ -178,7 +183,11 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
       if (v !== null && (typeof v !== "string" || !v.trim() || v.trim().length > 200)) throw new HttpError(400, "invalid", `${k} is text of 1 to 200 characters, or null to clear it.`);
       await c.query("insert into company_legal_value (company_id, field, value) values (app_company_id(), $1, $2)", [LEGAL_FIELDS[k], v === null ? null : (v as string).trim()]);
     }
-    return { status: 201, body: { values: await storedLegal(c) } };
+    // The column follows the party line: the agreement trigger (013) and the signing page's no-contract fallback read it (the link login cannot read the history table).
+    const values = (await storedLegal(c))!;
+    const party = partyLine(values);
+    await c.query("update company set legal_name = $1 where id = app_company_id()", [party === NOT_SET ? null : party]);
+    return { status: 201, body: { values } };
   }));
 
   api.get("/settings", route("company.read", async (_req, actor, c) => {

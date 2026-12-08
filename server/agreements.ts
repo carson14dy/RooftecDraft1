@@ -217,21 +217,27 @@ export interface CompanyIdentity {
   excise_license_no: string | null;
   /** A18b: the signature block, from the legal settings (null with none stored). */
   signature: string | null;
+  /** A18b: the legal values a company with legal settings still lacks (businessForm, legalName, signerName, signerTitle). */
+  legal_missing: string[];
 }
 
 export async function companyIdentity(c: pg.PoolClient): Promise<CompanyIdentity> {
-  const { rows } = await c.query<CompanyIdentity>("select name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, null::text as signature from company");
+  const { rows } = await c.query<CompanyIdentity>("select name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, null::text as signature, '{}'::text[] as legal_missing from company");
   const co = rows[0]!;
   // A18b: once a company has legal settings, the party line is read from them ("Not set" is no name). A company with none keeps the plain column.
-  const legal = await storedLegal(c);
+  const legal = await storedLegal(c, co.legal_name);
   if (legal === null) return co;
   const party = partyLine(legal);
-  return { ...co, legal_name: party === NOT_SET ? null : party, signature: party === NOT_SET ? null : signatureBlock(legal) };
+  const legal_missing = (Object.keys(legal) as (keyof typeof legal)[]).filter((k) => !legal[k]?.trim());
+  return { ...co, legal_name: party === NOT_SET ? null : party, signature: party === NOT_SET ? null : signatureBlock(legal), legal_missing };
 }
 
 export function s49Block(co: CompanyIdentity): S49Block {
   const value = (v: string | null) => (v === null ? null : entered(v, "company record (S49)", ""));
-  return { legalName: value(co.legal_name), address: value(co.legal_address), cityLicense: value(co.city_license_no), exciseLicense: value(co.excise_license_no) };
+  return {
+    legalName: value(co.legal_name), address: value(co.legal_address), cityLicense: value(co.city_license_no), exciseLicense: value(co.excise_license_no),
+    ...(co.signature === null ? {} : { signature: value(co.signature) }),
+  };
 }
 
 export function s49View(co: CompanyIdentity) {
@@ -296,7 +302,7 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
     quoteSha256: v.document_sha256,
     agreementId,
     rulesPack: pack,
-    contractor: co.signature === null ? contractor : { ...contractor, signature: entered(co.signature, "company legal settings (A18b)", "") },
+    contractor,
     signers: input.signers.map((s) => ({ name: entered(byId.get(s.projectContactId)!, "project contact", ""), relationship: s.relationship })),
     ownerCheck: input.ownerCheck,
     propertyText: quote.heading.property === null ? null : entered(quote.heading.property, "the quote document", ""),
@@ -795,7 +801,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const built = await buildDocuments(c, v, input, agreementId, pack);
     if (built.co.legal_name === null || built.co.legal_address === null) {
       throw new HttpError(409, "required_fields", "Set the company's legal name and address first (S49): the notice of cancellation must give them.", {
-        fields: [...(built.co.legal_name === null ? ["legalName"] : []), ...(built.co.legal_address === null ? ["legalAddress"] : [])],
+        fields: [...(built.co.legal_name === null ? (built.co.legal_missing.length > 0 ? built.co.legal_missing : ["legalName"]) : []), ...(built.co.legal_address === null ? ["legalAddress"] : [])],
       });
     }
     if (built.co.time_zone !== pack.timeZone) {

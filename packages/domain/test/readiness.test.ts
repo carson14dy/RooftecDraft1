@@ -83,7 +83,7 @@ describe("FX11 readiness fixture", () => {
   it("is signed 2026-11-16, constants 0.5, cases in order", () => {
     expect(fx.id).toBe("FX11");
     expect(fx.status).toMatch(/^signed 2026-11-16/);
-    expect(fx.constantsVersion).toBe("0.5");
+    expect(fx.constantsVersion).toBe("0.6");
     expect(fx.cases.map((c) => c.id)).toEqual(["FX11-1", "FX11-2", "FX11-3", "FX11-4", "FX11-5", "FX11-6", "FX09-e2r", "FX10-r", "MNY7-1", "MNY7-2", "PERMIT-U", "HOLD-1", "C7-1"]);
   });
 

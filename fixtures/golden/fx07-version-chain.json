@@ -3,7 +3,7 @@
   "title": "Version chain: an approved and accepted version, its pins and its document never change while the live draft moves",
   "source": "docs/spec/acceptance-pack.md (FX07); T12 plan, section 2",
   "status": "signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged",
-  "constantsVersion": "0.5",
+  "constantsVersion": "0.6",
   "note": "Synthetic. Settings synthetic-fx07 are the recorded constants plus three synthetic test values: price-hold days 30 (CLK-10), stale after 72 hours (MAT-7) and waste 10% (QTY-3). Prices are synthetic shelf-tag values. Areas in sq ft, pitch in rise per 12, edges in inches, amounts in dollars. v1 is direct-rate cash: 25.00 squares at $370 (PRC-1) = $9,250.00. After the four changes the live draft is 26.00 squares: $9,620.00 cash and $10,920.00 insurance, while v1 stays $9,250.00 with its hashes, pins and document unchanged. The work-order and v2 impact-list parts of FX07 are T15.",
   "settings": {
     "version": "synthetic-fx07",

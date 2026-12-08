@@ -29,7 +29,7 @@ const head = (over: Partial<VersionHeader> = {}): VersionHeader => ({
   validUntil: { known: false, reason: "set when Owner/Admin approves" },
   documentSha256: null,
   snapshotSha256: "a".repeat(64),
-  constantsVersion: "0.5",
+  constantsVersion: "0.6",
   pricedAt: "2026-11-07T15:00:00.000Z",
   prepared: { userId: "u1", name: "Synthetic Estimator", at: "2026-11-07T15:00:00.000Z" },
   approved: null,

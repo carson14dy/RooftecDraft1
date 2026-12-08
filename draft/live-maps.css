@@ -1,0 +1,507 @@
+/* The live map inside the draft's Maps board (draft/live-maps.ts; map toolbar, 2026-11-28). Draft only. Everything
+   here sits inside the map box (#kit-map), the allowed live map area, except the key swatches below the map and the
+   report popover's Canvass link, which leads to the drawn board and is hidden for the packed day. */
+
+/* The drawn map steps aside: the board's SVG is hidden and the box takes the well colour behind the live map. */
+.pg-maps.rt-live .kit-mbox > svg { display: none }
+.pg-maps.rt-live .kit-mbox { background: var(--well); cursor: auto }
+.pg-maps.rt-live .kit-mbox > .rt-map.maplibregl-map { position: absolute; overflow: hidden }
+
+/* The portal's layer: the whole box below the cluster band; it lets the map have every pointer it does not cover. It
+   comes after the pinned cluster in the DOM (the focus order) and paints under it (z-index 2 under the cluster's 3). */
+.rt-ui { position: absolute; left: 0; right: 0; bottom: 0; top: var(--rt-top, 0px); z-index: 2; pointer-events: none }
+.rt-ui > * { pointer-events: auto }
+
+/* The rail (T16, T22): a slim vertical bar on the left edge, below the pinned cluster. */
+.rt-rail { position: absolute; left: 8px; top: calc(var(--rt-rail-top, 48px) - var(--rt-top, 0px)) }
+.rt-tools { flex-direction: column }
+/* An open panel's button reads as pressed, as the pinned cluster's pressed buttons do. */
+.rt-tools .kit-mbtn.rt-btn[aria-expanded="true"], .rt-tools .kit-mbtn.rt-btn[aria-expanded="true"]:hover { background: var(--ink); color: var(--white) }
+.rt-btn { display: grid; place-items: center; padding: 0 }
+.rt-btn svg { display: block }
+.rt-sep { display: block; height: 1px; margin: 3px 4px; background: var(--line-2) }
+
+/* The rail's panels (T18, T21), beside it. */
+.rt-side { position: absolute; left: 56px; top: calc(var(--rt-rail-top, 48px) - var(--rt-top, 0px)); width: 292px; max-height: calc(100% - var(--rt-rail-top, 48px) + var(--rt-top, 0px) - var(--rt-ah, 0px) - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: 8px }
+.rt-panel, .rt-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--white); box-shadow: 0 2px 10px rgba(15, 27, 42, .18) }
+.rt-panel .kit-h3, .rt-card .kit-h3 { margin: 0 }
+.rt-panel .kit-p, .rt-card .kit-p { margin: 0 }
+.rt-panel .kit-row { flex-wrap: wrap }
+.rt-read { margin: 0 }
+.rt-read dd { font-weight: 600; color: var(--ink) }
+.rt-count { font-weight: 600 }
+.rt-prob { color: var(--alert, #C81E1E); font-weight: 600 }
+.rt-pinf { display: flex; flex-direction: column; gap: 4px }
+.rt-pinf textarea { width: 100%; box-sizing: border-box; resize: vertical }
+.rt-switch { align-self: flex-start }
+.rt-panel .pg-tile.rt-switch[aria-checked="true"], .rt-panel .pg-tile.rt-switch[aria-checked="true"]:hover { border-color: var(--ink); background: var(--ink); color: var(--white) }
+
+/* The building card and the notes (T13's tile note, O16's unavailable line), top right, below the cluster's band as the
+   rail is, so the cluster never covers them however narrow the box is. */
+.rt-right { position: absolute; right: 8px; top: calc(var(--rt-rail-top, 48px) - var(--rt-top, 0px)); width: 280px; max-width: calc(100% - 16px); max-height: calc(100% - var(--rt-rail-top, 48px) + var(--rt-top, 0px) - var(--rt-ah, 0px) - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: 6px }
+.rt-cardh { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px }
+.rt-note { margin: 0; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, .96); box-shadow: 0 1px 3px rgba(15, 27, 42, .15); font-size: 12px; line-height: 16px; color: var(--ink) }
+
+/* The aerial caption (B4) sits above the credit lines, and keeps the pinned lift in pin mode (--pg-capb). */
+.pg-maps.rt-live .kit-mbox .kit-mcap.rt-cap { bottom: calc(var(--pg-capb, 8px) + var(--rt-ah, 0px)); pointer-events: none }
+
+/* Pin mode (New lead): the credit lines stay readable and Full credits stays a link (R4, §8.1). The pinned pin bar sits
+   just above the credit lines, and the pinned pin overlay leaves their corner free (it takes every other tap). */
+.pg-maps.rt-live.is-pin .pg-pinbar { top: calc(var(--pg-mh, 480px) - 7px - var(--rt-ah, 0px)) }
+.pg-maps.rt-live.is-pin .pg-pinlay { clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--rt-ah, 0px)), calc(100% - var(--rt-aw, 0px)) calc(100% - var(--rt-ah, 0px)), calc(100% - var(--rt-aw, 0px)) 100%, 0 100%) }
+
+/* The credit lines: always visible (never compact), in the kit's type. */
+.pg-maps .rt-map .maplibregl-ctrl-bottom-right { max-width: 100% }
+.pg-maps .rt-map .maplibregl-ctrl.maplibregl-ctrl-attrib { margin: 0; padding: 2px 8px; border-radius: 8px 0 0 0; background: rgba(255, 255, 255, .9); font-size: 11px; line-height: 16px; color: var(--ink-2) }
+.pg-maps .rt-map .maplibregl-ctrl-attrib a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap }
+
+/* Report marks: a wind report of 58 mph and over carries a teal ring (decision 9 (a), STM-3). */
+.kit-mark.pg-rep.is-w58 { box-shadow: 0 0 0 2px #0E7490, 0 0 0 4px #FFFFFF }
+
+/* Key swatches for the live entries (K1, K5). */
+.kit-mleg .rt-w58k, .pg-sleg .rt-w58k { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 0 0 2px #0E7490; font-size: 10px; font-weight: 700; color: var(--ink) }
+.kit-mleg .rt-w58k::after { content: "W" }
+.kit-mleg .rt-olk { display: inline-block; width: 16px; height: 10px; box-sizing: border-box; border: 1.5px solid #55BB55; border-radius: 3px; background: rgba(193, 233, 193, .6) }
+.kit-mleg .rt-npk { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #0E7490; box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3px rgba(15, 27, 42, .25) }
+.pg-sleg .rt-osk { display: inline-block; width: 14px; height: 10px; box-sizing: border-box; border: 1px solid #475569; border-radius: 2px; background: repeating-linear-gradient(45deg, rgba(71, 85, 105, .55) 0 1.5px, transparent 1.5px 5px) }
+
+/* The report popover's Canvass link leads to the drawn board, which does not hold the packed day. */
+html[data-rt-map] #pg-report .kit-row { display: none }
+
+/* The Tools button (MT5) is the phone's way into the rail: above 600 px the rail itself shows, as built. */
+.rt-toolsbtn { display: none }
+
+/* MT5, the phone (2026-11-29; P10's layout is Proposed: variant C, "one Tools button"). At 600 px and narrower, on any
+   pointer, and on a coarse pointer in a window 500 px tall or less (a phone turned sideways, whose box is too short for
+   the rail; PHONE in draft/live-maps.ts), the layer below the pinned band (P1) is a stack at the foot of the map box:
+   right of the Tools button (8 px gutter, 48 px button, 6 px gap: 62 px) and 6 px above the credit lines, so every part
+   stays inside the box (Carson's allowed-differences line of 2026-11-28), and the credit lines stay readable with Full
+   credits a link (R4, §8.1). Bottom up: the aerial caption, the tool grid, the chip or a panel, the card. One sheet
+   shows at a time, and choosing one enters the pinned full screen (draft/live-maps.ts rtRoom). The notes strip (no card)
+   sits under the band, and the stack starts below it (--rt-noteh, measured). Nothing here applies to a mouse above
+   600 px, or to a tablet (a coarse pointer above 600 px in a window taller than 500 px). */
+@media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+  /* Clipped, never scrolled: a focus or a scroll-into-view cannot move the stack (clip where the browser has it). The
+     layer starts under the cluster (--rt-t: the band, or the cluster's foot in a box too wide for a band, as a phone
+     turned sideways has in full screen). --rt-half is half of #kit-map, for the panels and the card: 50% of this
+     layer's content box plus half of what lies outside it (the band above, and this layer's own padding). A query
+     container, so the grid takes fewer columns in a narrow box. */
+  .rt-ui { --rt-t: max(var(--rt-top, 0px), calc(var(--rt-rail-top, 48px) - 8px)); --rt-half: calc(50% + (var(--rt-t) + var(--rt-noteh, 0px) + var(--rt-ah, 0px) + 12px) / 2); top: var(--rt-t); container: rt-ui / inline-size; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; box-sizing: border-box; overflow: hidden; overflow: clip; padding: calc(6px + var(--rt-noteh, 0px)) 8px calc(var(--rt-ah, 0px) + 6px) 62px }
+  /* In a wide box (full screen with the phone turned sideways) the stack keeps a phone's width, beside the Tools button. */
+  .rt-ui > .rt-rail, .rt-ui > .rt-side, .rt-ui > .rt-right, .rt-ui > .rt-cap { max-width: 420px }
+
+  /* The Tools button (new; its word is Proposed): bottom left, above the credit lines. Ink while the grid is open. */
+  .rt-toolsbtn { position: absolute; left: 8px; bottom: calc(var(--rt-ah, 0px) + 6px); width: 48px; height: 48px; box-sizing: border-box; margin: 0; padding: 0; display: grid; grid-template-rows: 20px 13px; place-content: center; justify-items: center; align-items: center; gap: 1px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .96); box-shadow: 0 2px 10px rgba(15, 27, 42, .18); font: inherit; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--ink); cursor: pointer }
+  .rt-toolsbtn svg { display: block }
+  .rt-toolsbtn[aria-expanded="true"] { background: var(--ink); color: var(--white) }
+
+  /* The tool grid: the rail (#rt-toolgrid), four to a row, each tool's icon over its pinned name (its aria-label, so
+     the words are TOOL_WORDS and PANELS exactly), 50 px cells in 118 px, so it fits the 320 px box whole even with the
+     outlook's longer credit lines at 360 px. Closed until the Tools button opens it. */
+  .rt-rail { display: none; position: static; order: 3; flex: 0 1 auto; min-height: 0; left: auto; top: auto }
+  /* In a box too short for it (the storm day's taller credit lines, a phone turned sideways) the grid opens the pinned
+     full screen (draft/live-maps.ts rtUiMeasure); until then, and in a window too small even for that, it scrolls
+     rather than leave the box. */
+  .rt-rail.rt-open { display: block; overflow-y: auto; overscroll-behavior: contain }
+  .rt-rail .rt-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 6px; box-sizing: border-box; width: 100%; border-radius: 12px; background: var(--white); box-shadow: 0 2px 10px rgba(15, 27, 42, .18) }
+  /* A stack too narrow for four 48 px cells (a phone turned sideways, its box beside the list column): two to a row.
+     The query reads the layer's content box, which is the stack's width. */
+  @container rt-ui (max-width: 225px) { .rt-rail .rt-tools { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+  .rt-rail .rt-sep { display: none }
+  .rt-rail .rt-btn { min-height: 50px; padding: 2px; display: grid; grid-template-rows: 18px auto; place-items: center; align-content: center; gap: 2px; border: 0; border-radius: 8px; background: var(--well); color: var(--ink); white-space: normal }
+  .rt-rail .rt-btn::after { content: attr(aria-label); font-size: 11px; line-height: 13px; font-weight: 600; text-align: center }
+  .rt-rail .rt-btn[aria-expanded] { background: var(--white); box-shadow: inset 0 0 0 1px var(--line-2) }
+  .rt-rail .rt-btn[aria-pressed="true"], .rt-rail .rt-btn[aria-expanded="true"] { background: var(--ink); color: var(--white); box-shadow: none }
+  /* While the grid is open it stands in for the chip, the panels, the card, the notes and the aerial caption: hidden,
+     not gone, so each keeps its state and shows again as the grid closes, and the grid always shows whole rows. */
+  .rt-rail.rt-open ~ .rt-side, .rt-rail.rt-open ~ .rt-right, .rt-rail.rt-open ~ .rt-cap { display: none }
+
+  /* The chip or a panel. One sheet at a time: Filters or Heatmap stands over the active tool's chip, which is hidden
+     (its state kept) and shows again as the panel closes. A panel stops at half of #kit-map and scrolls. */
+  .rt-side { position: static; order: 2; flex: 0 1 auto; min-height: 0; width: auto; max-height: none; left: auto; top: auto; display: flex; flex-direction: column; gap: 6px; overflow: hidden; overflow: clip }
+  .rt-side:has(> .rt-panel[id]) { max-height: var(--rt-half) }
+  .rt-side > .rt-panel[id] ~ .rt-panel:not([id]) { display: none }
+  /* A shadow at the foot of a scrolling sheet while more lies below: the white cover scrolls with the content and hides
+     it at the end. */
+  .rt-side > .rt-panel[id], .rt-cbody { overscroll-behavior: contain; background: linear-gradient(rgba(255, 255, 255, 0), var(--white) 70%) 0 100% / 100% 14px no-repeat local, radial-gradient(farthest-side at 50% 100%, rgba(15, 27, 42, .28), rgba(15, 27, 42, 0)) 0 100% / 100% 7px no-repeat scroll, var(--white) }
+  .rt-side > .rt-panel[id] { flex: 0 1 auto; min-height: 0; box-sizing: border-box; padding: 8px 10px; overflow-y: auto }
+
+  /* The chip: the active tool's panel, compact, in three parts. Its head (the name, then the reading, the count or the
+     problem on the same lines) and its buttons always show; the body between (the hint until a reading, a count or the
+     pin's note form shows; the caveat whenever it is set, M3; the notes) scrolls when the stack is short of room. */
+  .rt-side > .rt-panel:not([id]) { flex: 0 1 auto; min-height: var(--rt-chipmin, 0px); display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden }
+  /* However short the room, the chip keeps its head and its buttons (--rt-chipmin, measured): the stack then rises
+     under the band rather than lose Cancel. */
+  .rt-side:not(:has(> .rt-panel[id])) { min-height: var(--rt-chipmin, 0px) }
+  .rt-chead { flex: none; padding: 8px 10px 0 }
+  .rt-chead > * { margin: 0 }
+  .rt-chead > h3.kit-h3 { display: inline; font-size: 14px; line-height: 18px; margin-right: 6px }
+  .rt-chead > .rt-read { display: inline; font-size: 13px; line-height: 18px }
+  .rt-chead > .rt-read > div { display: inline-block; padding: 0; border: 0 }
+  .rt-chead > .rt-read dt { display: inline; margin-right: 4px }
+  .rt-chead > .rt-read dd { display: inline; text-align: left; font-weight: 600 }
+  /* Readings joined by a dot that ends its line when the line breaks, never starts the next. */
+  .rt-chead > .rt-read > div:not(:last-child)::after, .rt-chead > .rt-read:has(+ .rt-read) > div:last-child::after { content: "\00B7"; margin: 0 5px; color: var(--muted) }
+  .rt-chead > .rt-count { display: inline; font-size: 13px; line-height: 18px; font-weight: 600 }
+  .rt-chead > .rt-prob { display: block; margin-top: 2px; font-size: 12px; line-height: 16px }
+  .rt-cbody { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 0 10px }
+  .rt-cbody > * { margin: 2px 0 0 }
+  .rt-cbody > .kit-p { font-size: 11px; line-height: 14px }
+  .rt-side > .rt-panel:not([id]):has(> .rt-chead > .rt-read, > .rt-chead > .rt-count, > .rt-cbody > .rt-pinf) .rt-hint { display: none }
+  /* Drop pin's note form: the field is one 44 px line (it still grows by hand). */
+  .rt-cbody > .rt-pinf { gap: 2px; margin-top: 4px }
+  .rt-cbody > .rt-pinf > label { font-size: 12px; line-height: 16px }
+  .rt-cbody > .rt-pinf > textarea { display: block; width: 100%; box-sizing: border-box; height: 44px; min-height: 44px; margin: 0; padding: 11px 10px; font-size: 14px; line-height: 20px }
+  .rt-cbody > .rt-pinf > .rt-pinh { margin: 0; font-size: 11px; line-height: 14px }
+  .rt-side > .rt-panel:not([id]) > .kit-row { flex: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 6px 10px 8px }
+  .rt-side > .rt-panel:not([id]) > .kit-row > .kit-act { padding: 0 10px }
+
+  /* The card (a building or a note pin) in the stack, under half of #kit-map; the notes alone stay a strip under the
+     band. The card's close button keeps its 44 px without setting the header's height. */
+  .rt-right { position: static; order: 1; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; width: auto; max-height: var(--rt-half); left: auto; right: auto; top: auto }
+  .rt-right:not(:has(> .rt-card)) { position: absolute; top: 6px; left: 8px; right: 8px; max-height: 30% }
+  .rt-right .rt-card { padding: 8px 10px }
+  .rt-right .rt-card .kit-p { font-size: 12px; line-height: 16px }
+  .rt-right .rt-cardh { align-items: center; min-height: 28px }
+  .rt-right .rt-cardh .sh-x { margin: -8px -8px -8px 0 }
+  /* A tile in a panel is never narrower than 44 px ("Me" in Assigned to). */
+  .rt-ui .pg-tile { min-width: 44px }
+
+  /* The aerial caption (B4) at the stack's foot, beside the Tools button; in pin mode it keeps the pinned lift. In the
+     320 px box it gives its room to a chip, a panel or a card (they show in full screen, with room for both, unless
+     full screen was left by hand). */
+  .pg-maps.rt-live:not(.is-pin) .kit-mbox .kit-mcap.rt-cap { position: static; order: 4; flex: none; margin: 0; left: auto; right: auto; bottom: auto; top: auto }
+  .pg-maps.rt-live:not(.is-full) .rt-ui:has(> .rt-side, > .rt-right > .rt-card) > .rt-cap { display: none }
+  /* The notes strip gives its room too: one note, one line (it still scrolls to the next note), so no note is cut
+     mid-line by the stack; full screen shows them whole. */
+  .pg-maps.rt-live:not(.is-full) .rt-ui:has(> .rt-side, > .rt-right > .rt-card) > .rt-right:not(:has(> .rt-card)) { max-height: 28px }
+  .pg-maps.rt-live:not(.is-full) .rt-ui:has(> .rt-side, > .rt-right > .rt-card) > .rt-right:not(:has(> .rt-card)) > .rt-note { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+
+  /* Pin mode: no tool control stays under the pin overlay. The Tools button, the grid, the chip, the panels and the
+     card are hidden (their state kept); the notes stay; the pinned pin bar sits just above the credit lines (P6). */
+  .pg-maps.is-pin .rt-toolsbtn, .pg-maps.is-pin .rt-rail, .pg-maps.is-pin .rt-side, .pg-maps.is-pin .rt-right:has(> .rt-card) { display: none }
+
+  /* The credit lines in the kit's smallest type (11 px, as above 600 px), on tighter lines. */
+  .pg-maps .rt-map .maplibregl-ctrl.maplibregl-ctrl-attrib { padding: 1px 6px; font-size: 11px; line-height: 14px }
+}
+/* The note field is 16 px text on a phone's finger, so the phone does not zoom in on it. */
+@media (pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px) { .rt-cbody > .rt-pinf > textarea { font-size: 16px } }
+
+/* Full credits on a finger (P3, R4): the link keeps its look, and answers a tap within 44 px of its line, so a finger
+   need not land on 12 px of text. */
+@media (pointer: coarse) {
+  .pg-maps .rt-map .maplibregl-ctrl-attrib a { position: relative }
+  .pg-maps .rt-map .maplibregl-ctrl-attrib a::after { content: ""; position: absolute; left: -8px; right: -8px; top: -16px; bottom: -16px }
+}
+
+/* A tablet (a coarse pointer above 600 px, in a window taller than 500 px): the rail and its panels as built, the
+   panels clear of the 44 px rail, and everything inside the box (Carson's line of 2026-11-28; R4): the rail scrolls
+   rather than run over the credit lines, the panel and the card stop short of the rail, and pin mode hides them. A
+   rail that scrolls stops at its last whole button (--rt-railfit, draft/live-maps.ts rtRailFit), so no button shows
+   cut at rest (P3), with a shadow at its foot while more lies below (MT5's check at 1024 x 600). */
+@media (pointer: coarse) and (width > 600px) and (height > 500px) {
+  .rt-rail { box-sizing: content-box; max-height: min(calc(100% - var(--rt-rail-top, 48px) + var(--rt-top, 0px) - var(--rt-ah, 0px) - 8px), var(--rt-railfit, 100000px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 6px; margin: -6px }
+  .rt-rail[data-more] { box-shadow: 0 10px 8px -8px rgba(15, 27, 42, .35) }
+  .rt-side { left: 68px; max-width: calc(100% - 76px) }
+  .rt-right { max-width: calc(100% - 76px) }
+  .pg-maps.is-pin .rt-rail, .pg-maps.is-pin .rt-side, .pg-maps.is-pin .rt-right:has(> .rt-card) { display: none }
+}
+
+/* The Storms tab's storm tools (spec §5.4 S1, S2, S4; 2026-11-29): outside the map box, under Carson's
+   allowed-differences line of 2026-11-28 (decision 2 (a)). Their elements (draft/live-maps.ts rtAttachStorms) take no
+   room while empty. "Pick a date…" and the several-days switch sit after the tiles, at the top of the day list (UX check
+   of 2026-11-29), with the Period note under the Period tiles; the filter by storm after the "On the map" box. The
+   switches read as pressed tiles, as the pinned tiles do, and wrap on a narrow phone. */
+.rt-s1:empty, .rt-s1p:empty, .rt-s4:empty, .rt-calhost:empty { display: none }
+.rt-s1p > .kit-p { margin: 0 }
+.rt-pick, .rt-near { display: flex; flex-direction: column; gap: 6px }
+.rt-near { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--white) }
+.pg-tile.rt-tsw { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: 6px 12px; line-height: 18px; text-align: left; white-space: normal }
+.pg-tile.rt-tsw[aria-checked="true"], .pg-tile.rt-tsw[aria-checked="true"]:hover { border-color: var(--ink); background: var(--ink); color: var(--white) }
+.rt-nearl { display: flex; flex-direction: column; gap: 4px }
+
+/* The calendar (S1): a dialog under "Pick a date…" in the pinned popup look; at 600 px and narrower the pinned bottom
+   sheet (8 px from each side, at most 72% of the window), over a dimmed page. Only stored days are buttons, marked by
+   shape, not by colour alone: a dot for storm reports, a ring for a radar estimate only, filled ink while on the map,
+   a dashed edge while the tiles hide the day. 36 px days with a mouse, 44 px on a finger (P3). */
+.rt-calbg { position: fixed; inset: 0; z-index: 80; background: transparent }
+.rt-cal { position: fixed; top: 80px; left: 8px; z-index: 81; width: 320px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--white); border: 1px solid var(--hair); border-radius: 12px; box-shadow: 0 12px 32px -6px rgba(15, 27, 42, .18), 0 2px 6px rgba(15, 27, 42, .06); color: var(--ink) }
+.rt-cal:focus { outline: 0 }
+.rt-cal .sh-ph h2 { margin: 0 }
+.rt-calnav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px }
+.rt-calnav > :first-child { justify-self: start }
+.rt-calnav > :last-child { justify-self: end }
+.rt-calnav .kit-act { padding: 0 8px; white-space: nowrap }
+.rt-calm { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; text-align: center; color: var(--ink) }
+.rt-calg { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed }
+.rt-calg th { padding: 0 0 2px; font-size: 11px; line-height: 14px; font-weight: 600; text-align: center; color: var(--muted) }
+.rt-calg td { height: 36px; padding: 0; text-align: center; font-size: 13px; color: var(--muted) }
+.rt-cald { position: relative; width: 100%; height: 36px; box-sizing: border-box; margin: 0; padding: 0 0 6px; display: grid; place-items: center; border: 1px solid var(--ink-2); border-radius: 8px; background: var(--white); font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); cursor: pointer }
+.rt-cald::after, .rt-calk { content: ""; position: absolute; left: 50%; bottom: 4px; width: 6px; height: 6px; margin-left: -3px; box-sizing: border-box; border-radius: 50%; background: currentColor }
+.rt-cald[data-mark="radar"]::after, .rt-calk[data-mark="radar"] { background: transparent; border: 1.5px solid currentColor }
+.rt-cald[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--white) }
+.rt-cald[data-shows="false"] { border-style: dashed; color: var(--ink-2) }
+@media (hover: hover) and (pointer: fine) { .rt-cald:not([aria-pressed="true"]):hover { background: var(--hover) } }
+.rt-calkey { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; line-height: 16px; color: var(--ink-2) }
+.rt-calkey li { display: inline-flex; align-items: center; gap: 6px }
+.rt-calk { position: static; display: inline-block; margin: 0; color: var(--ink) }
+.rt-calk.is-on { width: 12px; height: 12px; border-radius: 3px; background: var(--ink) }
+/* An empty message line stays in the page (its live region is there before its first words), taking no room. */
+.rt-calmsg:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
+.rt-calk.is-out { width: 12px; height: 12px; border: 1px dashed var(--ink-2); border-radius: 3px; background: transparent }
+.rt-cal .rt-tsw { margin: 0 }
+@media (pointer: coarse) {
+  .rt-calg td, .rt-cald { height: 44px }
+  .rt-calnav .kit-act { min-width: 44px }
+}
+/* The pinned bottom sheet at 600 px and narrower, and on a phone turned sideways (P10's short coarse window). */
+@media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+  .rt-calbg { background: rgba(15, 27, 42, .3) }
+  /* 8 px in, so seven 44 px days and their 2 px gaps fit the 360 px phone's sheet (310 px). */
+  .rt-cal { top: auto !important; left: 8px !important; right: 8px; bottom: 8px; width: auto; max-width: none; max-height: 72vh; padding: 8px }
+}
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 601px) {
+  /* Sideways: the month's grid on the left, and the heading, the switch, the months, the key and the message beside
+     it, so the whole calendar fits the short window with 44 px days. */
+  .rt-cal { left: 50% !important; right: auto; width: min(660px, calc(100vw - 16px)); max-height: calc(100vh - 16px); transform: translateX(-50%); display: grid; grid-template-columns: 330px minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr; column-gap: 14px; row-gap: 6px; align-content: start }
+  .rt-cal > .rt-calg { grid-column: 1; grid-row: 1 / span 5; align-self: start }
+  .rt-cal > :not(.rt-calg) { grid-column: 2 }
+}
+
+/* S2: with several storm days on the map, each report mark carries its day's short tag under it, and the Storm key
+   names a day with no radar estimate stored (no swatch: nothing is drawn for it). The building card's storm lines
+   (S0g) follow its own lines. */
+.kit-mark.pg-rep[data-day]::after { content: attr(data-day); position: absolute; left: 50%; top: 100%; margin-top: 5px; transform: translateX(-50%); padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, .95); box-shadow: 0 0 0 1px rgba(71, 85, 105, .6); font-size: 10px; line-height: 14px; font-weight: 600; color: var(--ink); white-space: nowrap; pointer-events: none }
+/* A tag that would hang under a control or off the box sits above its mark (the engine's tagSide). */
+.kit-mark.pg-rep[data-day][data-tag="above"]::after { top: auto; bottom: 100%; margin-top: 0; margin-bottom: 5px }
+.pg-sleg .rt-nok { display: inline-block; width: 14px; height: 10px; box-sizing: border-box; border: 1px dashed #475569; border-radius: 2px }
+/* A chosen day unknown in part of its grid: the cross-hatch the map draws there, apart from the outside hatch. */
+.pg-sleg .rt-oxk { display: inline-block; width: 14px; height: 10px; box-sizing: border-box; border: 1px solid #475569; border-radius: 2px; background: repeating-linear-gradient(45deg, rgba(71, 85, 105, .55) 0 1.5px, transparent 1.5px 5px), repeating-linear-gradient(-45deg, rgba(71, 85, 105, .55) 0 1.5px, transparent 1.5px 5px) }
+.rt-card .rt-cardst { margin: 4px 0 0 }
+/* On the phone the card scrolls inside the stack: the caution stays in view at its foot (S0g's order is kept). */
+@media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+  .rt-right .rt-card .rt-caution { position: sticky; bottom: 0; margin: 0 -10px; padding: 4px 10px; background: var(--white); box-shadow: 0 -1px 0 var(--line) }
+}
+
+/* Job pins (Carson, 2026-11-29, decision register part G): the pinned pin look (.kit-pin, app/styles/kit.css) on a live
+   marker: the step's badge (rts-<step>) over the P-number digits, the pinned white ring, the draft ring (#5C6673) for an
+   approximate spot and the blue ring for the picked one; 44 px on a coarse pointer (P3). The marker sets its own
+   transform, so the look is copied here rather than the pinned class used. */
+.rt-jpin { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 28px; min-height: 28px; padding: 0; border: 0; background: none; cursor: pointer; z-index: 2 }
+/* The marker is MapLibre's (position: absolute, which also places the ≈ tag); never set its position here. */
+.rt-jpin svg { display: block; width: 22px; height: 22px; border-radius: 7px; box-shadow: 0 0 0 2px #FFFFFF, 0 1px 4px rgba(15, 27, 42, .35) }
+/* An approximate spot (UX review 2): a dashed ink outline round the badge and a "≈" tag at its corner, a shape and
+   not only a colour, at every zoom. */
+.rt-jpin.is-approx { gap: 6px }
+.rt-jpin.is-approx svg { box-shadow: 0 0 0 2px #FFFFFF; outline: 2px dashed #3F4A57; outline-offset: 2px }
+.rt-jpin b { position: absolute; top: -9px; right: -11px; min-width: 14px; height: 14px; padding: 0 2px; border-radius: 7px; background: #3F4A57; color: #FFFFFF; font: 700 11px/14px 'IBM Plex Sans', system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 1.5px #FFFFFF }
+/* The picked pin (UX review 1): a dark ink ring, never the opportunity blue. */
+.rt-jpin.is-sel svg { box-shadow: 0 0 0 3px #FFFFFF, 0 0 0 5.5px #0F1B2A }
+.rt-jpin.is-sel.is-approx svg { box-shadow: 0 0 0 3px #FFFFFF, 0 0 0 5.5px #0F1B2A; outline-offset: 5px }
+/* Lost & Dead's gray badge on gray count bubbles (UX review 9): a white ring and a dark edge keep it apart. */
+.rt-jpin[data-step="lost-dead"] svg { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3.5px #0F1B2A }
+.rt-jpin i { font-style: normal; font-family: 'IBM Plex Mono', monospace; font-size: 12px; line-height: 14px; font-weight: 600; color: var(--ink); background: var(--white); border-radius: 5px; padding: 0 3px; box-shadow: 0 1px 2px rgba(15, 27, 42, .12) }
+.rt-jpin.is-approx i { box-shadow: 0 0 0 1px #3F4A57 }
+@media (pointer: coarse) { .rt-jpin { min-width: 44px; min-height: 44px; justify-content: center } }
+
+/* The Map key's pin and opportunity swatches: each step's own pinned badge (an <svg><use> of the shell's rts-<step>
+   symbol, put in each swatch by draft/live-maps.ts rtKeyBadges), the approximate ring, and the Opportunity Leads badge
+   with its S (the same in the opportunity list). */
+.kit-mleg .rt-stepk, .kit-mleg .rt-oppk, .rt-opps .rt-oppk { position: relative; display: inline-block; flex: none; width: 14px; height: 14px }
+.kit-mleg .rt-stepk svg, .rt-oppk svg { display: block; width: 100%; height: 100%; border-radius: 4px; box-shadow: 0 0 0 1.5px #FFFFFF, 0 0 0 2px rgba(15, 27, 42, .3) }
+/* The approximate swatch (UX review 16): a small badge-sized square with the pin's dashed outline and its ≈ tag. */
+.kit-mleg .rt-stepk-approx { width: 12px; height: 12px; margin: 1px; border-radius: 4px; background: #FFFFFF; outline: 1.5px dashed #3F4A57; outline-offset: 1px }
+.kit-mleg .rt-stepk-approx b { position: absolute; inset: 0; color: #3F4A57; font: 700 10px/12px 'IBM Plex Sans', system-ui, sans-serif; text-align: center }
+.kit-mleg .rt-oppk, .rt-opps .rt-oppk { width: 15px; height: 15px }
+/* The S on a blue disc tucked into the badge's corner (UX review 17), inside the swatch's box (UX review 16). */
+.rt-oppk b { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; background: #2E6BFF; box-shadow: 0 0 0 1px #FFFFFF; color: #FFFFFF; font: 700 7px/9px 'IBM Plex Sans', system-ui, sans-serif; text-align: center }
+/* The zoomed-out looks of a storm opportunity lead (UX review 1, 6): the ring dot and the blue number. */
+.kit-mleg .rt-oppk-ring { width: 10px; height: 10px; margin: 2px; border-radius: 50%; background: #FFFFFF; box-shadow: inset 0 0 0 2.5px #2E6BFF }
+.kit-mleg .rt-oppk-num { width: 16px; height: 16px; border-radius: 50%; background: #2E6BFF; box-shadow: 0 0 0 1.5px #FFFFFF }
+.kit-mleg .rt-oppk-num b { position: static; display: block; width: auto; height: auto; background: none; box-shadow: none; color: #FFFFFF; font: 700 8px/16px 'IBM Plex Sans', system-ui, sans-serif }
+/* The key's footnote for the pins has no swatch. */
+.kit-mleg .rt-keynote { display: none }
+
+/* A job's card (part G): its badge beside the title; an approximate spot's line reads first after the address. */
+.rt-card .rt-jbadge { display: inline-block; vertical-align: -3px; border-radius: 5px }
+.rt-card .rt-approx { font-weight: 600; color: #3F4A57 }
+.rt-card .kit-row a.kit-act { text-decoration: none }
+.rt-card .rt-oppl { font-weight: 500 }
+.rt-jstorms { display: flex; flex-direction: column; gap: inherit }
+.rt-jcard .rt-jcaution { font-weight: 600 }
+/* On a short screen the way to the job stays at the card's foot (UX review 10), above the credits. */
+@media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+  .rt-right .rt-jcard .rt-jact { position: sticky; bottom: 0; z-index: 1; margin: 0 -10px; padding: 6px 10px; background: var(--white); box-shadow: 0 -1px 0 var(--line) }
+}
+
+/* The Storms tab's opportunity leads (part G), after the filter by storm. */
+.rt-opps { display: flex; flex-direction: column; gap: 6px; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line) }
+.rt-opps .kit-h3, .rt-opps .kit-p { margin: 0 }
+.rt-oppday { display: flex; flex-direction: column; gap: 6px; margin-top: 6px }
+.rt-oppn { font-weight: 600 }
+.rt-opplist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px }
+.rt-opprow { display: grid; grid-template-columns: 17px minmax(0, 1fr); column-gap: 8px; row-gap: 4px; padding: 8px 0; border-top: 1px solid var(--line) }
+.rt-opprow .rt-oppk { margin-top: 2px }
+.rt-opprow .rt-oppb { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.rt-opprow .rt-oppt { font-weight: 600 }
+.rt-opprow > .kit-row { grid-column: 2; flex-wrap: wrap }
+/* The groups of a day's list (UX review 5). */
+.rt-oppview { display: flex; align-items: center; gap: 6px }
+.rt-oppgroups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column }
+.rt-oppgroup { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line) }
+.rt-oppgroup > .kit-row { flex-wrap: wrap }
+.rt-oppgt { font-weight: 600 }
+.rt-oppgroup .rt-opplist { padding-left: 8px }
+.rt-opps .rt-caution { font-weight: 600 }
+
+/* ---- The filled page (Carson, 2026-11-29, decision register part G: "I want the map to take up all of the background
+   to roughly the right of the line ... and rearrange the maps tabs specific buttons"; the judged layout A of
+   2026-11-30 with its grafts, Proposed; app/map/fill-layout.ts holds the rules). Above the phone layout only: every rule
+   below is under html.pg-fill, which draft/live-maps.ts sets while the Maps board's live map is on and neither the
+   phone layout (MT5) nor the pinned full screen shows, and takes off as the board unmounts, so nothing here reaches
+   another board or the pixel gate's sample render. The numbers come from fillLayout as variables on <html>: --rt-L (the
+   map's left edge: the navigation column's right + 6), --rt-pw (the list's width), --rt-off (the floating parts' offset
+   in the map: 12 + list + 12, or 12 folded), --rt-railtop, --rt-fah (the credit lines' height), --rt-kw (the key card's
+   width), --rt-rx (room taken at the right: 0, a property drawer stands in the list's place), --rt-zh (the zoom pair's height), --rt-bandh, --rt-layb (Layers'
+   foot), --rt-keytop and --rt-cardmax (the right-hand side, rightSide), --rt-keyr and --rt-keypb (the key card's right
+   edge and foot: the bottom row, or stacked above Locate me), --rt-capr (the aerial caption's right), --rt-top (the floating parts' top: 72, or under
+   the view-as bar), --rt-sidet (the navigation column's top, for its own scroll in short windows). No new icon: the
+   handle and Map key draw the kit's chevron. ---- */
+.rt-fillhost { display: contents }
+.rt-lhandle, .rt-lswitch, .rt-keyb { display: none }
+html.pg-fill { --rt-shadow: 0 2px 10px rgba(15, 27, 42, .18) }
+html.pg-fill, html.pg-fill body { height: 100%; overflow: hidden }
+
+/* The app header floats: its strip is see-through over the map; the search and the right-hand group are white bars,
+   and the logo stays left of the line. The app rail floats at the right edge. */
+html.pg-fill .sv-hd { background: transparent; pointer-events: none }
+html.pg-fill .sv-hd > * { pointer-events: auto }
+html.pg-fill .sv-hd .sv-search { background: var(--white); box-shadow: var(--rt-shadow) }
+html.pg-fill .sv-hd .sv-hdr-r { border-radius: 12px; padding: 4px 6px; margin: -4px -6px -4px 0; background: rgba(255, 255, 255, .96); box-shadow: var(--rt-shadow) }
+html.pg-fill .sv-rail { position: fixed; right: 17px; top: var(--rt-top, 72px); width: 48px; flex: none }
+html.pg-fill .sv-rail .sv-rbox { box-shadow: var(--rt-shadow) }
+/* While an Owner views as someone else, the view-as bar floats at the top, across the map, and every floating part
+   starts under it (--rt-top), so "Back to Carson" stays whole and reachable (UX review 2). */
+html.pg-fill .sh-vab { position: fixed; left: calc(var(--rt-L, 186px) + 12px); right: 17px; top: 72px; z-index: 26; margin: 0; box-shadow: var(--rt-shadow) }
+/* With Hide sidebar the map starts at 66 px, under the logo: the logo gets a white backing like the other bars (UX
+   review 9). */
+html.pg-fill body:has(.sv-sidecol.is-col) .sv-hd .sv-logo { background: var(--white); border-radius: 12px; box-shadow: var(--rt-shadow); padding: 0 12px !important }
+/* The page does not scroll, so in a short window the navigation column scrolls on its own, with its foot (Hide
+   sidebar, Settings) kept at its bottom (code review 7; set by draft/live-maps.ts only where the column overflows). */
+html.pg-fill.pg-sidescroll .sv-sidecol { align-self: flex-start; max-height: calc(100vh - var(--rt-sidet, 73px)); overflow-y: auto; overscroll-behavior: contain }
+/* A property drawer stands in the list's place, where "Back to the list" returns (adversarial check A2: at the shell's
+   place on the right it left Layers, zoom, the key card and the credit lines no room below about 1300 px). While it
+   shows, the layout is the open list's (pg-drawer) and the band and the list are hidden under it. */
+html.pg-fill .kit-drawer { left: calc(var(--rt-L, 186px) + 12px); right: auto; top: var(--rt-top, 72px); bottom: 12px; width: var(--rt-pw, 346px); max-width: none; border: 0; border-radius: 12px; box-shadow: var(--rt-shadow) }
+html.pg-fill.pg-drawer .sv-main > .pg-head, html.pg-fill.pg-drawer .pg-maps.rt-live > .pg-left { visibility: hidden }
+
+/* The title band: Maps, New lead and the handle on its first row, the date on one line under them (the full date in its
+   title where it is cut). Folded, the band alone is a pill: Maps, Properties | Storms, New lead, the handle; the date
+   stays readable to screen readers only. */
+html.pg-fill .sv-main > .pg-head { position: fixed; left: calc(var(--rt-L, 186px) + 12px); top: var(--rt-top, 72px); z-index: 25; width: var(--rt-pw, 346px); min-height: 52px; box-sizing: border-box; margin: 0; padding: 6px 6px 6px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0 8px; background: var(--white); border-radius: 12px 12px 0 0; box-shadow: var(--rt-shadow) }
+html.pg-fill .sv-main > .pg-head .pg-title { display: contents }
+html.pg-fill .sv-main > .pg-head #pg-h1 { flex: 1 1 0; min-width: 0; margin: 0; font-size: 17px; line-height: 22px }
+html.pg-fill .sv-main > .pg-head .pg-date { order: 1; flex: 0 0 100%; min-width: 0; margin: 0 0 2px; font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+html.pg-fill .sv-main > .pg-head #pg-newlead { flex: none; margin: 0 }
+html.pg-fill .rt-lhandle { display: grid; place-items: center; flex: none; width: 36px; height: 36px; margin: 0; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer }
+html.pg-fill .rt-lhandle svg { display: block; transform: rotate(180deg) }
+html.pg-fill.pg-fold .rt-lhandle svg { transform: none }
+html.pg-fill.pg-fold .sv-main > .pg-head { width: auto; max-width: calc(100vw - var(--rt-L, 186px) - 24px - 73px - var(--rt-rx, 0px)); border-radius: 12px }
+html.pg-fill.pg-fold .sv-main > .pg-head #pg-h1 { flex: none; margin-right: 4px }
+html.pg-fill.pg-fold .sv-main > .pg-head .pg-date { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+html.pg-fill.pg-fold .rt-lswitch { display: flex; flex: none; gap: 2px; padding: 2px; border-radius: 10px; background: var(--well) }
+html.pg-fill.pg-fold .rt-lsw { min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink-2); cursor: pointer }
+html.pg-fill.pg-fold .rt-lsw[aria-pressed="true"] { background: var(--white); color: var(--ink); box-shadow: 0 1px 2px rgba(15, 27, 42, .12) }
+@media (hover: hover) and (pointer: fine) { html.pg-fill .rt-lhandle:hover, html.pg-fill.pg-fold .rt-lsw:not([aria-pressed="true"]):hover { background: var(--hover) } }
+
+/* The list panel, under its band, to 12 px above the window's foot, scrolling inside. Folded, it is hidden (out of the
+   tab order and the accessibility tree; its state is kept). */
+html.pg-fill .pg-maps.rt-live { display: block }
+html.pg-fill .pg-maps.rt-live > .pg-left { position: fixed; left: calc(var(--rt-L, 186px) + 12px); top: calc(var(--rt-top, 72px) + var(--rt-bandh, 52px)); bottom: 12px; z-index: 25; width: var(--rt-pw, 346px); max-height: none; box-sizing: border-box; margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; box-shadow: var(--rt-shadow); overflow-y: auto; overscroll-behavior: contain }
+html.pg-fill.pg-fold .pg-maps.rt-live > .pg-left { visibility: hidden }
+
+/* The map: everything right of the navigation column, top to foot. The column is a see-through layer holding the map
+   box and, at its foot on the right, the key card; it lets the map have every pointer its parts do not take. */
+html.pg-fill .pg-maps.rt-live > .pg-mapcol { position: fixed; left: var(--rt-L, 186px); top: 0; right: 0; bottom: 0; z-index: 1; margin: 0; display: flex; flex-direction: column; justify-content: safe flex-end; align-items: flex-end; gap: 0; box-sizing: border-box; padding: var(--rt-keytop, 116px) var(--rt-keyr, 112px) var(--rt-keypb, 48px) 0; pointer-events: none }
+html.pg-fill .pg-maps.rt-live .pg-mapwrap { display: contents; --pg-mh: 100vh }
+html.pg-fill .pg-maps.rt-live .kit-mapk { display: contents }
+html.pg-fill .pg-maps.rt-live .pg-mapcol > :not(.kit-mcap), html.pg-fill .pg-maps.rt-live .pg-mapwrap > :not(.kit-mcap), html.pg-fill .pg-maps.rt-live .kit-mapk > :not(.kit-mcap) { pointer-events: auto }
+html.pg-fill .pg-maps.rt-live .kit-mbox { position: absolute; left: 0; top: 0; right: 0; bottom: 0; width: auto; height: auto; margin: 0; border: 0; border-radius: 0; z-index: auto }
+
+/* The pinned cluster, taken apart (its DOM order is Layers, Street | Aerial photo, Locate me, zoom: rtAttach): Layers top
+   right, the picture tile bottom left right of the list, Locate me over the zoom pair bottom right; 40 px buttons, so
+   each chip is 44 px. Full screen is not shown: the map already fills the page (the phone keeps it). */
+html.pg-fill #kit-map > .kit-mtools { display: contents }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg { position: absolute; z-index: 6; margin: 0; box-shadow: var(--rt-shadow) }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg > .kit-mbtn { min-width: 40px; min-height: 40px }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg[data-rt="pic"] { left: var(--rt-off, 370px); bottom: calc(var(--rt-fah, 36px) + 12px) }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg[data-rt="zoom"] { right: calc(17px + var(--rt-rx, 0px)); bottom: calc(var(--rt-fah, 36px) + 12px); flex-direction: column }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg[data-rt="locate"] { right: calc(17px + var(--rt-rx, 0px)); bottom: calc(var(--rt-fah, 36px) + 12px + var(--rt-zh, 86px) + 8px) }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg[data-rt="layers"] { right: calc(73px + var(--rt-rx, 0px)); top: var(--rt-top, 72px) }
+html.pg-fill #kit-map > .kit-mtools > .kit-mseg[data-rt="full"] { display: none }
+
+/* The rail and its panels, just right of the list (under the pill while folded); the card and the notes top right under
+   Layers, never lower than the key card allows (--rt-cardmax); the aerial caption above the picture tile. */
+html.pg-fill .rt-ui { top: 0 }
+html.pg-fill .rt-ui > .rt-rail { left: var(--rt-off, 370px); top: var(--rt-railtop, 72px) }
+html.pg-fill .rt-ui > .rt-rail .rt-tools { box-shadow: var(--rt-shadow) }
+html.pg-fill .rt-ui > .rt-side { left: calc(var(--rt-off, 370px) + 52px); top: var(--rt-railtop, 72px); max-width: calc(100% - var(--rt-off, 370px) - 52px - 73px - var(--rt-rx, 0px)); max-height: calc(100% - var(--rt-railtop, 72px) - var(--rt-fah, 36px) - 12px - 44px - 12px) }
+html.pg-fill .rt-ui > .rt-right { right: calc(73px + var(--rt-rx, 0px)); top: calc(var(--rt-layb, 116px) + 0px); width: 340px; max-width: calc(100% - var(--rt-off, 370px) - 52px - 73px - var(--rt-rx, 0px)); max-height: var(--rt-cardmax, 45%) }
+html.pg-fill .pg-maps.rt-live .kit-mbox .kit-mcap.rt-cap { left: var(--rt-off, 370px); right: var(--rt-capr, 484px); bottom: calc(var(--rt-fah, 36px) + 12px + 44px + 8px) }
+
+/* The credit lines (R4): always whole, right of the list, never under it. */
+html.pg-fill .pg-maps .rt-map .maplibregl-ctrl-bottom-right { right: var(--rt-crx, 0px); max-width: calc(100% - var(--rt-off, 370px) - var(--rt-crx, 0px)) }
+/* Full credits: a 24 px target (44 px by finger, below), its words unchanged (UX review 11). */
+html.pg-fill .pg-maps .rt-map .maplibregl-ctrl-attrib a { display: inline-block; min-height: 24px; line-height: 24px }
+
+/* The key card, bottom right: the Map key button, the status line, the storm day's status and storm key, the key, the
+   summary with "Map and data credits". Its parts are the column's own (white, one card, one shadow); folded it shows
+   the button and the status lines only. Only the key and the storm day's part scroll; the card never rises above
+   --rt-keytop (Layers' foot, or under an open card). */
+html.pg-fill .pg-maps.rt-live .rt-keyb,
+html.pg-fill .pg-maps.rt-live .kit-mapk > .kit-mstat,
+html.pg-fill .pg-maps.rt-live .kit-mapk > .kit-mleg,
+html.pg-fill .pg-maps.rt-live .pg-mapcol > p:not(.sv-vh),
+html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-sday,
+html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-foot { position: relative; z-index: 6; flex: none; box-sizing: border-box; width: var(--rt-kw, 360px); margin: 0; padding: 2px 12px; background: var(--white); box-shadow: var(--rt-shadow); clip-path: inset(0 -16px) }
+html.pg-fill .pg-maps.rt-live .rt-keyb { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 6px 12px; border: 0; border-radius: 12px 12px 0 0; clip-path: inset(-16px -16px 0 -16px); font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); text-align: left; cursor: pointer }
+html.pg-fill .pg-maps.rt-live .rt-keyb svg { flex: none; transform: rotate(-90deg); transition: transform .15s }
+html.pg-fill.pg-keyon .pg-maps.rt-live .rt-keyb svg { transform: rotate(90deg) }
+/* The two parts that scroll: a shadow at the foot while more lies below (the white cover scrolls with the content and
+   hides it at the end, as the phone's sheets do); the storm day's part gives up less room than the key. */
+html.pg-fill .pg-maps.rt-live .kit-mapk > .kit-mleg, html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-sday { overflow-y: auto; overscroll-behavior: contain; background: linear-gradient(rgba(255, 255, 255, 0), var(--white) 70%) 0 100% / 100% 14px no-repeat local, radial-gradient(farthest-side at 50% 100%, rgba(15, 27, 42, .45), rgba(15, 27, 42, 0)) 0 100% / 100% 10px no-repeat scroll, var(--white) }
+html.pg-fill .pg-maps.rt-live .kit-mapk > .kit-mleg { flex: 0 1 auto; min-height: 44px; padding-top: 6px; padding-bottom: 6px }
+html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-sday { flex: 0 .25 auto; min-height: 44px; display: flex; flex-direction: column; gap: 6px; padding-top: 6px; padding-bottom: 6px; border-top: 1px solid var(--line) }
+html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-sday > * { flex: none; margin: 0 }
+/* The key card never rises above --rt-keytop (adversarial check A1): its status lines, notes and summary shrink and
+   scroll as the key does, and the column aligns safely (an overflow would run down, never up past the window). */
+html.pg-fill .pg-maps.rt-live .kit-mapk > .kit-mstat, html.pg-fill .pg-maps.rt-live .pg-mapcol > p:not(.sv-vh), html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-foot { flex: 0 1 auto; min-height: 20px; overflow-y: auto; overscroll-behavior: contain }
+html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-foot { padding-top: 6px; padding-bottom: 10px; border-radius: 0 0 12px 12px; clip-path: inset(0 -16px -16px -16px); font-size: 12px }
+html.pg-fill.pg-keyon .pg-maps.rt-live .pg-mapcol > .pg-foot { border-top: 1px solid var(--line) }
+html.pg-fill .pg-maps.rt-live .pg-mapcol > .pg-foot p { margin: 0 }
+html.pg-fill:not(.pg-keyon) .pg-maps.rt-live .kit-mapk > .kit-mleg,
+html.pg-fill:not(.pg-keyon) .pg-maps.rt-live .pg-mapcol > .pg-sday > .pg-sleg,
+html.pg-fill:not(.pg-keyon) .pg-maps.rt-live .pg-mapcol > .pg-foot > * { display: none }
+html.pg-fill:not(.pg-keyon) .pg-maps.rt-live .pg-mapcol > .pg-foot { min-height: 0; padding: 0 0 8px }
+html.pg-fill:not(.pg-keyon) .pg-maps.rt-live .pg-mapcol > .pg-sday { min-height: 0 }
+
+/* Pin mode (New lead): the pin bar at the top, centred between the rail and Layers; the overlay still takes every tap
+   but the credits' corner, and the chips stay above it. */
+html.pg-fill .pg-maps.rt-live .pg-pinlay { border-radius: 0 }
+html.pg-fill .pg-maps.rt-live.is-pin .pg-pinbar { top: var(--rt-top, 72px); left: calc(var(--rt-pinl, 422px) + (100% - var(--rt-pinl, 422px) - 73px - var(--rt-rx, 0px) - 80px) / 2); transform: translate(-50%, 0); max-width: calc(100% - var(--rt-pinl, 422px) - 73px - var(--rt-rx, 0px) - 80px - 16px) }
+/* The overlay leaves the credits' corner free where they now stand (left of an open property drawer). */
+html.pg-fill .pg-maps.rt-live.is-pin .pg-pinlay { clip-path: polygon(0 0, 100% 0, 100% 100%, calc(100% - var(--rt-crx, 0px)) 100%, calc(100% - var(--rt-crx, 0px)) calc(100% - var(--rt-ah, 0px)), calc(100% - var(--rt-crx, 0px) - var(--rt-aw, 0px)) calc(100% - var(--rt-ah, 0px)), calc(100% - var(--rt-crx, 0px) - var(--rt-aw, 0px)) 100%, 0 100%) }
+
+/* The Layers menu opens under its chip, its right edge on the chip's, left of the app rail (judge's graft from C). */
+html.pg-fill #pg-layers.sh-anch { position: fixed; top: calc(var(--rt-layb, 116px) + 6px) !important; left: auto !important; right: calc(73px + var(--rt-rx, 0px)) !important; max-height: calc(100vh - var(--rt-layb, 116px) - 18px); overflow-y: auto }
+
+/* A finger (a tablet above the phone layout): 44 px for the handle, the pill's switch, New lead and Map key; the panels
+   clear of the 44 px rail, which stops above the picture tile and scrolls (with --rt-railfit, as built). */
+@media (pointer: coarse) {
+  html.pg-fill #kit-map > .kit-mtools > .kit-mseg > .kit-mbtn { min-width: 44px; min-height: 44px }
+  html.pg-fill .rt-lhandle { width: 44px; height: 44px }
+  html.pg-fill .pg-maps .rt-map .maplibregl-ctrl-attrib a { min-height: 44px; line-height: 44px }
+  html.pg-fill.pg-fold .rt-lsw, html.pg-fill .sv-main > .pg-head #pg-newlead, html.pg-fill .pg-maps.rt-live .rt-keyb { min-height: 44px }
+  html.pg-fill .rt-ui > .rt-side { left: calc(var(--rt-off, 370px) + 64px); max-width: calc(100% - var(--rt-off, 370px) - 64px - 73px - var(--rt-rx, 0px)) }
+  html.pg-fill .rt-ui > .rt-rail { max-height: min(calc(100% - var(--rt-railtop, 72px) - var(--rt-fah, 36px) - 12px - 48px - 12px - 12px), var(--rt-railfit, 100000px)) }
+}

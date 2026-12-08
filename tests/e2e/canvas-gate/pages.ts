@@ -7,9 +7,9 @@ import type { GatePage } from "./run";
  * frame's own; the shell template goes through the same frame since A4. Each screen task adds its page here.
  *
  * The CI minutes (tests/visual/README.md, "Depth, and the CI minutes"): a page crawled at depth full took 13.3 and 14.1
- * minutes for the shell template and 7.9 for the Dashboard on 2 cores, and the canvas job (its own job since ci-main-dedupe) is capped at 30
- * minutes with npm ci and the build inside it. So only the shell template crawls at depth full, on a pull request and on main alike; the
- * Dashboard stays at depth top there too (`depth: "top"`), and so do the Closeout tab (A6), Reports and Settings (A7a). A second full-depth page needs a raised
+ * minutes for the shell template and 7.9 for the Dashboard on 2 cores, and the canvas job (its own job since ci-main-dedupe) is capped with npm ci and the build inside it (30 minutes for
+ * three pages; 60 since A7b's twelve). So only the shell template crawls at depth full, on a pull request and on main alike; the
+ * Dashboard stays at depth top there too (`depth: "top"`), and so do the Closeout tab (A6), Reports and Settings (A7a) and the nine A7b pages. A second full-depth page needs a raised
  * `timeout-minutes` with its budget first (tests/unit/visual-gate.test.ts holds the count).
  */
 export const PAGES: GatePage[] = [
@@ -19,7 +19,7 @@ export const PAGES: GatePage[] = [
   // on main too (the frame's More menu, tabs and track are its own controls) until A7b wires the project pages.
   { board: "Project-Closeout", path: "/projects/P-1032/closeout", depth: "top" },
   // A7a: Reports and Settings, at depth top on main too (their sections, panes, sheets and popovers are their own
-  // controls, opened at top); a full-depth crawl of a second page waits for a raised visual-job cap.
+  // controls, opened at top).
   { board: "Reports", path: "/reports", depth: "top" },
   { board: "Settings", path: "/settings", depth: "top" },
   // A7c: Maps, Canvass and Pricebook, at depth top on main too (their tabs, map tools, sheets and lists are their own
@@ -27,7 +27,18 @@ export const PAGES: GatePage[] = [
   { board: "Maps", path: "/maps", depth: "top" },
   { board: "Canvass", path: "/canvass", depth: "top" },
   { board: "Pricebook", path: "/pricebook", depth: "top" },
+  // A7b: the Pipeline and the other eight project pages, each at its design file's own default job, at depth top on main
+  // too (the pixel cases of tests/visual/cases-a7b.ts use the same addresses).
+  { board: "Pipeline", path: "/pipeline", depth: "top" },
+  { board: "Survey2-Project", path: "/projects/P-1039", depth: "top" },
+  { board: "Project-Lead", path: "/projects/P-1045", depth: "top" },
+  { board: "Project-Measure", path: "/projects/P-1041/measure", depth: "top" },
+  { board: "Survey2-Quote", path: "/projects/P-1041/quote", depth: "top" },
+  { board: "Project-Agreement", path: "/projects/P-1039/agreement", depth: "top" },
+  { board: "Project-Payments", path: "/projects/P-1032/payments", depth: "top" },
+  { board: "Project-Materials", path: "/projects/P-1036/materials", depth: "top" },
+  { board: "Project-Production", path: "/projects/P-1036/production", depth: "top" },
 ];
 
-/** The pages the canvas job crawls at depth full (pull request and main): the ones its 30 minutes are budgeted for. */
+/** The pages the canvas job crawls at depth full (pull request and main): the ones its 60 minutes are budgeted for. */
 export const FULL_ON_MAIN = PAGES.filter((p) => p.depth !== "top").map((p) => p.board);

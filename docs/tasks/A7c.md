@@ -35,15 +35,17 @@ The three pages (and the phone file) were already ported by the port tool (A1b) 
 
 ## Pixel results (pinned image, Chromium 153.0.8010.12)
 
-Measured after main was merged, 2026-11-30.
+Measured after main was merged, 2026-11-30, and again after the second merge of main, 2026-12-08.
 
 | Run | Result |
 |---|---|
-| Re-make write (`npm run visual:remake`), main's tool | 166 passed in 13.3 min: every earlier picture kept byte for byte, A7c's 46 kept pictures (compressed first with `oxipng -o max --strip safe --nb --np --ng`, main's flags) and the 5 new ones written compressed, manifest written. Every comparison, app against design, 0 different pixels. Manifest diff: adds 51 entries and the `made` date; main's entries are unchanged |
-| Gate (`npm run visual`, `--cpus=2`, `CI=true`) | 168 passed in 6.3 min (166 cases and the self-test; the self-test moves `--ink` one step: 75,683 different pixels) |
-| Size | 166 pictures and the manifest: 29,741,692 bytes, 70.9 % of the 41,943,040 cap (the cap test counts the folder). A7c's 51 pictures alone: 5,175,901 bytes (was 5,653,980 before compression; the 6 plain pages 2,067,653 [Maps 392,839, Canvass 1,168,258, Pricebook 506,556], the 45 extra views 3,108,248). Main before A7c: 24,549,238 bytes (58.5 %). `allowed-differences.md` has no line |
+| Re-make write (`npm run visual:remake`), main's tool, 2026-11-30 | 166 passed in 13.3 min: every earlier picture kept byte for byte, A7c's 46 kept pictures (compressed first with `oxipng -o max --strip safe --nb --np --ng`, main's flags) and the 5 new ones written compressed, manifest written. Every comparison, app against design, 0 different pixels |
+| Gate after the second merge (`npm run visual`, `--cpus=2`, `CI=true`), 2026-12-08 | 204 passed in 8.0 min (202 cases and the self-test; the self-test moves `--ink` one step: 75,683 different pixels). Every case 0 different pixels, A7c's 51 included. No picture was remade, replaced or changed |
+| Size | 202 pictures: 39,218,739 bytes; with the manifest 39,287,665 bytes, **93.7 %** of the 41,943,040 cap (the cap test counts the folder). A7c's 51 pictures alone: 5,175,901 bytes. `npm run pictures:compress` after the merge: 39,218,739 to 39,218,739 (all already compressed); `scripts/pictures-same.mjs` before against after: 202 files, 0 differing pixels; every manifest sha256 and bytes matches its file |
 
-**Picture cap projection.** With main compressing its pictures, the old claim (44.4 M, 2.4 M over) no longer holds. Main 24,549,238 plus A7c 5,175,901 plus manifest growth is 29,741,692. A7b measured 8,024,310 bytes uncompressed against main; compressed at A7c's measured ratio (5,653,980 to 4,990,668, 11.7 % smaller) it would be about 7.1 M, so about 36.8 M, and 37.8 M if it is not compressed. Both are under the cap with room (4.1 M to 5.1 M); A7d is not counted. The cap was not raised, and no view was cut for size.
+**Picture cap.** Main with A7b now holds 34.0 M of pictures, so with A7c the folder is 39.3 M: 2.7 M (6.3 %) under the cap, less than the earlier projection of 36.8 M assumed. A7d's pictures will not fit without a raised cap or a cut; that is for Carson.
+
+**Main's Maps changes (second merge).** The full-page Maps layout, stage-coloured pins, storm days and storm opportunity leads (decision register part G) are in the live app and Draft 1. The sample build's `/maps` is still the pinned design's drawn Maps, so the Maps cases (`maps-…`, the Maps extra views) still equal their pictures at 0 pixels; main has no allowed difference or removed case for Maps (`allowed-differences.md` has no line). A7c's Maps cases stay in the gate.
 
 ## Checks
 

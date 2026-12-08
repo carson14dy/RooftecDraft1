@@ -1,0 +1,371 @@
+{
+  "version": 1,
+  "about": "The toolkit's runtime sources: every outside service the Rooftec app calls or is planned to call, in the order the app tries them. Hand-kept; tests/unit/toolkit-sources.test.ts proves each entry matches the address the code calls. The full registry of every outward tool is toolkit/registry.json (built by scripts/toolkit-build.mjs from the DYT Brain). Plan: docs/plan/toolkit.md.",
+  "kinds": {
+    "basemap": "Street map tiles, style, fonts and sprites",
+    "imagery": "Aerial photos for viewing",
+    "geocoder": "Address search",
+    "buildings": "The shared building index",
+    "storm_reports": "Reported storm events",
+    "storm_history": "Long history of reported storm events",
+    "storm_radar": "Radar-estimated hail grids",
+    "storm_warnings": "Live weather warnings",
+    "storm_outlooks": "Forecast outlooks",
+    "city_records": "City permit and parcel records"
+  },
+  "sources": [
+    {
+      "id": "openfreemap",
+      "name": "OpenFreeMap",
+      "kind": "basemap",
+      "order": 1,
+      "status": "in_use",
+      "runs_in": "browser",
+      "endpoint": "https://tiles.openfreemap.org/planet",
+      "code": {
+        "module": "app/map/openfreemap-liberty.json",
+        "json_path": "sources.openmaptiles.url"
+      },
+      "fields": null,
+      "credit": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap",
+      "licence": "Tiles: ODbL data (OpenStreetMap), OpenMapTiles schema; style BSD-3-Clause and others (app/map/LICENSE-openfreemap-liberty.md)",
+      "cost": "Free",
+      "account": "none",
+      "refresh": "each map view",
+      "stores": "nothing",
+      "if_down": "The map says it did not load; the property list and typed pins keep working",
+      "health": "https://tiles.openfreemap.org/planet",
+      "brain_note": "OpenFreeMap",
+      "used_by": [
+        "Maps",
+        "Canvass",
+        "Dashboard leads map"
+      ]
+    },
+    {
+      "id": "naip-2023",
+      "name": "USDA NAIP 2023 aerial photos",
+      "kind": "imagery",
+      "order": 1,
+      "status": "in_use",
+      "runs_in": "browser",
+      "endpoint": "https://imagery.geoplatform.gov/iipp/rest/services/NAIP/NAIP2023_CONUS/ImageServer",
+      "code": {
+        "module": "app/map/aerial.ts",
+        "export": "NAIP_SERVICE"
+      },
+      "fields": [
+        "name",
+        "resolution"
+      ],
+      "credit": "Aerial photo: USDA NAIP 2023",
+      "licence": "Public domain (USDA); metadata: Use Constraints: None",
+      "cost": "Free",
+      "account": "none",
+      "refresh": "each map view; flight date asked after each move",
+      "stores": "nothing: viewing only",
+      "if_down": "The caption says the flight date is unknown; Street stays available",
+      "health": "https://imagery.geoplatform.gov/iipp/rest/services/NAIP/NAIP2023_CONUS/ImageServer?f=json",
+      "brain_note": "NAIP",
+      "used_by": [
+        "Maps"
+      ]
+    },
+    {
+      "id": "city-address-locator",
+      "name": "City of Sioux Falls address-point locator",
+      "kind": "geocoder",
+      "order": 1,
+      "status": "in_use",
+      "runs_in": "server",
+      "endpoint": "https://gis.siouxfalls.gov/arcgis/rest/services/AddressLocators/cityofsf_addresspointlocator/GeocodeServer/findAddressCandidates",
+      "code": {
+        "module": "server/geocode.ts",
+        "export": "CITY_LOCATOR"
+      },
+      "fields": [
+        "Score",
+        "Match_addr",
+        "Addr_type",
+        "MatchID"
+      ],
+      "fields_code": {
+        "module": "server/geocode.ts",
+        "export": "CITY_FIELDS"
+      },
+      "credit": "City of Sioux Falls",
+      "licence": "City data; its coordinates are a display value only and never stored (W10, G14)",
+      "cost": "Free",
+      "account": "none",
+      "refresh": "each search",
+      "stores": "the match's source id and time only",
+      "if_down": "Answers unavailable within a few seconds; the Census Geocoder answers next",
+      "health": "https://gis.siouxfalls.gov/arcgis/rest/services/AddressLocators/cityofsf_addresspointlocator/GeocodeServer?f=json",
+      "brain_note": "City of Sioux Falls geocoding services",
+      "used_by": [
+        "Maps",
+        "New lead"
+      ]
+    },
+    {
+      "id": "census-geocoder",
+      "name": "US Census Geocoder",
+      "kind": "geocoder",
+      "order": 2,
+      "status": "in_use",
+      "runs_in": "server",
+      "endpoint": "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress",
+      "code": {
+        "module": "server/geocode.ts",
+        "export": "CENSUS_GEOCODER"
+      },
+      "fields": null,
+      "credit": "This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.",
+      "credit_code": {
+        "module": "server/geocode.ts",
+        "export": "CENSUS_NOTICE"
+      },
+      "licence": "Public domain (US Census Bureau); the notice is shown",
+      "cost": "Free",
+      "account": "none",
+      "refresh": "each search",
+      "stores": "the matched point, as a draft location",
+      "if_down": "Answers unavailable within a few seconds; a manual pin always works",
+      "health": "https://geocoding.geo.census.gov/geocoder/benchmarks",
+      "brain_note": "Census Geocoder",
+      "used_by": [
+        "Maps",
+        "New lead"
+      ]
+    },
+    {
+      "id": "usa-structures",
+      "name": "USA Structures (ORNL / FEMA)",
+      "kind": "buildings",
+      "order": 1,
+      "status": "in_use",
+      "runs_in": "server",
+      "endpoint": "https://services2.arcgis.com/FiaPA4ga0iQKduv3/ArcGIS/rest/services/USA_Structures_View/FeatureServer/0",
+      "code": {
+        "module": "server/buildings/import.ts",
+        "export": "USA_STRUCTURES"
+      },
+      "fields": [
+        "UUID",
+        "BUILD_ID",
+        "OCC_CLS",
+        "PRIM_OCC",
+        "SEC_OCC",
+        "SQFEET",
+        "IMAGE_DATE",
+        "PROD_DATE",
+        "VAL_METHOD",
+        "LATITUDE",
+        "LONGITUDE"
+      ],
+      "fields_code": {
+        "module": "server/buildings/import.ts",
+        "export": "STRUCTURE_FIELDS"
+      },
+      "credit": "Buildings: USA Structures, Oak Ridge National Laboratory (ORNL); Federal Emergency Management Agency (FEMA) Geospatial Response Office (CC BY 4.0).",
+      "credit_code": {
+        "module": "server/buildings/import.ts",
+        "export": "USA_STRUCTURES_CREDIT"
+      },
+      "licence": "CC BY 4.0",
+      "cost": "Free",
+      "account": "none",
+      "refresh": "a person starts it: node server/cli.js buildings-import --release \"…\"",
+      "stores": "the shared building index (no addresses)",
+      "if_down": "The stored index keeps serving; the import says what failed",
+      "health": "https://services2.arcgis.com/FiaPA4ga0iQKduv3/ArcGIS/rest/services/USA_Structures_View/FeatureServer/0?f=json",
+      "brain_note": "USA Structures",
+      "used_by": [
+        "Maps",
+        "Canvass"
+      ]
+    },
+    {
+      "id": "spc-daily-reports",
+      "name": "NOAA SPC daily storm reports",
+      "kind": "storm_reports",
+      "order": 1,
+      "status": "in_use",
+      "runs_in": "server",
+      "endpoint": "https://www.spc.noaa.gov/climo/reports/",
+      "code": {
+        "module": "server/storm/import.ts",
+        "export": "SPC_DAILY",
+        "args": [
+          "250709",
+          "hail"
+        ]
+      },
+      "fields": null,
+      "credit": "Storm reports: NOAA/NWS SPC",
+      "licence": "Public domain (NWS disclaimer); preliminary until NCEI publishes; no implied endorsement",
+      "cost": "Free",
+      "account": "none",
+      "refresh": "a person starts it: node server/cli.js storms-import --from … --to …",
+      "stores": "the shared storm tables, service area only",
+      "if_down": "The day reads no data with the reason, never no storms",
+      "health": "https://www.spc.noaa.gov/climo/reports/today.html",
+      "brain_note": "SPC storm reports",
+      "used_by": [
+        "Maps",
+        "Canvass",
+        "Property storm history"
+      ]
+    },
+    {
+      "id": "spc-database",
+      "name": "NOAA SPC severe weather database",
+      "kind": "storm_history",
+      "order": 1,
+      "status": "in_use",
+      "runs_in": "server",
+      "endpoint": "https://www.spc.noaa.gov/wcm/data/",
+      "code": {
+        "module": "server/storm/import.ts",
+        "export": "SPC_DATABASE",
+        "args": [
+          2024,
+          "hail"
+        ]
+      },
+      "fields": null,
+      "credit": "Storm reports: NOAA/NWS SPC",
+      "licence": "Public domain (NWS disclaimer)",
+      "cost": "Free",
+      "account": "none",
+      "refresh": "a person starts it: node server/cli.js storms-import --years …",
+      "stores": "the shared storm tables, service area only; tornado start and end points",
+      "if_down": "The year reads no data with the reason",
+      "health": "https://www.spc.noaa.gov/wcm/",
+      "brain_note": "SPC storm reports",
+      "used_by": [
+        "Property storm history"
+      ]
+    },
+    {
+      "id": "mrms-mesh",
+      "name": "NOAA MRMS MESH (AWS Open Data)",
+      "kind": "storm_radar",
+      "order": 1,
+      "status": "in_use",
+      "runs_in": "server",
+      "endpoint": "https://noaa-mrms-pds.s3.amazonaws.com",
+      "code": {
+        "module": "server/storm/import.ts",
+        "export": "MRMS_BUCKET"
+      },
+      "fields": null,
+      "credit": "Radar hail: derived from NOAA MRMS",
+      "licence": "NOAA Open Data Dissemination: can be used as desired; no implied endorsement",
+      "cost": "Free",
+      "account": "none",
+      "refresh": "a person starts it: node server/cli.js storms-import --from … --to … --sources mesh",
+      "stores": "daily grids cropped to the service area; -1 and -3 kept as such",
+      "if_down": "The day reads no radar data with the reason, never no hail",
+      "health": "https://noaa-mrms-pds.s3.amazonaws.com/index.html",
+      "brain_note": "NOAA MRMS",
+      "used_by": [
+        "Maps",
+        "Property storm history"
+      ]
+    },
+    {
+      "id": "nws-alerts",
+      "name": "NWS API alerts",
+      "kind": "storm_warnings",
+      "order": 1,
+      "status": "planned",
+      "runs_in": "server",
+      "endpoint": "https://api.weather.gov/alerts",
+      "code": null,
+      "fields": null,
+      "credit": "Source: NOAA/NWS. Not endorsed by NOAA.",
+      "licence": "Open data, any purpose; a User-Agent is required",
+      "cost": "Free",
+      "account": "none",
+      "refresh": "while shown (map toolbar MT1); NWS keeps about seven days",
+      "stores": "the alerts it shows",
+      "if_down": "Warnings read unavailable, never none",
+      "health": "https://api.weather.gov/",
+      "brain_note": "NWS API",
+      "used_by": [
+        "Map toolbar (planned)"
+      ]
+    },
+    {
+      "id": "spc-outlooks",
+      "name": "NOAA SPC convective outlooks",
+      "kind": "storm_outlooks",
+      "order": 1,
+      "status": "planned",
+      "runs_in": "server",
+      "endpoint": "https://www.spc.noaa.gov/products/outlook/",
+      "code": null,
+      "fields": null,
+      "credit": "Source: NOAA/NWS Storm Prediction Center. Not endorsed by NOAA.",
+      "licence": "Public domain (NWS disclaimer)",
+      "cost": "Free",
+      "account": "none",
+      "refresh": "while shown (map toolbar MT1)",
+      "stores": "nothing (unchecked)",
+      "if_down": "Outlooks read unavailable",
+      "health": "https://www.spc.noaa.gov/products/outlook/day1otlk_cat.lyr.geojson",
+      "brain_note": "SPC convective outlooks",
+      "used_by": [
+        "Map toolbar (planned)"
+      ]
+    },
+    {
+      "id": "city-permits",
+      "name": "City of Sioux Falls building permits layer",
+      "kind": "city_records",
+      "order": 1,
+      "status": "planned",
+      "runs_in": "server",
+      "endpoint": "https://gis.siouxfalls.gov/arcgis/rest/services/Data/Community/MapServer/3",
+      "code": null,
+      "fields": "every field the layer publishes (CLAUDE.md, Public data)",
+      "credit": "City of Sioux Falls, CC BY 4.0",
+      "licence": "CC BY 4.0 per the app plan 1.4i (the brain note found the service licence field empty)",
+      "cost": "Free",
+      "account": "none",
+      "refresh": "Owner/Admin presses Refresh City permits; never on a timer",
+      "stores": "the permit store, behind the scenes; shown by role",
+      "if_down": "City data as of the last refresh",
+      "health": null,
+      "brain_note": "City of Sioux Falls Building Permits layer",
+      "used_by": [
+        "Maps building History (A41)",
+        "Permit sheet (A36a)"
+      ]
+    },
+    {
+      "id": "city-parcels",
+      "name": "City of Sioux Falls parcels",
+      "kind": "city_records",
+      "order": 2,
+      "status": "planned",
+      "runs_in": "server",
+      "endpoint": "https://gis.siouxfalls.gov/arcgis/rest/services/Data/Property/MapServer",
+      "code": null,
+      "fields": "every field the layer publishes (CLAUDE.md, Public data)",
+      "credit": "City of Sioux Falls, CC BY 4.0",
+      "licence": "City of Sioux Falls (copyright confirmed; layer and licence wording partly checked in the brain note)",
+      "cost": "Free",
+      "account": "none",
+      "refresh": "Owner/Admin presses Refresh City parcels; never on a timer",
+      "stores": "the parcel store, behind the scenes; shown by role",
+      "if_down": "City data as of the last refresh",
+      "health": null,
+      "brain_note": "City of Sioux Falls GIS - Parcels",
+      "used_by": [
+        "Maps building drawer owner line (A41)"
+      ]
+    }
+  ]
+}

@@ -4,7 +4,7 @@ import type pg from "pg";
 import {
   DUPLICATE_RADIUS_METERS,
   LEAD_CLASSES,
-  LEAD_SOURCES,
+  LEAD_SOURCES_AWAITING_MIGRATION,
   type LeadClass,
   nextActionProblems,
   normalizeAddress,
@@ -12,6 +12,8 @@ import {
   normalizePhone,
   normalizeUnit,
   RETIREMENT_REASONS,
+  SOURCE_NOT_STORED_YET,
+  STORED_LEAD_SOURCES,
   WORK_TYPES,
 } from "@rooftec/domain/server";
 
@@ -34,7 +36,9 @@ import { registerReadinessRoutes } from "./readiness";
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 
-const leadSources = Object.keys(LEAD_SOURCES) as (keyof typeof LEAD_SOURCES)[];
+// Only the sources the database's lead_source enum holds (code review 7, 2026-11-29): the four added on 2026-11-29 wait
+// for the server step's migration, and a create naming one is refused here, before any write.
+const leadSources = STORED_LEAD_SOURCES;
 const workTypes = Object.keys(WORK_TYPES) as (keyof typeof WORK_TYPES)[];
 const retirementReasons = Object.keys(RETIREMENT_REASONS) as (keyof typeof RETIREMENT_REASONS)[];
 const STAGE_STATES = ["not_started", "in_progress", "held", "done"] as const;
@@ -128,6 +132,7 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
 
   // 2. Validate before writing anything.
   const workType = oneOf(b, "workType", workTypes);
+  if ((LEAD_SOURCES_AWAITING_MIGRATION as readonly unknown[]).includes(b.leadSource)) throw new HttpError(400, "invalid", SOURCE_NOT_STORED_YET);
   const leadSource = oneOf(b, "leadSource", leadSources);
   const leadSourceOther = optionalText(b, "leadSourceOther", 200);
   if (leadSource === "other" && !leadSourceOther) throw new HttpError(400, "invalid", "Name the lead source when it is Other.");

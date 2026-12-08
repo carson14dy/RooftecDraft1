@@ -4,6 +4,8 @@
 //   node tools/port/render-canvas.mjs            write the pictures that are missing, and the manifest
 //   node tools/port/render-canvas.mjs --check    write nothing: each committed picture must be what the design renders
 //   node tools/port/render-canvas.mjs --replace  also replace pictures that differ (needs Carson's dated CHANGELOG line)
+//   node tools/port/render-canvas.mjs --only=<regex>  run only the cases whose names match (A7b: a task's own cases; the
+//                                                    manifest is written only by a run of every case)
 //
 // The pictures are rendered with the design tool's own runtime (support.js), which is not ours and is never committed,
 // built or shipped. It lives in design-ref/ at the repository root (git- and docker-ignored), which Carson holds and
@@ -142,8 +144,10 @@ function main(argv) {
       ROOFTEC_RUNTIME_SHA: sha256(readFileSync(join(REF, "support.js"))),
       ROOFTEC_MOTION_SHA: sha256(readFileSync(join(REF, "_blob", MOTION_ID))),
     };
-    r = spawnSync(process.execPath, ["node_modules/@playwright/test/cli.js", "test", "-c", "tests/visual/playwright.config.ts", "--project=remake"], { cwd: repo, env, stdio: "inherit" });
-    if (r.status === 0 && !check) console.log("render-canvas: pictures and manifest written to tests/visual/goldens/. A changed picture needs Carson's dated CHANGELOG line (plan 1.5).");
+    const only = argv.find((a) => a.startsWith("--only="))?.slice("--only=".length);
+    const pwArgs = ["node_modules/@playwright/test/cli.js", "test", "-c", "tests/visual/playwright.config.ts", "--project=remake", ...(only ? ["--grep", only] : [])];
+    r = spawnSync(process.execPath, pwArgs, { cwd: repo, env, stdio: "inherit" });
+    if (r.status === 0 && !check && !only) console.log("render-canvas: pictures and manifest written to tests/visual/goldens/. A changed picture needs Carson's dated CHANGELOG line (plan 1.5).");
     return r.status ?? 1;
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -1,4 +1,4 @@
--- 041: own jobs and assigned jobs (A15; plan 1.4, 1.4a). Second layer behind the routes: the API and the database say the same.
+-- 042: own jobs and assigned jobs (A15; plan 1.4, 1.4a). Second layer behind the routes: the API and the database say the same.
 --
 -- 1. project.sold_by: the person who sold the job. "Own job" for Sales is a job they sold or are accountable for. Set when Sales enter the
 --    lead themselves; changed only by the Owner or an Admin; the audit trail already follows the project.
@@ -233,7 +233,7 @@ declare
   pat constant text := 'if not readiness_signer\(new\.company_id\) then';
 begin
   if regexp_count(def, pat) <> 1 then
-    raise exception '041: readiness_signoff_guard names the signer check in % places, expected 1', regexp_count(def, pat);
+    raise exception '042: readiness_signoff_guard names the signer check in % places, expected 1', regexp_count(def, pat);
   end if;
   execute regexp_replace(def, pat, 'if not (readiness_signer(new.company_id) or gc_assigned_member(new.company_id, new.project_id)) then');
 end

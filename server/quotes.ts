@@ -543,7 +543,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
 
   // The Quote page's data: the options and every version in order, with what this person may do. Always 200.
   api.get("/projects/:id/quote", route("estimate.read", async (req, actor, c) => {
-    const settings = await settingsFor(c);
+    let settings = await settingsFor(c);
     const project = await getProjectRef(c, idParam(req));
     const { rows: opts } = await c.query<{ id: string; position: number; name: string; created_at: Date }>(
       "select id, position, name, created_at from estimate_option where project_id = $1 order by position",
@@ -618,7 +618,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
   // nothing. A version with an unknown total is still created: finalizing needs no acknowledgment (FX06).
   api.post("/projects/:id/quote-versions", route("estimate.prepare", async (req, actor, c) => {
     // A new version reads the settings as they are now; a version already made keeps the ones it froze (A18).
-    const settings = await settingsFor(c);
+    let settings = await settingsFor(c);
     const project = await getProjectRef(c, idParam(req));
     const body = obj(req.body);
     const key = idempotency(body);
@@ -642,6 +642,9 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         throw new HttpError(409, "change_needs_accepted_root", "A change order goes on the option of the accepted version.");
       }
       optionId = contract.optionId;
+      // A change order prices with the settings its accepted root froze, so a custom price set after acceptance never reaches the change (A18).
+      const root = await c.query<{ snapshot_json: string }>("select snapshot_json from estimate_version where id = $1", [contract.rootId]);
+      settings = snapshotFromCanonical(root.rows[0]!.snapshot_json).settings;
     } else if (r.optionId === null) optionId = await firstOption(c, project.id);
     else {
       const { rows } = await c.query<{ id: string }>("select id from estimate_option where id = $1 and project_id = $2", [r.optionId, project.id]);

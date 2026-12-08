@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import {
   CONSTANTS,
   SETTINGS_LIST,
+  READ_TYPED_IDS,
   designWord,
+  displayWord,
   effectiveConstants,
   isTypeable,
   priceKind,
@@ -12,6 +14,8 @@ import {
   settingsFromConstants,
 } from "@rooftec/domain/server";
 import { describe, expect, it } from "vitest";
+
+import { checkReads, customText } from "../../server/settings";
 
 // A18: the settings store. The signed list wins, a typed value fills only an unset Owner-set line, a custom price goes first on the
 // 1.4c lines only, MAT-2 takes none, and with nothing stored every reader gives what it gives today.
@@ -121,5 +125,32 @@ describe("A18: the page and the client", () => {
   it("the settings list is server-only: the domain index, which the app imports, does not reach it", () => {
     expect(readFileSync("packages/domain/src/index.ts", "utf8")).not.toMatch(/settings-list|export \* from "\.\/settings"/);
     expect(readFileSync("packages/domain/src/constants.client.generated.ts", "utf8")).not.toMatch(/holdsBack|SETTINGS_LIST/);
+  });
+});
+
+describe("A18 round 1: stored-not-read, canonical prices, LAB-4 above LAB-2", () => {
+  it("a typed value shows Set only on a line the engine reads; elsewhere the line keeps its own word", () => {
+    expect(displayWord(entry("PRC-3"), "typed")).toBe("Set");
+    expect(displayWord(entry("PRM-1"), "typed")).toBe("Unknown");
+    expect(displayWord(entry("MAT-4"), "typed")).toBe("Unknown");
+    expect(displayWord(entry("LAB-1"), "custom")).toBe("Set");
+    expect(READ_TYPED_IDS).not.toContain("PRM-1");
+  });
+  it("the typeable lines are the Owner-only unset ones", () => {
+    expect(SETTINGS_LIST.filter(isTypeable).map((e) => e.id).sort()).toEqual(["LAB-5", "MAT-4", "MAT-7", "PRC-3", "PRC-6", "PRC-7", "PRC-8", "PRM-1", "PRM-2"]);
+  });
+  it("a custom price is positive, canonical and at most two places", () => {
+    expect(customText("PRC-1", "385")).toBe("385.00");
+    expect(customText("PRC-1", "0.50")).toBe("0.50");
+    for (const bad of ["0", "0.00", "-5.00", "007.00", "05", "385.001", "", "1e3"]) expect(() => customText("PRC-1", bad), bad).toThrow(/positive/);
+    expect(() => customText("LAB-2", "0")).toThrow();
+    expect(() => customText("LAB-4", { rise: "012.00", inclusive: true })).toThrow();
+  });
+  it("a custom LAB-4 must be above the effective LAB-2", () => {
+    const band = (rise: string) => JSON.stringify({ rise, inclusive: true });
+    expect(() => checkReads({}, { "LAB-4": band("7.00") })).toThrow(/above LAB-2/);
+    expect(() => checkReads({}, { "LAB-4": band("6.00") })).toThrow(/above LAB-2/);
+    expect(() => checkReads({}, { "LAB-4": band("12.00") })).not.toThrow();
+    expect(() => checkReads({}, { "LAB-2": "12.00", "LAB-4": band("12.00") })).toThrow(/above LAB-2/);
   });
 });

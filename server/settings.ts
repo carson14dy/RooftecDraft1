@@ -9,7 +9,7 @@ import {
   SETTINGS_LIST,
   type EngineSettings,
   type SettingsListEntry,
-  designWord,
+  displayWord,
   effectiveConstants,
   isTypeable,
   parseCustom,
@@ -68,10 +68,15 @@ const entryOf = (id: string): SettingsListEntry => {
 };
 
 /** Whether this person may see (and so change) a price of this kind (1.4c rule 3). Customer rates need the customer amounts; labor and pitch lines need rates.read. */
+/** Typed lines that are customer money (the pitch add-on, margin, floor, overhead maximum) or labor money: gated like the prices. */
+const MONEY_KIND: Readonly<Record<string, "customer" | "labor">> = { "PRC-3": "customer", "PRC-6": "customer", "PRC-7": "customer", "PRC-8": "customer", "LAB-5": "labor" };
 const maySee = (actor: Actor, id: string): boolean => {
-  const kind = priceKind(id);
+  const kind = priceKind(id) ?? MONEY_KIND[id];
   if (kind === "customer") return can(actor, "estimate.read");
-  return can(actor, "rates.read");
+  // The pitch lines are read by every office role and the General contractor (not Crew); only the Owner or an Admin sets them.
+  if (kind === "pitch") return actor.role !== "crew";
+  // The labor lines: Owner/Admin, the General contractor (Carson, 2026-11-17: "Yes he can change it"), or the cost grant.
+  return actor.role === "owner_admin" || actor.role === "general_contractor" || can(actor, "rates.read");
 };
 
 /** The signed value of a line: the machine-readable block for lines code reads, else the page's own words unless the line is unset. */
@@ -80,13 +85,16 @@ const signedOf = (e: SettingsListEntry): unknown => (e.id in CONSTANTS ? (CONSTA
 function lineView(e: SettingsListEntry, s: Stored, actor: Actor) {
   const signed = signedOf(e);
   const custom = s.custom[e.id];
-  const resolved = custom !== undefined ? resolvePrice(e.id, signed, parseCustom(e.id, custom)) : resolveTyped(e, signed, s.typed[e.id]);
-  const visible = actor.role === "owner_admin" || (CUSTOM_PRICE_IDS.includes(e.id) && maySee(actor, e.id));
+  const price = CUSTOM_PRICE_IDS.includes(e.id);
+  const hidden = (price || e.id in MONEY_KIND) && !maySee(actor, e.id); // a role that cannot see this price learns nothing of a custom one: the signed word only
+  const resolved = hidden ? { value: null, source: "signed" as const } : custom !== undefined ? resolvePrice(e.id, signed, parseCustom(e.id, custom)) : resolveTyped(e, signed, s.typed[e.id]);
+  const visible = !hidden && (actor.role === "owner_admin" || price);
   return {
     id: e.id,
     name: e.name,
     status: e.status,
-    word: resolved.source === "custom" || resolved.source === "typed" ? "Set" : designWord(e),
+    word: displayWord(e, resolved.source),
+    ...(resolved.source === "typed" && !READ_TYPED_IDS.includes(e.id) ? { storedNotRead: true } : {}),
     setters: e.setters,
     holdsBack: e.holdsBack,
     typeable: isTypeable(e),
@@ -96,12 +104,13 @@ function lineView(e: SettingsListEntry, s: Stored, actor: Actor) {
   };
 }
 
-const MONEY = /^\d{1,7}(\.\d{1,2})?$/;
-const RISE = /^\d{1,2}(\.\d{1,2})?$/;
+// Canonical positive numbers: no leading zeros, no sign, at most two places.
+const MONEY = /^[1-9]\d{0,6}(\.\d{1,2})?$|^0\.(0[1-9]|[1-9]\d?)$/;
+const RISE = /^[1-9]\d?(\.\d{1,2})?$|^0\.(0[1-9]|[1-9]\d?)$/;
 const twoPlaces = (t: string) => (t.includes(".") ? t.padEnd(t.indexOf(".") + 3, "0") : `${t}.00`);
 
 /** A custom value as the text stored: money and a pitch as two-place decimals, LAB-4 as JSON {rise, inclusive}. */
-function customText(id: string, v: unknown): string {
+export function customText(id: string, v: unknown): string {
   const bad = (m: string) => new HttpError(400, "invalid", m);
   if (id === "LAB-4") {
     const { rise, inclusive } = (v ?? {}) as { rise?: unknown; inclusive?: unknown };
@@ -110,7 +119,7 @@ function customText(id: string, v: unknown): string {
   }
   if (typeof v !== "string") throw bad("value is text such as \"385.00\".");
   const t = v.trim();
-  if (id === "LAB-2" ? !RISE.test(t) || Number(t) <= 0 || Number(t) > 24 : !MONEY.test(t)) throw bad(id === "LAB-2" ? "LAB-2 is a rise per 12 above 0 and up to 24." : "A price is dollars with up to two places.");
+  if (id === "LAB-2" ? !RISE.test(t) || Number(t) > 24 : !MONEY.test(t)) throw bad(id === "LAB-2" ? "LAB-2 is a rise per 12 above 0 and up to 24, with no leading zero." : "A price is a positive amount of dollars with up to two places and no leading zero.");
   return twoPlaces(t);
 }
 
@@ -124,9 +133,12 @@ function checkRateRole(actor: Actor, id: string): void {
 }
 
 /** A value that the engine would refuse is refused here, before it is stored. */
-function checkReads(typed: Record<string, string>, custom: Record<string, string>): void {
+export function checkReads(typed: Record<string, string>, custom: Record<string, string>): void {
   try {
-    settingsFromConstants(effectiveConstants(typed, custom));
+    const eff = effectiveConstants(typed, custom);
+    settingsFromConstants(eff);
+    const band = eff["LAB-4"] as { rise?: string } | null;
+    if (band && Number(band.rise) <= Number(eff["LAB-2"])) throw new RangeError("LAB-4 must be above LAB-2 (the first band is above the first pitch step)");
   } catch (e) {
     throw new HttpError(400, "invalid", e instanceof Error ? e.message : "The engine cannot read this value.");
   }

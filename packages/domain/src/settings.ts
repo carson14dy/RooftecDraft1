@@ -222,6 +222,11 @@ export function isTypeable(entry: Pick<SettingsListEntry, "id" | "signed" | "set
 /** The typed lines an engine reader reads today (settingsFromConstants); a typed value on any other line is stored and shown, not yet read. */
 export const READ_TYPED_IDS: readonly string[] = ["PRC-3", "PRC-6", "PRC-7", "PRC-8"];
 
+/** The word a line shows: a custom price or a typed value the engine reads shows Set; a typed value nothing reads yet keeps the line's own word. */
+export function displayWord(entry: Pick<SettingsListEntry, "id" | "signed">, source: ValueSource): DesignWord {
+  return source === "custom" || (source === "typed" && READ_TYPED_IDS.includes(entry.id)) ? "Set" : designWord(entry);
+}
+
 export type ValueSource = "signed" | "typed" | "custom" | "unknown";
 
 /** Signed wins; a typed value fills only an unset signed line of a typeable entry; otherwise unknown. Never 0. */

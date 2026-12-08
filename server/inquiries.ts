@@ -41,7 +41,7 @@ export function registerInquiryRoutes(api: express.Router, route: Route): void {
     const { week, timeZone } = await hoursOf(c);
     const now = new Date();
     // An unusable stored zone leaves the wait unknown, never zero (invariant 6).
-    const wait = (from: Date) => { try { return businessMinutesBetween(from, now, week, timeZone); } catch { return null; } };
+    const wait = (from: Date) => { try { return businessMinutesBetween(from, now, week, timeZone); } catch (e) { if (e instanceof RangeError) return null; throw e; } };
     return {
       body: rows.map((r) => ({
         id: r.id, propertyId: r.property_id, addressLine: r.address_line, city: r.city, sourceKind: r.source_kind,

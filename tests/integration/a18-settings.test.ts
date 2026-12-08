@@ -78,11 +78,12 @@ describe.skipIf(!hasDatabase)("A18: the settings store", () => {
     await expect(w.pool.query("truncate custom_rate")).rejects.toThrow(/append-only/);
   });
 
-  it("Sales with the grant changes a labor rate and any role that sees customer amounts changes a customer rate; the others stay refused", async () => {
+  it("Sales with the grant changes a labor rate; a role with the Customer amounts level changes a customer rate; Sales without it is refused", async () => {
     expect((await put(salesGrant, "LAB-1", "105.00")).status).toBe(201);
     expect((await put(pm, "PRC-2", "430.00")).status).toBe(201);
-    expect((await put(w.estimatorA, "PRC-2", "431.00")).status).toBe(201);
-    expect((await w.request(w.ownerA, "GET", "/api/company/rates")).body).toMatchObject({ laborPerSquare: "105.00", baseInsurancePerSquare: "431.00" });
+    // A customer rate is company-wide; Sales hold customer amounts only on their own jobs (A15), so they are refused it.
+    expect((await put(w.estimatorA, "PRC-2", "431.00")).status).toBe(403);
+    expect((await w.request(w.ownerA, "GET", "/api/company/rates")).body).toMatchObject({ laborPerSquare: "105.00", baseInsurancePerSquare: "430.00" });
     await restore(w.ownerA, "LAB-1");
     await restore(w.ownerA, "PRC-2");
   });

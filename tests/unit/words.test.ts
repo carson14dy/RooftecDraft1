@@ -261,6 +261,7 @@ describe("the migration and routes", () => {
     const all = readdirSync(join(ROOT, "db/migrations")).filter((f) => f.endsWith(".sql")).sort();
     expect(all.indexOf("039_word_change.sql")).toBe(all.indexOf("038_permission_store.sql") + 1);
     expect(all.filter((f) => /word_change/.test(f))).toEqual(["039_word_change.sql"]);
+    expect(all.indexOf("039_word_change.sql")).toBeGreaterThan(all.indexOf("038_permission_store.sql"));
   });
 });
 

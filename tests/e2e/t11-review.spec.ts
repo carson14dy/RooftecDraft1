@@ -25,6 +25,7 @@ interface Login {
 
 let baseURL = "";
 let owner: Login;
+let estimatorUserId = "";
 let estimator: Login;
 let ownerApi: APIRequestContext;
 let stamp = 0;
@@ -44,7 +45,9 @@ test.beforeAll(async ({ baseURL: base }) => {
   estimator = { email: `review-estimator-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-est` };
   const res = await ownerApi.post("/api/members", { data: { email: estimator.email, name: "Review estimator", role: "estimator" } });
   expect(res.status()).toBe(201);
-  expect((await anon.post("/api/auth/reset-password", { data: { token: (await res.json()).setPasswordToken, newPassword: estimator.password } })).ok()).toBe(true);
+  const invited = await res.json();
+  estimatorUserId = invited.member.user_id as string;
+  expect((await anon.post("/api/auth/reset-password", { data: { token: invited.setPasswordToken, newPassword: estimator.password } })).ok()).toBe(true);
   await anon.dispose();
 });
 
@@ -393,6 +396,7 @@ test("F32: a known takeoff line shows its order units, and its unit price to the
   const s = await section(structureId, { name: "A", pitch: "6.00" });
   await measure(projectId, { kind: "roof_area", sectionId: s.id, value: "2500", method: "sloped_area_on_roof" });
   await measure(projectId, { kind: "roof_vent", structureId, count: "4", method: "count" });
+  await call("POST", `/api/projects/${projectId}/sold-by`, { userId: estimatorUserId }); // A15: the Estimator sold this job, so the takeoff reads for him
   const product = await call("POST", "/api/pricebook/products", {
     key: randomUUID(),
     recipeLine: "vents",

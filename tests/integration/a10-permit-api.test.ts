@@ -24,7 +24,7 @@ describe.skipIf(!hasDatabase)("A10: the permit record and the lien days", () => 
   async function project(city: string, state: string | null = "SD"): Promise<string> {
     const r = await post(w.ownerA, "/api/projects", {
       idempotencyKey: `project-${randomBytes(8).toString("hex")}`, workType: "replacement", leadSource: "phone_call", nextAction: "Measure the roof", nextActionDue: "2026-11-12",
-      property: { addressLine: `${Math.floor(Math.random() * 9000) + 100} Synthetic Permit Ave`, city, ...(state ? { state } : {}) },
+      property: { addressLine: `${Math.floor(Math.random() * 9000) + 100} Synthetic Permit Ave ${randomBytes(4).toString("hex")}`, city, ...(state ? { state } : {}) },
     });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     return r.body.project.id as string;

@@ -117,7 +117,7 @@ const PROJECT_COLUMNS = `p.id, p.property_id, p.work_type, p.repeat_of, p.lead_s
 const withStep = <T extends { id: string; job_number: number }>(rows: T[], steps: Map<string, Step>) =>
   rows.map((r) => ({ ...r, jobNumber: formatJobNumber(r.job_number), step: steps.get(r.id)! }));
 
-async function getProject(c: pg.PoolClient, id: string) {
+export async function getProject(c: pg.PoolClient, id: string) {
   const { rows } = await c.query(`select ${PROJECT_COLUMNS} from project p join property pr on pr.id = p.property_id where p.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
   return withStep(rows, await stepsOf(c, [id]))[0]!;
@@ -249,10 +249,11 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
   // 4. The Project: ON CONFLICT covers the idempotency key and DUP-1 at once, so concurrent creates settle here.
   const inserted = await c.query<{ id: string }>(
     `insert into project (company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other,
-       accountable_user_id, next_action, next_action_due, inquiry_received_at)
-     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($10::timestamptz, now()))
+       accountable_user_id, next_action, next_action_due, inquiry_received_at, sold_by)
+     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($10::timestamptz, now()), $11)
      on conflict do nothing returning id`,
-    [propertyId, workType, repeatOf, key, leadSource, leadSourceOther ?? null, accountable, String(b.nextAction).trim(), b.nextActionDue, inquiryAt ?? null],
+    // A15: a lead a Sales person enters himself is his sale from the start (own job); the Owner or an Admin names any other seller later.
+    [propertyId, workType, repeatOf, key, leadSource, leadSourceOther ?? null, accountable, String(b.nextAction).trim(), b.nextActionDue, inquiryAt ?? null, actor.role === "estimator" ? actor.userId : null],
   );
   if (!inserted.rows[0]) {
     const sameKey = await c.query<{ id: string }>("select id from project where idempotency_key = $1", [key]);

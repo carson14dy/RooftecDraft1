@@ -96,7 +96,8 @@ const entryOf = (id: string): SettingsListEntry => {
 const MONEY_KIND: Readonly<Record<string, "customer" | "labor">> = { "PRC-3": "customer", "PRC-6": "customer", "PRC-7": "customer", "PRC-8": "customer", "LAB-5": "labor" };
 const maySee = (actor: Actor, id: string): boolean => {
   const kind = priceKind(id) ?? MONEY_KIND[id];
-  if (kind === "customer") return can(actor, "estimate.read");
+  // A15 moved the customer-amounts test to amounts.read: the Owner, an Admin, the Project manager and Sales read customer rates; the General contractor and Crew do not.
+  if (kind === "customer") return can(actor, "amounts.read");
   // The pitch lines are read by every office role and the General contractor (not Crew); only the Owner or an Admin sets them.
   if (kind === "pitch") return actor.role !== "crew";
   // The labor lines: Owner/Admin, the General contractor (Carson, 2026-11-17: "Yes he can change it"), or the cost grant.

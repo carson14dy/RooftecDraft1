@@ -10,11 +10,13 @@ import {
 import express, { type NextFunction, type Request, type Response } from "express";
 import type pg from "pg";
 
+import { orderGate } from "./agreements";
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, HttpError } from "./authorize";
 import { type BlobStore, HashMismatchError, photoKey, type UploadLink } from "./blob";
 import { isUuid, withTenant } from "./db";
 import { type Handler, headersOf, idParam } from "./http";
+import { assertGcScope } from "./job-scope";
 import { registerJobDocumentRoutes } from "./job-documents";
 import { registerCrewRecordRoutes } from "./crew-records";
 import { registerWorkOrderRoutes, workOrderStatuses } from "./work-orders";
@@ -151,6 +153,7 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
     if (actor.role === "crew" && !(await isAssigned(c, row.project_id, actor.userId))) {
       throw new HttpError(403, "not_assigned", `This job is no longer assigned to you. ${recover} The Owner can recover it.`);
     }
+    await assertGcScope(c, actor, row.project_id, "assigned");
   }
 
   // ---------- crew assignments (Owner/Admin) ----------
@@ -244,6 +247,9 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
     );
     // T15: Crew see the status of their own work order on each job (no money); the Owner's list and a Crew login with no crew member carry no workOrder key.
     let statuses: Awaited<ReturnType<typeof workOrderStatuses>> | null = null;
+    // A15: the order hold is a word on the crew phone ("On hold" or "Clear"), never its reasons or a dollar amount.
+    const holds = new Map<string, string>();
+    if (crew) for (const id of ids) holds.set(id, (await orderGate(c, id)).allowed ? "Clear" : "On hold");
     if (crew) {
       const { rows: me } = await c.query<{ id: string }>("select id from crew_member where user_id = $1", [actor.userId]);
       if (me[0]) statuses = await workOrderStatuses(c, ids, me[0].id);
@@ -253,6 +259,7 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
         id: j.id,
         // Present only for a Crew actor with a crew member (t8-photos pins the job's exact keys for everyone else).
         ...(statuses ? { workOrder: statuses.get(j.id) ?? null } : {}),
+        ...(crew ? { hold: holds.get(j.id) ?? "Clear" } : {}),
         workType: WORK_TYPES[j.work_type] ?? j.work_type,
         address: [j.address_line, j.unit].filter(Boolean).join(", ") || (j.lat !== null ? `Pin at ${Number(j.lat).toFixed(5)}, ${Number(j.lng).toFixed(5)}` : "No address"),
         city: j.city,
@@ -305,6 +312,8 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
     if (actor.role === "crew" && !(await isAssigned(c, projectId, actor.userId))) {
       throw new HttpError(403, "not_assigned", `This job is not assigned to you. ${recover} The Owner can recover it.`);
     }
+    // A15: the General contractor adds photos only on a job assigned to him, with one General contractor or many.
+    await assertGcScope(c, actor, projectId, "assigned");
     if (sectionId) {
       const { rows } = await c.query(
         "select 1 from roof_section s join structure st on st.company_id = s.company_id and st.id = s.structure_id where s.id = $1 and st.property_id = $2",

@@ -54,6 +54,7 @@ import {
 import { type Auth, resolveActor } from "./auth";
 import { type SettingsFor } from "./settings";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import { jobScopeFor } from "./job-scope";
 import { isUuid, withTenant } from "./db";
 import { loadPricingInputs, money, percentSetting, shapeDraftQuote } from "./draft-quote";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
@@ -1066,6 +1067,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       const actor = authorize(await resolveActor(auth, db, headersOf(req)), "estimate.read");
       const id = idParam(req);
       const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+        await jobScopeFor(c, actor, "estimate.read", req); // A15: Sales open a customer document only on a job they sold
         const { rows } = await c.query<{ number: number; state: VersionState; amends_id: string | null; pdf: Buffer | null; sha256: string | null }>(
           `select v.number, v.state, v.amends_id, d.pdf, d.sha256 from estimate_version v
              left join estimate_document d on d.company_id = v.company_id and d.version_id = v.id

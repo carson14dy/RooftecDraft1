@@ -34,6 +34,7 @@ interface Login {
 
 let baseURL = "";
 let owner: Login;
+let estimatorUserId = "";
 let estimator: Login;
 let ownerApi: APIRequestContext;
 let stamp = 0;
@@ -98,7 +99,9 @@ test.beforeAll(async ({ baseURL: base }) => {
   estimator = { email: `cream4-estimator-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-est` };
   const res = await ownerApi.post("/api/members", { data: { email: estimator.email, name: "Cream Estimator", role: "estimator" } });
   expect(res.status()).toBe(201);
-  expect((await anon.post("/api/auth/reset-password", { data: { token: (await res.json()).setPasswordToken, newPassword: estimator.password } })).ok()).toBe(true);
+  const invited = await res.json();
+  estimatorUserId = invited.member.user_id as string;
+  expect((await anon.post("/api/auth/reset-password", { data: { token: invited.setPasswordToken, newPassword: estimator.password } })).ok()).toBe(true);
   await anon.dispose();
   const company = await ok("GET", "/api/company", undefined, 200);
   await ok("PATCH", "/api/company", { name: company.name, revision: company.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" }, 200);
@@ -108,6 +111,8 @@ test.beforeAll(async ({ baseURL: base }) => {
   draft = await measuredProject();
   const v1 = await version(draft, null, { mode: "cost-derived" });
   await version(draft, v1.id, { mode: "final-entered", total: "12500.00" });
+  // A15: Sales read a quote only on a job they sold; the Estimator of this file sold the draft job (the Owner entered it).
+  await ok("POST", `/api/projects/${draft}/sold-by`, { userId: estimatorUserId }, 200);
   approved = await measuredProject();
   await approve((await version(approved, null, { mode: "final-entered", total: "9250.00" })).id);
   noAgreement = await measuredProject();

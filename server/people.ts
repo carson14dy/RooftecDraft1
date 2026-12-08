@@ -1,7 +1,8 @@
+import { roleLabel } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
 
-import { DEFAULT_LANGUAGE, FIRST_TEAM, type Language, ROLE_LABEL, checkName, sameName } from "../app/lib/people";
+import { DEFAULT_LANGUAGE, FIRST_TEAM, type Language, checkName, sameName } from "../app/lib/people";
 import type { CompanyChoice, TeamChoice, ViewerRecord } from "../app/lib/viewer";
 import type { Auth } from "./auth";
 import { type Action, HttpError, type Role } from "./authorize";
@@ -26,6 +27,8 @@ export interface Person {
   userId: string;
   name: string;
   role: Role;
+  /** Whether this Owner/Admin is the Owner (A14). */
+  isOwner: boolean;
   language: Language;
   companyId: string;
   companyName: string;
@@ -38,8 +41,8 @@ export interface Person {
 
 /** The signed-in member as one read inside the tenant context, or null when the membership is not live. */
 export async function readPerson(c: pg.PoolClient, userId: string, companyId: string): Promise<Person | null> {
-  const m = await c.query<{ id: string; role: Role; language: Language; team_id: string | null }>(
-    "select id, role, language, team_id from membership where user_id = app_user_id() and revoked_at is null",
+  const m = await c.query<{ id: string; role: Role; is_owner: boolean; language: Language; team_id: string | null }>(
+    "select id, role, is_owner, language, team_id from membership where user_id = app_user_id() and revoked_at is null",
   );
   const me = m.rows[0];
   if (!me) return null;
@@ -55,6 +58,7 @@ export async function readPerson(c: pg.PoolClient, userId: string, companyId: st
     userId,
     name: who.rows[0]?.name ?? "",
     role: me.role,
+    isOwner: me.is_owner,
     language: me.language ?? DEFAULT_LANGUAGE,
     companyId,
     companyName: company.name,
@@ -73,6 +77,7 @@ export function viewerRecordOf(p: Person): ViewerRecord {
     id: p.id,
     name: p.name,
     role: p.role,
+    isOwner: p.isOwner,
     language: p.language,
     companyId: p.companyId,
     companyName: p.companyName,
@@ -133,7 +138,8 @@ export function registerPeopleRoutes(api: express.Router, route: Route, deps: { 
         companyId: p.companyId,
         companyName: p.companyName,
         role: p.role,
-        roleLabel: ROLE_LABEL[p.role],
+        roleLabel: roleLabel(p.role, p.isOwner),
+        isOwner: p.isOwner,
         language: p.language,
         teamId: p.teamId,
         teamName: p.teamName,

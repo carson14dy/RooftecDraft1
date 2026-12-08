@@ -297,7 +297,7 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
 }
 
 export function registerProjectRoutes(api: express.Router, route: Route): void {
-  api.post("/projects", route("project.manage", async (req, actor, c) => {
+  api.post("/projects", route("lead.create", async (req, actor, c) => {
     const out = await createOrOpenProject(c, actor, req.body);
     return { status: out.created ? 201 : 200, body: out };
   }));

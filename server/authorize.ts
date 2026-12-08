@@ -1,10 +1,17 @@
+import { covers, defaultLevel, effectiveLevel, FIXED_LOCKS, type Level, lockedRoles, type MemberRole, type StoredAccess, storeAllows } from "@rooftec/domain";
+
 /**
  * API authorization: the first layer (permissions.md, invariant 1). Row-level security is the second.
  * Pure: the actor comes from the session's membership, read fresh on every request, so a role change
- * applies at the next authenticated action (FX02).
+ * or a stored permission applies at the next authenticated action (FX02).
+ *
+ * The order that answers "may this person do this" (plan 1.4a): the fixed locks, written in packages/domain/src/access.ts;
+ * then the permissions added for the person (and the three named grants); then the stored changes to the role; then the
+ * role's default, which comes from the design's access table (access.generated.ts) with the extras and withheld lines below.
  */
 
-export type Role = "owner_admin" | "estimator" | "crew";
+/** Five stored values: owner_admin (the Owner or an Admin), project_manager, estimator (Sales), general_contractor and crew. */
+export type Role = MemberRole;
 
 export interface Actor {
   userId: string;
@@ -18,6 +25,10 @@ export interface Actor {
   internalCostGrant: boolean;
   /** An Estimator's explicit permission to confirm roof-history conflicts (Dec. 9, D8). */
   historyConfirmGrant: boolean;
+  /** The Owner (the marked Owner/Admin): the one member who makes or removes an Admin. Read with the role; false when absent. */
+  isOwner?: boolean;
+  /** What Owner/Admin stored for this person's role and for this person, read with the membership on every request. */
+  stored?: StoredAccess;
 }
 
 export const ACTIONS = [
@@ -72,51 +83,181 @@ export const ACTIONS = [
   "material.manage", // material orders, events, reorders, supplier costs and suppliers (A11): Owner/Admin
   "closeout.read", // the closeout page, certificate and warranty documents (A12a): Owner/Admin
   "closeout.manage", // closeout flags, the certificate, warranty and callbacks (A12a): Owner/Admin
+  // A14 (plan 1.4a, 1.4b): the roles and the permission store.
+  "lead.create", // creating a lead (2026-11-16 "sales may create leads"): Owner/Admin, Sales and the Project manager
+  "delivery.handover", // handing over an approved quote or agreement: Owner/Admin, Sales and the Project manager; the version must be approved
+  "estimate.void", // voiding a quote version: Owner/Admin (fixed lock)
+  "changeorder.approve", // approving, returning, voiding or applying a change-order version: Owner/Admin (fixed lock)
+  "amounts.read", // customer amounts: the estimate, quote, contract and change-order amounts and the customer rates
+  "purchase.read", // purchase money: unit prices, line totals, supplier invoices, credits and payments, rebates (the General contractor sees them)
+  "cost.record", // recording a job cost entry on the Costs tab: Owner/Admin and the General contractor
+  "permit.fee", // the permit fee and card fee (plan 1.4g, W46): Owner/Admin, the General contractor, Sales with "Sees internal costs"; never the Project manager
+  "sitereview.record", // recording a site review: Owner/Admin, the Project manager, the General contractor and a member with the readiness grant
+  "crew.rate", // one crew record's rate override: read and change; never pay-to or terms (Owner/Admin, the General contractor)
+  "closeout.paperwork", // paperwork completion and the certificate and warranty documents: Owner/Admin
+  "job.close", // closing a job: Owner/Admin (fixed lock)
+  "job.assign", // assigning a person to a job: Owner/Admin and the Project manager (fixed lock; the record is A15)
+  "payment.take", // sending a pay link, taking a card: Owner/Admin only (fixed lock; A34, A38b)
+  "permission.manage", // a role's rights and one person's added permissions: Owner/Admin (fixed lock)
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
 
-/**
- * The starting matrix. Owner/Admin and Crew arrive in Stage B. The Estimator (Stage C, P03) edits measurements
- * and prepares draft quotes and quote versions (T12), approves, types a final price or accepts nothing (Dec. 15),
- * and sees internal costs or confirms roof-history conflicts only through an explicit grant (Dec. 9, D8).
- */
-const MATRIX: Record<Role, ReadonlySet<Action>> = {
-  owner_admin: new Set<Action>(ACTIONS),
-  estimator: new Set<Action>([
-    "company.read",
-    "source.read",
-    "evidence.read",
-    "evidence.append",
-    "property.read",
-    "measurement.read",
-    "measurement.write",
-    "estimate.read",
-    "estimate.prepare",
-    "pricebook.read",
-    "agreement.read",
-    "storm.read",
-    "canvass.read",
-    "canvass.record",
-    "permit.read",
-  ]),
-  // Crew: assigned work, with photos (permissions.md). Which job and which photo is checked in the route.
-  crew: new Set<Action>(["company.read", "evidence.append", "job.read", "photo.upload", "workorder.decide"]),
+/** What each access-table area opens, as actions: the read ones and the full ones. An area with none is not built yet (the matrix test lists it). */
+export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; full: readonly Action[] }>> = {
+  pipeline: { read: ["project.read"], full: ["project.manage"] },
+  leads: { read: [], full: ["lead.create"] },
+  maps: { read: ["property.read", "storm.read"], full: [] },
+  canvass: { read: ["canvass.read"], full: ["canvass.record"] },
+  measure: { read: ["measurement.read"], full: ["measurement.write"] },
+  quote: { read: ["estimate.read"], full: ["estimate.prepare", "delivery.handover"] },
+  cost: { read: ["purchase.read"], full: ["cost.record"] },
+  margin: { read: ["cost.read", "rates.read"], full: [] },
+  amounts: { read: ["amounts.read"], full: [] },
+  agreement: { read: ["agreement.read"], full: [] },
+  payments: { read: ["payment.read"], full: [] },
+  materials: { read: ["material.read"], full: ["material.manage"] },
+  production: { read: ["permit.read"], full: ["schedule.manage", "sitereview.record"] },
+  closeout: { read: ["closeout.read"], full: ["closeout.manage"] },
+  pricebook: { read: ["pricebook.read"], full: ["pricebook.manage"] },
+  permitRecord: { read: ["permit.read"], full: ["permit.record"] },
 };
 
-/** What an Estimator's grants add (D8). A grant on any other role adds nothing; the database refuses one anyway. */
-const ESTIMATOR_GRANTS: ReadonlyArray<{ grant: "internalCostGrant" | "historyConfirmGrant" | "readinessGrant"; actions: readonly Action[] }> = [
-  { grant: "internalCostGrant", actions: ["cost.read", "rates.read", "material.read"] },
-  { grant: "historyConfirmGrant", actions: ["history.confirm"] },
-  { grant: "readinessGrant", actions: ["readiness.read", "readiness.sign"] },
+/** The areas an action belongs to, with the level it needs there: a person may use it when any of them covers it. */
+const ACTION_REFS: ReadonlyMap<Action, ReadonlyArray<{ area: string; need: "read" | "full" }>> = (() => {
+  const m = new Map<Action, Array<{ area: string; need: "read" | "full" }>>();
+  for (const [area, { read, full }] of Object.entries(AREA_ACTIONS)) {
+    for (const a of read) m.set(a, [...(m.get(a) ?? []), { area, need: "read" }]);
+    for (const a of full) m.set(a, [...(m.get(a) ?? []), { area, need: "full" }]);
+  }
+  return m;
+})();
+
+/** Answers that carry a customer amount: refused unless the person's Customer amounts level is at least Read (the General contractor sees none). */
+const AMOUNT_BEARING: ReadonlySet<Action> = new Set<Action>(["estimate.read", "agreement.read"]);
+
+/**
+ * Role defaults that are not an access-table area: what a role does by being that role. The Project manager is the authorized PM
+ * (readiness, plan 1.4b) and assigns jobs and crew; the General contractor assigns crew, reads the company's photos (the visual record)
+ * and his own crew's rate override, and sees the permit fee, a job cost; every office role reads sources and evidence.
+ */
+const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
+  project_manager: ["company.read", "source.read", "evidence.read", "evidence.append", "readiness.read", "readiness.sign", "sitereview.record", "crew.assign"],
+  estimator: ["company.read", "source.read", "evidence.read", "evidence.append"],
+  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "crew.assign", "crew.rate", "permit.fee"],
+  owner_admin: [],
+  crew: [],
+};
+
+/**
+ * Cells the table gives but the server holds back until the task named builds a view that leaves money out ("absent, never zero").
+ * Each is listed by the matrix test, and A51 fails while any remains. Only what the Owner or an Admin stores or adds opens one.
+ */
+export const WITHHELD: ReadonlyArray<{ role: Role; action: Action; until: string; why: string }> = [
+  { role: "general_contractor", action: "project.manage", until: "A15", why: "moving a job between Materials and Closeout waits for the assigned-job rule; creating and editing leads is not his" },
+  { role: "general_contractor", action: "pricebook.manage", until: "A43", why: "a supplier price is written only by a role that sees it (1.4c rule 3), and the pricebook shows prices with cost.read, which he does not hold; his own supplier prices and labor rates arrive with A43. (Customer base rates are read-only from constants: they were never the reason.)" },
+  { role: "estimator", action: "property.manage", until: "A15", why: "the table gives Sales and the Project manager Maps \"do\", but the property writes (location, roof history and its sources) are not granted: they need the property edit screens with their source lines, and the Owner decides the scope. Maps shows Full from the cell only" },
+  { role: "project_manager", action: "property.manage", until: "A15", why: "same as Sales: Maps \"do\" is not backed by the property writes yet" },
 ];
 
-/** The role's matrix plus, for an Estimator only, what its grants add. */
-export function can(actor: Actor, action: Action): boolean {
-  if (MATRIX[actor.role].has(action)) return true;
-  if (actor.role !== "estimator") return false;
-  return ESTIMATOR_GRANTS.some((g) => actor[g.grant] === true && g.actions.includes(action));
+/** The role's default actions: the table's cells at their default level, the extras, minus what is withheld. */
+function defaultsOf(role: Role): ReadonlySet<Action> {
+  const out = new Set<Action>();
+  if (role === "owner_admin") return new Set<Action>(ACTIONS);
+  if (role === "crew") return new Set<Action>(["company.read", "evidence.append", "job.read", "photo.upload", "workorder.decide"]);
+  for (const [area, { read, full }] of Object.entries(AREA_ACTIONS)) {
+    const level = effectiveLevel(role, area);
+    if (covers(level, "read")) for (const a of read) out.add(a);
+    if (covers(level, "full")) for (const a of full) out.add(a);
+  }
+  for (const a of EXTRAS[role]) out.add(a);
+  for (const w of WITHHELD) if (w.role === role) out.delete(w.action);
+  // An answer that carries a customer amount needs Customer amounts at Read (Sales' own jobs count as Read until A15 scopes them).
+  if (role !== "estimator" && !covers(defaultLevel(role, "amounts"), "read")) for (const a of AMOUNT_BEARING) out.delete(a);
+  return out;
 }
+
+const DEFAULTS: Record<Role, ReadonlySet<Action>> = {
+  owner_admin: defaultsOf("owner_admin"),
+  project_manager: defaultsOf("project_manager"),
+  estimator: defaultsOf("estimator"),
+  general_contractor: defaultsOf("general_contractor"),
+  crew: defaultsOf("crew"),
+};
+
+/** The role's default actions, before any stored change or grant (the matrix test reads this). */
+export const roleDefaults = (role: Role): ReadonlySet<Action> => DEFAULTS[role];
+
+/**
+ * What the three named grants add (D8), by the roles that can hold them (the database refuses a grant anywhere else):
+ * "Sees internal costs" (Sales and the Project manager), "May confirm roof history" and "May sign readiness" (the authorized PM).
+ * The Project manager never sees the permit fee, with the grant or without it (plan 1.4g, W46).
+ */
+const GRANTS: ReadonlyArray<{ grant: "internalCostGrant" | "historyConfirmGrant" | "readinessGrant"; roles: readonly Role[]; actions: readonly Action[] }> = [
+  { grant: "internalCostGrant", roles: ["estimator", "project_manager"], actions: ["cost.read", "rates.read", "material.read", "purchase.read"] },
+  { grant: "internalCostGrant", roles: ["estimator"], actions: ["permit.fee"] },
+  { grant: "historyConfirmGrant", roles: ["estimator", "project_manager", "general_contractor"], actions: ["history.confirm"] },
+  { grant: "readinessGrant", roles: ["estimator", "general_contractor"], actions: ["readiness.read", "readiness.sign", "sitereview.record"] },
+];
+
+const grantAllows = (actor: Actor, action: Action): boolean =>
+  GRANTS.some((g) => g.roles.includes(actor.role) && actor[g.grant] === true && g.actions.includes(action));
+
+const validAdded = (actor: Actor, area: string): "read" | "full" | undefined => {
+  const level = actor.stored?.added?.[area];
+  return level && storeAllows(actor.role, area, level, { internalCostGrant: actor.internalCostGrant }) ? level : undefined;
+};
+const validChange = (actor: Actor, area: string): Level | undefined => {
+  const level = actor.stored?.roleChanges?.[area];
+  return level && storeAllows(actor.role, area, level) ? level : undefined;
+};
+
+/** The person's Customer amounts level. Sales' own jobs count as Read until A15 scopes them (Sales read the quote routes today). */
+function amountsLevel(actor: Actor): Level {
+  const added = validAdded(actor, "amounts");
+  if (added) return added;
+  const changed = validChange(actor, "amounts");
+  if (changed !== undefined) return changed;
+  return actor.role === "estimator" ? "read" : defaultLevel(actor.role, "amounts");
+}
+
+/**
+ * May this actor do this? The fixed locks answer first, from the roles each lock names and nothing else. Crew has no stored change at
+ * all (its work is the crew phone, FX02). For the other roles: a grant or an added permission, then the stored change to the role,
+ * then the default. An answer that carries a customer amount also needs the person's Customer amounts level to be Read.
+ */
+export function can(actor: Actor, action: Action): boolean {
+  if (actor.role === "owner_admin") return true;
+  const locked = lockedRoles(action);
+  if (locked) return locked.includes(actor.role);
+  if (actor.role === "crew") return DEFAULTS.crew.has(action);
+  if (AMOUNT_BEARING.has(action) && !covers(amountsLevel(actor), "read")) return false;
+  if (grantAllows(actor, action)) return true;
+  const withheld = WITHHELD.some((w) => w.role === actor.role && w.action === action);
+  let storedDeny = false;
+  for (const r of ACTION_REFS.get(action) ?? []) {
+    const added = validAdded(actor, r.area);
+    if (added && covers(added, r.need)) return true;
+    const changed = validChange(actor, r.area);
+    if (changed !== undefined) {
+      if (covers(changed, r.need)) return true;
+      storedDeny = true;
+    } else if (!withheld && covers(defaultLevel(actor.role, r.area), r.need)) return true;
+  }
+  return EXTRAS[actor.role].includes(action) && !storedDeny;
+}
+
+/**
+ * Whether the person sees the commission basis (the job's profit that closing hands to the commission record). The commission area is a
+ * fixed lock: the Owner or an Admin read all, Sales read their own (A15b builds that), a Project manager and a General contractor never
+ * (rows W36, W54). No grant, no cost.read and no stored change opens it; until A15b only the Owner or an Admin.
+ */
+export const canSeeCommission = (actor: Actor): boolean => actor.role === "owner_admin";
+
+/** Every locked action and the roles it names, for the lock test and the Settings pane. */
+export const LOCKED_ACTIONS: ReadonlyArray<{ action: Action; allowed: readonly Role[] }> = FIXED_LOCKS.flatMap((l) =>
+  l.actions.map((a) => ({ action: a as Action, allowed: l.allowed })),
+);
 
 export class HttpError extends Error {
   readonly status: number;

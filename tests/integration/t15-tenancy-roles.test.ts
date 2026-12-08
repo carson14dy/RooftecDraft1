@@ -283,7 +283,8 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
       build: async () => ({ path: PROJECT(W, "site-reviews"), body: { idempotencyKey: idem(), scheduleEntryId: await headEntry(W.projectId), weatherOk: true, siteOk: true } }),
     },
     // ---- materials (A11)
-    { name: "materials read", method: "GET", owner: 200, crew: 403, est: 403, estCost: 200, other: 404, moneyOk: ["estimator_cost"], build: async () => ({ path: PROJECT(M, "materials") }) },
+    // A14: Sales read Materials as the design table says ("Status and quantities, no prices"); the prices stay behind the cost grant.
+    { name: "materials read", method: "GET", owner: 200, crew: 403, est: 200, estCost: 200, other: 404, moneyOk: ["estimator_cost"], build: async () => ({ path: PROJECT(M, "materials") }) },
     {
       name: "material order from a change", method: "POST", owner: 409, crew: 403, est: 403, other: 404,
       build: async () => ({ path: PROJECT(X, "material-orders"), body: { idempotencyKey: idem(), changeVersionId: await headChange(X.projectId), fulfilment: "undecided" } }),
@@ -310,8 +311,8 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
       name: "cost entry", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
       build: async () => ({ path: PROJECT(M, "cost-entries"), body: { idempotencyKey: idem(), lineKey: "materials", state: "estimated", amount: "50.00" } }),
     },
-    { name: "pick list PDF", method: "GET", fetch: true, owner: 200, crew: 403, est: 403, estCost: 200, other: 404, moneyOk: ["estimator_cost"], build: async () => ({ path: `/api/material-orders/${orderM}/pick-list.pdf` }) },
-    { name: "pick list CSV", method: "GET", fetch: true, owner: 200, crew: 403, est: 403, estCost: 200, other: 404, moneyOk: ["estimator_cost"], build: async () => ({ path: `/api/material-orders/${orderM}/pick-list.csv` }) },
+    { name: "pick list PDF", method: "GET", fetch: true, owner: 200, crew: 403, est: 200, estCost: 200, other: 404, moneyOk: ["estimator_cost"], build: async () => ({ path: `/api/material-orders/${orderM}/pick-list.pdf` }) },
+    { name: "pick list CSV", method: "GET", fetch: true, owner: 200, crew: 403, est: 200, estCost: 200, other: 404, moneyOk: ["estimator_cost"], build: async () => ({ path: `/api/material-orders/${orderM}/pick-list.csv` }) },
     // ---- readiness (A11): the Project manager is the Estimator role with the readiness grant until A14
     { name: "readiness read", method: "GET", owner: 200, crew: 403, est: 403, estReadiness: 200, other: 404, build: async () => ({ path: PROJECT(R, "readiness") }) },
     {
@@ -330,7 +331,8 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
     { name: "lien days accept", method: "POST", owner: 201, crew: 403, est: 403, other: null, build: async () => ({ path: "/api/company/lien-days", body: { days: 120 } }) },
     { name: "project summary", method: "GET", owner: 200, crew: 403, est: 403, estReadiness: 200, estCost: 403, other: 404, build: async () => ({ path: PROJECT(W, "summary") }) },
     // ---- closeout
-    { name: "closeout read", method: "GET", owner: 200, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "closeout") }) },
+    // A14: Sales read the closeout page as the design table says ("Read; follow-up call and review request draft"), with no money.
+    { name: "closeout read", method: "GET", owner: 200, crew: 403, est: 200, other: 404, moneyOk: ["estimator", "estimator_cost"], /* the "paid" flag is the balance word; a14-roles.test.ts proves no amount */ build: async () => ({ path: PROJECT(C, "closeout") }) },
     { name: "punch item", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "punch-items"), body: { idempotencyKey: idem(), text: "Synthetic: re-seal the vent boot", status: "done" } }) },
     { name: "closeout check", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "closeout-checks"), body: { idempotencyKey: idem(), lineKey: "cleanup", done: true } }) },
     { name: "completion record", method: "POST", owner: 201, crew: 403, est: 403, other: 404, build: async () => ({ path: PROJECT(C, "completion"), body: { idempotencyKey: idem(), kind: "physical", completedOn: await today(w) } }) },
@@ -344,7 +346,7 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
       build: async () => ({ path: PROJECT(C, "closeout-documents"), body: { idempotencyKey: idem(), kind: "completion_certificate", supersedesId: await headDoc(C.projectId, "completion_certificate") } }),
     },
     {
-      name: "closeout document PDF", method: "GET", fetch: true, owner: 200, crew: 403, est: 403, other: 404,
+      name: "closeout document PDF", method: "GET", fetch: true, owner: 200, crew: 403, est: 200, other: 404,
       build: async () => ({ path: `/api/closeout-documents/${await headDoc(C.projectId, "completion_certificate")}/document.pdf` }),
     },
     // ---- company
@@ -449,7 +451,7 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
       await setGrants({ readinessGrant: false, internalCostGrant: false });
     });
 
-    it("the permit's fee shows to the Owner, and to an Estimator only with the internal-cost grant and never with the readiness grant", async () => {
+    it("the permit's fee shows to the Owner, and to Sales only with the internal-cost grant; the readiness grant adds nothing to it (the Project manager is a role since A14)", async () => {
       const read = async () => (await w.request(w.estimatorA, "GET", PROJECT(W, "permit"))).body.permit;
       const owner = (await w.request(w.ownerA, "GET", PROJECT(W, "permit"))).body.permit;
       expect(owner.fee).toEqual({ known: true, value: "125.00" });
@@ -458,9 +460,10 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
       expect(Object.keys(await read())).not.toContain("fee");
       await setGrants({ readinessGrant: false, internalCostGrant: true });
       expect((await read()).fee).toEqual({ known: true, value: "125.00" });
+      await setGrants({ readinessGrant: true, internalCostGrant: false });
+      expect(Object.keys(await read())).not.toContain("fee");
       await setGrants({ readinessGrant: true, internalCostGrant: true });
-      const pm = await read();
-      expect(Object.keys(pm).filter((k) => /fee/i.test(k))).toEqual([]);
+      expect((await read()).fee).toEqual({ known: true, value: "125.00" });
       await setGrants({ readinessGrant: false, internalCostGrant: false });
     });
 

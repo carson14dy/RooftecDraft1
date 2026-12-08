@@ -116,7 +116,7 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
     const n = json(none);
     expect(n.type).toMatch(/^application\/json/);
     expect(n.body.error).toBeTruthy();
-    for (const m of [w.crewA, w.estimatorA]) {
+    for (const m of [w.crewA]) {
       const r = await w.fetchBytes(m, url);
       expect(r.status).toBe(403);
       expect(json(r).type).toMatch(/^application\/json/);
@@ -444,7 +444,8 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
     for (const m of [w.estimatorA, w.crewA]) {
       expect((await record(e.projectId, { product: "x", color: "y" }, m)).status).toBe(403);
       expect((await closeout(e.projectId, { kind: "warranty" }, m)).status).toBe(403);
-      expect((await w.request(m, "GET", `/api/closeout-documents/${randomUUID()}/document.pdf`)).status).toBe(403);
+      // A14: Sales read the closeout page and its documents (no amount prints on them); an unknown document is a 404 for them.
+      expect((await w.request(m, "GET", `/api/closeout-documents/${randomUUID()}/document.pdf`)).status).toBe(m === w.estimatorA ? 404 : 403);
     }
     expect((await record(e.projectId, { product: "x", color: "y" }, null)).status).toBe(401);
     expect(await count("select count(*) as n from warranty_record where project_id = $1", [e.projectId])).toBe(0);

@@ -64,7 +64,13 @@ const A11_ACTIONS: Action[] = ["material.read", "material.manage"];
 /** The actions before A10's, for the older position checks. */
 /** A12a's two actions, at the very end of ACTIONS. */
 const A12A_ACTIONS: Action[] = ["closeout.read", "closeout.manage"];
-const BEFORE_A10 = () => ACTIONS.slice(0, ACTIONS.length - A10_ACTIONS.length - A11_ACTIONS.length - A12A_ACTIONS.length);
+/** A14's fifteen actions, at the very end of ACTIONS (plan 1.4a, 1.4b). */
+const A14_ACTIONS: Action[] = [
+  "lead.create", "delivery.handover", "estimate.void", "changeorder.approve", "amounts.read", "purchase.read", "cost.record", "permit.fee",
+  "sitereview.record", "crew.rate", "closeout.paperwork", "job.close", "job.assign", "payment.take", "permission.manage",
+];
+const BEFORE_A14 = () => ACTIONS.slice(0, ACTIONS.length - A14_ACTIONS.length);
+const BEFORE_A10 = () => BEFORE_A14().slice(0, BEFORE_A14().length - A10_ACTIONS.length - A11_ACTIONS.length - A12A_ACTIONS.length);
 
 /** MX3's action, right before MX4's (2026-11-08): the shared NOAA storm data. */
 const MX3_ACTIONS: Action[] = ["storm.read"];
@@ -98,6 +104,11 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "canvass.read",
   "canvass.record",
   "permit.read",
+  // A14: Sales read Materials and Closeout as the design's table says (no prices, no amounts beyond their own), create leads and hand over an approved quote or agreement.
+  "material.read",
+  "closeout.read",
+  "lead.create",
+  "delivery.handover",
 ];
 
 describe("authorize()", () => {
@@ -111,7 +122,7 @@ describe("authorize()", () => {
   });
 
   it("gives the Estimator exactly measurements, drafts and the pricebook's states, with no approval or internal cost", () => {
-    expect(ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(ESTIMATOR_ALLOWED);
+    expect(ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(ACTIONS.filter((a) => ESTIMATOR_ALLOWED.includes(a)));
     for (const a of ["rates.read", "cost.read", "member.manage", "pricebook.manage", "project.read", "project.manage", "property.manage", "history.confirm", "export.create", "crew.assign"] as const) {
       expect(can(actor("estimator"), a), a).toBe(false);
     }
@@ -165,15 +176,15 @@ describe("authorize()", () => {
 
   it("lets an Estimator's grants add internal costs and roof-history confirmation, and nothing else", () => {
     const costs = actor("estimator", { internalCostGrant: true });
-    expect(ACTIONS.filter((a) => can(costs, a) && !ESTIMATOR_ALLOWED.includes(a))).toEqual(["rates.read", "cost.read", "material.read"]);
+    expect(ACTIONS.filter((a) => can(costs, a) && !ESTIMATOR_ALLOWED.includes(a))).toEqual(["rates.read", "cost.read", "purchase.read", "permit.fee"]);
     const history = actor("estimator", { historyConfirmGrant: true });
     expect(ACTIONS.filter((a) => can(history, a) && !ESTIMATOR_ALLOWED.includes(a))).toEqual(["history.confirm"]);
     // The readiness grant is Stage C's authorized PM; it opens no T11 action, only A10's readiness facts and site reviews.
-    expect(ACTIONS.filter((a) => can(actor("estimator", { readinessGrant: true }), a) && !ESTIMATOR_ALLOWED.includes(a))).toEqual(["readiness.read", "readiness.sign"]);
+    expect(ACTIONS.filter((a) => can(actor("estimator", { readinessGrant: true }), a) && !ESTIMATOR_ALLOWED.includes(a))).toEqual(["readiness.read", "readiness.sign", "sitereview.record"]);
   });
 
   it("places A10's seven actions at the end; Owner/Admin has all, Crew only workorder.decide, an Estimator only the permit read", () => {
-    expect(ACTIONS.slice(-11, -4)).toEqual(A10_ACTIONS);
+    expect(BEFORE_A14().slice(-11, -4)).toEqual(A10_ACTIONS);
     expect(A10_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(A10_ACTIONS);
     expect(A10_ACTIONS.filter((a) => can(actor("crew"), a))).toEqual(["workorder.decide"]);
     expect(A10_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(["permit.read"]);
@@ -187,20 +198,22 @@ describe("authorize()", () => {
   });
 
   it("places A11's two actions last; Owner/Admin has both, the internal-cost grant adds the read only, Crew and the readiness grant get none", () => {
-    expect(ACTIONS.slice(-4, -2)).toEqual(A11_ACTIONS);
+    expect(BEFORE_A14().slice(-4, -2)).toEqual(A11_ACTIONS);
     expect(A11_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(A11_ACTIONS);
-    expect(A11_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual([]);
+    // Sales read Materials without prices (the design's table); the grant adds the prices, never a write.
+    expect(A11_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(["material.read"]);
     expect(A11_ACTIONS.filter((a) => can(actor("estimator", { internalCostGrant: true }), a))).toEqual(["material.read"]);
-    expect(A11_ACTIONS.filter((a) => can(actor("estimator", { readinessGrant: true }), a))).toEqual([]);
+    expect(A11_ACTIONS.filter((a) => can(actor("estimator", { readinessGrant: true }), a))).toEqual(["material.read"]);
     expect(A11_ACTIONS.filter((a) => can(actor("crew", { internalCostGrant: true, readinessGrant: true, historyConfirmGrant: true }), a))).toEqual([]);
   });
 
   it("places A12a's two actions last; Owner/Admin has both, an Estimator with any grant and Crew get none", () => {
-    expect(ACTIONS.slice(-2)).toEqual(A12A_ACTIONS);
+    expect(BEFORE_A14().slice(-2)).toEqual(A12A_ACTIONS);
     expect(A12A_ACTIONS.filter((a) => can(actor("owner_admin"), a))).toEqual(A12A_ACTIONS);
-    expect(A12A_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual([]);
+    // Sales read the closeout page (the design's table: "Read; follow-up call and review request draft"), never write it.
+    expect(A12A_ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(["closeout.read"]);
     const granted = { internalCostGrant: true, readinessGrant: true, historyConfirmGrant: true };
-    expect(A12A_ACTIONS.filter((a) => can(actor("estimator", granted), a))).toEqual([]);
+    expect(A12A_ACTIONS.filter((a) => can(actor("estimator", granted), a))).toEqual(["closeout.read"]);
     expect(A12A_ACTIONS.filter((a) => can(actor("crew", granted), a))).toEqual([]);
   });
 

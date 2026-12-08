@@ -97,6 +97,17 @@ export async function loadProducts(c: pg.PoolClient, options: { activeOnly: bool
   }));
 }
 
+/**
+ * Plan 1.4c rule 3: you change only a price your role can see. A product or a price is written by a member who holds pricebook.manage
+ * and sees supplier prices (cost.read: the Owner or an Admin, or Sales or a Project manager with "Sees internal costs"). The database's
+ * price_event_guard is the floor behind it (migration 037).
+ */
+function requireSeesPrices(actor: Actor): void {
+  // The same people as the database's price_event_guard and product_role_guard, whatever a stored row adds (a General contractor with a stored Margin read still sees no supplier price here).
+  const mayWrite = actor.role === "owner_admin" || ((actor.role === "estimator" || actor.role === "project_manager") && actor.internalCostGrant && can(actor, "cost.read"));
+  if (!mayWrite) throw new HttpError(403, "forbidden", "Your role does not see supplier prices, so it does not change them.");
+}
+
 /** The engine's price events from the stored rows (exact milliseconds and cents), each with its row id (T12 pins it). */
 export function priceEvents(rows: readonly EventRow[]): (PriceEvent & { readonly id: string })[] {
   return rows.map((e): PriceEvent & { readonly id: string } => {
@@ -268,6 +279,7 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
   }));
 
   api.post("/pricebook/products", route("pricebook.manage", async (req, actor, c) => {
+    requireSeesPrices(actor);
     const b = obj(req.body);
     const key = idempotencyKey(b);
     const recipeLine = oneOf(b, "recipeLine", RECIPE_LINE_KEYS);
@@ -318,6 +330,7 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
   // package. Otherwise deactivate the product and add a new one, so a price never moves to another line or
   // package (review F4). The database's product_guard holds the same rules.
   api.patch("/pricebook/products/:id", route("pricebook.manage", async (req, actor, c) => {
+    requireSeesPrices(actor);
     const id = idParam(req);
     const b = obj(req.body);
     if (b.recipeLine !== undefined || b.packageUnit !== undefined) {
@@ -370,6 +383,7 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
 
   // "Re-enter price now" (A4): a new observed price at the configured store. Earlier prices keep their times.
   api.post("/pricebook/products/:id/prices", route("pricebook.manage", async (req, actor, c) => {
+    requireSeesPrices(actor);
     const id = idParam(req);
     const b = obj(req.body);
     const key = idempotencyKey(b);
@@ -392,6 +406,7 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
   // A hand flag: stale or unavailable, with a reason. It holds until a price observed after it (an older
   // observation entered later joins the history and clears nothing).
   api.post("/pricebook/products/:id/flags", route("pricebook.manage", async (req, actor, c) => {
+    requireSeesPrices(actor);
     const id = idParam(req);
     const b = obj(req.body);
     const key = idempotencyKey(b);

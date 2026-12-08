@@ -201,6 +201,16 @@ describe.skipIf(!hasDatabase)("T4: authentication, audit and tenancy", () => {
       expect(bad.status).toBe(400);
     });
 
+    it("writes a role change to the audit trail, including a move to a new role (A14)", async () => {
+      const row = (await w.pool.query<{ id: string; revision: number }>("select id, revision from membership where user_id = $1 and company_id = $2", [w.estimatorA.userId, w.companyA])).rows[0]!;
+      const moved = await w.request(w.ownerA, "PATCH", `/api/members/${row.id}`, { role: "project_manager", revision: row.revision });
+      expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+      const back = await w.request(w.ownerA, "PATCH", `/api/members/${row.id}`, { role: "estimator", revision: moved.body.revision });
+      expect(back.status).toBe(200);
+      const audit = await w.pool.query<{ n: string }>("select count(*) as n from audit_event where action = 'role_change' and record_id = $1", [row.id]);
+      expect(Number(audit.rows[0]!.n)).toBe(2);
+    });
+
     it("lets only manual or live evidence satisfy a gate", () => {
       expect(satisfiesGate("manual")).toBe(true);
       expect(satisfiesGate("live")).toBe(true);

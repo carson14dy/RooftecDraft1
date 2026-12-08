@@ -41,7 +41,7 @@ interface Member {
 }
 
 const titleCase = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1).replaceAll("_", " ") : s);
-const ROLE_NAME: Record<Me["role"], string> = { owner_admin: "Owner/Admin", estimator: "Estimator", crew: "Crew" };
+const ROLE_NAME: Record<Me["role"], string> = { owner_admin: "Owner/Admin", project_manager: "Project manager", estimator: "Estimator", general_contractor: "General contractor", crew: "Crew" };
 /** A stored date (YYYY-MM-DD) shown as a date with no time-zone shift, as the Pipeline list shows it. */
 const dueDate = (due: string) => {
   const [y, m, d] = due.split("-").map(Number);

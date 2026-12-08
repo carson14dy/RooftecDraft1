@@ -863,6 +863,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     const snapshotSha256 = b.snapshotSha256;
     if (typeof snapshotSha256 !== "string" || !HEX64.test(snapshotSha256)) throw new HttpError(400, "invalid", "snapshotSha256 is required: the hash of the version you reviewed.");
     const v = await lockedVersion(c, id);
+    // A change-order version is approved by the Owner or an Admin only (1.4a); the database says the same.
+    if (v.amends_id !== null && !can(actor, "changeorder.approve")) throw new HttpError(403, "forbidden", "Only the Owner or an Admin approves a change order.");
     if (v.state !== "draft") throw new HttpError(409, "not_draft", `Version ${v.number} is ${v.state}; only a draft is approved.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version; approve the latest one.`);
     // Once a version of the project is accepted, no other version gets a sendable customer document (CG3, review F2); a
@@ -928,14 +930,15 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     };
   }));
 
-  /** Return to the estimator, or void: a reason, Owner/Admin, the revision read. */
+  /** Return to the estimator (the Owner, an Admin or a Project manager), or void (the Owner or an Admin): a reason, the revision read. */
   const close = (to: "returned" | "voided") =>
-    route("estimate.approve", async (req, _actor, c) => {
+    route(to === "returned" ? "estimate.approve" : "estimate.void", async (req, actor, c) => {
       const id = idParam(req);
       const b = obj(req.body);
       const rev = revision(b);
       const reason = text(b, "reason", 500);
       const v = await lockedVersion(c, id);
+      if (v.amends_id !== null && !can(actor, "changeorder.approve")) throw new HttpError(403, "forbidden", "Only the Owner or an Admin returns or voids a change order.");
       if (v.state === "accepted") throw new HttpError(409, "already_accepted", "An accepted version never changes; changes come as change orders.");
       if (to === "returned" && v.state !== "draft") throw new HttpError(409, "not_draft", `Version ${v.number} is ${v.state}; only a draft is returned to the estimator.`);
       if (to === "voided" && v.state !== "draft" && v.state !== "approved" && v.state !== "issued") throw new HttpError(409, "not_voidable", `Version ${v.number} is ${v.state}, which is final.`);

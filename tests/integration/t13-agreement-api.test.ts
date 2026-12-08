@@ -405,7 +405,8 @@ describe.skipIf(!hasDatabase)("T13: agreements, signatures and execution through
         expect(b.status, `${method} ${path}: ${JSON.stringify(b.body)}`).toBe(404);
         if (method === "POST") {
           expect((await w.request(w.crewA, method, path, body)).status, path).toBe(403);
-          expect((await w.request(w.estimatorA, method, path, body)).status, path).toBe(403);
+          // Queuing a delivery of an approved agreement is the hand-over Sales may do since A14; a14-roles.test.ts covers it.
+          if (path !== "/api/deliveries") expect((await w.request(w.estimatorA, method, path, body)).status, path).toBe(403);
         }
       }
       // The returned-file upload too (raw bytes, its hash in the header).

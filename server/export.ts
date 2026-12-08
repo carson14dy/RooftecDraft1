@@ -37,9 +37,12 @@ const TABLES: TableSpec[] = [
   },
   {
     table: "membership",
-    sql: `select id, company_id, user_id, role, readiness_grant, internal_cost_grant, history_confirm_grant, revoked_at, revision, created_at, updated_at, language, team_id
+    sql: `select id, company_id, user_id, role, readiness_grant, internal_cost_grant, history_confirm_grant, revoked_at, revision, created_at, updated_at, language, team_id, is_owner
           from membership order by created_at`,
   },
+  // The permission store (A14): a role's stored changes and the permissions added for one person, with their whole history.
+  { table: "role_permission", sql: "select seq, id, company_id, role, area, level, created_by, created_at from role_permission order by seq" },
+  { table: "member_permission", sql: "select seq, id, company_id, membership_id, area, level, created_by, created_at from member_permission order by seq" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
   { table: "stage_definition", sql: "select id, company_id, key, label, position, revision from stage_definition order by position" },
   {

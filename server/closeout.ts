@@ -18,7 +18,7 @@ import type express from "express";
 import type pg from "pg";
 
 import { AGREEMENT_SELECT, type AgreementRow, memberNames, obj } from "./agreements";
-import { type Action, can, HttpError } from "./authorize";
+import { type Action, can, canSeeCommission, HttpError } from "./authorize";
 import { isUuid } from "./db";
 import { type Handler, idParam, oneOf, optionalText, text } from "./http";
 import { getProjectRef, maybeView } from "./measurements";
@@ -206,8 +206,8 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
           : null,
         callbacks: callbacks.map((k) => ({ id: k.id, status: k.status, nextAction: k.next_action, createdAt: k.created_at.toISOString() })),
         closeAllowed: close.ok ? { ok: true } : { ok: false, reasons: reasons(close.codes) },
-        commission: can(actor, "cost.read") ? await commissionBasis(c, project.id) : null,
-        money: s === null ? null : { contract: formatDollars(s.contract), collected: formatDollars(s.collected), outstanding: formatDollars(s.outstanding) },
+        commission: canSeeCommission(actor) ? await commissionBasis(c, project.id) : null,
+        money: s === null || !can(actor, "payment.read") ? null : { contract: formatDollars(s.contract), collected: formatDollars(s.collected), outstanding: formatDollars(s.outstanding) },
         note: "Paid status is tracked separately.",
       },
     };
@@ -266,6 +266,9 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
     onlyFields(b, FIELDS.completion);
     const key = idempotency(b);
     const kind = oneOf(b, "kind", COMPLETION_KINDS);
+    // The General contractor records physical completion; paperwork completion is the Owner's or an Admin's, and so is closing the job.
+    if (kind === "paperwork" && !can(actor, "closeout.paperwork")) throw new HttpError(403, "forbidden", "Only the Owner or an Admin records paperwork completion.");
+    if (kind === "closed" && !can(actor, "job.close")) throw new HttpError(403, "forbidden", "Only the Owner or an Admin closes a job.");
     // Physical completion carries the day the work was finished, entered (not the day it is recorded): not in the future, not before the
     // first work day (the database checks both). A correction names the head and only moves the day earlier.
     const supersedesId = optionalUuid(b, "supersedesId");
@@ -306,7 +309,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
       );
       const record = await view(rows[0]!.id);
       // W52: closing is where the commission adjustment line is made, from the actual costs. It waits for A15b's record.
-      return { status: 201, body: kind === "closed" ? { record, commission: can(actor, "cost.read") ? await commissionBasis(c, project.id) : null } : { record } };
+      return { status: 201, body: kind === "closed" ? { record, commission: canSeeCommission(actor) ? await commissionBasis(c, project.id) : null } : { record } };
     } catch (error) {
       if ((error as { code?: string }).code === "23505") throw new HttpError(409, "already_recorded", "This completion is already recorded.");
       throw error;

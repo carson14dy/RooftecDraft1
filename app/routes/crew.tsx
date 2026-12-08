@@ -554,7 +554,7 @@ function CrewFrame({
   };
   const canSignOut = Boolean(me && online);
   return (
-    <div className="crew-app">
+    <div className="crew-app" data-sh-words>
       <nav className="crew-rail" aria-label="Crew">
         <img className="crew-logo" src="/brand/rooftec-logo.png" alt="Rooftec" width={132} height={44} />
         <ul className="crew-rail-items">

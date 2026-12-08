@@ -179,7 +179,7 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
   );
 
   return (
-    <div className={`app${collapsed ? " collapsed" : ""}`}>
+    <div className={`app${collapsed ? " collapsed" : ""}`} data-sh-words>
       <nav className={`sidebar${open ? " open" : ""}`} id="sidebar" aria-label="Main">
         <div className="side-top">
           <Link className="brand" to={me && !isOwner ? "/map" : "/pipeline"} aria-label="Rooftec home" onClick={() => closeSheet(false)}>

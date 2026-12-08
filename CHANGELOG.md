@@ -2,6 +2,14 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A39a part 2, the screens already on main and the crew phone in Español
+
+- **Plan task:** A39a part 2 (plan 4.1, "Words": a screen already on main gets its words in A39a; the split is recorded in [A39a](docs/tasks/A39a.md)). The [record](docs/tasks/A39a-part2.md) has the files, the checks and what is left in English.
+- **New:** `app/shell/old-words.tsx` (the member's language and company from `GET /api/me`, or the member the phone saved when there is no answer; the old screens' layout calls the walk); 1,328 `app.` rows in both word files (4,459 keys each, every key with its twin), the Spanish of the fixed text of `/crew` and the office old screens; `tests/unit/words-screens.test.ts` and `tests/support/jsx-words.ts` (the sweep).
+- **Changed:** `app/shell/words.ts` (the walk also covers a page root marked `data-sh-words`, and reads the text pieces React splits around a value as one line); `app/routes/_old-screens.tsx`, `app/components/Shell.tsx` and `app/routes/crew.tsx` (the marker and the call, no other markup).
+- **Not changed:** English rendering, the public pages (sign-in, set-password, the customer's link), paperwork (`paper.` rows), money, clocks, roles and permissions, the design's word table and every file under `app/ui/`, any reference picture, any golden fixture value, the dependency list, the database (no migration), `public/sw.js`.
+- The new Spanish rows are this task's own draft wording (Carson, 2026-11-18): no person who reads Spanish has checked them.
+
 ## 2026-12-08: A39a, two languages for the whole app (English and Español)
 
 - **Plan task:** A39a (plan 4.1, Stage 3; rows W57, W58, W60; 1.4h). The [record](docs/tasks/A39a.md) has the files, the checks and the open questions.

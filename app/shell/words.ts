@@ -14,8 +14,11 @@ import type { Language } from "../lib/people";
 import { makeWords, type WordChanges, type WordFiles, type Words } from "../lib/words";
 
 const ATTRS = ["aria-label", "placeholder", "title", "data-tip", "alt"] as const;
-/** The parts of the page that read in the person's language (the design's own list: the frame, the kit, the popups). */
-export const WORD_ROOTS = "header.sv-hd, nav#sv-side, .sv-foot, .kit-fr, .kit-mapk, aside.sv-rail, [data-sh-pop], .sh-toasts, .sh-modal, .kit-perm, .sh-vab";
+/**
+ * The parts of the page that read in the person's language: the design's own list (the frame, the kit, the popups) and, for
+ * the screens already on main (A39a part 2), a page that marks its root `data-sh-words` (the old screens' shell and the crew phone).
+ */
+export const WORD_ROOTS = "header.sv-hd, nav#sv-side, .sv-foot, .kit-fr, .kit-mapk, aside.sv-rail, [data-sh-pop], .sh-toasts, .sh-modal, .kit-perm, .sh-vab, [data-sh-words]";
 
 export interface WordSources {
   files: () => Promise<WordFiles>;
@@ -129,8 +132,9 @@ export function walkWords(doc: Document, words: Words, language: Language): stri
       if (n.nodeType !== 1) continue;
       const el = n as Element;
       // A line built from fixed text and values ({{x}} renders as span.sc-interp) is looked up whole when a row covers the whole line.
+      // The same for a line React splits around a value ("Quote " and "3" and " of " and "5"): the text pieces side by side are looked up as one line.
       const ks = [...el.childNodes];
-      if (ks.length > 1 && ks.some((k) => k.nodeType === 1) && ks.every((k) => k.nodeType === 3 || k.nodeType === 8 || (k.nodeType === 1 && (k as Element).classList.contains("sc-interp") && [...k.childNodes].every((c) => c.nodeType === 3)))) {
+      if (ks.length > 1 && (ks.some((k) => k.nodeType === 1) || ks.filter((k) => k.nodeType === 3).length > 1) && ks.every((k) => k.nodeType === 3 || k.nodeType === 8 || (k.nodeType === 1 && (k as Element).classList.contains("sc-interp") && [...k.childNodes].every((c) => c.nodeType === 3)))) {
         const ts: Text[] = [];
         for (const k of ks) {
           if (k.nodeType === 3) ts.push(k as Text);

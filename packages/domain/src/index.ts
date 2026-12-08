@@ -47,6 +47,7 @@ export * from "./recipe";
 export * from "./rules-pack";
 export type { ConstantsInput, EngineSettings, PaymentSettings } from "./settings";
 export * from "./slope";
+export * from "./steps";
 export * from "./storm";
 export * from "./units";
 export * from "./unknown";

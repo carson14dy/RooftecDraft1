@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { recordStep } from "./steps";
 import {
   type AgreementStoredState,
   formatDollars,
@@ -1207,6 +1208,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         [evidenceId, `agreement:${id}`, v.id, v.revision],
       );
       if (!moved[0]) return staleOrMissing(c, "estimate_version", v.id);
+      await recordStep(c, a.project_id);
     }
     // (3) executed_at is this transaction's database time: the clocks are computed from it before anything moves.
     const { rows: at } = await c.query<{ iso: string }>(`select ${ISO_US("now()")} as iso`);

@@ -257,10 +257,9 @@ describe("the migration and routes", () => {
     expect(sql).toMatch(/key !~ '\^paper\[\.\]'/);
     for (const col of ["key", "language", "text", "note", "created_by", "created_at"]) expect(sql, col).toMatch(new RegExp(`\\n  ${col} `));
   });
-  it("is the only migration this task adds, numbered after 038 (later tasks add later numbers)", () => {
+  it("is the only migration this task adds, numbered after A14's 038 (later tasks add theirs after it)", () => {
     const all = readdirSync(join(ROOT, "db/migrations")).filter((f) => f.endsWith(".sql")).sort();
-    expect(all).toContain("039_word_change.sql");
-    expect(all.filter((f) => f.startsWith("039_"))).toEqual(["039_word_change.sql"]);
+    expect(all.indexOf("039_word_change.sql")).toBe(all.indexOf("038_permission_store.sql") + 1);
     expect(all.filter((f) => /word_change/.test(f))).toEqual(["039_word_change.sql"]);
     expect(all.indexOf("039_word_change.sql")).toBeGreaterThan(all.indexOf("038_permission_store.sql"));
   });

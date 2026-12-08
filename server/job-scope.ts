@@ -22,7 +22,7 @@ import { getProjectRef } from "./measurements";
 import { loadLedger } from "./payment-ledger";
 
 // A15 (plan 1.4, 1.4a): own jobs for Sales, assigned jobs for the General contractor, and the money each role gets. The routes ask
-// these questions of the database's facts and the database asks them again (migration 040). Money is left out by the server: a
+// these questions of the database's facts and the database asks them again (migration 042). Money is left out by the server: a
 // refused read answers 403 with one plain reason, and an answer that is sent carries only what the role may see.
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
@@ -92,7 +92,7 @@ async function projectOfPath(c: pg.PoolClient, path: string): Promise<string | n
 /**
  * Run for every authorized request, inside the tenant transaction, before the handler. A General contractor's change on a job that is not
  * his is refused; Sales' read of an amount-bearing answer on a job that is not theirs is refused. A path that names no job passes on:
- * the database's guards (040) are the second layer for every write.
+ * the database's guards (042) are the second layer for every write.
  */
 export async function jobScopeFor(c: pg.PoolClient, actor: Actor, action: Action, req: Request, how: "refuse" | "strip" = "refuse"): Promise<{ strip: boolean }> {
   const out = { strip: false };

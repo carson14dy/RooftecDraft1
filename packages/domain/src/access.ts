@@ -226,7 +226,7 @@ export function effectiveLevel(role: MemberRole, area: string, stored: StoredAcc
 
 // ---------- A15: own jobs, assigned jobs and money by role (plan 1.4, 1.4a) ----------
 
-/** The one line a General contractor reads when a job is not his (plan 1.4a). The database says the same (migration 040). */
+/** The one line a General contractor reads when a job is not his (plan 1.4a). The database says the same (migration 042). */
 export const JOB_NOT_ASSIGNED = "This job is not assigned to you.";
 
 /**

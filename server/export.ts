@@ -41,6 +41,8 @@ const TABLES: TableSpec[] = [
           from membership order by created_at`,
   },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
+  // The company's changed words (A39a, migration 036): append-only; the latest row for a key and language is the word shown.
+  { table: "word_change", sql: "select id, company_id, key, language, text, note, restores_id, idempotency_key, request_sha256, created_by, created_at from word_change order by created_at, id" },
   { table: "stage_definition", sql: "select id, company_id, key, label, position, revision from stage_definition order by position" },
   {
     table: "property",

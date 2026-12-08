@@ -2,6 +2,16 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A39a, two languages for the whole app (English and Español)
+
+- **Plan task:** A39a (plan 4.1, Stage 3; rows W57, W58, W60; 1.4h). The [record](docs/tasks/A39a.md) has the files, the checks and the open questions.
+- **New:** one word file per language, `public/words/en.json` and `public/words/es.json` (3,133 keys each, every key with its twin); the lookup `app/lib/words.ts` (pure); `app/shell/words.ts` (the shell in the person's language); `server/words.ts` (changed words, history, restore, the member's own language); `db/migrations/036_word_change.sql` (the company's changed words, append-only, and `set_my_language()`); `scripts/words-check.mjs` with `npm run words:check` (a CI step in the Node check) and `npm run words:sync`; `app/words/rules.json`; `tests/unit/words.test.ts`, `tests/integration/a39a-words.test.ts`, `tests/support/fake-dom.ts`.
+- **Changed:** the profile menu lists English and Español (the person's own is checked) and saves the pick (`PUT /api/me/language`); `public/sw.js` (v3) saves both word files and the company's changed words for offline use; `word_change` is in the record export; `tests/unit/design-leftovers.test.ts` leaves `public/words/` out of its plain scan (the files carry the design's own rows, which name the sample company); `tests/unit/popups.test.ts` expects the two language rows.
+- **Not changed:** the design's word table in `fixtures/canvas/registry.ts` (the files are copied from it by `npm run words:sync`, and `words:check` fails when they drift), any generated or legacy file, any reference picture, any golden fixture value, `packages/domain`, the role matrix and the dependency list.
+- 2026-11-17 (Carson, sixteenth round, rows W57, W58, W60): words in both languages from A39a on; only Owner/Admin changes a word; each member sets their own language; paperwork wording is a stored version, not a word.
+- 2026-11-18 (Carson, "defaults on all"): the Spanish words are a draft until a person who reads Spanish has checked them. Nothing waits on it; the check is on the go-live checklist.
+- 2026-12-08 (session choice): eight of the design's rows are left out of the word files because they name a sample customer or a sample job number, which the production build must not hold (the A3 sentinel); each real screen task adds the pattern row for its own text. The words this build adds itself are six `app.` rows (the shell's Estimator role, two notices and the Settings count line).
+
 ## 2026-12-07: the map opens around the device's location, and a filed storm opportunity pays like canvassing (Draft 1)
 
 - **Carson's order:** his answers of 2026-11-30 (decision register, part G): "I want to map to default open to a specific distance from your location. Or if you don't allow location on the device. The location of the company.", "I want the distance to be the same as Google Maps", and, on D11, "It's the same as a canvassing lead. Company leads will be less." See the [record](docs/tasks/map-open-view-d11.md).

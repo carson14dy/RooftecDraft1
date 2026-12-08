@@ -5,11 +5,30 @@
 // * A photo's upload link (S3 store, A52b) is a cross-origin PUT to the bucket: only GET requests of this origin are
 //   handled below, so that request goes to the network untouched, with no cookie and no cache.
 // * The API is never touched here: records and prices never sit in a cache (FX02). Photos live in IndexedDB.
+//   One answer is the exception (A39a, plan 1.4h): GET /api/words, the company's changed words. It holds no record and no
+//   price, only the words the company has changed, and it is kept so the phone reads its language offline.
+// * The two word files (/words/en.json and /words/es.json, A39a) are saved when this worker installs and kept fresh after:
+//   the network first, the saved copy when there is no answer, so both languages open offline.
 // v2 (T11 review): activating it deletes v1, whose saved build files carried the constants page (FX02).
-const SHELL = "rooftec-shell-v2";
+// v3 (A39a): activating it deletes v2 and saves the word files.
+const SHELL = "rooftec-shell-v3";
 const NAV_TIMEOUT_MS = 4000;
+const WORD_FILES = ["/words/en.json", "/words/es.json"];
+const WORD_CHANGES = "/api/words";
 
-self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const cache = await caches.open(SHELL);
+        await Promise.all(WORD_FILES.map((path) => cache.add(path)));
+      } catch {
+        // No connection at install: the first online visit saves them (the fetch handler below).
+      }
+      await self.skipWaiting();
+    })(),
+  );
+});
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
@@ -46,7 +65,12 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname === WORD_CHANGES || WORD_FILES.includes(url.pathname)) {
+    event.respondWith(networkFirst(request, url.pathname, 8000).then((r) => r ?? Response.error()));
+    return;
+  }
+  if (url.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate") {
     if (url.pathname === "/crew" || url.pathname.startsWith("/crew/")) {

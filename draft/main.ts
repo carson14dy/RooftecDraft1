@@ -10,6 +10,7 @@ import { animate, hover, press } from "motion";
 
 import { boardProps, mountBoard, type BoardMeta, type LogicClass, type Screen } from "../app/ui/dc";
 import { readOverrides } from "./overrides";
+import { partGClass } from "./part-g";
 
 type ScreenModule = { default: Screen; meta: BoardMeta };
 type LogicModule = { default: LogicClass };
@@ -54,7 +55,15 @@ async function start(): Promise<void> {
   } catch {
     // fonts API missing: render with whatever has loaded
   }
-  mountBoard(root, file, logic.default, screen.default, boardProps(screen.meta, readOverrides()));
+  // Maps only (map toolbar, 2026-11-28): the live map's logic and screen, prepared before the board is built, since its
+  // constructor already reads the packed storm day. A build with no map packs gets the pinned board back unchanged.
+  let Logic = logic.default;
+  let view = screen.default;
+  if (file === "Maps") {
+    const live = await import("./live-maps");
+    ({ Logic, screen: view } = await live.prepareMaps(Logic, view));
+  } else Logic = partGClass(Logic); // part G (2026-11-29): an Interested door stays a door status on every board
+  mountBoard(root, file, Logic, view, boardProps(screen.meta, readOverrides()));
   document.documentElement.setAttribute("data-dc-mounted", "1");
 }
 

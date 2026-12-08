@@ -3,6 +3,7 @@
 import "./fonts.css";
 import "./index.css";
 
+import { pageFile } from "./artifact-host";
 import { GROUPS } from "./boards";
 import { clearSampleMemory, readOverrides, storeGet, storeSet, writeOverrides, type Overrides } from "./overrides";
 
@@ -110,7 +111,7 @@ function render(): void {
     const ul = el("ul", { class: "dr-grid" });
     for (const b of g.boards) {
       const li = el("li");
-      const a = el("a", { href: `./${b.file}.dc.html` });
+      const a = el("a", { href: `./${pageFile(b.file)}` });
       a.appendChild(el("span", { class: "dr-t" }, b.title));
       a.appendChild(el("span", { class: "dr-w" }, b.w === 390 ? "phone, 390 wide" : "1440 wide"));
       li.appendChild(a);

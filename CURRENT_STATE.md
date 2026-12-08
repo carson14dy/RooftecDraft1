@@ -163,6 +163,11 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 
 - **CI minutes stop line (plan 3.3 and 4.1), replaced on 2026-11-29 (Carson):** a $75/month Actions budget replaces the minute stop line (records on PR 41); the paragraphs below are the history of the line. When the build's own count reaches **1,500 billed minutes in a month**, no new pull request is opened and Carson is told. The count: each job's finish time minus its start time, rounded up to a whole minute, summed over every run of the repository in the month ([A1c record](docs/tasks/A1c.md)). November 2026 stood at **1,434** on 2026-11-26 at about 07:30 UTC, with runs 92 (cancelled) and 93 final and no run in progress: 66 minutes remain. A1c's own pull-request run and merge run are estimated at about 66 minutes together, so they bring the month to about 1,500 with no margin, and any re-run or fix push in November crosses the line. GitHub Free, no payment method (question 26(a)): running out stops the build and bills nothing; if a payment method is ever added, Carson sets the Actions budget to $0 first. Other repositories on the account share the allowance and are not in the count; Carson's GitHub billing page is the real meter.
   - **Dated note, 2026-11-26 (Carson).** For November 2026 the line moves to 1,900 billed minutes, a 100-minute buffer under the free 2,000 (Carson chose "Go up to 1,900" on 2026-11-26). Nothing is bought: the account has no payment method, so running out pauses CI and bills nothing. The 1,500 line returns in December unless Carson says otherwise.
+  - **Dated note, 2026-11-29 (measured).**
+    - **The count:** November stood at **2,081 billed minutes** by the count above (2,050 without the duplicated re-run jobs) after run 116, so it passed the 1,900 line. Runs 1 to 93 recount to the recorded 1,434.
+    - **When the line was crossed:** at run 111 on 2026-11-28, on PR 34. PR 34's runs 111, 112, 115 and 116 added 135 minutes after the line, pushed without a check against it. The A4 runs 113 and 114 added 74.
+    - **Run 117:** on PR 34, head 3706031. Its first job got no runner and ended in one second, and the rest were skipped. This is most likely the account's free minutes running out; the run data names no cause, and Carson's GitHub billing page is the meter.
+    - **Until December:** CI does not run. Pull requests rely on the local checks. Nothing is bought.
   - **Dated note, 2026-11-29 (Carson).** This replaces the minute stop line and question 26(c)'s "no". Carson: "I am willing to spend money" to finish the app within two weeks to a month. He chose a **$75 a month** GitHub Actions budget, which he sets in GitHub's billing settings. The whole build is estimated at about 6,700 billed minutes, about $30 to $60 at about $0.006 a minute for a 2-core Linux runner. While the budget holds, no task waits on minutes. Each task record still lists its billed minutes. Carson is told before the month's spend reaches $75.
   - **Dated note, 2026-11-29 (Carson): four lanes and tiered review.** Up to four tasks run at once, each on its own branch and pull request. A session merges a pull request only on green CI on its current head, after merging the latest main.
     - **Screen-parity and plain screen tasks:** one review round and one fix round. The pixel gate still guards them.
@@ -246,9 +251,59 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 
 ## Next
 
+**Paused 2026-11-30, about 05:30 UTC, until Friday night, 2026-12-04 (Carson).** Where the build stands:
+- **On main:** A1a to A7b, A9 to A13, and A52 to A53. The job engine (Stage 2) is complete.
+- **Built, not merged:**
+  - A7c, on branch `claude/a7c-parity` at `ce6c344`, with no pull request yet. It needs main merged in and its pictures compressed with `npm run pictures:compress`.
+  - A14 (roles), in PR 58 at `ecf9a6d`. Its three review rounds are done; it needs main merged in, then CI.
+- **Lanes:** the job-engine lane and the AWS lane are paused cloud sessions. Screen-parity tasks run where the git-ignored `design-ref/` folder is present.
+- **Open for Carson:**
+  - the picture cap: pictures fill about 71% of 40 MiB after A7c, and A7d, A8a and A8b need more; proposed 60 MB;
+  - `design-ref/` for a second screen lane;
+  - the AWS rehearsal, A53b, which needs Carson's AWS account;
+  - the crew phone logo, for A8b.
+- **Tools (Carson, 2026-11-30):**
+  - graphify maps Rooftec (rebuilt after each merge; never in git), and agents query it before opening files;
+  - build and fix agents keep code small and keep the rule tests;
+  - RTK stays on;
+  - Superpowers is installed, but no lane is made to use it.
+- **On resume:**
+  1. Rebuild the graphify map from main.
+  2. Merge main into A7c and A14, then merge each on green CI, one at a time.
+  3. Go on with A7d, A15 onward and A8a.
+
+
 **The app plan, Stage 1 (Foundation: the shared shell and tokens; [plan](docs/plan/rooftec-app-plan.md)):** started on 2026-11-25 by Carson's decision of that day, with A1b in PR 35. A1b (the port tool and the regeneration check), A1c (CI minutes), A2 (tokens, fonts, base styles, stage badges), A3 (the first pixel-matched render and the visual gate), A4 (the office frame), A5 (popups, rail mini popups, toasts and Motion) and A6 (the kit and the project frame), each built from the pinned design in `design/canvas/v1/`. A canvas gap on the open-items list is fixed in the real screen by the task that builds it.
 
 **Map and storm expansion (MX, Carson 2026-11-08; [plan](docs/plan/map-storm-expansion.md)):** MX1 shared building index (USA Structures), MX2 dots, drawer, create-or-open and the full-screen button (on the Cream Maps screen), MX3 storm data and layers, MX4 canvassing, MX5 the roof-age rule (inactive) and alert and report foundations. The track runs beside the list below and never delays it; MX2 and MX4 merge before the first pilot job reaches Agreement or wait for closeout.
+
+**Toolkit (TK, Carson 2026-11-25; [plan](docs/plan/toolkit.md)):** every outward tool in one place, working in the background: `toolkit/registry.json` (from the DYT Brain's tool, skill and repo notes), `toolkit/sources.json` (the outside services the app calls, proved against the code), `server/toolkit/registry.ts` (the app's reader), and a graphify graph sessions query first (`graphify query "…" --graph toolkit/graphify-out/graph.json`; build it with `scripts/toolkit_graph.py`). TK0 is on PR 34 with MT0; TK1 wires the app to it ([record](docs/tasks/tk0-toolkit.md)).
+
+**Map toolbar (MT, Carson 2026-11-25; [plan](docs/plan/map-toolbar.md)):** a floating tool rail on the map's left edge with storm tools, draw and select, filters and a heatmap, and measure tools, desktop first, then the phone. MT0 (the plan, `app/map/geometry.ts` and `app/map/tools.ts` with their tests; [record](docs/tasks/mt0-map-toolbar.md)) is on a draft pull request. On 2026-11-26 Carson chose the base (the build plan's Maps screen, first in the "Rooftec Draft 1" artifact) and the engine (GeoLibre); research is saved. On 2026-11-28 the build spec was written ([map-toolbar-spec.md](docs/plan/map-toolbar-spec.md)), and Carson answered its §13 the same day (decision register part F). He chose GeoLibre's MIT parts on Rooftec's MapLibre map, the real map with no sample customers on real houses, and measure tools with side lengths. Decisions 6 to 12 take the recommended answers. **The draft step is built** ([record](docs/tasks/mt1-map-toolbar-draft.md)). The front ends of MT1 to MT4 run in Draft 1's Maps board on packed data, with nothing stored:
+- The shared live-map code is in `app/map/`, for the draft now and the AWS app later.
+- `npm run draft:pack` packs the street tiles, building points, eight real storm days with their radar crops, and the aerial sample into the git-ignored `.draft-pack/`.
+- The draft's Maps board draws the live map with the eight-button rail.
+- MT5, the phone, is built in the draft (2026-11-29; [record](docs/tasks/mt5-map-toolbar-phone.md)): a Tools button opens the tool grid, the active tool's options are a chip above the credit lines, and on a finger the lasso takes tapped corners. Fix round 2 (8e3d98d) moved report marks clear of the phone stack, made the lasso decide per gesture and tightened the phone smoke. Its layout (spec P10) and new words (P12) are Proposed and need Carson's yes; the real-device test is still to do.
+- The Storms tab's S1, S2 and S4 are built in the draft (2026-11-29; [record](docs/tasks/storm-days-s1-s2-s4.md)) on eight real Sioux Falls storm days from 2024 and 2025, Jul 9, 2025 still the default:
+  - S1: "Pick a date…", a calendar of the stored days;
+  - S2: "Storm days on the map (pick several)", with day-tagged marks and a per-day radar maximum that never folds in an unknown day;
+  - S4: "Only near the chosen storm days" at 0.5, 1 or 3 km.
+
+  Their words and behaviour are Proposed and need Carson's yes.
+- Job pins coloured by pipeline step, storm opportunity leads and the new lead sources are built in the draft (2026-11-29, decision register part G; [record](docs/tasks/pins-by-stage-opportunity-leads.md)). The server refuses the four new lead sources until their migration.
+- The map fills the Maps page right of the navigation in windows at least 900 x 560 px, with the Maps buttons rearranged over it (2026-11-29; [record](docs/tasks/maps-full-page-layout.md)).
+- PR 34, carrying the map toolkit through the full-page layout, was merged on 2026-12-07 at the head 38f634d, with CI green.
+- The map opens at zoom 15 around the device's location, or the company's when location is not allowed (MAP-1), and a storm opportunity filed by Sales counts like a canvassing lead (D11: COM-4; anyone else, COM-3). Both are Carson's answers of 2026-11-30, built in the draft on 2026-12-07 ([record](docs/tasks/map-open-view-d11.md)); zoom 15 is matched to Google Maps by eye (unchecked).
+
+Still to do:
+- The production Maps screen and the live sources on the AWS host.
+- MT1's NWS alerts and SPC outlook adapters.
+- MT2's note pins, territories and walking order, saved through the server.
+- MT3's heatmap on real door knocks.
+- MT5 on the phone: Carson's yes to P10 and P12, his decision on how far a report mark may move beside the rail (K11: 5 radii now), and a real-device test.
+- S1, S2 and S4: Carson's yes to the Proposed words and behaviour, and his decision on two pinned wordings ("0 hail reports shown as points" on a wind-only day; "Take it off the map" with several days on).
+
+Same release-freeze rule as MX.
 
 1. **T15 (Stage C, P05):** readiness, change orders and closeout (FX08, FX10, FX11): `installmentPaid` and `ledgerSummary` for readiness, adjustment invoices with change orders, the Crew entity and per-party last work, FX09-e2's readiness half; it also fills the Project overview hub's Physical work, Paperwork and Balance trio and its Inspection, Materials, Production and Closeout tiles. T14 left to it: the outbox worker (with CG16, T17), customer-quote/2 and link delivery of invoices and receipts as follow-ups.
 2. **After T15, one small task** (proposed): the unowned pilot rows above, each with a test, and the CLK-9 decision applied once Carson and counsel make it.

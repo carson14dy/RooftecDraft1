@@ -28,6 +28,11 @@ export const PAGES: GatePage[] = [
   // controls, opened at top).
   { board: "Reports", path: "/reports", depth: "top" },
   { board: "Settings", path: "/settings", depth: "top" },
+  // A7c: Maps, Canvass and Pricebook, at depth top on main too (their tabs, map tools, sheets and lists are their own
+  // controls, opened at top); a full-depth crawl of another page waits for a raised visual-job cap.
+  { board: "Maps", path: "/maps", depth: "top" },
+  { board: "Canvass", path: "/canvass", depth: "top" },
+  { board: "Pricebook", path: "/pricebook", depth: "top" },
   // A7b: the Pipeline and the other eight project pages, each at its design file's own default job, at depth top on main
   // too (the pixel cases of tests/visual/cases-a7b.ts use the same addresses).
   { board: "Pipeline", path: "/pipeline", depth: "top" },

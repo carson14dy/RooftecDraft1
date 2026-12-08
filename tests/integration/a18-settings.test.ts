@@ -4,17 +4,17 @@ import { buildRoof, createWorld, hasDatabase, type Member, type World } from "./
 import { withTenant } from "../../server/db";
 import { erecordsConsent, localDay, oralNotice, prepareAgreement, rawAcceptAndRecord, rawExecuteMove, recordSignature, seedContact, sendAgreementSms, setS49 } from "./agreement-helpers";
 import { prepareChange } from "./t15-api-helpers";
-import { CASH, ODD_PRICES, addPrices, approved, oneSection, prepared } from "./quote-helpers";
+import { CASH, ODD_PRICES, addPrices, approved, oneSection, prepared, syntheticFull } from "./quote-helpers";
 
 // A18: the settings store and custom prices (plan 1.4c). Synthetic data only. Runs against PostgreSQL with PostGIS (TEST_DATABASE_URL);
-// the world is built WITHOUT engineSettings, so the real effective-settings path (signed, typed, custom) is the one read.
+// the world uses synthetic settings that set CLK-10 (the database refuses an acceptance without it), and the stored custom prices go on top of them (seamSettingsFor).
 describe.skipIf(!hasDatabase)("A18: the settings store", () => {
   let w: World;
   let gc: Member;
   let pm: Member;
   let salesGrant: Member;
   beforeAll(async () => {
-    w = await createWorld();
+    w = await createWorld({ engineSettings: syntheticFull("a18") });
     gc = await w.addMember(w.companyA, "general_contractor", "gc-a18@company-a.test");
     pm = await w.addMember(w.companyA, "project_manager", "pm-a18@company-a.test");
     salesGrant = await w.addMember(w.companyA, "estimator", "sales-grant-a18@company-a.test");
@@ -138,7 +138,7 @@ describe.skipIf(!hasDatabase)("A18: the settings store", () => {
     await sendAgreementSms(w, { versionId: v.version.id, agreementId: agreement.id, contact: owner, linkExpiresOn: await localDay(w, 7) });
     const sig = await recordSignature(w, agreement, owner);
     await oralNotice(w, agreement.id, sig.body.agreement.revision);
-    // The signed list leaves CLK-10 unset here, so the execute route would refuse (validity_unknown): execute in raw SQL, as the t15 tests do.
+    // Executed in raw SQL, as the t15 tests do.
     await withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, async (c) => {
       await rawExecuteMove(c, agreement.id, await rawAcceptAndRecord(c, { versionId: v.version.id, agreementId: agreement.id }));
     });

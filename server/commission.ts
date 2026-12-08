@@ -15,6 +15,7 @@ import {
   type Percent,
   type ProfitSource,
   approveRefusal,
+  BASE_RATES_START_DAY,
   payoutRefusal,
   percent,
   type RateRow,
@@ -24,6 +25,7 @@ import {
   known,
   unknown,
 } from "@rooftec/domain";
+import { CONSTANTS } from "@rooftec/domain/server";
 import type express from "express";
 import type pg from "pg";
 
@@ -45,6 +47,10 @@ const PERCENT_TEXT = /^\d{1,3}(\.\d{1,4})?$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 // ---------- reading the facts ----------
+
+/** COM-3 and COM-4 from the constants page: the pair every job starts with, until the Owner or an Admin enters a later one. */
+export const BASE_RATES = { companyLead: percent(CONSTANTS["COM-3"]), foundByRep: percent(CONSTANTS["COM-4"]) } as const;
+const pairView = (r: { companyLead: Percent; foundByRep: Percent }) => ({ companyLead: pctText(r.companyLead), foundByRep: pctText(r.foundByRep) });
 
 export async function loadRates(c: pg.PoolClient): Promise<RateRow[]> {
   const { rows } = await c.query<{ company_lead_pct: string; found_by_pct: string; start_day: string }>(
@@ -130,7 +136,7 @@ async function basisOf(c: pg.PoolClient, projectId: string): Promise<Basis | nul
   const p = (await c.query<{ sold_by: string | null }>("select sold_by from project where id = $1", [projectId])).rows[0];
   if (!p?.sold_by) return null; // one seller per job: a job nobody sold earns no commission
   const leadType = await leadTypeOf(c, projectId);
-  const rate = rateFor(leadType, await loadRates(c), await executedDay(c, projectId));
+  const rate = rateFor(leadType, await loadRates(c), await executedDay(c, projectId), BASE_RATES);
   const { contract, profit } = await loadJobProfit(c, projectId);
   return { soldBy: p.sold_by, leadType, rate, contract, profit, source: (await isClosed(c, projectId)) ? "actual_costs" : "estimate" };
 }
@@ -199,36 +205,79 @@ export async function syncCommission(c: pg.PoolClient, projectId: string): Promi
     lineOfEvent.set(e.id, { id, payment_event_id: e.id, kind: "payment", amount_cents: amount.known ? amount.value.toString() : null, unknown_reason: amount.known ? null : amount.reason });
     made.push(id);
   }
+  // Reversals, in the order the refunds were recorded. A part refund reverses round(original x refunded to date / payment) less what was
+  // reversed before, so two half refunds reverse the whole line and never a cent more (round 1, item 4). A job already closed, with its
+  // adjustment made, is reversed on the actual-cost basis (payment x profit / contract x rate), because the adjustment counted the full
+  // cleared amount on that basis (item 3).
+  const adjusted = b.source === "actual_costs" && ((await c.query("select 1 from commission_line where project_id = $1 and kind = 'closeout_adjustment'", [projectId])).rowCount ?? 0) > 0;
+  const rootOf = (e: EventRow): EventRow | undefined => {
+    let r: EventRow | undefined = e;
+    for (let hops = 0; r && r.kind !== "settled" && hops < 6; hops += 1) r = r.relates_to_id ? byId.get(r.relates_to_id) : undefined;
+    return r && r.kind === "settled" ? r : undefined;
+  };
+  const toDate = new Map<string, { refunded: bigint; reversed: bigint; refundedActual: bigint; reversedActual: bigint }>();
+  const reversalLines = (await c.query<{ payment_event_id: string; amount_cents: string | null; profit_source: ProfitSource }>(
+    "select payment_event_id, amount_cents::text, profit_source from commission_line where project_id = $1 and kind = 'reversal'", [projectId])).rows;
+  const reversalOfEvent = new Map(reversalLines.map((l) => [l.payment_event_id, l]));
   for (const e of events.filter((x) => (x.kind === "refund" || x.kind === "reversal") && x.capability_mode === "manual")) {
-    if (lineOfEvent.has(e.id)) continue;
-    let root: EventRow | undefined = e;
-    for (let hops = 0; root && root.kind !== "settled" && hops < 6; hops += 1) root = root.relates_to_id ? byId.get(root.relates_to_id) : undefined;
-    const original = root && root.kind === "settled" ? lineOfEvent.get(root.id) : undefined;
+    const root = rootOf(e);
+    const original = root ? lineOfEvent.get(root.id) : undefined;
     if (!root || !original) continue;
-    const orig = (await c.query<LineRow>(`select ${LINE_COLS} from commission_line l where l.id = $1`, [original.id])).rows[0]!;
+    const acc = toDate.get(root.id) ?? { refunded: 0n, reversed: 0n, refundedActual: 0n, reversedActual: 0n };
+    toDate.set(root.id, acc);
     const refunded = BigInt(e.amount_cents);
-    const amount = reversalAmount({ original: amountOf(orig), paymentCents: BigInt(root.amount_cents), reversedCents: refunded });
-    const id = await insertLine(c, projectId, b, {
-      kind: "reversal",
-      paymentEventId: e.id,
-      reversesLineId: orig.id,
-      paymentCents: refunded,
-      amount,
-      clearedOn: e.occurred_on,
+    const had = reversalOfEvent.get(e.id);
+    if (had) {
+      acc.refunded += refunded;
+      if (had.amount_cents !== null) acc.reversed += -BigInt(had.amount_cents);
+      if (had.profit_source === "actual_costs") {
+        acc.refundedActual += refunded;
+        if (had.amount_cents !== null) acc.reversedActual += -BigInt(had.amount_cents);
+      }
+      continue;
+    }
+    const orig = (await c.query<LineRow>(`select ${LINE_COLS} from commission_line l where l.id = $1`, [original.id])).rows[0]!;
+    acc.refunded += refunded;
+    const payment = BigInt(root.amount_cents);
+    let amount = reversalAmount({ original: amountOf(orig), paymentCents: payment, refundedToDateCents: acc.refunded, earlierReversedCents: acc.reversed });
+    let basis: Partial<Parameters<typeof insertLine>[3]> = {
       leadType: orig.lead_type,
       rate: orig.rate_pct === null ? unknown("rate") : known(BigInt(orig.rate_pct)),
       contract: orig.contract_cents === null ? unknown("contract") : known(BigInt(orig.contract_cents)),
       profit: orig.profit_cents === null ? unknown(COSTS_INCOMPLETE) : known(BigInt(orig.profit_cents)),
       source: orig.profit_source,
-      personId: orig.person_id,
-    });
+    };
+    if (adjusted) {
+      acc.refundedActual += refunded;
+      const actualTotal = commissionAmount({ payment: acc.refundedActual > payment ? payment : acc.refundedActual, contract: b.contract, profit: b.profit, rate: b.rate });
+      if (actualTotal.known) {
+        amount = known(-(actualTotal.value - acc.reversedActual));
+        basis = { leadType: b.leadType, rate: b.rate, contract: b.contract, profit: b.profit, source: "actual_costs" };
+        acc.reversedActual += -amount.value;
+      }
+    }
+    const id = await insertLine(c, projectId, b, { kind: "reversal", paymentEventId: e.id, reversesLineId: orig.id, paymentCents: refunded, amount, clearedOn: e.occurred_on, personId: orig.person_id, ...basis });
+    if (amount.known) acc.reversed += -amount.value;
     lineOfEvent.set(e.id, { id, payment_event_id: e.id, kind: "reversal", amount_cents: amount.known ? amount.value.toString() : null, unknown_reason: amount.known ? null : amount.reason });
     made.push(id);
   }
   return made;
 }
 
-/** What the commission on a job's net cleared money is from its ACTUAL costs: the base of the closeout adjustment. */
+/** Runs syncCommission behind a savepoint: a failure here never blocks the payment or the closing it rode in on; "refresh" retries it. */
+export async function syncCommissionSafely(c: pg.PoolClient, projectId: string): Promise<string[]> {
+  await c.query("savepoint commission_sync");
+  try {
+    const made = await syncCommission(c, projectId);
+    await c.query("release savepoint commission_sync");
+    return made;
+  } catch (error) {
+    await c.query("rollback to savepoint commission_sync");
+    console.error(`commission sync failed for project ${projectId}; refresh will retry it: ${(error as Error).message}`);
+    return [];
+  }
+}
+
 export interface CloseoutResult {
   made: string | null;
   /** Why no adjustment line was made, in the Owner's words. */
@@ -237,8 +286,8 @@ export interface CloseoutResult {
 
 /**
  * W52 (COM-5): at closeout, one adjustment line makes the job's total equal the commission worked out from its actual costs. It waits
- * while the actual costs are not complete (a line with an unknown amount is never made up), and a job whose lines already match makes
- * none. A negative adjustment is a line like any other; it is netted against the rep's next commission and no past line changes.
+ * while its amount is unknown (the actual costs are not complete, a rate is unset or the contract is not known: an adjustment is never
+ * made up), and a job whose lines already match makes none. A negative adjustment is a line like any other; it is netted against the rep's next commission and no past line changes.
  */
 export async function closeoutCommission(c: pg.PoolClient, projectId: string): Promise<CloseoutResult> {
   if (!(await isClosed(c, projectId))) return { made: null, held: "The job is not closed." };
@@ -246,7 +295,6 @@ export async function closeoutCommission(c: pg.PoolClient, projectId: string): P
   const b = await basisOf(c, projectId);
   if (b === null) return { made: null, held: "No seller is named on this job." };
   if ((await c.query("select 1 from commission_line where project_id = $1 and kind = 'closeout_adjustment'", [projectId])).rowCount) return { made: null, held: null };
-  if (!b.profit.known) return { made: null, held: COMMISSION_COSTS_UNKNOWN };
   const net = (await c.query<{ n: string }>(
     `select coalesce(sum(case kind when 'settled' then amount_cents else -amount_cents end), 0)::text as n
        from payment_event where project_id = $1 and capability_mode = 'manual' and kind in ('settled', 'refund', 'reversal')`,
@@ -254,7 +302,9 @@ export async function closeoutCommission(c: pg.PoolClient, projectId: string): P
   )).rows[0]!.n;
   const existing = (await c.query<Pick<LineRow, "amount_cents" | "unknown_reason">>("select amount_cents::text, unknown_reason from commission_line where project_id = $1", [projectId])).rows.map(amountOf);
   const amount = closeoutAdjustment({ netClearedCents: BigInt(net), contract: b.contract, profit: b.profit, rate: b.rate, existing });
-  if (amount.known && amount.value === 0n) return { made: null, held: null };
+  // Never an unknown adjustment: the one-per-job rule would keep the real one out for good. Unknown costs, rates or contract hold it back.
+  if (!amount.known) return { made: null, held: amount.reason === COSTS_INCOMPLETE ? COMMISSION_COSTS_UNKNOWN : `unknown: ${amount.reason}` };
+  if (amount.value === 0n) return { made: null, held: null };
   const id = await insertLine(c, projectId, b, { kind: "closeout_adjustment", paymentEventId: null, reversesLineId: null, paymentCents: null, amount, clearedOn: null });
   return { made: id, held: null };
 }
@@ -421,7 +471,7 @@ export function registerCommissionRoutes(api: express.Router, route: Route): voi
   // The two company rates, with the day each pair starts. Append-only: a change is a new pair that starts after today.
   api.get("/commission/rates", route("commission.manage", async (_req, _a, c) => {
     const rows = await loadRates(c);
-    return { body: { rates: rows.map((r) => ({ startDay: r.startDay, companyLead: pctText(r.companyLead), foundByRep: pctText(r.foundByRep) })), set: rows.length > 0 } };
+    return { body: { base: pairView(BASE_RATES), rates: rows.map((r) => ({ startDay: r.startDay, ...pairView(r) })) } };
   }));
   api.post("/commission/rates", route("commission.manage", async (req, _a, c) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
@@ -435,10 +485,10 @@ export function registerCommissionRoutes(api: express.Router, route: Route): voi
     const startDay = text(b, "startDay", 10);
     if (!DAY.test(startDay) || Number.isNaN(Date.parse(`${startDay}T00:00:00Z`))) throw new HttpError(400, "invalid", "startDay is a date such as 2026-12-09.");
     const today = (await c.query<{ d: string }>("select to_char((now() at time zone (select time_zone from company))::date, 'YYYY-MM-DD') as d")).rows[0]!.d;
-    const existing = await loadRates(c);
+    const existing = [{ startDay: BASE_RATES_START_DAY, ...BASE_RATES }, ...(await loadRates(c))];
     if (!rateStartAllowed({ existing, startDay, today })) throw new HttpError(409, "start_day", "A new pair of rates starts after today and after the pair before it, so no job already executed meets it.");
     await c.query("insert into commission_rate (company_id, company_lead_pct, found_by_pct, start_day, set_by) values (app_company_id(), $1::bigint, $2::bigint, $3::date, app_user_id())", [companyLead.toString(), foundByRep.toString(), startDay]);
-    return { status: 201, body: { rates: (await loadRates(c)).map((r) => ({ startDay: r.startDay, companyLead: pctText(r.companyLead), foundByRep: pctText(r.foundByRep) })) } };
+    return { status: 201, body: { rates: (await loadRates(c)).map((r) => ({ startDay: r.startDay, ...pairView(r) })) } };
   }));
 
   // A job's lead type: the Owner or an Admin changes it with a reason. A change applies to lines made after it; the closeout adjustment carries the difference.
@@ -457,3 +507,17 @@ export function registerCommissionRoutes(api: express.Router, route: Route): voi
 
 /** Whether this person may read commission at all: a fixed lock, never a grant (authorize.ts). Used by the sweeps' own checks. */
 export const mayReadCommission = (actor: Actor): boolean => can(actor, "commission.read");
+
+/** closeoutCommission behind a savepoint: a failure never blocks the closing it rides in on; "refresh" retries it. */
+export async function closeoutCommissionSafely(c: pg.PoolClient, projectId: string): Promise<CloseoutResult> {
+  await c.query("savepoint commission_close");
+  try {
+    const out = await closeoutCommission(c, projectId);
+    await c.query("release savepoint commission_close");
+    return out;
+  } catch (error) {
+    await c.query("rollback to savepoint commission_close");
+    console.error(`commission closeout failed for project ${projectId}; refresh will retry it: ${(error as Error).message}`);
+    return { made: null, held: "The commission could not be made now; refresh will retry it." };
+  }
+}

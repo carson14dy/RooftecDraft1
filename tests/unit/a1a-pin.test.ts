@@ -214,7 +214,8 @@ describe("A1a pin: the sample registry keeps the rule of app plan 1.3", () => {
 
   it("finds the six recorded values of 1.3, and no other, as the decimal figures of constants.md's block", () => {
     const machine = machineBlock();
-    const decimals = Object.keys(machine).filter((k) => k !== "version" && typeof machine[k] === "string" && DECIMAL.test(machine[k] as string));
+    // COM-3 and COM-4 (the commission rates, 2026-12-08) are percents the sample never shows; the six are the money and material figures.
+    const decimals = Object.keys(machine).filter((k) => k !== "version" && !k.startsWith("COM-") && typeof machine[k] === "string" && DECIMAL.test(machine[k] as string));
     expect(decimals.sort()).toEqual(["LAB-1", "LAB-2", "LAB-3", "MAT-2", "PRC-1", "PRC-2"]);
     const s = sample().constants;
     expect(Object.keys(s).filter((k) => k !== "note").sort()).toEqual(decimals.sort());

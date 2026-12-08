@@ -83,13 +83,23 @@ describe("A15b: the rate in force on the agreement's executed day", () => {
     expect(rateFor("company", two, "2026-09-01")).toEqual(known(percent("10")));
     expect(rateFor("found", two, "2026-12-01")).toEqual(known(percent("15")));
   });
+  it("the constants page's pair (COM-3 12%, COM-4 20%) is the base until a later pair is entered", () => {
+    const base = { companyLead: percent("12"), foundByRep: percent("20") };
+    expect(rateFor("company", [], "2026-06-01", base)).toEqual(known(percent("12")));
+    expect(rateFor("found", [], "2026-06-01", base)).toEqual(known(percent("20")));
+    expect(rateFor("company", [], null, base).known).toBe(false);
+    const later: RateRow[] = [{ startDay: "2026-09-01", companyLead: percent("10"), foundByRep: percent("15") }];
+    expect(rateFor("company", later, "2026-08-31", base)).toEqual(known(percent("12")));
+    expect(rateFor("company", later, "2026-09-01", base)).toEqual(known(percent("10")));
+  });
   it("is unknown before the first start day and with no rates", () => {
     expect(rateFor("company", RATES, "2025-12-31").known).toBe(false);
     expect(rateFor("company", [], "2026-06-01")).toEqual({ known: false, reason: RATES_NOT_SET });
     expect(rateFor("company", RATES, null).known).toBe(false);
   });
-  it("a later pair starts after today, so it never reaches an executed job; the first may start any day", () => {
-    expect(rateStartAllowed({ existing: [], startDay: "2020-01-01", today: "2026-12-08" })).toBe(true);
+  it("a new pair starts after today and after the pair before it, so it never reaches an executed job", () => {
+    expect(rateStartAllowed({ existing: [], startDay: "2020-01-01", today: "2026-12-08" })).toBe(false);
+    expect(rateStartAllowed({ existing: [], startDay: "2026-12-09", today: "2026-12-08" })).toBe(true);
     expect(rateStartAllowed({ existing: RATES, startDay: "2026-12-08", today: "2026-12-08" })).toBe(false);
     expect(rateStartAllowed({ existing: RATES, startDay: "2026-12-09", today: "2026-12-08" })).toBe(true);
     expect(rateStartAllowed({ existing: two, startDay: "2026-08-01", today: "2026-01-01" })).toBe(false);
@@ -99,14 +109,26 @@ describe("A15b: the rate in force on the agreement's executed day", () => {
 describe("A15b: a reversing line", () => {
   it("a full refund reverses the whole line to the cent; the original is not touched", () => {
     const orig = commissionAmount({ payment: dollars("3000.00"), contract: CONTRACT, profit: PROFIT, rate: R12 });
-    expect(reversalAmount({ original: orig, paymentCents: dollars("3000.00"), reversedCents: dollars("3000.00") })).toEqual(known(-dollars("144.00")));
+    expect(reversalAmount({ original: orig, paymentCents: dollars("3000.00"), refundedToDateCents: dollars("3000.00"), earlierReversedCents: 0n })).toEqual(known(-dollars("144.00")));
     expect(orig).toEqual(known(dollars("144.00")));
   });
   it("a part refund reverses its share", () => {
-    expect(reversalAmount({ original: known(dollars("144.00")), paymentCents: dollars("3000.00"), reversedCents: dollars("1000.00") })).toEqual(known(-dollars("48.00")));
+    expect(reversalAmount({ original: known(dollars("144.00")), paymentCents: dollars("3000.00"), refundedToDateCents: dollars("1000.00"), earlierReversedCents: 0n })).toEqual(known(-dollars("48.00")));
   });
   it("is unknown when the line it reverses is", () => {
-    expect(reversalAmount({ original: unknown(COSTS_INCOMPLETE), paymentCents: 100n, reversedCents: 100n }).known).toBe(false);
+    expect(reversalAmount({ original: unknown(COSTS_INCOMPLETE), paymentCents: 100n, refundedToDateCents: 100n, earlierReversedCents: 0n }).known).toBe(false);
+  });
+  it("two half refunds reverse the whole line and never a cent more: $143.99 on $3,000.00, two refunds of $1,500.00", () => {
+    const original = known(14399n);
+    const first = reversalAmount({ original, paymentCents: 300000n, refundedToDateCents: 150000n, earlierReversedCents: 0n });
+    expect(first).toEqual(known(-7200n)); // 71.995 rounds up
+    const second = reversalAmount({ original, paymentCents: 300000n, refundedToDateCents: 300000n, earlierReversedCents: 7200n });
+    expect(second).toEqual(known(-7199n));
+    expect(7200n + 7199n).toBe(14399n);
+    // rounding each half alone would have taken back 144.00: a cent too much
+    expect(2n * 7200n).toBe(14400n);
+    // never more than the original, whatever is refunded
+    expect(reversalAmount({ original, paymentCents: 300000n, refundedToDateCents: 400000n, earlierReversedCents: 14399n })).toEqual(known(0n));
   });
 });
 
@@ -128,6 +150,10 @@ describe("A15b: the closeout adjustment", () => {
   });
   it("is unknown while the actual costs are", () => {
     expect(closeoutAdjustment({ netClearedCents: 1n, contract: CONTRACT, profit: unknown("x"), rate: R12, existing: [] }).known).toBe(false);
+  });
+  it("is unknown while a rate is unset or the contract is unknown, so the server holds the adjustment back instead of making an unknown one", () => {
+    expect(closeoutAdjustment({ netClearedCents: dollars("3000.00"), contract: CONTRACT, profit: PROFIT, rate: unknown(RATES_NOT_SET), existing: [] })).toEqual({ known: false, reason: RATES_NOT_SET });
+    expect(closeoutAdjustment({ netClearedCents: dollars("3000.00"), contract: unknown("no contract"), profit: PROFIT, rate: R12, existing: [] }).known).toBe(false);
   });
   it("counts refunds: only the net cleared money earns", () => {
     expect(closeoutAdjustment({ netClearedCents: dollars("7000.00"), contract: CONTRACT, profit: PROFIT, rate: R12, existing: [] })).toEqual(known(dollars("336.00")));

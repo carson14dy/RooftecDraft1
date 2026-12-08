@@ -42,8 +42,8 @@ begin
   select c.time_zone into v_tz from company c where c.id = new.company_id;
   v_today := (now() at time zone v_tz)::date;
   select max(r.start_day) into v_latest from commission_rate r where r.company_id = new.company_id;
-  -- The first pair may start on any day. A later pair starts after today and after the one before it, so no job already executed meets it.
-  if v_latest is not null and (new.start_day <= v_today or new.start_day <= v_latest) then
+  -- A pair starts after today and after the one before it (the constants page's base pair, COM-3 and COM-4, is the first), so no job already executed meets it.
+  if new.start_day <= v_today or (v_latest is not null and new.start_day <= v_latest) then
     raise exception 'a new pair of commission rates starts after today and after the pair before it' using errcode = 'check_violation';
   end if;
   new.set_by := app_user_id();
@@ -171,8 +171,9 @@ begin
     if new.state <> 'earned' then
       raise exception 'a commission line starts earned' using errcode = 'check_violation';
     end if;
-    if not exists (select 1 from membership m where m.company_id = new.company_id and m.user_id = new.person_id and m.role in ('estimator', 'owner_admin')) then
-      raise exception 'a commission line is for a Sales member, the Owner or an Admin of the company' using errcode = 'check_violation';
+    -- The line follows the job's seller whatever the member's role is now, or whether access has ended: a role change never blocks a payment.
+    if not exists (select 1 from membership m where m.company_id = new.company_id and m.user_id = new.person_id) then
+      raise exception 'a commission line is for a member of the company' using errcode = 'check_violation';
     end if;
     if new.payment_event_id is not null and not exists (select 1 from payment_event e where e.company_id = new.company_id and e.id = new.payment_event_id and e.project_id = new.project_id) then
       raise exception 'a commission line follows a payment of its own job' using errcode = 'check_violation';
@@ -211,7 +212,7 @@ revoke all on function commission_line_guard() from public;
 alter table commission_rate enable row level security;
 alter table commission_rate force row level security;
 create policy tenant on commission_rate
-  using (company_id = (select app_company_id()) and (app_user_id() is null or is_active_member(company_id, array['owner_admin']::member_role[])))
+  using (company_id = (select app_company_id()) and app_link_id() is null and (app_user_id() is null or is_active_member(company_id, array['owner_admin']::member_role[])))
   with check (company_id = (select app_company_id()));
 
 alter table project_lead_type enable row level security;
@@ -224,6 +225,7 @@ alter table commission_line enable row level security;
 alter table commission_line force row level security;
 create policy tenant on commission_line
   using (company_id = (select app_company_id())
+         and app_link_id() is null   -- a customer's signed link reads none of it
          and (app_user_id() is null   -- the restore check reads a company with no user in the context
               or is_active_member(company_id, array['owner_admin']::member_role[])
               or (person_id = app_user_id() and is_active_member(company_id, array['estimator']::member_role[]))))

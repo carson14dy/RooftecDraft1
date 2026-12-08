@@ -25,7 +25,7 @@ import { companyIdentity, lockedAgreement, s49Block } from "./agreements";
 import { type Tenant, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { HttpError } from "./authorize";
-import { syncCommission } from "./commission";
+import { syncCommissionSafely } from "./commission";
 import { assertDocumentFacts } from "./payment-documents";
 import { sha256Hex } from "./quote-pdf";
 
@@ -352,7 +352,7 @@ export async function applyInboundEvent(db: RequestPool, tenant: Tenant, inbound
       );
       if (opts.seams?.failAfterPaymentInsert) throw new Error("injected failure after the payment insert (test seam)");
       // A15b (COM-2): a payment that clears earns commission; a refund or a return reverses it. Pending, held and failed entries make no line.
-      if (p.kind === "settled" || p.kind === "refund" || p.kind === "reversal") await syncCommission(c, ib.project_id);
+      if (p.kind === "settled" || p.kind === "refund" || p.kind === "reversal") await syncCommissionSafely(c, ib.project_id);
       await opts.afterApply?.(c, { paymentEventId: ib.id, inboundEventId: ib.id, agreementId: ib.agreement_id, kind: p.kind, mode: ib.capability_mode });
       return { status: "applied", paymentEventId: ib.id, replayed: false };
     });

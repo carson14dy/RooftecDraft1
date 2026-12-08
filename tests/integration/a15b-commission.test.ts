@@ -4,8 +4,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { attemptWithMessage } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
-import { type ExecutedAt, executedAt, paymentApiWorld, pay, postSchedule, settled, today } from "./payment-api-helpers";
+import { acceptChangeApi, approvedChange, preparedChange, uploadedChangeReturn } from "./t15-api-helpers";
+import { type ExecutedAt, executedAt, invoice, paymentApiWorld, pay, postSchedule, settled, today } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
+import { approvedProject, erecordsConsent, localDay, prepareAgreement, queue, sha256, tokenOf } from "./agreement-helpers";
+import { withLinkTenant } from "../../server/db";
 import { key } from "./quote-helpers";
 
 // A15b (plan 1.4h, rows W35 to W54; COM-1 to COM-7): the commission record over HTTP and in the database. Worked figures, all synthetic:
@@ -58,6 +61,21 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
     (await w.pool.query<{ id: string; kind: string; amount: string | null; state: string; lead_type: string; rate_pct: string | null; profit_source: string }>(
       "select id, kind, amount_cents::text as amount, state, lead_type, rate_pct::text, profit_source from commission_line where project_id = $1 order by seq", [projectId])).rows;
 
+  // The closed record: its own gates (photos, paperwork, certificate, paid) are t15-closeout-api's; here only the row matters, so the
+  // table's guards are switched off for this one insert, as the sweeps do for the permission store.
+  const close = async (projectId: string) => {
+    await w.pool.query("alter table completion_record disable trigger user");
+    try {
+      await w.pool.query(
+        "insert into completion_record (company_id, project_id, kind, completed_on, idempotency_key, request_sha256, created_by, created_xact) values ($1, $2, 'closed', null, $3, $4, $5, 0)",
+        [w.companyA, projectId, key("close"), "0".repeat(64), owner().userId],
+      );
+    } finally {
+      await w.pool.query("alter table completion_record enable trigger user");
+    }
+  };
+
+
   beforeAll(async () => {
     w = await paymentApiWorld("a15b");
     day = await today(w);
@@ -71,40 +89,41 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
   });
 
   describe("the rates", () => {
-    it("with the rates unset, a line reads unknown and says why (nothing ships as a default)", async () => {
+    it("the constants page's pair (COM-3 12%, COM-4 20%) is in force until a later pair is entered", async () => {
       const e = await job(gabe);
       await settle(e, "deposit", "3000.00");
       const [line] = await lines(e.projectId);
-      expect(line.amount).toMatchObject({ known: false, reason: "the commission rates are not set" });
-      expect(line.rate).toBeNull();
-      expect(((await get(owner(), "/commission/rates")).body)).toEqual({ rates: [], set: false });
+      expect(line.amount).toEqual({ known: true, dollars: "144.00" });
+      expect(line.rate).toBe("12");
+      expect((await get(owner(), "/commission/rates")).body).toEqual({ base: { companyLead: "12", foundByRep: "20" }, rates: [] });
     });
 
-    it("only the Owner or an Admin sets the pair; a later pair starts after today; each is kept", async () => {
+    it("only the Owner or an Admin sets a pair; it starts after today; each is kept", async () => {
       for (const m of [gabe, allen, jaran, w.crewA]) {
-        expect((await post(m, "/commission/rates", { companyLead: "12", foundByRep: "20", startDay: "2000-01-01" })).status, m.email).toBe(403);
+        expect((await post(m, "/commission/rates", { companyLead: "12", foundByRep: "20", startDay: "2099-01-01" })).status, m.email).toBe(403);
         expect((await get(m, "/commission/rates")).status, m.email).toBe(403);
       }
-      for (const bad of [{ companyLead: "12", foundByRep: "20" }, { companyLead: "twelve", foundByRep: "20", startDay: "2000-01-01" }, { companyLead: "101", foundByRep: "20", startDay: "2000-01-01" }, { companyLead: "12", foundByRep: "20", startDay: "2000-13-01" }]) {
+      for (const bad of [{ companyLead: "12", foundByRep: "20" }, { companyLead: "twelve", foundByRep: "20", startDay: "2099-01-01" }, { companyLead: "101", foundByRep: "20", startDay: "2099-01-01" }, { companyLead: "12", foundByRep: "20", startDay: "2099-13-01" }]) {
         expect((await post(owner(), "/commission/rates", bad)).status, JSON.stringify(bad)).toBe(400);
       }
-      const first = await post(owner(), "/commission/rates", { companyLead: "12", foundByRep: "20", startDay: "2000-01-01" });
-      expect(first.status, JSON.stringify(first.body)).toBe(201);
-      expect(first.body.rates).toEqual([{ startDay: "2000-01-01", companyLead: "12", foundByRep: "20" }]);
-      expect((await post(owner(), "/commission/rates", { companyLead: "10", foundByRep: "15", startDay: day })).status).toBe(409);
-      expect((await post(owner(), "/commission/rates", { companyLead: "10", foundByRep: "15", startDay: "2000-06-01" })).status).toBe(409);
+      // not today, not the past: an executed job never meets a new pair
+      for (const startDay of [day, "2000-01-01"]) expect((await post(owner(), "/commission/rates", { companyLead: "10", foundByRep: "15", startDay })).status, startDay).toBe(409);
+      const db = await asMember(w, owner(), (c) => attemptWithMessage(c, "insert into commission_rate (company_id, company_lead_pct, found_by_pct, start_day, set_by) values (app_company_id(), 1, 1, current_date - 1, app_user_id())"));
+      expect(db).toMatch(/^23514.*starts after today/);
     });
 
     it("a rate change does not touch an executed job", async () => {
       const e = await job(gabe);
       const [tomorrow] = (await w.pool.query<{ d: string }>("select to_char((now() at time zone (select time_zone from company where id = $1))::date + 1, 'YYYY-MM-DD') as d", [w.companyA])).rows;
-      expect((await post(owner(), "/commission/rates", { companyLead: "10", foundByRep: "15", startDay: tomorrow!.d })).status).toBe(201);
+      const set = await post(owner(), "/commission/rates", { companyLead: "10", foundByRep: "15", startDay: tomorrow!.d });
+      expect(set.status, JSON.stringify(set.body)).toBe(201);
+      expect((await post(owner(), "/commission/rates", { companyLead: "9", foundByRep: "14", startDay: tomorrow!.d })).status).toBe(409); // not after the pair before it
       await settle(e, "deposit", "3000.00");
       const [line] = await lines(e.projectId);
       // the job was executed today, before the new pair's start day: it keeps 12%
       expect(line.amount).toEqual({ known: true, dollars: "144.00" });
       expect(line.rate).toBe("12");
-      expect((await get(owner(), "/commission/rates")).body.rates).toHaveLength(2);
+      expect((await get(owner(), "/commission/rates")).body.rates).toEqual([{ startDay: tomorrow!.d, companyLead: "10", foundByRep: "15" }]);
     });
   });
 
@@ -194,16 +213,6 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
       // the excise tax does not come off before profit: the line was worked on $4,000.00, not on the excise-reduced figure
       expect((await lines(e.projectId))[0].working.profit).toEqual({ known: true, dollars: "4000.00" });
     });
-
-    it("no customer document holds a commission", async () => {
-      const e = await job(gabe);
-      await settle(e, "deposit", "3000.00");
-      const docs = await w.pool.query<{ t: string }>("select document_json::text as t from payment_document where project_id = $1", [e.projectId]);
-      expect(docs.rows.length).toBeGreaterThan(0);
-      for (const d of docs.rows) expect(d.t).not.toMatch(/commission/i);
-      const quote = await w.pool.query<{ t: string }>("select snapshot::text as t from estimate_version where project_id = $1", [e.projectId]).catch(() => ({ rows: [] as Array<{ t: string }> }));
-      for (const d of quote.rows) expect(d.t).not.toMatch(/commission/i);
-    });
   });
 
   describe("what makes a line", () => {
@@ -241,7 +250,7 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
       expect((await lines(e.projectId)).map((l) => l.amount.dollars)).toEqual(["144.00", "-24.00", "-120.00"]);
     });
 
-    it("a change order applied later changes only later lines: a refresh makes the lines of payments cleared before a seller was named, from the figures of that day", async () => {
+    it("a refresh makes the lines of payments cleared before a seller was named, from the figures of that day; later costs change later lines only", async () => {
       const e = await job(null);
       await settle(e, "deposit", "3000.00");
       expect(await dbLines(e.projectId)).toEqual([]); // nobody sold the job: no line
@@ -259,21 +268,108 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
     });
   });
 
-  describe("the closeout adjustment and the netting", () => {
-    // The closed record: its own gates (photos, paperwork, certificate, paid) are t15-closeout-api's; here only the row matters, so the
-    // table's guards are switched off for this one insert, as the sweeps do for the permission store.
-    const close = async (projectId: string) => {
-      await w.pool.query("alter table completion_record disable trigger user");
-      try {
-        await w.pool.query(
-          "insert into completion_record (company_id, project_id, kind, completed_on, idempotency_key, request_sha256, created_by, created_xact) values ($1, $2, 'closed', null, $3, $4, $5, 0)",
-          [w.companyA, projectId, key("close"), "0".repeat(64), owner().userId],
-        );
-      } finally {
-        await w.pool.query("alter table completion_record enable trigger user");
-      }
-    };
+  describe("review round 1", () => {
+    it("item 1: a seller whose role changes, or whose access ends, still earns: the payment is recorded and the line is made", async () => {
+      const sam = await w.addMember(w.companyA, "estimator", "sam-c@company-a.test");
+      const e = await job(sam);
+      await settle(e, "deposit", "3000.00");
+      await w.pool.query("update membership set role = 'project_manager' where id = $1", [sam.membershipId]);
+      const r = await settle(e, "progress", "4000.00");
+      expect(r.body.status).toBe("applied");
+      await w.pool.query("update membership set revoked_at = now() where id = $1", [sam.membershipId]);
+      await settle(e, "final", "3000.00");
+      expect((await lines(e.projectId)).map((l) => [l.installment, l.person.userId === sam.userId, l.amount.dollars])).toEqual([["deposit", true, "144.00"], ["progress", true, "192.00"], ["final", true, "144.00"]]);
+      // he is a Project manager now: he reads none, whatever his old lines say
+      expect((await get(sam, "/commission")).status).toBeGreaterThanOrEqual(401);
+    });
 
+    it("item 1: a commission failure never blocks a payment or a close; refresh makes the line once the cause is gone", async () => {
+      const e = await job(gabe);
+      // a seller who is no member of this company: the line is refused by the database, the payment is not
+      await w.pool.query("update project set sold_by = $2 where id = $1", [e.projectId, w.ownerB.userId]);
+      const r = await settle(e, "deposit", "3000.00");
+      expect(r.body.status).toBe("applied");
+      expect(await dbLines(e.projectId)).toEqual([]);
+      expect((await get(owner(), `/projects/${e.projectId}/payments`)).status).toBe(200);
+      await w.pool.query("update project set sold_by = $2 where id = $1", [e.projectId, gabe.userId]);
+      expect((await post(owner(), `/projects/${e.projectId}/commission/refresh`)).body.made).toBe(1);
+      expect((await lines(e.projectId))[0].amount.dollars).toBe("144.00");
+    });
+
+    it("item 2: the adjustment is held, never made unknown, while its amount is unknown; it is made once it is known", async () => {
+      const e = await job(gabe, null);
+      await settle(e, "deposit", "3000.00");
+      await close(e.projectId);
+      expect((await post(owner(), `/projects/${e.projectId}/commission/refresh`)).body).toMatchObject({ made: 0, adjustment: null, held: LOSS_TEXT });
+      expect((await dbLines(e.projectId)).map((l) => l.kind)).toEqual(["payment"]); // no unknown adjustment to block the real one
+      await cost(e.projectId, "labor", "paid", "5000.00");
+      const r = await post(owner(), `/projects/${e.projectId}/commission/refresh`);
+      expect([r.status, r.body.made]).toEqual([201, 1]);
+      expect((await lines(e.projectId)).at(-1)).toMatchObject({ kind: "closeout_adjustment", amount: { known: true, dollars: "180.00" } });
+    });
+
+    it("item 3: a refund after closeout reverses on the actual-cost basis and nets the job to $0.00 (no estimate; $3,000.00 cleared; paid labor $5,000.00; adjustment $180.00)", async () => {
+      const e = await job(gabe, null);
+      const first = await settle(e, "deposit", "3000.00");
+      expect((await lines(e.projectId))[0].amount.known).toBe(false);
+      await cost(e.projectId, "labor", "paid", "5000.00");
+      await close(e.projectId);
+      expect((await post(owner(), `/projects/${e.projectId}/commission/refresh`)).body.made).toBe(1);
+      const refund = await pay(w, e.agreementId, { kind: "refund", amount: "3000.00", relatesTo: first.body.payment.id, payerType: "homeowner", occurredOn: day });
+      expect(refund.status, JSON.stringify(refund.body)).toBe(201);
+      const ls = await lines(e.projectId);
+      expect(ls.map((l) => [l.kind, l.amount.known ? l.amount.dollars : "unknown"])).toEqual([["payment", "unknown"], ["closeout_adjustment", "180.00"], ["reversal", "-180.00"]]);
+      expect(ls[2].working.profitSource).toBe("actual_costs");
+      expect((await dbLines(e.projectId)).reduce((sum, l) => sum + BigInt(l.amount ?? "0"), 0n)).toBe(0n);
+    });
+
+    it("item 4: two half refunds reverse the whole line and not a cent more ($143.99 on $3,000.00)", async () => {
+      const e = await job(gabe, "6000.28"); // profit $3,999.72: $3,000.00 x 39.9972% x 12% = $143.99
+      const first = await settle(e, "deposit", "3000.00");
+      expect((await lines(e.projectId))[0].amount.dollars).toBe("143.99");
+      for (const n of [1, 2]) {
+        const r = await pay(w, e.agreementId, { kind: "refund", amount: "1500.00", relatesTo: first.body.payment.id, payerType: "homeowner", occurredOn: day });
+        expect(r.status, `${n} ${JSON.stringify(r.body)}`).toBe(201);
+      }
+      expect((await lines(e.projectId)).map((l) => l.amount.dollars)).toEqual(["143.99", "-72.00", "-71.99"]);
+      expect((await dbLines(e.projectId)).reduce((sum, l) => sum + BigInt(l.amount!), 0n)).toBe(0n);
+    });
+
+    it("item 5: a customer's signed link reads no commission line and no rate", async () => {
+      const e = await job(gabe);
+      await settle(e, "deposit", "3000.00");
+      const p = await approvedProject(w, false);
+      const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+      await erecordsConsent(w, p.owner, p.projectId, "sms");
+      const [d] = await queue(w, { purpose: "agreement", versionId: p.versionId, agreementId: ag.id, recipients: [{ projectContactId: p.owner.projectContactId, channel: "sms_carson_phone", contactPointId: p.owner.phonePointId }], linkExpiresOn: await localDay(w, 2) });
+      const token = tokenOf((await w.request(owner(), "POST", `/api/deliveries/${d!.id}/handoff`, {})).body);
+      expect((await w.pool.query("select 1 from commission_line")).rowCount).toBeGreaterThan(0);
+      const seen = await withLinkTenant(w.requests, sha256(token), { readOnly: true }, async (c) => ({
+        lines: (await c.query("select 1 from commission_line")).rowCount,
+        rates: (await c.query("select 1 from commission_rate")).rowCount,
+        company: (await c.query("select 1 from company")).rowCount,
+      }));
+      expect(seen).toMatchObject({ status: "live", value: { lines: 0, rates: 0, company: 1 } });
+    });
+
+    it("item 6: a change order applied between two payments: the first line keeps the old contract, the second uses the new one", async () => {
+      const e = await job(gabe);
+      await settle(e, "deposit", "3000.00");
+      const change = await preparedChange(w, owner(), e.projectId, { total: "13300.00" });
+      await approvedChange(w, change.version.id);
+      const file = await uploadedChangeReturn(w, change.version.id);
+      const accepted = await acceptChangeApi(w, change.version.id, file);
+      expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
+      await settle(e, "progress", "4000.00");
+      const ls = await lines(e.projectId);
+      expect(ls.map((l) => [l.working.contract, l.working.profit.dollars, l.amount.dollars])).toEqual([
+        ["10000.00", "4000.00", "144.00"],
+        ["13300.00", "7300.00", "263.46"], // $4,000.00 x ($7,300.00 / $13,300.00) x 12%
+      ]);
+    });
+  });
+
+  describe("the closeout adjustment and the netting", () => {
     it("makes the job's total equal the commission from actual costs (profit $4,500.00: $540.00 in all)", async () => {
       const e = await job(gabe);
       await settle(e, "deposit", "3000.00");
@@ -433,6 +529,33 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
         const r = await get(m, p);
         expect(Object.keys(JSON.parse(JSON.stringify(r.body, (_k, v) => v))).join(), p).not.toMatch(/total/i);
         expect(JSON.stringify(r.body), `${m.email} ${p}`).not.toMatch(/"(company|grand|revenue)\w*total/i);
+      }
+    });
+  });
+
+  describe("no customer document holds a commission", () => {
+    it("none of the stored papers of any kind (estimate, agreement, change order, payment, invoice, receipt, closeout) does", async () => {
+      const e = await job(gabe);
+      await settle(e, "deposit", "3000.00");
+      expect((await invoice(w, e.agreementId, "progress")).status).toBe(201);
+      const checks: Array<[string, string]> = [
+        ["estimate_document", "document_json"],
+        ["agreement_document", "document_json"],
+        ["payment_document", "document_json"],
+        ["closeout_document", "canonical_json"],
+        ["estimate_version", "customer_json"],
+      ];
+      for (const [table, col] of checks) {
+        const { rows } = await w.pool.query<{ t: string }>(`select ${col} as t from ${table} where ${col} is not null`);
+        if (table !== "closeout_document") expect(rows.length, table).toBeGreaterThan(0);
+        for (const r of rows) expect(r.t, table).not.toMatch(/commission/i);
+      }
+      const kinds = await w.pool.query<{ kind: string }>("select distinct kind::text as kind from payment_document union select distinct kind::text from estimate_document union select distinct kind::text from agreement_document");
+      expect(kinds.rows.map((k) => k.kind)).toEqual(expect.arrayContaining(["invoice", "receipt"]));
+      // the stored PDFs too: the bytes are searched as text for the word
+      for (const table of ["estimate_document", "agreement_document", "payment_document"]) {
+        const { rows } = await w.pool.query<{ n: string }>(`select count(*)::text as n from ${table} where position('ommission'::bytea in pdf) > 0`);
+        expect(rows[0]!.n, table).toBe("0");
       }
     });
   });

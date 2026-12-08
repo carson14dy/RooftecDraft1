@@ -193,7 +193,7 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
 
 ```json
 {
-  "version": "0.5",
+  "version": "0.6",
   "LAB-1": "100.00",
   "LAB-2": "7.00",
   "LAB-3": "20.00",
@@ -214,6 +214,8 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "MAT-4": null,
   "MAT-7": null,
   "MNY-4": null,
+  "COM-3": "12",
+  "COM-4": "20",
   "DUP-2": { "radiusMeters": "15" },
   "PHO-1": { "capBytes": "8000000000" },
   "PHO-2": { "maxDataLossHours": "24" },

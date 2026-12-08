@@ -108,22 +108,24 @@ describe("A1a: the ten golden files signed on 2026-11-17", () => {
     expect(namesModel(status![1] ?? ""), "the status line names no model").toBe(false);
     expect(JSON.parse(status![1] ?? ""), "the status line says the file is signed").toBe(nowStatus(file));
     lines[4] = `  "status": ${JSON.stringify(signedStatus[file])},`;
-    expect(sha256(lines.join("\n"))).toBe(hash);
+    // The sign-off read the files at constants 0.5. On 2026-12-08 the version moved to 0.6 (COM-3 and COM-4 added to the block, no value
+    // changed) and each file's stamp moved with it; the stamp is the one other thing put back here before the hash is checked.
+    expect(sha256(lines.join("\n").replace('"constantsVersion": "0.6"', '"constantsVersion": "0.5"'))).toBe(hash);
   });
 });
 
 describe("A1a: the constants page's machine-readable block and version", () => {
   // The SHA-256 of each block as signed at constants 0.5 and rules pack 0.1 (main at 4fd481d). A1a adds table lines
   // only. A later task that changes a block on purpose changes these hashes with its own dated line: the machine
-  // block's hash changed on 2026-11-29 for A52b's one new line, PHO-5 (upload link life), see CHANGELOG.md.
+  // block's hash changed on 2026-11-29 for A52b's one new line, PHO-5 (upload link life), see CHANGELOG.md; and on 2026-12-08 for COM-3 and COM-4 (the commission rates, no value changed) with the version 0.6.
   const page = read("docs/spec/constants.md");
   const block = (heading: string) => page.split(heading)[1]?.match(/```json\n([\s\S]*?)\n```/)?.[1] ?? "";
 
   it("the machine-readable block is unchanged", () => {
     expect(sha256(block("## Machine-readable values"))).toBe(
-      "133fe05cd74693e88e5e7af5aa97b5942514540fc55ebcea982e0d12d010c93b",
+      "584f03365b26e19dde64ae4bee4db3968d71d06b0738ed554fe6da803252aa79",
     );
-    expect(JSON.parse(block("## Machine-readable values")).version).toBe("0.5");
+    expect(JSON.parse(block("## Machine-readable values")).version).toBe("0.6");
   });
 
   it("the rules pack block is unchanged", () => {

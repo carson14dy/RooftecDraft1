@@ -39,11 +39,19 @@ export function ratesInForce(rows: readonly RateRow[], day: string): CommissionR
   return best === null ? null : { companyLead: best.companyLead, foundByRep: best.foundByRep };
 }
 
-/** A job uses the rates in force on the day its agreement was executed (W51). A rate change never reaches an executed job. */
-export function rateFor(leadType: LeadType, rows: readonly RateRow[], agreementExecutedDay: string | null): Maybe<Percent> {
-  if (rows.length === 0) return unknown(RATES_NOT_SET);
+/** The day the company's base pair (COM-3 and COM-4 on the constants page) starts: before any day a job can be executed. */
+export const BASE_RATES_START_DAY = "0000-01-01";
+
+/**
+ * A job uses the rates in force on the day its agreement was executed (W51). A rate change never reaches an executed job. `base` is the
+ * pair on the constants page (COM-3, COM-4): it applies from the start until the Owner or an Admin enters a later pair. With no base and
+ * no row the rates are unset and the answer is unknown.
+ */
+export function rateFor(leadType: LeadType, rows: readonly RateRow[], agreementExecutedDay: string | null, base?: CommissionRates): Maybe<Percent> {
+  const all: readonly RateRow[] = base ? [{ startDay: BASE_RATES_START_DAY, ...base }, ...rows] : rows;
+  if (all.length === 0) return unknown(RATES_NOT_SET);
   if (agreementExecutedDay === null) return unknown(RATE_NOT_SET_FOR_DAY);
-  const r = ratesInForce(rows, agreementExecutedDay);
+  const r = ratesInForce(all, agreementExecutedDay);
   if (r === null) return unknown(RATE_NOT_SET_FOR_DAY);
   return known(leadType === "found" ? r.foundByRep : r.companyLead);
 }
@@ -63,13 +71,22 @@ export function commissionAmount(i: { readonly payment: Cents; readonly contract
 }
 
 /**
- * The reversing line of a refunded or returned payment: the share of the original line that the reversed amount is of the payment.
- * A full refund reverses the whole line to the cent. The original line stays as it is; this is a new, negative line.
+ * The reversing line of a refunded or returned payment. The reversal to date is round(original x refunded to date / payment), capped at
+ * the original; this line is that less what earlier reversals took back, so two half refunds reverse the whole line to the cent and never
+ * more. The original line stays as it is; this is a new, negative line.
  */
-export function reversalAmount(i: { readonly original: Maybe<Cents>; readonly paymentCents: Cents; readonly reversedCents: Cents }): Maybe<Cents> {
-  if (i.paymentCents <= 0n || i.reversedCents <= 0n) throw new RangeError("a reversal names a payment and an amount");
+export function reversalAmount(i: {
+  readonly original: Maybe<Cents>;
+  readonly paymentCents: Cents;
+  /** Everything refunded of this payment so far, this refund included. */
+  readonly refundedToDateCents: Cents;
+  /** What the earlier reversal lines of this payment took back (a positive sum). */
+  readonly earlierReversedCents: Cents;
+}): Maybe<Cents> {
+  if (i.paymentCents <= 0n || i.refundedToDateCents <= 0n || i.earlierReversedCents < 0n) throw new RangeError("a reversal names a payment and an amount");
   if (!i.original.known) return i.original;
-  const share = i.reversedCents >= i.paymentCents ? i.original.value : mulDivHalfUp(i.original.value, i.reversedCents, i.paymentCents);
+  const total = i.refundedToDateCents >= i.paymentCents ? i.original.value : mulDivHalfUp(i.original.value, i.refundedToDateCents, i.paymentCents);
+  const share = total > i.earlierReversedCents ? total - i.earlierReversedCents : 0n;
   return known(-share);
 }
 
@@ -143,9 +160,8 @@ export function payoutRefusal(l: { readonly state: CommissionState }): string | 
   return null;
 }
 
-/** The day a start date may be set for a new pair of rates: after today, so no executed job meets a new rate (the first pair may start any day). */
+/** A new pair of rates starts after today and after the pair before it, so no job already executed meets it (the base pair counts as a pair). */
 export function rateStartAllowed(i: { readonly existing: readonly RateRow[]; readonly startDay: string; readonly today: string }): boolean {
-  if (i.existing.length === 0) return true;
   return i.startDay > i.today && i.existing.every((r) => r.startDay < i.startDay);
 }
 

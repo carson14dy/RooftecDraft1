@@ -23,7 +23,7 @@ import { type Action, can, canSeeCommission, HttpError } from "./authorize";
 import { isUuid } from "./db";
 import { type Handler, idParam, oneOf, optionalText, text } from "./http";
 import { getProjectRef, maybeView } from "./measurements";
-import { closeoutCommission } from "./commission";
+import { closeoutCommissionSafely } from "./commission";
 import { loadJobProfit } from "./materials";
 import { loadLedger } from "./payment-ledger";
 import { headPermit } from "./production";
@@ -314,7 +314,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
       // W52: closing is where the commission adjustment line is made, from the actual costs.
       if (kind !== "closed") return { status: 201, body: { record } };
       // The adjustment line is made here, from the actual costs (A15b). It waits, with its reason, while the costs are not complete.
-      const adjusted = await closeoutCommission(c, project.id);
+      const adjusted = await closeoutCommissionSafely(c, project.id);
       return {
         status: 201,
         body: { record, commission: canSeeCommission(actor) ? { ...(await commissionBasis(c, project.id)), adjustmentLineId: adjusted.made, held: adjusted.held } : null },

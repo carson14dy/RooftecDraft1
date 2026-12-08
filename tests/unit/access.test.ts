@@ -297,8 +297,8 @@ describe("the constants page after A14's dated note", () => {
   const sha = (x: string) => createHash("sha256").update(x).digest("hex");
   it("leaves the machine-readable block, the constants version and the PRC-11 row byte for byte as they were", () => {
     const block = md.split("## Machine-readable values")[1]!.match(/```json\n([\s\S]*?)\n```/)![1]!;
-    expect(sha(block)).toBe("133fe05cd74693e88e5e7af5aa97b5942514540fc55ebcea982e0d12d010c93b");
-    expect(JSON.parse(block).version).toBe("0.5");
+    expect(sha(block)).toBe("584f03365b26e19dde64ae4bee4db3968d71d06b0738ed554fe6da803252aa79");
+    expect(JSON.parse(block).version).toBe("0.6");
     expect(sha(md.split("\n").find((l) => l.startsWith("| PRC-11 |"))!)).toBe("5ec2a0c85dd3655ab62048c04a62ce99b5e9e6afe334b83e796ccfd19bebac26");
   });
   it("carries the dated note in the header, with its one added sentence", () => {

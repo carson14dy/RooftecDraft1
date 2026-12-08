@@ -8,7 +8,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Task | A8b of the app plan (4.1, A8a and A8b block): the Sales phone, Crew phone and Canvass phone artboards are 0-pixel copies in the sample test build, with the states they draw that are proportionate to compare, the crew phone and the shell also in Español, and the phone layout (`app/routes/_phone.tsx`, plan 1.1 tree 2) exists, empty |
 | Approved | Carson DeYoung: working through the plan's tasks in order without stopping (2026-11-06; question 25, 2026-11-16). Design pin "Pin now, build app" (2026-11-25). Spanish pictures: Carson, 2026-11-17 (rows W38, W60). Picture cap 60 MB (2026-12-08) |
 | Goal | Plan 4.1, A8b: generated screens and page styles, reference pictures at 390 x 844 (and a wider phone), pixel gate, client-bundle test; no production address changes |
-| Branch | `claude/a8b-parity`, built from main b3e606b. No commit, push or pull request by the worker; no CI run triggered |
+| Branch | `claude/a8b-parity`, built from main b3e606b. The workers committed nothing; the session committed and pushed `10a5e31` (build) and `4c9f0dc` (review fixes). No pull request yet |
 | Effort | Not measured |
 | Wall clock | Not measured. Measured runs, 2026-12-08, pinned image: the canvas gate for the three phones 1.3 min (24 passed, 6 skipped); the 48-case stability probe (6 loads each) 7.9 min of tests |
 | Provider wait, user wait | Not measured |

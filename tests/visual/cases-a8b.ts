@@ -65,7 +65,9 @@ export const A8B: Case[] = [
   sales("outcome", sheet("P-102"), { hash: "#screen=wrap&job=P-1045", steps: [{ click: 'button:has-text("Record the outcome")' }] }),
   sales("help", sheet("PG-HELP"), { steps: [PROFILE, { click: 'button:has-text("Help: what works offline")' }] }),
 
-  // Above the 480 px cap (Field-Sales.css: `.pg-phone{max-width:480px}` and the border rule at max-width:480px): the frame stops at 480 and shows its side borders.
+  // Above the 480 px cap (each phone sheet: `.pg-phone{max-width:480px}`; only Field-Sales.css draws side borders, dropped at
+  // max-width:480px): the frame stops at 480. `shows` only says the phone drew; the width is what the picture compares
+  // with the design (the probe measured 480 on all three, docs/tasks/A8b.md).
   { id: "sales-600x900", board: "Field-Sales", app: "/sales", width: 600, height: 900, shows: ".pg-phone #pg-h1", ...first },
   { id: "crew-600x900", board: "Survey2-Crew", app: "/crew", width: 600, height: 900, shows: ".pg-phone #pg-h1", ...first },
   { id: "canvass-phone-600x900", board: "Canvass-Phone", app: "/canvass/phone", width: 600, height: 900, shows: ".pg-phone #pg-h1", ...first },

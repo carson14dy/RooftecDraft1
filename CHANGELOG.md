@@ -2,6 +2,28 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A39a part 2, the screens already on main and the crew phone in Español
+
+- **Plan task:** A39a part 2 (plan 4.1, "Words": a screen already on main gets its words in A39a; the split is recorded in [A39a](docs/tasks/A39a.md)). The [record](docs/tasks/A39a-part2.md) has the files, the checks and what is left in English.
+- **New:** `app/shell/old-words.tsx` (the member's language and company from `GET /api/me`, or the member the phone saved when there is no answer; the old screens' layout calls the walk); 1,280 `app.` rows in both word files (4,411 keys each, every key with its twin), the Spanish of the fixed text of `/crew` and the office old screens; `tests/unit/words-screens.test.ts` and `tests/support/jsx-words.ts` (the sweep).
+- **Changed:** `app/shell/words.ts` (the walk also covers a page root marked `data-sh-words`, and reads the text pieces React splits around a value as one line); `app/routes/_old-screens.tsx`, `app/components/Shell.tsx` and `app/routes/crew.tsx` (the marker and the call, no other markup).
+- **Not changed:** English rendering, the public pages (sign-in, set-password, the customer's link), paperwork (`paper.` rows), money, clocks, roles and permissions, the design's word table and every file under `app/ui/`, any reference picture, any golden fixture value, the dependency list, the database (no migration), `public/sw.js`.
+- The new Spanish rows are this task's own draft wording (Carson, 2026-11-18): no person who reads Spanish has checked them.
+
+## 2026-12-08: A17, job numbers and the 12-step track
+
+- **Scope:** A17 of the app plan ([record](docs/tasks/A17.md)), pull request 64. New: migration `040_job_numbers_steps.sql` (`job_counter`, `project.job_number`, `project_step_entered`, five lead sources), `packages/domain/src/steps.ts`, `server/steps.ts`, `tests/unit/steps.test.ts`, `tests/integration/a17-job-steps.test.ts`. Changed: `packages/domain/src/leads.ts` (every listed source is stored), `server/projects.ts`, `quotes.ts`, `agreements.ts`, `change-orders.ts`, `deliveries.ts`, `closeout.ts`, `export.ts`, and the tests that list tables and security-definer functions. `tests/unit/words.test.ts` now pins A39a's migration after 038 rather than as the newest. No package, constant, golden value or design file changed.
+  - 2026-11-17, Carson (question 7): the first real job is 1601 S Discovery Ave and takes P-1001; the 12 steps are worked out from the 8 stages. No task creates that job.
+  - 2026-12-08, our reading (the plan's default, for Carson to overrule): "booking" and "canvass" are lead sources; Proposal is an issued quote with none accepted; Follow Up is paid and closed, or retired as completed; a held stage counts as reached.
+- **Checks:** typecheck, 2,939 unit tests, secret scan, constants check; CI on `3fa9c35` green, including the database tests.
+
+## 2026-12-08: A7d, Tools, Team Hub (three), Customer panel and Index parity on sample data
+
+- **Plan task:** A7d (plan 4.1). The [record](docs/tasks/A7d.md) has the cases, the checks and the open questions.
+- **New:** `tests/visual/cases-a7d.ts` (60 cases: the six boards whole as the Owner at 1440 x 900 and 390 x 844, and 48 first screens: each Tools tool, the page sheets, the role views, the panel states), 60 reference pictures made from the pinned design (9,511,900 bytes; the folder 48.8 MB of the 60 MB cap), `tests/unit/a7d-cases.test.ts`, the style-collision report `docs/tasks/A7d-style-collisions.md` with its test; the six pages in the canvas checks at depth top.
+- **Changed (sample build only):** `app/sample/office.tsx` runs the design's `pgScrollEnd` once the faces have loaded, and lays out each select again then, as the design (which mounts its logic after its faces) does; without them the Customers thread scrolled to one of three places and three selects sat 1 px high at 390 wide.
+- **Not changed:** any generated screen, page sheet or design logic file; any production address; any golden fixture value.
+
 ## 2026-12-08: Reference-picture cap raised to 60 MB (Carson)
 
 - **Scope:** `tests/visual/goldens.ts` (`SIZE_CAP`), `tests/unit/visual-gate.test.ts`, plan 1.5.

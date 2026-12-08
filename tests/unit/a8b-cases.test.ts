@@ -50,7 +50,8 @@ describe("A8b cases", () => {
 
   it("names the state element on every connection and sheet case", () => {
     for (const c of A8B.filter((x) => x.props?.connection === "offline")) expect(c.shows, c.id).toMatch(/pg-pill\.is-off|#pg-lock-h|#pg-u-why|#pg-ban|sh-toast:has-text\("saved on this phone"\)/);
-    expect(byId("crew-online-390x844")).toMatchObject({ props: { connection: "online" }, shows: expect.stringContaining(":not(:has(button:has-text(\"Try again\")))") });
+    expect(byId("crew-back-online-390x844")).toMatchObject({ steps: [{ click: 'button:has-text("Try again")' }], shows: expect.stringContaining("Back online. Uploading") });
+    expect(byId("crew-back-online-390x844").props).toBeUndefined();
     for (const c of A8B.filter((x) => x.steps?.length && /^\[data-sh-pop/.test(x.shows ?? ""))) expect(c.shows, c.id).toMatch(/P-15|P-102|PG-HELP|PG-WO|PG-HC|PG-MSG|PG-PROF|P-100|PG-ASK|PG-COPY/);
     expect(byId("canvass-phone-interested-390x844").shows).toContain("Interested recorded");
   });

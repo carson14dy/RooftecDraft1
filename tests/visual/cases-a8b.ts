@@ -20,7 +20,6 @@ const wider = { width: 430, height: 932 };
 const first = { firstScreen: true } as const;
 const sheet = (id: string) => `[data-sh-pop="${id}"]`;
 const OFFLINE = { connection: "offline" };
-const ONLINE = { connection: "online" };
 const viewAs = (v: string) => ({ "rooftec.viewAs": v });
 const PROFILE: Step = { click: "#pg-me-b" };
 
@@ -73,8 +72,11 @@ export const A8B: Case[] = [
   { id: "canvass-phone-600x900", board: "Canvass-Phone", app: "/canvass/phone", width: 600, height: 900, shows: ".pg-phone #pg-h1", ...first },
 
   // The Crew phone: the connection, its other tabs and the closeout job, the Español pictures, a role that sees more and one that sees less.
-  // Online is the absence of the offline bar (its "Try again"), so `shows` is the title inside a phone that has none.
-  crew("online", '.pg-phone:not(:has(button:has-text("Try again"))) #pg-h1', { props: ONLINE }),
+  // Online is reached as a person reaches it: from the default offline phone, press its own "Try again" (Survey2-Crew.logic.ts pgTryAgain),
+  // which brings the phone back and drains the queue. No connection prop: the two harnesses apply tweaks at different moments (before mount in
+  // the app, after mount in the design), and only this phone reacts to the offline-to-online transition, so a connection prop would draw the
+  // "Back online" bar on the design side alone (93,779 px). The steady online state is therefore not compared.
+  crew("back-online", '.pg-ban.is-on:has-text("Back online. Uploading")', { steps: [{ click: 'button:has-text("Try again")' }] }),
   crew("photos", '#pg-h1:has-text("Photos")', { hash: "#tab=photos" }),
   crew("notes", '#pg-h1:has-text("Notes")', { hash: "#tab=notes" }),
   crew("uploads", '#pg-h1:has-text("Uploads")', { hash: "#tab=uploads" }),

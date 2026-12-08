@@ -34,6 +34,7 @@ interface Login {
 
 let baseURL = "";
 let owner: Login;
+let estimatorUserId = "";
 let estimator: Login;
 let crew: Login;
 let ownerApi: APIRequestContext;
@@ -182,7 +183,9 @@ test.beforeAll(async ({ baseURL: base }) => {
     const login = { email: `payments-${role}-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-${role}` };
     const res = await ownerApi.post("/api/members", { data: { email: login.email, name: `Payments ${role}`, role } });
     expect(res.status()).toBe(201);
-    expect((await anon.post("/api/auth/reset-password", { data: { token: (await res.json()).setPasswordToken, newPassword: login.password } })).ok()).toBe(true);
+    const invited = await res.json();
+    if (role === "estimator") estimatorUserId = invited.member.user_id as string;
+    expect((await anon.post("/api/auth/reset-password", { data: { token: invited.setPasswordToken, newPassword: login.password } })).ok()).toBe(true);
     return login;
   };
   estimator = await invite("estimator");
@@ -191,6 +194,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   const company = await ok("GET", "/api/company", undefined, 200);
   await ok("PATCH", "/api/company", { name: company.name, revision: company.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" }, 200);
   ({ projectId, agreementId } = await executedAgreement());
+  await ok("POST", `/api/projects/${projectId}/sold-by`, { userId: estimatorUserId }, 200); // A15: the Estimator sold this job (an agreement reads only on one)
 });
 
 test.afterAll(async () => {

@@ -1,3 +1,4 @@
+import { RECORDED_RATES } from "./rates";
 import type express from "express";
 import type pg from "pg";
 
@@ -274,6 +275,25 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
           coverageFromConstants: line.conversion === "MAT-2" ? { constant: "MAT-2", sqFtPerBundle: settings.durationSqFtPerBundle } : null,
           products: products.filter((p) => p.recipeLine === line.key).map((p) => productView(p, nowMs, settings, costs)),
         })),
+      },
+    };
+  }));
+
+  // A15 (plan 1.4a, Pricebook row): the General contractor's view of what the company pays: the supplier prices of every product and the
+  // labor rates, with no customer rate (PRC-1 to PRC-3), add-on, hidden-condition price, overhead or margin. Whoever holds purchase.read.
+  api.get("/pricebook/costs", route("purchase.read", async (_req, _actor, c) => {
+    const nowMs = now();
+    const products = await loadProducts(c, { activeOnly: false });
+    return {
+      body: {
+        constantsVersion: settings.version,
+        laborRates: {
+          laborPerSquare: RECORDED_RATES.laborPerSquare,
+          laborAddOnPerSquare: RECORDED_RATES.laborAddOnPerSquare,
+          pitchThreshold: RECORDED_RATES.pitchThreshold,
+          firstBandUpper: RECORDED_RATES.firstBandUpper,
+        },
+        supplierPrices: products.map((p) => productView(p, nowMs, settings, true)),
       },
     };
   }));

@@ -33,6 +33,8 @@ describe.skipIf(!hasDatabase)("T13: agreements, signatures and execution through
     w = await createWorld({ engineSettings: syntheticFull("t13a") });
     await addPrices(w, w.ownerA, ODD_PRICES);
     p = await approvedProject(w, false);
+    // A15: Sales read an agreement only on a job they sold.
+    await w.pool.query("update project set sold_by = $2 where id = $1", [p.projectId, w.estimatorA.userId]);
   });
   afterAll(async () => w?.close());
 

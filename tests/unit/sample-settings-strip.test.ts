@@ -109,12 +109,44 @@ describe("the Settings pane strip in the sample build (A7a)", () => {
     expect(calls).toEqual(["unmount", "mount", "nav"]);
   });
 
+  it("scrolls a chat thread to its newest message only after the faces have loaded, and not after an unmount (A7d)", async () => {
+    const calls: unknown[][] = [];
+    const { default: Customers } = (await import("../../app/ui/legacy/TeamHub-Customers.logic")) as unknown as { default: LogicClass };
+    expect(typeof (Customers.prototype as unknown as { pgScrollEnd?: unknown }).pgScrollEnd, "the design's logic has pgScrollEnd").toBe("function");
+    let loaded!: () => void;
+    const ready = new Promise<void>((r) => (loaded = r));
+    let layouts = 0;
+    vi.stubGlobal("document", { fonts: { ready }, body: { get offsetWidth() { return ++layouts; } } });
+    const Probe = class extends (Customers as unknown as new (...a: unknown[]) => object) {
+      pgScrollEnd(...a: unknown[]) {
+        calls.push(a);
+      }
+      pgUnmount() {}
+    } as unknown as LogicClass;
+    const C = withInstance(Probe) as unknown as { prototype: Record<string, (...a: unknown[]) => void> };
+    const self = Object.create(C.prototype) as Record<string, (...a: unknown[]) => void>;
+    self.pgScrollEnd!.call(self, 7);
+    expect(layouts, "the page is laid out first, so every face it uses is asked for").toBe(1);
+    await Promise.resolve();
+    expect(calls, "no scroll while a face is loading").toEqual([]);
+    loaded();
+    await ready;
+    await Promise.resolve();
+    expect(calls).toEqual([[7]]);
+    self.pgScrollEnd!.call(self);
+    self.pgUnmount!.call(self);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls, "no scroll after the unmount").toEqual([[7]]);
+  });
+
   it("does nothing on a board without the strip", () => {
     class Plain {}
     const C = withInstance(Plain as unknown as LogicClass) as unknown as { prototype: { pgNavShow: () => void; pgRingGo: () => void; pgGo: (p: string) => void; pgMount: () => void; pgUnmount: () => void } };
     vi.stubGlobal("document", { fonts: { ready: Promise.resolve() }, body: { offsetWidth: 0 } });
     expect(() => Object.create(C.prototype).pgNavShow()).not.toThrow();
     expect(() => Object.create(C.prototype).pgRingGo()).not.toThrow();
+    expect(() => (Object.create(C.prototype) as { pgScrollEnd: () => void }).pgScrollEnd()).not.toThrow();
     expect(() => Object.create(C.prototype).pgGo("roles")).not.toThrow();
     expect(() => Object.create(C.prototype).pgMount()).not.toThrow();
     expect(() => Object.create(C.prototype).pgUnmount()).not.toThrow();

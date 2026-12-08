@@ -28,6 +28,7 @@ interface Login {
 let baseURL = "";
 let owner: Login;
 let estimatorPlain: Login;
+let estimatorUserId = "";
 let ownerApi: APIRequestContext;
 const projects: Record<"full" | "noValley" | "steep", string> = { full: "", noValley: "", steep: "" };
 
@@ -51,6 +52,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   ownerApi = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(2) } });
   expect((await ownerApi.post("/api/auth/sign-in/email", { data: owner })).ok()).toBe(true);
   const res = await call("POST", "/api/members", { email: `r2-est-${stamp}@rooftec.test`, name: "R2 est", role: "estimator" }, 201);
+  estimatorUserId = res.body.member.user_id as string;
   estimatorPlain = { email: `r2-est-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-est` };
   expect((await anon.post("/api/auth/reset-password", { data: { token: res.body.setPasswordToken, newPassword: estimatorPlain.password } })).ok()).toBe(true);
   await anon.dispose();
@@ -99,6 +101,7 @@ test.beforeAll(async ({ baseURL: base }) => {
 
   const steep = await project("Steep");
   projects.steep = steep.projectId;
+  await call("POST", `/api/projects/${steep.projectId}/sold-by`, { userId: estimatorUserId }, 200); // A15: Sales read a job's measurements and quote on a job they sold
   const sa = await section(steep.structureId, "A · Main house", "6.00");
   const sb = await section(steep.structureId, "B · Front gable", "8.00");
   await measure(steep.projectId, { kind: "roof_area", sectionId: sa, value: "2500", method: "sloped_area_on_roof" });
@@ -282,6 +285,30 @@ test("F29: the loading state is the state panel on Measurements and the Priceboo
       await expect(page.locator("p.loading")).toHaveCount(0);
       await page.unroute(api);
     }
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("A15: an Estimator on a job another rep sold opens Measurements, Quote and Agreement: no crash, no dollar figure, no console error", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, estimatorPlain, 9);
+  const problems: string[] = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => {
+    // A refused request logs one resource line; the server answers these routes 200, so any error line is a crash.
+    if (m.type() === "error") problems.push(`console: ${m.text()}`);
+  });
+  try {
+    const job = projects.full; // entered by the Owner, not sold by this Estimator
+    await page.goto(`/projects/${job}/measurements`);
+    await expect(page.getByRole("heading", { name: "Sections" })).toBeVisible();
+    await expect(page.locator("main")).not.toContainText("$");
+    for (const tab of ["quote", "agreement"]) {
+      await page.goto(`/projects/${job}/${tab}`);
+      await expect(page.getByRole("heading", { name: "Permission needed" })).toBeVisible();
+      await expect(page.locator("main")).not.toContainText("$");
+    }
+    expect(problems).toEqual([]);
   } finally {
     await ctx.close();
   }

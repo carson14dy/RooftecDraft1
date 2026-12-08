@@ -46,7 +46,7 @@ function Measurements({ id, me }: { id: string; me: Me }) {
       .then(([measurements, quote]) => {
         if (!latest.current.isCurrent(ticket)) return;
         setM(measurements);
-        setQ(quote);
+        setQ((quote as { amountsWithheld?: boolean }).amountsWithheld ? null : quote); // amounts left out by the server: no quote summary here
         setError(null);
       })
       .catch((e) => {

@@ -7,9 +7,12 @@
 // at 430 x 932. Every other view (a screen, a role, a connection state, a sheet a press opens) is the first screen only.
 // The crew phone and the shell are also drawn in Español (Carson, 2026-11-17, rows W38 and W60): the `language` tweak.
 //
-// Not compared, with the reason (docs/tasks/A8b.md): the quote's "Show the customer" sheet (PG-COPY) and its send sheet
-// (P-31), which need an approved quote version the sample data does not hold until the walk; the page's `conflict` tweak
-// (the kit's stale-record state, drawn in the kit sheets A6 compares, not by these three pages).
+// Not compared, with the reason (docs/tasks/A8b.md): the quote's "Show the customer" sheet (PG-COPY on the quote, which needs
+// an approved quote version the sample data does not hold until the walk; the inspection report's PG-COPY is compared) and
+// the quote's send sheet (P-31, same reason); the page's `conflict` tweak (the kit's stale-record state, drawn in the kit
+// sheets A6 compares, not by these three pages); the Canvass phone's "Held" result (a result saved offline whose licence
+// is gone on arrival: the only Held path needs a clock-timed send after Try again and a lapsed licence, which no first
+// screen reaches without a sample-data change).
 import type { Case, Step } from "./capture";
 
 const phone = { width: 390, height: 844 };
@@ -55,9 +58,17 @@ export const A8B: Case[] = [
   sales("wrap", "#pg-sum-h", { hash: "#screen=wrap&job=P-1045" }),
   sales("quote", "#pg-qs-h", { hash: "#screen=quote" }),
   sales("uploads-offline", '#pg-u-why:has-text("Uploading needs a connection")', { hash: "#screen=uploads", props: OFFLINE }),
+  sales("measure", '#pg-secs-h:has-text("Structure and sections")', { hash: "#screen=measure&job=P-1045" }),
+  sales("camera", '#pg-cam-h:has-text("Photos for P-1045")', { hash: "#screen=camera&job=P-1045" }),
+  sales("inspection-copy", sheet("PG-COPY"), { hash: "#screen=inspect&job=P-1041", steps: [{ click: 'button:has-text("Preview the inspection report")' }] }),
   sales("new-lead", sheet("P-15"), { steps: [{ click: ".pg-fab" }] }),
   sales("outcome", sheet("P-102"), { hash: "#screen=wrap&job=P-1045", steps: [{ click: 'button:has-text("Record the outcome")' }] }),
   sales("help", sheet("PG-HELP"), { steps: [PROFILE, { click: 'button:has-text("Help: what works offline")' }] }),
+
+  // Above the 480 px cap (Field-Sales.css: `.pg-phone{max-width:480px}` and the border rule at max-width:480px): the frame stops at 480 and shows its side borders.
+  { id: "sales-600x900", board: "Field-Sales", app: "/sales", width: 600, height: 900, shows: ".pg-phone #pg-h1", ...first },
+  { id: "crew-600x900", board: "Survey2-Crew", app: "/crew", width: 600, height: 900, shows: ".pg-phone #pg-h1", ...first },
+  { id: "canvass-phone-600x900", board: "Canvass-Phone", app: "/canvass/phone", width: 600, height: 900, shows: ".pg-phone #pg-h1", ...first },
 
   // The Crew phone: the connection, its other tabs and the closeout job, the Español pictures, a role that sees more and one that sees less.
   // Online is the absence of the offline bar (its "Try again"), so `shows` is the title inside a phone that has none.
@@ -84,6 +95,7 @@ export const A8B: Case[] = [
   canvass("interested", '.sh-toast:has-text("Interested recorded")', { steps: [{ click: "#pg-tile-3" }] }),
   canvass("do-not-knock", sheet("P-100"), { steps: [{ click: "#kit-dnk-b" }] }),
   canvass("inspection-booked", sheet("PG-ASK"), { steps: [{ click: "#pg-tile-4" }] }),
+  canvass("offline-tap", '.sh-toast:has-text("saved on this phone")', { props: OFFLINE, steps: [{ click: "#pg-tile-3" }] }),
   canvass("come-back", "#pg-back", { steps: [{ click: "#pg-tile-6" }] }),
   canvass("help", sheet("PG-HELP"), { steps: [PROFILE, { click: 'button:has-text("Help")' }] }),
 ];

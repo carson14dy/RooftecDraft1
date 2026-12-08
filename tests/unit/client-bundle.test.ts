@@ -452,7 +452,7 @@ describe("client bundle: the phone layout loads no shell, no Motion and no share
   });
   /** The shared sheets (`/assets/kit-*.css`, `/assets/shell-*.css`) a chunk set names. */
   const phoneSheets = (fs: Map<string, string>, set: Set<string>): string[] =>
-    [...new Set([...set].flatMap((url) => [...fs.get(join(CLIENT, url))!.matchAll(/\/assets\/(?:kit|shell)-[\w-]+\.css/g)].map((m) => m[0])))].sort();
+    [...new Set([...set].flatMap((url) => [...fs.get(join(CLIENT, url))!.matchAll(/\/assets\/(?:kit|shell|live)-[\w-]+\.css/g)].map((m) => m[0])))].sort();
 
   it("is in the build, holds no route yet, and does not load the office layout", () => {
     const manifest = readManifest(sources);
@@ -473,8 +473,10 @@ describe("client bundle: the phone layout loads no shell, no Motion and no share
   it("loads no shared style sheet (the office layout's chunks name the kit and the shell sheets)", () => {
     const manifest = readManifest(sources);
     const office = phoneSheets(sources, chunkSet(sources, manifest, "routes/_office"));
-    expect(office.map((u) => u.replace(/-[\w-]+\.css$/, "")).sort(), "the office layout's chunks name the kit and shell sheets").toEqual(["/assets/kit", "/assets/shell"]);
-    expect(phoneSheets(sources, chunkSet(sources, manifest, "routes/_phone")), "the phone layout's chunks name no kit or shell sheet").toEqual([]);
+    expect(office.map((u) => u.replace(/-[\w-]+\.css$/, "")).sort(), "the office layout's chunks name the kit, live and shell sheets").toEqual(["/assets/kit", "/assets/live", "/assets/shell"]);
+    const phone = chunkSet(sources, manifest, "routes/_phone");
+    expect(phoneSheets(sources, phone), "the phone layout's chunks name no kit, shell or live sheet").toEqual([]);
+    expect([...phone].filter((u) => /\/Shell-/.test(u)), "no Shell chunk in the phone set").toEqual([]);
   });
 
   it("the sheet check would catch a layout that loads the kit sheet (in-memory build)", () => {

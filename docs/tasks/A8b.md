@@ -4,12 +4,13 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 | Field | Value |
 |---|---|
+| Files | `app/routes/_phone.tsx`, `app/routes.ts`, `tests/visual/cases-a8b.ts`, `tests/visual/capture.ts`, `tests/e2e/canvas-gate/pages.ts`, `tests/unit/{phone-layout,a8b-cases,style-collisions-a8b,visual-gate,client-bundle}.test.ts`, `docs/tasks/A8b-style-collisions.md`, `tests/visual/README.md`, this record |
 | Task | A8b of the app plan (4.1, A8a and A8b block): the Sales phone, Crew phone and Canvass phone artboards are 0-pixel copies in the sample test build, with the states they draw that are proportionate to compare, the crew phone and the shell also in Español, and the phone layout (`app/routes/_phone.tsx`, plan 1.1 tree 2) exists, empty |
 | Approved | Carson DeYoung: working through the plan's tasks in order without stopping (2026-11-06; question 25, 2026-11-16). Design pin "Pin now, build app" (2026-11-25). Spanish pictures: Carson, 2026-11-17 (rows W38, W60). Picture cap 60 MB (2026-12-08) |
 | Goal | Plan 4.1, A8b: generated screens and page styles, reference pictures at 390 x 844 (and a wider phone), pixel gate, client-bundle test; no production address changes |
 | Branch | `claude/a8b-parity`, built from main b3e606b. No commit, push or pull request by the worker; no CI run triggered |
 | Effort | Not measured |
-| Wall clock | Not measured. Measured runs, 2026-12-08, pinned image: the canvas gate for the three phones 1.3 min (24 passed, 6 skipped); the 41-case stability probe (6 loads each) 6.8 min of tests |
+| Wall clock | Not measured. Measured runs, 2026-12-08, pinned image: the canvas gate for the three phones 1.3 min (24 passed, 6 skipped); the 48-case stability probe (6 loads each) 7.9 min of tests |
 | Provider wait, user wait | Not measured |
 | Cost | $0: no paid service, purchase or package. Model usage is Carson's own |
 | Exit lines | F.8 ($0 new spend): passed. No other rev 17 exit line is touched |
@@ -21,7 +22,7 @@ The three boards were already ported (A1b), so the work is the layout, the proof
 
 - **`app/routes/_phone.tsx`** (new): the phone layout of plan 1.1 tree 2, created empty as A4 created `_office.tsx` and A8a `_paper.tsx`: `<Outlet />` only; no shell, no viewer, no Motion, no style sheet (this task's choice; the plan says only "No shell"), imports `react-router` only. `app/routes.ts` registers `layout("routes/_phone.tsx", [])` ahead of the old phone screen. **No production address changes:** `/crew` stays the old `crew.tsx` (A39 retires it); no `/sales` or `/canvass/phone` production address exists (A40, A42).
 - **`tests/unit/phone-layout.test.ts`** (4 tests) and **`tests/unit/client-bundle.test.ts`** (+4 tests in one new block at the end of the file, so it does not touch the lines A8a edits): the layout is in the manifest with no child route, does not load the office layout, loads no office-shell code and no Motion, and loads no shared style sheet. The sheet check is real: the manifest's `css` list is empty for every route, so it reads the chunks, where the office layout's set names `/assets/kit-*.css` and `/assets/shell-*.css` and the phone layout's names none; an in-memory build proves it can fail. Not mutation-checked on the real build in this lane.
-- **`tests/visual/cases-a8b.ts`** (new): 41 cases (`A8B`), added to `CASES` by one import and one push in `capture.ts`. 7 whole pages: Sales, Crew and Canvass at 390 x 844 as their default users (Gabe; Jaran, offline; Eli) and at 430 x 932 ("phone frame stretches on a wider phone"), and the crew phone in Español. 34 first-screen views, each with a `shows` that names the state (see `tests/visual/README.md`): Sales 13, Crew 10, shell in Español 2, Canvass 9.
+- **`tests/visual/cases-a8b.ts`** (new): 48 cases (`A8B`), added to `CASES` by one import and one push in `capture.ts`. 7 whole pages: Sales, Crew and Canvass at 390 x 844 as their default users (Gabe; Jaran, offline; Eli) and at 430 x 932 ("phone frame stretches on a wider phone"), and the crew phone in Español. 41 first-screen views, each with a `shows` that names the state (see `tests/visual/README.md`): Sales 16 (the first fix round added Measure, Camera and the inspection report's customer copy), Crew 10, shell in Español 2, Canvass 10 (added: an offline tap that saves on the phone), and 3 at 600 x 900, above the frame's 480 px cap (Sales, Crew, Canvass).
 - **`tests/unit/a8b-cases.test.ts`** (7 tests): the whole pages and sizes, 20 to 35 first screens that name what they show (never a bare `#pg-h1`), role cases name the element the role changes, connection and sheet cases name their state element, the Español cases, board and address agreement with the design, and the canvas-gate rows.
 - **Style-collision report:** `docs/tasks/A8b-style-collisions.md` (Field-Sales, Survey2-Crew, Canvass-Phone), written by `tools/port/style-collisions.mjs` and held current by `tests/unit/style-collisions-a8b.test.ts` (3 tests). The tool already had its `report(pages, title, test)` signature on main.
 - **Canvas gate:** `pages.ts` gains the three phones at depth top, after the Closeout row (a slot no other lane's rows use); `visual-gate.test.ts` holds the list. No change to `run.ts` was needed: the phones have popups and no busy state.
@@ -33,10 +34,11 @@ A scratch spec (deleted, not committed) ran each case through `capture.ts`'s own
 
 | Result | Value |
 |---|---|
-| Cases | 41 of 41 pass (`shows` wholly on screen before and after the picture, no page error). First round: Sales as the General contractor shows the shell's refusal (`#sh-perm-h`), not `#pg-gate-h`; "Interested" moves the sheet on to the next door, so its `shows` is the toast, not the pressed tile; the Owner's "Recover photos" needed a `scroll` step; the crew online case first named a permit line that the offline page draws too |
-| `shows` fails without its state | Checked for 14 cases: role removed (Sales as the General contractor and as the Project manager, Crew as the Project manager, Canvass as the Project manager), connection removed (Sales offline; Crew online), press removed (new lead, Do not knock, Interested), language removed (crew and shell in Español), hash removed (closeout job, wrap-up): every one failed by name |
-| Stability | **41 of 41 cases give 6 byte-identical pictures** (246 loads, no retry). No fix to `app/sample/` was needed: the boards mount after the page sheet and `document.fonts.ready` through the bare branch of `app/sample/screen.tsx` |
-| Bytes, as the browser writes them (before compression) | 2,283,178 in all, 41 pictures: the 7 whole pages 616,623 and the 34 first screens 1,666,555; the largest is `shell-es-1440x900` at 131,598, the smallest `canvass-phone-do-not-knock` at 18,969 |
+| Cases | 48 of 48 pass (`shows` wholly on screen before and after the picture, no page error). First round: Sales as the General contractor shows the shell's refusal (`#sh-perm-h`), not `#pg-gate-h`; "Interested" moves the sheet on to the next door, so its `shows` is the toast, not the pressed tile; the Owner's "Recover photos" needed a `scroll` step; the crew online case first named a permit line that the offline page draws too |
+| `shows` fails without its state | Checked for 14 of the first 34 first-screen/whole cases (not all 48; the 7 added in the fix round name a state element or heading of their own and were not removed-state tested): role removed (Sales as the General contractor and as the Project manager, Crew as the Project manager, Canvass as the Project manager), connection removed (Sales offline; Crew online), press removed (new lead, Do not knock, Interested), language removed (crew and shell in Español), hash removed (closeout job, wrap-up): every one failed by name |
+| Stability | **48 of 48 cases give 6 byte-identical pictures** (288 loads, no retry). No fix to `app/sample/` was needed: the boards mount after the page sheet and `document.fonts.ready` through the bare branch of `app/sample/screen.tsx` |
+| Bytes, as the browser writes them (before compression) | 2,695,805 in all, 48 pictures: the 7 whole pages 616,623 and the 41 first screens 2,079,182; the largest is `shell-es-1440x900` at 131,598, the smallest `canvass-phone-do-not-knock` at 18,969 |
+| Phone frame width (probe, `.pg-phone` bounding box) | 390 at 390 x 844 and 430 at 430 x 932 on all three boards (the frame stretches); 480 at 600 x 900 on all three (the `max-width:480px` cap); the side border is 1 px at 600 on the Sales phone (the `@media (max-width:480px){.pg-phone{border:0}}` rule is off above 480) and 0 on the Crew and Canvass frames at 600, which draw no side border. The lasting proof is the three `…-600x900` cases (each names `.pg-phone #pg-h1` on screen); the 430 x 932 whole pages are the stretch pictures |
 | Canvas gate (`CANVAS_GATE_DEPTH=top`, the three phones) | 24 passed, 6 skipped (the outside detector), 0 failed, 1.3 min. Sales 20 presses, 4 popups, 207 strings; Crew 32 and 23, 386; Canvass 26 and 3, 137 |
 
 ## Pixel results
@@ -45,10 +47,25 @@ A scratch spec (deleted, not committed) ran each case through `capture.ts`'s own
 
 ## Checks
 
-See the report that came with this record for the run of `npm test`, `typecheck`, `port:check`, `secrets:check`, `licenses:check`, `constants:check`, `build` and `draft:check:prod` (filled in below).
+Run 2026-12-08 in `/home/user/a8b` after the fix round:
+
+| Command | Result |
+|---|---|
+| `npm test` | 2,946 passed, 2 failed, 5 skipped, 1 todo: the two failures are the visual-gate missing-picture tests ("are exactly the manifest's pictures" and the comparator test that reads `sales-390x844.png`), expected until the coordinator's re-make |
+| `npm run typecheck` | passed |
+| `npm run port:check` | passed (110 generated files match a fresh port) |
+| `npm run secrets:check` | passed (1,401 files, no credentials) |
+| `npm run licenses:check` | passed (182 production packages, no copyleft) |
+| `npm run constants:check` | passed (constants 0.5, rules pack 0.1) |
+| `npm run build` | passed |
+| `npm run draft:check:prod` | passed (166 files, 11 sentinels) |
+| Canvas gate, the three phones (`CANVAS_GATE_DEPTH=top`, pinned image) | 24 passed, 6 skipped, 0 failed, 1.4 min |
+| `client-bundle` and `phone-layout` unit tests (after `npm run build`) | 43 passed |
+
+Defects found and fixed in the fix round: the first round left `#screen=measure` and `#screen=camera` without a case; the "not compared" reason for the inspection report's PG-COPY was wrong (`#screen=inspect&job=P-1041` opens it from "Preview the inspection report"); the Canvass phone's offline tap had no case; the wider phone had no case above its 480 px cap; the bundle test's sheet pattern missed the `live` sheet and had no Shell-chunk assertion. The first draft's `.pg-phone` `shows` for the 600 cases was taller than the window and failed by name; it now names `.pg-phone #pg-h1`.
 
 ## Open questions for Carson
 
 1. **The crew logo file.** Plan 4.1 and `docs/plan/open-items.md` say the crew phone's logo file comes from you. The design's header uses the shared logo blob and the re-make serves the app's own logo as it, so the picture matches without it. Is a crew-specific logo wanted? If so, send the file; A39 places it.
 2. **The Español shell** is the shell template (`_Shell`) first screen at both sizes; the Dashboard has no `language` tweak, so no Dashboard Español picture exists.
-3. **Not compared** (reasons in `tests/visual/README.md`): the quote's "Show the customer" and send sheets (need an approved version), the `conflict` tweak, the camera sheet, and the other Sales roles.
+3. **Not compared** (reasons in `tests/visual/README.md`): the quote's "Show the customer" sheet (PG-COPY on the quote) and send sheet (P-31), both needing an approved quote version; the `conflict` tweak; the Canvass phone's Held result (needs a lapsed licence on arrival after a timed send); and the other Sales roles. The inspection report's PG-COPY and the camera screen are compared.

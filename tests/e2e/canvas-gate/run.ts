@@ -27,6 +27,11 @@ export type GatePage = {
    * The deepest this page is crawled. "top" keeps it at depth top even where CANVAS_GATE_DEPTH asks for full (CI), to hold the canvas job inside its minutes (pages.ts). Default: what CANVAS_GATE_DEPTH asks for.
    */
   depth?: Depth;
+  /**
+   * `false`: the page has no popup, so check 8 asserts that NO popup opened (`tested === 0`), which is stricter than the
+   * default (at least one popup opened and every one behaved). Default: the page has popups.
+   */
+  popups?: boolean;
 };
 
 export const SIZES = {
@@ -71,6 +76,10 @@ export type Depth = "full" | "top";
 export const depthFrom = (v: string | undefined): Depth => (v === "top" ? "top" : "full");
 /** The depth one page is crawled at: what CANVAS_GATE_DEPTH asks for, capped by the page's own `depth`. */
 export const pageDepth = (gp: Pick<GatePage, "depth">, v: string | undefined): Depth => (gp.depth === "top" ? "top" : depthFrom(v));
+
+/** Check 8's count rule: a page with `popups: false` must open none (stricter than the default's "at least one"). */
+export const popupCountFault = (gp: Pick<GatePage, "popups">, tested: number): string | null =>
+  gp.popups === false ? (tested === 0 ? null : `this page declares no popup (popups: false), but ${tested} opened`) : tested > 0 ? null : "no popup was opened, so the check looked at nothing";
 
 // In-page calls: the helpers live on window.__ck (page-helpers.js).
 type Ck = {
@@ -162,6 +171,9 @@ export async function gather(browser: Browser, base: string, gp: GatePage): Prom
           }),
       )
       .catch(() => {});
+    // A page that draws a busy state (aria-busy="true", such as the link page's "Opening your documents") is not still
+    // until the state is gone: wait for it (at most 5 s), so the crawl reads the page and not its loading state.
+    await p.waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 5000 }).catch(() => {});
   }
   const ctxFor = (s: Size) => browser.newContext({ ...SIZES[s], viewport: { ...SIZES[s].viewport } });
   async function handle(p: Page, c: Control, sel: string): Promise<ElementHandle<Element> | null> {

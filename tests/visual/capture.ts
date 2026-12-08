@@ -13,7 +13,9 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { DRAFT_KEY } from "../../draft/overrides";
 import { A7C } from "./cases-a7c";
 import { A7B_CASES } from "./cases-a7b";
+import { A7D } from "./cases-a7d";
 import { decodePng, encodePng } from "./png";
+import { A8A } from "./cases-a8a";
 
 /**
  * The pinned browser: the Playwright release in package.json and the CI image built for it, by digest. CI runs the
@@ -315,8 +317,14 @@ CASES.push(
 // A7c: Maps, Canvass and Pricebook (cases-a7c.ts).
 CASES.push(...A7C);
 
+// A8a: Sign in, the Customer document and the Customer link page (cases-a8a.ts).
+CASES.push(...A8A);
+
 // A7b: the Pipeline and the nine project pages (cases-a7b.ts).
 CASES.push(...A7B_CASES);
+
+// A7d: Tools, the Team Hub (three), the Customer panel and the Index (cases-a7d.ts).
+CASES.push(...A7D);
 
 /** The selector that is present once a page has its board on screen. */
 export const READY = {

@@ -10,7 +10,7 @@
 // manager keeps its state in the design logic's own state fields (designStore below), which that logic's data code
 // reads and writes, and the design logic's popup methods hand their work to the manager (withInstance below). Test
 // builds only; the production app never imports app/sample/.
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import { may, person, signedIn } from "../../fixtures/canvas/registry";
 import { modalBox, scrollLock, trapTab } from "../kit/Sheet";
@@ -145,6 +145,16 @@ export function withInstance(Logic: LogicClass, opts: { onAddress?: () => void }
       const f = own("pgNavShow");
       if (!f) return;
       void document.body.offsetWidth; // lay the page out, so every face it uses is asked for
+      void document.fonts.ready.then(() => this.$gone || f.apply(this, a));
+    }
+    // A7d: the Team Hub, its Customers page and the Customer panel scroll each chat thread to its newest message when
+    // their logic mounts (pgScrollEnd), measured a tick later. Here the logic mounts as the frame first draws, so the
+    // measure fell on the fallback font and the thread's scrollTop differed from one load to the next; the design mounts
+    // it after its faces have loaded. The design's own scroll runs here once the faces have loaded, as pgNavShow's.
+    pgScrollEnd(...a: unknown[]) {
+      const f = own("pgScrollEnd");
+      if (!f) return;
+      void document.body.offsetWidth;
       void document.fonts.ready.then(() => this.$gone || f.apply(this, a));
     }
     // A7a, review: Settings opened by a `#set-<ID>` link (every "Open in Settings" link of a setting chip, and the
@@ -335,6 +345,27 @@ export function SampleOffice({ v, file, Page, PageBody, PageAfter, shared }: { v
   const side = useSidebar();
   const narrow = useNarrow();
   usePopupEffects(m, { bounceKey: (logic.state ?? {}).shWho });
+  // A7d: a native select lays its text out once, with the face it has at that moment. The board draws before its faces
+  // have loaded, so a select's text kept the fallback face's line box for good and sat 1 px above the design's, whose
+  // logic (and so its select options) mounts after the faces (Team Hub People "Screens read in" and the Index's "Step"
+  // and "Source" at 390 wide; the others rounded the same either way). Once the faces the page asked for have loaded,
+  // each select is laid out again.
+  useEffect(() => {
+    let gone = false;
+    void document.body.offsetWidth; // lay the page out, so every face it uses is asked for
+    void document.fonts.ready.then(() => {
+      if (gone) return;
+      for (const el of Array.from(document.querySelectorAll("select"))) {
+        const was = el.style.display;
+        el.style.display = "none";
+        void el.offsetHeight;
+        el.style.display = was;
+      }
+    });
+    return () => {
+      gone = true;
+    };
+  }, []);
   const input = sampleFrameInput(logic);
   const ours = shellBag({
     ...input,

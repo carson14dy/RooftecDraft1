@@ -156,8 +156,9 @@ function Hub({ id, me }: { id: string; me: Me }) {
     <main className="canvas">
       <div className="page hub-page">
         <PageHead
-          crumbs={[{ label: "Pipeline", to: me.role === "estimator" ? undefined : "/pipeline" }, { label: address }]}
+          crumbs={[{ label: "Pipeline", to: me.role === "estimator" ? undefined : "/pipeline" }, { typed: true, label: address }]}
           title={address}
+          titleTyped
           sub={`${titleCase(p.work_type)} · ${titleCase(p.lead_source)}`}
         />
         <ProjectTabs projectId={p.id} current="overview" me={me} />

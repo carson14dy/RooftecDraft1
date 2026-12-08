@@ -8,6 +8,7 @@
 export { CONSTANTS_VERSION } from "./constants.client.generated";
 export * from "./agreement";
 export * from "./agreement-document";
+export * from "./business-minutes";
 export * from "./buildings";
 export * from "./canonical";
 export * from "./canvass";
@@ -17,6 +18,7 @@ export * from "./change-order-document";
 export * from "./clocks";
 export * from "./closeout";
 export * from "./closeout-document";
+export * from "./commission";
 export * from "./costs";
 export * from "./crew";
 export * from "./delivery";

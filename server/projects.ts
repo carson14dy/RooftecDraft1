@@ -117,7 +117,7 @@ const PROJECT_COLUMNS = `p.id, p.property_id, p.work_type, p.repeat_of, p.lead_s
 const withStep = <T extends { id: string; job_number: number }>(rows: T[], steps: Map<string, Step>) =>
   rows.map((r) => ({ ...r, jobNumber: formatJobNumber(r.job_number), step: steps.get(r.id)! }));
 
-async function getProject(c: pg.PoolClient, id: string) {
+export async function getProject(c: pg.PoolClient, id: string) {
   const { rows } = await c.query(`select ${PROJECT_COLUMNS} from project p join property pr on pr.id = p.property_id where p.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
   return withStep(rows, await stepsOf(c, [id]))[0]!;
@@ -265,6 +265,13 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
     return { created: false, reason: "open_project_exists", project: await getProject(c, open.rows[0]!.id), warnings };
   }
   const projectId = inserted.rows[0].id;
+  // A15b (W51): a lead a Sales person enters himself is found by him; every other lead reads as a company lead until the Owner or an Admin changes it.
+  if (actor.role === "estimator") {
+    await c.query(
+      "insert into project_lead_type (company_id, project_id, previous_lead_type, lead_type, reason, changed_by) values (app_company_id(), $1, null, 'found', 'Entered by the seller', app_user_id())",
+      [projectId],
+    );
+  }
 
   // 5. Eight independent stage statuses, the lead stage in progress.
   await c.query(

@@ -3,7 +3,7 @@
   "title": "Holiday clocks: a Friday 5 p.m. signing before a Monday holiday yields the correct SD and FTC deadlines",
   "source": "docs/spec/acceptance-pack.md (Holiday clocks, S31); docs/spec/constants.md CLK-1 to CLK-8 and the Rules pack section; c-asphalt.md open item 16; T13 plan section 1",
   "status": "signed 2026-11-17 by the advisor Carson named as Carson delegated (Carson's sign-off, N18-3); expected values unchanged; counsel still confirms the rules and signs a pack before any clock is used with a customer",
-  "constantsVersion": "0.5",
+  "constantsVersion": "0.6",
   "rulesPack": {
     "version": "0.1",
     "counsel": "pending counsel",

@@ -75,7 +75,7 @@ describe.skipIf(!hasDatabase)("T11: the draft quote through the app", () => {
       expect(q.costDerived.overhead).toEqual({ known: false, reason: "unset (PRC-5)" });
       expect(q.floor.cash).toEqual({ known: true, value: "floor not checked" });
       expect(q.floor.costDerived.known).toBe(false);
-      expect(q.constantsVersion).toBe("0.5");
+      expect(q.constantsVersion).toBe("0.6");
       expect(q.recipe).toEqual({ id: "oc-duration", version: "r1-unvalidated", validated: false });
     });
 

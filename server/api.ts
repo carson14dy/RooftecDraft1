@@ -3,7 +3,7 @@ import { LABOR_WARRANTY_NOT_SET, LABOR_WARRANTY_SUGGESTION, LIEN_DAYS_READING, t
 import type pg from "pg";
 import express, { type NextFunction, type Request, type Response } from "express";
 
-import { effectiveEngineSettings, registerSettingsRoutes, type SettingsFor } from "./settings";
+import { effectiveEngineSettings, registerSettingsRoutes, seamSettingsFor, type SettingsFor } from "./settings";
 import { memberNames, registerAgreementRoutes } from "./agreements";
 import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
@@ -59,7 +59,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // First, so a test seam that reaches production fails before anything is built.
   const settings = resolveEngineSettings(options.engineSettings);
   // New drafts read the company's effective settings (signed, typed, custom); the test seam stays fixed (A18).
-  const settingsFor: SettingsFor = options.engineSettings ? async () => settings : effectiveEngineSettings;
+  const settingsFor: SettingsFor = options.engineSettings ? seamSettingsFor(settings) : effectiveEngineSettings;
   const rulesPack = resolveRulesPack(options.rulesPack);
   const paymentSettings = resolvePaymentSettings(options.paymentSettings);
   const paymentSeams = resolvePaymentSeams(options.paymentSeams);

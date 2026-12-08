@@ -61,6 +61,30 @@ export const effectiveEngineSettings: SettingsFor = async (c) => {
   return settingsFromConstants(effectiveConstants(typed, custom));
 };
 
+/**
+ * The test seam's settings with this company's stored custom prices on top, so a custom price reaches a new draft in a world whose
+ * settings are synthetic. Only the lines a custom price names are replaced; with none stored the seam's object is returned as it is.
+ */
+export const seamSettingsFor = (base: EngineSettings): SettingsFor => async (c) => {
+  const { custom } = await storedValues(c);
+  if (Object.keys(custom).length === 0) return base;
+  const eff = settingsFromConstants(effectiveConstants({}, custom));
+  const has = (id: string) => custom[id] !== undefined;
+  return {
+    ...base,
+    basePerSquare: { cash: has("PRC-1") ? eff.basePerSquare.cash : base.basePerSquare.cash, insurance: has("PRC-2") ? eff.basePerSquare.insurance : base.basePerSquare.insurance },
+    addOnThreshold: has("LAB-2") ? eff.addOnThreshold : base.addOnThreshold,
+    laborRates: {
+      perSquare: has("LAB-1") ? eff.laborRates.perSquare : base.laborRates.perSquare,
+      addOnPerSquare: has("LAB-3") ? eff.laborRates.addOnPerSquare : base.laborRates.addOnPerSquare,
+      schedule: {
+        threshold: has("LAB-2") ? eff.laborRates.schedule.threshold : base.laborRates.schedule.threshold,
+        firstBandUpper: has("LAB-4") ? eff.laborRates.schedule.firstBandUpper : base.laborRates.schedule.firstBandUpper,
+      },
+    },
+  };
+};
+
 const entryOf = (id: string): SettingsListEntry => {
   const e = SETTINGS_LIST.find((x) => x.id === id);
   if (!e) throw new HttpError(404, "not_found", `No constants line ${id}.`);

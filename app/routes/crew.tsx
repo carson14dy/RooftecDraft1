@@ -6,6 +6,8 @@ import { Icon } from "../components/Icon";
 import { api, ApiError } from "../lib/api";
 import { registerServiceWorker, saveShell, type StorageState, storageState } from "../lib/offline";
 import { getMeta, type LocalPhoto, listPhotos, savePhoto, setMeta } from "../lib/photo-store";
+import { forgetWho } from "../shell/old-words";
+import { forgetChangedWords } from "../shell/words";
 import { isMine, type Me, onUploadEvent, retryPhoto, sha256Hex, syncPhotos, uploadNow } from "../lib/uploader";
 
 export function meta() {
@@ -348,7 +350,7 @@ export default function CrewPage() {
                 <Icon name="house" size={22} />
               </span>
               <span className="job-card-text">
-                <b>{j.address}</b>
+                <b data-sh-nw>{j.address}</b>
                 <span>{j.workType}</span>
               </span>
               <Icon name="chevronRight" size={20} />
@@ -393,10 +395,14 @@ export default function CrewPage() {
                   <Icon name="house" size={24} />
                 </span>
                 <div className="job-text">
-                  <h1 id="job-h" className="crew-h1">
+                  <h1 id="job-h" className="crew-h1" data-sh-nw>
                     {job.address}
                   </h1>
-                  <p className="muted">{[job.city, job.workType].filter(Boolean).join(" · ")}</p>
+                  <p className="muted">
+                    {job.city ? <span data-sh-nw>{job.city}</span> : null}
+                    {job.city && job.workType ? " · " : ""}
+                    {job.workType}
+                  </p>
                 </div>
                 {jobs.length > 1 ? (
                   <button className="btn text all-jobs" type="button" onClick={() => setParams({})}>
@@ -419,7 +425,7 @@ export default function CrewPage() {
                     <select id="section" className="input" value={section} onChange={(e) => setSection(e.target.value)}>
                       <option value="">Whole roof</option>
                       {job.sections.map((s) => (
-                        <option key={s.id} value={s.id}>
+                        <option key={s.id} value={s.id} data-sh-nw>
                           {s.name}
                         </option>
                       ))}
@@ -550,11 +556,13 @@ function CrewFrame({
   // Signing out leaves every photo on the phone: queued ones upload after the next sign-in, or the Owner recovers them.
   const signOut = async () => {
     await api("POST", "/api/auth/sign-out", {}).catch(() => undefined);
+    forgetChangedWords(); // the company's changed words and the saved language are not left for the next person (A39a)
+    void forgetWho();
     navigate("/sign-in?next=%2Fcrew", { replace: true });
   };
   const canSignOut = Boolean(me && online);
   return (
-    <div className="crew-app">
+    <div className="crew-app" data-sh-words>
       <nav className="crew-rail" aria-label="Crew">
         <img className="crew-logo" src="/brand/rooftec-logo.png" alt="Rooftec" width={132} height={44} />
         <ul className="crew-rail-items">
@@ -591,7 +599,7 @@ function CrewFrame({
           <img src="/brand/rooftec-logo.png" alt="Rooftec" width={88} height={36} />
           <span className="where">Today</span>
           <div className="crew-head-text">
-            {company ? <p className="crew-company">{company}</p> : null}
+            {company ? <p className="crew-company" data-sh-nw>{company}</p> : null}
             <span className="pill accent crew-pill">
               <Icon name="user" size={20} />
               Crew view
@@ -665,7 +673,7 @@ function Shot({ photo, onRetry, canRetry }: { photo: LocalPhoto; onRetry: () => 
         <div className="shot-file">
           {url ? <img src={url} alt={label} /> : <div className="shot-blank" role="img" aria-label={label} />}
           <div className="cap">
-            <b>{photo.name || "Photo"}</b>
+            <b data-sh-nw={photo.name ? "" : undefined}>{photo.name || "Photo"}</b>
             <span>
               {PHOTO_STAGES[photo.stage]} · {time(photo.capturedAt)}
             </span>

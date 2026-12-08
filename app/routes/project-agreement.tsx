@@ -97,8 +97,9 @@ function Agreement({ id, me }: { id: string; me: Me }) {
     <main className="canvas">
       <div className="page agreement-page">
         <PageHead
-          crumbs={[{ label: "Pipeline", to: me.role === "owner_admin" ? "/pipeline" : undefined }, { label: address, to: me.role === "owner_admin" ? `/projects/${p.id}` : undefined }, { label: "Agreement" }]}
+          crumbs={[{ label: "Pipeline", to: me.role === "owner_admin" ? "/pipeline" : undefined }, { typed: true, label: address, to: me.role === "owner_admin" ? `/projects/${p.id}` : undefined }, { label: "Agreement" }]}
           title={address}
+          titleTyped
           sub={`Agreement${shownAgreement ? `, quote version ${shownAgreement.versionNumber}` : ""}${page.history.length > 1 ? `, ${page.history.length} prepared in all` : ""}`}
         />
         <ProjectTabs projectId={id} current="agreement" me={me} />

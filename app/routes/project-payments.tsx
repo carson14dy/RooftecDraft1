@@ -133,8 +133,9 @@ export function PaymentsBody(props: {
     <main className="canvas">
       <div className="page payments-page">
         <PageHead
-          crumbs={[{ label: "Pipeline", to: "/pipeline" }, { label: address, to: `/projects/${projectId}` }, { label: "Payments" }]}
+          crumbs={[{ label: "Pipeline", to: "/pipeline" }, { typed: true, label: address, to: `/projects/${projectId}` }, { label: "Payments" }]}
           title={address}
+          titleTyped
           sub={
             <>
               {sub}{" "}

@@ -4,7 +4,7 @@ import type { Request } from "express";
 import type pg from "pg";
 
 import type { Auth } from "./auth";
-import { type Action, type Actor, HttpError } from "./authorize";
+import { type Action, type Actor, can, HttpError } from "./authorize";
 import type { BlobStore } from "./blob";
 import { type Handler, idParam, revision, staleOrMissing } from "./http";
 import { keyReused, storeJobDocument, uploadFingerprint } from "./job-documents";
@@ -50,6 +50,18 @@ const memberView = (m: MemberRow) => ({
   rateOverrideCents: m.rate_override_cents,
   rateOverride: m.rate_override_cents === null ? null : formatDollars(BigInt(m.rate_override_cents)),
   form1099: m.form_1099,
+  active: m.active,
+  revision: m.revision,
+});
+
+/** What the General contractor reads of a crew record: the rate override, never pay-to, terms, the 1099 flag or the documents (Carson, 2026-11-17). */
+const rateView = (m: MemberRow) => ({
+  id: m.id,
+  displayName: m.display_name,
+  trades: m.trades,
+  userId: m.user_id,
+  rateOverrideCents: m.rate_override_cents,
+  rateOverride: m.rate_override_cents === null ? null : formatDollars(BigInt(m.rate_override_cents)),
   active: m.active,
   revision: m.revision,
 });
@@ -122,8 +134,9 @@ export function registerCrewRecordRoutes(api: express.Router, route: Route, deps
     return rows.length > 0;
   }
 
-  api.get("/crew-members", route("crew.manage", async (_req, _actor, c) => {
+  api.get("/crew-members", route("crew.rate", async (_req, actor, c) => {
     const { rows: members } = await c.query<MemberRow>(`select ${MEMBER_COLS} from crew_member order by lower(display_name), id`);
+    if (!can(actor, "crew.manage")) return { body: { crewMembers: members.map(rateView) } };
     const { rows: docs } = await c.query<DocRow>(`${DOC_SELECT} where ${HEAD} order by d.kind, d.created_at`);
     return {
       body: {
@@ -165,9 +178,13 @@ export function registerCrewRecordRoutes(api: express.Router, route: Route, deps
     return { status: 201, body: { crewMember: memberView(rows[0]!) } };
   }));
 
-  api.patch("/crew-members/:id", route("crew.manage", async (req, _actor, c) => {
+  api.patch("/crew-members/:id", route("crew.rate", async (req, actor, c) => {
     const id = idParam(req);
     const b = obj(req.body);
+    const rateOnly = !can(actor, "crew.manage");
+    if (rateOnly && Object.keys(b).some((k) => k !== "rateOverride" && k !== "revision")) {
+      throw new HttpError(403, "forbidden", "Your role changes a crew's rate override only: pay-to, terms and the roster are the Owner's or an Admin's.");
+    }
     const rev = revision(b);
     const sets: string[] = [];
     const params: unknown[] = [];
@@ -196,7 +213,7 @@ export function registerCrewRecordRoutes(api: express.Router, route: Route, deps
       params,
     );
     if (!rows[0]) return staleOrMissing(c, "crew_member", id);
-    return { body: { crewMember: memberView(rows[0]) } };
+    return { body: { crewMember: rateOnly ? rateView(rows[0]) : memberView(rows[0]) } };
   }));
 
   // A member's document: a file in the blob store and a crew_document row that supersedes the current one of its kind.

@@ -275,8 +275,9 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
       ["POST", at(e.projectId, "/completion"), { idempotencyKey: key("x"), kind: "physical", completedOn: "2026-01-02" }],
       ["POST", at(e.projectId, "/callbacks"), { idempotencyKey: key("x"), nextAction: "n" }],
     ];
+    // A14: Sales read the closeout page (the design's table: "Read; follow-up call and review request draft") and write none of it.
     for (const m of [w.estimatorA, w.crewA]) {
-      for (const [method, path, b] of reqs) expect((await w.request(m, method, path, b)).status, `${method} ${path}`).toBe(403);
+      for (const [method, path, b] of reqs) expect((await w.request(m, method, path, b)).status, `${method} ${path}`).toBe(m === w.estimatorA && method === "GET" ? 200 : 403);
     }
     for (const [method, path, b] of reqs) expect((await w.request(w.ownerB, method, path, b)).status, `${method} ${path}`).toBe(404);
     expect((await w.request(null, "GET", at(e.projectId))).status).toBe(401);

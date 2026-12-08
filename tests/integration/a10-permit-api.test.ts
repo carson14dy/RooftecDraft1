@@ -322,7 +322,7 @@ describe.skipIf(!hasDatabase)("A10: the permit record and the lien days", () => 
   });
 
   describe("the Project manager and Sales read the record and are refused every write", () => {
-    it("an Estimator, with or without grants, reads and is refused each write; the fee shows only with the internal-cost grant and never with the readiness grant", async () => {
+    it("an Estimator, with or without grants, reads and is refused each write; the fee shows only with the internal-cost grant (the readiness grant adds nothing; the Project manager is a role since A14)", async () => {
       const p = await project("Sioux Falls");
       const made = await permit(p, { permitRequired: "yes", status: "applied", fee: "125.00", cardFee: "3.75" });
       expect(made.status).toBe(201);
@@ -330,7 +330,7 @@ describe.skipIf(!hasDatabase)("A10: the permit record and the lien days", () => 
         [{ readinessGrant: false, internalCostGrant: false }, false],
         [{ readinessGrant: false, internalCostGrant: true }, true],
         [{ readinessGrant: true, internalCostGrant: false }, false],
-        [{ readinessGrant: true, internalCostGrant: true }, false],
+        [{ readinessGrant: true, internalCostGrant: true }, true],
       ] as const) {
         await setGrants(grants);
         const read = await get(w.estimatorA, `/api/projects/${p}/permit`);

@@ -160,6 +160,8 @@ describe.skipIf(!hasDatabase)("T13 review F43/F48: timeliness, refund local day 
       ];
       for (const [path, body] of posts) {
         for (const [who, m] of [["crew", w.crewA], ["estimator", w.estimatorA]] as const) {
+          // Queuing a delivery of an approved agreement is the hand-over Sales may do since A14 (a14-roles.test.ts).
+          if (who === "estimator" && path === "/api/deliveries") continue;
           const res = await w.request(m, "POST", path, body);
           expect(res.status, `${who} POST ${path}: ${JSON.stringify(res.body)}`).toBe(403);
           expect(res.body.message, `${who} POST ${path}`).toBe(AUTHORIZE_MESSAGE);

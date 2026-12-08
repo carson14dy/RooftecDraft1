@@ -24,7 +24,7 @@ describe.skipIf(!hasDatabase)("A13: names, people, companies and teams", () => {
     it("names the signed-in person: id, name, role label, company, team and language", async () => {
       const cases = [
         [w.ownerA, "owner_admin", "Owner", "Company A Roofing"],
-        [w.estimatorA, "estimator", "Estimator", "Company A Roofing"],
+        [w.estimatorA, "estimator", "Sales", "Company A Roofing"],
         [w.crewA, "crew", "Crew", "Company A Roofing"],
         [w.ownerB, "owner_admin", "Owner", "Company B Roofing"],
       ] as const;

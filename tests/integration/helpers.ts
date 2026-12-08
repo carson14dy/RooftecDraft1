@@ -63,6 +63,8 @@ export interface World {
   ownerB: Member;
   /** The photo blob store's folder for this world (a fresh temporary directory). */
   blobDir: string;
+  /** Another signed-in member of a company (A14: the General contractor, Sales and the Project manager seats), inserted as the owner's pool does. */
+  addMember(companyId: string, role: string, email: string): Promise<Member>;
   request(member: Member | null, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
   /** Sends raw bytes (a photo chunk) with the given headers. */
   send(member: Member | null, method: string, path: string, bytes: Uint8Array, headers: Record<string, string>): Promise<{ status: number; body: any }>;
@@ -199,6 +201,7 @@ export async function createWorld(options: { blobs?: BlobStore; engineSettings?:
     estimatorA,
     ownerB,
     blobDir,
+    addMember: (companyId, role, email) => member(companyId, role, email),
     request: async (m, method, path, body) => {
       const r = await raw(method, path, body, m?.cookie ?? null);
       return { status: r.status, body: r.body };

@@ -357,8 +357,8 @@ describe.skipIf(!hasDatabase)("T11: the measurement and pricebook schema refuses
   describe("grants (D8)", () => {
     it("refuses either grant on Crew or Owner/Admin", async () => {
       for (const id of [w.crewA.membershipId, w.ownerA.membershipId]) {
-        await expect(w.pool.query("update membership set internal_cost_grant = true where id = $1", [id])).rejects.toThrow(/internal_cost_grant_estimator_only/);
-        await expect(w.pool.query("update membership set history_confirm_grant = true where id = $1", [id])).rejects.toThrow(/history_confirm_grant_estimator_only/);
+        await expect(w.pool.query("update membership set internal_cost_grant = true where id = $1", [id])).rejects.toThrow(/internal_cost_grant_roles/);
+        await expect(w.pool.query("update membership set history_confirm_grant = true where id = $1", [id])).rejects.toThrow(/history_confirm_grant_roles/);
       }
       expect((await w.pool.query("update membership set internal_cost_grant = true, history_confirm_grant = true where id = $1", [w.estimatorA.membershipId])).rowCount).toBe(1);
       await w.pool.query("update membership set internal_cost_grant = false, history_confirm_grant = false where id = $1", [w.estimatorA.membershipId]);

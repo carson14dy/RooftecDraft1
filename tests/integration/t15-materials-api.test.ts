@@ -111,9 +111,10 @@ describe.skipIf(!hasDatabase)("T15: materials routes", () => {
     expect(lines.join("\n")).not.toContain("$");
     expect(lines[0]).toBe("Pick list");
     for (const l of order.lines) expect(lines.join("\n")).toContain(l.label);
-    for (const m of [w.crewA, w.estimatorA]) {
-      for (const ext of ["pdf", "csv"]) expect((await w.fetchBytes(m, `/api/material-orders/${order.id}/pick-list.${ext}`)).status).toBe(403);
-    }
+    expect((await w.fetchBytes(w.crewA, `/api/material-orders/${order.id}/pick-list.pdf`)).status).toBe(403);
+    expect((await w.fetchBytes(w.crewA, `/api/material-orders/${order.id}/pick-list.csv`)).status).toBe(403);
+    // A14: Sales read Materials as the design's table says (quantities, no prices), so the pick list opens for them.
+    for (const ext of ["pdf", "csv"]) expect((await w.fetchBytes(w.estimatorA, `/api/material-orders/${order.id}/pick-list.${ext}`)).status).toBe(200);
     expect((await w.fetchBytes(w.ownerB, `/api/material-orders/${order.id}/pick-list.csv`)).status).toBe(404);
   });
 
@@ -320,7 +321,10 @@ describe.skipIf(!hasDatabase)("T15: materials routes", () => {
 
   it("h. roles: Crew and an Estimator without the grant get 403; an Estimator with the grant and the Owner see prices", async () => {
     expect((await mats(rel.projectId, w.crewA)).status).toBe(403);
-    expect((await mats(rel.projectId, w.estimatorA)).status).toBe(403);
+    // A14: Sales without the grant read quantities and status, never a price, a total or a supplier.
+    const sales = await mats(rel.projectId, w.estimatorA);
+    expect(sales.status).toBe(200);
+    expect(JSON.stringify(sales.body)).not.toMatch(/unitPrice|"total"|costViews|jobCosts|\$/);
     expect((await mats(rel.projectId, w.ownerB)).status).toBe(404);
     expect((await mats(rel.projectId, null)).status).toBe(401);
     const owned = await mats(rel.projectId);
@@ -350,7 +354,10 @@ describe.skipIf(!hasDatabase)("T15: materials routes", () => {
     const me2 = again.body.find((m: { id: string }) => m.id === w.estimatorA.membershipId);
     const g2 = await w.request(w.ownerA, "PATCH", `/api/members/${w.estimatorA.membershipId}`, { role: "estimator", revision: me2.revision, internalCostGrant: false });
     expect(g2.status).toBe(200);
-    expect((await mats(rel.projectId, w.estimatorA)).status).toBe(403);
+    // With the grant withdrawn Sales read the quantities again and no price (A14: the table's "read" cell for Materials).
+    const after = await mats(rel.projectId, w.estimatorA);
+    expect(after.status).toBe(200);
+    expect(JSON.stringify(after.body)).not.toMatch(/unitPrice|"total"|costViews|jobCosts|\$/);
   });
 
   it("i. a paid cost entry with a reference counts in costViews; a post to an unrelated project is refused", async () => {

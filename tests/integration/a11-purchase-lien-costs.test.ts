@@ -384,8 +384,12 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       expect(jc.direct).toEqual({ known: true, cents: "590000" });
       expect(jc.profit).toEqual({ known: true, cents: "410000" });
       // the fee, the profit and the costs are internal figures: an Estimator without the internal-cost grant reads none of them
+      // (A14: Sales read Materials as the design's table says, status and quantities, with none of the money)
       const est = await get(w.estimatorA, `/api/projects/${e.projectId}/materials`);
-      expect(est.status).toBe(403);
+      expect(est.status).toBe(200);
+      expect(est.body.jobCosts).toBeUndefined();
+      expect(est.body.costViews).toBeUndefined();
+      expect(est.body.suppliers).toEqual([]);
     });
 
     it("an unknown cost keeps the direct costs and the profit unknown; commission is no cost line and the permit fee is not typed as one", async () => {
@@ -459,7 +463,7 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       expect((await get(w.ownerA, `/api/crew-members/${other.body.crewMember.id}/1099`)).body.paid).toEqual({ known: false, reason: "no payment recorded" });
     });
 
-    it("an Estimator with the internal-cost grant reads the costs and the profit; one with only the readiness grant is refused", async () => {
+    it("an Estimator with the internal-cost grant reads the costs but not the profit (the commission lock, A14 round 2); one with only the readiness grant is refused", async () => {
       const members = await get(w.ownerA, "/api/members");
       const row = members.body.find((x: { user_id: string }) => x.user_id === w.estimatorA.userId);
       const patched = await w.request(w.ownerA, "PATCH", `/api/members/${row.id}`, { role: "estimator", internalCostGrant: true, readinessGrant: false, historyConfirmGrant: false, revision: row.revision });
@@ -467,7 +471,8 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       try {
         const r = await get(w.estimatorA, `/api/projects/${e.projectId}/materials`);
         expect(r.status, JSON.stringify(r.body)).toBe(200);
-        expect(r.body.jobCosts.profit.known).toBe(false);
+        expect(r.body.jobCosts.direct).toBeDefined();
+        expect(r.body.jobCosts.profit).toBeUndefined();
         expect(r.body.costViews).toBeDefined();
         const mgr = await post(w.estimatorA, `/api/projects/${e.projectId}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "x", state: "paid", amount: "1.00" });
         expect(mgr.status).toBe(403);

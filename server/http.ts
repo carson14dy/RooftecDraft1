@@ -28,7 +28,7 @@ export type RevisedTable =
 
 export type Handler = (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown; afterCommit?: () => Promise<void> }>;
 
-export const ROLES = ["owner_admin", "estimator", "crew"] as const;
+export const ROLES = ["owner_admin", "project_manager", "estimator", "general_contractor", "crew"] as const;
 export const MODES = ["simulated", "manual", "live"] as const;
 
 export function headersOf(req: Request): Headers {

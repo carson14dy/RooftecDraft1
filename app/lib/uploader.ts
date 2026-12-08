@@ -1,6 +1,7 @@
 import { nextChunk } from "@rooftec/domain";
 
 import { getOriginal, type LocalError, type LocalPhoto, listPhotos, patchPhoto, removePhoto, setMeta } from "./photo-store";
+import type { RoleKey } from "./people";
 
 /**
  * The phone's upload loop (T8, photo-contract.md items 2–6, FX12).
@@ -21,7 +22,7 @@ import { getOriginal, type LocalError, type LocalPhoto, listPhotos, patchPhoto, 
 export interface Me {
   userId: string;
   companyId: string;
-  role: "owner_admin" | "estimator" | "crew";
+  role: RoleKey;
 }
 
 export const CHUNK_BYTES = 1024 * 1024;

@@ -134,8 +134,8 @@ The full set is in docs/spec/. These five prevent most mistakes:
 
 - **Unknown is not zero.** A missing cost, pitch or price stays *unknown* through every calculation and displays as "unknown" (invariant 6).
 - **Only measured values reach the customer.** A price, waste or order quantity comes from *measured* (or entered) values, and only those print on a customer document. Draft, inferred and illustrative values stay internal (R8, invariant 3).
-- **Versions.** Owner/Admin approves every quote and change-order version before it is sent. Accepted versions and executed documents stay as they are; a change makes a new version (invariant 2).
-- **Values come from constants.md.** Every rate and setting comes from docs/spec/constants.md, and unset lines stay unset.
+- **Versions.** The Owner, an Admin or a Project manager approves every quote version, and the Owner or an Admin approves every change-order version, before it is sent (Carson, 2026-11-16; question 21(e), 2026-11-17). Accepted versions and executed documents stay as they are; a change makes a new version (invariant 2).
+- **Values come from constants.md.** Every rate and setting comes from docs/spec/constants.md, and unset lines stay unset. A person may replace a price their role can see with a custom price, kept with its history; the recorded values stay the defaults (question 21(e), 2026-11-17).
 - **Fixtures.** Golden test values live in docs/spec/acceptance-pack.md. Changing an expected value needs Carson's sign-off on a dated CHANGELOG.md line.
 
 ## Definition of done (every task)

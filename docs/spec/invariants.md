@@ -16,6 +16,7 @@ Every build task tests the invariants its work touches. Each invariant below lis
 - **Rule:** an accepted EstimateVersion or an executed Document cannot change. A change creates a new version with provenance.
 - **Proof:** an UPDATE on an accepted version fails even in SQL (T12).
 - **First enforced:** T12 (database trigger per the repository layout). **Fixtures:** FX07.
+- **Dated note (A14, 2026-11-30; plan 1.4b).** 2026-11-16, Carson: "any quote or estimate needs to be approved by owner, admin, or project manager before salesman can give them that estimate or / proposal." The Owner, an Admin or a Project manager approves every quote version before it is shown, handed or sent to a customer. The Owner or an Admin approves every change-order version before it is sent. Sales may hand an approved quote or agreement to the customer from their own phone. Accepted versions and executed documents stay as they are; a change makes a new version. Nothing here changes the rule: an accepted version never changes. Only who approves a quote version is wider; who approves a change-order version is not.
 
 ## 3. Labels by type (R8)
 - **Rule:**

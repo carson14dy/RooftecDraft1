@@ -12,6 +12,7 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import { DRAFT_KEY } from "../../draft/overrides";
 import { A7B_CASES } from "./cases-a7b";
+import { A8A } from "./cases-a8a";
 import { decodePng, encodePng } from "./png";
 
 /**
@@ -313,6 +314,9 @@ CASES.push(
 
 // A7b: the Pipeline and the nine project pages (cases-a7b.ts).
 CASES.push(...A7B_CASES);
+
+// A8a: Sign in, the Customer document and the Customer link page (cases-a8a.ts).
+CASES.push(...A8A);
 
 /** The selector that is present once a page has its board on screen. */
 export const READY = {

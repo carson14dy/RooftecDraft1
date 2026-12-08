@@ -318,7 +318,7 @@ describe("client bundle: the office shell stays off the phone and public pages (
     expect(shellLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")).sort()).toEqual(SHELL_MARKERS.map(([w]) => w).sort());
   });
 
-  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password"]) {
+  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password", "routes/_paper"]) {
     it(`${route} loads no part of the office shell`, () => {
       const manifest = readManifest(sources);
       const set = chunkSet(sources, manifest, route);
@@ -327,6 +327,17 @@ describe("client bundle: the office shell stays off the phone and public pages (
       expect(shellLeaks(sources, set)).toEqual([]);
     });
   }
+
+  // A8a (plan 1.1, tree 3): the paper layout draws no shell and loads no style sheet of its own (no shell.css, no kit.css).
+  it("the paper layout is in the build, holds no route yet, and loads no style sheet", () => {
+    const manifest = readManifest(sources);
+    const paper = manifest.routes["routes/_paper"] as ManifestRoute & { css?: string[] };
+    expect(paper, "the paper layout route").toBeDefined();
+    expect(paper.css ?? []).toEqual([]);
+    expect(Object.values(manifest.routes).filter((r) => r.parentId === "routes/_paper")).toEqual([]);
+    const set = chunkSet(sources, manifest, "routes/_paper");
+    expect(set.has(manifest.routes["routes/_office"]!.module)).toBe(false);
+  });
 
   it("the check would catch the shell on the crew page (in-memory build)", () => {
     const fake = new Map<string, string>([
@@ -420,7 +431,7 @@ describe("client bundle: Motion stays off the crew phone and the link page (A5)"
     expect(motionLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")).sort()).toEqual(MOTION_MARKERS.map(([w]) => w).sort());
   });
 
-  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password"]) {
+  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password", "routes/_paper"]) {
     it(`${route} loads no Motion code`, () => {
       const manifest = readManifest(sources);
       const set = chunkSet(sources, manifest, route);

@@ -33,6 +33,11 @@ export const PAGES: GatePage[] = [
   { board: "Project-Payments", path: "/projects/P-1032/payments", depth: "top" },
   { board: "Project-Materials", path: "/projects/P-1036/materials", depth: "top" },
   { board: "Project-Production", path: "/projects/P-1036/production", depth: "top" },
+  // A8a: the Customer document (a paper page, no office frame), at depth top on main too (its sheets and popups are its own
+  // controls, opened at top), at the design's default document. Sign in and the Customer link page are not here yet: check
+  // 8 needs a popup on the page, and Sign in has none; the link page draws "Opening your documents" for 250 ms from its
+  // mount and the crawl's still window is 150 ms, so it crawls that state (4 presses, no popup) and not the page.
+  { board: "Document", path: "/documents/contract-1039", depth: "top" },
 ];
 
 /** The pages the canvas job crawls at depth full (pull request and main): the ones its 60 minutes are budgeted for. */

@@ -2,6 +2,10 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: CI Integration job limit
+
+- 2026-12-08: Integration job limit 20 to 30 minutes; the suite ran 19-20 min and one run was cancelled at the limit.
+
 ## 2026-12-08: A15, own jobs, assigned jobs and money by role
 
 - **Scope:** A15 of the app plan ([record](docs/tasks/A15.md)), on `claude/a15-money-by-role`, on main after A14 (pull request 58). New: migration `042_job_scope.sql` (`project.sold_by`, `project_gc_assignment`, the General contractor's job-scope guards), `server/job-scope.ts`, the pure rules in `packages/domain/src/access.ts`, `tests/integration/a15-job-scope.test.ts` and `a15-sweeps.test.ts`. No golden fixture value changed, no package added, no constant changed.

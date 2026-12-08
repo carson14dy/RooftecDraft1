@@ -102,7 +102,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
-    products: "product", jobs: "project", suppliers: "supplier", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature",
+    products: "product", jobs: "project", suppliers: "supplier", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry",
   };
   const hasProject = new Set<string>();
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 3), Buffer.from([0xff, 0xd9])]);
@@ -244,6 +244,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
        values ('usa_structures', $1, 'Single Family', 1200, 'Manual', st_setsrid(st_makepoint(-96.7, 43.5), 4326), st_multi(st_makeenvelope(-96.70008, 43.49992, -96.69992, 43.50008, 4326)), 'synthetic', now())`,
       [randomUUID()],
     );
+    // A19: an unfiled synthetic inquiry, so the file and dismiss routes are reached.
+    await w.pool.query("insert into inquiry (company_id, address_line, city, source_kind) values ($1, '1 Synthetic Sweep Ln', 'Sioux Falls', 'website_form')", [w.companyA]);
     for (const t of Object.values(TABLE)) {
       const { rows } = await w.pool.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = $1 and column_name = 'project_id'", [t]);
       if (rows[0]) hasProject.add(t);

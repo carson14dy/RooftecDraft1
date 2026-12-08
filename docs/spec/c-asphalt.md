@@ -51,6 +51,8 @@ Stage C is the manual-evidence core for full asphalt-shingle replacement (Dec. 2
   - A nonblocking margin-floor warning appears at approval in both modes; a missing cost shows "floor not checked".
   - Profit is net of the excise factor (MNY-4).
 - **Typed final price (Carson, 2026-11-06).** An authorized role may type the final customer selling price directly (PRC-11). Like every version, it needs Owner/Admin approval.
+  - **Dated note (A14, 2026-11-30).** 2026-11-16, Carson: "any quote or estimate needs to be approved by owner, admin, or project manager before salesman can give them that estimate or / proposal." The Owner, an Admin or a Project manager approves every quote version before it is shown, handed or sent to a customer. The Owner or an Admin approves every change-order version before it is sent. Sales may hand an approved quote or agreement to the customer from their own phone. Accepted versions and executed documents stay as they are; a change makes a new version. This note follows the sentence above, which stays as it is.
+  - Who types a final price is unchanged (PRC-11, question 33, 2026-11-17, "recommended on everything"): only the Owner or an Admin.
 - **Money (S27/P17).** Money and rounding rules: constants MNY-1 to MNY-3.
 - **Hidden conditions (C14).** Contract unit prices for hidden conditions (for example decking per sheet) with a pre-authorized cap (PRC-10). Within the cap, sheets post at the contract price with photos; over the cap needs a change order.
 - **Customer documents (S15, R8).**
@@ -69,6 +71,7 @@ Stage C is the manual-evidence core for full asphalt-shingle replacement (Dec. 2
 
 - **Approval (Dec. 15).**
   - Owner/Admin approves each quote and change-order version before it is sent.
+  - **Dated note (A14, 2026-11-30).** 2026-11-16, Carson: "any quote or estimate needs to be approved by owner, admin, or project manager before salesman can give them that estimate or / proposal." The Owner, an Admin or a Project manager approves every quote version before it is shown, handed or sent to a customer. The Owner or an Admin approves every change-order version before it is sent. Sales may hand an approved quote or agreement to the customer from their own phone. Accepted versions and executed documents stay as they are; a change makes a new version. This note follows the sentence above, which stays as it is.
   - Estimators prepare only, and revised scope or price needs fresh approval.
   - Sending is never acceptance.
 - **Version terms (A6, C13).**

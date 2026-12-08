@@ -33,10 +33,11 @@ This file is entity-level. Column names, types and value lists the plan does not
 - **User, Session, Device.**
 - **Language and words (Carson, 2026-11-17).** A membership holds the person's language, English or Español, English by default. `WordChange` holds the company's changed words (key, language, text, note, who, when) and is append-only. A job holds its sales language. Paperwork wording is a stored version with a fingerprint for each language.
 - **Membership:**
-  - a role: Owner/Admin, Estimator or Crew; custom roles arrive in Stage D;
-  - the readiness sign-off grant for an authorized PM ([permissions.md](permissions.md));
+  - a role, one of five (A14, migrations 036 to 038): `owner_admin` (the Owner or an Admin; `is_owner` marks the Owner, one per company, and nobody changes the Owner's role or removes the Owner), `project_manager`, `estimator` (Sales), `general_contractor` and `crew`; naming a new role is not built;
+  - the three named grants: "May sign readiness" (Sales, the General contractor), "Sees internal costs" (Sales, the Project manager) and "May confirm roof history" (Sales, the Project manager, the General contractor); the database refuses a grant on any other role;
   - the person's language, `en` or `es`, `en` by default (A13, migration 035; the setter and the Spanish screens are A39a);
   - the person's team, `team_id`, null for the company's oldest team (A13).
+- **RolePermission and MemberPermission (A14, migration 038).** The permission store: what the Owner or an Admin stored for a whole role on one area (`none`, `read` or `full`), and what was added for one person on one area (`read`, `full`, or `removed`). Both are append-only with the newest row (`seq`) the current value; each change is in the audit trail and the record export. The database refuses a row a fixed lock forbids (`permission_cell_ok()`), and the server ignores one that reached the table anyway ([permissions.md](permissions.md)).
 - **Team (A13, migration 035).** A company's teams: a name of 1 to 60 characters, trimmed, unique per company in any letter case, with a revision. Every company starts with "Team 1". An Owner/Admin adds and renames; a team is never deleted. Row-level security, audit and the export cover it.
 - **Company display name (A13).** 1 to 60 characters; renamed by an Owner/Admin with the revision quoted. A person's companies are the companies of their own live memberships (`my_companies()`); `add_company(name)` makes another company with the caller as its Owner/Admin. The legal values stay with A18b.
 - **Rules:**

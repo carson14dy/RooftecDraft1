@@ -92,6 +92,14 @@ describe.skipIf(!hasDatabase)("T11: the Estimator", () => {
     expect(jsonWithoutIds(p.body)).not.toMatch(/47\.39|4739/);
   });
 
+  it("may create a lead and hand over nothing else it was not given (A14: 'sales may create leads')", async () => {
+    const made = await w.request(w.estimatorA, "POST", "/api/projects", { idempotencyKey: "estimator-project-1", workType: "replacement", leadSource: "phone_call", nextAction: "x", nextActionDue: "2026-11-12", property: { addressLine: "1 X St" } });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    // Creating is all: reading and changing a Project wait for the job scope (A15).
+    expect((await w.request(w.estimatorA, "GET", `/api/projects/${made.body.project.id}`)).status).toBe(403);
+    expect((await w.request(w.estimatorA, "POST", `/api/projects/${made.body.project.id}/retire`, {})).status).toBe(403);
+  });
+
   it("is denied rates, the pricebook's management, members, exports, crew, Projects and history confirmation (403)", async () => {
     const shingles = (await w.request(w.ownerA, "GET", "/api/pricebook")).body.lines.find((l: { key: string }) => l.key === "shingles").products[0];
     const denied: Array<[string, string, unknown?]> = [
@@ -108,7 +116,7 @@ describe.skipIf(!hasDatabase)("T11: the Estimator", () => {
       ["POST", `/api/projects/${roof.projectId}/crew`, { userId: w.crewA.userId }],
       ["GET", "/api/projects"],
       ["GET", `/api/projects/${roof.projectId}`],
-      ["POST", "/api/projects", { idempotencyKey: "estimator-project-1", workType: "replacement", leadSource: "phone_call", nextAction: "x", nextActionDue: "2026-11-12", property: { addressLine: "1 X St" } }],
+      // (A14: Sales create a lead, 2026-11-16 "sales may create leads"; the project reads and changes below stay refused until A15's job scope)
       ["PATCH", `/api/projects/${roof.projectId}`, { accountableUserId: w.estimatorA.userId, nextAction: "x", nextActionDue: "2026-11-12", revision: 1 }],
       ["PATCH", `/api/properties/${roof.propertyId}/location`, { lat: 43.5, lng: -96.7, revision: 1 }],
       ["POST", `/api/properties/${roof.propertyId}/history`, { year: "2010", work: "x", source: { kind: "x", givenBy: "x" } }],

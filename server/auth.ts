@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { betterAuth } from "better-auth";
 import type pg from "pg";
 
+import type { Level } from "@rooftec/domain";
 import type { Actor, Role } from "./authorize";
 import { withTenant } from "./db";
 
@@ -87,10 +88,25 @@ export async function resolveActor(auth: Auth, db: pg.Pool, headers: Headers): P
   const companyId = (found.session as { activeCompanyId?: string | null }).activeCompanyId;
   if (!companyId) return null;
   return withTenant(db, { companyId, userId }, async (c) => {
-    // The grants are read with the role on every request, so a revoked grant stops at the next action (FX02).
-    const { rows } = await c.query<{ id: string; role: Role; readiness_grant: boolean; internal_cost_grant: boolean; history_confirm_grant: boolean }>(
-      `select id, role, readiness_grant, internal_cost_grant, history_confirm_grant from membership
-       where user_id = app_user_id() and revoked_at is null`,
+    // The grants and the stored permissions are read with the role on every request, so a revoked grant, a changed role or a stored
+    // change stops or starts at the next action (FX02). The newest row per area wins; a person's "removed" row ends that addition.
+    const { rows } = await c.query<{
+      id: string;
+      role: Role;
+      is_owner: boolean;
+      readiness_grant: boolean;
+      internal_cost_grant: boolean;
+      history_confirm_grant: boolean;
+      role_changes: Record<string, Level>;
+      added: Record<string, "read" | "full">;
+    }>(
+      `select m.id, m.role, m.is_owner, m.readiness_grant, m.internal_cost_grant, m.history_confirm_grant,
+              (select coalesce(jsonb_object_agg(r.area, r.level), '{}'::jsonb)
+                 from (select distinct on (area) area, level from role_permission where role = m.role order by area, seq desc) r) as role_changes,
+              (select coalesce(jsonb_object_agg(p.area, p.level) filter (where p.level <> 'removed'), '{}'::jsonb)
+                 from (select distinct on (area) area, level from member_permission where membership_id = m.id order by area, seq desc) p) as added
+         from membership m
+        where m.user_id = app_user_id() and m.revoked_at is null`,
     );
     const m = rows[0];
     return m
@@ -102,6 +118,8 @@ export async function resolveActor(auth: Auth, db: pg.Pool, headers: Headers): P
           readinessGrant: m.readiness_grant,
           internalCostGrant: m.internal_cost_grant,
           historyConfirmGrant: m.history_confirm_grant,
+          isOwner: m.is_owner,
+          stored: { roleChanges: m.role_changes, added: m.added },
         }
       : null;
   });

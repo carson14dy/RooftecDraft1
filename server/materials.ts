@@ -39,7 +39,7 @@ import type { NextFunction, Request, Response } from "express";
 import type pg from "pg";
 
 import { type Auth, resolveActor } from "./auth";
-import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import { type Action, type Actor, authorize, can, canSeeCommission, HttpError } from "./authorize";
 import { isUuid, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { type Handler, headersOf, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
@@ -353,9 +353,9 @@ async function loadOrders(c: pg.PoolClient, where: string, params: unknown[]): P
   return { orders, lines, events, costs };
 }
 
-/** The orders as a screen reads them. Prices, supplier costs and totals only with cost.read; nothing of them exists without it. */
+/** The orders as a screen reads them. Prices, supplier costs and totals only with purchase.read (the Owner, an Admin, the General contractor, and a member with "Sees internal costs"); nothing of them exists without it. */
 function ordersView(actor: Actor, data: { orders: OrderRow[]; lines: LineRow[]; events: EventRow[]; costs: SupplierCostRow[] }) {
-  const costs = can(actor, "cost.read");
+  const costs = can(actor, "purchase.read");
   const reorderedOf = new Map<string, bigint>();
   for (const l of data.lines) {
     if (l.reorder_of_line_id !== null && l.ordered_n !== null) reorderedOf.set(l.reorder_of_line_id, (reorderedOf.get(l.reorder_of_line_id) ?? 0n) + l.ordered_n);
@@ -642,18 +642,28 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const project = await getProjectRef(c, idParam(req));
     const data = await loadOrders(c, "o.project_id = $1", [project.id]);
     const { rows: suppliers } = await c.query<SupplierRow>(`select ${SUPPLIER_COLS} from supplier s order by s.name, s.id`);
-    const body: Record<string, unknown> = { orderGate: await orderGate(c, project.id), orders: ordersView(actor, data), suppliers: suppliers.map(supplierView) };
+    const body: Record<string, unknown> = { orderGate: await orderGate(c, project.id), orders: ordersView(actor, data), suppliers: can(actor, "purchase.read") ? suppliers.map(supplierView) : [] };
     if (can(actor, "cost.read")) {
       const { inputs, costs, contract, profit } = await loadJobProfit(c, project.id);
       body.costViews = costViewsView(costViews(inputs, project.id));
-      body.jobCosts = {
-        direct: money(costs.direct),
-        recorded: money(costs.recorded),
-        permitFee: costs.permitFee === null ? null : money(costs.permitFee),
-        cardFee: costs.cardFee === null ? null : money(known(costs.cardFee)),
-        contract: money(contract),
-        profit: money(profit),
-      };
+      // The permit fee and card fee are the permit record's (W46): the Project manager never sees them, with the grant or without it.
+      // The totals include the fee, so a reader who cannot see it gets "withheld" for them too (never a zero, never unknown), or the fee
+      // could be worked out as the total less the other lines (A14 review round 3, fix 1).
+      const withheld = { withheld: true as const };
+      const feeOk = can(actor, "permit.fee"); // = canSeePermitFee (production.ts)
+      const jobCosts: Record<string, unknown> = feeOk
+        ? {
+            direct: money(costs.direct),
+            recorded: money(costs.recorded),
+            permitFee: costs.permitFee === null ? null : money(costs.permitFee),
+            cardFee: costs.cardFee === null ? null : money(known(costs.cardFee)),
+          }
+        : { direct: withheld, recorded: withheld };
+      // Profit is the commission lock's (Owner/Admin until A15b) and the contract total is a customer amount: a cost reader sees neither
+      // unless the lock or the amounts rule says so (A14 review round 2, fix 1).
+      if (can(actor, "amounts.read") || can(actor, "payment.read")) jobCosts.contract = money(contract);
+      if (canSeeCommission(actor)) jobCosts.profit = money(profit);
+      body.jobCosts = jobCosts;
     }
     return { body };
   }));
@@ -890,7 +900,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
   const optionalField = (body: Record<string, unknown>, key: string, max: number): string | null | undefined =>
     body[key] === undefined ? undefined : body[key] === null ? null : (optionalText(body, key, max) ?? null);
 
-  api.get("/suppliers", route("material.read", async (_req, _actor, c) => {
+  api.get("/suppliers", route("purchase.read", async (_req, _actor, c) => {
     const { rows } = await c.query<SupplierRow>(`select ${SUPPLIER_COLS} from supplier s order by s.name, s.id`);
     return { body: { suppliers: rows.map(supplierView) } };
   }));
@@ -958,7 +968,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
 
   // ---------- cost entries ----------
 
-  api.post("/projects/:id/cost-entries", route("payment.manage", async (req, _actor, c) => {
+  api.post("/projects/:id/cost-entries", route("cost.record", async (req, _actor, c) => {
     const project = await getProjectRef(c, idParam(req));
     const b = obj(req.body);
     const key = idempotency(b);

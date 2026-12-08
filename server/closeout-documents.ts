@@ -231,7 +231,7 @@ export function registerCloseoutDocumentRoutes(api: express.Router, route: Route
   }));
 
   // Render and store the completion certificate or the warranty for the executed agreement's contract version.
-  api.post("/projects/:id/closeout-documents", route("closeout.manage", async (req, _actor, c) => {
+  api.post("/projects/:id/closeout-documents", route("closeout.paperwork", async (req, _actor, c) => {
     const project = await getProjectRef(c, idParam(req));
     const b = obj(req.body);
     onlyFields(b, DOCUMENT_FIELDS);

@@ -110,7 +110,7 @@ export const PERMIT_COLS = `p.id, p.permit_required, p.no_permit_reason, p.statu
  * (cost.read); the Project manager never, with or without that grant. The Project manager is the Estimator role with the
  * readiness grant until A14 names the roles, so that grant closes the fee. "Not entered" until typed, never zero.
  */
-export const canSeePermitFee = (actor: Actor): boolean => can(actor, "cost.read") && !actor.readinessGrant;
+export const canSeePermitFee = (actor: Actor): boolean => can(actor, "permit.fee");
 
 const feeView = (cents: string | null): MaybeView<string> => maybeView(cents === null ? { known: false as const, reason: "not entered" } : { known: true as const, value: BigInt(cents) }, formatDollars);
 
@@ -415,7 +415,7 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
   }));
 
   // ---------- site reviews: an attestation by the person who looked, not a certification (A20) ----------
-  api.post("/projects/:id/site-reviews", route("readiness.sign", async (req, _actor, c) => {
+  api.post("/projects/:id/site-reviews", route("sitereview.record", async (req, _actor, c) => {
     const projectId = idParam(req);
     const b = obj(req.body);
     const key = idempotency(b);

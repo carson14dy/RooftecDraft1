@@ -8,7 +8,7 @@ import { createContext, useRouteLoaderData } from "react-router";
 
 import { type Language, ROLE_LABEL, type RoleKey } from "./people";
 
-/** The membership roles the server knows today (permissions.md). The design's other seats arrive with A14. */
+/** The five membership roles (permissions.md): the Owner or an Admin, the Project manager, Sales (stored as estimator), the General contractor and Crew. */
 export type MemberRole = RoleKey;
 
 /** The design's seats, which decide what the shell draws (the role rules of the shell template). */
@@ -40,6 +40,8 @@ export interface ViewerRecord {
   /** The person's display name (the account's name). */
   name: string;
   role: MemberRole;
+  /** Whether this Owner/Admin is the Owner (false for an Admin). Absent for any other role. */
+  isOwner?: boolean;
   /** The person's language: English by default (W39); it sets the language of every screen for them (W57, A39a). */
   language: Language;
   companyId: string;
@@ -71,7 +73,7 @@ export interface Viewer extends ViewerRecord {
   viewingAs: { name: string; roleName: string } | null;
 }
 
-const SEAT: Record<MemberRole, ShellRole> = { owner_admin: "owner", estimator: "sales", crew: "gc" };
+const SEAT: Record<MemberRole, ShellRole> = { owner_admin: "owner", project_manager: "pm", estimator: "sales", general_contractor: "gc", crew: "gc" };
 
 /** Up to two initials, as the shell template makes them (the first letter of the first two words). */
 export function initials(name: string): string {
@@ -86,7 +88,7 @@ export function initials(name: string): string {
 /** The viewer the shell draws from what the server read. */
 export function viewerFrom(r: ViewerRecord): Viewer {
   const name = r.name.trim() || "Signed in";
-  return { ...r, name, seat: SEAT[r.role], roleName: ROLE_LABEL[r.role], initials: initials(name), viewingAs: null };
+  return { ...r, name, seat: SEAT[r.role], roleName: r.role === "owner_admin" && r.isOwner === false ? "Admin" : ROLE_LABEL[r.role], initials: initials(name), viewingAs: null };
 }
 
 /** Reads the signed-in person for one request, or null when nobody is signed in (the server sets it; server/viewer.ts). */

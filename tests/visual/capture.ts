@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import { DRAFT_KEY } from "../../draft/overrides";
+import { A8B } from "./cases-a8b";
 import { A7C } from "./cases-a7c";
 import { A7B_CASES } from "./cases-a7b";
 import { decodePng, encodePng } from "./png";
@@ -312,6 +313,9 @@ CASES.push(
   // one difference, app/sample/office.tsx). Your profile is the last pane, the strip scrolled furthest (1,219 px).
   { id: "settings-profile-390x844", ...SETTINGS, app: "/settings/profile", designHash: "#profile", ...phone, shows: paneShows("Your profile"), ...first },
 );
+// A8b: Sales phone, Crew phone and Canvass phone, and the Español pictures (cases-a8b.ts).
+CASES.push(...A8B);
+
 // A7c: Maps, Canvass and Pricebook (cases-a7c.ts).
 CASES.push(...A7C);
 

@@ -24,7 +24,10 @@ export default [
     route("projects/:id/payments", "routes/project-payments.tsx"),
     route("pricebook", "routes/pricebook.tsx"),
   ]),
-  // 2. Phones: no office shell. The crew phone is an old screen until A8b (routes/_phone.tsx).
+  // 2. Phones: no office shell. The phone layout (A8b, routes/_phone.tsx) draws no shell, loads no shell or kit sheet and
+  // reads no viewer. No phone page is replaced yet (A8b: no production address changes), so it holds none: the crew phone
+  // stays the old screen until A39, the sales phone is built by A40 and the canvass phone by A42.
+  layout("routes/_phone.tsx", []),
   layout("routes/_old-screens.tsx", { id: "old-screens-phone" }, [route("crew", "routes/crew.tsx")]),
   // 3. Public and paper: no shell. Sign in and the customer's link (T13: standalone; the token rides in the fragment,
   // never the path) are old screens until A8a (routes/_paper.tsx). Every other address: 404, with the old styles (A2).

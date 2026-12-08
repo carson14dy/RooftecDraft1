@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { COMPANY_TOTAL_KEY } from "../../server/visibility";
 import { approvedProject, prepareAgreement, uploadReturn } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, type ExecutedAt, invoice, paymentApiWorld, pay, postSchedule, settled, today } from "./payment-api-helpers";
@@ -441,6 +442,18 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
           writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `PHONE ${m.email} ${path}:\n${found.map((e) => `${e.path}=${JSON.stringify(e.value)}`).join("\n")}\n`, { flag: "a" });
           expect(found.map((e) => e.path), `${m.email} ${path}`).toEqual([]);
         }
+      }
+    });
+  });
+
+  describe("A16a: Show revenue totals, every switch at its default (off)", () => {
+    it("holds no company total in any answer of any route for any role, the Owner and Crew included: a route that answers one without the switch check fails here", async () => {
+      expect((await w.request(w.ownerA, "GET", "/api/company/revenue-switch")).body.switches.every((x: { on: boolean }) => !x.on)).toBe(true);
+      for (const m of [w.ownerA, allen, gabe, jaran, w.crewA]) {
+        const { answers, unreached } = await sweep(m, gabes.projectId);
+        expect(unreached, m.email).toEqual([]);
+        const found = entries(answers.map((a) => a.body)).filter((e) => COMPANY_TOTAL_KEY.test(e.key) && typeof e.value !== "boolean"); // /api/me's flag is a yes or no, not a total
+        expect(found.map((e) => e.path), m.email).toEqual([]);
       }
     });
   });

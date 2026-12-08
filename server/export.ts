@@ -43,6 +43,8 @@ const TABLES: TableSpec[] = [
   // The permission store (A14): a role's stored changes and the permissions added for one person, with their whole history.
   { table: "role_permission", sql: "select seq, id, company_id, role, area, level, created_by, created_at from role_permission order by seq" },
   { table: "member_permission", sql: "select seq, id, company_id, membership_id, area, level, created_by, created_at from member_permission order by seq" },
+  // Show revenue totals, per role, with its whole history (A16a, migration 045).
+  { table: "revenue_visibility", sql: "select seq, id, company_id, role, shown, created_by, created_at from revenue_visibility order by seq" },
   // Job numbers and the step log (A17).
   { table: "job_counter", sql: "select id, company_id, last_number, updated_at from job_counter order by company_id" },
   { table: "project_step_entered", sql: "select seq, id, company_id, project_id, step, entered_at from project_step_entered order by seq" },

@@ -2,6 +2,15 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A16a, Show revenue totals
+
+- **Scope:** A16a of the app plan ([record](docs/tasks/A16a.md)), on `claude/a16a-revenue-totals`, cut from A15's head (pull request 65). New: migration `045_revenue_visibility.sql` (`revenue_visibility`, append-only, audited, in the record export), `server/visibility.ts` (the switch, the `totals()` gate every company-total route is wrapped in, `GET` and `POST /api/company/revenue-switch`), `app/shell/popups/revenue.ts` and the P-118 confirm sheet in the office frame, `revenueTotals` on `/api/me` and the viewer, `tests/integration/a16a-visibility.test.ts`, a sweep in `a15-sweeps.test.ts`, three groups of unit tests. No money calculation changes; no package added.
+- No company total prints until a switch is turned on. Every role is off by default, the Owner and the General contractor included. The Owner or an Admin turns a role on after the design's confirm ("Show revenue totals to the Owner?", Cancel, Turn on; the server also needs the yes) and off with no question. A role with it off gets 403 `revenue_totals_off` from a totals route, never a zero. Today no route returns a figure that adds up across jobs (the Dashboard and Reports are A25a and A26), so the gate has no route to guard yet; the sweeps fail any route that later answers one without it.
+- 2026-12-08 (coordinator, under Carson's "just do recommended"): the Owner and an Admin share one switch, the design's single "Owner" row; Crew never have one. Open for Carson to overturn.
+- 2026-12-08 (coordinator, under Carson's "just do recommended"): turning a switch on asks first (P-118) and turning it off does not, as the design draws it; the Owner's confirm covers the Owner's own row too. Open for Carson to overturn.
+- 2026-12-08 (coordinator, under Carson's "just do recommended"): a company total is a figure added up across jobs (paid, outstanding, revenue); a job's own amounts follow the job rules of A15 and not this switch. Open for Carson to overturn.
+- The one picture of the plan's test (the Owner's switch on) needs a new reference picture, which is made with the design folder only the coordinator holds. Not made here; see the task record.
+
 ## 2026-12-08: A15, own jobs, assigned jobs and money by role
 
 - **Scope:** A15 of the app plan ([record](docs/tasks/A15.md)), on `claude/a15-money-by-role`, on main after A14 (pull request 58). New: migration `042_job_scope.sql` (`project.sold_by`, `project_gc_assignment`, the General contractor's job-scope guards), `server/job-scope.ts`, the pure rules in `packages/domain/src/access.ts`, `tests/integration/a15-job-scope.test.ts` and `a15-sweeps.test.ts`. No golden fixture value changed, no package added, no constant changed.

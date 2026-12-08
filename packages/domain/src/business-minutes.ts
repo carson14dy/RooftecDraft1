@@ -14,16 +14,26 @@ export const DEFAULT_BUSINESS_HOURS: WeekHours = [null, DAY, DAY, DAY, DAY, DAY,
 
 const MINUTE = 60_000;
 
-/** The zone's offset from UTC, in ms, at an instant. */
+const formats = new Map<string, Intl.DateTimeFormat>();
+const formatOf = (timeZone: string) => {
+  let f = formats.get(timeZone);
+  if (!f) formats.set(timeZone, (f = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })));
+  return f;
+};
+
+/** The zone's offset from UTC, in ms, at an instant. Throws on a zone Intl does not know. */
 function offsetMs(at: number, timeZone: string): number {
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })
+    formatOf(timeZone)
       .formatToParts(new Date(at)).map((x) => [x.type, Number(x.value)]),
   );
   return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!) - Math.floor(at / 1000) * 1000;
 }
 
-/** The instant of a local wall-clock time (a time skipped by a spring-forward gap lands just after it). */
+/**
+ * The instant of a local wall-clock time. Known limit: an opening that falls inside a spring-forward gap (a 02:30 open on the
+ * change night) lands an hour off; ordinary 08:00 hours never meet it. Upgrade when a company sets hours in the small hours.
+ */
 function localToInstant(y: number, mo: number, d: number, minutes: number, timeZone: string): number {
   const wall = Date.UTC(y, mo, d, 0, minutes);
   let at = wall - offsetMs(wall, timeZone);

@@ -35,6 +35,9 @@ describe("business minutes (A19)", () => {
     // Sun 2026-03-08 00:00 CST to 06:00 CDT is 5 real hours
     expect(bm(at("2026-03-08T06:00:00Z"), at("2026-03-08T11:00:00Z"), night, Z)).toBe(300);
   });
+  it("an unknown zone throws, never answers 0", () => {
+    expect(() => bm(at("2026-12-08T16:00:00Z"), at("2026-12-08T18:00:00Z"), H, "Nowhere/Land")).toThrow();
+  });
   it("validates a week", () => {
     expect(validWeekHours(H)).toBe(true);
     expect(validWeekHours([...H].slice(1))).toBe(false);

@@ -26,7 +26,7 @@ create table inquiry (
   foreign key (company_id, property_id) references property (company_id, id),
   foreign key (company_id, filed_project_id) references project (company_id, id),
   check (property_id is not null or address_line is not null),
-  check ((dismissed_at is null) = (dismissed_by is null and dismissed_reason is null)),
+  check ((dismissed_at is null) = (dismissed_by is null) and (dismissed_at is null) = (dismissed_reason is null)),
   check (filed_project_id is null or dismissed_at is null)
 );
 create index inquiry_open on inquiry (company_id, received_at) where filed_project_id is null and dismissed_at is null;

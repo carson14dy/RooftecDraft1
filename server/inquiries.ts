@@ -25,11 +25,11 @@ interface InquiryRow {
 const COLS = "id, property_id, address_line, city, source_kind, received_at, notes, filed_project_id, dismissed_at, revision";
 
 /** The company's weekly hours and zone: its stored row, or the default reading when it has none. */
-export async function hoursOf(c: pg.PoolClient): Promise<{ week: WeekHours; timeZone: string; stored: boolean }> {
-  const { rows } = await c.query<{ week: WeekHours | null; time_zone: string }>(
-    "select (select week from business_hours) as week, time_zone from company where id = app_company_id()",
+export async function hoursOf(c: pg.PoolClient): Promise<{ week: WeekHours; timeZone: string; stored: boolean; revision: number }> {
+  const { rows } = await c.query<{ week: WeekHours | null; revision: number | null; time_zone: string }>(
+    "select (select week from business_hours) as week, (select revision from business_hours) as revision, time_zone from company where id = app_company_id()",
   );
-  return { week: rows[0]!.week ?? DEFAULT_BUSINESS_HOURS, timeZone: rows[0]!.time_zone, stored: rows[0]!.week !== null };
+  return { week: rows[0]!.week ?? DEFAULT_BUSINESS_HOURS, timeZone: rows[0]!.time_zone, stored: rows[0]!.week !== null, revision: rows[0]!.revision ?? 0 };
 }
 
 export function registerInquiryRoutes(api: express.Router, route: Route): void {
@@ -40,11 +40,13 @@ export function registerInquiryRoutes(api: express.Router, route: Route): void {
     );
     const { week, timeZone } = await hoursOf(c);
     const now = new Date();
+    // An unusable stored zone leaves the wait unknown, never zero (invariant 6).
+    const wait = (from: Date) => { try { return businessMinutesBetween(from, now, week, timeZone); } catch { return null; } };
     return {
       body: rows.map((r) => ({
         id: r.id, propertyId: r.property_id, addressLine: r.address_line, city: r.city, sourceKind: r.source_kind,
         receivedAt: r.received_at.toISOString(), notes: r.notes, revision: r.revision,
-        waitBusinessMinutes: businessMinutesBetween(r.received_at, now, week, timeZone),
+        waitBusinessMinutes: wait(r.received_at),
       })),
     };
   }));
@@ -56,7 +58,7 @@ export function registerInquiryRoutes(api: express.Router, route: Route): void {
     const q = rows[0];
     if (!q) throw new HttpError(404, "not_found", "Not found.");
     if (q.dismissed_at) throw new HttpError(409, "dismissed", "This inquiry was dismissed.");
-    if (q.filed_project_id) return { body: { created: false, reason: "already_filed", project: await getProject(c, q.filed_project_id) } };
+    if (q.filed_project_id) return { body: { created: false, reason: "already_filed", project: await getProject(c, q.filed_project_id), warnings: [] } };
     const b = (req.body ?? {}) as Record<string, unknown>;
     const out = await createOrOpenProject(c, actor, {
       workType: b.workType, nextAction: b.nextAction, nextActionDue: b.nextActionDue, accountableUserId: b.accountableUserId,
@@ -65,8 +67,9 @@ export function registerInquiryRoutes(api: express.Router, route: Route): void {
       inquiryReceivedAt: q.received_at.toISOString(),
       property: q.property_id ? { id: q.property_id } : { addressLine: q.address_line, city: q.city },
     });
+    // Reading, 2026-12-08: an open project on the same house and work type is linked, first source wins (its lead source is not changed).
     await c.query("update inquiry set filed_project_id = $2 where id = $1", [id, out.project.id]);
-    return { status: out.created ? 201 : 200, body: out };
+    return { status: out.created ? 201 : 200, body: { created: out.created, reason: out.created ? "created" : out.reason, project: out.project, warnings: out.warnings } };
   }));
 
   api.post("/inquiries/:id/dismiss", route("lead.create", async (req, actor, c) => {
@@ -88,11 +91,13 @@ export function registerInquiryRoutes(api: express.Router, route: Route): void {
 
   api.put("/company/business-hours", route("company.configure", async (req, _a, c) => {
     const week = (req.body as Record<string, unknown> | undefined)?.week;
+    const rev = (req.body as Record<string, unknown> | undefined)?.revision;
+    if (!Number.isInteger(rev) || (rev as number) < 0) throw new HttpError(400, "invalid", "revision is required: the revision you read (0 when no hours are stored yet).");
     if (!validWeekHours(week)) throw new HttpError(400, "invalid", "week must be seven days (Sunday first), each null or an open and close time as HH:MM, open before close.");
-    await c.query(
-      "insert into business_hours (company_id, week) values (app_company_id(), $1) on conflict (company_id) do update set week = excluded.week",
-      [JSON.stringify(week)],
-    );
+    const saved = rev === 0
+      ? await c.query("insert into business_hours (company_id, week) values (app_company_id(), $1) on conflict do nothing", [JSON.stringify(week)])
+      : await c.query("update business_hours set week = $1 where revision = $2", [JSON.stringify(week), rev]);
+    if (!saved.rowCount) throw new HttpError(409, "stale_revision", `The hours changed since you read them; they are now at revision ${(await hoursOf(c)).revision}.`);
     return { body: await hoursOf(c) };
   }));
 }

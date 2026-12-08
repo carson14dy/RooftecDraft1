@@ -69,7 +69,9 @@ const A14_ACTIONS: Action[] = [
   "lead.create", "delivery.handover", "estimate.void", "changeorder.approve", "amounts.read", "purchase.read", "cost.record", "permit.fee",
   "sitereview.record", "crew.rate", "closeout.paperwork", "job.close", "job.assign", "payment.take", "permission.manage",
 ];
-const BEFORE_A14 = () => ACTIONS.slice(0, ACTIONS.length - A14_ACTIONS.length);
+/** A15's action, after A14's (the balance word of a job). */
+const A15_ACTIONS: Action[] = ["job.balance"];
+const BEFORE_A14 = () => ACTIONS.slice(0, ACTIONS.length - A14_ACTIONS.length - A15_ACTIONS.length);
 const BEFORE_A10 = () => BEFORE_A14().slice(0, BEFORE_A14().length - A10_ACTIONS.length - A11_ACTIONS.length - A12A_ACTIONS.length);
 
 /** MX3's action, right before MX4's (2026-11-08): the shared NOAA storm data. */
@@ -93,6 +95,7 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "source.read",
   "evidence.read",
   "evidence.append",
+  "job.balance", // A15: the balance word of a job; the amounts of a job they did not sell are left out by the server
   "property.read",
   "measurement.read",
   "measurement.write",

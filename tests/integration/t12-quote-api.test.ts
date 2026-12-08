@@ -209,6 +209,7 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
 
     it("keeps the Estimator to preparing, Crew out of every route and company B out of A's versions (FX02)", async () => {
       const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+      await w.pool.query("update project set sold_by = $2 where id = $1", [built.projectId, w.estimatorA.userId]); // A15: Sales read a quote only on a job they sold
       const v = await prepared(w, w.estimatorA, built.projectId, { pricing: CASH });
       expect(v.version.prepared.userId).toBe(w.estimatorA.userId);
       expect(v.view.showsCosts).toBe(false);
@@ -480,6 +481,7 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
         ],
       });
       await grant(w, w.estimatorA, { internalCostGrant: true });
+      await w.pool.query("update project set sold_by = $2 where id = $1", [built.projectId, w.estimatorA.userId]); // A15: own job
       try {
         const v = await prepare(w, w.estimatorA, built.projectId, {
           pricing: { mode: "cost-derived" },

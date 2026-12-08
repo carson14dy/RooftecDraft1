@@ -99,6 +99,7 @@ export const ACTIONS = [
   "job.assign", // assigning a person to a job: Owner/Admin and the Project manager (fixed lock; the record is A15)
   "payment.take", // sending a pay link, taking a card: Owner/Admin only (fixed lock; A34, A38b)
   "permission.manage", // a role's rights and one person's added permissions: Owner/Admin (fixed lock)
+  "job.balance", // A15: a job's balance as one word (Paid, Outstanding or Not paid, Unknown) and the payment schedule's amounts where the role may read them: every office role, never Crew
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -134,7 +135,7 @@ const ACTION_REFS: ReadonlyMap<Action, ReadonlyArray<{ area: string; need: "read
 })();
 
 /** Answers that carry a customer amount: refused unless the person's Customer amounts level is at least Read (the General contractor sees none). */
-const AMOUNT_BEARING: ReadonlySet<Action> = new Set<Action>(["estimate.read", "agreement.read"]);
+export const AMOUNT_BEARING: ReadonlySet<Action> = new Set<Action>(["estimate.read", "agreement.read"]);
 
 /**
  * Role defaults that are not an access-table area: what a role does by being that role. The Project manager is the authorized PM
@@ -142,9 +143,11 @@ const AMOUNT_BEARING: ReadonlySet<Action> = new Set<Action>(["estimate.read", "a
  * and his own crew's rate override, and sees the permit fee, a job cost; every office role reads sources and evidence.
  */
 const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
-  project_manager: ["company.read", "source.read", "evidence.read", "evidence.append", "readiness.read", "readiness.sign", "sitereview.record", "crew.assign"],
-  estimator: ["company.read", "source.read", "evidence.read", "evidence.append"],
-  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "crew.assign", "crew.rate", "permit.fee"],
+  project_manager: ["company.read", "source.read", "evidence.read", "evidence.append", "readiness.read", "readiness.sign", "sitereview.record", "crew.assign", "job.balance"],
+  // A15: every office role reads a job's balance word (job.balance); the amounts of a job that is not theirs are left out by the server (job-scope.ts).
+  estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "job.balance"],
+  // A15: photos and the readiness sign-off follow his assignment; the route and the database refuse them on any other job.
+  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance"],
   owner_admin: [],
   crew: [],
 };

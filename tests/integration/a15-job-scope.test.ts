@@ -1,0 +1,228 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import { JOB_NOT_ASSIGNED } from "@rooftec/domain";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { attemptWithMessage } from "./agreement-helpers";
+import { hasDatabase, type Member, type World } from "./helpers";
+import { executedAt, type ExecutedAt, invoice, ledger, paymentApiWorld, pay, postSchedule, settled, today } from "./payment-api-helpers";
+import { asMember } from "./payment-sql-helpers";
+import { key } from "./quote-helpers";
+
+// A15 (plan 1.4, 1.4a; FX02 extended): own jobs for Sales, assigned jobs for the General contractor, and the money each role gets.
+// Gabe and Eli are Sales, Allen is the Project manager, Jaran is the General contractor; Kai joins as a second General contractor
+// later in the file, which changes the job-scope rule from "every job" to "the jobs assigned to him". Every value is synthetic.
+
+describe.skipIf(!hasDatabase)("A15: own jobs, assigned jobs and money by role", () => {
+  let w: World;
+  let jaran: Member;
+  let kai: Member;
+  let gabe: Member;
+  let eli: Member;
+  let allen: Member;
+  let gabes: ExecutedAt;
+  let elis: ExecutedAt;
+  let jarans: ExecutedAt;
+  let day = "";
+  const get = (m: Member | null, path: string) => w.request(m, "GET", path);
+  const post = (m: Member | null, path: string, body?: unknown) => w.request(m, "POST", path, body);
+  const sold = (projectId: string, m: Member | null) => w.pool.query("update project set sold_by = $2 where id = $1", [projectId, m?.userId ?? null]);
+  const cost = (m: Member, projectId: string, over: Record<string, unknown> = {}) =>
+    post(m, `/api/projects/${projectId}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "dump", state: "paid", amount: "25.00", ...over });
+  const gcRow = (m: Member) => m.membershipId;
+  const jpeg = (size = 600) => {
+    const b = Buffer.alloc(size, 7);
+    b.set([0xff, 0xd8, 0xff, 0xe0], 0);
+    b.set([0xff, 0xd9], size - 2);
+    return b;
+  };
+  const photoMeta = (projectId: string) => {
+    const bytes = jpeg();
+    return { id: randomUUID(), projectId, stage: "before_work", capturedAt: new Date(Date.now() - 60_000).toISOString(), mime: "image/jpeg", sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+  };
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a15");
+    day = await today(w);
+    jaran = await w.addMember(w.companyA, "general_contractor", "jaran@company-a.test");
+    gabe = await w.addMember(w.companyA, "estimator", "gabe@company-a.test");
+    eli = await w.addMember(w.companyA, "estimator", "eli@company-a.test");
+    allen = await w.addMember(w.companyA, "project_manager", "allen@company-a.test");
+    gabes = await executedAt(w, "10000.00");
+    elis = await executedAt(w, "12000.00");
+    jarans = await executedAt(w, "9000.00");
+    await sold(gabes.projectId, gabe);
+    await sold(elis.projectId, eli);
+    // Money on Gabe's job: a schedule, a deposit with its receipt and an invoice.
+    expect((await postSchedule(w, gabes.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+    expect((await pay(w, gabes.agreementId, settled("3000.00", "deposit", day))).status).toBe(201);
+    expect((await invoice(w, gabes.agreementId, "progress")).status).toBe(201);
+  }, 240_000);
+  afterAll(async () => {
+    await w?.close();
+  });
+
+  describe("Sales: the amount on a job they sold, none on another", () => {
+    it("gives Gabe the quote, the version and the agreement on his job and 403 on Eli's (own job: sold or accountable)", async () => {
+      const mine = [`/api/projects/${gabes.projectId}/quote`, `/api/quote-versions/${gabes.versionId}`, `/api/projects/${gabes.projectId}/agreement`];
+      const theirs = [`/api/projects/${elis.projectId}/quote`, `/api/quote-versions/${elis.versionId}`, `/api/projects/${elis.projectId}/agreement`, `/api/quote-versions/${elis.versionId}/document.pdf`];
+      for (const p of mine) expect((await get(gabe, p)).status, p).toBe(200);
+      for (const p of theirs) {
+        const r = await get(gabe, p);
+        expect(r.status, p).toBe(403);
+        expect(JSON.stringify(r.body), p).not.toMatch(/12000|1200000/);
+      }
+      // The job's balance is still a word to him, with no amount, and Eli reads his own.
+      expect((await get(gabe, `/api/projects/${elis.projectId}/balance`)).status).toBe(200);
+      expect((await get(eli, `/api/projects/${elis.projectId}/quote`)).status).toBe(200);
+      // "Accountable for" counts as own too.
+      await w.pool.query("update project set accountable_user_id = $2 where id = $1", [elis.projectId, gabe.userId]);
+      expect((await get(gabe, `/api/projects/${elis.projectId}/quote`)).status).toBe(200);
+      await w.pool.query("update project set accountable_user_id = $2 where id = $1", [elis.projectId, w.ownerA.userId]);
+      expect((await get(gabe, `/api/projects/${elis.projectId}/quote`)).status).toBe(403);
+    });
+
+    it("lets only the Owner or an Admin name the seller, in the route and the database; a Sales lead is its entering rep's sale", async () => {
+      expect((await post(gabe, `/api/projects/${elis.projectId}/sold-by`, { userId: gabe.userId })).status).toBe(403);
+      expect((await post(allen, `/api/projects/${elis.projectId}/sold-by`, { userId: allen.userId })).status).toBe(403);
+      const row = async () => (await w.pool.query<{ sold_by: string | null }>("select sold_by from project where id = $1", [elis.projectId])).rows[0]!.sold_by;
+      expect((await post(w.ownerA, `/api/projects/${elis.projectId}/sold-by`, { userId: gabe.userId })).status).toBe(200);
+      expect(await row()).toBe(gabe.userId);
+      expect((await post(w.ownerA, `/api/projects/${elis.projectId}/sold-by`, { userId: eli.userId })).status).toBe(200);
+      const msg = await asMember(w, gabe, (c) => attemptWithMessage(c, "update project set sold_by = $2 where id = $1", [elis.projectId, gabe.userId]));
+      expect(msg).toMatch(/^42501/);
+      const made = await post(gabe, "/api/projects", { idempotencyKey: randomUUID(), workType: "replacement", leadSource: "phone_call", nextAction: "Call", nextActionDue: "2026-12-20", property: { lat: 43.61, lng: -96.71 } });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      const sale = (await w.pool.query<{ sold_by: string }>("select sold_by from project where id = $1", [made.body.project.id])).rows[0]!;
+      expect(sale.sold_by).toBe(gabe.userId);
+    });
+  });
+
+  describe("payments and the balance word", () => {
+    it("leaves the ledger, received payments, invoices, receipts and the outstanding amount to the Owner and an Admin", async () => {
+      const own = await ledger(w, gabes.projectId);
+      expect(own.status).toBe(200);
+      expect(own.body.summary.outstanding).toBeTruthy();
+      const docs = own.body.documents as Array<{ id: string }>;
+      expect(docs.length).toBeGreaterThan(0);
+      for (const m of [gabe, eli, allen, jaran, w.crewA]) {
+        expect((await ledger(w, gabes.projectId, m)).status, m.email).toBe(403);
+        expect((await get(m, `/api/projects/${gabes.projectId}/change-orders`)).status, m.email).toBe(403);
+        for (const d of docs) expect((await get(m, `/api/payment-documents/${d.id}/pdf`)).status, m.email).toBe(403);
+      }
+    });
+
+    it("gives Sales the schedule's amounts on their own job only, and the Project manager's on every job, with the balance word for each", async () => {
+      const g = await get(gabe, `/api/projects/${gabes.projectId}/balance`);
+      expect(g.status).toBe(200);
+      expect(g.body.balance.word).toBe("Outstanding");
+      expect(g.body.schedule.installments.map((i: { kind: string; amount: string }) => [i.kind, i.amount])).toEqual([["deposit", "3000.00"], ["progress", "4000.00"], ["final", "3000.00"]]);
+      expect(JSON.stringify(g.body)).not.toMatch(/"\w*(paid|received|collected|receipt|invoice|outstanding|receivable)\w*":/i);
+      const e = await get(eli, `/api/projects/${gabes.projectId}/balance`);
+      expect(e.status).toBe(200);
+      expect(e.body).toEqual({ balance: { word: "Outstanding" } });
+      // The Project manager reads the schedule on every job; a job with no schedule yet reads Unknown, never zero.
+      const a1 = await get(allen, `/api/projects/${gabes.projectId}/balance`);
+      expect(a1.body.balance.word).toBe("Outstanding");
+      expect(a1.body.schedule.installments).toHaveLength(3);
+      const a2 = await get(allen, `/api/projects/${elis.projectId}/balance`);
+      expect(a2.status).toBe(200);
+      expect(a2.body).toEqual({ balance: { word: "Unknown" }, schedule: { known: false } });
+      expect((await get(gabe, `/api/projects/${elis.projectId}/balance`)).body).toEqual({ balance: { word: "Unknown" } });
+      expect((await get(w.crewA, `/api/projects/${gabes.projectId}/balance`)).status).toBe(403);
+    });
+
+    it("gives the General contractor the word \"Not paid\" and no amount, and the Owner's own answer stays whole", async () => {
+      const j = await get(jaran, `/api/projects/${gabes.projectId}/balance`);
+      expect(j.status).toBe(200);
+      expect(j.body).toEqual({ balance: { word: "Not paid" } });
+      expect((await get(w.ownerA, `/api/projects/${gabes.projectId}/balance`)).body.schedule.installments).toHaveLength(3);
+    });
+  });
+
+  describe("assigning a job's General contractor", () => {
+    it("lets the Owner, an Admin and a Project manager assign and end an assignment, nobody else, and keeps every assignment", async () => {
+      const admin = await w.addMember(w.companyA, "owner_admin", "admin@company-a.test");
+      const body = { membershipId: gcRow(jaran) };
+      for (const m of [gabe, jaran, w.crewA, w.estimatorA]) expect((await post(m, `/api/projects/${jarans.projectId}/gc-assignment`, body)).status, m.email).toBe(403);
+      expect((await post(allen, `/api/projects/${jarans.projectId}/gc-assignment`, body)).status).toBe(201);
+      expect((await post(allen, `/api/projects/${jarans.projectId}/gc-assignment`, body)).body).toEqual({ assigned: true, changed: false });
+      const one = await get(jaran, `/api/projects/${jarans.projectId}/gc-assignment`);
+      expect(one.body.current.generalContractor.userId).toBe(jaran.userId);
+      expect(one.body.current.assignedBy.userId).toBe(allen.userId);
+      expect(one.body.current.assignedAt).toBeTruthy();
+      expect((await post(admin, `/api/projects/${jarans.projectId}/gc-assignment`, { membershipId: null })).body).toEqual({ assigned: false, changed: true });
+      expect((await post(w.ownerA, `/api/projects/${jarans.projectId}/gc-assignment`, body)).status).toBe(201);
+      const hist = (await get(w.ownerA, `/api/projects/${jarans.projectId}/gc-assignment`)).body.history;
+      expect(hist).toHaveLength(2);
+      expect(hist.filter((h: { endedAt: string | null }) => h.endedAt).length).toBe(1);
+      // The database: only the Owner, an Admin or a Project manager writes it, an assignment only ends, and never a delete.
+      const raw = "insert into project_gc_assignment (company_id, project_id, membership_id, assigned_by) values (app_company_id(), $1, $2, $3)";
+      expect(await asMember(w, gabe, (c) => attemptWithMessage(c, raw, [elis.projectId, gcRow(jaran), gabe.userId]))).toMatch(/^42501.*assigns a job/);
+      expect(await asMember(w, jaran, (c) => attemptWithMessage(c, raw, [elis.projectId, gcRow(jaran), jaran.userId]))).toMatch(/^42501.*assigns a job/);
+      expect(await asMember(w, allen, (c) => attemptWithMessage(c, raw, [elis.projectId, gcRow(gabe), allen.userId]))).toMatch(/^23514.*active General contractor/);
+      expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, "delete from project_gc_assignment where project_id = $1", [jarans.projectId]))).toMatch(/permission denied|append-only/);
+      expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, "update project_gc_assignment set assigned_at = now() - interval '1 day' where project_id = $1 and ended_at is null", [jarans.projectId]))).toMatch(/^42501.*only ends/);
+    });
+  });
+
+  describe("the job-scope rule for the General contractor's writes", () => {
+    it("accepts Jaran's Materials, Production and Closeout writes on every job while he is the only General contractor", async () => {
+      expect((await cost(jaran, gabes.projectId)).status).toBe(201);
+      expect((await cost(jaran, elis.projectId)).status).toBe(201);
+      const punch = await post(jaran, `/api/projects/${elis.projectId}/punch-items`, { idempotencyKey: key("punch"), text: "Touch up the flashing at the chimney.", status: "open" });
+      expect(punch.status, JSON.stringify(punch.body)).toBeLessThan(400);
+    });
+
+    it("takes a photo from Jaran only on a job assigned to him, with one General contractor or two (the assignment rule)", async () => {
+      const mine = photoMeta(jarans.projectId);
+      const other = photoMeta(gabes.projectId);
+      expect((await post(jaran, "/api/photos", other)).status).toBe(403);
+      expect((await post(jaran, "/api/photos", other)).body.message).toBe(JOB_NOT_ASSIGNED);
+      expect((await post(jaran, "/api/photos", mine)).status).toBe(201);
+      // His photos on the other job: he looks and changes nothing.
+      expect((await get(jaran, `/api/projects/${gabes.projectId}/photos`)).status).toBe(200);
+      const sql = "insert into photo (id, company_id, project_id, stage, captured_by, captured_at, mime, size_bytes, sha256) values ($1, app_company_id(), $2, 'before_work', $3, now(), 'image/jpeg', 600, $4)";
+      const m = photoMeta(gabes.projectId);
+      expect(await asMember(w, jaran, (c) => attemptWithMessage(c, sql, [m.id, gabes.projectId, jaran.userId, m.sha256]))).toMatch(/^42501.*not assigned to you/);
+    });
+
+    it("refuses Jaran's writes on a job not assigned to him once a second General contractor joins, with the one plain line, in the route and the database", async () => {
+      kai = await w.addMember(w.companyA, "general_contractor", "kai@company-a.test");
+      // Jaran keeps jarans' job; nothing is assigned to Kai.
+      const refused = await cost(jaran, gabes.projectId);
+      expect(refused.status).toBe(403);
+      expect(refused.body.message).toBe("This job is not assigned to you.");
+      expect((await cost(jaran, jarans.projectId)).status).toBe(201);
+      expect((await cost(kai, jarans.projectId)).status).toBe(403);
+      const punch = await post(jaran, `/api/projects/${elis.projectId}/punch-items`, { idempotencyKey: key("punch"), text: "Not mine.", status: "open" });
+      expect(punch.status).toBe(403);
+      expect(punch.body.message).toBe(JOB_NOT_ASSIGNED);
+      // Reads are open: he reads the jobs that are not his.
+      expect((await get(jaran, `/api/projects/${gabes.projectId}/materials`)).status).toBe(200);
+      expect((await get(jaran, `/api/projects/${gabes.projectId}/closeout`)).status).toBe(200);
+      // The database says the same, whatever the route did.
+      const sql = "insert into cost_entry (company_id, project_id, posts_to_project_id, idempotency_key, request_sha256, line_key, state, amount_cents, created_by, created_xact) values (app_company_id(), $1, $1, $2, $3, 'dump', 'paid', 100, $4, current_xact())";
+      const msg = await asMember(w, jaran, (c) => attemptWithMessage(c, sql, [gabes.projectId, key("raw"), "0".repeat(64), jaran.userId]));
+      expect(msg).toMatch(/not assigned to you/);
+      expect(await asMember(w, jaran, (c) => attemptWithMessage(c, "insert into schedule_entry (company_id, project_id, kind, starts_on, ends_on, status, idempotency_key, request_sha256, created_by, created_xact) values (app_company_id(), $1, 'install', current_date, current_date, 'tentative', $2, $3, $4, current_xact())", [gabes.projectId, key("raw"), "0".repeat(64), jaran.userId]))).toMatch(/not assigned to you/);
+      // Assigned, Kai works Gabe's job and Jaran does not; the Owner, an Admin and the Project manager work every job as before.
+      expect((await post(w.ownerA, `/api/projects/${gabes.projectId}/gc-assignment`, { membershipId: gcRow(kai) })).status).toBe(201);
+      expect((await cost(kai, gabes.projectId)).status).toBe(201);
+      expect((await cost(jaran, gabes.projectId)).status).toBe(403);
+      expect((await cost(w.ownerA, gabes.projectId)).status).toBe(201);
+      // A removed General contractor is not counted: with Kai gone, Jaran again works every job.
+      await w.pool.query("update membership set revoked_at = now() where id = $1", [kai.membershipId]);
+      expect((await cost(jaran, gabes.projectId)).status).toBe(201);
+      await w.pool.query("update membership set revoked_at = null where id = $1", [kai.membershipId]);
+    });
+
+    it("lets a General contractor sign readiness only on a job assigned to him", async () => {
+      const r = await post(jaran, `/api/projects/${gabes.projectId}/readiness-signoffs`, { idempotencyKey: key("sign"), expectedFactsSha256: "0".repeat(64) });
+      expect(r.status).toBe(403);
+      expect(r.body.message).toBe(JOB_NOT_ASSIGNED);
+      const mine = await post(jaran, `/api/projects/${jarans.projectId}/readiness-signoffs`, { idempotencyKey: key("sign"), expectedFactsSha256: "0".repeat(64) });
+      expect(mine.status).not.toBe(403);
+    });
+  });
+});

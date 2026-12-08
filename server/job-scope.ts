@@ -1,0 +1,196 @@
+import {
+  balanceWord,
+  type BalanceState,
+  formatDollars,
+  gcMayWriteAssigned,
+  gcMayWriteJob,
+  INSTALLMENT_KINDS,
+  isOwnJob,
+  JOB_NOT_ASSIGNED,
+  mayReadJobAmounts,
+  mayReadScheduleAmounts,
+} from "@rooftec/domain";
+import type { Request } from "express";
+import type express from "express";
+import type pg from "pg";
+
+import { memberNames } from "./agreements";
+import { AMOUNT_BEARING, type Action, type Actor, can, HttpError } from "./authorize";
+import { isUuid } from "./db";
+import { type Handler, idParam, optionalText } from "./http";
+import { getProjectRef } from "./measurements";
+import { loadLedger } from "./payment-ledger";
+
+// A15 (plan 1.4, 1.4a): own jobs for Sales, assigned jobs for the General contractor, and the money each role gets. The routes ask
+// these questions of the database's facts and the database asks them again (migration 040). Money is left out by the server: a
+// refused read answers 403 with one plain reason, and an answer that is sent carries only what the role may see.
+
+type Route = (action: Action, handler: Handler) => express.RequestHandler;
+
+export interface JobFacts {
+  projectId: string;
+  soldBy: string | null;
+  accountableUserId: string | null;
+  /** Own job for this actor (Sales: sold or accountable; the Owner, an Admin and the Project manager: every job). */
+  own: boolean;
+  /** The company's General contractors now (removed members are not counted). */
+  generalContractors: number;
+  /** A General contractor's open assignment on this job is the actor's own. */
+  assignedToActor: boolean;
+  /** The job's assigned General contractor, if any. */
+  assignedMembershipId: string | null;
+}
+
+export async function jobFacts(c: pg.PoolClient, actor: Actor, projectId: string): Promise<JobFacts> {
+  const { rows } = await c.query<{ sold_by: string | null; accountable_user_id: string | null; gcs: string; assigned: string | null }>(
+    `select p.sold_by, p.accountable_user_id,
+            (select count(*) from membership g where g.role = 'general_contractor' and g.revoked_at is null) as gcs,
+            (select a.membership_id::text from project_gc_assignment a where a.project_id = p.id and a.ended_at is null) as assigned
+       from project p where p.id = $1`,
+    [projectId],
+  );
+  const p = rows[0];
+  if (!p) throw new HttpError(404, "not_found", "Not found.");
+  return {
+    projectId,
+    soldBy: p.sold_by,
+    accountableUserId: p.accountable_user_id,
+    own: isOwnJob(actor.role, actor.userId, { soldBy: p.sold_by, accountableUserId: p.accountable_user_id }),
+    generalContractors: Number(p.gcs),
+    assignedToActor: p.assigned !== null && p.assigned === actor.membershipId,
+    assignedMembershipId: p.assigned,
+  };
+}
+
+/** The General contractor's write on a job: the count rule (Materials, Production, Closeout) or the assignment rule (photos, readiness). */
+export async function assertGcScope(c: pg.PoolClient, actor: Actor, projectId: string, rule: "count" | "assigned" = "count"): Promise<void> {
+  if (actor.role !== "general_contractor") return;
+  const f = await jobFacts(c, actor, projectId);
+  const ok = rule === "count" ? gcMayWriteJob(f) : gcMayWriteAssigned(f);
+  if (!ok) throw new HttpError(403, "not_assigned", JOB_NOT_ASSIGNED);
+}
+
+/** The job a request path names: /projects/:id, or through a quote version, an agreement, a material order or a line. */
+async function projectOfPath(c: pg.PoolClient, path: string): Promise<string | null> {
+  const m = /^\/(projects|quote-versions|agreements|material-orders|material-order-lines)\/([0-9a-f-]{36})(?:\/|$)/i.exec(path);
+  if (!m || !isUuid(m[2])) return null;
+  const id = m[2]!.toLowerCase();
+  const sql: Record<string, string> = {
+    projects: "select id as project_id from project where id = $1",
+    "quote-versions": "select project_id from estimate_version where id = $1",
+    agreements: "select project_id from agreement where id = $1",
+    "material-orders": "select project_id from material_order where id = $1",
+    "material-order-lines": "select o.project_id from material_order_line l join material_order o on o.id = l.order_id where l.id = $1",
+  };
+  const { rows } = await c.query<{ project_id: string }>(sql[m[1]!]!, [id]);
+  return rows[0]?.project_id ?? null;
+}
+
+/**
+ * Run for every authorized request, inside the tenant transaction, before the handler. A General contractor's change on a job that is not
+ * his is refused; Sales' read of an amount-bearing answer on a job that is not theirs is refused. A path that names no job passes on:
+ * the database's guards (040) are the second layer for every write.
+ */
+export async function jobScopeFor(c: pg.PoolClient, actor: Actor, action: Action, req: Request): Promise<void> {
+  const write = req.method !== "GET" && req.method !== "HEAD";
+  const gcWrite = actor.role === "general_contractor" && write;
+  const salesAmounts = actor.role === "estimator" && !write && AMOUNT_BEARING.has(action);
+  if (!gcWrite && !salesAmounts) return;
+  const projectId = await projectOfPath(c, req.path);
+  if (!projectId) return;
+  if (gcWrite) {
+    await assertGcScope(c, actor, projectId, /^\/projects\/[^/]+\/readiness-signoffs$/.test(req.path) ? "assigned" : "count");
+    return;
+  }
+  const f = await jobFacts(c, actor, projectId);
+  if (!mayReadJobAmounts(actor.role, f.own, can(actor, "amounts.read"))) {
+    throw new HttpError(403, "not_your_job", "Amounts show only on a job you sold.");
+  }
+}
+
+/** A job's money as one word: Paid when every installment is, Outstanding when one is not, Unknown when there is no agreement or schedule yet. */
+async function balanceState(c: pg.PoolClient, projectId: string): Promise<{ state: BalanceState; agreement: { id: string; version_id: string } | null }> {
+  const { rows } = await c.query<{ id: string; version_id: string }>(
+    `select a.id, a.version_id from agreement a where a.project_id = $1 and a.state = 'executed' order by a.executed_at desc nulls last, a.created_at desc limit 1`,
+    [projectId],
+  );
+  const a = rows[0];
+  if (!a) return { state: "unknown", agreement: null };
+  const facts = await loadLedger(c, a);
+  if (!facts.schedule) return { state: "unknown", agreement: a };
+  const paid = INSTALLMENT_KINDS.map((k) => facts.summary.perInstallment[k].isPaid);
+  if (paid.some((p) => p.known && !p.value)) return { state: "outstanding", agreement: a };
+  if (paid.every((p) => p.known && p.value)) return { state: "paid", agreement: a };
+  return { state: "unknown", agreement: a };
+}
+
+export function registerJobScopeRoutes(api: express.Router, route: Route): void {
+  // The job's assigned General contractor, and who assigned each earlier one (a name only, no money).
+  api.get("/projects/:id/gc-assignment", route("project.read", async (req, _actor, c) => {
+    const projectId = idParam(req);
+    await getProjectRef(c, projectId);
+    const { rows } = await c.query<{ id: string; membership_id: string; user_id: string; assigned_by: string; assigned_at: Date; ended_at: Date | null; ended_by: string | null }>(
+      `select a.id, a.membership_id, m.user_id, a.assigned_by, a.assigned_at, a.ended_at, a.ended_by
+         from project_gc_assignment a join membership m on m.id = a.membership_id and m.company_id = a.company_id
+        where a.project_id = $1 order by a.assigned_at desc, a.id`,
+      [projectId],
+    );
+    const names = await memberNames(c, rows.flatMap((r) => [r.user_id, r.assigned_by, r.ended_by]));
+    const view = (r: (typeof rows)[number]) => ({
+      id: r.id,
+      membershipId: r.membership_id,
+      generalContractor: { userId: r.user_id, name: names.get(r.user_id) ?? null },
+      assignedBy: { userId: r.assigned_by, name: names.get(r.assigned_by) ?? null },
+      assignedAt: r.assigned_at.toISOString(),
+      endedAt: r.ended_at ? r.ended_at.toISOString() : null,
+      endedBy: r.ended_by ? { userId: r.ended_by, name: names.get(r.ended_by) ?? null } : null,
+    });
+    return { body: { current: rows.filter((r) => r.ended_at === null).map(view)[0] ?? null, history: rows.map(view) } };
+  }));
+
+  // Assign (membershipId) or end the assignment (membershipId null). The Owner, an Admin or a Project manager only (a fixed lock).
+  api.post("/projects/:id/gc-assignment", route("job.assign", async (req, actor, c) => {
+    const projectId = idParam(req);
+    await getProjectRef(c, projectId);
+    const raw = (req.body as Record<string, unknown> | undefined)?.membershipId;
+    if (raw !== null && !(typeof raw === "string" && isUuid(raw))) throw new HttpError(400, "invalid", "membershipId is a General contractor's membership id, or null to end the assignment.");
+    const { rows: open } = await c.query<{ id: string; membership_id: string }>("select id, membership_id from project_gc_assignment where project_id = $1 and ended_at is null", [projectId]);
+    if (raw !== null && open[0]?.membership_id === raw.toLowerCase()) return { body: { assigned: true, changed: false } };
+    if (raw !== null) {
+      const { rows } = await c.query("select 1 from membership where id = $1 and role = 'general_contractor' and revoked_at is null", [raw]);
+      if (!rows[0]) throw new HttpError(400, "invalid", "A job is assigned to an active General contractor of this company.");
+    }
+    if (open[0]) await c.query("update project_gc_assignment set ended_at = now(), ended_by = $2 where id = $1", [open[0].id, actor.userId]);
+    if (raw === null) return { body: { assigned: false, changed: open.length > 0 } };
+    await c.query("insert into project_gc_assignment (company_id, project_id, membership_id, assigned_by) values (app_company_id(), $1, $2, $3)", [projectId, raw, actor.userId]);
+    return { status: 201, body: { assigned: true, changed: true } };
+  }));
+
+  // Who sold the job: the Owner or an Admin names the seller (Sales who enter a lead are its seller from the start). Null clears it.
+  api.post("/projects/:id/sold-by", route("member.manage", async (req, _actor, c) => {
+    const projectId = idParam(req);
+    const raw = (req.body as Record<string, unknown> | undefined)?.userId;
+    const note = optionalText(req.body, "reason", 400);
+    if (raw !== null && typeof raw !== "string") throw new HttpError(400, "invalid", "userId is the seller's user id, or null.");
+    const { rowCount } = await c.query("update project set sold_by = $2 where id = $1", [projectId, raw]);
+    if (!rowCount) throw new HttpError(404, "not_found", "Not found.");
+    return { body: { soldBy: raw, ...(note ? { reason: note } : {}) } };
+  }));
+
+  // The money a job shows to a role that is not the Owner's office: one balance word, and the schedule's amounts where the role may read them
+  // (Sales on their own jobs, the Project manager on every job; the General contractor never). No ledger, received amount, receipt, invoice
+  // or outstanding amount: those stay with the Owner and an Admin (/projects/:id/payments).
+  api.get("/projects/:id/balance", route("job.balance", async (req, actor, c) => {
+    const projectId = idParam(req);
+    const f = await jobFacts(c, actor, projectId);
+    const { state, agreement } = await balanceState(c, projectId);
+    const body: Record<string, unknown> = { balance: { word: balanceWord(actor.role, state) } };
+    if (agreement && mayReadScheduleAmounts(actor.role, f.own)) {
+      const facts = await loadLedger(c, agreement);
+      body.schedule = facts.schedule
+        ? { known: true, installments: INSTALLMENT_KINDS.map((k) => ({ kind: k, amount: formatDollars(facts.schedule!.installments[k].amountCents), dueUpon: facts.schedule!.installments[k].dueUpon, dueOn: facts.schedule!.installments[k].dueOn })) }
+        : { known: false };
+    }
+    return { body };
+  }));
+}

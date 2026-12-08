@@ -39,6 +39,8 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
     eli = await w.addMember(w.companyA, "estimator", "eli@company-a.test");
     allen = await w.addMember(w.companyA, "project_manager", "allen@company-a.test");
     exec = await executedAt(w, "10000.00");
+    // A15: Sales read a job's amounts only on a job they sold; the matrix probes below read this job as Gabe.
+    await w.pool.query("update project set sold_by = $2 where id = $1", [exec.projectId, gabe.userId]);
   }, 180_000);
   afterAll(async () => {
     await w?.close();
@@ -129,6 +131,7 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       expect(row.approved_by).toBe(allen.userId);
       expect(row.prepared_by).toBe(allen.userId);
       // A version Sales prepared is approved by the Project manager, and then the Owner may approve another.
+      await w.pool.query("update project set sold_by = $2 where id = $1", [own.projectId, gabe.userId]);
       const theirs = await prepared(w, gabe, own.projectId, { pricing: CASH });
       expect((await approve(w, allen, theirs.version.id)).status).toBe(200);
       const owners = await prepared(w, gabe, own.projectId, { pricing: CASH });

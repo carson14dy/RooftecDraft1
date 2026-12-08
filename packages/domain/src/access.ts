@@ -67,7 +67,8 @@ export function areaCell(role: MemberRole, area: string): CellWord {
 
 /**
  * The level a cell gives before any stored change: do is full, read is read. Own is the person's own jobs for Sales and every job for
- * the Project manager (plan 1.4b); Sales' own cells wait for A15's job scope and give nothing here, which the matrix test lists.
+ * the Project manager (plan 1.4b); for Sales it gives no level here: Sales read every open job through the role's extras (project.read in
+ * server/authorize.ts), and the money on a job they did not sell is left out by the server (isOwnJob, mayReadJobAmounts; A15).
  * A word gives no amount, so no level.
  */
 export function cellLevel(role: MemberRole, cell: CellWord): Level {
@@ -221,4 +222,63 @@ export function effectiveLevel(role: MemberRole, area: string, stored: StoredAcc
   const changed = stored.roleChanges?.[area];
   if (changed && storeAllows(role, area, changed)) return changed;
   return defaultLevel(role, area);
+}
+
+// ---------- A15: own jobs, assigned jobs and money by role (plan 1.4, 1.4a) ----------
+
+/** The one line a General contractor reads when a job is not his (plan 1.4a). The database says the same (migration 040). */
+export const JOB_NOT_ASSIGNED = "This job is not assigned to you.";
+
+/**
+ * The job-scope rule for a General contractor's Materials, Production and Closeout writes (Carson, 2026-11-17, question E14): with one
+ * General contractor in the company the work covers every job; with two or more, each covers only the jobs assigned to him. The count
+ * is of members who hold the General contractor role now (a removed member is not counted). Photos and the readiness sign-off follow the
+ * assignment whatever the count (`gcMayWriteAssigned`).
+ */
+export function gcMayWriteJob(input: { generalContractors: number; assignedToActor: boolean }): boolean {
+  return input.generalContractors < 2 || input.assignedToActor;
+}
+
+/** Photos and the readiness sign-off: only on a job assigned to him, with one General contractor or many. */
+export function gcMayWriteAssigned(input: { assignedToActor: boolean }): boolean {
+  return input.assignedToActor;
+}
+
+/** Who may assign a job's General contractor: the Owner, an Admin or a Project manager, and nobody else (a fixed lock). */
+export const mayAssignJob = (role: MemberRole): boolean => role === "owner_admin" || role === "project_manager";
+
+/** Own job for Sales: a job they sold or are accountable for. The Owner, an Admin and the Project manager reach every job. */
+export function isOwnJob(role: MemberRole, userId: string, job: { soldBy: string | null; accountableUserId: string | null }): boolean {
+  if (role === "owner_admin" || role === "project_manager") return true;
+  if (role !== "estimator") return false;
+  return job.soldBy === userId || job.accountableUserId === userId;
+}
+
+/**
+ * The customer amounts (estimate, quote, contract and change-order amounts, customer rates) on one job: the Owner and an Admin always;
+ * the Project manager on every job; Sales on their own jobs; the General contractor only when the Owner or an Admin added "Customer
+ * amounts" for him (`amountsGranted`, a stored permission); Crew never.
+ */
+export function mayReadJobAmounts(role: MemberRole, own: boolean, amountsGranted: boolean): boolean {
+  if (role === "owner_admin") return true;
+  if (role === "crew") return false;
+  if (role === "general_contractor") return amountsGranted;
+  if (role === "estimator") return own || amountsGranted;
+  return true;
+}
+
+/** The deposit and installment amounts (the payment schedule): the Owner and an Admin, the Project manager on every job, Sales on their own jobs. */
+export function mayReadScheduleAmounts(role: MemberRole, own: boolean): boolean {
+  return role === "owner_admin" || role === "project_manager" || (role === "estimator" && own);
+}
+
+/** The ledger, received payments, receipts, invoices, credit memos and the outstanding amount: the Owner and an Admin only. */
+export const mayReadPaymentMoney = (role: MemberRole): boolean => role === "owner_admin";
+
+/** A job's money state as a word, never an amount. Sales and the Project manager read "Outstanding"; the General contractor reads "Not paid". */
+export type BalanceState = "paid" | "outstanding" | "unknown";
+export function balanceWord(role: MemberRole, state: BalanceState): "Paid" | "Outstanding" | "Not paid" | "Unknown" {
+  if (state === "paid") return "Paid";
+  if (state === "unknown") return "Unknown";
+  return role === "general_contractor" ? "Not paid" : "Outstanding";
 }

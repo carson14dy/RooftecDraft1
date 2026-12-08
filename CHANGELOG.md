@@ -2,6 +2,11 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A15, own jobs, assigned jobs and money by role
+
+- **Scope:** A15 of the app plan ([record](docs/tasks/A15.md)), on `claude/a15-money-by-role`, stacked on A14. New: migration `040_job_scope.sql` (`project.sold_by`, `project_gc_assignment`, the General contractor's job-scope guards), `server/job-scope.ts`, the pure rules in `packages/domain/src/access.ts`, `tests/integration/a15-job-scope.test.ts` and `a15-sweeps.test.ts`. No golden fixture value changed, no package added, no constant changed.
+- Sales read every open job and see its amounts only on a job they sold or are accountable for. The General contractor's Materials, Production and Closeout writes cover every job while he is the only one, and only the jobs assigned to him once there are two (refused with "This job is not assigned to you.", route and database); photos and readiness follow the assignment in both cases. The Owner, an Admin or a Project manager assigns. The balance word and the schedule's amounts are `GET /projects/:id/balance`; the crew phone's job list carries the hold as a word.
+
 ## 2026-11-30: A14, roles: General contractor, Project manager, Admin, Sales rights and the permission store
 
 - **Review round 1 (2026-11-30, two reviewers, no blockers, five fixes and two notes):** supplier prices are written only by a person who sees them (the pricebook routes need `cost.read` as well; a database guard on `price_event`; the store gives Sales and the Project manager a pricebook Full for one person with "Sees internal costs", never role-wide); the store never claims a right the database guards refuse (a per-role Full ceiling in `STORE_RULES` and `permission_cell_ok()`; the guards do not read the store); only the Owner un-removes an Admin; the commission basis at closing is behind the commission lock; an agreement hand-over reads the agreement's own state; `/api/me/access` reports the server's real answers; the record's counts and open items corrected. Migrations 037 and 038 edited in place (not on main). No constant or golden value changed.

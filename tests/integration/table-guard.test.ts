@@ -143,6 +143,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "my_companies()",
       "resolve_signed_link(text)",
       "schema_version()",
+      "set_my_language(text)",
     ]);
     for (const r of rows) expect(r.config, r.fn).toEqual(["search_path=public, pg_temp"]);
     // escape-3: a new function's default is EXECUTE to PUBLIC, which every login inherits.
@@ -155,6 +156,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "company_member_names()": ["rooftec_app"],
       "resolve_signed_link(text)": ["rooftec_app"],
       "schema_version()": ["rooftec_app"],
+      "set_my_language(text)": ["rooftec_app"], // A39a: a member sets their own language, on their own live membership only
     });
     // T13: a link token's hash maps to its company, its id and its state, nothing more.
     const { rows: result } = await db.pool.query("select pg_get_function_result('resolve_signed_link(text)'::regprocedure) as r");

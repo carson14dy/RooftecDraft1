@@ -6,6 +6,7 @@ import { useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
 import { LIVE_LOCAL, officeBag, type LiveLocal } from "../shell/popups/live";
 import { useOfficePopups } from "../shell/popups/usePopups";
 import { usePeopleActions } from "../shell/people";
+import { useShellWords } from "../shell/words";
 import { useSignOut } from "../shell/signout";
 import { takeViewerStale, viewerFrom, viewerSource, type Viewer } from "../lib/viewer";
 // The design's shared styles (A2): the shell and kit sheets set element-wide rules, so they load with this layout only,
@@ -61,6 +62,8 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   );
   // The company and team switchers call the real API (app/shell/people.ts); a rename or a team change is read back once.
   const act = usePeopleActions(loaderData);
+  // The frame reads in the person's own language (A39a): Español through the word files, English as drawn.
+  useShellWords(loaderData.language, loaderData.companyId);
   // The search field (S2): two letters or more open the results (P-01) under it; fewer close them.
   const onQuery = useCallback(
     (e: ChangeEvent<HTMLInputElement> | { target: { value: string } }) => {

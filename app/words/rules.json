@@ -1,0 +1,39 @@
+{
+ "open": [
+  "patterns.close-x",
+  "rail.x-today",
+  "frame.source-x",
+  "frame.due-x",
+  "commission.found-by-x",
+  "patterns.approved-by-x-x",
+  "payments.recorded-x-by-x",
+  "readiness.executed-x",
+  "readiness.recorded-by-x",
+  "readiness.published-by-x",
+  "readiness.deposit-settled-x",
+  "readiness.everything-delivered-x",
+  "photos.inspection-x",
+  "frame.next-measure-x",
+  "sheets.quote-vx-is-blocked-x-not-measured",
+  "sheets.quote-vx-is-blocked-x-not-measured-pitch-a",
+  "patterns.saved-x",
+  "payments.open-the-x",
+  "sheets-other.retire-x",
+  "crew.before-x",
+  "payments.x-needs-a-connection-nothing-was-saved",
+  "sheets-other.export-x",
+  "sheets-other.restore-x",
+  "payments.like-x",
+  "crew.sent-x",
+  "map.pin-at-x",
+  "overview.x-by-email-sent-x-confirmed-by-x",
+  "overview.x-by-paper-handed-x"
+ ],
+ "name": [
+  "sheets.x-not-measured-x",
+  "sheets.x-not-measured"
+ ],
+ "clock": [
+  "patterns.x-to-x-clock"
+ ]
+}

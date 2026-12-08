@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
 import { PAGES } from "./pages";
-import { gather, type Gathered, readWords, wordHits } from "./run";
+import { gather, type Gathered, popupCountFault, readWords, wordHits } from "./run";
 
 const WORDS = readWords(readFileSync(new URL("./words.txt", import.meta.url), "utf8"));
 
@@ -75,7 +75,7 @@ for (const gp of PAGES) {
       expect([...new Set(g.errors)]).toEqual([]);
     });
     test("8. every popup closes on Esc, Close and an outside click, and gives focus back", () => {
-      expect(g.pop.tested, "popups were opened, so the check looked at something").toBeGreaterThan(0);
+      expect(popupCountFault(gp, g.pop.tested)).toBeNull();
       expect(g.pop.faults).toEqual([]);
     });
     test("9. every control does something; no href=\"#\"", () => {

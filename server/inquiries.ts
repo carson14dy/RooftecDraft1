@@ -45,7 +45,7 @@ export function registerInquiryRoutes(api: express.Router, route: Route): void {
     return {
       body: rows.map((r) => ({
         id: r.id, propertyId: r.property_id, addressLine: r.address_line, city: r.city, sourceKind: r.source_kind,
-        receivedAt: r.received_at.toISOString(), notes: r.notes, revision: r.revision,
+        inquiryReceivedAt: r.received_at.toISOString(), notes: r.notes, revision: r.revision,
         waitBusinessMinutes: wait(r.received_at),
       })),
     };

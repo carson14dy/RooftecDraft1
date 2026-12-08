@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { readViewer } from "../../server/viewer";
@@ -19,8 +21,16 @@ describe.skipIf(!hasDatabase)("A16b: View as", () => {
   const stop = (m: Member) => w.request(m, "DELETE", "/api/view-as");
   const flagOf = async (m: Member) => (await w.pool.query<{ f: string | null }>(`select "viewAsMembershipId" as f from auth_session where "userId" = $1`, [m.userId])).rows.map((r) => r.f);
   /** Six reads whose answers differ by role. */
-  const ROUTES = ["/api/me", "/api/me/access", "/api/company", "/api/projects", "/api/members", "/api/company/revenue-switch"];
-  const seen = async (m: Member) => Promise.all(ROUTES.map(async (p) => { const r = await get(m, p); return `${r.status} ${JSON.stringify(r.body)}`; }));
+  // The seventh and eighth are amount routes on a job Gabe sold, so A15's job scope and amount stripping run too. The test world returns
+  // status and parsed body only; the body (with `amountsWithheld`) is the whole answer here, as no route in this set sets a header.
+  let soldId = "";
+  const routes = () => ["/api/me", "/api/me/access", "/api/company", "/api/projects", "/api/members", "/api/company/revenue-switch", `/api/projects/${soldId}/quote`, `/api/projects/${soldId}`];
+  const seen = async (m: Member) => Promise.all(routes().map(async (p) => { const r = await get(m, p); return `${r.status} ${JSON.stringify(r.body)}`; }));
+  const cookieOf = async (m: Member) => {
+    const res = await fetch(`${w.baseURL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: w.baseURL }, body: JSON.stringify({ email: m.email, password: m.password }) });
+    return res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  };
+  const auditRows = async () => (await w.pool.query<{ action: string; actor_user_id: string; after: any; before: any }>("select action, actor_user_id, after, before from audit_event where table_name = 'view_as' and company_id = $1 order by id", [w.companyA])).rows;
 
   beforeAll(async () => {
     w = await createWorld();
@@ -30,6 +40,9 @@ describe.skipIf(!hasDatabase)("A16b: View as", () => {
     jaran = await w.addMember(w.companyA, "general_contractor", "jaran@company-a.test");
     ownerB2 = await w.addMember(w.companyB, "estimator", "kim@company-b.test");
     await w.pool.query(`update auth_user set name = 'Gabe' where id = $1`, [gabe.userId]);
+    const made = await w.request(gabe, "POST", "/api/projects", { idempotencyKey: randomUUID(), workType: "replacement", leadSource: "phone_call", nextAction: "Call", nextActionDue: "2026-12-20", property: { lat: 43.61, lng: -96.71 } });
+    if (made.status !== 201) throw new Error(`project: ${made.status} ${JSON.stringify(made.body)}`);
+    soldId = made.body.project.id;
     // The Owner adds a permission for Gabe only (1.4a), and turns the Project manager's revenue switch on (A16a): a read as them follows both.
     await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: gabe.membershipId, area: "payments", level: "read" });
     await w.request(w.ownerA, "POST", "/api/company/revenue-switch", { role: "project_manager", on: true, confirmed: true });
@@ -43,7 +56,7 @@ describe.skipIf(!hasDatabase)("A16b: View as", () => {
     const me = (await get(w.ownerA, "/api/me")).body;
     // Cookies of the same name and Better Auth's own session update with the field in the body: none sets it.
     const forged = await w.request({ ...w.ownerA, cookie: `${w.ownerA.cookie}; viewAs=${gabe.membershipId}; view_as=${gabe.membershipId}` }, "POST", "/api/auth/update-session", { viewAsMembershipId: gabe.membershipId });
-    expect(forged.status).toBeGreaterThanOrEqual(200);
+    expect(forged.status).toBe(400);
     expect(await flagOf(w.ownerA)).toEqual([null]);
     expect((await get(w.ownerA, "/api/me")).body).toEqual(me);
     expect(me.role).toBe("owner_admin");
@@ -71,6 +84,10 @@ describe.skipIf(!hasDatabase)("A16b: View as", () => {
       expect(await seen(w.ownerA), who.email).toEqual(theirs);
     }
     expect((await get(w.ownerA, "/api/me")).body.revenueTotals).toBe(false);
+    // On purpose: the previewed role's own switch decides, even with the Owner's own switch off (the Owner controls both switches, so
+    // nothing is widened; open item for Carson in docs/tasks/A16b.md).
+    expect((await get(gabe, "/api/me")).body.revenueTotals).toBe(false);
+    expect((await w.request(w.ownerA, "GET", "/api/me")).body.revenueTotals).toBe(false);
     expect((await start(w.ownerA, allen)).status).toBe(200);
     expect((await get(w.ownerA, "/api/me")).body.revenueTotals).toBe(true);
     const viewer = await readViewer(w.auth, w.requests, new Headers({ cookie: w.ownerA.cookie }));
@@ -103,8 +120,39 @@ describe.skipIf(!hasDatabase)("A16b: View as", () => {
     expect((await get(w.ownerA, "/api/me")).body.role).toBe("owner_admin");
     await w.pool.query("update membership set revoked_at = null where id = $1", [gabe.membershipId]);
     expect((await stop(w.ownerA)).status).toBe(200);
-    // Sign-out and the stop route are never blocked by a preview.
     expect((await w.request(w.ownerA, "PUT", "/api/me/language", { language: "en" })).status).toBe(200);
+  });
+
+  it("refuses Better Auth's own changes while previewing (update-user, change-password, revoke-sessions); sign-out and stop still work and sign-out writes the stop row", async () => {
+    const owner = { ...w.ownerA, cookie: await cookieOf(w.ownerA) }; // its own session, so signing out leaves the others alone
+    const name = async () => (await w.pool.query<{ name: string }>("select name from auth_user where id = $1", [w.ownerA.userId])).rows[0]!.name;
+    const before = await name();
+    expect((await start(owner, gabe)).status).toBe(200);
+    for (const [path, body] of [
+      ["/api/auth/update-user", { name: "Changed" }],
+      ["/api/auth/change-password", { currentPassword: w.ownerA.password, newPassword: "Another-pass-12345" }],
+      ["/api/auth/revoke-sessions", {}],
+      ["/api/auth/revoke-other-sessions", {}],
+    ] as const) {
+      const r = await w.request(owner, "POST", path, body);
+      expect([r.status, r.body.message], path).toEqual([403, "Viewing as Gabe: read only"]);
+    }
+    expect(await name()).toBe(before);
+    expect((await get(owner, "/api/me")).status).toBe(200); // the session survived revoke-sessions
+    const n = (await auditRows()).length;
+    expect((await w.request(owner, "POST", "/api/auth/sign-out", {})).status).toBe(200);
+    expect((await get(owner, "/api/me")).status).toBe(401);
+    const added = (await auditRows()).slice(n);
+    expect(added.map((r) => [r.action, r.actor_user_id])).toEqual([["delete", w.ownerA.userId]]);
+    // Stop with the previewed person no longer viewable still writes its row.
+    const again = { ...w.ownerA, cookie: await cookieOf(w.ownerA) };
+    expect((await start(again, eli)).status).toBe(200);
+    await w.pool.query("update membership set revoked_at = now() where id = $1", [eli.membershipId]);
+    const m = (await auditRows()).length;
+    expect((await stop(again)).status).toBe(200);
+    expect((await auditRows()).slice(m).map((r) => r.action)).toEqual(["delete"]);
+    await w.pool.query("update membership set revoked_at = null where id = $1", [eli.membershipId]);
+    await w.request(again, "POST", "/api/auth/sign-out", {});
   });
 
   it("keeps company separation: the preview names only people of the session's company, and company B sees nothing of it", async () => {
@@ -120,7 +168,7 @@ describe.skipIf(!hasDatabase)("A16b: View as", () => {
   });
 
   it("writes an audit row for each start and stop, by the real Owner", async () => {
-    const rows = async () => (await w.pool.query<{ action: string; actor_user_id: string; after: any; before: any }>("select action, actor_user_id, after, before from audit_event where table_name = 'view_as' and company_id = $1 order by id", [w.companyA])).rows;
+    const rows = auditRows;
     const n = (await rows()).length;
     expect((await start(w.ownerA, eli)).status).toBe(200);
     expect((await stop(w.ownerA)).status).toBe(200);

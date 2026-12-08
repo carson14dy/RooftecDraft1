@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import { DRAFT_KEY } from "../../draft/overrides";
+import { A16B_CASES } from "./cases-a16b";
 import { A7C } from "./cases-a7c";
 import { A7B_CASES } from "./cases-a7b";
 import { decodePng, encodePng } from "./png";
@@ -319,6 +320,9 @@ CASES.push(...A7C);
 
 // A7b: the Pipeline and the nine project pages (cases-a7b.ts).
 CASES.push(...A7B_CASES);
+
+// A16b: the role views the plan names that no earlier case drew (cases-a16b.ts).
+CASES.push(...A16B_CASES);
 
 /** The selector that is present once a page has its board on screen. */
 export const READY = {

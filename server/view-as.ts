@@ -24,13 +24,34 @@ import { headersOf } from "./http";
 export const viewAsReadOnly = (name: string): string => `Viewing as ${name.trim().split(/\s+/)[0] || "this person"}: read only`;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+/** The only changes a preview allows: stopping it, and ending the session (sign-out; Better Auth's other routes change the real person). */
+const ALLOWED_WRITES = new Set(["/view-as", "/auth/sign-out"]);
 
-/** Express middleware: any request that changes something is refused while the session is previewing someone. */
+type Who = { id: string; name: string; role: string };
+
+/** One audit row for the start (insert) or stop (delete) of a preview, by the real Owner, in the caller's tenant transaction. */
+const logView = (c: pg.PoolClient, sessionId: string, action: "insert" | "delete", who: Who) =>
+  c.query("insert into audit_event (company_id, actor_user_id, action, table_name, record_id, before, after) values (app_company_id(), app_user_id(), $1, 'view_as', $2, $3, $4)", [
+    action,
+    sessionId,
+    action === "delete" ? who : null,
+    action === "insert" ? who : null,
+  ]);
+
+/**
+ * Express middleware, ahead of Better Auth's routes and every other route: any request that changes something is refused while the
+ * session is previewing someone, apart from ALLOWED_WRITES (an exact path check). Signing out also writes the stop row.
+ */
 export const refuseWritesWhileViewing = (auth: Auth, db: pg.Pool): express.RequestHandler => async (req, _res, next) => {
-  if (SAFE_METHODS.has(req.method) || req.path.startsWith("/view-as")) return next();
+  if (SAFE_METHODS.has(req.method)) return next();
   try {
     const actor = await resolveActor(auth, db, headersOf(req));
-    if (actor?.viewingAs) throw new HttpError(403, "view_as_read_only", viewAsReadOnly(actor.viewingAs.name));
+    if (!actor?.viewingAs) return next();
+    if (!ALLOWED_WRITES.has(req.path)) throw new HttpError(403, "view_as_read_only", viewAsReadOnly(actor.viewingAs.name));
+    if (req.path === "/auth/sign-out") {
+      const sessionId = (await auth.api.getSession({ headers: headersOf(req) }))?.session.id;
+      if (sessionId) await withTenant(db, { companyId: actor.companyId, userId: actor.viewingAs.realUserId }, (c) => logView(c, sessionId, "delete", { id: actor.membershipId, name: actor.viewingAs!.name, role: actor.role }));
+    }
     next();
   } catch (error) {
     next(error);
@@ -57,14 +78,10 @@ export function registerViewAsRoutes(api: express.Router, deps: { auth: Auth; db
         const target = await withTenant(db, { companyId: real.companyId, userId: real.userId }, async (c) => {
           const people = await viewableMembers(c);
           const next = pick(req, people);
-          const log = (action: "insert" | "delete", who: { id: string; name: string; role: string }) =>
-            c.query(
-              "insert into audit_event (company_id, actor_user_id, action, table_name, record_id, before, after) values (app_company_id(), app_user_id(), $1, 'view_as', $2, $3, $4)",
-              [action, session.id, action === "delete" ? who : null, action === "insert" ? who : null],
-            );
+          // The stop row is written even when the previewed person is no longer viewable (revoked or promoted).
           const was = people.find((p) => p.id === before);
-          if (before && was && (!next || next.id !== before)) await log("delete", { id: was.id, name: was.name, role: was.role });
-          if (next && next.id !== before) await log("insert", next);
+          if (before && (!next || next.id !== before)) await logView(c, session.id, "delete", was ? { id: was.id, name: was.name, role: was.role } : { id: before, name: "", role: "" });
+          if (next && next.id !== before) await logView(c, session.id, "insert", next);
           return next;
         });
         const ctx = await auth.$context;

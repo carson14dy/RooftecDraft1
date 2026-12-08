@@ -68,6 +68,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   const api = express.Router();
   // Better Auth's own routes (sign-in, sign-out, reset-password, sessions). It joins the mount path and the
   // request path itself, and it must come before the JSON body parser.
+  // View as (A16b): while the Owner or an Admin previews someone, every change is refused first, Better Auth's own routes included
+  // (update-user, change-password, revoke-sessions); only sign-out and stopping the preview pass (server/view-as.ts).
+  api.use(refuseWritesWhileViewing(auth, db));
   api.all("/auth/*splat", toNodeHandler(auth));
   // The customer's public link (T13): its own 4 kB JSON parser and headers, so it comes before the API's parser. It
   // never resolves a session; a live link's own signed context is its only access.
@@ -86,8 +89,6 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
     next(same ? undefined : new HttpError(403, "cross_origin", "This request did not come from this app's own page."));
   });
   api.use(express.json({ limit: "100kb" }));
-  // View as (A16b): while the Owner or an Admin previews someone, every change is refused before a route runs.
-  api.use(refuseWritesWhileViewing(auth, db));
 
   const route =
     (action: Action, handler: Handler) =>

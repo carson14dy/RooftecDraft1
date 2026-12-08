@@ -170,6 +170,7 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       const handover = (m: Member, versionId: string, projectContactId: string, purpose = "quote") =>
         post(m, "/api/deliveries", { idempotencyKey: key("hand"), purpose, versionId, mode: "manual", recipients: [{ projectContactId, channel: "in_person" }] });
       for (const m of [gabe, eli, allen]) {
+        await w.pool.query("update project set sold_by = $2 where id = $1", [p.projectId, m.userId]); // A15: Sales hand over a job they sold
         const ok = await handover(m, p.versionId, p.owner.projectContactId);
         expect(ok.status, `${m.email} ${JSON.stringify(ok.body)}`).toBe(201);
       }
@@ -180,6 +181,7 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
         `insert into delivery (company_id, project_id, version_id, purpose, channel, capability_mode, project_contact_id, recipient_snapshot, files, status, idempotency_key, request_sha256)
          values (app_company_id(), '${projectId}', '${versionId}', '${purpose}', 'in_person', 'manual', '${pc}', '-', '[]', 'queued', '${key("raw")}', '${"0".repeat(64)}')`;
       expect(await asMember(w, gabe, (c) => attemptWithMessage(c, raw("quote", draft.version.id, draftBuilt.projectId, contact.projectContactId)))).toMatch(/^RT409: version_closed/);
+      await w.pool.query("update project set sold_by = $2 where id = $1", [p.projectId, gabe.userId]); // A15: his job again
       // The General contractor and Crew hand over nothing; Sales hand over no invoice, receipt or change order.
       expect((await handover(jaran, p.versionId, p.owner.projectContactId)).status).toBe(403);
       expect((await handover(w.crewA, p.versionId, p.owner.projectContactId)).status).toBe(403);
@@ -407,7 +409,7 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       ["permitRecord", "full", "POST", `/api/projects/${ZERO}/permits`],
       ["approve", "full", "POST", `/api/quote-versions/${ZERO}/approve`],
     ];
-    const PENDING = new Set(["general_contractor:pipeline", "general_contractor:quote", "general_contractor:agreement", "general_contractor:pricebook"]);
+    const PENDING = new Set(["estimator:pipeline", "general_contractor:pipeline", "general_contractor:quote", "general_contractor:agreement", "general_contractor:pricebook"]);
     // Round 3: the Production Full probe is the schedule (schedule.manage), which the Project manager does not hold, as the table says; his site reviews show as a partial right in /api/me/access, so he is no longer pending.
 
     it("answers 403 or not, for each role and each built area, as the design's table says, except the listed pending cells", async () => {
@@ -589,6 +591,7 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       expect((await post(w.ownerA, `/api/deliveries/${first!.id}/handoff`, {})).status).toBe(200);
       expect((await w.pool.query<{ state: string }>("select state from estimate_version where id = $1", [p.versionId])).rows[0]!.state).toBe("issued");
       const hand = (m: Member, purpose: string) => post(m, "/api/deliveries", { idempotencyKey: key("hand"), purpose, versionId: p.versionId, agreementId: agreement.id, mode: "manual", recipients: [{ projectContactId: p.owner.projectContactId, channel: "in_person" }] });
+      await w.pool.query("update project set sold_by = $2 where id = $1", [p.projectId, gabe.userId]); // A15: his job
       expect((await hand(gabe, "quote")).status).toBe(409); // a quote still goes only while its version is approved
       for (const m of [gabe, allen]) {
         const r = await hand(m, "agreement");
@@ -725,7 +728,7 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       for (const m of [gabe, allen]) expect((await levels(m)).maps, `${m.email} maps`).toBe("full");
       // Round 3: Leads is Full only where jobs can be listed and leads created: the Project manager yes, Sales no.
       expect((await levels(allen)).leads).toBe("full");
-      expect((await levels(gabe)).leads).not.toBe("full");
+      expect((await levels(gabe)).leads, "Sales now list every open job (A15) and create leads").toBe("full");
       expect((await levels(allen)).production, "the Project manager records site reviews but does not schedule: Read, not Full").toBe("read");
       expect((await levels(gabe)).production).toBe("read");
       expect((await levels(jaran)).production).toBe("full");
@@ -802,9 +805,8 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       const pmA = await access(allen);
       const at = (l: Array<{ area: string; level: string; partial: string[] }>, a: string) => l.find((x) => x.area === a)!;
       // Leads: Sales cannot list jobs (GET /api/projects is 403), so not Full; creating a lead shows as a partial right.
-      expect((await w.request(gabe, "GET", "/api/projects")).status).toBe(403);
-      expect(at(sales, "leads").level).not.toBe("full");
-      expect(at(sales, "leads").partial).toContain("lead.create");
+      expect((await w.request(gabe, "GET", "/api/projects")).status).toBe(200); // A15: Sales read every open job
+      expect(at(sales, "leads").level).toBe("full");
       // Production: Allen records site reviews but does not schedule (POST schedule-entries is 403): Read plus a partial right.
       expect((await w.request(allen, "POST", `/api/projects/${ZERO}/schedule-entries`, {})).status).toBe(403);
       expect(at(pmA, "production").level).toBe("read");

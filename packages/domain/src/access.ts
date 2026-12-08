@@ -69,7 +69,6 @@ export function areaCell(role: MemberRole, area: string): CellWord {
  * The level a cell gives before any stored change: do is full, read is read. Own is the person's own jobs for Sales and every job for
  * the Project manager (plan 1.4b); for Sales it gives no level here: Sales read every open job through the role's extras (project.read in
  * server/authorize.ts), and the money on a job they did not sell is left out by the server (isOwnJob, mayReadJobAmounts; A15).
- * A word gives no amount, so no level.
  */
 export function cellLevel(role: MemberRole, cell: CellWord): Level {
   if (cell === "do") return "full";

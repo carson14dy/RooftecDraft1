@@ -72,6 +72,7 @@ describe("the design's access table", () => {
 describe("the access matrix: the server's defaults against the table, for every area that is built", () => {
   // Where the server is stricter than the table until a later task builds the view that leaves money out. A51 fails while one remains.
   const PENDING = [
+    "estimator:pipeline", // the table says own; Sales read every open job (2026-11-16) and the server leaves the amounts of another's job out (A15, job-scope.ts)
     "general_contractor:pipeline", // moving a job between Materials and Closeout waits for the assigned-job rule (A15)
     "general_contractor:quote", // the versions and their scope with no price: a view of its own (A15 sweep)
     "general_contractor:agreement", // status, signers and clocks with no contract amount (A15 sweep)
@@ -94,12 +95,11 @@ describe("the access matrix: the server's defaults against the table, for every 
     expect(diffs.sort()).toEqual([...PENDING].sort());
   });
 
-  it("keeps Sales' own-job cells without a read of every job here (A17 builds the list); the money rule is the job scope, not the cell", () => {
-    // The table says own for these. Reading every open job (2026-11-16: "without amounts on a job that is not their own") arrives with the Pipeline screen (A17);
-    // what A15 adds is the scope itself: a quote or agreement answer on a job Sales did not sell is refused (job-scope.ts, a15-job-scope).
+  it("reads Sales' own-job cells as a read of every open job (2026-11-16); the amounts follow the job scope, not the cell", () => {
     const own = Object.keys(AREA_ACTIONS).filter((a) => areaCell("estimator", a) === "own");
     expect(own).toEqual(["pipeline", "amounts"]);
-    for (const a of [...AREA_ACTIONS.pipeline!.read, ...AREA_ACTIONS.pipeline!.full]) expect(can(actor("estimator"), a)).toBe(false);
+    for (const a of AREA_ACTIONS.pipeline!.read) expect(can(actor("estimator"), a)).toBe(true);
+    for (const a of AREA_ACTIONS.pipeline!.full) expect(can(actor("estimator"), a)).toBe(false);
     expect(can(actor("estimator"), "amounts.read")).toBe(false); // the quote routes read a job's own amounts through the scope
     expect(can(actor("estimator"), "job.balance")).toBe(true);
     expect(can(actor("crew"), "job.balance")).toBe(false);

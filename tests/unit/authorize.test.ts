@@ -95,6 +95,7 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "source.read",
   "evidence.read",
   "evidence.append",
+  "project.read", // A15: Sales read every open job, without amounts on a job they did not sell
   "job.balance", // A15: the balance word of a job; the amounts of a job they did not sell are left out by the server
   "property.read",
   "measurement.read",
@@ -126,7 +127,7 @@ describe("authorize()", () => {
 
   it("gives the Estimator exactly measurements, drafts and the pricebook's states, with no approval or internal cost", () => {
     expect(ACTIONS.filter((a) => can(actor("estimator"), a))).toEqual(ACTIONS.filter((a) => ESTIMATOR_ALLOWED.includes(a)));
-    for (const a of ["rates.read", "cost.read", "member.manage", "pricebook.manage", "project.read", "project.manage", "property.manage", "history.confirm", "export.create", "crew.assign"] as const) {
+    for (const a of ["rates.read", "cost.read", "member.manage", "pricebook.manage", "project.manage", "property.manage", "history.confirm", "export.create", "crew.assign"] as const) {
       expect(can(actor("estimator"), a), a).toBe(false);
     }
   });

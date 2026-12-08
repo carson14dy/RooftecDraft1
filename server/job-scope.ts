@@ -17,7 +17,7 @@ import type pg from "pg";
 import { memberNames } from "./agreements";
 import { AMOUNT_BEARING, type Action, type Actor, can, HttpError } from "./authorize";
 import { isUuid } from "./db";
-import { type Handler, idParam, optionalText } from "./http";
+import { type Handler, idParam } from "./http";
 import { getProjectRef } from "./measurements";
 import { loadLedger } from "./payment-ledger";
 
@@ -26,6 +26,9 @@ import { loadLedger } from "./payment-ledger";
 // refused read answers 403 with one plain reason, and an answer that is sent carries only what the role may see.
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
+
+const SALES_JOB_ACTIONS: ReadonlySet<Action> = new Set<Action>(["estimate.prepare", "delivery.handover", "estimate.accept", "agreement.manage"]);
+export const SALES_NOT_YOURS = "This job is not yours: you act on a job you sold.";
 
 export interface JobFacts {
   projectId: string;
@@ -93,6 +96,17 @@ async function projectOfPath(c: pg.PoolClient, path: string): Promise<string | n
  */
 export async function jobScopeFor(c: pg.PoolClient, actor: Actor, action: Action, req: Request): Promise<void> {
   const write = req.method !== "GET" && req.method !== "HEAD";
+  // Sales act on their own jobs only (plan 1.4b): preparing a quote or option, handing one over, any agreement step. The job comes from the
+  // path, or from the version or agreement a hand-over names in its body.
+  if (actor.role === "estimator" && write && SALES_JOB_ACTIONS.has(action)) {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const projectId =
+      (await projectOfPath(c, req.path)) ??
+      (typeof b.versionId === "string" && isUuid(b.versionId) ? (await c.query<{ project_id: string }>("select project_id from estimate_version where id = $1", [b.versionId.toLowerCase()])).rows[0]?.project_id : undefined) ??
+      (typeof b.agreementId === "string" && isUuid(b.agreementId) ? (await c.query<{ project_id: string }>("select project_id from agreement where id = $1", [b.agreementId.toLowerCase()])).rows[0]?.project_id : undefined);
+    if (projectId && !(await jobFacts(c, actor, projectId)).own) throw new HttpError(403, "not_your_job", SALES_NOT_YOURS);
+    return;
+  }
   const gcWrite = actor.role === "general_contractor" && write;
   const salesAmounts = actor.role === "estimator" && !write && AMOUNT_BEARING.has(action);
   if (!gcWrite && !salesAmounts) return;
@@ -170,11 +184,14 @@ export function registerJobScopeRoutes(api: express.Router, route: Route): void 
   api.post("/projects/:id/sold-by", route("member.manage", async (req, _actor, c) => {
     const projectId = idParam(req);
     const raw = (req.body as Record<string, unknown> | undefined)?.userId;
-    const note = optionalText(req.body, "reason", 400);
     if (raw !== null && typeof raw !== "string") throw new HttpError(400, "invalid", "userId is the seller's user id, or null.");
+    if (raw !== null) {
+      const { rows } = await c.query("select 1 from membership where user_id = $1 and revoked_at is null and role in ('estimator', 'owner_admin')", [raw]);
+      if (!rows[0]) throw new HttpError(400, "invalid", "A job is sold by a Sales member, the Owner or an Admin; a Project manager, General contractor or Crew member cannot be named.");
+    }
     const { rowCount } = await c.query("update project set sold_by = $2 where id = $1", [projectId, raw]);
     if (!rowCount) throw new HttpError(404, "not_found", "Not found.");
-    return { body: { soldBy: raw, ...(note ? { reason: note } : {}) } };
+    return { body: { soldBy: raw } };
   }));
 
   // The money a job shows to a role that is not the Owner's office: one balance word, and the schedule's amounts where the role may read them

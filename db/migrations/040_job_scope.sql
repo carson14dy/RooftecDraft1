@@ -20,8 +20,9 @@ begin
     return new;
   end if;
   if new.sold_by is not null and (tg_op = 'INSERT' or new.sold_by is distinct from old.sold_by) then
-    if not exists (select 1 from membership m where m.company_id = new.company_id and m.user_id = new.sold_by and m.revoked_at is null) then
-      raise exception 'a job is sold by an active member of the company' using errcode = 'check_violation';
+    if not exists (select 1 from membership m where m.company_id = new.company_id and m.user_id = new.sold_by and m.revoked_at is null
+                    and m.role in ('estimator', 'owner_admin')) then
+      raise exception 'a job is sold by an active Sales member, the Owner or an Admin of the company' using errcode = 'check_violation';
     end if;
     -- Sales enter their own lead as its seller; any other name is the Owner's or an Admin's to set.
     if not is_active_member(new.company_id, array['owner_admin']::member_role[])
@@ -139,8 +140,9 @@ begin
   end if;
   j := to_jsonb(new);
   p := coalesce(
+    -- On project itself: an update is that job; an insert is a callback of its source job.
+    case when tg_table_name = 'project' then (case when tg_op = 'UPDATE' then new.id else nullif(j ->> 'callback_of_project_id', '')::uuid end) end,
     nullif(j ->> 'project_id', '')::uuid,
-    nullif(j ->> 'callback_of_project_id', '')::uuid,
     (select o.project_id from material_order o where o.company_id = new.company_id and o.id = nullif(j ->> 'order_id', '')::uuid),
     (select o.project_id from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id
       where l.company_id = new.company_id and l.id = nullif(j ->> 'line_id', '')::uuid));
@@ -174,6 +176,28 @@ end
 $$;
 revoke all on function gc_assigned_guard() from public;
 
+-- Sales act on their own jobs only (plan 1.4b: the Project manager does what Sales do on every job): a quote option, a quote version or a
+-- delivery on a job they neither sold nor are accountable for is refused. The Owner, an Admin and the Project manager are not asked.
+create function sales_own_job_guard() returns trigger
+  language plpgsql set search_path = public, pg_temp
+  as $$
+begin
+  if pg_has_role(current_user, (select c.relowner from pg_catalog.pg_class c where c.oid = tg_relid), 'USAGE') then
+    return new;
+  end if;
+  if is_active_member(new.company_id, array['estimator']::member_role[])
+     and not exists (select 1 from project p where p.company_id = new.company_id and p.id = new.project_id
+                      and (p.sold_by = app_user_id() or p.accountable_user_id = app_user_id())) then
+    raise exception 'not_your_job: This job is not yours: you act on a job you sold.' using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end
+$$;
+revoke all on function sales_own_job_guard() from public;
+create trigger a15_sales_own_job before insert on estimate_option for each row execute function sales_own_job_guard();
+create trigger a15_sales_own_job before insert on estimate_version for each row execute function sales_own_job_guard();
+create trigger a15_sales_own_job before insert on delivery for each row execute function sales_own_job_guard();
+
 do $$
 declare t text;
 begin
@@ -183,7 +207,7 @@ begin
     execute format('create trigger a15_gc_job_scope before insert or update on %I for each row execute function gc_job_scope_guard()', t);
   end loop;
   foreach t in array array['photo', 'readiness_signoff'] loop
-    execute format('create trigger a15_gc_assigned before insert on %I for each row execute function gc_assigned_guard()', t);
+    execute format('create trigger a15_gc_assigned before insert or update on %I for each row execute function gc_assigned_guard()', t);
   end loop;
 end
 $$;

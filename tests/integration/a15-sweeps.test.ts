@@ -42,8 +42,11 @@ function entries(value: unknown, path = "", out: Array<{ path: string; key: stri
 }
 
 // What a role must never be sent (plan A15, the sweep lines). Keys are matched whole, in any letter case.
-const CUSTOMER_AMOUNT = /^(contract(Total|Price|Amount|Cents)?|quoteTotal|estimateTotal|total(Cents)?|grandTotal|subtotal\w*|sellingPrice\w*|customer(Price|Rate|Amount|Total)\w*|finalPrice\w*|changeOrder(Total|Amount)\w*|oldTotal|newTotal|delta\w*|deposit\w*|installment\w*|schedule(Total|Amount)\w*|payment(Amount|Total)\w*|paid\w*|isPaid|collected\w*|received\w*|outstanding\w*|receivable\w*|invoice(d|Amount|Total)\w*|receiptAmount|credited|refund\w*|margin\w*|overhead\w*|revenue\w*|profit\w*|discount\w*|tax\w*|rate(Card|Cents)?)$/i;
+const CUSTOMER_AMOUNT = /^(contract(Total|Price|Amount|Cents)?|quoteTotal|estimateTotal|total(Cents)?|grandTotal|subtotal\w*|sellingPrice\w*|customer(Price|Rate|Amount|Total)\w*|finalPrice\w*|changeOrder(Total|Amount)\w*|oldTotal|newTotal|delta\w*|deposit\w*|installment\w*|schedule(Total|Amount)\w*|payment(Amount|Total)\w*|paid\w*|isPaid|collected\w*|received\w*|outstanding\w*|receivable\w*|invoice(d|Amount|Total)\w*|receiptAmount|credited|refund\w*|margin\w*|overhead\w*|revenue\w*|profit\w*|discount\w*|tax\w*|rate(Card|Cents)?|amount|price|cents|value|unitPrice\w*|lineTotal\w*)$/i;
 const PAY_RATE = /^(payRate\w*|pay_rate|payTo|pay_to|paymentTerms|hourlyRate\w*|form1099|w9OnFile)$/i;
+// Sixteenth round (W54): Sales never get a profit figure, a cost, a received amount or a clearing date; the ledger's keys belong to the Owner's office.
+const SALES_HIDDEN = /^(profit\w*|cost\w*|unitCost\w*|received\w*|clear(ed|ing)\w*|margin\w*|overhead\w*)$/i;
+const LEDGER = /^(received\w*|paid\w*|isPaid|collected\w*|outstanding\w*|receivable\w*|invoice\w*|receipt\w*|credit\w*|refund\w*|ledger\w*)$/i;
 const COMMISSION = /^commission\w*$/i;
 const OWNER_NAME = /^(ownerName\w*|ownersOnRecord|owner_name|ownerOccupied)$/i;
 const MAILING = /^(mailing\w*)$/i;
@@ -61,7 +64,23 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string }> = [
   { route: /./, path: /\.fulfilment\./, why: "units still to deliver, not dollars" },
   { route: /^GET \/projects\/:id\/closeout$/, path: /^\.flags\.paid$/, why: "the paid state that the word Paid, Not paid or Unknown comes from; no amount" },
   { route: /^GET \/me$/, path: /^\.internalCostGrant$/, why: "the person's own permission flag" },
+  { route: /^GET \/pricebook\/costs$/, path: /./, why: "the General contractor's supplier prices and labor rates (what the company pays, never a customer rate)" },
+  { route: /^GET \/projects\/:id\/materials$/, path: /^\.orders\[\d+\]\.(lines\[\d+\]\.)?(unitPrice|lineTotal|total|supplierCosts)\b/, why: "purchase prices and totals on his own Materials screen" },
+  { route: /^GET \/(projects\/:id\/(measurements|summary)|projects\/:id|projects\/:id\/materials|projects\/:id\/closeout)$/, path: /\.(value|current\.value|measured\.value|squares\.value|ready\.value|points\[\d+\]\.value|slopeFactor\.value)$|\.value\.value$/, why: "a measurement, a contact point or a state wrapper's value: lengths, counts, squares, a phone or an email, never dollars" },
+  { route: /^GET \/(projects\/:id\/draft-quote|quote-versions\/:id)$/, path: /\.costDerived$/, why: "the name of a pricing mode (its customer total, on a job the person may read); overhead and margin sit under it only with cost.read" },
+  { route: /^GET \/(storms\/\w+|buildings\/:id)$/, path: /\.credit$/, why: "the data source's attribution line" },
+  { route: /^GET \/(suppliers|crew-members)$/, path: /./, why: "supplier records and the crew rate override, which are his" },
   { route: /^GET \/me\/access$/, path: /\.area$/, why: "an area's name" },
+];
+/** Routes that answer bytes or text, each with the reason it holds no customer money for the roles that can open it. */
+const NON_JSON: Array<{ route: RegExp; why: string }> = [
+  { route: /^GET \/material-orders\/:id\/pick-list\.(pdf|csv)$/, why: "quantities only (t15-materials-api b)" },
+  { route: /^GET \/closeout-documents\/:id\/document\.pdf$/, why: "the certificate and warranty print no customer amount" },
+  { route: /^GET \/job-documents\/:id$/, why: "a stored field file" },
+  { route: /^GET \/photos\/:id\/original$/, why: "a stored photo" },
+  { route: /^GET \/(quote-versions\/:id\/document\.pdf|agreements\/:id\/documents\/:file|agreements\/:id\/returns\/:fileId|payment-documents\/:id\/pdf|quote-versions\/:id\/change-return-files\/:fileId)$/, why: "customer papers: only the roles that may open amounts reach them (the sweeps check the status)" },
+  { route: /^GET \/buildings\/tiles\/:z\/:x\/:y$/, why: "a map tile" },
+  { route: /^GET \/canvass\/export\.csv$/, why: "the Owner's canvass export" },
 ];
 const DOLLAR_TEXT = /\$\s?\d/;
 
@@ -145,16 +164,18 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     return { answers, unreached, count: routes.length };
   }
 
-  function leaks(answers: Array<{ route: string; body: unknown }>, forbidden: RegExp[], also: (k: { path: string; key: string; value: unknown }) => boolean = () => false) {
+  function leaks(answers: Array<{ route: string; body: unknown }>, forbidden: RegExp[], also: (k: { path: string; key: string; value: unknown }) => boolean = () => false, strictText = false) {
     const out: string[] = [];
     for (const a of answers) {
       const text = typeof a.body === "string" ? a.body : null;
       if (text !== null) {
-        if (/%PDF/.test(text) && forbidden.some((f) => f === DOLLAR_TEXT)) out.push(`${a.route}: a document answered`);
+        // A non-JSON answer (text, PDF, CSV) fails unless its route is named with a reason; a dollar sign in it always fails where dollars are forbidden.
+        if (!NON_JSON.some((n) => n.route.test(a.route))) out.push(`${a.route}: an unnamed non-JSON answer`);
+        if (strictText && DOLLAR_TEXT.test(text)) out.push(`${a.route}: a dollar amount in text`);
         continue;
       }
       for (const e of entries(a.body)) {
-        if (e.value === null || NOT_MONEY.some((n) => n.route.test(a.route) && n.path.test(e.path))) continue;
+        if (e.value === null || typeof e.value === "boolean" || NOT_MONEY.some((n) => n.route.test(a.route) && n.path.test(e.path))) continue;
         if (forbidden.some((f) => f.test(e.key)) || also(e)) out.push(`${a.route} ${e.path}`);
       }
     }
@@ -249,7 +270,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     it("holds no estimate, quote, contract or change-order amount, customer rate, payment amount, margin or overhead, pay rate, company total, commission, owner name, mailing address or contractor name", async () => {
       const { answers, unreached } = await sweep(jaran, gabes.projectId);
       expect(unreached).toEqual([]);
-      const found = leaks(answers, [CUSTOMER_AMOUNT, PAY_RATE, COMMISSION, OWNER_NAME, MAILING, CONTRACTOR_NAME, COMPANY_TOTAL]);
+      const found = leaks(answers, [CUSTOMER_AMOUNT, PAY_RATE, COMMISSION, OWNER_NAME, MAILING, CONTRACTOR_NAME, COMPANY_TOTAL], () => false, true);
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `GC:\n${found.join("\n")}\n`, { flag: "a" });
       expect(found).toEqual([]);
       // He does get his own: purchase costs and the rate override, and he reads the work.
@@ -269,6 +290,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       expect(after.status).toBe(200);
       expect(entries(after.body).some((e) => CUSTOMER_AMOUNT.test(e.key) || /total|price/i.test(e.key))).toBe(true);
       const { answers } = await sweep(jaran, gabes.projectId, ["GET"]);
+      // His quote and agreement papers print the customer's amounts once he has them, so text is not checked for a dollar sign here.
       const rest = leaks(answers, [PAY_RATE, COMMISSION, OWNER_NAME, MAILING, CONTRACTOR_NAME, COMPANY_TOTAL]);
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `GC+amounts:\n${rest.join("\n")}\n`, { flag: "a" });
       expect(rest).toEqual([]);
@@ -277,12 +299,44 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     });
   });
 
+  describe("the amount-bearing writes, with valid bodies", () => {
+    const CASH = { mode: "direct-rate", basis: "cash" };
+    const writes = async (m: Member, projectId: string, versionId: string, agreementId: string) => {
+      const page = await w.request(w.ownerA, "GET", `/api/projects/${projectId}/quote`);
+      const head = page.body.versions.at(-1)?.id ?? null;
+      const answers: Array<{ route: string; status: number; body: unknown }> = [];
+      const call = async (route: string, method: string, path: string, body: unknown) => {
+        const r = await w.request(m, method, path, body);
+        answers.push({ route, status: r.status, body: r.body });
+      };
+      await call("POST /projects/:id/quote-versions", "POST", `/api/projects/${projectId}/quote-versions`, { idempotencyKey: key("prep"), pricing: CASH, expectedHeadVersionId: head });
+      await call("POST /projects/:id/estimate-options", "POST", `/api/projects/${projectId}/estimate-options`, { idempotencyKey: key("opt"), name: "Option B" });
+      await call("POST /deliveries", "POST", "/api/deliveries", { idempotencyKey: key("dlv"), mode: "manual", purpose: "quote", versionId, recipients: [{ projectContactId: randomUUID(), channel: "in_person" }] });
+      await call("POST /deliveries", "POST", "/api/deliveries", { idempotencyKey: key("dlv"), mode: "manual", purpose: "agreement", versionId, agreementId, recipients: [{ projectContactId: randomUUID(), channel: "in_person" }] });
+      return answers;
+    };
+    it("answers no amount to the General contractor and to Sales on a job they did not sell, and refuses the writes (403, no total)", async () => {
+      for (const [m, p] of [[jaran, elis], [gabe, elis], [eli, gabes]] as Array<[Member, ExecutedAt]>) {
+        const answers = await writes(m, p.projectId, p.versionId, p.agreementId);
+        for (const a of answers) expect(a.status, `${m.email} ${a.route}`).toBe(403);
+        expect(leaks(answers, [CUSTOMER_AMOUNT, LEDGER, SALES_HIDDEN, COMMISSION, PAY_RATE, MAILING, CONTRACTOR_NAME])).toEqual([]);
+        expect(JSON.stringify(answers)).not.toMatch(/\d{4,}\.\d\d|total/i);
+      }
+    });
+    it("holds no ledger, commission, profit or cost in the answers a Project manager and a Sales person get on a job they may act on", async () => {
+      for (const [m, p] of [[allen, elis], [gabe, gabes]] as Array<[Member, ExecutedAt]>) {
+        const answers = await writes(m, p.projectId, p.versionId, p.agreementId);
+        expect(leaks(answers, [LEDGER, SALES_HIDDEN, COMMISSION, PERMIT_FEE, MAILING, CONTRACTOR_NAME])).toEqual([]);
+      }
+    });
+  });
+
   describe("the Project manager sweep", () => {
     it("holds no commission, permit fee, mailing address or contractor name on any job", async () => {
       for (const p of [gabes.projectId, elis.projectId]) {
         const { answers, unreached } = await sweep(allen, p);
         expect(unreached).toEqual([]);
-        const found = leaks(answers, [COMMISSION, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
+        const found = leaks(answers, [COMMISSION, LEDGER, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
         writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `PM:\n${found.join("\n")}\n`, { flag: "a" });
         expect(found).toEqual([]);
       }
@@ -292,10 +346,12 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
   describe("the Sales sweep", () => {
     it("holds no mailing address or contractor name, no permit fee without \"Sees internal costs\", and commission only on a job they sold", async () => {
       const { answers, unreached } = await sweep(gabe, elis.projectId);
+      // Sales read every open job (Carson, 2026-11-16), and the sweep below proves the answers hold no amount.
+      for (const path of ["/api/projects", `/api/projects/${elis.projectId}`]) expect((await w.request(gabe, "GET", path)).status, path).toBe(200);
       expect(unreached).toEqual([]);
-      const found = leaks(answers, [COMMISSION, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
+      const found = leaks(answers, [CUSTOMER_AMOUNT, SALES_HIDDEN, LEDGER, COMMISSION, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
       const own = await sweep(gabe, gabes.projectId);
-      const foundOwn = leaks(own.answers, [PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
+      const foundOwn = leaks(own.answers, [SALES_HIDDEN, LEDGER, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `SALES:\n${found.join("\n")}\n${foundOwn.join("\n")}\n`, { flag: "a" });
       expect(found).toEqual([]);
       expect(foundOwn).toEqual([]);
@@ -311,7 +367,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       );
       await w.pool.query("alter table member_permission enable trigger user");
       const { answers } = await sweep(w.crewA, gabes.projectId);
-      expect(leaks(answers, [ANY_MONEY_KEY, OWNER_NAME, MAILING, CONTRACTOR_NAME], (e) => typeof e.value === "string" && DOLLAR_TEXT.test(e.value))).toEqual([]);
+      expect(leaks(answers, [ANY_MONEY_KEY, OWNER_NAME, MAILING, CONTRACTOR_NAME], (e) => typeof e.value === "string" && DOLLAR_TEXT.test(e.value), true)).toEqual([]);
       for (const a of answers.filter((x) => /quote|payments|pricebook|rates/.test(x.route) && x.route.startsWith("GET"))) expect(a.status, a.route).toBe(403);
       await w.pool.query("alter table member_permission disable trigger user");
       await w.pool.query("delete from member_permission where membership_id = $1", [w.crewA.membershipId]);
@@ -321,7 +377,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     it("holds no dollar field in any Crew answer", async () => {
       const { answers, unreached } = await sweep(w.crewA, gabes.projectId);
       expect(unreached).toEqual([]);
-      const found = leaks(answers, [ANY_MONEY_KEY, OWNER_NAME, MAILING, CONTRACTOR_NAME], (e) => typeof e.value === "string" && DOLLAR_TEXT.test(e.value));
+      const found = leaks(answers, [ANY_MONEY_KEY, OWNER_NAME, MAILING, CONTRACTOR_NAME], (e) => typeof e.value === "string" && DOLLAR_TEXT.test(e.value), true);
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `CREW:\n${found.join("\n")}\n`, { flag: "a" });
       expect(found).toEqual([]);
     });

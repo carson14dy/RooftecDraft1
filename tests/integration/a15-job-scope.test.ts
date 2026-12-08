@@ -225,4 +225,56 @@ describe.skipIf(!hasDatabase)("A15: own jobs, assigned jobs and money by role", 
       expect(mine.status).not.toBe(403);
     });
   });
+
+  describe("review round 1", () => {
+    it("lets Sales act only on a job they sold: a quote version, an option and a hand-over on another's job answer 403 with no total, in the route and the database", async () => {
+      const body = { idempotencyKey: key("prep"), pricing: { mode: "direct-rate", basis: "cash" }, expectedHeadVersionId: null };
+      const r = await post(gabe, `/api/projects/${elis.projectId}/quote-versions`, body);
+      expect(r.status).toBe(403);
+      expect(r.body.message).toMatch(/not yours/);
+      expect(JSON.stringify(r.body)).not.toMatch(/total|\d{4,}/i);
+      expect((await post(gabe, `/api/projects/${elis.projectId}/estimate-options`, { idempotencyKey: key("opt"), name: "B" })).status).toBe(403);
+      const d = await post(gabe, "/api/deliveries", { idempotencyKey: key("dlv"), mode: "manual", purpose: "quote", versionId: elis.versionId, recipients: [{ projectContactId: randomUUID(), channel: "in_person" }] });
+      expect(d.status).toBe(403);
+      // The Project manager does what Sales do on every job; the seller does it on his own.
+      expect((await post(allen, `/api/projects/${elis.projectId}/estimate-options`, { idempotencyKey: key("opt"), name: "B" })).status).toBe(201);
+      expect((await post(eli, `/api/projects/${elis.projectId}/estimate-options`, { idempotencyKey: key("opt"), name: "C" })).status).toBe(201);
+      const sql = "insert into estimate_option (company_id, project_id, position, name, created_by) values (app_company_id(), $1, 9, 'x', $2)";
+      expect(await asMember(w, gabe, (c) => attemptWithMessage(c, sql, [elis.projectId, gabe.userId]))).toMatch(/^42501.*not yours/);
+    });
+
+    it("names only Sales, the Owner or an Admin as the seller, in the route and the database", async () => {
+      for (const m of [allen, jaran, w.crewA]) {
+        expect((await post(w.ownerA, `/api/projects/${elis.projectId}/sold-by`, { userId: m.userId })).status, m.email).toBe(400);
+        expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, "update project set sold_by = $2 where id = $1", [elis.projectId, m.userId])), m.email).toMatch(/^23514.*Sales member/);
+      }
+      expect((await post(w.ownerA, `/api/projects/${elis.projectId}/sold-by`, { userId: eli.userId })).status).toBe(200);
+    });
+
+    it("gives the General contractor the supplier prices and labor rates, and no customer rate", async () => {
+      const r = await get(jaran, "/api/pricebook/costs");
+      expect(r.status).toBe(200);
+      expect(r.body.laborRates).toMatchObject({ laborPerSquare: "100.00", laborAddOnPerSquare: "20.00" });
+      expect(Array.isArray(r.body.supplierPrices)).toBe(true);
+      expect(JSON.stringify(r.body)).not.toMatch(/PRC-|baseCash|baseInsurance|pitchAddOn|selling|overhead|margin/i);
+      for (const m of [w.crewA]) expect((await get(m, "/api/pricebook/costs")).status).toBe(403);
+      expect((await get(gabe, "/api/pricebook/costs")).status).toBe(403);
+    });
+
+    it("refuses an unassigned General contractor's update of a project and of a photo once a second one joins (the runtime role)", async () => {
+      const second = await w.addMember(w.companyA, "general_contractor", "mia@company-a.test");
+      const upd = await asMember(w, jaran, (c) => attemptWithMessage(c, "update project set next_action = 'Not mine' where id = $1", [elis.projectId]));
+      expect(upd).toMatch(/not assigned to you/);
+      // An assigned one is let through by this guard (the project's own guards then decide).
+      expect(await asMember(w, jaran, (c) => attemptWithMessage(c, "update project set next_action = 'Mine' where id = $1", [jarans.projectId]))).not.toMatch(/not assigned to you/);
+      // A photo on a job whose assignment has ended cannot change either: an update asks the same question as an insert.
+      const meta = photoMeta(elis.projectId);
+      await w.pool.query(
+        "insert into photo (id, company_id, project_id, stage, captured_by, captured_at, mime, size_bytes, sha256) values ($1, $2, $3, 'before_work', $4, now(), 'image/jpeg', 600, $5)",
+        [meta.id, w.companyA, elis.projectId, jaran.userId, meta.sha256],
+      );
+      expect(await asMember(w, jaran, (c) => attemptWithMessage(c, "update photo set bytes_received = 1 where id = $1", [meta.id]))).toMatch(/not assigned to you/);
+      await w.pool.query("update membership set revoked_at = now() where id = $1", [second.membershipId]);
+    });
+  });
 });

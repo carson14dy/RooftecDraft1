@@ -144,8 +144,8 @@ export const AMOUNT_BEARING: ReadonlySet<Action> = new Set<Action>(["estimate.re
  */
 const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
   project_manager: ["company.read", "source.read", "evidence.read", "evidence.append", "readiness.read", "readiness.sign", "sitereview.record", "crew.assign", "job.balance"],
-  // A15: every office role reads a job's balance word (job.balance); the amounts of a job that is not theirs are left out by the server (job-scope.ts).
-  estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "job.balance"],
+  // A15: Sales read every open job (2026-11-16: "without amounts on a job that is not their own") and every office role reads a job's balance word (job.balance); the amounts of a job that is not theirs are left out by the server (job-scope.ts).
+  estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance"],
   // A15: photos and the readiness sign-off follow his assignment; the route and the database refuse them on any other job.
   general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance"],
   owner_admin: [],

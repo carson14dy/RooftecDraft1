@@ -10,16 +10,9 @@ import { describe, expect, it } from "vitest";
 // The roots: the app's source, and public/ (the manifest and the service worker carry words too). Text files only.
 const roots = [join(process.cwd(), "app"), join(process.cwd(), "public")];
 
-// public/words/ (A39a, 2026-12-08) holds the two word files: translation rows copied from the pinned design's own table
-// (fixtures/canvas/registry.ts, which names the sample company, the sample owner and the bell). A row is only looked up for
-// text the app draws, and the sample-name sentinel and this test keep that text out of the app, so the rows are inert; words:check
-// keeps them equal to the pin. They are left out of the plain scan, as the generated files are.
-const WORD_FILES = join(process.cwd(), "public", "words");
-
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
-    if (path === WORD_FILES) return [];
     if (statSync(path).isDirectory()) return files(path);
     return /\.(tsx?|css|html|json|svg|webmanifest|js)$/.test(name) ? [path] : [];
   });
@@ -95,6 +88,9 @@ const PINNED_SHELL_WORDS: Record<string, string[]> = {
   "app/ui/generated/_shell/Header.tsx": ["bell"],
   "app/ui/generated/_shell/Symbols.tsx": ["bell"],
   "app/shell/bag.ts": ["bell"],
+  // The word files hold the pinned design's own rows for those words (A39a); every other rule still scans them (F33).
+  "public/words/en.json": ["bell"],
+  "public/words/es.json": ["bell"],
 };
 const allowedHere = (path: string, short: string) => (PINNED_SHELL_WORDS[path] ?? []).includes(short);
 

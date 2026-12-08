@@ -19,7 +19,27 @@ export const WORD_ROOTS = "header.sv-hd, nav#sv-side, .sv-foot, .kit-fr, .kit-ma
 
 export interface WordSources {
   files: () => Promise<WordFiles>;
-  changes: () => Promise<WordChanges>;
+  changes: (companyId: string) => Promise<WordChanges>;
+}
+
+const KEPT = "rooftec.words.";
+const store = (): Storage | null => {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+};
+
+/** Forgets every company's saved changed words on this device (sign-out). */
+export function forgetChangedWords(s: Pick<Storage, "length" | "key" | "removeItem"> | null = store()): void {
+  try {
+    if (!s) return;
+    for (const k of Array.from({ length: s.length }, (_, i) => s.key(i)))
+      if (k?.startsWith(KEPT)) s.removeItem(k);
+  } catch {
+    // storage refused: nothing was kept
+  }
 }
 
 /** The words as the browser reads them: the two files, then the company's changes (none when there is no answer). */
@@ -33,20 +53,33 @@ export const BROWSER_SOURCES: WordSources = {
     const [en, es] = await Promise.all([get("en"), get("es")]);
     return { en, es };
   },
-  async changes() {
+  // The company's changed words are kept on this device under the company's own key, so a phone shared between people
+  // never reads another company's words, and sign-out forgets them. Offline, the kept copy answers.
+  async changes(companyId) {
+    const s = store();
     try {
       const r = await fetch("/api/words", { credentials: "same-origin" });
-      if (!r.ok) return {};
-      return ((await r.json()) as { changes?: WordChanges }).changes ?? {};
+      if (!r.ok) throw new Error("no answer");
+      const changes = ((await r.json()) as { changes?: WordChanges }).changes ?? {};
+      try {
+        s?.setItem(KEPT + companyId, JSON.stringify(changes));
+      } catch {
+        // storage full or refused: the page still has them for now
+      }
+      return changes;
     } catch {
-      return {};
+      try {
+        return JSON.parse(s?.getItem(KEPT + companyId) ?? "{}") as WordChanges;
+      } catch {
+        return {};
+      }
     }
   },
 };
 
 /** Loads the lookup: both word files (both, so each is on the phone for offline use) and the changed words. */
-export async function loadWords(sources: WordSources = BROWSER_SOURCES): Promise<Words> {
-  const [files, changes] = await Promise.all([sources.files(), sources.changes()]);
+export async function loadWords(companyId: string, sources: WordSources = BROWSER_SOURCES): Promise<Words> {
+  const [files, changes] = await Promise.all([sources.files(), sources.changes(companyId)]);
   return makeWords(files, rules, changes);
 }
 
@@ -131,16 +164,27 @@ export function walkWords(doc: Document, words: Words, language: Language): stri
   return [...out];
 }
 
+const warned = new Set<string>();
+/** In development, names each English text that has no row once (a gap in the word files); silent in production. */
+export function warnGaps(gaps: readonly string[], dev: boolean = import.meta.env?.DEV === true, log: (m: string) => void = (m) => console.warn(m)): string[] {
+  const fresh = dev ? gaps.filter((g) => !warned.has(g)) : [];
+  for (const g of fresh) {
+    warned.add(g);
+    log(`words: no Spanish word for "${g}"`);
+  }
+  return fresh;
+}
+
 /**
  * The office layout's hook: keeps the frame in the person's language. Español always; English only when the company has
  * changed an English word (nothing else changes English, so English draws exactly as designed).
  */
-export function useShellWords(language: Language, sources: WordSources = BROWSER_SOURCES): void {
+export function useShellWords(language: Language, companyId: string, sources: WordSources = BROWSER_SOURCES): void {
   const [words, setWords] = useState<Words | null>(null);
   const [changes, setChanges] = useState<WordChanges>({});
   useEffect(() => {
     let live = true;
-    loadWords(sources).then(
+    loadWords(companyId, sources).then(
       (w) => {
         if (!live) return;
         setWords(w);
@@ -151,14 +195,14 @@ export function useShellWords(language: Language, sources: WordSources = BROWSER
     return () => {
       live = false;
     };
-  }, [sources, language]);
+  }, [sources, language, companyId]);
   useEffect(() => {
     document.documentElement.lang = language;
     if (!words || (language === "en" && !hasChange(changes, "en"))) return;
     let queued = false;
     const run = () => {
       queued = false;
-      walkWords(document, words, language);
+      warnGaps(walkWords(document, words, language));
     };
     run();
     const watch = new MutationObserver(() => {

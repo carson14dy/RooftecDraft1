@@ -13,7 +13,7 @@ import { OfficeFrame } from "../../app/shell/Frame";
 import { LIVE_LOCAL, officeBag } from "../../app/shell/popups/live";
 import { PopupManager, POPUP_IDS } from "../../app/shell/popups/manager";
 import { localStore } from "../../app/shell/popups/state";
-import { BROWSER_SOURCES, loadWords, walkWords, type WordSources } from "../../app/shell/words";
+import { BROWSER_SOURCES, forgetChangedWords, loadWords, walkWords, warnGaps, type WordSources } from "../../app/shell/words";
 import rules from "../../app/words/rules.json";
 import * as design from "../../fixtures/canvas/registry";
 import en from "../../public/words/en.json";
@@ -157,7 +157,7 @@ describe("the lookup", () => {
     const registry = design as unknown as { word: (t: string, l: string) => string; WORDS: [string, string, string, string][] };
     const exact = new Set<string>();
     const skipped = new Set(designFrom(readFileSync(join(ROOT, "fixtures/canvas/registry.ts"), "utf8")).skipped as string[]);
-    expect(skipped.size, "the rows left out for holding a sample name or job number").toBe(8);
+    expect(skipped.size, "the rows left out for holding a sample name or job number").toBe(10);
     let rows = 0;
     for (const [key, , english, spanish] of registry.WORDS) {
       if (skipped.has(key)) {
@@ -298,6 +298,7 @@ describe("the shell reads in Español (the sweep)", () => {
     const KEPT = new Set([
       "Language / Idioma", // the language switch's own label, in both languages by design (data-sh-nw)
       "12 am", "6 am", "9:00 am", "10:00 am", // clock times: the calendar's axis, numbers with am or pm
+      "This changed since you opened it. Carson DeYoung edited it at 10:09 am.", "The app sends this email for DeYoung Contracting.", // the design's sample company and owner: the rows are left out of the files (F33)
       "Owner on record: ", "Storm day: ", // the start of a line whose row holds the whole line with its value
     ]);
     const dir = join(ROOT, "app/ui/generated/_shell");
@@ -367,10 +368,10 @@ describe("the shell reads in Español (the sweep)", () => {
 
   it("loads both word files and the changed words, and the page keeps its drawn words when none loads", async () => {
     const s: WordSources = { files: async () => files, changes: async () => ({ es: { "registry.pipeline": "Trabajos" } }) };
-    const w = await loadWords(s);
+    const w = await loadWords("c-1", s);
     expect(w.translate("Pipeline", "es")).toBe("Trabajos");
     expect(w.files.en["registry.pipeline"]).toBe("Pipeline");
-    await expect(loadWords({ files: async () => Promise.reject(new Error("offline")), changes: s.changes })).rejects.toThrow("offline");
+    await expect(loadWords("c-1", { files: async () => Promise.reject(new Error("offline")), changes: s.changes })).rejects.toThrow("offline");
     expect(typeof BROWSER_SOURCES.files).toBe("function");
   });
 });
@@ -424,33 +425,65 @@ describe("the service worker keeps both word files and the changed words for off
     };
   }
 
+  const FILES = { "/words/en.json": '{"a":"One"}', "/words/es.json": '{"a":"Uno"}' };
   const NET = { "/words/en.json": '{"a":"One"}', "/words/es.json": '{"a":"Uno"}', "/api/words": '{"changes":{"es":{"a":"Una"}}}' };
 
-  it("saves both word files when it installs and the changed words on the first read, and answers all three with no connection afterwards", async () => {
+  it("saves both word files when it installs and answers them with no connection afterwards", async () => {
     const sw = boot(NET);
     await sw.install();
     expect(sw.stores.get("rooftec-shell-v3")!.has("/words/es.json")).toBe(true);
-    await sw.get("/api/words");
     sw.setOnline(null);
-    for (const [path, body] of Object.entries(NET)) expect(await (await sw.get(path) as unknown as { text(): Promise<string> }).text(), path).toBe(body);
+    for (const [path, body] of Object.entries(FILES)) expect(await (await sw.get(path) as unknown as { text(): Promise<string> }).text(), path).toBe(body);
   });
 
-  it("saves the changed words and the files on a first online visit when the install had no connection, then serves them offline", async () => {
+  it("saves the files on a first online visit when the install had no connection, then serves them offline", async () => {
     const sw = boot(null);
     await sw.install();
     sw.setOnline(NET);
-    for (const path of Object.keys(NET)) await sw.get(path);
+    for (const path of Object.keys(FILES)) await sw.get(path);
     sw.setOnline(null);
-    for (const [path, body] of Object.entries(NET)) expect(await (await sw.get(path) as unknown as { text(): Promise<string> }).text(), path).toBe(body);
+    for (const [path, body] of Object.entries(FILES)) expect(await (await sw.get(path) as unknown as { text(): Promise<string> }).text(), path).toBe(body);
   });
 
-  it("serves the newest answer when online, and never touches any other API answer", async () => {
+  it("never caches the company's changed words or any other API answer in the shared cache", async () => {
     const sw = boot(NET);
     await sw.install();
-    sw.setOnline({ ...NET, "/api/words": '{"changes":{"es":{"a":"Nueva"}}}' });
-    expect(await (await sw.get("/api/words") as unknown as { text(): Promise<string> }).text()).toBe('{"changes":{"es":{"a":"Nueva"}}}');
+    expect(await sw.get("/api/words")).toBe("not handled");
+    expect([...sw.stores.get("rooftec-shell-v3")!.keys()].sort()).toEqual(["/words/en.json", "/words/es.json"]);
     expect(await sw.get("/api/projects")).toBe("not handled");
     expect(await sw.get("/api/me")).toBe("not handled");
     expect(await sw.get("/api/words/history")).toBe("not handled");
+  });
+});
+
+describe("the company's changed words on the device, and the one cache name", () => {
+  const mem = () => {
+    const m = new Map<string, string>();
+    return { m, s: { get length() { return m.size; }, key: (i: number) => [...m.keys()][i] ?? null, removeItem: (k: string) => void m.delete(k), getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) } };
+  };
+  it("is forgotten at sign-out, for every company", () => {
+    const { m, s } = mem();
+    m.set("rooftec.words.c-1", "{}");
+    m.set("rooftec.words.c-2", "{}");
+    m.set("other", "keep");
+    forgetChangedWords(s);
+    expect([...m.keys()]).toEqual(["other"]);
+    forgetChangedWords(null); // no storage: nothing to do
+  });
+  it("the crew page's cache name is the service worker's", () => {
+    const sw = readFileSync(join(ROOT, "public/sw.js"), "utf8").match(/const SHELL = "([^"]+)"/)![1];
+    const offline = readFileSync(join(ROOT, "app/lib/offline.ts"), "utf8").match(/SHELL_CACHE = "([^"]+)"/)![1];
+    expect(offline).toBe(sw);
+  });
+  it("names a missing word once in development, and never in production", () => {
+    const seen: string[] = [];
+    expect(warnGaps(["Zzz gap"], true, (m) => seen.push(m))).toEqual(["Zzz gap"]);
+    expect(warnGaps(["Zzz gap"], true, (m) => seen.push(m))).toEqual([]);
+    expect(warnGaps(["Yyy gap"], false, (m) => seen.push(m))).toEqual([]);
+    expect(seen).toEqual(['words: no Spanish word for "Zzz gap"']);
+  });
+  it("refuses to turn unknown or not entered into a zero word", () => {
+    for (const t of ["cero", "O", "0", "None"]) expect(checkWordChange(files, "registry.unknown-2", "es", t).ok, t).toBe(false);
+    expect(checkWordChange(files, "registry.not-entered", "es", "sin registrar").ok).toBe(true);
   });
 });

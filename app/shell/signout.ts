@@ -10,6 +10,8 @@
 // Only the office layout binds this (app/routes/_office.tsx); the sample test build has no session and never does.
 // Unit tested in tests/unit/shell-signout.test.ts.
 import { useEffect } from "react";
+
+import { forgetChangedWords } from "./words";
 import { useNavigate } from "react-router";
 
 import { api } from "../lib/api";
@@ -61,6 +63,7 @@ export function bindSignOut({ doc, post, go, fail }: SignOutDeps): () => void {
     post().then(
       () => {
         busy = false;
+        forgetChangedWords(); // the company's changed words are not left on a phone someone else may use (A39a)
         go(SIGN_IN_PATH);
       },
       () => {

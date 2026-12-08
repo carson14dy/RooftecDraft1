@@ -5,8 +5,8 @@
 // * A photo's upload link (S3 store, A52b) is a cross-origin PUT to the bucket: only GET requests of this origin are
 //   handled below, so that request goes to the network untouched, with no cookie and no cache.
 // * The API is never touched here: records and prices never sit in a cache (FX02). Photos live in IndexedDB.
-//   One answer is the exception (A39a, plan 1.4h): GET /api/words, the company's changed words. It holds no record and no
-//   price, only the words the company has changed, and it is kept so the phone reads its language offline.
+//   The company's changed words (GET /api/words) are not cached here either: this cache is shared by every person who uses
+//   the phone. The page keeps them per company in its own storage and clears them at sign-out (app/shell/words.ts).
 // * The two word files (/words/en.json and /words/es.json, A39a) are saved when this worker installs and kept fresh after:
 //   the network first, the saved copy when there is no answer, so both languages open offline.
 // v2 (T11 review): activating it deletes v1, whose saved build files carried the constants page (FX02).
@@ -14,7 +14,6 @@
 const SHELL = "rooftec-shell-v3";
 const NAV_TIMEOUT_MS = 4000;
 const WORD_FILES = ["/words/en.json", "/words/es.json"];
-const WORD_CHANGES = "/api/words";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -66,7 +65,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname === WORD_CHANGES || WORD_FILES.includes(url.pathname)) {
+  if (WORD_FILES.includes(url.pathname)) {
     event.respondWith(networkFirst(request, url.pathname, 8000).then((r) => r ?? Response.error()));
     return;
   }

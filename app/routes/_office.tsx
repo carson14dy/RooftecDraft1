@@ -63,7 +63,7 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   // The company and team switchers call the real API (app/shell/people.ts); a rename or a team change is read back once.
   const act = usePeopleActions(loaderData);
   // The frame reads in the person's own language (A39a): Español through the word files, English as drawn.
-  useShellWords(loaderData.language);
+  useShellWords(loaderData.language, loaderData.companyId);
   // The search field (S2): two letters or more open the results (P-01) under it; fewer close them.
   const onQuery = useCallback(
     (e: ChangeEvent<HTMLInputElement> | { target: { value: string } }) => {

@@ -74,6 +74,7 @@ export function checkWordChange(files: WordFiles, key: unknown, language: unknow
   const want = markersOf(base).join(""), got = markersOf(t).join("");
   if (want !== got) return { ok: false, code: "markers", message: `Keep the value marker${want.length > 3 ? "s" : ""} ${markersOf(base).join(" ") || "(none)"} exactly as in the original.` };
   if (/^[\s\d$€£%.,:;+\-−–()/]+$/.test(t) && !/^[\s\d$€£%.,:;+\-−–()/]+$/.test(base)) return { ok: false, code: "number", message: "A word cannot be changed to a number." };
+  if (/^(0|cero|zero|o|nada|none)$/i.test(t) && /\b(unknown|not entered)\b/i.test(files.en[key] ?? "")) return { ok: false, code: "number", message: "Unknown and not entered are never read as zero." };
   return { ok: true, text: t };
 }
 

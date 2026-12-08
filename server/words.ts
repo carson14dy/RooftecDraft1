@@ -91,11 +91,23 @@ async function append(c: pg.PoolClient, f: { key: string; language: Language; te
     const row = await c.query<DbRow>(`select ${COLS} from word_change where id = $1`, [prior.rows[0].id]);
     return { status: 200, row: view(row.rows[0]!), replayed: true };
   }
-  const { rows } = await c.query<DbRow>(
-    `insert into word_change (company_id, key, language, text, note, restores_id, idempotency_key, request_sha256)
-     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7) returning ${COLS}`,
-    [f.key, f.language, f.text, f.note, f.restoresId, f.idempotencyKey, sha],
-  );
+  // A parallel request with the same key can pass the read above; its insert then meets the unique key, and the row that won is answered.
+  await c.query("savepoint word_insert");
+  let rows: DbRow[];
+  try {
+    rows = (await c.query<DbRow>(
+      `insert into word_change (company_id, key, language, text, note, restores_id, idempotency_key, request_sha256)
+       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7) returning ${COLS}`,
+      [f.key, f.language, f.text, f.note, f.restoresId, f.idempotencyKey, sha],
+    )).rows;
+  } catch (e) {
+    if ((e as { code?: string }).code !== "23505") throw e;
+    await c.query("rollback to savepoint word_insert");
+    const won = await c.query<DbRow & { request_sha256: string }>(`select ${COLS}, request_sha256 from word_change where idempotency_key = $1`, [f.idempotencyKey]);
+    if (!won.rows[0]) throw e;
+    if (won.rows[0].request_sha256 !== sha) throw new HttpError(409, "key_reused", KEY_REUSED);
+    return { status: 200, row: view(won.rows[0]), replayed: true };
+  }
   return { status: 201, row: view(rows[0]!), replayed: false };
 }
 

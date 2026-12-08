@@ -38,7 +38,8 @@ export function sampleSentinels(registryText) {
   const block = at < 0 ? "" : registryText.slice(at, registryText.indexOf("];", at));
   const names = [...block.matchAll(/name: '([^']+)'/g)].map((m) => m[1]).filter((n) => n !== "DeYoung Contracting");
   const jobs = (registryText.match(/P-10\d\d/g) ?? []).filter((id) => id !== "P-1001");
-  return [...new Set(["Lindgren", "P-1039", "Larkspur", ...names, ...jobs])];
+  // The sample company's and the sample owner's full names are served to anyone who loads a word file (F33: no typed company name).
+  return [...new Set(["Lindgren", "P-1039", "Larkspur", "DeYoung", ...names, ...jobs])];
 }
 
 /** The design's rows and row lists, read from the sample registry's source. Rows that hold a sample name are listed in `skipped`. */

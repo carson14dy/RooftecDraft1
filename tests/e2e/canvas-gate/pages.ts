@@ -15,6 +15,12 @@ import type { GatePage } from "./run";
 export const PAGES: GatePage[] = [
   { board: "_Shell", path: "/shell" },
   { board: "Artboard-brj7", path: "/", depth: "top" },
+  // A8a: the three paper pages (no office frame), at depth top on main too. Sign in has no popup, so it declares
+  // `popups: false` and check 8 asserts that none opens; the link page's busy state ("Opening your documents") is waited
+  // out by the gate's load; the Document is at the design's default document.
+  { board: "SignIn", path: "/sign-in", depth: "top", popups: false },
+  { board: "Customer-Link", path: "/l#link=executed-1039", depth: "top" },
+  { board: "Document", path: "/documents/contract-1039", depth: "top" },
   // A6: a project page under the project frame (app/shell/ProjectFrame.tsx), the Closeout tab of P-1032, at depth top
   // on main too (the frame's More menu, tabs and track are its own controls) until A7b wires the project pages.
   { board: "Project-Closeout", path: "/projects/P-1032/closeout", depth: "top" },
@@ -33,11 +39,6 @@ export const PAGES: GatePage[] = [
   { board: "Project-Payments", path: "/projects/P-1032/payments", depth: "top" },
   { board: "Project-Materials", path: "/projects/P-1036/materials", depth: "top" },
   { board: "Project-Production", path: "/projects/P-1036/production", depth: "top" },
-  // A8a: the Customer document (a paper page, no office frame), at depth top on main too (its sheets and popups are its own
-  // controls, opened at top), at the design's default document. Sign in and the Customer link page are not here yet: check
-  // 8 needs a popup on the page, and Sign in has none; the link page draws "Opening your documents" for 250 ms from its
-  // mount and the crawl's still window is 150 ms, so it crawls that state (4 presses, no popup) and not the page.
-  { board: "Document", path: "/documents/contract-1039", depth: "top" },
 ];
 
 /** The pages the canvas job crawls at depth full (pull request and main): the ones its 60 minutes are budgeted for. */

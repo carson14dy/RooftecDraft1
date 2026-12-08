@@ -1,6 +1,6 @@
 // A3 (plan 1.5): the pixel gate's own parts, without a browser.
 // - The comparator counts with zero tolerance: one colour step in one channel of one pixel is a difference.
-// - The size check: the reference pictures stay under 40 MB in total, and the check fails above it.
+// - The size check: the reference pictures stay under 60 MB in total, and the check fails above it.
 // - The reference pictures are the files the manifest records, made in the pinned image, at their case's size.
 // - allowed-differences.md has no line yet (the first is A41's data-credit line), and a line without Carson's dated
 //   words is refused.
@@ -75,7 +75,7 @@ describe("the comparator (zero tolerance)", () => {
 describe("the reference pictures (tests/visual/goldens)", () => {
   const manifest = readManifest();
 
-  it("stay under the 40 MB cap", () => {
+  it("stay under the 60 MB cap", () => {
     const r = sizeCheck(goldenFiles());
     expect(r.ok, r.message).toBe(true);
     expect(r.total).toBeLessThan(SIZE_CAP);

@@ -2,6 +2,11 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: Reference-picture cap raised to 60 MB (Carson)
+
+- **Scope:** `tests/visual/goldens.ts` (`SIZE_CAP`), `tests/unit/visual-gate.test.ts`, plan 1.5.
+  - 2026-12-08. Carson raised the reference-picture cap from 40 MB to 60 MB. After A7c the pictures are 39.29 MB, 93.7% of the old cap; A7d, A8a and A8b need about 10 to 20 MB more.
+
 ## 2026-12-07: the map opens around the device's location, and a filed storm opportunity pays like canvassing (Draft 1)
 
 - **Carson's order:** his answers of 2026-11-30 (decision register, part G): "I want to map to default open to a specific distance from your location. Or if you don't allow location on the device. The location of the company.", "I want the distance to be the same as Google Maps", and, on D11, "It's the same as a canvassing lead. Company leads will be less." See the [record](docs/tasks/map-open-view-d11.md).

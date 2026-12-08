@@ -86,7 +86,7 @@ describe.skipIf(!hasDatabase)("A18b: the company's legal settings", () => {
     await put(w.ownerA, { signerTitle: "Member" });
     const hist = (await w.request(w.ownerA, "GET", "/api/company/legal")).body.history;
     expect(hist.length).toBe(before + 2);
-    expect(hist.slice(-2).map((r: { value: string }) => r.value)).toEqual(["Manager", "Member"]);
+    expect(hist.slice(-2).map((r: { text: string }) => r.text)).toEqual(["Manager", "Member"]);
   });
 
   it("the company holds no licence number unless one is typed", async () => {

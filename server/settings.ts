@@ -194,7 +194,7 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
 
   // A18b: the company's legal settings. Read: every role that reads the company. Write: Owner/Admin (the database checks it again).
   api.get("/company/legal", route("company.read", async (_req, _a, c) => {
-    const rows = await c.query("select seq, field, value, generated, created_by, created_at from company_legal_value order by seq");
+    const rows = await c.query("select seq, field, value as text, generated, created_by, created_at from company_legal_value order by seq");
     const generated = rows.rows.filter((r) => r.field === "legal_name").at(-1)?.generated ?? false;
     const col = (await c.query<{ n: string | null }>("select legal_name as n from company where id = app_company_id()")).rows[0]!.n;
     return { body: { values: (await storedLegal(c, col)).legal, legalNameGenerated: generated, history: rows.rows } };

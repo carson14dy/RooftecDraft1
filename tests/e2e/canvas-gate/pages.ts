@@ -33,6 +33,16 @@ export const PAGES: GatePage[] = [
   { board: "Project-Payments", path: "/projects/P-1032/payments", depth: "top" },
   { board: "Project-Materials", path: "/projects/P-1036/materials", depth: "top" },
   { board: "Project-Production", path: "/projects/P-1036/production", depth: "top" },
+  // A7d: Tools, the three Team Hub pages, the Customer panel and the Index, at depth top on main too (their tabs, lists,
+  // sheets and popovers are their own controls, opened at top). The Customer panel is the panel over the Team Hub's
+  // Customers page, opened on the design's default customer (Pat Lindgren), so its address has a query string: the
+  // crawl compares `location.href` without its hash against this address as it stands, and the query stays.
+  { board: "Tools", path: "/tools", depth: "top" },
+  { board: "TeamHub", path: "/team", depth: "top" },
+  { board: "TeamHub-Customers", path: "/team/customers", depth: "top" },
+  { board: "TeamHub-People", path: "/team/people", depth: "top" },
+  { board: "CustomerDrawer", path: "/team/customers?customer=pat-lindgren", depth: "top" },
+  { board: "Index", path: "/index", depth: "top" },
 ];
 
 /** The pages the canvas job crawls at depth full (pull request and main): the ones its 60 minutes are budgeted for. */

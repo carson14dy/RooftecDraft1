@@ -12,6 +12,7 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import { DRAFT_KEY } from "../../draft/overrides";
 import { A7B_CASES } from "./cases-a7b";
+import { A7D } from "./cases-a7d";
 import { decodePng, encodePng } from "./png";
 
 /**
@@ -95,9 +96,10 @@ export type Case = {
 /**
  * One action before the picture: a press, a key, typing into a field, a drag by a selector's top-left area, or the
  * keyboard focus moved to an element without pressing it (A6: the map takes its keys only while it has the focus, and
- * a press on it would pick a building).
+ * a press on it would pick a building), or the page scrolled until an element is in the window (A7c: a panel state
+ * below the first screen of a phone-sized page).
  */
-export type Step = { click: string } | { press: string } | { fill: [string, string] } | { drag: [string, number, number] } | { focus: string };
+export type Step = { click: string } | { press: string } | { fill: [string, string] } | { drag: [string, number, number] } | { focus: string } | { scroll: string };
 
 /**
  * The Dashboard with one popup state (A5): the board, its address, a 1440 x 900 window unless a size is given, and what
@@ -313,6 +315,9 @@ CASES.push(
 
 // A7b: the Pipeline and the nine project pages (cases-a7b.ts).
 CASES.push(...A7B_CASES);
+
+// A7d: Tools, the Team Hub (three), the Customer panel and the Index (cases-a7d.ts).
+CASES.push(...A7D);
 
 /** The selector that is present once a page has its board on screen. */
 export const READY = {
@@ -534,6 +539,7 @@ async function step(page: Page, s: Step): Promise<void> {
   else if ("press" in s) await page.keyboard.press(s.press);
   else if ("fill" in s) await page.fill(s.fill[0], s.fill[1]);
   else if ("focus" in s) await page.focus(s.focus);
+  else if ("scroll" in s) await page.locator(s.scroll).first().scrollIntoViewIfNeeded();
   else {
     const [sel, x, y] = s.drag;
     const box = await page.locator(sel).boundingBox();

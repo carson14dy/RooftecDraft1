@@ -399,6 +399,12 @@ describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () =>
       ["Project-Payments", "top"],
       ["Project-Materials", "top"],
       ["Project-Production", "top"],
+      ["Tools", "top"],
+      ["TeamHub", "top"],
+      ["TeamHub-Customers", "top"],
+      ["TeamHub-People", "top"],
+      ["CustomerDrawer", "top"],
+      ["Index", "top"],
     ]);
   });
 });

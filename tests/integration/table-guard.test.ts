@@ -141,6 +141,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "auth_first_company_id(text)",
       "company_member_names()",
       "my_companies()",
+      "project_take_job_number()",
       "resolve_signed_link(text)",
       "schema_version()",
     ]);
@@ -149,6 +150,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
     expect(Object.fromEntries(rows.map((r) => [r.fn, r.runners]))).toEqual({
       "add_company(text)": ["rooftec_app"], // A13: an Owner/Admin adds a company; checked inside
       "my_companies()": ["rooftec_app"], // A13: the person's own live memberships, by app_user_id()
+      "project_take_job_number()": [], // A17: a trigger function, not executable by any request role
       "app_request_context()": ["rooftec_app"],
       "app_tenant_context()": ["rooftec_app"],
       "auth_first_company_id(text)": ["rooftec_auth"],

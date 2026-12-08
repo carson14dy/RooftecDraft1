@@ -65,15 +65,18 @@ describe.skipIf(!hasDatabase)("A17: job numbers and steps", () => {
 
   it("counts the jobs that entered each step in a period", async () => {
     const day = 86_400_000;
-    const q = (from: number, to: number) => w.request(w.ownerA, "GET", `/api/steps/entered?from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}`);
+    const ymd = (t: number) => new Date(t).toISOString().slice(0, 10);
+    const q = (from: number, to: number) => w.request(w.ownerA, "GET", `/api/steps/entered?from=${ymd(from)}&to=${ymd(to)}`);
     const now = Date.now();
-    const inRange = await q(now - day, now + day);
+    const inRange = await q(now - day, now + 2 * day);
     expect(inRange.status).toBe(200);
     expect(inRange.body.leads).toBeGreaterThanOrEqual(10);
     expect(inRange.body["lost-dead"]).toBeGreaterThanOrEqual(1);
     expect(Object.keys(inRange.body)).toHaveLength(12);
     const empty = await q(now - 3 * day, now - 2 * day);
     expect(Object.values(empty.body).every((n) => n === 0)).toBe(true);
-    expect((await w.request(w.ownerA, "GET", "/api/steps/entered?from=x&to=y")).status).toBe(400);
+    for (const qs of ["from=x&to=y", "from=2026-12-01T00:00:00Z&to=2026-12-02", "from=2026-02-30&to=2026-03-05", "from=2026-12-02&to=2026-12-01", "from=2026-12-01&to=2026-12-01", "from=2026-12-01"]) {
+      expect((await w.request(w.ownerA, "GET", `/api/steps/entered?${qs}`)).status, qs).toBe(400);
+    }
   });
 });

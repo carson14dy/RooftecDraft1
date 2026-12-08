@@ -76,7 +76,7 @@ create index project_step_entered_period on project_step_entered (company_id, st
 -- The first entry of every existing job: the step it is in now is worked out by the server at its next write, so the log starts with "leads".
 -- (Backfilled before the audit trigger exists: a backfill is not a person's change.)
 insert into project_step_entered (company_id, project_id, step, entered_at)
-  select company_id, id, case when status = 'retired' then 'lost-dead' else 'leads' end, created_at from project;
+  select company_id, id, case when status <> 'retired' then 'leads' when retirement_reason = 'completed' then 'follow-up' else 'lost-dead' end, created_at from project;
 
 do $$
 declare t text;

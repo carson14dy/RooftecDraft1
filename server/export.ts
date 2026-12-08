@@ -105,6 +105,17 @@ const TABLES: TableSpec[] = [
     sql: "select id, company_id, project_id, membership_id, assigned_by, assigned_at, ended_at, ended_by from project_gc_assignment order by assigned_at, id",
   },
   {
+    table: "commission_rate",
+    sql: "select id, company_id, company_lead_pct, found_by_pct, to_char(start_day, 'YYYY-MM-DD') as start_day, set_by, set_at from commission_rate order by start_day, id",
+  },
+  { table: "project_lead_type", sql: "select seq, id, company_id, project_id, previous_lead_type, lead_type, reason, changed_by, changed_at from project_lead_type order by seq" },
+  {
+    table: "commission_line",
+    sql: `select seq, id, company_id, project_id, person_id, kind, payment_event_id, reverses_line_id, lead_type, rate_pct, payment_cents, contract_cents, profit_cents,
+            profit_source, amount_cents, unknown_reason, to_char(cleared_on, 'YYYY-MM-DD') as cleared_on, state, created_by, created_at, approved_by, approved_at,
+            paid_out_by, paid_out_at from commission_line order by seq`,
+  },
+  {
     table: "photo",
     sql: `select id, company_id, project_id, stage, section_id, captured_by, captured_at, mime, size_bytes, sha256, bytes_received, state,
             blob_key, evidence_id, uploaded_by, synced_at, durable_at, created_at from photo order by captured_at, id`,

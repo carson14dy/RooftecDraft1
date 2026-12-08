@@ -71,7 +71,9 @@ const A14_ACTIONS: Action[] = [
 ];
 /** A15's action, after A14's (the balance word of a job). */
 const A15_ACTIONS: Action[] = ["job.balance", "schedule.read"];
-const BEFORE_A14 = () => ACTIONS.slice(0, ACTIONS.length - A14_ACTIONS.length - A15_ACTIONS.length);
+/** A15b's two actions, at the very end of ACTIONS: both behind fixed locks (the Owner or an Admin; Sales read their own lines). */
+const A15B_ACTIONS: Action[] = ["commission.read", "commission.manage"];
+const BEFORE_A14 = () => ACTIONS.slice(0, ACTIONS.length - A14_ACTIONS.length - A15_ACTIONS.length - A15B_ACTIONS.length);
 const BEFORE_A10 = () => BEFORE_A14().slice(0, BEFORE_A14().length - A10_ACTIONS.length - A11_ACTIONS.length - A12A_ACTIONS.length);
 
 /** MX3's action, right before MX4's (2026-11-08): the shared NOAA storm data. */
@@ -98,6 +100,7 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "project.read", // A15: Sales read every open job, without amounts on a job they did not sell
   "job.balance", // A15: the balance word of a job; the amounts of a job they did not sell are left out by the server
   "schedule.read", // A15: the payment schedule's amounts, on their own jobs (the job scope)
+  "commission.read", // A15b: Sales read their own commission lines (a fixed lock; the Project manager and the General contractor never)
   "property.read",
   "measurement.read",
   "measurement.write",
@@ -115,6 +118,19 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "lead.create",
   "delivery.handover",
 ];
+
+describe("authorize(): A15b's commission actions", () => {
+  it("commission.read: the Owner or an Admin and Sales only; commission.manage: the Owner or an Admin only; no grant or stored change opens either for the Project manager, the General contractor or Crew", () => {
+    const roles = ["owner_admin", "estimator", "project_manager", "general_contractor", "crew"] as const;
+    expect(roles.filter((r) => can(actor(r), "commission.read"))).toEqual(["owner_admin", "estimator"]);
+    expect(roles.filter((r) => can(actor(r), "commission.manage"))).toEqual(["owner_admin"]);
+    for (const r of ["project_manager", "general_contractor"] as const) {
+      const granted: Actor = { ...actor(r, { internalCostGrant: true, readinessGrant: true, historyConfirmGrant: true }), stored: { roleChanges: { commission: "full", margin: "full", amounts: "read" }, added: { commission: "full", margin: "read", amounts: "read" } } };
+      expect(can(granted, "commission.read"), r).toBe(false);
+      expect(can(granted, "commission.manage"), r).toBe(false);
+    }
+  });
+});
 
 describe("authorize()", () => {
   it("gives Owner/Admin every action", () => {

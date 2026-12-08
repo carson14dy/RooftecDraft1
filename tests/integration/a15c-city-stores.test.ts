@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { settleCityRuns } from "../../server/city-data";
 import { parseCsv } from "../../server/city-export";
-import { permitFeature, permitNumber, type RecordedLayers, recordedLayers, syntheticParcels, syntheticPermits } from "./city-synthetic";
+import { parcelFeature, permitFeature, permitNumber, type RecordedLayers, recordedLayers, syntheticParcels, syntheticPermits } from "./city-synthetic";
 import { createWorld, hasDatabase, type Member, type World } from "./helpers";
 
 // A15c (plan 1.4i): the City permit store and the parcel store: the refresh (paging, resume, idempotence, an outage), the export upload, the tags,
@@ -14,6 +14,9 @@ import { createWorld, hasDatabase, type Member, type World } from "./helpers";
 
 const ROOT = join(__dirname, "..", "..");
 const REAL_ADDRESS = "500 Roofage Test St";
+const DUP_A = "700 Example Ave";
+const DUP_B = "702 Example Ave";
+const BLANK_DATE_ADDRESS = "800 Blankdate Example Ave";
 
 describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store", () => {
   let w: World;
@@ -36,8 +39,13 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
         permitFeature(9002, { MAINADDRESS: REAL_ADDRESS, WORKCLASS: "Reshingle", PERMITSTATUS: "Issued", FINALIZEDATE: null }),
         permitFeature(9003, { MAINADDRESS: REAL_ADDRESS, WORKCLASS: "Repair", PERMITSTATUS: "Finaled" }),
         permitFeature(9004, { MAINADDRESS: REAL_ADDRESS, WORKCLASS: "Repair", PERMITSTATUS: "Finaled" }),
+        // The City reuses permit numbers (MR-08): two rows share one number at two addresses.
+        permitFeature(9100, { PERMITNUMBER: permitNumber(9100), MAINADDRESS: DUP_A, WORKCLASS: "Reshingle", FINALIZEDATE: Date.UTC(2012, 5, 1, 18) }),
+        permitFeature(9101, { PERMITNUMBER: permitNumber(9100), MAINADDRESS: DUP_B, WORKCLASS: "Reshingle", FINALIZEDATE: Date.UTC(2019, 5, 1, 18) }),
+        // A blank where a date should be: not 1970, and the issue date stands in with a flag.
+        permitFeature(9102, { MAINADDRESS: BLANK_DATE_ADDRESS, WORKCLASS: "Reshingle", FINALIZEDATE: " ", ISSUEDATE: Date.UTC(2018, 3, 3, 18) }),
       ]),
-      syntheticParcels(30),
+      [...syntheticParcels(30), parcelFeature(8001, { TAG: "SYN-PDUP", OWNNAME1: "SYNTHETIC OWNER DUP ONE" }), parcelFeature(8002, { TAG: "SYN-PDUP", OWNNAME1: "SYNTHETIC OWNER DUP TWO" })],
     );
     w = await createWorld({ city: layers.deps });
     pm = await w.addMember(w.companyA, "project_manager", "pm@company-a.test");
@@ -73,12 +81,12 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     const r = await refresh("permits");
     expect(r.status).toBe(202);
     const done = await run(r.body.run.id);
-    expect(done).toMatchObject({ state: "done", pages: 3, rowsRead: 2354, rowsNew: 2354, rowsChanged: 0, resumeOffset: 2354, failure: null });
+    expect(done).toMatchObject({ state: "done", pages: 3, rowsRead: 2357, rowsNew: 2357, rowsChanged: 0, resumeOffset: 2357, failure: null });
     expect(done.dataAsOf).toBe("2026-11-20");
     const queries = layers.requests.filter((u) => u.includes("/query"));
     expect(queries.map((u) => new URL(u).searchParams.get("resultOffset"))).toEqual(["0", "1000", "2000"]);
     for (const u of queries) expect(new URL(u).searchParams.get("resultRecordCount")).toBe("1000");
-    expect(await count("city_permit")).toBe(2354);
+    expect(await count("city_permit")).toBe(2357);
     const row = (await w.pool.query("select * from city_permit where permit_number = $1", [permitNumber(7)])).rows[0];
     expect(row.raw.SYNTHETIC_EXTRA_FIELD).toBe("extra-7"); // a field with no typed column is kept
     expect(JSON.stringify(row.raw)).not.toMatch(/PHONE|EMAIL/i);
@@ -102,7 +110,7 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     const p = await permit(w.ownerA, permitNumber(9001));
     expect(p).toMatchObject({ address: REAL_ADDRESS, appliedOn: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), issuedOn: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), finalizedOn: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) });
     const r = await refresh("parcels");
-    expect(await run(r.body.run.id)).toMatchObject({ state: "done", rowsRead: 30, rowsNew: 30 });
+    expect(await run(r.body.run.id)).toMatchObject({ state: "done", rowsRead: 32, rowsNew: 32 });
     const parcel = (await w.pool.query("select * from city_parcel where parcel_id = 'SYN-P00001'")).rows[0];
     expect(parcel).toMatchObject({ parcel_id: "SYN-P00001", object_id: "1", county_id: "ZZ-1", county: "Synthetic", owner_name1: "SYNTHETIC OWNER ONE 1", own_zip2: "0000" });
     expect(parcel.legal).toContain("SYNTHETIC ADDITION");
@@ -114,9 +122,9 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
   it("gives the same rows when run twice, and counts only what changed", async () => {
     const before = (await w.pool.query("select md5(string_agg(t::text, '' order by permit_number)) as h from city_permit t")).rows[0].h;
     const r = await refresh("permits");
-    expect(await run(r.body.run.id)).toMatchObject({ state: "done", rowsRead: 2354, rowsNew: 0, rowsChanged: 0 });
+    expect(await run(r.body.run.id)).toMatchObject({ state: "done", rowsRead: 2357, rowsNew: 0, rowsChanged: 0 });
     expect((await w.pool.query("select md5(string_agg(t::text, '' order by permit_number)) as h from city_permit t")).rows[0].h).toBe(before);
-    expect(await count("city_permit")).toBe(2354);
+    expect(await count("city_permit")).toBe(2357);
     layers.permits[0]!.attributes!.PERMITSTATUS = "Cancelled";
     const again = await refresh("permits");
     expect(await run(again.body.run.id)).toMatchObject({ state: "done", rowsNew: 0, rowsChanged: 1 });
@@ -129,7 +137,7 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     const second = await w.request(w.ownerA, "POST", "/api/city/refresh", { layer: "parcels" });
     expect([202, 409]).toContain(second.status); // 409 while the first still runs; 202 if it had already finished
     await settleCityRuns();
-    expect(await count("city_parcel")).toBe(30);
+    expect(await count("city_parcel")).toBe(32);
     // The database function refuses a run that is another company's, or not running.
     const doneRun = started.body.run.id as string;
     await expect(asOwner(`select * from city_store_permit_page('${doneRun}'::uuid, '[]'::jsonb, 0, true, current_date)`)).rejects.toThrow(/not yours|not running|another layer/);
@@ -157,9 +165,9 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     expect(resumed.status).toBe(202);
     await settleCityRuns();
     const done = await run(r.body.run.id);
-    expect(done).toMatchObject({ state: "done", pages: 3, rowsRead: 2354, resumeOffset: 2354, failure: null });
+    expect(done).toMatchObject({ state: "done", pages: 3, rowsRead: 2357, resumeOffset: 2357, failure: null });
     expect(layers.requests.slice(before).filter((u) => u.includes("/query")).map((u) => new URL(u).searchParams.get("resultOffset"))).toEqual(["1000", "2000"]);
-    expect(await count("city_permit")).toBe(2354);
+    expect(await count("city_permit")).toBe(2357);
     expect((await w.request(w.ownerA, "POST", `/api/city/refresh/${r.body.run.id}/resume`, {})).status).toBe(409); // a finished run stays finished
   });
 
@@ -182,7 +190,7 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     expect(await count("city_permit")).toBe(stored);
     const status = (await w.request(w.ownerA, "GET", "/api/city/status")).body;
     expect(status.permits.message).toBe("City data unavailable. The stored copy from 2026-11-20 stays in use.");
-    expect(status.permits.store).toMatchObject({ dataAsOf: "2026-11-20", rowCount: 2354, storedRows: 2354 });
+    expect(status.permits.store).toMatchObject({ dataAsOf: "2026-11-20", rowCount: 2357, storedRows: 2357 });
     // Reads still answer from the stored copy, with its date.
     const read = await w.request(w.ownerA, "GET", `/api/city/permits?number=${permitNumber(5)}`);
     expect(read.body.permits).toHaveLength(1);
@@ -363,10 +371,11 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
 
   it("counts a new home only on a residential dwelling permit, and a row Owner/Admin marked Not roof or Unclear is out", async () => {
     const addr = "700 Newhome Test Ct";
+    let oid = 800_000;
     const ins = (n: string, type: string, units: number | null) =>
       w.pool.query(
-        `insert into city_permit (permit_number, permit_type, work_class, status, address, dwelling_units, issued_ms, finalized_ms, raw, data_as_of, source_line)
-         values ($1, $2, 'New', 'Finaled', $3, $4, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`, [n, type, addr, units]);
+        `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, dwelling_units, issued_ms, finalized_ms, raw, data_as_of, source_line)
+         values ($5, $1, $2, 'New', 'Finaled', $3, $4, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`, [n, type, addr, units, (oid += 1)]);
     const age = async () => (await w.request(w.ownerA, "GET", `/api/city/roof-age?address=${encodeURIComponent(addr)}`)).body.roofAge;
     await ins("SYN-N-GARAGE", "Residential Building", 0);
     await ins("SYN-N-SHED", "Residential Shed", 1);
@@ -381,6 +390,40 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     }
     expect((await w.request(w.ownerA, "POST", `/api/city/permits/SYN-N-HOME/tag`, { tag: "Roof" })).status).toBe(201);
     expect(await age()).toMatchObject({ permitNumber: "SYN-N-HOME" });
+  });
+
+  it("keeps both rows of a reused permit number, each with its own roof age, and one tag on the number applies to both", async () => {
+    expect(Number((await w.pool.query("select count(*) as n from city_permit where permit_number = $1", [permitNumber(9100)])).rows[0].n)).toBe(2);
+    const both = await w.request(w.ownerA, "GET", `/api/city/permits/${permitNumber(9100)}`);
+    expect(both.body.permits.map((p: { address: string }) => p.address).sort()).toEqual([DUP_A, DUP_B]);
+    const ageOf = async (addr: string) => (await w.request(w.ownerA, "GET", `/api/city/roof-age?address=${encodeURIComponent(addr)}`)).body.roofAge;
+    expect(await ageOf(DUP_A)).toMatchObject({ roofYear: 2012, basis: "roof permit" });
+    expect(await ageOf(DUP_B)).toMatchObject({ roofYear: 2019, basis: "roof permit" });
+    // A tag is set on the number and applies to every row with it.
+    expect((await w.request(w.ownerA, "POST", `/api/city/permits/${permitNumber(9100)}/tag`, { tag: "Not roof" })).status).toBe(201);
+    const after = (await w.request(w.ownerA, "GET", `/api/city/permits/${permitNumber(9100)}`)).body.permits;
+    expect(after.map((p: { tag: string }) => p.tag)).toEqual(["Not roof", "Not roof"]);
+    expect(await ageOf(DUP_A)).toBeNull();
+    expect(await ageOf(DUP_B)).toBeNull();
+    expect((await w.request(w.ownerA, "POST", `/api/city/permits/${permitNumber(9100)}/tag`, { tag: "Roof" })).status).toBe(201);
+    expect(await ageOf(DUP_B)).toMatchObject({ roofYear: 2019 });
+  });
+
+  it("keeps two parcels that share a TAG, with their own owners", async () => {
+    const rows = (await w.pool.query("select object_id, owner_name1 from city_parcel where parcel_id = 'SYN-PDUP' order by object_id")).rows;
+    expect(rows.map((r) => r.owner_name1)).toEqual(["SYNTHETIC OWNER DUP ONE", "SYNTHETIC OWNER DUP TWO"]);
+    const r = await w.request(w.ownerA, "GET", "/api/city/parcels/SYN-PDUP");
+    expect(r.body.parcels.map((p: { ownerNames: string[] }) => p.ownerNames[0])).toEqual(["SYNTHETIC OWNER DUP ONE", "SYNTHETIC OWNER DUP TWO"]);
+    expect((await w.request(w.ownerA, "GET", "/api/city/parcels?tag=SYN-PDUP")).body.parcels).toHaveLength(2);
+  });
+
+  it("a blank date is no date: the Finaled row shows its issue date and the flag, not 1970, and the raw value is kept", async () => {
+    const row = (await w.pool.query("select finalized_ms, issued_ms, raw_dates from city_permit where address = $1", [BLANK_DATE_ADDRESS])).rows[0];
+    expect(row.finalized_ms).toBeNull();
+    expect(row.raw_dates.FINALIZEDATE).toBe(" ");
+    const p = (await w.request(w.ownerA, "GET", `/api/city/permits?address=${encodeURIComponent(BLANK_DATE_ADDRESS)}`)).body.permits[0];
+    expect(p).toMatchObject({ finalizedOn: null, completedOn: "2018-04-03", completedFlag: expect.stringMatching(/issue date is shown/) });
+    expect(p.completedOn).not.toMatch(/^1970/);
   });
 
   it("shows a Finaled row with no finalize date as its issue date with a flag, and no Issued, Cancelled or other row as completed work", async () => {

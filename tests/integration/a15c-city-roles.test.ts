@@ -157,6 +157,20 @@ describe.skipIf(!hasDatabase)("A15c: the 1.4i role table in the route and in the
       await expect(rows(sales, "select own_address from city_parcel_owner")).rejects.toThrow(/does not exist/);
     });
 
+    it("no view and no route shows FORM_SIGNEDBY, LEGAL, FORM_COMMENTS or the raw record to any role", async () => {
+      const views = (await w.pool.query("select table_name from information_schema.views where table_schema = 'public' and table_name like 'city\\_%'")).rows.map((r) => r.table_name as string);
+      expect(views.sort()).toEqual(["city_export_upload_log", "city_parcel_owner", "city_parcel_private", "city_parcel_site", "city_permit_export_log", "city_permit_facts", "city_permit_private", "city_store_status"]);
+      for (const v of views) expect(await cols(v), v).not.toEqual(expect.arrayContaining(["raw"]));
+      for (const v of views) for (const c of ["form_signedby", "legal", "form_comments", "raw"]) expect(await cols(v), `${v}.${c}`).not.toContain(c);
+      const HIDDEN = /SYNTHETIC STAFF NAME|SYNTHETIC ADDITION|synthetic comment|SYNTHETIC_EXTRA_FIELD|extra-1\b|"raw"|formSignedby|form_signedby|"legal"|formComments/i;
+      for (const s of seats) {
+        for (const path of [`/api/city/parcels/${parcelId}`, `/api/city/parcels?tag=${parcelId}`, `/api/city/permits/${N}`, "/api/city/permits?address=101%20Synthetic", "/api/city/status", "/api/city/export-uploads"]) {
+          const r = await w.request(s.m, "GET", path);
+          expect(JSON.stringify(r.body), `${s.name} ${path}`).not.toMatch(HIDDEN);
+        }
+      }
+    });
+
     it("the three writing functions refuse everyone but an active Owner/Admin, and a run that is not theirs", async () => {
       for (const s of seats.filter((x) => !x.priv)) {
         await expect(rows(s.m, "insert into city_permit_export (company_id, upload_id, line, permit_number, source) values (app_company_id(), gen_random_uuid(), 1, 'x', 'a source')"), s.name).rejects.toThrow(/only an active Owner\/Admin/);

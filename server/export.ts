@@ -243,7 +243,7 @@ const TABLES: TableSpec[] = [
   { table: "city_tag_change", sql: "select seq, id, company_id, permit_number, tag, note, created_by, created_at from city_tag_change order by seq" },
   // The export lines (description and contractor) are read through the Owner/Admin view: a request role has no grant on those columns.
   { table: "city_permit_export", sql: "select seq, company_id, upload_id, line, permit_number, description, contractor, source from city_permit_export_log order by seq" },
-  { table: "city_refresh_run", sql: "select id, company_id, layer, started_by, started_at, state, pages, rows_read, rows_new, rows_changed, resume_offset, to_char(data_as_of, 'YYYY-MM-DD') as data_as_of, finished_at, failure from city_refresh_run order by started_at, id" },
+  { table: "city_refresh_run", sql: "select id, company_id, layer, started_by, started_at, state, pages, rows_read, rows_new, rows_changed, resume_offset, to_char(data_as_of, 'YYYY-MM-DD') as data_as_of, finished_at, failure, resumed_by, resumed_at from city_refresh_run order by started_at, id" },
   { table: "city_export_upload", sql: "select seq, id, company_id, uploaded_by, uploaded_at, file_name, file_sha256, rows_in_file, matched, unmatched, has_contractor_column, unmatched_rows from city_export_upload_log order by seq" },
   { table: "source_definition", sql: "select id, company_id, namespace, name, publisher, product_version, urls, reviewed_on, rights, attribution, capability_mode, enabled, revision from source_definition order by namespace" },
   { table: "source_record", sql: "select id, company_id, source_definition_id, raw_key, payload_hash, retrieved_at, capability_mode from source_record order by retrieved_at, id" },

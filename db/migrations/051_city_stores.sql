@@ -7,22 +7,32 @@
 --
 -- The field names are the layers' own, recorded in docs/research/city-permits.md (MR-01, MR-22, MR-26): the permits layer (Community/MapServer/3)
 -- publishes OBJECTID, PERMITNUMBER, PERMITTYPE, PERMITSTATUS, WORKCLASS, APPLYDATE, ISSUEDATE, FINALIZEDATE, VALUATION, DwellingUnits, MAINADDRESS and
--- contractor_name; the parcel layer (Property/MapServer/1) is keyed by TAG and holds COUNTYID, COUNTY, LEGAL, FORM_SIGNEDBY, FORM_COMMENTS and the owner
+-- contractor_name; the parcel layer (Property/MapServer/1) carries a TAG and holds COUNTYID, COUNTY, LEGAL, FORM_SIGNEDBY, FORM_COMMENTS and the owner
 -- fields. Every one has a typed column here, and the whole record is kept in raw besides.
 --
 -- What a company's export upload says (a description, a contractor) is that company's own record (city_permit_export), never written on the shared
 -- permit row, so one company's file cannot change another company's tags or roof age.
 --
--- Request SQL (rooftec_app) has no grant on either table. It reads only through four role-limited views that leave out the columns a role may not
--- read (the database repeats the route's role filter, 1.4i), and it writes only through three SECURITY DEFINER functions, each of which checks an
--- active Owner/Admin and, for a refresh page, the Owner/Admin's own open refresh run.
+-- Both stores are keyed by the layer's own OBJECTID, not by PERMITNUMBER or TAG: the City reuses permit numbers (MR-08: 21,367 Reshingle rows, 21,264
+-- numbers), so a number is indexed and never unique. A tag change, an export line, a lookup and the roof age all go by number and apply to every
+-- row with that number.
 --
--- Company tables under row-level security: city_tag_change (append-only), city_refresh_run and city_export_upload (append-only).
+-- Request SQL (rooftec_app) has no grant on either store. It reads only through eight role-limited views (permit facts, permit private, parcel site,
+-- parcel owner, parcel private, store status, the upload log and the export lines) that leave out the columns a role may not read (the database
+-- repeats the route's role filter, 1.4i), and it writes the stores only through two SECURITY DEFINER functions (a permit page and a parcel page), each
+-- of which checks an active Owner/Admin and the Owner/Admin's own open refresh run.
+--
+-- Four company tables under row-level security: city_tag_change, city_refresh_run (updated only for a failure and a resume), city_export_upload and
+-- city_permit_export (append-only). city_permit_export has an insert grant and a select grant on its non-private columns only (never the description or
+-- the contractor), no audit trigger (so a contractor name never reaches audit_event), and is read, description and contractor included, through
+-- city_permit_facts (description: every office role that reads permit facts, for the company's own lines) and city_permit_private / the export log
+-- (contractor: Owner/Admin).
 
 -- ---------- the stores ----------
 create table city_permit (
-  permit_number text primary key check (length(permit_number) between 1 and 80),
-  object_id bigint,
+  -- The layer's OBJECTID, the key. PERMITNUMBER repeats across rows.
+  object_id bigint primary key,
+  permit_number text check (permit_number is null or length(permit_number) between 1 and 80),
   permit_type text,
   work_class text,
   status text,
@@ -43,14 +53,15 @@ create table city_permit (
   data_as_of date not null,
   source_line text not null check (length(source_line) between 10 and 300)
 );
+create index city_permit_number_idx on city_permit (permit_number);
 create index city_permit_address_idx on city_permit (address_key text_pattern_ops);
 create index city_permit_point_idx on city_permit using gist (point);
 create index city_permit_status_idx on city_permit (status);
 
 create table city_parcel (
-  -- The layer's TAG, its parcel key.
-  parcel_id text primary key check (length(parcel_id) between 1 and 80),
-  object_id bigint,
+  -- The layer's OBJECTID, the key. The TAG (parcel_id) can repeat.
+  object_id bigint primary key,
+  parcel_id text check (parcel_id is null or length(parcel_id) between 1 and 80),
   county_id text,
   county text,
   legal text,
@@ -72,6 +83,7 @@ create table city_parcel (
   data_as_of date not null,
   source_line text not null check (length(source_line) between 10 and 300)
 );
+create index city_parcel_tag_idx on city_parcel (parcel_id);
 create index city_parcel_address_idx on city_parcel (address_key text_pattern_ops);
 create index city_parcel_outline_idx on city_parcel using gist (outline);
 
@@ -167,7 +179,7 @@ create table city_tag_change (
   seq bigint generated always as identity primary key,
   id uuid not null default gen_random_uuid() unique,
   company_id uuid not null references company (id),
-  permit_number text not null references city_permit (permit_number),
+  permit_number text not null check (length(permit_number) between 1 and 80),
   tag text not null check (tag in ('Roof', 'Roof related', 'Not roof', 'Unclear')),
   note text check (note is null or length(note) <= 300),
   created_by text not null references auth_user ("id"),
@@ -339,18 +351,18 @@ create view city_export_upload_log as
    where company_id = (select app_company_id()) and is_active_member((select app_company_id()), array['owner_admin']::member_role[]);
 
 create view city_parcel_site as
-  select parcel_id, address, address_key, st_asgeojson(outline, 6) as outline, read_at, data_as_of, source_line
+  select object_id, parcel_id, address, address_key, st_asgeojson(outline, 6) as outline, read_at, data_as_of, source_line
     from city_parcel
    where is_active_member((select app_company_id()), array['owner_admin', 'project_manager', 'estimator', 'general_contractor']::member_role[]);
 
 create view city_parcel_owner as
-  select parcel_id, address, address_key, st_asgeojson(outline, 6) as outline, read_at, data_as_of, source_line,
+  select object_id, parcel_id, address, address_key, st_asgeojson(outline, 6) as outline, read_at, data_as_of, source_line,
          owner_name1, owner_name2, owner_occ_status
     from city_parcel
    where is_active_member((select app_company_id()), array['owner_admin', 'project_manager', 'estimator']::member_role[]);
 
 create view city_parcel_private as
-  select parcel_id, address, address_key, st_asgeojson(outline, 6) as outline, read_at, data_as_of, source_line,
+  select object_id, parcel_id, address, address_key, st_asgeojson(outline, 6) as outline, read_at, data_as_of, source_line,
          owner_name1, owner_name2, owner_occ_status, own_address, own_city, own_state, own_zip, own_zip2
     from city_parcel
    where is_active_member((select app_company_id()), array['owner_admin']::member_role[]);
@@ -423,12 +435,12 @@ declare
 begin
   perform city_check_run(p_run, 'permits');
   with src as (
-    select distinct on (x.permit_number) x.*
+    select distinct on (x.object_id) x.*
       from jsonb_to_recordset(p_rows) as x (permit_number text, object_id bigint, dwelling_units numeric, permit_type text, work_class text, status text, address text, contractor_name text,
                                             valuation numeric, applied_ms bigint, issued_ms bigint, finalized_ms bigint, raw_dates jsonb,
                                             lon double precision, lat double precision, raw jsonb)
-     where x.permit_number is not null and btrim(x.permit_number) <> ''
-     order by x.permit_number
+     where x.object_id is not null
+     order by x.object_id
   ), up as (
     insert into city_permit as t (permit_number, object_id, dwelling_units, permit_type, work_class, status, address, contractor_name, valuation, applied_ms, issued_ms, finalized_ms,
                                   raw_dates, point, raw, read_at, data_as_of, source_line)
@@ -436,8 +448,8 @@ begin
            coalesce(raw_dates, '{}'::jsonb), case when lon is not null and lat is not null then st_setsrid(st_makepoint(lon, lat), 4326)::geography end,
            raw, now(), p_as_of, format('City of Sioux Falls Building Permits layer, read %s', to_char(now(), 'YYYY-MM-DD'))
       from src
-    on conflict (permit_number) do update
-       set object_id = excluded.object_id, dwelling_units = excluded.dwelling_units, permit_type = excluded.permit_type, work_class = excluded.work_class, status = excluded.status, address = excluded.address,
+    on conflict (object_id) do update
+       set permit_number = excluded.permit_number, dwelling_units = excluded.dwelling_units, permit_type = excluded.permit_type, work_class = excluded.work_class, status = excluded.status, address = excluded.address,
            contractor_name = excluded.contractor_name, valuation = excluded.valuation, applied_ms = excluded.applied_ms, issued_ms = excluded.issued_ms,
            finalized_ms = excluded.finalized_ms, raw_dates = excluded.raw_dates, point = excluded.point, raw = excluded.raw,
            read_at = excluded.read_at, data_as_of = excluded.data_as_of, source_line = excluded.source_line
@@ -460,11 +472,11 @@ declare
 begin
   perform city_check_run(p_run, 'parcels');
   with src as (
-    select distinct on (x.parcel_id) x.*
+    select distinct on (x.object_id) x.*
       from jsonb_to_recordset(p_rows) as x (parcel_id text, object_id bigint, county_id text, county text, legal text, form_signedby text, form_comments text, address text, owner_name1 text, owner_name2 text, own_address text, own_city text, own_state text,
                                             own_zip text, own_zip2 text, owner_occ_status text, outline text, raw jsonb)
-     where x.parcel_id is not null and btrim(x.parcel_id) <> ''
-     order by x.parcel_id
+     where x.object_id is not null
+     order by x.object_id
   ), up as (
     insert into city_parcel as t (parcel_id, object_id, county_id, county, legal, form_signedby, form_comments, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, own_zip2, owner_occ_status,
                                   outline, raw, read_at, data_as_of, source_line)
@@ -472,8 +484,8 @@ begin
            case when outline is not null then st_multi(st_setsrid(st_geomfromgeojson(outline), 4326)) end,
            raw, now(), p_as_of, format('City of Sioux Falls parcel layer, read %s', to_char(now(), 'YYYY-MM-DD'))
       from src
-    on conflict (parcel_id) do update
-       set object_id = excluded.object_id, county_id = excluded.county_id, county = excluded.county, legal = excluded.legal, form_signedby = excluded.form_signedby,
+    on conflict (object_id) do update
+       set parcel_id = excluded.parcel_id, county_id = excluded.county_id, county = excluded.county, legal = excluded.legal, form_signedby = excluded.form_signedby,
            form_comments = excluded.form_comments, address = excluded.address, owner_name1 = excluded.owner_name1, owner_name2 = excluded.owner_name2, own_address = excluded.own_address,
            own_city = excluded.own_city, own_state = excluded.own_state, own_zip = excluded.own_zip, own_zip2 = excluded.own_zip2,
            owner_occ_status = excluded.owner_occ_status, outline = excluded.outline, raw = excluded.raw, read_at = excluded.read_at,

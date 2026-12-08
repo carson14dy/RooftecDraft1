@@ -55,15 +55,20 @@ const pick = (attrs: Attrs, ...names: string[]): unknown => {
   return null;
 };
 const str = (v: unknown): string | null => (v === null || v === undefined ? null : String(v).trim() || null);
+/** A finite number, from a number or a string of digits (with an optional single point); anything else (a blank, "0x10", a boolean) is null. */
 const num = (v: unknown): number | null => {
-  if (v === null || v === undefined || v === "") return null;
-  const n = typeof v === "number" ? v : Number(v);
-  return Number.isFinite(n) ? n : null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v)) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
 };
-/** An epoch in milliseconds as the layer sent it, or null. A date string is not guessed at: it stays in raw_dates only. */
+/** A whole number of epoch milliseconds, or an id, as the layer sent it: a whole number, or a string of digits only. Anything else is null (the raw value stays in raw_dates). */
 const epoch = (v: unknown): number | null => {
-  const n = num(v);
-  return n !== null && Number.isInteger(n) ? n : null;
+  if (typeof v === "number") return Number.isSafeInteger(v) ? v : null;
+  if (typeof v === "string" && /^-?\d{1,16}$/.test(v)) return Number(v);
+  return null;
 };
 
 const DATE_FIELDS: Array<{ column: "applied_ms" | "issued_ms" | "finalized_ms"; names: string[] }> = [
@@ -74,8 +79,8 @@ const DATE_FIELDS: Array<{ column: "applied_ms" | "issued_ms" | "finalized_ms"; 
 ];
 
 export interface PermitRow {
-  permit_number: string;
-  object_id: number | null;
+  permit_number: string | null;
+  object_id: number;
   dwelling_units: number | null;
   permit_type: string | null;
   work_class: string | null;
@@ -95,8 +100,10 @@ export interface PermitRow {
 /** A permit feature to its row, or null when it has no permit number (the key). */
 export function mapPermit(f: Feature): PermitRow | null {
   const a = f.attributes ?? {};
+  // The key is the layer's OBJECTID: a permit number can repeat (MR-08).
+  const objectId = epoch(pick(a, "OBJECTID"));
+  if (objectId === null) return null;
   const number = str(pick(a, "PERMITNUMBER", "PERMIT_NUMBER", "PERMITNO"));
-  if (!number) return null;
   const dates: Record<string, unknown> = {};
   const cols: Record<string, number | null> = { applied_ms: null, issued_ms: null, finalized_ms: null };
   for (const d of DATE_FIELDS) {
@@ -107,7 +114,7 @@ export function mapPermit(f: Feature): PermitRow | null {
   const g = f.geometry;
   return {
     permit_number: number,
-    object_id: epoch(pick(a, "OBJECTID")),
+    object_id: objectId,
     dwelling_units: num(pick(a, "DwellingUnits")),
     permit_type: str(pick(a, "PERMITTYPE")),
     work_class: str(pick(a, "WORKCLASS")),
@@ -126,8 +133,8 @@ export function mapPermit(f: Feature): PermitRow | null {
 }
 
 export interface ParcelRow {
-  parcel_id: string;
-  object_id: number | null;
+  parcel_id: string | null;
+  object_id: number;
   county_id: string | null;
   county: string | null;
   legal: string | null;
@@ -166,12 +173,12 @@ export function ringsToGeoJson(rings: number[][][] | undefined): string | null {
 
 export function mapParcel(f: Feature): ParcelRow | null {
   const a = f.attributes ?? {};
-  // The parcel key is the layer's TAG (docs/research/city-permits.md, MR-22).
-  const id = str(pick(a, "TAG"));
-  if (!id) return null;
+    // The key is the layer's OBJECTID; the TAG can repeat.
+  const objectId = epoch(pick(a, "OBJECTID"));
+  if (objectId === null) return null;
   return {
-    parcel_id: id,
-    object_id: epoch(pick(a, "OBJECTID")),
+    parcel_id: str(pick(a, "TAG")),
+    object_id: objectId,
     county_id: str(pick(a, "COUNTYID")),
     county: str(pick(a, "COUNTY")),
     legal: str(pick(a, "LEGAL")),

@@ -256,16 +256,25 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     );
     // A15c: one invented permit, one invented parcel (owners, a mailing address, a contractor) and a finished refresh run, so every City route has a record.
     await w.pool.query(
-      `insert into city_permit (permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
-       values ('SYN-B-SWEEP', 'Residential Building', 'Reshingle', 'Finaled', '1 Synthetic Ave', 'SYNTHETIC ROOFING SWEEP CO', 5000, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
+      `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
+       values (990001, 'SYN-B-SWEEP', 'Residential Building', 'Reshingle', 'Finaled', '1 Synthetic Ave', 'SYNTHETIC ROOFING SWEEP CO', 5000, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
     );
     await w.pool.query(
-      `insert into city_parcel (parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, raw, data_as_of, source_line)
-       values ('SYN-P-SWEEP', '1 Synthetic Ave', 'SYNTHETIC OWNER SWEEP ONE', 'SYNTHETIC OWNER SWEEP TWO', '1 Example Mailing Rd', 'Samplecity', 'ZZ', '00000', 'Owner Occupied', '{}', current_date, 'City of Sioux Falls parcel layer, read synthetic')`,
+      `insert into city_parcel (object_id, parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, raw, data_as_of, source_line)
+       values (990002, 'SYN-P-SWEEP', '1 Synthetic Ave', 'SYNTHETIC OWNER SWEEP ONE', 'SYNTHETIC OWNER SWEEP TWO', '1 Example Mailing Rd', 'Samplecity', 'ZZ', '00000', 'Owner Occupied', '{}', current_date, 'City of Sioux Falls parcel layer, read synthetic')`,
     );
     await w.pool.query("insert into city_source (layer, data_as_of, last_read_at, row_count, source_line) values ('permits', current_date, now(), 1, 'synthetic'), ('parcels', current_date, now(), 1, 'synthetic')");
     await w.pool.query("insert into city_refresh_run (company_id, layer, started_by, state, pages, rows_read, rows_new, data_as_of, finished_at) values ($1, 'permits', $2, 'done', 1, 1, 1, current_date, now())", [w.companyA, w.ownerA.userId]);
     await w.pool.query("insert into city_export_upload (company_id, uploaded_by, file_sha256, rows_in_file, matched, unmatched, has_contractor_column) values ($1, $2, repeat('a', 64), 1, 1, 0, false)", [w.companyA, w.ownerA.userId]);
+    // A15c: the export path too: an upload record with unmatched rows, and the company's export lines with an invented contractor.
+    await w.pool.query("insert into city_export_upload (company_id, uploaded_by, file_sha256, rows_in_file, matched, unmatched, has_contractor_column, unmatched_rows) values ($1, $2, repeat('b', 64), 2, 1, 1, true, $3::jsonb)", [w.companyA, w.ownerA.userId, JSON.stringify([{ line: 3, permitNumber: "SYN-B-NOPE", description: "A permit the store does not hold" }])]);
+    const up2 = await w.pool.query<{ id: string }>("select id from city_export_upload where company_id = $1 order by seq desc limit 1", [w.companyA]);
+    await w.pool.query(
+      `insert into city_permit_export (company_id, upload_id, line, permit_number, description, contractor, source)
+       values ($1, $2, 2, 'SYN-B-SWEEP', 'Tear off and replace roof shingles', 'SYNTHETIC ROOFING SWEEP EXPORT CO', 'City Building Permit Database export, uploaded synthetic'),
+              ($1, $2, 3, 'SYN-B-NOPE', 'A permit the store does not hold', 'SYNTHETIC ROOFING UNMATCHED CO', 'City Building Permit Database export, uploaded synthetic')`,
+      [w.companyA, up2.rows[0]!.id],
+    );
     for (const t of Object.values(TABLE)) {
       const { rows } = await w.pool.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = $1 and column_name = 'project_id'", [t]);
       if (rows[0]) hasProject.add(t);

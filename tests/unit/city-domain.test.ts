@@ -27,6 +27,18 @@ describe("the permit tagger", () => {
     expect(t("Repair", "shingle siding")).toBe("Not roof");
     expect(t("Repair", "Roof")).toBe("Unclear"); // a bare word is not enough
   });
+  it("reads a roof named only to be excluded as not roofing, in every wording", () => {
+    for (const d of [
+      "Kitchen remodel, not including roof replacement", "Interior remodel; excluding the roof replacement", "non-roofing permit", "non roofing permit",
+      "basement finish, no new roof",
+    ]) expect(t("Remodel", d), d).not.toBe("Roof");
+    expect(t("Remodel", "Kitchen remodel, not including roof replacement")).toBe("Not roof");
+    expect(t("Remodel", "basement finish, no new roof")).toBe("Not roof");
+  });
+  it("reads \"re roof\" as Roof", () => {
+    expect(t("Repair", "re roof of house")).toBe("Roof");
+    expect(t("Repair", "Re-Roof and new gutters")).toBe("Roof");
+  });
   it("Roof related: gutters, solar, skylights and the like", () => {
     expect(t("Repair", "Replace gutters and downspouts")).toBe("Roof related");
     expect(t("Remodel", "Install rooftop solar photovoltaic system")).toBe("Roof related");
@@ -147,13 +159,26 @@ describe("mapping a feature", () => {
   });
   it("maps a parcel with its owners and mailing address, and the rings to a multipolygon", () => {
     const row = mapParcel({
-      attributes: { TAG: "SYN-P1", COUNTYID: "ZZ-1", LEGAL: "LOT 1", OWNNAME1: "SYNTHETIC ONE", OWNADDRESS: "1 Example Mailing Rd", OWNZIP2: "0000", OWNEROCCSTATUS: "Owner Occupied" },
+      attributes: { OBJECTID: 3, TAG: "SYN-P1", COUNTYID: "ZZ-1", LEGAL: "LOT 1", OWNNAME1: "SYNTHETIC ONE", OWNADDRESS: "1 Example Mailing Rd", OWNZIP2: "0000", OWNEROCCSTATUS: "Owner Occupied" },
       geometry: { rings: [[[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]] },
     })!;
-    expect(row).toMatchObject({ parcel_id: "SYN-P1", county_id: "ZZ-1", legal: "LOT 1", owner_name1: "SYNTHETIC ONE", own_address: "1 Example Mailing Rd", own_zip2: "0000", owner_occ_status: "Owner Occupied" });
+    expect(row).toMatchObject({ object_id: 3, parcel_id: "SYN-P1", county_id: "ZZ-1", legal: "LOT 1", owner_name1: "SYNTHETIC ONE", own_address: "1 Example Mailing Rd", own_zip2: "0000", owner_occ_status: "Owner Occupied" });
     expect(JSON.parse(row.outline!)).toMatchObject({ type: "MultiPolygon" });
     expect(ringsToGeoJson([])).toBeNull();
     expect(cleanRaw({ a: 1, phone: 2, Mobile: 3, EMAIL_ADDR: 4 })).toEqual({ a: 1 });
+  });
+  it("takes only a finite whole number or a string of digits as a date or an id: a blank, 0x10 or true is null, and the raw value stays in raw_dates", () => {
+    const row = (v: unknown) => mapPermit({ attributes: { OBJECTID: 1, FINALIZEDATE: v } })!;
+    for (const v of [" ", "0x10", true, "1e3", "12 ", Number.NaN, 1.5, {}]) {
+      const r = row(v);
+      expect(r.finalized_ms, JSON.stringify(v)).toBeNull();
+      if (v !== " " && typeof v !== "object" && !Number.isNaN(v)) expect(r.raw_dates.FINALIZEDATE).toEqual(v);
+    }
+    expect(row(" ").raw_dates.FINALIZEDATE).toBe(" ");
+    expect(row("1420545600000").finalized_ms).toBe(1420545600000);
+    expect(row(1420545600000).finalized_ms).toBe(1420545600000);
+    expect(mapPermit({ attributes: { PERMITNUMBER: "X" } })).toBeNull(); // no OBJECTID, no key
+    expect(mapPermit({ attributes: { OBJECTID: 5, VALUATION: "0x10", DwellingUnits: true } })).toMatchObject({ valuation: null, dwelling_units: null, permit_number: null });
   });
   it("reads the layer's last edit date as 'data as of', else the day it was read", () => {
     expect(asOfDay({ editingInfo: { lastEditDate: Date.UTC(2026, 10, 20) } }, new Date("2026-12-01T00:00:00Z"))).toBe("2026-11-20");

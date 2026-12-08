@@ -31,7 +31,8 @@ export const addressKey = (s: string): string => s.toLowerCase().replace(/[^a-z0
 const provenance = (asOf: string | null) => ({ cityDataAsOf: asOf, cityDataAsOfText: cityAsOf(asOf), credit: CITY_CREDIT });
 
 interface PermitDb {
-  permit_number: string;
+  object_id: string;
+  permit_number: string | null;
   permit_type: string | null;
   work_class: string | null;
   status: string | null;
@@ -78,6 +79,7 @@ function permitView(r: PermitDb, change: { tag: PermitTag; by: string; at: strin
   // A Finaled row with no finalize date shows the issue date and a flag (LP2).
   const completedOn = completed ? (finalized?.day ?? issued?.day ?? null) : null;
   return {
+    objectId: Number(r.object_id),
     permitNumber: r.permit_number,
     permitType: r.permit_type,
     workClass: r.work_class,
@@ -105,14 +107,15 @@ function permitView(r: PermitDb, change: { tag: PermitTag; by: string; at: strin
   };
 }
 
-const PERMIT_COLS = `permit_number, permit_type, work_class, status, address, valuation, dwelling_units, applied_ms, issued_ms, finalized_ms, lat, lon, description,
+const PERMIT_COLS = `object_id, permit_number, permit_type, work_class, status, address, valuation, dwelling_units, applied_ms, issued_ms, finalized_ms, lat, lon, description,
   description_source, read_at, data_as_of, source_line`;
 
 /** The view the actor reads: the private one for Owner/Admin (city.private), the facts for the rest. The view filters rows by role as well. */
 const permitSource = (a: Actor) => (can(a, "city.private") ? "city_permit_private" : "city_permit_facts");
 
 interface ParcelDb {
-  parcel_id: string;
+  object_id: string;
+  parcel_id: string | null;
   address: string | null;
   outline: string | null;
   read_at: Date;
@@ -136,6 +139,7 @@ const OWNER_OCC = (v: string | null | undefined): "Owner occupied" | "Not owner 
 
 function parcelView(r: ParcelDb, tier: "site" | "owner" | "private") {
   return {
+    objectId: Number(r.object_id),
     parcelId: r.parcel_id,
     address: r.address,
     outline: r.outline ? JSON.parse(r.outline) : null,
@@ -168,7 +172,7 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
     const number = typeof req.query.number === "string" ? req.query.number.trim() : "";
     let rows: PermitDb[];
     if (number) {
-      rows = (await c.query<PermitDb>(`select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where permit_number = $1`, [number])).rows;
+      rows = (await c.query<PermitDb>(`select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where permit_number = $1 order by object_id`, [number])).rows;
     } else {
       const q = addressParam(req);
       rows = (await c.query<PermitDb>(
@@ -178,14 +182,16 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
     }
     const tags = await tagsFor(c, rows);
     const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts")).rows[0]?.d ?? null);
-    return { body: { permits: rows.map((r) => permitView(r, tags.get(r.permit_number), can(a, "city.private"))), ...provenance(asOf) } };
+    return { body: { permits: rows.map((r) => permitView(r, tags.get(r.permit_number ?? ""), can(a, "city.private"))), ...provenance(asOf) } };
   }));
 
   api.get("/city/permits/:number", route("city.read", async (req, a, c) => {
-    const { rows } = await c.query<PermitDb>(`select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where permit_number = $1`, [req.params.number]);
+    // The City reuses permit numbers: every row with this number comes back (`permits`), the first as `permit`.
+    const { rows } = await c.query<PermitDb>(`select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where permit_number = $1 order by object_id`, [req.params.number]);
     if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
     const tags = await tagsFor(c, rows);
-    return { body: { permit: permitView(rows[0], tags.get(rows[0].permit_number), can(a, "city.private")), ...provenance(day(rows[0].data_as_of)) } };
+    const views = rows.map((r) => permitView(r, tags.get(r.permit_number ?? ""), can(a, "city.private")));
+    return { body: { permit: views[0], permits: views, ...provenance(day(rows[0].data_as_of)) } };
   }));
 
   api.get("/city/permits/:number/tags", route("city.read", async (req, _a, c) => {
@@ -200,17 +206,18 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
     // By the layer's TAG (the parcel key), or by address when the layer publishes one.
     const tag = typeof req.query.tag === "string" ? req.query.tag.trim() : "";
     const { rows } = tag
-      ? await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where parcel_id = $1`, [tag])
-      : await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where address_key like $1 || '%' order by parcel_id limit $2`, [addressParam(req), searchLimit(req)]);
+      ? await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where parcel_id = $1 order by object_id`, [tag])
+      : await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where address_key like $1 || '%' order by object_id limit $2`, [addressParam(req), searchLimit(req)]);
     const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_parcel_site")).rows[0]?.d ?? null);
     return { body: { parcels: rows.map((r) => parcelView(r, tier)), ...provenance(asOf) } };
   }));
 
   api.get("/city/parcels/:parcelId", route("city.read", async (req, a, c) => {
     const tier = parcelTier(a);
-    const { rows } = await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where parcel_id = $1`, [req.params.parcelId]);
+    // A TAG can repeat: every parcel with it comes back (`parcels`), the first as `parcel`.
+    const { rows } = await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where parcel_id = $1 order by object_id`, [req.params.parcelId]);
     if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
-    return { body: { parcel: parcelView(rows[0], tier), ...provenance(day(rows[0].data_as_of)) } };
+    return { body: { parcel: parcelView(rows[0], tier), parcels: rows.map((r) => parcelView(r, tier)), ...provenance(day(rows[0].data_as_of)) } };
   }));
 
   // The roof age at an address, read from the stored permits (inferred, never a customer figure). A15d builds the History and the lookup on it.
@@ -220,9 +227,9 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
     const tags = await tagsFor(c, rows);
     const age = roofAge(
       rows.map((r) => {
-        const change = tags.get(r.permit_number);
+        const change = tags.get(r.permit_number ?? "");
         return {
-          permitNumber: r.permit_number,
+          permitNumber: r.permit_number ?? `OBJECTID ${r.object_id}`,
           status: r.status,
           tag: change?.tag ?? tagPermit({ workClass: r.work_class, description: r.description }).tag,
           marked: change !== undefined,

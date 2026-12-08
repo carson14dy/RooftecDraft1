@@ -12,15 +12,17 @@ const tracked = (): string[] =>
   execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64_000_000 }).split("\0").filter(Boolean);
 
 /** The files that may name a layer's fields: the synthetic layer, the mapping code, the tests that read them, the specs. */
-const MAY_NAME_FIELDS = /^(tests\/integration\/(city-synthetic|a15c-city-(stores|roles))\.ts|tests\/integration\/a15-sweeps\.test\.ts|tests\/unit\/(city-domain|city-no-real-rows)\.test\.ts|server\/city-(data|export|routes)\.ts|db\/migrations\/051_city_stores\.sql|docs\/|CLAUDE\.md|CHANGELOG\.md|CURRENT_STATE\.md|packages\/domain\/src\/(permit-tag|roof-age)\.ts)/;
-const FIELD = /\b(OWNNAME1|OWNNAME2|OWNADDRESS|OWNEROCCSTATUS|PERMITNUMBER|CONTRACTOR_NAME)\b/;
+const MAY_NAME_FIELDS = /^(tests\/integration\/(city-synthetic|a15c-city-(stores|roles)\.test)\.ts|tests\/integration\/a15-sweeps\.test\.ts|tests\/unit\/(city-domain|city-no-real-rows)\.test\.ts|server\/city-(data|export|routes)\.ts|db\/migrations\/051_city_stores\.sql|docs\/|CLAUDE\.md|CHANGELOG\.md|CURRENT_STATE\.md|packages\/domain\/src\/(permit-tag|roof-age)\.ts)/;
+// Case-insensitive: the permits layer writes its contractor field in lower case (contractor_name).
+const FIELD = /\b(OWNNAME1|OWNNAME2|OWNADDRESS|OWNEROCCSTATUS|PERMITNUMBER)\b/;
+const CONTRACTOR_FIELD = /\bcontractor_name\b/i;
 const TEXT = /\.(ts|tsx|js|mjs|json|sql|csv|md|html|txt|yml|yaml|sh)$/;
 
 describe("no real City row is in git", () => {
   const files = tracked().filter((f) => TEXT.test(f) && !f.startsWith("node_modules/") && !/^(tests\/visual\/goldens|\.sample-build|public\/fonts)/.test(f));
 
   it("no fixture, seed, script or source file outside the allowed few names a layer's field", () => {
-    const hits = files.filter((f) => !MAY_NAME_FIELDS.test(f)).filter((f) => FIELD.test(readFileSync(join(ROOT, f), "utf8")));
+    const hits = files.filter((f) => !MAY_NAME_FIELDS.test(f)).filter((f) => { const t = readFileSync(join(ROOT, f), "utf8"); return FIELD.test(t) || CONTRACTOR_FIELD.test(t); });
     expect(hits).toEqual([]);
   });
 
@@ -38,7 +40,10 @@ describe("no real City row is in git", () => {
     expect([...src.matchAll(/PERMITNUMBER: ([^,]+),/g)].map((m) => m[1]).every((v) => /permitNumber\(/.test(v!))).toBe(true);
     expect(src).toMatch(/`SYN-B-/);
     expect(src).toMatch(/`SYN-P/);
-    for (const m of src.matchAll(/(OWNNAME[12]|CONTRACTOR_NAME): [`"]([^`"]+)[`"]/g)) expect(m[2], m[1]).toMatch(/SYNTHETIC/);
+    const named = [...src.matchAll(/(OWNNAME[12]|CONTRACTOR_NAME): [`"]([^`"]+)[`"]/gi)];
+    // The loop sees the contractor line and the owner lines (it would find nothing if the names were matched in the wrong case).
+    expect(named.map((m) => m[1]!.toLowerCase())).toEqual(expect.arrayContaining(["contractor_name", "ownname1", "ownname2"]));
+    for (const m of named) expect(m[2], m[1]).toMatch(/SYNTHETIC/);
     for (const m of src.matchAll(/(?:ADDRESS|OWNADDRESS): `[^`]*?\}? ([A-Za-z ]+)`/g)) expect(m[1], m[0]).toMatch(/Synthetic|Example/);
     expect(src).toContain("synthetic.invalid");
     // The role tests name an owner only through the invented ones.

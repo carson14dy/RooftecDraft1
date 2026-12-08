@@ -21,6 +21,7 @@ import { resolvePaymentSeams, type PaymentSeams } from "./payment-inbound";
 import { registerPaymentRoutes } from "./payments";
 import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people";
 import { registerPermissionRoutes } from "./permissions";
+import { jobScopeFor, registerJobScopeRoutes, stripAmounts } from "./job-scope";
 import { registerPhotoRoutes } from "./photos";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
@@ -89,7 +90,12 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const actor = authorize(await resolveActor(auth, db, headersOf(req)), action);
-        const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => handler(req, actor, c));
+        const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+          const scope = await jobScopeFor(c, actor, action, req, "strip"); // A15: own jobs and assigned jobs, before the handler runs
+          const answer = await handler(req, actor, c);
+          // A stripped answer says so in one field the screens read, so none guesses from a missing key.
+          return scope.strip ? { ...answer, body: { ...(stripAmounts(answer.body) as object), amountsWithheld: true } } : answer;
+        });
         await out.afterCommit?.(); // work that must follow a committed transaction (a session move)
         res.status(out.status ?? 200).json(out.body);
       } catch (error) {
@@ -103,7 +109,10 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const actor = authorize(await resolveActor(auth, db, headersOf(req)), action);
-        const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => handler(req, actor, c));
+        const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+          await jobScopeFor(c, actor, action, req);
+          return handler(req, actor, c);
+        });
         res.status(200).type(out.contentType);
         if (out.cacheControl) res.setHeader("Cache-Control", out.cacheControl);
         for (const [k, v] of Object.entries(out.headers ?? {})) res.setHeader(k, v);
@@ -311,6 +320,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- leads and Projects (T7) ----------
   registerProjectRoutes(api, route);
+  registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word
 
   // ---------- properties, the map and address search (T6) ----------
   registerPropertyRoutes(api, route);

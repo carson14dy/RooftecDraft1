@@ -43,6 +43,7 @@ function Quote({ id, me }: { id: string; me: Me }) {
   // For the send form (Owner/Admin): the project's contacts with their masked phones and emails, and the local day.
   const [sendInfo, setSendInfo] = useState<Pick<AgreementPageData, "contacts" | "today" | "company"> | null>(null);
   const [sendRefused, setSendRefused] = useState<string | null>(null);
+  const [withheld, setWithheld] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(createLatest());
 
@@ -55,6 +56,13 @@ function Quote({ id, me }: { id: string; me: Me }) {
         api<{ deliveries: DeliveryView[] }>("GET", `/api/projects/${id}/deliveries`),
       ]);
       if (!latest.current.isCurrent(ticket)) return;
+      // The server leaves every amount out of a quote the person may not read (Sales, on a job they did not sell) and says so.
+      if ((p as { amountsWithheld?: boolean }).amountsWithheld) {
+        setWithheld(true);
+        setPage(p);
+        return;
+      }
+      setWithheld(false);
       const info = p.can.send ? await api<AgreementPageData>("GET", `/api/projects/${id}/agreement`) : null;
       if (!latest.current.isCurrent(ticket)) return;
       const option = p.options.find((o) => o.position === 1)?.id ?? null;
@@ -85,6 +93,13 @@ function Quote({ id, me }: { id: string; me: Me }) {
 
   if (!page) {
     return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <StatePanel kind="loading" message="Loading the quote." />}</main>;
+  }
+  if (withheld) {
+    return (
+      <main className="canvas">
+        <StatePanel kind="permission" headingLevel={1} title="Permission needed" message={me.role === "estimator" ? "Amounts show only on a job you sold. Ask the Owner or the seller." : "Customer amounts need the Owner's permission."} />
+      </main>
+    );
   }
   const p = page.project;
   const address = p.addressLine ? [p.addressLine, p.unit].filter(Boolean).join(", ") : "Property without an address";

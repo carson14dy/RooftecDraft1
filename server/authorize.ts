@@ -99,6 +99,8 @@ export const ACTIONS = [
   "job.assign", // assigning a person to a job: Owner/Admin and the Project manager (fixed lock; the record is A15)
   "payment.take", // sending a pay link, taking a card: Owner/Admin only (fixed lock; A34, A38b)
   "permission.manage", // a role's rights and one person's added permissions: Owner/Admin (fixed lock)
+  "job.balance", // A15: a job's balance as one word (Paid, Outstanding or Not paid, Unknown) and the payment schedule's amounts where the role may read them: every office role, never Crew
+  "schedule.read", // A15: the payment schedule's deposit and installment amounts: the Owner, an Admin, the Project manager; Sales on their own jobs (job-scope.ts); a stored change applies
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -116,6 +118,7 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   amounts: { read: ["amounts.read"], full: [] },
   agreement: { read: ["agreement.read"], full: [] },
   payments: { read: ["payment.read"], full: [] },
+  paymentSchedule: { read: ["schedule.read"], full: [] },
   materials: { read: ["material.read"], full: ["material.manage"] },
   production: { read: ["permit.read"], full: ["schedule.manage", "sitereview.record"] },
   closeout: { read: ["closeout.read"], full: ["closeout.manage"] },
@@ -134,7 +137,7 @@ const ACTION_REFS: ReadonlyMap<Action, ReadonlyArray<{ area: string; need: "read
 })();
 
 /** Answers that carry a customer amount: refused unless the person's Customer amounts level is at least Read (the General contractor sees none). */
-const AMOUNT_BEARING: ReadonlySet<Action> = new Set<Action>(["estimate.read", "agreement.read"]);
+export const AMOUNT_BEARING: ReadonlySet<Action> = new Set<Action>(["estimate.read", "agreement.read"]);
 
 /**
  * Role defaults that are not an access-table area: what a role does by being that role. The Project manager is the authorized PM
@@ -142,9 +145,11 @@ const AMOUNT_BEARING: ReadonlySet<Action> = new Set<Action>(["estimate.read", "a
  * and his own crew's rate override, and sees the permit fee, a job cost; every office role reads sources and evidence.
  */
 const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
-  project_manager: ["company.read", "source.read", "evidence.read", "evidence.append", "readiness.read", "readiness.sign", "sitereview.record", "crew.assign"],
-  estimator: ["company.read", "source.read", "evidence.read", "evidence.append"],
-  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "crew.assign", "crew.rate", "permit.fee"],
+  project_manager: ["company.read", "source.read", "evidence.read", "evidence.append", "readiness.read", "readiness.sign", "sitereview.record", "crew.assign", "job.balance"],
+  // A15: Sales read every open job (2026-11-16: "without amounts on a job that is not their own") and every office role reads a job's balance word (job.balance); the amounts of a job that is not theirs are left out by the server (job-scope.ts).
+  estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read"],
+  // A15: photos and the readiness sign-off follow his assignment; the route and the database refuse them on any other job.
+  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance"],
   owner_admin: [],
   crew: [],
 };
@@ -154,10 +159,9 @@ const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
  * Each is listed by the matrix test, and A51 fails while any remains. Only what the Owner or an Admin stores or adds opens one.
  */
 export const WITHHELD: ReadonlyArray<{ role: Role; action: Action; until: string; why: string }> = [
-  { role: "general_contractor", action: "project.manage", until: "A15", why: "moving a job between Materials and Closeout waits for the assigned-job rule; creating and editing leads is not his" },
   { role: "general_contractor", action: "pricebook.manage", until: "A43", why: "a supplier price is written only by a role that sees it (1.4c rule 3), and the pricebook shows prices with cost.read, which he does not hold; his own supplier prices and labor rates arrive with A43. (Customer base rates are read-only from constants: they were never the reason.)" },
-  { role: "estimator", action: "property.manage", until: "A15", why: "the table gives Sales and the Project manager Maps \"do\", but the property writes (location, roof history and its sources) are not granted: they need the property edit screens with their source lines, and the Owner decides the scope. Maps shows Full from the cell only" },
-  { role: "project_manager", action: "property.manage", until: "A15", why: "same as Sales: Maps \"do\" is not backed by the property writes yet" },
+  { role: "estimator", action: "property.manage", until: "A41", why: "the table gives Sales and the Project manager Maps \"do\", but the property writes (location, roof history and its sources) are not granted: they need the property edit screens with their source lines, and the Owner decides the scope. Maps shows Full from the cell only" },
+  { role: "project_manager", action: "property.manage", until: "A41", why: "same as Sales: Maps \"do\" is not backed by the property writes yet" },
 ];
 
 /** The role's default actions: the table's cells at their default level, the extras, minus what is withheld. */
@@ -172,8 +176,8 @@ function defaultsOf(role: Role): ReadonlySet<Action> {
   }
   for (const a of EXTRAS[role]) out.add(a);
   for (const w of WITHHELD) if (w.role === role) out.delete(w.action);
-  // An answer that carries a customer amount needs Customer amounts at Read (Sales' own jobs count as Read until A15 scopes them).
-  if (role !== "estimator" && !covers(defaultLevel(role, "amounts"), "read")) for (const a of AMOUNT_BEARING) out.delete(a);
+  // A15: the quote and agreement reads are open to the roles the table gives them; the server leaves the customer amounts out of the answer
+  // unless the job's scope or the person's Customer amounts permission allows them (job-scope.ts, stripAmounts).
   return out;
 }
 
@@ -212,26 +216,16 @@ const validChange = (actor: Actor, area: string): Level | undefined => {
   return level && storeAllows(actor.role, area, level) ? level : undefined;
 };
 
-/** The person's Customer amounts level. Sales' own jobs count as Read until A15 scopes them (Sales read the quote routes today). */
-function amountsLevel(actor: Actor): Level {
-  const added = validAdded(actor, "amounts");
-  if (added) return added;
-  const changed = validChange(actor, "amounts");
-  if (changed !== undefined) return changed;
-  return actor.role === "estimator" ? "read" : defaultLevel(actor.role, "amounts");
-}
-
 /**
  * May this actor do this? The fixed locks answer first, from the roles each lock names and nothing else. Crew has no stored change at
  * all (its work is the crew phone, FX02). For the other roles: a grant or an added permission, then the stored change to the role,
- * then the default. An answer that carries a customer amount also needs the person's Customer amounts level to be Read.
+ * then the default.
  */
 export function can(actor: Actor, action: Action): boolean {
   if (actor.role === "owner_admin") return true;
   const locked = lockedRoles(action);
   if (locked) return locked.includes(actor.role);
   if (actor.role === "crew") return DEFAULTS.crew.has(action);
-  if (AMOUNT_BEARING.has(action) && !covers(amountsLevel(actor), "read")) return false;
   if (grantAllows(actor, action)) return true;
   const withheld = WITHHELD.some((w) => w.role === actor.role && w.action === action);
   let storedDeny = false;

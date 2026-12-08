@@ -251,3 +251,7 @@ Row E6:
 - under "1 in or more" Nov 13 keeps its 2 size-unknown points (day passes on its largest).
 - a day the tile takes off the map stays off after "Any size". Come back by itself?
 - at 1.75 the Nov 13 panel keeps the watched-address line, rings and "Select buildings near this day's reports" with 0 hail points. Hide them too?
+
+A15 review round 2:
+
+- Sales' and the Project manager's property writes (location, roof history and its sources) stay refused. The table gives them Maps "do", but the property edit screens with their source lines are A41 (`property.tsx` stays until A41). Moved from "until A15" to A41. What runs meanwhile: the Owner, an Admin and the General contractor's rights as before; the control is refused for one plain reason.

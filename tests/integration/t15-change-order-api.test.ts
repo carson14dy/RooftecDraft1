@@ -552,6 +552,7 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       expect(m.status, JSON.stringify(m.body)).toBe(201);
       const live = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/draft-quote`);
       const cash = live.body.directRate.cash.total.value as string;
+      await w.pool.query("update project set sold_by = $2 where id = $1", [built.projectId, w.estimatorA.userId]); // A15: Sales read a quote only on a job they sold
       const r = await prepareChange(w, w.estimatorA, built.projectId, { pricing: CASH, kind: "scope" });
       expect(r.status, JSON.stringify(r.body)).toBe(201);
       expect(r.body.version.total).toEqual({ known: true, value: cash });

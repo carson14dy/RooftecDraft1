@@ -114,7 +114,7 @@ export function walkWords(doc: Document, words: Words, language: Language): stri
   };
   for (const root of top) {
     const w = doc.createTreeWalker(root, 4 /* text */ | 1 /* element */, {
-      acceptNode: (n) => (n.nodeType === 1 && ((n as Element).hasAttribute("data-sh-nw") || /^(SCRIPT|STYLE|svg)$/i.test((n as Element).tagName)) ? 2 /* reject */ : 1),
+      acceptNode: (n) => (n.nodeType === 1 && ((n as Element).hasAttribute("data-sh-nw") || /^(SCRIPT|STYLE|TEXTAREA|svg)$/i.test((n as Element).tagName)) ? 2 /* reject */ : 1),
     });
     const done = new Set<Text>();
     for (let n: Node | null = w.currentNode; n; n = w.nextNode()) {

@@ -21,7 +21,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 1. **The walk covers page bodies.** `WORD_ROOTS` (app/shell/words.ts) gains `[data-sh-words]`. `Shell` (the old office screens' frame) and the crew phone mark their root. Public pages carry no mark and are not walked.
 2. **The old screens call the walk.** `app/shell/old-words.tsx`: `OldScreenWords`, rendered by `routes/_old-screens.tsx`, reads the member's language and company once from `GET /api/me` (`readWho`); with no answer at all (the crew phone offline) it uses the member the crew page saved in IndexedDB (`getMeta("me")`, which holds the whole `/api/me` answer); a 401 or 403 turns nothing; the public paths (`/sign-in`, `/set-password`, `/l`) are skipped. It then calls the same `useShellWords` as the office frame, so the word files, the company's changed words and the offline copies are the same.
 3. **A line split around a value reads whole.** React draws `Quote {n} of {m}` as separate text nodes. The walk now looks the text pieces of one element up as one line (as it already did for the design's `span.sc-interp` pieces), and falls back to the pieces one by one when no row covers the whole line.
-4. **The words.** 1,328 new `app.` rows in `public/words/en.json` and `es.json` (3,131 to 4,459 keys, every key with its twin), found by reading the fixed text of every JSX line, attribute, conditional and notice of the in-scope files (`tests/support/jsx-words.ts`). Where A39a put its six `app.` rows: the two word files; `fixtures/canvas/registry.ts` is untouched. A row whose English already matched a design row was not added. A line with a value is a `{1}` pattern row; a count is `{1#}` (digits only), so typed text such as "Dashboard of the day" is never read as a pattern. Money, numbers, job numbers and clock values go through the markers exactly as they are. No sample name or job number is in any row (`words:check` and `words-screens.test` check).
+4. **The words.** 1,280 new `app.` rows in `public/words/en.json` and `es.json` (3,131 to 4,411 keys, every key with its twin), found by reading the fixed text of every JSX line, attribute, conditional and notice of the in-scope files (`tests/support/jsx-words.ts`). Where A39a put its six `app.` rows: the two word files; `fixtures/canvas/registry.ts` is untouched. A row whose English already matched a design row was not added. A line with a value is a `{1}` pattern row; a count is `{1#}` (digits only), so typed text such as "Dashboard of the day" is never read as a pattern. Money, numbers, job numbers and clock values go through the markers exactly as they are. No sample name or job number is in any row (`words:check` and `words-screens.test` check).
 
 ## Tests
 
@@ -45,7 +45,7 @@ Not changed: `fixtures/canvas/registry.ts`, `app/ui/`, `tools/port/`, `design/`,
 |---|---|
 | `npm run typecheck` | passed |
 | `npm test` | 158 files: 157 passed, 1 skipped; 2,934 tests passed, 5 skipped, 1 todo (new: `words-screens.test`, 13 tests) |
-| `npm run words:check` | passed: 4,459 keys in English, 4,459 in Español, every key has its twin |
+| `npm run words:check` | passed: 4,411 keys in English, 4,411 in Español, every key has its twin |
 | `npm run port:check`, `npm run port:verify-canvas` | passed |
 | `npm run licenses:check` | passed (182 production packages, no copyleft) |
 | `npm run secrets:check` | passed (1,338 files) |
@@ -65,8 +65,14 @@ Not changed: `fixtures/canvas/registry.ts`, `app/ui/`, `tools/port/`, `design/`,
 
 ## Uncertain, and for Carson or the next session
 
-- **Spanish is this task's own draft, 1,328 rows, unchecked by a person who reads Spanish** (CURRENT_STATE marker). Rows use the formal "usted" the design's words use.
+- **Spanish is this task's own draft, 1,280 rows, unchecked by a person who reads Spanish** (CURRENT_STATE marker). Rows use the formal "usted" the design's words use.
 - **Some lines that React builds in pieces around a conditional word read stiffly** (a plural word or an adjective in its own piece, for example the Canvass panel's "N residential buildings with those statuses"): the pieces are translated one by one because the whole line is not one text node, so the Spanish word order follows the English. Whole-line rows were added for the common ones (counts, the map summary, the recipe line, the agreement subtitle, the crew photo errors). A later screen task that replaces a screen writes its sentences whole.
 - **A loose pattern row can read typed text.** Counts use `{1#}` (digits only); the rest are anchored on fixed words. A typed text that equals a row's English exactly is turned (as in the design's own lookup).
 - **The first paint is English, then turns** (the walk runs in the browser after the words load), as in A39a.
 - `npm run test:e2e` for the crew page was not run (see Checks).
+
+## Fix round (review blocker and should-fixes)
+
+- **Loose patterns.** 50 pattern rows whose fixed text could match typed text ("Mark {1} {2}", "Edit {1}", "to {1}", "{1}: {2} of {3}", "Note: {1}", "Status: {1}" and the like) were dropped, and their lines read English; counts and money became digits-only markers (`{1#}`, `${1#}`). Rule, tested: a free `{n}` needs 10 fixed letters, or a leading punctuation mark, or a digits-only first value; six named short phrases are allowed. 41 source lines are listed in the test as English on purpose.
+- **Typed text.** `data-sh-nw` on addresses, titles, crumbs, next actions, job and company names, section names and photo names (pipeline, property, project pages, crew, shell). One design row ("Day {1#} {2}") still reads typed text that begins "Day 2 ...", so such a text must sit in a marked element.
+- **Sign-out** on the old screens forgets the changed words and the saved language; the language fallback is only for `/crew` with no answer, kept apart from the photo-owner record; office screens with no answer read English. The walk skips `textarea`. Not done: a piece React empties after the walk blanked it.

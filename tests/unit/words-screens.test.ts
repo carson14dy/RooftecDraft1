@@ -13,7 +13,8 @@ import { Shell } from "../../app/components/Shell";
 import { ApiError } from "../../app/lib/api";
 import { makeWords } from "../../app/lib/words";
 import CrewPage from "../../app/routes/crew";
-import { PUBLIC_PATH, readWho } from "../../app/shell/old-words";
+import { CREW_PATH, forgetWho, PUBLIC_PATH, readWho, WHO_KEY } from "../../app/shell/old-words";
+import { PageHead } from "../../app/components/PageHead";
 import { walkWords, WORD_ROOTS } from "../../app/shell/words";
 import rules from "../../app/words/rules.json";
 import en from "../../public/words/en.json";
@@ -40,6 +41,51 @@ function screenFiles(): string[] {
 /** Fixed texts that read the same in both languages on purpose: a brand, a code, a service or a place named as it is, a file kind. */
 const SAME = new Set(["Rooftec", "SKU", "SMS", "Apple Maps", "Google Maps", "Hash", "Total", "Tornado", "PRC-6", "MNY-4", "LAB-1, LAB-3", "Manual", "{1} {2}", "1420 Example Ave"]);
 
+/** Lines left in English on purpose: the row would be a loose pattern (its fixed text is short enough to match something a person typed), so the line has no row. */
+const LOOSE = new Set([
+  "Amount {1}",
+  "Correct {1}",
+  "Credit {1}",
+  "Credited {1}",
+  "Edit {1}",
+  "Ends {1}",
+  "Mark {1} {2}",
+  "Marked {1}: {2} · {3}",
+  "Note: {1}",
+  "PDF SHA-256 {1}",
+  "PDF {1}",
+  "Payments: {1}, {2}",
+  "Received {1}",
+  "Recipe {1} {2}",
+  "Recipe {1} {2},",
+  "Reference: {1}",
+  "Release: {1}",
+  "Release: {1}.",
+  "Released {1}",
+  "Retract {1}",
+  "Status: {1}",
+  "Tender: {1}",
+  "Uploading {1}",
+  "Why: {1}",
+  "base {1} cash",
+  "checked {1}{2}",
+  "inputs {1}",
+  "per {1}",
+  "since {1}",
+  "sold by the {1}",
+  "to {1}",
+  "unknown: {1}",
+  "{1} (Planned)",
+  "{1} + {2} unknown",
+  "{1} · {2} · observed {3}",
+  "{1}, count",
+  "{1}, feet",
+  "{1}, inches",
+  "{1}: why (LAB-6)",
+  "{1}: why (LAB-7)",
+  "{1}: {2} of {3}"
+]);
+
 describe("the screens already on main have their words in both languages (the sweep over their source)", () => {
   it("every fixed word of the office old screens and the crew phone has a row, or reads the same on purpose", () => {
     const files = screenFiles();
@@ -47,9 +93,9 @@ describe("the screens already on main have their words in both languages (the sw
     const left = new Map<string, string>();
     for (const f of files)
       for (const x of foundIn(join(ROOT, f))) {
-        if (SAME.has(x.text)) continue;
-        const shown = x.text.replace(/\{\d\}/g, "7"); // a value stands in each marker
-        if (!W.has(shown) && W.translate(shown, "es") === shown) left.set(x.text, `${f.replace(/^.*app\//, "app/")}:${x.line}`);
+        if (SAME.has(x.text) || LOOSE.has(x.text)) continue;
+        const covered = (v: string) => { const shown = x.text.replace(/\{\d\}/g, v); return W.has(shown) || W.translate(shown, "es") !== shown; }; // a value stands in each marker
+        if (!covered("7") && !covered("$7")) left.set(x.text, `${f.replace(/^.*app\//, "app/")}:${x.line}`);
       }
     expect([...left.entries()]).toEqual([]);
   });
@@ -178,5 +224,86 @@ describe("who is signed in, for a page with no viewer", () => {
   it("leaves the public pages alone", () => {
     for (const p of ["/sign-in", "/set-password", "/l", "/l/abc"]) expect(PUBLIC_PATH.test(p), p).toBe(true);
     for (const p of ["/crew", "/pipeline", "/projects/p1/quote", "/pricebook", "/settings", "/map"]) expect(PUBLIC_PATH.test(p), p).toBe(false);
+  });
+});
+
+// ---------- typed text stays typed (fix round) ----------
+
+/** The rows A39a itself added before this task: a name and a role, a notice and a count line. */
+const A39A_OWN = new Set(["{1}, Estimator", "The Owner’s approvals and returns on your quotes", "Change orders waiting on the Owner"]);
+/** Pattern rows whose fixed text is short but which no typed text can be mistaken for: a fixed phrase of three or more words, a clock-like or coordinate line. */
+const PHRASE_OK = new Set(["Add a photo: {1}", "Pin at {1}, {2}", "All jobs ({1})", "Account, {1}", "Storm day {1}", "Backed by {1}"]);
+const TYPED = ["Mark Van Dyke", "Reminder: top of ridge", "Edit Johnson roof", "to be confirmed", "Note: call after 5 pm", "Status: waiting on the owner", "Retract the old number", "Version two of the sketch", "Ends at the fence", "Release: after the permit", "since the storm", "per the owner"];
+
+describe("typed text is never read as a pattern", () => {
+  it("has no loose pattern row: a free {1} needs at least 10 fixed letters, or a leading punctuation mark, or a digits-only first value", () => {
+    const loose: string[] = [];
+    for (const [k, t] of Object.entries(en)) {
+      if (!k.startsWith("app.") || !/\{\d\}/.test(t) || A39A_OWN.has(t) || PHRASE_OK.has(t)) continue;
+      const fixed = t.replace(/\{\d#?\}/g, "").replace(/[^A-Za-z]/g, "").length;
+      const ok = fixed >= 10 || (/^[^A-Za-z{]/.test(t) && fixed >= 3) || /^\{\d#\}/.test(t);
+      if (!ok) loose.push(t);
+    }
+    expect(loose).toEqual([]);
+  });
+
+  it("leaves names and notes people typed exactly as typed, as plain text and in a drawn page", () => {
+    for (const t of TYPED) expect(W.translate(t, "es"), t).toBe(t);
+    for (const t of TYPED) expect(leftOver(`<p>${t}</p>`), t).toEqual([t]); // reported as English with no row, and not changed
+    const doc = new FDoc(wrap(TYPED.map((t) => `<p>${t}</p>`).join("")));
+    walkWords(doc as unknown as Document, W, "es");
+    expect(doc.texts()).toEqual(TYPED);
+  });
+
+  it("does not walk what a screen marks as typed (addresses, titles, names, next actions, the company)", () => {
+    const head = renderToStaticMarkup(
+      createElement(StaticRouter, { location: "/projects/p1" }, createElement(PageHead, { crumbs: [{ label: "Pipeline", to: "/pipeline" }, { typed: true, label: "Edit Johnson roof" }], title: "Mark Van Dyke", titleTyped: true })),
+    );
+    const doc = new FDoc(wrap(head));
+    walkWords(doc as unknown as Document, W, "es");
+    expect(doc.texts()).toEqual(["Pipeline", "Edit Johnson roof", "Mark Van Dyke"].map((t) => (t === "Pipeline" ? W.translate(t, "es") : t)));
+    // the design's own pattern "Day {1#} {2}" would read this one, so a screen marks it typed
+    const day = new FDoc(wrap("<p data-sh-nw>Day 2 tear-off</p>"));
+    walkWords(day as unknown as Document, W, "es");
+    expect(day.texts()).toEqual(["Day 2 tear-off"]);
+    // the fixed title of another page still turns
+    const fixed = new FDoc(wrap(renderToStaticMarkup(createElement(PageHead, { title: "Pricebook" }))));
+    walkWords(fixed as unknown as Document, W, "es");
+    expect(fixed.texts()).toEqual([W.translate("Pricebook", "es")]);
+    for (const f of ["app/routes/pipeline.tsx", "app/routes/crew.tsx", "app/routes/property.tsx", "app/routes/project.tsx", "app/components/Shell.tsx"]) expect(readFileSync(join(ROOT, f), "utf8"), f).toMatch(/data-sh-nw|titleTyped/);
+  });
+
+  it("skips a textarea's text", () => {
+    const doc = new FDoc(wrap("<textarea>Assigned jobs</textarea><p>Assigned jobs</p>"));
+    walkWords(doc as unknown as Document, W, "es");
+    expect(doc.texts()).toEqual(["Assigned jobs", W.translate("Assigned jobs", "es")]);
+  });
+});
+
+describe("what the old screens keep on a shared phone", () => {
+  it("reads the saved language only on the crew phone with no answer, never on an office screen, and saves it only for the next crew read", async () => {
+    const store = new Map<string, unknown>();
+    const me = { companyId: "c1", language: "es" };
+    const keep = async (w: unknown) => void store.set(WHO_KEY, w);
+    const down = async () => { throw new TypeError("Failed to fetch"); };
+    expect(await readWho(async () => me, null, keep)).toEqual({ language: "es", companyId: "c1" });
+    expect(store.get(WHO_KEY)).toEqual({ language: "es", companyId: "c1" });
+    expect(await readWho(down, async () => store.get(WHO_KEY), keep)).toEqual({ language: "es", companyId: "c1" }); // /crew offline
+    expect(await readWho(down, null, keep)).toBeNull(); // an office screen with no answer reads English
+    expect(CREW_PATH.test("/crew")).toBe(true);
+    expect(CREW_PATH.test("/pipeline")).toBe(false);
+    // sign-out forgets it: the next person on the phone gets nobody's language
+    await forgetWho(async (k, v) => void store.set(k, v));
+    expect(await readWho(down, async () => store.get(WHO_KEY), keep)).toBeNull();
+  });
+
+  it("forgets the changed words and the saved language when the old screens sign out", () => {
+    for (const f of ["app/components/Shell.tsx", "app/routes/crew.tsx"]) {
+      const src = readFileSync(join(ROOT, f), "utf8");
+      const at = src.indexOf("const signOut = async");
+      const body = src.slice(at, at + 600);
+      expect(body, f).toContain("forgetChangedWords()");
+      expect(body, f).toContain("forgetWho()");
+    }
   });
 });

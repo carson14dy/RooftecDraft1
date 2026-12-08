@@ -7,6 +7,8 @@ import { Icon, type IconName } from "./Icon";
 import { PLANNED_NAV, plannedItem } from "./Planned";
 import { StatePanel } from "./StatePanel";
 import type { RoleKey } from "../lib/people";
+import { forgetWho } from "../shell/old-words";
+import { forgetChangedWords } from "../shell/words";
 
 export interface Me {
   userId: string;
@@ -162,6 +164,8 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
 
   const signOut = async () => {
     await api("POST", "/api/auth/sign-out", {}).catch(() => undefined);
+    forgetChangedWords(); // the company's changed words and the saved language are not left for the next person (A39a)
+    void forgetWho();
     navigate("/sign-in", { replace: true });
   };
 
@@ -287,12 +291,12 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
           </button>
           <img src="/brand/rooftec-logo.png" alt="" width={78} height={32} />
           <span className="topbar-text">
-            <b className="company-name">{company}</b>
+            <b className="company-name" data-sh-nw>{company}</b>
             <span className="where">{where}</span>
           </span>
         </header>
         <header className="app-head">
-          <p className="company">{company}</p>
+          <p className="company" data-sh-nw>{company}</p>
           <div className="head-actions">
             {showNewProject ? newProject : null}
             {/* The account chip (templates 2-27): /api/me carries no name, so it shows the role, not initials. */}

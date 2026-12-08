@@ -13,7 +13,7 @@ import { useLocation } from "react-router";
 
 import { api, ApiError } from "../lib/api";
 import { LANGUAGES, type Language } from "../lib/people";
-import { getMeta } from "../lib/photo-store";
+import { getMeta, setMeta } from "../lib/photo-store";
 import { useShellWords } from "./words";
 
 export interface Who {
@@ -22,6 +22,9 @@ export interface Who {
 }
 
 /** A page with no member behind it: sign-in, the password page and the customer's link. */
+/** The crew phone, which works offline and so may read the saved member. */
+export const CREW_PATH = /^\/crew(\/|$)/;
+
 export const PUBLIC_PATH = /^\/(sign-in|set-password|l)(\/|$)/;
 
 const asWho = (x: unknown): Who | null => {
@@ -29,15 +32,40 @@ const asWho = (x: unknown): Who | null => {
   return typeof r.companyId === "string" && r.companyId && (LANGUAGES as readonly unknown[]).includes(r.language) ? { language: r.language as Language, companyId: r.companyId } : null;
 };
 
-/** The signed-in member's language and company: from the server, else (no answer) from the member this phone saved. */
+/** The key of the language and company this phone last read for the crew page (the crew phone's own saved member keeps the photos' owner and is not used for words). */
+export const WHO_KEY = "who";
+
+/** Forgets the saved language and company: at sign-out, so the next person on a shared phone starts from their own. */
+export async function forgetWho(set: (key: string, value: unknown) => Promise<void> = setMeta): Promise<void> {
+  try {
+    await set(WHO_KEY, null);
+  } catch {
+    // no storage: nothing was kept
+  }
+}
+
+/**
+ * The signed-in member's language and company: from the server; with no answer at all, only on the crew phone, from the
+ * last member that read them there (`saved`, cleared at sign-out). An office old screen with no answer reads English.
+ */
 export async function readWho(
   read: () => Promise<unknown> = () => api("GET", "/api/me"),
-  saved: () => Promise<unknown> = () => getMeta("me"),
+  saved: (() => Promise<unknown>) | null = () => getMeta(WHO_KEY),
+  keep: (w: Who) => Promise<void> = (w) => setMeta(WHO_KEY, w),
 ): Promise<Who | null> {
   try {
-    return asWho(await read());
+    const w = asWho(await read());
+    if (w) {
+      try {
+        void keep(w).catch(() => undefined);
+      } catch {
+        // no storage: the next page asks again
+      }
+    }
+    return w;
   } catch (e) {
     if (e instanceof ApiError) return null; // signed out, or no right here: nothing to turn
+    if (!saved) return null;
     try {
       return asWho(await saved());
     } catch {
@@ -59,12 +87,12 @@ export function OldScreenWords() {
   useEffect(() => {
     if (skip) return;
     let live = true;
-    void readWho().then((w) => {
+    void readWho(undefined, CREW_PATH.test(pathname) ? undefined : null).then((w) => {
       if (live) setWho(w);
     });
     return () => {
       live = false;
     };
-  }, [skip]);
+  }, [skip, pathname]);
   return who && !skip ? <Walk who={who} /> : null;
 }

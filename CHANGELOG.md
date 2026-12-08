@@ -2,6 +2,13 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A8a, Sign in, Customer document and Customer link parity on sample data
+
+- **Plan task:** A8a (plan 4.1). The [record](docs/tasks/A8a.md) has the cases, the checks and the open questions.
+- **New:** the empty paper layout `app/routes/_paper.tsx` (plan 1.1 tree 3: no office shell, no viewer read, no shell, kit or live sheet), held by `tests/unit/paper-layout.test.ts` and the client-bundle tests (they read the built chunks); `tests/visual/cases-a8a.ts` (43 cases: 5 whole pages, the Document also at 1440, and 38 first screens) and their 43 reference pictures made from the pinned design; the style-collision report and its test.
+- **Changed:** the canvas checks take Sign in, the customer link page and the Document at depth top: a page flag `popups: false` makes check 8 require that no popup opens (stricter), and a page load waits up to 5 s for no `[aria-busy="true"]`.
+- **Not changed:** any production address (sign-in, set-password and the link page stay on their old screens until A13 and A34), any generated screen, page sheet or design logic file, any golden fixture value.
+
 ## 2026-12-08: A39a part 2, the screens already on main and the crew phone in Español
 
 - **Plan task:** A39a part 2 (plan 4.1, "Words": a screen already on main gets its words in A39a; the split is recorded in [A39a](docs/tasks/A39a.md)). The [record](docs/tasks/A39a-part2.md) has the files, the checks and what is left in English.

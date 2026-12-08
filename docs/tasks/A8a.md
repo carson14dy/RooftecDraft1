@@ -1,13 +1,13 @@
 # Task record: A8a, parity on sample data: Sign in, Customer document, Customer link page
 
-This is the G7 record. Only measured values appear; anything not measured says so. **Draft, after the first review's fix round:** the reference pictures do not exist yet. This lane had no `design-ref/`, so the design side was never rendered and nothing was compared at 0 pixels; the pictures and their gate results are the coordinator's re-make (marked "pending" below).
+This is the G7 record. Only measured values appear; anything not measured says so. This lane had no `design-ref/`: the reference pictures were made from the pinned design by the coordinator's re-make on this branch.
 
 | Field | Value |
 |---|---|
 | Task | A8a of the app plan (4.1, A8a and A8b block): the Sign in, Customer document and Customer link page artboards are 0-pixel copies in the sample test build, every state and document kind they draw that is proportionate to compare, and the paper layout (`app/routes/_paper.tsx`, plan 1.1 tree 3) exists, empty |
 | Approved | Carson DeYoung: working through the plan's tasks in order without stopping (2026-11-06; question 25, 2026-11-16). Design pin "Pin now, build app" (2026-11-25). The picture cap raised to 60 MB (2026-12-08, per A7c's record) |
 | Goal | Plan 4.1, A8a: the generated screens and page styles, reference pictures at 390 x 844 (the Document also at 1440), pixel gate, client-bundle test; no production address changes |
-| Branch | `claude/a8a-parity`, built from main; the A7c and A7d branches are not merged. No commit, push or pull request by the worker; no CI run triggered |
+| Branch | `claude/a8a-parity`, built from main; main merged at A8a's merge turn (A7c and A7d in). The workers committed nothing; the session committed and pushed; pull request 70 |
 | Effort | Not measured |
 | Wall clock | Not measured (the session's start and end were not noted). Measured runs, 2026-12-08, pinned image: the canvas gate for the three A8a pages 41 s (24 passed, 6 skipped); the same gate on the shell template, Settings and the Pipeline 5.5 min; the 43-case stability probe (6 loads each) 4.1 min of tests |
 | Provider wait, user wait | Not measured |
@@ -56,7 +56,11 @@ Bytes by case: signin 26,606; set-password 31,540; customer-link 65,000; documen
 
 ## Pixel results
 
-**Pending the coordinator's re-make.** Not measured: the design side, the reference pictures, `npm run visual`, `visual:remake -- --check` and the picture size after compression. `visual-gate.test.ts` fails two tests until the pictures exist (below).
+| Run | Result |
+|---|---|
+| Coordinator's re-make of A8a's own cases (pinned image, 2026-12-08, `7361a94`) | **43 of 43** at 0 different pixels; 43 pictures written, 3,897,436 bytes |
+| Full re-make for the manifest | At A8a's merge turn, by the coordinator, after main (with A7d) was merged in |
+| CI before the manifest (pull request 70, `7361a94`) | `visual-gate.test.ts` failed its 2 manifest tests and the gate failed every A8a case on the missing manifest entry, before any comparison; every case with an entry passed at 0 different pixels |
 
 ## Checks
 

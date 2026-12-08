@@ -77,6 +77,11 @@ function chunkSet(files: Map<string, string>, manifest: Manifest, route: string)
   return seen;
 }
 
+/** The shared style sheets (`/assets/kit-*.css`, `/assets/shell-*.css`) a chunk set names: a layout loads a sheet through the `links` export's `?url` import, so its chunk holds the sheet's address (the manifest's `css` list stays empty for it). */
+function sharedSheets(files: Map<string, string>, set: Set<string>): string[] {
+  return [...new Set([...set].flatMap((url) => [...files.get(join(CLIENT, url))!.matchAll(/\/assets\/(?:kit|shell)-[\w-]+\.css/g)].map((m) => m[0])))].sort();
+}
+
 /** The quoted strings and static template parts of a chunk: a conservative read of its literals. */
 function literals(text: string): string[] {
   return [...text.matchAll(/"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\$]|\\.|\$(?!\{))*)(?:`|\$\{)/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? "");
@@ -318,7 +323,7 @@ describe("client bundle: the office shell stays off the phone and public pages (
     expect(shellLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")).sort()).toEqual(SHELL_MARKERS.map(([w]) => w).sort());
   });
 
-  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password"]) {
+  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password", "routes/_paper"]) {
     it(`${route} loads no part of the office shell`, () => {
       const manifest = readManifest(sources);
       const set = chunkSet(sources, manifest, route);
@@ -327,6 +332,36 @@ describe("client bundle: the office shell stays off the phone and public pages (
       expect(shellLeaks(sources, set)).toEqual([]);
     });
   }
+
+  // A8a (plan 1.1, tree 3): the paper layout draws no shell and loads no shared style sheet of its own (no shell.css, no kit.css).
+  // The manifest's own `css` list is empty for every route (sheets arrive through `links`), so the real check reads the chunks:
+  // the office layout's set names the kit and shell sheets and the paper layout's set names none.
+  it("the paper layout is in the build, holds no route yet, and loads no shared style sheet (the office layout does)", () => {
+    const manifest = readManifest(sources);
+    const paper = manifest.routes["routes/_paper"] as ManifestRoute & { css?: string[] };
+    expect(paper, "the paper layout route").toBeDefined();
+    expect(paper.css ?? []).toEqual([]);
+    expect(Object.values(manifest.routes).filter((r) => r.parentId === "routes/_paper")).toEqual([]);
+    const set = chunkSet(sources, manifest, "routes/_paper");
+    expect(set.has(manifest.routes["routes/_office"]!.module)).toBe(false);
+    const office = sharedSheets(sources, chunkSet(sources, manifest, "routes/_office"));
+    expect(office.map((u) => u.replace(/-[\w-]+\.css$/, "")).sort(), "the office layout's chunks name the kit and shell sheets").toEqual(["/assets/kit", "/assets/shell"]);
+    expect(sharedSheets(sources, set), "the paper layout's chunks name no kit or shell sheet").toEqual([]);
+  });
+
+  it("the sheet check would catch a layout that loads the kit sheet (in-memory build)", () => {
+    const routes = { root: { module: "/assets/root.js" }, "routes/_paper": { module: "/assets/paper.js", parentId: "root" } };
+    const fake = new Map<string, string>([
+      [join(CLIENT, "assets/manifest-x.js"), `window.__reactRouterManifest=${JSON.stringify({ entry: { module: "/assets/entry.js", imports: [] }, routes })};`],
+      [join(CLIENT, "assets/entry.js"), "export const e=1;"],
+      [join(CLIENT, "assets/root.js"), "export const r=1;"],
+      [join(CLIENT, "assets/paper.js"), 'import k from"./kit.js";export const links=()=>[{rel:"stylesheet",href:k}];'],
+      [join(CLIENT, "assets/kit.js"), 'export default"/assets/kit-AbCd1234.css";'],
+    ]);
+    expect(sharedSheets(fake, chunkSet(fake, readManifest(fake), "routes/_paper"))).toEqual(["/assets/kit-AbCd1234.css"]);
+    fake.set(join(CLIENT, "assets/paper.js"), "export const links=()=>[];");
+    expect(sharedSheets(fake, chunkSet(fake, readManifest(fake), "routes/_paper"))).toEqual([]);
+  });
 
   it("the check would catch the shell on the crew page (in-memory build)", () => {
     const fake = new Map<string, string>([
@@ -420,7 +455,7 @@ describe("client bundle: Motion stays off the crew phone and the link page (A5)"
     expect(motionLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")).sort()).toEqual(MOTION_MARKERS.map(([w]) => w).sort());
   });
 
-  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password"]) {
+  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password", "routes/_paper"]) {
     it(`${route} loads no Motion code`, () => {
       const manifest = readManifest(sources);
       const set = chunkSet(sources, manifest, route);

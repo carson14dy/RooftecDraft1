@@ -46,7 +46,7 @@ function Measurements({ id, me }: { id: string; me: Me }) {
       .then(([measurements, quote]) => {
         if (!latest.current.isCurrent(ticket)) return;
         setM(measurements);
-        setQ(quote);
+        setQ((quote as { amountsWithheld?: boolean }).amountsWithheld ? null : quote); // amounts left out by the server: no quote summary here
         setError(null);
       })
       .catch((e) => {
@@ -74,10 +74,11 @@ function Measurements({ id, me }: { id: string; me: Me }) {
         <PageHead
           crumbs={[
             { label: "Pipeline", ...(isOwner ? { to: "/pipeline" } : {}) },
-            { label: address, ...(isOwner ? { to: `/projects/${m.project.id}` } : {}) },
+            { typed: true, label: address, ...(isOwner ? { to: `/projects/${m.project.id}` } : {}) },
             { label: "Measurements" },
           ]}
           title={address}
+          titleTyped
           sub={
             <>
               {titleCase(m.project.workType)} · {m.project.status} · {sections.length} {sections.length === 1 ? "section" : "sections"}

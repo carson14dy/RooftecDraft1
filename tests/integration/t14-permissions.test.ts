@@ -29,6 +29,8 @@ describe.skipIf(!hasDatabase)("T14 permissions: the money routes", () => {
   beforeAll(async () => {
     w = await paymentApiWorld("t14perm", { paymentSeams: { simulatedProvider: true } });
     ea = await executedAt(w, "10000.00");
+    // A15: Sales read an agreement and its deliveries only on a job they sold.
+    await w.pool.query("update project set sold_by = $2 where id = $1", [ea.projectId, w.estimatorA.userId]);
     const s = await postSchedule(w, ea.agreementId, SPLIT);
     expect(s.status, JSON.stringify(s.body)).toBe(201);
     day = await today(w);

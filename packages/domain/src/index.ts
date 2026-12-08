@@ -8,6 +8,7 @@
 export { CONSTANTS_VERSION } from "./constants.client.generated";
 export * from "./agreement";
 export * from "./agreement-document";
+export * from "./business-minutes";
 export * from "./buildings";
 export * from "./canonical";
 export * from "./canvass";
@@ -46,6 +47,7 @@ export * from "./recipe";
 export * from "./rules-pack";
 export type { ConstantsInput, EngineSettings, PaymentSettings } from "./settings";
 export * from "./slope";
+export * from "./steps";
 export * from "./storm";
 export * from "./units";
 export * from "./unknown";

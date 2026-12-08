@@ -15,6 +15,12 @@ import type { GatePage } from "./run";
 export const PAGES: GatePage[] = [
   { board: "_Shell", path: "/shell" },
   { board: "Artboard-brj7", path: "/", depth: "top" },
+  // A8a: the three paper pages (no office frame), at depth top on main too. Sign in has no popup, so it declares
+  // `popups: false` and check 8 asserts that none opens; the link page's busy state ("Opening your documents") is waited
+  // out by the gate's load; the Document is at the design's default document.
+  { board: "SignIn", path: "/sign-in", depth: "top", popups: false },
+  { board: "Customer-Link", path: "/l#link=executed-1039", depth: "top" },
+  { board: "Document", path: "/documents/contract-1039", depth: "top" },
   // A6: a project page under the project frame (app/shell/ProjectFrame.tsx), the Closeout tab of P-1032, at depth top
   // on main too (the frame's More menu, tabs and track are its own controls) until A7b wires the project pages.
   { board: "Project-Closeout", path: "/projects/P-1032/closeout", depth: "top" },
@@ -43,6 +49,16 @@ export const PAGES: GatePage[] = [
   { board: "Project-Payments", path: "/projects/P-1032/payments", depth: "top" },
   { board: "Project-Materials", path: "/projects/P-1036/materials", depth: "top" },
   { board: "Project-Production", path: "/projects/P-1036/production", depth: "top" },
+  // A7d: Tools, the three Team Hub pages, the Customer panel and the Index, at depth top on main too (their tabs, lists,
+  // sheets and popovers are their own controls, opened at top). The Customer panel is the panel over the Team Hub's
+  // Customers page, opened on the design's default customer (Pat Lindgren), so its address has a query string: the
+  // crawl compares `location.href` without its hash against this address as it stands, and the query stays.
+  { board: "Tools", path: "/tools", depth: "top" },
+  { board: "TeamHub", path: "/team", depth: "top" },
+  { board: "TeamHub-Customers", path: "/team/customers", depth: "top" },
+  { board: "TeamHub-People", path: "/team/people", depth: "top" },
+  { board: "CustomerDrawer", path: "/team/customers?customer=pat-lindgren", depth: "top" },
+  { board: "Index", path: "/index", depth: "top" },
 ];
 
 /** The pages the canvas job crawls at depth full (pull request and main): the ones its 60 minutes are budgeted for. */

@@ -29,8 +29,11 @@ export default [
   // stays the old screen until A39, the sales phone is built by A40 and the canvass phone by A42.
   layout("routes/_phone.tsx", []),
   layout("routes/_old-screens.tsx", { id: "old-screens-phone" }, [route("crew", "routes/crew.tsx")]),
-  // 3. Public and paper: no shell. Sign in and the customer's link (T13: standalone; the token rides in the fragment,
-  // never the path) are old screens until A8a (routes/_paper.tsx). Every other address: 404, with the old styles (A2).
+  // 3. Public and paper: no shell. The paper layout (A8a, routes/_paper.tsx) draws no shell, loads no shell or kit sheet
+  // and reads no viewer. No paper page is replaced yet (A8a: no production address changes), so it holds none. Sign in
+  // and the customer's link (T13: standalone; the token rides in the fragment, never the path) are old screens until
+  // A13 and A34. Every other address: 404, with the old styles (A2).
+  layout("routes/_paper.tsx", []),
   layout("routes/_old-screens.tsx", { id: "old-screens-public" }, [
     route("sign-in", "routes/sign-in.tsx"),
     route("set-password", "routes/set-password.tsx"),

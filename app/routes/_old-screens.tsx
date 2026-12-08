@@ -11,13 +11,20 @@ import font700 from "@fontsource/plus-jakarta-sans/latin-700.css?url";
 // The 800 weight sets the company name and the page titles (design draft 1, Cream).
 import font800 from "@fontsource/plus-jakarta-sans/latin-800.css?url";
 
+import { OldScreenWords } from "../shell/old-words";
 import oldStyles from "../styles/old/app.css?url";
 
 // The typeface is bundled with the app (no font service), so screens work offline once loaded.
 export const links = () => [font400, font500, font600, font700, font800, oldStyles].map((href) => ({ rel: "stylesheet", href }));
 
 export default function OldScreens() {
-  return <Outlet />;
+  // A39a part 2: the marked pages (the office screens and the crew phone) read in the member's language.
+  return (
+    <>
+      <OldScreenWords />
+      <Outlet />
+    </>
+  );
 }
 
 /**

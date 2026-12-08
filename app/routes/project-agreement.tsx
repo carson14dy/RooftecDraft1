@@ -42,6 +42,7 @@ export default function AgreementPage() {
 function Agreement({ id, me }: { id: string; me: Me }) {
   const [page, setPage] = useState<AgreementPageData | null>(null);
   const [deliveries, setDeliveries] = useState<DeliveryView[]>([]);
+  const [withheld, setWithheld] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   // Counts every refusal, so the same message twice still brings the banner into view.
@@ -54,8 +55,9 @@ function Agreement({ id, me }: { id: string; me: Me }) {
     (async () => {
       const [p, d] = await Promise.all([api<AgreementPageData>("GET", `/api/projects/${id}/agreement`), api<{ deliveries: DeliveryView[] }>("GET", `/api/projects/${id}/deliveries`)]);
       if (!latest.current.isCurrent(ticket)) return;
+      setWithheld(Boolean((p as { amountsWithheld?: boolean }).amountsWithheld)); // amounts left out by the server: Sales, on a job they did not sell
       setPage(p);
-      setDeliveries(d.deliveries);
+      setDeliveries(d.deliveries ?? []);
       setError(null);
     })().catch((e) => {
       if (latest.current.isCurrent(ticket)) setError(e instanceof Error ? e.message : "Could not load.");
@@ -85,6 +87,13 @@ function Agreement({ id, me }: { id: string; me: Me }) {
   if (!page) {
     return <main className="canvas">{error ? <p className="error" role="alert">{error}</p> : <StatePanel kind="loading" message="Loading the agreement." />}</main>;
   }
+  if (withheld) {
+    return (
+      <main className="canvas">
+        <StatePanel kind="permission" headingLevel={1} title="Permission needed" message={me.role === "estimator" ? "Amounts show only on a job you sold. Ask the Owner or the seller." : "Customer amounts need the Owner's permission."} />
+      </main>
+    );
+  }
   const p = page.project;
   const address = addressOf(p);
   const a = page.agreement && page.agreement.state !== "voided" ? page.agreement : null;
@@ -97,8 +106,9 @@ function Agreement({ id, me }: { id: string; me: Me }) {
     <main className="canvas">
       <div className="page agreement-page">
         <PageHead
-          crumbs={[{ label: "Pipeline", to: me.role === "owner_admin" ? "/pipeline" : undefined }, { label: address, to: me.role === "owner_admin" ? `/projects/${p.id}` : undefined }, { label: "Agreement" }]}
+          crumbs={[{ label: "Pipeline", to: me.role === "owner_admin" ? "/pipeline" : undefined }, { typed: true, label: address, to: me.role === "owner_admin" ? `/projects/${p.id}` : undefined }, { label: "Agreement" }]}
           title={address}
+          titleTyped
           sub={`Agreement${shownAgreement ? `, quote version ${shownAgreement.versionNumber}` : ""}${page.history.length > 1 ? `, ${page.history.length} prepared in all` : ""}`}
         />
         <ProjectTabs projectId={id} current="agreement" me={me} />

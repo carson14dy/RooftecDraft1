@@ -14,6 +14,7 @@ import {
   WARRANTY_YEARS_NOT_SET,
   laborYearsSet,
 } from "@rooftec/domain";
+import { recordStep } from "./steps";
 import type express from "express";
 import type pg from "pg";
 
@@ -307,6 +308,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
          values (app_company_id(), $1, $2, $3::date, $4, $5, $6) returning id`,
         [project.id, kind, completedOn, supersedesId, key, sha],
       );
+      await recordStep(c, project.id);
       const record = await view(rows[0]!.id);
       // W52: closing is where the commission adjustment line is made, from the actual costs. It waits for A15b's record.
       return { status: 201, body: kind === "closed" ? { record, commission: canSeeCommission(actor) ? await commissionBasis(c, project.id) : null } : { record } };
@@ -356,6 +358,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
        select app_company_id(), $1, key, case when position = 1 then 'in_progress'::stage_state else 'not_started'::stage_state end from stage_definition`,
       [id],
     );
+    await recordStep(c, id);
     return { status: 201, body: { callback: view(id) } };
   }));
 }

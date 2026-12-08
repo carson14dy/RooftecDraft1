@@ -1,4 +1,5 @@
 import type express from "express";
+import { recordStep } from "./steps";
 import type { NextFunction, Request, Response } from "express";
 import type pg from "pg";
 
@@ -52,6 +53,7 @@ import {
 
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import { jobScopeFor } from "./job-scope";
 import { isUuid, withTenant } from "./db";
 import { loadPricingInputs, money, percentSetting, shapeDraftQuote } from "./draft-quote";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
@@ -793,6 +795,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     if (contract !== null && r.changeOrder !== undefined) {
       await insertChangeOrder(c, { projectId: project.id, optionId, versionId: id, contract, kind: r.changeOrder.kind, reason: r.changeOrder.reason, midInstall: r.changeOrder.midInstall, newTotal: total!, lines: r.changeOrder.lines });
     }
+    await recordStep(c, project.id);
     return { status: 201, body: await detail(c, actor, id) };
   }));
 
@@ -918,6 +921,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       [v.snapshot_sha256, documentSha256, validUntil, id, rev],
     );
     if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
+    await recordStep(c, v.project_id);
     const internal = s.view_internal.internal;
     return {
       body: {
@@ -945,6 +949,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
       const { rows } = await c.query("update estimate_version set state = $1, state_reason = $2 where id = $3 and revision = $4 returning id", [to, reason, id, rev]);
       if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
+      await recordStep(c, v.project_id);
       return { body: { version: versionHeader(await getVersion(c, id)) } };
     });
   api.post("/quote-versions/:id/return", close("returned"));
@@ -1021,6 +1026,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       [evidenceId, key, id, rev],
     );
     if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
+    await recordStep(c, v.project_id);
     return respond(evidenceId);
   }));
 
@@ -1038,6 +1044,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     await c.query("update agreement set state = 'voided', void_reason = $2 where version_id = $1 and state = 'approved'", [id, `The customer declined quote version ${v.number}: ${reason}`]);
     const { rows } = await c.query("update estimate_version set state = 'declined', state_reason = $1 where id = $2 and revision = $3 returning id", [reason, id, rev]);
     if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
+    await recordStep(c, v.project_id);
     return { body: { version: versionHeader(await getVersion(c, id)) } };
   }));
 
@@ -1047,6 +1054,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       const actor = authorize(await resolveActor(auth, db, headersOf(req)), "estimate.read");
       const id = idParam(req);
       const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+        await jobScopeFor(c, actor, "estimate.read", req); // A15: Sales open a customer document only on a job they sold
         const { rows } = await c.query<{ number: number; state: VersionState; amends_id: string | null; pdf: Buffer | null; sha256: string | null }>(
           `select v.number, v.state, v.amends_id, d.pdf, d.sha256 from estimate_version v
              left join estimate_document d on d.company_id = v.company_id and d.version_id = v.id

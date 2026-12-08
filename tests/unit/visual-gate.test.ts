@@ -387,6 +387,9 @@ describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () =>
     expect(PAGES.map((p) => [p.board, pageDepth(p, "full")])).toEqual([
       ["_Shell", "full"],
       ["Artboard-brj7", "top"],
+      ["SignIn", "top"],
+      ["Customer-Link", "top"],
+      ["Document", "top"],
       ["Project-Closeout", "top"],
       ["Field-Sales", "top"],
       ["Survey2-Crew", "top"],
@@ -405,6 +408,12 @@ describe("the canvas checks' word list (tests/e2e/canvas-gate/words.txt)", () =>
       ["Project-Payments", "top"],
       ["Project-Materials", "top"],
       ["Project-Production", "top"],
+      ["Tools", "top"],
+      ["TeamHub", "top"],
+      ["TeamHub-Customers", "top"],
+      ["TeamHub-People", "top"],
+      ["CustomerDrawer", "top"],
+      ["Index", "top"],
     ]);
   });
 });

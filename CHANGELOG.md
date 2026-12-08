@@ -2,6 +2,52 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A19, lead intake: opportunity leads, business hours, wait timers
+
+- **Scope:** A19 of the app plan ([record](docs/tasks/A19.md)), pull request 67. New: migration `041_inquiries_business_hours.sql` (`inquiry`, `business_hours`), `packages/domain/src/business-minutes.ts`, `server/inquiries.ts`, `tests/unit/business-minutes.test.ts`, `tests/integration/a19-inquiries.test.ts`. Changed: `server/api.ts`, `server/projects.ts` (`getProject` exported), `server/export.ts`, the t9 table list, and `tests/integration/a10-permit-api.test.ts` (a unique street per job; a repeated random house number made it fail about once in a hundred runs). No package, constant, golden value or design file changed.
+  - 2026-11-17, Carson (question 17): no website, so no public intake route is built; the inquiry lists show their first-use state.
+  - 2026-12-08, our reading (the plan's default, for Carson to overrule): business hours default to Monday to Friday 08:00 to 17:00 in the company's time zone until the Owner or an Admin sets them; filing onto a house with an open job of the same work links to that job and keeps its source.
+- **Checks:** typecheck, 2,958 unit tests, secret scan, constants and licence checks; CI on `db0ef7b` green, including the database tests.
+## 2026-12-08: CI Integration job limit
+
+- 2026-12-08: Integration job limit 20 to 30 minutes; the suite ran 19-20 min and one run was cancelled at the limit.
+
+## 2026-12-08: A15, own jobs, assigned jobs and money by role
+
+- **Scope:** A15 of the app plan ([record](docs/tasks/A15.md)), on `claude/a15-money-by-role`, on main after A14 (pull request 58). New: migration `042_job_scope.sql` (`project.sold_by`, `project_gc_assignment`, the General contractor's job-scope guards), `server/job-scope.ts`, the pure rules in `packages/domain/src/access.ts`, `tests/integration/a15-job-scope.test.ts` and `a15-sweeps.test.ts`. No golden fixture value changed, no package added, no constant changed.
+- Sales read every open job and see its amounts only on a job they sold or are accountable for. The General contractor's Materials, Production and Closeout writes cover every job while he is the only one, and only the jobs assigned to him once there are two (refused with "This job is not assigned to you.", route and database); photos and readiness follow the assignment in both cases. The Owner, an Admin or a Project manager assigns. The balance word and the schedule's amounts are `GET /projects/:id/balance`; the crew phone's job list carries the hold as a word. Review round 1: Sales act only on their own jobs (route and database), the General contractor reads supplier prices and labor rates at `GET /pricebook/costs`, and the sweeps are stricter (see the record).
+- **Review rounds 2 and 3 (2026-12-08):** Sales, the General contractor and the Project manager read quotes and agreements with every customer amount left out and `amountsWithheld: true` where the job or the stored "Customer amounts" level does not allow them (the quote and agreement screens show the permission panel; a change order's `change` amount is stripped too); the General contractor's Pipeline moves a job between Materials and Closeout; `property.manage` for Sales and the Project manager moves to A41; the payment schedule's amounts follow the new action `schedule.read`; "accountable for" and a General contractor's project writes are guarded in the database. Details: [record](docs/tasks/A15.md).
+- 2026-12-08 (coordinator, under Carson's 'just do recommended'): A15 stays one PR at about 37 hand-written files, over plan 4.1's ~30, because 21 are tests and a split would cost about a day and two review cycles.
+
+## 2026-12-08: A8a, Sign in, Customer document and Customer link parity on sample data
+
+- **Plan task:** A8a (plan 4.1). The [record](docs/tasks/A8a.md) has the cases, the checks and the open questions.
+- **New:** the empty paper layout `app/routes/_paper.tsx` (plan 1.1 tree 3: no office shell, no viewer read, no shell, kit or live sheet), held by `tests/unit/paper-layout.test.ts` and the client-bundle tests (they read the built chunks); `tests/visual/cases-a8a.ts` (43 cases: 5 whole pages, the Document also at 1440, and 38 first screens) and their 43 reference pictures made from the pinned design; the style-collision report and its test.
+- **Changed:** the canvas checks take Sign in, the customer link page and the Document at depth top: a page flag `popups: false` makes check 8 require that no popup opens (stricter), and a page load waits up to 5 s for no `[aria-busy="true"]`.
+- **Not changed:** any production address (sign-in, set-password and the link page stay on their old screens until A13 and A34), any generated screen, page sheet or design logic file, any golden fixture value.
+
+## 2026-12-08: A39a part 2, the screens already on main and the crew phone in Español
+
+- **Plan task:** A39a part 2 (plan 4.1, "Words": a screen already on main gets its words in A39a; the split is recorded in [A39a](docs/tasks/A39a.md)). The [record](docs/tasks/A39a-part2.md) has the files, the checks and what is left in English.
+- **New:** `app/shell/old-words.tsx` (the member's language and company from `GET /api/me`, or the member the phone saved when there is no answer; the old screens' layout calls the walk); 1,280 `app.` rows in both word files (4,411 keys each, every key with its twin), the Spanish of the fixed text of `/crew` and the office old screens; `tests/unit/words-screens.test.ts` and `tests/support/jsx-words.ts` (the sweep).
+- **Changed:** `app/shell/words.ts` (the walk also covers a page root marked `data-sh-words`, and reads the text pieces React splits around a value as one line); `app/routes/_old-screens.tsx`, `app/components/Shell.tsx` and `app/routes/crew.tsx` (the marker and the call, no other markup).
+- **Not changed:** English rendering, the public pages (sign-in, set-password, the customer's link), paperwork (`paper.` rows), money, clocks, roles and permissions, the design's word table and every file under `app/ui/`, any reference picture, any golden fixture value, the dependency list, the database (no migration), `public/sw.js`.
+- The new Spanish rows are this task's own draft wording (Carson, 2026-11-18): no person who reads Spanish has checked them.
+
+## 2026-12-08: A17, job numbers and the 12-step track
+
+- **Scope:** A17 of the app plan ([record](docs/tasks/A17.md)), pull request 64. New: migration `040_job_numbers_steps.sql` (`job_counter`, `project.job_number`, `project_step_entered`, five lead sources), `packages/domain/src/steps.ts`, `server/steps.ts`, `tests/unit/steps.test.ts`, `tests/integration/a17-job-steps.test.ts`. Changed: `packages/domain/src/leads.ts` (every listed source is stored), `server/projects.ts`, `quotes.ts`, `agreements.ts`, `change-orders.ts`, `deliveries.ts`, `closeout.ts`, `export.ts`, and the tests that list tables and security-definer functions. `tests/unit/words.test.ts` now pins A39a's migration after 038 rather than as the newest. No package, constant, golden value or design file changed.
+  - 2026-11-17, Carson (question 7): the first real job is 1601 S Discovery Ave and takes P-1001; the 12 steps are worked out from the 8 stages. No task creates that job.
+  - 2026-12-08, our reading (the plan's default, for Carson to overrule): "booking" and "canvass" are lead sources; Proposal is an issued quote with none accepted; Follow Up is paid and closed, or retired as completed; a held stage counts as reached.
+- **Checks:** typecheck, 2,939 unit tests, secret scan, constants check; CI on `3fa9c35` green, including the database tests.
+
+## 2026-12-08: A7d, Tools, Team Hub (three), Customer panel and Index parity on sample data
+
+- **Plan task:** A7d (plan 4.1). The [record](docs/tasks/A7d.md) has the cases, the checks and the open questions.
+- **New:** `tests/visual/cases-a7d.ts` (60 cases: the six boards whole as the Owner at 1440 x 900 and 390 x 844, and 48 first screens: each Tools tool, the page sheets, the role views, the panel states), 60 reference pictures made from the pinned design (9,511,900 bytes; the folder 48.8 MB of the 60 MB cap), `tests/unit/a7d-cases.test.ts`, the style-collision report `docs/tasks/A7d-style-collisions.md` with its test; the six pages in the canvas checks at depth top.
+- **Changed (sample build only):** `app/sample/office.tsx` runs the design's `pgScrollEnd` once the faces have loaded, and lays out each select again then, as the design (which mounts its logic after its faces) does; without them the Customers thread scrolled to one of three places and three selects sat 1 px high at 390 wide.
+- **Not changed:** any generated screen, page sheet or design logic file; any production address; any golden fixture value.
+
 ## 2026-12-08: Reference-picture cap raised to 60 MB (Carson)
 
 - **Scope:** `tests/visual/goldens.ts` (`SIZE_CAP`), `tests/unit/visual-gate.test.ts`, plan 1.5.

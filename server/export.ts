@@ -43,6 +43,12 @@ const TABLES: TableSpec[] = [
   // The permission store (A14): a role's stored changes and the permissions added for one person, with their whole history.
   { table: "role_permission", sql: "select seq, id, company_id, role, area, level, created_by, created_at from role_permission order by seq" },
   { table: "member_permission", sql: "select seq, id, company_id, membership_id, area, level, created_by, created_at from member_permission order by seq" },
+  // Job numbers and the step log (A17).
+  { table: "job_counter", sql: "select id, company_id, last_number, updated_at from job_counter order by company_id" },
+  { table: "project_step_entered", sql: "select seq, id, company_id, project_id, step, entered_at from project_step_entered order by seq" },
+  // Opportunity leads and business hours (A19).
+  { table: "inquiry", sql: "select id, company_id, property_id, address_line, city, source_kind, received_at, notes, filed_project_id, dismissed_at, dismissed_by, dismissed_reason, revision, created_at, updated_at from inquiry order by received_at, id" },
+  { table: "business_hours", sql: "select id, company_id, week, revision, updated_at from business_hours order by company_id" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
   // The company's changed words (A39a, migration 039): append-only; the latest row for a key and language is the word shown.
   { table: "word_change", sql: "select id, company_id, key, language, text, note, restores_id, idempotency_key, request_sha256, created_by, created_at from word_change order by created_at, id" },
@@ -83,8 +89,8 @@ const TABLES: TableSpec[] = [
   {
     table: "project",
     sql: `select id, company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other, status, lead_class,
-            lead_class_reason, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due,
-            inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id
+            lead_class_reason, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due, job_number,
+            inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id, sold_by
           from project order by created_at, id`,
   },
   { table: "project_contact", sql: "select id, company_id, project_id, contact_id, role, is_primary, created_at from project_contact order by created_at, id" },
@@ -93,6 +99,10 @@ const TABLES: TableSpec[] = [
   {
     table: "crew_assignment",
     sql: "select id, company_id, project_id, user_id, assigned_by, assigned_at, ended_at, ended_by from crew_assignment order by assigned_at, id",
+  },
+  {
+    table: "project_gc_assignment",
+    sql: "select id, company_id, project_id, membership_id, assigned_by, assigned_at, ended_at, ended_by from project_gc_assignment order by assigned_at, id",
   },
   {
     table: "photo",

@@ -26,6 +26,7 @@ interface Login {
 
 let baseURL = "";
 let owner: Login;
+let estimatorUserId = "";
 let estimator: Login;
 let crew: Login;
 let ownerApi: APIRequestContext;
@@ -100,7 +101,9 @@ test.beforeAll(async ({ baseURL: base }) => {
     const login = { email: `quote-${role}-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-${role}` };
     const res = await ownerApi.post("/api/members", { data: { email: login.email, name: `Quote ${role}`, role } });
     expect(res.status()).toBe(201);
-    expect((await anon.post("/api/auth/reset-password", { data: { token: (await res.json()).setPasswordToken, newPassword: login.password } })).ok()).toBe(true);
+    const invited = await res.json();
+    if (role === "estimator") estimatorUserId = invited.member.user_id as string;
+    expect((await anon.post("/api/auth/reset-password", { data: { token: invited.setPasswordToken, newPassword: login.password } })).ok()).toBe(true);
     return login;
   };
   estimator = await invite("estimator");
@@ -327,6 +330,8 @@ test("a phone's apostrophe prints; text the PDF cannot print is named, with wher
 });
 
 test("the Estimator prepares a version but sees no Approve, Accept, typed price or internal figures", async ({ browser }) => {
+  // A15: the Estimator prepares and reads quotes on a job they sold.
+  expect((await ownerApi.post(`/api/projects/${fx07}/sold-by`, { data: { userId: estimatorUserId } })).ok()).toBe(true);
   const { ctx, page } = await signedIn(browser, estimator, 5);
   try {
     await page.goto(quotePath(fx07));

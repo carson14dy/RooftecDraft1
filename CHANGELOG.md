@@ -2,6 +2,14 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: A8b, Sales, Crew and Canvass phone parity on sample data
+
+- **Plan task:** A8b (plan 4.1). The [record](docs/tasks/A8b.md) has the cases, the checks and the open questions.
+- **New:** the empty phone layout `app/routes/_phone.tsx` (plan 1.1: no office shell, no viewer read, no shell, kit or live sheet), held by `tests/unit/phone-layout.test.ts` and the client-bundle tests (they read the built chunks); `tests/visual/cases-a8b.ts` (48 cases: the three phones whole at 390 x 844 and 430 x 932, the crew phone in Español, the frame at 600 x 900 against its 480 px cap, and the phones' screens, sheets, roles and offline states as first screens; the shell in Español) and their 48 reference pictures made from the pinned design; the style-collision report and its test; the three phones in the canvas checks at depth top.
+- **Changed:** `tests/unit/a7c-cases.test.ts` (its regex no longer catches the canvass-phone ids).
+- **Open:** the crew phone's own logo file (from Carson); both sides draw the app's logo meanwhile.
+- **Not changed:** any production address (/crew stays the old screen until A39), any generated screen, page sheet or design logic file, any golden fixture value.
+
 ## 2026-12-08: A19, lead intake: opportunity leads, business hours, wait timers
 
 - **Scope:** A19 of the app plan ([record](docs/tasks/A19.md)), pull request 67. New: migration `041_inquiries_business_hours.sql` (`inquiry`, `business_hours`), `packages/domain/src/business-minutes.ts`, `server/inquiries.ts`, `tests/unit/business-minutes.test.ts`, `tests/integration/a19-inquiries.test.ts`. Changed: `server/api.ts`, `server/projects.ts` (`getProject` exported), `server/export.ts`, the t9 table list, and `tests/integration/a10-permit-api.test.ts` (a unique street per job; a repeated random house number made it fail about once in a hundred runs). No package, constant, golden value or design file changed.

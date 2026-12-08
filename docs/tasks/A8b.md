@@ -1,6 +1,6 @@
 # Task record: A8b, parity on sample data: Sales phone, Crew phone, Canvass phone
 
-This is the G7 record. Only measured values appear; anything not measured says so. **Draft:** the reference pictures do not exist yet. This lane had no `design-ref/`, so the design side was never rendered and nothing was compared at 0 pixels; the pictures and their gate results are the coordinator's re-make (marked "pending" below).
+This is the G7 record. Only measured values appear; anything not measured says so. This lane had no `design-ref/`: the reference pictures were made from the pinned design by the coordinator's re-make on this branch.
 
 | Field | Value |
 |---|---|
@@ -8,7 +8,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Task | A8b of the app plan (4.1, A8a and A8b block): the Sales phone, Crew phone and Canvass phone artboards are 0-pixel copies in the sample test build, with the states they draw that are proportionate to compare, the crew phone and the shell also in Español, and the phone layout (`app/routes/_phone.tsx`, plan 1.1 tree 2) exists, empty |
 | Approved | Carson DeYoung: working through the plan's tasks in order without stopping (2026-11-06; question 25, 2026-11-16). Design pin "Pin now, build app" (2026-11-25). Spanish pictures: Carson, 2026-11-17 (rows W38, W60). Picture cap 60 MB (2026-12-08) |
 | Goal | Plan 4.1, A8b: generated screens and page styles, reference pictures at 390 x 844 (and a wider phone), pixel gate, client-bundle test; no production address changes |
-| Branch | `claude/a8b-parity`, built from main b3e606b. The workers committed nothing; the session committed and pushed `10a5e31` (build) and `4c9f0dc` (review fixes). No pull request yet |
+| Branch | `claude/a8b-parity`, built from main b3e606b. The workers committed nothing; the session committed and pushed `10a5e31` (build) and `4c9f0dc` (review fixes). Main (with A7d, A8a, A15 and A19) merged at A8b's merge turn; pull request 71 |
 | Effort | Not measured |
 | Wall clock | Not measured. Measured runs, 2026-12-08, pinned image: the canvas gate for the three phones 1.3 min (24 passed, 6 skipped); the 48-case stability probe (6 loads each) 7.9 min of tests |
 | Provider wait, user wait | Not measured |
@@ -43,7 +43,12 @@ A scratch spec (deleted, not committed) ran each case through `capture.ts`'s own
 
 ## Pixel results
 
-**Pending the coordinator's re-make.** Not measured: the design side, the reference pictures, `npm run visual`, `visual:remake -- --check`, and the size after compression. `visual-gate.test.ts` fails its missing-picture tests until the pictures exist.
+| Run | Result |
+|---|---|
+| Coordinator's re-make of A8b's own cases (pinned image, 2026-12-08, `6c5aeee`) | 47 of 48 at 0 different pixels; `crew-online-390x844` differed (93,779 pixels: the design's "Back online. Uploading 4 photos…" bar), the cause and the replacement case at the end of this record |
+| Coordinator's re-make of the replacement `crew-back-online-390x844` (`956d481`) | 0 different pixels; 48 pictures in all, 2,367,698 bytes |
+| Full re-make for the manifest | At A8b's merge turn, by the coordinator, after main was merged in |
+| CI before the manifest (pull request 71) | `visual-gate.test.ts` failed its 2 manifest tests and the gate failed every A8b case on the missing manifest entry, before any comparison; every case with an entry passed at 0 different pixels |
 
 ## Checks
 
@@ -71,3 +76,5 @@ Defects found and fixed in the fix round: the first round left `#screen=measure`
 3. **Not compared** (reasons in `tests/visual/README.md`): the quote's "Show the customer" sheet (PG-COPY on the quote) and send sheet (P-31), both needing an approved quote version; the `conflict` tweak; the Canvass phone's Held result (needs a lapsed licence on arrival after a timed send); and the other Sales roles. The inspection report's PG-COPY and the camera screen are compared.
 
 **Crew online, replaced (2026-12-08).** The steady online state set by the `connection` tweak is not compared: the two harnesses apply tweaks at different moments (before mount in the app, after mount in the design), and only the crew phone reacts to that transition (`pgUpdate`: `pgBack`, the drain, the "Back online" bar), so the design drew a bar the app did not (93,779 px). `crew-online-390x844` (props `connection: online`) is replaced by `crew-back-online-390x844` (no props; presses "Try again" on the default offline phone; `shows` the `.pg-ban.is-on` bar "Back online. Uploading"). Still 48 cases (7 whole, 41 first screen). Measured in the pinned image: 6 loads, byte-identical (59,331 bytes), bar reads "Back online. Uploading 4 photos…" each time. Not yet compared with the design (no design-ref here); its picture is the coordinator's.
+
+**Defect found by the coordinator's re-make and fixed:** `crew-online-390x844` set the crew phone's connection tweak to online. The crew phone starts offline; the design applies a case's tweaks after its logic mounts, so it saw offline then online and drew the "Back online" bar, while the app applies them before mount and saw no change. The case is replaced by `crew-back-online-390x844`, which presses the page's own "Try again" from the default offline phone, so both sides make the same change. The steady online state set by the tweak is not compared.

@@ -1,4 +1,4 @@
--- 043: Sales commission, the record and the rule (A15b; plan 1.4h, rows W35 to W54; constants COM-1 to COM-7).
+-- 050: Sales commission, the record and the rule (A15b; plan 1.4h, rows W35 to W54; constants COM-1 to COM-7).
 -- Commission is a share of the job's profit on each cleared payment. It is paid out of profit: it is no cost line and joins no cost total.
 -- The app keeps the record only: no payroll, no money sent. Three tables, each with row-level security on company_id, the audit trigger,
 -- no delete and no truncate:

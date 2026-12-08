@@ -48,6 +48,14 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 // ---------- reading the facts ----------
 
+/**
+ * One writer per job over its commission lines: the payment path locks the agreement and closing locks the closeout, so neither waits for
+ * the other; this lock is taken first by the sync, the closeout and the refresh (xact-scoped, so taking it twice in one transaction is free).
+ */
+async function lockCommission(c: pg.PoolClient, projectId: string): Promise<void> {
+  await c.query("select pg_advisory_xact_lock(hashtextextended('commission:' || $1::uuid::text, 0))", [projectId]);
+}
+
 /** COM-3 and COM-4 from the constants page: the pair every job starts with, until the Owner or an Admin enters a later one. */
 export const BASE_RATES = { companyLead: percent(CONSTANTS["COM-3"]), foundByRep: percent(CONSTANTS["COM-4"]) } as const;
 const pairView = (r: { companyLead: Percent; foundByRep: Percent }) => ({ companyLead: pctText(r.companyLead), foundByRep: pctText(r.foundByRep) });
@@ -181,6 +189,7 @@ async function insertLine(
  * Owner's or an Admin's), when a job closes, and by "refresh". Returns the lines it made.
  */
 export async function syncCommission(c: pg.PoolClient, projectId: string): Promise<string[]> {
+  await lockCommission(c, projectId);
   const b = await basisOf(c, projectId);
   if (b === null) return [];
   const events = (
@@ -209,15 +218,18 @@ export async function syncCommission(c: pg.PoolClient, projectId: string): Promi
   // reversed before, so two half refunds reverse the whole line and never a cent more (round 1, item 4). A job already closed, with its
   // adjustment made, is reversed on the actual-cost basis (payment x profit / contract x rate), because the adjustment counted the full
   // cleared amount on that basis (item 3).
-  const adjusted = b.source === "actual_costs" && ((await c.query("select 1 from commission_line where project_id = $1 and kind = 'closeout_adjustment'", [projectId])).rowCount ?? 0) > 0;
+  const adjustmentSeq = b.source === "actual_costs"
+    ? ((await c.query<{ seq: string }>("select seq::text from commission_line where project_id = $1 and kind = 'closeout_adjustment'", [projectId])).rows[0]?.seq ?? null)
+    : null;
+  const adjusted = adjustmentSeq !== null;
   const rootOf = (e: EventRow): EventRow | undefined => {
     let r: EventRow | undefined = e;
     for (let hops = 0; r && r.kind !== "settled" && hops < 6; hops += 1) r = r.relates_to_id ? byId.get(r.relates_to_id) : undefined;
     return r && r.kind === "settled" ? r : undefined;
   };
   const toDate = new Map<string, { refunded: bigint; reversed: bigint; refundedActual: bigint; reversedActual: bigint }>();
-  const reversalLines = (await c.query<{ payment_event_id: string; amount_cents: string | null; profit_source: ProfitSource }>(
-    "select payment_event_id, amount_cents::text, profit_source from commission_line where project_id = $1 and kind = 'reversal'", [projectId])).rows;
+  const reversalLines = (await c.query<{ payment_event_id: string; amount_cents: string | null; seq: string }>(
+    "select payment_event_id, amount_cents::text, seq::text from commission_line where project_id = $1 and kind = 'reversal'", [projectId])).rows;
   const reversalOfEvent = new Map(reversalLines.map((l) => [l.payment_event_id, l]));
   for (const e of events.filter((x) => (x.kind === "refund" || x.kind === "reversal") && x.capability_mode === "manual")) {
     const root = rootOf(e);
@@ -230,7 +242,9 @@ export async function syncCommission(c: pg.PoolClient, projectId: string): Promi
     if (had) {
       acc.refunded += refunded;
       if (had.amount_cents !== null) acc.reversed += -BigInt(had.amount_cents);
-      if (had.profit_source === "actual_costs") {
+      // Only a reversal made after the adjustment was sized on the actual-cost basis: an earlier one (made while the costs were unknown, or on the
+      // estimate) is inside what the adjustment counted already.
+      if (adjustmentSeq !== null && BigInt(had.seq) > BigInt(adjustmentSeq)) {
         acc.refundedActual += refunded;
         if (had.amount_cents !== null) acc.reversedActual += -BigInt(had.amount_cents);
       }
@@ -290,6 +304,7 @@ export interface CloseoutResult {
  * made up), and a job whose lines already match makes none. A negative adjustment is a line like any other; it is netted against the rep's next commission and no past line changes.
  */
 export async function closeoutCommission(c: pg.PoolClient, projectId: string): Promise<CloseoutResult> {
+  await lockCommission(c, projectId);
   if (!(await isClosed(c, projectId))) return { made: null, held: "The job is not closed." };
   await syncCommission(c, projectId);
   const b = await basisOf(c, projectId);

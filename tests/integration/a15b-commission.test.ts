@@ -9,6 +9,7 @@ import { type ExecutedAt, executedAt, invoice, paymentApiWorld, pay, postSchedul
 import { asMember } from "./payment-sql-helpers";
 import { approvedProject, erecordsConsent, localDay, prepareAgreement, queue, sha256, tokenOf } from "./agreement-helpers";
 import { withLinkTenant } from "../../server/db";
+import { closeoutCommissionSafely } from "../../server/commission";
 import { key } from "./quote-helpers";
 
 // A15b (plan 1.4h, rows W35 to W54; COM-1 to COM-7): the commission record over HTTP and in the database. Worked figures, all synthetic:
@@ -321,6 +322,52 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
       expect(ls.map((l) => [l.kind, l.amount.known ? l.amount.dollars : "unknown"])).toEqual([["payment", "unknown"], ["closeout_adjustment", "180.00"], ["reversal", "-180.00"]]);
       expect(ls[2].working.profitSource).toBe("actual_costs");
       expect((await dbLines(e.projectId)).reduce((sum, l) => sum + BigInt(l.amount ?? "0"), 0n)).toBe(0n);
+    });
+
+    it("round 2, item 1: a refund made before the adjustment is not counted again after it (no seller, no costs; $3,000.00; refund $1,000.00; close; seller named; refresh; paid labor $5,000.00; refresh; refund $1,000.00)", async () => {
+      const e = await job(null, null);
+      const first = await settle(e, "deposit", "3000.00");
+      const r1 = await pay(w, e.agreementId, { kind: "refund", amount: "1000.00", relatesTo: first.body.payment.id, payerType: "homeowner", occurredOn: day });
+      expect(r1.status, JSON.stringify(r1.body)).toBe(201);
+      await close(e.projectId);
+      await w.pool.query("update project set sold_by = $2 where id = $1", [e.projectId, gabe.userId]);
+      expect((await post(owner(), `/projects/${e.projectId}/commission/refresh`)).body.held).toBe(LOSS_TEXT);
+      await cost(e.projectId, "labor", "paid", "5000.00");
+      const adj = await post(owner(), `/projects/${e.projectId}/commission/refresh`);
+      expect(adj.body.made).toBe(1);
+      expect((await lines(e.projectId)).at(-1)).toMatchObject({ kind: "closeout_adjustment", amount: { dollars: "120.00" } }); // $2,000.00 net x 50% x 12%
+      const r2 = await pay(w, e.agreementId, { kind: "refund", amount: "1000.00", relatesTo: first.body.payment.id, payerType: "homeowner", occurredOn: day });
+      expect(r2.status, JSON.stringify(r2.body)).toBe(201);
+      const ls = await lines(e.projectId);
+      expect(ls.at(-1)).toMatchObject({ kind: "reversal", amount: { dollars: "-60.00" } });
+      expect((await dbLines(e.projectId)).reduce((sum, l) => sum + BigInt(l.amount ?? "0"), 0n)).toBe(6000n); // $60.00: $1,000.00 net x 50% x 12%
+    });
+
+    it("round 2, item 2: a refund and a close at the same moment end at the commission on the actual costs of the net cleared money", async () => {
+      const e = await job(gabe, "6000.00");
+      const first = await settle(e, "deposit", "3000.00");
+      await settle(e, "progress", "4000.00");
+      await cost(e.projectId, "labor", "paid", "5000.00"); // actual profit $5,000.00
+      await w.pool.query("alter table completion_record disable trigger user");
+      try {
+        const [refund, closed] = await Promise.all([
+          pay(w, e.agreementId, { kind: "refund", amount: "1000.00", relatesTo: first.body.payment.id, payerType: "homeowner", occurredOn: day }),
+          asMember(w, owner(), async (c) => {
+            await c.query(
+              "insert into completion_record (company_id, project_id, kind, completed_on, idempotency_key, request_sha256, created_by, created_xact) values (app_company_id(), $1, 'closed', null, $2, $3, app_user_id(), 0)",
+              [e.projectId, key("race"), "0".repeat(64)],
+            );
+            return closeoutCommissionSafely(c, e.projectId);
+          }),
+        ]);
+        expect(refund.status, JSON.stringify(refund.body)).toBe(201);
+        expect(closed.held).toBeNull();
+      } finally {
+        await w.pool.query("alter table completion_record enable trigger user");
+      }
+      await post(owner(), `/projects/${e.projectId}/commission/refresh`); // nothing left to make, whichever came first
+      // net cleared $6,000.00 x ($5,000.00 / $10,000.00) x 12% = $360.00
+      expect((await dbLines(e.projectId)).reduce((sum, l) => sum + BigInt(l.amount ?? "0"), 0n)).toBe(36000n);
     });
 
     it("item 4: two half refunds reverse the whole line and not a cent more ($143.99 on $3,000.00)", async () => {

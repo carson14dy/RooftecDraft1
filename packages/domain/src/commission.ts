@@ -22,7 +22,7 @@ export const RATES_NOT_SET = "the commission rates are not set";
 export const RATE_NOT_SET_FOR_DAY = "no commission rate was in force on the day the agreement was executed";
 export const CONTRACT_NOT_POSITIVE = "the contract price is not known";
 
-/** The two company rates (COM-3 and COM-4), as percents held to 4 decimals (12% is 120000n). Unset until the Owner or an Admin enters them. */
+/** The two company rates (COM-3 and COM-4), as percents held to 4 decimals (12% is 120000n). They start as the base pair COM-3/COM-4; the Owner or an Admin enters later pairs. */
 export interface CommissionRates {
   readonly companyLead: Percent;
   readonly foundByRep: Percent;

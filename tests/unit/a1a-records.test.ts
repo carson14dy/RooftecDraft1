@@ -133,8 +133,8 @@ describe("A1a: the constants page's machine-readable block and version", () => {
     expect(JSON.parse(block("\n## Rules pack")).version).toBe("0.1");
   });
 
-  it("the page still states constants version 0.5", () => {
-    expect(page).toMatch(/^\*\*Constants version 0\.5 /m);
+  it("the page still states constants version 0.6", () => {
+    expect(page).toMatch(/^\*\*Constants version 0\.6 /m);
   });
 });
 

@@ -14,8 +14,8 @@ export const GOLDENS_DIR = fileURLToPath(new URL("./goldens/", import.meta.url))
 export const MANIFEST = join(GOLDENS_DIR, "manifest.json");
 export const ALLOWED = fileURLToPath(new URL("./allowed-differences.md", import.meta.url));
 
-/** Plan 1.5: the reference pictures are capped at 40 MB in total. */
-export const SIZE_CAP = 40 * 1024 * 1024;
+/** Plan 1.5: the reference pictures are capped at 60 MB in total (raised from 40 MB by Carson, 2026-12-08). */
+export const SIZE_CAP = 60 * 1024 * 1024;
 
 export const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 

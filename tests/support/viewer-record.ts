@@ -31,4 +31,5 @@ export const NO_PEOPLE: PeopleActions = {
   renameTeam: async () => ({ ok: true }),
   addTeam: async () => ({ ok: true }),
   switchTeam: async () => ({ ok: true }),
+  setLanguage: async () => ({ ok: true }),
 };

@@ -22,6 +22,7 @@ import { registerPaymentRoutes } from "./payments";
 import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people";
 import { registerPermissionRoutes } from "./permissions";
 import { registerPhotoRoutes } from "./photos";
+import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
@@ -115,6 +116,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- me, companies and teams (A13) ----------
   registerPeopleRoutes(api, route, { auth });
   registerPermissionRoutes(api, route);
+
+  // ---------- words and each person's language (A39a) ----------
+  registerWordRoutes(api, route);
 
   // ---------- company ----------
   const companyCols = "id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, labor_warranty_years, revision";

@@ -297,7 +297,7 @@ describe.skipIf(!hasDatabase)("T11: structures, sections and measurements", () =
       const jobs = await w.request(w.crewA, "GET", "/api/crew/jobs");
       expect(jobs.status).toBe(200);
       const job = jobs.body.find((j: { id: string }) => j.id === projectId);
-      expect(Object.keys(job).sort()).toEqual(["address", "city", "id", "point", "sections", "stages", "workType"]);
+      expect(Object.keys(job).sort()).toEqual(["address", "city", "hold", "id", "point", "sections", "stages", "workType"]);
       for (const s of job.sections) expect(Object.keys(s).sort()).toEqual(["id", "name"]);
       // Without the ids: a random id's hex digits can spell 1240 (a section id beginning 412405e2 did on 2026-11-07),
       // while a leak in a name is still caught.

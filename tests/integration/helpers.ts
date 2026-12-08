@@ -308,6 +308,8 @@ export async function newProject(world: World, owner: Member, addressLine: strin
     property: { addressLine, city: "Sioux Falls" },
   });
   if (r.status !== 201) throw new Error(`project: ${r.status} ${JSON.stringify(r.body)}`);
+  // A15: the world's Sales member sold the jobs these helpers build, so his quote and agreement reads open (own job); tests of the scope name other sellers.
+  if (owner === world.ownerA) await world.pool.query("update project set sold_by = $2 where id = $1", [r.body.project.id, world.estimatorA.userId]);
   return { projectId: r.body.project.id, propertyId: r.body.project.property_id };
 }
 
@@ -343,6 +345,11 @@ export interface BuiltRoof {
  */
 export async function buildRoof(world: World, measurer: Member, addressLine: string, spec: RoofSpec, owner: Member = world.ownerA): Promise<BuiltRoof> {
   const { projectId, propertyId } = await newProject(world, owner, addressLine);
+  // A15: a Sales person who measures a job is its seller, so the quote routes open its amounts to him (own job).
+  await world.pool.query(
+    "update project set sold_by = $2 where id = $1 and exists (select 1 from membership m where m.user_id = $2 and m.company_id = project.company_id and m.role = 'estimator')",
+    [projectId, measurer.userId],
+  );
   const ok = async (method: string, path: string, body: unknown, expected = 201) => {
     const r = await world.request(measurer, method, path, body);
     if (r.status !== expected) throw new Error(`${method} ${path}: ${r.status} ${JSON.stringify(r.body)}`);

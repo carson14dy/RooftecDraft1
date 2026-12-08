@@ -30,6 +30,7 @@ interface Login {
 let baseURL = "";
 let owner: Login;
 let estimator: Login;
+let estimatorUserId = "";
 let ownerApi: APIRequestContext;
 let ownerUserId = "";
 let db: pg.Pool;
@@ -179,7 +180,9 @@ test.beforeAll(async ({ baseURL: base }) => {
   const login = { email: `cream-r1-est-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-est` };
   const res = await ownerApi.post("/api/members", { data: { email: login.email, name: "Cream estimator", role: "estimator" } });
   expect(res.status()).toBe(201);
-  expect((await anon.post("/api/auth/reset-password", { data: { token: (await res.json()).setPasswordToken, newPassword: login.password } })).ok()).toBe(true);
+  const invited = await res.json();
+  estimatorUserId = invited.member.user_id as string;
+  expect((await anon.post("/api/auth/reset-password", { data: { token: invited.setPasswordToken, newPassword: login.password } })).ok()).toBe(true);
   estimator = login;
   await anon.dispose();
   const company = await ok("GET", "/api/company", undefined, 200);
@@ -187,6 +190,8 @@ test.beforeAll(async ({ baseURL: base }) => {
   ({ projectId: preparedProject } = await executedAgreement(1, true));
   ({ projectId: executedProject, agreementId: executedAgreementId } = await executedAgreement(2));
   quoteProject = executedProject;
+  // A15: Sales read a quote and an agreement only on a job they sold (the Owner entered this one).
+  await ok("POST", `/api/projects/${quoteProject}/sold-by`, { userId: estimatorUserId }, 200);
 });
 
 test.afterAll(async () => {

@@ -81,7 +81,9 @@ describe.skipIf(!hasDatabase)("T8: photos, exactly once", () => {
       expect(jobs.status).toBe(200);
       expect(jobs.body.map((j: { id: string }) => j.id)).toEqual([mine.id]);
       const job = jobs.body[0];
-      expect(Object.keys(job).sort()).toEqual(["address", "city", "id", "point", "sections", "stages", "workType"]);
+      // A15: the order hold is one word on the crew phone ("Clear" or "On hold"), no reasons and no amount.
+      expect(Object.keys(job).sort()).toEqual(["address", "city", "hold", "id", "point", "sections", "stages", "workType"]);
+      expect(["Clear", "On hold"]).toContain(job.hold);
       expect(job.stages.map((s: { stage: string }) => s.stage)).toEqual(["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"]);
       expect(JSON.stringify(job)).not.toMatch(/price|rate|cost|phone|email|contact/i);
       // Owner/Admin sees every open job in the crew view; another company sees none of them.

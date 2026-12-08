@@ -57,9 +57,9 @@ describe.skipIf(!hasDatabase)("T11: the Estimator", () => {
     const est = await w.request(w.estimatorA, "GET", `/api/properties/${roof.propertyId}`);
     expect(est.status).toBe(200);
     expect(est.body.projects).toHaveLength(1);
-    for (const p of est.body.projects) expect(Object.keys(p).sort()).toEqual(["id", "status", "work_type"]);
-    expect(est.body.projects[0]).toEqual({ id: roof.projectId, work_type: "replacement", status: "open" });
-    expect(JSON.stringify(est.body)).not.toMatch(/Measure the roof|lead_class|next_action/);
+    // A15: Sales read every open job, so the property shows each job's lead and next action as the Owner's view does; no amount is on it.
+    expect(est.body.projects[0]).toMatchObject({ id: roof.projectId, work_type: "replacement", status: "open", next_action: "Measure the roof" });
+    expect(JSON.stringify(est.body)).not.toMatch(/total|price|amount|cents/i);
     const owner = await w.request(w.ownerA, "GET", `/api/properties/${roof.propertyId}`);
     expect(owner.body.projects[0]).toMatchObject({ id: roof.projectId, next_action: "Measure the roof", next_action_due: "2026-11-12" });
     expect(owner.body.projects[0]).toHaveProperty("lead_class");
@@ -95,8 +95,8 @@ describe.skipIf(!hasDatabase)("T11: the Estimator", () => {
   it("may create a lead and hand over nothing else it was not given (A14: 'sales may create leads')", async () => {
     const made = await w.request(w.estimatorA, "POST", "/api/projects", { idempotencyKey: "estimator-project-1", workType: "replacement", leadSource: "phone_call", nextAction: "x", nextActionDue: "2026-11-12", property: { addressLine: "1 X St" } });
     expect(made.status, JSON.stringify(made.body)).toBe(201);
-    // Creating is all: reading and changing a Project wait for the job scope (A15).
-    expect((await w.request(w.estimatorA, "GET", `/api/projects/${made.body.project.id}`)).status).toBe(403);
+    // A15: Sales read every open job; changing a Project stays refused.
+    expect((await w.request(w.estimatorA, "GET", `/api/projects/${made.body.project.id}`)).status).toBe(200);
     expect((await w.request(w.estimatorA, "POST", `/api/projects/${made.body.project.id}/retire`, {})).status).toBe(403);
   });
 
@@ -114,8 +114,6 @@ describe.skipIf(!hasDatabase)("T11: the Estimator", () => {
       ["GET", "/api/exports/parts"],
       ["GET", `/api/projects/${roof.projectId}/crew`],
       ["POST", `/api/projects/${roof.projectId}/crew`, { userId: w.crewA.userId }],
-      ["GET", "/api/projects"],
-      ["GET", `/api/projects/${roof.projectId}`],
       // (A14: Sales create a lead, 2026-11-16 "sales may create leads"; the project reads and changes below stay refused until A15's job scope)
       ["PATCH", `/api/projects/${roof.projectId}`, { accountableUserId: w.estimatorA.userId, nextAction: "x", nextActionDue: "2026-11-12", revision: 1 }],
       ["PATCH", `/api/properties/${roof.propertyId}/location`, { lat: 43.5, lng: -96.7, revision: 1 }],

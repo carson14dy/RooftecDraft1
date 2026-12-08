@@ -52,6 +52,7 @@ import type pg from "pg";
 import { renderContractPdf, renderExecutionRecordPdf, renderNoticePdf } from "./agreement-pdf";
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import { jobScopeFor } from "./job-scope";
 import { computeAgreementClocks, computeRefundClock, ISO_US, localTimes, nowMs } from "./clocks";
 import { type CopyRequest, executedCopyBlock, executedCopyRefusal } from "./deliveries";
 import { isUuid, withTenant } from "./db";
@@ -855,7 +856,10 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const actor = authorize(await resolveActor(auth, db, headersOf(req)), action);
-        const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => read(req, actor, c));
+        const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+          await jobScopeFor(c, actor, action, req); // A15: a Sales person reads a job's amounts only on a job they sold
+          return read(req, actor, c);
+        });
         res.status(200);
         res.setHeader("content-type", out.type);
         res.setHeader("content-length", String(out.bytes.length));

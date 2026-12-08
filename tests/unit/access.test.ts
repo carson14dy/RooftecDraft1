@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { ACCESS_AREAS, ACCESS_TABLE, AREA_IDS, areaCell, cellLevel, effectiveLevel, FIXED_LOCKS, type Level, MEMBER_ROLES, roleLabel, STORE_RULES, storeAllows, storeMax } from "@rooftec/domain";
+import { ACCESS_AREAS, ACCESS_TABLE, AREA_IDS, areaCell, balanceWord, cellLevel, effectiveLevel, FIXED_LOCKS, gcMayWriteAssigned, gcMayWriteJob, isOwnJob, JOB_NOT_ASSIGNED, type Level, mayAssignJob, MEMBER_ROLES, mayReadJobAmounts, mayReadPaymentMoney, mayReadScheduleAmounts, roleLabel, STORE_RULES, storeAllows, storeMax } from "@rooftec/domain";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error the script is plain JavaScript
@@ -72,9 +72,8 @@ describe("the design's access table", () => {
 describe("the access matrix: the server's defaults against the table, for every area that is built", () => {
   // Where the server is stricter than the table until a later task builds the view that leaves money out. A51 fails while one remains.
   const PENDING = [
-    "general_contractor:pipeline", // moving a job between Materials and Closeout waits for the assigned-job rule (A15)
-    "general_contractor:quote", // the versions and their scope with no price: a view of its own (A15 sweep)
-    "general_contractor:agreement", // status, signers and clocks with no contract amount (A15 sweep)
+    "estimator:pipeline", // the table says own; Sales read every open job (2026-11-16) and the server leaves the amounts of another's job out (A15, job-scope.ts)
+    "estimator:paymentSchedule", // the table says own; Sales read the schedule's amounts through the role's extras and the job scope (A15)
     "general_contractor:pricebook", // supplier prices and labor rates apart from customer rates (A43, plan 1.4c)
   ];
   const roleAreas = (role: Role) => Object.entries(AREA_ACTIONS).map(([area, acts]) => ({ area, ...acts, cell: areaCell(role, area) }));
@@ -94,16 +93,18 @@ describe("the access matrix: the server's defaults against the table, for every 
     expect(diffs.sort()).toEqual([...PENDING].sort());
   });
 
-  it("lists Sales' own-job cells that give nothing yet: the job-scope rule and \"sold by\" are A15", () => {
-    // The table says own for these; the server gives Sales no read or change of a job until the scope exists. Creating a lead is open now.
+  it("reads Sales' own-job cells as a read of every open job (2026-11-16); the amounts follow the job scope, not the cell", () => {
     const own = Object.keys(AREA_ACTIONS).filter((a) => areaCell("estimator", a) === "own");
-    // (Amounts: Sales keep reading the quote routes they have read since T12, as Read, until the scope exists; amounts.read itself opens nothing yet.)
-    expect(own).toEqual(["pipeline", "amounts"]);
-    for (const a of AREA_ACTIONS.pipeline!.read.concat(AREA_ACTIONS.pipeline!.full)) expect(can(actor("estimator"), a)).toBe(false);
+    expect(own).toEqual(["pipeline", "amounts", "paymentSchedule"]);
+    for (const a of AREA_ACTIONS.pipeline!.read) expect(can(actor("estimator"), a)).toBe(true);
+    for (const a of AREA_ACTIONS.pipeline!.full) expect(can(actor("estimator"), a)).toBe(false);
+    expect(can(actor("estimator"), "amounts.read")).toBe(false); // the quote routes read a job's own amounts through the scope
+    expect(can(actor("estimator"), "job.balance")).toBe(true);
+    expect(can(actor("crew"), "job.balance")).toBe(false);
   });
 
   it("lists every withheld action with the task that builds its view", () => {
-    expect(WITHHELD.map((w) => `${w.role}:${w.action}:${w.until}`)).toEqual(["general_contractor:project.manage:A15", "general_contractor:pricebook.manage:A43", "estimator:property.manage:A15", "project_manager:property.manage:A15"]);
+    expect(WITHHELD.map((w) => `${w.role}:${w.action}:${w.until}`)).toEqual(["general_contractor:pricebook.manage:A43", "estimator:property.manage:A41", "project_manager:property.manage:A41"]);
     for (const w of WITHHELD) {
       expect(roleDefaults(w.role).has(w.action)).toBe(false);
       expect(can(actor(w.role), w.action)).toBe(false);
@@ -115,7 +116,7 @@ describe("the access matrix: the server's defaults against the table, for every 
     const notBuilt = AREA_IDS.filter((a) => !(a in AREA_ACTIONS) && !lockedWithRoute.has(a));
     expect(notBuilt).toEqual([
       "dashboard", "commission", "tools", "teamhub", "index", "reports", "customers", "website", "companies",
-      "paymentSchedule", "takePayment", "cityPermitFacts", "cityOwnerNames", "cityMailingContractor", "cityRefresh", "words",
+      "takePayment", "cityPermitFacts", "cityOwnerNames", "cityMailingContractor", "cityRefresh", "words",
     ]);
   });
 
@@ -134,10 +135,10 @@ describe("the access matrix: the server's defaults against the table, for every 
 
   it("gives the General contractor his work and no customer amount", () => {
     const gc = actor("general_contractor");
-    for (const a of ["material.read", "material.manage", "purchase.read", "cost.record", "schedule.manage", "permit.record", "permit.read", "permit.fee", "sitereview.record", "closeout.read", "closeout.manage", "crew.assign", "crew.rate", "photo.read", "measurement.read", "canvass.read", "property.read"] as Action[]) {
+    for (const a of ["material.read", "material.manage", "purchase.read", "cost.record", "estimate.read", "agreement.read", "project.manage", "schedule.manage", "permit.record", "permit.read", "permit.fee", "sitereview.record", "closeout.read", "closeout.manage", "crew.assign", "crew.rate", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "measurement.read", "canvass.read", "property.read"] as Action[]) {
       expect(can(gc, a), a).toBe(true);
     }
-    for (const a of ["estimate.read", "agreement.read", "amounts.read", "payment.read", "payment.manage", "cost.read", "rates.read", "estimate.prepare", "estimate.approve", "estimate.void", "changeorder.approve", "agreement.manage", "closeout.paperwork", "job.close", "job.assign", "member.manage", "permission.manage", "crew.manage", "lead.create", "delivery.handover", "delivery.send", "pricebook.manage", "project.manage", "readiness.sign", "history.confirm"] as Action[]) {
+    for (const a of ["amounts.read", "payment.read", "payment.manage", "cost.read", "rates.read", "estimate.prepare", "estimate.approve", "estimate.void", "changeorder.approve", "agreement.manage", "closeout.paperwork", "job.close", "job.assign", "member.manage", "permission.manage", "crew.manage", "lead.create", "delivery.handover", "delivery.send", "pricebook.manage", "history.confirm"] as Action[]) {
       expect(can(gc, a), a).toBe(false);
     }
   });
@@ -312,5 +313,68 @@ describe("the constants page after A14's dated note", () => {
     const claude = readFileSync("CLAUDE.md", "utf8");
     expect(claude).toContain("The Owner, an Admin or a Project manager approves every quote version");
     expect(claude).toContain("custom price");
+  });
+});
+
+describe("A15: own jobs, assigned jobs and money by role (the pure rules)", () => {
+  it("scopes a General contractor's Materials, Production and Closeout writes by how many hold the role (Carson, 2026-11-17, E14)", () => {
+    expect(gcMayWriteJob({ generalContractors: 1, assignedToActor: false })).toBe(true);
+    expect(gcMayWriteJob({ generalContractors: 0, assignedToActor: false })).toBe(true);
+    expect(gcMayWriteJob({ generalContractors: 2, assignedToActor: false })).toBe(false);
+    expect(gcMayWriteJob({ generalContractors: 2, assignedToActor: true })).toBe(true);
+    expect(gcMayWriteJob({ generalContractors: 5, assignedToActor: true })).toBe(true);
+    expect(JOB_NOT_ASSIGNED).toBe("This job is not assigned to you.");
+  });
+
+  it("ties photos and the readiness sign-off to the assignment, whatever the count", () => {
+    expect(gcMayWriteAssigned({ assignedToActor: true })).toBe(true);
+    expect(gcMayWriteAssigned({ assignedToActor: false })).toBe(false);
+  });
+
+  it("lets only the Owner, an Admin and a Project manager assign a job", () => {
+    expect(MEMBER_ROLES.filter(mayAssignJob)).toEqual(["owner_admin", "project_manager"]);
+    // The same list as the fixed lock on the action.
+    expect(FIXED_LOCKS.find((l) => l.actions.includes("job.assign"))!.allowed).toEqual(MEMBER_ROLES.filter(mayAssignJob));
+  });
+
+  it("calls a job Sales' own when they sold it or are accountable for it; the Owner, Admins and the Project manager reach every job", () => {
+    const job = { soldBy: "eli", accountableUserId: "carson" };
+    expect(isOwnJob("estimator", "eli", job)).toBe(true);
+    expect(isOwnJob("estimator", "carson", job)).toBe(true);
+    expect(isOwnJob("estimator", "gabe", job)).toBe(false);
+    expect(isOwnJob("estimator", "gabe", { soldBy: null, accountableUserId: null })).toBe(false);
+    expect(isOwnJob("project_manager", "allen", job)).toBe(true);
+    expect(isOwnJob("owner_admin", "carson", job)).toBe(true);
+    expect(isOwnJob("general_contractor", "jaran", job)).toBe(false);
+    expect(isOwnJob("crew", "c", job)).toBe(false);
+  });
+
+  it("gives a customer amount to the Owner, the Project manager, Sales on their own job, and the General contractor only with the permission", () => {
+    expect(mayReadJobAmounts("owner_admin", false, false)).toBe(true);
+    expect(mayReadJobAmounts("project_manager", false, true)).toBe(true);
+    expect(mayReadJobAmounts("project_manager", false, false)).toBe(false); // a stored "none" for Customer amounts takes it from the Project manager
+    expect(mayReadJobAmounts("estimator", true, false, true)).toBe(false); // and from Sales on their own job
+    expect(mayReadJobAmounts("estimator", true, true, true)).toBe(true); // unless the Owner added it for the person
+    expect(mayReadJobAmounts("estimator", true, false)).toBe(true);
+    expect(mayReadJobAmounts("estimator", false, false)).toBe(false);
+    expect(mayReadJobAmounts("general_contractor", true, false)).toBe(false);
+    expect(mayReadJobAmounts("general_contractor", true, true)).toBe(true);
+    expect(mayReadJobAmounts("crew", true, true)).toBe(false);
+  });
+
+  it("gives the payment schedule's amounts to Sales on their own jobs and the Project manager on every job, and the ledger to the Owner and Admins alone", () => {
+    expect(mayReadScheduleAmounts("estimator", true)).toBe(true);
+    expect(mayReadScheduleAmounts("estimator", false)).toBe(false);
+    expect(mayReadScheduleAmounts("project_manager", false)).toBe(true);
+    expect(mayReadScheduleAmounts("general_contractor", true, false)).toBe(false);
+    expect(mayReadScheduleAmounts("project_manager", false, false)).toBe(false); // a stored change that removes it applies
+    expect(mayReadScheduleAmounts("crew", true)).toBe(false);
+    expect(MEMBER_ROLES.filter(mayReadPaymentMoney)).toEqual(["owner_admin"]);
+  });
+
+  it("words the balance as the design draws it: Paid, Outstanding or Unknown for Sales; Paid, Not paid or Unknown for the General contractor", () => {
+    expect((["paid", "outstanding", "unknown"] as const).map((s) => balanceWord("estimator", s))).toEqual(["Paid", "Outstanding", "Unknown"]);
+    expect((["paid", "outstanding", "unknown"] as const).map((s) => balanceWord("general_contractor", s))).toEqual(["Paid", "Not paid", "Unknown"]);
+    expect(balanceWord("project_manager", "outstanding")).toBe("Outstanding");
   });
 });

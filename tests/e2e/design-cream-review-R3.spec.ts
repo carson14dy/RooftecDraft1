@@ -228,7 +228,8 @@ test("F23: the hub's panels carry the page's one h1", async ({ browser }) => {
   const e = await signedIn(browser, estimator, 10);
   try {
     await e.page.goto(`/projects/${projectA}`);
-    await expect(e.page.getByRole("heading", { name: "Permission needed" })).toBeVisible();
+    // A15: Sales read every open job without amounts, so the hub shows (no "Permission needed" panel) with its one h1.
+    await expect(e.page.getByRole("heading", { name: "Permission needed" })).toHaveCount(0);
     await expect(e.page.getByRole("heading", { level: 1 })).toHaveCount(1);
   } finally {
     await e.ctx.close();

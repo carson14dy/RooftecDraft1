@@ -21,7 +21,7 @@ const head = (over: Partial<VersionHeader> = {}): VersionHeader => ({
   validUntil: { known: false, reason: "unset (CLK-10)" },
   documentSha256: null,
   snapshotSha256: "0".repeat(64),
-  constantsVersion: "0.5",
+  constantsVersion: "0.6",
   pricedAt: "2026-11-07T15:00:00.000Z",
   prepared: null,
   approved: null,

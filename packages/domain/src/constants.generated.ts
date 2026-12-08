@@ -3,7 +3,7 @@
 // Server only: every rate, customer price and supplier line. Exported from @rooftec/domain/server, never
 // from the index that app/ imports (FX02).
 export const CONSTANTS = {
-  "version": "0.5",
+  "version": "0.6",
   "LAB-1": "100.00",
   "LAB-2": "7.00",
   "LAB-3": "20.00",
@@ -24,6 +24,8 @@ export const CONSTANTS = {
   "MAT-4": null,
   "MAT-7": null,
   "MNY-4": null,
+  "COM-3": "12",
+  "COM-4": "20",
   "DUP-2": {
     "radiusMeters": "15"
   },

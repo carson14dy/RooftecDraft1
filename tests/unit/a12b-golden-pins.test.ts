@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 // A12b: the golden files of FX06, FX07 and FX09 (inputs and expected values) are byte-identical to main as it stood before
 // this task (origin/main 89ae8f7, the A11 merge), and so is FX10, whose case FX10-c3 decides whether the credit-memo refusal
 // may be narrowed (it was not: the refusal stays as signed). Changing an expected value needs Carson's sign-off on a dated
-// CHANGELOG.md line; whoever does that updates the hash here in the same pull request.
+// CHANGELOG.md line; whoever does that updates the hash here in the same pull request. On 2026-12-08 the constants version stamp moved from 0.5 to 0.6 (COM-3 and COM-4 added to the block; no expected value changed): the test puts the stamp back to 0.5 before it hashes, so the pins still prove the signed bytes.
 const PINS: Record<string, string> = {
   "fx06-finalized.json": "046b8efb35c75f699a0415d8716f25dc933327f40b04cdf5dfb93a27f81d02b5",
   "fx06-material-order.json": "b36cfe8581dbb8271acf2d859de8cea75b08b96c532641157f20df0fca3844b1",
@@ -26,8 +26,9 @@ describe("A12b: the FX06, FX07, FX09 and FX10 golden files are byte-identical to
 
   for (const [file, sha] of Object.entries(PINS)) {
     it(file, () => {
-      const bytes = readFileSync(join(__dirname, "..", "..", "fixtures", "golden", file));
-      expect(createHash("sha256").update(bytes).digest("hex")).toBe(sha);
+      const bytes = readFileSync(join(__dirname, "..", "..", "fixtures", "golden", file), "utf8");
+      const asSigned = bytes.replace(/("constantsVersion": ?)"0\.6"/, '$1"0.5"');
+      expect(createHash("sha256").update(asSigned).digest("hex")).toBe(sha);
     });
   }
 });

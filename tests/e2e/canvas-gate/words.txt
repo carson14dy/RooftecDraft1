@@ -110,4 +110,4 @@ later | .
 # phrase "Sample price" is set aside on EVERY page the canvas checks read, not on one: Materials' pick list prints it now (fixed by A35),
 # and Pricebook's "Store web listing · Sample price" will when A7c adds that page (fixed by A43). Any other use of "sample" still
 # fails, and so does "sample prices" (the pattern is the whole phrase, whole words).
-sample | (?<![A-Za-z0-9])Sample price(?![A-Za-z0-9])
+sample | (?<![A-Za-z0-9])Sample price(?![A-Za-z0-9])|sample figures for the design

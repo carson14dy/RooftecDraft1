@@ -8,6 +8,7 @@ Newest first, with one dated entry per session or change. A change to a golden f
   - 2026-11-17, Carson (question 7): the first real job is 1601 S Discovery Ave and takes P-1001; the 12 steps are worked out from the 8 stages. No task creates that job.
   - 2026-12-08, our reading (the plan's default, for Carson to overrule): "booking" and "canvass" are lead sources; Proposal is an issued quote with none accepted; Follow Up is paid and closed, or retired as completed; a held stage counts as reached.
 - **Checks:** typecheck, 2,939 unit tests, secret scan, constants check; CI on `3fa9c35` green, including the database tests.
+
 ## 2026-12-08: A7d, Tools, Team Hub (three), Customer panel and Index parity on sample data
 
 - **Plan task:** A7d (plan 4.1). The [record](docs/tasks/A7d.md) has the cases, the checks and the open questions.

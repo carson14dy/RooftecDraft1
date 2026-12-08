@@ -80,7 +80,10 @@ test.beforeAll(async ({ baseURL: base }) => {
   estimator = { email: `hub-est-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-est` };
   const invite = await ownerApi.post("/api/members", { data: { email: estimator.email, name: "Hub Estimator", role: "estimator" } });
   expect(invite.status()).toBe(201);
-  expect((await anon.post("/api/auth/reset-password", { data: { token: (await invite.json()).setPasswordToken, newPassword: estimator.password } })).ok()).toBe(true);
+  const invited = await invite.json();
+  expect((await anon.post("/api/auth/reset-password", { data: { token: invited.setPasswordToken, newPassword: estimator.password } })).ok()).toBe(true);
+  // A15: Sales read a job's measurements and quote only on a job they sold; the Estimator of this file sold project A (the Owner entered it).
+  expect((await ownerApi.post(`/api/projects/${projectA}/sold-by`, { data: { userId: invited.member.user_id } })).ok()).toBe(true);
   await anon.dispose();
   await ownerApi.dispose();
 });
@@ -299,17 +302,23 @@ test("the loading state holds the request, then the hub appears", async ({ brows
   }
 });
 
-test("the Estimator sees the permission panel on the hub, and no Payments tab elsewhere", async ({ browser }) => {
+test("the Estimator sees the hub with no amount, no Overview or Payments tab, and no permission panel (Sales read every open job)", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, estimator, 6);
   try {
     for (const viewport of VIEWPORTS) {
       await page.setViewportSize(viewport);
       await page.goto(`/projects/${projectA}`);
       await ready(page);
-      await expect(page.locator('[data-state="permission"]')).toBeVisible();
-      await expect(page.locator("main").getByRole("link", { name: "Back to Maps" })).toHaveAttribute("href", "/map");
+      // A15: Sales read every open job without amounts, so the hub shows; the permission panel is for a role that cannot open the job at all.
+      await expect(page.getByRole("heading", { level: 1 })).toContainText("Hub A Ct");
+      await expect(page.locator('[data-state="permission"]')).toHaveCount(0);
+      const sections = page.getByRole("navigation", { name: "Project sections" });
+      await expect(sections.getByRole("link", { name: "Quote" })).toBeVisible();
+      await expect(sections.getByRole("link", { name: "Payments" })).toHaveCount(0);
+      await expect(sections.getByRole("link", { name: "Overview" })).toHaveCount(0);
+      await expect(page.locator("main")).not.toContainText("$");
       await expect(page.locator("main [role=alert]")).toHaveCount(0);
-      await shot(page, `7-hub-permission-${viewport.width}`);
+      await shot(page, `7-hub-estimator-${viewport.width}`);
     }
     await page.setViewportSize(VIEWPORTS[0]!);
     await page.goto(`/projects/${projectA}/measurements`);

@@ -22,6 +22,7 @@ interface Login {
 
 let baseURL = "";
 let owner: Login;
+let estimatorUserId = "";
 let estimator: Login;
 let crew: Login;
 let projectId = "";
@@ -56,12 +57,15 @@ test.beforeAll(async ({ baseURL: base }) => {
     const login = { email: `measure-${role}-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-${role}` };
     const res = await ownerApi.post("/api/members", { data: { email: login.email, name: `Measure ${role}`, role } });
     expect(res.status()).toBe(201);
-    const { setPasswordToken } = await res.json();
+    const { setPasswordToken, member } = await res.json();
+    if (role === "estimator") estimatorUserId = member.user_id as string;
     expect((await anon.post("/api/auth/reset-password", { data: { token: setPasswordToken, newPassword: login.password } })).ok()).toBe(true);
     return login;
   };
   estimator = await invite("estimator");
   crew = await invite("crew");
+  // A15: Sales read a job's quote prices only on a job they sold; the Estimator sold this one.
+  expect((await ownerApi.post(`/api/projects/${projectId}/sold-by`, { data: { userId: estimatorUserId } })).ok()).toBe(true);
   await anon.dispose();
   await ownerApi.dispose();
 });

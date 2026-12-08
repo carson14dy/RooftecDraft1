@@ -7,6 +7,7 @@ import type pg from "pg";
 
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import { assertGcScope } from "./job-scope";
 import type { BlobStore } from "./blob";
 import { withTenant } from "./db";
 import { headersOf, idParam } from "./http";
@@ -125,6 +126,7 @@ export function registerJobDocumentRoutes(api: express.Router, _route: Route, de
       }
       const { rows: project } = await c.query("select 1 from project where id = $1", [projectId]);
       if (!project[0]) throw new HttpError(404, "not_found", "Not found.");
+      await assertGcScope(c, actor, projectId); // A15: the jobs his work covers (the count rule)
       if (actor.role === "crew") {
         const { rows } = await c.query("select 1 from crew_assignment where project_id = $1 and user_id = $2 and ended_at is null", [projectId, actor.userId]);
         if (!rows[0]) throw new HttpError(403, "not_assigned", "This job is not assigned to you.");

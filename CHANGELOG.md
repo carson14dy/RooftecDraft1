@@ -2,6 +2,17 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-08: CI Integration job limit
+
+- 2026-12-08: Integration job limit 20 to 30 minutes; the suite ran 19-20 min and one run was cancelled at the limit.
+
+## 2026-12-08: A15, own jobs, assigned jobs and money by role
+
+- **Scope:** A15 of the app plan ([record](docs/tasks/A15.md)), on `claude/a15-money-by-role`, on main after A14 (pull request 58). New: migration `042_job_scope.sql` (`project.sold_by`, `project_gc_assignment`, the General contractor's job-scope guards), `server/job-scope.ts`, the pure rules in `packages/domain/src/access.ts`, `tests/integration/a15-job-scope.test.ts` and `a15-sweeps.test.ts`. No golden fixture value changed, no package added, no constant changed.
+- Sales read every open job and see its amounts only on a job they sold or are accountable for. The General contractor's Materials, Production and Closeout writes cover every job while he is the only one, and only the jobs assigned to him once there are two (refused with "This job is not assigned to you.", route and database); photos and readiness follow the assignment in both cases. The Owner, an Admin or a Project manager assigns. The balance word and the schedule's amounts are `GET /projects/:id/balance`; the crew phone's job list carries the hold as a word. Review round 1: Sales act only on their own jobs (route and database), the General contractor reads supplier prices and labor rates at `GET /pricebook/costs`, and the sweeps are stricter (see the record).
+- **Review rounds 2 and 3 (2026-12-08):** Sales, the General contractor and the Project manager read quotes and agreements with every customer amount left out and `amountsWithheld: true` where the job or the stored "Customer amounts" level does not allow them (the quote and agreement screens show the permission panel; a change order's `change` amount is stripped too); the General contractor's Pipeline moves a job between Materials and Closeout; `property.manage` for Sales and the Project manager moves to A41; the payment schedule's amounts follow the new action `schedule.read`; "accountable for" and a General contractor's project writes are guarded in the database. Details: [record](docs/tasks/A15.md).
+- 2026-12-08 (coordinator, under Carson's 'just do recommended'): A15 stays one PR at about 37 hand-written files, over plan 4.1's ~30, because 21 are tests and a split would cost about a day and two review cycles.
+
 ## 2026-12-08: A8a, Sign in, Customer document and Customer link parity on sample data
 
 - **Plan task:** A8a (plan 4.1). The [record](docs/tasks/A8a.md) has the cases, the checks and the open questions.

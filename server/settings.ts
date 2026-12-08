@@ -8,8 +8,6 @@ import {
   READ_TYPED_IDS,
   SETTINGS_LIST,
   type CompanyLegal,
-  NOT_SET,
-  partyLine,
   type EngineSettings,
   type SettingsListEntry,
   displayWord,
@@ -60,14 +58,17 @@ async function storedValues(c: pg.PoolClient): Promise<Stored> {
 
 const LEGAL_FIELDS = { businessForm: "business_form", legalName: "legal_name", signerName: "signer_name", signerTitle: "signer_title" } as const;
 
-/** The company's four legal values (A18b), newest row each; null when nothing was ever stored (an older company keeps the plain column). */
-export async function storedLegal(c: pg.PoolClient, columnName: string | null = null): Promise<CompanyLegal | null> {
+/**
+ * The company's four legal values (A18b), newest row each. `full` is true once the form, the signer's name or the signer's title has a row:
+ * until then the company is "legacy" (the legal name alone, its row if any else the older column, and no signature).
+ */
+export async function storedLegal(c: pg.PoolClient, columnName: string | null = null): Promise<{ legal: CompanyLegal; full: boolean }> {
   const { rows } = await c.query<{ field: string; value: string | null }>("select distinct on (field) field, value from company_legal_value order by field, seq desc");
-  if (rows.length === 0) return null;
+  const full = rows.some((r) => r.field !== "legal_name");
   const v = (f: string) => rows.find((r) => r.field === f)?.value ?? null;
   // Only the legal name may fall back to the older company column, and only when it never had a row (a cleared name stays cleared).
   const legalName = rows.some((r) => r.field === "legal_name") ? v("legal_name") : columnName;
-  return { businessForm: v("business_form"), legalName, signerName: v("signer_name"), signerTitle: v("signer_title") };
+  return { legal: { businessForm: v("business_form"), legalName, signerName: v("signer_name"), signerTitle: v("signer_title") }, full };
 }
 
 /** The engine settings for this company, for a new draft or a new quote version. */
@@ -170,7 +171,8 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
   api.get("/company/legal", route("company.read", async (_req, _a, c) => {
     const rows = await c.query("select seq, field, value, generated, created_by, created_at from company_legal_value order by seq");
     const generated = rows.rows.filter((r) => r.field === "legal_name").at(-1)?.generated ?? false;
-    return { body: { values: (await storedLegal(c)) ?? {}, legalNameGenerated: generated, history: rows.rows } };
+    const col = (await c.query<{ n: string | null }>("select legal_name as n from company where id = app_company_id()")).rows[0]!.n;
+    return { body: { values: (await storedLegal(c, col)).legal, legalNameGenerated: generated, history: rows.rows } };
   }));
   api.put("/company/legal", route("company.configure", async (req, actor, c) => {
     if (actor.role !== "owner_admin") throw new HttpError(403, "forbidden", "Only the Owner or an Admin changes the company's legal settings.");
@@ -183,10 +185,10 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
       if (v !== null && (typeof v !== "string" || !v.trim() || v.trim().length > 200)) throw new HttpError(400, "invalid", `${k} is text of 1 to 200 characters, or null to clear it.`);
       await c.query("insert into company_legal_value (company_id, field, value) values (app_company_id(), $1, $2)", [LEGAL_FIELDS[k], v === null ? null : (v as string).trim()]);
     }
-    // The column follows the party line: the agreement trigger (013) and the signing page's no-contract fallback read it (the link login cannot read the history table).
-    const values = (await storedLegal(c))!;
-    const party = partyLine(values);
-    await c.query("update company set legal_name = $1 where id = app_company_id()", [party === NOT_SET ? null : party]);
+    // The column follows the legal name: the agreement trigger (013) and the signing page's no-contract fallback read it (the link login cannot read the history table).
+    const col = (await c.query<{ n: string | null }>("select legal_name as n from company where id = app_company_id()")).rows[0]!.n;
+    const { legal: values } = await storedLegal(c, col);
+    if (sent.includes("legalName")) await c.query("update company set legal_name = $1 where id = app_company_id()", [values.legalName]);
     return { status: 201, body: { values } };
   }));
 

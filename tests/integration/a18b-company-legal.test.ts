@@ -119,3 +119,26 @@ describe.skipIf(!hasDatabase)("A18b: the change order", () => {
     expect(doc.toLowerCase()).not.toContain("doing business as");
   });
 });
+
+describe.skipIf(!hasDatabase)("A18b: a legacy company (identity typed with PATCH /company only)", () => {
+  let w: World;
+  beforeAll(async () => {
+    w = await createWorld();
+  }, 120_000);
+  afterAll(async () => {
+    await w?.close();
+  });
+
+  it("prepares an agreement that prints the typed legal name and no signature block", async () => {
+    await setS49(w);
+    const p = await approvedProject(w);
+    const a = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+    const json = (await w.pool.query<{ document_json: string }>("select document_json from agreement_document where agreement_id = $1 and kind = 'contract'", [a.id])).rows[0]!.document_json;
+    expect(json).toContain("Synthetic Roofing LLC");
+    expect(json).not.toContain("signature");
+    expect(json).not.toContain(", by ");
+    // A PUT of only a signer's name does not null the legacy name.
+    await w.request(w.ownerA, "PUT", "/api/company/legal", { signerName: "Carson DeYoung" });
+    expect((await w.request(w.ownerA, "GET", "/api/company/legal")).body.values.legalName).toBe("Synthetic Roofing LLC");
+  });
+});

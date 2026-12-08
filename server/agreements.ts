@@ -224,9 +224,9 @@ export interface CompanyIdentity {
 export async function companyIdentity(c: pg.PoolClient): Promise<CompanyIdentity> {
   const { rows } = await c.query<CompanyIdentity>("select name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, null::text as signature, '{}'::text[] as legal_missing from company");
   const co = rows[0]!;
-  // A18b: once a company has legal settings, the party line is read from them ("Not set" is no name). A company with none keeps the plain column.
-  const legal = await storedLegal(c, co.legal_name);
-  if (legal === null) return co;
+  // A18b: once the form, the signer's name or the signer's title has a row, the party line comes from all four ("Not set" is no name); before that the company is legacy: the legal name (row, else column) and no signature.
+  const { legal, full } = await storedLegal(c, co.legal_name);
+  if (!full) return { ...co, legal_name: legal.legalName };
   const party = partyLine(legal);
   const legal_missing = (Object.keys(legal) as (keyof typeof legal)[]).filter((k) => !legal[k]?.trim());
   return { ...co, legal_name: party === NOT_SET ? null : party, signature: party === NOT_SET ? null : signatureBlock(legal), legal_missing };

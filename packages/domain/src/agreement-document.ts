@@ -33,7 +33,7 @@ export interface S49Block {
   readonly address: Entered<string> | null;
   readonly cityLicense: Entered<string> | null;
   readonly exciseLicense: Entered<string> | null;
-  /** A18b: the signature block ("X LLC, by Y, Member"), when the company's legal settings give one. Only the contract carries it. */
+  /** A18b: the signature block ("X LLC, by Y, Member"), when the company's legal settings give one. Every document's contractor block may carry it. */
   readonly signature?: Entered<string> | null;
 }
 

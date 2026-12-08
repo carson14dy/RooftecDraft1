@@ -373,7 +373,7 @@ describe("what the office layout's popups show, by role (permissions.md; A5)", (
   it("no list carries a row before its source exists: no sample data", () => {
     const v = values(viewer("owner_admin"));
     for (const k of ["shSrGroups", "shNtRows", "shCalItems", "shActs", "shRevRows", "shSetRows", "shAccRows", "shNotesPinned", "shNotesRecent", "shTaskGroups"]) expect(v[k], k).toEqual([]);
-    expect((v.shLangRows as { label: string }[]).map((x) => x.label), "English, the one language until A39a").toEqual(["English"]);
+    expect((v.shLangRows as { label: string }[]).map((x) => x.label), "the design's two languages (A39a)").toEqual(["English", "Español"]);
     expect(v.shBookShow).toBe(false);
     expect((v.shNewItems as { label: string }[]).map((x) => x.label)).toEqual(["New task", "New note"]);
   });

@@ -22,8 +22,8 @@ describe("lead sources (part G, 2026-11-29)", () => {
     const words = Object.values(LEAD_SOURCES);
     expect(new Set(words).size).toBe(words.length);
   });
-  it("stores every source: booking and the four of 2026-11-29 are in the database enum (migration 039)", () => {
-    const sql = readFileSync(new URL("../../db/migrations/039_job_numbers_steps.sql", import.meta.url), "utf8");
+  it("stores every source: booking and the four of 2026-11-29 are in the database enum (migration 040)", () => {
+    const sql = readFileSync(new URL("../../db/migrations/040_job_numbers_steps.sql", import.meta.url), "utf8");
     const added = [...sql.matchAll(/alter type lead_source add value if not exists '([a-z_]+)'/g)].map((x) => x[1]);
     expect([...added].sort()).toEqual(["ad", "booking", "canvass", "storm_opportunity", "word_of_mouth"]);
     expect([...STORED_LEAD_SOURCES].sort()).toEqual(Object.keys(LEAD_SOURCES).sort());

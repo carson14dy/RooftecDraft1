@@ -1,4 +1,4 @@
--- 039: job numbers and the 12-step track (A17; plan question 7, answered 2026-11-17).
+-- 040: job numbers and the 12-step track (A17; plan question 7, answered 2026-11-17).
 --   * job_counter: one row per company, the last job number issued. A new company's first job is P-1001. A project insert takes
 --     the next number in the same transaction (an upsert holds the row until commit, so concurrent creates in one company queue and
 --     never share a number). A number is never reused; a create that is rolled back, or that the create-or-open action turns into an

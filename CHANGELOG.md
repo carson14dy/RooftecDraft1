@@ -2,6 +2,8 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+**From 2026-12-09, new entries go in [docs/changes/](docs/changes/README.md), one file per task (Carson, 2026-12-09).** This file keeps the history up to that date and gets no new entries, so two pull requests no longer collide on its top lines.
+
 ## 2026-12-08: A16a, Show revenue totals
 
 - 2026-12-09 (coordinator, Carson's approval): the Canvas checks job's limit in `.github/workflows/ci.yml` goes from 60 to 90 minutes; the run on `22083bf` was cancelled at 60 minutes with the full picture set.

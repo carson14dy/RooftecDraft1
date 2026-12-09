@@ -75,7 +75,7 @@ Hard limits. Each names who handles the thing instead.
 ## Layout
 
 ```
-CLAUDE.md, CURRENT_STATE.md, CHANGELOG.md, THIRD_PARTY_NOTICES.md
+CLAUDE.md, CURRENT_STATE.md, CHANGELOG.md (history to 2026-12-09), THIRD_PARTY_NOTICES.md
 Dockerfile         The one app image (G1)
 app/               React Router route modules and UI (thin loaders and actions)
 server/            Express entry (index.js) and app (app.ts), health, database pool, pg-boss start;
@@ -91,6 +91,7 @@ deploy/            Production Compose and Caddy for the AWS host
 infra/aws/          OpenTofu files, first-boot file and runbook for the AWS server
 scripts/           Secret scan, licence list, constants generator, hook installer
 .githooks/         The pre-commit secret scan
+docs/changes/      One change note per task, from 2026-12-09 (replaces new CHANGELOG.md entries)
 docs/spec/ docs/plan/ docs/decisions/ docs/design/ docs/research/ docs/reference/ docs/archive/ docs/tasks/
 ```
 
@@ -166,13 +167,13 @@ The full set is in docs/spec/. These five prevent most mistakes:
 - **Only measured values reach the customer.** A price, waste or order quantity comes from *measured* (or entered) values, and only those print on a customer document. Draft, inferred and illustrative values stay internal (R8, invariant 3).
 - **Versions.** The Owner, an Admin or a Project manager approves every quote version, and the Owner or an Admin approves every change-order version, before it is sent (Carson, 2026-11-16; question 21(e), 2026-11-17). Accepted versions and executed documents stay as they are; a change makes a new version (invariant 2).
 - **Values come from constants.md.** Every rate and setting comes from docs/spec/constants.md, and unset lines stay unset. A person may replace a price their role can see with a custom price, kept with its history; the recorded values stay the defaults (question 21(e), 2026-11-17).
-- **Fixtures.** Golden test values live in docs/spec/acceptance-pack.md. Changing an expected value needs Carson's sign-off on a dated CHANGELOG.md line.
+- **Fixtures.** Golden test values live in docs/spec/acceptance-pack.md. Changing an expected value needs Carson's sign-off on a dated line in the task's change note. From 2026-12-09, wherever a rule, test or tool asks for "a dated CHANGELOG line", that means a dated line in the task's note in [docs/changes/](docs/changes/README.md).
 
 ## Definition of done (every task)
 
 - **Tests.** The tests named in the task pass, with their fixture IDs. Every rev 17 exit line the task touches is recorded as passed, failed or not run (IDs in docs/spec/README.md).
 - **Task record.** Filed at `docs/tasks/<task>.md` with the fields below.
-- **State files.** CURRENT_STATE.md and CHANGELOG.md are updated, and the licence list is current.
+- **State files.** CURRENT_STATE.md is updated, the task has its own note in `docs/changes/YYYY-MM-DD-<task>.md` (CHANGELOG.md takes no new entries, Carson 2026-12-09), and the licence list is current.
 - **Carson's approval** covers any change to a product rule or a golden fixture value.
 - **Levels of done** (plan §19): local task, real pilot use, commercial release. None of them changes the money rule above: each cost needs Carson's yes first, under the $1,000 cap.
 

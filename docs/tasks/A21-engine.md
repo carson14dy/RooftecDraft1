@@ -28,11 +28,12 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Check | Result |
 |---|---|
 | `npm run typecheck` | Passed on the fix round, with the new integration tests in the check |
-| `npm test` | Pending the final run |
+| `npm test` | 179 files: 3,185 passed, 5 skipped, 1 to do (`193566f`) |
 | `npx vitest run tests/unit/a1a-records.test.ts` | Passed on the fix round |
 | `npm run secrets:check` | Passed on the fix round |
-| `npm run test:integration` | Pending the final run |
-| `npm run constants:check`, `npm run licenses:check` | Not run in the fix round |
+| `npm run test:integration` | 122 files, 1,604 tests passed (`193566f`, fresh PostGIS database, PostgreSQL 18 dump tools; 18:46 to 19:08 UTC), the new `a21-notes-tasks` file included |
+| `port:check`, `constants:check`, `licenses:check`, `secrets:check`, `words:check` (`193566f`) | Passed: 110 generated files match; constants match; 182 production packages, no copyleft; 1,714 files clean; 4,427 keys each language |
+| `npm run build`, client-bundle test, `draft:check:prod` (`193566f`) | Passed: 44 bundle tests; 169 files, 11 sentinels |
 
 ## Open questions for Carson
 

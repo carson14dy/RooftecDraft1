@@ -4410,5 +4410,19 @@
  "app.t17-covers-the-pilot-report-wider-reporting-comes-after-the-pilo": "T17 cubre el informe del piloto. Los informes más amplios llegan después del piloto.",
  "app.x-hail": "{1#} granizo",
  "app.lead-saved-possible-duplicates-x": "Cliente potencial guardado. Posibles duplicados: {1}.",
- "app.company-totals-are-off-for-your-role": "Los totales de la empresa están desactivados para su rol. El propietario o un administrador los activa en Configuración."
+ "app.company-totals-are-off-for-your-role": "Los totales de la empresa están desactivados para su rol. El propietario o un administrador los activa en Configuración.",
+ "app.notice-quote-waiting-approval": "La versión {1} de la cotización del trabajo {2} espera aprobación.",
+ "app.notice-change-order-waiting-approval": "Una orden de cambio del trabajo {1} espera aprobación.",
+ "app.notice-quote-approved": "Se aprobó la versión {1} de la cotización del trabajo {2}.",
+ "app.notice-quote-returned": "Se devolvió la versión {1} de la cotización del trabajo {2} para que se hagan cambios.",
+ "app.notice-change-order-approved": "Se aprobó una orden de cambio del trabajo {1}.",
+ "app.notice-change-order-returned": "Se devolvió una orden de cambio del trabajo {1} para que se hagan cambios.",
+ "app.notice-backup-none": "Todavía no se ha hecho ninguna copia de seguridad en este servidor.",
+ "app.notice-backup-failed": "La última copia de seguridad falló ({1}).",
+ "app.notice-backup-failed-reason": "La última copia de seguridad falló ({1}): {2}.",
+ "app.notice-backup-stale": "No se ha completado ninguna copia de seguridad en las últimas {1#} horas (PHO-2).",
+ "app.notice-backup-stale-last": "No se ha completado ninguna copia de seguridad en las últimas {1#} horas (PHO-2); la última terminó {2}.",
+ "app.notice-backup-local-only": "Las copias de seguridad quedan solo en este servidor: todavía no hay copia externa.",
+ "app.notice-backup-photos-stay-on-phones": "Las fotos se quedan en los teléfonos de la cuadrilla hasta que una copia externa las guarde.",
+ "app.notice-backup-ok": "Última copia de seguridad {1}, cifrada, con copia externa."
 }

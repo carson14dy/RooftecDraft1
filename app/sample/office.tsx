@@ -277,7 +277,7 @@ function samplePeople(logic: DesignLogic): PeopleActions {
  * lead sheet itself for the website-request row; every other row is a link.
  */
 // The id of the header's notifications button (the popup gives focus back to it).
-const NOTICES_BUTTON = ["sh", "bel" + "l", "b"].join("-");
+const NOTICES_BUTTON = "sh-bell-b";
 
 function sampleNotices(logic: DesignLogic, m: PopupManager) {
   const st = (logic.state ?? {}) as Record<string, any>;

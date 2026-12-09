@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { type Actor, type Role } from "../../server/authorize";
+import { backupNotice } from "../../server/backups";
 import { kindOf, mayReceive, NOTICE_KINDS, type NoticePayload } from "../../server/notifications";
+import { words } from "../../server/words";
+
+const W = words();
 
 // A20a: the registry of notice kinds. Who receives a kind comes from the real access check (can()), and no kind's text holds an amount.
 
@@ -42,14 +46,43 @@ describe("A20a: the notice registry", () => {
     const hostile = { projectId: "p", jobNumber: "P-12", versionNumber: 3, decision: "approved", total: "$9,250.00", amount: 925000, rate: "$450", commission: "$100" } as NoticePayload;
     for (const k of NOTICE_KINDS) {
       for (const p of [hostile, { ...hostile, decision: "returned" }, {}]) {
-        const text = k.text(p);
+        const text = k.text(p, W, "en");
         expect(text, k.key).not.toMatch(/\$\s?\d/);
         expect(text, k.key).not.toMatch(/\d{4,}/);
         expect(text, k.key).not.toMatch(/9,?250|450/);
       }
       expect(k.href(hostile) ?? "", k.key).not.toMatch(/\$/);
     }
-    expect(kindOf("quote_waiting_approval")!.text(hostile)).toBe("Quote version 3 on job P-12 is waiting for approval.");
-    expect(kindOf("quote_decision")!.text({ ...hostile, decision: "returned" })).toBe("Quote version 3 on job P-12 was returned for changes.");
+    expect(kindOf("quote_waiting_approval")!.text(hostile, W, "en")).toBe("Quote version 3 on job P-12 is waiting for approval.");
+    expect(kindOf("quote_decision")!.text({ ...hostile, decision: "returned" }, W, "en")).toBe("Quote version 3 on job P-12 was returned for changes.");
+  });
+
+  it("words every kind in Español for an Español reader, with the job and version numbers as they are", () => {
+    const p = { projectId: "p", jobNumber: "P-12", versionNumber: 1 } as NoticePayload;
+    expect(kindOf("quote_waiting_approval")!.text(p, W, "es")).toBe("La versión 1 de la cotización del trabajo P-12 espera aprobación.");
+    expect(kindOf("change_order_waiting")!.text(p, W, "es")).toBe("Una orden de cambio del trabajo P-12 espera aprobación.");
+    expect(kindOf("quote_decision")!.text({ ...p, decision: "approved" }, W, "es")).toBe("Se aprobó la versión 1 de la cotización del trabajo P-12.");
+    expect(kindOf("quote_decision")!.text({ ...p, decision: "returned" }, W, "es")).toMatch(/^Se devolvió la versión 1 de la cotización del trabajo P-12/);
+    expect(kindOf("change_order_decision")!.text({ ...p, decision: "returned" }, W, "es")).toMatch(/^Se devolvió una orden de cambio del trabajo P-12/);
+    for (const k of NOTICE_KINDS.filter((x) => x.key !== "backup")) {
+      for (const d of ["approved", "returned"]) {
+        expect(k.text({ ...p, decision: d }, W, "es"), k.key).not.toMatch(/\b(Quote|change order|waiting|approved|returned|job)\b/);
+      }
+    }
+  });
+
+  it("a value the payload lacks reads as the word for unknown, never as zero", () => {
+    expect(kindOf("quote_waiting_approval")!.text({}, W, "en")).toBe("Quote version unknown on job unknown is waiting for approval.");
+  });
+
+  it("words the backup notice from its code in both languages", () => {
+    const code = (runs: Parameters<typeof backupNotice>[0]) => backupNotice(runs, new Date("2026-11-07T15:00:00Z"));
+    expect(code([]).code).toBe("none");
+    expect(code([{ status: "failed", startedAt: "2026-11-07T10:00:00Z", finishedAt: "2026-11-07T10:05:00Z", encrypted: false, offsite: false, reason: "an offsite copy failed" }])).toMatchObject({
+      code: "failed_reason",
+      values: ["2026-11-07 10:05 UTC", "an offsite copy failed"],
+    });
+    expect(W.wordFor("app.notice-backup-failed-reason", "es", ["2026-11-07 10:05 UTC", "an offsite copy failed"])).toBe("La última copia de seguridad falló (2026-11-07 10:05 UTC): an offsite copy failed.");
+    expect(W.wordFor("app.notice-backup-none", "es")).toMatch(/^Todavía no se ha hecho ninguna copia de seguridad/);
   });
 });

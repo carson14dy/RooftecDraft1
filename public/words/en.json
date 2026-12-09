@@ -4410,5 +4410,19 @@
  "app.t17-covers-the-pilot-report-wider-reporting-comes-after-the-pilo": "T17 covers the pilot report. Wider reporting comes after the pilot.",
  "app.x-hail": "{1#} hail",
  "app.lead-saved-possible-duplicates-x": "Lead saved. Possible duplicates: {1}.",
- "app.company-totals-are-off-for-your-role": "Company totals are off for your role. The Owner or an Admin turns them on in Settings."
+ "app.company-totals-are-off-for-your-role": "Company totals are off for your role. The Owner or an Admin turns them on in Settings.",
+ "app.notice-quote-waiting-approval": "Quote version {1} on job {2} is waiting for approval.",
+ "app.notice-change-order-waiting-approval": "A change order on job {1} is waiting for approval.",
+ "app.notice-quote-approved": "Quote version {1} on job {2} was approved.",
+ "app.notice-quote-returned": "Quote version {1} on job {2} was returned for changes.",
+ "app.notice-change-order-approved": "A change order on job {1} was approved.",
+ "app.notice-change-order-returned": "A change order on job {1} was returned for changes.",
+ "app.notice-backup-none": "No backup has run on this server yet.",
+ "app.notice-backup-failed": "The last backup failed ({1}).",
+ "app.notice-backup-failed-reason": "The last backup failed ({1}): {2}.",
+ "app.notice-backup-stale": "No backup has completed in the last {1#} hours (PHO-2).",
+ "app.notice-backup-stale-last": "No backup has completed in the last {1#} hours (PHO-2); the last one finished {2}.",
+ "app.notice-backup-local-only": "Backups stay on this server only: no offsite copy yet.",
+ "app.notice-backup-photos-stay-on-phones": "Photos stay on the crew phones until an offsite backup holds them.",
+ "app.notice-backup-ok": "Last backup {1}, encrypted, with an offsite copy."
 }

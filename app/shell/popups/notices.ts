@@ -6,6 +6,15 @@ import type { Bag } from "../../ui/runtime";
 import type { NoticeActions, NoticeState } from "../notices";
 import type { PopupManager } from "./manager";
 
+/**
+ * The row's spoken text, from the design's own two templates (the row "{1}. {2}, {3}, unread" is notices.x-x-x-unread in
+ * public/words/en.json and es.json; the read form has no word of its own, only the values) with the values filled, as the design's wordFill does. The shell's word walk reads the filled text back
+ * through those rows, so an Español person hears "sin leer"; the values (the notice's text, where, age) go in as they are.
+ */
+export const ROW_ARIA = "{1}. {2}, {3}";
+export const ROW_ARIA_UNREAD = "{1}. {2}, {3}, unread";
+export const fillRow = (template: string, values: readonly string[]): string => template.replace(/\{(\d)#?\}/g, (_x, i: string) => values[Number(i) - 1] ?? "");
+
 export interface NoticeInput {
   state: NoticeState;
   act: NoticeActions;
@@ -38,7 +47,7 @@ export function noticeValues(m: PopupManager, i: NoticeInput): Bag {
       icon: r.icon,
       href: r.href ?? i.link("Tools", "#tool-inbox"),
       cls: (r.unread ? " is-unread" : "") + (r.ov ? " is-ov" : ""),
-      aria: `${r.text}. ${r.where}, ${r.age}` + (r.unread ? ", unread" : ""),
+      aria: fillRow(r.unread ? ROW_ARIA_UNREAD : ROW_ARIA, [r.text, r.where, r.age]),
       go: (e?: { preventDefault?: () => void }) => {
         if (r.id !== null && r.unread) void i.act.markRead(r.id).then(failed);
         r.open?.(e);

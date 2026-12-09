@@ -2,9 +2,12 @@ import { formatJobNumber } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
 
+import { DEFAULT_LANGUAGE, type Language } from "../app/lib/people";
+import type { Words } from "../app/lib/words";
 import { type Action, type Actor, can, HttpError, type Role } from "./authorize";
 import { backupNotice, recentBackups } from "./backups";
 import { type Handler, idParam } from "./http";
+import { readChanges, words } from "./words";
 
 /**
  * Notices and the bell (A20a). One registry of notice kinds, one table (`notification`, migration 061) to write to, and the
@@ -25,6 +28,10 @@ import { type Handler, idParam } from "./http";
  * one entry to NOTICE_KINDS and calling notify() in the transaction of its event.
  *
  * Notices that depend on the clock are worked out when the bell is read (the backup notice); there is no background job.
+ *
+ * A notice's words are not stored. Its text and its place are built when the bell is read, from the stored payload and the word
+ * files (A39a, server/words.ts), in the reader's own language (the language of their membership), so an Español member's
+ * bell reads in Español. A company's changed words apply. A job number and a version number go in as they are.
  */
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
@@ -46,12 +53,12 @@ export interface NoticeKind {
   receive: readonly Action[];
   /** Whether the notice asks the person to act while its subject is still open. */
   needsYou: boolean;
-  text(p: NoticePayload): string;
+  /** The notice's sentence in the reader's language. A value the payload lacks reads as the word for unknown, never as 0. */
+  text(p: NoticePayload, w: Words, language: Language): string;
   href(p: NoticePayload): string | null;
 }
 
-const job = (p: NoticePayload) => (p.jobNumber ? `job ${p.jobNumber}` : "a job");
-const version = (p: NoticePayload) => (p.versionNumber ? `version ${p.versionNumber}` : "version");
+const returned = (p: NoticePayload) => p.decision === "returned";
 const quoteHref = (p: NoticePayload) => (p.projectId ? `/projects/${p.projectId}/quote` : null);
 
 /** The kinds that exist today. Keys follow the notice names the shell's settings pane lists (app/shell/popups/live.ts NOTICES_FOR). */
@@ -61,7 +68,7 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     label: "Quote versions waiting for approval",
     receive: ["estimate.approve"],
     needsYou: true,
-    text: (p) => `Quote ${version(p)} on ${job(p)} is waiting for approval.`,
+    text: (p, w, l) => w.wordFor("app.notice-quote-waiting-approval", l, [p.versionNumber, p.jobNumber]),
     href: quoteHref,
   },
   {
@@ -69,7 +76,7 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     label: "Change orders waiting on the Owner",
     receive: ["estimate.approve", "changeorder.approve"],
     needsYou: true,
-    text: (p) => `A change order on ${job(p)} is waiting for approval.`,
+    text: (p, w, l) => w.wordFor("app.notice-change-order-waiting-approval", l, [p.jobNumber]),
     href: quoteHref,
   },
   {
@@ -77,7 +84,7 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     label: "The Owner’s approvals and returns on your quotes",
     receive: ["estimate.read"],
     needsYou: false,
-    text: (p) => `Quote ${version(p)} on ${job(p)} was ${p.decision === "returned" ? "returned for changes" : "approved"}.`,
+    text: (p, w, l) => (returned(p) ? w.wordFor("app.notice-quote-returned", l, [p.versionNumber, p.jobNumber]) : w.wordFor("app.notice-quote-approved", l, [p.versionNumber, p.jobNumber])),
     href: quoteHref,
   },
   {
@@ -85,7 +92,7 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     label: "Approvals and returns on your change orders",
     receive: ["estimate.read"],
     needsYou: false,
-    text: (p) => `A change order on ${job(p)} was ${p.decision === "returned" ? "returned for changes" : "approved"}.`,
+    text: (p, w, l) => (returned(p) ? w.wordFor("app.notice-change-order-returned", l, [p.jobNumber]) : w.wordFor("app.notice-change-order-approved", l, [p.jobNumber])),
     href: quoteHref,
   },
   {
@@ -94,7 +101,7 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     label: "Backups that failed or are late",
     receive: ["backup.read"],
     needsYou: true,
-    text: () => "",
+    text: () => "", // worded from backupNotice() in backupText, which reads the level and the values
     href: () => null,
   },
 ];
@@ -205,20 +212,44 @@ export interface NoticeItem {
 
 const LIMIT = 100;
 
+/** The backup notice's sentence in a language: its code picks the word, its values fill the markers (server/backups.ts). */
+function backupText(n: ReturnType<typeof backupNotice>, w: Words, l: Language): string {
+  const keep = () => w.wordFor("app.notice-backup-photos-stay-on-phones", l);
+  switch (n.code) {
+    case "none": return `${w.wordFor("app.notice-backup-none", l)} ${keep()}`;
+    case "failed": return `${w.wordFor("app.notice-backup-failed", l, n.values)} ${keep()}`;
+    case "failed_reason": return `${w.wordFor("app.notice-backup-failed-reason", l, n.values)} ${keep()}`;
+    case "stale": return w.wordFor("app.notice-backup-stale", l, n.values);
+    case "stale_last": return w.wordFor("app.notice-backup-stale-last", l, n.values);
+    case "local_only": return `${w.wordFor("app.notice-backup-local-only", l)} ${keep()}`;
+    case "ok": return w.wordFor("app.notice-backup-ok", l, n.values);
+  }
+}
+
 async function choicesOf(c: pg.PoolClient, actor: Actor): Promise<Map<string, boolean>> {
   const { rows } = await c.query<{ kind: string; enabled: boolean }>("select kind, enabled from notification_choice where membership_id = $1", [actor.membershipId]);
   return new Map(rows.map((r) => [r.kind, r.enabled]));
 }
 
+/** The stored kinds this caller sees now: kinds the access check lets them receive and they have not turned off. */
+const visibleKinds = (choices: Map<string, boolean>, actor: Actor): string[] =>
+  NOTICE_KINDS.filter((k) => k.key !== "backup" && choices.get(k.key) !== false && mayReceive(actor, k)).map((k) => k.key);
+
 async function listFor(c: pg.PoolClient, actor: Actor) {
   const choices = await choicesOf(c, actor);
   const on = (k: string) => choices.get(k) !== false;
+  // The kind filter is in the query, before the limit: a hidden kind never uses up one of the newest 100.
+  const visible = visibleKinds(choices, actor);
   const { rows } = await c.query<{ id: string; kind: string; event_at: Date; read_at: Date | null; payload: NoticePayload; subject_id: string | null; open: boolean | null }>(
     `select n.id, n.kind, n.event_at, n.read_at, n.payload, n.subject_id,
             (n.subject_table = 'estimate_version' and exists (select 1 from estimate_version v where v.id = n.subject_id and v.state = 'draft')) as open
-       from notification n where n.membership_id = $1 order by n.event_at desc, n.id limit $2`,
-    [actor.membershipId, LIMIT],
+       from notification n where n.membership_id = $1 and n.kind = any($2::text[]) order by n.event_at desc, n.id limit $3`,
+    [actor.membershipId, visible, LIMIT],
   );
+  // The reader's own language, and the company's changed words.
+  const lang = await c.query<{ language: Language }>("select language from membership where id = $1", [actor.membershipId]);
+  const language = lang.rows[0]?.language ?? DEFAULT_LANGUAGE;
+  const w = words(await readChanges(c));
   const items: NoticeItem[] = [];
   for (const r of rows) {
     const kind = kindOf(r.kind);
@@ -226,7 +257,7 @@ async function listFor(c: pg.PoolClient, actor: Actor) {
     items.push({
       id: r.id,
       kind: kind.key,
-      text: kind.text(r.payload),
+      text: kind.text(r.payload, w, language),
       where: r.payload.jobNumber ?? "",
       createdAt: r.event_at.toISOString(),
       href: kind.href(r.payload),
@@ -240,7 +271,7 @@ async function listFor(c: pg.PoolClient, actor: Actor) {
   if (on("backup") && mayReceive(actor, backup)) {
     const n = backupNotice(await recentBackups(c), new Date());
     if (n.level !== "ok") {
-      items.unshift({ id: null, kind: "backup", text: n.message, where: "Backups", createdAt: new Date().toISOString(), href: null, overdue: n.level === "alert", needsYou: true, readAt: null });
+      items.unshift({ id: null, kind: "backup", text: backupText(n, w, language), where: w.wordFor("app.backups", language), createdAt: new Date().toISOString(), href: null, overdue: n.level === "alert", needsYou: true, readAt: null });
     }
   }
   const unread = items.filter((i) => i.readAt === null);
@@ -270,7 +301,8 @@ export function registerNotificationRoutes(api: express.Router, route: Route): v
   }));
 
   api.post("/notifications/read-all", route("company.read", async (_req, a, c) => {
-    await c.query("update notification set read_at = now() where membership_id = $1 and read_at is null", [a.membershipId]);
+    // Only the notices the bell shows: a kind the member turned off, or may no longer receive, is not marked behind their back.
+    await c.query("update notification set read_at = now() where membership_id = $1 and read_at is null and kind = any($2::text[])", [a.membershipId, visibleKinds(await choicesOf(c, a), a)]);
     return { body: { ok: true } };
   }));
 

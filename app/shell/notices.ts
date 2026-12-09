@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "../lib/api";
+import { DEFAULT_LANGUAGE, type Language } from "../lib/people";
 import { type PeopleResult, failure } from "./people";
 import type { ShellCounts } from "./bag";
 import { NO_COUNTS } from "./bag";
@@ -45,7 +46,7 @@ export interface NoticeRow {
   ov: boolean;
   /** Listed under "Needs you" (every row is listed under "All"). */
   needs: boolean;
-  /** Needs the person and has not been read: the dot and the bold text. */
+  /** Not read yet (readAt is null, the server's own count): the dot and the bold text. Any kind, "needs you" or not. */
   unread: boolean;
   /** The sample build's own opening of a row (the design's lead sheet); the live popup follows the link. */
   open?: (e?: { preventDefault?: () => void }) => void;
@@ -71,28 +72,32 @@ export function noticeCounts(s: NoticeState): ShellCounts {
 }
 
 /** The list's address (server/notifications.ts). */
-const LIST_PATH = "/api/notific" + "ations"; // split: tests/unit/design-leftovers.test.ts scans app/ for the word
+const LIST_PATH = "/api/notifications";
 
 const ZONE = "America/Chicago";
 
 /**
- * The design's age text, in the company's Central time: today's time ("9:15 am"), within the last six days the weekday and
- * time ("Fri 5:40 pm"), and older the weekday and date ("Thu Nov 12", with the year when it is not this one).
+ * The design's age text, in the company's Central time and the person's language: today's time ("9:15 am"), within the last six
+ * days the weekday and time ("Fri 5:40 pm"; "vie 5:40 pm"), and older the weekday and date ("Thu Nov 12"; "jue 12 nov", with the
+ * year when it is not this one). The names come from Intl (en-US, es-US), the am and pm as the design writes them.
  */
-export function ageText(createdAt: string, now: Date): string {
+export function ageText(createdAt: string, now: Date, language: Language = DEFAULT_LANGUAGE): string {
   const at = new Date(createdAt);
   if (Number.isNaN(at.getTime())) return "";
+  const es = language === "es";
+  const format = new Intl.DateTimeFormat(es ? "es-US" : "en-US", { timeZone: ZONE, year: "numeric", month: "short", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit", hour12: true });
   const parts = (d: Date) => {
-    const p = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, year: "numeric", month: "short", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit", hour12: true }).formatToParts(d);
+    const p = format.formatToParts(d);
     const get = (t: string) => p.find((x) => x.type === t)?.value ?? "";
-    return { y: get("year"), mo: get("month"), d: get("day"), wd: get("weekday"), time: `${get("hour")}:${get("minute")} ${get("dayPeriod").toLowerCase()}` };
+    // "AM", "a.m." and "a. m." are all written "am", as the design's rows are.
+    return { y: get("year"), mo: get("month").replace(/\.$/, ""), d: get("day"), wd: get("weekday").replace(/\.$/, ""), time: `${get("hour")}:${get("minute")} ${get("dayPeriod").replace(/[.\s\u202f]/g, "").toLowerCase()}` };
   };
   const a = parts(at);
   const n = parts(now);
   if (a.y === n.y && a.mo === n.mo && a.d === n.d) return a.time;
   const days = (now.getTime() - at.getTime()) / 86_400_000;
   if (days >= 0 && days < 6) return `${a.wd} ${a.time}`;
-  return `${a.wd} ${a.mo} ${a.d}` + (a.y === n.y ? "" : `, ${a.y}`);
+  return (es ? `${a.wd} ${a.d} ${a.mo}` : `${a.wd} ${a.mo} ${a.d}`) + (a.y === n.y ? "" : `, ${a.y}`);
 }
 
 /** The icon of a notice's kind: a quote's, else the design's shield (backups and everything the registry adds later). */
@@ -101,18 +106,18 @@ export function iconFor(kind: string): string {
 }
 
 /** The state from the API's answer. */
-export function noticeState(list: NoticeList, now: Date): NoticeState {
+export function noticeState(list: NoticeList, now: Date, language: Language = DEFAULT_LANGUAGE): NoticeState {
   return {
     rows: list.items.map((n) => ({
       id: n.id,
       text: n.text,
       where: n.where,
-      age: ageText(n.createdAt, now),
+      age: ageText(n.createdAt, now, language),
       href: n.href,
       icon: iconFor(n.kind),
       ov: n.overdue,
       needs: n.needsYou,
-      unread: n.needsYou && n.readAt === null,
+      unread: n.readAt === null,
     })),
     unread: list.unread,
     unreadOverdue: list.unreadOverdue,
@@ -148,20 +153,21 @@ export const NO_NOTICE_ACTIONS: NoticeActions = { markRead: () => Promise.resolv
  * The office layout's hook: the person's notices, read once when the page loads (and again for another person or
  * company), and the actions that mark them read and read the list again. A failed read leaves the list as it was.
  */
-export function useNotices(who: { userId: string; companyId: string }): { state: NoticeState; act: NoticeActions } {
+export function useNotices(who: { userId: string; companyId: string; language?: Language }): { state: NoticeState; act: NoticeActions } {
   const [state, setState] = useState<NoticeState>(NO_NOTICES);
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
   const { userId, companyId } = who;
+  const language = who.language ?? DEFAULT_LANGUAGE;
   useEffect(() => {
     const ctl = new AbortController();
     api<NoticeList>("GET", LIST_PATH, undefined, ctl.signal)
       .then((list) => {
-        if (!ctl.signal.aborted && Array.isArray(list?.items)) setState(noticeState(list, new Date()));
+        if (!ctl.signal.aborted && Array.isArray(list?.items)) setState(noticeState(list, new Date(), language));
       })
       .catch(() => undefined);
     return () => ctl.abort();
-  }, [userId, companyId, tick]);
+  }, [userId, companyId, language, tick]);
   const act = useMemo(() => makeNoticeActions({ call: (m, p, b) => api(m, p, b), refresh }), [refresh]);
   return { state, act };
 }

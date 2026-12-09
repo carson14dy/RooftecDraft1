@@ -84,6 +84,21 @@ describe.skipIf(!hasDatabase)("A20a: notices and the bell", () => {
     expect((await list(w.ownerA)).items.find((i) => i.kind === "quote_waiting_approval")!.needsYou).toBe(false);
   });
 
+  it("a decision notice counts as unread until it is marked read; a settled waiting notice counts too", async () => {
+    const ownerBefore = await list(w.ownerA);
+    expect(ownerBefore.items.filter((i) => i.kind === "quote_waiting_approval" && !i.needsYou && i.readAt === null)).not.toHaveLength(0);
+    const mine = await list(sales);
+    const decision = mine.items.find((i) => i.kind === "quote_decision" && i.needsYou === false && i.readAt === null)!;
+    expect(decision.id).not.toBeNull();
+    // Every stored notice with no read mark is in the count, "needs you" or not; the bell's number is the server's number.
+    expect(mine.unread).toBe(mine.items.filter((i) => i.readAt === null).length);
+    expect(mine.unread).toBeGreaterThan(0);
+    expect((await w.request(sales, "POST", `/api/notifications/${decision.id}/read`, {})).status).toBe(200);
+    const after = await list(sales);
+    expect(after.items.find((i) => i.id === decision.id)!.readAt).not.toBeNull();
+    expect(after.unread).toBe(mine.unread - 1);
+  });
+
   it("a return by the Project manager notifies the preparer", async () => {
     const projectId = await jobOf(sales);
     const v = await prepared(w, sales, projectId, { pricing: CASH });
@@ -187,6 +202,58 @@ describe.skipIf(!hasDatabase)("A20a: notices and the bell", () => {
     } finally {
       await w.pool.query("delete from backup_run");
     }
+  });
+
+  it("a kind the member may not receive neither uses up the newest 100 nor is marked by Mark all read", async () => {
+    // Sales may not receive change_order_waiting (it needs estimate.approve). 101 newer notices of it, written straight to the table,
+    // must not push Sales' own notices out of the list, and read-all must leave them unread.
+    const before = (await list(sales)).items.filter((i) => i.id !== null);
+    expect(before.length).toBeGreaterThan(0);
+    await w.pool.query(
+      `insert into notification (company_id, membership_id, kind, event_at, payload)
+       select $1, $2, 'change_order_waiting', now() + interval '1 hour' + (g || ' seconds')::interval, '{}'::jsonb from generate_series(1, 101) g`,
+      [w.companyA, sales.membershipId],
+    );
+    const after = (await list(sales)).items.filter((i) => i.id !== null);
+    expect(after.map((i) => i.id)).toEqual(before.map((i) => i.id));
+    await w.request(sales, "POST", "/api/notifications/read-all", {});
+    expect((await list(sales)).items.filter((i) => i.id !== null).every((i) => i.readAt !== null)).toBe(true);
+    const hidden = await w.pool.query("select count(*) as n from notification where membership_id = $1 and kind = 'change_order_waiting' and read_at is null", [sales.membershipId]);
+    expect(Number(hidden.rows[0].n)).toBe(101);
+    // A kind the member turned off is likewise left alone.
+    expect((await w.request(pm, "PUT", "/api/notifications/choices", { kind: "quote_waiting_approval", on: false })).status).toBe(200);
+    const waitingUnread = async () => Number((await w.pool.query("select count(*) as n from notification where membership_id = $1 and kind = 'quote_waiting_approval' and read_at is null", [pm.membershipId])).rows[0].n);
+    const held = await waitingUnread();
+    expect(held).toBeGreaterThan(0);
+    await w.request(pm, "POST", "/api/notifications/read-all", {});
+    expect(await waitingUnread()).toBe(held);
+    expect((await w.request(pm, "PUT", "/api/notifications/choices", { kind: "quote_waiting_approval", on: true })).status).toBe(200);
+  });
+
+  it("an Español member's bell reads in Español: the sentences, the place and the backup notice; an English member's stays English", async () => {
+    for (const m of [pm, w.ownerA]) expect((await w.request(m, "PUT", "/api/me/language", { language: "es" })).status).toBe(200);
+    // The backup notice was turned off by the test above; turn it back on for this one.
+    expect((await w.request(w.ownerA, "PUT", "/api/notifications/choices", { kind: "backup", on: true })).status).toBe(200);
+    try {
+      const mine = (await list(pm)).items.filter((i) => i.id !== null);
+      expect(mine.length).toBeGreaterThan(0);
+      const waiting = mine.find((i) => i.kind === "quote_waiting_approval")!;
+      expect(waiting.text).toMatch(/^La versión 1 de la cotización del trabajo P-\d+ espera aprobación\.$/);
+      expect(waiting.where).toMatch(/^P-\d+$/);
+      for (const i of mine) expect(i.text, i.kind).not.toMatch(/\b(Quote|Change order|waiting|approved|returned|job|is|was)\b/i);
+      // The Owner's backup notice (no backup has run) is worded from its code, and its place is the Spanish word.
+      const backup = (await list(w.ownerA)).items.find((i) => i.kind === "backup")!;
+      expect(backup.text).toMatch(/^Todavía no se ha hecho ninguna copia de seguridad en este servidor\. Las fotos se quedan/);
+      expect(backup.where).toBe("Copias de seguridad");
+      // Another member of the same company who reads English is not changed by it.
+      const english = (await list(sales)).items;
+      expect(english.every((i) => !/versión|trabajo/.test(i.text))).toBe(true);
+    } finally {
+      for (const m of [pm, w.ownerA]) await w.request(m, "PUT", "/api/me/language", { language: "en" });
+    }
+    expect((await list(pm)).items.find((i) => i.kind === "quote_waiting_approval")!.text).toMatch(/^Quote version 1 on job P-\d+ is waiting for approval\.$/);
+    expect((await list(w.ownerA)).items.find((i) => i.kind === "backup")!.where).toBe("Backups");
+    expect((await w.request(w.ownerA, "PUT", "/api/notifications/choices", { kind: "backup", on: false })).status).toBe(200);
   });
 
   it("no money anywhere: no money key and no dollar amount in any answer, and none in a stored payload", async () => {

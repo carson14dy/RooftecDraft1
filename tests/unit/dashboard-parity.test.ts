@@ -73,6 +73,10 @@ describe("the Dashboard's page bag equals the design logic's on the registry's v
 
     // The strip. `up` (entered this period) and the period's sentence in the aria text are A17's log, not read here.
     expect(want.pgTops.length).toBe(6);
+    // The date line, the productivity period and the clocks banner's wording: the same text the design's own logic gives.
+    expect(got.pgDateLine).toBe(want.pgDateLine);
+    expect(got.pgProdPeriod).toBe(want.pgProdPeriod);
+    expect(want.pgClockBanner).toMatchObject({ job: "P-1039", sd: "Mon 2:10 pm", ftc: "Tue 11:59 pm" });
     const pick = (t: Bag) => ({ slug: t.slug, sym: t.sym, now: t.now, cls: t.cls, kids: t.kids, what: String(t.aria).split(". ")[0] });
     expect(got.pgTops.map(pick)).toEqual(want.pgTops.map(pick));
 

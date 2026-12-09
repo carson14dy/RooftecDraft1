@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { dashBag, whenText, type DashInput } from "../../app/pages/dashboard/bag";
+import { dashBag, dateLine, prodPeriod, whenText, type DashInput } from "../../app/pages/dashboard/bag";
 import type { LeadsBody, PipelineBody, ProjectsBody } from "../../server/dashboard-cards";
 
 // A25a: the Dashboard's page bag. The keys come from the generated screen itself, so a key the screen adds is caught here.
@@ -117,4 +117,29 @@ describe("A25a: Last worked wording", () => {
     ["not a time", ""],
   ])("%s reads %j", (iso, want) => expect(whenText(iso, n)).toBe(want));
   it("is empty when the server sent no time", () => expect(whenText(undefined, n)).toBe(""));
+});
+
+describe("A25a: the date line, the period and the clocks banner", () => {
+  const design = new Date("2026-11-14T16:12:00Z"); // the design's own moment
+  const dec9 = new Date("2026-12-09T18:05:00Z");
+  it("words the date line as the design does", () => {
+    expect(dateLine(design)).toBe("Saturday, November 14 · 10:12 am Central");
+    expect(dateLine(dec9)).toBe("Wednesday, December 9 · 12:05 pm Central");
+    expect(dateLine(new Date("2026-07-01T03:30:00Z"))).toBe("Tuesday, June 30 · 10:30 pm Central");
+  });
+  it("uses the company's zone, and America/Chicago when none is given or the name is not a zone", () => {
+    expect(dateLine(dec9, "America/Denver")).toBe("Wednesday, December 9 · 11:05 am Mountain");
+    expect(dateLine(dec9, "Not/AZone")).toBe(dateLine(dec9));
+  });
+  it("words the period as this month so far against all of last month", () => {
+    expect(prodPeriod(design)).toBe("Nov 1–14 vs all of October");
+    expect(prodPeriod(dec9)).toBe("Dec 1–9 vs all of November");
+    expect(prodPeriod(new Date("2027-01-02T18:00:00Z"))).toBe("Jan 1–2 vs all of December");
+  });
+  it("puts all three in the bag; the banner is null because the Dashboard has no clocks", () => {
+    const b = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: dec9 });
+    expect(b.pgDateLine).toBe("Wednesday, December 9 · 12:05 pm Central");
+    expect(b.pgProdPeriod).toBe("Dec 1–9 vs all of November");
+    expect(b.pgClockBanner).toBeNull();
+  });
 });

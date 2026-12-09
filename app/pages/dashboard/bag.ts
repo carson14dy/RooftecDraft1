@@ -15,6 +15,8 @@ export interface DashInput {
   projects: CardData<ProjectsBody>;
   leads: CardData<LeadsBody>;
   now: Date;
+  /** The company's IANA time zone (A19's business-hours setting). The Dashboard data does not carry it yet, so it is usually missing: America/Chicago. */
+  timeZone?: string;
   /** The shell's own values (sh* keys: popups, menus, the page's role check). Anything missing takes a safe default. */
   office?: Bag;
 }
@@ -48,6 +50,27 @@ export function whenText(iso: string | undefined, now: Date): string {
   const days = (now.getTime() - at.getTime()) / 86_400_000;
   if (days >= 0 && days < 6) return f(at, { weekday: "short" });
   return f(at, { month: "short", day: "numeric", ...(f(at, { year: "numeric" }) === f(now, { year: "numeric" }) ? {} : { year: "numeric" }) });
+}
+
+const DEFAULT_ZONE = "America/Chicago";
+const validZone = (z: string | undefined) => { try { if (!z) return DEFAULT_ZONE; new Intl.DateTimeFormat("en-US", { timeZone: z }); return z; } catch { return DEFAULT_ZONE; } };
+const partsOf = (now: Date, timeZone: string, o: Intl.DateTimeFormatOptions) => new Map(new Intl.DateTimeFormat("en-US", { timeZone, ...o }).formatToParts(now).map((x) => [x.type, x.value]));
+
+/** The design's date line: "Saturday, November 14 · 10:12 am Central" (the zone's plain name, with no "Standard" or "Daylight"). */
+export function dateLine(now: Date, zone?: string): string {
+  const tz = validZone(zone);
+  const d = partsOf(now, tz, { weekday: "long", month: "long", day: "numeric" });
+  const t = partsOf(now, tz, { hour: "numeric", minute: "2-digit", hour12: true });
+  const name = (partsOf(now, tz, { timeZoneName: "long" }).get("timeZoneName") ?? "").replace(/ (Standard|Daylight) Time$/, "");
+  return `${d.get("weekday")}, ${d.get("month")} ${d.get("day")} · ${t.get("hour")}:${t.get("minute")} ${(t.get("dayPeriod") ?? "").toLowerCase()} ${name}`.trimEnd();
+}
+
+/** The Productivity period: this month so far against all of last month ("Dec 1–9 vs all of November"). */
+export function prodPeriod(now: Date, zone?: string): string {
+  const p = partsOf(now, validZone(zone), { month: "numeric", day: "numeric" });
+  const m = Number(p.get("month"));
+  const monthName = (i: number, style: "short" | "long") => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: style }).format(new Date(Date.UTC(2001, i, 15)));
+  return `${monthName(m - 1, "short")} 1–${p.get("day")} vs all of ${monthName((m + 10) % 12, "long")}`;
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -137,6 +160,9 @@ export function dashBag(input: DashInput): Bag {
     pgStrip: [], pgDays: [], pgCalCls: "", pgCalAria: `${day}, by the hour.`, pgDayPressed: "true", pgWeekPressed: "false", pgShowDay: noop, pgShowWeek: noop,
     pgOvOpen: false, pgOvText: "", pgOvAria: "", pgOvGo: noop,
     // Productivity (A25b): no cards, no pace line; the report link and the revenue totals stay off (the totals switch is off).
+    pgDateLine: dateLine(input.now, input.timeZone), pgProdPeriod: prodPeriod(input.now, input.timeZone),
+    // No clock reaches the Dashboard yet (the data has none), so the banner stays out.
+    pgClockBanner: null,
     pgReportsOn: false, pgProdLine: "", pgStats: [],
     pgRevOn: false, pgRevHint: false, pgRevPlain: false, pgRevPaid: "", pgRevOwed: "", pgRevPaidAria: "", pgRevOwedAria: "",
     // Approvals and Paperwork dates (A26): the design's empty groups, without a count.

@@ -33,7 +33,7 @@ function shellKeys(office: Bag | undefined): Bag {
     shPageOk: true, shPageDenied: false, shPermTitle: "", shPermText: "", shPermLink: "", shPermHref: "",
     shx: {}, shOpen: {}, shp: {}, kitAnch: "",
     shBoardLabel: "Closing", shBoardOpen: noop, shPeriodLabel: "Current month", shPeriodOpen: noop, shScrim: noop, shCloseBtn: noop,
-    ...Object.fromEntries(Object.entries(office ?? {}).filter(([k]) => /^(sh|kitAnch$)/.test(k))),
+    ...Object.fromEntries(Object.entries(office ?? {}).filter(([k]) => /^(sh|kitAnch$|\$link$)/.test(k))),
   };
 }
 

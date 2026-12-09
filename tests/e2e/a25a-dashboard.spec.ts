@@ -94,6 +94,10 @@ test("the Owner's / is the Dashboard: three cards on real data, the rest in firs
     // The pipeline strip: the Leads group holds the inquiry and the three jobs; the others hold none.
     await expect(page.getByRole("link", { name: /Opportunity Leads, Leads and Inspection: 4 jobs now \(Opportunity Leads 1, Leads 3, Inspection 0\)/ })).toBeVisible();
     await expect(page.getByRole("link", { name: /Agreement: 0 jobs now/ })).toBeVisible();
+    // The strip's Pipeline link has the app's address, not the design file's.
+    const pipeHref = (await page.locator("#sv-main a", { hasText: "Pipeline" }).first().getAttribute("href")) ?? "";
+    expect(pipeHref).not.toContain(".dc.html");
+    expect(pipeHref).toMatch(/^\/pipeline/);
 
     // The other cards are in first use, and the revenue totals stay off.
     await expect(page.getByText("Nothing scheduled today.")).toBeVisible();

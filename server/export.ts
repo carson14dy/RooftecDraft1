@@ -48,6 +48,10 @@ const TABLES: TableSpec[] = [
   // Job numbers and the step log (A17).
   { table: "job_counter", sql: "select id, company_id, last_number, updated_at from job_counter order by company_id" },
   { table: "project_step_entered", sql: "select seq, id, company_id, project_id, step, entered_at from project_step_entered order by seq" },
+  // Typed settings and custom rates (A18, migrations 043 and 044): append-only; the latest row for a constant is the value in use.
+  { table: "setting_value", sql: "select seq, id, company_id, constant_id, value, source, created_by, created_at from setting_value order by seq" },
+  { table: "company_legal_value", sql: "select seq, id, company_id, field, value, generated, created_by, created_at from company_legal_value order by seq" },
+  { table: "custom_rate", sql: "select seq, id, company_id, constant_id, value_before, value_after, source, created_by, created_at from custom_rate order by seq" },
   // Opportunity leads and business hours (A19).
   { table: "inquiry", sql: "select id, company_id, property_id, address_line, city, source_kind, received_at, notes, filed_project_id, dismissed_at, dismissed_by, dismissed_reason, revision, created_at, updated_at from inquiry order by received_at, id" },
   { table: "business_hours", sql: "select id, company_id, week, revision, updated_at from business_hours order by company_id" },
@@ -256,6 +260,13 @@ const TABLES: TableSpec[] = [
   { table: "canvass_event", sql: `select id, company_id, building_id, kind, status, note, assigned_to, idempotency_key, request_sha256, actor, at, seq from canvass_event order by seq` },
   { table: "canvasser_licence", sql: `select id, company_id, membership_id, licence_number, to_char(expires_on, 'YYYY-MM-DD') as expires_on, recorded_by, recorded_at, seq from canvasser_licence order by seq` },
   { table: "territory", sql: `select id, company_id, name, st_asgeojson(area, 6) as area, assigned_to, created_by, created_at, retired_at, revision, updated_at from territory order by created_at, id` },
+  // The City's records (A15c): the company's tag changes, refresh runs and export uploads. The City permit and parcel stores themselves are shared
+  // reference tables, the same for every company: they are not exported here (see manifest.json, leftOut) and are in every backup.
+  { table: "city_tag_change", sql: "select seq, id, company_id, permit_number, address_key, tag, note, created_by, created_at from city_tag_change order by seq" },
+  // The export lines (description and contractor) are read through the Owner/Admin view: a request role has no grant on those columns.
+  { table: "city_permit_export", sql: "select seq, company_id, upload_id, line, permit_number, description, contractor, source from city_permit_export_log order by seq" },
+  { table: "city_refresh_run", sql: "select id, company_id, layer, started_by, started_at, state, pages, rows_read, rows_new, rows_changed, resume_offset, resume_after, to_char(data_as_of, 'YYYY-MM-DD') as data_as_of, finished_at, failure, resumed_by, resumed_at from city_refresh_run order by started_at, id" },
+  { table: "city_export_upload", sql: "select seq, id, company_id, uploaded_by, uploaded_at, file_name, file_sha256, rows_in_file, matched, unmatched, has_contractor_column, unmatched_rows from city_export_upload_log order by seq" },
   { table: "source_definition", sql: "select id, company_id, namespace, name, publisher, product_version, urls, reviewed_on, rights, attribution, capability_mode, enabled, revision from source_definition order by namespace" },
   { table: "source_record", sql: "select id, company_id, source_definition_id, raw_key, payload_hash, retrieved_at, capability_mode from source_record order by retrieved_at, id" },
   { table: "evidence", sql: "select id, company_id, kind, capability_mode, captured_at, captured_by, subject_table, subject_id, detail from evidence order by captured_at, id" },
@@ -777,6 +788,7 @@ export async function streamExport(
       : []),
     { what: "passwords, sessions and sign-in tokens", why: "Authentication secrets never leave the server" },
     { what: "signed-link token hashes (signed_link.token_sha256)", why: "A customer link's token never leaves the server, nor does its hash; csv/signed_link.csv holds every other column" },
+    { what: "the City permit and parcel stores (city_permit, city_parcel)", why: "Shared public reference data, the same for every company, never a company's record; a refresh rebuilds it and every backup holds it (docs/spec/backup-restore.md). Owner names and mailing addresses stay out of a company export" },
     { what: "other companies' records", why: "Exports are company-scoped (invariant 1)" },
   ];
   const manifest = {

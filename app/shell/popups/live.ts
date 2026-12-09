@@ -17,6 +17,7 @@
 // the settings held at unknown in Settings; everyone else sees their own access there instead. View as is the Owner's
 // and is off until A16b. Renaming or adding a company or a team is the Owner's (A13). The notices each
 // person can choose are their role's own.
+import { ROLE_LABEL } from "../../lib/people";
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
 import { initials } from "../../lib/viewer";
@@ -140,8 +141,8 @@ export function officeBag(m: PopupManager, i: OfficeInput): Bag {
     onQuery: i.onQuery,
     link: (file, hash) => shellHref(file, hash),
     toTop,
-    // View as is the Owner's read-only preview held by the server (A16b); until then nobody is viewing as anyone.
-    backToOwner: () => undefined,
+    // View as is the Owner's read-only preview held by the server (A16b): the bar's Back ends it.
+    backToOwner: () => void i.act.stopViewAs(),
     pop: { m, asOf: "" },
   });
   return {
@@ -252,8 +253,17 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     shPfName: me.name,
     shPfRole: me.roleName,
     shPfInit: me.initials,
-    shCanViewAs: false,
-    shVaRows: [],
+    // View as (A16b): the Owner's and an Admin's people to preview, sent by the server to them only (not while previewing).
+    shCanViewAs: (me.viewAsChoices?.length ?? 0) > 0,
+    shVaRows: (me.viewAsChoices ?? []).map((p) => ({
+      label: `${p.name}, ${ROLE_LABEL[p.role]}`,
+      on: false,
+      checked: "false",
+      pick: () => {
+        m.close();
+        void i.act.viewAs(p.id);
+      },
+    })),
     // The person's own language (A39a, W57): the design's two rows, the language names in their own language. A pick saves
     // it on the person's membership and reads the viewer again; the frame's words follow (app/shell/words.ts).
     shLangRows: ([["English", "en"], ["Español", "es"]] as const).map(([label, code]) => ({

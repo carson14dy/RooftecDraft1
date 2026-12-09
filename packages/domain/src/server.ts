@@ -10,6 +10,7 @@ export { CONSTANTS } from "./constants.generated";
 export * from "./recorded";
 export { RULES_PACK_DATA } from "./rules-pack.generated";
 export * from "./settings";
+export { SETTINGS_LIST, type SettingsListEntry } from "./settings-list.generated";
 
 /** The rules pack on the constants page (CLK-1 to CLK-8 as data, N18-5), decoded strictly. No synthetic pack here. */
 export const RULES_PACK: RulesPack = rulesPackFromData(RULES_PACK_DATA, { allowSynthetic: false });

@@ -126,7 +126,7 @@ async function sessionIdOf(auth: Auth, req: express.Request): Promise<string> {
 /** Points one session at another company the person belongs to (the sign-in login's own adapter, as revokeSessions does). */
 export async function setActiveCompany(auth: Auth, sessionId: string, companyId: string): Promise<void> {
   const ctx = await auth.$context;
-  await ctx.adapter.update({ model: "session", where: [{ field: "id", value: sessionId }], update: { activeCompanyId: companyId } });
+  await ctx.adapter.update({ model: "session", where: [{ field: "id", value: sessionId }], update: { activeCompanyId: companyId, viewAsMembershipId: null } }); // a preview ends with the move (A16b)
 }
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;

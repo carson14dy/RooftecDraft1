@@ -3,7 +3,7 @@ import { LABOR_WARRANTY_NOT_SET, LABOR_WARRANTY_SUGGESTION, LIEN_DAYS_READING, t
 import type pg from "pg";
 import express, { type NextFunction, type Request, type Response } from "express";
 
-import { RECORDED_RATES } from "./rates";
+import { effectiveEngineSettings, registerSettingsRoutes, seamSettingsFor, type SettingsFor } from "./settings";
 import { memberNames, registerAgreementRoutes } from "./agreements";
 import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
@@ -25,6 +25,7 @@ import { registerPermissionRoutes } from "./permissions";
 import { jobScopeFor, registerJobScopeRoutes, stripAmounts } from "./job-scope";
 import { registerPhotoRoutes } from "./photos";
 import { registerVisibilityRoutes } from "./visibility";
+import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerInquiryRoutes } from "./inquiries";
@@ -35,6 +36,9 @@ import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
 import { type BinaryHandler, registerBuildingRoutes } from "./buildings/routes";
 import { registerCanvassRoutes } from "./canvass/routes";
+import { cityDepsFromEnv, type CityDeps } from "./city-data";
+import { registerCityRoutes } from "./city-routes";
+import { registerPermitLookupRoutes } from "./permit-lookup";
 import { registerPublicLinkRoutes } from "./public-links";
 import { printable, registerQuoteRoutes } from "./quotes";
 import { resolveRulesPack } from "./rules-pack";
@@ -59,18 +63,27 @@ export interface ApiOptions {
   paymentSettings?: PaymentSettings;
   /** Tests only: the simulated provider route, stopping after the received row, a failure after the payment insert (T14); refused under NODE_ENV=production (D9). */
   paymentSeams?: PaymentSeams;
+  /** Tests only: a recorded synthetic City layer (fetch and layer addresses, A15c); refused under NODE_ENV=production. No test calls the City. */
+  city?: CityDeps;
 }
 
 export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {}): express.Router {
   // First, so a test seam that reaches production fails before anything is built.
   const settings = resolveEngineSettings(options.engineSettings);
+  // New drafts read the company's effective settings (signed, typed, custom); the test seam stays fixed (A18).
+  const settingsFor: SettingsFor = options.engineSettings ? seamSettingsFor(settings) : effectiveEngineSettings;
   const rulesPack = resolveRulesPack(options.rulesPack);
   const paymentSettings = resolvePaymentSettings(options.paymentSettings);
   const paymentSeams = resolvePaymentSeams(options.paymentSeams);
   const blobs = options.blobs ?? blobStoreFromEnv();
+  if (options.city && process.env.NODE_ENV === "production") throw new Error("city is a test seam and is refused under NODE_ENV=production (A15c)");
+  const city = options.city ?? cityDepsFromEnv();
   const api = express.Router();
   // Better Auth's own routes (sign-in, sign-out, reset-password, sessions). It joins the mount path and the
   // request path itself, and it must come before the JSON body parser.
+  // View as (A16b): while the Owner or an Admin previews someone, every change is refused first, Better Auth's own routes included
+  // (update-user, change-password, revoke-sessions); only sign-out and stopping the preview pass (server/view-as.ts).
+  api.use(refuseWritesWhileViewing(auth, db));
   api.all("/auth/*splat", toNodeHandler(auth));
   // The customer's public link (T13): its own 4 kB JSON parser and headers, so it comes before the API's parser. It
   // never resolves a session; a live link's own signed context is its only access.
@@ -130,12 +143,16 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- me, companies and teams (A13) ----------
   registerPeopleRoutes(api, route, { auth });
   registerPermissionRoutes(api, route);
+  registerViewAsRoutes(api, { auth, db });
 
   // ---------- Show revenue totals, per role (A16a) ----------
   registerVisibilityRoutes(api, route);
 
   // ---------- words and each person's language (A39a) ----------
   registerWordRoutes(api, route);
+
+  // ---------- settings and custom prices (A18) ----------
+  registerSettingsRoutes(api, route);
 
   // ---------- company ----------
   const companyCols = "id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, labor_warranty_years, revision";
@@ -171,6 +188,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
       }
       params.push(v === null ? null : printable(v.trim(), key));
       sets.push(`${column} = $${params.length}::text`);
+      // A18b: the legal name's one source is its history. The column is kept in step only because the agreement trigger (013) reads it.
+      if (key === "legalName") await c.query("insert into company_legal_value (company_id, field, value) values (app_company_id(), 'legal_name', $1)", [v === null ? null : (v as string).trim()]);
     }
     // The labor warranty term (T15): a whole number of years from 1 to 99, or null to clear it. No default exists.
     const years = body.laborWarrantyYears;
@@ -223,7 +242,6 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
     return { status: 201, body: await lienDaysView(c) };
   }));
   // Carson's recorded rates: money, so Crew never reaches them (FX02).
-  api.get("/company/rates", route("rates.read", async () => ({ body: RECORDED_RATES })));
 
   // ---------- members ----------
   api.get("/members", route("member.read", async (_req, _a, c) => {
@@ -346,16 +364,20 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerBuildingRoutes(api, route, binaryRoute);
   registerCanvassRoutes(api, route, binaryRoute);
 
+  // ---------- the City's permit and parcel stores: reads by role, refresh, upload and tag change by the Owner or an Admin (A15c) ----------
+  registerCityRoutes(api, route, { db, auth, city });
+  registerPermitLookupRoutes(api, route, { auth, city });
+
   // ---------- photos and crew assignments (T8) ----------
   registerPhotoRoutes(api, route, { db, auth, blobs });
 
   // ---------- measurements, the pricebook and the draft quote (T11) ----------
-  registerMeasurementRoutes(api, route, { settings });
+  registerMeasurementRoutes(api, route, { settingsFor });
   registerPricebookRoutes(api, route, { settings });
-  registerDraftQuoteRoutes(api, route, { settings });
+  registerDraftQuoteRoutes(api, route, { settingsFor });
 
   // ---------- quote versions, approval, the customer PDF and acceptance (T12) ----------
-  registerQuoteRoutes(api, route, { settings, db, auth });
+  registerQuoteRoutes(api, route, { settingsFor, db, auth });
 
   // ---------- agreements, clocks, the order hold and deliveries at $0 (T13) ----------
   registerAgreementRoutes(api, route, { db, auth, rulesPack });

@@ -2,7 +2,7 @@
 // (through Vite, like `npm run dev`) or against the production build.
 //
 //   node server/cli.js migrate
-//   node server/cli.js bootstrap --company "DeYoung Contracting" --email you@example.org --name "Your Name"
+//   node server/cli.js bootstrap --company "DeYoung Contracting" --email you@example.org --name "Your Name" [--dev-seed]
 //   node server/cli.js reconcile <restored database name or URL>
 //
 // The nightly backup (ops/backup/backup.sh) and the restore drill (ops/backup/restore-check.sh) use:
@@ -137,7 +137,7 @@ try {
       console.error("bootstrap needs --company, --email and --name");
       process.exit(2);
     }
-    const out = await mod.bootstrapOwner({ company, email, name });
+    const out = await mod.bootstrapOwner({ company, email, name, devSeed: rest.includes("--dev-seed") });
     console.log(`Company ${out.companyId} created with its Owner/Admin (${email}).`);
     console.log("Set the password once, within 24 hours, with POST /api/auth/reset-password and this token:");
     console.log(out.setPasswordToken);

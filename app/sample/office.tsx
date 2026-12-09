@@ -256,6 +256,8 @@ function samplePeople(logic: DesignLogic): PeopleActions {
     // The sample build's language is the design's own switch (its own logic), not the real API's.
     setLanguage: () => Promise.resolve(ok),
     setRevenue: () => Promise.resolve(ok),
+    viewAs: () => Promise.resolve(ok),
+    stopViewAs: () => Promise.resolve(ok),
     renameCompany: (name) => edit(() => ({ name })),
     addCompany: (name) => {
       let k = orgs().length + 1;

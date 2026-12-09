@@ -142,7 +142,7 @@ Each `sc-if` on a first-use value (the panel state "first use" of the tweaks, `p
 ## Type checking of the generated files
 
 - `npm run typecheck` checks all 43 files under `app/ui/generated/` (no `@ts-nocheck`): literal numeric attributes are number literals, every `sc-for` row and index is typed, and each screen takes `v: Bag` (`app/ui/runtime.ts`). The bag's fields are not named yet, so a field reads as `any` until A3 types each screen's bag.
-- 32 files keep `// @ts-nocheck` and are not typechecked: the design logic in `app/ui/legacy/` (31, plain JavaScript from the pin, retired in Stage 2) and the sample registry `fixtures/canvas/registry.ts` (1, test builds only).
+- 31 files keep `// @ts-nocheck` and are not typechecked: the design logic in `app/ui/legacy/` (30, plain JavaScript from the pin, retired in Stage 2) and the sample registry `fixtures/canvas/registry.ts` (1, test builds only).
 
 ## Template words in the generated files
 

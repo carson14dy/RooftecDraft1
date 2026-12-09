@@ -1,19 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 
 import { type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 
-// Design draft 1 (Cream), stage 1: sign-in, set-password and the home redirect (templates 21 and 22; design-system.md
-// section 4 "Standalone pages"). At 1440 x 900 and 390 x 844: no sideways scroll, every control 48 x 48 or more, text
-// contrast, the 2 px focus outline; the rule words (owner-reset line, no sign-up, "At least 8 characters"); the home
-// redirect by role. With DESIGN_SHOTS_DIR set, each state is saved as a full-page screenshot. Synthetic data only.
+// Design draft 1 (Cream), stage 1: sign-in, set-password and the home redirect, now the generated SignIn board (A24). At 1440 x 900
+// and 390 x 844: no sideways scroll; the refusals, the invite and used-link views, access ended; the landing by role.
+// Synthetic data only.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
 const RUN = randomBytes(1)[0]! % 200;
 const client = (n: number) => ({ "x-forwarded-for": `10.81.${n}.${RUN}` });
-const SHOTS = process.env.DESIGN_SHOTS_DIR ?? "";
 const COMPANY = "E2E Cream Auth";
 const VIEWPORTS = [
   { width: 1440, height: 900 },
@@ -72,206 +68,112 @@ async function signedIn(browser: Browser, who: Login, n: number) {
   return { ctx, page };
 }
 
-/** Sideways scroll, and every visible control in `scope` under 48 x 48 (a radio or checkbox counts by its label). */
-async function layout(page: Page, scope: string) {
-  return page.evaluate((scope) => {
-    const small: string[] = [];
-    let controls = 0;
-    for (const area of document.querySelectorAll(scope)) {
-      for (const el of area.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, summary, [role=tab]")) {
-        if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
-        const target = el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio") ? (el.closest("label") ?? el) : el;
-        const r = target.getBoundingClientRect();
-        if (r.width === 0 && r.height === 0) continue;
-        controls += 1;
-        if (r.width < 47.5 || r.height < 47.5) small.push(`${el.tagName} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
-      }
-    }
-    const width = document.documentElement.clientWidth;
-    const wide = [...document.querySelectorAll("body *")]
-      .filter((el) => el.getBoundingClientRect().right > width + 0.5 && el.checkVisibility())
-      .filter((el, _i, all) => !all.some((o) => o !== el && el.contains(o)))
-      .slice(0, 5)
-      .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")} right ${Math.round(el.getBoundingClientRect().right)}`);
-    return { scrollWidth: document.documentElement.scrollWidth, clientWidth: width, controls, small, wide };
-  }, scope);
+/** Sideways scroll: the page is never wider than the window. */
+async function scrollWidth(page: Page) {
+  return page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
 }
 
-/** WCAG contrast of every visible text node: 4.5, or 3.0 for text of 24 px or more (19 px bold). */
-async function contrast(page: Page) {
-  return page.evaluate(() => {
-    const lum = (c: number[]) => {
-      const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-      return 0.2126 * f(c[0]!) + 0.7152 * f(c[1]!) + 0.0722 * f(c[2]!);
-    };
-    const parse = (s: string) => (s.match(/[\d.]+/g) ?? []).map(Number);
-    const bgOf = (el: Element | null) => {
-      for (let e = el; e; e = e.parentElement) {
-        const c = parse(getComputedStyle(e).backgroundColor);
-        if (c.length >= 3 && (c[3] ?? 1) > 0) return c;
-      }
-      return [255, 255, 255];
-    };
-    const bad: string[] = [];
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const text = (n.textContent ?? "").trim();
-      const el = n.parentElement;
-      if (!text || !el || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
-      const s = getComputedStyle(el);
-      const fg = parse(s.color);
-      const bg = bgOf(el);
-      const a = fg[3] ?? 1;
-      const mix = [0, 1, 2].map((i) => fg[i]! * a + bg[i]! * (1 - a));
-      const [l1, l2] = [lum(mix), lum(bg)];
-      const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-      const size = parseFloat(s.fontSize);
-      const large = size >= 24 || (size >= 19 && Number(s.fontWeight) >= 700);
-      if (ratio < (large ? 3 : 4.5)) bad.push(`"${text.slice(0, 30)}" ${ratio.toFixed(2)}:1 at ${size}px`);
-    }
-    return bad;
-  });
-}
-
-async function shot(page: Page, name: string) {
-  if (!SHOTS) return;
-  mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: process.env.DESIGN_SHOTS_FULL !== "0" });
-}
-
-/** Tab through the form controls: each focused one has the 2 px solid --focus outline. */
-async function focusRing(page: Page, scope: string, expected: number) {
-  await page.locator("body").focus();
-  let seen = 0;
-  for (let i = 0; i < 12; i++) {
-    await page.keyboard.press("Tab");
-    const f = await page.evaluate((scope) => {
-      const el = document.activeElement as HTMLElement | null;
-      if (!el || el === document.body || !el.closest(scope)) return null;
-      const s = getComputedStyle(el);
-      return { name: (el.getAttribute("aria-label") ?? el.textContent ?? el.id ?? "").trim().slice(0, 30), style: s.outlineStyle, width: s.outlineWidth, color: s.outlineColor };
-    }, scope);
-    if (!f) continue;
-    seen += 1;
-    expect(f.style, `${f.name}: outline style`).toBe("solid");
-    expect(f.width, `${f.name}: outline width`).toBe("2px");
-    expect(f.color, `${f.name}: outline colour is --focus`).toBe("rgb(122, 79, 16)");
-  }
-  expect(seen, "focusable controls reached").toBeGreaterThanOrEqual(expected);
-}
-
-async function checks(page: Page, name: string, width: number, scope: string, focusExpected: number) {
-  await page.waitForTimeout(150);
-  const m = await layout(page, scope);
-  expect(m.scrollWidth, `${name} at ${width} px scrolls sideways: ${m.wide.join("; ")}`).toBeLessThanOrEqual(m.clientWidth);
-  expect(m.controls, `${name} at ${width}: controls measured`).toBeGreaterThan(0);
-  expect(m.small, `${name} at ${width} px: controls under 48 px`).toEqual([]);
-  expect(await contrast(page), `${name} at ${width} px: text under the contrast floor`).toEqual([]);
-  await focusRing(page, scope, focusExpected);
-}
-
-test("sign-in holds at 1440 and 390 px and carries the rule words", async ({ browser }) => {
+// A24: sign in, set a password and access ended are the generated SignIn board (app/ui/generated/SignIn.tsx), on the
+// production routes. The Cream-look tests of the retired screens (48 px targets, contrast, the old rule words) are gone;
+// every behaviour test stays.
+test("sign-in shows the board at 1440 and 390 px, the show toggle, and the refusal for a wrong password", async ({ browser }) => {
   for (const viewport of VIEWPORTS) {
     const { ctx, page } = await visitor(browser, 3, viewport);
     try {
       await page.goto("/sign-in");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
-      await checks(page, "sign-in", viewport.width, "main", 4);
-      await shot(page, `1-sign-in-empty-${viewport.width}`);
-
-      // The brand column is not a heading, the logo is the house-and-wordmark, no company is named.
-      await expect(page.getByRole("heading")).toHaveCount(1);
-      await expect(page.getByRole("img", { name: "Rooftec" })).toHaveAttribute("src", "/brand/rooftec-logo.png");
-      await expect(page.locator("body")).not.toContainText(/deyoung/i);
-      await expect(page.locator("body")).not.toContainText("12 characters");
-      // The owner-reset line instead of "Forgot password?"; no sign-up.
-      await expect(page.locator("body")).not.toContainText("Forgot password?");
-      await expect(page.getByText("Forgot your password? Ask your workspace owner for a new set-password link.", { exact: true })).toBeVisible();
-      await expect(page.getByText("New member? Use the link from your invite to set a password.")).toBeVisible();
+      const w = await scrollWidth(page);
+      expect(w.scroll, `${viewport.width} px scrolls sideways`).toBeLessThanOrEqual(w.client);
+      await expect(page.getByRole("img", { name: "Rooftec" })).toBeVisible();
+      // No sign-up anywhere; the invite line is a link to the invite view.
       await expect(page.getByRole("link", { name: /sign.?up|create account|register/i })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /sign.?up|create account|register/i })).toHaveCount(0);
 
       // Show / Hide: one Password input, its type switches and back.
-      await expect(page.getByLabel("Password", { exact: true })).toHaveCount(1);
       const field = page.getByLabel("Password", { exact: true });
+      await expect(field).toHaveCount(1);
       await field.fill("not-a-real-password");
-      const toggle = page.getByRole("button", { name: "Show", exact: true });
-      await expect(toggle).toHaveAttribute("aria-controls", "password");
-      await expect(toggle).toHaveAttribute("aria-pressed", "false");
-      await toggle.click();
+      await page.getByRole("button", { name: "Show password" }).click();
       await expect(field).toHaveAttribute("type", "text");
-      await expect(page.getByRole("button", { name: "Hide", exact: true })).toHaveAttribute("aria-pressed", "true");
-      await shot(page, `1-sign-in-shown-${viewport.width}`);
-      await page.getByRole("button", { name: "Hide", exact: true }).click();
+      await page.getByRole("button", { name: "Hide password" }).click();
       await expect(field).toHaveAttribute("type", "password");
 
-      // The error sentence, word for word.
+      // Nothing typed: the board asks for both; then a wrong password: the sentence, word for word.
+      await page.getByLabel("Email").fill("");
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await expect(page.getByRole("alert")).toHaveText("Enter your email and password.");
       await page.getByLabel("Email").fill(owner.email);
-      await page.getByRole("button", { name: "Sign in" }).click();
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page.getByRole("alert")).toHaveText("That email and password do not match a member.");
-      await shot(page, `1-sign-in-error-${viewport.width}`);
-      expect(await contrast(page), "error state contrast").toEqual([]);
+      await expect(page).toHaveURL(/\/sign-in$/);
     } finally {
       await ctx.close();
     }
   }
 });
 
-test("set-password holds at 1440 and 390 px: empty, short and mismatched, met, saved, and a used link", async ({ browser }) => {
-  for (const viewport of VIEWPORTS) {
-    const w = viewport.width;
-    const { ctx, page } = await visitor(browser, 4, viewport);
-    try {
-      // no token at all
-      await page.goto("/set-password");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Set your password");
-      await checks(page, "set-password (no token)", w, "main", 3);
-      await expect(page.getByRole("button", { name: "Save password" })).toBeDisabled();
+test("the invite line opens the invite view; a link without a token says the link is used up", async ({ browser }) => {
+  const { ctx, page } = await visitor(browser, 4);
+  try {
+    await page.goto("/sign-in");
+    await page.getByRole("link", { name: "Use the link from your invite" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Set a password");
+    await page.getByRole("link", { name: "Back to sign in" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
 
-      // the form, empty
+    // /set-password with no token: Save can only say the link is spent
+    await page.goto("/set-password");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Set a password");
+    await page.getByLabel("New password").fill("longenough1");
+    await page.getByLabel("Repeat password").fill("longenough1");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveText("This link is used up or expired. Ask Carson for a new invite.");
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("set-password at 1440 and 390 px: short and mismatched, met, saved, then the same link is used up", async ({ browser }) => {
+  for (const viewport of VIEWPORTS) {
+    const { ctx, page } = await visitor(browser, 5, viewport);
+    try {
       const token = await freshToken();
       await page.goto(`/set-password?token=${token}`);
-      await checks(page, "set-password", w, "main", 4);
-      await expect(page.getByRole("img", { name: "Rooftec" })).toHaveAttribute("src", "/brand/rooftec-logo.png");
-      await expect(page.locator("body")).not.toContainText(/deyoung/i);
-      await expect(page.locator("body")).not.toContainText("12 characters");
-      await shot(page, `1-set-password-empty-${w}`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Set a password");
+      const w = await scrollWidth(page);
+      expect(w.scroll, `${viewport.width} px scrolls sideways`).toBeLessThanOrEqual(w.client);
 
-      // 7 characters and a mismatch: the checklist says not met, in words
-      const rules = page.getByRole("list", { name: "Password checks" });
+      // 7 characters and a mismatch: the checklist says not met, in words; Save is refused with the sentence
+      const rules = page.locator("#pg-checks");
       await expect(rules).toHaveAttribute("aria-live", "polite");
       await page.getByLabel("New password").fill("abc1234");
-      await page.getByLabel("The same password again").fill("abc123");
-      await expect(rules.getByRole("listitem").filter({ hasText: "At least 8 characters" })).toContainText("Not met");
-      await expect(rules.getByRole("listitem").filter({ hasText: "Passwords match" })).toContainText("Not met");
-      await shot(page, `1-set-password-short-mismatch-${w}`);
+      await page.getByLabel("Repeat password").fill("abc123");
+      await expect(rules.getByRole("listitem").filter({ hasText: "8 or more characters" })).toContainText("Not met");
+      await expect(rules.getByRole("listitem").filter({ hasText: "Both match" })).toContainText("Not met");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByRole("alert")).toHaveText("Use 8 or more characters.");
 
       // 8 characters and the same twice: both met
       const good = `Pw-${randomUUID().slice(0, 8)}`;
       await page.getByLabel("New password").fill(good);
-      await expect(rules.getByRole("listitem").filter({ hasText: "At least 8 characters" })).toContainText("Met");
-      await expect(rules.getByRole("listitem").filter({ hasText: "Passwords match" })).toContainText("Not met");
-      await page.getByLabel("The same password again").fill(good);
-      await expect(rules.getByRole("listitem").filter({ hasText: "Passwords match" })).toContainText("Met");
-      await expect(rules.getByRole("listitem").filter({ hasText: "Passwords match" })).not.toContainText("Not met");
-      await shot(page, `1-set-password-met-${w}`);
-      await expect(page.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/sign-in");
+      await expect(rules.getByRole("listitem").filter({ hasText: "8 or more characters" })).toContainText("Met");
+      await expect(rules.getByRole("listitem").filter({ hasText: "Both match" })).toContainText("Not met");
+      await page.getByLabel("Repeat password").fill(good);
+      await expect(rules.getByRole("listitem").filter({ hasText: "Both match" })).not.toContainText("Not met");
 
-      // saved
-      await page.getByRole("button", { name: "Save password" }).click();
-      await expect(page.getByRole("status")).toHaveText("Password saved.");
-      await checks(page, "set-password (saved)", w, "main", 1);
-      await shot(page, `1-set-password-saved-${w}`);
+      // saved, and the page moves to sign in
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.locator(".pg-ok")).toContainText("Password saved");
+      await expect(page).toHaveURL(/\/sign-in$/);
 
       // the same link again: used up
       await page.goto(`/set-password?token=${token}`);
       await page.getByLabel("New password").fill(good);
-      await page.getByLabel("The same password again").fill(good);
-      await page.getByRole("button", { name: "Save password" }).click();
-      await expect(page.getByRole("alert")).toHaveText("This link is used up or expired. Ask your Owner/Admin for a new invite.");
-      await expect(page.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/sign-in");
-      await checks(page, "set-password (used link)", w, "main", 1);
-      await shot(page, `1-set-password-error-${w}`);
+      await page.getByLabel("Repeat password").fill(good);
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByRole("alert")).toHaveText("This link is used up or expired. Ask Carson for a new invite.");
+      await page.getByRole("link", { name: "Back to sign in" }).click();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
     } finally {
       await ctx.close();
     }
@@ -279,27 +181,57 @@ test("set-password holds at 1440 and 390 px: empty, short and mismatched, met, s
 });
 
 test("the two passwords differ: the sentence shows and nothing is saved", async ({ browser }) => {
-  const { ctx, page } = await visitor(browser, 5);
+  const { ctx, page } = await visitor(browser, 6);
   try {
     await page.goto(`/set-password?token=${await freshToken()}`);
     await page.getByLabel("New password").fill("longenough1");
-    await page.getByLabel("The same password again").fill("longenough2");
-    await page.getByRole("button", { name: "Save password" }).click();
-    await expect(page.getByRole("alert")).toHaveText("The two passwords differ.");
+    await page.getByLabel("Repeat password").fill("longenough2");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveText("The two passwords differ. Type the same password twice.");
+    await expect(page).toHaveURL(/\/set-password/);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("a revoked member who types the right password is shown Access ended; a wrong password says nothing about it", async ({ browser }) => {
+  const email = `cream-auth-gone-${randomUUID().slice(0, 8)}@rooftec.test`;
+  const password = `E2e-${randomUUID().slice(0, 8)}-gone`;
+  const invite = await (await ownerApi.post("/api/members", { data: { email, name: "Cream Auth Gone", role: "estimator" } })).json();
+  const anon = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(10) } });
+  expect((await anon.post("/api/auth/reset-password", { data: { token: invite.setPasswordToken, newPassword: password } })).ok()).toBe(true);
+  await anon.dispose();
+  expect((await ownerApi.delete(`/api/members/${invite.member.id}`)).ok()).toBe(true);
+  const { ctx, page } = await visitor(browser, 11);
+  try {
+    await page.goto("/sign-in");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill("not-the-password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveText("That email and password do not match a member.");
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access ended");
+    await expect(page.getByRole("link", { name: "Sign in again" })).toBeVisible();
+    await expect(page).toHaveURL(/\/sign-in/);
+    // an address cannot open the view for someone who did not earn it
+    const fresh = await ctx.newPage();
+    await fresh.goto("/sign-in#state=ended");
+    await expect(fresh.getByRole("heading", { level: 1 })).toHaveText("Sign in");
   } finally {
     await ctx.close();
   }
 });
 
 test("/ sends a visitor to sign-in, the owner to /pipeline and Crew to /crew; the form sends the owner to /pipeline", async ({ browser }) => {
-  const v = await visitor(browser, 6);
+  const v = await visitor(browser, 12);
   try {
     await v.page.goto("/");
     await expect(v.page).toHaveURL(/\/sign-in$/);
     // sign in through the form
     await v.page.getByLabel("Email").fill(owner.email);
     await v.page.getByLabel("Password", { exact: true }).fill(owner.password);
-    await v.page.getByRole("button", { name: "Sign in" }).click();
+    await v.page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(v.page).toHaveURL(/\/pipeline$/);
   } finally {
     await v.ctx.close();
@@ -324,7 +256,7 @@ test("/ sends a visitor to sign-in, the owner to /pipeline and Crew to /crew; th
     await n.page.goto("/sign-in?next=/map");
     await n.page.getByLabel("Email").fill(owner.email);
     await n.page.getByLabel("Password", { exact: true }).fill(owner.password);
-    await n.page.getByRole("button", { name: "Sign in" }).click();
+    await n.page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(n.page).toHaveURL(/\/map$/);
   } finally {
     await n.ctx.close();

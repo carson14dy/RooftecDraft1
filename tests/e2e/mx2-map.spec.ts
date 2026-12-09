@@ -112,7 +112,7 @@ async function onMap(
     await page.route("https://tiles.openfreemap.org/natural_earth/**", (r) => r.fulfill({ status: 404, body: "" }));
     await page.goto("/sign-in");
     await page.getByLabel("Email").fill(who === "owner" ? owner : estimator);
-    await page.getByLabel("Password").fill(password);
+    await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(who === "owner" ? /\/pipeline/ : /\/map/);
     await page.goto("/map");

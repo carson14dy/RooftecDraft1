@@ -388,7 +388,7 @@ jobs:
         run: |
           body=$(curl -fsS http://127.0.0.1:3000/)
           echo "$body" | grep -q '<title>Rooftec</title>'
-          echo "$body" | grep -q '<h1>Opening Rooftec</h1>'
+          echo "$body" | grep -q '<h1 class="pg-h1">Opening Rooftec</h1>'
       - name: API needs a session and public sign-up is closed
         run: |
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/me)" = 401

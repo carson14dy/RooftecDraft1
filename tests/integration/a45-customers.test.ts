@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { approvedProject, erecordsConsent, localDay, prepareAgreement, queue, seedContact, setS49 } from "./agreement-helpers";
+import { approvedProject, erecordsConsent, execute, localDay, prepareAgreement, queue, readyToExecute, seedContact, setS49 } from "./agreement-helpers";
 import { createWorld, hasDatabase, type Member, newProject, type World } from "./helpers";
 import { addPrices, key, ODD_PRICES, syntheticFull } from "./quote-helpers";
 
@@ -104,7 +104,7 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
   });
 
   describe("do-not-contact", () => {
-    it("stopping a channel is honoured at once: the panel shows it and the queued text to that customer is refused", async () => {
+    it("stopping a channel is honoured at once: the panel shows it and the queued text to that customer is refused; consent is left as recorded", async () => {
       const q = await approvedProject(w, false);
       const agreement = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
       await erecordsConsent(w, q.owner, q.projectId, "sms");
@@ -116,29 +116,51 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
         linkExpiresOn: await localDay(w, 7),
       });
       const before = await panel(w.ownerA, q.owner.contactId);
-      expect(before.body.doNotContact.text).toEqual({ suppressed: false, reason: null });
-      expect(before.body.doNotContact.email).toEqual({ suppressed: false, reason: null });
+      expect(before.body.doNotContact.text).toEqual({ suppressed: false, reason: null, consented: true, stopped: null });
+      expect(before.body.doNotContact.email).toEqual({ suppressed: false, reason: null, consented: true, stopped: null });
       const r = await stop(w.ownerA, q.owner.contactId, ["text"], before.body.revision);
       expect(r.status, JSON.stringify(r.body)).toBe(200);
       expect(r.body.revision).toBe(before.body.revision + 1);
-      expect(r.body.doNotContact.text).toEqual({ suppressed: true, reason: "no_channel_consent" });
+      // Stopped and consented are separate facts: the customer consented, then stopped.
+      expect(r.body.doNotContact.text).toEqual({ suppressed: true, reason: "stopped", consented: true, stopped: { at: expect.any(String), by: w.ownerA.userId } });
       expect(r.body.doNotContact.email.suppressed).toBe(false); // the other channel is not touched
       expect(r.body.doNotContact.inPerson.suppressed).toBe(false);
       const after = await panel(w.ownerA, q.owner.contactId);
-      expect(after.body.contactPoints.find((p: { kind: string }) => p.kind === "phone").consent.text).toBe(false);
+      expect(after.body.contactPoints.find((p: { kind: string }) => p.kind === "phone").consent.text).toBe(true); // consent is left exactly as recorded
       // The same day: the hand-over of the queued text is suppressed.
       const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, {});
       expect(h.status, JSON.stringify(h.body)).toBe(200);
       expect(h.body).toMatchObject({ status: "suppressed", reason: "no_channel_consent" });
-      // Clearing it records consent for the channel again.
+      // Clearing it removes the stop and nothing else.
       const back = await clear(w.ownerA, q.owner.contactId, ["text"], r.body.revision);
       expect(back.status, JSON.stringify(back.body)).toBe(200);
-      expect(back.body.doNotContact.text.suppressed).toBe(false);
+      expect(back.body.doNotContact.text).toEqual({ suppressed: false, reason: null, consented: true, stopped: null });
       expect(back.body.revision).toBe(r.body.revision + 1);
       // Email works the same way.
       const e = await stop(w.ownerA, q.owner.contactId, ["email"], back.body.revision);
       expect(e.body.doNotContact.email.suppressed).toBe(true);
       expect((await clear(w.ownerA, q.owner.contactId, ["email"], e.body.revision)).body.doNotContact.email.suppressed).toBe(false);
+    });
+
+    it("a stop never fabricates consent: after stop then clear, a point that never consented is still not consented", async () => {
+      const c = await seedContact(w, w.companyA, (await newProject(w, w.ownerA, "8 Synthetic Never-Asked Way")).projectId, "Nora Never-Asked", "owner", { text: false, email: false });
+      const consent = async () => (await w.pool.query("select kind, consent_call, consent_text, consent_email from contact_point where contact_id = $1 order by kind", [c.contactId])).rows;
+      const recorded = await consent();
+      const p0 = await panel(w.ownerA, c.contactId);
+      expect(p0.body.doNotContact.call).toEqual({ suppressed: true, reason: "no_channel_consent", consented: false, stopped: null });
+      const s1 = await stop(w.ownerA, c.contactId, ["call", "text", "email"], p0.body.revision);
+      expect(s1.body.doNotContact.text).toMatchObject({ suppressed: true, reason: "stopped", consented: false });
+      const c1 = await clear(w.ownerA, c.contactId, ["call", "text", "email"], s1.body.revision);
+      expect(c1.status, JSON.stringify(c1.body)).toBe(200);
+      for (const ch of ["call", "text", "email"] as const) expect(c1.body.doNotContact[ch], ch).toEqual({ suppressed: true, reason: "no_channel_consent", consented: false, stopped: null });
+      expect(await consent()).toEqual(recorded); // not one consent column changed
+      // A stop survives a point being added: the new point's consent is its own, and the stop still holds for the customer.
+      const consenting = await seedContact(w, w.companyA, (await newProject(w, w.ownerA, "7 Synthetic Added-Point Way")).projectId, "Ada Added-Point");
+      const p1 = await panel(w.ownerA, consenting.contactId);
+      const s2 = await stop(w.ownerA, consenting.contactId, ["text"], p1.body.revision);
+      await w.pool.query("insert into contact_point (company_id, contact_id, kind, value, normalized, consent_text) values ($1, $2, 'phone', '605-555-0199', '6055550199', true)", [w.companyA, consenting.contactId]);
+      expect((await panel(w.ownerA, consenting.contactId)).body.doNotContact.text).toMatchObject({ suppressed: true, reason: "stopped", consented: true });
+      expect(s2.body.doNotContact.text.stopped).not.toBeNull();
     });
 
     it("refuses a stale revision, and a repeat of the same request does not apply twice", async () => {
@@ -163,14 +185,29 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
       expect(after.body.revision).toBe(read.body.revision);
     });
 
-    it("is the Owner's or an Admin's alone: the Project manager, Sales, the General contractor and Crew are refused (the database guards consent)", async () => {
+    it("recording a stop: the Owner, the Project manager and Sales on their own-job customers may; the General contractor and Crew are refused; clearing is the Owner's alone", async () => {
       const read = await panel(w.ownerA, elis.contactId);
-      for (const m of [pm, w.estimatorA, eli, gc, w.crewA]) {
-        expect((await stop(m, elis.contactId, ["text"], read.body.revision)).status, m.email).toBe(403);
-        expect((await clear(m, elis.contactId, ["text"], read.body.revision)).status, m.email).toBe(403);
-      }
+      for (const m of [gc, w.crewA]) expect((await stop(m, elis.contactId, ["text"], read.body.revision)).status, m.email).toBe(403);
+      for (const m of [pm, w.estimatorA, eli, gc, w.crewA]) expect((await clear(m, elis.contactId, ["text"], read.body.revision)).status, m.email).toBe(403);
+      // Sales stop only a customer of their own jobs: another's is not found, and nothing is written.
+      expect((await stop(w.estimatorA, elis.contactId, ["text"], read.body.revision)).status).toBe(404);
       expect((await w.request(w.ownerB, "POST", `/api/customers/${elis.contactId}/do-not-contact`, { channels: ["text"], revision: read.body.revision })).status).toBe(404);
       expect((await panel(w.ownerA, elis.contactId)).body.revision).toBe(read.body.revision);
+      const s1 = await stop(eli, elis.contactId, ["text"], read.body.revision);
+      expect(s1.status, JSON.stringify(s1.body)).toBe(200);
+      expect(s1.body.doNotContact.text).toMatchObject({ suppressed: true, reason: "stopped", stopped: { by: eli.userId } });
+      const s2 = await stop(pm, elis.contactId, ["email"], s1.body.revision);
+      expect(s2.status, JSON.stringify(s2.body)).toBe(200);
+      expect(s2.body.doNotContact.email).toMatchObject({ suppressed: true, reason: "stopped", stopped: { by: pm.userId } });
+      // Stopping again keeps the first stop's time and person.
+      const s3 = await stop(w.ownerA, elis.contactId, ["text"], s2.body.revision);
+      expect(s3.body.doNotContact.text.stopped).toEqual(s1.body.doNotContact.text.stopped);
+      // Only the Owner or an Admin clears; the stop is audited by the contact trigger.
+      const cleared = await clear(w.ownerA, elis.contactId, ["text", "email"], s3.body.revision);
+      expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+      expect(cleared.body.doNotContact.text.stopped).toBeNull();
+      const audit = await w.pool.query("select 1 from audit_event where table_name = 'contact' and record_id = $1 and action = 'update' and (after ->> 'stop_text_by') = $2", [elis.contactId, eli.userId]);
+      expect(audit.rowCount).toBeGreaterThanOrEqual(1);
     });
 
     it("a recorded opt-out stops every channel, in person included, and is not cleared here", async () => {
@@ -243,14 +280,26 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
       const g = await panel(gc, b.contactId);
       expect(g.status).toBe(200);
       expect(g.body.deliveries).toBeUndefined();
-      // Sales: the merged customer is theirs only through a job of theirs, and only that job shows.
+      // Sales: the merged customer is theirs only through a job of theirs, and only what is on that job shows. Sales on A's job see A alone (the
+      // survivor), with A's points; Sales whose only job is on B see B alone: not A's id, name, points or jobs, and no other member.
       const sa = await panel(w.estimatorA, a.contactId);
+      expect(sa.body.id).toBe(a.contactId);
       expect(sa.body.jobs.map((j: { projectId: string }) => j.projectId)).toEqual([a.projectId]);
-      const se = await panel(eli, a.contactId);
-      expect(se.status).toBe(200);
-      expect(se.body.jobs.map((j: { projectId: string }) => j.projectId)).toEqual([b.projectId]);
-      expect((await panel(eli, b.contactId)).body.id).toBe(a.contactId);
-      expect(names(await w.request(eli, "GET", "/api/customers"))).toContain(a.name);
+      expect(sa.body.mergedContactIds).toEqual([]);
+      expect(sa.body.contactPoints.map((p: { contactId: string }) => p.contactId)).toEqual([a.contactId, a.contactId]);
+      for (const asked of [a.contactId, b.contactId]) {
+        const se = await panel(eli, asked);
+        expect(se.status).toBe(200);
+        expect(se.body).toMatchObject({ id: b.contactId, name: b.name, mergedContactIds: [] });
+        expect(se.body.jobs.map((j: { projectId: string }) => j.projectId)).toEqual([b.projectId]);
+        expect(se.body.contactPoints.map((p: { contactId: string }) => p.contactId)).toEqual([b.contactId, b.contactId]);
+        expect(JSON.stringify(se.body)).not.toContain(a.contactId);
+        expect(JSON.stringify(se.body)).not.toContain(a.name);
+      }
+      const elisList = await w.request(eli, "GET", "/api/customers");
+      expect(elisList.body.customers.find((x: { id: string }) => x.id === b.contactId)).toMatchObject({ name: b.name });
+      expect(names(elisList)).not.toContain(a.name);
+      expect(JSON.stringify(elisList.body)).not.toContain(a.contactId);
       const other = await fresh("Other"); // a job of w.estimatorA only
       expect((await panel(eli, other.contactId)).status).toBe(404);
       // Undo: B is its own customer again, A has one job, the pointer is whole-null.
@@ -271,28 +320,59 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
       expect(stale.body.error).toBe("stale_revision");
     });
 
-    it("a stop from either contact stops the merged customer: opt-out and consent, in the list, the panel and the stop and clear", async () => {
+    it("Sales whose only job is on the merged contact stop the customer through it: the stop reaches every member, and the answer holds only their member", async () => {
+      const a = await fresh("SalesA");
+      const b = await fresh("SalesB", eli.userId);
+      expect((await merge(w.ownerA, b.contactId, a.contactId, await rev(b.contactId))).status).toBe(200);
+      const seen = await panel(eli, b.contactId);
+      expect(seen.body.id).toBe(b.contactId);
+      const s = await stop(eli, a.contactId, ["call"], seen.body.revision);
+      expect(s.status, JSON.stringify(s.body)).toBe(200);
+      expect(s.body.id).toBe(b.contactId);
+      expect(JSON.stringify(s.body)).not.toContain(a.contactId);
+      for (const id of [a.contactId, b.contactId]) expect((await w.pool.query("select stop_call_by from contact where id = $1", [id])).rows[0].stop_call_by, id).toBe(eli.userId);
+      // Sales on A's job only (not eli) are not on B's job, and the stop still holds for the customer they see.
+      expect((await panel(w.estimatorA, a.contactId)).body.doNotContact.call).toMatchObject({ suppressed: true, reason: "stopped" });
+      // Sales with no job on the customer cannot reach it.
+      const nobody = await w.addMember(w.companyA, "estimator", "nobody-a45@company-a.test");
+      expect((await stop(nobody, a.contactId, ["call"], 1)).status).toBe(404);
+    });
+
+    it("a stop from either contact stops the merged customer: opt-out, stop and consent, in the list, the panel and the stop and clear", async () => {
       const a = await fresh("DncA");
       const b = await fresh("DncB");
       expect((await merge(w.ownerA, b.contactId, a.contactId, await rev(b.contactId))).status).toBe(200);
       const read = async () => (await panel(w.ownerA, a.contactId)).body;
       expect((await read()).doNotContact.text.suppressed).toBe(false);
-      // B's text consent is withdrawn (a stop recorded on the merged contact): the customer is stopped for text only.
+      // B's text consent is withdrawn (consent recorded false on the merged contact): the customer is not consented for text, and only for text.
       await w.pool.query("update contact_point set consent_text = false where contact_id = $1 and kind = 'phone'", [b.contactId]);
-      const stopped = await read();
-      expect(stopped.doNotContact.text).toEqual({ suppressed: true, reason: "no_channel_consent" });
-      expect(stopped.doNotContact.email.suppressed).toBe(false);
+      const noConsent = await read();
+      expect(noConsent.doNotContact.text).toEqual({ suppressed: true, reason: "no_channel_consent", consented: false, stopped: null });
+      expect(noConsent.doNotContact.email.suppressed).toBe(false);
       const row = (await w.request(w.ownerA, "GET", "/api/customers")).body.customers.find((x: { id: string }) => x.id === a.contactId);
       expect(row.doNotContact.text).toBe(true);
-      // Clearing on B's id acts on the survivor and every member: both consent again.
-      const cleared = await clear(w.ownerA, b.contactId, ["text"], stopped.revision);
-      expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
-      expect(cleared.body.id).toBe(a.contactId);
-      expect(cleared.body.doNotContact.text.suppressed).toBe(false);
-      // Stopping on A reaches B's points too.
-      const s = await stop(w.ownerA, a.contactId, ["email"], cleared.body.revision);
-      expect(s.body.doNotContact.email.suppressed).toBe(true);
-      expect((await w.pool.query("select consent_email from contact_point where contact_id = $1 and kind = 'email'", [b.contactId])).rows[0].consent_email).toBe(false);
+      await w.pool.query("update contact_point set consent_text = true where contact_id = $1 and kind = 'phone'", [b.contactId]);
+      expect((await read()).doNotContact.text.suppressed).toBe(false);
+      // A stop recorded on B's id acts on the survivor and every member; a stop recorded on one member alone stops the customer too.
+      const s1 = await stop(w.ownerA, b.contactId, ["text"], (await read()).revision);
+      expect(s1.status, JSON.stringify(s1.body)).toBe(200);
+      expect(s1.body.id).toBe(a.contactId);
+      expect(s1.body.doNotContact.text).toMatchObject({ suppressed: true, reason: "stopped", consented: true });
+      for (const id of [a.contactId, b.contactId]) expect((await w.pool.query("select stop_text_at from contact where id = $1", [id])).rows[0].stop_text_at, id).not.toBeNull();
+      const c1 = await clear(w.ownerA, b.contactId, ["text"], s1.body.revision);
+      expect(c1.status, JSON.stringify(c1.body)).toBe(200);
+      expect(c1.body.doNotContact.text).toEqual({ suppressed: false, reason: null, consented: true, stopped: null });
+      for (const id of [a.contactId, b.contactId]) expect((await w.pool.query("select stop_text_at from contact where id = $1", [id])).rows[0].stop_text_at, id).toBeNull();
+      await w.pool.query("update contact set stop_email_at = now(), stop_email_by = $2 where id = $1", [b.contactId, w.ownerA.userId]); // a stop on the merged member alone
+      expect((await read()).doNotContact.email).toMatchObject({ suppressed: true, reason: "stopped", consented: true });
+      // Consent is left exactly as recorded across all of it.
+      expect((await w.pool.query("select 1 from contact_point where contact_id = any($1::uuid[]) and kind = 'email' and not consent_email", [[a.contactId, b.contactId]])).rowCount).toBe(0);
+      // An undo returns B to its own state: its own stop stays with it.
+      const u = await undo(w.ownerA, b.contactId, await rev(b.contactId));
+      expect(u.status, JSON.stringify(u.body)).toBe(200);
+      expect((await panel(w.ownerA, b.contactId)).body.doNotContact.email).toMatchObject({ suppressed: true, reason: "stopped" });
+      expect((await panel(w.ownerA, a.contactId)).body.doNotContact.email.suppressed).toBe(false);
+      expect((await merge(w.ownerA, b.contactId, a.contactId, await rev(b.contactId))).status).toBe(200);
       // An opt-out on B's job stops every channel of the merged customer, and is not cleared here.
       expect((await w.request(w.ownerA, "POST", `/api/projects/${b.projectId}/outcomes`, { kind: "opt_out", note: "Synthetic: asked not to be contacted" })).status).toBe(201);
       const o = await read();
@@ -300,27 +380,50 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
       expect((await clear(w.ownerA, a.contactId, ["text"], o.revision)).body.error).toBe("opt_out_recorded");
     });
 
-    it("a hand-over to B or to A is refused when the other contact has stopped that channel", async () => {
-      for (const direction of ["to B (merged)", "to A (survivor)"] as const) {
-        const q = await approvedProject(w, false);
-        const agreement = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
-        await erecordsConsent(w, q.owner, q.projectId, "sms");
-        const [d] = await queue(w, {
-          purpose: "agreement",
-          versionId: q.versionId,
-          agreementId: agreement.id,
-          recipients: [{ projectContactId: q.owner.projectContactId, channel: "sms_carson_phone", contactPointId: q.owner.phonePointId }],
-          linkExpiresOn: await localDay(w, 7),
-        });
-        const other = await fresh("Stopped");
-        await w.pool.query("update contact_point set consent_text = false where contact_id = $1 and kind = 'phone'", [other.contactId]);
-        // The recipient (q.owner) consents to text itself; the other contact does not.
-        const [bId, aId] = direction === "to B (merged)" ? [q.owner.contactId, other.contactId] : [other.contactId, q.owner.contactId];
-        expect((await merge(w.ownerA, bId, aId, await rev(bId))).status, direction).toBe(200);
-        const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, {});
-        expect(h.status, JSON.stringify(h.body)).toBe(200);
-        expect(h.body, direction).toMatchObject({ status: "suppressed", reason: "no_channel_consent" });
+    it("a hand-over to B or to A is refused when the other contact has stopped that channel, or withdrawn its consent", async () => {
+      for (const how of ["consent withdrawn", "stop"] as const) {
+        for (const direction of ["to B (merged)", "to A (survivor)"] as const) {
+          const q = await approvedProject(w, false);
+          const agreement = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+          await erecordsConsent(w, q.owner, q.projectId, "sms");
+          const [d] = await queue(w, {
+            purpose: "agreement",
+            versionId: q.versionId,
+            agreementId: agreement.id,
+            recipients: [{ projectContactId: q.owner.projectContactId, channel: "sms_carson_phone", contactPointId: q.owner.phonePointId }],
+            linkExpiresOn: await localDay(w, 7),
+          });
+          const other = await fresh("Stopped");
+          if (how === "stop") await w.pool.query("update contact set stop_text_at = now(), stop_text_by = $2 where id = $1", [other.contactId, w.ownerA.userId]);
+          else await w.pool.query("update contact_point set consent_text = false where contact_id = $1 and kind = 'phone'", [other.contactId]);
+          // The recipient (q.owner) consents to text itself; the other contact does not.
+          const [bId, aId] = direction === "to B (merged)" ? [q.owner.contactId, other.contactId] : [other.contactId, q.owner.contactId];
+          expect((await merge(w.ownerA, bId, aId, await rev(bId))).status, `${how} ${direction}`).toBe(200);
+          const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, {});
+          expect(h.status, JSON.stringify(h.body)).toBe(200);
+          expect(h.body, `${how} ${direction}`).toMatchObject({ status: "suppressed", reason: "no_channel_consent" });
+        }
       }
+    });
+
+    it("an executed copy is refused before it is queued when the customer has stopped the channel, or when a merged contact has an opt-out", async () => {
+      const r = await readyToExecute(w);
+      const copy = { executedCopyTo: [{ projectContactId: r.owner.projectContactId, channel: "sms_carson_phone", contactPointId: r.owner.phonePointId }], linkExpiresOn: await localDay(w, 7) };
+      const p = await panel(w.ownerA, r.owner.contactId);
+      const stopped = await stop(w.ownerA, r.owner.contactId, ["text"], p.body.revision);
+      expect(stopped.status).toBe(200);
+      const refused = await execute(w, r.agreement, r.owner, copy);
+      expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+      expect(refused.body).toMatchObject({ error: "executed_copy_unsendable", copies: [{ projectContactId: r.owner.projectContactId, channel: "sms_carson_phone", reason: "no_channel_consent" }] });
+      expect((await clear(w.ownerA, r.owner.contactId, ["text"], stopped.body.revision)).status).toBe(200);
+      // An opt-out on a contact merged with the signer's customer stops every channel, in person included.
+      const other = await fresh("ExecOptOut");
+      expect((await w.request(w.ownerA, "POST", `/api/projects/${other.projectId}/outcomes`, { kind: "opt_out", note: "Synthetic: asked not to be contacted" })).status).toBe(201);
+      expect((await merge(w.ownerA, r.owner.contactId, other.contactId, await rev(r.owner.contactId))).status).toBe(200);
+      const optedOut = await execute(w, r.agreement, r.owner, { executedCopyTo: [{ projectContactId: r.owner.projectContactId, channel: "in_person" }] });
+      expect(optedOut.status, JSON.stringify(optedOut.body)).toBe(409);
+      expect(optedOut.body).toMatchObject({ error: "executed_copy_unsendable", copies: [{ reason: "opted_out" }] });
+      expect((await w.pool.query("select state from agreement where id = $1", [r.agreement.id])).rows[0].state).toBe("approved");
     });
 
     it("a hand-over to a merged contact goes ahead when nobody on the customer has stopped (the merge alone suppresses nothing)", async () => {

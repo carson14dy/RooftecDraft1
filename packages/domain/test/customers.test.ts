@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { handoverWindow, isSuppressed, type SuppressionSignals, suppressionReason } from "../src/customers";
 
 const all = { call: true, text: true, email: true } as const;
-const signals = (over: Partial<SuppressionSignals> = {}): SuppressionSignals => ({ optedOut: false, consent: all, ...over });
+const none = { call: false, text: false, email: false } as const;
+const signals = (over: Partial<SuppressionSignals> = {}): SuppressionSignals => ({ optedOut: false, consent: all, stopped: none, ...over });
 
 describe("A45: the hand-over window", () => {
   it("allows 8:00 through 20:59 and refuses 7:59 and 21:00", () => {
@@ -41,5 +42,22 @@ describe("A45: suppression over the existing signals", () => {
     const s = signals({ consent: { call: null, text: null, email: null } });
     expect(suppressionReason(s, "call")).toBe("no_channel_consent");
     expect(isSuppressed(s, "in_person")).toBe(false);
+  });
+  it("a stop is per channel, wins over a consent that is recorded, and is reported before a missing consent", () => {
+    const s = signals({ stopped: { call: false, text: true, email: false } });
+    expect(suppressionReason(s, "text")).toBe("stopped");
+    expect(isSuppressed(s, "call")).toBe(false);
+    expect(isSuppressed(s, "email")).toBe(false);
+    expect(isSuppressed(s, "in_person")).toBe(false); // in person has no stop of its own
+    expect(suppressionReason(signals({ stopped: { call: true, text: false, email: false }, consent: { call: null, text: null, email: null } }), "call")).toBe("stopped");
+  });
+  it("an opt-out still comes before a stop", () => {
+    expect(suppressionReason(signals({ optedOut: true, stopped: { call: true, text: true, email: true } }), "text")).toBe("opted_out");
+  });
+  it("with no stop, consent decides as before: a stop is not consent and the absence of a stop is not consent", () => {
+    const s = signals({ consent: { call: false, text: null, email: true } });
+    expect(suppressionReason(s, "call")).toBe("no_channel_consent");
+    expect(suppressionReason(s, "text")).toBe("no_channel_consent");
+    expect(isSuppressed(s, "email")).toBe(false);
   });
 });

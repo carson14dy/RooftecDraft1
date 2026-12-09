@@ -15,21 +15,32 @@ export interface ConsentSignals {
   readonly email: boolean | null;
 }
 
+/** The channels a customer has stopped (migration 072: the stop is its own record and never edits consent). In person has no stop of its own. */
+export interface StopSignals {
+  readonly call: boolean;
+  readonly text: boolean;
+  readonly email: boolean;
+}
+
 export interface SuppressionSignals {
   /** An opt_out encounter outcome is recorded (it is append-only: nothing in the app clears it). */
   readonly optedOut: boolean;
   readonly consent: ConsentSignals;
+  /** The customer's recorded stop, by channel (a stop on any member of a merge stops the customer). */
+  readonly stopped: StopSignals;
 }
 
-export type SuppressionReason = "opted_out" | "no_channel_consent";
+export type SuppressionReason = "opted_out" | "stopped" | "no_channel_consent";
 
 /**
  * Why a hand-over by this channel is suppressed, or null when it is not. An opt-out stops every channel, in person included.
- * Consent applies to the three electronic and telephone channels; unknown consent is not consent (unknown is not zero, but it is not yes).
+ * A stop and consent apply to the three electronic and telephone channels. A stop wins over a consent that is recorded (the customer
+ * withdrew it) and is reported before a missing consent; unknown consent is not consent (unknown is not zero, but it is not yes).
  */
 export function suppressionReason(signals: SuppressionSignals, channel: ContactChannel): SuppressionReason | null {
   if (signals.optedOut) return "opted_out";
   if (channel === "in_person") return null;
+  if (signals.stopped[channel]) return "stopped";
   return signals.consent[channel] === true ? null : "no_channel_consent";
 }
 

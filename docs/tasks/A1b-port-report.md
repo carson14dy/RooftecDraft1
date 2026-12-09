@@ -140,22 +140,22 @@ Each `sc-if` on a first-use value (the panel state "first use" of the tweaks, `p
 
 ## Type checking of the generated files
 
-- `npm run typecheck` checks all 43 files under `app/ui/generated/` (no `@ts-nocheck`): literal numeric attributes are number literals, every `sc-for` row and index is typed, and each screen takes `v: Bag` (`app/ui/runtime.ts`). The bag's fields are not named yet, so a field reads as `any` until A3 types each screen's bag.
+- `npm run typecheck` checks all 66 files under `app/ui/generated/` (no `@ts-nocheck`): literal numeric attributes are number literals, every `sc-for` row and index is typed, and each screen takes `v: Bag` (`app/ui/runtime.ts`). The bag's fields are not named yet, so a field reads as `any` until A3 types each screen's bag.
 - 31 files keep `// @ts-nocheck` and are not typechecked: the design logic in `app/ui/legacy/` (30, plain JavaScript from the pin, retired in Stage 2) and the sample registry `fixtures/canvas/registry.ts` (1, test builds only).
 
 ## Template words in the generated files
 
 `tests/unit/design-leftovers.test.ts` keeps the template's words out of the app, and skips the generated files: they are the pin's own words and ship only in test builds. Each hit is a count of lines, named by the word the test looks for (a "DeYoung Contracting" line also counts under "DeYoung"); the test checks this list against the files, and fails when an app file outside the generated folders imports a generated file that still has a hit. The task that wires a screen removes its words.
 
-- `app/ui/generated/Project-Agreement.tsx`: DeYoung 9
-- `app/ui/generated/Project-Materials.tsx`: DeYoung 6
-- `app/ui/generated/Project-Measure.tsx`: DeYoung 7
-- `app/ui/generated/Project-Payments.tsx`: DeYoung 9
-- `app/ui/generated/Project-Production.tsx`: DeYoung 8
-- `app/ui/generated/Reports.tsx`: DeYoung 3
-- `app/ui/generated/Settings.tsx`: bell 8; DeYoung 1
 - `app/ui/generated/SignIn.tsx`: DeYoung Contracting 1; DeYoung 3
-- `app/ui/generated/TeamHub-People.tsx`: DeYoung 7
+- `app/ui/generated/_pages/Project-Agreement.tsx`: DeYoung 9
+- `app/ui/generated/_pages/Project-Materials.tsx`: DeYoung 6
+- `app/ui/generated/_pages/Project-Measure.tsx`: DeYoung 7
+- `app/ui/generated/_pages/Project-Payments.tsx`: DeYoung 9
+- `app/ui/generated/_pages/Project-Production.tsx`: DeYoung 8
+- `app/ui/generated/_pages/Reports.tsx`: DeYoung 3
+- `app/ui/generated/_pages/Settings.tsx`: bell 8; DeYoung 1
+- `app/ui/generated/_pages/TeamHub-People.tsx`: DeYoung 7
 - `app/ui/generated/_shell/Header.tsx`: bell 3
 - `app/ui/generated/_shell/Kit.tsx`: DeYoung 1
 - `app/ui/generated/_shell/Sheets.tsx`: DeYoung 1

@@ -1,11 +1,12 @@
 import { useCallback, useState, type ChangeEvent } from "react";
-import { Outlet, redirect, useLocation, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
+import { Outlet, redirect, useLocation, useNavigate, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
 
 import { OfficeFrame } from "../shell/Frame";
 import { useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
 import { LIVE_LOCAL, officeBag, type LiveLocal } from "../shell/popups/live";
 import { useOfficePopups } from "../shell/popups/usePopups";
 import { useNotices } from "../shell/notices";
+import { useHelp, useMayAddLead } from "../shell/help";
 import { kindsOn, useSearch } from "../shell/search";
 import { usePeopleActions } from "../shell/people";
 import { useShellWords } from "../shell/words";
@@ -59,6 +60,10 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   // "Sign out" in the profile menu ends the session, then opens the sign-in page; a failure stays and says so through
   // the toast (app/shell/signout.ts).
   useSignOut(m);
+  // Help's message to support and its contact (app/shell/help.ts), and whether the New menu offers New lead (GET /api/me/access).
+  const help = useHelp(loaderData, location.pathname, !online);
+  const mayAddLead = useMayAddLead(loaderData);
+  const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [local, setLocal] = useState<LiveLocal>(LIVE_LOCAL);
   const onLocal = useCallback(
@@ -100,6 +105,9 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     act,
     notices,
     search,
+    help,
+    mayAddLead,
+    go: navigate,
   });
   return (
     <OfficeFrame bag={bag}>

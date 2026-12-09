@@ -178,6 +178,8 @@ function Invoke-Backup {
     # `wsl -l -q` can print UTF-16, which arrives with NUL characters; Docker Desktop's own distributions are not usable.
     $dist = @(Invoke-Native { & wsl.exe -l -q } | ForEach-Object { ($_ -replace "`0", '').Trim() } |
       Where-Object { $_ -and $_ -notmatch '^docker-desktop' })
+    # With no distribution installed, wsl prints a message and exits non-zero; that message is not a distribution.
+    if ($LASTEXITCODE -ne 0) { $dist = @() }
   }
   if ($dist.Count -eq 0) {
     Say 'backup skipped: it needs age, rclone, flock and sh, which Windows lacks (no WSL distribution here besides Docker Desktop''s own). It is checked at the first deploy on AWS (plan A54).'

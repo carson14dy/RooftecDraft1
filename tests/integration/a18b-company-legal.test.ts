@@ -44,7 +44,7 @@ describe.skipIf(!hasDatabase)("A18b: the company's legal settings", () => {
   it("with the legal name missing the party reads Not set and no real agreement is made (409 required_fields)", async () => {
     await seed();
     await put(w.ownerA, { legalName: null });
-    const p = await approvedProject(w);
+    const p = await approvedProject(w, false);
     const r = await w.request(w.ownerA, "POST", `/api/quote-versions/${p.versionId}/agreements`, {
       idempotencyKey: `a18b-${Date.now()}`, signers: [{ projectContactId: p.owner.projectContactId, relationship: "owner" }], paperOfRecord: "rooftec_pdf",
     });
@@ -57,7 +57,7 @@ describe.skipIf(!hasDatabase)("A18b: the company's legal settings", () => {
   it("a missing signer title is named in the 409, not the legal name", async () => {
     await seed();
     await put(w.ownerA, { signerTitle: null });
-    const p = await approvedProject(w);
+    const p = await approvedProject(w, false);
     const r = await w.request(w.ownerA, "POST", `/api/quote-versions/${p.versionId}/agreements`, {
       idempotencyKey: `a18b-t-${Date.now()}`, signers: [{ projectContactId: p.owner.projectContactId, relationship: "owner" }], paperOfRecord: "rooftec_pdf",
     });

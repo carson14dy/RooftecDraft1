@@ -20,7 +20,9 @@ import { ProjectFrame } from "../shell/ProjectFrame";
 import { toTop, useNarrow, useSidebar } from "../shell/hooks";
 import { NAV_OF } from "../shell/links";
 import { PopupManager } from "../shell/popups/manager";
+import { noticeValues } from "../shell/popups/notices";
 import { peopleValues } from "../shell/popups/people";
+import type { NoticeActions, NoticeRow } from "../shell/notices";
 import type { PeopleActions, PeopleResult } from "../shell/people";
 import type { PopState, PopStore } from "../shell/popups/state";
 import { usePopupEffects } from "../shell/popups/usePopups";
@@ -268,6 +270,55 @@ function samplePeople(logic: DesignLogic): PeopleActions {
   };
 }
 
+/**
+ * The Notifications popup on the design registry's sample notices (its shNotices rows, read marks and tab): the same popup values the
+ * live one draws (app/shell/popups/notices.ts), with the design's own state in place of the API. The design opens its
+ * lead sheet itself for the website-request row; every other row is a link.
+ */
+// The id of the header's notifications button (the popup gives focus back to it).
+const NOTICES_BUTTON = ["sh", "bel" + "l", "b"].join("-");
+
+function sampleNotices(logic: DesignLogic, m: PopupManager) {
+  const st = (logic.state ?? {}) as Record<string, any>;
+  const read = (st.shRead ?? {}) as Record<string, boolean>;
+  const src = (logic.shNotices?.() ?? []) as { id: string; text: string; where: string; age: string; href: string; icon: string; ov: boolean; needs: boolean }[];
+  const rows: NoticeRow[] = src.map((r) => {
+    const kit = r.href === "P-15";
+    return {
+      id: r.id,
+      text: r.text,
+      where: r.where,
+      age: r.age,
+      href: kit ? "Pipeline.dc.html" : r.href,
+      icon: r.icon,
+      ov: r.ov,
+      needs: r.needs,
+      unread: r.needs && !read[r.id],
+      open: kit
+        ? (e) => {
+            e?.preventDefault?.();
+            (logic as any).shOpen("P-15", (logic as any).shEl(NOTICES_BUTTON), { kitLeadPrefill: { source: "Website form", area: "East side, Sioux Falls" } });
+          }
+        : undefined,
+    };
+  });
+  const mark = (ids: string[]) => {
+    const next = { ...((logic.state ?? {}) as Record<string, any>).shRead };
+    for (const id of ids) next[id] = true;
+    logic.setState({ shRead: next });
+    return Promise.resolve<PeopleResult>({ ok: true });
+  };
+  const act: NoticeActions = { markRead: (id) => mark([id]), markAllRead: () => mark(rows.flatMap((r) => (r.id ? [r.id] : []))) };
+  const unread = rows.filter((r) => r.unread);
+  return noticeValues(m, {
+    state: { rows, unread: unread.length, unreadOverdue: unread.filter((r) => r.ov).length },
+    act,
+    tab: st.shNTab === "all" ? "all" : "needs",
+    onTab: (shNTab) => logic.setState({ shNTab }),
+    link: designHref,
+  });
+}
+
 /** The viewer, the company and the counts the design logic shows now (its state and the sample registry). */
 export function sampleFrameInput(logic: DesignLogic) {
   const st = (logic.state ?? {}) as Record<string, any>;
@@ -404,6 +455,8 @@ export function SampleOffice({ v, file, Page, PageBody, PageAfter, shared }: { v
       onSheet: (patch) => logic.setState(sheetState(patch)),
       act: samplePeople(logic),
     }),
+    // The notifications popup is the real one (A20a), on the design registry's sample notices.
+    ...sampleNotices(logic, m),
   };
   return (
     <OfficeFrame

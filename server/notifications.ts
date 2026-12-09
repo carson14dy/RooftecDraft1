@@ -1,0 +1,284 @@
+import { formatJobNumber } from "@rooftec/domain";
+import type express from "express";
+import type pg from "pg";
+
+import { type Action, type Actor, can, HttpError, type Role } from "./authorize";
+import { backupNotice, recentBackups } from "./backups";
+import { type Handler, idParam } from "./http";
+
+/**
+ * Notices and the bell (A20a). One registry of notice kinds, one table (`notification`, migration 061) to write to, and the
+ * routes the bell reads:
+ *
+ *   GET  /api/notifications           the caller's own notices, newest first, with the computed ones (id null), and the unread counts
+ *   POST /api/notifications/:id/read  mark one of the caller's own notices read (another member's, or another company's: 404)
+ *   POST /api/notifications/read-all  mark all of the caller's own notices read
+ *   GET  /api/notifications/choices   the kinds the caller may receive, each on or off
+ *   PUT  /api/notifications/choices   { kind, on }
+ *
+ * Who receives a kind is the real access check (authorize.ts can(), with a member's stored changes, grants and added permissions),
+ * never a list of roles: a kind names the actions a recipient must hold. The same check runs when a notice is written and again
+ * when it is read, so a notice never outlives the right to see it.
+ *
+ * No notice holds money: its stored payload is a job number and a version number, and its text is built from those. No amount,
+ * rate, payment or commission, for any role; no owner name or contact from a public source. A later task adds a kind by adding
+ * one entry to NOTICE_KINDS and calling notify() in the transaction of its event.
+ *
+ * Notices that depend on the clock are worked out when the bell is read (the backup notice); there is no background job.
+ */
+
+type Route = (action: Action, handler: Handler) => express.RequestHandler;
+
+/** What a notice's payload may hold: display facts only. */
+export interface NoticePayload {
+  projectId?: string;
+  /** The job's P-number as printed ("P-12"). */
+  jobNumber?: string;
+  versionNumber?: number;
+  [key: string]: unknown;
+}
+
+export interface NoticeKind {
+  key: string;
+  /** The words of the choice list. */
+  label: string;
+  /** The actions a recipient must hold (all of them). Checked at write time and at read time. */
+  receive: readonly Action[];
+  /** Whether the notice asks the person to act while its subject is still open. */
+  needsYou: boolean;
+  text(p: NoticePayload): string;
+  href(p: NoticePayload): string | null;
+}
+
+const job = (p: NoticePayload) => (p.jobNumber ? `job ${p.jobNumber}` : "a job");
+const version = (p: NoticePayload) => (p.versionNumber ? `version ${p.versionNumber}` : "version");
+const quoteHref = (p: NoticePayload) => (p.projectId ? `/projects/${p.projectId}/quote` : null);
+
+/** The kinds that exist today. Keys follow the notice names the shell's settings pane lists (app/shell/popups/live.ts NOTICES_FOR). */
+export const NOTICE_KINDS: readonly NoticeKind[] = [
+  {
+    key: "quote_waiting_approval", // "Quote versions waiting for approval"
+    label: "Quote versions waiting for approval",
+    receive: ["estimate.approve"],
+    needsYou: true,
+    text: (p) => `Quote ${version(p)} on ${job(p)} is waiting for approval.`,
+    href: quoteHref,
+  },
+  {
+    key: "change_order_waiting", // "Change orders waiting on the Owner"
+    label: "Change orders waiting on the Owner",
+    receive: ["estimate.approve", "changeorder.approve"],
+    needsYou: true,
+    text: (p) => `A change order on ${job(p)} is waiting for approval.`,
+    href: quoteHref,
+  },
+  {
+    key: "quote_decision", // "The Owner's approvals and returns on your quotes"
+    label: "The Owner’s approvals and returns on your quotes",
+    receive: ["estimate.read"],
+    needsYou: false,
+    text: (p) => `Quote ${version(p)} on ${job(p)} was ${p.decision === "returned" ? "returned for changes" : "approved"}.`,
+    href: quoteHref,
+  },
+  {
+    key: "change_order_decision",
+    label: "Approvals and returns on your change orders",
+    receive: ["estimate.read"],
+    needsYou: false,
+    text: (p) => `A change order on ${job(p)} was ${p.decision === "returned" ? "returned for changes" : "approved"}.`,
+    href: quoteHref,
+  },
+  {
+    // Computed at read time from backupNotice(); never stored, never marked read.
+    key: "backup",
+    label: "Backups that failed or are late",
+    receive: ["backup.read"],
+    needsYou: true,
+    text: () => "",
+    href: () => null,
+  },
+];
+
+export const kindOf = (key: string): NoticeKind | undefined => NOTICE_KINDS.find((k) => k.key === key);
+export const mayReceive = (actor: Actor, kind: NoticeKind): boolean => kind.receive.every((a) => can(actor, a));
+
+/** Every active member of the caller's company as an Actor (the same fields resolveActor reads), for the access check. */
+async function companyActors(c: pg.PoolClient, companyId: string): Promise<Actor[]> {
+  const { rows } = await c.query<{
+    id: string; user_id: string; role: Role; is_owner: boolean; readiness_grant: boolean; internal_cost_grant: boolean; history_confirm_grant: boolean;
+    role_changes: Record<string, "none" | "read" | "full">; added: Record<string, "read" | "full">;
+  }>(
+    `select m.id, m.user_id, m.role, m.is_owner, m.readiness_grant, m.internal_cost_grant, m.history_confirm_grant,
+            (select coalesce(jsonb_object_agg(r.area, r.level), '{}'::jsonb)
+               from (select distinct on (area) area, level from role_permission where role = m.role order by area, seq desc) r) as role_changes,
+            (select coalesce(jsonb_object_agg(p.area, p.level) filter (where p.level <> 'removed'), '{}'::jsonb)
+               from (select distinct on (area) area, level from member_permission where membership_id = m.id order by area, seq desc) p) as added
+       from membership m
+      where m.revoked_at is null and m.company_id = app_company_id()`,
+  );
+  return rows.map((m) => ({
+    userId: m.user_id,
+    companyId,
+    membershipId: m.id,
+    role: m.role,
+    readinessGrant: m.readiness_grant,
+    internalCostGrant: m.internal_cost_grant,
+    historyConfirmGrant: m.history_confirm_grant,
+    isOwner: m.is_owner,
+    stored: { roleChanges: m.role_changes, added: m.added },
+  }));
+}
+
+/**
+ * The members who may receive a kind, by the access check. `except` leaves out one user (the person who caused the event) and
+ * `only` keeps one user (the preparer a decision is for).
+ */
+export async function recipientsOf(c: pg.PoolClient, companyId: string, kindKey: string, opts: { except?: string; only?: string } = {}): Promise<string[]> {
+  const kind = kindOf(kindKey);
+  if (!kind) throw new Error(`Unknown notice kind ${kindKey}`);
+  return (await companyActors(c, companyId))
+    .filter((a) => a.userId !== opts.except && (opts.only === undefined || a.userId === opts.only) && mayReceive(a, kind))
+    .map((a) => a.membershipId);
+}
+
+/**
+ * Writes one notice per recipient, in the caller's transaction (the event and its notices commit together or not at all).
+ * A recipient who may not receive the kind is skipped here as well, so a caller cannot hand a notice to the wrong person.
+ */
+export async function notify(
+  c: pg.PoolClient,
+  n: { companyId: string; kind: string; recipients: readonly string[]; subject?: { table: string; id: string }; payload: NoticePayload },
+): Promise<number> {
+  const kind = kindOf(n.kind);
+  if (!kind || n.kind === "backup") throw new Error(`Cannot write a stored notice of kind ${n.kind}`);
+  if (n.recipients.length === 0) return 0;
+  const allowed = new Set((await companyActors(c, n.companyId)).filter((a) => mayReceive(a, kind)).map((a) => a.membershipId));
+  const to = [...new Set(n.recipients)].filter((m) => allowed.has(m));
+  if (to.length === 0) return 0;
+  await c.query(
+    `insert into notification (company_id, membership_id, kind, subject_table, subject_id, payload)
+     select app_company_id(), m, $2, $3, $4, $5::jsonb from unnest($1::uuid[]) as m`,
+    [to, n.kind, n.subject?.table ?? null, n.subject?.id ?? null, JSON.stringify(n.payload)],
+  );
+  return to.length;
+}
+
+/**
+ * The notices of a quote or change-order version's life, written in the transaction that saves the event (server/quotes.ts).
+ *   prepared: a draft by someone who cannot approve it goes to every member who can (never the preparer; the Owner preparing a draft
+ *             tells no one). There is no "sent for approval" state: a draft is what waits.
+ *   approved, returned: the preparer is told (never when the preparer is the one deciding).
+ * A change-order version (amends set) is approved only with changeorder.approve, so only those members hold its notices.
+ */
+export async function noticeVersionEvent(
+  c: pg.PoolClient,
+  actor: Actor,
+  e: { event: "prepared" | "approved" | "returned"; versionId: string; projectId: string; versionNumber: number; isChange: boolean; preparedBy: string },
+): Promise<void> {
+  const waiting = kindOf(e.isChange ? "change_order_waiting" : "quote_waiting_approval")!;
+  const decided = kindOf(e.isChange ? "change_order_decision" : "quote_decision")!;
+  if (e.event === "prepared" && mayReceive(actor, waiting)) return;
+  const kind = e.event === "prepared" ? waiting : decided;
+  const recipients = await recipientsOf(c, actor.companyId, kind.key, e.event === "prepared" ? { except: actor.userId } : { only: e.preparedBy, except: actor.userId });
+  if (recipients.length === 0) return;
+  const { rows } = await c.query<{ job_number: number }>("select job_number from project where id = $1", [e.projectId]);
+  await notify(c, {
+    companyId: actor.companyId,
+    kind: kind.key,
+    recipients,
+    subject: { table: "estimate_version", id: e.versionId },
+    payload: { projectId: e.projectId, jobNumber: rows[0] ? formatJobNumber(rows[0].job_number) : undefined, versionNumber: e.versionNumber, ...(e.event === "prepared" ? {} : { decision: e.event }) },
+  });
+}
+
+export interface NoticeItem {
+  id: string | null;
+  kind: string;
+  text: string;
+  where: string;
+  createdAt: string;
+  href: string | null;
+  overdue: boolean;
+  needsYou: boolean;
+  readAt: string | null;
+}
+
+const LIMIT = 100;
+
+async function choicesOf(c: pg.PoolClient, actor: Actor): Promise<Map<string, boolean>> {
+  const { rows } = await c.query<{ kind: string; enabled: boolean }>("select kind, enabled from notification_choice where membership_id = $1", [actor.membershipId]);
+  return new Map(rows.map((r) => [r.kind, r.enabled]));
+}
+
+async function listFor(c: pg.PoolClient, actor: Actor) {
+  const choices = await choicesOf(c, actor);
+  const on = (k: string) => choices.get(k) !== false;
+  const { rows } = await c.query<{ id: string; kind: string; event_at: Date; read_at: Date | null; payload: NoticePayload; subject_id: string | null; open: boolean | null }>(
+    `select n.id, n.kind, n.event_at, n.read_at, n.payload, n.subject_id,
+            (n.subject_table = 'estimate_version' and exists (select 1 from estimate_version v where v.id = n.subject_id and v.state = 'draft')) as open
+       from notification n where n.membership_id = $1 order by n.event_at desc, n.id limit $2`,
+    [actor.membershipId, LIMIT],
+  );
+  const items: NoticeItem[] = [];
+  for (const r of rows) {
+    const kind = kindOf(r.kind);
+    if (!kind || kind.key === "backup" || !on(kind.key) || !mayReceive(actor, kind)) continue;
+    items.push({
+      id: r.id,
+      kind: kind.key,
+      text: kind.text(r.payload),
+      where: r.payload.jobNumber ?? "",
+      createdAt: r.event_at.toISOString(),
+      href: kind.href(r.payload),
+      overdue: false,
+      needsYou: kind.needsYou && r.open === true,
+      readAt: r.read_at?.toISOString() ?? null,
+    });
+  }
+  // The backup notice: worked out now, only for a member the backup route authorizes, only while it warns or alerts.
+  const backup = kindOf("backup")!;
+  if (on("backup") && mayReceive(actor, backup)) {
+    const n = backupNotice(await recentBackups(c), new Date());
+    if (n.level !== "ok") {
+      items.unshift({ id: null, kind: "backup", text: n.message, where: "Backups", createdAt: new Date().toISOString(), href: null, overdue: n.level === "alert", needsYou: true, readAt: null });
+    }
+  }
+  const unread = items.filter((i) => i.readAt === null);
+  return { items, unread: unread.length, unreadOverdue: unread.filter((i) => i.overdue).length };
+}
+
+export function registerNotificationRoutes(api: express.Router, route: Route): void {
+  // Every signed-in member has a bell; what it holds is filtered to the caller's own membership and to what the role may read.
+  api.get("/notifications", route("company.read", async (_req, a, c) => ({ body: await listFor(c, a) })));
+
+  api.get("/notifications/choices", route("company.read", async (_req, a, c) => {
+    const choices = await choicesOf(c, a);
+    return { body: { choices: NOTICE_KINDS.filter((k) => mayReceive(a, k)).map((k) => ({ kind: k.key, on: choices.get(k.key) !== false })) } };
+  }));
+
+  api.put("/notifications/choices", route("company.read", async (req, a, c) => {
+    const body = (req.body ?? {}) as { kind?: unknown; on?: unknown };
+    const kind = typeof body.kind === "string" ? kindOf(body.kind) : undefined;
+    if (!kind || !mayReceive(a, kind)) throw new HttpError(400, "invalid", "kind is one of the notice kinds you may receive.");
+    if (typeof body.on !== "boolean") throw new HttpError(400, "invalid", "on is true or false.");
+    await c.query(
+      `insert into notification_choice (company_id, membership_id, kind, enabled) values (app_company_id(), $1, $2, $3)
+       on conflict (company_id, membership_id, kind) do update set enabled = excluded.enabled`,
+      [a.membershipId, kind.key, body.on],
+    );
+    return { body: { ok: true } };
+  }));
+
+  api.post("/notifications/read-all", route("company.read", async (_req, a, c) => {
+    await c.query("update notification set read_at = now() where membership_id = $1 and read_at is null", [a.membershipId]);
+    return { body: { ok: true } };
+  }));
+
+  api.post("/notifications/:id/read", route("company.read", async (req, a, c) => {
+    const id = idParam(req);
+    const found = await c.query("select 1 from notification where id = $1 and membership_id = $2", [id, a.membershipId]);
+    if (!found.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    await c.query("update notification set read_at = now() where id = $1 and membership_id = $2 and read_at is null", [id, a.membershipId]);
+    return { body: { ok: true } };
+  }));
+}

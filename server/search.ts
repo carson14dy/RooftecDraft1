@@ -84,12 +84,12 @@ export const REGISTRY: Group[] = [
         `select p.id, p.job_number, pr.address_line, pr.unit, pr.city
            from (
                   (select p.id, 0 as rank, p.created_at from project p
-                    where p.company_id = app_company_id() and p.job_number = $1::int
+                    where p.company_id = app_company_id() and p.job_number = $1::int and p.deleted_at is null
                     limit $4)
                   union all
                   (select p.id, 1 as rank, p.created_at from property pr
                      join project p on p.property_id = pr.id and p.company_id = pr.company_id
-                    where pr.company_id = app_company_id() and (lower(pr.address_line) like lower($2) or pr.normalized_address like $3)
+                    where pr.company_id = app_company_id() and (lower(pr.address_line) like lower($2) or pr.normalized_address like $3) and p.deleted_at is null
                     order by p.created_at desc limit $4)
                 ) h
            join project p on p.id = h.id join property pr on pr.id = p.property_id and pr.company_id = p.company_id
@@ -109,7 +109,7 @@ export const REGISTRY: Group[] = [
            from contact ct
            join project_contact pc on pc.contact_id = ct.id and pc.company_id = ct.company_id
            join project p on p.id = pc.project_id join property pr on pr.id = p.property_id
-          where ct.company_id = app_company_id() and lower(ct.name) like lower($1)
+          where ct.company_id = app_company_id() and lower(ct.name) like lower($1) and p.deleted_at is null
           order by ct.name, p.job_number limit $2`,
         [like(q.text), GROUP_CAP],
       );

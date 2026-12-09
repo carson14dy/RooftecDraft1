@@ -111,6 +111,9 @@ export const ACTIONS = [
   "city.refresh", // A15c: refresh a City store, upload a City export, change a permit tag: Owner/Admin only (fixed lock)
   "tools.notes", // A21: a member's own notes on the Tools page: every role but Crew (the Tools area; the rows are the member's own)
   "tools.tasks", // A21: a member's own tasks and saved lists on the Tools page: every role but Crew
+  "index.read", // A47: the Index lists (the `index` area's read): Owner/Admin, the Project manager and Sales (their own jobs, job-scoped in the lists), the General contractor read only; never Crew
+  "index.export", // A47: "this list as CSV": Owner/Admin only. In no area and no extra, so no stored permission opens it (the Project manager's export is open for Carson)
+  "index.manage", // A47: delete a retired job, restore a deleted one, delete for good, the Deleted tab: Owner/Admin only. In no area and no extra, like customer.manage
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -137,6 +140,8 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   cityPermitFacts: { read: ["city.read"], full: [] },
   cityOwnerNames: { read: ["city.owner"], full: [] },
   tools: { read: [], full: ["tools.notes", "tools.tasks"] },
+  // A47: reads only. Export, delete, restore and delete for good (index.export, index.manage) are not behind the area's Full: Owner/Admin only.
+  index: { read: ["index.read"], full: [] },
 };
 
 /** The areas an action belongs to, with the level it needs there: a person may use it when any of them covers it. */
@@ -160,7 +165,7 @@ export const AMOUNT_BEARING: ReadonlySet<Action> = new Set<Action>(["estimate.re
 const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
   project_manager: ["company.read", "source.read", "evidence.read", "evidence.append", "readiness.read", "readiness.sign", "sitereview.record", "crew.assign", "job.balance"],
   // A15: Sales read every open job (2026-11-16: "without amounts on a job that is not their own") and every office role reads a job's balance word (job.balance); the amounts of a job that is not theirs are left out by the server (job-scope.ts).
-  estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read"],
+  estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read", "index.read"],
   // A15: photos and the readiness sign-off follow his assignment; the route and the database refuse them on any other job.
   general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance"],
   owner_admin: [],

@@ -165,6 +165,12 @@ The page is signed before migration 001.
 | DUP-2 | Duplicate warning | Same normalized address and unit, else within 15 m; also a matching phone or email. Warn, never block | Provisional | Carson | §2 row 6, S43, P15 |
 | NUM-1 | Document numbering | Company-scoped numbers for quote, change order, invoice and pick list, with a version suffix. Gaps allowed. Never reused, including across a restore. Format unset | Provisional | Carson | S46 |
 
+## Index and deleted jobs (A47, Carson, 2026-11-17)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| IDX-1 | Restore window for a deleted job | 90 days. "Restorable until" is the delete time plus this setting. It decides only which tab lists a deleted job: nothing is deleted on a timer, and the Owner or an Admin can still restore a job after it (W12, W26) | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17: "Yes." Deleted jobs can be restored for 90 days. The 90 days is a setting. Nothing is deleted on a timer. (decision-register.md, "The restore window (A47)") |
+
 ## Photos and durability (S38, G18)
 
 | ID | Constant | Value | Status | Signs | Source |

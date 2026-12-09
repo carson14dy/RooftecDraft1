@@ -45,15 +45,16 @@ export interface JobFacts {
 }
 
 export async function jobFacts(c: pg.PoolClient, actor: Actor, projectId: string): Promise<JobFacts> {
-  const { rows } = await c.query<{ sold_by: string | null; accountable_user_id: string | null; gcs: string; assigned: string | null }>(
-    `select p.sold_by, p.accountable_user_id,
+  const { rows } = await c.query<{ sold_by: string | null; accountable_user_id: string | null; deleted: boolean; gcs: string; assigned: string | null }>(
+    `select p.sold_by, p.accountable_user_id, p.deleted_at is not null as deleted,
             (select count(*) from membership g where g.role = 'general_contractor' and g.revoked_at is null) as gcs,
             (select a.membership_id::text from project_gc_assignment a where a.project_id = p.id and a.ended_at is null) as assigned
        from project p where p.id = $1`,
     [projectId],
   );
   const p = rows[0];
-  if (!p) throw new HttpError(404, "not_found", "Not found.");
+  // A47: a deleted job is out of reach of everyone but the Owner or an Admin: Sales and the Project manager lose their access to it.
+  if (!p || (p.deleted && actor.role !== "owner_admin")) throw new HttpError(404, "not_found", "Not found.");
   return {
     projectId,
     soldBy: p.sold_by,
@@ -97,6 +98,11 @@ async function projectOfPath(c: pg.PoolClient, path: string): Promise<string | n
 export async function jobScopeFor(c: pg.PoolClient, actor: Actor, action: Action, req: Request, how: "refuse" | "strip" = "refuse"): Promise<{ strip: boolean }> {
   const out = { strip: false };
   const write = req.method !== "GET" && req.method !== "HEAD";
+  // A47: a read by id of a deleted job (or of its quote, agreement or order) answers 404 for everyone but the Owner or an Admin.
+  if (!write && actor.role !== "owner_admin") {
+    const pid = await projectOfPath(c, req.path);
+    if (pid && (await c.query("select 1 from project where id = $1 and deleted_at is not null", [pid])).rowCount) throw new HttpError(404, "not_found", "Not found.");
+  }
   // Sales act on their own jobs only (plan 1.4b): preparing a quote or option, handing one over, any agreement step. The job comes from the
   // path, or from the version or agreement a hand-over names in its body.
   if (actor.role === "estimator" && write && SALES_JOB_ACTIONS.has(action)) {

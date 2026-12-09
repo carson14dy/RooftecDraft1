@@ -77,7 +77,9 @@ const A15B_ACTIONS: Action[] = ["commission.read", "commission.manage"];
 const A15C_ACTIONS: Action[] = ["city.read", "city.owner", "city.private", "city.refresh"];
 /** A21's two actions, at the very end of ACTIONS: the member's own notes and tasks (every role but Crew). */
 const A21_ACTIONS: Action[] = ["tools.notes", "tools.tasks"];
-const BEFORE_A14 = () => ACTIONS.slice(0, ACTIONS.length - A14_ACTIONS.length - A15_ACTIONS.length - A15B_ACTIONS.length - A15C_ACTIONS.length - A21_ACTIONS.length);
+/** A47's three actions, at the very end of ACTIONS: the Index read, its CSV export and the delete rights. */
+const A47_ACTIONS: Action[] = ["index.read", "index.export", "index.manage"];
+const BEFORE_A14 = () => ACTIONS.slice(0, ACTIONS.length - A14_ACTIONS.length - A15_ACTIONS.length - A15B_ACTIONS.length - A15C_ACTIONS.length - A21_ACTIONS.length - A47_ACTIONS.length);
 const BEFORE_A10 = () => BEFORE_A14().slice(0, BEFORE_A14().length - A10_ACTIONS.length - A11_ACTIONS.length - A12A_ACTIONS.length);
 
 /** MX3's action, right before MX4's (2026-11-08): the shared NOAA storm data. */
@@ -104,6 +106,7 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "project.read", // A15: Sales read every open job, without amounts on a job they did not sell
   "job.balance", // A15: the balance word of a job; the amounts of a job they did not sell are left out by the server
   "schedule.read", // A15: the payment schedule's amounts, on their own jobs (the job scope)
+  "index.read", // A47: the Index lists, job-scoped
   "commission.read", // A15b: Sales read their own commission lines (a fixed lock; the Project manager and the General contractor never)
   "city.read", // A15c: the City permit facts
   "city.owner", // A15c: owner names on record
@@ -126,6 +129,25 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "lead.create",
   "delivery.handover",
 ];
+
+describe("authorize(): A47's Index actions", () => {
+  it("index.read: every role but Crew; index.export and index.manage: the Owner or an Admin only, whatever is stored or granted", () => {
+    expect(ACTIONS.slice(-3)).toEqual(A47_ACTIONS);
+    const roles = ["owner_admin", "project_manager", "estimator", "general_contractor", "crew"] as const;
+    expect(roles.filter((r) => can(actor(r), "index.read"))).toEqual(["owner_admin", "project_manager", "estimator", "general_contractor"]);
+    expect(roles.filter((r) => can(actor(r), "index.export"))).toEqual(["owner_admin"]);
+    expect(roles.filter((r) => can(actor(r), "index.manage"))).toEqual(["owner_admin"]);
+    for (const r of ["project_manager", "estimator", "general_contractor", "crew"] as const) {
+      const granted: Actor = { ...actor(r, { internalCostGrant: true, readinessGrant: true, historyConfirmGrant: true }), stored: { roleChanges: { index: "full" }, added: { index: "full" } } };
+      expect(can(granted, "index.export"), r).toBe(false);
+      expect(can(granted, "index.manage"), r).toBe(false);
+    }
+    const removed: Actor = { ...actor("general_contractor"), stored: { roleChanges: { index: "none" } } };
+    expect(can(removed, "index.read")).toBe(false);
+    const crewAdded: Actor = { ...actor("crew"), stored: { added: { index: "read" } } };
+    expect(can(crewAdded, "index.read")).toBe(false);
+  });
+});
 
 describe("authorize(): A15b's commission actions", () => {
   it("commission.read: the Owner or an Admin and Sales only; commission.manage: the Owner or an Admin only; no grant or stored change opens either for the Project manager, the General contractor or Crew", () => {

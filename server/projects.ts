@@ -18,7 +18,7 @@ import {
   WORK_TYPES,
 } from "@rooftec/domain/server";
 
-import { type Action, type Actor, HttpError } from "./authorize";
+import { type Action, type Actor, canSeeCommission, HttpError } from "./authorize";
 import { isUuid } from "./db";
 import { recordStep, stepsOf } from "./steps";
 import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
@@ -44,6 +44,12 @@ const retirementReasons = Object.keys(RETIREMENT_REASONS) as (keyof typeof RETIR
 const STAGE_STATES = ["not_started", "in_progress", "held", "done"] as const;
 const CALL_OUTCOMES = ["answered", "no_answer", "left_message", "wrong_number", "call_back_requested"] as const;
 const ENCOUNTERS = ["opt_out", "lost", "duplicate"] as const;
+/**
+ * The language a job is sold in (W40): English unless said otherwise. Whoever creates the lead (Owner/Admin, Project manager or Sales) may
+ * pick it at create; changing it after create is project.manage (Owner/Admin, Project manager) and takes a note. Sales changing it on his
+ * own jobs is skipped for now (Owner first, Carson 2026-12-09).
+ */
+const SALES_LANGUAGES = ["en", "es"] as const;
 /** Sources of a stored point: a manual pin (entered) or a Census match (draft). City coordinates are never stored (F1). */
 const POINT_SOURCES = ["manual_pin", "census_geocoder"] as const;
 
@@ -52,6 +58,12 @@ export interface DuplicateWarning {
   propertyId?: string;
   contactId?: string;
   detail: string;
+}
+
+/** A visit that has arrived happened: it is not cancelled or moved afterwards (409). */
+async function refuseIfArrived(c: pg.PoolClient, appointmentId: string): Promise<void> {
+  const { rows } = await c.query<{ arrived_at: Date | null }>("select arrived_at from appointment where id = $1", [appointmentId]);
+  if (rows[0]?.arrived_at) throw new HttpError(409, "arrived", "This visit has already happened (it was marked arrived), so it cannot be cancelled or moved.");
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -111,16 +123,23 @@ export async function duplicateWarnings(
 
 const PROJECT_COLUMNS = `p.id, p.property_id, p.work_type, p.repeat_of, p.lead_source, p.lead_source_other, p.status, p.lead_class,
   p.lead_class_reason, p.accountable_user_id, p.next_action, to_char(p.next_action_due, 'YYYY-MM-DD') as next_action_due,
-  p.job_number, p.inquiry_received_at, p.first_contact_at, p.retirement_reason, p.retired_at, p.revision,
+  p.job_number, p.sales_language, p.inquiry_received_at, p.first_contact_at, p.retirement_reason, p.retired_at, p.revision,
   pr.address_line, pr.unit, pr.city`;
 
 const withStep = <T extends { id: string; job_number: number }>(rows: T[], steps: Map<string, Step>) =>
   rows.map((r) => ({ ...r, jobNumber: formatJobNumber(r.job_number), step: steps.get(r.id)! }));
 
-export async function getProject(c: pg.PoolClient, id: string) {
+/**
+ * One Project. "Lead from" (W53) is added only for the Owner or an Admin: it names the commission rate that applies, so it is the commission
+ * basis's reader and nobody else (canSeeCommission). Widening it to the Project manager or Sales is an open item for Carson.
+ */
+export async function getProject(c: pg.PoolClient, id: string, actor?: Actor) {
   const { rows } = await c.query(`select ${PROJECT_COLUMNS} from project p join property pr on pr.id = p.property_id where p.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
-  return withStep(rows, await stepsOf(c, [id]))[0]!;
+  const project = withStep(rows, await stepsOf(c, [id]))[0]!;
+  if (!actor || !canSeeCommission(actor)) return project;
+  const lead = await c.query<{ lead_type: "company" | "found" }>("select lead_type from project_lead_type where project_id = $1 order by seq desc limit 1", [id]);
+  return { ...project, leadFrom: lead.rows[0]?.lead_type ?? ("company" as const) };
 }
 
 /** The create-or-open action. */
@@ -131,9 +150,10 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
 
   // 1. The same request again: return what it made.
   const again = await c.query<{ id: string }>("select id from project where idempotency_key = $1", [key]);
-  if (again.rows[0]) return { created: false, reason: "same_request", project: await getProject(c, again.rows[0].id), warnings: [] };
+  if (again.rows[0]) return { created: false, reason: "same_request", project: await getProject(c, again.rows[0].id, actor), warnings: [] };
 
   // 2. Validate before writing anything.
+  const salesLanguage = b.salesLanguage === undefined ? "en" : oneOf(b, "salesLanguage", SALES_LANGUAGES);
   const workType = oneOf(b, "workType", workTypes);
   const leadSource = oneOf(b, "leadSource", leadSources);
   const leadSourceOther = optionalText(b, "leadSourceOther", 200);
@@ -249,20 +269,20 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
   // 4. The Project: ON CONFLICT covers the idempotency key and DUP-1 at once, so concurrent creates settle here.
   const inserted = await c.query<{ id: string }>(
     `insert into project (company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other,
-       accountable_user_id, next_action, next_action_due, inquiry_received_at, sold_by)
-     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($10::timestamptz, now()), $11)
+       accountable_user_id, next_action, next_action_due, inquiry_received_at, sold_by, sales_language)
+     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($10::timestamptz, now()), $11, $12)
      on conflict do nothing returning id`,
     // A15: a lead a Sales person enters himself is his sale from the start (own job); the Owner or an Admin names any other seller later.
-    [propertyId, workType, repeatOf, key, leadSource, leadSourceOther ?? null, accountable, String(b.nextAction).trim(), b.nextActionDue, inquiryAt ?? null, actor.role === "estimator" ? actor.userId : null],
+    [propertyId, workType, repeatOf, key, leadSource, leadSourceOther ?? null, accountable, String(b.nextAction).trim(), b.nextActionDue, inquiryAt ?? null, actor.role === "estimator" ? actor.userId : null, salesLanguage],
   );
   if (!inserted.rows[0]) {
     const sameKey = await c.query<{ id: string }>("select id from project where idempotency_key = $1", [key]);
-    if (sameKey.rows[0]) return { created: false, reason: "same_request", project: await getProject(c, sameKey.rows[0].id), warnings };
+    if (sameKey.rows[0]) return { created: false, reason: "same_request", project: await getProject(c, sameKey.rows[0].id, actor), warnings };
     const open = await c.query<{ id: string }>(
       "select id from project where property_id = $1 and work_type = $2 and status = 'open' and repeat_of is null",
       [propertyId, workType],
     );
-    return { created: false, reason: "open_project_exists", project: await getProject(c, open.rows[0]!.id), warnings };
+    return { created: false, reason: "open_project_exists", project: await getProject(c, open.rows[0]!.id, actor), warnings };
   }
   const projectId = inserted.rows[0].id;
   // A15b (W51): a lead a Sales person enters himself is found by him; every other lead reads as a company lead until the Owner or an Admin changes it.
@@ -286,7 +306,10 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
   // 6. The person, with consent per channel (G9).
   if (contactName) {
     const contactId = (await c.query<{ id: string }>("insert into contact (company_id, name) values (app_company_id(), $1) returning id", [contactName])).rows[0]!.id;
+    // An unanswered choice stays unknown: the point is stamped (who, when) only when the request sent an explicit yes or no for it (057).
+    const answered = (...keys: string[]) => keys.some((k) => typeof contactIn![k] === "boolean");
     if (phone) {
+      await c.query("select set_config('rooftec.consent_answered', $1, true)", [answered("consentCall", "consentText") ? "on" : "off"]);
       await c.query(
         `insert into contact_point (company_id, contact_id, kind, value, normalized, consent_call, consent_text)
          values (app_company_id(), $1, 'phone', $2, $3, $4, $5)`,
@@ -294,18 +317,20 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
       );
     }
     if (email) {
+      await c.query("select set_config('rooftec.consent_answered', $1, true)", [answered("consentEmail") ? "on" : "off"]);
       await c.query(
         `insert into contact_point (company_id, contact_id, kind, value, normalized, consent_email)
          values (app_company_id(), $1, 'email', $2, $3, $4)`,
         [contactId, String(contactIn!.email).trim(), email, contactIn!.consentEmail === true],
       );
     }
+    await c.query("select set_config('rooftec.consent_answered', 'off', true)");
     await c.query(
       "insert into project_contact (company_id, project_id, contact_id, role, is_primary) values (app_company_id(), $1, $2, 'owner', true)",
       [projectId, contactId],
     );
   }
-  return { created: true, project: await getProject(c, projectId), propertyReused, warnings };
+  return { created: true, project: await getProject(c, projectId, actor), propertyReused, warnings };
 }
 
 export function registerProjectRoutes(api: express.Router, route: Route): void {
@@ -339,23 +364,33 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     return { body: Object.fromEntries(STEPS.map((k) => [k, rows.find((r) => r.step === k)?.jobs ?? 0])) };
   }));
 
-  api.get("/projects/:id", route("project.read", async (req, _a, c) => {
+  api.get("/projects/:id", route("project.read", async (req, a, c) => {
     const id = idParam(req);
-    const project = await getProject(c, id);
+    const project = await getProject(c, id, a);
     const q = async (sql: string) => (await c.query(sql, [id])).rows;
+    const contacts = await q(`select ct.id, ct.name, pc.role, pc.is_primary,
+                             coalesce(json_agg(json_build_object('id', cp.id, 'kind', cp.kind, 'value', cp.value, 'call', cp.consent_call,
+                               'text', cp.consent_text, 'email', cp.consent_email, 'revision', cp.revision,
+                               -- Text is offered only with the person's text consent and while no opt-out is recorded for that person
+                               -- or number on any job of the company (058).
+                               'mayText', (cp.kind = 'phone' and cp.consent_text and not contact_point_opted_out(cp.id)
+                                 and not exists (select 1 from encounter_outcome e where e.project_id = $1 and e.kind = 'opt_out')),
+                               -- Null for a point made before the record existed: the page reads "not recorded".
+                               'consentRecordedAt', cp.consent_recorded_at, 'consentRecordedBy', cp.consent_recorded_by)) filter (where cp.id is not null), '[]') as points
+                           from project_contact pc join contact ct on ct.id = pc.contact_id
+                           left join contact_point cp on cp.contact_id = ct.id
+                           where pc.project_id = $1 group by ct.id, ct.name, pc.role, pc.is_primary`);
     return {
       body: {
         ...project,
+        mayText: contacts.some((ct: { points: { mayText: boolean }[] }) => ct.points.some((p) => p.mayText)),
+        salesLanguageHistory: await q(`select h.id, h.previous_language as previous, h.new_language as language, h.note, h.changed_by as "changedBy",
+                                         h.changed_at as "changedAt" from project_sales_language_change h where h.project_id = $1 order by h.seq desc`),
         stages: await q(`select s.stage_key as key, d.label, d.position, s.state, s.revision from project_stage_status s
                          join stage_definition d on d.key = s.stage_key where s.project_id = $1 order by d.position`),
-        contacts: await q(`select ct.id, ct.name, pc.role, pc.is_primary,
-                             coalesce(json_agg(json_build_object('kind', cp.kind, 'value', cp.value, 'call', cp.consent_call,
-                               'text', cp.consent_text, 'email', cp.consent_email)) filter (where cp.id is not null), '[]') as points
-                           from project_contact pc join contact ct on ct.id = pc.contact_id
-                           left join contact_point cp on cp.contact_id = ct.id
-                           where pc.project_id = $1 group by ct.id, ct.name, pc.role, pc.is_primary`),
+        contacts,
         calls: await q("select id, at, by_user_id, outcome, note from call_activity where project_id = $1 order by at desc"),
-        appointments: await q(`select id, starts_at, ends_at, state, rescheduled_from, cancel_reason, revision from appointment
+        appointments: await q(`select id, starts_at, ends_at, state, rescheduled_from, cancel_reason, arrived_at, arrived_by, confirm_note, revision from appointment
                                where project_id = $1 order by starts_at`),
         outcomes: await q("select id, kind, appointment_id, note, at, by_user_id from encounter_outcome where project_id = $1 order by at"),
       },
@@ -363,7 +398,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   }));
 
   // Accountability (A18): the person, the next action and its due date.
-  api.patch("/projects/:id", route("project.manage", async (req, _a, c) => {
+  api.patch("/projects/:id", route("project.manage", async (req, a, c) => {
     const id = idParam(req);
     const b = obj(req.body);
     const problems = nextActionProblems(b);
@@ -374,11 +409,11 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
        where id = $4 and revision = $5 returning id`,
       [b.accountableUserId, String(b.nextAction).trim(), b.nextActionDue, id, revision(b)],
     );
-    return rows[0] ? { body: await getProject(c, id) } : staleOrMissing(c, "project", id);
+    return rows[0] ? { body: await getProject(c, id, a) } : staleOrMissing(c, "project", id);
   }));
 
   // Stage-1 action classes with a reason; leaving "dead" is a restore and needs one too (A18/S13).
-  api.post("/projects/:id/lead-class", route("project.manage", async (req, _a, c) => {
+  api.post("/projects/:id/lead-class", route("project.manage", async (req, a, c) => {
     const id = idParam(req);
     const b = obj(req.body);
     const leadClass = oneOf(b, "leadClass", LEAD_CLASSES) as LeadClass;
@@ -391,7 +426,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
       "update project set lead_class = $1, lead_class_reason = $2 where id = $3 and revision = $4 returning id",
       [leadClass, reason ?? null, id, revision(b)],
     );
-    return rows[0] ? { body: await getProject(c, id) } : staleOrMissing(c, "project", id);
+    return rows[0] ? { body: await getProject(c, id, a) } : staleOrMissing(c, "project", id);
   }));
 
   // A stage status is a status: it never creates a Project or any evidence (CG1, invariant 10).
@@ -411,7 +446,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   }));
 
   // Retirement with a reason, and the archive (S44).
-  api.post("/projects/:id/retire", route("project.manage", async (req, _a, c) => {
+  api.post("/projects/:id/retire", route("project.manage", async (req, a, c) => {
     const id = idParam(req);
     const b = obj(req.body);
     const { rows } = await c.query(
@@ -419,9 +454,9 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
       [oneOf(b, "reason", retirementReasons), id, revision(b)],
     );
     if (rows[0]) await recordStep(c, id);
-    return rows[0] ? { body: await getProject(c, id) } : staleOrMissing(c, "project", id);
+    return rows[0] ? { body: await getProject(c, id, a) } : staleOrMissing(c, "project", id);
   }));
-  api.post("/projects/:id/restore", route("project.manage", async (req, _a, c) => {
+  api.post("/projects/:id/restore", route("project.manage", async (req, a, c) => {
     const id = idParam(req);
     const b = obj(req.body);
     const { rows } = await c.query(
@@ -430,7 +465,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
       [text(b, "reason", 500), id, revision(b)],
     );
     if (rows[0]) await recordStep(c, id);
-    return rows[0] ? { body: await getProject(c, id) } : staleOrMissing(c, "project", id);
+    return rows[0] ? { body: await getProject(c, id, a) } : staleOrMissing(c, "project", id);
   }));
 
   // Call activity is a log (append-only); the first answered call stamps first contact (W1).
@@ -463,15 +498,37 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   }));
   api.post("/appointments/:id/confirm", route("project.manage", async (req, _a, c) => {
     const id = idParam(req);
+    const b = obj(req.body);
     const { rows } = await c.query(
-      "update appointment set state = 'confirmed' where id = $1 and revision = $2 and state = 'proposed' returning id, state, revision",
-      [id, revision(req.body)],
+      "update appointment set state = 'confirmed', confirm_note = $3 where id = $1 and revision = $2 and state = 'proposed' returning id, state, confirm_note, revision",
+      [id, revision(b), optionalText(b, "note", 500) ?? null],
     );
     return rows[0] ? { body: rows[0] } : staleOrMissing(c, "appointment", id);
+  }));
+  // "Arrived": the person at the visit presses it once. The time is the server's (migration 057 stamps it; the request cannot name it) and
+  // never changes. A second press changes nothing and returns the first answer. The revision is optional because the answer cannot differ.
+  // Legal audit: the arrived time is a server timestamp that may later be used as evidence of the day of the visit; it records the press,
+  // not that the person was at the address (no location is taken).
+  api.post("/appointments/:id/arrived", route("project.manage", async (req, _a, c) => {
+    const id = idParam(req);
+    const b = obj(req.body);
+    const cur = (await c.query<{ state: string; arrived_at: Date | null; arrived_by: string | null; revision: number }>(
+      "select state, arrived_at, arrived_by, revision from appointment where id = $1 for update",
+      [id],
+    )).rows[0];
+    if (!cur) throw new HttpError(404, "not_found", "Not found.");
+    const view = (r: { arrived_at: Date | null; arrived_by: string | null; revision: number }, changed: boolean) =>
+      ({ body: { id, arrivedAt: r.arrived_at, arrivedBy: r.arrived_by, revision: r.revision, changed } });
+    if (cur.arrived_at) return view(cur, false);
+    if (cur.state === "cancelled") throw new HttpError(409, "cancelled", "A cancelled visit has no arrived time.");
+    if (b.revision !== undefined && revision(b) !== cur.revision) return staleOrMissing(c, "appointment", id);
+    const { rows } = await c.query("update appointment set arrived_at = now() where id = $1 returning arrived_at, arrived_by, revision", [id]);
+    return { status: 201, ...view(rows[0], true) };
   }));
   api.post("/appointments/:id/cancel", route("project.manage", async (req, _a, c) => {
     const id = idParam(req);
     const b = obj(req.body);
+    await refuseIfArrived(c, id);
     const { rows } = await c.query(
       "update appointment set state = 'cancelled', cancel_reason = $1 where id = $2 and revision = $3 and state <> 'cancelled' returning id, state, revision",
       [text(b, "reason", 500), id, revision(b)],
@@ -484,6 +541,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const b = obj(req.body);
     const startsAt = isoTime(b.startsAt, "startsAt");
     if (!startsAt) throw new HttpError(400, "invalid", "startsAt is required.");
+    await refuseIfArrived(c, id);
     const old = await c.query<{ project_id: string }>(
       "update appointment set state = 'cancelled', cancel_reason = 'rescheduled' where id = $1 and revision = $2 and state <> 'cancelled' returning project_id",
       [id, revision(b)],
@@ -508,6 +566,56 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
       [id, appointmentId, oneOf(b, "kind", ENCOUNTERS), optionalText(b, "note", 1000) ?? null, a.userId],
     );
     return { status: 201, body: rows[0] };
+  }));
+
+  // Consent per channel (G9): the Owner or an Admin records it; the database holds the same line (013) and stamps who and when (057).
+  // Legal audit: this records the choices the Owner or an Admin was told, not the words that were said; the wording and scope of what a
+  // customer agreed to is for the lawyer, and text is offered only while the text choice is yes (mayText on the project read).
+  api.post("/contact-points/:id/consent", route("project.manage", async (req, a, c) => {
+    if (a.role !== "owner_admin") throw new HttpError(403, "forbidden", "Your role does not allow this.");
+    const id = idParam(req);
+    const b = obj(req.body);
+    const choice = (key: string): boolean | null => {
+      if (b[key] === undefined) return null;
+      if (typeof b[key] !== "boolean") throw new HttpError(400, "invalid", `${key} must be true or false.`);
+      return b[key] as boolean;
+    };
+    const [call, textOk, email] = [choice("consentCall"), choice("consentText"), choice("consentEmail")];
+    if (call === null && textOk === null && email === null) throw new HttpError(400, "invalid", "Send at least one of consentCall, consentText and consentEmail.");
+    const point = (await c.query<{ kind: "phone" | "email" }>("select kind from contact_point where id = $1", [id])).rows[0];
+    if (!point) throw new HttpError(404, "not_found", "Not found.");
+    if (point.kind === "email" && (call !== null || textOk !== null)) throw new HttpError(400, "invalid", "An email address holds only the email choice.");
+    if (point.kind === "phone" && email !== null) throw new HttpError(400, "invalid", "A phone number holds only the call and text choices.");
+    await c.query("select set_config('rooftec.consent_answered', 'on', true)");
+    const { rows } = await c.query(
+      `update contact_point set consent_call = coalesce($2, consent_call), consent_text = coalesce($3, consent_text), consent_email = coalesce($4, consent_email)
+       where id = $1 and revision = $5
+       returning id, kind, consent_call as "consentCall", consent_text as "consentText", consent_email as "consentEmail",
+         consent_recorded_by as "consentRecordedBy", consent_recorded_at as "consentRecordedAt", revision`,
+      [id, call, textOk, email, revision(b)],
+    );
+    await c.query("select set_config('rooftec.consent_answered', 'off', true)");
+    return rows[0] ? { body: rows[0] } : staleOrMissing(c, "contact_point", id);
+  }));
+
+  // The sales language (W40): a change after the first save takes a note and is kept in history (A29, fifteenth round). Set at create.
+  api.post("/projects/:id/sales-language", route("project.manage", async (req, a, c) => {
+    const id = idParam(req);
+    const b = obj(req.body);
+    const language = oneOf(b, "salesLanguage", SALES_LANGUAGES);
+    const note = text(b, "note", 300);
+    const rev = revision(b);
+    const cur = (await c.query<{ revision: number; sales_language: (typeof SALES_LANGUAGES)[number] }>("select revision, sales_language from project where id = $1 for update", [id])).rows[0];
+    if (!cur) throw new HttpError(404, "not_found", "Not found.");
+    if (cur.revision !== rev) return staleOrMissing(c, "project", id);
+    if (cur.sales_language === language) return { body: { ...(await getProject(c, id, a)), changed: false } };
+    // The history row first: the project's language moves only with it (058).
+    await c.query(
+      "insert into project_sales_language_change (company_id, project_id, previous_language, new_language, note, changed_by) values (app_company_id(), $1, $2, $3, $4, app_user_id())",
+      [id, cur.sales_language, language, note],
+    );
+    await c.query("update project set sales_language = $1 where id = $2 and revision = $3", [language, id, rev]);
+    return { status: 201, body: { ...(await getProject(c, id, a)), changed: true } };
   }));
 
   // A preview of DUP-2 warnings before a create (the create returns them too).

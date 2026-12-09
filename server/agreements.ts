@@ -695,10 +695,13 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     );
     // For the send and consent forms (T13 screens): each contact's phone and email, masked as the delivery log shows
     // them, with their channel consent, and the manual e-records consent already on file per channel (N18-7).
-    const { rows: points } = await c.query<{ id: string; contact_id: string; kind: "phone" | "email"; normalized: string; consent_text: boolean; consent_email: boolean }>(
-      `select cp.id, cp.contact_id, cp.kind, cp.normalized, cp.consent_text, cp.consent_email from contact_point cp
+    const { rows: points } = await c.query<{ id: string; contact_id: string; kind: "phone" | "email"; normalized: string; consent_text: boolean; consent_email: boolean; opted_out: boolean }>(
+      // A text is offered only with the text choice and no opt-out on this job or, for that person or number, on any other job (the project read's mayText).
+      `select cp.id, cp.contact_id, cp.kind, cp.normalized, cp.consent_text, cp.consent_email,
+              (contact_point_opted_out(cp.id) or exists (select 1 from encounter_outcome e where e.project_id = $2 and e.kind = 'opt_out')) as opted_out
+         from contact_point cp
         where cp.contact_id = any($1::uuid[]) order by cp.created_at, cp.id`,
-      [contacts.map((p) => p.contact_id)],
+      [contacts.map((p) => p.contact_id), project.id],
     );
     const { rows: consents } = await c.query<{ contact_id: string; channel: string; at: string }>(
       `select pc.contact_id, e.detail ->> 'channel' as channel, ${ISO_US("min(e.captured_at)")} as at from evidence e
@@ -748,7 +751,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
           name: p.name,
           points: points
             .filter((x) => x.contact_id === p.contact_id)
-            .map((x) => ({ id: x.id, kind: x.kind, masked: masked(x.kind, x.normalized), consent: x.kind === "phone" ? x.consent_text : x.consent_email })),
+            .map((x) => ({ id: x.id, kind: x.kind, masked: masked(x.kind, x.normalized), consent: x.kind === "phone" ? x.consent_text && !x.opted_out : x.consent_email })),
           eRecords: {
             sms: consentLocal(consents.find((r) => r.contact_id === p.contact_id && r.channel === "sms")?.at ?? null),
             email: consentLocal(consents.find((r) => r.contact_id === p.contact_id && r.channel === "email")?.at ?? null),

@@ -234,7 +234,8 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
             exists (select 1 from project_contact pc where pc.id = $2 and pc.project_id = $3 and pc.role in ('owner', 'signer', 'payer'))
               and ($7 or $4::uuid is null or exists (select 1 from agreement_signer s where s.agreement_id = $4 and s.project_contact_id = $2)) as on_project,
             cp.normalized as current, cp.consent_text, cp.consent_email,
-            exists (select 1 from encounter_outcome e where e.project_id = $3 and e.kind = 'opt_out') as opted_out,
+            (exists (select 1 from encounter_outcome e where e.project_id = $3 and e.kind = 'opt_out')
+              or (cp.id is not null and contact_point_opted_out(cp.id))) as opted_out,
             exists (select 1 from evidence e where e.kind = 'e_records_consent' and e.capability_mode in ('manual', 'live') and e.subject_table = 'project_contact'
                       and e.subject_id in (select p2.id::text from project_contact p1 join project_contact p2 on p2.company_id = p1.company_id
                                              and p2.project_id = p1.project_id and p2.contact_id = p1.contact_id where p1.id = $2)

@@ -1,6 +1,7 @@
 // The shell's Help (A20c, P-05): "Message support" sends the topic and text to POST /api/support, and the sent line and the
 // copy row show the company's support contact (GET /api/company/support-contact); a contact the company has not set reads
-// "Not set". The New menu's gate (whether the person may add leads) is read from GET /api/me/access, the answer the server
+// "Not set" in the sent line, and the copy row is not drawn at all until an address is stored. Every word here is English text
+// that a row of the word files covers; the shell's word walk turns it into the person's language (as ./popups/notices.ts does). The New menu's gate (whether the person may add leads) is read from GET /api/me/access, the answer the server
 // gives for the person's own role, never guessed from the role. The calls are injected so tests/unit/help-new.test.ts runs them
 // with fakes (the pattern of ./notices.ts and ./search.ts). The single-key shortcut switch stays per device (./hooks.ts useKeys).
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -10,7 +11,7 @@ import { failure } from "./people";
 
 export type SupportTopic = "question" | "broken" | "idea";
 
-/** The design's three topics, in its order, with the words its select shows. */
+/** The design's three topics, in its order, with the words its select shows (rows header.a-question, header.something-is-not-working, header.an-idea). */
 export const SUPPORT_TOPICS: readonly { key: SupportTopic; label: string }[] = [
   { key: "question", label: "A question" },
   { key: "broken", label: "Something is not working" },
@@ -61,9 +62,17 @@ export function contactFrom(answer: unknown): SupportContact {
   return { email: text(a.supportEmail), phone: text(a.supportPhone) };
 }
 
+/**
+ * The sent line's words are the word files' row app.help-sent-we-answer-at-x-or-x (the same text, tests/unit/help-new.test.ts holds
+ * the two together). The shell's word walk (app/shell/words.ts) reads the filled line back through that row, so an Español person
+ * reads "Enviado. Respondemos en … o …"; "Not set" is the row settings.not-set and is turned the same way.
+ */
+export const SENT_LINE = "Sent. We answer at {1} or {2}.";
+export const NOT_SET = "Not set";
+
 /** The sent line, the contact's own words, "Not set" for a value the company has not stored (the word file's row). */
-export function sentLine(c: SupportContact, notSet = "Not set"): string {
-  return `Sent. We answer at ${c.email ?? notSet} or ${c.phone ?? notSet}.`;
+export function sentLine(c: SupportContact, notSet = NOT_SET): string {
+  return SENT_LINE.replace("{1}", c.email ?? notSet).replace("{2}", c.phone ?? notSet);
 }
 
 /** Whether Send is off: offline, or nothing typed (the design's rule), or over the length the server takes. */

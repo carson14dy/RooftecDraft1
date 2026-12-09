@@ -112,7 +112,9 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
         throw e;
       }
     },
-    href: (p) => (typeof p.supportId === "string" ? `/support/${p.supportId}` : null),
+    // No link: the app has no screen that reads a message yet (the Owner reads them with GET /api/support), and /support/:id is an
+    // API path, not a page. A link goes here when a reading screen exists (A20c reading, 2026-12-09).
+    href: () => null,
   },
   {
     // Computed at read time from backupNotice(); never stored, never marked read.

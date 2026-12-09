@@ -1,3 +1,4 @@
+import { strFromU8, unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { hasDatabase, type Member, type World } from "./helpers";
@@ -42,7 +43,8 @@ describe.skipIf(!hasDatabase)("A20c: support messages and the support contact", 
     }
     const notices = await bell(w.ownerA);
     expect(notices).toHaveLength(5);
-    expect(notices.every((n) => n.href?.startsWith("/support/"))).toBe(true);
+    // No page reads a message yet, so the notice carries no link (a /support/:id link would be a 404).
+    expect(notices.every((n) => n.href === null)).toBe(true);
     for (const [, m] of people) expect(await bell(m)).toEqual([]);
     const stored = await w.pool.query("select membership_id, kind, payload::text as p from notification where kind = 'support_message'");
     expect(new Set(stored.rows.map((r) => r.membership_id))).toEqual(new Set([w.ownerA.membershipId]));
@@ -109,6 +111,14 @@ describe.skipIf(!hasDatabase)("A20c: support messages and the support contact", 
     for (const body of [{ topic: "other", text: "x" }, { topic: "idea", text: "   " }, { topic: "idea", text: "x".repeat(2001) }, { topic: "idea" }, {}]) {
       expect((await w.request(pm, "POST", "/api/support", body)).status).toBe(400);
     }
+    // A lone surrogate is not storable text: refused with a 400, not a 500.
+    for (const text of ["SYNTHETIC-SUPPORT-TEXT lone high \uD800 surrogate", "\uDC00 SYNTHETIC-SUPPORT-TEXT lone low"]) {
+      const r = await w.request(pm, "POST", "/api/support", { topic: "idea", text });
+      expect(r.status, JSON.stringify(r.body)).toBe(400);
+    }
+    // A well-formed pair (an emoji) is kept.
+    const pair = await w.request(pm, "POST", "/api/support", { topic: "idea", text: "SYNTHETIC-SUPPORT-TEXT pair \uD83D\uDE00" });
+    expect(pair.status).toBe(201);
     const nul = await w.request(pm, "POST", "/api/support", { topic: "idea", text: "SYNTHETIC-SUPPORT-TEXT nul\u0000byte" });
     expect(nul.status).toBe(201);
     expect((await w.pool.query("select text from support_message where id = $1", [(nul.body as { id: string }).id])).rows[0].text).toBe("SYNTHETIC-SUPPORT-TEXT nulbyte");
@@ -127,12 +137,39 @@ describe.skipIf(!hasDatabase)("A20c: support messages and the support contact", 
     expect((await bell(w.ownerA)).length).toBeGreaterThanOrEqual(6);
   });
 
+  it("the Owner's export carries the message text, and an Admin's export holds the same rows with the text empty", async () => {
+    const download = async (m: Member) => {
+      const res = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { cookie: m.cookie, origin: w.baseURL } });
+      expect(res.status).toBe(200);
+      return unzipSync(new Uint8Array(await res.arrayBuffer()));
+    };
+    const rows = (files: Record<string, Uint8Array>, name: string) => strFromU8(files[`csv/${name}.csv`]!).split("\r\n").filter((l) => l !== "");
+    const owner = await download(w.ownerA);
+    const adminFiles = await download(admin);
+    const ownerRows = rows(owner, "support_message");
+    const adminRows = rows(adminFiles, "support_message");
+    expect(ownerRows[0]).toBe("seq,id,company_id,membership_id,topic,text,created_at");
+    expect(adminRows[0]).toBe(ownerRows[0]);
+    expect(ownerRows.length).toBeGreaterThanOrEqual(7);
+    expect(adminRows.length).toBe(ownerRows.length);
+    expect(ownerRows.filter((l) => l.includes("SYNTHETIC-SUPPORT-TEXT")).length).toBe(ownerRows.length - 1);
+    // The Admin's rows exist, with the text column empty, and no file of the Admin's export holds the text anywhere.
+    for (const line of adminRows.slice(1)) expect(line.split(",")[5]).toBe("");
+    for (const [path, bytes] of Object.entries(adminFiles)) if (path.startsWith("csv/")) expect(strFromU8(bytes), path).not.toContain("SYNTHETIC-SUPPORT-TEXT");
+    // The Owner's export keeps it out of the audit and notice files too: the text is in support_message.csv alone.
+    for (const [path, bytes] of Object.entries(owner)) if (path.startsWith("csv/") && path !== "csv/support_message.csv") expect(strFromU8(bytes), path).not.toContain("SYNTHETIC-SUPPORT-TEXT");
+  }, 120_000);
+
   it("the support contact reads null until set; the Owner and an Admin set it with history; others are refused", async () => {
     for (const [who, m] of people) {
       const r = await w.request(m, "GET", "/api/company/support-contact");
       expect(r.status, who).toBe(200);
-      expect(r.body, who).toMatchObject({ supportEmail: null, supportPhone: null, history: [] });
+      expect(r.body, who).toMatchObject({ supportEmail: null, supportPhone: null });
+      // The history, with who changed the contact, is the Owner's and the Admin's.
+      if (who === "admin") expect((r.body as { history: unknown }).history, who).toEqual([]);
+      else expect(Object.keys(r.body as object).sort(), who).toEqual(["supportEmail", "supportPhone"]);
     }
+    expect((await w.request(w.ownerA, "GET", "/api/company/support-contact")).body).toMatchObject({ history: [] });
     for (const [who, m] of [["pm", pm], ["sales", sales], ["gc", gc], ["crew", w.crewA]] as Array<[string, Member]>) {
       expect((await w.request(m, "PUT", "/api/company/support-contact", { supportEmail: "x@example.test" })).status, who).toBe(403);
     }
@@ -143,7 +180,9 @@ describe.skipIf(!hasDatabase)("A20c: support messages and the support contact", 
     expect(set.status).toBe(201);
     expect(set.body).toEqual({ supportEmail: "help@example.test", supportPhone: "(605) 555-0100" });
     expect((await w.request(admin, "PUT", "/api/company/support-contact", { supportEmail: "desk@example.test" })).status).toBe(201);
-    const read = (await w.request(gc, "GET", "/api/company/support-contact")).body as { supportEmail: string; supportPhone: string; history: Array<{ field: string; text: string | null; created_by: string }> };
+    const seen = (await w.request(gc, "GET", "/api/company/support-contact")).body as Record<string, unknown>;
+    expect(seen).toEqual({ supportEmail: "desk@example.test", supportPhone: "(605) 555-0100" });
+    const read = (await w.request(admin, "GET", "/api/company/support-contact")).body as { supportEmail: string; supportPhone: string; history: Array<{ field: string; text: string | null; created_by: string }> };
     expect(read).toMatchObject({ supportEmail: "desk@example.test", supportPhone: "(605) 555-0100" });
     expect(read.history.map((h) => h.text)).toEqual(["help@example.test", "(605) 555-0100", "desk@example.test"]);
     expect(read.history[2]!.created_by).toBe(admin.userId);

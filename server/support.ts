@@ -14,7 +14,7 @@ import { notify, recipientsOf } from "./notifications";
  *   POST /api/support                    { topic, text }: any signed-in member. Stores the message, writes an audit row with no text, and
  *                                        tells the Owner (and only the Owner) on the bell, in one transaction. 201 { id, sentAt }
  *   GET  /api/support, /api/support/:id  the Owner only (403 for everyone else, an Admin too): { id, topic, text, senderName, sentAt }
- *   GET  /api/company/support-contact    any member: { supportEmail, supportPhone, history } (null until set)
+ *   GET  /api/company/support-contact    any member: { supportEmail, supportPhone } (null until set); Owner/Admin also get history
  *   PUT  /api/company/support-contact    Owner/Admin: { supportEmail?, supportPhone? }, each text or null to clear it; append-only
  *
  * The text is kept out of everything but support_message: no audit_row trigger on it (that would copy it into audit_event, which
@@ -34,6 +34,8 @@ const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
 /** The cleaned text of a support message, or the reason it is refused. */
 export function cleanSupportText(raw: unknown): { ok: true; text: string } | { ok: false; reason: string } {
   if (typeof raw !== "string") return { ok: false, reason: "text is the message." };
+  // A lone surrogate is not text PostgreSQL's UTF-8 can store (it would be a 500 at the insert); refuse it here.
+  if (/\p{Surrogate}/u.test(raw)) return { ok: false, reason: "text is not valid text." };
   const text = raw.replace(/\r\n?/g, "\n").replace(CONTROL, "").trim();
   if (text.length === 0) return { ok: false, reason: "text is 1 to 2,000 characters." };
   if (text.length > SUPPORT_TEXT_MAX) return { ok: false, reason: "text is 1 to 2,000 characters." };
@@ -112,9 +114,12 @@ export function registerSupportRoutes(api: express.Router, route: Route): void {
     return { body: rows[0] };
   }));
 
-  api.get("/company/support-contact", route("company.read", async (_req, _a, c) => {
+  api.get("/company/support-contact", route("company.read", async (_req, a, c) => {
+    const current = await storedSupportContact(c);
+    // Every member reads the current contact (Help shows it); the history, with who changed it, is the Owner's and the Admin's.
+    if (a.role !== "owner_admin") return { body: current };
     const history = await c.query("select seq, field, value as text, created_by, created_at from company_support_value order by seq");
-    return { body: { ...(await storedSupportContact(c)), history: history.rows } };
+    return { body: { ...current, history: history.rows } };
   }));
   api.put("/company/support-contact", route("company.configure", async (req, a, c) => {
     if (a.role !== "owner_admin") throw new HttpError(403, "forbidden", "Only the Owner or an Admin changes the support contact.");

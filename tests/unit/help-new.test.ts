@@ -1,12 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { makeWords } from "../../app/lib/words";
 import { viewerFrom } from "../../app/lib/viewer";
-import { contactFrom, makeHelpActions, mayAddLead, NO_HELP, sendOff, sentLine, SUPPORT_TOPICS, type HelpState } from "../../app/shell/help";
+import { contactFrom, makeHelpActions, mayAddLead, NO_HELP, NOT_SET, SENT_LINE, sendOff, sentLine, SUPPORT_TOPICS, type HelpState } from "../../app/shell/help";
 import { helpValues, keyRows } from "../../app/shell/popups/help";
 import { LIVE_LOCAL, liveValues } from "../../app/shell/popups/live";
+import { walkWords } from "../../app/shell/words";
 import { PopupManager } from "../../app/shell/popups/manager";
 import { localStore } from "../../app/shell/popups/state";
 import { NO_PEOPLE, viewerRecord } from "../support/viewer-record";
+import { FDoc } from "../support/fake-dom";
+import rules from "../../app/words/rules.json";
+import en from "../../public/words/en.json";
+import es from "../../public/words/es.json";
 
 // A20c: Help sends the topic and text to POST /api/support and shows the stored contact ("Not set" when none); the shortcut switch
 // turns single-key shortcuts off and on; the New menu lists what the server says the person may use, and only items that open
@@ -68,9 +74,10 @@ describe("Help: sending", () => {
 
 describe("Help: the popup's values and the shortcut switch", () => {
   const m = () => new PopupManager(localStore());
-  it("shows Not set until a contact is stored, and Send is off while empty or offline", () => {
+  it("leaves the address empty until a contact is stored, and Send is off while empty or offline", () => {
     const v = helpValues(m(), { offline: false, keys: true, onKeys: () => undefined });
-    expect(v).toMatchObject({ shSupForm: true, shSupSent: false, shSupAddr: "Not set", shSupNo: true });
+    // No stored address: the copy row's text is empty (live.css then leaves the row and its Copy button undrawn).
+    expect(v).toMatchObject({ shSupForm: true, shSupSent: false, shSupAddr: "", shSupNo: true });
     const w = helpValues(m(), { help: { state: { ...NO_HELP, text: "hi", contact: { email: "help@example.test", phone: null } }, act: harness(async () => ({})).act }, offline: true, keys: true, onKeys: () => undefined });
     expect(w).toMatchObject({ shSupAddr: "help@example.test", shSupNo: true });
   });
@@ -85,6 +92,44 @@ describe("Help: the popup's values and the shortcut switch", () => {
     expect(keyRows(false).map((r) => r.key)).toEqual(["Esc"]);
     (off.shKeysToggle as () => void)();
     expect(toggle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Help: the person's language", () => {
+  const W = makeWords({ en, es }, rules);
+  const doc = (html: string) => new FDoc(`<div data-sh-pop="HELP">${html}</div>`);
+  const m = () => new PopupManager(localStore());
+
+  it("holds the sent line's text and the word file's row together", () => {
+    expect(SENT_LINE).toBe(en["app.help-sent-we-answer-at-x-or-x"]);
+    expect(es["app.help-sent-we-answer-at-x-or-x"]).toBe("Enviado. Respondemos en {1} o {2}.");
+    expect(NOT_SET).toBe(en["settings.not-set"]);
+  });
+
+  it("an Español member reads every Help word in Spanish: topics, sent line, copy row and its labels, the shortcut list", () => {
+    const sent: HelpState = { ...NO_HELP, sent: true, copied: false, contact: { email: "help@example.test", phone: null } };
+    const v = helpValues(m(), { help: { state: sent, act: harness(async () => ({})).act }, offline: false, keys: true, onKeys: () => undefined });
+    const copied = helpValues(m(), { help: { state: { ...sent, copied: true }, act: harness(async () => ({})).act }, offline: false, keys: true, onKeys: () => undefined });
+    const topics = (v.shSupTopics as { v: string }[]).map((t) => `<option>${t.v}</option>`).join("");
+    const keys = keyRows(true).map((r) => `<li><kbd>${r.key}</kbd><span>${r.does}</span></li>`).join("");
+    const html = `<select>${topics}</select><p>${v.shSupLine}</p><span>${v.shSupAddr}</span>` +
+      `<button aria-label="${v.shCopyAddrAria}">${v.shCopyAddrLabel}</button><button aria-label="${copied.shCopyAddrAria}">${copied.shCopyAddrLabel}</button><ul>${keys}</ul>`;
+    const d = doc(html);
+    expect(walkWords(d as unknown as Document, W, "es")).toEqual(["help@example.test"]); // the address is a value, not a word
+    const t = d.texts();
+    expect(t).toEqual(expect.arrayContaining([
+      "Una pregunta", "Algo no funciona", "Una idea",
+      "Enviado. Respondemos en help@example.test o Sin definir.",
+      "help@example.test", "Copiar", "Copiado",
+      "Buscar", "Tareas para hoy", "Esta lista", "Cerrar un menú o ventana",
+    ]));
+    expect(t.join("|")).not.toMatch(/Not set|Copy|Sent\.|A question/);
+  });
+
+  it("an English member reads the words as written", () => {
+    const d = doc(`<p>${sentLine({ email: "help@example.test", phone: "(605) 555-0100" })}</p>`);
+    walkWords(d as unknown as Document, W, "en");
+    expect(d.texts()).toEqual(["Sent. We answer at help@example.test or (605) 555-0100."]);
   });
 });
 

@@ -38,8 +38,9 @@ export function helpValues(m: PopupManager, i: HelpInput): Bag {
     shSupSend: () => void act.send().then((r) => {
       if (!r.ok && r.message) m.toast.show(r.message);
     }),
-    // Not set until the company's contact is stored (the Owner or an Admin sets it); the copy button copies an address only when there is one.
-    shSupAddr: h.contact.email ?? "Not set",
+    // The copy row is drawn only when the company has stored an address (the Owner or an Admin sets it): with none, the text is empty
+    // and live.css leaves the row, its Copy button and its separator undrawn, so there is no control that does nothing.
+    shSupAddr: h.contact.email ?? "",
     shSupLine: sentLine(h.contact),
     shCopyAddrLabel: h.copied ? "Copied" : "Copy",
     shCopyAddrAria: h.copied ? "Copied the support address" : "Copy the support address",

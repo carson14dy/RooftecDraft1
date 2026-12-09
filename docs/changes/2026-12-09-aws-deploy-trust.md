@@ -2,7 +2,7 @@
 
 ## Deploy trust
 
-The deploy role trusts `repo:carson14dy/RooftecDraft1` on main only. Files: `infra/aws/iam.tf`, `scripts/infra-check.mjs`, `tests/unit/infra-check.test.ts`, the comment in `.github/workflows/deploy.yml`, and the README troubleshooting. The CHANGELOG's open item about the old trust name is done in code, pending Carson's `tofu apply`.
+The deploy role trusts `repo:carson14dy/RooftecDraft1` on main only, by exact match (`StringEquals`). Files: `infra/aws/iam.tf`, `scripts/infra-check.mjs`, `tests/unit/infra-check.test.ts`, the comment in `.github/workflows/deploy.yml`, and the README troubleshooting. The CHANGELOG's open item about the old trust name is done in code, pending Carson's `tofu apply`.
 
 ## Carson's decision, 2026-12-09
 
@@ -17,4 +17,4 @@ The deploy role trusts `repo:carson14dy/RooftecDraft1` on main only. Files: `inf
 ## Open items
 
 - A token subject built on the repository's number would survive a rename. It needs a GitHub setting; not built, for Carson.
-- Deploys fail closed (at sign-in) until Carson applies the new trust.
+- Deploys fail closed (at sign-in) until Carson applies the new trust, and there is no role at all before the stack exists.

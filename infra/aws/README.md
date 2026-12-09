@@ -37,7 +37,7 @@ runs in CI on every change to this folder.
 
 | Switch | Off (default) | On |
 | --- | --- | --- |
-| `rehearsal` | **Go-live.** Termination protection on. The disk is kept if the server is deleted. Buckets refuse to be deleted while they hold anything. Daily snapshots, 7 kept. Name: `app` | **Two-day rehearsal (A53b).** One `tofu destroy` removes everything: no termination protection, the disk goes with the server, buckets are emptied and deleted, and no snapshot schedule exists (a snapshot would outlive the stack). Name: `rehearsal` |
+| `rehearsal` | **Go-live.** Termination protection on. The disk is kept if the server is deleted. Buckets refuse to be deleted while they hold anything. Daily snapshots, 7 kept. Name: `app` | **Two-day rehearsal (A53b). Dropped 2026-12-09 and unused; the switch stays documented.** One `tofu destroy` removes everything: no termination protection, the disk goes with the server, buckets are emptied and deleted, and no snapshot schedule exists (a snapshot would outlive the stack). Name: `rehearsal` |
 | `create_dns_records` | No DNS record is made and the DNS zone is not even looked at | The A record for the app, and the email records if `enable_email` is also on |
 | `enable_email` | No sending identity, no mail right on the server's role | The sending identity for rooftecstudio.com and the server role's right to send from it |
 
@@ -50,8 +50,7 @@ that exists:** the names change, so OpenTofu would replace everything. Destroy t
 ## Cost
 
 About $22.31 a month for the go-live stack (plan 3.2), nothing for OpenTofu, its provider, the roles, the sign-in link,
-the metadata service, the browser terminal or the DNS records. A rehearsal is about $0.74 a day, for at most two days
-and $3.00 (plan 3.3). **The apply step starts the charges.** A price that is higher on the day, or any
+the metadata service, the browser terminal or the DNS records. The two-day rehearsal ($0.74 a day, $3.00 at most) is dropped (Carson, 2026-12-09) and unused. **The apply step starts the charges.** A price that is higher on the day, or any
 charge not in plan 3.3, goes back to Carson first.
 
 ---
@@ -171,8 +170,7 @@ cloud-init status --wait
 ```
 
 It should print `status: done`. Then make the secret file. It lives only on the server and deploys never overwrite it.
-Replace `app.rooftecstudio.com` with `rehearsal.rooftecstudio.com` for the rehearsal (both places), and `YOUR_PHOTO_BUCKET` with
-`photo_bucket` from the outputs. The last two lines are names, not secrets; the S3 photo store (A52b) reads them:
+Replace `YOUR_PHOTO_BUCKET` with `photo_bucket` from the outputs. The last two lines are names, not secrets; the S3 photo store (A52b) reads them:
 
 ```bash
 mkdir -p /opt/siouxfallsapp/deploy && cd /opt/siouxfallsapp/deploy && umask 077 && printf "POSTGRES_PASSWORD=%s\nBETTER_AUTH_SECRET=%s\nROOFTEC_DB_LOGIN_SECRET=%s\nSITE_ADDRESS=app.rooftecstudio.com\nBETTER_AUTH_URL=https://app.rooftecstudio.com\nPHOTO_BUCKET=YOUR_PHOTO_BUCKET\nAWS_REGION=us-east-2\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
@@ -225,19 +223,19 @@ current, the last good and the previous image and removes older ones.
 **Never run `docker compose up` by hand in `deploy/` without `ROOFTEC_IMAGE_TAG`** (the image tags are how the rollback
 finds its way); use the workflow, or `sudo sh /opt/siouxfallsapp/deploy/remote-deploy.sh previous`.
 
-Then check the app. It answers on its name, so this works once the name exists: for the rehearsal, right away
-(`https://rehearsal.rooftecstudio.com/healthz`); for go-live, after Step 9 (`https://app.rooftecstudio.com/healthz`). It should
+Then check the app at `https://app.rooftecstudio.com/healthz`. It answers on its name, so this works after Step 6, which now
+makes the record. It should
 report `"db":"ok"` and a PostGIS version.
 
 ## Step 9: The app's address (go-live)
 
-If you did not set `create_dns_records = true` in Step 6, do it now (recommended from 2026-12-09). In `terraform.tfvars` set `create_dns_records = true`, then:
+**Skip this step if you set `create_dns_records = true` in Step 6.** Otherwise do it now (recommended from 2026-12-09). In `terraform.tfvars` set `create_dns_records = true`, then:
 
 ```bash
 tofu plan -out=stack.tfplan
 ```
 
-The plan should add one record: `app.rooftecstudio.com`, type A, to the fixed address. Then:
+If you are running this step, the plan should add one record: `app.rooftecstudio.com`, type A, to the fixed address. If Step 6 made it already, the plan adds nothing. Then:
 
 ```bash
 tofu apply stack.tfplan
@@ -366,10 +364,10 @@ Settings that were on (switches, email) go back in `terraform.tfvars` before the
   `existing_github_oidc_arn` and plan again: none is made, and a destroy never touches the one that was there.
 - **The server never shows as Online.** The Ubuntu image runs the Systems Manager agent by itself. Check that the server
   has its role (EC2 → the server → Security → IAM role) and a public address, then wait five minutes. If it still fails,
-  tell Carson: the fix is one more package in `cloud-init.yaml`, at $0 (plan A53; proven at A53b).
+  tell Carson: the fix is one more package in `cloud-init.yaml`, at $0 (plan A53; proven at the first deploy on the go-live stack, after Carson applies; the A53b rehearsal is dropped, superseded 2026-12-09).
 - **A deploy fails at the fetch (`rclone` cannot read the package).** The deploy command reads the server's role through the
-  metadata service, which is version 2 only. Not yet tried on a real server (A53b does): if `rclone` cannot read the role, the
-  fix is one more package in `cloud-init.yaml`, at $0.
+  metadata service, which is version 2 only. Not yet tried on a real server (the first deploy on the go-live stack, after Carson applies, does; the A53b rehearsal is dropped, superseded 2026-12-09): if `rclone` cannot read the role, the
+  fix is one more package in `cloud-init.yaml`, at $0. The same first deploy is the first test of arm64 with 2 GB, the role at hop limit 2 and the bucket refusing wrong bytes. The local desktop rehearsal covers the app, the backup and the rollback, but not these. A server-size change is a stop and start of the instance, not a replacement; a role or bucket fix is an apply.
 - **A deploy fails at sign-in with "Not authorized to perform sts:AssumeRoleWithWebIdentity".** The repository was renamed to
   `carson14dy/RooftecDraft1` on 2026-12-09, and the deploy role must trust that name. If the stack already exists:
   1. Run `tofu plan`. It should show exactly one change, an in-place update to `aws_iam_role.deploy` (its trust policy), and
@@ -393,6 +391,8 @@ Settings that were on (switches, email) go back in `terraform.tfvars` before the
 Nothing here deletes by itself. Each list ends with a check, and a day or two later you look at the bill.
 
 ### The rehearsal stack (`rehearsal = true`): one command
+
+**Unused since 2026-12-09** (the AWS rehearsal is dropped). Kept because the `rehearsal` switch is still documented.
 
 ```bash
 tofu destroy

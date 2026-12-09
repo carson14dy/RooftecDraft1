@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { PAGES } from "../e2e/canvas-gate/pages";
 import { CASES } from "../visual/capture";
 
-const mine = CASES.filter((c) => /^(maps|canvass|pricebook)-/.test(c.id));
+const mine = CASES.filter((c) => /^(maps|canvass(?!-phone)|pricebook)-/.test(c.id));
 const plain = (c: (typeof CASES)[number]) => !c.firstScreen;
 
 describe("A7c cases", () => {
@@ -46,8 +46,11 @@ describe("A7c cases", () => {
     }
   });
 
-  it("has no Canvass phone case: the phone file and its frame are A8b's (plan 4.1)", () => {
-    expect(CASES.filter((c) => c.board === "Canvass-Phone")).toEqual([]);
+  it("leaves the Canvass phone to A8b (plan 4.1): every Canvass-Phone case is `canvass-phone-…`, from cases-a8b.ts, and none is counted here", () => {
+    const phone = CASES.filter((c) => c.board === "Canvass-Phone");
+    expect(phone.length).toBeGreaterThan(0);
+    for (const c of phone) expect(c.id, c.id).toMatch(/^canvass-phone-/);
+    expect(mine.filter((c) => c.board === "Canvass-Phone")).toEqual([]);
   });
 
   it("is in the canvas gate at depth top", () => {

@@ -1,0 +1,106 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import { dashBag, type DashInput } from "../../app/pages/dashboard/bag";
+import type { LeadsBody, PipelineBody, ProjectsBody } from "../../server/dashboard-cards";
+
+// A25a: the Dashboard's page bag. The keys come from the generated screen itself, so a key the screen adds is caught here.
+const src = readFileSync(new URL("../../app/ui/generated/Artboard-brj7.tsx", import.meta.url), "utf8").split("\n");
+const start = src.findIndex((l) => l.startsWith("export function Page("));
+const after = src.findIndex((l) => l.startsWith("export function PageAfter("));
+const stop = src.findIndex((l, i) => i > after && l === "}");
+const body = src.slice(start, stop + 1).join("\n");
+const KEYS = [...new Set([...body.matchAll(/\bv\.([A-Za-z0-9_]+)/g)].map((m) => m[1]!))].sort();
+
+const pipeline: PipelineBody = { groups: [
+  { key: "leads", label: "Leads", now: 6, steps: [{ step: "opportunity-leads", jobs: 3 }, { step: "leads", jobs: 2 }, { step: "inspection", jobs: 1 }] },
+  { key: "bids", label: "Bids", now: 1, steps: [{ step: "quote", jobs: 1 }, { step: "proposal", jobs: 0 }] },
+  { key: "agreement", label: "Agreement", now: 0, steps: [{ step: "agreement", jobs: 0 }] },
+  { key: "install", label: "Install", now: 0, steps: [{ step: "materials", jobs: 0 }, { step: "install", jobs: 0 }] },
+  { key: "closeout", label: "Closeout", now: 8, steps: [{ step: "closeout", jobs: 1 }, { step: "paid", jobs: 2 }, { step: "follow-up", jobs: 5 }] },
+  { key: "lost-dead", label: "Lost & Dead", now: 2, steps: [{ step: "lost-dead", jobs: 2 }] },
+] };
+const projects: ProjectsBody = { projects: [
+  { id: "11111111-1111-1111-1111-111111111111", jobNumber: "P-1001", address: "1 Test St", unit: null, customer: "Test Customer", step: "quote", contractCents: 1000000, contractWord: "$10000.00 contract" },
+  { id: "22222222-2222-2222-2222-222222222222", jobNumber: "P-1002", address: null, unit: null, customer: null, step: "leads", contractCents: null, contractWord: "unknown" },
+  { id: "33333333-3333-3333-3333-333333333333", jobNumber: "P-1003", address: "3 Test St", unit: "Unit 2", customer: "Other", step: "install", amountsWithheld: true },
+] };
+const leads: LeadsBody = { opportunities: 4, inLeads: 2 };
+const now = new Date("2026-12-09T16:00:00Z");
+
+const states: Array<[string, DashInput]> = [
+  ["data", { pipeline, projects, leads, now }],
+  ["empty data", { pipeline, projects: { projects: [] }, leads: { opportunities: 0, inLeads: 0 }, now }],
+  ["loading", { pipeline: "loading", projects: "loading", leads: "loading", now }],
+  ["unavailable", { pipeline: "unavailable", projects: "unavailable", leads: "unavailable", now }],
+  ["denied", { pipeline: "denied", projects: "denied", leads: "denied", now }],
+];
+const input = (i: number): DashInput => states[i]![1];
+
+describe("dashBag", () => {
+  it("reads the keys from the generated screen", () => {
+    expect(KEYS.length).toBeGreaterThan(60);
+    expect(KEYS).toContain("pgTops");
+  });
+
+  it.each(states)("defines every key Page and PageAfter read: %s", (_n, i) => {
+    const bag = dashBag(i);
+    expect(KEYS.filter((k) => bag[k] === undefined)).toEqual([]);
+  });
+
+  it("maps the real data through: strip counts, projects with an unknown figure, leads counts", () => {
+    const bag = dashBag(input(0));
+    expect(bag.pgTops.map((g: any) => [g.slug, g.now])).toEqual([["leads", 6], ["bids", 1], ["agreement", 0], ["install", 0], ["closeout", 8], ["lost-dead", 2]]);
+    expect(bag.pgTops[4].kids.map((k: any) => k.name)).toEqual(["Closeout", "1 closing, 2 paid, 5 following up"]);
+    expect(bag.pgTops[0].kids).toEqual([{ name: "Opportunity Leads", now: 3, showN: true }, { name: "Leads", now: 2, showN: true }, { name: "Inspection", now: 1, showN: true }]);
+    expect(bag.pgTops[5].cls).toBe("sv-p5x");
+    expect(bag.pgProjPn).toMatchObject({ ready: true, first: false });
+    expect(bag.pgProjSub).toBe("Your last 3");
+    expect(bag.pgProjects.map((p: any) => p.money)).toEqual(["$10000.00 contract", "unknown", "Install"]);
+    expect(bag.pgProjects[1]).toMatchObject({ id: "P-1002", noAddr: true, cust: "", go: "/projects/22222222-2222-2222-2222-222222222222" });
+    expect(bag.pgProjects[2].addr).toBe("3 Test St, Unit 2");
+    expect(bag.pgOppOpen).toBe(4);
+    expect(bag.pgLeadsNow).toBe(2);
+    expect(bag.pgMapOn).toBe(true);
+    expect(bag.pgRevOn).toBe(false);
+  });
+
+  it("no projects is the first-use panel", () => {
+    const bag = dashBag(input(1));
+    expect(bag.pgProjPn).toMatchObject({ ready: false, first: true, firstText: "No projects yet." });
+    expect(bag.pgProjSub).toBe("Your projects");
+    expect(bag.pgOppOpen).toBe(0);
+  });
+
+  it("loading, unavailable and denied states", () => {
+    const loading = dashBag(input(2)), un = dashBag(input(3)), denied = dashBag(input(4));
+    expect(loading.pgProjPn).toMatchObject({ loading: true, ready: false, loadText: "Loading your projects…" });
+    expect(un.pgProjPn).toMatchObject({ unavailable: true, ready: false });
+    expect(denied.pgProjPn.unavailable).toBe(true);
+    expect(loading.pgProjects).toEqual([]);
+    expect(loading.pgTops.every((g: any) => g.now === "–")).toBe(true);
+    expect(loading.pgOppOpen).toBe("–");
+    expect(un.pgOppOpen).toBe("unknown");
+    expect(loading.pgMapOn).toBe(true);
+    expect(denied.pgMapOn).toBe(false);
+    expect(un.pgRevOn).toBe(false);
+  });
+
+  it("takes the shell's sh* values from the office bag and ignores any other key", () => {
+    const bag = dashBag({ ...input(0), office: { shPageOk: false, shPageDenied: true, shPermTitle: "No access", pgRevOn: true } });
+    expect(bag).toMatchObject({ shPageOk: false, shPageDenied: true, shPermTitle: "No access", pgRevOn: false });
+  });
+
+  it.each(states)("holds no NaN and no undefined text: %s", (_n, i) => {
+    const bad: string[] = [];
+    const walk = (x: unknown, path: string) => {
+      if (typeof x === "number" && !Number.isFinite(x)) bad.push(path);
+      else if (typeof x === "string" && /NaN|undefined|\[object|null/.test(x)) bad.push(`${path}=${x}`);
+      else if (Array.isArray(x)) x.forEach((y, k) => walk(y, `${path}[${k}]`));
+      else if (x && typeof x === "object") for (const [k, y] of Object.entries(x)) walk(y, `${path}.${k}`);
+    };
+    walk(dashBag(i), "bag");
+    expect(bad).toEqual([]);
+  });
+});

@@ -1,0 +1,140 @@
+// The Dashboard's page bag (A25a): every value the generated screen (app/ui/generated/Artboard-brj7.tsx, Page and PageAfter) reads.
+// Pure: no I/O, no design logic, no sample data. The pipeline strip, Projects and Opportunity leads come from /api/home/*; every other
+// card shows the design's own first-use or empty state until A25b and A26 give it data. Shapes and wording follow the design logic
+// (app/ui/legacy/Artboard-brj7.logic.ts, pageVals), copied here and not imported.
+import { STEP_LABELS, type Step } from "@rooftec/domain";
+
+import type { Bag } from "../../ui/runtime";
+import type { GroupCount, LeadsBody, PipelineBody, ProjectsBody } from "../../../server/dashboard-cards";
+
+/** A card's data: still loading, cannot be read (error), refused (403), or the API's answer. */
+export type CardData<T> = "loading" | "unavailable" | "denied" | T;
+
+export interface DashInput {
+  pipeline: CardData<PipelineBody>;
+  projects: CardData<ProjectsBody>;
+  leads: CardData<LeadsBody>;
+  now: Date;
+  /** The shell's own values (sh* keys: popups, menus, the page's role check). Anything missing takes a safe default. */
+  office?: Bag;
+}
+
+const noop = () => {};
+/** An unknown or not-yet-known count: a dash, never a zero (invariant 6). */
+const NONE = "–";
+
+const PANEL_BASE = { ready: false, first: false, loading: false, unavailable: false, offline: false, retry: noop, firstText: "", actText: "", canAct: false, act: null as null, loadText: "", unText: "" };
+
+/** The shell's own keys with safe defaults, then whatever the office layout passes. */
+function shellKeys(office: Bag | undefined): Bag {
+  return {
+    shPageOk: true, shPageDenied: false, shPermTitle: "", shPermText: "", shPermLink: "", shPermHref: "",
+    shx: {}, shOpen: {}, shp: {}, kitAnch: "",
+    shBoardLabel: "Closing", shBoardOpen: noop, shPeriodLabel: "Current month", shPeriodOpen: noop, shScrim: noop, shCloseBtn: noop,
+    ...Object.fromEntries(Object.entries(office ?? {}).filter(([k]) => /^(sh|kitAnch$)/.test(k))),
+  };
+}
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+const andList = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
+const label = (s: string) => STEP_LABELS[s as Step] ?? s;
+
+/** One group of the strip (legacy pgTops): the jobs in its steps now. `up` (entered this period) is A17's log, not read here. */
+function topOf(g: GroupCount | { key: string; label: string; now: number | string; steps: Array<{ step: string; jobs: number | string }> }, note: string): Bag {
+  const kids = g.steps.map((s) => ({ name: label(s.step), now: s.jobs, showN: g.steps.length > 1 }));
+  const known = typeof g.now === "number";
+  const n = (step: string) => Number(g.steps.find((s) => s.step === step)?.jobs ?? 0);
+  // The Closeout group reads as one line: "Closeout 8 · 1 closing, 2 paid, 5 following up".
+  const strip = known && g.key === "closeout" ? `Closeout ${g.now} · ${n("closeout")} closing, ${n("paid")} paid, ${n("follow-up")} following up` : null;
+  const multi = kids.length > 1;
+  const what = strip ?? (known
+    ? `${andList(kids.map((k) => k.name))}: ${g.now} ${plural(g.now as number, "job", "jobs")} now${multi ? ` (${kids.map((k) => `${k.name} ${k.now}`).join(", ")})` : ""}`
+    : `${andList(kids.map((k) => k.name))}: ${note}`);
+  return {
+    slug: g.key, sym: g.key === "leads" ? "opportunity-leads" : g.key === "bids" ? "quote" : g.key, now: g.now, up: NONE, upStyle: "", cls: g.key === "lost-dead" ? "sv-p5x" : "",
+    kids: strip ? [{ name: g.label, showN: false }, { name: strip.split(" · ")[1], showN: false }] : kids,
+    aria: `${what}. Open in the Pipeline tab`, tip: "",
+  };
+}
+
+function pipelineKeys(p: CardData<PipelineBody>): Bag {
+  if (typeof p === "string") {
+    const note = p === "loading" ? "loading" : "cannot be shown right now";
+    // The design has no loading or unavailable state for the strip: the groups keep their places, with a dash for each count.
+    const groups = (["leads", "bids", "agreement", "install", "closeout", "lost-dead"] as const).map((key) => ({
+      key, label: key === "lost-dead" ? "Lost & Dead" : key[0]!.toUpperCase() + key.slice(1),
+      now: NONE, steps: (key === "leads" ? ["opportunity-leads", "leads", "inspection"] : key === "bids" ? ["quote", "proposal"] : key === "install" ? ["materials", "install"] : key === "closeout" ? ["closeout", "paid", "follow-up"] : [key]).map((step) => ({ step, jobs: NONE })),
+    }));
+    return { pgTops: groups.map((g) => topOf(g, note)) };
+  }
+  return { pgTops: p.groups.map((g) => topOf(g, "")) };
+}
+
+function projectsKeys(p: CardData<ProjectsBody>): Bag {
+  const rows = typeof p === "string" ? [] : p.projects.map((j, i) => {
+    const addr = j.address ? (j.unit ? `${j.address}, ${j.unit}` : j.address) : "";
+    const cust = j.customer ?? "";
+    const stage = label(j.step);
+    // A job whose amounts are withheld shows its step, as the design does for a role with no amount; an unknown figure says "unknown".
+    const money = j.amountsWithheld ? stage : j.contractWord ?? "unknown";
+    return {
+      i, id: j.jobNumber, cust, addr, noAddr: !addr, when: "", go: `/projects/${j.id}`, blk: "", next: "", sid: j.step, stage, money, model: false, noModel: true, mid: j.jobNumber.replace(/^P-/, ""), alt: "",
+      aria: `${j.jobNumber}${cust ? `, ${cust}` : ""}${addr ? `, ${addr}` : ", no address yet"}, ${stage}. ${money}.`,
+    };
+  });
+  const ready = typeof p !== "string" && rows.length > 0;
+  const first = typeof p !== "string" && rows.length === 0;
+  const unavailable = p === "unavailable" || p === "denied";
+  const pn = {
+    ...PANEL_BASE, ready, first, loading: p === "loading", unavailable,
+    firstText: first ? "No projects yet." : "", loadText: p === "loading" ? "Loading your projects…" : "",
+    unText: unavailable ? "Your projects cannot be shown right now. That is not the same as none." : "",
+  };
+  return { pgProjPn: pn, pgProjects: rows, pgProjSub: ready ? `Your last ${rows.length}` : "Your projects", pgSortLabel: "Last worked", pgSortMsg: "", pgSortGo: noop };
+}
+
+function leadsKeys(l: CardData<LeadsBody>): Bag {
+  const known = typeof l !== "string";
+  return {
+    // A person who may not create leads does not see the card (a 403 is the denied state).
+    pgMapOn: l !== "denied",
+    pgOppOpen: known ? l.opportunities : l === "unavailable" ? "unknown" : NONE,
+    pgLeadsNow: known ? l.inLeads : l === "unavailable" ? "unknown" : NONE,
+    kitMapShow: false, // the map itself is not on this page yet
+    pgLegend: [], pgRefOn: false, pgRefNote: "",
+  };
+}
+
+/**
+ * Every v.* key Page and PageAfter read. Cards with no data yet take the design's own empty state (its first-use or empty panel), with no
+ * zero standing in for an unknown and the revenue totals off.
+ */
+export function dashBag(input: DashInput): Bag {
+  const day = input.now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "America/Chicago" });
+  return {
+    ...shellKeys(input.office),
+    ...pipelineKeys(input.pipeline),
+    ...projectsKeys(input.projects),
+    ...leadsKeys(input.leads),
+    // Schedule (A25b): first use, as the design's panel state; no day or week content.
+    pgSchedPn: { ...PANEL_BASE, first: true, firstText: "Nothing scheduled today." },
+    pgStrip: [], pgDays: [], pgCalCls: "", pgCalAria: `${day}, by the hour.`, pgDayPressed: "true", pgWeekPressed: "false", pgShowDay: noop, pgShowWeek: noop,
+    pgOvOpen: false, pgOvText: "", pgOvAria: "", pgOvGo: noop,
+    // Productivity (A25b): no cards, no pace line; the report link and the revenue totals stay off (the totals switch is off).
+    pgReportsOn: false, pgProdLine: "", pgStats: [],
+    pgRevOn: false, pgRevHint: false, pgRevPlain: false, pgRevPaid: "", pgRevOwed: "", pgRevPaidAria: "", pgRevOwedAria: "",
+    // Approvals and Paperwork dates (A26): the design's empty groups, without a count.
+    pgAp: { title: "Waiting on you", sub: "Approvals and your own drafts", groups: [
+      { head: "Approvals", hasHead: true, rows: [], empty: true, emptyText: "Nothing waits on your approval." },
+      { head: "Drafts", hasHead: true, rows: [], empty: true, emptyText: "No draft waits on you." },
+    ] },
+    pgDates: { rows: [], empty: true },
+    // Team Hub: no crew, board or chats.
+    pgCrew: [], pgBoardCols: [], pgBoardRows: [], pgBoardCaption: "", pgChats: [], pgUnread: NONE,
+    // The booking match dialog and the two map popovers are closed.
+    pgPin: { id: "", stage: "", addr: "", dist: "", href: "" }, pgOpp: { title: "", text: "", wait: "", waitCls: "", canFile: false, canMatch: false },
+    pgFileWeb: noop, pgMatchOpen: noop, pgMatchQ: "", pgMatchIn: noop, pgMatchRows: [], pgMatchNone: false, pgMatchOff: true, pgMatchLabel: "Match",
+    pgMatchWhy: "Choose a job first.", pgMatchGo: noop, pgMatchLead: noop,
+    kitPaperShow: false,
+  };
+}

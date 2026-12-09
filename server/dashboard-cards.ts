@@ -33,6 +33,22 @@ export interface GroupCount {
   steps: Array<{ step: string; jobs: number }>;
 }
 
+/** One job on the Projects card. With amounts withheld the contract keys are gone and amountsWithheld is set (per job). */
+export interface HomeProject {
+  id: string;
+  jobNumber: string;
+  address: string | null;
+  unit: string | null;
+  customer: string | null;
+  step: Step;
+  contractCents?: number | null;
+  contractWord?: string;
+  amountsWithheld?: true;
+}
+export interface PipelineBody { groups: GroupCount[] }
+export interface ProjectsBody { projects: HomeProject[] }
+export interface LeadsBody { opportunities: number; inLeads: number }
+
 /** The strip: each stage group's count from the count of each step. Pure. */
 export function pipelineGroups(byStep: Partial<Record<Step, number>>): GroupCount[] {
   return STEP_GROUPS.map((g) => {

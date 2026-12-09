@@ -72,7 +72,7 @@ const mat = (i: ImpactInput) => changeImpact(i).filter((x) => x.area === "materi
 describe("change impact (CG10)", () => {
   it("fixture is signed 2026-11-16 at constants 0.5", () => {
     expect(raw.status.startsWith("signed 2026-11-16")).toBe(true);
-    expect(raw.constantsVersion).toBe("0.5");
+    expect(raw.constantsVersion).toBe("0.6");
   });
 
   it("FX07-W produces the expected list in order and leaves the input intact", () => {

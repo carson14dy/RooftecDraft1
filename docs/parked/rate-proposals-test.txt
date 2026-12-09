@@ -1,0 +1,30 @@
+  it("Sales propose PRC-1 or PRC-2 only; the Owner/Admin accepts or returns once; Sales withdraw their own; a proposal prices nothing", async () => {
+    const propose = "insert into rate_proposal (id, company_id, proposal_id, kind, constant_id, value_after) values ($1, app_company_id(), $1, 'proposed', $2, '395.00')";
+    const id1 = "00000000-0000-4000-8000-0000000000a1";
+    expect(await sql(sales, propose, [id1, "PRC-1"])).toBe("no error");
+    expect(await sql(sales, propose, [id1, "LAB-1"])).toMatch(/^23514:/);
+    for (const m of [pm, gc, w.ownerA, w.crewA]) expect(await sql(m, propose, [id1, "PRC-1"]), m.email).toMatch(/^42501:/);
+
+    await asMember(w, sales, (c) => c.query(propose, [id1, "PRC-1"]));
+    const decide = (kind: string, extra = "null", reason = "null", cr = "null") =>
+      `insert into rate_proposal (company_id, proposal_id, kind, constant_id, reason, custom_rate_id) values (app_company_id(), '${id1}', '${kind}', 'PRC-1', ${reason}, ${cr})`;
+    expect(await sql(sales, decide("accepted", "", "null", "'00000000-0000-4000-8000-000000000000'"))).toMatch(/^(42501|23503):/);
+    expect(await sql(pm, decide("returned", "", "'no'"))).toMatch(/^42501:/);
+    expect(await sql(w.ownerA, decide("returned"))).toMatch(/^23514:/); // a return needs a reason
+    expect(await sql(salesGrant, decide("withdrawn"))).toMatch(/^42501:/); // not the proposer
+    expect(await sql(sales, decide("withdrawn"))).toBe("no error");
+    // The Owner accepts: the custom price is written first, then the acceptance names it; a different value is refused.
+    await asMember(w, w.ownerA, async (c) => {
+      const cr = (await c.query("insert into custom_rate (company_id, constant_id, value_after, source) values (app_company_id(), 'PRC-1', '395.00', 'typed')")).command && (await c.query("select id from custom_rate_visible where value_after = '395.00' order by seq desc limit 1")).rows[0].id;
+      const wrong = (await c.query("insert into custom_rate (company_id, constant_id, value_after) values (app_company_id(), 'PRC-1', '396.00')")).command && (await c.query("select id from custom_rate_visible where value_after = '396.00' order by seq desc limit 1")).rows[0].id;
+      expect(await attemptWithMessage(c, decide("accepted", "", "null", `'${wrong}'`))).toMatch(/^23514:/);
+      await c.query(decide("accepted", "", "null", `'${cr}'`));
+      expect(await attemptWithMessage(c, decide("returned", "", "'again'"))).toMatch(/^23514:/); // already decided
+      expect(await attemptWithMessage(c, decide("accepted", "", "null", `'${cr}'`))).toMatch(/^23514:/);
+    });
+    expect(await sql(sales, decide("withdrawn"))).toMatch(/^23514:/); // decided proposals are closed
+    // Proposals hide from the General contractor and Crew; the base table is not readable by requests.
+    expect(await asMember(w, w.ownerA, async (c) => (await c.query("select kind from rate_proposal_visible order by seq")).rows.map((r) => r.kind))).toEqual(["proposed", "accepted"]);
+    expect(await asMember(w, w.crewA, async (c) => (await c.query("select 1 from rate_proposal_visible")).rowCount)).toBe(0);
+    expect(await sql(w.ownerA, "select 1 from rate_proposal")).toMatch(/^42501:/);
+  });

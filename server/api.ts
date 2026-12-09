@@ -28,6 +28,7 @@ import { registerVisibilityRoutes } from "./visibility";
 import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
+import { registerCustomerRoutes } from "./customers";
 import { registerInquiryRoutes } from "./inquiries";
 import { registerNotificationRoutes } from "./notifications";
 import { registerProjectRoutes } from "./projects";
@@ -355,6 +356,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- the bell: notices and each person's choice of kinds (A20a) ----------
   registerNotificationRoutes(api, route);
+  registerCustomerRoutes(api, route);
   registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word
   registerCommissionRoutes(api, route); // A15b: the commission record, the two rates, a job's lead type
 

@@ -109,6 +109,8 @@ export const ACTIONS = [
   "city.owner", // A15c: owner names on record and the owner-occupied status: Owner/Admin, the Project manager, Sales; never the General contractor or Crew
   "city.private", // A15c: an owner's mailing address and a permit's contractor name: Owner/Admin only (fixed lock)
   "city.refresh", // A15c: refresh a City store, upload a City export, change a permit tag: Owner/Admin only (fixed lock)
+  "customer.read", // A45: the customer list and one customer's panel: Owner/Admin, the Project manager, the General contractor (read only); Sales on their own jobs (job-scoped in server/customers.ts). Never Crew
+  "customer.manage", // A45: set or clear a customer's do-not-contact: Owner/Admin only, because the database lets only an active Owner/Admin change a contact point's consent (013). In no area and no extra, so no stored permission opens it
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -134,6 +136,8 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   permitRecord: { read: ["permit.read"], full: ["permit.record"] },
   cityPermitFacts: { read: ["city.read"], full: [] },
   cityOwnerNames: { read: ["city.owner"], full: [] },
+  // A45: reads only. The do-not-contact write (customer.manage) is not behind the area's Full: the consent guard in the database is Owner/Admin only.
+  customers: { read: ["customer.read"], full: [] },
 };
 
 /** The areas an action belongs to, with the level it needs there: a person may use it when any of them covers it. */
@@ -157,7 +161,7 @@ export const AMOUNT_BEARING: ReadonlySet<Action> = new Set<Action>(["estimate.re
 const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
   project_manager: ["company.read", "source.read", "evidence.read", "evidence.append", "readiness.read", "readiness.sign", "sitereview.record", "crew.assign", "job.balance"],
   // A15: Sales read every open job (2026-11-16: "without amounts on a job that is not their own") and every office role reads a job's balance word (job.balance); the amounts of a job that is not theirs are left out by the server (job-scope.ts).
-  estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read"],
+  estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read", "customer.read"],
   // A15: photos and the readiness sign-off follow his assignment; the route and the database refuse them on any other job.
   general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance"],
   owner_admin: [],

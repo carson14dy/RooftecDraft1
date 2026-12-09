@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { recordStep } from "./steps";
 import {
+  type ContactChannel,
   DELIVERY_CHANNELS,
   type DeliveryChannel,
   type DeliveryFile,
@@ -21,6 +22,7 @@ import {
   isT15Purpose,
   linkExpiryDay,
   redactLink,
+  suppressionReason,
 } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
@@ -273,12 +275,21 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
     boundFiles: bound,
     contactOnProject: f.on_project,
     recipient: { snapshot: d.recipient_snapshot, current: f.current },
-    channelConsent: d.channel === "sms_carson_phone" ? f.consent_text === true : d.channel === "email_carson_mailbox" ? f.consent_email === true : true,
-    optedOut: f.opted_out,
+    ...suppressionInputs(d.channel, f.opted_out, f.consent_text, f.consent_email),
     eRecordsConsent: f.erecords,
     linkExpiresOn: d.link_expires_on,
     ...(payment ? { payment } : {}),
   });
+}
+
+/**
+ * A45: the recheck's two suppression inputs, decided by the one rule in the domain (isSuppressed, CG5). The outcome is what the two inline
+ * lookups gave before: an opt-out stops every channel and is reported first; consent is read for the SMS and email channels only.
+ */
+function suppressionInputs(channel: DeliveryChannel, optedOut: boolean, consentText: boolean | null, consentEmail: boolean | null): { optedOut: boolean; channelConsent: boolean } {
+  const as: ContactChannel = channel === "sms_carson_phone" ? "text" : channel === "email_carson_mailbox" ? "email" : "in_person";
+  const reason = suppressionReason({ optedOut, consent: { call: null, text: consentText, email: consentEmail } }, as);
+  return { optedOut: reason === "opted_out", channelConsent: reason !== "no_channel_consent" };
 }
 
 /** One executed copy as requested: the signer, the channel, and for an SMS or email the signer's phone number or email. */
@@ -322,8 +333,7 @@ export async function executedCopyBlock(c: pg.PoolClient, a: { id: string; proje
     boundFiles: [],
     contactOnProject: f.on_project,
     recipient: { snapshot: f.current ?? "", current: f.current },
-    channelConsent: copy.channel === "sms_carson_phone" ? f.consent_text === true : copy.channel === "email_carson_mailbox" ? f.consent_email === true : true,
-    optedOut: false,
+    ...suppressionInputs(copy.channel, false, f.consent_text, f.consent_email),
     eRecordsConsent: f.erecords,
   });
   return check.ok ? null : check.reason;

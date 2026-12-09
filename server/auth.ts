@@ -126,20 +126,25 @@ export async function resolveActor(auth: Auth, db: pg.Pool, headers: Headers): P
 }
 
 /**
- * Creates (or finds) the user for an invite and returns a one-time set-password token. The member uses it
- * with POST /api/auth/reset-password; nobody else ever sees or sets their password.
+ * Creates the user for an invite and returns a one-time set-password token. The member uses it with
+ * POST /api/auth/reset-password; nobody else ever sees or sets their password. An email that already has an account
+ * gets no token (hotfix: a token for an existing user lets another company's admin set that person's password).
+ * That person signs in with their own password.
  */
-export async function inviteUser(auth: Auth, email: string, name: string): Promise<{ userId: string; token: string; expiresAt: Date }> {
+export type Invite =
+  | { userId: string; token: string; expiresAt: Date; existingAccount: false }
+  | { userId: string; token: null; expiresAt: null; existingAccount: true };
+
+export async function inviteUser(auth: Auth, email: string, name: string): Promise<Invite> {
   const ctx = await auth.$context;
   const normalized = email.trim().toLowerCase();
   const existing = await ctx.internalAdapter.findUserByEmail(normalized);
-  const user =
-    existing?.user ??
-    (await ctx.internalAdapter.createUser({ email: normalized, name: name.trim(), emailVerified: false }, { method: "admin" }));
+  if (existing?.user) return { userId: existing.user.id, token: null, expiresAt: null, existingAccount: true };
+  const user = await ctx.internalAdapter.createUser({ email: normalized, name: name.trim(), emailVerified: false }, { method: "admin" });
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
   await ctx.internalAdapter.createVerificationValue({ identifier: `reset-password:${token}`, value: user.id, expiresAt });
-  return { userId: user.id, token, expiresAt };
+  return { userId: user.id, token, expiresAt, existingAccount: false };
 }
 
 /**

@@ -10,7 +10,7 @@ name: Deploy to AWS
 # the workflow says which and does nothing.
 #
 # There is no `environment:` key on the job on purpose: it would change the token's subject, and the role trusts
-# exactly repo:carson14dy/SiouxFallsApp:ref:refs/heads/main.
+# exactly repo:carson14dy/RooftecDraft1:ref:refs/heads/main.
 on:
   workflow_dispatch:
     inputs:

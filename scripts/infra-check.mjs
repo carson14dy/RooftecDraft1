@@ -62,7 +62,7 @@ export const ALLOWED_DATA = new Set([
   "aws_iam_policy_document",
   "aws_route53_zone",
 ]);
-const GITHUB_SUB = "repo:carson14dy/SiouxFallsApp:ref:refs/heads/main";
+const GITHUB_SUB = "repo:carson14dy/RooftecDraft1:ref:refs/heads/main";
 const APPROVED_INGRESS = ["80/80/tcp", "443/443/tcp", "443/443/udp"];
 
 // ---------------------------------------------------------------------------------------------------------------

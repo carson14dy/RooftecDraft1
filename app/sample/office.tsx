@@ -251,6 +251,7 @@ function samplePeople(logic: DesignLogic): PeopleActions {
   return {
     // The sample build's language is the design's own switch (its own logic), not the real API's.
     setLanguage: () => Promise.resolve(ok),
+    setRevenue: () => Promise.resolve(ok),
     renameCompany: (name) => edit(() => ({ name })),
     addCompany: (name) => {
       let k = orgs().length + 1;
@@ -291,6 +292,7 @@ export function sampleFrameInput(logic: DesignLogic) {
     // The sample build keeps the design's own switcher logic; these lists only mirror its registry.
     companies: orgs.map((o) => ({ id: o.id, name: o.name, current: o.id === cur.id })),
     teams: cur.teams.map((t, i) => ({ id: "team-" + i, name: t, revision: 1, current: i === cur.team })),
+    revenueTotals: false,
     seat: me.role,
     roleName: me.roleName,
     initials: me.init,

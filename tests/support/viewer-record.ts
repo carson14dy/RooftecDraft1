@@ -15,6 +15,7 @@ export function viewerRecord(over: Partial<ViewerRecord> = {}): ViewerRecord {
     companyRevision: 1,
     teamId: "t-1",
     teamName,
+    revenueTotals: false,
     companies: [{ id: over.companyId ?? "c-1", name: companyName, current: true }],
     teams: [{ id: over.teamId ?? "t-1", name: teamName, revision: 1, current: true }],
     ...over,
@@ -32,4 +33,5 @@ export const NO_PEOPLE: PeopleActions = {
   addTeam: async () => ({ ok: true }),
   switchTeam: async () => ({ ok: true }),
   setLanguage: async () => ({ ok: true }),
+  setRevenue: async () => ({ ok: true }),
 };

@@ -60,6 +60,10 @@ const TABLES: TableSpec[] = [
   { table: "company_support_value", sql: "select seq, id, company_id, field, value, created_by, created_at from company_support_value order by seq" },
   { table: "support_message", sql: "select s.seq, s.id, s.company_id, s.membership_id, s.topic, case when exists (select 1 from membership o where o.company_id = s.company_id and o.user_id = app_user_id() and o.is_owner and o.revoked_at is null) then s.text else null end as text, s.created_at from support_message s order by s.seq" },
   { table: "notification_choice", sql: "select id, company_id, membership_id, kind, enabled, revision, created_at, updated_at from notification_choice order by created_at, id" },
+  // A member's own notes, tasks and lists on the Tools page (A21, migration 071); the lists come before the tasks that name them.
+  { table: "tool_list", sql: "select id, company_id, membership_id, name, is_default, idempotency_key, request_sha256, revision, created_at, updated_at from tool_list order by created_at, id" },
+  { table: "tool_task", sql: "select id, company_id, membership_id, list_id, project_id, title, due, done_at, idempotency_key, request_sha256, revision, created_at, updated_at from tool_task order by created_at, id" },
+  { table: "tool_note", sql: "select id, company_id, membership_id, project_id, title, body, pinned, idempotency_key, request_sha256, revision, created_at, updated_at from tool_note order by created_at, id" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
   // The company's changed words (A39a, migration 039): append-only; the latest row for a key and language is the word shown.
   { table: "word_change", sql: "select id, company_id, key, language, text, note, restores_id, idempotency_key, request_sha256, created_by, created_at from word_change order by created_at, id" },

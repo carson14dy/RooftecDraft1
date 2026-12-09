@@ -109,6 +109,8 @@ export const ACTIONS = [
   "city.owner", // A15c: owner names on record and the owner-occupied status: Owner/Admin, the Project manager, Sales; never the General contractor or Crew
   "city.private", // A15c: an owner's mailing address and a permit's contractor name: Owner/Admin only (fixed lock)
   "city.refresh", // A15c: refresh a City store, upload a City export, change a permit tag: Owner/Admin only (fixed lock)
+  "tools.notes", // A21: a member's own notes on the Tools page: every role but Crew (the Tools area; the rows are the member's own)
+  "tools.tasks", // A21: a member's own tasks and saved lists on the Tools page: every role but Crew
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -134,6 +136,7 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   permitRecord: { read: ["permit.read"], full: ["permit.record"] },
   cityPermitFacts: { read: ["city.read"], full: [] },
   cityOwnerNames: { read: ["city.owner"], full: [] },
+  tools: { read: [], full: ["tools.notes", "tools.tasks"] },
 };
 
 /** The areas an action belongs to, with the level it needs there: a person may use it when any of them covers it. */

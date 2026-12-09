@@ -16,7 +16,10 @@ import { stepsOf } from "./steps";
  *     period" count does, and that is A17's log, which the page already reads from GET /api/steps/entered. This route gives "now" only.
  *   - Opportunity Leads is the open (unfiled, undismissed) storm-opportunity inquiries (Carson, 2026-11-29: "Opportunity Leads hold only
  *     storm opportunities"). "In Leads" is the jobs whose step is Leads.
- *   - "Worked on last" is the jobs the person's own writes touched most recently (audit_event by actor). Only job ids leave the query.
+ *   - "Worked on last" is the jobs the person's own writes touched most recently (audit_event by actor): per job, the newest of those writes.
+ *     Only job ids leave the query.
+ *   - A retired job is not an open job, so Projects skips it; the strip still counts it: reason "completed" in Follow Up, any other in Lost & Dead.
+ *   - amountsWithheld is decided per job, not per request: one person can read the figure on their own jobs and not on others.
  */
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
@@ -52,8 +55,16 @@ export function contractFigure(cents: bigint | null): { contractCents: number | 
 
 const OPEN_STORM = "source_kind = 'storm_opportunity' and filed_project_id is null and dismissed_at is null";
 const UUID = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
-/** The newest of the person's own writes looked at: a bound on the cost of the audit read. */
-const RECENT_WRITES = 2000;
+/**
+ * Jobs in the Leads step, in SQL: the negation of every other branch of deriveStep (packages/domain/src/steps.ts). Not retired (a retired
+ * job without a reason is not retired to deriveStep), no stage past Leads (Paid counts only when done), no quote version, no physical completion.
+ */
+const IN_LEADS = `(p.status <> 'retired' or p.retirement_reason is null)
+  and not exists (select 1 from project_stage_status s where s.project_id = p.id
+        and ((s.stage_key in ('inspection', 'quote', 'agreement', 'materials', 'install', 'closeout') and s.state::text <> 'not_started')
+          or (s.stage_key = 'paid' and s.state::text = 'done')))
+  and not exists (select 1 from estimate_version v where v.project_id = p.id)
+  and not exists (select 1 from completion_record r where r.project_id = p.id and r.kind = 'physical')`;
 
 export function registerDashboardCardRoutes(api: express.Router, route: Route): void {
   api.get("/home/pipeline", route("project.read", async (_req, _a, c) => {
@@ -69,7 +80,7 @@ export function registerDashboardCardRoutes(api: express.Router, route: Route): 
       `with mine as (
          select pid, max(at) as at from (
            select at, case when table_name = 'project' then record_id else after->>'project_id' end as pid
-             from audit_event where actor_user_id = $1 order by at desc, id desc limit ${RECENT_WRITES}) w
+             from audit_event where actor_user_id = $1) w
           where pid ~ '${UUID}' group by pid)
        select p.id, p.job_number, pr.address_line, pr.unit, p.sold_by, p.accountable_user_id,
               (select ct.name from project_contact pc join contact ct on ct.id = pc.contact_id where pc.project_id = p.id order by pc.is_primary desc, ct.name limit 1) as customer,
@@ -94,8 +105,7 @@ export function registerDashboardCardRoutes(api: express.Router, route: Route): 
 
   api.get("/home/leads", route("lead.create", async (_req, _a, c) => {
     const opportunities = (await c.query<{ n: number }>(`select count(*)::int as n from inquiry where ${OPEN_STORM}`)).rows[0]!.n;
-    const { rows } = await c.query<{ id: string }>("select id from project");
-    const inLeads = [...(await stepsOf(c, rows.map((r) => r.id))).values()].filter((s) => s === "leads").length;
+    const inLeads = (await c.query<{ n: number }>(`select count(*)::int as n from project p where ${IN_LEADS}`)).rows[0]!.n;
     return { body: { opportunities, inLeads } };
   }));
 }

@@ -129,6 +129,15 @@ function wire(): void {
   });
 }
 
+/**
+ * The design's logic for a board, or, for a board whose logic was rewritten (tools/port REWRITTEN), the production
+ * module on the sample's fixture client. Nothing is loaded from app/ui/legacy for those.
+ */
+async function logicFor(file: string): Promise<LogicModule> {
+  if (file === "SignIn") return { default: (await import("./signin-client")).SampleSignIn };
+  return load(logics, `../ui/legacy/${file}.logic.ts`);
+}
+
 async function start(el: HTMLElement, routePath: string, routeFile: string, params: Record<string, string | undefined>): Promise<void> {
   wire();
   // The file a link named (memory.ts), else the file this history entry showed before (Back, Forward, reload).
@@ -143,7 +152,7 @@ async function start(el: HTMLElement, routePath: string, routeFile: string, para
   window.history.replaceState(withFile(file), "", window.location.href);
   const [screen, logic, href] = await Promise.all([
     load(screens, `../ui/generated/${file}.tsx`),
-    load(logics, `../ui/legacy/${file}.logic.ts`),
+    logicFor(file),
     load(sheets, `../styles/pages/${file}.css`),
   ]);
   // One page sheet per document (the design files reuse class names with different rules), after the shared sheet.

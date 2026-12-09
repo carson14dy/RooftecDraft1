@@ -4,6 +4,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+// @ts-expect-error the port tool is plain JavaScript
+import { REWRITTEN } from "../../tools/port/port.mjs";
 import { DcHost, boardProps, type LogicClass, type Screen, type BoardMeta } from "../../app/ui/dc";
 
 const screens = import.meta.glob<{ default: Screen; meta: BoardMeta }>("../../app/ui/generated/*.tsx");
@@ -15,13 +17,14 @@ const names = Object.keys(screens)
 describe("ported boards", () => {
   it("has all 29 boards with a logic module each", () => {
     expect(names).toHaveLength(29);
-    for (const n of names) expect(logics[`../../app/ui/legacy/${n}.logic.ts`], n).toBeTypeOf("function");
+    // A board whose logic was rewritten (tools/port REWRITTEN) has none here: the sample build mounts its module.
+    for (const n of names.filter((x) => !Object.hasOwn(REWRITTEN, x))) expect(logics[`../../app/ui/legacy/${n}.logic.ts`], n).toBeTypeOf("function");
   });
 
   for (const name of names) {
     it(`${name} builds its bag and renders`, { timeout: 60_000 }, async () => {
       const s = await screens[`../../app/ui/generated/${name}.tsx`]!();
-      const l = await logics[`../../app/ui/legacy/${name}.logic.ts`]!();
+      const l = Object.hasOwn(REWRITTEN, name) ? { default: (await import("../../app/sample/signin-client")).SampleSignIn } : await logics[`../../app/ui/legacy/${name}.logic.ts`]!();
       expect(s.meta.file).toBe(name);
       const props = boardProps(s.meta);
       // React's development warnings (an unknown DOM prop, a bad style key) fail the test.
@@ -29,7 +32,7 @@ describe("ported boards", () => {
       const host = new DcHost({ file: name, Logic: l.default, screen: s.default, props });
       const { bag, error } = host.bag();
       expect(error, `${name} renderVals`).toBeNull();
-      expect(Object.keys(bag).length).toBeGreaterThan(50);
+      expect(Object.keys(bag).length).toBeGreaterThan(Object.hasOwn(REWRITTEN, name) ? 30 : 50);
       // React 19's server renderer puts image preload hints first; the client render has none.
       const html = renderToStaticMarkup(createElement(DcHost, { file: name, Logic: l.default, screen: s.default, props })).replace(/^(?:<link rel="preload"[^>]*>)+/, "");
       const start = `<div class="sc-host" data-sc-name="${name}">`;

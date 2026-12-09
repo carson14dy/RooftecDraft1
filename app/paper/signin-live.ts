@@ -1,0 +1,50 @@
+// The production client of the sign-in module (app/paper/signin.ts): the calls the page makes to the server. The sample
+// build's fixture client is in app/sample/ and never ships. A wrong password and a non-member read the same (401); a
+// revoked member is told only after a right password, by `GET /api/me` (401, reason "access_ended"). The server holds the
+// limits (its 429 answers "limited"); nothing is counted here.
+import { landingFor, safeNext } from "./landing";
+import type { SetPasswordResult, SignInClient, SignInResult } from "./signin";
+
+type Call = { status: number; body: any };
+
+async function call(method: string, path: string, body?: unknown): Promise<Call> {
+  const res = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers: body === undefined ? { accept: "application/json" } : { accept: "application/json", "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data: any = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  return { status: res.status, body: data };
+}
+
+/** `next` is the page `?next=` named, if any. */
+export function liveSignInClient(next: string | null): SignInClient {
+  return {
+    async signIn(email, password): Promise<SignInResult> {
+      const r = await call("POST", "/api/auth/sign-in/email", { email, password });
+      if (r.status === 429) return { kind: "limited" };
+      if (r.status >= 500) return { kind: "unavailable" };
+      if (r.status < 200 || r.status >= 300) return { kind: "wrong" };
+      const me = await call("GET", "/api/me");
+      if (me.status === 401 && me.body?.reason === "access_ended") return { kind: "ended" };
+      if (me.status === 401) return { kind: "wrong" };
+      if (me.status < 200 || me.status >= 300) return { kind: "unavailable" };
+      return { kind: "ok", go: safeNext(next) ?? landingFor(me.body?.role) };
+    },
+    async setPassword(token, password): Promise<SetPasswordResult> {
+      // No token is a link that cannot work: the same view as a used one.
+      if (!token) return { kind: "used-or-expired" };
+      const r = await call("POST", "/api/auth/reset-password", { token, newPassword: password });
+      if (r.status >= 500) return { kind: "unavailable" };
+      if (r.status < 200 || r.status >= 300) return { kind: "used-or-expired" };
+      return { kind: "ok", go: "/sign-in" };
+    },
+  };
+}

@@ -45,7 +45,7 @@ async function firstCompanyId(db: pg.Pool, userId: string): Promise<string | nul
  * tables and auth_first_company_id() (server/db-logins.ts). The CLI's bootstrap passes the owner's pool.
  */
 export function createAuth(db: pg.Pool, options: AuthOptions) {
-  return betterAuth({
+  const auth = betterAuth({
     appName: "Rooftec",
     database: db,
     secret: options.secret,
@@ -76,9 +76,27 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
       },
     },
   });
+  signInPools.set(auth, db);
+  return auth;
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+const signInPools = new WeakMap<object, pg.Pool>();
+
+/**
+ * A24: true only when the request holds a live session (so the password was right) whose user once belonged and no longer
+ * does: every membership revoked. A stranger, a wrong password and no session all answer false. One boolean from
+ * auth_has_ended_access(), which the sign-in login may run (migration 070).
+ */
+export async function hasEndedAccess(auth: Auth, headers: Headers): Promise<boolean> {
+  const db = signInPools.get(auth);
+  if (!db) return false;
+  const found = await auth.api.getSession({ headers });
+  if (!found) return false;
+  const { rows } = await db.query<{ ended: boolean }>("select auth_has_ended_access($1) as ended", [found.user.id]);
+  return rows[0]?.ended === true;
+}
 
 /**
  * The acting member for a request, read fresh each time (FX02: a role change applies at the next action).

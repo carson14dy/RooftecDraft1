@@ -53,6 +53,30 @@ export function cityStatusToState(word: string | null): PermitState | null {
   return null;
 }
 
+const DIRECTIONS = new Set(["N", "S", "E", "W", "NE", "NW", "SE", "SW"]);
+const SUFFIXES = new Set(["AVE", "ST", "DR", "LN", "CT", "PL", "CIR", "RD", "BLVD", "PKWY", "TER", "TRL", "HWY", "WAY", "LOOP", "PT", "CV", "PASS", "RUN", "XING"]);
+
+/**
+ * The street's name word: the first word of the normalized line after the house number that is neither a direction nor a street suffix
+ * ("460 South Synthetic Avenue" gives SYNTHETIC). Null when there is none. It is what the City is asked to contain, because the City's own
+ * spelling of a direction or a suffix ("SOUTH", "S.", "AVENUE") cannot be known.
+ */
+export function streetNameWord(line: string | null): string | null {
+  const n = normalizeAddress(line);
+  if (n === null) return null;
+  const words = n.split(" ").filter(Boolean);
+  if (words.length > 0 && /^\d/.test(words[0]!)) words.shift();
+  return words.find((w) => !DIRECTIONS.has(w) && !SUFFIXES.has(w)) ?? null;
+}
+
+const STATE_ORDER = ["drafted", "applied", "pulled", "posted", "inspection_scheduled", "completed"] as const;
+/** A City status that is behind the saved one (Pulled < Posted < Inspection scheduled < Completed): a lookup never moves a permit backwards. */
+export function statusBehind(saved: string | null, proposed: string | null): boolean {
+  const a = STATE_ORDER.indexOf(saved as never);
+  const b = STATE_ORDER.indexOf(proposed as never);
+  return a >= 0 && b >= 0 && b < a;
+}
+
 export type ParcelCheck = "same" | "different" | "unknown";
 
 export interface CandidateFacts {
@@ -100,6 +124,7 @@ export function permitDifferences(saved: SavedPermitFields, proposed: SavedPermi
   const out: PermitDifference[] = [];
   for (const field of ["permitNumber", "status", "appliedOn", "issuedOn", "finaledOn"] as const) {
     const to = proposed[field];
+    if (field === "status" && statusBehind(saved.status, to)) continue;
     if (to !== null && to !== saved[field]) out.push({ field, from: saved[field], to });
   }
   return out;

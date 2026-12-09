@@ -1,5 +1,5 @@
 import {
-  addressMatches, ADDRESS_NO_MATCH, cityStatusToState, hasPermitSource, inCityExtent, judgeCandidate, OUTSIDE_EXTENT, PARCEL_MISMATCH, permitDifferences, PERMIT_STATES,
+  addressMatches, ADDRESS_NO_MATCH, cityStatusToState, hasPermitSource, inCityExtent, judgeCandidate, OUTSIDE_EXTENT, PARCEL_MISMATCH, permitDifferences, PERMIT_STATES, statusBehind, streetNameWord,
 } from "@rooftec/domain";
 import { describe, expect, it } from "vitest";
 
@@ -83,5 +83,29 @@ describe("what a result would change", () => {
     ]);
     expect(permitDifferences(saved, { ...saved })).toEqual([]);
     expect(permitDifferences(saved, { ...saved, appliedOn: null })).toEqual([]);
+  });
+});
+
+describe("the street's name word", () => {
+  it("skips the house number, the direction and the suffix", () => {
+    expect(streetNameWord("460 South Synthetic Avenue")).toBe("SYNTHETIC");
+    expect(streetNameWord("461 S. Synthetic Ave")).toBe("SYNTHETIC");
+    expect(streetNameWord("12 N 12th St")).toBe("12TH");
+    expect(streetNameWord("462 Ñandu Ave")).toBe("ÑANDU");
+    expect(streetNameWord("5 Ave")).toBeNull();
+    expect(streetNameWord(null)).toBeNull();
+  });
+});
+
+describe("a lookup never moves a permit backwards", () => {
+  it("a status behind the saved one is no change; one ahead is", () => {
+    expect(statusBehind("completed", "pulled")).toBe(true);
+    expect(statusBehind("posted", "pulled")).toBe(true);
+    expect(statusBehind("inspection_scheduled", "pulled")).toBe(true);
+    expect(statusBehind("applied", "pulled")).toBe(false);
+    expect(statusBehind(null, "pulled")).toBe(false);
+    const saved = { permitNumber: "SYN-1", status: "completed", appliedOn: null, issuedOn: null, finaledOn: null };
+    expect(permitDifferences(saved, { ...saved, status: "pulled", issuedOn: "2027-01-01" })).toEqual([{ field: "issuedOn", from: null, to: "2027-01-01" }]);
+    expect(permitDifferences({ ...saved, status: "pulled" }, { ...saved, status: "completed" })).toEqual([{ field: "status", from: "pulled", to: "completed" }]);
   });
 });

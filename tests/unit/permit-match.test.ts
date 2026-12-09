@@ -1,5 +1,5 @@
 import {
-  addressMatches, ADDRESS_NO_MATCH, cityStatusToState, hasPermitSource, inCityExtent, judgeCandidate, OUTSIDE_EXTENT, PARCEL_MISMATCH, permitDifferences, PERMIT_STATES, statusBehind, streetNameWord,
+  addressMatches, ADDRESS_NO_MATCH, cityStatusToState, hasPermitSource, inCityExtent, judgeCandidate, OUTSIDE_EXTENT, PARCEL_MISMATCH, permitDifferences, PERMIT_STATES, statusBehind, streetAskWord, streetNameWord,
 } from "@rooftec/domain";
 import { describe, expect, it } from "vitest";
 
@@ -107,5 +107,18 @@ describe("a lookup never moves a permit backwards", () => {
     const saved = { permitNumber: "SYN-1", status: "completed", appliedOn: null, issuedOn: null, finaledOn: null };
     expect(permitDifferences(saved, { ...saved, status: "pulled", issuedOn: "2027-01-01" })).toEqual([{ field: "issuedOn", from: null, to: "2027-01-01" }]);
     expect(permitDifferences({ ...saved, status: "pulled" }, { ...saved, status: "completed" })).toEqual([{ field: "status", from: "pulled", to: "completed" }]);
+  });
+});
+
+describe("the word the City is asked for", () => {
+  it("is the name word, or else the raw word before the suffix, even one letter long", () => {
+    expect(streetAskWord("460 South Synthetic Avenue")).toBe("SYNTHETIC");
+    expect(streetAskWord("1200 S West Ave")).toBe("WEST");
+    expect(streetAskWord("5 Circle Dr")).toBe("CIRCLE");
+    expect(streetAskWord("12 S K Ave")).toBe("K");
+    expect(streetAskWord("9 W Way")).toBe("W");
+    expect(streetAskWord("100 N Ave")).toBe("N");
+    expect(streetAskWord("5 Ave")).toBeNull();
+    expect(streetAskWord(null)).toBeNull();
   });
 });

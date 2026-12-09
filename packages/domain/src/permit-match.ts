@@ -69,6 +69,21 @@ export function streetNameWord(line: string | null): string | null {
   return words.find((w) => !DIRECTIONS.has(w) && !SUFFIXES.has(w)) ?? null;
 }
 
+/**
+ * The word to ask the City for when the street has no name word of its own ("1200 S West Ave" normalizes to "S W AVE", "5 Circle Dr" to "CIR DR"):
+ * the name word if there is one, else the raw upper-case word just before the street suffix (WEST, CIRCLE, K). The house number narrows the question.
+ */
+export function streetAskWord(line: string | null): string | null {
+  const primary = streetNameWord(line);
+  if (primary !== null) return primary;
+  const raw = (line ?? "").toUpperCase().replace(/[.,#]/g, " ").split(/\s+/).filter(Boolean);
+  if (raw.length > 0 && /^\d/.test(raw[0]!)) raw.shift();
+  const norm = normalizeAddress(raw.join(" "))?.split(" ") ?? [];
+  let at = -1;
+  norm.forEach((w, i) => { if (SUFFIXES.has(w)) at = i; });
+  return at > 0 ? (raw[at - 1] ?? null) : null;
+}
+
 const STATE_ORDER = ["drafted", "applied", "pulled", "posted", "inspection_scheduled", "completed"] as const;
 /** A City status that is behind the saved one (Pulled < Posted < Inspection scheduled < Completed): a lookup never moves a permit backwards. */
 export function statusBehind(saved: string | null, proposed: string | null): boolean {

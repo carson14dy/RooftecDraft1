@@ -466,6 +466,19 @@ describe.skipIf(!hasDatabase)("A15d: the permit lookup and the roof history", ()
       }
     });
 
+    it("a job outside Sioux Falls is not counted as checked and says 'no permit source', not that the City has no such permit", async () => {
+      const before = (await post(w.ownerA, "/api/permit-checks", {})).body;
+      const b = await job("5 Outside Check Rd", { city: "Brandon" });
+      expect((await typed(b, { permitRequired: "yes", status: "applied", permitNumber: num("BR001") })).status).toBe(201);
+      const asked = layers.requests.length;
+      const after = (await post(w.ownerA, "/api/permit-checks", {})).body;
+      expect(after.checked).toBe(before.checked);
+      const note = after.notes.find((x: { projectId: string }) => x.projectId === b);
+      expect(note).toMatchObject({ outcome: "no_permit_source", message: NO_PERMIT_SOURCE });
+      expect(layers.requests.length - asked).toBeGreaterThan(0); // the other jobs were asked; this one was not
+      expect(layers.requests.map((u) => decodeURIComponent(u)).slice(asked).join(" ")).not.toContain("BR001");
+    });
+
     it("Use all lists a bad token as skipped and saves the rest", async () => {
       const a = await job("490 Synthetic Ave");
       layers.permits.push(permit(6500, "Q490", "490 Synthetic Ave", "Issued", {}, null));
@@ -553,6 +566,22 @@ describe.skipIf(!hasDatabase)("A15d: the permit lookup and the roof history", ()
       expect(layers.requests.length).toBe(before);
       expect(r.body).toMatchObject({ state: "unaskable", message: "This address cannot be asked of the City by name. Enter the permit number.", results: [] });
       expect(r.body.message).not.toBe(CITY_UNAVAILABLE);
+      // The way out: by its permit number the job is looked up (usable), and the permit can be entered by hand.
+      layers.permits.push(permit(6610, "N462", "462 ÑANDU AVE", "Issued", {}, null));
+      const byNumber = await lookup(w.ownerA, n, "N462");
+      expect(byNumber.body.results[0]).toMatchObject({ usable: true, savedAs: "pulled" });
+      const hand = await typed(n, { status: "applied", permitNumber: num("N462"), appliedOn: "2026-11-01" });
+      expect(hand.status, JSON.stringify(hand.body)).toBe(201);
+    });
+
+    it("streets whose name word is a direction or a suffix (1200 S West Ave, 12 S K Ave, 5 Circle Dr) are asked by the raw word and found", async () => {
+      layers.permits.push(permit(6620, "W1200", "1200 S WEST AVE", "Issued", {}, null), permit(6621, "K12", "12 S K AVE", "Issued", {}, null), permit(6622, "C5", "5 CIRCLE DR", "Issued", {}, null));
+      for (const [line, n] of [["1200 S West Ave", "W1200"], ["12 S K Ave", "K12"], ["5 Circle Dr", "C5"]] as const) {
+        const j = await job(line);
+        const r = await lookup(w.ownerA, j, null);
+        expect(r.body.results.map((x: { permitNumber: string }) => x.permitNumber), line).toEqual([num(n)]);
+        expect(r.body.results[0].usable, line).toBe(true);
+      }
     });
   });
 

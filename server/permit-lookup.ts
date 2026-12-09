@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import {
-  addressMatches, ADDRESS_NO_MATCH, PARCEL_MISMATCH, statusBehind, streetNameWord, canonicalJson, CITY_UNAVAILABLE, cityStatusToState, hasPermitSource, isIsoDay, judgeCandidate, layerDay, NO_CITY_RECORD, NO_PERMIT_SOURCE, OUTSIDE_EXTENT,
+  addressMatches, ADDRESS_NO_MATCH, PARCEL_MISMATCH, statusBehind, streetAskWord, streetNameWord, canonicalJson, CITY_UNAVAILABLE, cityStatusToState, hasPermitSource, isIsoDay, judgeCandidate, layerDay, NO_CITY_RECORD, NO_PERMIT_SOURCE, OUTSIDE_EXTENT,
   type PermitCityField, permitDefaultByAddress, type PermitDifference, permitDifferences, type PermitState, ROOF_AGE_WORDS, type SavedPermitFields,
 } from "@rooftec/domain";
 import type express from "express";
@@ -118,8 +118,8 @@ async function jobOf(c: pg.PoolClient, projectId: string): Promise<Job> {
  */
 const askOf = (line: string | null): { house: string; word: string } | null => {
   const house = houseNumber(line);
-  const word = streetNameWord(line);
-  return house && word && (line ?? "").length <= 80 && /^[A-Z0-9-]{1,20}$/.test(house) && /^[A-Z0-9]{2,40}$/.test(word) ? { house, word } : null;
+  const word = streetAskWord(line);
+  return house && word && (line ?? "").length <= 80 && /^[A-Z0-9-]{1,20}$/.test(house) && /^[A-Z0-9]{1,40}$/.test(word) ? { house, word } : null;
 };
 const houseNumber = (line: string | null): string | null => /^\s*(\d[\dA-Za-z-]*)\s/.exec(line ?? "")?.[1]?.toUpperCase() ?? null;
 
@@ -410,7 +410,8 @@ export function registerPermitLookupRoutes(api: express.Router, route: Route, de
       const head = await headPermit(c, id);
       const number = head?.permit_number ?? null;
       const found = await lookup(c, deps.city, secret(), actor, job, head, number, true, now);
-      if (found.state !== "unavailable") checked += 1;
+      // Only a job the lookup really answered for is counted: not one the City was not asked about (no permit source) and not an outage.
+      if (found.state !== "unavailable" && found.state !== "no_permit_source") checked += 1;
       // The City cannot be reached, with or without stored rows to show: the rest are not asked, and say so.
       if (found.state === "unavailable" || found.cityNote) unavailable = true;
       const usable = found.results.filter((x) => x.usable);
@@ -418,6 +419,8 @@ export function registerPermitLookupRoutes(api: express.Router, route: Route, de
         const hit = usable[0]!;
         if (hit.changes.length === 0) same.push({ projectId: id, jobNumber: job.jobNumber, permitNumber: number!, cityNote: found.cityNote });
         else changes.push({ projectId: id, jobNumber: job.jobNumber, permitNumber: number, saved: savedFields(head), result: hit, cityNote: found.cityNote });
+      } else if (found.state === "no_permit_source") {
+        notes.push({ projectId: id, jobNumber: job.jobNumber, permitNumber: number, outcome: "no_permit_source", message: found.message ?? NO_PERMIT_SOURCE });
       } else if (found.state !== "unavailable") {
         notes.push({ projectId: id, jobNumber: job.jobNumber, permitNumber: number, outcome: usable.length === 0 ? "no_match" : "several", message: usable.length === 0 ? (found.results[0]?.refusal ?? NO_NUMBER_RECORD) : "Several results; look this one up on its own sheet" });
       } else {

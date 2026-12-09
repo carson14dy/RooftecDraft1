@@ -48,6 +48,10 @@ const TABLES: TableSpec[] = [
   // Job numbers and the step log (A17).
   { table: "job_counter", sql: "select id, company_id, last_number, updated_at from job_counter order by company_id" },
   { table: "project_step_entered", sql: "select seq, id, company_id, project_id, step, entered_at from project_step_entered order by seq" },
+  // Typed settings and custom rates (A18, migrations 043 and 044): append-only; the latest row for a constant is the value in use.
+  { table: "setting_value", sql: "select seq, id, company_id, constant_id, value, source, created_by, created_at from setting_value order by seq" },
+  { table: "company_legal_value", sql: "select seq, id, company_id, field, value, generated, created_by, created_at from company_legal_value order by seq" },
+  { table: "custom_rate", sql: "select seq, id, company_id, constant_id, value_before, value_after, source, created_by, created_at from custom_rate order by seq" },
   // Opportunity leads and business hours (A19).
   { table: "inquiry", sql: "select id, company_id, property_id, address_line, city, source_kind, received_at, notes, filed_project_id, dismissed_at, dismissed_by, dismissed_reason, revision, created_at, updated_at from inquiry order by received_at, id" },
   { table: "business_hours", sql: "select id, company_id, week, revision, updated_at from business_hours order by company_id" },

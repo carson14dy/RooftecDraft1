@@ -75,6 +75,10 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   { route: /^GET \/crew-members$/, path: /^\.crewMembers\[\d+\]\.rateOverride(Cents)?$/, only: "gc", why: "the crew rate override, which he reads and changes" },
   { route: /./, path: /\.(quantity|squares|slopeFactor|measured|validUntil|current|scope)\.value$/, why: "a quantity, an area, a slope factor, a measurement or a date wrapped as known or unknown, never dollars" },
   { route: /^GET \/me\/access$/, path: /\.area$/, why: "an area's name" },
+  // A18 (Carson, 2026-11-17: "Yes install work pay. Yes he can change it"; plan 1.4c rule 3 and part 10): a settings line carries its value only to a role that sees that
+  // kind of price, so the General contractor reads LAB-1 to LAB-4, Sales and the Project manager read the customer rates and LAB-2 and LAB-4, and Crew none.
+  // The route already leaves out the value of any line the role may not see; the sweeps below name which lines carry one.
+  { route: /^GET \/settings$/, path: /^\.settings\[\d+\]\.value$/, why: "a price line's value, only for a role that sees that kind of price (server/settings.ts maySee)" },
 ];
 /** Routes that answer bytes or text, each with the reason it holds no customer money for the roles that can open it. */
 const NON_JSON: Array<{ route: RegExp; why: string }> = [
@@ -120,6 +124,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     const parts = path.split("/").filter(Boolean);
     const at = parts.indexOf(`:${param}`);
     const before = parts[at - 1] ?? "";
+    // A18: the settings and rates routes name a constants line, not a table row.
+    if (before === "settings" || before === "rates") return "PRC-1";
     if (param === "z") return "15";
     if (param === "x" || param === "y") return "8";
     if (param === "userId") return w.crewA.userId;
@@ -343,6 +349,9 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       const crew = answers.find((a) => a.route === "GET /crew-members")!;
       expect(crew.status).toBe(200);
       expect(JSON.stringify(crew.body)).toContain("42.50");
+      // A18: of the settings lines he gets a value for only the labor and pitch lines, never a customer rate.
+      const lines = (answers.find((a) => a.route === "GET /settings")!.body as { settings: Array<{ id: string; value?: unknown }> }).settings;
+      expect(lines.filter((l) => "value" in l).map((l) => l.id).sort()).toEqual(["LAB-1", "LAB-2", "LAB-3", "LAB-4"]);
     });
 
     it("with Customer amounts added for him, the same routes return the amounts (and still no commission, pay rate, owner name, mailing address or contractor name)", async () => {
@@ -572,6 +581,10 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       const { answers, unreached } = await sweep(w.crewA, gabes.projectId);
       expect(unreached).toEqual([]);
       const found = leaks(answers, [ANY_MONEY_KEY, OWNER_NAME, MAILING, CONTRACTOR_NAME], (e) => typeof e.value === "string" && DOLLAR_TEXT.test(e.value), true);
+      // A18: the settings list names no value to Crew (the sweep's allowance for a price line's value covers the roles that see one, not this one).
+      const settings = answers.find((a) => a.route === "GET /settings")!;
+      expect(settings.status).toBe(200);
+      expect(entries(settings.body).filter((e) => e.key === "value" || e.key === "signedValue")).toEqual([]);
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `CREW:\n${found.join("\n")}\n`, { flag: "a" });
       expect(found).toEqual([]);
       expect(cityTextLeaks(answers, [CITY_OWNER_TEXT, CITY_MAILING_TEXT, CITY_CONTRACTOR_TEXT])).toEqual([]);

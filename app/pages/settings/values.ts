@@ -16,7 +16,6 @@ export interface SettingsLine {
   /** The design's word for the line: Set, Provisional or Unset (displayWord). */
   word: string;
   setters: readonly string[];
-  holdsBack?: string | null;
   typeable?: boolean;
   customizable?: boolean;
   source: "signed" | "typed" | "custom" | "unknown";
@@ -157,7 +156,7 @@ export function historyLines(rows: readonly HistoryRow[]): { t: string }[] {
 /** The one mapping of a setting to its status word: the kit's (settingWord, through settingChip). */
 export function lineView(l: SettingsLine, d: { custom: boolean; history: HistoryRow[]; open: (e?: unknown) => void; restore: () => void }) {
   const isSet = l.source !== "unknown" && l.value !== undefined && l.value !== null && l.word !== "Unset";
-  const row: SettingRow = { id: l.id, name: l.name, who: l.setters.join(" and ").toLowerCase(), status: l.word, holds: l.holdsBack ?? undefined };
+  const row: SettingRow = { id: l.id, name: l.name, who: l.setters.join(" and ").toLowerCase(), status: l.word };
   const chip = settingChip(row, isSet, d.open);
   const custom = d.custom || l.source === "custom";
   const value = custom ? customShown(l.id, l.value) : isSet ? shown(l.id, l.value) : "";

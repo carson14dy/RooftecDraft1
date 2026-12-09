@@ -103,6 +103,9 @@ const PINNED_SHELL_WORDS: Record<string, string[]> = {
   "app/ui/generated/_shell/Sheets.tsx": ["DeYoung"],
   // The Settings board's pane list names the design's "Notifications" pane (A49 wires the list; A50 builds the pane).
   "app/pages/settings/values.ts": ["bell"],
+  // A49: the Settings page parts (_pages/Settings.tsx) are drawn live. Three lines of the pinned design never reach the DOM on any pane
+  // (tests/e2e/a49-settings.spec.ts proves it): the licence warning (no licence rows yet), its popup twin, and the sample conflict line.
+  "app/ui/generated/_pages/Settings.tsx": ["bell", "DeYoung"],
 };
 /**
  * For a file listed here the word is allowed only on a line that holds one of these exact texts (A24 review), so a new
@@ -112,6 +115,13 @@ const PINNED_SHELL_TEXTS: Record<string, string[]> = {
   "app/ui/generated/SignIn.tsx": ['{"DeYoung Contracting · Sioux Falls"}', '{"Carson DeYoung · Owner · "}'],
   "app/ui/generated/_shell/Kit.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],
   "app/ui/generated/_shell/Sheets.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],
+  // The three Settings lines the live page never draws: the row warning (gated on a licence row that has a warning; none is built),
+  // the popup's licence line, and the conflict banner (drawn only on a conflict, which the page does not raise).
+  "app/ui/generated/_pages/Settings.tsx": [
+    '{"Expires within 30 days. A bell item is raised."}',
+    '{"A license that expires within 30 days raises a bell item."}',
+    '{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}',
+  ],
 };
 const allowedHere = (path: string, short: string, line: string) =>
   (PINNED_SHELL_WORDS[path] ?? []).includes(short) && (PINNED_SHELL_TEXTS[path] ?? [line]).some((t) => line.includes(t));

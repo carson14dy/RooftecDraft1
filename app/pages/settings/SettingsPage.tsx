@@ -7,7 +7,7 @@ import { useViewer } from "../../lib/viewer";
 import { historyLines, NO_SETTINGS_UI, settingsValues, type HistoryRow, type SettingsActions, type SettingsLine, type SettingsPageData, type SettingsUi } from "./values";
 import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
-import { PageAfter, Page } from "../../ui/generated/Settings";
+import { PageAfter, Page } from "../../ui/generated/_pages/Settings";
 import { Sheets } from "../../ui/generated/_shell/Sheets";
 
 // Settings, part 1 (A49): the first live office page. It sits inside the office layout (routes/_office.tsx), reads the
@@ -244,7 +244,7 @@ export function SettingsPage() {
       pgHold: !!sheet?.busy || !online,
       pgSetSave: () => void saveSheet(),
       pgStaleReload: () => {},
-      pgD: { name: dl?.name ?? "", code: dl?.id ?? "", value: dl && dl.value !== undefined && dl.value !== null ? String(dl.value) : "Unknown", status: dl?.word ?? "", who: dl?.setters.join(" and ") ?? "", format: "", drives: [], holds: dl?.holdsBack ?? "", hist: [], hasAct: false, canSet: false, canAnswer: false, noneText: "", pb: false },
+      pgD: { name: dl?.name ?? "", code: dl?.id ?? "", value: dl && dl.value !== undefined && dl.value !== null ? String(dl.value) : "Unknown", status: dl?.word ?? "", who: dl?.setters.join(" and ") ?? "", format: "", drives: [], holds: "", hist: [], hasAct: false, canSet: false, canAnswer: false, noneText: "", pb: false },
     };
   })();
 

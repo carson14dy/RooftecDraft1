@@ -81,5 +81,19 @@ test("the Owner reads Company, changes and restores a custom price, and sees Pay
     await expect(page.getByTestId("settings-backup-note")).toBeVisible();
     await page.goto("/settings#st-backup");
     await expect(page.getByTestId("settings-backup-note")).toBeVisible();
+
+    // The three pinned design lines (tests/unit/design-leftovers.test.ts) never reach the DOM, hidden or not, on any pane or with P-60 open.
+    const pinned = ["Expires within 30 days. A bell item is raised.", "A license that expires within 30 days raises a bell item.", "Carson DeYoung edited it at 10:09 am"];
+    for (const pane of ["company", "roles", "rates", "paperwork", "documents", "payments", "data", "profile"]) {
+      await page.goto("/settings/" + pane);
+      await expect(main.getByRole("heading").first()).toBeVisible();
+      const text = await page.evaluate(() => document.documentElement.textContent ?? "");
+      for (const s of pinned) expect(text, `${pane}: ${s}`).not.toContain(s);
+    }
+    await page.goto("/settings/company");
+    await main.getByRole("button", { name: "Edit the company identity…" }).click();
+    await expect(edit).toBeVisible();
+    const withSheet = await page.evaluate(() => document.documentElement.textContent ?? "");
+    for (const s of pinned) expect(withSheet, `P-60: ${s}`).not.toContain(s);
   }
 });

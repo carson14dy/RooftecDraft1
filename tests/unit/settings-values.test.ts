@@ -155,6 +155,12 @@ describe("status words", () => {
     expect(by("PRC-5").chip.cls).toContain("is-prov");
     expect(by("LAB-2").chip.cls).toContain("is-set");
   });
+
+  it("never carries what a line holds back: that stays on the server (A18, the client bundle)", () => {
+    const withHolds = { ...line("PRC-3", { word: "Unset", status: "Unset", source: "unknown", value: undefined }), holdsBack: "Cost-derived pricing reads unknown" };
+    const v = build("rates", data({ settings: { settings: [withHolds] } as SettingsPageData["settings"] }));
+    expect(JSON.stringify(v.pgGroups)).not.toContain("Cost-derived");
+  });
 });
 
 describe("other seats", () => {

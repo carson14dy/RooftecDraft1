@@ -5,7 +5,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 
 import { RECORDED_RATES } from "./rates";
 import { memberNames, registerAgreementRoutes } from "./agreements";
-import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
+import { type Auth, hasEndedAccess, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
 import { backupNotice, recentBackups } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
@@ -91,7 +91,11 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
     (action: Action, handler: Handler) =>
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
-        const actor = authorize(await resolveActor(auth, db, headersOf(req)), action);
+        const headers = headersOf(req);
+        const found = await resolveActor(auth, db, headers);
+        // A24: a revoked member with the right password is told access ended; every other 401 stays the same.
+        if (!found && (await hasEndedAccess(auth, headers))) throw new HttpError(401, "unauthenticated", "Sign in first.", { reason: "access_ended" });
+        const actor = authorize(found, action);
         const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
           const scope = await jobScopeFor(c, actor, action, req, "strip"); // A15: own jobs and assigned jobs, before the handler runs
           const answer = await handler(req, actor, c);

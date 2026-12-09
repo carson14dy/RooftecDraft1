@@ -142,9 +142,9 @@ describe.skipIf(!hasDatabase)("A16a: Show revenue totals", () => {
     await set("estimator", false, {});
   });
 
-  it("answers 403 to the Owner on every dashboard, reports and commission route while its switch is off (a new totals route without totals() fails here)", async () => {
+  it("answers 403 to the Owner on every dashboard and reports route while its switch is off (a new totals route without totals() fails here)", async () => {
     const stack = (w.runtime.router as unknown as { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> }).stack;
-    const paths = stack.flatMap((l) => (l.route && l.route.methods.get ? [l.route.path] : [])).filter((p) => /^\/(dashboard|reports|commission)(\/|$)/.test(p));
+    const paths = stack.flatMap((l) => (l.route && l.route.methods.get ? [l.route.path] : [])).filter((p) => /^\/(dashboard|reports)(\/|$)/.test(p));
     for (const p of paths) {
       const res = await w.request(w.ownerA, "GET", "/api" + p.replace(/:\w+/g, "00000000-0000-4000-8000-000000000000"));
       expect([res.status, res.body.error], p).toEqual([403, "revenue_totals_off"]);

@@ -3,7 +3,8 @@
 # Caddy's own local CA, for a phone on the same Wi-Fi. Nothing here touches AWS or the firewall.
 #
 #   scripts/rehearsal.sh up [--tag NAME] [--ip ADDRESS] [--no-build]
-#   scripts/rehearsal.sh check | seed | backup | rollback | ca | down | help
+#   scripts/rehearsal.sh rollback [--ip ADDRESS]
+#   scripts/rehearsal.sh check | seed | backup | ca | down | help
 #
 # Why this does not call deploy/remote-deploy.sh: that script installs packages with apt, chowns to the ubuntu user,
 # writes under /opt and /var/lib/rooftec, enables a systemd timer, and runs the base compose file alone (no override,
@@ -33,8 +34,8 @@ usage: scripts/rehearsal.sh <command>
   up [--tag NAME] [--ip ADDRESS] [--no-build]  build (timed), start, wait for /healthz, record the tag
   check      /healthz, postgis_full_version(), the app's peak memory against the 2 GB limit
   seed       make the synthetic company and print the one-time set-password address
-  backup     the real backup and restore drill, into a local folder (needs age, rclone, flock, sh)
-  rollback   start the previous image tag from the state file (no build)
+  backup     the real backup and restore drill, into a local folder (needs docker, age, rclone, flock, sh)
+  rollback [--ip ADDRESS]  start the previous image tag from the state file (no build)
   ca         copy Caddy's local root certificate out, for the phone
   down       stop, delete the volumes, the rehearsal images, the secrets and the state
 Settings come from deploy/.env.rehearsal, made on the first "up" (git-ignored).
@@ -59,8 +60,11 @@ valid_tag() {
 # ---- the env file
 env_get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1; }
 env_set() {
-  { grep -v "^$1=" "$ENV_FILE" || true; printf '%s=%s\n' "$1" "$2"; } > "$ENV_FILE.new"
-  mv "$ENV_FILE.new" "$ENV_FILE"
+  (
+    umask 077
+    { grep -v "^$1=" "$ENV_FILE" || true; printf '%s=%s\n' "$1" "$2"; } > "$ENV_FILE.new"
+    mv "$ENV_FILE.new" "$ENV_FILE"
+  )
 }
 secret() { openssl rand -hex 32; }
 need_env() { [ -f "$ENV_FILE" ] || die "no $ENV_FILE yet: run \"scripts/rehearsal.sh up\" first"; }
@@ -167,12 +171,15 @@ cmd_seed() {
 }
 
 cmd_backup() {
-  for t in age age-keygen rclone flock sh; do
-    command -v "$t" > /dev/null 2>&1 || die "the backup step needs '$t' on this computer (age, rclone, flock and sh): install it, or leave the backup for the first deploy on AWS"
+  for t in docker age age-keygen rclone flock sh; do
+    command -v "$t" > /dev/null 2>&1 || die "the backup step needs '$t' on this computer (docker, age, rclone, flock and sh): install it, or leave the backup for the first deploy on AWS"
   done
   site > /dev/null
   export ROOFTEC_IMAGE_TAG="${ROOFTEC_IMAGE_TAG:-$(state current)}"
   root=$(pwd)
+  case "$root" in
+    *' '*) die "the repository path '$root' contains a space, and the backup scripts split paths on spaces: clone the repository into a folder without spaces in its path" ;;
+  esac
   mkdir -p "$WORK/backups/local" "$WORK/backups/offsite" "$WORK/backups/photos-source"
   say "writing the merged compose file ($MERGED: it holds secrets and is git-ignored)"
   (umask 077; dc config > "$MERGED")
@@ -198,6 +205,13 @@ cmd_backup() {
 }
 
 cmd_rollback() {
+  ip=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --ip) [ $# -ge 2 ] || die "--ip needs an address"; ip="$2"; shift 2 ;;
+      *) die "unknown option $1" ;;
+    esac
+  done
   cur=$(state current)
   good=$(state good)
   previous=$(state previous)
@@ -208,7 +222,8 @@ cmd_rollback() {
     docker image inspect "$repo:$target" > /dev/null 2>&1 || die "the image $repo:$target is no longer here"
   done
   say "restarting the previous image, $target (no build)"
-  cmd_up --no-build --tag "$target" --ip "$(site)"
+  # cmd_up works the LAN address out again (an --ip flag overrides) and rewrites SITE_ADDRESS and BETTER_AUTH_URL.
+  cmd_up --no-build --tag "$target" --ip "$ip"
   # cmd_up recorded current=good=$target and moved the old good to previous; a rollback keeps what it left as previous.
   if [ "$cur" != "$good" ]; then left="$previous"; else left="$cur"; fi
   write_state "$target" "$target" "$left"
@@ -249,7 +264,7 @@ case "$cmd" in
   check) cmd_check ;;
   seed) cmd_seed ;;
   backup) cmd_backup ;;
-  rollback) cmd_rollback ;;
+  rollback) cmd_rollback "$@" ;;
   ca) cmd_ca ;;
   down) cmd_down ;;
   help | -h | --help) usage ;;

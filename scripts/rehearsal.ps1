@@ -2,7 +2,8 @@
 # Windows PowerShell 5.1 and 7. Same commands, steps and messages. It never changes the firewall.
 #
 #   scripts\rehearsal.ps1 up [-Tag NAME] [-Ip ADDRESS] [-NoBuild]
-#   scripts\rehearsal.ps1 check | seed | backup | rollback | ca | down | help
+#   scripts\rehearsal.ps1 rollback [-Ip ADDRESS]
+#   scripts\rehearsal.ps1 check | seed | backup | ca | down | help
 #
 # It mirrors deploy/remote-deploy.sh's state-file and tag rules (current=, good=, previous=) instead of calling it:
 # that script needs root, apt and systemd on the server.
@@ -24,6 +25,12 @@ function Dc {
   & docker compose --env-file $EnvFile -f deploy/docker-compose.yml -f deploy/docker-compose.rehearsal.yml -p rooftec-rehearsal @args
   if ($LASTEXITCODE -ne 0) { throw "docker compose $($args -join ' ') failed" }
 }
+# A native command whose failure is expected: run it with errors not stopping the script, then check $LASTEXITCODE.
+# (Under $ErrorActionPreference = 'Stop', Windows PowerShell 5.1 turns a native command's stderr into a terminating error.)
+function Invoke-Native([scriptblock]$Block) {
+  $ErrorActionPreference = 'Continue'
+  & $Block 2>$null
+}
 function Say($m) { Write-Host "== $m" }
 function Die($m) { Write-Host "rehearsal: $m" -ForegroundColor Red; exit 1 }
 
@@ -34,7 +41,7 @@ usage: scripts/rehearsal.ps1 <command>
   check      /healthz, postgis_full_version(), the app's peak memory against the 2 GB limit
   seed       make the synthetic company and print the one-time set-password address
   backup     the real backup and restore drill, into a local folder (runs in WSL; skipped without a distribution)
-  rollback   start the previous image tag from the state file (no build)
+  rollback [-Ip ADDRESS]  start the previous image tag from the state file (no build)
   ca         copy Caddy's local root certificate out, for the phone
   down       stop, delete the volumes, the rehearsal images, the secrets and the state
 Settings come from deploy/.env.rehearsal, made on the first "up" (git-ignored).
@@ -74,15 +81,16 @@ function Require-Env { if (-not (Test-Path $EnvFile)) { Die "no $EnvFile yet: ru
 function Get-Site { Require-Env; return (Get-EnvValue 'SITE_ADDRESS') }
 
 function Get-LanIp {
-  $routes = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric
-  $withRoute = @($routes | ForEach-Object { $_.InterfaceIndex })
-  $all = Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
-    $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and
-    $_.InterfaceAlias -notlike 'vEthernet*' -and $_.InterfaceAlias -notlike '*WSL*'
+  # The interface whose default route has the lowest RouteMetric + InterfaceMetric is the one Windows prefers.
+  $routes = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object { $_.RouteMetric + $_.InterfaceMetric })
+  $pick = $null
+  foreach ($r in $routes) {
+    $pick = Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $r.InterfaceIndex -ErrorAction SilentlyContinue |
+      Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1
+    if ($pick) { break }
   }
-  $pick = $all | Where-Object { $withRoute -contains $_.InterfaceIndex } | Select-Object -First 1
-  if (-not $pick) { $pick = $all | Select-Object -First 1 }
-  if (-not $pick) { Die "could not find this computer's LAN address: pass it with -Ip ADDRESS" }
+  if (-not $pick) { Die "could not find this computer's LAN address (no default route with an IPv4 address): pass it with -Ip ADDRESS" }
+  Say "chosen LAN address: $($pick.IPAddress) on adapter '$($pick.InterfaceAlias)' (wrong one, for example with a VPN on? pass -Ip ADDRESS)"
   return $pick.IPAddress
 }
 
@@ -90,7 +98,7 @@ function Wait-Healthy($addr) {
   Say "waiting for https://$addr/healthz (up to 120 s)"
   # Caddy's certificate is signed by its own local CA, so the check skips verification (PowerShell 7 has -SkipCertificateCheck).
   for ($n = 0; $n -lt 24; $n++) {
-    $out = (& curl.exe -ksf --max-time 5 "https://$addr/healthz" 2>$null)
+    $out = Invoke-Native { & curl.exe -ksf --max-time 5 "https://$addr/healthz" }
     if ($LASTEXITCODE -eq 0) { Write-Host $out; return $true }
     Start-Sleep -Seconds 5
   }
@@ -104,7 +112,7 @@ function Invoke-Up($upTag, $upIp, $skipBuild) {
   if (-not $upTag) { $upTag = (& git rev-parse --short HEAD) }
   if (-not (Test-Tag $upTag)) { Die "the tag '$upTag' is not usable as an image tag" }
   if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Die 'docker is not installed or not on the PATH' }
-  & docker info *> $null
+  Invoke-Native { & docker info } | Out-Null
   if ($LASTEXITCODE -ne 0) { Die 'the Docker daemon is not running: start Docker Desktop first' }
   New-Item -ItemType Directory -Force $Work | Out-Null
   if (-not (Test-Path $EnvFile)) {
@@ -146,7 +154,7 @@ function Invoke-Check {
   Say "the app's peak memory"
   $bytes = $null
   foreach ($f in '/sys/fs/cgroup/memory.peak', '/sys/fs/cgroup/memory/memory.max_usage_in_bytes') {
-    $bytes = (& docker compose --env-file $EnvFile -f deploy/docker-compose.yml -f deploy/docker-compose.rehearsal.yml -p rooftec-rehearsal exec -T app cat $f 2>$null)
+    $bytes = Invoke-Native { & docker compose --env-file $EnvFile -f deploy/docker-compose.yml -f deploy/docker-compose.rehearsal.yml -p rooftec-rehearsal exec -T app cat $f }
     if ($LASTEXITCODE -eq 0 -and $bytes) { break }
     $bytes = $null
   }
@@ -165,26 +173,33 @@ function Invoke-Seed {
 }
 
 function Invoke-Backup {
-  $dist = @(& wsl.exe -l -q 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ })
-  if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue) -or $dist.Count -eq 0) {
-    Say 'backup skipped: it needs age, rclone, flock and sh, which Windows lacks (no WSL distribution here). It is checked at the first deploy on AWS (plan A54).'
+  $dist = @()
+  if (Get-Command wsl.exe -ErrorAction SilentlyContinue) {
+    # `wsl -l -q` can print UTF-16, which arrives with NUL characters; Docker Desktop's own distributions are not usable.
+    $dist = @(Invoke-Native { & wsl.exe -l -q } | ForEach-Object { ($_ -replace "`0", '').Trim() } |
+      Where-Object { $_ -and $_ -notmatch '^docker-desktop' })
+  }
+  if ($dist.Count -eq 0) {
+    Say 'backup skipped: it needs age, rclone, flock and sh, which Windows lacks (no WSL distribution here besides Docker Desktop''s own). It is checked at the first deploy on AWS (plan A54).'
     return
   }
-  & wsl.exe bash scripts/rehearsal.sh backup
+  Say "running the backup in WSL distribution $($dist[0])"
+  & wsl.exe -d $dist[0] bash scripts/rehearsal.sh backup
   if ($LASTEXITCODE -ne 0) { Die 'the backup step failed' }
 }
 
-function Invoke-Rollback {
+function Invoke-Rollback($rbIp) {
   $cur = Get-State 'current'; $good = Get-State 'good'; $previous = Get-State 'previous'
   if ($cur -and $cur -ne $good -and $good) { $target = $good } else { $target = $previous }
   if (-not $target) { Die "there is no earlier image yet (state: current='$cur' good='$good' previous='$previous'): run `"up -Tag NAME`" for a second tag first" }
   if (-not (Test-Tag $target)) { Die "the recorded tag '$target' is not usable" }
   foreach ($repo in 'rooftec-app', 'rooftec-db') {
-    & docker image inspect "${repo}:$target" *> $null
+    Invoke-Native { & docker image inspect "${repo}:$target" } | Out-Null
     if ($LASTEXITCODE -ne 0) { Die "the image ${repo}:$target is no longer here" }
   }
   Say "restarting the previous image, $target (no build)"
-  Invoke-Up $target (Get-Site) $true
+  # Invoke-Up works the LAN address out again (a -Ip value overrides) and rewrites SITE_ADDRESS and BETTER_AUTH_URL.
+  Invoke-Up $target $rbIp $true
   # Invoke-Up recorded current=good=$target and moved the old good to previous; a rollback keeps what it left as previous.
   if ($cur -ne $good) { $left = $previous } else { $left = $cur }
   Set-State $target $target $left
@@ -212,7 +227,7 @@ function Invoke-Down {
   foreach ($t in $tags) {
     if (-not $t -or -not (Test-Tag $t)) { continue }
     foreach ($repo in 'rooftec-app', 'rooftec-db') {
-      & docker image rm "${repo}:$t" *> $null
+      Invoke-Native { & docker image rm "${repo}:$t" } | Out-Null
       if ($LASTEXITCODE -eq 0) { Write-Host "removed: image ${repo}:$t" }
     }
   }
@@ -225,7 +240,7 @@ switch ($Command) {
   'check' { Invoke-Check }
   'seed' { Invoke-Seed }
   'backup' { Invoke-Backup }
-  'rollback' { Invoke-Rollback }
+  'rollback' { Invoke-Rollback $Ip }
   'ca' { Invoke-Ca }
   'down' { Invoke-Down }
   { $_ -in 'help', '-h', '--help' } { Show-Usage }

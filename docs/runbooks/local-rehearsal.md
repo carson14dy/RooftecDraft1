@@ -6,6 +6,8 @@ Your own steps take under 15 minutes. The first image build is measured separate
 
 All data is synthetic. Nothing here touches a real customer.
 
+Run this by hand on Omen, or from a Claude session running on Omen, never from a cloud session.
+
 ## 1. Once: set up the PC
 
 1. Install Docker Desktop for Windows. Start it and wait until it says it is running.
@@ -15,10 +17,14 @@ All data is synthetic. Nothing here touches a real customer.
 
 ## 2. The run
 
-From the repository folder, in PowerShell:
+From the repository folder, in PowerShell. The default execution policy blocks scripts, so run this once at the start of the PowerShell session. It applies to that window only:
+
+```
+Set-ExecutionPolicy -Scope Process Bypass
+```
 
 1. `./scripts/rehearsal.ps1 up`
-   - It finds Omen's LAN IP and writes it, with fresh random secrets, into `deploy/.env.rehearsal` (git-ignored).
+   - It finds Omen's LAN IP (the adapter with the lowest default-route metric) and prints the IP with its adapter name. If that is the wrong one, for example with a VPN on, run `up` again with `-Ip ADDRESS`. It writes the IP, with fresh random secrets, into `deploy/.env.rehearsal` (git-ignored).
    - It builds the same images as the server, times the build, starts the stack and records the tag (the commit's short hash).
    - The router may hand out a new IP later. Every `up` works the IP out again.
 2. `./scripts/rehearsal.ps1 check`
@@ -43,22 +49,24 @@ If the phone cannot install a root certificate, skip the phone step. It goes to 
 
 `./scripts/rehearsal.ps1 backup`
 
-- The real `ops/backup/backup.sh` and `restore-check.sh` need `sh`, `age`, `rclone`, `flock` and the docker CLI. Stock Windows has none of them, so the step runs through WSL: `wsl bash scripts/rehearsal.sh backup`. That needs a WSL Linux distribution with `age`, `rclone` and `flock` installed.
+- The real `ops/backup/backup.sh` and `restore-check.sh` need `sh`, `age`, `rclone`, `flock` and the docker CLI. Stock Windows has none of them, so the step runs through WSL: `wsl -d <distribution> bash scripts/rehearsal.sh backup`, using the first WSL distribution that is not Docker Desktop's own (`docker-desktop`). That needs a WSL Linux distribution with `age`, `rclone`, `flock` and the docker CLI (Docker Desktop's WSL integration for that distribution) installed.
 - Without WSL the script says the step is skipped. The backup is then checked at the first deploy on the go-live stack.
 - Installing WSL is Carson's call (free, but an install). It is not required.
 - On Linux and macOS, run `./scripts/rehearsal.sh backup` directly.
 
 ## 5. Rollback
 
-1. `./scripts/rehearsal.ps1 up --tag second` builds the same commit again under a second tag. The build cache makes it quick.
-2. `./scripts/rehearsal.ps1 rollback` moves back to the previous tag, using the state file.
+1. `./scripts/rehearsal.ps1 up -Tag second` builds the same commit again under a second tag. The build cache makes it quick.
+2. `./scripts/rehearsal.ps1 rollback` moves back to the previous tag, using the state file. It works the IP out again, as `up` does; `-Ip ADDRESS` overrides it.
 3. `./scripts/rehearsal.ps1 check` again to see it healthy.
 
 ## 6. Tear down
 
 `./scripts/rehearsal.ps1 down`
 
-It runs `down -v`, then removes the rehearsal images, the temporary files (`deploy/.rehearsal/`) and the state file. Nothing is left behind. `deploy/.env.rehearsal` holds only rehearsal secrets and can be deleted by hand.
+It runs `down -v`, then removes the rehearsal images, the temporary files (`deploy/.rehearsal/`), the state file and `deploy/.env.rehearsal`. The stack, its data and the rehearsal images are removed; Docker's base images and build cache stay (`docker system prune` removes them if wanted).
+
+After `down`, a new `up` makes a new Caddy root, so the phone must trust the new certificate again.
 
 ## Troubleshooting
 
@@ -68,6 +76,7 @@ It runs `down -v`, then removes the rehearsal images, the temporary files (`depl
 - **Port 80 or 443 is busy:** stop the program using it (IIS, another web server, another stack), then run `up` again.
 - **A shell script fails with a strange error:** a Windows checkout may have changed line endings. `.gitattributes` keeps `*.sh` as LF; re-clone or run `git add --renormalize .` and check out again.
 - **The app is killed or restarts:** run `check`. If peak memory is near 2 GB, record it in `docs/tasks/A53b.md` and stop. A fix may change the server size and price.
+- **`backup` says the repository path contains a space:** the backup scripts split paths on spaces. Clone the repository into a folder whose path has no spaces, then run `backup` again.
 - **Something is half-started:** run `down`, then `up`.
 
 ## What this can't prove

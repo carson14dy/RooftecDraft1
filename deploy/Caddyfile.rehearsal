@@ -1,6 +1,8 @@
 # Every logger masks the customer link's token, including the error log a 502 writes (T13 F-C). The token rides only
 # in the X-Rooftec-Link request header; Caddy names headers in canonical case in its logs, so the key is spelled so.
 {
+	# A phone that browses to an IP address sends no SNI: serve the internal certificate for that address anyway.
+	default_sni {$SITE_ADDRESS}
 	log default {
 		format filter {
 			request>headers>X-Rooftec-Link replace REDACTED

@@ -1066,6 +1066,8 @@ Every option stays under the $1,000 cap for twelve months (3.2). Changing to a f
 
 ## 4. Task list, in build order
 
+**Owner first (Carson, 2026-12-09).** "For the moment I want to focus on finishing everything for the owner which is me. Because it will be a private user app for now." Rooftec is built as a private, single-user app first. The tasks only multi-user work needs wait: A39 Crew phone, A40 Sales phone, A44a and A44b Team chat, and A46 People (parked on branch `claude/a46-people` with its plan-gated brief). Inside the other tasks, the shared role checks stay as built, but no new Sales-, Crew-, General contractor- or invite-specific screen is added. A45 no longer waits for A44b; A51 waits only for the tasks still in scope; A54 is done when Carson can sign in at the real address, and inviting the others moves to the multi-user stage. Security fixes are always in scope.
+
 **The count, 2026-11-18: 79 tasks.** The plan had 72 tasks on 2026-11-16. The fifteenth round added A15b (commission) and A39a (the two languages), which made 74. The consolidation of 2026-11-18 adds four, which makes 78, and your thirty-first round of the same day adds one, A52b, which makes 79:
 
 | New task | What it builds | Where it sits | Your words |
@@ -1801,7 +1803,7 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Done when: `TeamHub` meets "screen done".
 
 **A45 · Customers and the customer panel**
-- Depends on: A44b, A15. Ports: `TeamHub-Customers`, `CustomerDrawer`.
+- Depends on: A15 (A44b dropped: Owner first, 2026-12-09). Ports: `TeamHub-Customers`, `CustomerDrawer`.
 - Logic rewritten: the customers and customer-panel logic; their legacy files are deleted.
 - Files: migration (customer id, do-not-contact, merge record with undo); `server/customers.ts`; `app/pages/team/customers/`; `app/kit/CustomerPanel.tsx`; the customers search group.
 - Tests: Sales sees own-job customers; the Customers tab and the customer panel are read-only for Jaran and show him no thread and no sent document; a reply draft by Sales waits for Carson; merge and undo.
@@ -1859,7 +1861,7 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 ### Stage 11. Clean up
 
 **A51 · Retire the last of the old app**
-- Depends on: A24 to A50, an empty `docs/plan/open-items.md` as 4.1 defines it (the questions section 7 still marks open or deferred are not lines in that file), and an empty "not built yet" list in the access matrix test.
+- Depends on: A24 to A50 except A39, A40, A44a, A44b and A46 (Owner first, 2026-12-09), an empty `docs/plan/open-items.md` as 4.1 defines it (the questions section 7 still marks open or deferred are not lines in that file), and an empty "not built yet" list in the access matrix test.
 - Files deleted: `app/components/Shell.tsx`, `Planned.tsx`, `routes/planned.tsx`, `PageHead.tsx`, `Icon.tsx`, all 14 old style files, the old font package, `app/ui/legacy/`, the old-screens layout and the old-screen addresses in `app/shell/links.ts`, any `design-cream-*` test still left, `design-cream-review-R6.test.ts`, `design-leftovers.test.ts`. Files changed: `public/brand/`, manifest colours, `README.md`.
 - Tests: all 28 artboards at "screen done"; the General contractor sweep and the Crew sweep from A15 ran over every route the server registers, and the task fails if one route is left out (4.1); the twelve complete flows from the master plan, lead to warranty, clicked through in the app; the canvas check suite on the production build; word list over every page; no sample data and no design logic in the production bundle.
 - Done when: no old screen, style or wording is left on main.
@@ -1873,7 +1875,7 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Steps: you check the account (3.4); the stack, the DNS record and the four GitHub settings, each skipped if Carson already made it when he applied (after 2026-12-09); "Run workflow" from main; the one-time Owner set-up, where you type the company's display name (DeYoung Contracting), its business form, legal name, signer and signer's title (in development these are LLC, the generated "DeYoung Contracting LLC", Carson DeYoung and Member; a real company types its own, 1.4j), its address (1601 S Discovery Avenue, Sioux Falls, South Dakota 57106), its phone (712) 230-4608 and its email deyoungtechnologiesllc@gmail.com, enter the labor warranty as 5 years, with your dated line of 2026-11-17 (question 58) as its source, and leave both licence numbers "Not set" (real agreements then stay practice copies, question 59); the check that customer link tokens stay out of the logs; a rehearsed rollback to the previous image; you invite Allen as Project manager, typing his real email then (question 61: the drawn address and the company phone stand until you do), Gabe and Eli as Sales, and Jaran as General contractor; you set up the second storage account and the outside uptime check (3.4); you switch on the email domain records (`enable_email`; 3.7) and ask for sending access (3.4, item 14); and, when you choose to take online payments, you open the payment service account and the switch is turned on (3.4, item 13; A38b).
 - Files: `docs/tasks/A54.md`; `CURRENT_STATE.md`; `CHANGELOG.md`.
 - Tests: the workflow's smoke test (`/healthz` with the database OK); sign-in on `https://app.rooftecstudio.com`; one photo from a real phone goes through an upload link and shows as synced; exit line B1.5 recorded.
-- Done when: the five of you can sign in to the new app at the real address.
+- Done when: you can sign in to the new app at the real address (Owner first, 2026-12-09: the invites for Allen, Gabe, Eli and Jaran wait for the multi-user stage).
 
 **A55 · First real backup night and the restore drill**
 - Depends on: A54.

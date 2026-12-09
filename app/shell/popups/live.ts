@@ -1,6 +1,6 @@
 // What the office layout's popups show before their data exists (A5). The popups open, close and move as designed
 // (./manager.ts, ./values.ts); their lists come from the tasks that build each record: notices with A20a (./notices.ts), search with
-// A20b, Help's support message and the New menu's sheets with A20c, companies and teams with A13 (./people.ts), the rail tools with
+// A20b (./search.ts), Help's support message and the New menu's sheets with A20c, companies and teams with A13 (./people.ts), the rail tools with
 // A21 to A23, the settings held at unknown with A18, View as with A16b, languages with A39a.
 // Until then each list is empty and the popup shows the design's own empty state. Nothing here is sample data, and no
 // person is named but the one signed in.
@@ -25,9 +25,11 @@ import { toTop } from "../hooks";
 import { navFor, shellHref } from "../links";
 import { NO_NOTICE_ACTIONS, NO_NOTICES, noticeCounts, type NoticeActions, type NoticeState } from "../notices";
 import type { PeopleActions } from "../people";
+import { NO_SEARCH, type SearchState } from "../search";
 import type { PopupManager } from "./manager";
 import { noticeValues } from "./notices";
 import { NO_SHEET, peopleValues, type SheetState } from "./people";
+import { searchKey, searchTotal, searchValues } from "./search";
 import { NO_REVENUE, revenueValues, type RevenueState } from "./revenue";
 
 /** The notices a person can choose in Settings, by seat: the shell template's own words. */
@@ -105,6 +107,8 @@ export interface LiveInput {
   act: PeopleActions;
   /** The person's notices and the calls that mark them read (../notices.ts); none until read (the popup then shows its empty state). */
   notices?: { state: NoticeState; act: NoticeActions };
+  /** The search results for what is typed and the row the arrow keys are on (../search.ts); none until read (the popup then shows its empty state). */
+  search?: { state: SearchState; hi: number; setHi: (hi: number) => void };
   /** The time now (the calendar's week); the clock when not given. */
   now?: Date;
 }
@@ -144,13 +148,13 @@ export function officeBag(m: PopupManager, i: OfficeInput): Bag {
     ...bag,
     ...liveValues(m, i),
     // Esc in the search field closes its results and keeps the typing.
-    shQKey: (e: { key: string; preventDefault(): void; stopPropagation(): void }) => {
-      if (e.key === "Escape" && m.is("P-01")) {
-        e.preventDefault();
-        e.stopPropagation();
-        m.store.set({ open: null });
-      }
-    },
+    shQKey: searchKey(m, {
+      total: searchTotal((i.search?.state ?? NO_SEARCH).groups),
+      hi: i.search?.hi ?? -1,
+      setHi: i.search?.setHi ?? (() => undefined),
+      query: i.query,
+      offline: i.offline,
+    }),
     shQFocus: (e: { target: Element }) => {
       if (i.query.trim().length >= 2 && !m.state.open) m.open("P-01", e.target);
     },
@@ -191,14 +195,13 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
   };
   const keyRows = i.keys ? [{ key: "/", does: "Search" }, { key: "T", does: "Tasks for today" }, { key: "?", does: "This list" }] : [];
   return {
-    // Search (P-01, P-02): no source yet, so nothing matches (A20b).
-    shSrGroups: [],
-    shSrTail: false,
-    shSrTailRows: [],
+    // Search (P-01, P-02): the groups the API answered for what is typed (A20b, ../search.ts); a group with no row is not drawn.
+    ...searchValues(m, { groups: i.search?.state.groups ?? [], hi: i.search?.hi ?? -1 }),
     shSrOff: i.offline,
-    shSrNone: !i.offline && q.length >= 2,
+    // "Nothing matches" waits for the read of this very text to come back.
+    shSrNone: !i.offline && q.length >= 2 && (!i.search || (i.search.state.done && i.search.state.q === q && i.search.state.groups.length === 0)),
     shSrNoneText: "Nothing matches " + q + ". Check the P-number or try the street name.",
-    // The places to search in are kept for when search has a source; one place at least stays on (the template's rule).
+    // The places to search in go to the API as `in=` (../search.ts); one place at least stays on (the template's rule).
     shFilts: SEARCH_IN.map((k) => ({
       label: k,
       on: L.searchIn[k] !== false,

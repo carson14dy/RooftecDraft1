@@ -22,6 +22,8 @@ import { NAV_OF } from "../shell/links";
 import { PopupManager } from "../shell/popups/manager";
 import { noticeValues } from "../shell/popups/notices";
 import { peopleValues } from "../shell/popups/people";
+import { searchValues } from "../shell/popups/search";
+import type { SearchRow } from "../shell/search";
 import type { NoticeActions, NoticeRow } from "../shell/notices";
 import type { PeopleActions, PeopleResult } from "../shell/people";
 import type { PopState, PopStore } from "../shell/popups/state";
@@ -279,6 +281,19 @@ function samplePeople(logic: DesignLogic): PeopleActions {
 // The id of the header's notifications button (the popup gives focus back to it).
 const NOTICES_BUTTON = "sh-bell-b";
 
+/**
+ * The search results (P-01) on the design registry's own sample search (its shSrGroups and shSrTailRows, already worded and cut
+ * into parts): the same popup values the live list draws (app/shell/popups/search.ts), with the design's rows and its own
+ * handlers in place of the API. The design's selected row (shSrActive) is kept.
+ */
+function sampleSearch(v: Bag, m: PopupManager) {
+  const row = (r: any): SearchRow => ({ title: r.title, meta: r.meta ?? "", href: r.href, icon: r.icon, parts: r.parts, go: r.go });
+  const groups = ((v.shSrGroups ?? []) as { label: string; rows: any[] }[]).map((g) => ({ label: g.label, rows: g.rows.map(row) }));
+  const tail = ((v.shSrTailRows ?? []) as any[]).map(row);
+  const active = typeof v.shSrActive === "string" ? Number(v.shSrActive.replace("sh-sr-", "")) : -1;
+  return searchValues(m, { groups, tail, hi: Number.isInteger(active) ? active : -1 });
+}
+
 function sampleNotices(logic: DesignLogic, m: PopupManager) {
   const st = (logic.state ?? {}) as Record<string, any>;
   const read = (st.shRead ?? {}) as Record<string, boolean>;
@@ -442,7 +457,6 @@ export function SampleOffice({ v, file, Page, PageBody, PageAfter, shared }: { v
     ...ours,
     shQKey: v.shQKey,
     shQFocus: v.shQFocus,
-    shSrActive: v.shSrActive,
     shFiltSome: v.shFiltSome,
     shFiltMsg: v.shFiltMsg,
     shFiltAria: v.shFiltAria,
@@ -459,6 +473,8 @@ export function SampleOffice({ v, file, Page, PageBody, PageAfter, shared }: { v
     }),
     // The notifications popup is the real one (A20a), on the design registry's sample notices.
     ...sampleNotices(logic, m),
+    // The search results are the real list's values (app/shell/popups/search.ts), on the design's sample search.
+    ...sampleSearch(v, m),
   };
   return (
     <OfficeFrame

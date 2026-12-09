@@ -4449,7 +4449,6 @@
  "app.settings-last-result-none-yet": "Last result: none yet",
  "app.settings-could-not-save-check-the-connection-and-try-agai": "Could not save. Check the connection and try again.",
  "app.settings-the-export-could-not-be-planned-try-again": "The export could not be planned. Try again.",
- "app.settings-company-details-are-entered-on-a-project-s-agree": "Company details are entered on a project's Agreement page. Editing them here is not built yet.",
  "app.settings-custom-prices": "Custom prices",
  "app.settings-restore-the-signed-value": "Restore the signed value"
 }

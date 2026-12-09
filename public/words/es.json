@@ -4449,7 +4449,6 @@
  "app.settings-last-result-none-yet": "Último resultado: ninguno todavía",
  "app.settings-could-not-save-check-the-connection-and-try-agai": "No se pudo guardar. Revise la conexión e intente de nuevo.",
  "app.settings-the-export-could-not-be-planned-try-again": "No se pudo planear la exportación. Intente de nuevo.",
- "app.settings-company-details-are-entered-on-a-project-s-agree": "Los datos de la empresa se anotan en la página de Acuerdo de un proyecto. Editarlos aquí todavía no está hecho.",
  "app.settings-custom-prices": "Precios propios",
  "app.settings-restore-the-signed-value": "Restaurar el valor firmado"
 }

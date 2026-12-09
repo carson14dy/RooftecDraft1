@@ -37,6 +37,24 @@ test("the Owner reads Company, changes and restores a custom price, and sees Pay
     await expect(main.getByText("Not set", { exact: true }).first()).toBeVisible();
     await expect(main.getByText("Real agreements stay practice copies until both numbers are entered.")).toBeVisible();
 
+    // Edit the company identity (P-60): a licence number saves through PATCH /company and reads back; clearing it reads "Not set" again.
+    const licence = main.locator("dl.pg-dl > div").filter({ hasText: "City contractor license number" }).locator("dd");
+    await expect(licence).toHaveText("Not set");
+    const edit = page.getByRole("dialog", { name: "Company identity" });
+    await main.getByRole("button", { name: "Edit the company identity…" }).click();
+    await expect(edit).toBeVisible();
+    await edit.locator("#kit-f-lic1").fill("SF-CL-4471");
+    await edit.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(edit).toHaveCount(0);
+    await expect(licence).toHaveText("SF-CL-4471");
+    await expect(main.locator("dl.pg-dl > div").filter({ hasText: "State excise license number" }).locator("dd")).toHaveText("Not set");
+    await main.getByRole("button", { name: "Edit the company identity…" }).click();
+    await expect(edit.locator("#kit-f-lic1")).toHaveValue("SF-CL-4471");
+    await edit.locator("#kit-f-lic1").fill("");
+    await edit.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(edit).toHaveCount(0);
+    await expect(licence).toHaveText("Not set");
+
     // Rates and settings: set a custom price, see it, restore it, see the history.
     await page.goto("/settings/rates");
     const row = main.locator("#pg-row-PRC1");
@@ -44,6 +62,7 @@ test("the Owner reads Company, changes and restores a custom price, and sees Pay
     await row.getByRole("button").first().click();
     const sheet = page.getByRole("dialog", { name: /Custom price: / });
     await expect(sheet).toBeVisible();
+    await expect(sheet.locator("#pg-f-eff")).toHaveAttribute("readonly", "");
     await sheet.locator("#pg-f-value").fill("401.00");
     await sheet.getByRole("button", { name: "Save", exact: true }).click();
     await expect(sheet).toHaveCount(0);

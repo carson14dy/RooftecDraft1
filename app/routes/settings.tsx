@@ -4,12 +4,11 @@ import { useLocation, useNavigate, useParams } from "react-router";
 
 import { api, ApiError } from "../lib/api";
 import { useViewer } from "../lib/viewer";
-import { NO_SETTINGS_UI, settingsValues, type HistoryRow, type SettingsActions, type SettingsLine, type SettingsPageData, type SettingsUi } from "../pages/settings/values";
+import { historyLines, NO_SETTINGS_UI, settingsValues, type HistoryRow, type SettingsActions, type SettingsLine, type SettingsPageData, type SettingsUi } from "../pages/settings/values";
 import { useOnline } from "../shell/hooks";
 import { useOffice } from "../shell/office-context";
-import { usePeopleActions } from "../shell/people";
-import { NO_REVENUE, type RevenueState } from "../shell/popups/revenue";
 import { PageAfter, Page } from "../ui/generated/Settings";
+import { Sheets } from "../ui/generated/_shell/Sheets";
 import settingsSheet from "../styles/pages/Settings.css?url";
 
 // Settings, part 1 (A49): the first live office page. It sits inside the office layout (routes/_office.tsx), reads the
@@ -23,7 +22,17 @@ export function meta() {
   return [{ title: "Settings · Rooftec" }];
 }
 
-const EMPTY: SettingsPageData = { company: null, legal: null, settings: null, rates: null, revenueSwitch: null, backups: null, laborWarranty: null };
+/** The company identity sheet (the design's P-60): the seven fields it draws, as typed. */
+const CO_KEYS = ["dname", "legal", "laddr", "phone", "email", "lic1", "lic2"] as const;
+type CoKey = (typeof CO_KEYS)[number];
+interface CoSheet {
+  f: Record<CoKey, string>;
+  err: string;
+  msg: string;
+  busy: boolean;
+}
+
+const EMPTY: SettingsPageData = { company: null, legal: null, settings: null, rates: null, backups: null, laborWarranty: null };
 
 /** The sheet the page keeps while a setting is being set (PG-SET) or its detail is open (PG-119). */
 interface Sheet {
@@ -57,7 +66,8 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
     const h = await read<{ history: HistoryRow[] }>(`/api/settings/${encodeURIComponent(id)}/history`);
     if (h) history[id] = h.history;
   }));
-  return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates, history, revenueSwitch: null, backups, laborWarranty };
+  return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates, history, backups, laborWarranty,
+    unavailable: { company: !company, legal: !legal, ...(owner ? { backups: !backups, laborWarranty: !laborWarranty } : {}) } };
 }
 
 const FORMAT = (id: string) => (id === "LAB-2" ? "a rise per 12, such as 6.50" : "dollars, such as 385.00");
@@ -70,14 +80,13 @@ export default function SettingsPage() {
   const params = useParams();
   const { hash } = useLocation();
   const navigate = useNavigate();
-  const people = usePeopleActions(viewer);
   const [data, setData] = useState<SettingsPageData>(EMPTY);
   const [tries, setTries] = useState(0);
   const touched = useRef(new Set<string>());
   const [ui, setUi] = useState<SettingsUi>(NO_SETTINGS_UI);
-  const [rev, setRev] = useState<RevenueState>(NO_REVENUE);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
+  const [co, setCo] = useState<CoSheet | null>(null);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
@@ -104,7 +113,12 @@ export default function SettingsPage() {
   const actions: SettingsActions = {
     go: (p) => navigate(`/settings/${p}`),
     retry: () => setTries((n) => n + 1),
-    editCompany: () => toast("Company details are entered on a project's Agreement page. Editing them here is not built yet."),
+    editCompany: (e) => {
+      const c = data.company, ct = data.legal?.contacts;
+      const trigger = ((e as { currentTarget?: Element | null } | undefined)?.currentTarget ?? null) as Element | null;
+      setCo({ f: { dname: c?.name ?? "", legal: c?.legal_name ?? "", laddr: c?.legal_address ?? "", phone: ct?.companyPhone ?? "", email: ct?.companyEmail ?? "", lic1: c?.city_license_no ?? "", lic2: c?.excise_license_no ?? "" }, err: "", msg: "", busy: false });
+      m.open("P-60", trigger);
+    },
     openSetting: (id, e) => {
       const l = lineOf(id);
       const trigger = ((e as { currentTarget?: Element | null } | undefined)?.currentTarget ?? null) as Element | null;
@@ -140,7 +154,6 @@ export default function SettingsPage() {
         if (x.parts > 1) toast(`The export comes in ${x.parts} parts; the next parts are in the sidebar's Export.`);
       })();
     },
-    people,
   };
 
   const saveSheet = async () => {
@@ -164,18 +177,69 @@ export default function SettingsPage() {
     toast(`${l?.name ?? sheet.id} is saved. It applies to new versions.`);
   };
 
+  // P-60 saves through the two company routes, only the fields that changed: PATCH /api/company (display name, legal name and
+  // address, the two licence numbers) and PUT /api/company/legal (phone and email). A cleared field is sent as null. The
+  // revision is read from the page's data at save time, and each step refetches, so a retry sends only what is left.
+  const saveCo = async () => {
+    if (!co || co.busy || !online) return;
+    const c = data.company, ct = data.legal?.contacts;
+    if (!c) return;
+    const t = (k: CoKey) => co.f[k].trim();
+    if (!t("dname")) return setCo({ ...co, err: "Enter the display name.", msg: "Nothing was saved. Enter the display name." });
+    const was: Record<CoKey, string> = { dname: c.name, legal: c.legal_name ?? "", laddr: c.legal_address ?? "", phone: ct?.companyPhone ?? "", email: ct?.companyEmail ?? "", lic1: c.city_license_no ?? "", lic2: c.excise_license_no ?? "" };
+    const changed = (k: CoKey) => t(k) !== was[k];
+    const nul = (k: CoKey) => t(k) || null;
+    const patch: Record<string, unknown> = {};
+    if (changed("dname")) patch.name = t("dname");
+    if (changed("legal")) patch.legalName = nul("legal");
+    if (changed("laddr")) patch.legalAddress = nul("laddr");
+    if (changed("lic1")) patch.cityLicenseNo = nul("lic1");
+    if (changed("lic2")) patch.exciseLicenseNo = nul("lic2");
+    const put: Record<string, unknown> = {};
+    if (changed("phone")) put.companyPhone = nul("phone");
+    if (changed("email")) put.companyEmail = nul("email");
+    setCo({ ...co, busy: true, err: "", msg: "" });
+    let patched = false;
+    try {
+      if (Object.keys(patch).length) {
+        await api("PATCH", "/api/company", { name: c.name, revision: (c as unknown as { revision: number }).revision, ...patch });
+        patched = true;
+      }
+      if (Object.keys(put).length) await api("PUT", "/api/company/legal", put);
+    } catch (e) {
+      const message = e instanceof ApiError ? e.message : "Could not save. Check the connection and try again.";
+      if (patched) await refresh();
+      return setCo({ ...co, busy: false, err: "", msg: (patched ? "Part was saved; the phone and email were not. " : "Nothing was saved. ") + message });
+    }
+    m.close();
+    setCo(null);
+    await refresh();
+    toast("Company identity saved. Documents made from now on use it.");
+  };
+
+  // The design's "Applies to" box (PG-SET) is a date the server has no place for: it reads, and does not change.
+  useEffect(() => {
+    const el = document.getElementById("pg-f-eff");
+    el?.setAttribute("readonly", "");
+    el?.setAttribute("aria-readonly", "true");
+  });
+
   const values: Record<string, any> = (() => {
     const v: Record<string, any> = { ...settingsValues({
-      viewer, pane, data, actions, m, offline: !online, ui, onUi: (p) => setUi((u) => ({ ...u, ...p })),
-      revenue: { state: rev, onState: (p) => setRev((r) => ({ ...r, ...p })) },
+      viewer, pane, data, actions, bag, offline: !online, ui, onUi: (p) => setUi((u) => ({ ...u, ...p })),
     }) };
-    // The Show revenue totals rows are the frame's own (its popup manager holds the confirm), under this page's ids.
-    v.pgRevRows = ((bag.shRevRows ?? []) as Record<string, unknown>[]).map((r) => ({ ...r, id: "pg-rev-" + String(r.id).replace(/^sv-rev-/, ""), pop: r.on === "true" ? null : "dialog", dis: !online }));
     const sl = sheet ? lineOf(sheet.id) : undefined;
     const dl = detail ? lineOf(detail) : undefined;
+    const coBag = {
+      kitSheetS: true, kitSheetId: "P-60", kitSheetTitle: "Company identity", kitSheetW: "width:480px", kitCloseAria: "Close company identity",
+      kitOn: { P60: true }, kitMsg: co?.msg ?? "", kitF: co?.f ?? {}, kitBad: { dname: co?.err ? "true" : "false" }, kitErr: { dname: co?.err ?? "" },
+      kitIn: Object.fromEntries(CO_KEYS.map((k) => [k, (e: { target?: { value?: string } }) => setCo((s) => (s ? { ...s, f: { ...s.f, [k]: e?.target?.value ?? "" }, err: "", msg: "" } : s))])),
+      kitCo: { label: co?.busy ? "Saving…" : "Save" }, kitCoSave: () => void saveCo(), kitOffHold: !!co?.busy || !online,
+    };
     return {
       ...bag,
       ...v,
+      ...(v.pgIs?.company && bag.shp?.P60 ? coBag : {}),
       shPageOk: true,
       shPageDenied: false,
       pgS: { title: sl ? `${sl.customizable ? "Custom price" : "Set"}: ${sl.name}` : "", code: sl?.id ?? "", now: sl && sl.value !== undefined && sl.value !== null ? String(sl.value) : "Unknown", who: sl?.setters.join(" and ") ?? "", valLabel: sl?.customizable ? "Custom price" : "Value", format: sl ? FORMAT(sl.id) : "", effLabel: "Applies to", isSet: false, isAns: false, fileName: "", foot: "The signed value stays in the history, and Restore brings it back.", save: sheet?.busy ? "Saving…" : "Save" },
@@ -209,9 +273,9 @@ export default function SettingsPage() {
                 <p className="kit-p">
                   <b>{lineOf(id)!.name}</b> · {id}
                 </p>
-                {(data.history?.[id] ?? []).map((h, i) => (
+                {historyLines(data.history?.[id] ?? []).map((h, i) => (
                   <p key={i} className="kit-p kit-muted">
-                    {`${h.value_before ?? "signed default"} to ${h.value_after ?? "signed default (restored)"}${h.created_at ? ` · ${h.created_at.slice(0, 10)}` : ""}`}
+                    {h.t}
                   </p>
                 ))}
                 {data.rates?.custom.includes(id) ? (
@@ -233,7 +297,7 @@ export default function SettingsPage() {
       ) : null}
     </div>
     {/* The sheets are drawn outside <main>, as the sample frame draws them (its `after`). */}
-    {mounted ? createPortal(<div data-sh-words="" style={{ display: "contents" }}>{PageAfter(values)}</div>, document.body) : null}
+    {mounted ? createPortal(<div data-sh-words="" style={{ display: "contents" }}>{PageAfter(values)}{values.shp?.P60 ? Sheets(values) : null}</div>, document.body) : null}
     </>
   );
 }

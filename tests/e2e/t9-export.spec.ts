@@ -32,7 +32,7 @@ test("the Owner sees the backup notice and downloads the records with the photo 
     await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
     await page.goto("/sign-in");
     await page.getByLabel("Email").fill(email);
-    await page.getByLabel("Password").fill(password);
+    await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
     // Changed in design draft 1: sign-in now lands on /pipeline (approved decision 6); the backup note is in the shell.
     await expect(page).toHaveURL(/\/pipeline/);

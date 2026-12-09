@@ -94,8 +94,25 @@ const PINNED_SHELL_WORDS: Record<string, string[]> = {
   // The word files hold the pinned design's own rows for those words (A39a); every other rule still scans them (F33).
   "public/words/en.json": ["bell"],
   "public/words/es.json": ["bell"],
+  // A24 (2026-12-09): the Sign in page is the first production page drawn from a generated board. The pinned design writes
+  // the company and Carson on it (the subtitle, the Owner's name and number for an old invite or ended access), and its
+  // shared Kit and Sheets blocks hold a sample conflict line. OPEN for Carson: whether the subtitle reads the company's
+  // name from the server (F33) instead of the pinned text.
+  "app/ui/generated/SignIn.tsx": ["DeYoung Contracting", "DeYoung"],
+  "app/ui/generated/_shell/Kit.tsx": ["DeYoung"],
+  "app/ui/generated/_shell/Sheets.tsx": ["DeYoung"],
 };
-const allowedHere = (path: string, short: string) => (PINNED_SHELL_WORDS[path] ?? []).includes(short);
+/**
+ * For a file listed here the word is allowed only on a line that holds one of these exact texts (A24 review), so a new
+ * occurrence elsewhere in the same file still fails. A file not listed has its words allowed on every line.
+ */
+const PINNED_SHELL_TEXTS: Record<string, string[]> = {
+  "app/ui/generated/SignIn.tsx": ['{"DeYoung Contracting · Sioux Falls"}', '{"Carson DeYoung · Owner · "}'],
+  "app/ui/generated/_shell/Kit.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],
+  "app/ui/generated/_shell/Sheets.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],
+};
+const allowedHere = (path: string, short: string, line: string) =>
+  (PINNED_SHELL_WORDS[path] ?? []).includes(short) && (PINNED_SHELL_TEXTS[path] ?? [line]).some((t) => line.includes(t));
 
 describe("no template leftovers in app/", () => {
   it("finds the app's source files", () => {
@@ -105,11 +122,11 @@ describe("no template leftovers in app/", () => {
   });
 
   it.each(forbidden)("has no %s", (_what, pattern, short) => {
-    const hits = sources.filter((s) => !allowedHere(s.path, short)).flatMap((s) =>
+    const hits = sources.flatMap((s) =>
       s.text
         .split("\n")
         .map((line, i) => ({ line, i }))
-        .filter(({ line }) => pattern.test(line))
+        .filter(({ line }) => pattern.test(line) && !allowedHere(s.path, short, line))
         .map(({ line, i }) => `${s.path}:${i + 1}: ${line.trim().slice(0, 120)}`),
     );
     expect(hits).toEqual([]);
@@ -142,6 +159,13 @@ describe("no template leftovers in app/", () => {
     const fake = { path: "app/routes/x.tsx", text: 'import S from "../ui/generated/SignIn";\nimport "../styles/pages/SignIn.css";' };
     expect(imports(fake)).toEqual(["app/ui/generated/SignIn.tsx", "app/styles/pages/SignIn.css"]);
     for (const p of reached) expect(sources.some((s) => s.path === p), p).toBe(true);
+  });
+
+  it("allows the pinned sign-in words only on their exact lines", () => {
+    expect(allowedHere("app/ui/generated/SignIn.tsx", "DeYoung", '{"Carson DeYoung · Owner · "}')).toBe(true);
+    expect(allowedHere("app/ui/generated/SignIn.tsx", "DeYoung", '{"Welcome to DeYoung"}')).toBe(false);
+    expect(allowedHere("app/ui/generated/_shell/Kit.tsx", "DeYoung", "const x = 'DeYoung';")).toBe(false);
+    expect(allowedHere("app/ui/generated/_shell/Header.tsx", "bell", "anything")).toBe(true);
   });
 
   it("would catch a leftover (the patterns are live)", () => {

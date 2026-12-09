@@ -1,5 +1,5 @@
 // What the office layout's popups show before their data exists (A5). The popups open, close and move as designed
-// (./manager.ts, ./values.ts); their lists come from the tasks that build each record: notices with A20a, search with
+// (./manager.ts, ./values.ts); their lists come from the tasks that build each record: notices with A20a (./notices.ts), search with
 // A20b, Help's support message and the New menu's sheets with A20c, companies and teams with A13 (./people.ts), the rail tools with
 // A21 to A23, the settings held at unknown with A18, View as with A16b, languages with A39a.
 // Until then each list is empty and the popup shows the design's own empty state. Nothing here is sample data, and no
@@ -21,11 +21,13 @@ import { ROLE_LABEL } from "../../lib/people";
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
 import { initials } from "../../lib/viewer";
-import { NO_COUNTS, shellBag } from "../bag";
+import { shellBag } from "../bag";
 import { toTop } from "../hooks";
 import { navFor, shellHref } from "../links";
+import { NO_NOTICE_ACTIONS, NO_NOTICES, noticeCounts, type NoticeActions, type NoticeState } from "../notices";
 import type { PeopleActions } from "../people";
 import type { PopupManager } from "./manager";
+import { noticeValues } from "./notices";
 import { NO_SHEET, peopleValues, type SheetState } from "./people";
 import { NO_REVENUE, revenueValues, type RevenueState } from "./revenue";
 
@@ -102,6 +104,8 @@ export interface LiveInput {
   onLocal: (patch: Partial<LiveLocal> | ((latest: LiveLocal) => Partial<LiveLocal>)) => void;
   /** The company and team calls to the API (./people.ts, ../people.ts). */
   act: PeopleActions;
+  /** The person's notices and the calls that mark them read (../notices.ts); none until read (the popup then shows its empty state). */
+  notices?: { state: NoticeState; act: NoticeActions };
   /** The time now (the calendar's week); the clock when not given. */
   now?: Date;
 }
@@ -124,7 +128,7 @@ export function officeBag(m: PopupManager, i: OfficeInput): Bag {
     nav: navFor(i.pathname),
     companies: i.viewer.companies.length,
     teams: i.viewer.teams.length,
-    counts: NO_COUNTS,
+    counts: noticeCounts(i.notices?.state ?? NO_NOTICES),
     side: i.side,
     narrow: i.narrow,
     offline: i.offline,
@@ -231,14 +235,14 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     shKeysToggle: i.onKeys,
     shKeyRows: keyRows.concat({ key: "Esc", does: "Close a menu or popup" }),
 
-    // Notifications (P-06): none until A20a.
-    shNtNeeds: L.ntTab === "all" ? "false" : "true",
-    shNtAll: L.ntTab === "all" ? "true" : "false",
-    shNtPickNeeds: () => i.onLocal({ ntTab: "needs" }),
-    shNtPickAll: () => i.onLocal({ ntTab: "all" }),
-    shNtEmpty: true,
-    shNtAny: false,
-    shNtRows: [],
+    // Notifications (P-06): the person's own, read from the API (A20a, ../notices.ts).
+    ...noticeValues(m, {
+      state: i.notices?.state ?? NO_NOTICES,
+      act: i.notices?.act ?? NO_NOTICE_ACTIONS,
+      tab: L.ntTab,
+      onTab: (ntTab) => i.onLocal({ ntTab }),
+      link: (file, hash) => shellHref(file, hash),
+    }),
 
     // Profile (P-07): the person's own name and role. View as is the Owner's, from A16b; languages from A39a (below).
     shPfLabel: me.name + ", " + me.roleName,

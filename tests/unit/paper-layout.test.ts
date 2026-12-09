@@ -11,19 +11,26 @@ const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
 const code = (f: string) => read(f).replace(/^\s*\/\/.*$/gm, "");
 
 describe("the paper layout (A8a, app/routes/_paper.tsx)", () => {
-  it("is in the production route table, in the public tree, holding no route yet", () => {
+  it("is in the production route table, in the public tree, holding the front door, sign in and set password (A24)", () => {
     const routes = code("app/routes.ts");
-    expect(routes).toContain('layout("routes/_paper.tsx", [])');
+    expect(routes).toContain('layout("routes/_paper.tsx", [index("routes/index.tsx"), route("sign-in", "routes/sign-in.tsx"), route("set-password", "routes/set-password.tsx")])');
     // After the phones' layout and before the old public screens: tree 3 of plan 1.1.
     expect(routes.indexOf('layout("routes/_paper.tsx"')).toBeGreaterThan(routes.indexOf("old-screens-phone"));
     expect(routes.indexOf('layout("routes/_paper.tsx"')).toBeLessThan(routes.indexOf("old-screens-public"));
-    // No production address changes: sign in, set password and the link page stay the old screens.
-    for (const [path, file] of [
-      ["sign-in", "sign-in"],
-      ["set-password", "set-password"],
-      ["l", "link"],
-    ]) expect(routes).toContain(`route("${path}", "routes/${file}.tsx")`);
-    expect(routes).not.toMatch(/_paper\.tsx",\s*\[\s*[^\]\s]/);
+    // The customer's link page stays an old screen until A34; sign in and set password are no longer old screens.
+    const old = routes.slice(routes.indexOf("old-screens-public"));
+    expect(old).toContain('route("l", "routes/link.tsx")');
+    expect(old).not.toMatch(/sign-in|set-password|routes\/index/);
+    // Nothing else is in the paper layout.
+    expect([...routes.slice(routes.indexOf('layout("routes/_paper.tsx"')).split("\n")[0]!.matchAll(/route\("([^"]+)"/g)].map((m) => m[1])).toEqual(["sign-in", "set-password"]);
+  });
+
+  it("each paper page loads its own sheets, the layout none", () => {
+    for (const f of ["app/routes/index.tsx", "app/routes/sign-in.tsx", "app/routes/set-password.tsx"]) {
+      const src = code(f);
+      expect(src, f).toMatch(/export const links = /);
+      expect(src, f).toContain("pages/SignIn.css?url");
+    }
   });
 
   it("renders its page and nothing else", () => {

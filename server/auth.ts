@@ -45,7 +45,7 @@ async function firstCompanyId(db: pg.Pool, userId: string): Promise<string | nul
  * tables and auth_first_company_id() (server/db-logins.ts). The CLI's bootstrap passes the owner's pool.
  */
 export function createAuth(db: pg.Pool, options: AuthOptions) {
-  return betterAuth({
+  const auth = betterAuth({
     appName: "Rooftec",
     database: db,
     secret: options.secret,
@@ -76,9 +76,27 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
       },
     },
   });
+  signInPools.set(auth, db);
+  return auth;
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+const signInPools = new WeakMap<object, pg.Pool>();
+
+/**
+ * A24: true only when the request holds a live session (so the password was right) whose user once belonged and no longer
+ * does: every membership revoked. A stranger, a wrong password and no session all answer false. One boolean from
+ * auth_has_ended_access(), which the sign-in login may run (migration 070).
+ */
+export async function hasEndedAccess(auth: Auth, headers: Headers): Promise<boolean> {
+  const db = signInPools.get(auth);
+  if (!db) return false;
+  const found = await auth.api.getSession({ headers });
+  if (!found) return false;
+  const { rows } = await db.query<{ ended: boolean }>("select auth_has_ended_access($1) as ended", [found.user.id]);
+  return rows[0]?.ended === true;
+}
 
 /**
  * The acting member for a request, read fresh each time (FX02: a role change applies at the next action).
@@ -160,20 +178,25 @@ async function memberActor(c: pg.PoolClient, userId: string, companyId: string, 
 }
 
 /**
- * Creates (or finds) the user for an invite and returns a one-time set-password token. The member uses it
- * with POST /api/auth/reset-password; nobody else ever sees or sets their password.
+ * Creates the user for an invite and returns a one-time set-password token. The member uses it with
+ * POST /api/auth/reset-password; nobody else ever sees or sets their password. An email that already has an account
+ * gets no token (hotfix: a token for an existing user lets another company's admin set that person's password).
+ * That person signs in with their own password.
  */
-export async function inviteUser(auth: Auth, email: string, name: string): Promise<{ userId: string; token: string; expiresAt: Date }> {
+export type Invite =
+  | { userId: string; token: string; expiresAt: Date; existingAccount: false }
+  | { userId: string; token: null; expiresAt: null; existingAccount: true };
+
+export async function inviteUser(auth: Auth, email: string, name: string): Promise<Invite> {
   const ctx = await auth.$context;
   const normalized = email.trim().toLowerCase();
   const existing = await ctx.internalAdapter.findUserByEmail(normalized);
-  const user =
-    existing?.user ??
-    (await ctx.internalAdapter.createUser({ email: normalized, name: name.trim(), emailVerified: false }, { method: "admin" }));
+  if (existing?.user) return { userId: existing.user.id, token: null, expiresAt: null, existingAccount: true };
+  const user = await ctx.internalAdapter.createUser({ email: normalized, name: name.trim(), emailVerified: false }, { method: "admin" });
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
   await ctx.internalAdapter.createVerificationValue({ identifier: `reset-password:${token}`, value: user.id, expiresAt });
-  return { userId: user.id, token, expiresAt };
+  return { userId: user.id, token, expiresAt, existingAccount: false };
 }
 
 /**

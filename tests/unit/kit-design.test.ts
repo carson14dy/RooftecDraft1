@@ -246,7 +246,7 @@ describe("the kit's rules do what the pinned design's logic does (A6)", () => {
 
   it("K15 page gate: the shell values' gate and panel words on every board, for every viewer", async () => {
     // shVals() itself, not the drawn values: a board may set the gate again after it (Reports does, for Sales'
-    // replies), so neither a picture nor renderVals() holds the kit's decision on every board. 29 boards, 5 viewers.
+    // replies), so neither a picture nor renderVals() holds the kit's decision on every board. 28 boards with a design logic (SignIn's was rewritten, A24), 5 viewers.
     const names = Object.keys(screens).map((k) => k.replace(/^.*\/(.+)\.tsx$/, "$1")).filter((n) => logics[`../../app/ui/legacy/${n}.logic.ts`]);
     const gate = async (name: string, kit: boolean) => {
       vi.resetModules();
@@ -267,7 +267,7 @@ describe("the kit's rules do what the pinned design's logic does (A6)", () => {
         if (d.shPageDenied) denied.push(`${name} as ${viewAs}`);
       });
     }
-    expect(names).toHaveLength(29);
+    expect(names).toHaveLength(28);
     // Not vacuous: the denied pages, the General contractor's phones and Reports among them.
     expect(denied).toEqual(expect.arrayContaining(["Canvass-Phone as gc", "Field-Sales as gc", "Reports as gc"]));
     expect(denied.length).toBeLessThan(names.length * VIEWERS.length);

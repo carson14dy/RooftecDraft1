@@ -55,6 +55,7 @@ import { type Auth, resolveActor } from "./auth";
 import { type SettingsFor } from "./settings";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
 import { jobScopeFor } from "./job-scope";
+import { noticeVersionEvent } from "./notifications";
 import { isUuid, withTenant } from "./db";
 import { loadPricingInputs, money, percentSetting, shapeDraftQuote } from "./draft-quote";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
@@ -809,6 +810,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       await insertChangeOrder(c, { projectId: project.id, optionId, versionId: id, contract, kind: r.changeOrder.kind, reason: r.changeOrder.reason, midInstall: r.changeOrder.midInstall, newTotal: total!, lines: r.changeOrder.lines });
     }
     await recordStep(c, project.id);
+    await noticeVersionEvent(c, actor, { event: "prepared", versionId: id, projectId: project.id, versionNumber: snapshot.meta.number, isChange: contract !== null, preparedBy: actor.userId });
     return { status: 201, body: await detail(c, actor, id) };
   }));
 
@@ -935,6 +937,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     );
     if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
     await recordStep(c, v.project_id);
+    await noticeVersionEvent(c, actor, { event: "approved", versionId: id, projectId: v.project_id, versionNumber: v.number, isChange: v.amends_id !== null, preparedBy: v.prepared_by });
     const internal = s.view_internal.internal;
     return {
       body: {
@@ -963,6 +966,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       const { rows } = await c.query("update estimate_version set state = $1, state_reason = $2 where id = $3 and revision = $4 returning id", [to, reason, id, rev]);
       if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
       await recordStep(c, v.project_id);
+      if (to === "returned") await noticeVersionEvent(c, actor, { event: "returned", versionId: id, projectId: v.project_id, versionNumber: v.number, isChange: v.amends_id !== null, preparedBy: v.prepared_by });
       return { body: { version: versionHeader(await getVersion(c, id)) } };
     });
   api.post("/quote-versions/:id/return", close("returned"));

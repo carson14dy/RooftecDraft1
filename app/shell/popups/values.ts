@@ -2,7 +2,7 @@
 // the anchored menus' place, the rail mini popup's frame (docked or free, its title and full-screen link, the drag),
 // the profile menu's View as fold and the toast. Behaviour only, worded as the shell template words it: what a popup
 // lists (search results, notices, the calendar, the settings held at unknown) is not here. It comes from the design's
-// logic in the sample test build until A13 to A23 rewrite it, and is empty in the office layout until then.
+// logic in the sample test build until A13 to A23 rewrite it; the office layout's notices are the real ones since A20a (./notices.ts).
 import type { Bag } from "../../ui/runtime";
 import { isRail, popKey, POPUP_IDS, RAIL_TOOLS, type PopupManager } from "./manager";
 

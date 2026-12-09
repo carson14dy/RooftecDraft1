@@ -103,30 +103,13 @@ test("F1: each role lands on its own home from sign-in and from /", async ({ bro
       await page.goto("/sign-in");
       await ready(page);
       await page.getByLabel("Email").fill(who.email);
-      await page.getByLabel("Password").fill(who.password);
+      await page.getByLabel("Password", { exact: true }).fill(who.password);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`${path}$`));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(h1);
       await page.goto("/");
       await expect(page).toHaveURL(new RegExp(`${path}$`));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(h1);
-    } finally {
-      await ctx.close();
-    }
-  }
-});
-
-test("F13: the sign-in display line and lede are the template's", async ({ browser }) => {
-  for (const viewport of WIDTHS) {
-    const ctx = await browser.newContext({ baseURL, viewport, extraHTTPHeaders: client(5) });
-    const page = await ctx.newPage();
-    try {
-      await page.goto("/sign-in");
-      await ready(page);
-      await expect(page.locator(".auth-head .display")).toHaveText("Your workday, organized.");
-      await expect(page.locator(".auth-head .lede")).toHaveText("Projects, plans and paperwork in one place.");
-      await noSideways(page, `sign-in ${viewport.width}`);
-      await shot(page, `R3-signin-${viewport.width}`);
     } finally {
       await ctx.close();
     }
@@ -207,18 +190,16 @@ test("F8: the typed pin and the password match mark their fields invalid and poi
   try {
     await p.goto("/set-password?token=not-a-real-token");
     await ready(p);
-    await p.locator("#password").fill("longenough1");
-    await p.locator("#again").fill("different22");
-    await p.getByRole("button", { name: "Save password" }).click();
-    const err = p.locator("form .error");
-    await expect(err).toHaveText("The two passwords differ.");
-    const again = p.locator("#again");
+    await p.locator("#pg-n1").fill("longenough1");
+    await p.locator("#pg-n2").fill("different22");
+    await p.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(p.locator("#pg-err")).toHaveText("The two passwords differ. Type the same password twice.");
+    const again = p.locator("#pg-n2");
     await expect(again).toHaveAttribute("aria-invalid", "true");
-    expect((await again.getAttribute("aria-describedby"))!.split(" ")).toContain((await err.getAttribute("id")) ?? "none");
-    await shot(p, "R3-setpassword-mismatch");
-    await p.locator("#again").fill("longenough1");
-    await p.getByRole("button", { name: "Save password" }).click();
-    await expect(p.locator("#again[aria-invalid=true]")).toHaveCount(0); // a matching retry clears it (the fake token then shows the expired panel)
+    await p.locator("#pg-n2").fill("longenough1");
+    await expect(p.locator("#pg-n2[aria-invalid=true]")).toHaveCount(0); // typing in the named field clears the mark
+    await p.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(p.locator("#pg-err")).toHaveText("This link is used up or expired. Ask Carson for a new invite."); // the fake token shows the old-invite view
   } finally {
     await anon.close();
   }

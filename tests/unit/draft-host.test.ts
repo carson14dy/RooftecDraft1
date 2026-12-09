@@ -30,7 +30,9 @@ describe("draft index", () => {
   it("has a generated screen and logic module for every board", () => {
     for (const b of BOARDS) {
       expect(readdirSync(path.join(ROOT, "app/ui/generated"))).toContain(b.file + ".tsx");
-      expect(readdirSync(path.join(ROOT, "app/ui/legacy"))).toContain(b.file + ".logic.ts");
+      // a board whose logic was rewritten (tools/port REWRITTEN) has its module elsewhere and no legacy file
+      if (b.file !== "SignIn") expect(readdirSync(path.join(ROOT, "app/ui/legacy"))).toContain(b.file + ".logic.ts");
+      else expect(readdirSync(path.join(ROOT, "app/ui/legacy"))).not.toContain(b.file + ".logic.ts");
     }
   });
 });

@@ -33,7 +33,7 @@ async function signIn(page: Page) {
   await page.route("https://tiles.openfreemap.org/natural_earth/**", (r) => r.fulfill({ status: 404, body: "" }));
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   // Changed in design draft 1: sign-in now lands on /pipeline (approved decision 6); these tests need the map.
   await expect(page).toHaveURL(/\/pipeline/);

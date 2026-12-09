@@ -103,7 +103,8 @@ export async function migrateDatabase(): Promise<string> {
 
 /**
  * Creates the first company and its Owner/Admin (server/cli.js bootstrap). Returns a one-time
- * set-password token for the owner; there is no public sign-up (G11).
+ * set-password token for a new owner; an email that already has an account gets none (existingAccount) and signs in
+ * with its own password. There is no public sign-up (G11).
  */
 export async function bootstrapOwner(input: { company: string; email: string; name: string; devSeed?: boolean }) {
   const pool = getOwnerPool();
@@ -127,7 +128,7 @@ export async function bootstrapOwner(input: { company: string; email: string; na
       await client.query("update company set legal_name = $2 where id = $1", [companyId, s.legalName]);
     }
     await client.query("commit");
-    return { companyId, userId: invite.userId, setPasswordToken: invite.token, expiresAt: invite.expiresAt };
+    return { companyId, userId: invite.userId, setPasswordToken: invite.token, expiresAt: invite.expiresAt, existingAccount: invite.existingAccount };
   } catch (error) {
     await client.query("rollback");
     throw error;

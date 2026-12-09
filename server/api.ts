@@ -5,7 +5,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 
 import { effectiveEngineSettings, registerSettingsRoutes, seamSettingsFor, type SettingsFor } from "./settings";
 import { memberNames, registerAgreementRoutes } from "./agreements";
-import { type Auth, inviteUser, resolveActor, revokeSessions } from "./auth";
+import { type Auth, hasEndedAccess, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
 import { backupNotice, recentBackups } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
@@ -25,10 +25,15 @@ import { registerPermissionRoutes } from "./permissions";
 import { jobScopeFor, registerJobScopeRoutes, stripAmounts } from "./job-scope";
 import { registerPhotoRoutes } from "./photos";
 import { registerVisibilityRoutes } from "./visibility";
+import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerPricebookImportRoutes } from "./pricebook-import";
 import { registerInquiryRoutes } from "./inquiries";
+import { registerNotificationRoutes } from "./notifications";
+import { registerNoteRoutes } from "./tools/notes";
+import { registerTaskRoutes } from "./tools/tasks";
+import { registerSearchRoutes } from "./search";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
@@ -79,6 +84,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   const api = express.Router();
   // Better Auth's own routes (sign-in, sign-out, reset-password, sessions). It joins the mount path and the
   // request path itself, and it must come before the JSON body parser.
+  // View as (A16b): while the Owner or an Admin previews someone, every change is refused first, Better Auth's own routes included
+  // (update-user, change-password, revoke-sessions); only sign-out and stopping the preview pass (server/view-as.ts).
+  api.use(refuseWritesWhileViewing(auth, db));
   api.all("/auth/*splat", toNodeHandler(auth));
   // The customer's public link (T13): its own 4 kB JSON parser and headers, so it comes before the API's parser. It
   // never resolves a session; a live link's own signed context is its only access.
@@ -102,7 +110,11 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
     (action: Action, handler: Handler) =>
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
-        const actor = authorize(await resolveActor(auth, db, headersOf(req)), action);
+        const headers = headersOf(req);
+        const found = await resolveActor(auth, db, headers);
+        // A24: a revoked member with the right password is told access ended; every other 401 stays the same.
+        if (!found && (await hasEndedAccess(auth, headers))) throw new HttpError(401, "unauthenticated", "Sign in first.", { reason: "access_ended" });
+        const actor = authorize(found, action);
         const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
           const scope = await jobScopeFor(c, actor, action, req, "strip"); // A15: own jobs and assigned jobs, before the handler runs
           const answer = await handler(req, actor, c);
@@ -138,6 +150,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- me, companies and teams (A13) ----------
   registerPeopleRoutes(api, route, { auth });
   registerPermissionRoutes(api, route);
+  registerViewAsRoutes(api, { auth, db });
 
   // ---------- Show revenue totals, per role (A16a) ----------
   registerVisibilityRoutes(api, route);
@@ -247,12 +260,14 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   }));
   api.post("/members", route("member.manage", async (req, _a, c) => {
     const role = oneOf(req.body, "role", ROLES);
+    // An existing account gets the membership and no token: the person signs in with their own password. There is
+    // no consent step yet (open item for Carson).
     const invite = await inviteUser(auth, text(req.body, "email", 320), text(req.body, "name"));
     const { rows } = await c.query(
       "insert into membership (company_id, user_id, role) values (app_company_id(), $1, $2) returning id, user_id, role, revision",
       [invite.userId, role],
     );
-    return { status: 201, body: { member: rows[0], setPasswordToken: invite.token, expiresAt: invite.expiresAt } };
+    return { status: 201, body: { member: rows[0], setPasswordToken: invite.token, expiresAt: invite.expiresAt, existingAccount: invite.existingAccount } };
   }));
   api.patch("/members/:id", route("member.manage", async (req, _a, c) => {
     const id = idParam(req);
@@ -341,6 +356,13 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- leads and Projects (T7) ----------
   registerProjectRoutes(api, route);
   registerInquiryRoutes(api, route);
+
+  // ---------- the bell: notices and each person's choice of kinds (A20a) ----------
+  registerNotificationRoutes(api, route);
+  // ---------- the Tools page: a member's own notes, tasks and lists (A21) ----------
+  registerNoteRoutes(api, route);
+  registerTaskRoutes(api, route);
+  registerSearchRoutes(api, route); // A20b: the shell's search box
   registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word
   registerCommissionRoutes(api, route); // A15b: the commission record, the two rates, a job's lead type
 

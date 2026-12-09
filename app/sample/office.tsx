@@ -20,7 +20,11 @@ import { ProjectFrame } from "../shell/ProjectFrame";
 import { toTop, useNarrow, useSidebar } from "../shell/hooks";
 import { NAV_OF } from "../shell/links";
 import { PopupManager } from "../shell/popups/manager";
+import { noticeValues } from "../shell/popups/notices";
 import { peopleValues } from "../shell/popups/people";
+import { searchValues } from "../shell/popups/search";
+import type { SearchRow } from "../shell/search";
+import type { NoticeActions, NoticeRow } from "../shell/notices";
 import type { PeopleActions, PeopleResult } from "../shell/people";
 import type { PopState, PopStore } from "../shell/popups/state";
 import { usePopupEffects } from "../shell/popups/usePopups";
@@ -252,6 +256,8 @@ function samplePeople(logic: DesignLogic): PeopleActions {
     // The sample build's language is the design's own switch (its own logic), not the real API's.
     setLanguage: () => Promise.resolve(ok),
     setRevenue: () => Promise.resolve(ok),
+    viewAs: () => Promise.resolve(ok),
+    stopViewAs: () => Promise.resolve(ok),
     renameCompany: (name) => edit(() => ({ name })),
     addCompany: (name) => {
       let k = orgs().length + 1;
@@ -267,6 +273,68 @@ function samplePeople(logic: DesignLogic): PeopleActions {
     addTeam: (name) => edit((o) => ({ teams: o.teams.concat(name), team: o.teams.length })),
     switchTeam: (id) => edit(() => ({ team: Number(id.replace("team-", "")) })),
   };
+}
+
+/**
+ * The Notifications popup on the design registry's sample notices (its shNotices rows, read marks and tab): the same popup values the
+ * live one draws (app/shell/popups/notices.ts), with the design's own state in place of the API. The design opens its
+ * lead sheet itself for the website-request row; every other row is a link.
+ */
+// The id of the header's notifications button (the popup gives focus back to it).
+const NOTICES_BUTTON = "sh-bell-b";
+
+/**
+ * The search results (P-01) on the design registry's own sample search (its shSrGroups and shSrTailRows, already worded and cut
+ * into parts): the same popup values the live list draws (app/shell/popups/search.ts), with the design's rows and its own
+ * handlers in place of the API. The design's selected row (shSrActive) is kept.
+ */
+function sampleSearch(v: Bag, m: PopupManager) {
+  const row = (r: any): SearchRow => ({ title: r.title, meta: r.meta ?? "", href: r.href, icon: r.icon, parts: r.parts, go: r.go });
+  const groups = ((v.shSrGroups ?? []) as { label: string; rows: any[] }[]).map((g) => ({ label: g.label, rows: g.rows.map(row) }));
+  const tail = ((v.shSrTailRows ?? []) as any[]).map(row);
+  const active = typeof v.shSrActive === "string" ? Number(v.shSrActive.replace("sh-sr-", "")) : -1;
+  return searchValues(m, { groups, tail, hi: Number.isInteger(active) ? active : -1 });
+}
+
+function sampleNotices(logic: DesignLogic, m: PopupManager) {
+  const st = (logic.state ?? {}) as Record<string, any>;
+  const read = (st.shRead ?? {}) as Record<string, boolean>;
+  const src = (logic.shNotices?.() ?? []) as { id: string; text: string; where: string; age: string; href: string; icon: string; ov: boolean; needs: boolean }[];
+  const rows: NoticeRow[] = src.map((r) => {
+    const kit = r.href === "P-15";
+    return {
+      id: r.id,
+      text: r.text,
+      where: r.where,
+      age: r.age,
+      href: kit ? "Pipeline.dc.html" : r.href,
+      icon: r.icon,
+      ov: r.ov,
+      needs: r.needs,
+      unread: r.needs && !read[r.id],
+      open: kit
+        ? (e) => {
+            e?.preventDefault?.();
+            (logic as any).shOpen("P-15", (logic as any).shEl(NOTICES_BUTTON), { kitLeadPrefill: { source: "Website form", area: "East side, Sioux Falls" } });
+          }
+        : undefined,
+    };
+  });
+  const mark = (ids: string[]) => {
+    const next = { ...((logic.state ?? {}) as Record<string, any>).shRead };
+    for (const id of ids) next[id] = true;
+    logic.setState({ shRead: next });
+    return Promise.resolve<PeopleResult>({ ok: true });
+  };
+  const act: NoticeActions = { markRead: (id) => mark([id]), markAllRead: () => mark(rows.flatMap((r) => (r.id ? [r.id] : []))) };
+  const unread = rows.filter((r) => r.unread);
+  return noticeValues(m, {
+    state: { rows, unread: unread.length, unreadOverdue: unread.filter((r) => r.ov).length },
+    act,
+    tab: st.shNTab === "all" ? "all" : "needs",
+    onTab: (shNTab) => logic.setState({ shNTab }),
+    link: designHref,
+  });
 }
 
 /** The viewer, the company and the counts the design logic shows now (its state and the sample registry). */
@@ -391,7 +459,6 @@ export function SampleOffice({ v, file, Page, PageBody, PageAfter, shared }: { v
     ...ours,
     shQKey: v.shQKey,
     shQFocus: v.shQFocus,
-    shSrActive: v.shSrActive,
     shFiltSome: v.shFiltSome,
     shFiltMsg: v.shFiltMsg,
     shFiltAria: v.shFiltAria,
@@ -406,6 +473,10 @@ export function SampleOffice({ v, file, Page, PageBody, PageAfter, shared }: { v
       onSheet: (patch) => logic.setState(sheetState(patch)),
       act: samplePeople(logic),
     }),
+    // The notifications popup is the real one (A20a), on the design registry's sample notices.
+    ...sampleNotices(logic, m),
+    // The search results are the real list's values (app/shell/popups/search.ts), on the design's sample search.
+    ...sampleSearch(v, m),
   };
   return (
     <OfficeFrame

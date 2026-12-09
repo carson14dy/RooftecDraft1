@@ -1,6 +1,6 @@
 // What the office layout's popups show before their data exists (A5). The popups open, close and move as designed
-// (./manager.ts, ./values.ts); their lists come from the tasks that build each record: notices with A20a, search with
-// A20b, Help's support message and the New menu's sheets with A20c, companies and teams with A13 (./people.ts), the rail tools with
+// (./manager.ts, ./values.ts); their lists come from the tasks that build each record: notices with A20a (./notices.ts), search with
+// A20b (./search.ts), Help's support message and the New menu's sheets with A20c, companies and teams with A13 (./people.ts), the rail tools with
 // A21 to A23, the settings held at unknown with A18, View as with A16b, languages with A39a.
 // Until then each list is empty and the popup shows the design's own empty state. Nothing here is sample data, and no
 // person is named but the one signed in.
@@ -17,15 +17,20 @@
 // the settings held at unknown in Settings; everyone else sees their own access there instead. View as is the Owner's
 // and is off until A16b. Renaming or adding a company or a team is the Owner's (A13). The notices each
 // person can choose are their role's own.
+import { ROLE_LABEL } from "../../lib/people";
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
 import { initials } from "../../lib/viewer";
-import { NO_COUNTS, shellBag } from "../bag";
+import { shellBag } from "../bag";
 import { toTop } from "../hooks";
 import { navFor, shellHref } from "../links";
+import { NO_NOTICE_ACTIONS, NO_NOTICES, noticeCounts, type NoticeActions, type NoticeState } from "../notices";
 import type { PeopleActions } from "../people";
+import { NO_SEARCH, type SearchState } from "../search";
 import type { PopupManager } from "./manager";
+import { noticeValues } from "./notices";
 import { NO_SHEET, peopleValues, type SheetState } from "./people";
+import { searchKey, searchTotal, searchValues } from "./search";
 import { NO_REVENUE, revenueValues, type RevenueState } from "./revenue";
 
 /** The notices a person can choose in Settings, by seat: the shell template's own words. */
@@ -101,6 +106,10 @@ export interface LiveInput {
   onLocal: (patch: Partial<LiveLocal> | ((latest: LiveLocal) => Partial<LiveLocal>)) => void;
   /** The company and team calls to the API (./people.ts, ../people.ts). */
   act: PeopleActions;
+  /** The person's notices and the calls that mark them read (../notices.ts); none until read (the popup then shows its empty state). */
+  notices?: { state: NoticeState; act: NoticeActions };
+  /** The search results for what is typed and the row the arrow keys are on (../search.ts); none until read (the popup then shows its empty state). */
+  search?: { state: SearchState; hi: number; setHi: (hi: number) => void };
   /** The time now (the calendar's week); the clock when not given. */
   now?: Date;
 }
@@ -123,7 +132,7 @@ export function officeBag(m: PopupManager, i: OfficeInput): Bag {
     nav: navFor(i.pathname),
     companies: i.viewer.companies.length,
     teams: i.viewer.teams.length,
-    counts: NO_COUNTS,
+    counts: noticeCounts(i.notices?.state ?? NO_NOTICES),
     side: i.side,
     narrow: i.narrow,
     offline: i.offline,
@@ -132,21 +141,22 @@ export function officeBag(m: PopupManager, i: OfficeInput): Bag {
     onQuery: i.onQuery,
     link: (file, hash) => shellHref(file, hash),
     toTop,
-    // View as is the Owner's read-only preview held by the server (A16b); until then nobody is viewing as anyone.
-    backToOwner: () => undefined,
+    // View as is the Owner's read-only preview held by the server (A16b): the bar's Back ends it.
+    backToOwner: () => void i.act.stopViewAs(),
     pop: { m, asOf: "" },
   });
   return {
     ...bag,
     ...liveValues(m, i),
     // Esc in the search field closes its results and keeps the typing.
-    shQKey: (e: { key: string; preventDefault(): void; stopPropagation(): void }) => {
-      if (e.key === "Escape" && m.is("P-01")) {
-        e.preventDefault();
-        e.stopPropagation();
-        m.store.set({ open: null });
-      }
-    },
+    shQKey: searchKey(m, {
+      // Enter and the arrow keys act only on rows read for the text now typed; rows kept on screen while the next read is in flight are not theirs.
+      total: i.search && i.search.state.done && i.search.state.q === i.query.trim() ? searchTotal(i.search.state.groups) : 0,
+      hi: i.search?.hi ?? -1,
+      setHi: i.search?.setHi ?? (() => undefined),
+      query: i.query,
+      offline: i.offline,
+    }),
     shQFocus: (e: { target: Element }) => {
       if (i.query.trim().length >= 2 && !m.state.open) m.open("P-01", e.target);
     },
@@ -187,14 +197,13 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
   };
   const keyRows = i.keys ? [{ key: "/", does: "Search" }, { key: "T", does: "Tasks for today" }, { key: "?", does: "This list" }] : [];
   return {
-    // Search (P-01, P-02): no source yet, so nothing matches (A20b).
-    shSrGroups: [],
-    shSrTail: false,
-    shSrTailRows: [],
+    // Search (P-01, P-02): the groups the API answered for what is typed (A20b, ../search.ts); a group with no row is not drawn.
+    ...searchValues(m, { groups: i.search?.state.groups ?? [], hi: i.search?.hi ?? -1 }),
     shSrOff: i.offline,
-    shSrNone: !i.offline && q.length >= 2,
+    // "Nothing matches" waits for the read of this very text to come back.
+    shSrNone: !i.offline && q.length >= 2 && (!i.search || (i.search.state.done && i.search.state.q === q && i.search.state.groups.length === 0)),
     shSrNoneText: "Nothing matches " + q + ". Check the P-number or try the street name.",
-    // The places to search in are kept for when search has a source; one place at least stays on (the template's rule).
+    // The places to search in go to the API as `in=` (../search.ts); one place at least stays on (the template's rule).
     shFilts: SEARCH_IN.map((k) => ({
       label: k,
       on: L.searchIn[k] !== false,
@@ -230,22 +239,31 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     shKeysToggle: i.onKeys,
     shKeyRows: keyRows.concat({ key: "Esc", does: "Close a menu or popup" }),
 
-    // Notifications (P-06): none until A20a.
-    shNtNeeds: L.ntTab === "all" ? "false" : "true",
-    shNtAll: L.ntTab === "all" ? "true" : "false",
-    shNtPickNeeds: () => i.onLocal({ ntTab: "needs" }),
-    shNtPickAll: () => i.onLocal({ ntTab: "all" }),
-    shNtEmpty: true,
-    shNtAny: false,
-    shNtRows: [],
+    // Notifications (P-06): the person's own, read from the API (A20a, ../notices.ts).
+    ...noticeValues(m, {
+      state: i.notices?.state ?? NO_NOTICES,
+      act: i.notices?.act ?? NO_NOTICE_ACTIONS,
+      tab: L.ntTab,
+      onTab: (ntTab) => i.onLocal({ ntTab }),
+      link: (file, hash) => shellHref(file, hash),
+    }),
 
     // Profile (P-07): the person's own name and role. View as is the Owner's, from A16b; languages from A39a (below).
     shPfLabel: me.name + ", " + me.roleName,
     shPfName: me.name,
     shPfRole: me.roleName,
     shPfInit: me.initials,
-    shCanViewAs: false,
-    shVaRows: [],
+    // View as (A16b): the Owner's and an Admin's people to preview, sent by the server to them only (not while previewing).
+    shCanViewAs: (me.viewAsChoices?.length ?? 0) > 0,
+    shVaRows: (me.viewAsChoices ?? []).map((p) => ({
+      label: `${p.name}, ${ROLE_LABEL[p.role]}`,
+      on: false,
+      checked: "false",
+      pick: () => {
+        m.close();
+        void i.act.viewAs(p.id);
+      },
+    })),
     // The person's own language (A39a, W57): the design's two rows, the language names in their own language. A pick saves
     // it on the person's membership and reads the viewer again; the frame's words follow (app/shell/words.ts).
     shLangRows: ([["English", "en"], ["Español", "es"]] as const).map(([label, code]) => ({

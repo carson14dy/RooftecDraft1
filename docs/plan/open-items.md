@@ -114,6 +114,9 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
 
 - Canvas build tools: the second pass left five faults in the canvas build tools (stale four-view check logs on 42 of 84 runs, two guide lines, two pop routes in the checker, stray check servers). The canvas is not edited again after the pin, so none of them reaches the app.
 - Questions for Carson: the second pass recorded 74 points where the design draws one answer and Carson may want another (quote versions, the merged customer, cancelled jobs, hand-overs after access ends, payment states on the homeowner page, permission switches). The drawn state runs meanwhile, and none of them holds a screen back. They are listed below.
+- Found by A24 (2026-12-09), the SignIn board: the lockout after five failed tries is held back. It needs a per-account failed-sign-in counter on the server (a table, so a migration, the house pattern and the export and restore check). Meanwhile Better Auth's default per-IP limit applies in production only, and the board shows its "limited" text when the server answers 429. Fixed by the A24 follow-up (no plan task owns auth hardening).
+- Found by A24 (2026-12-09), the SignIn board: the public sign-in page shows the subtitle "DeYoung Contracting · Sioux Falls" and "Carson DeYoung · Owner · (712) 230-4608" (the old invite and access-ended states), typed in the design and kept as drawn (app/ui/generated/SignIn.tsx). The company name and the support contact should come from the company's settings. For Carson to decide; the A24 follow-up builds it.
+- Found by A24 (2026-12-09), the SignIn board: after "Password saved. Opening the Dashboard…" the page goes to /sign-in, because setting a password does not sign the person in, while the board's wording promises the Dashboard. For Carson to decide whether set-password should sign the person in.
 
 ## T15 engine over-refusals (A12b, 2026-11-29)
 

@@ -27,7 +27,7 @@ const forbidden: [string, RegExp, string][] = [
   ["the template badges: Example only / Example property", /example (only|property)\b/i, "Example only/property"],
   ["the template company name", /deyoung contracting/i, "DeYoung Contracting"],
   ["the Satellite layer (no licensed source)", /satellite/i, "Satellite"],
-  ["bell markup (no notification feature)", /\bbell\b|🔔|notifications?["'`]/i, "bell"],
+  ["bell markup (outside the files that wire the pinned shell)", /\bbell\b|🔔|notifications?["'`]/i, "bell"],
   ["the superseded quartzite accent", /#983e55/i, "#983e55"],
   ["the Blue variant's accent", /#064cff/i, "#064cff"],
   ["typed company name other than Rooftec (F33: the manifest and the rest of public/)", /deyoung/i, "DeYoung"],
@@ -81,18 +81,38 @@ const sources = all.filter((s) => !generated.test(s.path) || reached.has(s.path)
  * Words the pinned design itself draws in a part the app now wires, by file (A4, 2026-11-28). The bell rule above
  * kept the Cream templates' bell out while the app had no notifications. The pinned design (design/canvas/v1, "Pin
  * now, build app", Carson, 2026-11-25) draws the notifications button in the shell's header (S7, P-06), and the plan
- * adds notifications (plan section 0, "Added"); the office frame (app/shell/) wires that header as drawn, with no
- * count until notices exist. Only these files may hold the word, and only that word; every other rule applies to them.
+ * adds notifications (plan section 0, "Added"); the office frame (app/shell/) wires that header as drawn, and its count
+ * is the unread notices (A20a). Only these files may hold the word, and only that word; every other rule applies to them.
  */
 const PINNED_SHELL_WORDS: Record<string, string[]> = {
   "app/ui/generated/_shell/Header.tsx": ["bell"],
   "app/ui/generated/_shell/Symbols.tsx": ["bell"],
   "app/shell/bag.ts": ["bell"],
+  // The notices (A20a): the list's address (/api/notifications) and the sample build's id for the header's notifications button.
+  "app/shell/notices.ts": ["bell"],
+  "app/sample/office.tsx": ["bell"],
   // The word files hold the pinned design's own rows for those words (A39a); every other rule still scans them (F33).
   "public/words/en.json": ["bell"],
   "public/words/es.json": ["bell"],
+  // A24 (2026-12-09): the Sign in page is the first production page drawn from a generated board. The pinned design writes
+  // the company and Carson on it (the subtitle, the Owner's name and number for an old invite or ended access), and its
+  // shared Kit and Sheets blocks hold a sample conflict line. OPEN for Carson: whether the subtitle reads the company's
+  // name from the server (F33) instead of the pinned text.
+  "app/ui/generated/SignIn.tsx": ["DeYoung Contracting", "DeYoung"],
+  "app/ui/generated/_shell/Kit.tsx": ["DeYoung"],
+  "app/ui/generated/_shell/Sheets.tsx": ["DeYoung"],
 };
-const allowedHere = (path: string, short: string) => (PINNED_SHELL_WORDS[path] ?? []).includes(short);
+/**
+ * For a file listed here the word is allowed only on a line that holds one of these exact texts (A24 review), so a new
+ * occurrence elsewhere in the same file still fails. A file not listed has its words allowed on every line.
+ */
+const PINNED_SHELL_TEXTS: Record<string, string[]> = {
+  "app/ui/generated/SignIn.tsx": ['{"DeYoung Contracting · Sioux Falls"}', '{"Carson DeYoung · Owner · "}'],
+  "app/ui/generated/_shell/Kit.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],
+  "app/ui/generated/_shell/Sheets.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],
+};
+const allowedHere = (path: string, short: string, line: string) =>
+  (PINNED_SHELL_WORDS[path] ?? []).includes(short) && (PINNED_SHELL_TEXTS[path] ?? [line]).some((t) => line.includes(t));
 
 describe("no template leftovers in app/", () => {
   it("finds the app's source files", () => {
@@ -102,11 +122,11 @@ describe("no template leftovers in app/", () => {
   });
 
   it.each(forbidden)("has no %s", (_what, pattern, short) => {
-    const hits = sources.filter((s) => !allowedHere(s.path, short)).flatMap((s) =>
+    const hits = sources.flatMap((s) =>
       s.text
         .split("\n")
         .map((line, i) => ({ line, i }))
-        .filter(({ line }) => pattern.test(line))
+        .filter(({ line }) => pattern.test(line) && !allowedHere(s.path, short, line))
         .map(({ line, i }) => `${s.path}:${i + 1}: ${line.trim().slice(0, 120)}`),
     );
     expect(hits).toEqual([]);
@@ -139,6 +159,13 @@ describe("no template leftovers in app/", () => {
     const fake = { path: "app/routes/x.tsx", text: 'import S from "../ui/generated/SignIn";\nimport "../styles/pages/SignIn.css";' };
     expect(imports(fake)).toEqual(["app/ui/generated/SignIn.tsx", "app/styles/pages/SignIn.css"]);
     for (const p of reached) expect(sources.some((s) => s.path === p), p).toBe(true);
+  });
+
+  it("allows the pinned sign-in words only on their exact lines", () => {
+    expect(allowedHere("app/ui/generated/SignIn.tsx", "DeYoung", '{"Carson DeYoung · Owner · "}')).toBe(true);
+    expect(allowedHere("app/ui/generated/SignIn.tsx", "DeYoung", '{"Welcome to DeYoung"}')).toBe(false);
+    expect(allowedHere("app/ui/generated/_shell/Kit.tsx", "DeYoung", "const x = 'DeYoung';")).toBe(false);
+    expect(allowedHere("app/ui/generated/_shell/Header.tsx", "bell", "anything")).toBe(true);
   });
 
   it("would catch a leftover (the patterns are live)", () => {

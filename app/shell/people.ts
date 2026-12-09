@@ -24,6 +24,10 @@ export interface PeopleActions {
   setLanguage(language: Language): Promise<PeopleResult>;
   /** Show revenue totals for one role (A16a): the Owner or an Admin; turning it on carries the confirm's yes. */
   setRevenue(role: RevenueSwitch["role"], on: boolean): Promise<PeopleResult>;
+  /** View as (A16b): the Owner or an Admin previews one person, read only; the page loads again, since every answer is theirs. */
+  viewAs(membershipId: string): Promise<PeopleResult>;
+  /** The view-as bar's "Back to ...": ends the preview and loads the page again. */
+  stopViewAs(): Promise<PeopleResult>;
 }
 
 export const SAVE_FAILED = "Could not save. Check the connection and try again.";
@@ -62,6 +66,8 @@ export function makePeopleActions(d: PeopleDeps): PeopleActions {
     switchTeam: (id) => run(() => d.call("POST", `/api/teams/${id}/switch`, {}), d.refresh),
     setLanguage: (language) => run(() => d.call("PUT", "/api/me/language", { language }), d.refresh),
     setRevenue: (role, on) => run(() => d.call("POST", "/api/company/revenue-switch", { role, on, confirmed: on }), d.refresh),
+    viewAs: (membershipId) => run(() => d.call("POST", "/api/view-as", { membershipId }), d.reload),
+    stopViewAs: () => run(() => d.call("DELETE", "/api/view-as"), d.reload),
   };
 }
 

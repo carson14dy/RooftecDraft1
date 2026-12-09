@@ -1,6 +1,6 @@
 {
  "about": "What made each reference picture (A3; tests/visual/README.md). Written by node tools/port/render-canvas.mjs; do not edit. The pictures are rendered from design/canvas/v1 with the design tool's runtime from design-ref/ (not in the repository; its SHA-256 is recorded here), in the pinned image and browser below.",
- "made": "2026-12-08",
+ "made": "2026-12-09",
  "image": "mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27",
  "playwright": "1.63.0",
  "browser": "153.0.8010.12",
@@ -3548,6 +3548,216 @@
    "sha256": "04b0b50e3f57871bb8433c3e70ff7a695da78e4d16dca16d6a543f12488c5938",
    "bytes": 175048,
    "design": "e60a78297912081d2ac19fc9e17203f37d926ccd0bce732db78a5ba58b51c687"
+  },
+  "role-dashboard-gabe-390x844": {
+   "file": "role-dashboard-gabe-390x844.png",
+   "board": "Artboard-brj7",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "025679d90605e575902d0c7446f8b4eea19025305752f7944d5e58e3199c6581",
+   "bytes": 75554,
+   "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
+  },
+  "role-dashboard-gc-390x844": {
+   "file": "role-dashboard-gc-390x844.png",
+   "board": "Artboard-brj7",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "55efe6a6ea1f4c855fd864d682987e0a1ffbbac134e815158a5fef7d885afd3a",
+   "bytes": 71932,
+   "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
+  },
+  "role-dashboard-eli-1440x900": {
+   "file": "role-dashboard-eli-1440x900.png",
+   "board": "Artboard-brj7",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "06d1400dcdb78581e37b20d8786c7ed05b74939bffd9519e2c8e9dc0ac81c264",
+   "bytes": 206788,
+   "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
+  },
+  "role-pipeline-gabe-390x844": {
+   "file": "role-pipeline-gabe-390x844.png",
+   "board": "Pipeline",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "ae065259647695ac38df42c23be7c260f25a2c7fa166f369e155629cda19f7a7",
+   "bytes": 70483,
+   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+  },
+  "role-pipeline-eli-390x844": {
+   "file": "role-pipeline-eli-390x844.png",
+   "board": "Pipeline",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "e2b8a240464aa306f652a2d3da32535a58763dc6dc87f1c236e1089479caf735",
+   "bytes": 70840,
+   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+  },
+  "role-pipeline-gc-390x844": {
+   "file": "role-pipeline-gc-390x844.png",
+   "board": "Pipeline",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "59b68b64a5bc60c0f7d171946f2eefc0c7123903aa67fdbeda8681cb4b9e9a8c",
+   "bytes": 69313,
+   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+  },
+  "role-reports-gabe-390x844": {
+   "file": "role-reports-gabe-390x844.png",
+   "board": "Reports",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "eb1b9d72820cafc447621f8872a09f8da64db813c48f9f0bd9f70cf38ba9436b",
+   "bytes": 69441,
+   "design": "1a303122cca5628584fbb2c0f6972a2d68a78e6769e85c6cf512bd3750b0f690"
+  },
+  "role-reports-eli-1440x900": {
+   "file": "role-reports-eli-1440x900.png",
+   "board": "Reports",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "916938dd5b52602d0be6f36a928485933421504bd466c4271d696deac2eb429c",
+   "bytes": 115156,
+   "design": "1a303122cca5628584fbb2c0f6972a2d68a78e6769e85c6cf512bd3750b0f690"
+  },
+  "role-reports-gc-390x844": {
+   "file": "role-reports-gc-390x844.png",
+   "board": "Reports",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "4c22c806a3bc32d40b49c101014eece23b3d7dd31236f1e0330010baa299aab8",
+   "bytes": 43575,
+   "design": "1a303122cca5628584fbb2c0f6972a2d68a78e6769e85c6cf512bd3750b0f690"
+  },
+  "role-settings-gabe-390x844": {
+   "file": "role-settings-gabe-390x844.png",
+   "board": "Settings",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "0b61b9e596f6481c6648b9ce8d820e47c1c0f4a13273a232bef9e298f864f224",
+   "bytes": 72757,
+   "design": "d29b715e78125a6c63649bdacfd120a9b3437412337b27878e1d0c94baeed3ed"
+  },
+  "role-settings-eli-1440x900": {
+   "file": "role-settings-eli-1440x900.png",
+   "board": "Settings",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "bfe4c0ebb2e1ec820cd232bdc1b95f982f88862862e93413be10c4e8b236c947",
+   "bytes": 164986,
+   "design": "d29b715e78125a6c63649bdacfd120a9b3437412337b27878e1d0c94baeed3ed"
+  },
+  "role-settings-gc-1440x900": {
+   "file": "role-settings-gc-1440x900.png",
+   "board": "Settings",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "b7700a811d030842c87360182285eff96eebdebe941998f4de918469c4ae0389",
+   "bytes": 173705,
+   "design": "d29b715e78125a6c63649bdacfd120a9b3437412337b27878e1d0c94baeed3ed"
+  },
+  "role-overview-gabe-1440x900": {
+   "file": "role-overview-gabe-1440x900.png",
+   "board": "Survey2-Project",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "c658d03f9ea9ad729b394d83480fdbe97501d8275ba0f744c2b81b3236236985",
+   "bytes": 158912,
+   "design": "23bdfa62a37404e1447ccb9632aebde85918bddddf490c45b3b90e19176933f3"
+  },
+  "role-overview-gabe-390x844": {
+   "file": "role-overview-gabe-390x844.png",
+   "board": "Survey2-Project",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "f8bb456a76b44e0c41e23d466ba1961de96b4a5b210680c2bf307bb9be4e4696",
+   "bytes": 69124,
+   "design": "23bdfa62a37404e1447ccb9632aebde85918bddddf490c45b3b90e19176933f3"
+  },
+  "role-overview-eli-1440x900": {
+   "file": "role-overview-eli-1440x900.png",
+   "board": "Survey2-Project",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "f6329105afd88a30e3cf7ebe7cdd6762c3033c96291fc5be81590feb9423598f",
+   "bytes": 156685,
+   "design": "23bdfa62a37404e1447ccb9632aebde85918bddddf490c45b3b90e19176933f3"
+  },
+  "role-overview-eli-390x844": {
+   "file": "role-overview-eli-390x844.png",
+   "board": "Survey2-Project",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "6749370a5fc89c4d6ef743aa3ab16e8f48b0a5d18d5cb88968e21056ff2b850c",
+   "bytes": 72222,
+   "design": "23bdfa62a37404e1447ccb9632aebde85918bddddf490c45b3b90e19176933f3"
+  },
+  "role-overview-gc-390x844": {
+   "file": "role-overview-gc-390x844.png",
+   "board": "Survey2-Project",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "ed8faf6c91c0cbc15afb71b048ee5fa4986e00a0ef538405a37b5de852fed56c",
+   "bytes": 68418,
+   "design": "23bdfa62a37404e1447ccb9632aebde85918bddddf490c45b3b90e19176933f3"
+  },
+  "role-payments-gabe-390x844": {
+   "file": "role-payments-gabe-390x844.png",
+   "board": "Project-Payments",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "340bff37e9400f349675820fa3a6b11c1d6b724dd274d8e69cfe8b9573259c80",
+   "bytes": 73040,
+   "design": "9f2797362727e8057953cd7f534325dafac0e0669e4260a343cf8321db174a57"
+  },
+  "role-payments-eli-1440x900": {
+   "file": "role-payments-eli-1440x900.png",
+   "board": "Project-Payments",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "ad880e7bb5db958778b6da622d8d7dd190e9bf556ab01c59233c622ae3da336a",
+   "bytes": 160568,
+   "design": "9f2797362727e8057953cd7f534325dafac0e0669e4260a343cf8321db174a57"
+  },
+  "role-payments-eli-390x844": {
+   "file": "role-payments-eli-390x844.png",
+   "board": "Project-Payments",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "71d5676c13a00e00a2c0ef63e9ce5754252f86ec34314c9492f8c09a10ac6730",
+   "bytes": 73121,
+   "design": "9f2797362727e8057953cd7f534325dafac0e0669e4260a343cf8321db174a57"
+  },
+  "role-payments-gc-390x844": {
+   "file": "role-payments-gc-390x844.png",
+   "board": "Project-Payments",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "87c4fadb6a10c7295377949303f0193deb90a1399c7d6f6e719fae7a3d71f8c2",
+   "bytes": 73343,
+   "design": "9f2797362727e8057953cd7f534325dafac0e0669e4260a343cf8321db174a57"
   }
  }
 }

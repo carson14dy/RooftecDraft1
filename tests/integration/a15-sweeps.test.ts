@@ -114,7 +114,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
-    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", notifications: "notification",
+    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", notifications: "notification", notes: "tool_note", tasks: "tool_task", lists: "tool_list",
   };
   const hasProject = new Set<string>();
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 3), Buffer.from([0xff, 0xd9])]);
@@ -293,6 +293,16 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     await w.pool.query("insert into inquiry (company_id, address_line, city, source_kind) values ($1, '1 Synthetic Sweep Ln', 'Sioux Falls', 'website_form')", [w.companyA]);
     // A20a: one notice for the swept General contractor, so the read-one route is reached (it answers 200 for his own, 404 for any other member's).
     await w.pool.query("insert into notification (company_id, membership_id, kind, payload) values ($1, $2, 'quote_decision', '{\"jobNumber\": \"P-1\", \"versionNumber\": 1}')", [w.companyA, jaran.membershipId]);
+    // A21: the Tools page's own notes, tasks and lists for the Owner, the swept General contractor, Sales and the Project manager (two of each, so a swept
+    // delete leaves one), without a dollar amount. The General contractor's task is linked to the job he reads; the lists and tasks are theirs alone.
+    for (const [m, label] of [[w.ownerA, "owner"], [jaran, "gc"], [gabe, "sales"], [allen, "pm"]] as const) {
+      const list = await w.pool.query<{ id: string }>("insert into tool_list (company_id, membership_id, name, is_default) values ($1, $2, 'Tasks', true) returning id", [w.companyA, m.membershipId]);
+      const extra = await w.pool.query<{ id: string }>("insert into tool_list (company_id, membership_id, name) values ($1, $2, $3) returning id", [w.companyA, m.membershipId, `Sweep list ${label}`]);
+      for (const [n, listId, project] of [[1, list.rows[0]!.id, gabes.projectId], [2, extra.rows[0]!.id, null]] as const) {
+        await w.pool.query("insert into tool_task (company_id, membership_id, list_id, project_id, title, due) values ($1, $2, $3, $4, $5, current_date + $6::int)", [w.companyA, m.membershipId, listId, project, `Sweep task ${n} for ${label}`, n === 1 ? -1 : 3]);
+        await w.pool.query("insert into tool_note (company_id, membership_id, project_id, title, body, pinned) values ($1, $2, $3, $4, $5, $6)", [w.companyA, m.membershipId, project, `Sweep note ${n} for ${label}`, `Walk the roof edge first, then the garage. #P-1 is the job.`, n === 1]);
+      }
+    }
     for (const t of Object.values(TABLE)) {
       const { rows } = await w.pool.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = $1 and column_name = 'project_id'", [t]);
       if (rows[0]) hasProject.add(t);

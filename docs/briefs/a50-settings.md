@@ -17,22 +17,15 @@ Plan A50 (about line 1850), and the Done-when lines the coordinator added on 202
 ## Dependencies (plan: A49, A23, A53, A15c)
 - **A49:** built, waiting for PR 95 and the merge freeze. A50 starts after it merges.
 - **A53, A15c:** merged.
-- **A23 (Tools: Activity and Website):** not on main. Ask the coordinator: is A50 blocked on A23, or only the part that needs it?
+- **A23 (Tools: Activity and Website):** not on main; A50a does not need it (Decisions below).
 
-## Proposed split (for the coordinator)
-The Done-when "`app/ui/legacy/` holds no shell logic" covers far more than Settings:
-- `_shell.logic.ts` (2,336 lines: SHELL:LOGIC, KIT, FRAME, KIT:SHEETS, KIT:PAPER, KIT:MAP);
-- `_Shell.logic.ts`;
-- `_docs.logic.ts`.
+## Scope (A50a, as decided)
+- The A50 panes on the live page, from the sources below.
+- Settings on REWRITTEN, its sample driven by `values.ts` through a fixture client (A24's model, below).
+- `app/ui/legacy/Settings.logic.ts` retired, with `app/sample/office.tsx:148,195`'s and `screen.tsx:44,191`'s Settings hooks and `tests/unit/sample-settings-strip.test.ts`.
+- The A50 pins in `tests/unit/design-leftovers.test.ts` settled as "Design text on the live page" below; the two A49 pins (the licence row warning and the conflict line) stay.
 
-Every board imports `ShellLogic` from it. So:
-- **A50a, the Settings panes:**
-  - the A50 panes on the live page, from the sources below;
-  - Settings on REWRITTEN, with its sample driven by `values.ts` through a fixture client in `app/sample/` (A24's model);
-  - `app/ui/legacy/Settings.logic.ts` retired;
-  - `app/sample/office.tsx:148,195` and `screen.tsx:44,191`'s Settings hooks, and `tests/unit/sample-settings-strip.test.ts`, retired with it;
-  - the A50 pins removed from `tests/unit/design-leftovers.test.ts` (keep the two A49 ones: the licence row and the conflict line).
-- **A50b, the shell logic retired:** `_shell.logic.ts`, `_Shell.logic.ts` and `_docs.logic.ts` leave `app/ui/legacy/`. This is cross-lane, because every office board reads `ShellLogic`, so it needs its own brief and plan gate, likely after more boards are REWRITTEN.
+A50b (retiring `_shell.logic.ts`, `_Shell.logic.ts` and `_docs.logic.ts`, which every board reads as `ShellLogic`) has its own brief.
 
 ## Server sources per pane (recon, 2026-12-09)
 | Pane | Source | Gap |
@@ -56,26 +49,51 @@ A49's, unchanged:
 - links through the shell's `$link` (PR 95's port rule).
 
 ## Migrations
-This lane's numbers: 047 to 049, and 080 to 089 for anything after 060 (main's highest is 072). The free-disk notice may need none; use 081 if a table or column is needed.
+This lane's numbers: 047 to 049, and 080 to 089 for anything after 060 (main's highest is 072). A50a uses **081** (T1).
+
+## The sample without the legacy logic (plan gate, 2026-12-09)
+`values.ts` today makes five single-user choices in code. The design's 31 `settings-*` and `role-settings-*` pictures need the design's state, so each becomes **data the caller passes**, with its own unit test. The live client passes today's single-user values, so the live page does not change; the fixture passes the design's.
+1. **Roles matrix:** the rows come from the input (the live client: the Owner only; the fixture: the design's roles).
+2. **Payments:** the state comes from the input (live: "Off", no service; fixture: the design's state).
+3. **Group ids:** `GROUPS` takes the design's ids as data, so the fixture's grouping matches the board's.
+4. **Time zone row:** drawn only when the input asks for it (live: yes; fixture: as the design).
+5. **The `access` pane:** `MINE` takes the role cases' pane list from the input, so `role-settings-*` draws `access`; live never draws it.
+
+**Where the sample text lives.** A24's mechanism, read 2026-12-09: `app/sample/signin-client.ts:7` imports `PEOPLE`, `VIEWERS` and the store helpers from `fixtures/canvas/registry.ts` and holds no sample text itself. A50a does the same: `app/sample/settings-client.ts` builds the fixture input at runtime from `fixtures/canvas/registry.ts` (6.8 settings lists and backups, `:481` onward) and calls `values.ts`. No sample sentence sits in `app/sample/`, so `design-leftovers` needs no new pin for it.
+
+## Design text on the live page (plan gate, 2026-12-09)
+Data cannot override fixed text in `app/ui/generated/_pages/Settings.tsx`, so:
+- **The design's Data block** ("Last backup 3:17 am today …", "2.1 GB of 8 GB photos") is never drawn live: `pgIs.data` stays false on the live page and true only in the fixture. The live Data and backups pane is A49's app-drawn `#st-backup` section, extended by T3 with the restore-check record and the free-disk figure. No sample figure reaches Carson's screen.
+- **The bell sentences** (the seven A50 pins, `tests/unit/design-leftovers.test.ts:125-130`): the coordinator decides (asked 2026-12-09). Proposed: a sentence that is true of the product (its notice kind is in `server/notifications.ts`'s registry: the backup line, the two Notifications headings) stays as an exact pin with the reason "drawn live; true: notice kind `<key>`"; a sentence with no notice kind behind it (the licence-expiry line, the storm alert line, both off as open items) sits under a part the live page never draws. No pattern allowlist.
+
+## Tickets (A50a)
+Order: T1, then T2 (may start once T1's shapes below are fixed), then T3, then T4 last.
+- **T1, server** (tier L: migration and roles). Files: `db/migrations/081_restore_check_disk.sql`, `server/backups.ts`, `server/api.ts` (`GET /system/backups`), `server/notifications.ts` (a new kind through the registry, no separate path), `ops/backup/backup.sh` (pass the disk's total bytes), `ops/backup/restore-check.sh` (write one record at the end, pass or fail; nothing else in the drill changes), `server/cli.js` if the record goes through it, `tests/integration/a50-settings.test.ts`, the `backups` unit tests.
+  - Migration 081: `backup_run.disk_total_bytes bigint` (null on older runs); table `restore_check` (installation-wide like `backup_run`: id, `checked_at`, `backup_file`, `result` in ('passed','failed'), `detail`), written only by the drill, read by Owner/Admin through the API.
+  - Shapes: `GET /system/backups` adds `disk: { freeBytes, totalBytes, usedPct } | null` (from the latest finished run; null when unknown, never 0) and `restoreChecks: [{ checkedAt, result, detail }]` (newest first, at most 5).
+  - Notice kind `disk_space`: Owner/Admin, raised when a run finishes with used > 80%, once per crossing.
+  - Proof: the integration tests, CI's database job (the backup scripts run end to end there) and the existing backups unit tests.
+- **T2, `values.ts`**: the A50 panes from the sources table and T1's shapes; the five data-driven choices above, each with a unit test; `has*` off where there is no source. Files: `app/pages/settings/values.ts`, `tests/unit/settings-values.test.ts`.
+- **T3, live page**: the A50 panes in the live nav and their wiring (client reads that refetch after writes; Owner/Admin-only writes), the Data pane's restore-check and disk lines, e2e. Files: `app/pages/settings/SettingsPage.tsx`, words, `tests/e2e/a49-settings.spec.ts` (renamed or joined by `a50-settings.spec.ts`).
+- **T4, retire the legacy** (last; owns the port and sample files): Settings on REWRITTEN; `app/sample/settings-client.ts`; `Settings.logic.ts`, the sample hooks and `sample-settings-strip.test.ts` removed; the pins as decided above. Proof: the 31 `settings-*`/`role-settings-*` pixel cases unchanged and the canvas checks green.
 
 ## Acceptance checks (A50a)
 - [ ] Integration tests:
-  - every role but the Owner or an Admin is refused the Data sources, Words and Lists writes;
-  - the backup notice equals `backup_run`;
-  - the free-disk notice fires above 80%;
+  - every role but the Owner or an Admin is refused the Data sources, Words and Lists writes, and the Data sources reads;
+  - the backup notice equals `backup_run`; the disk figure is null, not 0, when unknown;
+  - the `disk_space` notice fires above 80% and not at or below it;
+  - a restore-check record (passed and failed) reaches `GET /system/backups`;
   - a lists change feeds the New lead sheet;
   - a notification choice changes the bell;
   - Words edit, history and restore work, with both refusals;
-  - City refresh and upload show their states from A15c's engine on synthetic layers, and nothing starts a schedule.
-- [ ] Unit tests: `values.ts` for every A50 pane, `has*` off where there is no source, and the sample fixture draws what the legacy logic drew.
-- [ ] Port: `npm run port` with Settings on REWRITTEN; `port:check` matches; `Settings.logic.ts` is gone. The `settings-*` and `role-settings-*` pixel cases are unchanged (31).
-- [ ] e2e: every A50 pane on the live page; the A50 pins removed, and `design-leftovers` still green.
+  - City refresh and upload show their states from A15c's engine on **synthetic** layers (counts, dates and upload results only: no permit or parcel data, owner names or contractor names in git or a fixture), and nothing on the pane starts a schedule.
+- [ ] Unit tests: `values.ts` for every A50 pane; `has*` off where there is no source; each of the five data-driven choices.
+- [ ] Port: `npm run port` with Settings on REWRITTEN; `port:check` matches; `Settings.logic.ts` is gone. The 31 `settings-*` and `role-settings-*` pixel cases are unchanged.
+- [ ] e2e: every A50 pane on the live page; no sample figure from the design's Data block in the DOM; `design-leftovers` green with the pins as decided.
 - [ ] The full project checks.
 
-## Open questions
-- Is A50 blocked on A23, or only the part that needs it? Which pane uses A23?
-- Split A50 into A50a (Settings) and A50b (shell logic)?
-- The sources with no route: peddler licence, retire reasons, storm alert settings, profile name and phone and password, the restore-check record. Build them in A50, or leave them off as open items?
+## Branch
+`claude/a50-settings` sits on A49's unmerged branch. No PR until A49 merges; then merge main (with PR 95's `$link` rule) and rerun `npm run port`.
 
 ## Decisions (the coordinator, 2026-12-09)
 - **A23.** It feeds the needs-attention queue and the Tools notices, so only the shell-complete proof waits on it ("every search group and every notice kind has a real source"), and that moves to A50b. A50a does not need A23. A53 (`backup_run`) and A15c (permit and parcel stores) are merged on main. A pane whose engine is missing shows its first-use state and is listed as an open item.

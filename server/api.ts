@@ -34,6 +34,7 @@ import { type BinaryHandler, registerBuildingRoutes } from "./buildings/routes";
 import { registerCanvassRoutes } from "./canvass/routes";
 import { cityDepsFromEnv, type CityDeps } from "./city-data";
 import { registerCityRoutes } from "./city-routes";
+import { registerPermitLookupRoutes } from "./permit-lookup";
 import { registerPublicLinkRoutes } from "./public-links";
 import { printable, registerQuoteRoutes } from "./quotes";
 import { resolveRulesPack } from "./rules-pack";
@@ -344,6 +345,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- the City's permit and parcel stores: reads by role, refresh, upload and tag change by the Owner or an Admin (A15c) ----------
   registerCityRoutes(api, route, { db, auth, city });
+  registerPermitLookupRoutes(api, route, { auth, city });
 
   // ---------- photos and crew assignments (T8) ----------
   registerPhotoRoutes(api, route, { db, auth, blobs });

@@ -69,7 +69,7 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   { route: /^GET \/(projects\/:id\/(measurements|summary)|projects\/:id|projects\/:id\/materials|projects\/:id\/closeout)$/, path: /\.(value|current\.value|measured\.value|squares\.value|ready\.value|points\[\d+\]\.value|slopeFactor\.value)$|\.value\.value$/, why: "a measurement, a contact point or a state wrapper's value: lengths, counts, squares, a phone or an email, never dollars" },
   { route: /^(GET|POST) \/(projects\/:id\/draft-quote|quote-versions\/:id|projects\/:id\/quote-versions)$/, path: /\.costDerived$/, why: "the name of a pricing mode (its customer total, on a job the person may read); overhead and margin sit under it only with cost.read" },
   { route: /^GET \/(storms\/\w+|buildings\/:id)$/, path: /\.credit$/, why: "the data source's attribution line" },
-  { route: /^GET \/city\//, path: /\.credit$/, why: "the City's attribution line (CC BY 4.0)" },
+  { route: /^(GET \/city\/|GET \/projects\/:id\/permit-history$|POST \/(projects\/:id\/permit-lookup|permit-checks)$)/, path: /\.credit$/, why: "the City's attribution line (CC BY 4.0)" },
   { route: /^GET \/suppliers$/, path: /./, only: "gc", why: "supplier records, which are his" },
   { route: /^GET \/crew-members$/, path: /^\.crewMembers\[\d+\]\.rateOverride(Cents)?$/, only: "gc", why: "the crew rate override, which he reads and changes" },
   { route: /./, path: /\.(quantity|squares|slopeFactor|measured|validUntil|current|scope)\.value$/, why: "a quantity, an area, a slope factor, a measurement or a date wrapped as known or unknown, never dollars" },
@@ -263,6 +263,13 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       `insert into city_parcel (object_id, parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, raw, data_as_of, source_line)
        values (990002, 'SYN-P-SWEEP', '1 Synthetic Ave', 'SYNTHETIC OWNER SWEEP ONE', 'SYNTHETIC OWNER SWEEP TWO', '1 Example Mailing Rd', 'Samplecity', 'ZZ', '00000', 'Owner Occupied', '{}', current_date, 'City of Sioux Falls parcel layer, read synthetic')`,
     );
+    // A15d: a stored permit at the job's own address (with an invented contractor), so the permit history and the lookup have a row to give each role.
+    const gabesAddress = (await w.pool.query<{ a: string }>("select pr.address_line as a from project p join property pr on pr.id = p.property_id where p.id = $1", [gabes.projectId])).rows[0]!.a;
+    await w.pool.query(
+      `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
+       values (990003, 'SYN-B-SWEEP-JOB', 'Residential Building', 'Reshingle', 'Finaled', $1, 'SYNTHETIC ROOFING SWEEP CO', 5000, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
+      [gabesAddress],
+    );
     await w.pool.query("insert into city_source (layer, data_as_of, last_read_at, row_count, source_line) values ('permits', current_date, now(), 1, 'synthetic'), ('parcels', current_date, now(), 1, 'synthetic')");
     await w.pool.query("insert into city_refresh_run (company_id, layer, started_by, state, pages, rows_read, rows_new, data_as_of, finished_at) values ($1, 'permits', $2, 'done', 1, 1, 1, current_date, now())", [w.companyA, w.ownerA.userId]);
     await w.pool.query("insert into city_export_upload (company_id, uploaded_by, file_sha256, rows_in_file, matched, unmatched, has_contractor_column) values ($1, $2, repeat('a', 64), 1, 1, 0, false)", [w.companyA, w.ownerA.userId]);
@@ -423,6 +430,40 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
         expect(leaks([{ route: "GET /quote-versions/:id", body: r.body }], [CUSTOMER_AMOUNT], () => false, false, m === lee ? "gc" : "sales"), m.email).toEqual([]);
         expect((await w.request(m, "GET", `/api/quote-versions/${id}/document.pdf`)).status, m.email).not.toBe(200);
       }
+    });
+  });
+
+  describe("the permit lookup and the permit history (A15d)", () => {
+    const lookup = (m: Member) => w.request(m, "POST", `/api/projects/${gabes.projectId}/permit-lookup`, { permitNumber: "SYN-B-SWEEP-JOB", storedOnly: true });
+    const history = (m: Member) => w.request(m, "GET", `/api/projects/${gabes.projectId}/permit-history`);
+    const text = (b: unknown) => JSON.stringify(b);
+
+    it("the Owner's lookup and every office role's history give the permit at the job's address; no role is given an owner name, a mailing address or a contractor name beyond 1.4i", async () => {
+      // (The General contractor's lookup follows the job-scope rule: with two General contractors it works on the job he is assigned; a15d-permit-lookup runs it.)
+      const r = await lookup(w.ownerA);
+      expect(r.status).toBe(200);
+      expect(r.body.results.length).toBe(1);
+      expect(text(r.body)).not.toMatch(CITY_OWNER_TEXT);
+      expect(text(r.body)).not.toMatch(CITY_MAILING_TEXT);
+      expect(text(r.body)).not.toMatch(CITY_CONTRACTOR_TEXT);
+      for (const [name, m] of [["Owner", w.ownerA], ["General contractor", jaran], ["Project manager", allen], ["Sales", gabe]] as const) {
+        const h = await history(m);
+        expect(h.status, name).toBe(200);
+        expect(h.body.permits.map((x: { permitNumber: string }) => x.permitNumber), name).toContain("SYN-B-SWEEP-JOB");
+        expect(text(h.body), name).not.toMatch(CITY_OWNER_TEXT);
+        expect(text(h.body), name).not.toMatch(CITY_MAILING_TEXT);
+        expect(text(h.body), name).not.toMatch(CITY_CONTRACTOR_TEXT);
+        expect(text(h.body), name).not.toMatch(/contractor|owner|mailing/i);
+      }
+    });
+
+    it("the Project manager, Sales and Crew are refused the lookup, the check and Use all; Crew is refused the history", async () => {
+      for (const [name, m] of [["Project manager", allen], ["Sales", gabe], ["Crew", w.crewA]] as const) {
+        expect((await lookup(m)).status, name).toBe(403);
+        expect((await w.request(m, "POST", "/api/permit-checks", {})).status, name).toBe(403);
+        expect((await w.request(m, "POST", "/api/permit-checks/use-all", { idempotencyKey: key("all"), tokens: [] })).status, name).toBe(403);
+      }
+      expect((await history(w.crewA)).status).toBe(403);
     });
   });
 

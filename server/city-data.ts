@@ -223,7 +223,7 @@ export function asOfDay(meta: unknown, readAt: Date): string {
   return new Date(ms ?? readAt.getTime()).toISOString().slice(0, 10);
 }
 
-async function getJson(deps: CityDeps, url: string): Promise<any> {
+export async function getJson(deps: CityDeps, url: string): Promise<any> {
   let res: Response;
   try {
     res = await deps.fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(60_000) });

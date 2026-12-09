@@ -35,6 +35,7 @@ export * from "./payment-document";
 export * from "./payment-events";
 export * from "./payments";
 export * from "./permit";
+export * from "./permit-match";
 export * from "./permit-tag";
 export * from "./photos";
 export * from "./pitch";

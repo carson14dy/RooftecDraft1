@@ -28,9 +28,9 @@ type Route = (action: Action, handler: Handler) => express.RequestHandler;
 /** The address as the store's address_key writes it: lower case, runs of other characters become one space. */
 export const addressKey = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-const provenance = (asOf: string | null) => ({ cityDataAsOf: asOf, cityDataAsOfText: cityAsOf(asOf), credit: CITY_CREDIT });
+export const provenance = (asOf: string | null) => ({ cityDataAsOf: asOf, cityDataAsOfText: cityAsOf(asOf), credit: CITY_CREDIT });
 
-interface PermitDb {
+export interface PermitDb {
   object_id: string;
   permit_number: string | null;
   permit_type: string | null;
@@ -52,7 +52,7 @@ interface PermitDb {
   contractor_name?: string | null;
 }
 
-const day = (v: Date | string): string => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+export const day = (v: Date | string): string => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 const ms = (v: string | null): number | null => (v === null ? null : Number(v));
 const shown = (v: string | null) => {
   const d = layerDay(ms(v));
@@ -61,13 +61,13 @@ const shown = (v: string | null) => {
 
 const NOT_COMPLETED_WORDS = "Not completed work";
 
-type TagChange = { tag: PermitTag; by: string; at: string; note: string | null };
+export type TagChange = { tag: PermitTag; by: string; at: string; note: string | null };
 
 /**
  * The tag change in force for a row: the latest change of this company that names the row's number and either no address (it covers every row with
  * the number) or the row's own address (permit numbers repeat across rows, so a tag may be set for one row only).
  */
-async function tagsFor(c: pg.PoolClient, rows: PermitDb[]): Promise<(r: PermitDb) => TagChange | undefined> {
+export async function tagsFor(c: pg.PoolClient, rows: PermitDb[]): Promise<(r: PermitDb) => TagChange | undefined> {
   const numbers = [...new Set(rows.map((r) => r.permit_number).filter((n): n is string => n !== null))];
   if (!numbers.length) return () => undefined;
   const { rows: changes } = await c.query<{ permit_number: string; address_key: string | null; tag: PermitTag; created_by: string; created_at: Date; note: string | null }>(
@@ -81,7 +81,7 @@ async function tagsFor(c: pg.PoolClient, rows: PermitDb[]): Promise<(r: PermitDb
   };
 }
 
-function permitView(r: PermitDb, change: TagChange | undefined, withContractor: boolean) {
+export function permitView(r: PermitDb, change: TagChange | undefined, withContractor: boolean) {
   const auto = tagPermit({ workClass: r.work_class, description: r.description });
   const finalized = layerDay(ms(r.finalized_ms));
   const issued = layerDay(ms(r.issued_ms));
@@ -117,7 +117,26 @@ function permitView(r: PermitDb, change: TagChange | undefined, withContractor: 
   };
 }
 
-const PERMIT_COLS = `object_id, permit_number, permit_type, work_class, status, address, valuation, dwelling_units, applied_ms, issued_ms, finalized_ms, lat, lon, description,
+/** The roof age from stored rows at one property: inferred, never zero, and unknown (with its reason) when no row counts. */
+export function roofAgeOf(rows: readonly PermitDb[], tags: (r: PermitDb) => TagChange | undefined) {
+  return roofAge(
+    rows.map((r) => {
+      const change = tags(r);
+      return {
+        permitNumber: r.permit_number ?? `OBJECTID ${r.object_id}`,
+        status: r.status,
+        tag: change?.tag ?? tagPermit({ workClass: r.work_class, description: r.description }).tag,
+        marked: change !== undefined,
+        newHome: isNewHome({ workClass: r.work_class, permitType: r.permit_type, dwellingUnits: r.dwelling_units === null ? null : Number(r.dwelling_units) }),
+        finalizedMs: ms(r.finalized_ms),
+        issuedMs: ms(r.issued_ms),
+      };
+    }),
+    new Date().getUTCFullYear(),
+  );
+}
+
+export const PERMIT_COLS = `object_id, permit_number, permit_type, work_class, status, address, valuation, dwelling_units, applied_ms, issued_ms, finalized_ms, lat, lon, description,
   description_source, read_at, data_as_of, source_line`;
 
 /** The view the actor reads: the private one for Owner/Admin (city.private), the facts for the rest. The view filters rows by role as well. */
@@ -235,21 +254,7 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
     const q = addressParam(req);
     const { rows } = await c.query<PermitDb>(`select ${PERMIT_COLS} from city_permit_facts where address_key = $1 order by issued_ms desc nulls last`, [q]);
     const tags = await tagsFor(c, rows);
-    const age = roofAge(
-      rows.map((r) => {
-        const change = tags(r);
-        return {
-          permitNumber: r.permit_number ?? `OBJECTID ${r.object_id}`,
-          status: r.status,
-          tag: change?.tag ?? tagPermit({ workClass: r.work_class, description: r.description }).tag,
-          marked: change !== undefined,
-          newHome: isNewHome({ workClass: r.work_class, permitType: r.permit_type, dwellingUnits: r.dwelling_units === null ? null : Number(r.dwelling_units) }),
-          finalizedMs: ms(r.finalized_ms),
-          issuedMs: ms(r.issued_ms),
-        };
-      }),
-      new Date().getUTCFullYear(),
-    );
+    const age = roofAgeOf(rows, tags);
     const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts")).rows[0]?.d ?? null);
     return {
       body: {

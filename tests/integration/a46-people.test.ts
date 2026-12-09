@@ -168,3 +168,66 @@ describe.skipIf(!hasDatabase)("A46: People rules", () => {
     expect(perms.map((p) => [p.after.level, p.actor_user_id])).toEqual([["removed", w.ownerA.userId], ["read", admin.userId]]);
   });
 });
+
+// A46 (T2): the invite's language, and each person's devices and last active (from auth_session; never the IP or the token).
+describe.skipIf(!hasDatabase)("A46: People language and devices", () => {
+  let w: World;
+  let sales: Member;
+  let pm: Member;
+  const devicesOf = (as: Member, id: string) => w.request(as, "GET", `/api/members/${id}/devices`);
+  const keysDeep = (v: unknown): string[] => (v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => [k, ...keysDeep(x)]) : []);
+
+  beforeAll(async () => {
+    w = await createWorld();
+    sales = await w.addMember(w.companyA, "estimator", "sales@a46dev.test");
+    pm = await w.addMember(w.companyA, "project_manager", "pm@a46dev.test");
+  }, 180_000);
+  afterAll(async () => {
+    await w?.close();
+  });
+
+  it("saves the invite's language (en by default) and refuses any other with 400", async () => {
+    const langOf = async (id: string) => (await w.pool.query<{ language: string }>("select language from membership where id = $1", [id])).rows[0]!.language;
+    const es = await w.request(w.ownerA, "POST", "/api/members", { role: "crew", email: "es@a46dev.test", name: "Es", language: "es" });
+    expect(es.status).toBe(201);
+    expect(await langOf(es.body.member.id)).toBe("es");
+    const def = await w.request(w.ownerA, "POST", "/api/members", { role: "crew", email: "en@a46dev.test", name: "En" });
+    expect(def.status).toBe(201);
+    expect(await langOf(def.body.member.id)).toBe("en");
+    for (const language of ["fr", "", 5]) {
+      expect((await w.request(w.ownerA, "POST", "/api/members", { role: "crew", email: "bad@a46dev.test", name: "Bad", language })).status, String(language)).toBe(400);
+    }
+  });
+
+  it("gives a person their own devices and last active, and the Owner anyone's, without an IP or a token", async () => {
+    const mine = await devicesOf(sales, sales.membershipId);
+    expect(mine.status, JSON.stringify(mine.body)).toBe(200);
+    expect(mine.body.devices.length).toBeGreaterThan(0);
+    expect(Number.isNaN(Date.parse(mine.body.lastActive))).toBe(false);
+    for (const d of mine.body.devices) {
+      expect(Object.keys(d).sort()).toEqual(["label", "lastSeen"]);
+      expect(typeof d.label).toBe("string");
+    }
+    const seen = await devicesOf(w.ownerA, sales.membershipId);
+    expect(seen.status).toBe(200);
+    expect(seen.body.devices.length).toBe(mine.body.devices.length);
+    for (const body of [mine.body, seen.body]) expect(keysDeep(body).filter((k) => /ip|token|agent|cookie/i.test(k))).toEqual([]);
+  });
+
+  it("refuses another person's devices to Sales and the Project manager, and 404s an unknown member", async () => {
+    expect((await devicesOf(sales, pm.membershipId)).status).toBe(403);
+    expect((await devicesOf(pm, sales.membershipId)).status).toBe(403);
+    expect((await devicesOf(w.ownerA, "00000000-0000-4000-8000-000000000000")).status).toBe(404);
+  });
+
+  it("ends the removed person's sessions: the old cookie gets 401 and the devices list is empty", async () => {
+    const gone = await w.addMember(w.companyA, "estimator", "gone@a46dev.test");
+    expect((await w.request(gone, "GET", "/api/me")).status).toBe(200);
+    expect((await devicesOf(w.ownerA, gone.membershipId)).body.devices.length).toBeGreaterThan(0);
+    expect((await w.request(w.ownerA, "DELETE", `/api/members/${gone.membershipId}`)).status).toBe(200);
+    expect((await w.request(gone, "GET", "/api/me")).status).toBe(401);
+    const after = await devicesOf(w.ownerA, gone.membershipId);
+    expect(after.status).toBe(200);
+    expect(after.body).toEqual({ lastActive: null, devices: [] });
+  });
+});

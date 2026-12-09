@@ -129,6 +129,14 @@ export async function setActiveCompany(auth: Auth, sessionId: string, companyId:
   await ctx.adapter.update({ model: "session", where: [{ field: "id", value: sessionId }], update: { activeCompanyId: companyId } });
 }
 
+/** A device label from a user agent: browser on system, or "Unknown device". Small and local; no library. */
+export function deviceLabel(userAgent: string | null | undefined): string {
+  const ua = userAgent ?? "";
+  const system = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : null;
+  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /Firefox\/|FxiOS/.test(ua) ? "Firefox" : /Chrome\/|CriOS/.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : null;
+  return browser && system ? `${browser} on ${system}` : (browser ?? system ?? "Unknown device");
+}
+
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 
 export function registerPeopleRoutes(api: express.Router, route: Route, deps: { auth: Auth }): void {
@@ -158,6 +166,32 @@ export function registerPeopleRoutes(api: express.Router, route: Route, deps: { 
         revenueTotals: p.revenueTotals,
       },
     };
+  }));
+
+  // ---------- devices and last active (A46) ----------
+  // One row per live session of this member in this company: a device label and the last-seen time. Never the IP or the
+  // token. The Owner or an Admin reads anyone's; every other person reads only their own (403 for another's).
+  api.get("/members/:id/devices", route("company.read", async (req, a, c) => {
+    const id = idParam(req);
+    let userId = a.userId;
+    if (id !== a.membershipId) {
+      if (a.role !== "owner_admin") throw new HttpError(403, "own_devices_only", "You see only your own devices.");
+      const found = await c.query<{ user_id: string }>("select user_id from membership where id = $1", [id]);
+      if (!found.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+      userId = found.rows[0].user_id;
+    }
+    const ctx = await auth.$context;
+    const sessions = await ctx.adapter.findMany<{ userAgent?: string | null; updatedAt: Date | string }>({
+      model: "session",
+      where: [
+        { field: "userId", value: userId },
+        { field: "activeCompanyId", value: a.companyId },
+      ],
+    });
+    const devices = sessions
+      .map((s) => ({ label: deviceLabel(s.userAgent), lastSeen: new Date(s.updatedAt).toISOString() }))
+      .sort((x, y) => y.lastSeen.localeCompare(x.lastSeen));
+    return { body: { lastActive: devices[0]?.lastSeen ?? null, devices } };
   }));
 
   // ---------- companies ----------

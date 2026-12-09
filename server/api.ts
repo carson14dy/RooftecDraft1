@@ -20,6 +20,7 @@ import { resolvePaymentSettings } from "./payment-ledger";
 import { resolvePaymentSeams, type PaymentSeams } from "./payment-inbound";
 import { registerCommissionRoutes } from "./commission";
 import { registerPaymentRoutes } from "./payments";
+import { LANGUAGES } from "../app/lib/people";
 import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people";
 import { registerPermissionRoutes } from "./permissions";
 import { jobScopeFor, registerJobScopeRoutes, stripAmounts } from "./job-scope";
@@ -245,10 +246,11 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   api.post("/members", route("member.manage", async (req, a, c) => {
     const role = oneOf(req.body, "role", ROLES);
     if (role === "owner_admin" && !a.isOwner) throw new HttpError(403, "owner_only_admin", ADMIN_OWNER_ONLY);
+    const language = (req.body as Record<string, unknown> | undefined)?.language === undefined ? "en" : oneOf(req.body, "language", LANGUAGES);
     const invite = await inviteUser(auth, text(req.body, "email", 320), text(req.body, "name"));
     const { rows } = await c.query(
-      "insert into membership (company_id, user_id, role) values (app_company_id(), $1, $2) returning id, user_id, role, revision",
-      [invite.userId, role],
+      "insert into membership (company_id, user_id, role, language) values (app_company_id(), $1, $2, $3) returning id, user_id, role, language, revision",
+      [invite.userId, role, language],
     );
     return { status: 201, body: { member: rows[0], setPasswordToken: invite.token, expiresAt: invite.expiresAt } };
   }));

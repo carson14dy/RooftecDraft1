@@ -134,6 +134,18 @@ describe.skipIf(!hasDatabase)("A25a: dashboard cards", () => {
     expect((await get(w.ownerB, "projects")).body.projects.every((p: { id: string }) => !ids.includes(p.id))).toBe(true);
   });
 
+  it("Projects reads only the last 90 days of the person's own writes", async () => {
+    const sam = await w.addMember(w.companyA, "estimator", "sam@company-a.test");
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    await touched(sam, gabes.projectId, daysAgo(120));
+    const old = await get(sam, "projects");
+    expect(old.status, JSON.stringify(old.body)).toBe(200);
+    expect(old.body.projects).toEqual([]);
+    await touched(sam, gabes.projectId, daysAgo(80));
+    const recent = await get(sam, "projects");
+    expect(recent.body.projects.map((p: { id: string }) => p.id)).toEqual([gabes.projectId]);
+  });
+
   it("Sales see the figure on their own job only, and the General contractor none", async () => {
     await touched(gabe, gabes.projectId, "2033-01-02T12:00:00Z");
     await touched(gabe, elis.projectId, "2033-01-01T12:00:00Z");

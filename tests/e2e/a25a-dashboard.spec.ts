@@ -112,3 +112,32 @@ test("the Owner's / is the Dashboard: three cards on real data, the rest in firs
     await ctx.close();
   }
 });
+
+test("a General contractor stays on the Dashboard: the strip and Projects answer (Projects in first use), Opportunity leads is left off, nothing says refused", async ({ browser, baseURL }) => {
+  const gc = { email: `a25a-gc-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-gc` };
+  const api = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, ...client(4) } });
+  expect((await api.post("/api/auth/sign-in/email", { data: owner })).ok()).toBe(true);
+  const invite = await (await api.post("/api/members", { data: { email: gc.email, name: "A25a GC", role: "general_contractor" } })).json();
+  expect((await api.post("/api/auth/reset-password", { data: { token: invite.setPasswordToken, newPassword: gc.password } })).ok()).toBe(true);
+  await api.dispose();
+  const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: client(5) });
+  const page = await ctx.newPage();
+  await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
+  try {
+    await page.goto("/sign-in");
+    await page.getByLabel("Email").fill(gc.email);
+    await page.getByLabel("Password", { exact: true }).fill(gc.password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL(/\/pipeline$/);
+    await page.goto("/");
+    await expect(page).toHaveURL(/:\d+\/$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dashboard");
+    const projects = page.locator("section", { has: page.getByRole("heading", { name: "Projects" }) }).first();
+    // Projects lists the jobs the person wrote to: the General contractor has written none, so it is the first-use state, not a refusal.
+    await expect(projects).toContainText("No projects yet.");
+    await expect(page.getByText(/cannot be shown right now/)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Agreement: 0 jobs now/ })).toBeVisible();
+  } finally {
+    await ctx.close();
+  }
+});

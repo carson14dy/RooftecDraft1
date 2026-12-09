@@ -116,6 +116,11 @@ describe("A25a: Last worked wording", () => {
     ["2025-12-03T18:00:00Z", "Dec 3, 2025"],
     ["not a time", ""],
   ])("%s reads %j", (iso, want) => expect(whenText(iso, n)).toBe(want));
+  it("reads the day in the company's zone when one is given", () => {
+    // 2026-12-09 04:30 UTC is Tuesday Dec 8 in Chicago and Wednesday Dec 9 in Auckland.
+    expect(whenText("2026-12-09T04:30:00Z", new Date("2026-12-09T06:00:00Z"))).toBe("Tue");
+    expect(whenText("2026-12-09T04:30:00Z", new Date("2026-12-09T06:00:00Z"), "Pacific/Auckland")).toBe("Today");
+  });
   it("is empty when the server sent no time", () => expect(whenText(undefined, n)).toBe(""));
 });
 

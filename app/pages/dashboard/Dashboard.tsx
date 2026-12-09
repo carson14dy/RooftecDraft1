@@ -1,16 +1,21 @@
 // The Dashboard page (A25a): the generated screen's Page and PageAfter (app/ui/generated/Artboard-brj7.tsx) drawn from the page bag
 // (./bag.ts) on the data of ./cards.ts. The shell's own values come from the office layout's bag (app/routes/_office.tsx, Outlet context).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Page, PageAfter } from "../../ui/generated/Artboard-brj7";
 import type { Bag } from "../../ui/runtime";
 import { dashBag } from "./bag";
 import { useDashboardCards } from "./cards";
 
-export function Dashboard({ office, userId, companyId }: { office: Bag; userId: string; companyId: string }) {
+export function Dashboard({ office, userId, companyId, timeZone }: { office: Bag; userId: string; companyId: string; timeZone?: string }) {
   const cards = useDashboardCards({ userId, companyId });
-  const [now] = useState(() => new Date());
-  const v = useMemo(() => dashBag({ ...cards, now, office }), [cards, now, office]);
+  // The date line and "Last worked" read the clock: it is read again each minute, and the timer ends when the page does.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const v = useMemo(() => dashBag({ ...cards, now, timeZone, office }), [cards, now, timeZone, office]);
   return (
     <>
       {Page(v)}

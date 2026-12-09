@@ -93,12 +93,14 @@ export function registerDashboardCardRoutes(api: express.Router, route: Route): 
     return { body: { groups: pipelineGroups(counted) } };
   }));
 
+  // "Your last" jobs read this person's own audit rows from the last 90 days only (the table grows without bound and the card shows six
+  // jobs): a job last worked on longer ago than that is not listed. A time bound, no migration (A25a review).
   api.get("/home/projects", route("project.read", async (_req, actor, c) => {
     const { rows } = await c.query<{ id: string; job_number: number; address_line: string | null; unit: string | null; sold_by: string | null; accountable_user_id: string | null; customer: string | null; contract: string | null; last_at: Date }>(
       `with mine as (
          select pid, max(at) as at from (
            select at, case when table_name = 'project' then record_id else after->>'project_id' end as pid
-             from audit_event where actor_user_id = $1) w
+             from audit_event where actor_user_id = $1 and at > now() - interval '90 days') w
           where pid ~ '${UUID}' group by pid)
        select p.id, p.job_number, mine.at as last_at, pr.address_line, pr.unit, p.sold_by, p.accountable_user_id,
               (select ct.name from project_contact pc join contact ct on ct.id = pc.contact_id where pc.project_id = p.id order by pc.is_primary desc, ct.name limit 1) as customer,

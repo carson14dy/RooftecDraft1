@@ -15,7 +15,7 @@ export interface DashInput {
   projects: CardData<ProjectsBody>;
   leads: CardData<LeadsBody>;
   now: Date;
-  /** The company's IANA time zone (A19's business-hours setting). The Dashboard data does not carry it yet, so it is usually missing: America/Chicago. */
+  /** The company's IANA time zone (company.time_zone, which A19's business hours read, carried on the viewer). Missing or unreadable: America/Chicago. */
   timeZone?: string;
   /** The shell's own values (sh* keys: popups, menus, the page's role check). Anything missing takes a safe default. */
   office?: Bag;
@@ -37,14 +37,16 @@ function shellKeys(office: Bag | undefined): Bag {
   };
 }
 
+const DEFAULT_ZONE = "America/Chicago";
+const validZone = (z: string | undefined) => { try { if (!z) return DEFAULT_ZONE; new Intl.DateTimeFormat("en-US", { timeZone: z }); return z; } catch { return DEFAULT_ZONE; } };
 /**
  * "Last worked", in the design's words (its sample rows read "Today" and "Fri"): today as "Today", the last six days as the weekday,
- * anything older as the plain date ("Nov 12", with the year when it is not this one). The company's Central time. A time that cannot be read is "".
+ * anything older as the plain date ("Nov 12", with the year when it is not this one). In the company's time zone (Central when none is given). A time that cannot be read is "".
  */
-export function whenText(iso: string | undefined, now: Date): string {
+export function whenText(iso: string | undefined, now: Date, zone?: string): string {
   const at = iso ? new Date(iso) : null;
   if (!at || Number.isNaN(at.getTime())) return "";
-  const f = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString("en-US", { timeZone: "America/Chicago", ...o });
+  const f = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString("en-US", { timeZone: validZone(zone), ...o });
   const day = (d: Date) => f(d, { year: "numeric", month: "numeric", day: "numeric" });
   if (day(at) === day(now)) return "Today";
   const days = (now.getTime() - at.getTime()) / 86_400_000;
@@ -52,8 +54,6 @@ export function whenText(iso: string | undefined, now: Date): string {
   return f(at, { month: "short", day: "numeric", ...(f(at, { year: "numeric" }) === f(now, { year: "numeric" }) ? {} : { year: "numeric" }) });
 }
 
-const DEFAULT_ZONE = "America/Chicago";
-const validZone = (z: string | undefined) => { try { if (!z) return DEFAULT_ZONE; new Intl.DateTimeFormat("en-US", { timeZone: z }); return z; } catch { return DEFAULT_ZONE; } };
 const partsOf = (now: Date, timeZone: string, o: Intl.DateTimeFormatOptions) => new Map(new Intl.DateTimeFormat("en-US", { timeZone, ...o }).formatToParts(now).map((x) => [x.type, x.value]));
 
 /** The design's date line: "Saturday, November 14 · 10:12 am Central" (the zone's plain name, with no "Standard" or "Daylight"). */
@@ -108,14 +108,14 @@ function pipelineKeys(p: CardData<PipelineBody>): Bag {
   return { pgTops: p.groups.map((g) => topOf(g, "")) };
 }
 
-function projectsKeys(p: CardData<ProjectsBody>, now: Date): Bag {
+function projectsKeys(p: CardData<ProjectsBody>, now: Date, zone?: string): Bag {
   const rows = typeof p === "string" ? [] : p.projects.map((j, i) => {
     const addr = j.address ? (j.unit ? `${j.address}, ${j.unit}` : j.address) : "";
     const cust = j.customer ?? "";
     const stage = label(j.step);
     // A job whose amounts are withheld shows its step, as the design does for a role with no amount; an unknown figure says "unknown".
     const money = j.amountsWithheld ? stage : j.contractWord ?? "unknown";
-    const when = whenText(j.lastWorkedAt, now);
+    const when = whenText(j.lastWorkedAt, now, zone);
     return {
       i, id: j.jobNumber, cust, addr, noAddr: !addr, when, go: `/projects/${j.id}`, blk: "", next: "", sid: j.step, stage, money, model: false, noModel: true, mid: j.jobNumber.replace(/^P-/, ""), alt: "",
       aria: `${j.jobNumber}${cust ? `, ${cust}` : ""}${addr ? `, ${addr}` : ", no address yet"}, ${stage}. ${money}.${when ? ` Last worked ${when}.` : ""}`,
@@ -149,11 +149,11 @@ function leadsKeys(l: CardData<LeadsBody>): Bag {
  * zero standing in for an unknown and the revenue totals off.
  */
 export function dashBag(input: DashInput): Bag {
-  const day = input.now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "America/Chicago" });
+  const day = input.now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: validZone(input.timeZone) });
   return {
     ...shellKeys(input.office),
     ...pipelineKeys(input.pipeline),
-    ...projectsKeys(input.projects, input.now),
+    ...projectsKeys(input.projects, input.now, input.timeZone),
     ...leadsKeys(input.leads),
     // Schedule (A25b): first use, as the design's panel state; no day or week content.
     pgSchedPn: { ...PANEL_BASE, first: true, firstText: "Nothing scheduled today." },

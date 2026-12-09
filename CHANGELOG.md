@@ -2,6 +2,14 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-09: The repository is public, renamed RooftecDraft1, and runs by the chain of command (Carson)
+
+- **Scope:** `CLAUDE.md` (the session-start remote and visibility checks, and a new "Chain of command" section), plan 4.1 and its failed-check row, `docs/chain-of-command/`, `docs/briefs/TEMPLATE.md`, `.claude/` (agents, `mission` skill, settings, preflight hook).
+  - 2026-12-09. Carson made the repository public and renamed it from `carson14dy/SiouxFallsApp` to `carson14dy/RooftecDraft1`: "The name change was intentional because i am moving to missoula this weekend." The checks now expect `https://github.com/carson14dy/RooftecDraft1` and `carson14dy/RooftecDraft1 PUBLIC`.
+  - 2026-12-09. Carson: "we are going to use this chain of command from now on for the repo" (his chain-of-command kit). Coordinator on Opus, builder, fixer and reviewer on Sonnet, Explore, checker and scribe on Haiku, Fable as advisor at the plan, strike and done gates on tier L work. The kit's `.claude/` files (agents, the `mission` skill, settings and the preflight hook) are in the same commit, with Carson's approval of 2026-12-09 ("yes approved, commit it and merge"), because they change how every session runs. Coordinator reading (under "just do recommended"): every money, clock, role or payment task is tier L, which keeps the earlier three-review-round rule.
+  - Open item for the AWS lane: the deploy trust names `repo:carson14dy/SiouxFallsApp:ref:refs/heads/main` (`scripts/infra-check.mjs`, `infra/aws/`, `.github/workflows/deploy.yml` comment). GitHub's OIDC subject now carries the new name, so the deploy role must be updated before the next deploy.
+  - 2026-12-08. Carson: "We are going to need to make it public. For now the plan is to not sell it as a software right now anyways." Public repositories get free standard Actions minutes. The visibility check now expects `carson14dy/SiouxFallsApp PUBLIC`. Before the switch, a scan of every commit found no real credential (only test stand-ins such as `AKIATESTSTANDIN000000`). The git guardrails are unchanged: no secrets, customer data, private photos, supplier costs or public-source owner data in git.
+
 ## 2026-12-09: Canvas job limit 60 to 90 minutes
 
 - 2026-12-09 (coordinator, under 'just do recommended'): canvas job limit 60 to 90 minutes; A8b's run reached 296 of 306 tests at 60.

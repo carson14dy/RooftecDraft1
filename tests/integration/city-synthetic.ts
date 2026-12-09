@@ -119,11 +119,12 @@ export function recordedLayers(permits: Feature[], parcels: Feature[]): Recorded
     // A15d: the lookup for one permit asks by its number or by the street number of an address (named fields only).
     const where = u.searchParams.get("where") ?? "";
     const byNumber = /^PERMITNUMBER = '(.*)'$/.exec(where)?.[1]?.replace(/''/g, "'");
-    const byHouse = /^UPPER\(MAINADDRESS\) LIKE '(.*) %'$/.exec(where)?.[1]?.replace(/''/g, "'");
+    const byHouse = /^UPPER\(MAINADDRESS\) LIKE '(.*)%'$/.exec(where)?.[1]?.replace(/''/g, "'");
     if (layer === "permits" && (byNumber !== undefined || byHouse !== undefined)) {
       if (u.searchParams.get("outFields") === "*") throw new Error("the lookup asks for named fields only");
-      const hit = state.permits.filter((f) => (byNumber !== undefined ? f.attributes!.PERMITNUMBER === byNumber : String(f.attributes!.MAINADDRESS ?? "").toUpperCase().startsWith(`${byHouse} `)));
-      return json({ features: hit.slice(0, 200), exceededTransferLimit: false });
+      const hit = state.permits.filter((f) => (byNumber !== undefined ? f.attributes!.PERMITNUMBER === byNumber : String(f.attributes!.MAINADDRESS ?? "").toUpperCase().startsWith(byHouse!)));
+      const cap = Math.min(Number(u.searchParams.get("resultRecordCount") ?? 1000), 1000);
+      return json({ features: hit.slice(0, cap), exceededTransferLimit: hit.length > cap });
     }
     // In OBJECTID order, from the first row after `OBJECTID > n` when the request names one (the app never pages by offset).
     const after = /^OBJECTID > (\d+)$/.exec(u.searchParams.get("where") ?? "")?.[1];

@@ -80,17 +80,18 @@ describe.skipIf(!hasDatabase)("A15d: the permit lookup and the roof history", ()
         permit(5004, "A005", "410 Synthetic Ave", "Issued", {}, { x: 0, y: 0 }),
         permit(5005, "A006", "410 Synthetic Ave", "Cancelled", {}, inA),
         permit(5006, "A007", "410 Synthetic Ave", "Issued", {}, { x: -96.6, y: 43.58 }),
-        permit(5007, "A010", "410 Synthetic Ave", "Applied", { ISSUEDATE: null }, inA),
-        permit(5008, "A010", "999 Elsewhere Ave", "Applied", { ISSUEDATE: null }, { x: -96.62, y: 43.57 }),
+        permit(5007, "A010", "410 Synthetic Ave", "Issued", {}, inA),
+        permit(5008, "A010", "999 Elsewhere Ave", "Issued", {}, { x: -96.62, y: 43.57 }),
         // Use these, the readiness line, completed.
         permit(5010, "U001", "420 Synthetic Ave", "Issued", {}, null),
         permit(5011, "R001", "421 Synthetic Ave", "Applied", { ISSUEDATE: null }, null),
+        permit(5014, "C001", "424 Synthetic Ave", "Closed", {}, null),
         permit(5012, "F001", "430 Synthetic Ave", "Finaled", { FINALIZEDATE: Date.UTC(2026, 10, 2, 18) }, null),
         permit(5013, "B001", "7 Blank Test Ave", "Finaled", { ISSUEDATE: Date.UTC(2018, 3, 3, 18), APPLYDATE: null }, null),
         // The sheet and Production: three jobs whose typed permit the City may change.
         permit(5030, "K001", "450 Synthetic Ave", "Issued", {}, null),
         permit(5031, "K002", "451 Synthetic Ave", "Finaled", { FINALIZEDATE: Date.UTC(2026, 10, 9, 18) }, null),
-        permit(5032, "K003", "452 Synthetic Ave", "Applied", { ISSUEDATE: null }, null),
+        permit(5032, "K003", "452 Synthetic Ave", "Issued", {}, null),
         // The store also holds a parcel for job A, so the permit's point can be checked against it.
       ],
       [{ ...parcelFeature(7001, { TAG: "SYN-PA" }), geometry: { rings: [ringAround(JOB_A.lon, JOB_A.lat + 0.0001)] } }],
@@ -104,7 +105,7 @@ describe.skipIf(!hasDatabase)("A15d: the permit lookup and the roof history", ()
       expect((await w.request(w.ownerA, "POST", "/api/city/refresh", { layer })).status).toBe(202);
       await settleCityRuns();
     }
-    expect(await count("select count(*) as n from city_permit")).toBe(15);
+    expect(await count("select count(*) as n from city_permit")).toBe(16);
   }, 120_000);
   afterAll(async () => w?.close());
 
@@ -223,7 +224,7 @@ describe.skipIf(!hasDatabase)("A15d: the permit lookup and the roof history", ()
       expect(out.refusal).toMatch(/outside the City's extent/);
       expect(out.flags.join(" ")).toMatch(/outside the City's extent/);
       const other = (await lookup(w.ownerA, jobA, "A007", { storedOnly: true })).body.results[0];
-      expect(other).toMatchObject({ usable: false, refusal: ADDRESS_NO_MATCH, token: null });
+      expect(other).toMatchObject({ usable: false, refusal: "This permit is on another parcel than the job.", token: null });
       expect(other.flags.join(" ")).toMatch(/not on this job's parcel/);
       const cancelled = (await lookup(w.ownerA, jobA, "A006", { storedOnly: true })).body.results[0];
       expect(cancelled).toMatchObject({ usable: false, token: null, savedAs: null });
@@ -299,25 +300,39 @@ describe.skipIf(!hasDatabase)("A15d: the permit lookup and the roof history", ()
   });
 
   describe("the readiness line moves only when the saved status is Pulled or further", () => {
-    it("an Applied result saved keeps line 4 Not ready; Issued, saved later, makes it ready", async () => {
-      // The order hold (an executed agreement) is not what this checks: this world's database lets the hold through, so line 4 reads the permit record alone.
+    it("an Applied result is refused to the lookup and entered by hand (Not ready); Issued, saved later, makes line 4 ready", async () => {
+      // The order hold (an executed agreement) is not what this checks: this database lets the hold through, so line 4 reads the permit record alone. It is put back after.
       await w.pool.query("create or replace function order_hold_allows(p_company uuid, p_project uuid) returns boolean language sql stable as 'select true'");
-      const r = await job("421 Synthetic Ave");
-      expect((await blockers(r)).map((b: { code: string }) => b.code)).toEqual(["permit_missing"]);
-      const applied = (await lookup(w.ownerA, r, "R001", { storedOnly: true })).body.results[0];
-      expect(applied.savedAs).toBe("applied");
-      expect((await blockers(r)).map((b: { code: string }) => b.code)).toEqual(["permit_missing"]); // the lookup alone moved nothing
-      expect((await useThese(w.ownerA, r, applied.token)).status).toBe(201);
-      expect((await blockers(r)).map((b: { code: string }) => b.code)).toEqual(["permit_not_pulled"]);
-      // the City now says Issued
-      layers.permits.find((f) => f.attributes!.PERMITNUMBER === num("R001"))!.attributes!.PERMITSTATUS = "Issued";
-      layers.permits.find((f) => f.attributes!.PERMITNUMBER === num("R001"))!.attributes!.ISSUEDATE = midnight(2026, 10, 7);
-      const issued = (await lookup(w.ownerA, r, "R001")).body.results[0];
-      expect(issued).toMatchObject({ source: "city", savedAs: "pulled" });
-      expect(issued.changes.map((c: { field: string }) => c.field)).toEqual(["status", "issuedOn"]);
-      expect((await blockers(r)).map((b: { code: string }) => b.code)).toEqual(["permit_not_pulled"]);
-      expect((await useThese(gc, r, issued.token)).status).toBe(201);
-      expect(await blockers(r)).toEqual([]);
+      try {
+        const r = await job("421 Synthetic Ave");
+        expect((await blockers(r)).map((b: { code: string }) => b.code)).toEqual(["permit_missing"]);
+        const applied = (await lookup(w.ownerA, r, "R001", { storedOnly: true })).body.results[0];
+        expect(applied).toMatchObject({ usable: false, token: null, savedAs: null });
+        expect(applied.refusal).toMatch(/not one of the six permit states/);
+        expect((await blockers(r)).map((b: { code: string }) => b.code)).toEqual(["permit_missing"]); // the lookup alone moved nothing
+        expect((await typed(r, { status: "applied", permitNumber: num("R001"), appliedOn: "2026-10-01" })).status).toBe(201);
+        expect((await blockers(r)).map((b: { code: string }) => b.code)).toEqual(["permit_not_pulled"]);
+        // the City now says Issued
+        const f = layers.permits.find((x) => x.attributes!.PERMITNUMBER === num("R001"))!;
+        f.attributes!.PERMITSTATUS = "Issued";
+        f.attributes!.ISSUEDATE = midnight(2026, 10, 7);
+        const issued = (await lookup(w.ownerA, r, "R001")).body.results[0];
+        expect(issued).toMatchObject({ source: "city", savedAs: "pulled" });
+        expect(issued.changes.map((c: { field: string }) => c.field)).toEqual(["status", "issuedOn"]);
+        expect((await blockers(r)).map((b: { code: string }) => b.code)).toEqual(["permit_not_pulled"]);
+        expect((await useThese(gc, r, issued.token)).status).toBe(201);
+        expect(await blockers(r)).toEqual([]);
+      } finally {
+        await w.pool.query(
+          "create or replace function order_hold_allows(p_company uuid, p_project uuid) returns boolean language sql stable as $$ select exists (select 1 from agreement a where a.company_id = p_company and a.project_id = p_project and a.state = 'executed' and a.hold_released_at is not null) $$",
+        );
+      }
+    });
+
+    it("a word that is no recorded state (Closed) is refused and cannot make a job Completed", async () => {
+      const c = await job("424 Synthetic Ave");
+      const hit = (await lookup(w.ownerA, c, "C001", { storedOnly: true })).body.results[0];
+      expect(hit).toMatchObject({ usable: false, token: null, savedAs: null, completedWork: false });
     });
   });
 
@@ -350,7 +365,9 @@ describe.skipIf(!hasDatabase)("A15d: the permit lookup and the roof history", ()
       const numbers = h.body.permits.map((x: { permitNumber: string }) => x.permitNumber);
       expect(numbers).toEqual(expect.arrayContaining([num("A001"), num("A002"), num("A006"), num("A010")]));
       expect(numbers).not.toContain(num("A005"));
-      expect(numbers).not.toContain(num("A007"));
+      // a permit on another parcel stays in the history with a flag (it does not date the roof)
+      expect(numbers).toContain(num("A007"));
+      expect(h.body.permits.find((x: { permitNumber: string }) => x.permitNumber === num("A007")).flags.join(" ")).toMatch(/not on this job's parcel/);
       expect(numbers).not.toContain(num("A004"));
       expect(h.body.flaggedOutsideExtent).toBe(1);
       expect(h.body.permits.find((x: { permitNumber: string }) => x.permitNumber === num("A002"))).toMatchObject({ tag: "Roof", completedWork: true, finalizedOn: "2016-06-01" });
@@ -378,7 +395,7 @@ describe.skipIf(!hasDatabase)("A15d: the permit lookup and the roof history", ()
       k3 = await job("452 Synthetic Ave");
       expect((await typed(k1, { status: "applied", permitNumber: num("K001"), appliedOn: "2026-10-01" })).status).toBe(201);
       expect((await typed(k2, { status: "pulled", permitNumber: num("K002"), appliedOn: "2026-10-01", issuedOn: "2026-10-05" })).status).toBe(201);
-      expect((await typed(k3, { status: "applied", permitNumber: num("K003"), appliedOn: "2026-10-01" })).status).toBe(201);
+      expect((await typed(k3, { status: "pulled", permitNumber: num("K003"), appliedOn: "2026-10-01", issuedOn: "2026-10-05" })).status).toBe(201);
       const before = await count("select count(*) as n from permit");
       const r = await post(w.ownerA, "/api/permit-checks", {});
       expect(r.status, JSON.stringify(r.body)).toBe(200);
@@ -433,6 +450,71 @@ describe.skipIf(!hasDatabase)("A15d: the permit lookup and the roof history", ()
         layers.outage = false;
       }
       expect(await count("select count(*) as n from permit")).toBe(before);
+    });
+
+    it("with stored rows for the jobs and the City down it still says unavailable, asks the City once, and keeps the note on the result", async () => {
+      const before = layers.requests.length;
+      layers.outage = true;
+      try {
+        const r = await post(w.ownerA, "/api/permit-checks", {});
+        expect(r.body.unavailable).toBe(true);
+        expect(r.body.message).toBe(CITY_UNAVAILABLE);
+        expect(layers.requests.length - before).toBeLessThanOrEqual(1);
+        for (const c of r.body.changes) expect(c.cityNote).toBe(CITY_UNAVAILABLE);
+      } finally {
+        layers.outage = false;
+      }
+    });
+
+    it("Use all lists a bad or expired token as skipped and saves the rest; two Use all presses with keys that differ only after 190 characters do not collide", async () => {
+      const a = await job("490 Synthetic Ave");
+      const b = await job("491 Synthetic Ave");
+      layers.permits.push(permit(6500, "Q490", "490 Synthetic Ave", "Issued", {}, null), permit(6501, "Q491", "491 Synthetic Ave", "Issued", {}, null));
+      const ta = (await lookup(w.ownerA, a, "Q490")).body.results[0].token;
+      const tb = (await lookup(w.ownerA, b, "Q491")).body.results[0].token;
+      const long = "k".repeat(190);
+      const first = await post(w.ownerA, "/api/permit-checks/use-all", { idempotencyKey: `${long}-one-1`, tokens: ["bad.token", ta] });
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      expect(first.body.saved).toHaveLength(1);
+      expect(first.body.skipped).toHaveLength(1);
+      expect(first.body.skipped[0]).toMatchObject({ n: 1 });
+      const second = await post(w.ownerA, "/api/permit-checks/use-all", { idempotencyKey: `${long}-two-2`, tokens: [tb] });
+      expect(second.body.saved).toHaveLength(1);
+      expect(second.body.skipped).toEqual([]);
+    });
+  });
+
+  describe("asking the City by address", () => {
+    it("puts the street in the question, so a common house number does not hide the job's permit; a longer answer than one page is an outage", async () => {
+      for (let i = 0; i < 230; i += 1) layers.permits.push(permit(6000 + i, `X${i}`, "800 Crowd Example Rd", "Issued", {}, null));
+      layers.permits.push(permit(6300, "X-MINE", "800 Mine Example Rd", "Issued", {}, null));
+      const mine = await job("800 Mine Example Rd");
+      const r = await lookup(w.ownerA, mine, null);
+      expect(r.body.state).toBe("found");
+      expect(r.body.results[0]).toMatchObject({ permitNumber: num("X-MINE"), usable: true });
+      const asked = new URL(layers.requests[layers.requests.length - 1]!);
+      expect(asked.searchParams.get("where")).toBe("UPPER(MAINADDRESS) LIKE '800 MINE EXAMPLE RD%'");
+      const crowd = await job("800 Crowd Example Rd");
+      const big = await lookup(w.ownerA, crowd, null);
+      expect(big.body).toMatchObject({ state: "unavailable", message: CITY_UNAVAILABLE, results: [] });
+    });
+  });
+
+  describe("No permit needed follows the A10 rule", () => {
+    it("the General contractor cannot record it, in either route; a lookup or a typed save may replace it, as in A10", async () => {
+      const n = await job("480 Synthetic Ave");
+      expect((await typed(n, { permitRequired: "no", noPermitReason: "Synthetic: no permit" }, gc)).status).toBe(403);
+      expect((await typed(n, { permitRequired: "no", noPermitReason: "Synthetic: no permit" })).status).toBe(201);
+      layers.permits.push(permit(6400, "N480", "480 Synthetic Ave", "Issued", {}, null));
+      const hit = (await lookup(gc, n, "N480")).body.results[0];
+      expect(hit.usable).toBe(true);
+      const used = await useThese(gc, n, hit.token);
+      expect(used.status, JSON.stringify(used.body)).toBe(201);
+      expect(used.body.permit).toMatchObject({ permitRequired: "yes", status: "pulled", noPermitReason: null });
+      // typed over "No permit needed" by the General contractor is the same rule
+      const m = await job("481 Synthetic Ave");
+      expect((await typed(m, { permitRequired: "no", noPermitReason: "Synthetic: no permit" })).status).toBe(201);
+      expect((await typed(m, { status: "applied" }, gc)).status).toBe(201);
     });
   });
 

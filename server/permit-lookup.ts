@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import {
-  addressMatches, ADDRESS_NO_MATCH, canonicalJson, CITY_UNAVAILABLE, cityStatusToState, hasPermitSource, isIsoDay, judgeCandidate, layerDay, NO_CITY_RECORD, NO_PERMIT_SOURCE, OUTSIDE_EXTENT,
+  addressMatches, ADDRESS_NO_MATCH, normalizeAddress, PARCEL_MISMATCH, canonicalJson, CITY_UNAVAILABLE, cityStatusToState, hasPermitSource, isIsoDay, judgeCandidate, layerDay, NO_CITY_RECORD, NO_PERMIT_SOURCE, OUTSIDE_EXTENT,
   type PermitCityField, permitDefaultByAddress, type PermitDifference, permitDifferences, type PermitState, ROOF_AGE_WORDS, type SavedPermitFields,
 } from "@rooftec/domain";
 import type express from "express";
@@ -110,6 +110,11 @@ async function jobOf(c: pg.PoolClient, projectId: string): Promise<Job> {
   return { id: r.id, jobNumber: r.job_number, status: r.status, line: r.address_line, city: r.city, state: r.state, point: r.lat !== null && r.lon !== null ? { lat: r.lat, lon: r.lon } : null };
 }
 
+/** The job's normalized street line (Avenue as AVE, upper case) when it holds only letters, digits and spaces: the form put in the City's question. */
+const streetOf = (line: string | null): string | null => {
+  const n = normalizeAddress(line);
+  return n !== null && /^[A-Z0-9 ]{3,80}$/.test(n) ? n : null;
+};
 const houseNumber = (line: string | null): string | null => /^\s*(\d[\dA-Za-z-]*)\s/.exec(line ?? "")?.[1]?.toUpperCase() ?? null;
 
 // ---------- reading the stored copy and the City ----------
@@ -122,20 +127,26 @@ interface Row {
   db: PermitDb;
 }
 
-async function storedRows(c: pg.PoolClient, by: { number: string } | { house: string }): Promise<PermitDb[]> {
+type By = { number: string } | { house: string; street: string | null };
+
+async function storedRows(c: pg.PoolClient, by: By): Promise<PermitDb[]> {
   if ("number" in by) return (await c.query<PermitDb>(`select ${CITY_COLS} from city_permit_facts where permit_number = $1 order by object_id`, [by.number])).rows;
   return (await c.query<PermitDb>(`select ${CITY_COLS} from city_permit_facts where address_key like $1 || ' %' order by issued_ms desc nulls last, object_id limit 3000`, [by.house.toLowerCase()])).rows;
 }
 
 /** Asks the City for one permit number, or for the permits at one street number. Named fields only, never the whole record. */
-async function cityRows(deps: CityDeps, by: { number: string } | { house: string }, readOn: string): Promise<PermitDb[]> {
+async function cityRows(deps: CityDeps, by: By, readOn: string): Promise<PermitDb[]> {
   const base = deps.layers.permits;
   if (!base) throw new CityUnavailable("the permits layer address is not set");
   const quote = (s: string) => s.replace(/'/g, "''");
-  const where = "number" in by ? `PERMITNUMBER = '${quote(by.number)}'` : `UPPER(MAINADDRESS) LIKE '${quote(by.house)} %'`;
+  // By address the street is in the question (a house number alone matches the whole city and would pass the page limit); a street with an odd character is not asked.
+  if (!("number" in by) && by.street === null) throw new CityUnavailable("this street cannot be asked by name");
+  const where = "number" in by ? `PERMITNUMBER = '${quote(by.number)}'` : `UPPER(MAINADDRESS) LIKE '${quote(by.street!)}%'`;
   const u = new URL(`${base.replace(/\/+$/, "")}/query`);
   u.search = new URLSearchParams({ where, outFields: CITY_FIELDS, returnGeometry: "true", outSR: "4326", f: "json", resultRecordCount: "200" }).toString();
   const body = await getJson(deps, u.toString());
+  // More than one page: the job's own permit may be on the next one, so this is no answer.
+  if (body?.exceededTransferLimit === true) throw new CityUnavailable("the City's answer was longer than one page");
   const features: unknown[] = Array.isArray(body?.features) ? body.features : [];
   const out: PermitDb[] = [];
   for (const f of features) {
@@ -232,7 +243,7 @@ interface Lookup {
 async function lookup(c: pg.PoolClient, deps: CityDeps, secret: string, actor: Actor, job: Job, head: PermitRow | null, number: string | null, askCity: boolean, now: Date): Promise<Lookup> {
   const empty: Pick<Lookup, "results" | "judged"> = { results: [], judged: [] };
   if (!hasPermitSource({ city: job.city, state: job.state })) return { state: "no_permit_source", message: NO_PERMIT_SOURCE, cityNote: null, ...empty };
-  const by = number !== null ? { number } : ((h) => (h ? { house: h } : null))(houseNumber(job.line));
+  const by: By | null = number !== null ? { number } : ((h) => (h ? { house: h, street: streetOf(job.line) } : null))(houseNumber(job.line));
   if (by === null) return { state: "none", message: NO_CITY_RECORD, cityNote: null, ...empty };
   const readOn = now.toISOString().slice(0, 10);
   const merged = new Map<string, Row>();
@@ -274,7 +285,6 @@ async function saveResult(c: pg.PoolClient, actor: Actor, r: Result, key: string
   const job = await jobOf(c, r.p);
   const prior = await headPermit(c, r.p);
   if ((prior?.id ?? null) !== r.head) throw new HttpError(409, "permit_moved", "The permit record changed since this result was read; look it up again.", { currentPermitId: prior?.id ?? null });
-  if (prior?.permit_required === "no" && actor.role !== "owner_admin") throw new HttpError(409, "no_permit_recorded", 'The Owner or an Admin recorded "No permit needed" on this job; one of them changes it.');
   const defaults = permitDefaultByAddress({ city: job.city, state: job.state });
   const next = {
     permitNumber: r.permitNumber ?? prior?.permit_number ?? null,
@@ -379,14 +389,21 @@ export function registerPermitLookupRoutes(api: express.Router, route: Route, de
         unavailable = true;
         break; // the City cannot be reached: the rest would fail the same way
       }
+      // Stored rows may answer while the City does not: that is an outage too. This job's result keeps the note, and the rest are not asked.
+      if (found.cityNote) unavailable = true;
       const usable = found.results.filter((x) => x.usable);
       if (usable.length !== 1) {
+        if (unavailable) {
+          notes.push({ projectId: id, jobNumber: job.jobNumber, permitNumber: number, outcome: "unavailable", message: CITY_UNAVAILABLE });
+          break;
+        }
         notes.push({ projectId: id, jobNumber: job.jobNumber, permitNumber: number, outcome: usable.length === 0 ? "no_match" : "several", message: usable.length === 0 ? (found.results[0]?.refusal ?? NO_NUMBER_RECORD) : "Several results; look this one up on its own sheet" });
         continue;
       }
       const hit = usable[0]!;
       if (hit.changes.length === 0) same.push({ projectId: id, jobNumber: job.jobNumber, permitNumber: number! });
-      else changes.push({ projectId: id, jobNumber: job.jobNumber, permitNumber: number, saved: savedFields(head), result: hit });
+      else changes.push({ projectId: id, jobNumber: job.jobNumber, permitNumber: number, saved: savedFields(head), result: hit, cityNote: found.cityNote });
+      if (unavailable) break;
     }
     return {
       body: {
@@ -406,11 +423,11 @@ export function registerPermitLookupRoutes(api: express.Router, route: Route, de
     let n = 0;
     for (const token of b.tokens as unknown[]) {
       n += 1;
-      const r = unseal(secret(), token, Date.now());
       await c.query("savepoint use_all");
       try {
+        const r = unseal(secret(), token, Date.now());
         await assertGcScope(c, actor, r.p);
-        const row = await saveResult(c, actor, r, `${key}:${n}`.slice(0, 200));
+        const row = await saveResult(c, actor, r, `${sha256Hex(key)}:${n}`);
         saved.push({ projectId: r.p, permit: permitView(row, actor, await permitNames(c, [row])) });
         await c.query("release savepoint use_all");
       } catch (e) {
@@ -429,14 +446,17 @@ export function registerPermitLookupRoutes(api: express.Router, route: Route, de
       return { body: { projectId, state: "no_permit_source", message: NO_PERMIT_SOURCE, permits: [], roofAge: null, roofAgeLine: null, ...provenance(null) } };
     }
     const house = houseNumber(job.line);
-    const rows = house ? await storedRows(c, { house }) : [];
+    const stored = house ? await storedRows(c, { house, street: null }) : [];
+    const rows = stored.filter((r) => addressMatches(job.line, r.address));
     const judged = await judge(c, secret(), actor, job, null, rows.map((db) => ({ source: "stored" as const, db })), Date.now());
     // Every row at this address is history (a Cancelled one included); a row on another parcel or outside the City's extent never is.
     const mine = judged.filter((j) => j.refusal === null || (j.refusal !== ADDRESS_NO_MATCH && j.refusal !== OUTSIDE_EXTENT));
+    const otherParcel = new Set(judged.filter((j) => j.refusal === PARCEL_MISMATCH).map((j) => j.row.db));
     const outside = judged.filter((j) => j.refusal === OUTSIDE_EXTENT && addressMatches(job.line, j.row.db.address));
     const dbRows = mine.map((j) => j.row.db);
     const tags = await tagsFor(c, dbRows);
-    const age = roofAgeOf(dbRows, tags);
+    // A row on another parcel is listed with its flag but does not date the roof.
+    const age = roofAgeOf(dbRows.filter((r) => !otherParcel.has(r)), tags);
     const asOf = dbRows[0] ? day(dbRows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts")).rows[0]?.d ?? null);
     const permits = dbRows.map((r) => ({ ...cityPermitView(r, tags(r), false), flags: mine.find((j) => j.row.db === r)!.flags }));
     return {

@@ -7,6 +7,7 @@ export const ADDRESS_NO_MATCH = "Address does not match";
 export const CITY_UNAVAILABLE = "City lookup unavailable. Enter the permit by hand.";
 export const NO_CITY_RECORD = "no City record since 2015";
 export const NO_PERMIT_SOURCE = "no permit source";
+export const PARCEL_MISMATCH = "This permit is on another parcel than the job.";
 export const OUTSIDE_EXTENT = "Point is outside the City's extent";
 export const NO_FINALIZE_DATE = "No finalize date: the issue date is shown";
 
@@ -35,12 +36,15 @@ export function addressMatches(jobLine: string | null, permitAddress: string | n
   return permit === job || permit.startsWith(`${job} `);
 }
 
-/** The City's status words to the six signed states. "Posted" is never a City status. A word that is no state (Cancelled, Void, ...) maps to null: the person enters it by hand. */
+/**
+ * The City's status words to the signed states. Only the words the repo records map: Issued is Pulled and Finaled is Completed (docs/research/city-permits.md
+ * MR-07, MR-10; permits-lead-source.md "Matching"). Every other word, recorded or not (Cancelled, Withdrawn, Expired, Void, Denied, and the layer's other
+ * words), maps to null and is entered by hand, because a guessed word could pass readiness line 4 or the close gate. Posted is never a City status. The
+ * layer has 11 status words and the repo records seven; the mapping is extended with Carson after the first refresh shows them all.
+ */
 const STATE_OF: ReadonlyArray<readonly [PermitState, readonly string[]]> = [
-  ["applied", ["applied", "submitted", "in review", "under review", "plan review", "pending", "received", "ready to issue"]],
-  ["pulled", ["issued", "pulled", "active"]],
-  ["inspection_scheduled", ["inspection scheduled", "inspections scheduled"]],
-  ["completed", ["finaled", "final", "completed", "closed"]],
+  ["pulled", ["issued"]],
+  ["completed", ["finaled"]],
 ];
 export function cityStatusToState(word: string | null): PermitState | null {
   const w = (word ?? "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
@@ -75,7 +79,7 @@ export function judgeCandidate(f: CandidateFacts): CandidateJudgement {
   const flags: string[] = [];
   if (inCityExtent(f.permitPoint) === false) return { usable: false, refusal: OUTSIDE_EXTENT, flags: [OUTSIDE_EXTENT] };
   if (!addressMatches(f.jobAddress, f.permitAddress)) return { usable: false, refusal: ADDRESS_NO_MATCH, flags };
-  if (f.parcel === "different") return { usable: false, refusal: ADDRESS_NO_MATCH, flags: ["The permit's point is not on this job's parcel"] };
+  if (f.parcel === "different") return { usable: false, refusal: PARCEL_MISMATCH, flags: ["The permit's point is not on this job's parcel"] };
   if (f.parcel === "unknown") flags.push("Parcel not checked: no stored parcel at this address");
   if (f.permitPoint === null) flags.push("The permit has no point");
   if (cityStatusToState(f.status) === null) return { usable: false, refusal: `The City's status "${f.status ?? ""}" is not one of the six permit states. Enter it by hand.`, flags };

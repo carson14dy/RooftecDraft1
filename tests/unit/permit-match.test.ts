@@ -1,5 +1,5 @@
 import {
-  addressMatches, ADDRESS_NO_MATCH, cityStatusToState, hasPermitSource, inCityExtent, judgeCandidate, OUTSIDE_EXTENT, permitDifferences, PERMIT_STATES,
+  addressMatches, ADDRESS_NO_MATCH, cityStatusToState, hasPermitSource, inCityExtent, judgeCandidate, OUTSIDE_EXTENT, PARCEL_MISMATCH, permitDifferences, PERMIT_STATES,
 } from "@rooftec/domain";
 import { describe, expect, it } from "vitest";
 
@@ -22,18 +22,16 @@ describe("the address match", () => {
 });
 
 describe("the City's status words and the six signed states", () => {
-  it("maps each word the City uses to a state, and nothing to Posted", () => {
-    expect(cityStatusToState("Applied")).toBe("applied");
-    expect(cityStatusToState("In Review")).toBe("applied");
+  it("maps only the words the repo records: Issued to Pulled and Finaled to Completed", () => {
     expect(cityStatusToState("Issued")).toBe("pulled");
-    expect(cityStatusToState("Inspection Scheduled")).toBe("inspection_scheduled");
     expect(cityStatusToState("Finaled")).toBe("completed");
     expect(cityStatusToState(" finaled ")).toBe("completed");
-    for (const w of ["Posted", "Drafted"]) expect(cityStatusToState(w)).toBeNull();
-    for (const s of ["applied", "pulled", "inspection_scheduled", "completed"]) expect(PERMIT_STATES).toContain(s);
+    for (const s of ["pulled", "completed"]) expect(PERMIT_STATES).toContain(s);
   });
-  it("a word that is no state maps to null (Cancelled, Withdrawn, Expired, Void, Denied, blank, unknown words): unknown is not a state", () => {
-    for (const w of ["Cancelled", "Withdrawn", "Expired", "Void", "Denied", "", "  ", "Something New", null]) expect(cityStatusToState(w)).toBeNull();
+  it("every other word maps to null, so it is entered by hand: a guessed word must not pass readiness line 4 or the close gate", () => {
+    for (const w of ["Closed", "Active", "Expired", "Final", "Completed", "Applied", "In Review", "Inspection Scheduled", "Cancelled", "Withdrawn", "Void", "Denied", "Posted", "Drafted", "", "  ", "Something New", null]) {
+      expect(cityStatusToState(w), String(w)).toBeNull();
+    }
   });
 });
 
@@ -65,7 +63,8 @@ describe("judging one result", () => {
     expect(judgeCandidate({ ...base, permitPoint: { lat: 0, lon: 0 } })).toEqual({ usable: false, refusal: OUTSIDE_EXTENT, flags: [OUTSIDE_EXTENT] });
   });
   it("a point on another parcel is a mismatch; a parcel that cannot be checked is flagged and still usable", () => {
-    expect(judgeCandidate({ ...base, parcel: "different" })).toMatchObject({ usable: false, refusal: ADDRESS_NO_MATCH });
+    expect(judgeCandidate({ ...base, parcel: "different" })).toMatchObject({ usable: false, refusal: PARCEL_MISMATCH });
+    expect(PARCEL_MISMATCH).toBe("This permit is on another parcel than the job.");
     const unchecked = judgeCandidate({ ...base, parcel: "unknown" });
     expect(unchecked.usable).toBe(true);
     expect(unchecked.flags.join(" ")).toMatch(/Parcel not checked/);

@@ -62,8 +62,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(newAddress("Tools", "#tool-inbox")).toBe("/tools/inbox");
   });
 
-  it("sends every link of the office frame to an old screen while no page is replaced (production today)", () => {
-    expect(REPLACED.size).toBe(0);
+  it("sends every link of the office frame to a route of the production table (Settings is the one page replaced, A49)", () => {
+    expect([...REPLACED]).toEqual(["Settings"]);
     const links = frameLinks();
     expect(links.length).toBeGreaterThanOrEqual(10);
     const routes = read("app/routes.ts");

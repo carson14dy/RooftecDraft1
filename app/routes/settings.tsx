@@ -1,154 +1,239 @@
-import { type ReactNode, useEffect, useState } from "react";
-import { Link } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useLocation, useNavigate, useParams } from "react-router";
 
-import { ExportRecords } from "../components/ExportRecords";
-import { Icon, type IconName } from "../components/Icon";
-import { PageHead } from "../components/PageHead";
-import { Shell } from "../components/Shell";
-import { StatePanel } from "../components/StatePanel";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
+import { useViewer } from "../lib/viewer";
+import { NO_SETTINGS_UI, settingsValues, type HistoryRow, type SettingsActions, type SettingsLine, type SettingsPageData, type SettingsUi } from "../pages/settings/values";
+import { useOnline } from "../shell/hooks";
+import { useOffice } from "../shell/office-context";
+import { usePeopleActions } from "../shell/people";
+import { NO_REVENUE, type RevenueState } from "../shell/popups/revenue";
+import { PageAfter, Page } from "../ui/generated/Settings";
+import settingsSheet from "../styles/pages/Settings.css?url";
+
+// Settings, part 1 (A49): the first live office page. It sits inside the office layout (routes/_office.tsx), reads the
+// frame bag and the one popup manager through useOffice(), reads and writes through the same /api calls the shell uses
+// (so authorize(), cookies and View as all apply), and fetches its own data again after each write. The values the design's
+// board reads come from app/pages/settings/values.ts. The sample build keeps drawing from the design logic.
+
+export const links = () => [{ rel: "stylesheet", href: settingsSheet }];
 
 export function meta() {
   return [{ title: "Settings · Rooftec" }];
 }
 
-interface Company {
-  name: string;
-  time_zone: string | null;
-  legal_name: string | null;
-  legal_address: string | null;
-  city_license_no: string | null;
-  excise_license_no: string | null;
-}
-interface Notice {
-  level: "ok" | "warn" | "alert";
-  message: string;
+const EMPTY: SettingsPageData = { company: null, legal: null, settings: null, rates: null, revenueSwitch: null, backups: null, laborWarranty: null };
+
+/** The sheet the page keeps while a setting is being set (PG-SET) or its detail is open (PG-119). */
+interface Sheet {
+  id: string;
+  value: string;
+  err: string;
+  msg: string;
+  busy: boolean;
 }
 
-/**
- * The Settings hub (template 20), from reads that exist: the company record, the backup notice (Owner/Admin) and links.
- * Nothing here is editable: the identity block is set on a project's Agreement page. The export is the one shared
- * flow (ExportRecords), also at the foot of the sidebar. The templates' Role permissions table, workspace readiness and "Add record" are not built.
- */
+async function read<T>(path: string): Promise<T | null> {
+  try {
+    return await api<T>("GET", path);
+  } catch {
+    return null;
+  }
+}
+
+async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsPageData> {
+  const [company, legal, settings, rates, backups, laborWarranty] = await Promise.all([
+    read<Record<string, unknown>>("/api/company"),
+    read<{ values: any; contacts: any }>("/api/company/legal"),
+    read<{ settings: SettingsLine[] }>("/api/settings"),
+    read<{ custom: string[] }>("/api/company/rates"),
+    owner ? read<NonNullable<SettingsPageData["backups"]>>("/api/system/backups") : Promise.resolve(null),
+    owner ? read<NonNullable<SettingsPageData["laborWarranty"]>>("/api/company/labor-warranty") : Promise.resolve(null),
+  ]);
+  const ids = new Set([...(rates?.custom ?? []), ...touched]);
+  const history: Record<string, HistoryRow[]> = {};
+  await Promise.all([...ids].map(async (id) => {
+    const h = await read<{ history: HistoryRow[] }>(`/api/settings/${encodeURIComponent(id)}/history`);
+    if (h) history[id] = h.history;
+  }));
+  return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates, history, revenueSwitch: null, backups, laborWarranty };
+}
+
+const FORMAT = (id: string) => (id === "LAB-2" ? "a rise per 12, such as 6.50" : "dollars, such as 385.00");
+
 export default function SettingsPage() {
-  return (
-    <Shell where="Settings">
-      {(me) => (
-        <main className="canvas">
-          <PageHead crumbs={[{ label: "Settings" }]} title="Company & workspace" sub="Company, pricebook, backups and the crew view." />
-          <Hub owner={me.role === "owner_admin"} />
-        </main>
-      )}
-    </Shell>
-  );
-}
-
-function Tile({ to, icon, title, text, planned }: { to: string; icon: IconName; title: string; text: string; planned?: boolean }) {
-  return (
-    <Link className={`nav-tile${planned ? " planned" : ""}`} to={to}>
-      <span className="icon-tile sm"><Icon name={icon} size={20} /></span>
-      <span className="nav-tile-text">
-        <b>
-          {title}
-          {planned ? <span className="pill"> Planned</span> : null}
-        </b>
-        <small>{text}</small>
-      </span>
-    </Link>
-  );
-}
-
-const Value = ({ children }: { children: ReactNode }) => <dd>{children}</dd>;
-const text = (v: string | null | undefined) => (v && v.trim() ? v : <span className="unknown">Not completed</span>);
-
-function Hub({ owner }: { owner: boolean }) {
-  const [company, setCompany] = useState<Company | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { bag, m } = useOffice();
+  const viewer = useViewer();
+  const owner = viewer.seat === "owner";
+  const online = useOnline();
+  const params = useParams();
+  const { hash } = useLocation();
+  const navigate = useNavigate();
+  const people = usePeopleActions(viewer);
+  const [data, setData] = useState<SettingsPageData>(EMPTY);
   const [tries, setTries] = useState(0);
-  const [backup, setBackup] = useState<Notice | null | undefined>(undefined);
+  const touched = useRef(new Set<string>());
+  const [ui, setUi] = useState<SettingsUi>(NO_SETTINGS_UI);
+  const [rev, setRev] = useState<RevenueState>(NO_REVENUE);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
-  useEffect(() => {
-    let alive = true;
-    setFailed(false);
-    api<Company>("GET", "/api/company")
-      .then((c) => alive && setCompany(c))
-      .catch(() => alive && setFailed(true));
-    return () => {
-      alive = false;
-    };
-  }, [tries]);
-  useEffect(() => {
-    if (!owner) return;
-    let alive = true;
-    api<{ notice: Notice }>("GET", "/api/system/backups")
-      .then((b) => alive && setBackup(b.notice))
-      .catch(() => alive && setBackup(null));
-    return () => {
-      alive = false;
-    };
+  const refresh = useCallback(async () => {
+    setData(await loadPage(owner, touched.current));
   }, [owner]);
+  useEffect(() => {
+    let alive = true;
+    void loadPage(owner, touched.current).then((d) => alive && setData(d));
+    return () => {
+      alive = false;
+    };
+  }, [owner, tries]);
 
+  // The server never sees the fragment, so the hash reads only after mount (no hydration mismatch). The Index's "#st-backup" link, and its address (/settings/st-backup), open the Data and backups pane.
+  const pane = params.pane === "st-backup" || (!params.pane && mounted && hash === "#st-backup") ? "data" : params.pane;
+
+  const lines = data.settings?.settings ?? [];
+  const lineOf = (id: string) => lines.find((l) => l.id === id);
+  const editable = (l: SettingsLine | undefined) => !!l && (l.id !== "LAB-4") && (l.customizable || l.typeable);
+  const toast = (t: string) => m.toast.show(t);
+  const fail = (e: unknown) => toast(e instanceof ApiError ? e.message : "Could not save. Check the connection and try again.");
+
+  const actions: SettingsActions = {
+    go: (p) => navigate(`/settings/${p}`),
+    retry: () => setTries((n) => n + 1),
+    editCompany: () => toast("Company details are entered on a project's Agreement page. Editing them here is not built yet."),
+    openSetting: (id, e) => {
+      const l = lineOf(id);
+      const trigger = ((e as { currentTarget?: Element | null } | undefined)?.currentTarget ?? null) as Element | null;
+      if (editable(l)) {
+        const now = l!.source === "custom" || l!.source === "typed" ? String(l!.value ?? "") : "";
+        setSheet({ id, value: now, err: "", msg: "", busy: false });
+        m.open("PG-SET", trigger);
+      } else {
+        setDetail(id);
+        m.open("PG-119", trigger);
+      }
+    },
+    restoreRate: (id) => {
+      touched.current.add(id);
+      api("POST", `/api/rates/${encodeURIComponent(id)}/restore`).then(refresh, fail);
+    },
+    setLaborWarranty: (years) => {
+      const co = data.company as unknown as { name: string; revision: number } | null;
+      if (!co) return;
+      api("PATCH", "/api/company", { name: co.name, revision: co.revision, laborWarrantyYears: years }).then(refresh, fail);
+    },
+    exportRecords: () => {
+      void (async () => {
+        const x = await read<{ asOf: string; parts: number }>("/api/exports/parts");
+        if (!x) return toast("The export could not be planned. Try again.");
+        const form = document.createElement("form");
+        form.method = "post";
+        form.hidden = true;
+        form.action = `/api/exports?${new URLSearchParams({ part: "1", asOf: x.asOf })}`;
+        document.body.appendChild(form);
+        form.submit();
+        form.remove();
+        if (x.parts > 1) toast(`The export comes in ${x.parts} parts; the next parts are in the sidebar's Export.`);
+      })();
+    },
+    people,
+  };
+
+  const saveSheet = async () => {
+    if (!sheet || sheet.busy || !online) return;
+    const l = lineOf(sheet.id);
+    const value = sheet.value.trim();
+    if (!value) return setSheet({ ...sheet, err: "Enter a value.", msg: "Nothing was saved. Enter a value." });
+    setSheet({ ...sheet, busy: true, err: "", msg: "" });
+    try {
+      if (l?.customizable) {
+        touched.current.add(sheet.id);
+        await api("PUT", `/api/rates/${encodeURIComponent(sheet.id)}`, { value });
+      } else await api("PUT", `/api/settings/${encodeURIComponent(sheet.id)}`, { value });
+    } catch (e) {
+      const message = e instanceof ApiError ? e.message : "Could not save. Check the connection and try again.";
+      return setSheet({ ...sheet, busy: false, err: message, msg: "Nothing was saved. " + message });
+    }
+    m.close();
+    setSheet(null);
+    await refresh();
+    toast(`${l?.name ?? sheet.id} is saved. It applies to new versions.`);
+  };
+
+  const values: Record<string, any> = (() => {
+    const v: Record<string, any> = { ...settingsValues({
+      viewer, pane, data, actions, m, offline: !online, ui, onUi: (p) => setUi((u) => ({ ...u, ...p })),
+      revenue: { state: rev, onState: (p) => setRev((r) => ({ ...r, ...p })) },
+    }) };
+    // The Show revenue totals rows are the frame's own (its popup manager holds the confirm), under this page's ids.
+    v.pgRevRows = ((bag.shRevRows ?? []) as Record<string, unknown>[]).map((r) => ({ ...r, id: "pg-rev-" + String(r.id).replace(/^sv-rev-/, ""), pop: r.on === "true" ? null : "dialog", dis: !online }));
+    const sl = sheet ? lineOf(sheet.id) : undefined;
+    const dl = detail ? lineOf(detail) : undefined;
+    return {
+      ...bag,
+      ...v,
+      shPageOk: true,
+      shPageDenied: false,
+      pgS: { title: sl ? `${sl.customizable ? "Custom price" : "Set"}: ${sl.name}` : "", code: sl?.id ?? "", now: sl && sl.value !== undefined && sl.value !== null ? String(sl.value) : "Unknown", who: sl?.setters.join(" and ") ?? "", valLabel: sl?.customizable ? "Custom price" : "Value", format: sl ? FORMAT(sl.id) : "", effLabel: "Applies to", isSet: false, isAns: false, fileName: "", foot: "The signed value stays in the history, and Restore brings it back.", save: sheet?.busy ? "Saving…" : "Save" },
+      pgF: { value: sheet?.value ?? "", eff: "New quotes and clocks", who: "", note: "" },
+      pgBad: { value: sheet?.err ? "true" : "false" },
+      pgErr: { value: sheet?.err ?? "" },
+      pgIn: { value: (e: { target?: { value?: string } }) => setSheet((s) => (s ? { ...s, value: e?.target?.value ?? "", err: "", msg: "" } : s)), eff: () => {}, who: () => {}, note: () => {} },
+      pgMsg: sheet?.msg ?? "",
+      pgHold: !!sheet?.busy || !online,
+      pgSetSave: () => void saveSheet(),
+      pgStaleReload: () => {},
+      pgD: { name: dl?.name ?? "", code: dl?.id ?? "", value: dl && dl.value !== undefined && dl.value !== null ? String(dl.value) : "Unknown", status: dl?.word ?? "", who: dl?.setters.join(" and ") ?? "", format: "", drives: [], holds: dl?.holdsBack ?? "", hist: [], hasAct: false, canSet: false, canAnswer: false, noneText: "", pb: false },
+    };
+  })();
+
+  // The design's table draws no history or restore, so the page lists each custom price with both under the table.
+  const customIds = [...new Set([...(data.rates?.custom ?? []), ...Object.keys(data.history ?? {})])].filter((id) => lineOf(id) && (data.history?.[id]?.length ?? 0) > 0);
+  const showCustom = values.pgIs?.rates && customIds.length > 0;
+  const showBackup = owner && values.pgIs?.data;
   return (
+    // data-sh-words: the page reads in the person's language through the word files (app/shell/words.ts).
     <>
-      <div className="nav-tiles" aria-label="Settings areas">
-        <Tile to="/pricebook" icon="list" title="Pricebook" text="Manual prices and the recipe" />
-        {owner ? <Tile to="/crew" icon="user" title="Crew view" text="Open the page the crew sees" /> : null}
-        <Tile to="/planned/team" icon="user" title="Team and permissions" text="Roles and who sees internal costs" planned />
-      </div>
-      <div className="st-grid">
-        <section className="panel" aria-labelledby="st-company">
-          <header>
-            <h2 id="st-company">Company</h2>
-          </header>
-          {failed ? (
-            <StatePanel kind="unavailable" icon="gear" title="Company unavailable" message="The company record could not be loaded." actions={<button className="btn" type="button" onClick={() => setTries((n) => n + 1)}>Retry</button>} headingLevel={3} />
-          ) : !company ? (
-            <StatePanel kind="loading" headingLevel={3} />
-          ) : (
-            <>
-              <dl className="st-facts">
-                <div><dt>Display name</dt><Value>{company.name}</Value></div>
-                <div><dt>Legal business name</dt><Value>{text(company.legal_name)}</Value></div>
-                <div><dt>Legal address</dt><Value>{text(company.legal_address)}</Value></div>
-                <div><dt>City license number</dt><Value>{text(company.city_license_no)}</Value></div>
-                <div><dt>Excise license number</dt><Value>{text(company.excise_license_no)}</Value></div>
-                <div><dt>Time zone</dt><Value>{text(company.time_zone)}</Value></div>
-              </dl>
-              <div className="notice info">
-                <Icon name="info" />
-                <p>The legal name, address and license numbers are set on a project&apos;s Agreement page, in its identity form. They print on documents made afterwards.</p>
-              </div>
-            </>
-          )}
+    <div data-sh-words="" style={{ display: "contents" }}>
+      {Page(values)}
+      {showCustom ? (
+        <section id="st-custom" data-testid="settings-custom" aria-label="Custom prices">
+          <h3 className="kit-h3">Custom prices</h3>
+          <ul className="pg-rows">
+            {customIds.map((id) => (
+              <li key={id} data-custom={id}>
+                <p className="kit-p">
+                  <b>{lineOf(id)!.name}</b> · {id}
+                </p>
+                {(data.history?.[id] ?? []).map((h, i) => (
+                  <p key={i} className="kit-p kit-muted">
+                    {`${h.value_before ?? "signed default"} to ${h.value_after ?? "signed default (restored)"}${h.created_at ? ` · ${h.created_at.slice(0, 10)}` : ""}`}
+                  </p>
+                ))}
+                {data.rates?.custom.includes(id) ? (
+                  <button type="button" className="kit-act sv-f" disabled={!online} onClick={() => actions.restoreRate(id)}>
+                    Restore the signed value
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
         </section>
-        {owner ? (
-          <section className="panel" aria-labelledby="st-backup" data-testid="settings-backup">
-            <header>
-              <h2 id="st-backup">Backup and export</h2>
-            </header>
-            {backup === undefined ? (
-              <p className="hint" role="status">Loading your records...</p>
-            ) : backup ? (
-              <div className={`backup-note ${backup.level}`} role="status" data-testid="settings-backup-note">
-                <Icon name={backup.level === "ok" ? "check" : "warning"} size={20} />
-                <p>{backup.message}</p>
-              </div>
-            ) : (
-              <div className="notice caution" role="status">
-                <Icon name="warning" />
-                <p>The backup state could not be read.</p>
-              </div>
-            )}
-            <p className="st-line">
-              <Icon name="info" size={20} />
-              <span>Every record, and every photo synced by the moment you ask; a large export comes in parts. The same export is at the foot of the sidebar.</span>
-            </p>
-            <div className="st-export">
-              <ExportRecords variant="page" />
-            </div>
-          </section>
-        ) : null}
-      </div>
+      ) : null}
+      {showBackup && data.backups ? (
+        <section id="st-backup" data-testid="settings-backup" aria-label="Backup state">
+          <p className="pg-warn" role="status" data-testid="settings-backup-note" data-level={data.backups.notice.level}>
+            {data.backups.notice.message}
+          </p>
+        </section>
+      ) : null}
+    </div>
+    {/* The sheets are drawn outside <main>, as the sample frame draws them (its `after`). */}
+    {mounted ? createPortal(<div data-sh-words="" style={{ display: "contents" }}>{PageAfter(values)}</div>, document.body) : null}
     </>
   );
 }

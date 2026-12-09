@@ -18,6 +18,7 @@ import { exportParts, NoSuchPartError, planExport, streamExport } from "./export
 import { registerMeasurementRoutes } from "./measurements";
 import { resolvePaymentSettings } from "./payment-ledger";
 import { resolvePaymentSeams, type PaymentSeams } from "./payment-inbound";
+import { registerCommissionRoutes } from "./commission";
 import { registerPaymentRoutes } from "./payments";
 import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people";
 import { registerPermissionRoutes } from "./permissions";
@@ -27,6 +28,7 @@ import { registerVisibilityRoutes } from "./visibility";
 import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
+import { registerInquiryRoutes } from "./inquiries";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
@@ -329,7 +331,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- leads and Projects (T7) ----------
   registerProjectRoutes(api, route);
+  registerInquiryRoutes(api, route);
   registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word
+  registerCommissionRoutes(api, route); // A15b: the commission record, the two rates, a job's lead type
 
   // ---------- properties, the map and address search (T6) ----------
   registerPropertyRoutes(api, route);

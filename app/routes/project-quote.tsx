@@ -120,8 +120,9 @@ function Quote({ id, me }: { id: string; me: Me }) {
     <main className="canvas">
       <div className="page quote-page">
         <PageHead
-          crumbs={[{ label: "Pipeline", to: crumbTo("/pipeline") }, { label: address, to: crumbTo(`/projects/${p.id}`) }, { label: "Quote" }]}
+          crumbs={[{ label: "Pipeline", to: crumbTo("/pipeline") }, { typed: true, label: address, to: crumbTo(`/projects/${p.id}`) }, { label: "Quote" }]}
           title={address}
+          titleTyped
           sub={`Quote, ${option?.name ?? "Option 1"}, ${versions.length} ${versions.length === 1 ? "version" : "versions"}`}
           actions={
             <>

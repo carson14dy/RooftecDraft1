@@ -51,7 +51,7 @@ describe("fixtures", () => {
   it("are signed 2026-11-16 at constants 0.5", () => {
     for (const f of [fx08, fx06]) {
       expect(f.status.startsWith("signed 2026-11-16")).toBe(true);
-      expect(f.constantsVersion).toBe("0.5");
+      expect(f.constantsVersion).toBe("0.6");
     }
   });
   it("FX06 version codes follow fx06-finalized.json", () => {

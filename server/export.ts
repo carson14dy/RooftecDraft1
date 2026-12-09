@@ -48,6 +48,9 @@ const TABLES: TableSpec[] = [
   // Job numbers and the step log (A17).
   { table: "job_counter", sql: "select id, company_id, last_number, updated_at from job_counter order by company_id" },
   { table: "project_step_entered", sql: "select seq, id, company_id, project_id, step, entered_at from project_step_entered order by seq" },
+  // Opportunity leads and business hours (A19).
+  { table: "inquiry", sql: "select id, company_id, property_id, address_line, city, source_kind, received_at, notes, filed_project_id, dismissed_at, dismissed_by, dismissed_reason, revision, created_at, updated_at from inquiry order by received_at, id" },
+  { table: "business_hours", sql: "select id, company_id, week, revision, updated_at from business_hours order by company_id" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
   // The company's changed words (A39a, migration 039): append-only; the latest row for a key and language is the word shown.
   { table: "word_change", sql: "select id, company_id, key, language, text, note, restores_id, idempotency_key, request_sha256, created_by, created_at from word_change order by created_at, id" },
@@ -102,6 +105,17 @@ const TABLES: TableSpec[] = [
   {
     table: "project_gc_assignment",
     sql: "select id, company_id, project_id, membership_id, assigned_by, assigned_at, ended_at, ended_by from project_gc_assignment order by assigned_at, id",
+  },
+  {
+    table: "commission_rate",
+    sql: "select id, company_id, company_lead_pct, found_by_pct, to_char(start_day, 'YYYY-MM-DD') as start_day, set_by, set_at from commission_rate order by start_day, id",
+  },
+  { table: "project_lead_type", sql: "select seq, id, company_id, project_id, previous_lead_type, lead_type, reason, changed_by, changed_at from project_lead_type order by seq" },
+  {
+    table: "commission_line",
+    sql: `select seq, id, company_id, project_id, person_id, kind, payment_event_id, reverses_line_id, lead_type, rate_pct, payment_cents, contract_cents, profit_cents,
+            profit_source, amount_cents, unknown_reason, to_char(cleared_on, 'YYYY-MM-DD') as cleared_on, state, created_by, created_at, approved_by, approved_at,
+            paid_out_by, paid_out_at from commission_line order by seq`,
   },
   {
     table: "photo",

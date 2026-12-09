@@ -103,6 +103,8 @@ export const ACTIONS = [
   "permission.manage", // a role's rights and one person's added permissions: Owner/Admin (fixed lock)
   "job.balance", // A15: a job's balance as one word (Paid, Outstanding or Not paid, Unknown) and the payment schedule's amounts where the role may read them: every office role, never Crew
   "schedule.read", // A15: the payment schedule's deposit and installment amounts: the Owner, an Admin, the Project manager; Sales on their own jobs (job-scope.ts); a stored change applies
+  "commission.read", // A15b: commission lines: the Owner or an Admin read all, Sales their own (fixed lock; never the Project manager or the General contractor)
+  "commission.manage", // A15b: approve a line, mark it paid out, the two rates, a job's lead type: Owner/Admin (fixed lock)
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -244,9 +246,10 @@ export function can(actor: Actor, action: Action): boolean {
 }
 
 /**
- * Whether the person sees the commission basis (the job's profit that closing hands to the commission record). The commission area is a
- * fixed lock: the Owner or an Admin read all, Sales read their own (A15b builds that), a Project manager and a General contractor never
- * (rows W36, W54). No grant, no cost.read and no stored change opens it; until A15b only the Owner or an Admin.
+ * Whether the person sees the commission basis (the job's profit that closing hands to the commission record, and the working of a line).
+ * The commission area is a fixed lock: the Owner or an Admin read all, Sales read their own lines (without a profit figure), a Project
+ * manager and a General contractor never (rows W36, W54). No grant, no cost.read and no stored change opens it. The basis (profit) is the
+ * Owner's and an Admin's alone.
  */
 export const canSeeCommission = (actor: Actor): boolean => actor.role === "owner_admin";
 

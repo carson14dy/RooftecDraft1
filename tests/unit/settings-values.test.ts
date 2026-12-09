@@ -1,5 +1,7 @@
 // A49 T3: the Settings values builder (app/pages/settings/values.ts) from fixture data: the six panes, Payments "Off", the
 // Owner's role read only, no sample rows with a part off, the backup notice, and the one status-word mapping.
+import { createHash } from "node:crypto";
+
 import { describe, expect, it, vi } from "vitest";
 
 import { historyLines, settingsValues, type SettingsActions, type SettingsInput, type SettingsLine, type SettingsPageData } from "../../app/pages/settings/values";
@@ -446,5 +448,74 @@ describe("Getting ready, Lists, Notifications, Storm and map data, Words, Your p
     expect(a.setLanguage).toHaveBeenCalledWith("en");
     expect(v.hasProfileContact).toBe(false);
     expect(build("profile", data()).pgLangOpts).toEqual([]);
+  });
+});
+
+describe("review findings on T2", () => {
+  const pm = viewerFrom({ ...record, role: "project_manager", isOwner: undefined });
+  const ALL3 = ["company", "data", "sources", "words"];
+  const words = { files: { en: { "kit.save": "Save" }, es: { "kit.save": "Guardar" } }, changes: { en: {}, es: {} } };
+  const city = { permits: { store: { dataAsOf: "2026-12-01", rowCount: 5 }, lastRun: null, message: null }, parcels: { store: null, lastRun: null, message: null }, lastUpload: null, credit: "Source: example credit" };
+  const rich = () => data({ city, words } as Partial<SettingsPageData>);
+
+  it("1. a viewer who is not Owner or Admin never gets data, sources or words, whatever layout.mine lists", () => {
+    for (const viewer of [sales, pm]) {
+      for (const pane of ["data", "sources", "words", "st-backup"]) {
+        const v = settingsValues({ viewer, pane, data: rich(), actions: actions(), bag, layout: { mine: ALL3 } });
+        expect(v.pgNav.map((n: { label: string }) => n.label), pane).toEqual(["Company"]);
+        expect(v.pgIs, pane).toMatchObject({ data: false, sources: false, words: false, company: true });
+        expect(v.pgBackup).toBe(false);
+      }
+    }
+    const some = settingsValues({ viewer: pm, pane: "words", data: rich(), actions: actions(), bag, layout: { mine: ["company", "words", "profile", "sources"] } });
+    expect(some.pgNav.map((n: { label: string }) => n.label)).toEqual(["Company", "Your profile"]);
+    for (const pane of ["sources", "words"]) expect(settingsValues({ viewer: owner, pane, data: rich(), actions: actions(), bag, layout: { panes: ["company", "sources", "words"] } }).pgIs[pane]).toBe(true);
+  });
+  it("2. the backup, city and words rows are built only for an Owner or Admin, though the data was passed", () => {
+    const d = rich();
+    const v = settingsValues({ viewer: sales, pane: "company", data: d, actions: actions(), bag, layout: { mine: ALL3 }, ui: { wyEdit: false, wyVal: null, wyErr: "", wq: "zzz" } });
+    expect(v).toMatchObject({ hasBackupNote: false, pgBackupNote: null, pgCopies: [], pgDiskLine: "", pgRestoreChecks: [], pgRestoreLine: "", pgBackupLine: "" });
+    expect(v).toMatchObject({ pgSrcRows: [], pgSrcP: { busy: false }, pgSrcC: { busy: false }, pgSrcU: { busy: false }, pgWrows: [], pgWcount: "", pgWnone: false, pgWnoneLine: "" });
+    expect(text(v)).not.toMatch(/example credit|City data|No backup has run|kit\.save|Guardar/);
+    const o = settingsValues({ viewer: owner, pane: "company", data: d, actions: actions(), bag });
+    expect(o.hasBackupNote).toBe(true);
+    expect(o.pgSrcRows).toHaveLength(2);
+    expect(o.pgWrows).toHaveLength(1);
+  });
+  it("3. the matrix cells and the Payments input carry the design's fields; the defaults are unchanged", () => {
+    const m = build("roles", data(), { layout: { roles: { cols: [{ name: "A", who: "a" }], rows: [{ thing: "T", why: "", cells: [{ v: "x", lock: false, ctl: true, sw: true, sub: "Sub", sr: "Say" }, { v: "y" }] }] } } }).pgMx[0].cells;
+    expect(m[0]).toEqual({ v: "x", lock: false, ctl: true, sw: true, sub: "Sub", hasSub: true, sr: "Say" });
+    expect(m[1]).toEqual({ v: "y", lock: true, ctl: false, sw: false, sub: "", hasSub: false, sr: ", fixed. Read only." });
+    expect(build("roles", data(), { layout: { roles: { cols: [], rows: [{ thing: "T", why: "", cells: [{ v: "z", lock: false }] }] } } }).pgMx[0].cells[0].sr).toBe("");
+    expect(build("payments", data(), { layout: { payments: { state: "On", on: true, dis: false, line: "Cards on" } } })).toMatchObject({ pgCapDis: false, pgCapOn: "true", pgCapLine: "Cards on", paymentsState: "On" });
+    expect(build("payments", data(), { layout: { payments: { state: "Soon" } } })).toMatchObject({ pgCapDis: true, pgCapOn: "false", pgCapLine: "Soon", paymentsState: "Soon" });
+    expect(build("payments")).toMatchObject({ pgCapDis: true, pgCapOn: "false", pgCapLine: "Off", paymentsState: "Off" });
+  });
+  it("4. the question lists have no source: hasQuestionLists is off", () => {
+    expect(build("ready").hasQuestionLists).toBe(false);
+  });
+  it("5. an empty search on a loaded word file draws no No word matches line; a search with no hit still does", () => {
+    const ui = (wq: string) => ({ wyEdit: false, wyVal: null, wyErr: "", wq });
+    const w = data({ words } as Partial<SettingsPageData>);
+    expect(build("words", w, { ui: ui("") }).pgWnoneLine).toBe("");
+    expect(build("words", w, { ui: ui("   ") }).pgWnoneLine).toBe("");
+    expect(build("words", w, { ui: ui("zzz") }).pgWnoneLine).toBe("No word matches \u201czzz\u201d.");
+    expect(build("words", w, { ui: { ...ui(""), wch: true } }).pgWnoneLine).toBe("No word has been changed yet.");
+    expect(build("words", data()).pgWnoneLine).toBe("Words are unknown.");
+  });
+  it("6. with no layout an Owner's A49 keys are A49's, value for value (A49 = add6a80, the parent of 9f4510e)", () => {
+    // The keys A50 added or changed. Each is read only by the block of a pane that is not drawn without a layout (pgIs is
+    // one of the hashed keys), so none of them shows on the A49 page. Everything else, 102 keys, must be what A49 built.
+    // Recorded by running A49's builder (git show add6a80:app/pages/settings/values.ts) on this same input and hashing the
+    // function-free JSON of those keys, sorted.
+    const NEW_OR_CHANGED = ["hasAccessRows", "hasAlertSettings", "hasPeddlerLicence", "hasProfileContact", "hasQuestionLists", "hasRetireReasons", "pgAlertBad", "pgAlertErr", "pgAlertIn", "pgAlertNow", "pgAlertSave", "pgAlertVal", "pgDiskLine", "pgHailLine", "pgHailOpts", "pgLeadOpts", "pgLic", "pgListSave", "pgLsS", "pgMyNoticesLine", "pgNx", "pgQaN", "pgQcN", "pgRestoreChecks", "pgRestoreLine", "pgSrcC", "pgSrcP", "pgWH", "pgWS", "pgWch", "pgWchToggle", "pgWcount", "pgWmore", "pgWmoreGo", "pgWmoreLabel", "pgWnoneLine", "pgWordSave", "pgWq", "pgWqIn"];
+    const A49: Record<string, string> = { company: "5a5522b7682e8e3e", roles: "cf2a3345c3db79c4", rates: "ba2f6324cf1cfee5", paperwork: "5a8a630c56650fc1", documents: "2936ea49e6498b27", payments: "bf68af8365394744", "st-backup": "349331a4c6ede370" };
+    for (const [pane, hash] of Object.entries(A49)) {
+      const v = build(pane);
+      const sub = Object.keys(v).filter((k) => !NEW_OR_CHANGED.includes(k)).sort().map((k) => [k, v[k]]);
+      expect(sub, pane).toHaveLength(102);
+      expect(createHash("sha256").update(text(sub)).digest("hex").slice(0, 16), pane).toBe(hash);
+      for (const id of ["sources", "ready", "lists", "notices", "storm", "words", "profile", "data", "access", "website"]) expect(v.pgIs[id], pane + " " + id).toBe(false);
+    }
   });
 });

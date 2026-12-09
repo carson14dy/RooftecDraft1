@@ -155,7 +155,12 @@ export interface SettingsInput {
 }
 
 /** One row of the Roles matrix: a cell per column, each read only here. */
-export interface RoleMatrixRow { thing: string; why: string; cells: { v: string; sr?: string }[] }
+export interface RoleMatrixRow {
+  thing: string;
+  why: string;
+  /** The design's cell fields are optional; the defaults are the live page's: read only (lock true, ctl false, sw false, no sub line). */
+  cells: { v: string; sr?: string; lock?: boolean; ctl?: boolean; sw?: boolean; sub?: string }[];
+}
 
 /** The single-user choices, as data. Each default is what the live page drew before A50. */
 export interface SettingsLayout {
@@ -167,8 +172,8 @@ export interface SettingsLayout {
   mine?: readonly string[];
   /** (1) The Roles matrix: its columns and rows. Default: the Owner's own role, read only. */
   roles?: { cols: { name: string; who: string }[]; rows: RoleMatrixRow[] };
-  /** (2) The Payments state. Default: Off, no service. */
-  payments?: { state: string; on?: boolean };
+  /** (2) The Payments state. Default: Off, no service, the switch disabled. `line` is the words under the switch (default: `state`); `dis` the switch's disabled flag (default true). */
+  payments?: { state: string; on?: boolean; dis?: boolean; line?: string };
   /** (3) The rate groups: a name and the setting ids, with or without their dash (PRC-1 or PRC1). Default: the live groups. */
   groups?: readonly (readonly [name: string, ids: string])[];
   /** (4) Draw the Time zone row. Default true. */
@@ -193,6 +198,8 @@ const NEVER_OWNER = ["website", "access"];
 export const BACKUP: readonly [id: string, label: string] = ["st-backup", "Data and backups"];
 /** The addresses that open that section: /settings/st-backup (the Index link, with /settings#st-backup) and the old /settings/data, unless the design's Data block is drawn. */
 const BACKUP_IDS = ["st-backup", "data"];
+/** Panes only the Owner or an Admin gets: a viewer who is not the Owner never draws them, whatever `layout.mine` lists. */
+const OWNER_ONLY = ["data", "sources", "words"];
 /** A viewer who is not the Owner sees the company's name and contacts, as the server lets them read it. */
 const OTHER_SEATS: readonly string[] = ["company"];
 
@@ -275,7 +282,7 @@ export function settingsValues(i: SettingsInput): Bag {
   const owner = viewer.seat === "owner";
   const offline = !!i.offline;
   const L = i.layout ?? {};
-  const wanted = owner ? L.panes ?? PANES.map((p) => p[0]) : L.mine ?? OTHER_SEATS;
+  const wanted = owner ? L.panes ?? PANES.map((p) => p[0]) : (L.mine ?? OTHER_SEATS).filter((id) => !OWNER_ONLY.includes(id));
   let panes = REGISTRY.filter((p) => wanted.includes(p[0]) && (!owner || !NEVER_OWNER.includes(p[0])) && p[0] !== "website");
   if (!owner) panes = wanted.map((id) => panes.find((p) => p[0] === id)).filter((p): p is (typeof REGISTRY)[number] => !!p);
   if (!panes.length) panes = REGISTRY.filter((p) => OTHER_SEATS.includes(p[0]));
@@ -366,7 +373,7 @@ export function settingsValues(i: SettingsInput): Bag {
   Object.assign(out, {
     pgMxCols: L.roles ? L.roles.cols.map((c) => ({ ...c })) : [{ name: "Owner", who: viewer.name + " · fixed" }],
     pgMx: (L.roles?.rows ?? ROWS.map(([thing, v, why]): RoleMatrixRow => ({ thing, why, cells: [{ v }] }))).map((r) => ({
-      thing: r.thing, why: r.why, hasWhy: !!r.why, cells: r.cells.map((c) => ({ v: c.v, lock: true, ctl: false, sw: false, sub: "", hasSub: false, sr: c.sr ?? ", fixed. Read only." })),
+      thing: r.thing, why: r.why, hasWhy: !!r.why, cells: r.cells.map((c) => { const lock = c.lock ?? true; return { v: c.v, lock, ctl: c.ctl ?? false, sw: c.sw ?? false, sub: c.sub ?? "", hasSub: !!c.sub, sr: c.sr ?? (lock ? ", fixed. Read only." : "") }; }),
     })),
     pgRp: { title: "", now: "", lvl: false, opts: [], swLine: "", btn: "Apply" }, pgRpApply: () => {},
     pgRevRows: frameRows.map((r) => ({ ...r, id: "pg-rev-" + String(r.id).replace(/^sv-rev-/, ""), pop: r.on === "true" ? null : "dialog", dis: offline })),
@@ -408,19 +415,20 @@ export function settingsValues(i: SettingsInput): Bag {
 
   // Payments: reads Off and names no service.
   const pay = L.payments ?? { state: "Off", on: false };
-  Object.assign(out, { pgCapDis: true, pgCapOn: pay.on ? "true" : "false", pgCapLine: pay.state, pgCapToggle: () => {}, paymentsState: pay.state });
+  Object.assign(out, { pgCapDis: pay.dis ?? true, pgCapOn: pay.on ? "true" : "false", pgCapLine: pay.line ?? pay.state, pgCapToggle: () => {}, paymentsState: pay.state });
 
   // Data and backups: the notice, the copies and the export, drawn by SettingsPage (pgBackup), not by the design's Data block.
-  const b = data.backups, sBk = state("backups");
+  // Owner/Admin only: any other viewer gets none of it, even when the caller passed it (defence in depth).
+  const b = owner ? data.backups : null, sBk = owner ? state("backups") : null;
   const last = b?.runs?.[0];
   // Until the read arrives (or when it failed) nothing is claimed about the copies: unknown, never "not set up" or "none yet".
-  const copies = b
+  const copies = !owner ? [] : b
     ? [["Offsite copy", last ? (last.offsite ? "set up" : "not set up") : "not set up"], ["Second offsite copy", "not set up"]].map(([name, st]) => ({ name, state: st, last: "Last result: " + (last && name === "Offsite copy" ? last.status : "none yet") }))
     : ["Offsite copy", "Second offsite copy"].map((name) => ({ name, state: sBk!, last: "Last result: " + sBk }));
   Object.assign(out, {
     pgExport: (e?: unknown) => actions.exportRecords(e),
     hasBackupNote: !!b, pgBackupNote: b ? { level: b.notice.level, message: b.notice.message } : null,
-    pgBackupLine: "Every record, and every photo synced by the moment you ask; a large export comes in parts.",
+    pgBackupLine: !owner ? "" : "Every record, and every photo synced by the moment you ask; a large export comes in parts.",
     pgCopies: copies,
   });
 
@@ -429,13 +437,13 @@ export function settingsValues(i: SettingsInput): Bag {
   const gb = (n: number) => (n / 1e9).toFixed(1) + " GB";
   const disk = b?.disk;
   Object.assign(out, {
-    pgDiskLine: disk ? `${disk.usedPct}% of the backup disk is used \u00b7 ${gb(disk.freeBytes)} free of ${gb(disk.totalBytes)}` : `Backup disk space: ${b ? "unknown" : sBk}`,
+    pgDiskLine: !owner ? "" : disk ? `${disk.usedPct}% of the backup disk is used \u00b7 ${gb(disk.freeBytes)} free of ${gb(disk.totalBytes)}` : `Backup disk space: ${b ? "unknown" : sBk}`,
     pgRestoreChecks: (b?.restoreChecks ?? []).map((r) => ({ t: `${r.checkedAt.slice(0, 10)} \u00b7 ${r.result}${r.detail ? " \u00b7 " + r.detail : ""}` })),
-    pgRestoreLine: !b ? `Restore checks: ${sBk}` : !b.restoreChecks ? "Restore checks: unknown" : b.restoreChecks.length ? "" : "No restore check has been recorded yet.",
+    pgRestoreLine: !owner ? "" : !b ? `Restore checks: ${sBk}` : !b.restoreChecks ? "Restore checks: unknown" : b.restoreChecks.length ? "" : "No restore check has been recorded yet.",
   });
 
   // Data sources (Owner/Admin): the City's permit and parcel stores. Counts, dates and results only; a refresh starts on a press, never on a timer.
-  const ci = data.city, sCi = state("city");
+  const ci = owner ? data.city : null, sCi = state("city");
   const cityRow = (k: "permits" | "parcels", noun: string, btn: string) => {
     const x = ci?.[k], run = x?.lastRun, busy = run?.state === "running";
     const asOf = x?.store ? `${noun} \u00b7 City data as of ${x.store.dataAsOf ?? "unknown"}${x.store.rowCount != null ? ` \u00b7 ${x.store.rowCount.toLocaleString("en-US")} rows` : ""}` : ci ? `${noun} \u00b7 No copy stored yet` : `${noun} \u00b7 City data: ${sCi}`;
@@ -450,19 +458,19 @@ export function settingsValues(i: SettingsInput): Bag {
   const up = ci?.lastUpload;
   const upRes = up && up.matched != null && up.unmatched != null ? `${up.matched} matched \u00b7 ${up.unmatched} not matched` : "";
   const P = cityRow("permits", "Permits", "Refresh City permits"), C = cityRow("parcels", "Parcels", "Refresh City parcels");
-  Object.assign(out, {
+  Object.assign(out, owner ? {
     pgSrcRows: ci ? [P, C] : [], pgSrcP: P, pgSrcC: C,
     pgSrcU: ci ? { busy: false, pct: "0", pctText: "", res: upRes, hasRes: !!upRes, down: false, downLine: "", name: "No file chosen", dis: offline } : { busy: false },
     pgSrcErr: "", pgSrcOff: offline ? "Refreshing or uploading needs a connection. Nothing was changed." : "",
     pgSrcFile: (e?: unknown) => { if (!offline) actions.uploadCityExport?.(e); },
-  });
+  } : { pgSrcRows: [], pgSrcP: { busy: false }, pgSrcC: { busy: false }, pgSrcU: { busy: false }, pgSrcErr: "", pgSrcOff: "", pgSrcFile: () => {} });
 
   // Getting ready: the two licence numbers on the company record. The peddler licence has no source (W56 defers it) and the counsel and CPA
   // question lists have none: all off, with no sample row.
   const licRow = (name: string, v: string | null) => ({ name, state: v ? "No. " + v : "Not entered", warn: false, open: !v, dis: offline, cls: v ? "" : "pg-ns", add: (e?: unknown) => actions.editCompany(e), none: () => {}, undo: false, clear: () => {} });
   Object.assign(out, {
     pgLic: c ? [licRow("City contractor license", lic1), licRow("State excise license", lic2)] : [], hasPeddlerLicence: false,
-    pgQc: [], pgQa: [], pgQcN: "", pgQaN: "",
+    hasQuestionLists: false, pgQc: [], pgQa: [], pgQcN: "", pgQaN: "",
   });
 
   // Lists: the lead sources and the task lists, as the server sent them. A list not read draws its state, never a count. Retire reasons: no source.
@@ -499,7 +507,7 @@ export function settingsValues(i: SettingsInput): Bag {
 
   // Words (Owner/Admin): every word of the files, the company's changed text over it. Paperwork is read only. The server keeps no author or date
   // on the list, so none is drawn.
-  const wd = data.words, sWd = state("words");
+  const wd = owner ? data.words : null, sWd = state("words");
   const q = (ui.wq ?? "").trim().toLowerCase(), onlyCh = !!ui.wch;
   const wAll = wd ? Object.keys(wd.files.en).sort().map((k) => {
     const ch = k in wd.changes.en || k in wd.changes.es, paper = /^paper\./.test(k);
@@ -510,7 +518,7 @@ export function settingsValues(i: SettingsInput): Bag {
   Object.assign(out, {
     pgWq: ui.wq ?? "", pgWqIn: (e?: { target?: { value?: string } }) => onUi({ wq: e?.target?.value ?? "", wn: 25 }), pgWch: onlyCh ? "true" : "false", pgWchToggle: () => onUi({ wch: !onlyCh, wn: 25 }),
     pgWcount: wd && wl.length ? `Showing 1 to ${wShow} of ${wl.length.toLocaleString("en-US")}${onlyCh || q ? ` matching \u00b7 ${wAll.length.toLocaleString("en-US")} words in all` : " words"} \u00b7 ${nCh} changed` : "",
-    pgWnone: !wl.length, pgWnoneLine: !wd ? `Words are ${sWd}.` : onlyCh && !q ? "No word has been changed yet." : `No word matches \u201c${ui.wq ?? ""}\u201d.`,
+    pgWnone: owner && !wl.length, pgWnoneLine: !owner ? "" : !wd ? `Words are ${sWd}.` : onlyCh && !q ? "No word has been changed yet." : q ? `No word matches \u201c${ui.wq ?? ""}\u201d.` : "",
     pgWmore: wl.length > wShow, pgWmoreGo: () => onUi({ wn: (ui.wn ?? 25) + 25 }), pgWmoreLabel: `Show ${Math.min(25, wl.length - wShow)} more`,
     pgWrows: wl.slice(0, wShow).map((r) => ({
       key: r.key, where: r.where, en: r.en, es: r.es, changed: r.changed, chLine: r.changed ? "Changed" : "", paper: r.paper, edit: !r.paper, hist: !r.paper && r.changed, dis: offline,

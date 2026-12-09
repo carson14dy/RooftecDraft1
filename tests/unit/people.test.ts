@@ -95,6 +95,7 @@ function world(over: Partial<Parameters<typeof viewerRecord>[0]> = {}, offline =
     addTeam: async (n) => (calls.push("addTeam " + n), result.next),
     switchTeam: async (id) => (calls.push("switchTeam " + id), result.next),
     setLanguage: async (l) => (calls.push("setLanguage " + l), result.next),
+    setRevenue: async (r, on) => (calls.push("setRevenue " + r + " " + on), result.next),
   };
   let sheet: SheetState = NO_SHEET;
   const values = () =>
@@ -318,6 +319,17 @@ describe("the calls the shell makes (app/shell/people.ts)", () => {
       'POST /api/companies {"name":"Gamma"}',
       "POST /api/companies/c9/switch {}",
     ]);
+  });
+
+  it("Show revenue totals: turning a role on carries the confirm's yes, turning it off carries none, and the viewer is read again (A16a)", async () => {
+    const r = run();
+    expect(await r.act.setRevenue("general_contractor", true)).toEqual({ ok: true });
+    await r.act.setRevenue("general_contractor", false);
+    expect(r.log).toEqual([
+      'POST /api/company/revenue-switch {"role":"general_contractor","on":true,"confirmed":true}',
+      'POST /api/company/revenue-switch {"role":"general_contractor","on":false,"confirmed":false}',
+    ]);
+    expect(r.counts()).toEqual({ refreshed: 2, reloaded: 0 });
   });
 
   it("a failed call changes nothing and answers the server's own sentence, or the connection message when nothing answered", async () => {

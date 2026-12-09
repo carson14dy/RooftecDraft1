@@ -1579,6 +1579,7 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Logic rewritten: those cards' part of the Dashboard logic.
 - Files: `server/dashboard.ts`; `app/pages/dashboard/`.
 - Tests: counts equal the step function; cards scoped to own jobs for Sales; Jaran reads every card except Approvals, sees no amount on any card and has no action on the sales cards; no total without the switch.
+- Totals routes (A16a): any route here that answers a figure added up across jobs is written `route(action, totals(handler))` (`server/visibility.ts`); the sweep in `a16a-visibility` fails a `/dashboard` route that answers the Owner while the switch is off.
 - Done when: these cards run on real data and match.
 
 **A25b · Dashboard: schedule and productivity**
@@ -1593,6 +1594,7 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Logic rewritten: the rest of the Dashboard logic apart from the two waiting cards.
 - Files: `server/approvals.ts` (quotes waiting, change orders, work orders, readiness); `server/paperwork-dates.ts` (clocks, valid-until, refund, lien, across jobs); approval notices.
 - Tests: dates equal the domain clock results (named cases, `s31-holiday-clocks`); a returned item goes back to its preparer; the Approvals card lists waiting quote versions for the Owner, an Admin and a Project manager, and waiting change orders for the Owner and an Admin only.
+- Totals routes (A16a): the paperwork and Reports totals routes (`/reports`, `/dashboard`) use `totals(handler)`; the sweep in `a16a-visibility` checks them.
 - Done when: every Dashboard card except the two waiting ones matches for all four people. The Dashboard reaches "screen done" when A41 and A44b have wired those two.
 
 ### Stage 7. Pipeline tab

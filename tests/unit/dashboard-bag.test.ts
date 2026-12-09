@@ -6,7 +6,7 @@ import { dashBag, dateLine, prodPeriod, whenText, type DashInput } from "../../a
 import type { LeadsBody, PipelineBody, ProjectsBody } from "../../server/dashboard-cards";
 
 // A25a: the Dashboard's page bag. The keys come from the generated screen itself, so a key the screen adds is caught here.
-const src = readFileSync(new URL("../../app/ui/generated/Artboard-brj7.tsx", import.meta.url), "utf8").split("\n");
+const src = readFileSync(new URL("../../app/ui/generated/_pages/Artboard-brj7.tsx", import.meta.url), "utf8").split("\n");
 const start = src.findIndex((l) => l.startsWith("export function Page("));
 const after = src.findIndex((l) => l.startsWith("export function PageAfter("));
 const stop = src.findIndex((l, i) => i > after && l === "}");

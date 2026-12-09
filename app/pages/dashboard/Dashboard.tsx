@@ -2,7 +2,7 @@
 // (./bag.ts) on the data of ./cards.ts. The shell's own values come from the office layout's bag (app/routes/_office.tsx, Outlet context).
 import { useEffect, useMemo, useState } from "react";
 
-import { Page, PageAfter } from "../../ui/generated/Artboard-brj7";
+import { Page, PageAfter } from "../../ui/generated/_pages/Artboard-brj7";
 import type { Bag } from "../../ui/runtime";
 import { dashBag } from "./bag";
 import { useDashboardCards } from "./cards";

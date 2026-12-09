@@ -326,12 +326,7 @@ describe("client bundle: the office shell stays off the phone and public pages (
     const manifest = readManifest(sources);
     expect(manifest.routes["routes/_office"], "the office layout route").toBeDefined();
     const set = chunkSet(sources, manifest, "routes/_office");
-    // One hit per marker, except the right rail's: its text sits in two places, the popup manager's own tab table (the layout's chunk) and the
-    // generated Rail (a shared chunk). Since A25a the Dashboard page's generated screen imports Rail too, so the build lifts Rail out of the layout's
-    // chunk into one both entries share; before, the two sat in one chunk and counted once. The layout's set still holds each marker, as before.
-    const hits = shellLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")).sort();
-    const expected = SHELL_MARKERS.flatMap(([w]) => (w === "the right rail" ? [w, w] : [w])).sort();
-    expect(hits).toEqual(expected);
+    expect(shellLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")).sort()).toEqual(SHELL_MARKERS.map(([w]) => w).sort());
   });
 
   for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password", "routes/_paper"]) {

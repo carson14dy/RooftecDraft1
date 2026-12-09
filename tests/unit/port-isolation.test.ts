@@ -21,8 +21,8 @@ const SCAN = ["app/routes", "app/root.tsx", "app/routes.ts", "app/components", "
 const LET_IN = /^app\/ui\/generated\/_shell\/(Header|Nav|Foot|Rail|Symbols|Popups|ProjectFrame)$/;
 /** A6: the kit's generated blocks, and only from app/kit. */
 const LET_IN_KIT = /^app\/ui\/generated\/_shell\/(KitMap|KitPaper)$/;
-/** A25a: the Dashboard's generated screen, and only into app/pages/dashboard (its markup holds one sample job number, which tests/unit/client-bundle.test.ts still catches). */
-const LET_IN_PAGE = /^app\/ui\/generated\/Artboard-brj7$/;
+/** A25a: the Dashboard's generated page parts (A1b's _pages split), and only into app/pages/dashboard; tests/unit/client-bundle.test.ts checks that no sample text rides along. */
+const LET_IN_PAGE = /^app\/ui\/generated\/_pages\/Artboard-brj7$/;
 const FORBIDDEN = [/app\/ui\/legacy\b/, /(^|\/)legacy\/[^"']*\.logic/, /fixtures\/canvas\b/, /(^|\/)ui\/dc(\.ts)?$/, /^draft(\/|$)/, /ui\/generated\b/, /^app\/sample(\/|$)/];
 
 function files(rel: string): string[] {

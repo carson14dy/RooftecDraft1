@@ -41,6 +41,7 @@ export * from "./permit-tag";
 export * from "./photos";
 export * from "./pitch";
 export * from "./pricebook";
+export * from "./price-import";
 export * from "./pricing";
 export * from "./project-summary";
 export * from "./quantity";

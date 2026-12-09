@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { RECORDED_RATES } from "./rates";
 import type express from "express";
 import type pg from "pg";
@@ -40,7 +42,7 @@ const PRODUCT_COLUMNS = `id, recipe_line, sku, name, package_unit, coverage::tex
 export interface EventRow {
   id: string;
   seq: string;
-  kind: "observed" | "marked_stale" | "marked_unavailable" | "refresh_attempt";
+  kind: "observed" | "marked_stale" | "marked_unavailable" | "restored_default" | "refresh_attempt";
   cents: string | null;
   source: string | null;
   observedAt: string | null;
@@ -49,6 +51,8 @@ export interface EventRow {
   storeRef: string | null;
   reason: string | null;
   outcome: "failed" | "no_permitted_source" | null;
+  /** The file an imported price came from (A43); null for a typed one. */
+  importFile: string | null;
   enteredAt: string;
   enteredAtMs: string;
 }
@@ -76,7 +80,8 @@ export async function loadProducts(c: pg.PoolClient, options: { activeOnly: bool
     `select p.id, p.recipe_line, p.sku, p.name, p.package_unit, p.coverage::text as coverage, p.coverage_source, p.active, p.revision,
             coalesce((select json_agg(json_build_object('id', e.id, 'seq', e.seq::text, 'kind', e.kind, 'cents', e.price_cents::text,
                         'source', e.source, 'observedAt', e.observed_at, 'observedAtMs', ${ms("e.observed_at")}, 'storeLabel', e.store_label,
-                        'storeRef', e.store_ref, 'reason', e.reason, 'outcome', e.outcome, 'enteredAt', e.entered_at,
+                        'storeRef', e.store_ref, 'reason', e.reason, 'outcome', e.outcome,
+                        'importFile', (select i.file_name from price_import i where i.company_id = e.company_id and i.id = e.price_import_id), 'enteredAt', e.entered_at,
                         'enteredAtMs', ${ms("e.entered_at")}) order by e.seq)
                       from price_event e where e.company_id = p.company_id and e.product_id = p.id), '[]') as events
        from product p
@@ -108,6 +113,28 @@ function requireSeesPrices(actor: Actor): void {
   const mayWrite = actor.role === "owner_admin" || ((actor.role === "estimator" || actor.role === "project_manager") && actor.internalCostGrant && can(actor, "cost.read"));
   if (!mayWrite) throw new HttpError(403, "forbidden", "Your role does not see supplier prices, so it does not change them.");
 }
+
+/**
+ * Who changes a supplier price or a hand flag (A43, plan 1.4c rule 3 and the table under it): the Owner or an Admin, the General contractor, and Sales or a
+ * Project manager who hold "Sees internal costs". It is wider than requireSeesPrices on purpose: the General contractor changes a supplier price but not a
+ * product (the database's product_role_guard and price_event_guard say the same).
+ */
+export function mayWritePrices(actor: Actor): boolean {
+  return actor.role === "owner_admin" || actor.role === "general_contractor" || ((actor.role === "estimator" || actor.role === "project_manager") && actor.internalCostGrant && can(actor, "cost.read"));
+}
+export function requireWritesPrices(actor: Actor): void {
+  if (!mayWritePrices(actor)) throw new HttpError(403, "forbidden", "Your role does not see supplier prices, so it does not change them.");
+}
+
+/**
+ * Who sees supplier prices on the pricebook's answers (plan 1.4c rule 3: you change only a price you can see; plan 1.4c part 5: the preview shows the old and the new value):
+ * whoever holds cost.read, and the General contractor by his narrow right pricebook.price. It is not cost.read for him: that right carries margin, overhead and job costs.
+ * The database's can_read_supplier_prices says the same (migration 055).
+ */
+export const seesSupplierPrices = (actor: Actor): boolean => can(actor, "cost.read") || (actor.role === "general_contractor" && can(actor, "pricebook.price"));
+
+/** What "Restore the default" writes on a supplier price: it has no signed default, so the price reads unknown and the history stays. */
+export const RESTORED_REASON = "Restored to the default: no price on file";
 
 /** The engine's price events from the stored rows (exact milliseconds and cents), each with its row id (T12 pins it). */
 export function priceEvents(rows: readonly EventRow[]): (PriceEvent & { readonly id: string })[] {
@@ -148,6 +175,7 @@ function eventView(e: EventRow) {
     storeRef: e.storeRef,
     reason: e.reason,
     outcome: e.outcome,
+    importFile: e.importFile,
     enteredAt: e.enteredAt,
   };
 }
@@ -244,7 +272,7 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
   const now = () => BigInt(Date.now());
 
   api.get("/pricebook", route("pricebook.read", async (_req, actor: Actor, c) => {
-    const costs = can(actor, "cost.read");
+    const costs = seesSupplierPrices(actor);
     const products = await loadProducts(c, { activeOnly: false });
     const nowMs = now();
     const notices = [
@@ -313,7 +341,7 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
     const coverageSource = optionalText(b, "coverageSource", 200) ?? null;
     if (coverage !== null && coverageSource === null) throw new HttpError(400, "invalid", "Name where the coverage comes from (coverageSource).");
     const want = { recipe_line: recipeLine, name: text(b, "name", 200), sku: skuText(b.sku), package_unit: packageUnit, coverage_source: coverageSource };
-    const asProduct = async (id: string, status: number) => ({ status, body: productView(await getProduct(c, id), now(), settings, can(actor, "cost.read")) });
+    const asProduct = async (id: string, status: number) => ({ status, body: productView(await getProduct(c, id), now(), settings, seesSupplierPrices(actor)) });
     // The same key and content returns the product it made; coverage compares as a decimal ("1000.0000" is "1000").
     // Once the product is edited, only its line and unit still say what the key made (review F17).
     const again = async () => {
@@ -398,12 +426,12 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
         where id = $${sets.length + 1} and revision = $${sets.length + 2} returning id`,
       [...sets.map(([, v]) => v), id, rev],
     );
-    return rows[0] ? { body: productView(await getProduct(c, id), now(), settings, can(actor, "cost.read")) } : staleOrMissing(c, "product", id);
+    return rows[0] ? { body: productView(await getProduct(c, id), now(), settings, seesSupplierPrices(actor)) } : staleOrMissing(c, "product", id);
   }));
 
   // "Re-enter price now" (A4): a new observed price at the configured store. Earlier prices keep their times.
-  api.post("/pricebook/products/:id/prices", route("pricebook.manage", async (req, actor, c) => {
-    requireSeesPrices(actor);
+  api.post("/pricebook/products/:id/prices", route("pricebook.price", async (req, actor, c) => {
+    requireWritesPrices(actor);
     const id = idParam(req);
     const b = obj(req.body);
     const key = idempotencyKey(b);
@@ -425,8 +453,8 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
 
   // A hand flag: stale or unavailable, with a reason. It holds until a price observed after it (an older
   // observation entered later joins the history and clears nothing).
-  api.post("/pricebook/products/:id/flags", route("pricebook.manage", async (req, actor, c) => {
-    requireSeesPrices(actor);
+  api.post("/pricebook/products/:id/flags", route("pricebook.price", async (req, actor, c) => {
+    requireWritesPrices(actor);
     const id = idParam(req);
     const b = obj(req.body);
     const key = idempotencyKey(b);
@@ -436,12 +464,65 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
     return appendEvent(c, actor, id, key, { kind: kind === "stale" ? "marked_stale" : "marked_unavailable", reason });
   }));
 
+  // "Restore the default" on a supplier price (A43, plan 1.4c part 2): a supplier price has no signed default, so the price is taken off and reads unknown (never
+  // $0 and never the last value); every earlier event stays in the history, and a price observed afterwards brings it back. A rate with a signed default is restored by POST /rates/:id/restore.
+  api.post("/pricebook/products/:id/restore", route("pricebook.price", async (req, actor, c) => {
+    requireWritesPrices(actor);
+    const id = idParam(req);
+    const key = idempotencyKey(obj(req.body));
+    const product = await getProduct(c, id);
+    const snapshot = foldPriceEvents(priceEvents(product.events));
+    // A retry with a key already used answers as the first call did (appendEvent replays it, or refuses a different request); "no price" is only for a new key.
+    const seen = key ? (await c.query("select 1 from price_event where idempotency_key = $1", [key])).rowCount : 0;
+    if (!seen && snapshot.lastGood === null) {
+      throw new HttpError(409, "no_price", "This product has no price to restore: it already reads unknown.");
+    }
+    return appendEvent(c, actor, id, key, { kind: "restored_default", reason: RESTORED_REASON });
+  }));
+
+  // Standing prices (A43, N18-9 still open): a record of a price the company stands behind that is not a product or a rate. Nothing prices from it. Owner/Admin only, here and in the database.
+  const requireOwner = (actor: Actor) => {
+    if (actor.role !== "owner_admin") throw new HttpError(403, "forbidden", "Only the Owner or an Admin sees or enters a standing price.");
+  };
+  const standingView = (r: { id: string; label: string; amount_cents: string | null; note: string | null; created_at: string }) => ({
+    id: r.id,
+    label: r.label,
+    state: r.amount_cents === null ? "unknown" : "set",
+    price: r.amount_cents === null ? null : formatDollars(BigInt(r.amount_cents)),
+    note: r.note,
+    enteredAt: r.created_at,
+  });
+  api.get("/pricebook/standing-prices", route("company.configure", async (_req, actor, c) => {
+    requireOwner(actor);
+    const { rows } = await c.query<{ id: string; label: string; amount_cents: string | null; note: string | null; created_at: string }>(
+      "select id, label, amount_cents::text as amount_cents, note, created_at from standing_price_visible order by seq",
+    );
+    const heads = new Map<string, (typeof rows)[number]>();
+    for (const r of rows) heads.set(r.label.toLowerCase(), r);
+    return { body: { standingPrices: [...heads.values()].map(standingView), history: rows.map(standingView) } };
+  }));
+  api.post("/pricebook/standing-prices", route("company.configure", async (req, actor, c) => {
+    requireOwner(actor);
+    const b = obj(req.body);
+    const label = text(b, "label", 120);
+    const cents = b.price === undefined || b.price === null ? null : priceCents(b.price); // no price entered stays unknown, never $0
+    const note = optionalText(b, "note", 500) ?? null;
+    // The runtime role may not read the table itself (migration 055), so no "returning": the new row is read back through the Owner/Admin view.
+    const id = randomUUID();
+    await c.query("insert into standing_price (id, company_id, label, amount_cents, note) values ($1, app_company_id(), $2, $3, $4)", [id, label, cents === null ? null : cents.toString(), note]);
+    const { rows } = await c.query<{ id: string; label: string; amount_cents: string | null; note: string | null; created_at: string }>(
+      "select id, label, amount_cents::text as amount_cents, note, created_at from standing_price_visible where id = $1",
+      [id],
+    );
+    return { status: 201, body: standingView(rows[0]!) };
+  }));
+
   async function appendEvent(
     c: pg.PoolClient,
     actor: Actor,
     productId: string,
     key: string | undefined,
-    e: { kind: "observed"; cents: bigint; source: string; observedAt: string | null } | { kind: "marked_stale" | "marked_unavailable"; reason: string },
+    e: { kind: "observed"; cents: bigint; source: string; observedAt: string | null } | { kind: "marked_stale" | "marked_unavailable" | "restored_default"; reason: string },
   ) {
     const want = {
       product_id: productId,
@@ -452,7 +533,7 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
     };
     const respond = async (status: number) => {
       const product = await getProduct(c, productId);
-      const costs = can(actor, "cost.read");
+      const costs = seesSupplierPrices(actor);
       const view = productView(product, now(), settings, costs);
       // The price and flag reasons only with cost.read, as in the product view (review F15).
       return { status, body: { product: view, status: statusView(priceStatus(foldPriceEvents(priceEvents(product.events)), now(), settings.staleAfterHours), costs) } };

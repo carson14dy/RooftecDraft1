@@ -22,8 +22,8 @@ Customers and the merged record (rows D2 and E1):
 
 Pricebook rates (row D3):
 
-- `Pricebook.dc.html`, rate save: a rate of 0 is taken. Fixed by A43.
-- `Pricebook.dc.html`, rate save: a rate keeps 3 decimals, so the paper's lines do not multiply out. Fixed by A43.
+- `Pricebook.dc.html`, rate save: a rate of 0 is taken (the server already refuses it, `server/settings.ts`). Fixed by A43.
+- `Pricebook.dc.html`, rate save: a rate keeps 3 decimals, so the paper's lines do not multiply out (the server already keeps two places). Fixed by A43.
 
 Lead calls (row C1):
 
@@ -95,7 +95,7 @@ Found by A7a (2026-11-29), checking Dashboard, Reports and Settings against the 
 The sample figures of the pin (app plan 1.3, rule 2). The pin puts a sample figure in place of every supplier price, and the sample note and label of `sample-figures.json` (`pricebookNotes`) in place of the Pricebook's prices note and capture label (`PRICEBOOK.entered` and `PRICEBOOK.captured`, in the shared sample block). Words in the pages' own logic and markup that call a price a store listing stay as the canvas has them, and they are not true of the sample figures:
 
 - `Pricebook.dc.html`, price source label and price history: a default price reads "Store web listing · Sample price", "store web listing · the default" and "before mail-in rebates and tax", which names a store listing the sample figures do not come from. Fixed by A43.
-- `Pricebook.dc.html`, the notes "Sample price" and "sample figures for the design": the canvas gate's word list allows them on every page it crawls (`tests/e2e/canvas-gate/words.txt`, list [A], the `sample` line), a gate relaxation made in A7c without a dated line from Carson; A43 deletes the `| Sample price|sample figures for the design` allowance when it replaces the words. Fixed by A43.
+- `Pricebook.dc.html`, the notes "Sample price" and "sample figures for the design": the canvas gate's word list allows them on every page it crawls (`tests/e2e/canvas-gate/words.txt`, list [A], the `sample` line), a gate relaxation made in A7c without a dated line from Carson; A43 (its screen part, A43b) deletes the `| Sample price|sample figures for the design` allowance when it replaces the words. Fixed by A43.
 - `_Shell.dc.html`, map tool buttons (Layers, Locate me, Street, Aerial, zoom): Enter or Space on a focused tool button never presses it, because the map's key handler (`kitMapKey` on `#kit-map`, app/sample/kit.ts) calls `preventDefault` for any target; mouse clicks work. A41 acts on the keys only when `e.target === e.currentTarget` and adds a keyboard check to the canvas suite; A7c keeps the design's behaviour. Fixed by A41.
 - `Project-Materials.dc.html`, pick list prices note: "Prices come from the stores’ online listings, captured Nov 15, before mail-in rebates and tax." is not true of the sample figures; the real note names the source of the prices it shows. Fixed by A35.
 - `Project-Materials.dc.html`, pick list price source label: prints "Sample price" (the pin's `PRICEBOOK.captured`, the sample note of the sample figures), which is not a source. The canvas checks' word list sets the exact phrase "Sample price" aside on every page it reads, not on Materials alone (`tests/e2e/canvas-gate/words.txt`, list C, A7b), so Pricebook's "Store web listing · Sample price" (A43, above) passes it too when A7c adds that page; any other use of "sample" still fails. The real label names the price's source. Fixed by A35.
@@ -255,3 +255,15 @@ Row E6:
 A15 review round 2:
 
 - Sales' and the Project manager's property writes (location, roof history and its sources) stay refused. The table gives them Maps "do", but the property edit screens with their source lines are A41 (`property.tsx` stays until A41). Moved from "until A15" to A41. What runs meanwhile: the Owner, an Admin and the General contractor's rights as before; the control is refused for one plain reason.
+
+A43 (2026-12-09):
+
+- A43b, the Pricebook screen (`app/pages/pricebook/`, the preview sheet, the word changes, removing the legacy logic, and the four Pricebook lines above marked "Fixed by A43"): deferred. "Screen done" needs a pixel gate on a database seed that no task has built, `app/ui` and `tests/visual` files outside this lane, and new words in the pinned design (Carson's line). Waits for A49's office pattern and the seed harness (coordinator, 2026-12-09).
+- Sales and the customer base rates PRC-1 and PRC-2: two readings. A18 refuses Sales; plan 1.4c (plan:413, :1779, :2309, W23 :1946) lets Sales propose a change that the Owner or an Admin accepts. The proposal flow is parked on branch `claude/a43-sales-proposals` (Owner first, 2026-12-09); A18's refusal stands. Carson decides.
+- "Restore the default" on a supplier price: no signed default exists (plan:399), so restore clears the price to unknown and keeps its history. Carson may name a default.
+- The emergency tarp standing price (N18-9): an Owner/Admin record only, never used in pricing.
+- LAB-5: plan 1.4c lets a custom price fill it, but the engine throws on a custom LAB-5 (`packages/domain/src/settings.ts`, `CUSTOM_PRICE_IDS`) and A18's route cannot store one, so the import refuses LAB-5 rows.
+- The General contractor adds no product and does not work the Suppliers tab in full, which plan 1.4c gives him; held back until A43b.
+- The General contractor's price writes cannot be taken away while keeping his Pricebook read: only storing None removes them, and that removes the read too.
+- `GET /pricebook/costs` (A15) checks `purchase.read` only, so a General contractor whose Pricebook is stored None still reads supplier prices there; the database (`can_read_supplier_prices`) ignores stored levels by design.
+

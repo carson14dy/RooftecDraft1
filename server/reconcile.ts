@@ -160,9 +160,11 @@ export async function compareFacts(facts: DatabaseFacts, restored: pg.Pool): Pro
       try {
         await b.query("set local role rooftec_app");
         await b.query("select set_config('app.company_id', $1, true)", [companyId]);
+        // A table the runtime role may not read (migration 055: custom_rate and standing_price) is counted through its role-limited view.
+        const viewOnly = new Set((await b.query<{ t: string }>("select c.relname as t from pg_class c where c.relname = any ($1) and c.relkind = 'r' and not has_any_column_privilege('rooftec_app', c.oid, 'select')", [owned])).rows.map((r) => r.t));
         for (const t of owned) {
           const expected = companyId === STRANGER ? 0 : (facts.tenantRows[companyId]![t] ?? 0);
-          const seen = Number((await b.query(`select count(*) as n from "${t}"`)).rows[0].n);
+          const seen = Number((await b.query(`select count(*) as n from "${viewOnly.has(t) ? `${t}_visible` : t}"`)).rows[0].n);
           tenantAccess.push({ companyId, table: t, expected, seen });
           if (expected !== seen) problems.push(`tenant ${companyId} sees ${seen} rows of ${t} in the restore, expected ${expected}`);
         }

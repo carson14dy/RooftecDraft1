@@ -210,7 +210,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
         "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "supplier", "material_order",
         "material_order_line", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff", "project", "punch_item", "closeout_check",
         "completion_record", "closeout_document", "warranty_record", "team", "role_permission", "member_permission", "word_change", "job_counter", "project_step_entered", "inquiry", "business_hours", "project_gc_assignment", "commission_rate", "project_lead_type", "commission_line", "revenue_visibility",
-        "city_tag_change", "city_refresh_run", "city_export_upload", "city_permit_export", "setting_value", "custom_rate", "company_legal_value"];
+        "city_tag_change", "city_refresh_run", "city_export_upload", "city_permit_export", "setting_value", "custom_rate", "company_legal_value", "price_import", "standing_price"];
       // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
       const asFiles: Record<string, string> = {
         estimate_document: "pdf", agreement_document: "pdf", agreement_return_file: "bytes", signed_link: "token_sha256", payment_document: "pdf",
@@ -399,6 +399,27 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       await restored.query("update company set name = name || ' (altered)' where id = $1", [w.companyB]);
       const report = await reconcile(w.pool, restored);
       expect(report.problems).toContain("company: the same count but different content");
+    });
+  });
+
+  describe("what the export carries of the pricebook (A43)", () => {
+    it("keeps a formula-like text as typed in the database and neutralises it in the export (A43)", async () => {
+      const product = (await w.pool.query("insert into product (company_id, recipe_line, name, package_unit) values ($1, 'fasteners', 'Synthetic export box', 'box') returning id", [w.companyA])).rows[0].id;
+      await w.pool.query("insert into price_event (company_id, product_id, kind, price_cents, source, observed_at, store_label, entered_by) values ($1, $2, 'observed', 4242, 'store web listing', now(), '=HYPERLINK(\"x\")', $3)", [w.companyA, product, w.ownerA.userId]);
+      const out = strFromU8(unzipSync((await download(w.ownerA)).bytes)["csv/price_event.csv"]!);
+      expect(out).toContain("'=HYPERLINK(");
+      expect(out).not.toMatch(/(^|,)"?=HYPERLINK/m);
+      expect((await w.pool.query("select store_label from price_event where product_id = $1", [product])).rows[0].store_label).toBe('=HYPERLINK("x")');
+    });
+
+    it("exports only the company's own custom rates, standing prices and supplier prices, never another company's (A43)", async () => {
+      await w.pool.query("insert into custom_rate (company_id, constant_id, value_after, created_by) values ($1, 'LAB-1', '987.65', $2)", [w.companyB, w.ownerB.userId]);
+      await w.pool.query("insert into standing_price (company_id, label, amount_cents, created_by) values ($1, 'Synthetic B standing', 765400, $2)", [w.companyB, w.ownerB.userId]);
+      const a = unzipSync((await download(w.ownerA)).bytes);
+      for (const t of ["custom_rate", "standing_price", "price_import", "price_event"]) expect(strFromU8(a[`csv/${t}.csv`]!), t).not.toMatch(/987\.65|Synthetic B standing|765400/);
+      const b = unzipSync((await download(w.ownerB)).bytes);
+      expect(strFromU8(b["csv/custom_rate.csv"]!)).toContain("987.65");
+      expect(strFromU8(b["csv/standing_price.csv"]!)).toContain("765400");
     });
   });
 });

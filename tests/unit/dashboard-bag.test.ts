@@ -134,7 +134,13 @@ describe("A25a: the date line, the period and the clocks banner", () => {
   });
   it("uses the company's zone, and America/Chicago when none is given or the name is not a zone", () => {
     expect(dateLine(dec9, "America/Denver")).toBe("Wednesday, December 9 · 11:05 am Mountain");
-    expect(dateLine(dec9, "Not/AZone")).toBe(dateLine(dec9));
+    for (const bad of ["Not/AZone", ""]) {
+      expect(dateLine(dec9, bad), bad).toBe(dateLine(dec9));
+      expect(prodPeriod(dec9, bad), bad).toBe(prodPeriod(dec9));
+      expect(whenText("2026-12-09T04:30:00Z", new Date("2026-12-09T06:00:00Z"), bad), bad).toBe("Tue");
+      const b = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: dec9, timeZone: bad });
+      expect(b.pgDateLine, bad).toBe("Wednesday, December 9 · 12:05 pm Central");
+    }
   });
   it("words the period as this month so far against all of last month", () => {
     expect(prodPeriod(design)).toBe("Nov 1–14 vs all of October");

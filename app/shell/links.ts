@@ -82,8 +82,8 @@ export const OLD: Readonly<Record<string, string>> = {
   Index: "/settings#st-backup",
 };
 
-/** The design files whose new page is live in this build. None in production yet (A7a: no production address changes). */
-export const REPLACED: ReadonlySet<string> = new Set<string>();
+/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"). */
+export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7"]);
 
 /** The design's fragment as key=value pairs (split on &, then on the first =, as the design reads it). */
 function hashParams(hash: string): Map<string, string> {

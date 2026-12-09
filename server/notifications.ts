@@ -3,7 +3,7 @@ import type express from "express";
 import type pg from "pg";
 
 import { DEFAULT_LANGUAGE, type Language } from "../app/lib/people";
-import type { Words } from "../app/lib/words";
+import { MissingWordError, type Words } from "../app/lib/words";
 import { type Action, type Actor, can, HttpError, type Role } from "./authorize";
 import { backupNotice, recentBackups } from "./backups";
 import { type Handler, idParam } from "./http";
@@ -51,6 +51,8 @@ export interface NoticeKind {
   label: string;
   /** The actions a recipient must hold (all of them). Checked at write time and at read time. */
   receive: readonly Action[];
+  /** The Owner only (the member marked is_owner), not every Owner/Admin: checked with `receive`, at write time and at read time. */
+  ownerOnly?: boolean;
   /** Whether the notice asks the person to act while its subject is still open. */
   needsYou: boolean;
   /** The notice's sentence in the reader's language. A value the payload lacks reads as the word for unknown, never as 0. */
@@ -96,6 +98,25 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     href: quoteHref,
   },
   {
+    // A20c: a member's message to support. The Owner only; the payload holds the topic key and never the message.
+    key: "support_message",
+    label: "Messages to support",
+    receive: ["company.read"],
+    ownerOnly: true,
+    needsYou: false,
+    text: (p, w, l) => {
+      try {
+        return w.wordFor("app.notice-support-message", l);
+      } catch (e) {
+        if (e instanceof MissingWordError) return "A member sent a message to support."; // until the word file holds the line
+        throw e;
+      }
+    },
+    // No link: the app has no screen that reads a message yet (the Owner reads them with GET /api/support), and /support/:id is an
+    // API path, not a page. A link goes here when a reading screen exists (A20c reading, 2026-12-09).
+    href: () => null,
+  },
+  {
     // Computed at read time from backupNotice(); never stored, never marked read.
     key: "backup",
     label: "Backups that failed or are late",
@@ -107,7 +128,7 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
 ];
 
 export const kindOf = (key: string): NoticeKind | undefined => NOTICE_KINDS.find((k) => k.key === key);
-export const mayReceive = (actor: Actor, kind: NoticeKind): boolean => kind.receive.every((a) => can(actor, a));
+export const mayReceive = (actor: Actor, kind: NoticeKind): boolean => (!kind.ownerOnly || actor.isOwner === true) && kind.receive.every((a) => can(actor, a));
 
 /** Every active member of the caller's company as an Actor (the same fields resolveActor reads), for the access check. */
 async function companyActors(c: pg.PoolClient, companyId: string): Promise<Actor[]> {

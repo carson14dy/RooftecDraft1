@@ -149,7 +149,8 @@ export function officeBag(m: PopupManager, i: OfficeInput): Bag {
     ...liveValues(m, i),
     // Esc in the search field closes its results and keeps the typing.
     shQKey: searchKey(m, {
-      total: searchTotal((i.search?.state ?? NO_SEARCH).groups),
+      // Enter and the arrow keys act only on rows read for the text now typed; rows kept on screen while the next read is in flight are not theirs.
+      total: i.search && i.search.state.done && i.search.state.q === i.query.trim() ? searchTotal(i.search.state.groups) : 0,
       hi: i.search?.hi ?? -1,
       setHi: i.search?.setHi ?? (() => undefined),
       query: i.query,

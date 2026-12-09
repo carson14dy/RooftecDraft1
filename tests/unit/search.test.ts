@@ -20,6 +20,18 @@ describe("A20b: search query parsing", () => {
   it("keeps the fixed group order and honours in=", () => {
     expect(parseGroups(undefined)).toEqual([...SEARCH_KEYS]);
     expect(parseGroups("documents,jobs")).toEqual(["jobs", "documents"]);
-    expect(parseGroups("nonsense")).toEqual([]);
+  });
+  it("ignores unknown in= keys, and answers all six when none is left", () => {
+    expect(parseGroups("nonsense")).toEqual([...SEARCH_KEYS]);
+    expect(parseGroups("")).toEqual([...SEARCH_KEYS]);
+    expect(parseGroups(",,")).toEqual([...SEARCH_KEYS]);
+    expect(parseGroups("bogus, Notes")).toEqual(["notes"]);
+  });
+  it("strips a NUL and other control characters before the length check", () => {
+    expect(parseQuery("\u0000ab").text).toBe("ab");
+    expect(parseQuery("a\u0000b\u0007c\u007f").text).toBe("abc");
+    expect(parseQuery("\u0000a").text).toBe("");
+    expect(parseQuery("\u0000\u0001\u0002").text).toBe("");
+    expect(parseQuery("\u0000 1045 ").jobNumber).toBe(1045);
   });
 });

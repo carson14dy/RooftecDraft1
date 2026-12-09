@@ -157,6 +157,33 @@ describe.skipIf(!hasDatabase)("A20b: search", () => {
     expect(rowsOf(await search(w.ownerA, "Cap Person"), "customers")).toHaveLength(8);
   });
 
+  it("a control character in q is stripped, not a 500; an unknown in= key is ignored", async () => {
+    for (const q of ["\u0000ab", "Quil\u0000lon", "\u0000\u0001"]) {
+      const r = await w.request(w.ownerA, "GET", `/api/search?q=${encodeURIComponent(q)}`);
+      expect(r.status, JSON.stringify(q)).toBe(200);
+    }
+    expect(rowsOf(await search(w.ownerA, "Quil\u0000lon"), "jobs").map((j) => j.href)).toContain(`/projects/${jobId}`);
+    const bogus = await search(w.ownerA, "Quillon", "bogus");
+    expect(groups(bogus).map((g) => g.key)).toEqual(ORDER);
+    expect(groups(await search(w.ownerA, "Quillon", "bogus,notes")).map((g) => g.key)).toEqual(["notes"]);
+  });
+
+  it("the addresses group fills its 8 rows from places the viewer may reach, not from ones it then drops", async () => {
+    // Eight places with no open job sort first. The Owner takes the General contractor's map access away (a stored role rule), so he holds no
+    // property.read and only places with an open job are his.
+    expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "general_contractor", area: "maps", level: "none" })).status).toBe(201);
+    for (let i = 0; i < 8; i++) {
+      const m = await make(w.ownerA, `${i + 1} Aaa Reachcap Road`, `Retired Person ${i}`);
+      await w.pool.query("update project set status = 'retired', retirement_reason = 'no_response', retired_at = now() where id = $1", [m.id]);
+    }
+    for (let i = 0; i < 8; i++) await make(w.ownerA, `${i + 1} Zzz Reachcap Road`, `Open Person ${i}`);
+    const forGc = rowsOf(await search(gc, "Reachcap"), "addresses");
+    expect(forGc).toHaveLength(8);
+    for (const row of forGc) expect(row.href).toMatch(/^\/projects\//);
+    const forOwner = rowsOf(await search(w.ownerA, "Reachcap"), "addresses");
+    expect(forOwner).toHaveLength(8);
+  });
+
   it("holds no phone, email, amount or restricted name, and reads no City store", async () => {
     const hit = [await search(w.estimatorA, "Quillon"), await search(gc, "lindq"), await search(w.estimatorA, number), await search(gc, number)];
     for (const r of hit) expect(r.status).toBe(200);

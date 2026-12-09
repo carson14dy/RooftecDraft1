@@ -105,7 +105,8 @@ export interface SearchLoopDeps {
 
 /**
  * The read itself: `ask` waits, then reads; a newer `ask` (or `stop`) cancels the older, and an answer that arrives after
- * that is dropped. A query under two letters answers at once with nothing; a failed read answers with nothing.
+ * that is dropped. While a read is in flight the groups last answered stay (done is false, so "Nothing matches" waits); a query
+ * under two letters answers at once with nothing, and so does a failed read.
  */
 export function makeSearchLoop(d: SearchLoopDeps) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -116,24 +117,31 @@ export function makeSearchLoop(d: SearchLoopDeps) {
     ctl?.abort();
     ctl = undefined;
   };
+  // The groups last answered: kept on screen while the next answer is in flight, so the list does not blank on every key.
+  let shown: SearchGroup[] = [];
   const ask = (query: string, kinds: readonly string[]) => {
     stop();
     const q = query.trim();
     if (q.length < MIN_QUERY || kinds.length === 0) {
+      shown = [];
       d.onState({ q, groups: [], done: true });
       return;
     }
-    d.onState({ q, groups: [], done: false });
+    d.onState({ q, groups: shown, done: false });
     const mine = new AbortController();
     ctl = mine;
     timer = setTimeout(() => {
       timer = undefined;
       d.call(searchPath(q, kinds), mine.signal).then(
         (answer) => {
-          if (!mine.signal.aborted) d.onState({ q, groups: searchGroups(answer as SearchAnswer, q), done: true });
+          if (mine.signal.aborted) return;
+          shown = searchGroups(answer as SearchAnswer, q);
+          d.onState({ q, groups: shown, done: true });
         },
         () => {
-          if (!mine.signal.aborted) d.onState({ q, groups: [], done: true });
+          if (mine.signal.aborted) return;
+          shown = [];
+          d.onState({ q, groups: [], done: true });
         },
       );
     }, d.delay ?? DEBOUNCE_MS);

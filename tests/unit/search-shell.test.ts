@@ -82,6 +82,33 @@ describe("search loop", () => {
     expect(last()).toMatchObject({ q: "lind", done: true, groups: [] });
   });
 
+  it("keeps the last groups on screen while the next read is in flight, and clears them on a short query or a failed read", async () => {
+    const resolvers: ((v: unknown) => void)[] = [];
+    const { loop, last } = setup(() => new Promise((r) => resolvers.push(r)));
+    loop.ask("lin", ["Jobs"]);
+    expect(last()).toMatchObject({ q: "lin", done: false, groups: [] });
+    vi.advanceTimersByTime(200);
+    resolvers[0]!(answer);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(last().groups.map((g) => g.label)).toEqual(["Jobs", "Addresses"]);
+    loop.ask("lind", ["Jobs"]);
+    expect(last()).toMatchObject({ q: "lind", done: false });
+    expect(last().groups.map((g) => g.label)).toEqual(["Jobs", "Addresses"]);
+    vi.advanceTimersByTime(200);
+    resolvers[1]!({ groups: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(last()).toMatchObject({ q: "lind", done: true, groups: [] });
+    loop.ask("lindq", ["Jobs"]);
+    expect(last()).toMatchObject({ q: "lindq", done: false, groups: [] });
+    vi.advanceTimersByTime(200);
+    resolvers[2]!(answer);
+    await vi.advanceTimersByTimeAsync(0);
+    loop.ask("l", ["Jobs"]);
+    expect(last()).toEqual({ q: "l", groups: [], done: true });
+    loop.ask("li", ["Jobs"]);
+    expect(last()).toMatchObject({ q: "li", done: false, groups: [] });
+  });
+
   it("reads nothing under two letters, and a failed read shows nothing", async () => {
     const call = vi.fn((_p: string, _s: AbortSignal) => Promise.reject<unknown>(new Error("403")));
     const { loop, last } = setup(call);
@@ -138,11 +165,30 @@ describe("the office bag", () => {
   it("shows no sample row; 'Nothing matches' waits for the read of this text", () => {
     expect(make("lind").shSrGroups).toEqual([]);
     expect(make("lind", { state: state({ done: false }), hi: -1, setHi: () => undefined }).shSrNone).toBe(false);
+    // the previous groups stay drawn while the next read is in flight, and "Nothing matches" stays off
+    const kept = make("lind", { state: state({ q: "lin", groups, done: false }), hi: -1, setHi: () => undefined });
+    expect(kept.shSrGroups).toHaveLength(2);
+    expect(kept.shSrNone).toBe(false);
     expect(make("lind", { state: state({ q: "lin" }), hi: -1, setHi: () => undefined }).shSrNone).toBe(false);
     expect(make("lind", { state: state({}), hi: -1, setHi: () => undefined }).shSrNone).toBe(true);
     const v = make("lind", { state: state({ groups }), hi: 0, setHi: () => undefined });
     expect(v).toMatchObject({ shSrNone: false, shSrActive: "sh-sr-0" });
     expect(v.shSrGroups).toHaveLength(2);
+  });
+
+  it("Enter opens a row only for text that was read: kept rows from the last read are drawn but not opened", () => {
+    const click = vi.fn();
+    vi.stubGlobal("document", { getElementById: () => ({ click }) });
+    try {
+      const press = (v: any) => v.shQKey({ key: "Enter", preventDefault: () => undefined, stopPropagation: () => undefined });
+      press(make("lind", { state: state({ q: "lin", groups, done: false }), hi: -1, setHi: () => undefined }));
+      press(make("lind", { state: state({ q: "lin", groups, done: true }), hi: -1, setHi: () => undefined }));
+      expect(click).not.toHaveBeenCalled();
+      press(make("lind", { state: state({ groups }), hi: -1, setHi: () => undefined }));
+      expect(click).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("offline shows the connection line and no rows", () => {

@@ -91,6 +91,8 @@ const PINNED_SHELL_WORDS: Record<string, string[]> = {
   // The word files hold the pinned design's own rows for those words (A39a); every other rule still scans them (F33).
   "public/words/en.json": ["bell"],
   "public/words/es.json": ["bell"],
+  // The Settings board's pane list names the design's "Notifications" pane (A49 wires the list; A50 builds the pane).
+  "app/pages/settings/values.ts": ["bell"],
 };
 const allowedHere = (path: string, short: string) => (PINNED_SHELL_WORDS[path] ?? []).includes(short);
 

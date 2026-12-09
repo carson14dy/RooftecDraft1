@@ -6,6 +6,7 @@ import { useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
 import { LIVE_LOCAL, officeBag, type LiveLocal } from "../shell/popups/live";
 import { useOfficePopups } from "../shell/popups/usePopups";
 import { useNotices } from "../shell/notices";
+import { kindsOn, useSearch } from "../shell/search";
 import { usePeopleActions } from "../shell/people";
 import { useShellWords } from "../shell/words";
 import { useSignOut } from "../shell/signout";
@@ -65,6 +66,8 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const act = usePeopleActions(loaderData);
   // The notifications button: the person's notices, read once with the page and again after one is marked read (app/shell/notices.ts).
   const notices = useNotices(loaderData);
+  // The search results (P-01) for what is typed and the places left on in the filter (P-02): read from GET /api/search (app/shell/search.ts).
+  const search = useSearch(loaderData, query, kindsOn(local.searchIn), !online);
   // The frame reads in the person's own language (A39a): Español through the word files, English as drawn.
   useShellWords(loaderData.language, loaderData.companyId);
   // The search field (S2): two letters or more open the results (P-01) under it; fewer close them.
@@ -93,6 +96,7 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     onLocal,
     act,
     notices,
+    search,
   });
   return (
     <OfficeFrame bag={bag}>

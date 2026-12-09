@@ -7,7 +7,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Task | A47 of the app plan (`docs/plan/rooftec-app-plan.md`, "A47 · The Index"), engine only, tier L (two migrations, role rules, an erase path): the Index lists and "this list as CSV" with formulas escaped, soft delete and restore of a retired job, and a guarded delete for good. Every screen, the Warranties tab, closeout documents and merge are out |
 | Approved | The coordinator, 2026-12-09, under Carson DeYoung's standing approval of working through the plan's tasks in order (2026-11-06). Brief `docs/briefs/a47-index-engine.md`. Migrations 073 and 074 assigned from the lane's block. The 90-day restore window is Carson, 2026-11-17 |
 | Goal | The brief's acceptance checks: migrations 073 and 074 apply; the A47 integration tests pass; the CSV escape is tested as a pure function; the access and authorize unit tests cover `index.read`, `index.export`, `index.manage`; the constants block carries the restore window as a number |
-| Branch | `claude/a47-index-engine`; the fix round is uncommitted |
+| Branch | `claude/a47-index-engine` (main at `a8b69cc` merged in) |
 | Effort | Not measured |
 | Wall clock | Not measured |
 | Provider wait, user wait | Not measured |
@@ -33,4 +33,5 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | `npm run constants:check` | Passed (version 0.6) |
 | Integration: `a47-index`, `a47-lists`, `a47-purge`, `a45-customers`, `a15-sweeps`, `table-guard`, `migrations`, `t9-export-restore`, `a18-settings` | 9 files, 162 tests passed (fresh PostGIS 18 database); a47-index and a47-purge passed again after the final test edit |
 | `npm run secrets:check` | No credentials found (1,796 files) |
-| Final run on the whole suite | Pending the final run |
+| Final run on the whole suite (after merging main `a8b69cc`) | `npm run typecheck` clean; `npm test` 3,321 passed, 5 skipped, 1 to do; constants, licences, port (132 generated files match) and secret scan (1,815 files) pass; `npm run build` passes; `npm run test:integration` 133 files, 1,769 tests passed (fresh PostGIS 18 database, PostgreSQL 18 dump tools, 1,315 s) |
+| Review | One review (fix-needed: four should-fix, two nits), all fixed; a re-check of the six fixes passed with no new finding |

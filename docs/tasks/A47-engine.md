@@ -12,7 +12,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Wall clock | Not measured |
 | Provider wait, user wait | Not measured |
 | Cost | $0: no paid service, purchase or package. Model usage is Carson's own |
-| Exit lines | F.8 ($0 new spend): passed. S6 (soft delete with restore; admin-only permanent delete, logged, blocked once a record is approved or used): covered by the A47 integration tests. B1.5 (unauthorized access is denied server-side): not run as an exit line; the A47 tests cover the role matrix for the new routes. No other rev 17 exit line is touched |
+| Exit lines | F.8 ($0 new spend): passed. S6 (soft delete with restore; admin-only permanent delete, logged, blocked once a record is approved or used): covered by the A47 integration tests. B1.5 (unauthorized access is denied server-side): not run as an exit line; the A47 tests cover the role matrix for the new routes. W12 (a deleted job leaves the Deleted tab after the window, stays stored, nothing erased by a timer, a restore brings it back): passed (`a47-lists` window and `older`, `a47-index` restore). W26 ("Deleted more than 90 days ago" with Restore, Owner/Admin only): passed (`a47-lists`, `a47-index`). W5 (merge rules): not run; merge is A45's customer merge, and the two-open-jobs refusal is an open item. No other rev 17 exit line is touched |
 | Legal audit | None: no legal or licensing point arose |
 
 ## What was built

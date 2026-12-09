@@ -60,7 +60,7 @@ const ANY_MONEY_KEY = /(cents|amount|price|total|cost|rate|margin|overhead|fee|d
  * The few keys that match a money word and are not a customer's money (each with its reason). A value of null is never a leak: the key
  * names nothing the role was given. Nothing else is skipped: a route is never skipped, only a named key on a named route.
  */
-const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string }> = [
+const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string; except?: string }> = [
   { route: /^GET \/projects\/:id\/materials$/, only: "gc", path: /^\.orders\[\d+\]\.total$/, why: "the General contractor's purchase total (purchase costs are his)" },
   { route: /./, path: /\.fulfilment\./, why: "units still to deliver, not dollars" },
   { route: /^GET \/projects\/:id\/closeout$/, path: /^\.flags\.paid$/, why: "the paid state that the word Paid, Not paid or Unknown comes from; no amount" },
@@ -79,7 +79,7 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   // A18 (Carson, 2026-11-17: "Yes install work pay. Yes he can change it"; plan 1.4c rule 3 and part 10): a settings line carries its value only to a role that sees that
   // kind of price, so the General contractor reads LAB-1 to LAB-4, Sales and the Project manager read the customer rates and LAB-2 and LAB-4, and Crew none.
   // The route already leaves out the value of any line the role may not see; the sweeps below name which lines carry one.
-  { route: /^GET \/index\/:tab$/, path: /^\.rows\[\d+\]\.contract$/, why: "A47: the Jobs tab's contract on a job the role may read amounts of (Sales: their own jobs only; the Project manager and the Owner: every job); null for the General contractor and for Crew (refused). tests/integration/a47-lists.test.ts holds the matrix" },
+  { route: /^GET \/index\/:tab$/, path: /^\.rows\[\d+\]\.contract$/, why: "A47: the Jobs tab's contract on a job the role may read amounts of (Sales: their own jobs only; the Project manager and the Owner: every job); null for the General contractor and for Crew (refused), so the exemption never covers him. tests/integration/a47-lists.test.ts holds the matrix", except: "gc" },
   { route: /^GET \/settings$/, path: /^\.settings\[\d+\]\.value$/, why: "a price line's value, only for a role that sees that kind of price (server/settings.ts maySee)" },
 ];
 /** Routes that answer bytes or text, each with the reason it holds no customer money for the roles that can open it. */
@@ -213,7 +213,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
         continue;
       }
       for (const e of entries(a.body)) {
-        if (e.value === null || typeof e.value === "boolean" || NOT_MONEY.some((n) => (!n.only || n.only === role) && n.route.test(a.route) && n.path.test(e.path))) continue;
+        if (e.value === null || typeof e.value === "boolean" || NOT_MONEY.some((n) => (!n.only || n.only === role) && n.except !== role && n.route.test(a.route) && n.path.test(e.path))) continue;
         if (forbidden.some((f) => f.test(e.key)) || also(e)) out.push(`${a.route} ${e.path}`);
       }
     }

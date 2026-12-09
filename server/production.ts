@@ -183,7 +183,7 @@ async function requireProject(c: pg.PoolClient, projectId: string): Promise<void
 }
 
 /** Concurrent requests with one idempotency key run one after the other, so the second finds the first's row and replays it. */
-async function keyLock(c: pg.PoolClient, key: string): Promise<void> {
+export async function keyLock(c: pg.PoolClient, key: string): Promise<void> {
   await c.query("select pg_advisory_xact_lock(hashtextextended('record:' || $1::text, 0))", [key]);
 }
 

@@ -388,7 +388,7 @@ const document = obj({
 const sha: Check = (v, p) => {
   if (typeof v !== "string" || !/^[0-9a-f]{64}$/.test(v)) fail(p, "not a SHA-256 in lowercase hex");
 };
-const contractor = obj({ legalName: str, address: str, cityLicense: str, exciseLicense: str });
+const contractor = obj({ legalName: str, address: str, cityLicense: str, exciseLicense: str }, { signature: str });
 const contract = obj({
   schema: oneOf(CONTRACT_SCHEMA),
   contractor,

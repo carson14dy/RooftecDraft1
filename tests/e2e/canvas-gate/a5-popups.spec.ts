@@ -217,9 +217,14 @@ test("a free mini popup is brought back inside a narrower or shorter window, and
     await expect(pop.locator(".rt-nub"), `still docked at ${h} tall`).toHaveCount(1);
   }
   // Back at 900 tall it is where a fresh open puts it, beside the button's middle, not left at the short window's top.
-  const [b, p] = await Promise.all([page.locator("#rt-tab-notes").boundingBox(), pop.boundingBox()]);
-  const fresh = Math.max(12, Math.min(b!.y + b!.height / 2 - 30, 900 - 452));
-  expect(Math.abs(p!.y - fresh), "docked at 900 tall: the top a fresh open gives").toBeLessThanOrEqual(1);
+  // Polled like inside(): being inside the window can come a frame before the move back to the fresh-open top.
+  await expect
+    .poll(async () => {
+      const [b, p] = await Promise.all([page.locator("#rt-tab-notes").boundingBox(), pop.boundingBox()]);
+      const fresh = Math.max(12, Math.min(b!.y + b!.height / 2 - 30, 900 - 452));
+      return Math.abs(p!.y - fresh);
+    }, "docked at 900 tall: the top a fresh open gives")
+    .toBeLessThanOrEqual(1);
   expect(errors).toEqual([]);
 });
 

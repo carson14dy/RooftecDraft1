@@ -3,6 +3,7 @@ import type pg from "pg";
 import type { ViewerRecord } from "../app/lib/viewer";
 import type { Auth } from "./auth";
 import { withTenant } from "./db";
+import { viewableMembers } from "./auth";
 import { readPerson, viewerRecordOf } from "./people";
 
 /**
@@ -18,8 +19,18 @@ export async function readViewer(auth: Auth, db: pg.Pool, headers: Headers): Pro
   const userId = found.user.id;
   const companyId = (found.session as { activeCompanyId?: string | null }).activeCompanyId;
   if (!companyId) return null;
+  const viewId = (found.session as { viewAsMembershipId?: string | null }).viewAsMembershipId;
   return withTenant(db, { companyId, userId }, async (c) => {
     const p = await readPerson(c, userId, companyId);
-    return p ? viewerRecordOf({ ...p, name: p.name || found.user.name || "" }) : null;
+    if (!p) return null;
+    const own = viewerRecordOf({ ...p, name: p.name || found.user.name || "" });
+    if (p.role !== "owner_admin") return own;
+    // View as (A16b): an Owner/Admin sees the people they may preview; while previewing, the record is the previewed person's own,
+    // read the way that person's own session reads it (the same readPerson, in that person's tenant context).
+    const people = await viewableMembers(c);
+    const as = people.find((v) => v.id === viewId);
+    const seen = as && (await withTenant(db, { companyId, userId: as.userId }, (c2) => readPerson(c2, as.userId, companyId)));
+    if (seen) return { ...viewerRecordOf(seen), previewing: true };
+    return { ...own, viewAsChoices: people.map((v) => ({ id: v.id, name: v.name, role: v.role })) };
   });
 }

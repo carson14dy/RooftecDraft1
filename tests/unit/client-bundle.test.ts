@@ -149,6 +149,12 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
     expect(found).toEqual([]);
   });
 
+  // A18: the settings list (statuses, values, what each line holds back) is server-only, like the constants it is read from.
+  it("no client file carries the settings list", () => {
+    const found = [...sources].filter(([, text]) => /holdsBack|Pitch labor above the first step/.test(text)).map(([file]) => file);
+    expect(found).toEqual([]);
+  });
+
   // T13: the rules pack's data (CLK-1 to CLK-8, the holiday table) is server-only (@rooftec/domain/server); the client
   // carries only its decoder and the pure clock arithmetic, and every clock it shows is a server string.
   it("no client file carries the rules pack: no CLK- line as a key, and no holiday from its table", () => {

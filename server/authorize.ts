@@ -29,6 +29,8 @@ export interface Actor {
   isOwner?: boolean;
   /** What Owner/Admin stored for this person's role and for this person, read with the membership on every request. */
   stored?: StoredAccess;
+  /** View as (A16b): set when this actor is the previewed person, answered for the Owner/Admin who started the preview. Reads only. */
+  viewingAs?: { name: string; realUserId: string; realMembershipId: string };
 }
 
 export const ACTIONS = [
@@ -103,6 +105,10 @@ export const ACTIONS = [
   "schedule.read", // A15: the payment schedule's deposit and installment amounts: the Owner, an Admin, the Project manager; Sales on their own jobs (job-scope.ts); a stored change applies
   "commission.read", // A15b: commission lines: the Owner or an Admin read all, Sales their own (fixed lock; never the Project manager or the General contractor)
   "commission.manage", // A15b: approve a line, mark it paid out, the two rates, a job's lead type: Owner/Admin (fixed lock)
+  "city.read", // A15c: the City's permit facts and parcel sites (number, type, status, dates, tag, description, address, outline): Owner/Admin, the Project manager, Sales, the General contractor
+  "city.owner", // A15c: owner names on record and the owner-occupied status: Owner/Admin, the Project manager, Sales; never the General contractor or Crew
+  "city.private", // A15c: an owner's mailing address and a permit's contractor name: Owner/Admin only (fixed lock)
+  "city.refresh", // A15c: refresh a City store, upload a City export, change a permit tag: Owner/Admin only (fixed lock)
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -126,6 +132,8 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   closeout: { read: ["closeout.read"], full: ["closeout.manage"] },
   pricebook: { read: ["pricebook.read"], full: ["pricebook.manage"] },
   permitRecord: { read: ["permit.read"], full: ["permit.record"] },
+  cityPermitFacts: { read: ["city.read"], full: [] },
+  cityOwnerNames: { read: ["city.owner"], full: [] },
 };
 
 /** The areas an action belongs to, with the level it needs there: a person may use it when any of them covers it. */

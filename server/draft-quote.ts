@@ -19,6 +19,7 @@ import {
 
 import { type Action, can } from "./authorize";
 import { type Handler, idParam } from "./http";
+import { type SettingsFor } from "./settings";
 import { getProjectRef, loadRoof, maybeView, roofToDraftInput, sectionResultView } from "./measurements";
 import { conversionOf, loadProducts, priceEvents, statusView } from "./pricebook";
 
@@ -196,13 +197,13 @@ export function shapeDraftQuote(q: DraftQuote, options: { costs: boolean }) {
   };
 }
 
-export function registerDraftQuoteRoutes(api: express.Router, route: Route, options: { settings: EngineSettings }): void {
-  const { settings } = options;
+export function registerDraftQuoteRoutes(api: express.Router, route: Route, options: { settingsFor: SettingsFor }): void {
+  const { settingsFor } = options;
   // Always 200: missing data is unknown with a warning, never an error (Dec. 6). There is no acknowledge route.
   api.get("/projects/:id/draft-quote", route("estimate.read", async (req, actor, c) => {
     const project = await getProjectRef(c, idParam(req));
     const input = await loadDraftInput(c, project.property_id, BigInt(Date.now()));
-    const q = draftQuote(input, settings);
+    const q = draftQuote(input, await settingsFor(c));
     return {
       body: {
         project: { id: project.id, propertyId: project.property_id, addressLine: project.address_line, unit: project.unit, city: project.city },

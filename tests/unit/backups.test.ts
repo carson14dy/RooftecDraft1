@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type BackupRunSummary, backupNotice, MAX_DATA_LOSS_HOURS, publicReason, RUN_GRACE_HOURS } from "../../server/backups";
+import { type BackupRunSummary, backupNotice, DISK_WARN_PCT, diskFigures, diskOverLimit, MAX_DATA_LOSS_HOURS, publicReason, RUN_GRACE_HOURS } from "../../server/backups";
 
 // The Owner/Admin notice about backups (T9; A11/S45 failure notification; PHO-2 at most 24 hours of data loss).
 const now = new Date("2026-11-07T15:00:00Z");
@@ -74,5 +74,30 @@ describe("backupNotice", () => {
   it("judges by the last finished run while one is running", () => {
     expect(backupNotice([run("running", null), run("ok", 10)], now).level).toBe("ok");
     expect(backupNotice([run("running", null)], now).level).toBe("warn");
+  });
+});
+
+// A50a: the backups disk figure and its 80% line.
+describe("diskFigures and diskOverLimit", () => {
+  it("is null when either figure is unknown, never 0", () => {
+    expect(diskFigures(null, null)).toBeNull();
+    expect(diskFigures("500", null)).toBeNull();
+    expect(diskFigures(undefined, "1000")).toBeNull();
+    expect(diskFigures("", "1000")).toBeNull();
+    expect(diskFigures("0", "0")).toBeNull();
+    expect(diskFigures("2000", "1000")).toBeNull();
+  });
+
+  it("works out the used share from bigint text, with one decimal", () => {
+    expect(diskFigures("600", "1000")).toEqual({ freeBytes: 600, totalBytes: 1000, usedPct: 40 });
+    expect(diskFigures("0", "1000")).toEqual({ freeBytes: 0, totalBytes: 1000, usedPct: 100 });
+    expect(diskFigures("166", "1000")?.usedPct).toBe(83.4);
+  });
+
+  it("is over only above 80% used, in whole bytes", () => {
+    expect(DISK_WARN_PCT).toBe(80);
+    expect(diskOverLimit(diskFigures("200", "1000"))).toBe(false);
+    expect(diskOverLimit(diskFigures("199", "1000"))).toBe(true);
+    expect(diskOverLimit(null)).toBe(false);
   });
 });

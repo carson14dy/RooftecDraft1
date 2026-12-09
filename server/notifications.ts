@@ -5,7 +5,8 @@ import type pg from "pg";
 import { DEFAULT_LANGUAGE, type Language } from "../app/lib/people";
 import { MissingWordError, type Words } from "../app/lib/words";
 import { type Action, type Actor, can, HttpError, type Role } from "./authorize";
-import { backupNotice, recentBackups } from "./backups";
+import { backupNotice, DISK_WARN_PCT, diskFigures, diskOverLimit, recentBackups } from "./backups";
+import { withTenant } from "./db";
 import { type Handler, idParam } from "./http";
 import { readChanges, words } from "./words";
 
@@ -125,6 +126,18 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     text: () => "", // worded from backupNotice() in backupText, which reads the level and the values
     href: () => null,
   },
+  {
+    // A50a: the backups disk is over DISK_WARN_PCT used. Stored, one for each crossing (noticeDiskSpace); Owner/Admin through backup.read.
+    key: "disk_space",
+    label: "The backup disk is getting full",
+    receive: ["backup.read"],
+    needsYou: false,
+    text: (p, _w, l) => {
+      const pct = typeof p.usedPct === "number" ? String(p.usedPct) : l === "es" ? "desconocido" : "unknown";
+      return l === "es" ? `El disco de las copias de seguridad está lleno al ${pct} %.` : `The backup disk is ${pct}% full.`;
+    },
+    href: () => null,
+  },
 ];
 
 export const kindOf = (key: string): NoticeKind | undefined => NOTICE_KINDS.find((k) => k.key === key);
@@ -217,6 +230,41 @@ export async function noticeVersionEvent(
     subject: { table: "estimate_version", id: e.versionId },
     payload: { projectId: e.projectId, jobNumber: rows[0] ? formatJobNumber(rows[0].job_number) : undefined, versionNumber: e.versionNumber, ...(e.event === "prepared" ? {} : { decision: e.event }) },
   });
+}
+
+/**
+ * The disk-space notice (A50a). Called with the owner's pool after a backup run is recorded. It raises when this run left the disk over
+ * DISK_WARN_PCT used and the run before it with known figures did not (or there is none): once for each crossing, not again while the
+ * disk stays over, and again after it drops to the line or below and crosses back. A run whose figures are unknown raises nothing and
+ * is not the "before" of the next. The notice goes to every company's Owner/Admin (backup.read), as the backup runs cover the server.
+ */
+export async function noticeDiskSpace(pool: pg.Pool, runId: string): Promise<number> {
+  const figures = (r?: { free: string | null; total: string | null }) => (r ? diskFigures(r.free, r.total) : null);
+  const thisRun = await pool.query<{ free: string | null; total: string | null }>(
+    "select free_disk_bytes as free, disk_total_bytes as total from backup_run where id = $1 and finished_at is not null",
+    [runId],
+  );
+  const previous = await pool.query<{ free: string | null; total: string | null }>(
+    `select free_disk_bytes as free, disk_total_bytes as total from backup_run
+      where finished_at is not null and id <> $1 and free_disk_bytes is not null and disk_total_bytes is not null
+        and started_at < (select started_at from backup_run where id = $1)
+      order by started_at desc limit 1`,
+    [runId],
+  );
+  const now = figures(thisRun.rows[0]);
+  if (!now || !diskOverLimit(now)) return 0;
+  if (diskOverLimit(figures(previous.rows[0]))) return 0;
+  let written = 0;
+  const companies = await pool.query<{ id: string; user_id: string | null }>(
+    `select c.id, (select m.user_id from membership m where m.company_id = c.id and m.revoked_at is null order by m.is_owner desc limit 1) as user_id from company c`,
+  );
+  for (const co of companies.rows) {
+    if (!co.user_id) continue;
+    written += await withTenant(pool, { companyId: co.id, userId: co.user_id }, async (c) =>
+      notify(c, { companyId: co.id, kind: "disk_space", recipients: await recipientsOf(c, co.id, "disk_space"), payload: { usedPct: now.usedPct, limitPct: DISK_WARN_PCT } }),
+    );
+  }
+  return written;
 }
 
 export interface NoticeItem {

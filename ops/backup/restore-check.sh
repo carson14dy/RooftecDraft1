@@ -24,6 +24,7 @@
 #   ROOFTEC_PSQL          psql without a database (-d is added) default docker compose … exec -T db psql -U rooftec
 #   ROOFTEC_PG_RESTORE    pg_restore without a database         default docker compose … exec -T db pg_restore -U rooftec
 #   RESTORE_ADMIN_DB      a database to connect to for "create database"   default postgres
+#   RESTORE_RECORD_DB     the live database that keeps the drill's record (restore_check)   default rooftec
 #   RESTORE_TARGET_PREFIX prefix for the restored database's name, e.g. a postgres:// URL ending in /   default none
 set -eu
 
@@ -59,8 +60,19 @@ else
   own_work=1
 fi
 target=""
+note=""
+# One restore_check row for each drill, pass or fail (migration 081), through the same psql. A drill on a laptop has
+# no live database to write to: that only prints a line and never changes the drill's result.
+record() {
+  if [ "$1" -eq 0 ]; then result=passed; else result=failed; fi
+  psql_to -d "${RESTORE_RECORD_DB:-rooftec}" -v "file=$name" -v "result=$result" -v "note=${note:-stopped before the drill finished}" >/dev/null <<'SQL' || echo "Could not record the drill in the database (restore_check)."
+insert into restore_check (backup_file, result, detail) values (:'file', :'result', :'note');
+SQL
+}
 cleanup() {
   code=$?
+  if [ "$code" -eq 0 ] && [ -z "$note" ]; then note="restored, reconciled with the backup's snapshot, photos verified"; fi
+  record "$code"
   if [ -n "$own_work" ]; then
     rm -rf "$work"
     echo "Removed the decrypted files ($work)."
@@ -113,4 +125,6 @@ while read -r id key sha; do
 done < "$work/photos.txt"
 if [ "$bad" -eq 0 ]; then echo "PHOTOS VERIFIED: $checked originals match their SHA-256."; else echo "PHOTOS NOT VERIFIED: $bad of $checked"; fi
 
+if [ "$reconciled" -ne 0 ]; then note="the restore did not reconcile with the backup's snapshot"; fi
+if [ "$bad" -ne 0 ]; then note="photo originals did not verify"; fi
 if [ "$reconciled" -ne 0 ] || [ "$bad" -ne 0 ]; then exit 1; fi

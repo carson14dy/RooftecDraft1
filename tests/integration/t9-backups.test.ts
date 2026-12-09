@@ -338,15 +338,21 @@ describe.skipIf(!hasDatabase || !tools)("T9: nightly backups, offsite copies and
     expect(r.stdout).toMatch(/NOT RECONCILED/);
   }, 120_000);
 
-  it("refuses a restore whose files no longer match their SHA-256 list", () => {
+  it("refuses a restore whose files no longer match their SHA-256 list", async () => {
     const sums = files(join(tmp, "offsite", "db")).filter((f) => f.endsWith(".sha256")).sort();
     const facts = join(tmp, "offsite", "db", sums[0]!.replace(".sha256", ".facts.json.age"));
     const bytes = readFileSync(facts);
     bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 0xff;
     writeFileSync(facts, bytes);
-    const r = spawnSync("sh", ["ops/backup/restore-check.sh", join(tmp, "offsite", "db", sums[0]!)], { encoding: "utf8", env: { ...process.env, AGE_IDENTITY: join(tmp, "key.txt") } });
+    const r = spawnSync("sh", ["ops/backup/restore-check.sh", join(tmp, "offsite", "db", sums[0]!)], {
+      encoding: "utf8",
+      env: { ...process.env, AGE_IDENTITY: join(tmp, "key.txt"), ROOFTEC_PSQL: `${PSQL} -v ON_ERROR_STOP=1`, RESTORE_RECORD_DB: dbUrl },
+    });
     expect(r.status).not.toBe(0);
     expect(`${r.stdout}${r.stderr}`).toMatch(/FAILED/);
+    // A drill that stops early still leaves its one record, as failed (migration 081).
+    const rows = (await w.pool.query("select result, detail from restore_check where result = 'failed'")).rows;
+    expect(rows).toHaveLength(1);
     // Decrypted data never outlives a drill that stopped early, in a folder the script made itself.
     const folder = /Working folder for decrypted files: (\S+)/.exec(r.stdout)?.[1];
     expect(folder).toBeTruthy();

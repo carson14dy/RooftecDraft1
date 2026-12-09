@@ -125,7 +125,8 @@ If your account already has a sign-in link for GitHub (`token.actions.githubuser
 
 ## Step 5: The rehearsal (dropped)
 
-The AWS rehearsal (A53b) is dropped (Carson, 2026-12-09). Rehearsals are local from now on. Go straight to Step 6 with
+The AWS rehearsal (A53b) is dropped (Carson, 2026-12-09). Rehearsals are local from now on, on Carson's desktop:
+[docs/runbooks/local-rehearsal.md](../../docs/runbooks/local-rehearsal.md). Go straight to Step 6 with
 `rehearsal` off. The `rehearsal` switch stays in the files, documented above, and is unused.
 
 ## Step 6: Create the stack and read the outputs

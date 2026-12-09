@@ -19,10 +19,10 @@ Rooftec is DeYoung Technologies LLC's job-file app for Sioux Falls re-roofers; D
 
 ## Before the first write in a session
 
-1. **Remote and branch.** `git remote get-url origin` prints `https://github.com/carson14dy/SiouxFallsApp`, and `git status -sb` shows the branch Carson named.
-2. **Visibility.** The repository is private. Done when this prints exactly `carson14dy/SiouxFallsApp PRIVATE`:
+1. **Remote and branch.** `git remote get-url origin` prints `https://github.com/carson14dy/RooftecDraft1` (any letter case), and `git status -sb` shows the branch Carson named. A clone made before the rename prints the old `.../SiouxFallsApp` address: point it at the new one with `git remote set-url origin https://github.com/carson14dy/RooftecDraft1`.
+2. **Visibility.** The repository is public and named `carson14dy/RooftecDraft1` (Carson, 2026-12-09: made public for free Actions minutes, and renamed from SiouxFallsApp because he is moving to Missoula; Rooftec is not being sold as software for now). Done when this prints exactly `carson14dy/RooftecDraft1 PUBLIC`:
    ```
-   gh api -X GET search/repositories -f q='repo:carson14dy/SiouxFallsApp' --jq '.items[0] | .full_name+" "+(.visibility|ascii_upcase)'
+   gh api -X GET search/repositories -f q='repo:carson14dy/RooftecDraft1' --jq '.items[0] | .full_name+" "+(.visibility|ascii_upcase)'
    ```
    Where `gh repo view` is allowed, `gh repo view --json nameWithOwner,visibility --jq '.nameWithOwner+" "+.visibility'` prints the same line. Any other output means stop with no commit and tell Carson.
 3. **Read.** Read CURRENT_STATE.md, then the spec files your task's stage needs ([docs/spec/README.md](docs/spec/README.md) lists them).
@@ -127,6 +127,36 @@ npm is the package manager. Node 26 LTS (`.nvmrc`); 24 also works.
 Main runs every job, with one exception (Carson, 2026-11-29: "just do recommended"). When the pull request that a push to main merged passed CI on a run for its head commit, and main's code tree equals that head commit's tree, main skips the jobs a pull request runs (the checks on Node 26, end-to-end, database, pixel gate, canvas checks and setup files) and runs only Node 24, the stack and, when an image file changed, the arm64 stack. It needs also that main's previous commit has a successful push run on main and that the pull request's head already contained it. `scripts/ci-main-dedupe.mjs` decides, and any doubt (no pull request, an error, a run that did not succeed, trees that differ) runs every job. A change to the workflow, its change script or the package files runs every pull-request job. A skipped job reports "skipped", which GitHub counts as passing: a pull request is green when no job failed or was cancelled.
 
 **Deploys** (`.github/workflows/deploy.yml`) run only from "Run workflow" on main; a push never deploys by itself.
+
+## Chain of command (main session only)
+
+Carson, 2026-12-09: the repository works by this chain of command from now on. The full kit and its install steps are in [docs/chain-of-command/README.md](docs/chain-of-command/README.md); briefs follow [docs/briefs/TEMPLATE.md](docs/briefs/TEMPLATE.md). Every rule above still binds every role.
+
+Subagents: your agent file is your whole job. Skip this section.
+
+You are the coordinator: you tier, plan, route and accept. Workers read, build, check and fix. Your context holds decisions and evidence; file contents stay with the workers.
+
+| Work | Agent | Model |
+|---|---|---|
+| Find, map, read, "where is X" | Explore | Haiku |
+| Run tests, lint, typecheck, build | checker | Haiku |
+| Session notes, decision records, doc upkeep | scribe | Haiku |
+| Implement one ticket | builder | Sonnet |
+| Repair a failing check or review finding | fixer | Sonnet |
+| Review a diff against its brief | reviewer | Sonnet |
+| Tier, plan, settle conflicts, accept | you (coordinator) | Opus |
+| Plan, strike and done gates on tier L work | advisor (CEO) | Fable |
+
+- **Tiers.**
+  - **S:** one file, about 30 changed lines or fewer, no schema, auth, money or infra. Edit it yourself, then checker.
+  - **M:** one feature or bug across a few files. Explore, plan, builder, checker, reviewer, fixer.
+  - **L:** schema, auth, payments, public API, infra, or four or more tickets. The M loop plus the advisor gates. Every money, clock, role or payment task is tier L.
+  - When a task outgrows its tier mid-flight, re-tier it and say so. Tier M and L work runs through the `mission` skill (`/mission docs/briefs/<name>.md`).
+- **Advisor gates (tier L, and any decision that is expensive to reverse):** the plan gate before the first builder starts; the strike gate when the same check has failed twice after a fix; the done gate before you report the mission complete. Open each call with the one decision you need settled.
+- **Budgets.** Every delegation states goal, files, check command and report cap. Report caps: Explore 30 lines, everyone else 15. References are `path:line`; code stays in the files. Done means evidence: the command that ran and its output.
+- **Commands for the checker:** typecheck `npm run typecheck`; all unit tests `npm test`; one test file `npx vitest run <path>`; there is no separate lint (typecheck is the lint); database, end-to-end, secret, licence and constants checks are in the Commands table above.
+- **Map.** Code graph: `graphify-out/GRAPH_REPORT.md` (git-ignored, built with `/graphify .` and kept fresh with `graphify update .`); orient with `graphify query`, `graphify path` and `graphify explain` before raw search. RTK shortens shell output: a failing test or build is rerun as `rtk bypass <command>` before anyone diagnoses it.
+- Company brain: DYT Brain, the Obsidian vault, at `../dyt-brain`. It is the memory for products, tools, decisions and how-tos. Its `CLAUDE.md` holds the recall steps, and `09 Playbooks/Note standard.md` the rules for every note. When it is not reachable, the scribe parks notes in `docs/brain-inbox/`.
 
 ## Rules that bind every task
 

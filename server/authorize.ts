@@ -1,4 +1,4 @@
-import { covers, defaultLevel, effectiveLevel, FIXED_LOCKS, type Level, lockedRoles, type MemberRole, type StoredAccess, storeAllows } from "@rooftec/domain";
+import { covers, defaultLevel, effectiveLevel, FIXED_LOCKS, type Level, lockedRoles, type MemberRole, type StoredAccess, storeAllows, storeMax } from "@rooftec/domain";
 
 /**
  * API authorization: the first layer (permissions.md, invariant 1). Row-level security is the second.
@@ -65,6 +65,7 @@ export const ACTIONS = [
   "cost.read", // internal costs: labor amounts, supplier prices, materials, D, overhead, margin and the floor
   "pricebook.read", // the pricebook's products and price states; prices only with cost.read
   "pricebook.manage", // products and manual prices: Owner/Admin
+  "pricebook.price", // A43: changing a supplier price (a price, a flag, a restore, an import) without adding or changing a product: the right the General contractor holds in place of a role-wide Full
   "agreement.read", // agreements, their clocks, signatures, deliveries and the order gate (T13): Owner/Admin and Estimator
   "agreement.manage", // preparing (and so approving), recording signatures, executing, the hold and cancellations: Owner/Admin
   "delivery.send", // queueing, reviewing and handing deliveries to Carson's phone or mailbox, and revoking links: Owner/Admin
@@ -138,7 +139,7 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   materials: { read: ["material.read"], full: ["material.manage"] },
   production: { read: ["permit.read"], full: ["schedule.manage", "sitereview.record"] },
   closeout: { read: ["closeout.read"], full: ["closeout.manage"] },
-  pricebook: { read: ["pricebook.read"], full: ["pricebook.manage"] },
+  pricebook: { read: ["pricebook.read"], full: ["pricebook.manage", "pricebook.price"] },
   permitRecord: { read: ["permit.read"], full: ["permit.record"] },
   cityPermitFacts: { read: ["city.read"], full: [] },
   cityOwnerNames: { read: ["city.owner"], full: [] },
@@ -172,7 +173,7 @@ const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
   // A15: Sales read every open job (2026-11-16: "without amounts on a job that is not their own") and every office role reads a job's balance word (job.balance); the amounts of a job that is not theirs are left out by the server (job-scope.ts).
   estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read", "customer.read", "customer.stop", "index.read"],
   // A15: photos and the readiness sign-off follow his assignment; the route and the database refuse them on any other job.
-  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance"],
+  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance", "pricebook.price"],
   owner_admin: [],
   crew: [],
 };
@@ -182,7 +183,7 @@ const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
  * Each is listed by the matrix test, and A51 fails while any remains. Only what the Owner or an Admin stores or adds opens one.
  */
 export const WITHHELD: ReadonlyArray<{ role: Role; action: Action; until: string; why: string }> = [
-  { role: "general_contractor", action: "pricebook.manage", until: "A43", why: "a supplier price is written only by a role that sees it (1.4c rule 3), and the pricebook shows prices with cost.read, which he does not hold; his own supplier prices and labor rates arrive with A43. (Customer base rates are read-only from constants: they were never the reason.)" },
+  { role: "general_contractor", action: "pricebook.manage", until: "A43b", why: "no role-wide Full on the Pricebook (permissions.md): the General contractor changes a supplier price by the narrow right pricebook.price; adding a product and the full Suppliers tab (plan 1.4c) are held back until A43b and stay an open item for Carson, so the table's \"do\" is not claimed as Full" },
   { role: "estimator", action: "property.manage", until: "A41", why: "the table gives Sales and the Project manager Maps \"do\", but the property writes (location, roof history and its sources) are not granted: they need the property edit screens with their source lines, and the Owner decides the scope. Maps shows Full from the cell only" },
   { role: "project_manager", action: "property.manage", until: "A41", why: "same as Sales: Maps \"do\" is not backed by the property writes yet" },
 ];
@@ -258,7 +259,10 @@ export function can(actor: Actor, action: Action): boolean {
     const changed = validChange(actor, r.area);
     if (changed !== undefined) {
       if (covers(changed, r.need)) return true;
-      storedDeny = true;
+      // A stored level that only repeats what the role holds there takes nothing away. The table's cell can say "do" for an action the store never lets
+      // the role hold as a whole-role Full (the General contractor's Pricebook reads Read, his price writes are a narrow right): storing that highest
+      // level (Read) is no denial. A level below it, or an action the cell never gave the role, still is.
+      if (!(covers(defaultLevel(actor.role, r.area), r.need) && covers(changed, storeMax(actor.role, r.area)))) storedDeny = true;
     } else if (!withheld && covers(defaultLevel(actor.role, r.area), r.need)) return true;
   }
   return EXTRAS[actor.role].includes(action) && !storedDeny;

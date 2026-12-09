@@ -58,6 +58,7 @@ function toEvent(e: FixtureEvent): PriceEvent {
       return { seq, kind: "observed", cents: dollars(e.price!), source: e.source!, observedAtMs: at(e.atHours), storeRef: null };
     case "marked_stale":
     case "marked_unavailable":
+    case "restored_default":
       return { seq, kind: e.kind, reason: e.reason!, enteredAtMs: at(e.atHours) };
     case "refresh_attempt":
       return { seq, kind: "refresh_attempt", outcome: e.outcome!, enteredAtMs: at(e.atHours) };
@@ -175,6 +176,24 @@ describe("price events", () => {
     ]);
     expect(s.flag).toBeNull();
     expect(priceStatus(s, at(30n), 720n)).toMatchObject({ state: "current", cents: 12500n, ageHours: 10n });
+  });
+
+  it("reads unknown after a restore, keeps the history, and any price entered afterwards brings a price back, whatever day it was observed (A43)", () => {
+    const at = (h: bigint) => h * HOUR;
+    const before: PriceEvent[] = [
+      { seq: 1n, kind: "observed", cents: 12000n, source: "x", observedAtMs: at(100n), storeRef: null },
+      { seq: 2n, kind: "marked_stale", reason: "x", enteredAtMs: at(101n) },
+      { seq: 3n, kind: "restored_default", reason: "Restored to the default: no price on file", enteredAtMs: at(102n) },
+    ];
+    const restored = foldPriceEvents(before);
+    expect(restored.lastGood).toBeNull();
+    expect(restored.flag).toBeNull();
+    expect(priceStatus(restored, at(103n), 720n)).toEqual({ state: "missing" });
+    expect(extendedCost(known(3n), priceStatus(restored, at(103n), 720n))).toMatchObject({ known: false });
+    // An observation from before the restore, entered after it, restores a price (entry order, not observed day).
+    const back = foldPriceEvents([...before, { seq: 4n, kind: "observed", cents: 11000n, source: "x", observedAtMs: at(5n), storeRef: null }]);
+    expect(back.lastGood).toMatchObject({ seq: 4n, cents: 11000n });
+    expect(priceStatus(back, at(103n), 720n)).toMatchObject({ state: "current", cents: 11000n });
   });
 
   it("never use the East store, 3192 (MAT-4)", () => {

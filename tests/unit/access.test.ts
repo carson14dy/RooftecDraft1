@@ -75,6 +75,7 @@ describe("the access matrix: the server's defaults against the table, for every 
   const PENDING = [
     "estimator:pipeline", // the table says own; Sales read every open job (2026-11-16) and the server leaves the amounts of another's job out (A15, job-scope.ts)
     "estimator:paymentSchedule", // the table says own; Sales read the schedule's amounts through the role's extras and the job scope (A15)
+    "estimator:index", // the table says own; Sales read the Index lists, and the lists leave out the jobs and amounts that are not theirs (A47, server/index-lists.ts, T2)
     "estimator:customers", // the table says own; Sales read the customers on jobs they sold or are accountable for, by the server's job scope (A45, server/customers.ts)
     "general_contractor:pricebook", // the table says do; permissions.md allows no role-wide Full on the Pricebook: he reads Read and holds the narrow right pricebook.price (A43)
   ];
@@ -97,7 +98,8 @@ describe("the access matrix: the server's defaults against the table, for every 
 
   it("reads Sales' own-job cells as a read of every open job (2026-11-16); the amounts follow the job scope, not the cell", () => {
     const own = Object.keys(AREA_ACTIONS).filter((a) => areaCell("estimator", a) === "own");
-    expect(own).toEqual(["pipeline", "amounts", "paymentSchedule", "customers"]);
+    expect(own).toEqual(["pipeline", "amounts", "paymentSchedule", "customers", "index"]); // the Index lists are job-scoped in server/index-lists.ts (A47); customers by the job scope (A45)
+    expect(can(actor("estimator"), "index.read")).toBe(true);
     for (const a of AREA_ACTIONS.pipeline!.read) expect(can(actor("estimator"), a)).toBe(true);
     for (const a of AREA_ACTIONS.pipeline!.full) expect(can(actor("estimator"), a)).toBe(false);
     expect(can(actor("estimator"), "amounts.read")).toBe(false); // the quote routes read a job's own amounts through the scope
@@ -117,7 +119,7 @@ describe("the access matrix: the server's defaults against the table, for every 
     const lockedWithRoute = new Set(FIXED_LOCKS.filter((l) => l.actions.length > 0 && !l.builtBy).flatMap((l) => l.areas));
     const notBuilt = AREA_IDS.filter((a) => !(a in AREA_ACTIONS) && !lockedWithRoute.has(a));
     expect(notBuilt).toEqual([
-      "dashboard", "teamhub", "index", "reports", "website", "companies",
+      "dashboard", "teamhub", "reports", "website", "companies",
       "takePayment", "words",
     ]);
   });
@@ -325,12 +327,13 @@ describe("the store never claims what the database refuses", () => {
 
 describe("the constants page after A14's dated note", () => {
   // Plan A14: the note goes in the header, not in the PRC-11 row, so no stamped value moves. These hashes are of the block, the version
-  // and the row as they were on main before the task.
+  // and the row as they were on main before the task. A47 (2026-12-09) moved the block hash for one new line, IDX-1 (restore window,
+  // 90 days, Carson 2026-11-17); see the dated note in constants.md.
   const md = readFileSync("docs/spec/constants.md", "utf8");
   const sha = (x: string) => createHash("sha256").update(x).digest("hex");
   it("leaves the machine-readable block, the constants version and the PRC-11 row byte for byte as they were", () => {
     const block = md.split("## Machine-readable values")[1]!.match(/```json\n([\s\S]*?)\n```/)![1]!;
-    expect(sha(block)).toBe("584f03365b26e19dde64ae4bee4db3968d71d06b0738ed554fe6da803252aa79");
+    expect(sha(block)).toBe("fde9fb73d9fffb95ae8cb686d3432f267a7e32ba543596cf65a3f2433c0ece60");
     expect(JSON.parse(block).version).toBe("0.6");
     expect(sha(md.split("\n").find((l) => l.startsWith("| PRC-11 |"))!)).toBe("5ec2a0c85dd3655ab62048c04a62ce99b5e9e6afe334b83e796ccfd19bebac26");
   });

@@ -60,7 +60,7 @@ const ANY_MONEY_KEY = /(cents|amount|price|total|cost|rate|margin|overhead|fee|d
  * The few keys that match a money word and are not a customer's money (each with its reason). A value of null is never a leak: the key
  * names nothing the role was given. Nothing else is skipped: a route is never skipped, only a named key on a named route.
  */
-const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string }> = [
+const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string; except?: string }> = [
   { route: /^GET \/projects\/:id\/materials$/, only: "gc", path: /^\.orders\[\d+\]\.total$/, why: "the General contractor's purchase total (purchase costs are his)" },
   { route: /./, path: /\.fulfilment\./, why: "units still to deliver, not dollars" },
   { route: /^GET \/projects\/:id\/closeout$/, path: /^\.flags\.paid$/, why: "the paid state that the word Paid, Not paid or Unknown comes from; no amount" },
@@ -79,6 +79,7 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   // A18 (Carson, 2026-11-17: "Yes install work pay. Yes he can change it"; plan 1.4c rule 3 and part 10): a settings line carries its value only to a role that sees that
   // kind of price, so the General contractor reads LAB-1 to LAB-4, Sales and the Project manager read the customer rates and LAB-2 and LAB-4, and Crew none.
   // The route already leaves out the value of any line the role may not see; the sweeps below name which lines carry one.
+  { route: /^GET \/index\/:tab$/, path: /^\.rows\[\d+\]\.contract$/, why: "A47: the Jobs tab's contract on a job the role may read amounts of (Sales: their own jobs only; the Project manager and the Owner: every job); null for the General contractor and for Crew (refused), so the exemption never covers him. tests/integration/a47-lists.test.ts holds the matrix", except: "gc" },
   { route: /^GET \/settings$/, path: /^\.settings\[\d+\]\.value$/, why: "a price line's value, only for a role that sees that kind of price (server/settings.ts maySee)" },
 ];
 /** Routes that answer bytes or text, each with the reason it holds no customer money for the roles that can open it. */
@@ -90,6 +91,7 @@ const NON_JSON: Array<{ route: RegExp; why: string }> = [
   { route: /^GET \/(quote-versions\/:id\/document\.pdf|agreements\/:id\/documents\/:file|agreements\/:id\/returns\/:fileId|payment-documents\/:id\/pdf|quote-versions\/:id\/change-return-files\/:fileId)$/, why: "customer papers: only the roles that may open amounts reach them (the sweeps check the status)" },
   { route: /^GET \/buildings\/tiles\/:z\/:x\/:y$/, why: "a map tile" },
   { route: /^GET \/canvass\/export\.csv$/, why: "the Owner's canvass export" },
+  { route: /^GET \/index\/:tab\.csv$/, why: "the Index list as CSV: Owner/Admin only (index.export); the Jobs tab's contract and balance cells follow the same amount rule as the JSON list" },
 ];
 const DOLLAR_TEXT = /\$\s?\d/;
 // A15c: the invented values behind the City's three private fields. Whatever the key is called, the text must not appear in a role's answers.
@@ -131,6 +133,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     if (param === "x" || param === "y") return "8";
     if (param === "userId") return w.crewA.userId;
     if (param === "file") return "contract.pdf";
+    if (param === "tab") return "jobs"; // A47: an Index tab
     // A15c: the City's records are shared tables, keyed by the City's own numbers.
     if (param === "number") return (await w.pool.query<{ k: string }>("select permit_number as k from city_permit limit 1")).rows[0]?.k ?? null;
     if (param === "parcelId") return (await w.pool.query<{ k: string }>("select parcel_id as k from city_parcel limit 1")).rows[0]?.k ?? null;
@@ -163,9 +166,10 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
         parts.push(seg);
         continue;
       }
-      const id = await resolve(path, seg.slice(1), projectId);
+      const name = seg.slice(1).replace(/\.csv$/, ""); // A47: "/index/:tab.csv" keeps its ".csv"
+      const id = await resolve(path, name, projectId);
       if (id === null) missing.push(seg);
-      parts.push(id ?? "00000000-0000-4000-8000-000000000000");
+      parts.push((id ?? "00000000-0000-4000-8000-000000000000") + seg.slice(1 + name.length));
     }
     return missing.length ? { missing } : { url: `/api/${parts.join("/")}` };
   }
@@ -209,7 +213,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
         continue;
       }
       for (const e of entries(a.body)) {
-        if (e.value === null || typeof e.value === "boolean" || NOT_MONEY.some((n) => (!n.only || n.only === role) && n.route.test(a.route) && n.path.test(e.path))) continue;
+        if (e.value === null || typeof e.value === "boolean" || NOT_MONEY.some((n) => (!n.only || n.only === role) && n.except !== role && n.route.test(a.route) && n.path.test(e.path))) continue;
         if (forbidden.some((f) => f.test(e.key)) || also(e)) out.push(`${a.route} ${e.path}`);
       }
     }

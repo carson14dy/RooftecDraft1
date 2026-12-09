@@ -7,7 +7,7 @@ import type pg from "pg";
 
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
-import { assertGcScope } from "./job-scope";
+import { assertGcScope, assertJobVisible } from "./job-scope";
 import type { BlobStore } from "./blob";
 import { withTenant } from "./db";
 import { headersOf, idParam } from "./http";
@@ -150,6 +150,7 @@ export function registerJobDocumentRoutes(api: express.Router, _route: Route, de
       const id = idParam(req);
       const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
         const { rows } = await c.query<DocumentRow>(`select ${COLS} from job_document where id = $1`, [id]);
+        await assertJobVisible(c, actor, rows[0]?.project_id); // A47: a deleted job's document is 404 for all but the Owner or an Admin
         return rows[0];
       });
       if (!row) throw new HttpError(404, "not_found", "Not found.");

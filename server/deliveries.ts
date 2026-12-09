@@ -246,6 +246,7 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
     [d.approved_by, d.project_contact_id, d.project_id, d.agreement_id, d.contact_point_id, d.channel === "sms_carson_phone" ? "sms" : "email", isMoneyPurpose(d.purpose) || isT15Purpose(d.purpose)],
   );
   const f = rows[0]!;
+  const merged = await mergedStops(c, d.project_contact_id);
   let bound = (await filesFor(c, d.purpose, v, d.agreement_id, d.payment_document_id, d.closeout_document_id)) ?? [];
   // A certificate or warranty queued on one contract version is not handed over once a change moved the contract (document_changed, as 033).
   if ((d.purpose === "completion_certificate" || d.purpose === "warranty") && d.agreement_id !== null) {
@@ -275,11 +276,33 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
     boundFiles: bound,
     contactOnProject: f.on_project,
     recipient: { snapshot: d.recipient_snapshot, current: f.current },
-    ...suppressionInputs(d.channel, f.opted_out, f.consent_text, f.consent_email),
+    ...suppressionInputs(d.channel, f.opted_out || merged.optedOut, merged.stopText ? false : f.consent_text, merged.stopEmail ? false : f.consent_email),
     eRecordsConsent: f.erecords,
     linkExpiresOn: d.link_expires_on,
     ...(payment ? { payment } : {}),
   });
+}
+
+/**
+ * A45 (merge): when the recipient is one of several contacts merged into a customer, a stop recorded on any member stops the hand-over to
+ * every member: an opt-out on any member's jobs, or consent false on a member's phone numbers (text) or email addresses. Not merged: no
+ * effect (the project's own opt-out and the chosen point's consent decide, as before).
+ */
+async function mergedStops(c: pg.PoolClient, projectContactId: string): Promise<{ optedOut: boolean; stopText: boolean; stopEmail: boolean }> {
+  const { rows } = await c.query<{ opted_out: boolean; stop_text: boolean; stop_email: boolean }>(
+    `with me as (select coalesce(c.merged_into, c.id) as survivor from project_contact pc join contact c on c.id = pc.contact_id where pc.id = $1),
+          grp as (select c.id from contact c, me where c.id = me.survivor or c.merged_into = me.survivor),
+          pts as (select cp.contact_id, bool_or(cp.consent_text) filter (where cp.kind = 'phone') as text, bool_or(cp.consent_email) filter (where cp.kind = 'email') as email
+                    from contact_point cp where cp.contact_id in (select id from grp) group by cp.contact_id)
+     select (select count(*) from grp) > 1
+              and exists (select 1 from encounter_outcome e join project_contact p on p.project_id = e.project_id
+                           where p.contact_id in (select id from grp) and e.kind = 'opt_out') as opted_out,
+            (select count(*) from grp) > 1 and exists (select 1 from pts where text is false) as stop_text,
+            (select count(*) from grp) > 1 and exists (select 1 from pts where email is false) as stop_email`,
+    [projectContactId],
+  );
+  const r = rows[0]!;
+  return { optedOut: r.opted_out, stopText: r.stop_text, stopEmail: r.stop_email };
 }
 
 /**
@@ -323,6 +346,7 @@ export async function executedCopyBlock(c: pg.PoolClient, a: { id: string; proje
   if (isElectronic(copy.channel) && (f.current === null || f.kind !== (copy.channel === "sms_carson_phone" ? "phone" : "email"))) {
     throw new HttpError(400, "invalid", `contactPointId is not this signer's ${copy.channel === "sms_carson_phone" ? "phone number" : "email address"}.`);
   }
+  const merged = await mergedStops(c, copy.projectContactId);
   const check = deliveryRecheck({
     purpose: "executed_copy",
     channel: copy.channel,
@@ -333,7 +357,7 @@ export async function executedCopyBlock(c: pg.PoolClient, a: { id: string; proje
     boundFiles: [],
     contactOnProject: f.on_project,
     recipient: { snapshot: f.current ?? "", current: f.current },
-    ...suppressionInputs(copy.channel, false, f.consent_text, f.consent_email),
+    ...suppressionInputs(copy.channel, false, merged.stopText ? false : f.consent_text, merged.stopEmail ? false : f.consent_email),
     eRecordsConsent: f.erecords,
   });
   return check.ok ? null : check.reason;

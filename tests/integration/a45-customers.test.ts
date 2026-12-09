@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { approvedProject, erecordsConsent, localDay, prepareAgreement, queue, seedContact, setS49 } from "./agreement-helpers";
 import { createWorld, hasDatabase, type Member, newProject, type World } from "./helpers";
-import { addPrices, ODD_PRICES, syntheticFull } from "./quote-helpers";
+import { addPrices, key, ODD_PRICES, syntheticFull } from "./quote-helpers";
 
 // A45 (plan 4.1), T1: the customer list and panel by role, and do-not-contact set and cleared (CG5: the consent on the contact points and the
-// opt_out outcome, no store of its own). Merge and undo are T2. Synthetic data only.
+// opt_out outcome, no store of its own). Merge and undo (T2) are at the end. Synthetic data only.
 describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
   let w: World;
   let pm: Member;
@@ -96,7 +96,7 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
       // The General contractor reads the panel with no delivery, no sent document and no amount: the keys are absent, not empty.
       const g = await panel(gc, q.owner.contactId);
       expect(g.status).toBe(200);
-      expect(Object.keys(g.body).sort()).toEqual(["contactPoints", "doNotContact", "id", "jobs", "name", "revision"]);
+      expect(Object.keys(g.body).sort()).toEqual(["contactPoints", "doNotContact", "id", "jobs", "mergedContactIds", "name", "revision"]);
       expect(JSON.stringify(g.body)).not.toMatch(/cents|amount|price|total|\$\d|delivery|document/i);
       // Another Sales member does not see this customer or its deliveries.
       expect((await panel(eli, q.owner.contactId)).status).toBe(404);
@@ -191,6 +191,209 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
       expect((await panel(w.ownerA, c.contactId)).body.revision).toBe(r.body.revision);
       const list = await w.request(w.ownerA, "GET", "/api/customers");
       expect(list.body.customers.find((x: { name: string }) => x.name === "Opal Optout").doNotContact.optedOut).toBe(true);
+    });
+  });
+
+  describe("merge and undo (T2)", () => {
+    let seq = 0;
+    /** A fresh synthetic customer on a fresh job; sold by w.estimatorA unless `soldBy` is given. */
+    const fresh = async (label: string, soldBy?: string) => {
+      seq += 1;
+      const p = await newProject(w, w.ownerA, `${seq} Synthetic Merge Lane ${label}`);
+      if (soldBy) await w.pool.query("update project set sold_by = $2 where id = $1", [p.projectId, soldBy]);
+      const c = await seedContact(w, w.companyA, p.projectId, `Merge ${label} ${seq}`);
+      return { projectId: p.projectId, ...c };
+    };
+    const merge = (m: Member, b: string, into: string, revision: number, k = key("merge")) => w.request(m, "POST", `/api/customers/${b}/merge`, { into, revision, idempotencyKey: k });
+    const undo = (m: Member, b: string, revision: number) => w.request(m, "POST", `/api/customers/${b}/merge/undo`, { revision });
+    const rev = async (id: string) => (await w.pool.query<{ revision: number }>("select revision from contact where id = $1", [id])).rows[0]!.revision;
+    const pointer = async (id: string) => (await w.pool.query<{ merged_into: string | null }>("select merged_into from contact where id = $1", [id])).rows[0]!.merged_into;
+
+    it("merges B into A by pointer and undoes it: the list shows A once with both jobs, B's panel is A's, nothing moves, the change is audited", async () => {
+      const a = await fresh("A");
+      const b = await fresh("B", eli.userId);
+      const bPoints = (await w.pool.query("select id from contact_point where contact_id = $1 order by id", [b.contactId])).rows;
+      const r = await merge(w.ownerA, b.contactId, a.contactId, await rev(b.contactId));
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.mergedInto).toBe(a.contactId);
+      expect(await pointer(b.contactId)).toBe(a.contactId);
+      const row = (await w.pool.query("select merged_by, merged_at from contact where id = $1", [b.contactId])).rows[0];
+      expect(row.merged_by).toBe(w.ownerA.userId);
+      expect(row.merged_at).not.toBeNull();
+      // No row moved: B keeps its points and its job link.
+      expect((await w.pool.query("select id from contact_point where contact_id = $1 order by id", [b.contactId])).rows).toEqual(bPoints);
+      expect((await w.pool.query("select 1 from project_contact where contact_id = $1 and project_id = $2", [b.contactId, b.projectId])).rowCount).toBe(1);
+      // Audited by the contact trigger.
+      const audit = await w.pool.query("select actor_user_id from audit_event where table_name = 'contact' and record_id = $1 and action = 'update' and (after ->> 'merged_into') = $2", [b.contactId, a.contactId]);
+      expect(audit.rowCount).toBe(1);
+      // The list: A once, with both jobs; B is not listed.
+      const list = await w.request(w.ownerA, "GET", "/api/customers");
+      expect(names(list).filter((n: string) => n === a.name)).toHaveLength(1);
+      expect(names(list)).not.toContain(b.name);
+      const listed = list.body.customers.find((x: { id: string }) => x.id === a.contactId);
+      expect(listed.jobs.map((j: { projectId: string }) => j.projectId).sort()).toEqual([a.projectId, b.projectId].sort());
+      // B's panel is A's, with both contacts' points; the General contractor's still has no deliveries.
+      const pb = await panel(w.ownerA, b.contactId);
+      expect(pb.status).toBe(200);
+      expect(pb.body.id).toBe(a.contactId);
+      expect(pb.body.mergedContactIds).toEqual([b.contactId]);
+      expect(pb.body.contactPoints).toHaveLength(4);
+      expect(pb.body.jobs).toHaveLength(2);
+      expect(pb.body.deliveries).toEqual([]);
+      const g = await panel(gc, b.contactId);
+      expect(g.status).toBe(200);
+      expect(g.body.deliveries).toBeUndefined();
+      // Sales: the merged customer is theirs only through a job of theirs, and only that job shows.
+      const sa = await panel(w.estimatorA, a.contactId);
+      expect(sa.body.jobs.map((j: { projectId: string }) => j.projectId)).toEqual([a.projectId]);
+      const se = await panel(eli, a.contactId);
+      expect(se.status).toBe(200);
+      expect(se.body.jobs.map((j: { projectId: string }) => j.projectId)).toEqual([b.projectId]);
+      expect((await panel(eli, b.contactId)).body.id).toBe(a.contactId);
+      expect(names(await w.request(eli, "GET", "/api/customers"))).toContain(a.name);
+      const other = await fresh("Other"); // a job of w.estimatorA only
+      expect((await panel(eli, other.contactId)).status).toBe(404);
+      // Undo: B is its own customer again, A has one job, the pointer is whole-null.
+      const u = await undo(w.ownerA, b.contactId, r.body.revision);
+      expect(u.status, JSON.stringify(u.body)).toBe(200);
+      expect(await pointer(b.contactId)).toBeNull();
+      expect((await w.pool.query("select merged_by, merged_at from contact where id = $1", [b.contactId])).rows[0]).toEqual({ merged_by: null, merged_at: null });
+      const after = await w.request(w.ownerA, "GET", "/api/customers");
+      expect(names(after)).toEqual(expect.arrayContaining([a.name, b.name]));
+      expect(after.body.customers.find((x: { id: string }) => x.id === a.contactId).jobs).toHaveLength(1);
+      expect((await panel(w.ownerA, b.contactId)).body.id).toBe(b.contactId);
+      // A second undo has nothing to undo; a stale undo is refused.
+      expect((await undo(w.ownerA, b.contactId, u.body.revision)).body.error).toBe("not_merged");
+      const m2 = await merge(w.ownerA, b.contactId, a.contactId, u.body.revision);
+      expect(m2.status).toBe(200);
+      const stale = await undo(w.ownerA, b.contactId, u.body.revision);
+      expect(stale.status).toBe(409);
+      expect(stale.body.error).toBe("stale_revision");
+    });
+
+    it("a stop from either contact stops the merged customer: opt-out and consent, in the list, the panel and the stop and clear", async () => {
+      const a = await fresh("DncA");
+      const b = await fresh("DncB");
+      expect((await merge(w.ownerA, b.contactId, a.contactId, await rev(b.contactId))).status).toBe(200);
+      const read = async () => (await panel(w.ownerA, a.contactId)).body;
+      expect((await read()).doNotContact.text.suppressed).toBe(false);
+      // B's text consent is withdrawn (a stop recorded on the merged contact): the customer is stopped for text only.
+      await w.pool.query("update contact_point set consent_text = false where contact_id = $1 and kind = 'phone'", [b.contactId]);
+      const stopped = await read();
+      expect(stopped.doNotContact.text).toEqual({ suppressed: true, reason: "no_channel_consent" });
+      expect(stopped.doNotContact.email.suppressed).toBe(false);
+      const row = (await w.request(w.ownerA, "GET", "/api/customers")).body.customers.find((x: { id: string }) => x.id === a.contactId);
+      expect(row.doNotContact.text).toBe(true);
+      // Clearing on B's id acts on the survivor and every member: both consent again.
+      const cleared = await clear(w.ownerA, b.contactId, ["text"], stopped.revision);
+      expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+      expect(cleared.body.id).toBe(a.contactId);
+      expect(cleared.body.doNotContact.text.suppressed).toBe(false);
+      // Stopping on A reaches B's points too.
+      const s = await stop(w.ownerA, a.contactId, ["email"], cleared.body.revision);
+      expect(s.body.doNotContact.email.suppressed).toBe(true);
+      expect((await w.pool.query("select consent_email from contact_point where contact_id = $1 and kind = 'email'", [b.contactId])).rows[0].consent_email).toBe(false);
+      // An opt-out on B's job stops every channel of the merged customer, and is not cleared here.
+      expect((await w.request(w.ownerA, "POST", `/api/projects/${b.projectId}/outcomes`, { kind: "opt_out", note: "Synthetic: asked not to be contacted" })).status).toBe(201);
+      const o = await read();
+      expect(o.doNotContact).toMatchObject({ optedOut: true, call: { reason: "opted_out" }, inPerson: { suppressed: true, reason: "opted_out" } });
+      expect((await clear(w.ownerA, a.contactId, ["text"], o.revision)).body.error).toBe("opt_out_recorded");
+    });
+
+    it("a hand-over to B or to A is refused when the other contact has stopped that channel", async () => {
+      for (const direction of ["to B (merged)", "to A (survivor)"] as const) {
+        const q = await approvedProject(w, false);
+        const agreement = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+        await erecordsConsent(w, q.owner, q.projectId, "sms");
+        const [d] = await queue(w, {
+          purpose: "agreement",
+          versionId: q.versionId,
+          agreementId: agreement.id,
+          recipients: [{ projectContactId: q.owner.projectContactId, channel: "sms_carson_phone", contactPointId: q.owner.phonePointId }],
+          linkExpiresOn: await localDay(w, 7),
+        });
+        const other = await fresh("Stopped");
+        await w.pool.query("update contact_point set consent_text = false where contact_id = $1 and kind = 'phone'", [other.contactId]);
+        // The recipient (q.owner) consents to text itself; the other contact does not.
+        const [bId, aId] = direction === "to B (merged)" ? [q.owner.contactId, other.contactId] : [other.contactId, q.owner.contactId];
+        expect((await merge(w.ownerA, bId, aId, await rev(bId))).status, direction).toBe(200);
+        const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, {});
+        expect(h.status, JSON.stringify(h.body)).toBe(200);
+        expect(h.body, direction).toMatchObject({ status: "suppressed", reason: "no_channel_consent" });
+      }
+    });
+
+    it("a hand-over to a merged contact goes ahead when nobody on the customer has stopped (the merge alone suppresses nothing)", async () => {
+      const q = await approvedProject(w, false);
+      const agreement = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+      await erecordsConsent(w, q.owner, q.projectId, "sms");
+      const [d] = await queue(w, {
+        purpose: "agreement",
+        versionId: q.versionId,
+        agreementId: agreement.id,
+        recipients: [{ projectContactId: q.owner.projectContactId, channel: "sms_carson_phone", contactPointId: q.owner.phonePointId }],
+        linkExpiresOn: await localDay(w, 7),
+      });
+      const other = await fresh("Fine");
+      expect((await merge(w.ownerA, q.owner.contactId, other.contactId, await rev(q.owner.contactId))).status).toBe(200);
+      const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, {});
+      expect(h.status, JSON.stringify(h.body)).toBe(200);
+      expect(h.body.status).not.toBe("suppressed");
+      // The delivery shows on the merged customer's panel.
+      expect((await panel(w.ownerA, other.contactId)).body.deliveries.map((x: { id: string }) => x.id)).toContain(d!.id);
+    });
+
+    it("refuses a merge into itself, into a merged contact, a chain, an already merged contact, another company's contact, and a stale revision", async () => {
+      const a = await fresh("RA");
+      const b = await fresh("RB");
+      const c = await fresh("RC");
+      const d = await fresh("RD");
+      const code = async (r: Promise<{ status: number; body: { error?: string } }>) => {
+        const x = await r;
+        return `${x.status} ${x.body.error}`;
+      };
+      expect(await code(merge(w.ownerA, a.contactId, a.contactId, await rev(a.contactId)))).toBe("409 merge_self");
+      const ok = await merge(w.ownerA, b.contactId, a.contactId, await rev(b.contactId));
+      expect(ok.status).toBe(200);
+      // Into a merged contact (b is merged into a).
+      expect(await code(merge(w.ownerA, c.contactId, b.contactId, await rev(c.contactId)))).toBe("409 target_merged");
+      // B is already merged: another target is refused.
+      expect(await code(merge(w.ownerA, b.contactId, c.contactId, await rev(b.contactId)))).toBe("409 already_merged");
+      // A chain: A already has b merged into it, so A cannot itself be merged elsewhere.
+      expect(await code(merge(w.ownerA, a.contactId, d.contactId, await rev(a.contactId)))).toBe("409 has_merged");
+      // Across companies: another company's contact is not found, whichever side it is on.
+      const foreign = await w.pool.query<{ id: string }>("insert into contact (company_id, name) values ($1, 'Synthetic Foreign') returning id", [w.companyB]);
+      expect(await code(merge(w.ownerA, c.contactId, foreign.rows[0]!.id, await rev(c.contactId)))).toBe("404 not_found");
+      expect(await code(merge(w.ownerA, foreign.rows[0]!.id, c.contactId, 1))).toBe("404 not_found");
+      expect(await code(merge(w.ownerB, c.contactId, d.contactId, 1))).toBe("404 not_found");
+      // A stale revision writes nothing.
+      expect(await code(merge(w.ownerA, c.contactId, d.contactId, (await rev(c.contactId)) + 1))).toBe("409 stale_revision");
+      expect(await pointer(c.contactId)).toBeNull();
+      // Bad requests.
+      expect((await w.request(w.ownerA, "POST", `/api/customers/${c.contactId}/merge`, { into: d.contactId, revision: 1 })).status).toBe(400); // no key
+      expect((await w.request(w.ownerA, "POST", `/api/customers/${c.contactId}/merge`, { into: "nope", revision: 1, idempotencyKey: key("m") })).status).toBe(400);
+      // Only the Owner or an Admin merges or undoes.
+      for (const m of [pm, w.estimatorA, gc, w.crewA]) {
+        expect((await merge(m, c.contactId, d.contactId, await rev(c.contactId))).status, m.email).toBe(403);
+        expect((await undo(m, b.contactId, await rev(b.contactId))).status, m.email).toBe(403);
+      }
+      expect(await pointer(c.contactId)).toBeNull();
+    });
+
+    it("a repeated press of the same merge makes no second effect, even with the old revision", async () => {
+      const a = await fresh("PA");
+      const b = await fresh("PB");
+      const before = await rev(b.contactId);
+      const k = key("merge");
+      const first = await merge(w.ownerA, b.contactId, a.contactId, before, k);
+      expect(first.status).toBe(200);
+      const again = await merge(w.ownerA, b.contactId, a.contactId, before, k);
+      expect(again.status, JSON.stringify(again.body)).toBe(200);
+      expect(again.body.replayed).toBe(true);
+      expect(again.body.revision).toBe(first.body.revision);
+      expect(await rev(b.contactId)).toBe(before + 1);
+      const audits = await w.pool.query("select 1 from audit_event where table_name = 'contact' and record_id = $1 and (after ->> 'merged_into') = $2 and (before ->> 'merged_into') is null", [b.contactId, a.contactId]);
+      expect(audits.rowCount).toBe(1);
     });
   });
 });

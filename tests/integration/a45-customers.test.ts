@@ -180,7 +180,7 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
         expect((await w.request(w.ownerA, "DELETE", `/api/customers/${mine.contactId}/do-not-contact`, body)).status, JSON.stringify(body)).toBe(400);
       }
       expect((await w.request(w.ownerA, "POST", "/api/customers/not-an-id/do-not-contact", { channels: ["text"], revision: 1 })).status).toBe(404);
-      expect((await w.request(w.ownerA, "POST", `/api/customers/${mine.contactId.replace(/.$/, "0")}/do-not-contact`, { channels: ["text"], revision: 1 })).status).toBe(404);
+      expect((await w.request(w.ownerA, "POST", `/api/customers/${mine.contactId.replace(/.$/, (c) => (c === "0" ? "1" : "0"))}/do-not-contact`, { channels: ["text"], revision: 1 })).status).toBe(404);
       const after = await panel(w.ownerA, mine.contactId);
       expect(after.body.revision).toBe(read.body.revision);
     });

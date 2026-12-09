@@ -235,6 +235,50 @@ describe.skipIf(!hasDatabase)("A47: delete for good", () => {
     expect((await purge(w.ownerA, projectId, { jobNumber })).status).toBe(404);
   });
 
+  it("a repeat of a delete or a restore key after the job was purged replays with no job, not a 500", async () => {
+    const p = await newProject(w, w.ownerA, "487 Replay Ln");
+    const revision = (await w.pool.query("select revision from project where id = $1", [p.projectId])).rows[0].revision;
+    expect((await post(w.ownerA, `/api/projects/${p.projectId}/retire`, { reason: "no_response", revision })).status).toBe(200);
+    const [kd, kr, kd2] = [k(), k(), k()];
+    expect((await post(w.ownerA, `/api/index/jobs/${p.projectId}/delete`, { idempotencyKey: kd })).status).toBe(201);
+    expect((await post(w.ownerA, `/api/index/jobs/${p.projectId}/restore`, { idempotencyKey: kr })).status).toBe(201);
+    expect((await post(w.ownerA, `/api/index/jobs/${p.projectId}/delete`, { idempotencyKey: kd2 })).status).toBe(201);
+    expect((await purge(w.ownerA, p.projectId, { jobNumber: await numberOf(p.projectId) })).status).toBe(201);
+    expect(await exists(p.projectId)).toBe(false);
+    for (const [path, key] of [["delete", kd], ["restore", kr]] as const) {
+      const again = await post(w.ownerA, `/api/index/jobs/${p.projectId}/${path}`, { idempotencyKey: key });
+      expect([again.status, again.body], path).toEqual([200, { replayed: true, job: null }]);
+    }
+  });
+
+  it("a deleted job's photo, job document and payment document answer 404 by id to everyone but the Owner or an Admin", async () => {
+    const { projectId } = await deleted();
+    await seed("photo", "project_id", projectId);
+    await seed("job_document", "project_id", projectId);
+    await seed("payment_document", "project_id", projectId);
+    const ids = {
+      photos: (await w.pool.query("select id from photo where project_id = $1", [projectId])).rows[0].id,
+      "job-documents": (await w.pool.query("select id from job_document where project_id = $1", [projectId])).rows[0].id,
+      "payment-documents": (await w.pool.query("select id from payment_document where project_id = $1", [projectId])).rows[0].id,
+    };
+    const paths = [`/api/photos/${ids.photos}`, `/api/photos/${ids.photos}/original`, `/api/job-documents/${ids["job-documents"]}`, `/api/payment-documents/${ids["payment-documents"]}/pdf`];
+    // Live first (restored): what each role gets there. Then deleted again: every role that could reach it now gets 404, the Owner does not.
+    expect((await post(w.ownerA, `/api/index/jobs/${projectId}/restore`, { idempotencyKey: k() })).status).toBe(201);
+    const roles = [pm, gc, w.estimatorA, w.crewA];
+    const live = new Map<string, number>();
+    for (const path of paths) for (const m of roles) live.set(`${m.email} ${path}`, (await w.request(m, "GET", path)).status);
+    expect((await post(w.ownerA, `/api/index/jobs/${projectId}/delete`, { idempotencyKey: k() })).status).toBe(201);
+    // (A photo's status is already 404 to a role that did not capture it, and a payment document's PDF is Owner/Admin only today; the guard covers them if that changes.)
+    let total = 0;
+    for (const path of paths) {
+      const reached = roles.filter((m) => ![401, 403, 404].includes(live.get(`${m.email} ${path}`)!));
+      total += reached.length;
+      for (const m of reached) expect((await w.request(m, "GET", path)).status, `${m.email} ${path}`).toBe(404);
+      expect((await w.request(w.ownerA, "GET", path)).status, `owner ${path}`).not.toBe(404);
+    }
+    expect(total).toBeGreaterThanOrEqual(2); // the General contractor reaches a photo's original and a job document; the rest are Owner/Admin only today, and stay guarded
+  });
+
   describe("the database function, called as the app role without the route", () => {
     const call = (m: Member, id: string, note: string | null = null) => asMember(w, m, (c) => c.query("select index_purge_project($1, $2)", [id, note]));
 
@@ -273,7 +317,7 @@ describe.skipIf(!hasDatabase)("A47: delete for good", () => {
       for (const t of ["project_step_entered", "project_lead_type"]) {
         await expect(
           asMember(w, w.ownerA, async (c) => {
-            await c.query("select set_config('app.index_purge_project', $1, true)", [projectId]);
+            await c.query("select set_config('rooftec_purge.project', $1, true)", [projectId]);
             await c.query(`delete from ${t} where project_id = $1`, [projectId]);
           }),
           t,
@@ -291,7 +335,7 @@ describe.skipIf(!hasDatabase)("A47: delete for good", () => {
         const c = await w.pool.connect();
         try {
           await c.query("begin");
-          if (flag) await c.query("select set_config('app.index_purge_project', $1, true)", [flag]);
+          if (flag) await c.query("select set_config('rooftec_purge.project', $1, true)", [flag]);
           await c.query(sql);
           await c.query("commit");
         } finally {

@@ -91,6 +91,24 @@ async function projectOfPath(c: pg.PoolClient, path: string): Promise<string | n
 }
 
 /**
+ * A47: a deleted job's records answer 404 for everyone but the Owner or an Admin. The routes that read a file by its own id (a photo, a job
+ * document, a payment document's PDF) call this with the record's project; jobScopeFor does the same for the JSON routes by path.
+ */
+export async function assertJobVisible(c: pg.PoolClient, actor: Actor, projectId: string | null | undefined): Promise<void> {
+  if (!projectId || actor.role === "owner_admin") return;
+  if ((await c.query("select 1 from project where id = $1 and deleted_at is not null", [projectId])).rowCount) throw new HttpError(404, "not_found", "Not found.");
+}
+
+/** The job of a record named by its own id (A47's by-id 404 for a deleted job). Paths for a photo, a job document or a payment document. */
+async function projectOfRecordPath(c: pg.PoolClient, path: string): Promise<string | null> {
+  const m = /^\/(photos|job-documents|payment-documents)\/([0-9a-f-]{36})(?:\/|$)/i.exec(path);
+  if (!m || !isUuid(m[2])) return null;
+  const table = { photos: "photo", "job-documents": "job_document", "payment-documents": "payment_document" }[m[1]!.toLowerCase() as "photos" | "job-documents" | "payment-documents"];
+  const { rows } = await c.query<{ project_id: string | null }>(`select project_id from ${table} where id = $1`, [m[2]!.toLowerCase()]);
+  return rows[0]?.project_id ?? null;
+}
+
+/**
  * Run for every authorized request, inside the tenant transaction, before the handler. A General contractor's change on a job that is not
  * his is refused; Sales' read of an amount-bearing answer on a job that is not theirs is refused. A path that names no job passes on:
  * the database's guards (042) are the second layer for every write.
@@ -100,8 +118,7 @@ export async function jobScopeFor(c: pg.PoolClient, actor: Actor, action: Action
   const write = req.method !== "GET" && req.method !== "HEAD";
   // A47: a read by id of a deleted job (or of its quote, agreement or order) answers 404 for everyone but the Owner or an Admin.
   if (!write && actor.role !== "owner_admin") {
-    const pid = await projectOfPath(c, req.path);
-    if (pid && (await c.query("select 1 from project where id = $1 and deleted_at is not null", [pid])).rowCount) throw new HttpError(404, "not_found", "Not found.");
+    await assertJobVisible(c, actor, (await projectOfPath(c, req.path)) ?? (await projectOfRecordPath(c, req.path)));
   }
   // Sales act on their own jobs only (plan 1.4b): preparing a quote or option, handing one over, any agreement step. The job comes from the
   // path, or from the version or agreement a hand-over names in its body.

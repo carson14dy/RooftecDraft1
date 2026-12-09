@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { seedContact } from "./agreement-helpers";
 import { createWorld, hasDatabase, type Member, newProject, type World } from "./helpers";
 
 // A47 T1: the Index's soft delete. A retired job can be deleted (Owner/Admin) and restored; a deleted job leaves every list and, for
@@ -147,5 +148,44 @@ describe.skipIf(!hasDatabase)("A47: delete and restore a retired job", () => {
     const steps = (await w.pool.query("select count(distinct step)::int as n from project_step_entered where project_id = $1", [projectId])).rows[0].n;
     expect(steps).toBeGreaterThan(0);
     expect(await count()).toBe(before - steps);
+  });
+
+  it("a deleted job leaves the customer lists and the Sales customer scope, but an opt-out recorded on it still suppresses", async () => {
+    // One customer on two jobs: D (sold by Sales, retired, then deleted, with the opt-out) and L (live, nobody's in particular).
+    const d = await newProject(w, w.ownerA, "478 Customer Ln");
+    const l = await newProject(w, w.ownerA, "479 Customer Ln");
+    await w.pool.query("update project set sold_by = $2 where id = $1", [d.projectId, sales.userId]);
+    await w.pool.query("update project set sold_by = null where id = $1", [l.projectId]); // newProject gives Sales every job it makes
+    const c = await seedContact(w, w.companyA, d.projectId, "Dina Deleted-Job");
+    await w.pool.query("insert into project_contact (company_id, project_id, contact_id, role, is_primary) values ($1, $2, $3, 'owner', false)", [w.companyA, l.projectId, c.contactId]);
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${d.projectId}/outcomes`, { kind: "opt_out", note: "Synthetic: asked not to be contacted" })).status).toBe(201);
+    const revision = (await w.pool.query("select revision from project where id = $1", [d.projectId])).rows[0].revision;
+    expect((await post(w.ownerA, `/api/projects/${d.projectId}/retire`, { reason: "no_response", revision })).status).toBe(200);
+    const names = async (m: Member) => (await w.request(m, "GET", "/api/customers")).body.customers.map((x: { name: string }) => x.name);
+    const panel = (m: Member) => w.request(m, "GET", `/api/customers/${c.contactId}`);
+    expect(await names(sales)).toContain("Dina Deleted-Job");
+    expect((await panel(sales)).status).toBe(200);
+
+    expect((await del(w.ownerA, d.projectId)).status).toBe(201);
+    // Sales' customer scope: the customer was theirs only through the deleted job.
+    expect(await names(sales)).not.toContain("Dina Deleted-Job");
+    expect((await panel(sales)).status).toBe(404);
+    // The Owner still sees the customer, through the live job only.
+    expect(await names(w.ownerA)).toContain("Dina Deleted-Job");
+    const owner = await panel(w.ownerA);
+    expect(owner.body.jobs.map((j: { projectId: string }) => j.projectId)).toEqual([l.projectId]);
+    // The opt-out recorded on the deleted job still suppresses every channel.
+    expect(owner.body.doNotContact).toMatchObject({ optedOut: true, call: { suppressed: true, reason: "opted_out" }, email: { suppressed: true, reason: "opted_out" } });
+
+    // A customer whose only job is deleted drops out of every list.
+    const only = await retired("480 Only Ln");
+    const oc = await seedContact(w, w.companyA, only.projectId, "Olly Only-Deleted");
+    expect(await names(w.ownerA)).toContain("Olly Only-Deleted");
+    expect((await del(w.ownerA, only.projectId)).status).toBe(201);
+    expect(await names(w.ownerA)).not.toContain("Olly Only-Deleted");
+    expect((await w.request(w.ownerA, "GET", `/api/customers/${oc.contactId}`)).status).toBe(404);
+
+    expect((await restore(w.ownerA, d.projectId)).status).toBe(201);
+    expect(await names(sales)).toContain("Dina Deleted-Job");
   });
 });

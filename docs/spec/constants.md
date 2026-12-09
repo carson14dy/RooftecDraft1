@@ -14,6 +14,8 @@ The one versioned table of rates, thresholds, clocks and settings (B8). Every mi
 
 **Prices, dated note (A18, 2026-12-08).** 2026-11-16, Carson: "yes, keep those as a default with every role having the ability to change them and add custom pricing or import pricing from somewhere else both for labor pricing and supplier pricing." For the customer base rates, the labor lines that are prices (LAB-1, LAB-3 and LAB-5) and supplier prices, the value in this file is the default. A custom or imported price is stored in the database with its history and is used in place of the default until it is removed. A person changes only a price their role can see. A version keeps the prices it was made with. LAB-2, LAB-4 and MAT-2 are not prices. Only the Owner or an Admin sets a custom value for LAB-2 or LAB-4 (2026-11-17, Carson: "recommended on everything", on the recommended answer to the pitch-step question), and MAT-2 takes no custom value: it stays fixed per product. For every other line a signed line still wins over a typed value. The machine-readable block, every row and the constants version are unchanged by this note and the one above.
 
+**Restore window, dated note (A47, 2026-12-09).** 2026-11-17, Carson: "Yes." Deleted jobs can be restored for 90 days, and the 90 days is a setting. The IDX-1 row below always held that value; A47 adds it to the machine-readable block as `"IDX-1": { "restoreWindowDays": "90" }` so the server reads a number from CONSTANTS and no longer parses the row's text. No value, no row and no version changes (the version stays 0.6); only the block's hash pin in tests/unit/a1a-records.test.ts moves, with this line.
+
 ## Statuses
 
 | Status | Meaning |
@@ -231,7 +233,8 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "PHO-2": { "maxDataLossHours": "24" },
   "PHO-3": { "maxBytes": "50000000" },
   "PHO-4": { "warnBelowBytes": "600000000" },
-  "PHO-5": { "linkLifeSeconds": "900" }
+  "PHO-5": { "linkLifeSeconds": "900" },
+  "IDX-1": { "restoreWindowDays": "90" }
 }
 ```
 

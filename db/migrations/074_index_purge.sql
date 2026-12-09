@@ -8,6 +8,8 @@
 --     (server/index-delete.ts) reads the same keys from pg_constraint first and answers in words.
 --   * project_step_entered and project_lead_type stay append-only (UPDATE, TRUNCATE, and DELETE by anyone) except for one case: a DELETE
 --     inside this function, which sets a transaction-local flag naming the job, on a job that is deleted. Every other table keeps append_only().
+--   * The flag rooftec_purge.project is not request context (the app. names are); it opens nothing alone, because the app role has no
+--     DELETE on those tables, so only this function's owner rights can reach the trigger's one case.
 --   * What a purge leaves: audit_event rows. The project, project_contact and project_stage_status deletes are audited (before image
 --     kept). The step and lead-type tables are audited on insert only, so their deletes leave no row and their insert rows stay.
 alter table index_action drop constraint index_action_action_check;
@@ -18,7 +20,7 @@ create function append_only_unless_purge() returns trigger
   as $$
 begin
   if tg_op = 'DELETE'
-     and nullif(current_setting('app.index_purge_project', true), '') = old.project_id::text
+     and nullif(current_setting('rooftec_purge.project', true), '') = old.project_id::text
      and exists (select 1 from project p where p.id = old.project_id and p.company_id = old.company_id and p.deleted_at is not null) then
     return old;
   end if;
@@ -52,10 +54,10 @@ begin
   update project set delete_note = coalesce(p_note, delete_note) where id = p_project and company_id = v_company;
   delete from project_stage_status where company_id = v_company and project_id = p_project;
   delete from project_contact where company_id = v_company and project_id = p_project;
-  perform set_config('app.index_purge_project', p_project::text, true);
+  perform set_config('rooftec_purge.project', p_project::text, true);
   delete from project_step_entered where company_id = v_company and project_id = p_project;
   delete from project_lead_type where company_id = v_company and project_id = p_project;
-  perform set_config('app.index_purge_project', '', true);
+  perform set_config('rooftec_purge.project', '', true);
   delete from project where id = p_project and company_id = v_company;
 end
 $$;

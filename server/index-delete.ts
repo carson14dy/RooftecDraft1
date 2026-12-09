@@ -1,4 +1,4 @@
-import { SETTINGS_LIST } from "@rooftec/domain/server";
+import { CONSTANTS } from "@rooftec/domain/server";
 import { formatJobNumber } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
@@ -97,11 +97,11 @@ async function purgeRefusals(c: pg.PoolClient, id: string): Promise<string[]> {
 }
 
 
-/** The restore window in whole days (IDX-1). */
+/** The restore window in whole days (IDX-1, the machine-readable block of constants.md). */
 export const RESTORE_WINDOW_DAYS = ((): number => {
-  const days = /^(\d+) days/.exec(SETTINGS_LIST.find((e) => e.id === "IDX-1")?.value ?? "")?.[1];
-  if (!days) throw new Error("constants.md IDX-1 (the restore window) must read \"<n> days\"");
-  return Number(days);
+  const days = Number(CONSTANTS["IDX-1"].restoreWindowDays);
+  if (!Number.isInteger(days) || days < 0) throw new Error("constants.md IDX-1 restoreWindowDays must be a whole number of days");
+  return days;
 })();
 
 interface Row {
@@ -184,7 +184,11 @@ export function registerIndexDeleteRoutes(api: express.Router, route: Route): vo
     const note = plain(b, "note", 1000) || null;
     const sha = hashOf({ action: "delete", id, note });
     const prior = await replayOf(c, key, sha);
-    if (prior) return { body: { replayed: true, job: view((await read(c, prior))!) } };
+    if (prior) {
+      // The job may have been deleted for good since: the earlier answer stands, with no job to show.
+      const was = await read(c, prior);
+      return { body: { replayed: true, job: was ? view(was) : null } };
+    }
     const p = await read(c, id, true);
     if (!p) throw new HttpError(404, "not_found", "Not found.");
     if (p.deleted_at) throw new HttpError(409, "already_deleted", "This job is already deleted.");
@@ -202,7 +206,11 @@ export function registerIndexDeleteRoutes(api: express.Router, route: Route): vo
     const key = keyOf(body(req));
     const sha = hashOf({ action: "restore", id });
     const prior = await replayOf(c, key, sha);
-    if (prior) return { body: { replayed: true, job: view((await read(c, prior))!) } };
+    if (prior) {
+      // The job may have been deleted for good since: the earlier answer stands, with no job to show.
+      const was = await read(c, prior);
+      return { body: { replayed: true, job: was ? view(was) : null } };
+    }
     const p = await read(c, id, true);
     if (!p) throw new HttpError(404, "not_found", "Not found.");
     if (!p.deleted_at) throw new HttpError(409, "not_deleted", "This job is not deleted.");

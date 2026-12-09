@@ -310,12 +310,13 @@ describe("the store never claims what the database refuses", () => {
 
 describe("the constants page after A14's dated note", () => {
   // Plan A14: the note goes in the header, not in the PRC-11 row, so no stamped value moves. These hashes are of the block, the version
-  // and the row as they were on main before the task.
+  // and the row as they were on main before the task. A47 (2026-12-09) moved the block hash for one new line, IDX-1 (restore window,
+  // 90 days, Carson 2026-11-17); see the dated note in constants.md.
   const md = readFileSync("docs/spec/constants.md", "utf8");
   const sha = (x: string) => createHash("sha256").update(x).digest("hex");
   it("leaves the machine-readable block, the constants version and the PRC-11 row byte for byte as they were", () => {
     const block = md.split("## Machine-readable values")[1]!.match(/```json\n([\s\S]*?)\n```/)![1]!;
-    expect(sha(block)).toBe("584f03365b26e19dde64ae4bee4db3968d71d06b0738ed554fe6da803252aa79");
+    expect(sha(block)).toBe("fde9fb73d9fffb95ae8cb686d3432f267a7e32ba543596cf65a3f2433c0ece60");
     expect(JSON.parse(block).version).toBe("0.6");
     expect(sha(md.split("\n").find((l) => l.startsWith("| PRC-11 |"))!)).toBe("5ec2a0c85dd3655ab62048c04a62ce99b5e9e6afe334b83e796ccfd19bebac26");
   });

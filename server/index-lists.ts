@@ -166,7 +166,10 @@ async function propertiesTab(c: pg.PoolClient, args: unknown[]): Promise<Listing
   };
 }
 
-/** Each stored document, with the kinds that carry a customer amount marked. Sales do not read invoices, receipts or credit memos. */
+/**
+ * Each stored document, with the kinds that carry a customer amount marked. Sales do not read invoices, receipts or credit memos.
+ * HELD for A37: closeout_document (completion certificate, warranty) is not read here; the coordinator holds it until A37 lands.
+ */
 const DOCUMENTS = `
   select d.id, case when v.amends_id is null then 'Quote' else 'Change order' end as kind, true as amount, false as payment, v.project_id, 'v' || v.number as version, d.created_at, d.sha256
     from estimate_document d join estimate_version v on v.id = d.version_id
@@ -177,9 +180,6 @@ const DOCUMENTS = `
   union all
   select d.id, case d.kind when 'invoice' then 'Invoice' when 'receipt' then 'Receipt' else 'Credit memo' end, true, true, d.project_id, null, d.created_at, d.sha256
     from payment_document d
-  union all
-  select d.id, case d.kind when 'completion_certificate' then 'Completion certificate' else 'Warranty' end, false, false, d.project_id, null, d.created_at, d.sha256
-    from closeout_document d
   union all
   select d.id, case d.kind when 'inspection_document' then 'Inspection report' when 'receipt' then 'Receipt' else initcap(replace(d.kind, '_', ' ')) end,
          d.kind = 'receipt', d.kind = 'receipt', d.project_id, null, d.created_at, d.sha256

@@ -23,6 +23,7 @@ import type pg from "pg";
 import { AGREEMENT_SELECT, type AgreementRow, getAgreement, lockedAgreement, memberNames, obj, dayField, uuidField } from "./agreements";
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import { assertJobVisible } from "./job-scope";
 import { isUuid, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { type Handler, headersOf, idParam, oneOf } from "./http";
@@ -430,9 +431,13 @@ export function registerPaymentRoutes(
   }));
 
   // A payment document's stored bytes, served as stored.
-  api.get("/payment-documents/:id/pdf", custom("payment.read", async (req, res, _actor, tenant) => {
+  api.get("/payment-documents/:id/pdf", custom("payment.read", async (req, res, actor, tenant) => {
     const id = idParam(req);
-    const out = await withTenant(db, tenant, (c) => paymentDocumentPdf(c, id));
+    const out = await withTenant(db, tenant, async (c) => {
+      // A47: a deleted job's document is 404 for all but the Owner or an Admin.
+      await assertJobVisible(c, actor, (await c.query<{ project_id: string }>("select project_id from payment_document where id = $1", [id])).rows[0]?.project_id);
+      return paymentDocumentPdf(c, id);
+    });
     res.status(200);
     res.setHeader("content-type", "application/pdf");
     res.setHeader("content-length", String(out.bytes.length));

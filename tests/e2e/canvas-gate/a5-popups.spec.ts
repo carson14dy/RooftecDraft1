@@ -217,9 +217,15 @@ test("a free mini popup is brought back inside a narrower or shorter window, and
     await expect(pop.locator(".rt-nub"), `still docked at ${h} tall`).toHaveCount(1);
   }
   // Back at 900 tall it is where a fresh open puts it, beside the button's middle, not left at the short window's top.
-  const [b, p] = await Promise.all([page.locator("#rt-tab-notes").boundingBox(), pop.boundingBox()]);
-  const fresh = Math.max(12, Math.min(b!.y + b!.height / 2 - 30, 900 - 452));
-  expect(Math.abs(p!.y - fresh), "docked at 900 tall: the top a fresh open gives").toBeLessThanOrEqual(1);
+  // Polled: the browser's resize event can land after setViewportSize returns, and the 480-tall top (28) is already
+  // inside the 900-tall window, so a single read could see the old place (77.6 off, PRs 69 and 82).
+  await expect
+    .poll(async () => {
+      const [b, p] = await Promise.all([page.locator("#rt-tab-notes").boundingBox(), pop.boundingBox()]);
+      const fresh = Math.max(12, Math.min(b!.y + b!.height / 2 - 30, 900 - 452));
+      return Math.abs(p!.y - fresh);
+    }, "docked at 900 tall: the top a fresh open gives")
+    .toBeLessThanOrEqual(1);
   expect(errors).toEqual([]);
 });
 

@@ -146,6 +146,7 @@ describe("scripts/infra-check.mjs fails on a mutated copy", () => {
     ["a server that is swapped when the image changes", "compute.tf", replace("ignore_changes = [ami, user_data, subnet_id]", "ignore_changes = [user_data, subnet_id]"), /ignore_changes must include ami/],
     ["an image that is not Canonical's", "compute.tf", replace("099720109477", "123456789012"), /must come from Canonical/],
     ["a snapshot policy that keeps 8", "compute.tf", replace(/count\s+=\s+7/, "count = 8"), /must keep 7/],
+    ["a snapshot policy description AWS refuses", "compute.tf", replace("daily snapshot of the server disk 7 kept", "daily snapshot: the server disk, 7 kept"), /description may hold only letters/],
     ["a snapshot policy in a rehearsal", "compute.tf", replace("count = var.rehearsal ? 0 : 1\n\n  description", "description"), /snapshot policy must follow var.rehearsal/],
     // The buckets.
     ["a bucket missing one public-access block", "storage.tf", replace(/block_public_policy\s+=\s+true/, "block_public_policy = false"), /block_public_policy must be true/],

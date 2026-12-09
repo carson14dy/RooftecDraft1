@@ -116,7 +116,7 @@ resource "aws_eip_association" "app" {
 resource "aws_dlm_lifecycle_policy" "daily" {
   count = var.rehearsal ? 0 : 1
 
-  description        = "${local.name}: daily snapshot of the server disk, 7 kept"
+  description        = "${local.name} daily snapshot of the server disk 7 kept" # AWS allows only [0-9A-Za-z _-]
   execution_role_arn = aws_iam_role.dlm[0].arn
   state              = "ENABLED"
 

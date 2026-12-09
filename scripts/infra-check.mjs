@@ -476,6 +476,9 @@ export function check(dir = join(ROOT, "infra/aws"), root = ROOT) {
     if (!usesVar(p.attrs.count, "rehearsal")) bad("compute.tf: the snapshot policy must follow var.rehearsal (none in a rehearsal)");
     const retain = one(one(one(p, "policy_details") ?? { blocks: [] }, "schedule") ?? { blocks: [] }, "retain_rule");
     if (retain?.attrs.count !== "7") bad("compute.tf: the snapshot policy must keep 7");
+    // AWS refuses a DLM description outside [0-9A-Za-z _-] (found by Carson's first plan, 2026-12-09).
+    const desc = unquote(p.attrs.description ?? "");
+    if (desc === null || !/^[0-9A-Za-z _-]+$/.test(desc.replace(/\$\{[^}]*\}/g, "x"))) bad("compute.tf: the snapshot policy description may hold only letters, digits, spaces, hyphens and underscores");
   }
 
   // Buckets.

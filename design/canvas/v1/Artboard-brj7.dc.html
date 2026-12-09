@@ -1325,7 +1325,7 @@ button.sv-key[aria-pressed="false"]{color:var(--muted)}button.sv-key[aria-presse
 <span class="sv-vh">All day: </span>
 <a class="sv-leg sv-f" href="{{pgClockBanner.href}}">
 <svg class="sv-bd" width="18" height="18" role="img" aria-label="Agreement"><use href="#rts-agreement"></use></svg>
-<span><b class="sv-num">{{pgClockBanner.job}}</b> can cancel until <abbr title="South Dakota right to cancel, the state window">SD</abbr> {{pgClockBanner.sd}} · <abbr title="FTC cooling-off, the federal window">FTC</abbr> {{pgClockBanner.ftc}}</span>
+<span><b class="sv-num">{{pgClockBanner.job}}</b> can cancel until <abbr title="South Dakota right to cancel, the state window">SD</abbr>{{pgClockBanner.sdText}}<abbr title="FTC cooling-off, the federal window">FTC</abbr>{{pgClockBanner.ftcText}}</span>
 </a>
 </div>
 </sc-if>
@@ -9141,7 +9141,7 @@ pgDateLine: NOW.line, pgProdPeriod: NOW.short.slice(4).replace(/ (\d+)$/, ' 1–
 pgWeekAria: 'Week of Nov 8 to Nov 14. The bold date is the day shown.', pgNowLabel: 'Now ' + NOW.time.replace(/ [ap]m$/, ''), pgNowTime: NOW.time.replace(/ [ap]m$/, ''),
 pgStatsAria: 'Work done, November 1 to 14, against all of October', pgRevHead: 'Company totals, November: ', pgBoardHead: 'Leaderboard, November',
 pgMatchWhat: 'Roof inspection, Tue Nov 17, 4:00 pm', pgMatchBooking: ' · 1408 E Aspen Ridge Pl · booked online Fri Nov 13, 7:42 pm',
-pgClockBanner: ((c) => ({ job: 'P-1039', href: 'Project-Agreement.dc.html#job=P-1039&s=clocks', sd: c.sd.replace(/ Nov \d+,/, ''), ftc: c.ftc.replace(/ Nov \d+,/, '') }))(JOBS['P-1039'].clocks),
+pgClockBanner: ((c) => ({ job: 'P-1039', href: 'Project-Agreement.dc.html#job=P-1039&s=clocks', sdText: ' ' + c.sd.replace(/ Nov \d+,/, '') + ' · ', ftcText: ' ' + c.ftc.replace(/ Nov \d+,/, '') }))(JOBS['P-1039'].clocks),
 pgProdLine: behindN ? behindN + ' of ' + pgStats.length + ' behind October’s pace' : 'All ' + pgStats.length + ' on October’s pace', pgStats,
 pgProjects, pgSortLabel: so[0], pgSortMsg: st.pgSortMsg || '',
 pgSortGo: () => { const n = ((S().pgSort || 0) + 1) % 3; this.setState({ pgSort: n, pgSortMsg: 'Projects sorted by ' + SORTS[n][0].toLowerCase() + '.' }); },

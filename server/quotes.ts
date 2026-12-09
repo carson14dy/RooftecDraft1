@@ -52,6 +52,7 @@ import {
 } from "@rooftec/domain";
 
 import { type Auth, resolveActor } from "./auth";
+import { type SettingsFor } from "./settings";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
 import { jobScopeFor } from "./job-scope";
 import { isUuid, withTenant } from "./db";
@@ -538,12 +539,19 @@ export async function projectHasAcceptedVersion(c: pg.PoolClient, projectId: str
 
 // ---------- the routes ----------
 
-export function registerQuoteRoutes(api: express.Router, route: Route, options: { settings: EngineSettings; db: pg.Pool; auth: Auth }): void {
-  const { settings, db, auth } = options;
+export function registerQuoteRoutes(api: express.Router, route: Route, options: { settingsFor: SettingsFor; db: pg.Pool; auth: Auth }): void {
+  const { settingsFor, db, auth } = options;
 
   // The Quote page's data: the options and every version in order, with what this person may do. Always 200.
   api.get("/projects/:id/quote", route("estimate.read", async (req, actor, c) => {
     const project = await getProjectRef(c, idParam(req));
+    // With an executed agreement, any change order prices with the root's frozen settings, so the page reports from them too (A18).
+    const rootSnapshot = await c.query<{ snapshot_json: string }>(
+      `select v.snapshot_json from agreement a join estimate_version v on v.company_id = a.company_id and v.id = a.version_id
+        where a.project_id = $1 and a.state = 'executed' order by a.executed_at desc, a.id limit 1`,
+      [project.id],
+    );
+    const settings = rootSnapshot.rows[0] ? snapshotFromCanonical(rootSnapshot.rows[0].snapshot_json).settings : await settingsFor(c);
     const { rows: opts } = await c.query<{ id: string; position: number; name: string; created_at: Date }>(
       "select id, position, name, created_at from estimate_option where project_id = $1 order by position",
       [project.id],
@@ -616,6 +624,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
   // Prepare: freeze the live inputs and the choices into a new version. One transaction; a refused choice writes
   // nothing. A version with an unknown total is still created: finalizing needs no acknowledgment (FX06).
   api.post("/projects/:id/quote-versions", route("estimate.prepare", async (req, actor, c) => {
+    // A new version reads the settings as they are now; a version already made keeps the ones it froze (A18).
+    let settings = await settingsFor(c);
     const project = await getProjectRef(c, idParam(req));
     const body = obj(req.body);
     const key = idempotency(body);
@@ -639,6 +649,9 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         throw new HttpError(409, "change_needs_accepted_root", "A change order goes on the option of the accepted version.");
       }
       optionId = contract.optionId;
+      // A change order prices with the settings its accepted root froze, so a custom price set after acceptance never reaches the change (A18).
+      const root = await c.query<{ snapshot_json: string }>("select snapshot_json from estimate_version where id = $1", [contract.rootId]);
+      settings = snapshotFromCanonical(root.rows[0]!.snapshot_json).settings;
     } else if (r.optionId === null) optionId = await firstOption(c, project.id);
     else {
       const { rows } = await c.query<{ id: string }>("select id from estimate_option where id = $1 and project_id = $2", [r.optionId, project.id]);

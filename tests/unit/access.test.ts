@@ -116,7 +116,7 @@ describe("the access matrix: the server's defaults against the table, for every 
     const notBuilt = AREA_IDS.filter((a) => !(a in AREA_ACTIONS) && !lockedWithRoute.has(a));
     expect(notBuilt).toEqual([
       "dashboard", "tools", "teamhub", "index", "reports", "customers", "website", "companies",
-      "takePayment", "cityPermitFacts", "cityOwnerNames", "cityMailingContractor", "cityRefresh", "words",
+      "takePayment", "words",
     ]);
   });
 

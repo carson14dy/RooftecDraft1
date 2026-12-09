@@ -33,6 +33,8 @@ export interface S49Block {
   readonly address: Entered<string> | null;
   readonly cityLicense: Entered<string> | null;
   readonly exciseLicense: Entered<string> | null;
+  /** A18b: the signature block ("X LLC, by Y, Member"), when the company's legal settings give one. Every document's contractor block may carry it. */
+  readonly signature?: Entered<string> | null;
 }
 
 /** The S49 block as it prints. */
@@ -41,6 +43,7 @@ export interface ContractorText {
   readonly address: string;
   readonly cityLicense: string;
   readonly exciseLicense: string;
+  readonly signature?: string;
 }
 
 /** Type-only brands: each document comes from its builder or the strict decoder, never a literal. */
@@ -160,6 +163,7 @@ export function contractorText(c: S49Block): ContractorText {
     address: enteredOrNotSet("address", c.address),
     cityLicense: enteredOrNotSet("City license no.", c.cityLicense),
     exciseLicense: enteredOrNotSet("SD excise license no.", c.exciseLicense),
+    ...(c.signature ? { signature: enteredOrNotSet("signature", c.signature) } : {}),
   };
 }
 
@@ -443,18 +447,20 @@ const HEADING_GAP = 12;
 const heading = (text: string): AgreementLine => ({ text, size: 12, bold: true, gap: HEADING_GAP });
 const BLANK = "____________________";
 
-export function contractorLines(c: ContractorText): AgreementLine[] {
+export function contractorLines(c: ContractorText, withSignature = true): AgreementLine[] {
   return [
     { text: c.legalName === "not set" ? "Contractor: legal name not set" : c.legalName, size: 14, bold: true },
     { text: `Address: ${c.address}` },
     { text: `City license no.: ${c.cityLicense}` },
     { text: `SD excise license no.: ${c.exciseLicense}` },
+    // A18b: the signature block, once the company's legal settings give one. The contract prints it at its countersignature line instead.
+    ...(withSignature && c.signature ? [{ text: `Signed for the contractor as: ${c.signature}` }] : []),
   ];
 }
 
 function contractLines(d: ContractDocument): AgreementLine[] {
   const lines: AgreementLine[] = [
-    ...contractorLines(d.contractor),
+    ...contractorLines(d.contractor, false),
     { text: d.heading.title, size: 16, bold: true, gap: HEADING_GAP },
     { text: `Agreement ${d.heading.agreementId}` },
     { text: `For quote version ${d.heading.versionNumber}; quote document SHA-256 ${d.heading.quoteSha256}` },
@@ -481,7 +487,7 @@ function contractLines(d: ContractDocument): AgreementLine[] {
     lines.push({ text: `Signature: ${BLANK}   date and time: ${BLANK}` });
     lines.push({ text: `I received two copies of the Notice of Cancellation: ${BLANK}${PENDING}` });
   }
-  lines.push({ text: `For the contractor (${d.contractor.legalName}), countersignature: ${BLANK}   date and time: ${BLANK}`, gap: 8 });
+  lines.push({ text: `For the contractor (${d.contractor.signature ?? d.contractor.legalName}), countersignature: ${BLANK}   date and time: ${BLANK}`, gap: 8 });
   lines.push({ text: FOOTNOTE, size: 8, gap: 16 });
   return lines;
 }

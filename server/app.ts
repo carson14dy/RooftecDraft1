@@ -1,3 +1,4 @@
+import { DEV_LEGAL_SEED } from "@rooftec/domain";
 import { createRequestHandler } from "@react-router/express";
 import express from "express";
 import type pg from "pg";
@@ -104,7 +105,7 @@ export async function migrateDatabase(): Promise<string> {
  * Creates the first company and its Owner/Admin (server/cli.js bootstrap). Returns a one-time
  * set-password token for the owner; there is no public sign-up (G11).
  */
-export async function bootstrapOwner(input: { company: string; email: string; name: string }) {
+export async function bootstrapOwner(input: { company: string; email: string; name: string; devSeed?: boolean }) {
   const pool = getOwnerPool();
   if (!pool) throw new Error("Set DATABASE_URL first.");
   await migrate(pool);
@@ -116,6 +117,15 @@ export async function bootstrapOwner(input: { company: string; email: string; na
     const { rows } = await client.query<{ id: string }>("insert into company (name) values ($1) returning id", [input.company.trim()]);
     const companyId = rows[0]!.id;
     await client.query("insert into membership (company_id, user_id, role) values ($1, $2, 'owner_admin')", [companyId, invite.userId]);
+    // The development seed (A18b, 1.4j): test data. The legal name is generated, not a fact. No licence number.
+    if (input.devSeed) {
+      const s = DEV_LEGAL_SEED;
+      const rows: [string, string | null, boolean][] = [["business_form", s.businessForm, false], ["legal_name", s.legalName, true], ["signer_name", s.signerName, false], ["signer_title", s.signerTitle, false]];
+      for (const [field, value, generated] of rows) {
+        await client.query("insert into company_legal_value (company_id, field, value, generated, created_by) values ($1, $2, $3, $4, $5)", [companyId, field, value, generated, invite.userId]);
+      }
+      await client.query("update company set legal_name = $2 where id = $1", [companyId, s.legalName]);
+    }
     await client.query("commit");
     return { companyId, userId: invite.userId, setPasswordToken: invite.token, expiresAt: invite.expiresAt };
   } catch (error) {

@@ -3,10 +3,11 @@ import type express from "express";
 import type pg from "pg";
 
 import { DEFAULT_LANGUAGE, FIRST_TEAM, type Language, checkName, sameName } from "../app/lib/people";
-import type { CompanyChoice, TeamChoice, ViewerRecord } from "../app/lib/viewer";
+import type { CompanyChoice, RevenueSwitch, TeamChoice, ViewerRecord } from "../app/lib/viewer";
 import type { Auth } from "./auth";
 import { type Action, HttpError, type Role } from "./authorize";
 import { type Handler, headersOf, idParam, revision, staleOrMissing } from "./http";
+import { revenueSwitches, revenueTotalsOn } from "./visibility";
 
 /**
  * Names, people, companies and teams (A13; plan 1.4j, rows W39 and W57).
@@ -37,6 +38,10 @@ export interface Person {
   teamName: string;
   companies: CompanyChoice[];
   teams: TeamChoice[];
+  /** Whether company totals are on for this person's role (A16a). */
+  revenueTotals: boolean;
+  /** The four switches with their holders: the Owner's or an Admin's to change, so only they are sent (A16a). */
+  revenueSwitches?: RevenueSwitch[];
 }
 
 /** The signed-in member as one read inside the tenant context, or null when the membership is not live. */
@@ -67,6 +72,8 @@ export async function readPerson(c: pg.PoolClient, userId: string, companyId: st
     teamName: team?.name ?? FIRST_TEAM,
     companies: mine.rows.map((r) => ({ id: r.id, name: r.name, current: r.id === companyId })),
     teams: teams.rows.map((t) => ({ id: t.id, name: t.name, revision: t.revision, current: t.id === team?.id })),
+    revenueTotals: await revenueTotalsOn(c, me.role),
+    ...(me.role === "owner_admin" ? { revenueSwitches: await revenueSwitches(c) } : {}),
   };
 }
 
@@ -86,6 +93,8 @@ export function viewerRecordOf(p: Person): ViewerRecord {
     teamName: p.teamName,
     companies: p.companies,
     teams: p.teams,
+    revenueTotals: p.revenueTotals,
+    ...(p.revenueSwitches ? { revenueSwitches: p.revenueSwitches } : {}),
   };
 }
 
@@ -117,7 +126,7 @@ async function sessionIdOf(auth: Auth, req: express.Request): Promise<string> {
 /** Points one session at another company the person belongs to (the sign-in login's own adapter, as revokeSessions does). */
 export async function setActiveCompany(auth: Auth, sessionId: string, companyId: string): Promise<void> {
   const ctx = await auth.$context;
-  await ctx.adapter.update({ model: "session", where: [{ field: "id", value: sessionId }], update: { activeCompanyId: companyId } });
+  await ctx.adapter.update({ model: "session", where: [{ field: "id", value: sessionId }], update: { activeCompanyId: companyId, viewAsMembershipId: null } }); // a preview ends with the move (A16b)
 }
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
@@ -146,6 +155,7 @@ export function registerPeopleRoutes(api: express.Router, route: Route, deps: { 
         readinessGrant: a.readinessGrant,
         internalCostGrant: a.internalCostGrant,
         historyConfirmGrant: a.historyConfirmGrant,
+        revenueTotals: p.revenueTotals,
       },
     };
   }));

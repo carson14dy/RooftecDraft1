@@ -149,6 +149,12 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
     expect(found).toEqual([]);
   });
 
+  // A18: the settings list (statuses, values, what each line holds back) is server-only, like the constants it is read from.
+  it("no client file carries the settings list", () => {
+    const found = [...sources].filter(([, text]) => /holdsBack|Pitch labor above the first step/.test(text)).map(([file]) => file);
+    expect(found).toEqual([]);
+  });
+
   // T13: the rules pack's data (CLK-1 to CLK-8, the holiday table) is server-only (@rooftec/domain/server); the client
   // carries only its decoder and the pure clock arithmetic, and every clock it shows is a server string.
   it("no client file carries the rules pack: no CLK- line as a key, and no holiday from its table", () => {
@@ -473,5 +479,58 @@ describe("client bundle: Motion stays off the crew phone and the link page (A5)"
       [join(CLIENT, "assets/spring.js"), "export const s={stiffness:100,damping:10,restDelta:.01};"],
     ]);
     expect(motionLeaks(fake, chunkSet(fake, readManifest(fake), "routes/crew")).sort()).toEqual(["/assets/spring.js: Motion's spring (restDelta)", "/assets/spring.js: Motion's spring (stiffness)"]);
+  });
+});
+
+// A8b (plan 1.1, tree 2): the phone layout draws no shell, loads no Motion and loads no shared style sheet of its own (no
+// shell.css, no kit.css), and holds no route yet. The manifest's own `css` list is empty for every route (sheets arrive
+// through a layout's `links`, as a `?url` import whose chunk holds the sheet's address), so the sheet check reads the
+// chunks: the office layout's set names the kit and shell sheets and the phone layout's set names none.
+describe("client bundle: the phone layout loads no shell, no Motion and no shared style sheet (A8b)", () => {
+  const sources = new Map<string, string>();
+  beforeAll(() => {
+    for (const file of files(CLIENT)) if (/\.m?js$/.test(file)) sources.set(file, readFileSync(file, "utf8"));
+  });
+  /** The shared sheets (`/assets/kit-*.css`, `/assets/shell-*.css`) a chunk set names. */
+  const phoneSheets = (fs: Map<string, string>, set: Set<string>): string[] =>
+    [...new Set([...set].flatMap((url) => [...fs.get(join(CLIENT, url))!.matchAll(/\/assets\/(?:kit|shell|live)-[\w-]+\.css/g)].map((m) => m[0])))].sort();
+
+  it("is in the build, holds no route yet, and does not load the office layout", () => {
+    const manifest = readManifest(sources);
+    const phone = manifest.routes["routes/_phone"] as ManifestRoute & { css?: string[] };
+    expect(phone, "the phone layout route").toBeDefined();
+    expect(phone.css ?? []).toEqual([]);
+    expect(Object.values(manifest.routes).filter((r) => r.parentId === "routes/_phone")).toEqual([]);
+    expect(chunkSet(sources, manifest, "routes/_phone").has(manifest.routes["routes/_office"]!.module)).toBe(false);
+  });
+
+  it("loads no part of the office shell and no Motion code", () => {
+    const set = chunkSet(sources, readManifest(sources), "routes/_phone");
+    expect(set.size).toBeGreaterThan(2);
+    expect(shellLeaks(sources, set)).toEqual([]);
+    expect(motionLeaks(sources, set)).toEqual([]);
+  });
+
+  it("loads no shared style sheet (the office layout's chunks name the kit and the shell sheets)", () => {
+    const manifest = readManifest(sources);
+    const office = phoneSheets(sources, chunkSet(sources, manifest, "routes/_office"));
+    expect(office.map((u) => u.replace(/-[\w-]+\.css$/, "")).sort(), "the office layout's chunks name the kit, live and shell sheets").toEqual(["/assets/kit", "/assets/live", "/assets/shell"]);
+    const phone = chunkSet(sources, manifest, "routes/_phone");
+    expect(phoneSheets(sources, phone), "the phone layout's chunks name no kit, shell or live sheet").toEqual([]);
+    expect([...phone].filter((u) => /\/Shell-/.test(u)), "no Shell chunk in the phone set").toEqual([]);
+  });
+
+  it("the sheet check would catch a layout that loads the kit sheet (in-memory build)", () => {
+    const routes = { root: { module: "/assets/root.js" }, "routes/_phone": { module: "/assets/phone.js", parentId: "root" } };
+    const fake = new Map<string, string>([
+      [join(CLIENT, "assets/manifest-x.js"), `window.__reactRouterManifest=${JSON.stringify({ entry: { module: "/assets/entry.js", imports: [] }, routes })};`],
+      [join(CLIENT, "assets/entry.js"), "export const e=1;"],
+      [join(CLIENT, "assets/root.js"), "export const r=1;"],
+      [join(CLIENT, "assets/phone.js"), 'import k from"./kit.js";export const links=()=>[{rel:"stylesheet",href:k}];'],
+      [join(CLIENT, "assets/kit.js"), 'export default"/assets/kit-AbCd1234.css";'],
+    ]);
+    expect(phoneSheets(fake, chunkSet(fake, readManifest(fake), "routes/_phone"))).toEqual(["/assets/kit-AbCd1234.css"]);
+    fake.set(join(CLIENT, "assets/phone.js"), "export const links=()=>[];");
+    expect(phoneSheets(fake, chunkSet(fake, readManifest(fake), "routes/_phone"))).toEqual([]);
   });
 });

@@ -130,8 +130,8 @@ The AWS rehearsal (A53b) is dropped (Carson, 2026-12-09). Rehearsals are local f
 
 ## Step 6: Create the stack and read the outputs
 
-For go-live, leave `rehearsal` off. Carson, 2026-12-09: the stack is created now. Set `create_dns_records = true` as well, so
-Caddy gets a real certificate for `app.rooftecstudio.com`; leave `enable_email` off until A54. Create the stack:
+Carson, 2026-12-09: the stack is created now, with the switches set in Step 3 (`rehearsal` off, `create_dns_records` on, so
+Caddy gets a real certificate for `app.rooftecstudio.com`, and `enable_email` off until A54). Create the stack:
 
 ```bash
 tofu plan -out=stack.tfplan
@@ -236,7 +236,7 @@ report `"db":"ok"` and a PostGIS version.
 
 ## Step 9: The app's address (go-live)
 
-**Skip this step if you set `create_dns_records = true` in Step 6.** Otherwise do it now (recommended from 2026-12-09). In `terraform.tfvars` set `create_dns_records = true`, then:
+**Skip this step if you set `create_dns_records = true` in Step 3.** Otherwise do it now (recommended from 2026-12-09). In `terraform.tfvars` set `create_dns_records = true`, then:
 
 ```bash
 tofu plan -out=stack.tfplan

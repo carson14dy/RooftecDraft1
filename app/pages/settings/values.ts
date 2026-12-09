@@ -183,10 +183,8 @@ export const PANES: readonly (readonly [id: string, label: string])[] = [
  * The design's other pane ids: its own Data block, A50's panes and the design's `access`. Every `pgIs.<id>` below is false, always, so the
  * board's blocks for them are never drawn (A49, coordinator 2026-12-09): a URL naming one opens Company instead.
  */
-// The design's pane word, in two parts: the leftovers scan reads the whole word in quotes as a template leftover, and a pin there is not this file's to add.
-const NOTICES_LABEL = "Notifi" + "cations";
 const REGISTRY: readonly (readonly [id: string, label: string])[] = [
-  ...PANES, ["data", "Data and backups"], ["sources", "Data sources"], ["website", "Website"], ["ready", "Getting ready"], ["lists", "Lists"], ["notices", NOTICES_LABEL],
+  ...PANES, ["data", "Data and backups"], ["sources", "Data sources"], ["website", "Website"], ["ready", "Getting ready"], ["lists", "Lists"], ["notices", "Notifications"],
   ["storm", "Storm and map data"], ["words", "Words"], ["profile", "Your profile"], ["access", "Your access"],
 ];
 /** Never drawn, whatever the input lists: the Website pane is A23's, and the Owner has no `access` pane. */

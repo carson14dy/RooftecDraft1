@@ -104,12 +104,15 @@ const PINNED_SHELL_WORDS: Record<string, string[]> = {
   // A49: the Settings page parts (_pages/Settings.tsx) are drawn live. The exact lines pinned below never reach the DOM on any pane
   // (tests/e2e/a49-settings.spec.ts proves it).
   "app/ui/generated/_pages/Settings.tsx": ["bell", "DeYoung"],
+  "app/pages/settings/values.ts": ["bell"],
 };
 /**
  * For a file listed here the word is allowed only on a line that holds one of these exact texts (A24 review), so a new
  * occurrence elsewhere in the same file still fails. A file not listed has its words allowed on every line.
  */
 const PINNED_SHELL_TEXTS: Record<string, string[]> = {
+  // The live Settings page's pane list (A50a): the Notifications pane, whose kinds are server/notifications.ts's registry.
+  "app/pages/settings/values.ts": ['["notices", "Notifications"]'],
   "app/ui/generated/SignIn.tsx": ['{"DeYoung Contracting · Sioux Falls"}', '{"Carson DeYoung · Owner · "}'],
   "app/ui/generated/_shell/Kit.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],
   "app/ui/generated/_shell/Sheets.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],

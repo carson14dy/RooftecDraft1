@@ -1,10 +1,10 @@
-# Brief: A50, Settings part 2, and the shell complete (DRAFT, plan only)
+# Brief: A50a, Settings part 2 (the Settings panes); A50b, the shell logic (separate)
 
 Project: Rooftec
 Tier guess: L (settings, backups, public-data stores, words, and the retirement of the shell's design logic)
 Skill stack (DYT Brain, Skill stacks): Screen build
 
-Status: draft for the coordinator, 2026-12-09. No builder has run. It waits for A49's PR to merge, and for the dependency answer below.
+Status: the coordinator's decisions of 2026-12-09 are in. A50a runs through `/mission` (tier L: a migration and roles), with the plan gate before the first builder. A50b has its own brief later.
 
 ## Goal
 A50's panes join the live Settings page that A49 made: Data and backups, Data sources, Getting ready, Lists, Notifications, Storm and map data, Words, and Your profile. Each is drawn from live data, and a part with no source shows its first-use state. Then Settings goes on `tools/port/port.mjs`'s REWRITTEN list, the sample fixture is retired, the A50 design-text pins are removed, and `app/ui/legacy/` holds no shell logic (plan A50, Done-when).
@@ -76,3 +76,21 @@ This lane's numbers: 047 to 049, and 080 to 089 for anything after 060 (main's h
 - Is A50 blocked on A23, or only the part that needs it? Which pane uses A23?
 - Split A50 into A50a (Settings) and A50b (shell logic)?
 - The sources with no route: peddler licence, retire reasons, storm alert settings, profile name and phone and password, the restore-check record. Build them in A50, or leave them off as open items?
+
+## Decisions (the coordinator, 2026-12-09)
+- **A23.** It feeds the needs-attention queue and the Tools notices, so only the shell-complete proof waits on it ("every search group and every notice kind has a real source"), and that moves to A50b. A50a does not need A23. A53 (`backup_run`) and A15c (permit and parcel stores) are merged on main. A pane whose engine is missing shows its first-use state and is listed as an open item.
+- **The split, approved.**
+  - **A50a:** the Settings panes; Settings on REWRITTEN, with the `values.ts` sample through a fixture client in `app/sample/`; `Settings.logic.ts` and the sample's Settings hooks retired; the A50 pins removed.
+  - **A50b:** retire `_shell.logic.ts`, `_Shell.logic.ts` and `_docs.logic.ts`. Cross-lane, tier L, with its own brief and plan gate; it depends on A23.
+
+  A50's Done-when in the plan is rewritten to point the shell-logic and the "every search group and notice kind" proof at A50b.
+- **What A50a builds:**
+  - the free-disk figure and its bell notice above 80% (named in the plan);
+  - the restore-check record (named in A50's Files; `ops/backup/restore-check.sh` already produces the result).
+
+  Both use migration **081** if a table or column is needed.
+- **Left off as open items:**
+  - the peddler licence and registration records (W56 defers the licence);
+  - retire reasons;
+  - the storm alert settings (W18 lines whose values are unset);
+  - the profile's name, phone and password.

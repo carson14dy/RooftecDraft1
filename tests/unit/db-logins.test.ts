@@ -207,8 +207,9 @@ describe("loginProblems: the start-up check's rules", () => {
   it("passes the logins migration 010 makes", () => {
     expect(loginProblems(web, "requests")).toEqual([]);
     expect(loginProblems(auth, "auth")).toEqual([]);
-    expect(AUTH_GRANTS).toHaveLength(17);
+    expect(AUTH_GRANTS).toHaveLength(18);
     expect(AUTH_GRANTS).toContain("function auth_first_company_id(text) EXECUTE");
+    expect(AUTH_GRANTS).toContain("function auth_has_ended_access(text) EXECUTE");
   });
 
   it.each([

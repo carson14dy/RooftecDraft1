@@ -4428,5 +4428,22 @@
  "app.notice-backup-photos-stay-on-phones": "Photos stay on the crew phones until an offsite backup holds them.",
  "app.notice-backup-ok": "Last backup {1}, encrypted, with an offsite copy.",
  "app.notice-support-message": "A member sent a message to support.",
- "app.help-sent-we-answer-at-x-or-x": "Sent. We answer at {1} or {2}."
+ "app.help-sent-we-answer-at-x-or-x": "Sent. We answer at {1} or {2}.",
+ "app.enter-your-email-and-password": "Enter your email and password.",
+ "app.that-email-and-password-do-not-match-a": "That email and password do not match a member.",
+ "app.too-many-tries-wait-a-few-seconds": "Too many tries. Wait a few seconds.",
+ "app.sign-in-is-not-available-right-now-try": "Sign in is not available right now. Try again in a minute.",
+ "app.the-password-was-not-saved-try-again-in": "The password was not saved. Try again in a minute.",
+ "app.use-8-or-more-characters": "Use 8 or more characters.",
+ "app.the-two-passwords-differ-type-the-same-password": "The two passwords differ. Type the same password twice.",
+ "app.sign-in": "Sign in",
+ "app.signing-in": "Signing in…",
+ "app.hide": "Hide",
+ "app.show-password": "Show password",
+ "app.hide-password": "Hide password",
+ "app.met": "Met",
+ "app.not-met": "Not met",
+ "app.8-or-more-characters": "8 or more characters",
+ "app.both-match": "Both match",
+ "app.saved-sign-in-button": "Saved"
 }

@@ -4428,5 +4428,22 @@
  "app.notice-backup-photos-stay-on-phones": "Las fotos se quedan en los teléfonos de la cuadrilla hasta que una copia externa las guarde.",
  "app.notice-backup-ok": "Última copia de seguridad {1}, cifrada, con copia externa.",
  "app.notice-support-message": "Un miembro envió un mensaje a soporte.",
- "app.help-sent-we-answer-at-x-or-x": "Enviado. Respondemos en {1} o {2}."
+ "app.help-sent-we-answer-at-x-or-x": "Enviado. Respondemos en {1} o {2}.",
+ "app.enter-your-email-and-password": "Escriba su correo electrónico y su contraseña.",
+ "app.that-email-and-password-do-not-match-a": "Ese correo y esa contraseña no corresponden a ningún miembro.",
+ "app.too-many-tries-wait-a-few-seconds": "Demasiados intentos. Espere unos segundos.",
+ "app.sign-in-is-not-available-right-now-try": "No se puede iniciar sesión en este momento. Vuelva a intentarlo en un minuto.",
+ "app.the-password-was-not-saved-try-again-in": "No se guardó la contraseña. Vuelva a intentarlo en un minuto.",
+ "app.use-8-or-more-characters": "Use 8 o más caracteres.",
+ "app.the-two-passwords-differ-type-the-same-password": "Las dos contraseñas no coinciden. Escriba la misma contraseña dos veces.",
+ "app.sign-in": "Iniciar sesión",
+ "app.signing-in": "Iniciando sesión…",
+ "app.hide": "Ocultar",
+ "app.show-password": "Mostrar la contraseña",
+ "app.hide-password": "Ocultar la contraseña",
+ "app.met": "Cumplido",
+ "app.not-met": "No cumplido",
+ "app.8-or-more-characters": "8 o más caracteres",
+ "app.both-match": "Las dos coinciden",
+ "app.saved-sign-in-button": "Guardada"
 }

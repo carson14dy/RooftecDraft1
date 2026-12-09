@@ -142,6 +142,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "app_request_context()",
       "app_tenant_context()",
       "auth_first_company_id(text)",
+      "auth_has_ended_access(text)",
       "city_same_parcel(double precision,double precision,double precision,double precision)",
       "city_store_parcel_page(uuid,jsonb,integer,boolean,date)",
       "city_store_permit_page(uuid,jsonb,integer,boolean,date)",
@@ -164,6 +165,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "app_request_context()": ["rooftec_app"],
       "app_tenant_context()": ["rooftec_app"],
       "auth_first_company_id(text)": ["rooftec_auth"],
+      "auth_has_ended_access(text)": ["rooftec_auth"], // A24: one boolean for one user id, asked only after a correct password
       "company_member_names()": ["rooftec_app"],
       "resolve_signed_link(text)": ["rooftec_app"],
       "schema_version()": ["rooftec_app"],

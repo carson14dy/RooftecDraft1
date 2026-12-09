@@ -130,7 +130,7 @@ const PINNED_SHELL_TEXTS: Record<string, string[]> = {
     '{"Notices arrive in the bell. Which notices each role gets:"}', // A50 pane, never drawn on the live page (A49)
     '{"Which notices each role gets in the bell"}', // A50 pane, never drawn on the live page (A49)
     '{"The alert goes to the bell of the Owner and an Admin, and of the Project manager while he holds Maps. No homeowner is messaged."}', // A50 pane, never drawn on the live page (A49)
-    '{"Notices you get in the bell"}', // A50 pane, never drawn on the live page (A49)
+    '{"Notices you get in the bell"}', // drawn live on Your profile (A50a); true: the viewer's own choices from notification_choice, every kind in server/notifications.ts's registry
   ],
 };
 const allowedHere = (path: string, short: string, line: string) =>

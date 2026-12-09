@@ -28,11 +28,14 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 | Check | Result |
 |---|---|
-| `npm run typecheck` | Passed on the fix round |
-| `npm test` | 184 files: 183 passed, 1 skipped; 3,228 tests passed, 5 skipped, 1 to do (fix round, uncommitted) |
-| Integration: `a45-customers`, `t13*`, `a15-sweeps`, `table-guard`, `t9-export-restore`, `migrations` | Pending the final run (the run before the export column change: 19 files, 222 tests passed, fresh PostGIS database) |
-| `npm run test:integration` (whole) | Pending the final run |
-| `npm run secrets:check` | Pending the final run |
+| `npm run typecheck` | Passed on the fix-round commit, and again after merging main (A21) |
+| `npm test` | 3,228 tests passed, 5 skipped, 1 to do (fix-round commit) |
+| Integration: `a45-customers`, `t13*`, `a15-sweeps`, `table-guard`, `t9-export-restore`, `migrations` | 19 files, 222 tests passed on two reruns; one earlier run had 1 failure whose log was lost, and it did not recur in any later run |
+| `npm run test:integration` (whole) | 124 files, 1,623 tests passed (fix-round commit, fresh PostGIS 18 database, 1,338 s) |
+| `npm run constants:check`, `licenses:check`, `port:check` | Passed (port: 109 generated files match) |
+| `npm run build` | Passed |
+| `npm run secrets:check` | No credentials found (1,726 files) |
+| After merging main (A21, migration 071) | Conflicts were additions on both sides, all kept. `npm test` 3,253 passed, 5 skipped, 1 to do; build passed; secret scan clean; integration `a45-customers`, `a21-notes-tasks`, `a15-sweeps`, `table-guard`, `t9-export-restore`, `migrations`, `a20b-search`: 7 files, 120 tests passed |
 
 ## Open questions for Carson
 

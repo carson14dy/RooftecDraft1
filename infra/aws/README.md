@@ -93,8 +93,15 @@ cd infra/aws
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-Edit `terraform.tfvars` and type your alert email. The file is git-ignored on purpose; never commit it. Leave the
-three switches off for now.
+Edit `terraform.tfvars` and type your alert email. The file is git-ignored on purpose; never commit it. Set the three
+switches like this (Carson, 2026-12-09: the go-live stack is created now, with its real name and certificate; email waits
+for A54):
+
+```hcl
+rehearsal          = false
+create_dns_records = true
+enable_email       = false
+```
 
 ## Step 4: Initialise and read the plan (costs $0, creates nothing)
 

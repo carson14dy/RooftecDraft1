@@ -30,6 +30,7 @@ import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerInquiryRoutes } from "./inquiries";
 import { registerNotificationRoutes } from "./notifications";
+import { registerSearchRoutes } from "./search";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
@@ -355,6 +356,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- the bell: notices and each person's choice of kinds (A20a) ----------
   registerNotificationRoutes(api, route);
+  registerSearchRoutes(api, route); // A20b: the shell's search box
   registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word
   registerCommissionRoutes(api, route); // A15b: the commission record, the two rates, a job's lead type
 

@@ -35,7 +35,8 @@ const text = (x: unknown) => JSON.stringify(x, (_k, v) => (typeof v === "functio
 describe("the six panes", () => {
   it("navigates the design's panes and marks the open one", () => {
     const v = build("rates");
-    expect(v.pgNav.slice(0, 6).map((n: { label: string }) => n.label)).toEqual(["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments"]);
+    expect(v.pgNav.map((n: { label: string }) => n.label)).toEqual(["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments", "Data and backups"]);
+    expect(v.pgNav.map((n: { cur: string | null }) => n.cur)).toEqual([null, null, "page", null, null, null, null]);
     expect(v.pgPaneName).toBe("Rates and settings");
     expect(v.pgIs.rates).toBe(true);
     expect(v.pgIs.company).toBe(false);
@@ -123,24 +124,58 @@ describe("the six panes", () => {
 describe("no sample rows", () => {
   it("with every part off, nothing from the design's sample data is drawn", () => {
     const empty = data({ company: null, legal: null, settings: null, rates: null, history: undefined, backups: null, laborWarranty: null });
-    const all = ["company", "roles", "rates", "paperwork", "documents", "payments", "data", "sources", "website", "ready", "lists", "notices", "storm", "words", "profile"].map((p) => text(build(p, empty)));
+    const all = ["company", "roles", "rates", "paperwork", "documents", "payments", "st-backup", "data", "sources", "website", "ready", "lists", "notices", "storm", "words", "profile"].map((p) => text(build(p, empty)));
     const joined = all.join("\n");
     for (const sample of ["DeYoung", "Carson", "Allen", "Gabe", "Eli", "Jaran", "212 ", "712", "gmail", "25-0417-R", "1601 S Discovery", "3:17 am", "Nov 14", "$385"]) expect(joined).not.toContain(sample);
     const v = build("company", empty);
     expect(v.pgCo.find((r: { k: string }) => r.k === "Display name").v).toBe("unknown");
-    expect(build("data", empty)).toMatchObject({ hasBackupNote: false, pgBackupNote: null });
+    expect(build("st-backup", empty)).toMatchObject({ hasBackupNote: false, pgBackupNote: null });
     expect([build("lists", empty).pgLists, build("notices", empty).pgMyNotices, build("sources", empty).pgSrcRows, build("ready", empty).pgQc]).toEqual([[], [], [], []]);
   });
 });
 
 describe("Data and backups", () => {
-  it("shows the backup notice and the export, as the old screen does", () => {
+  it("is the page's own section: the notice, the copies and the export, never the design's Data block", () => {
     const a = actions();
-    const v = settingsValues({ viewer: owner, pane: "data", data: data(), actions: a, bag });
-    expect(v.pgIs.data).toBe(true);
-    expect(v).toMatchObject({ hasBackupNote: true, pgBackupNote: { level: "warn", message: "No backup has run on this server yet." } });
-    v.pgExport("e");
+    for (const address of ["st-backup", "data"]) {
+      const v = settingsValues({ viewer: owner, pane: address, data: data(), actions: a, bag });
+      expect(v.pgBackup).toBe(true);
+      expect(v.pgIs.data).toBe(false);
+      expect(Object.values(v.pgIs).some(Boolean)).toBe(false);
+      expect(v.pgPaneName).toBe("Data and backups");
+      expect(v.pgNav.map((n: { cur: string | null }) => n.cur)).toEqual([null, null, null, null, null, null, "page"]);
+      expect(v).toMatchObject({ hasBackupNote: true, pgBackupNote: { level: "warn", message: "No backup has run on this server yet." } });
+    }
+    settingsValues({ viewer: owner, pane: "st-backup", data: data(), actions: a, bag }).pgExport("e");
     expect(a.exportRecords).toHaveBeenCalledWith("e");
+    // The nav entry goes to the address the Index link names.
+    const b = actions();
+    settingsValues({ viewer: owner, pane: "rates", data: data(), actions: b, bag }).pgNav.at(-1).go();
+    expect(b.go).toHaveBeenCalledWith("st-backup");
+    expect(build("rates").pgBackup).toBe(false);
+  });
+});
+
+describe("A50's panes are never drawn (A49)", () => {
+  const A50 = ["data", "sources", "website", "ready", "lists", "notices", "storm", "words", "profile", "access"];
+  it("every A50 pgIs is false, always: on any pane, on the backup section and when the address names one", () => {
+    for (const pane of [null, "company", "rates", "st-backup", ...A50]) {
+      const v = build(pane);
+      for (const id of A50) expect(v.pgIs[id], `${pane}: ${id}`).toBe(false);
+    }
+  });
+  it("an A50 address falls back to Company", () => {
+    for (const pane of A50.filter((p) => p !== "data")) {
+      const v = build(pane);
+      expect(v.pgIs.company, pane).toBe(true);
+      expect(v.pgPaneName).toBe("Company");
+      expect(v.pgBackup).toBe(false);
+    }
+  });
+  it("the nav is the six panes and Data and backups, nothing of A50's", () => {
+    const labels = build(null).pgNav.map((n: { label: string }) => n.label);
+    expect(labels).toEqual(["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments", "Data and backups"]);
+    expect(labels.join("|")).not.toMatch(/sources|website|getting ready|lists|notifications|storm|words|profile/i);
   });
 });
 
@@ -164,11 +199,14 @@ describe("status words", () => {
 });
 
 describe("other seats", () => {
-  it("a viewer who is not the Owner gets only their own profile pane", () => {
-    const v = build("company", data(), { viewer: sales });
-    expect(v.pgNav.map((n: { label: string }) => n.label)).toEqual(["Your profile"]);
-    expect(v.pgIs.profile).toBe(true);
-    expect(v.pgIs.company).toBe(false);
+  it("a viewer who is not the Owner gets Company only: no profile pane, no backup section", () => {
+    for (const pane of ["company", "profile", "st-backup", "rates"]) {
+      const v = build(pane, data(), { viewer: sales });
+      expect(v.pgNav.map((n: { label: string }) => n.label), pane).toEqual(["Company"]);
+      expect(v.pgIs.profile).toBe(false);
+      expect(v.pgIs.company).toBe(true);
+      expect(v.pgBackup).toBe(false);
+    }
   });
 });
 
@@ -204,12 +242,12 @@ describe("unknown is not Not set (invariant 6)", () => {
   });
   it("Backups: unknown when the read has not arrived, unavailable when it failed, never not set up or none yet", () => {
     for (const [d, word] of [[data({ backups: null }), "unknown"], [data({ backups: null, unavailable: { backups: true } }), "unavailable"]] as const) {
-      const v = build("data", d);
+      const v = build("st-backup", d);
       expect(v).toMatchObject({ hasBackupNote: false, pgBackupNote: null });
       expect(v.pgCopies).toEqual([{ name: "Offsite copy", state: word, last: "Last result: " + word }, { name: "Second offsite copy", state: word, last: "Last result: " + word }]);
       expect(text(v.pgCopies)).not.toMatch(/not set up|none yet/);
     }
-    expect(build("data").pgCopies[0]).toMatchObject({ state: "not set up", last: "Last result: none yet" });
+    expect(build("st-backup").pgCopies[0]).toMatchObject({ state: "not set up", last: "Last result: none yet" });
   });
 });
 

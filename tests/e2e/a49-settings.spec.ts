@@ -77,23 +77,59 @@ test("the Owner reads Company, changes and restores a custom price, and sees Pay
     // Payments reads Off; Data and backups shows the backup notice.
     await page.goto("/settings/payments");
     await expect(main.getByText("Off", { exact: true }).first()).toBeVisible();
-    await page.goto("/settings/data");
+    await page.goto("/settings/st-backup");
     await expect(page.getByTestId("settings-backup-note")).toBeVisible();
     await page.goto("/settings#st-backup");
     await expect(page.getByTestId("settings-backup-note")).toBeVisible();
 
-    // The three pinned design lines (tests/unit/design-leftovers.test.ts) never reach the DOM, hidden or not, on any pane or with P-60 open.
-    const pinned = ["Expires within 30 days. A bell item is raised.", "A license that expires within 30 days raises a bell item.", "Carson DeYoung edited it at 10:09 am"];
-    for (const pane of ["company", "roles", "rates", "paperwork", "documents", "payments", "data", "profile"]) {
-      await page.goto("/settings/" + pane);
+    // The nav shows exactly A49's six panes and Data and backups, and nothing of A50's.
+    const SIX = ["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments"];
+    await page.goto("/settings");
+    await expect(page.getByRole("navigation", { name: "Settings panes" }).getByRole("button")).toHaveText([...SIX, "Data and backups"]);
+
+    // Every line pinned in tests/unit/design-leftovers.test.ts, and the design's two sample backup lines, never reach the DOM (hidden or not):
+    // not on any of the six panes, the backup section (its three addresses), P-60 or an A50 pane's address.
+    const never = [
+      "Expires within 30 days. A bell item is raised.",
+      "A license that expires within 30 days raises a bell item.",
+      "Carson DeYoung edited it at 10:09 am",
+      "A backup runs every night. If none finishes within 26 hours you are told here and in the bell.",
+      "A license that is not entered never reads as valid. One that expires within 30 days raises a bell item.",
+      "Notices arrive in the bell. Which notices each role gets:",
+      "Which notices each role gets in the bell",
+      "The alert goes to the bell of the Owner and an Admin, and of the Project manager while he holds Maps. No homeowner is messaged.",
+      "Notices you get in the bell",
+      "Last backup 3:17 am today",
+      "2.1 GB of 8 GB photos",
+    ];
+    const domText = () => page.evaluate(() => document.documentElement.textContent ?? "");
+    for (const where of ["company", "roles", "rates", "paperwork", "documents", "payments", "st-backup", "data", "sources", "website", "ready", "lists", "notices", "storm", "words", "profile", "access", "nonsense"]) {
+      await page.goto("/settings/" + where);
       await expect(main.getByRole("heading").first()).toBeVisible();
-      const text = await page.evaluate(() => document.documentElement.textContent ?? "");
-      for (const s of pinned) expect(text, `${pane}: ${s}`).not.toContain(s);
+      const text = await domText();
+      for (const s of never) expect(text, `${where}: ${s}`).not.toContain(s);
+      // The A50 addresses open Company (they are not redirected, and draw no pane of their own).
+      if (!["company", "roles", "rates", "paperwork", "documents", "payments", "st-backup", "data"].includes(where)) {
+        await expect(main.getByRole("heading", { name: "Company", exact: true })).toBeVisible();
+        await expect(main.getByText("City contractor license number")).toBeVisible();
+      }
     }
+    await page.goto("/settings#st-backup");
+    await expect(page.getByTestId("settings-backup")).toBeVisible();
+    await expect(main.getByRole("heading", { name: "Data and backups", exact: true })).toBeVisible();
+    await expect(page.getByTestId("settings-export")).toBeVisible();
+    await expect(page.getByTestId("settings-backup-copies")).toContainText("Offsite copy");
+    const atBackup = await domText();
+    for (const s of never) expect(atBackup, `#st-backup: ${s}`).not.toContain(s);
+    // The nav's Data and backups entry opens the same section.
+    await page.goto("/settings/rates");
+    await page.getByRole("navigation", { name: "Settings panes" }).getByRole("button", { name: "Data and backups" }).click();
+    await expect(page.getByTestId("settings-backup")).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/st-backup$/);
     await page.goto("/settings/company");
     await main.getByRole("button", { name: "Edit the company identity…" }).click();
     await expect(edit).toBeVisible();
     const withSheet = await page.evaluate(() => document.documentElement.textContent ?? "");
-    for (const s of pinned) expect(withSheet, `P-60: ${s}`).not.toContain(s);
+    for (const s of never) expect(withSheet, `P-60: ${s}`).not.toContain(s);
   }
 });

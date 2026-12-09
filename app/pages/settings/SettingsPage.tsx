@@ -94,8 +94,8 @@ export function SettingsPage() {
     };
   }, [owner, tries]);
 
-  // The server never sees the fragment, so the hash reads only after mount (no hydration mismatch). The Index's "#st-backup" link, and its address (/settings/st-backup), open the Data and backups pane.
-  const pane = params.pane === "st-backup" || (!params.pane && mounted && hash === "#st-backup") ? "data" : params.pane;
+  // The server never sees the fragment, so the hash reads only after mount (no hydration mismatch). The Index's "#st-backup" link, and its address (/settings/st-backup), open the Data and backups section this page draws itself.
+  const pane = params.pane === "st-backup" || (!params.pane && mounted && hash === "#st-backup") ? "st-backup" : params.pane;
 
   const lines = data.settings?.settings ?? [];
   const lineOf = (id: string) => lines.find((l) => l.id === id);
@@ -251,7 +251,7 @@ export function SettingsPage() {
   // The design's table draws no history or restore, so the page lists each custom price with both under the table.
   const customIds = [...new Set([...(data.rates?.custom ?? []), ...Object.keys(data.history ?? {})])].filter((id) => lineOf(id) && (data.history?.[id]?.length ?? 0) > 0);
   const showCustom = values.pgIs?.rates && customIds.length > 0;
-  const showBackup = owner && values.pgIs?.data;
+  const showBackup = owner && values.pgBackup;
   return (
     // data-sh-words: the page reads in the person's language through the word files (app/shell/words.ts).
     <>
@@ -281,11 +281,33 @@ export function SettingsPage() {
           </ul>
         </section>
       ) : null}
-      {showBackup && data.backups ? (
+      {showBackup ? (
+        // The app's own section, not the design's Data block (A49: the design's sample lines never reach the page). A source that has not
+        // arrived draws "unknown" and one that failed "unavailable" (values.pgCopies); the notice shows only once it has arrived.
         <section id="st-backup" data-testid="settings-backup" aria-label="Backup state">
-          <p className="pg-warn" role="status" data-testid="settings-backup-note" data-level={data.backups.notice.level}>
-            {data.backups.notice.message}
-          </p>
+          {data.backups ? (
+            <p className="pg-warn" role="status" data-testid="settings-backup-note" data-level={data.backups.notice.level}>
+              {data.backups.notice.message}
+            </p>
+          ) : null}
+          <p className="kit-p">{values.pgBackupLine}</p>
+          <h3 className="kit-h3">Backup copies</h3>
+          <ul className="pg-rows" data-testid="settings-backup-copies">
+            {(values.pgCopies as { name: string; state: string; last: string }[]).map((c) => (
+              <li key={c.name}>
+                <div className="pg-rl">
+                  <span className="pg-rn"><b>{c.name}</b></span>
+                  <span className="pg-rv"><span className="pg-ns">{c.state}</span></span>
+                </div>
+                <p className="kit-p kit-muted">{c.last}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="kit-row">
+            <button type="button" className="kit-act sv-f" data-testid="settings-export" aria-haspopup="dialog" onClick={values.pgExport}>
+              Export records and photos…
+            </button>
+          </div>
         </section>
       ) : null}
     </div>

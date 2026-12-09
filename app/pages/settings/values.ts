@@ -91,12 +91,21 @@ export interface SettingsInput {
   offline?: boolean;
 }
 
-/** The design's pane list (Settings.logic.ts pgPanes): the six of A49, then A50's. */
+/** A49's six panes, in the design's order: the only panes the live page draws. */
 export const PANES: readonly (readonly [id: string, label: string])[] = [
   ["company", "Company"], ["roles", "Roles and visibility"], ["rates", "Rates and settings"], ["paperwork", "Paperwork rules"], ["documents", "Documents and numbering"], ["payments", "Payments"],
-  ["data", "Data and backups"], ["sources", "Data sources"], ["website", "Website"], ["ready", "Getting ready"], ["lists", "Lists"], ["notices", "Notifications"], ["storm", "Storm and map data"], ["words", "Words"], ["profile", "Your profile"],
 ];
-const MINE: readonly (readonly [string, string])[] = [["profile", "Your profile"]];
+/**
+ * The design's other pane ids: its own Data block, A50's panes and the design's `access`. Every `pgIs.<id>` below is false, always, so the
+ * board's blocks for them are never drawn (A49, coordinator 2026-12-09): a URL naming one opens Company instead.
+ */
+const NEVER_DRAWN = ["data", "sources", "website", "ready", "lists", "notices", "storm", "words", "profile", "access"];
+/** "Data and backups": not the design's Data block but the page's own section (SettingsPage.tsx: the backup notice, the copies and the export). */
+export const BACKUP: readonly [id: string, label: string] = ["st-backup", "Data and backups"];
+/** The addresses that open that section: /settings/st-backup (the Index link, with /settings#st-backup) and the old /settings/data. */
+const BACKUP_IDS = ["st-backup", "data"];
+/** A viewer who is not the Owner sees the company's name and contacts, as the server lets them read it. */
+const OTHER_SEATS: readonly (readonly [string, string])[] = [PANES[0]!];
 
 /** The rate groups, by id (the design's groups; Commission carries all seven COM lines). */
 const GROUPS: readonly (readonly [name: string, ids: string])[] = [
@@ -176,14 +185,18 @@ export function settingsValues(i: SettingsInput): Bag {
   const { viewer, data, actions } = i;
   const owner = viewer.seat === "owner";
   const offline = !!i.offline;
-  const panes = owner ? PANES : MINE;
+  const panes = owner ? PANES : OTHER_SEATS;
+  const backup = owner && !!i.pane && BACKUP_IDS.includes(i.pane);
+  // An A50 pane's address (/settings/sources, /settings/words and the rest), or any unknown one, opens the first pane (Company).
   const pane = panes.some((p) => p[0] === i.pane) ? (i.pane as string) : panes[0]![0];
   const is: Record<string, boolean> = {};
-  for (const p of PANES) is[p[0]] = p[0] === pane;
+  for (const p of PANES) is[p[0]] = !backup && p[0] === pane;
+  for (const id of NEVER_DRAWN) is[id] = false;
   const out: Record<string, unknown> = {
-    pgSub: owner ? "Company facts, access and every setting with its code, value and who sets it." : "What you can see and do, and your own profile.",
-    pgNav: panes.map((p) => ({ label: p[1], cur: p[0] === pane ? "page" : null, go: () => actions.go(p[0]) })),
-    pgPaneName: panes.find((p) => p[0] === pane)![1], pgIs: is, pgAsOf: false, pgOffline: offline, pgCounter: false, pgOwner: owner,
+    pgSub: owner ? "Company facts, access and every setting with its code, value and who sets it." : "What you can see about the company.",
+    pgNav: [...panes.map((p) => ({ label: p[1], cur: !backup && p[0] === pane ? "page" : null, go: () => actions.go(p[0]) })),
+      ...(owner ? [{ label: BACKUP[1], cur: backup ? "page" : null, go: () => actions.go(BACKUP[0]) }] : [])],
+    pgPaneName: backup ? BACKUP[1] : panes.find((p) => p[0] === pane)![1], pgIs: is, pgBackup: backup, pgAsOf: false, pgOffline: offline, pgCounter: false, pgOwner: owner,
     pgOffLine: "", pgOffLineRev: offline ? "Changing who sees totals needs a connection. Nothing was saved." : "", pgOffLineSave: offline ? "Saving needs a connection. Nothing was saved." : "",
   };
 
@@ -297,7 +310,7 @@ export function settingsValues(i: SettingsInput): Bag {
   // Payments: reads Off and names no service.
   Object.assign(out, { pgCapDis: true, pgCapOn: "false", pgCapLine: "Off", pgCapToggle: () => {}, paymentsState: "Off" });
 
-  // Data and backups: the notice and the export, as the old screen showed them.
+  // Data and backups: the notice, the copies and the export, drawn by SettingsPage (pgBackup), not by the design's Data block.
   const b = data.backups, sBk = state("backups");
   const last = b?.runs?.[0];
   // Until the read arrives (or when it failed) nothing is claimed about the copies: unknown, never "not set up" or "none yet".
@@ -311,7 +324,7 @@ export function settingsValues(i: SettingsInput): Bag {
     pgCopies: copies,
   });
 
-  // A50's panes: first-use state, every part off.
+  // A50's panes are never drawn (every pgIs of theirs is false); these parts stay first-use so no sample row can reach the page.
   Object.assign(out, {
     pgSrcRows: [], pgSrcP: { busy: false }, pgSrcC: { busy: false }, pgSrcU: { busy: false }, pgSrcErr: "", pgSrcOff: "", pgSrcFile: () => {},
     pgLic: [], pgQc: [], pgQa: [], pgQcN: "0", pgQaN: "0", pgLists: [], pgMyNotices: [], pgMyNoticesLine: "", pgWrows: [], pgWnone: true, pgCredits: [],

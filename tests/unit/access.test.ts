@@ -75,6 +75,7 @@ describe("the access matrix: the server's defaults against the table, for every 
   const PENDING = [
     "estimator:pipeline", // the table says own; Sales read every open job (2026-11-16) and the server leaves the amounts of another's job out (A15, job-scope.ts)
     "estimator:paymentSchedule", // the table says own; Sales read the schedule's amounts through the role's extras and the job scope (A15)
+    "estimator:customers", // the table says own; Sales read the customers on jobs they sold or are accountable for, by the server's job scope (A45, server/customers.ts)
     "general_contractor:pricebook", // the table says do; permissions.md allows no role-wide Full on the Pricebook: he reads Read and holds the narrow right pricebook.price (A43)
   ];
   const roleAreas = (role: Role) => Object.entries(AREA_ACTIONS).map(([area, acts]) => ({ area, ...acts, cell: areaCell(role, area) }));
@@ -96,7 +97,7 @@ describe("the access matrix: the server's defaults against the table, for every 
 
   it("reads Sales' own-job cells as a read of every open job (2026-11-16); the amounts follow the job scope, not the cell", () => {
     const own = Object.keys(AREA_ACTIONS).filter((a) => areaCell("estimator", a) === "own");
-    expect(own).toEqual(["pipeline", "amounts", "paymentSchedule"]);
+    expect(own).toEqual(["pipeline", "amounts", "paymentSchedule", "customers"]);
     for (const a of AREA_ACTIONS.pipeline!.read) expect(can(actor("estimator"), a)).toBe(true);
     for (const a of AREA_ACTIONS.pipeline!.full) expect(can(actor("estimator"), a)).toBe(false);
     expect(can(actor("estimator"), "amounts.read")).toBe(false); // the quote routes read a job's own amounts through the scope
@@ -116,7 +117,7 @@ describe("the access matrix: the server's defaults against the table, for every 
     const lockedWithRoute = new Set(FIXED_LOCKS.filter((l) => l.actions.length > 0 && !l.builtBy).flatMap((l) => l.areas));
     const notBuilt = AREA_IDS.filter((a) => !(a in AREA_ACTIONS) && !lockedWithRoute.has(a));
     expect(notBuilt).toEqual([
-      "dashboard", "teamhub", "index", "reports", "customers", "website", "companies",
+      "dashboard", "teamhub", "index", "reports", "website", "companies",
       "takePayment", "words",
     ]);
   });

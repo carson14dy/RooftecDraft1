@@ -1,0 +1,32 @@
+# Every logger masks the customer link's token, including the error log a 502 writes (T13 F-C). The token rides only
+# in the X-Rooftec-Link request header; Caddy names headers in canonical case in its logs, so the key is spelled so.
+{
+	log default {
+		format filter {
+			request>headers>X-Rooftec-Link replace REDACTED
+		}
+	}
+}
+
+# Rehearsal copy of the Caddyfile: the same, but SITE_ADDRESS is the PC's LAN IP and Caddy signs it with its own local CA (tls internal).
+{$SITE_ADDRESS} {
+	tls internal
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		# A default only (?): written when the app sent none, so the customer link's no-referrer stands (F-C).
+		?Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# Everything goes to the one Rooftec app (G1). The app sets the anti-framing headers on every answer.
+	reverse_proxy app:3000
+
+	# The access log, with the customer link's token masked (F-C).
+	log {
+		format filter {
+			request>headers>X-Rooftec-Link replace REDACTED
+		}
+	}
+}

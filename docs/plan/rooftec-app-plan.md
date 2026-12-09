@@ -1558,6 +1558,13 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Files: `docs/tasks/A53b.md` (measured build time, memory, disk use, restore time; whether the role reached the container; whether the bucket refused the wrong bytes; the AWS bill for the two days); `CURRENT_STATE.md`.
 - Tests: the workflow's smoke test (`/healthz` with the database OK) on the real server size; `restore-check.sh` passes; the upload-link steps above.
 - Done when: the measured values are recorded and the server, its disk, its buckets, its address and its DNS name are gone. If the rehearsal cannot run, for example because the account is not ready, A54 is the first real test and that risk is listed in `CURRENT_STATE.md`.
+- Rewritten 2026-12-09 (Carson: "set it up on my local desktop instead of aws for all rehearsals then only give to aws when it is final"): A53b is now the rehearsal on Carson's desktop (Omen, Windows, Docker Desktop, $0). The text above is the earlier version and stays as the record.
+  - Depends on: A53.
+  - Files: `deploy/docker-compose.rehearsal.yml`, `deploy/Caddyfile.rehearsal`, `deploy/rehearsal.env.example`, `scripts/rehearsal.sh` and `scripts/rehearsal.ps1`, `docs/runbooks/local-rehearsal.md`, `tests/unit/rehearsal.test.ts`, `docs/tasks/A53b.md`.
+  - Steps: Carson by hand, or a session running on Omen; never a cloud session. The runbook has them: `up`, `check`, `seed`, the phone, `backup` (through WSL if present), `up --tag second`, `rollback`, `down`.
+  - What it proves: the same images, the app at 2 GB, PostGIS, a synthetic company, a phone over HTTPS on the LAN, the backup and restore check (through WSL if present), and the rollback by tag.
+  - What it can't prove, which goes to the first deploy on the go-live stack: arm64, the database and Caddy sharing 2 GB, the role reaching S3, the bucket refusing a wrong size or fingerprint, real DNS and certificate, the build's peak memory on the server, SSM's command, the offsite copy, the real bill.
+  - Done when: Carson has run it once and the measured values are in `docs/tasks/A53b.md`.
 
 ### Stage 6. Dashboard tab, part 1
 

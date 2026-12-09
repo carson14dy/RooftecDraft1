@@ -1,0 +1,17 @@
+# Rehearsal on a desktop: an override on top of docker-compose.yml. The same images and build contexts as the server.
+#   docker compose --env-file .env.rehearsal -f docker-compose.yml -f docker-compose.rehearsal.yml up -d --build
+# Volumes merge by container path, so each line below replaces the base line with the same target. Ports are not
+# declared again; PHOTO_BUCKET stays unset, so photos use the local-disk adapter.
+services:
+  caddy:
+    volumes:
+      - ./Caddyfile.rehearsal:/etc/caddy/Caddyfile:ro
+
+  app:
+    # Mimics the 2 GB server's ceiling for the app.
+    mem_limit: 2g
+    volumes:
+      - rehearsal_photos:/app/data/blobs
+
+volumes:
+  rehearsal_photos:

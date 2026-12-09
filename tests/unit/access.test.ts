@@ -116,7 +116,7 @@ describe("the access matrix: the server's defaults against the table, for every 
     const lockedWithRoute = new Set(FIXED_LOCKS.filter((l) => l.actions.length > 0 && !l.builtBy).flatMap((l) => l.areas));
     const notBuilt = AREA_IDS.filter((a) => !(a in AREA_ACTIONS) && !lockedWithRoute.has(a));
     expect(notBuilt).toEqual([
-      "dashboard", "tools", "teamhub", "index", "reports", "website", "companies",
+      "dashboard", "teamhub", "index", "reports", "website", "companies",
       "takePayment", "words",
     ]);
   });
@@ -141,6 +141,21 @@ describe("the access matrix: the server's defaults against the table, for every 
     }
     for (const a of ["amounts.read", "payment.read", "payment.manage", "cost.read", "rates.read", "estimate.prepare", "estimate.approve", "estimate.void", "changeorder.approve", "agreement.manage", "closeout.paperwork", "job.close", "job.assign", "member.manage", "permission.manage", "crew.manage", "lead.create", "delivery.handover", "delivery.send", "pricebook.manage", "history.confirm"] as Action[]) {
       expect(can(gc, a), a).toBe(false);
+    }
+  });
+
+  it("gives every role but Crew its own notes and tasks (A21, the Tools area); Crew none, whatever is stored", () => {
+    for (const role of ["owner_admin", "project_manager", "estimator", "general_contractor"] as Role[]) {
+      for (const a of ["tools.notes", "tools.tasks"] as Action[]) {
+        expect(can(actor(role), a), `${role} ${a}`).toBe(true);
+        expect(roleDefaults(role).has(a), `${role} ${a} default`).toBe(true);
+      }
+    }
+    for (const a of ["tools.notes", "tools.tasks"] as Action[]) {
+      expect(can(actor("crew"), a), `crew ${a}`).toBe(false);
+      expect(can(actor("crew", { stored: { roleChanges: { tools: "full" }, added: { tools: "full" } } }), a), `crew ${a} stored`).toBe(false);
+      // The Owner can narrow a role's Tools to Read or None, which closes the writes.
+      expect(can(actor("estimator", { stored: { roleChanges: { tools: "none" } } }), a), `sales ${a} none`).toBe(false);
     }
   });
 

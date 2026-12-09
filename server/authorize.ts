@@ -112,6 +112,8 @@ export const ACTIONS = [
   "customer.read", // A45: the customer list and one customer's panel: Owner/Admin, the Project manager, the General contractor (read only); Sales on their own jobs (job-scoped in server/customers.ts). Never Crew
   "customer.manage", // A45: clear a customer's stop, merge and undo a merge: Owner/Admin only. In no area and no extra, so no stored permission opens it
   "customer.stop", // A45: record a customer's stop on a channel (it only restricts contact, and never touches consent): Owner/Admin, the Project manager and Sales on their own-job customers (the handler also needs customer.read); never the General contractor or Crew
+  "tools.notes", // A21: a member's own notes on the Tools page: every role but Crew (the Tools area; the rows are the member's own)
+  "tools.tasks", // A21: a member's own tasks and saved lists on the Tools page: every role but Crew
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -139,6 +141,7 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   cityOwnerNames: { read: ["city.owner"], full: [] },
   // A45: reads only. Clearing a stop and merging (customer.manage) are not behind the area's Full; recording a stop (customer.stop) is a role default below.
   customers: { read: ["customer.read"], full: [] },
+  tools: { read: [], full: ["tools.notes", "tools.tasks"] },
 };
 
 /** The areas an action belongs to, with the level it needs there: a person may use it when any of them covers it. */

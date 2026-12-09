@@ -31,6 +31,9 @@ import { registerPricebookRoutes } from "./pricebook";
 import { registerCustomerRoutes } from "./customers";
 import { registerInquiryRoutes } from "./inquiries";
 import { registerNotificationRoutes } from "./notifications";
+import { registerNoteRoutes } from "./tools/notes";
+import { registerTaskRoutes } from "./tools/tasks";
+import { registerSearchRoutes } from "./search";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
@@ -357,6 +360,10 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- the bell: notices and each person's choice of kinds (A20a) ----------
   registerNotificationRoutes(api, route);
   registerCustomerRoutes(api, route);
+  // ---------- the Tools page: a member's own notes, tasks and lists (A21) ----------
+  registerNoteRoutes(api, route);
+  registerTaskRoutes(api, route);
+  registerSearchRoutes(api, route); // A20b: the shell's search box
   registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word
   registerCommissionRoutes(api, route); // A15b: the commission record, the two rates, a job's lead type
 

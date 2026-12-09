@@ -57,6 +57,10 @@ const TABLES: TableSpec[] = [
   { table: "business_hours", sql: "select id, company_id, week, revision, updated_at from business_hours order by company_id" },
   { table: "notification", sql: "select id, company_id, membership_id, kind, subject_table, subject_id, event_at, read_at, payload, revision, created_at, updated_at from notification order by event_at, id" },
   { table: "notification_choice", sql: "select id, company_id, membership_id, kind, enabled, revision, created_at, updated_at from notification_choice order by created_at, id" },
+  // A member's own notes, tasks and lists on the Tools page (A21, migration 071); the lists come before the tasks that name them.
+  { table: "tool_list", sql: "select id, company_id, membership_id, name, is_default, idempotency_key, request_sha256, revision, created_at, updated_at from tool_list order by created_at, id" },
+  { table: "tool_task", sql: "select id, company_id, membership_id, list_id, project_id, title, due, done_at, idempotency_key, request_sha256, revision, created_at, updated_at from tool_task order by created_at, id" },
+  { table: "tool_note", sql: "select id, company_id, membership_id, project_id, title, body, pinned, idempotency_key, request_sha256, revision, created_at, updated_at from tool_note order by created_at, id" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
   // The company's changed words (A39a, migration 039): append-only; the latest row for a key and language is the word shown.
   { table: "word_change", sql: "select id, company_id, key, language, text, note, restores_id, idempotency_key, request_sha256, created_by, created_at from word_change order by created_at, id" },

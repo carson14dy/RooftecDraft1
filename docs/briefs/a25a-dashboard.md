@@ -39,3 +39,25 @@ The Dashboard is the first screen Carson sees each day; A27a (Pipeline) and the 
 
 ## Open questions
 - None blocking; readings dated in the record (e.g. what "worked on last" means: the newest of the person's own writes on a job).
+
+## Plan for the page half (plan gate, 2026-12-09)
+A24 left the office layout with no pages, so this is the first production page drawn from a generated screen. The Dashboard gets its values from a hand-written page bag. It does not touch `tools/port`, because a port-tool pull request is about to regenerate 23 boards, and it does not touch the sample render path.
+
+1. **Server nits** (`server/dashboard-cards.ts`):
+   - cap the audit read by job, not by row;
+   - count the Leads step without loading every job's steps where avoidable;
+   - keep the readings (retired jobs count in Follow Up and Lost & Dead; "worked on" means the newest of the person's own writes; the per-job `amountsWithheld` shape) as code comments and in the record.
+2. **Page bag** (`app/pages/dashboard/bag.ts`): a pure module with unit tests.
+   - It sets every `v.*` that `Page` and `PageAfter` in `app/ui/generated/Artboard-brj7.tsx` read, taking the names from the generated file.
+   - The pipeline strip, Projects and Opportunity leads come from `/api/home/*` data, with the design's empty, loading and unavailable states.
+   - Every other card shows the design's own first-use state. It shows no zeros and no NaN, and the revenue card stays off while the totals switch is off.
+   - It never imports `app/ui/legacy/*` or `fixtures/canvas/*`.
+   - A key-coverage unit test checks it. A card with no designed first-use state is listed as an open item, not invented.
+3. **Route and data hook.**
+   - Move `/` under the office layout, after checking how the sample route table shares `/`.
+   - The data is fetched on the client (the `useNotices` pattern), so the loading and unavailable states can be reached. A 403 on leads shows as the card's denied state.
+   - Keep `smoke.spec.ts`, `landing.ts` and its tests right for the other roles.
+4. **Parity unit test** (a dated reading, narrower than the Scope bullet). Fed the design registry's values, the card builder equals the legacy logic's bag for the three cards' keys. The sample render stays on the design logic, because the pixel cases' role, loading and week variants depend on it.
+5. **End-to-end test as the Owner.** It checks that the three cards show the seeded data and that no design sample name or figure appears.
+
+Sequencing: merge main again (and run `npm run port`) only after A20c and the port-tool pull request have both landed.

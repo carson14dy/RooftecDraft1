@@ -6,7 +6,8 @@ export function landingFor(role: string | undefined): string {
   return role === "crew" ? "/crew" : role === "estimator" ? "/map" : "/pipeline";
 }
 
-/** `?next=` only when it is a path on this app: one slash, never `//host` or a backslash trick. */
+/** `?next=` only when it is a path on this app: one slash, never `//host`, and no backslash or control character anywhere. */
 export function safeNext(next: string | null | undefined): string | null {
-  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : null;
+  // eslint-disable-next-line no-control-regex
+  return next && next.startsWith("/") && !next.startsWith("//") && !/[\\\u0000-\u001f\u007f]/.test(next) ? next : null;
 }

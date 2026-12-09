@@ -2,6 +2,8 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+**From 2026-12-09, new entries go in [docs/changes/](docs/changes/README.md), one file per task (Carson, 2026-12-09).** This file keeps the history up to that date and gets no new entries, so two pull requests no longer collide on its top lines.
+
 ## 2026-12-09: The repository is public, renamed RooftecDraft1, and runs by the chain of command (Carson)
 
 - **Scope:** `CLAUDE.md` (the session-start remote and visibility checks, and a new "Chain of command" section), plan 4.1 and its failed-check row, `docs/chain-of-command/`, `docs/briefs/TEMPLATE.md`, `.claude/` (agents, `mission` skill, settings, preflight hook).

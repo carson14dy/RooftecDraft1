@@ -4,6 +4,15 @@ Newest first, with one dated entry per session or change. A change to a golden f
 
 **From 2026-12-09, new entries go in [docs/changes/](docs/changes/README.md), one file per task (Carson, 2026-12-09).** This file keeps the history up to that date and gets no new entries, so two pull requests no longer collide on its top lines.
 
+## 2026-12-08: A16a, Show revenue totals
+
+- 2026-12-09 (coordinator, Carson's approval): the Canvas checks job's limit in `.github/workflows/ci.yml` goes from 60 to 90 minutes; the run on `22083bf` was cancelled at 60 minutes with the full picture set.
+- **Scope:** A16a of the app plan ([record](docs/tasks/A16a.md)), on `claude/a16a-revenue-totals`, cut from A15's head (pull request 65). New: migration `045_revenue_visibility.sql` (`revenue_visibility`, append-only, audited, in the record export), `server/visibility.ts` (the switch, the `totals()` gate every company-total route is wrapped in, `GET` and `POST /api/company/revenue-switch`), `app/shell/popups/revenue.ts` and the P-118 confirm sheet in the office frame, `revenueTotals` on `/api/me` and the viewer, `tests/integration/a16a-visibility.test.ts`, a sweep in `a15-sweeps.test.ts`, three groups of unit tests. No money calculation changes; no package added.
+- No company total prints until a switch is turned on. Every role is off by default, the Owner and the General contractor included. The Owner or an Admin turns a role on after the design's confirm ("Show revenue totals to the Owner?", Cancel, Turn on; the server also needs the yes) and off with no question. A role with it off gets 403 `revenue_totals_off` from a totals route, never a zero. Today no route returns a figure that adds up across jobs (the Dashboard and Reports are A25a and A26), so the gate has no route to guard yet; the sweeps fail any route that later answers one without it.
+- 2026-12-08 (coordinator, under Carson's "just do recommended"): the Owner and an Admin share one switch, the design's single "Owner" row; Crew never have one. Open for Carson to overturn.
+- 2026-12-08 (coordinator, under Carson's "just do recommended"): turning a switch on asks first (P-118) and turning it off does not, as the design draws it; the Owner's confirm covers the Owner's own row too. Open for Carson to overturn.
+- 2026-12-08 (coordinator, under Carson's "just do recommended"): a company total is a figure added up across jobs (paid, outstanding, revenue); a job's own amounts follow the job rules of A15 and not this switch. Open for Carson to overturn.
+- The one picture of the plan's test (the Owner's switch on) needs a new reference picture, which is made with the design folder only the coordinator holds. Not made here; see the task record.
 ## 2026-12-09: The repository is public, renamed RooftecDraft1, and runs by the chain of command (Carson)
 
 - **Scope:** `CLAUDE.md` (the session-start remote and visibility checks, and a new "Chain of command" section), plan 4.1 and its failed-check row, `docs/chain-of-command/`, `docs/briefs/TEMPLATE.md`, `.claude/` (agents, `mission` skill, settings, preflight hook).

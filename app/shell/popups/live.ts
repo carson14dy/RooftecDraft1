@@ -1,7 +1,7 @@
 // What the office layout's popups show before their data exists (A5). The popups open, close and move as designed
 // (./manager.ts, ./values.ts); their lists come from the tasks that build each record: notices with A20a, search with
 // A20b, Help's support message and the New menu's sheets with A20c, companies and teams with A13 (./people.ts), the rail tools with
-// A21 to A23, the settings held at unknown with A18, revenue totals with A16a, View as with A16b, languages with A39a.
+// A21 to A23, the settings held at unknown with A18, View as with A16b, languages with A39a.
 // Until then each list is empty and the popup shows the design's own empty state. Nothing here is sample data, and no
 // person is named but the one signed in.
 //
@@ -26,6 +26,7 @@ import { navFor, shellHref } from "../links";
 import type { PeopleActions } from "../people";
 import type { PopupManager } from "./manager";
 import { NO_SHEET, peopleValues, type SheetState } from "./people";
+import { NO_REVENUE, revenueValues, type RevenueState } from "./revenue";
 
 /** The notices a person can choose in Settings, by seat: the shell template's own words. */
 export const NOTICES_FOR: Readonly<Record<Viewer["seat"], readonly string[]>> = {
@@ -83,9 +84,11 @@ export interface LiveLocal {
   actFilter: string;
   /** The company and team sheets' typing and message (A13). */
   sheet: SheetState;
+  /** The Show revenue totals confirm (P-118): the role it asks about (A16a). */
+  revenue: RevenueState;
 }
 
-export const LIVE_LOCAL: LiveLocal = { ntTab: "needs", note: "", task: "", taskView: "mine", searchIn: {}, filtMsg: "", calDay: null, actFilter: "all", sheet: NO_SHEET };
+export const LIVE_LOCAL: LiveLocal = { ntTab: "needs", note: "", task: "", taskView: "mine", searchIn: {}, filtMsg: "", calDay: null, actFilter: "all", sheet: NO_SHEET, revenue: NO_REVENUE };
 
 export interface LiveInput {
   viewer: Viewer;
@@ -260,7 +263,12 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     shSetTitle: "Settings",
     shSetOwner: owner,
     shSetRead: !owner,
-    shRevRows: [],
+    ...revenueValues(m, {
+      viewer: me,
+      state: L.revenue,
+      onState: (patch) => i.onLocal((latest) => ({ revenue: { ...latest.revenue, ...patch } })),
+      act: i.act,
+    }),
     shSetRows: [],
     shSetCount: "Settings held at unknown",
     shSetWhoSets: "Each one is in All settings.",

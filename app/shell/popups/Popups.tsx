@@ -10,5 +10,38 @@ import { Popups as Block } from "../../ui/generated/_shell/Popups";
 import type { Bag } from "../../ui/runtime";
 
 export function Popups({ bag }: { bag: Bag }): ReactNode {
-  return Block(bag);
+  return (
+    <>
+      {Block(bag)}
+      <RevenueConfirm bag={bag} />
+    </>
+  );
+}
+
+/**
+ * "Show revenue totals to <role>?" (P-118, A16a): the design's confirm sheet, drawn here because the office frame does not carry
+ * the kit's sheets. Drawn only in the office layout (the sample build keeps the design's own logic and has no shRevOpen).
+ */
+function RevenueConfirm({ bag }: { bag: Bag }): ReactNode {
+  if (!bag.shRevOpen) return null;
+  return (
+    <div className="sh-modal">
+      <div className="sh-scrim" aria-hidden="true" onClick={bag.shScrim} />
+      <div id="sh-rev" className="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="sh-rev-h" style={{ width: "400px" }} data-sh-pop="P-118">
+        <div className="sh-dlgh">
+          <h2 id="sh-rev-h" tabIndex={-1}>{bag.shRevTitle}</h2>
+          <button type="button" className="sh-x sv-f" aria-label="Close" onClick={bag.shCloseBtn}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+        <p className="kit-p">Everyone with this role will see company paid and outstanding totals on the Dashboard and in Reports.</p>
+        <div className="sh-acts">
+          <button type="button" className="sv-btn sv-f" onClick={bag.shCloseBtn}>Cancel</button>
+          <button type="button" className="sv-btn sv-pri sv-f" disabled={bag.shRevBusy} onClick={bag.shRevOn}>Turn on</button>
+        </div>
+      </div>
+    </div>
+  );
 }

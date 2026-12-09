@@ -12,6 +12,7 @@ import { viewerFrom, type Viewer } from "../../app/lib/viewer";
 import { PEOPLE } from "../../fixtures/canvas/registry";
 import { HeaderBar } from "../../app/ui/generated/_shell/Header";
 import { Popups } from "../../app/ui/generated/_shell/Popups";
+import { Popups as OfficePopups } from "../../app/shell/popups/Popups";
 import type { Bag } from "../../app/ui/runtime";
 import { LIVE_LOCAL, liveValues, NOTICES_FOR, officeBag, thisWeek, type LiveLocal } from "../../app/shell/popups/live";
 import { PopupManager, POPUP_IDS } from "../../app/shell/popups/manager";
@@ -294,3 +295,60 @@ describe("the header's switchers and sheets drawn from the real viewer (A13)", (
   });
 });
 
+
+describe("Show revenue totals in Settings and its confirm sheet, from the real switches (A16a)", () => {
+  const rows = (on: string[]) =>
+    (["owner_admin", "project_manager", "estimator", "general_contractor"] as const).map((role) => ({ role, on: on.includes(role), who: role === "owner_admin" ? "Pat Example" : "" }));
+  const owner = (on: string[]) => viewerFrom(viewerRecord({ userId: "u1", name: "Pat Example", role: "owner_admin", revenueSwitches: rows(on) }));
+  /** The office bag with `id` open, the revenue state kept as the layout keeps it, and the calls recorded. */
+  function setup(on: string[], id: string, state: LiveLocal["revenue"] = LIVE_LOCAL.revenue) {
+    const m = new PopupManager(localStore());
+    m.open(id, null);
+    const calls: string[] = [];
+    let latest: LiveLocal = { ...LIVE_LOCAL, revenue: state };
+    const bag = officeBag(m, {
+      viewer: owner(on), pathname: "/", side: { open: true, touched: false, toggle: () => undefined }, narrow: false,
+      act: { ...NO_PEOPLE, setRevenue: async (role, v) => (calls.push(role + " " + v), { ok: true }) },
+      offline: false, keys: true, onKeys: () => undefined, query: "", onQuery: () => undefined, local: latest,
+      onLocal: (p) => (latest = { ...latest, ...(typeof p === "function" ? p(latest) : p) }),
+      now: new Date("2026-11-25T15:00:00-06:00"),
+    });
+    return { m, bag, calls, local: () => latest };
+  }
+  const switchesOf = (b: Bag) => [...all(tree(Popups(b)))].filter((n) => n.props.role === "switch");
+
+  it("draws the four switches off for a new company, the Owner's included, with the people who hold each role", () => {
+    const { bag } = setup([], "P-08");
+    const sw = switchesOf(bag);
+    expect(sw.map((n) => n.props["aria-label"])).toEqual(["Show revenue totals to Owner", "Show revenue totals to Project manager", "Show revenue totals to Sales", "Show revenue totals to General contractor"]);
+    expect(sw.map((n) => n.props["aria-checked"])).toEqual(["false", "false", "false", "false"]);
+    expect(text(popupRoot(bag, "P-08")!)).toContain("Pat Example");
+    expect(problems(popupRoot(bag, "P-08")!)).toEqual([]);
+  });
+
+  it("draws the Owner's switch on once the server says so; turning a switch on asks first, turning it off does not", () => {
+    const on = setup(["owner_admin"], "P-08");
+    expect(switchesOf(on.bag).map((n) => n.props["aria-checked"])).toEqual(["true", "false", "false", "false"]);
+    (switchesOf(on.bag)[0]!.props.onClick as () => void)();
+    expect(on.calls).toEqual(["owner_admin false"]);
+    const off = setup(["owner_admin"], "P-08");
+    (switchesOf(off.bag)[3]!.props.onClick as () => void)();
+    expect(off.calls).toEqual([]); // nothing is saved before the confirm
+    expect(off.local().revenue.role).toBe("general_contractor");
+    expect(off.m.state.open).toBe("P-118");
+  });
+
+  it("the confirm sheet names the role, offers Cancel and Turn on, and Turn on saves with the yes", async () => {
+    const s = setup([], "P-118", { role: "general_contractor", busy: false });
+    const sheet = [...all(tree(OfficePopups({ bag: s.bag })))].find((n) => n.props["data-sh-pop"] === "P-118")!;
+    expect(sheet).toBeDefined();
+    expect([...all([sheet])].filter((n) => n.tag === "h2").map(text)).toEqual(["Show revenue totals to the General contractor?"]);
+    expect(text(sheet)).toContain("Everyone with this role will see company paid and outstanding totals on the Dashboard and in Reports.");
+    expect(problems(sheet)).toEqual([]);
+    const turnOn = [...all([sheet])].find((n) => n.tag === "button" && text(n).trim() === "Turn on")!;
+    (turnOn.props.onClick as () => void)();
+    expect(s.calls).toEqual(["general_contractor true"]);
+    // No sheet is drawn for a role that was not asked about.
+    expect([...all(tree(OfficePopups({ bag: setup([], "P-08").bag })))].some((n) => n.props["data-sh-pop"] === "P-118")).toBe(false);
+  });
+});

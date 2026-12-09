@@ -72,13 +72,14 @@ SQL
 cleanup() {
   code=$?
   if [ "$code" -eq 0 ] && [ -z "$note" ]; then note="restored, reconciled with the backup's snapshot, photos verified"; fi
-  record "$code"
+  # The decrypted customer data goes first; the record is written after, so nothing that can stall or fail leaves it behind.
   if [ -n "$own_work" ]; then
     rm -rf "$work"
     echo "Removed the decrypted files ($work)."
   else
     echo "Decrypted files kept in $work: delete them when done."
   fi
+  record "$code"
   if [ -n "$target" ]; then echo "Restored database: $target. Drop it when done."; fi
   exit "$code"
 }

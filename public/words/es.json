@@ -4466,6 +4466,7 @@
  "app.notice-backup-photos-stay-on-phones": "Las fotos se quedan en los teléfonos de la cuadrilla hasta que una copia externa las guarde.",
  "app.notice-backup-ok": "Última copia de seguridad {1}, cifrada, con copia externa.",
  "app.notice-support-message": "Un miembro envió un mensaje a soporte.",
+ "app.notice-disk-space": "El disco de las copias de seguridad está lleno al {1#} %.",
  "app.help-sent-we-answer-at-x-or-x": "Enviado. Respondemos en {1} o {2}.",
  "app.enter-your-email-and-password": "Escriba su correo electrónico y su contraseña.",
  "app.that-email-and-password-do-not-match-a": "Ese correo y esa contraseña no corresponden a ningún miembro.",

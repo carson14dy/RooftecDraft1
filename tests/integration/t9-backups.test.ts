@@ -108,6 +108,7 @@ describe.skipIf(!hasDatabase || !tools)("T9: nightly backups, offsite copies and
         AGE_IDENTITY: join(tmp, "key.txt"),
         PHOTO_MIRROR: join(tmp, "offsite", "photos"),
         RESTORE_WORK: work,
+        RESTORE_RECORD_DB: dbUrl, // the drill's record lands in the test database, never in a local `rooftec`
         DATABASE_URL: dbUrl,
         ROOFTEC_CLI: "node server/cli.js",
         ROOFTEC_PSQL: `${PSQL} -v ON_ERROR_STOP=1`,
@@ -351,7 +352,7 @@ describe.skipIf(!hasDatabase || !tools)("T9: nightly backups, offsite copies and
     expect(r.status).not.toBe(0);
     expect(`${r.stdout}${r.stderr}`).toMatch(/FAILED/);
     // A drill that stops early still leaves its one record, as failed (migration 081).
-    const rows = (await w.pool.query("select result, detail from restore_check where result = 'failed'")).rows;
+    const rows = (await w.pool.query("select result, detail from restore_check where result = 'failed' and backup_file = $1", [sums[0]!])).rows;
     expect(rows).toHaveLength(1);
     // Decrypted data never outlives a drill that stopped early, in a folder the script made itself.
     const folder = /Working folder for decrypted files: (\S+)/.exec(r.stdout)?.[1];

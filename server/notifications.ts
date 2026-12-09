@@ -132,10 +132,8 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     label: "The backup disk is getting full",
     receive: ["backup.read"],
     needsYou: false,
-    text: (p, _w, l) => {
-      const pct = typeof p.usedPct === "number" ? String(p.usedPct) : l === "es" ? "desconocido" : "unknown";
-      return l === "es" ? `El disco de las copias de seguridad está lleno al ${pct} %.` : `The backup disk is ${pct}% full.`;
-    },
+    // A percentage the payload lacks reads as the word for unknown (wordFor), never as 0.
+    text: (p, w, l) => w.wordFor("app.notice-disk-space", l, [typeof p.usedPct === "number" ? p.usedPct : undefined]),
     href: () => null,
   },
 ];
@@ -260,9 +258,14 @@ export async function noticeDiskSpace(pool: pg.Pool, runId: string): Promise<num
   );
   for (const co of companies.rows) {
     if (!co.user_id) continue;
-    written += await withTenant(pool, { companyId: co.id, userId: co.user_id }, async (c) =>
-      notify(c, { companyId: co.id, kind: "disk_space", recipients: await recipientsOf(c, co.id, "disk_space"), payload: { usedPct: now.usedPct, limitPct: DISK_WARN_PCT } }),
-    );
+    // One company's failure never stops the others' notices.
+    try {
+      written += await withTenant(pool, { companyId: co.id, userId: co.user_id }, async (c) =>
+        notify(c, { companyId: co.id, kind: "disk_space", recipients: await recipientsOf(c, co.id, "disk_space"), payload: { usedPct: now.usedPct, limitPct: DISK_WARN_PCT } }),
+      );
+    } catch (error) {
+      console.error(`backup: could not raise the disk-space notice for company ${co.id}:`, error instanceof Error ? error.message : error);
+    }
   }
   return written;
 }

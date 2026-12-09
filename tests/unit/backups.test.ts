@@ -100,4 +100,13 @@ describe("diskFigures and diskOverLimit", () => {
     expect(diskOverLimit(diskFigures("199", "1000"))).toBe(true);
     expect(diskOverLimit(null)).toBe(false);
   });
+
+  it("tests the crossing on the raw ratio, not the rounded share", () => {
+    const over = diskFigures("19996", "100000"); // 80.004% used: shows as 80, is over
+    expect(over?.usedPct).toBe(80);
+    expect(diskOverLimit(over)).toBe(true);
+    const under = diskFigures("20004", "100000"); // 79.996% used: shows as 80, is not over
+    expect(under?.usedPct).toBe(80);
+    expect(diskOverLimit(under)).toBe(false);
+  });
 });

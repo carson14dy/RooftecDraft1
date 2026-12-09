@@ -209,6 +209,16 @@
    "bytes": 371830,
    "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
   },
+  "popup-p118-revenue-confirm": {
+   "file": "popup-p118-revenue-confirm.png",
+   "board": "Artboard-brj7",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 1682,
+   "sha256": "955629992d3cc21872e08704d6e73b9eb8553925a103085b27eff5146826aa4d",
+   "bytes": 372479,
+   "design": "8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55"
+  },
   "popup-p09-new": {
    "file": "popup-p09-new.png",
    "board": "Artboard-brj7",
@@ -1158,6 +1168,486 @@
    "sha256": "09b3a688753abc53555c6139f33ffc63e188844813ffb6a5c34ba08b49211aec",
    "bytes": 66475,
    "design": "d29b715e78125a6c63649bdacfd120a9b3437412337b27878e1d0c94baeed3ed"
+  },
+  "sales-390x844": {
+   "file": "sales-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 1014,
+   "sha256": "4818b79e68543c5abd950f19fc0380085769f7c45ff1d44796b79f5674404dce",
+   "bytes": 60990,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "crew-390x844": {
+   "file": "crew-390x844.png",
+   "board": "Survey2-Crew",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 1642,
+   "sha256": "c71e635af0465f2e46ffa800c697c2b4b64faec839617e7daa933377591c46b6",
+   "bytes": 95892,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "canvass-phone-390x844": {
+   "file": "canvass-phone-390x844.png",
+   "board": "Canvass-Phone",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 1465,
+   "sha256": "6d0ee688f930393bab5b8904cfea9bf5101b447c4603b37c29500c4f407d7f53",
+   "bytes": 62313,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
+  },
+  "sales-430x932": {
+   "file": "sales-430x932.png",
+   "board": "Field-Sales",
+   "width": 430,
+   "height": 932,
+   "pictureHeight": 998,
+   "sha256": "4bdd4d15960306d57cb97b652fd98c4e7cfe04cf2b4b933a8d2733bd5129ffac",
+   "bytes": 63789,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "crew-430x932": {
+   "file": "crew-430x932.png",
+   "board": "Survey2-Crew",
+   "width": 430,
+   "height": 932,
+   "pictureHeight": 1583,
+   "sha256": "9ab40b94b25330e1e52f98bf843ade24be09151f43276fda15dc3dab2db3927f",
+   "bytes": 96633,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "canvass-phone-430x932": {
+   "file": "canvass-phone-430x932.png",
+   "board": "Canvass-Phone",
+   "width": 430,
+   "height": 932,
+   "pictureHeight": 1498,
+   "sha256": "0544eed7b211ca3ce1e282447193b41f52a19c5bceb300beabdbe219ca165880",
+   "bytes": 61402,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
+  },
+  "sales-gate-gc-390x844": {
+   "file": "sales-gate-gc-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "8beb880666242c17fe0cdf730c5a891487b0429a2825422b66c5ae854f977518",
+   "bytes": 17209,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-gate-pm-390x844": {
+   "file": "sales-gate-pm-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "4988565fb354b0cfe09f547b0e452940474f757f2a5b480b7ee80224d5a09f5e",
+   "bytes": 17325,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-today-offline-390x844": {
+   "file": "sales-today-offline-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "4538c2f96ae351fec3e70961f7ab3536654a2b42a36201150f9bd9121c23b99a",
+   "bytes": 59423,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-job-1045-390x844": {
+   "file": "sales-job-1045-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "a7c3477d73821a7ccdfc917fa4a17cee2dbc4f3aa7fd0cd8a46e85ef6de9b547",
+   "bytes": 37868,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-job-1043-390x844": {
+   "file": "sales-job-1043-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "9ed167a131f744d59681e3870b6d5b97584feb5913ec2223713e996d193d5068",
+   "bytes": 37754,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-job-1041-offline-390x844": {
+   "file": "sales-job-1041-offline-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "493261b45bb5169a143059e4160b4f0d014051f9288570f3bb1c4a2f94586ed0",
+   "bytes": 22660,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-inspect-390x844": {
+   "file": "sales-inspect-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "bec3d12868a3eee03789b59ca92c58eea653f0d7689820275f01bdee91037a42",
+   "bytes": 41433,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-wrap-390x844": {
+   "file": "sales-wrap-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "38d187480761aae7737a9025a09beddb2a52227c7ec2df65f446bb52c0503b61",
+   "bytes": 30038,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-quote-390x844": {
+   "file": "sales-quote-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "334e2c2e36722ad41fde1fb5f44e881e05b0aa324cf0023af6dc7335bdba27c4",
+   "bytes": 47710,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-uploads-offline-390x844": {
+   "file": "sales-uploads-offline-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "0da1f07319f33ce92ecd6a7405baa87a6bd795da60ca49f9a82c69ace9c8cfad",
+   "bytes": 38960,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-measure-390x844": {
+   "file": "sales-measure-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "9cc109f7d2f3b01dc2a9e69fcd44f26d05e1a38b9993565444aa89677354cbe6",
+   "bytes": 26880,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-camera-390x844": {
+   "file": "sales-camera-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "ffd9015c6d50235e738866158a52d06ea98f3912bfc7e4bca000108ae07132d6",
+   "bytes": 30956,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-inspection-copy-390x844": {
+   "file": "sales-inspection-copy-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "c925039fe1fe6e0c2498bcf9b02f934b3b9393771621d330aa098bf710196abe",
+   "bytes": 45203,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-new-lead-390x844": {
+   "file": "sales-new-lead-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "096611ae9308173112f74d775c27b9f5ba3951979efc5569686c55cc8bfd5e38",
+   "bytes": 33153,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-outcome-390x844": {
+   "file": "sales-outcome-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "611170ef808f6e03fee4827dfb9aabe3b728be4f797849fb19e96dec08d97b2a",
+   "bytes": 23396,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-help-390x844": {
+   "file": "sales-help-390x844.png",
+   "board": "Field-Sales",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "8a6ba6b372980de42bc7a2b524e5abf21494115a3875044af6c21baf702fbb3f",
+   "bytes": 29513,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "sales-600x900": {
+   "file": "sales-600x900.png",
+   "board": "Field-Sales",
+   "width": 600,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "1209f8d2b6d379098008f34c9ea1b91f811c8f24d0a58f8410d5f5dd75a02da9",
+   "bytes": 72384,
+   "design": "d3ba06d16c013514752cdedd38efc4932bbf534e4af71aa59175111126f16f90"
+  },
+  "crew-600x900": {
+   "file": "crew-600x900.png",
+   "board": "Survey2-Crew",
+   "width": 600,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "fa697a2d26c5821d122526ad74309bf8c7b4e59c9e5112da5ad2337a8c0ed8a3",
+   "bytes": 66425,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "canvass-phone-600x900": {
+   "file": "canvass-phone-600x900.png",
+   "board": "Canvass-Phone",
+   "width": 600,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "0af087f680d9c7f9173d1705d726ec777e7e928e4b27fceef33f019b4d695a50",
+   "bytes": 59802,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
+  },
+  "crew-back-online-390x844": {
+   "file": "crew-back-online-390x844.png",
+   "board": "Survey2-Crew",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "d4c1bf8e625605c6476d8afc460f1e92e79804a30f85ee5f93ae4cdca03b2e85",
+   "bytes": 53202,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "crew-photos-390x844": {
+   "file": "crew-photos-390x844.png",
+   "board": "Survey2-Crew",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "804f353da18559e7f1f356dc8f81334ac2de9166c9179e9a318d23ac390abeb2",
+   "bytes": 48737,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "crew-notes-390x844": {
+   "file": "crew-notes-390x844.png",
+   "board": "Survey2-Crew",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "8f3a68b8dd5ef86f7596df31792fce57f387350f34513cb8f9b78a9cbbd6c898",
+   "bytes": 38054,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "crew-uploads-390x844": {
+   "file": "crew-uploads-390x844.png",
+   "board": "Survey2-Crew",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "a86d121c07cb979ac99c9f2805ee96e272cdf8a4407ce9b1705ed7a3cfad782d",
+   "bytes": 56559,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "crew-closeout-1032-390x844": {
+   "file": "crew-closeout-1032-390x844.png",
+   "board": "Survey2-Crew",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "700ec89afc83161f14e8424263f13be8d46a744ba83ae94ca0cc190502cf4d80",
+   "bytes": 52920,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "crew-work-order-390x844": {
+   "file": "crew-work-order-390x844.png",
+   "board": "Survey2-Crew",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "7719d1e9d2d3e64019176671cb3ef6b269d6111ab917c3581affc81357a2401f",
+   "bytes": 41547,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "crew-hidden-condition-390x844": {
+   "file": "crew-hidden-condition-390x844.png",
+   "board": "Survey2-Crew",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "391c685ec2701ec59f59b146ec27f7a3d9029fe81d2a35b13a6fdbfb4d33315c",
+   "bytes": 23941,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "crew-profile-390x844": {
+   "file": "crew-profile-390x844.png",
+   "board": "Survey2-Crew",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "10ab5a88456ea88f5f409127a745ed61afb875415cb52112b79c8b725ff8f2c9",
+   "bytes": 56515,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "crew-owner-uploads-390x844": {
+   "file": "crew-owner-uploads-390x844.png",
+   "board": "Survey2-Crew",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "8d5a86b92d68d6e1583ee9ce2932ac3f74a13788e15c3c921c3ce5382758504e",
+   "bytes": 64381,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "crew-pm-390x844": {
+   "file": "crew-pm-390x844.png",
+   "board": "Survey2-Crew",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "04b73e9dc89a8bb4603f7c19350a56c891c6932dc45f40cc20ced785f598b543",
+   "bytes": 53894,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "crew-es-390x844": {
+   "file": "crew-es-390x844.png",
+   "board": "Survey2-Crew",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 1701,
+   "sha256": "a4be74d24a748c6f0f0f6a6db716741a85e8072bce46a99f92d8b16a4cd84c50",
+   "bytes": 103614,
+   "design": "71529ec1e500e9882620e5f1046d7a0a0cc262a312dcdb5a0b5016605ca9a78f"
+  },
+  "shell-es-1440x900": {
+   "file": "shell-es-1440x900.png",
+   "board": "_Shell",
+   "width": 1440,
+   "height": 900,
+   "pictureHeight": 900,
+   "sha256": "327d1a4e8bb42f89c3db5d7aeafcbfcb4de8e1ea84a43ace118e9b59ffecc986",
+   "bytes": 115009,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "shell-es-390x844": {
+   "file": "shell-es-390x844.png",
+   "board": "_Shell",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "773894fb8d367404a937bdbfd05c4780605b425029f3a6b265c23a25d2854386",
+   "bytes": 63648,
+   "design": "e898bd1d1e953024e8ad215ff3c91a6fe1903f5b93e1a4e5342de153bba72df7"
+  },
+  "canvass-phone-offline-390x844": {
+   "file": "canvass-phone-offline-390x844.png",
+   "board": "Canvass-Phone",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "e1422c3add9b4007e3072b5e5cbebddecc6005762ffc3f4f790027f4146c6988",
+   "bytes": 52814,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
+  },
+  "canvass-phone-offline-note-390x844": {
+   "file": "canvass-phone-offline-note-390x844.png",
+   "board": "Canvass-Phone",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "d618f84481fee37877cfe98bc818e67fdaad62648b57340a36129b9856ca6872",
+   "bytes": 49091,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
+  },
+  "canvass-phone-gate-gc-390x844": {
+   "file": "canvass-phone-gate-gc-390x844.png",
+   "board": "Canvass-Phone",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "fef890dbad79d3b642ada8c8bf698f8cf2020baf7917c9a3b4c893cfacc683e1",
+   "bytes": 17248,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
+  },
+  "canvass-phone-pm-390x844": {
+   "file": "canvass-phone-pm-390x844.png",
+   "board": "Canvass-Phone",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "020f71b66bd9d17c8c593263ee2a4ee9215277e9ebed63cc9385391dfce5cc1d",
+   "bytes": 52191,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
+  },
+  "canvass-phone-interested-390x844": {
+   "file": "canvass-phone-interested-390x844.png",
+   "board": "Canvass-Phone",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "0f825f18bdb808ab49d8d2d5a90bc0eec0509f659dc568e9529ec5888c1b4227",
+   "bytes": 54949,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
+  },
+  "canvass-phone-do-not-knock-390x844": {
+   "file": "canvass-phone-do-not-knock-390x844.png",
+   "board": "Canvass-Phone",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "b58201bb3d7ead3397f5d169bdddb7b674f937ce919e7da3d56118d679dad46a",
+   "bytes": 15478,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
+  },
+  "canvass-phone-inspection-booked-390x844": {
+   "file": "canvass-phone-inspection-booked-390x844.png",
+   "board": "Canvass-Phone",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "0d1e5bf1739cc429b325b3b4e2c4444407e80051f7e40b857994dfa23ff85d75",
+   "bytes": 16232,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
+  },
+  "canvass-phone-offline-tap-390x844": {
+   "file": "canvass-phone-offline-tap-390x844.png",
+   "board": "Canvass-Phone",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "cc1d3a7a66e2d1fcb2303b76dbe96bf7691e1d12216fdaa9dfc9c0ff3da18a08",
+   "bytes": 58105,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
+  },
+  "canvass-phone-come-back-390x844": {
+   "file": "canvass-phone-come-back-390x844.png",
+   "board": "Canvass-Phone",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "418d32540d2ffdac22c46b27e53f427ca5300f36e4ac197a38b0f0383961cdb3",
+   "bytes": 56255,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
+  },
+  "canvass-phone-help-390x844": {
+   "file": "canvass-phone-help-390x844.png",
+   "board": "Canvass-Phone",
+   "width": 390,
+   "height": 844,
+   "pictureHeight": 844,
+   "sha256": "97d9801563742815c2daceb8d3a63e4562d5c85d743bf7c5539d4b2d66950eec",
+   "bytes": 44203,
+   "design": "baf564b94b7c38707dfe34a3244d54992cbd624fd6074f98f07651e65d57896c"
   },
   "maps-1440x900": {
    "file": "maps-1440x900.png",

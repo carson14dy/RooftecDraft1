@@ -56,6 +56,17 @@ export interface ViewerRecord {
   companies: CompanyChoice[];
   /** The teams of the current company. */
   teams: TeamChoice[];
+  /** Whether company totals are on for the person's role (A16a): the server leaves them out when not; a screen draws them only when true. */
+  revenueTotals: boolean;
+  /** Show revenue totals, one row per role: sent to the Owner or an Admin only (A16a). */
+  revenueSwitches?: RevenueSwitch[];
+}
+
+/** One role's Show revenue totals switch and the people who hold the role. */
+export interface RevenueSwitch {
+  role: "owner_admin" | "project_manager" | "estimator" | "general_contractor";
+  on: boolean;
+  who: string;
 }
 
 export interface Viewer extends ViewerRecord {

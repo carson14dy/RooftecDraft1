@@ -51,8 +51,8 @@ Plan A46, question 2 (Carson, 2026-11-16) and E10/E11 (2026-11-17). An Admin is 
   - removing access ends that person's sessions (a request with an old cookie gets 401);
   - only the Owner makes or removes an Admin, and an Admin is refused;
   - nobody changes the Owner's role;
-  - nobody raises their own role;
-  - the last Owner/Admin can't be removed;
+  - nobody changes their own role;
+  - nobody changes the Owner's role or access, the Owner included; an Admin taking an Admin's access is refused with a reason (not a 500);
   - the Owner or an Admin changes a role and adds a permission, and Sales, the PM, the GC and Crew are refused;
   - a fixed lock is refused with its reason;
   - an added permission shows who and when, and can be removed;

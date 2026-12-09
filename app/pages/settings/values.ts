@@ -495,7 +495,8 @@ export function settingsValues(i: SettingsInput): Bag {
   Object.assign(out, {
     pgNx: (nc?.choices ?? []).map((ch) => ({ label: nLabel(ch.kind), cells: [{ off: false, sw: true, lock: false, on: ch.on ? "true" : "false", aria: nLabel(ch.kind) + " for you", dis: offline, toggle: () => { if (!offline) actions.setNotice?.(ch.kind, !ch.on); } }] })),
     pgMyNotices: (nc?.choices ?? []).filter((ch) => ch.on).map((ch) => ({ t: nLabel(ch.kind) })),
-    pgMyNoticesLine: nc ? "These are the notices you get. Change them in Notifications." : `Your notices are ${sNo}.`,
+    // The pointer to the Notifications pane is drawn only while that pane is (it is off until its port gate).
+    pgMyNoticesLine: nc ? (panes.some((p) => p[0] === "notices") ? "These are the notices you get. Change them in Notifications." : "These are the notices you get.") : `Your notices are ${sNo}.`,
   });
 
   // Storm and map data: the credit and the source checks as the server sent them. The alert distance and hail settings have no verified route: off.

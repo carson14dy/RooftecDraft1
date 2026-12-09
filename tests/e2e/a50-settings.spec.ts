@@ -2,10 +2,12 @@ import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import pg from "pg";
 
-// A50a (T3): the panes Data and backups, Data sources, Notifications, Words and Your profile on the live Settings page. The Owner reads each,
-// Sales and the Project manager see none of Data and backups, Data sources or Words, and the design's sample backup figures never reach any
-// pane. Synthetic data only. Needs DATABASE_URL.
+// A50a (T3): the panes Data and backups, Data sources, Words and Your profile on the live Settings page. The Owner reads each, Sales and the
+// Project manager see none of Data and backups, Data sources or Words, and the design's sample backup figures never reach any pane. The
+// Notifications pane stays off until its port gate: its address opens Company and its fixed text is never drawn. Synthetic data only.
+// Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
 const RUN = randomBytes(1)[0]! % 200;
@@ -15,8 +17,15 @@ test.setTimeout(150_000);
 
 // What the design's Data block draws as its own sample, and the lines the page never draws.
 const SAMPLE = ["3:17 am", "2.1 GB of 8 GB", "Last backup 3:17 am today", "2.1 GB of 8 GB photos"];
-// Every notice kind of server/notifications.ts's registry (tests/unit/settings-notice-labels.test.ts holds the page's words to it).
-const KEYS = ["quote_waiting_approval", "change_order_waiting", "quote_decision", "change_order_decision", "support_message", "backup", "disk_space"];
+// The Notifications board's fixed text, and the two lines a49 pins: not drawn while the pane is off, on any address. (Your profile's own
+// "Notices you get in the bell" list is drawn: it is the person's own choices, read only.)
+const NOTICES_OFF = [
+  "Alerts on this device",
+  "A change applies to everyone with that role.",
+  "The General contractor is offered",
+  "Notices arrive in the bell. Which notices each role gets:",
+  "Which notices each role gets in the bell",
+];
 const ADDRESSES = ["company", "roles", "rates", "paperwork", "documents", "payments", "st-backup", "data", "sources", "website", "ready", "lists", "notices", "storm", "words", "profile", "access", "nonsense"];
 
 async function signedIn(browser: Browser, baseURL: string, owner: APIRequestContext | null, role: "owner" | "estimator" | "project_manager", n: number) {
@@ -39,24 +48,17 @@ async function signedIn(browser: Browser, baseURL: string, owner: APIRequestCont
   return { context, page: await context.newPage() };
 }
 
-/** No notice kind's key is drawn as a word: not as a cell's text and not in a switch's label ("backup" is also a word of other lines, so it is read whole). */
-const noKeys = (html: string, who: string) => {
-  for (const k of KEYS) {
-    expect(html, `${who}: ${k}`).not.toContain(k.includes("_") ? k : `>${k}<`);
-    expect(html, `${who}: ${k} label`).not.toContain(`aria-label="${k} for you"`);
-  }
-};
 const domText = (page: Page) => page.evaluate(() => document.documentElement.textContent ?? "");
 const nav = (page: Page) => page.getByRole("navigation", { name: "Settings panes" }).getByRole("button");
 
-test("the Owner reads Data and backups, Data sources, Notifications, Words and Your profile; Sales and the Project manager see none of the Owner's panes", async ({ browser, baseURL }) => {
+test("the Owner reads Data and backups, Data sources, Words and Your profile; Sales and the Project manager see none of the Owner's panes", async ({ browser, baseURL }) => {
   const base = baseURL!;
   const { context, page } = await signedIn(browser, base, null, "owner", 1);
   const main = page.locator("main");
 
-  // The nav: A49's six, the four panes of A50a, then the app's own Data and backups section. Getting ready, Lists and Storm stay off.
+  // The nav: A49's six, the three panes of A50a, then the app's own Data and backups section. Getting ready, Lists, Storm and Notifications stay off.
   await page.goto("/settings");
-  await expect(nav(page)).toHaveText(["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments", "Data sources", "Notifications", "Words", "Your profile", "Data and backups"]);
+  await expect(nav(page)).toHaveText(["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments", "Data sources", "Words", "Your profile", "Data and backups"]);
 
   // Data and backups: the app's own section with the disk and the restore checks. No backup has run here, so each reads unknown, never a figure.
   await page.goto("/settings/st-backup");
@@ -64,6 +66,23 @@ test("the Owner reads Data and backups, Data sources, Notifications, Words and Y
   await expect(page.getByTestId("settings-backup-disk")).toHaveText("Backup disk space: unknown");
   await expect(page.getByTestId("settings-restore-line")).toHaveText("No restore check has been recorded yet.");
   await expect(page.getByTestId("settings-restore-checks").locator("li")).toHaveCount(0);
+  // With a finished run and two restore drills on record (synthetic rows, removed again) the section shows the real figure and the results.
+  const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  const ids = { run: "", checks: [] as string[] };
+  try {
+    ids.run = (await db.query("insert into backup_run (status, finished_at, free_disk_bytes, disk_total_bytes) values ('ok', now(), 25000000000, 100000000000) returning id")).rows[0].id;
+    for (const [at, result, detail] of [["2026-12-04T04:00:00Z", "passed", "restored, reconciled with the backup's snapshot, photos verified"], ["2026-12-05T04:00:00Z", "failed", "photo originals did not verify"]] as const) {
+      ids.checks.push((await db.query("insert into restore_check (checked_at, result, detail) values ($1, $2, $3) returning id", [at, result, detail])).rows[0].id);
+    }
+    await page.reload();
+    await expect(page.getByTestId("settings-backup-disk")).toHaveText("75% of the backup disk is used · 25.0 GB free of 100.0 GB");
+    await expect(page.getByTestId("settings-restore-line")).toHaveCount(0);
+    await expect(page.getByTestId("settings-restore-checks").locator("li")).toHaveText(["2026-12-05 · failed · photo originals did not verify", "2026-12-04 · passed · restored, reconciled with the backup's snapshot, photos verified"]);
+  } finally {
+    if (ids.checks.length) await db.query("delete from restore_check where id = any($1)", [ids.checks]);
+    if (ids.run) await db.query("delete from backup_run where id = $1", [ids.run]);
+    await db.end();
+  }
 
   // Data sources: both stores, a press starts a refresh and the route's own refusal is shown (no City address is set here); an upload shows its result.
   await page.goto("/settings/sources");
@@ -84,26 +103,11 @@ test("the Owner reads Data and backups, Data sources, Notifications, Words and Y
   await page.reload();
   await expect(main.getByText(/last export uploaded: \d{4}-\d{2}-\d{2}/)).toBeVisible();
 
-  // Notifications: a line for every kind the Owner receives, in words and never as a key; a switch is saved and read back.
+  // Notifications is off: its address opens Company, and the board's fixed text (the device-alerts switch, the "everyone with that role" line) is not in the page.
   await page.goto("/settings/notices");
-  await expect(main.getByRole("heading", { name: "Notifications", exact: true })).toBeVisible();
-  const table = main.locator("table.pg-nx");
-  for (const label of ["Quote versions waiting for approval", "Change orders waiting on the Owner", "The Owner’s approvals and returns on your quotes", "Approvals and returns on your change orders", "Messages to support", "Backups that failed or are late", "The backup disk is getting full"]) {
-    await expect(table.getByRole("rowheader", { name: label, exact: true })).toBeVisible();
-  }
-  const html = await main.innerHTML();
-  noKeys(html, "owner");
-  // The design's two parts this app cannot stand behind are not drawn: a switch for device alerts and the "everyone with that role" line.
-  await expect(main.getByRole("switch", { name: "Alerts on this device" })).toBeHidden();
-  await expect(main.getByText("A change applies to everyone with that role.")).toBeHidden();
-  const choice = main.getByRole("switch", { name: "Messages to support for you" });
-  await expect(choice).toHaveAttribute("aria-checked", "true");
-  await choice.click();
-  await expect(choice).toHaveAttribute("aria-checked", "false");
-  await page.reload();
-  await expect(main.getByRole("switch", { name: "Messages to support for you" })).toHaveAttribute("aria-checked", "false");
-  await main.getByRole("switch", { name: "Messages to support for you" }).click();
-  await expect(main.getByRole("switch", { name: "Messages to support for you" })).toHaveAttribute("aria-checked", "true");
+  await expect(main.getByRole("heading", { name: "Company", exact: true })).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Notifications", exact: true })).toHaveCount(0);
+  for (const s of NOTICES_OFF) expect(await domText(page), `notices: ${s}`).not.toContain(s);
 
   // Words: edit with a note (a refusal first), history, restore an earlier text, and back to the built-in word.
   await page.goto("/settings/words");
@@ -158,9 +162,15 @@ test("the Owner reads Data and backups, Data sources, Notifications, Words and Y
   // The page reads in Español (after a reload: the frame's own switch reads the viewer again on the next load), and the Words pane keeps each English word English.
   await page.reload();
   await expect(main.locator("nav.pg-nav").getByText("Fuentes de datos")).toBeVisible();
+  // In Español the Words pane's own words read in Español, and each side-by-side text stays as stored (English stays English).
+  const esFile = (await (await context.request.get("/words/es.json")).json()) as Record<string, string>;
   await page.goto("/settings/words");
   await main.locator("#pg-wq").fill("Dashboard");
-  await expect(main.locator('li[data-w="registry.dashboard"]')).toContainText("Dashboard");
+  const esRow = main.locator('li[data-w="registry.dashboard"]');
+  await expect(esRow).toBeVisible();
+  await expect(main.locator(".pg-wh")).toContainText("Dónde se usa");
+  await expect(esRow.locator("button", { hasText: "Editar…" })).toBeVisible();
+  await expect(esRow.locator("span[data-sh-nw]")).toHaveText(["Dashboard", esFile["registry.dashboard"]!]);
   expect((await context.request.put("/api/me/language", { data: { language: "en" } })).ok()).toBe(true);
 
   // The design's sample backup figures never reach the DOM, on any address, with a sheet open or not.
@@ -168,13 +178,13 @@ test("the Owner reads Data and backups, Data sources, Notifications, Words and Y
     await page.goto("/settings/" + where);
     await expect(main.getByRole("heading").first()).toBeVisible();
     const text = await domText(page);
-    for (const s of SAMPLE) expect(text, `${where}: ${s}`).not.toContain(s);
+    for (const s of [...SAMPLE, ...NOTICES_OFF]) expect(text, `${where}: ${s}`).not.toContain(s);
   }
   await page.goto("/settings#st-backup");
   await expect(page.getByTestId("settings-backup")).toBeVisible();
   for (const s of SAMPLE) expect(await domText(page), `#st-backup: ${s}`).not.toContain(s);
 
-  // Sales and the Project manager: Company, Notifications and Your profile only. The Owner/Admin routes are never asked for.
+  // Sales and the Project manager: Company and Your profile only. The Owner/Admin routes are never asked for.
   const ownerApi = context.request;
   for (const [i, role] of (["estimator", "project_manager"] as const).entries()) {
     const other = await signedIn(browser, base, ownerApi, role, 2 + i);
@@ -182,21 +192,20 @@ test("the Owner reads Data and backups, Data sources, Notifications, Words and Y
     other.page.on("request", (r) => asked.push(new URL(r.url()).pathname));
     const om = other.page.locator("main");
     await other.page.goto("/settings");
-    await expect(nav(other.page)).toHaveText(["Company", "Notifications", "Your profile"]);
-    for (const where of ["sources", "words", "data", "st-backup"]) {
+    await expect(nav(other.page)).toHaveText(["Company", "Your profile"]);
+    for (const where of ["sources", "words", "data", "st-backup", "notices"]) {
       await other.page.goto("/settings/" + where);
       await expect(om.getByRole("heading", { name: "Company", exact: true })).toBeVisible();
       await expect(other.page.getByTestId("settings-backup")).toHaveCount(0);
       const text = await domText(other.page);
-      for (const s of SAMPLE) expect(text, `${role} ${where}: ${s}`).not.toContain(s);
+      for (const s of [...SAMPLE, ...NOTICES_OFF]) expect(text, `${role} ${where}: ${s}`).not.toContain(s);
     }
-    await other.page.goto("/settings/notices");
-    await expect(om.getByRole("heading", { name: "Notifications", exact: true })).toBeVisible();
-    await expect(om.locator("table.pg-nx").getByRole("rowheader").first()).toBeVisible();
-    noKeys(await om.innerHTML(), role);
-    await expect(om.getByRole("switch", { name: "Messages to support for you" })).toHaveCount(0);
+    // The panes they do see: Company (above) and Your profile.
     await other.page.goto("/settings/profile");
     await expect(om.getByRole("button", { name: "English" })).toHaveAttribute("aria-pressed", "true");
+    await expect(om.getByText("These are the notices you get.", { exact: true })).toBeVisible();
+    const profileText = await domText(other.page);
+    for (const s of [...SAMPLE, ...NOTICES_OFF]) expect(profileText, `${role} profile: ${s}`).not.toContain(s);
     expect(asked.filter((p) => /^\/api\/(city|system\/backups|words\/history)/.test(p)), role).toEqual([]);
     await other.context.close();
   }

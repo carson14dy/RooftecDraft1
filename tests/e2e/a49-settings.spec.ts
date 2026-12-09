@@ -82,21 +82,22 @@ test("the Owner reads Company, changes and restores a custom price, and sees Pay
     await page.goto("/settings#st-backup");
     await expect(page.getByTestId("settings-backup-note")).toBeVisible();
 
-    // The nav shows A49's six panes, A50a's four (Data sources, Notifications, Words, Your profile) and Data and backups; Getting ready, Lists and
-    // Storm and map data stay off until their port gate (tests/e2e/a50-settings.spec.ts reads the four panes).
+    // The nav shows A49's six panes, A50a's three (Data sources, Words, Your profile) and Data and backups; Getting ready, Lists, Storm and map data
+    // and Notifications stay off until their port gate (tests/e2e/a50-settings.spec.ts reads the three panes).
     const SIX = ["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments"];
     await page.goto("/settings");
-    await expect(page.getByRole("navigation", { name: "Settings panes" }).getByRole("button")).toHaveText([...SIX, "Data sources", "Notifications", "Words", "Your profile", "Data and backups"]);
+    await expect(page.getByRole("navigation", { name: "Settings panes" }).getByRole("button")).toHaveText([...SIX, "Data sources", "Words", "Your profile", "Data and backups"]);
 
     // Every line pinned in tests/unit/design-leftovers.test.ts, and the design's two sample backup lines, never reach the DOM (hidden or not):
-    // not on any of the six panes, the backup section (its three addresses), P-60 or an address of a pane that is still off. A50a draws the
-    // Notifications and Your profile panes, so the three Notifications lines are read in tests/e2e/a50-settings.spec.ts instead.
+    // not on any of the six panes, the backup section (its three addresses), P-60 or an address of a pane that is still off (Notifications too).
     const never = [
       "Expires within 30 days. A bell item is raised.",
       "A license that expires within 30 days raises a bell item.",
       "Carson DeYoung edited it at 10:09 am",
       "A backup runs every night. If none finishes within 26 hours you are told here and in the bell.",
       "A license that is not entered never reads as valid. One that expires within 30 days raises a bell item.",
+      "Notices arrive in the bell. Which notices each role gets:",
+      "Which notices each role gets in the bell",
       "The alert goes to the bell of the Owner and an Admin, and of the Project manager while he holds Maps. No homeowner is messaged.",
       "Last backup 3:17 am today",
       "2.1 GB of 8 GB photos",
@@ -108,7 +109,7 @@ test("the Owner reads Company, changes and restores a custom price, and sees Pay
       const text = await domText();
       for (const s of never) expect(text, `${where}: ${s}`).not.toContain(s);
       // The addresses of a pane that is still off open Company (they are not redirected, and draw no pane of their own).
-      if (!["company", "roles", "rates", "paperwork", "documents", "payments", "st-backup", "data", "sources", "notices", "words", "profile"].includes(where)) {
+      if (!["company", "roles", "rates", "paperwork", "documents", "payments", "st-backup", "data", "sources", "words", "profile"].includes(where)) {
         await expect(main.getByRole("heading", { name: "Company", exact: true })).toBeVisible();
         await expect(main.getByText("City contractor license number")).toBeVisible();
       }

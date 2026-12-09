@@ -17,9 +17,10 @@ import { Sheets } from "../../ui/generated/_shell/Sheets";
 // (so authorize(), cookies and View as all apply), and fetches its own data again after each write. The values the design's
 // board reads come from app/pages/settings/values.ts. The sample build draws the same board through the same values builder, on a fixture client (app/sample/settings-client.ts).
 //
-// A50a (T3): five panes join the page, Data sources, Notifications, Words and Your profile, and Data and backups gains the disk and the
-// restore checks. Getting ready, Lists and Storm and map data stay off until the port gate wraps their no-source parts. The Owner/Admin
-// routes (City, Words, backups) are read for the Owner/Admin only; every write refetches the reads it changes.
+// A50a (T3): Data sources, Words and Your profile join the page, and Data and backups gains the disk and the restore checks. Getting ready,
+// Lists, Storm and map data and Notifications stay off until the port gate wraps their no-source parts (the Notifications pane's client
+// wiring, the choices and notice-labels.ts, is kept but unreachable). The Owner/Admin routes (City, Words, backups) are read for the
+// Owner/Admin only; every write refetches the reads it changes.
 
 /** The company identity sheet (the design's P-60): the seven fields it draws, as typed. */
 const CO_KEYS = ["dname", "legal", "laddr", "phone", "email", "lic1", "lic2"] as const;
@@ -32,11 +33,15 @@ interface CoSheet {
 }
 
 /**
- * What this page draws: A49's six panes, then Data sources, Notifications, Words and Your profile, and the app's own Data and backups section.
- * The design's Data block is never listed (its sample figures stay off the page); a viewer who is not the Owner/Admin gets Company,
- * Notifications and Your profile (values.ts drops the Owner/Admin-only panes whatever is listed here).
+ * What this page draws: A49's six panes, then Data sources, Words and Your profile, and the app's own Data and backups section.
+ * The design's Data block is never listed (its sample figures stay off the page); a viewer who is not the Owner/Admin gets Company
+ * and Your profile (values.ts drops the Owner/Admin-only panes whatever is listed here). "notices" is not listed: the board's pane draws
+ * fixed text this app cannot stand behind, so the port gate wraps it first and a later ticket lists it here again.
  */
-const LAYOUT: SettingsLayout = { panes: [...PANES.map((p) => p[0]), "sources", "notices", "words", "profile"], mine: ["company", "notices", "profile"] };
+const LAYOUT: SettingsLayout = { panes: [...PANES.map((p) => p[0]), "sources", "words", "profile"], mine: ["company", "profile"] };
+
+/** The one line every write says when the connection is down (values.ts draws the same words under a sheet's Save). */
+const OFFLINE_SAVE = "Saving needs a connection. Nothing was saved.";
 
 const EMPTY: SettingsPageData = { company: null, legal: null, settings: null, rates: null, backups: null, laborWarranty: null };
 
@@ -143,12 +148,21 @@ export function SettingsPage() {
   }, [owner, tries]);
 
   // A City refresh the server is still driving: read its state again until it finishes. A read only; nothing here starts a run.
-  const running = owner && (["permits", "parcels"] as const).some((k) => data.city?.[k]?.lastRun?.state === "running");
+  // The tick reads only /api/city/status. A failed read keeps what is drawn and tries again on the next tick; after a press whose first read
+  // failed there is nothing drawn yet, so `watch` keeps the ticks going until one read arrives.
+  const [watch, setWatch] = useState(false);
+  const [pollN, setPollN] = useState(0);
+  const running = owner && ((["permits", "parcels"] as const).some((k) => data.city?.[k]?.lastRun?.state === "running") || (watch && !data.city));
   useEffect(() => {
     if (!running) return;
-    const t = setTimeout(() => void refresh(), 2500);
+    const t = setTimeout(() => {
+      void read<CityStatus>("/api/city/status").then((city) => {
+        if (city) setData((d) => ({ ...d, city, unavailable: { ...d.unavailable, city: false } }));
+        setPollN((n) => n + 1);
+      });
+    }, 2500);
     return () => clearTimeout(t);
-  }, [running, data, refresh]);
+  }, [running, pollN]);
 
   // The server never sees the fragment, so the hash reads only after mount (no hydration mismatch). The Index's "#st-backup" link, and its address (/settings/st-backup), open the Data and backups section this page draws itself.
   const pane = params.pane === "st-backup" || (!params.pane && mounted && hash === "#st-backup") ? "st-backup" : params.pane;
@@ -167,7 +181,10 @@ export function SettingsPage() {
   // Data sources: a press starts a refresh; the route's own refusal is shown as it came. The reads are fetched again at once and while it runs.
   const refreshCity = (layer: "permits" | "parcels") => {
     setSrcErr("");
-    api("POST", "/api/city/refresh", { layer }).then(refresh, async (e) => {
+    api("POST", "/api/city/refresh", { layer }).then(async () => {
+      setWatch(true);
+      await refresh();
+    }, async (e) => {
       setSrcErr(message(e));
       await refresh();
     });
@@ -240,6 +257,7 @@ export function SettingsPage() {
     toast("The word is saved. It shows at once wherever it is used.");
   };
   const wordBack = (key: string) => {
+    if (!online) return toast(OFFLINE_SAVE);
     void (async () => {
       try {
         for (const l of ["en", "es"] as const) {
@@ -267,10 +285,12 @@ export function SettingsPage() {
     });
   };
   const restoreWord = (row: WordRow, key: string) => {
-    if (!online) return;
+    if (!online) return toast(OFFLINE_SAVE);
     api("POST", "/api/words/restore", { idempotencyKey: newKey(), key, language: row.language, restoresId: row.id }).then(async () => {
       await refresh();
-      setHist(await loadHist(key));
+      // The restore is done; if the history cannot be read again the open sheet says so, never an empty list.
+      const h = await loadHist(key);
+      setHist((cur) => h ?? { key, title: cur?.title ?? "History", now: "The history is unavailable. Close it and open it again.", rows: [] });
       toast("The earlier text is back.");
     }, fail);
   };
@@ -413,7 +433,8 @@ export function SettingsPage() {
       // A word put back to the built-in text keeps its rows (the history is append-only), so "Changed" is read against the built-in text.
       pgWrows: (v.pgWrows as Record<string, any>[]).map((r) => {
         const f = wordsData?.files, differs = f ? r.en !== f.en[r.key] || r.es !== (f.es[r.key] ?? "") : r.changed;
-        return { ...r, changed: differs, chLine: differs ? "Changed" : "", histGo: (e: unknown) => openHistory(r.key, e) };
+        // Each side-by-side text is its own data-sh-nw span, so the page's translation leaves it alone and the pane's own words still translate.
+        return { ...r, en: <span data-sh-nw="">{r.en}</span>, es: <span data-sh-nw="">{r.es}</span>, changed: differs, chLine: differs ? "Changed" : "", histGo: (e: unknown) => openHistory(r.key, e) };
       }),
       pgWS: { btn: ws?.busy ? "Saving…" : "Save", title: ws ? "Edit a word" : "", where: ws ? "Used in: " + wk.split(".")[0] : "", built: ws ? `Built in: ${wordsData?.files.en[wk] ?? ""} · ${wordsData?.files.es[wk] ?? ""}` : "", marks: marks ? `Keep ${[...new Set(marks)].join(" and ")} in both texts. It stands for a value.` : "" },
       pgFld: { en: fieldIn("en"), es: fieldIn("es"), note: fieldIn("note") },
@@ -455,19 +476,7 @@ export function SettingsPage() {
   const customIds = [...new Set([...(data.rates?.custom ?? []), ...Object.keys(data.history ?? {})])].filter((id) => lineOf(id) && (data.history?.[id]?.length ?? 0) > 0);
   const showCustom = values.pgIs?.rates && customIds.length > 0;
   const showBackup = owner && values.pgBackup;
-  // The Words pane shows each word in both languages side by side, so the page's own translation stays off there: an English cell must not turn into Español.
-  const wordsRead = values.pgIs?.words ? {} : { "data-sh-words": "" };
-
-  // The design's Notifications pane draws two things this app cannot stand behind: an "Alerts on this device" switch (device alerts do not exist yet,
-  // so it would do nothing) and a line that says a change applies to everyone with the role (a choice is the person's own). Both are left undrawn.
-  useEffect(() => {
-    const hide = (el: Element | null | undefined) => el instanceof HTMLElement && (el.style.display = "none");
-    const sw = document.querySelector('main button[aria-label="Alerts on this device"]');
-    const block = sw?.closest(".pg-blk");
-    hide(block);
-    if (block?.previousElementSibling?.tagName === "H3") hide(block.previousElementSibling);
-    document.querySelectorAll("main p.kit-muted").forEach((p) => p.textContent?.startsWith("The General contractor is offered") && hide(p));
-  });
+  const wordsRead = { "data-sh-words": "" };
   return (
     // data-sh-words: the page reads in the person's language through the word files (app/shell/words.ts).
     <>

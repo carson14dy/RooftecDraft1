@@ -16,13 +16,14 @@ describe("the Notifications pane's labels", () => {
       expect(NOTICE_LABELS[k.key], k.key).not.toBe(k.key);
     }
   });
-  it("is in both word files, so the pane reads in Español too", () => {
-    const keys = Object.entries(en).filter(([, text]) => Object.values(NOTICE_LABELS).includes(text)).map(([key]) => key);
+  it("is in both word files, and each label reads differently in Español", () => {
+    const enText = en as Record<string, string>;
+    const esText = es as Record<string, string>;
     for (const label of Object.values(NOTICE_LABELS)) {
-      const key = Object.entries(en).find(([, text]) => text === label)?.[0];
+      const key = Object.entries(enText).find(([, text]) => text === label)?.[0];
       expect(key, label).toBeTruthy();
-      expect((es as Record<string, string>)[key!], label).toBeTruthy();
+      expect(esText[key!], `${label}: Español`).toBeTruthy();
+      expect(esText[key!], `${label}: Español differs from English`).not.toBe(label);
     }
-    expect(keys.length).toBeGreaterThanOrEqual(Object.keys(NOTICE_LABELS).length);
   });
 });

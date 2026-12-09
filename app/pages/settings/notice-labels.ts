@@ -1,0 +1,12 @@
+// The Notifications pane's words for each notice kind (A50a). GET /api/notifications/choices answers with the kind's key only, so the page
+// words every kind from this map: one line for each kind in server/notifications.ts's NOTICE_KINDS (tests/unit/settings-notice-labels.test.ts
+// holds the two lists together, and the word files hold each line). Pure data: no import, no request.
+export const NOTICE_LABELS: Readonly<Record<string, string>> = {
+  quote_waiting_approval: "Quote versions waiting for approval",
+  change_order_waiting: "Change orders waiting on the Owner",
+  quote_decision: "The Owner’s approvals and returns on your quotes",
+  change_order_decision: "Approvals and returns on your change orders",
+  support_message: "Messages to support",
+  backup: "Backups that failed or are late",
+  disk_space: "The backup disk is getting full",
+};

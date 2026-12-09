@@ -26,6 +26,8 @@ describe("page parts split from the board file (A49)", () => {
       expect(board).toContain(`export { ${parts.join(", ")} };`);
       for (const p of parts) expect(board).not.toMatch(new RegExp(`function ${p}\\(`));
       expect(page).not.toMatch(/export default/);
+      // The point of the split: the page parts never import the shell blocks the board's default export draws.
+      expect(page).not.toMatch(/from "[^"]*_shell\/(Header|Nav|Foot|Rail)"/);
     });
   }
 

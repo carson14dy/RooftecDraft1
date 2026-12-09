@@ -6,6 +6,7 @@ import { isUuid } from "../db";
 import type { Handler } from "../http";
 import { nowMs } from "../clocks";
 import { sha256Hex } from "../quote-pdf";
+import { idempotency } from "../quotes";
 import type express from "express";
 
 /** Shared by the Tools page's notes, tasks and lists (A21). Every row is the calling member's own: each query filters on the member. */
@@ -40,12 +41,8 @@ export function optionalId(b: Record<string, unknown>, key: string): string | nu
   return v.toLowerCase();
 }
 
-/** The idempotency key of a create (8 to 200 characters). */
-export function keyOf(b: Record<string, unknown>): string {
-  const v = b.idempotencyKey;
-  if (typeof v !== "string" || v.length < 8 || v.length > 200) throw new HttpError(400, "invalid", "idempotencyKey must be 8 to 200 characters.");
-  return v;
-}
+/** The idempotency key of a create: the house rule (8 to 200 characters, no reserved "receipt:" prefix), from server/quotes.ts as the other route modules use it. */
+export const keyOf = (b: Record<string, unknown>): string => idempotency(b);
 
 export const hashOf = (v: unknown): string => sha256Hex(canonicalJson(v));
 
@@ -68,7 +65,13 @@ export async function jobNumbers(c: pg.PoolClient, ids: readonly (string | null)
 /** The company's day today, YYYY-MM-DD, in its own time zone (from the database's instant; never the process's zone). */
 export async function companyToday(c: pg.PoolClient): Promise<string> {
   const { rows } = await c.query<{ time_zone: string }>("select time_zone from company where id = app_company_id()");
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: rows[0]!.time_zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(Number(await nowMs(c))));
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-CA", { timeZone: rows[0]!.time_zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(Number(await nowMs(c))));
+  } catch (e) {
+    if (e instanceof RangeError) throw new HttpError(409, "time_zone_invalid", "The company's time zone is not set or is not valid. Set it in Settings, then try again.");
+    throw e;
+  }
   const get = (t: string) => parts.find((p) => p.type === t)!.value;
   return `${get("year")}-${get("month")}-${get("day")}`;
 }

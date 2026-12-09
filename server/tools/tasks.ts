@@ -150,11 +150,15 @@ export function registerTaskRoutes(api: express.Router, route: Route): void {
     route("tools.tasks", async (req, a, c) => {
       const id = idParam(req);
       const rev = revision(body(req));
+      // Only a task in the other state is updated: done on a done task (or reopen on an open one) leaves the row as it is, with no done_at rewrite and no revision bump.
       const { rowCount } = await c.query(
-        `update tool_task set done_at = ${done ? "now()" : "null"} where id = $1 and membership_id = $2 and revision = $3`,
+        `update tool_task set done_at = ${done ? "now()" : "null"} where id = $1 and membership_id = $2 and revision = $3 and (done_at is not null) = ${done ? "false" : "true"}`,
         [id, a.membershipId, rev],
       );
-      if (!rowCount) await staleOrNotMine(c, "tool_task", id, a.membershipId);
+      if (!rowCount) {
+        const already = await c.query("select 1 from tool_task where id = $1 and membership_id = $2 and revision = $3", [id, a.membershipId, rev]);
+        if (!already.rowCount) await staleOrNotMine(c, "tool_task", id, a.membershipId);
+      }
       return { body: { task: await one(c, id, a.membershipId) } };
     });
   api.post("/tools/tasks/:id/done", mark(true));

@@ -134,8 +134,14 @@ describe.skipIf(!hasDatabase)("A21: notes, tasks and lists", () => {
       expect(done.body.task).toMatchObject({ done: true, group: "done", revision: 5 });
       expect(done.body.task.doneAt).toMatch(/^\d{4}-\d\d-\d\dT/);
       expect((await api(sales, "POST", `tasks/${task.id}/done`, { revision: 4 })).status).toBe(409);
+      const again = await api(sales, "POST", `tasks/${task.id}/done`, { revision: 5 }); // done on a done task: the row is left as it is
+      expect(again.status, JSON.stringify(again.body)).toBe(200);
+      expect(again.body.task).toMatchObject({ done: true, revision: 5, doneAt: done.body.task.doneAt });
       const reopened = await api(sales, "POST", `tasks/${task.id}/reopen`, { revision: 5 });
-      expect(reopened.body.task).toMatchObject({ done: false, doneAt: null, group: "no-date" });
+      expect(reopened.body.task).toMatchObject({ done: false, doneAt: null, group: "no-date", revision: 6 });
+      const reopenedAgain = await api(sales, "POST", `tasks/${task.id}/reopen`, { revision: 6 }); // reopen on an open task: no change, no revision bump
+      expect(reopenedAgain.status, JSON.stringify(reopenedAgain.body)).toBe(200);
+      expect(reopenedAgain.body.task).toMatchObject({ done: false, doneAt: null, revision: 6 });
 
       expect((await api(sales, "DELETE", `tasks/${task.id}`)).status).toBe(200);
       expect((await api(sales, "DELETE", `tasks/${task.id}`)).status).toBe(404);
@@ -234,6 +240,27 @@ describe.skipIf(!hasDatabase)("A21: notes, tasks and lists", () => {
         await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "tools", level: "full" });
       }
       expect((await api(sales, "GET", "notes")).status).toBe(200);
+    });
+  });
+
+  describe("house rules", () => {
+    it("refuses the reserved receipt: prefix on an idempotency key, as the other routes do", async () => {
+      const r = await api(w.ownerA, "POST", "notes", { idempotencyKey: "receipt:abcdefgh", title: "Reserved" });
+      expect(r.status).toBe(400);
+      expect((await api(w.ownerA, "POST", "tasks", { idempotencyKey: "receipt:abcdefgh", title: "Reserved" })).status).toBe(400);
+      expect((await api(w.ownerA, "POST", "lists", { idempotencyKey: "receipt:abcdefgh", name: "Reserved" })).status).toBe(400);
+    });
+
+    it("answers 409 with a plain message, not a 500, when the company's time zone is not valid", async () => {
+      await w.pool.query("update company set time_zone = 'Nowhere/Land' where id = $1", [w.companyA]);
+      try {
+        const r = await api(w.ownerA, "GET", "tasks");
+        expect(r.status, JSON.stringify(r.body)).toBe(409);
+        expect(JSON.stringify(r.body)).toMatch(/time zone/i);
+      } finally {
+        await w.pool.query("update company set time_zone = $2 where id = $1", [w.companyA, tz]);
+      }
+      expect((await api(w.ownerA, "GET", "tasks")).status).toBe(200);
     });
   });
 

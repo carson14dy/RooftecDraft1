@@ -2,6 +2,11 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
+## 2026-12-09: Canvas job limit 60 to 90 minutes
+
+- 2026-12-09 (coordinator, under 'just do recommended'): canvas job limit 60 to 90 minutes; A8b's run reached 296 of 306 tests at 60.
+- **Scope:** `.github/workflows/ci.yml` (the canvas job's `timeout-minutes`), `tests/unit/ci-workflow.test.ts`. The pixel gate keeps 30.
+
 ## 2026-12-08: A15b, sales commission: the record and the rule
 
 - **Scope:** A15b of the app plan ([record](docs/tasks/A15b.md)), on `claude/a15b-commission`, on main after A15 (pull request 65, merged 2026-12-08). New: migration `050_commission.sql` (`commission_rate`, `project_lead_type`, `commission_line`), `packages/domain/src/commission.ts` (pure), `server/commission.ts`, the actions `commission.read` and `commission.manage` (fixed locks), `tests/integration/a15b-commission.test.ts`, `packages/domain/test/commission.test.ts`. Changed: `server/payment-inbound.ts` (a cleared payment makes its line in the same transaction), `server/closeout.ts` (closing makes the adjustment), `server/projects.ts` (a Sales-entered lead is found by him), `server/export.ts`, `a15-sweeps.test.ts` and the two unit tests that count actions and unbuilt areas. No golden fixture value changed, no package added, no constant value changed; COM-3/COM-4 added to the block (0.6), below.

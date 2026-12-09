@@ -338,6 +338,25 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
       expect((await stop(nobody, a.contactId, ["call"], 1)).status).toBe(404);
     });
 
+    it("Sales see a merged member's stop only as a flag: not when or who stopped it, nor that member's consent", async () => {
+      const a = await fresh("FlagA"); // a job of w.estimatorA
+      const b = await fresh("FlagB", eli.userId); // a job of eli only
+      // The Owner stops B while it is its own customer, so the stop is on B alone; then B is merged into A.
+      expect((await stop(w.ownerA, b.contactId, ["text"], await rev(b.contactId))).status).toBe(200);
+      expect((await merge(w.ownerA, b.contactId, a.contactId, await rev(b.contactId))).status).toBe(200);
+      const owner = (await panel(w.ownerA, a.contactId)).body.doNotContact.text;
+      expect(owner).toMatchObject({ suppressed: true, reason: "stopped", stopped: { by: w.ownerA.userId } });
+      const sales = await panel(w.estimatorA, a.contactId);
+      expect(sales.body.doNotContact.text).toMatchObject({ suppressed: true, reason: "stopped", stopped: null });
+      expect(JSON.stringify(sales.body)).not.toContain(w.ownerA.userId);
+      expect(JSON.stringify(sales.body)).not.toContain(owner.stopped.at);
+      // The same holds in the answer to a stop Sales record on another channel.
+      const s = await stop(w.estimatorA, a.contactId, ["email"], sales.body.revision);
+      expect(s.status, JSON.stringify(s.body)).toBe(200);
+      expect(s.body.doNotContact.text).toMatchObject({ suppressed: true, stopped: null });
+      expect(s.body.doNotContact.email.stopped).toMatchObject({ by: w.estimatorA.userId });
+    });
+
     it("a stop from either contact stops the merged customer: opt-out, stop and consent, in the list, the panel and the stop and clear", async () => {
       const a = await fresh("DncA");
       const b = await fresh("DncB");

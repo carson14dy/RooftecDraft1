@@ -135,15 +135,27 @@ async function stateOf(c: pg.PoolClient, contactIds: string[]): Promise<{ signal
   };
 }
 
-const suppressionView = ({ signals: s, stops }: { signals: SuppressionSignals; stops: Stops }) => {
+type State = { signals: SuppressionSignals; stops: Stops };
+
+/** suppressed and reason come from the whole group; consented and stopped (when and who) from `detail`, the members the actor may see. */
+const suppressionView = ({ signals: s }: State, detail: State) => {
   const one = (ch: ContactChannel) => {
     const reason = suppressionReason(s, ch);
     return { suppressed: reason !== null, reason };
   };
   // consented is what the customer gave (null: nothing recorded); stopped is what they withdrew, with when and who. Separate facts.
-  const per = (ch: DncChannel) => ({ ...one(ch), consented: s.consent[ch], stopped: stops[ch] });
+  const per = (ch: DncChannel) => ({ ...one(ch), consented: detail.signals.consent[ch], stopped: detail.stops[ch] });
   return { optedOut: s.optedOut, call: per("call"), text: per("text"), email: per("email"), inPerson: one("in_person") };
 };
+
+/**
+ * The do-not-contact view of a customer. Every member's signals decide whether a channel is suppressed (a safety flag reaches Sales too), but
+ * Sales see the consent and the stop's when and who only of the members on their own jobs.
+ */
+async function dncView(c: pg.PoolClient, actor: Actor, members: string[], all: string[]) {
+  const whole = await stateOf(c, all);
+  return suppressionView(whole, scopeParam(actor) === null || members.length === all.length ? whole : await stateOf(c, members));
+}
 
 /** The customer whose survivor is this id, as the actor sees it, or null when no member is on a job in their scope. */
 async function customerOf(c: pg.PoolClient, actor: Actor, survivor: string): Promise<Customer | null> {
@@ -174,13 +186,14 @@ async function readable(c: pg.PoolClient, actor: Actor, id: string): Promise<Cus
 }
 
 /** The customer a write acts on: the head the revision guards, and the whole group it reaches. Sales reach only a customer they may read. */
-async function writable(c: pg.PoolClient, actor: Actor, id: string): Promise<{ id: string; all: string[] }> {
+async function writable(c: pg.PoolClient, actor: Actor, id: string): Promise<{ id: string; members: string[]; all: string[] }> {
   if (scopeParam(actor) !== null) {
     const r = await readable(c, actor, id);
-    return { id: r.id, all: r.all };
+    return { id: r.id, members: r.members, all: r.all };
   }
   const survivor = await survivorOf(c, id);
-  return { id: survivor, all: await groupOf(c, survivor) };
+  const all = await groupOf(c, survivor);
+  return { id: survivor, members: all, all };
 }
 
 /** The channels a do-not-contact request names: a non-empty list of call, text, email. Checked before anything is read or written. */
@@ -205,7 +218,7 @@ export function registerCustomerRoutes(api: express.Router, route: Route): void 
       const ct = await customerOf(c, actor, survivor);
       if (!ct) continue;
       const jobs = (await c.query<JobRow>(JOBS_SQL, [scopeParam(actor), ct.members])).rows;
-      const s = suppressionView(await stateOf(c, ct.all));
+      const s = await dncView(c, actor, ct.members, ct.all);
       customers.push({ id: ct.id, name: ct.name, revision: ct.revision, jobs: jobs.map(jobView), doNotContact: { call: s.call.suppressed, text: s.text.suppressed, email: s.email.suppressed, optedOut: s.optedOut } });
     }
     customers.sort((x, y) => {
@@ -232,7 +245,7 @@ export function registerCustomerRoutes(api: express.Router, route: Route): void 
       revision: ct.revision,
       contactPoints: points.map((p) => ({ id: p.id, contactId: p.contact_id, kind: p.kind, contact: p.value, consent: { call: p.consent_call, text: p.consent_text, email: p.consent_email } })),
       mergedContactIds: ct.members.filter((m) => m !== ct.id),
-      doNotContact: suppressionView(await stateOf(c, ct.all)),
+      doNotContact: await dncView(c, actor, ct.members, ct.all),
       jobs: jobs.map(jobView),
     };
     if (actor.role !== "general_contractor") {
@@ -262,7 +275,7 @@ export function registerCustomerRoutes(api: express.Router, route: Route): void 
     const head = await c.query<{ revision: number }>(`update contact set ${set} where id = $1 and revision = $2 returning revision`, [t.id, rev, actor.userId]);
     if (!head.rows[0]) return staleOrMissing(c, "contact", t.id);
     await c.query(`update contact set ${set} where id = any($1::uuid[]) and id <> $2`, [t.all, t.id, actor.userId]);
-    return { body: { id: t.id, revision: head.rows[0].revision, doNotContact: suppressionView(await stateOf(c, t.all)) } };
+    return { body: { id: t.id, revision: head.rows[0].revision, doNotContact: await dncView(c, actor, t.members, t.all) } };
   }));
 
   // Clear: remove the stop on the named channels from every member. Consent is not touched: a point that never consented still has not
@@ -278,7 +291,7 @@ export function registerCustomerRoutes(api: express.Router, route: Route): void 
     const head = await c.query<{ revision: number }>(`update contact set ${set} where id = $1 and revision = $2 returning revision`, [t.id, rev]);
     if (!head.rows[0]) return staleOrMissing(c, "contact", t.id);
     await c.query(`update contact set ${set} where id = any($1::uuid[]) and id <> $2`, [t.all, t.id]);
-    return { body: { id: t.id, revision: head.rows[0].revision, doNotContact: suppressionView(await stateOf(c, t.all)) } };
+    return { body: { id: t.id, revision: head.rows[0].revision, doNotContact: await dncView(c, actor, t.members, t.all) } };
   }));
 
   // Merge: contact :id (B) into the survivor `into` (A), by pointer; nothing moves. Owner/Admin only, as do-not-contact. The key is the house

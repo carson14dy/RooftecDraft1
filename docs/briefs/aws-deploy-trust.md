@@ -36,7 +36,7 @@ Carson renamed the repository from `carson14dy/SiouxFallsApp` to `carson14dy/Roo
 - No new dependency or tool.
 
 ## Acceptance checks
-- [ ] `grep -rni "carson14dy/siouxfallsapp" infra/ scripts/ tests/unit/infra-check.test.ts .github/ deploy/ ops/` prints nothing
+- [ ] `grep -rni "carson14dy/siouxfallsapp" infra/ scripts/ .github/ deploy/ ops/` prints nothing (the test file keeps the old name once, inside the case that proves it is refused)
 - [ ] `npx vitest run tests/unit/infra-check.test.ts` passes, including the cases that refuse a wildcard branch and another repository
 - [ ] The infra check passes on `infra/aws/`, and fails if `iam.tf` still names `SiouxFallsApp`. Show that red run once, then the green one.
 - [ ] CI's "AWS setup files" job passes `tofu fmt -check` and `tofu validate` on `infra/aws/`

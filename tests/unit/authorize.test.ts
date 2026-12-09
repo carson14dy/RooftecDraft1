@@ -41,6 +41,7 @@ const CREW_DENIED: Action[] = [
   "cost.read",
   "pricebook.read",
   "pricebook.manage",
+  "pricebook.price",
   // T12: no quote versions, typed prices, approvals or acceptances for Crew (FX02)
   "estimate.prepare",
   "estimate.price_final",
@@ -288,5 +289,15 @@ describe("authorize()", () => {
       expect((e as HttpError).status).toBe(403);
     }
     expect(authorize(actor("owner_admin"), "rates.read").role).toBe("owner_admin");
+  });
+
+  it("a stored level that only repeats the role's default takes no right away; a lower one does (A43 review round 2)", () => {
+    const gc = (level: "none" | "read"): Actor => ({ ...actor("general_contractor"), stored: { roleChanges: { pricebook: level }, added: {} } });
+    expect(can(actor("general_contractor"), "pricebook.price")).toBe(true);
+    expect(can(gc("read"), "pricebook.price")).toBe(true);
+    expect(can(gc("read"), "pricebook.read")).toBe(true);
+    expect(can(gc("read"), "pricebook.manage")).toBe(false);
+    expect(can(gc("none"), "pricebook.price")).toBe(false);
+    expect(can(gc("none"), "pricebook.read")).toBe(false);
   });
 });

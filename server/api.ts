@@ -28,6 +28,7 @@ import { registerVisibilityRoutes } from "./visibility";
 import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
+import { registerCustomerRoutes } from "./customers";
 import { registerInquiryRoutes } from "./inquiries";
 import { registerNotificationRoutes } from "./notifications";
 import { registerSupportRoutes } from "./support";
@@ -359,6 +360,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- the bell: notices and each person's choice of kinds (A20a) ----------
   registerNotificationRoutes(api, route);
+  registerCustomerRoutes(api, route);
   registerSupportRoutes(api, route);
   // ---------- the Tools page: a member's own notes, tasks and lists (A21) ----------
   registerNoteRoutes(api, route);

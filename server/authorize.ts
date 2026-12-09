@@ -109,6 +109,9 @@ export const ACTIONS = [
   "city.owner", // A15c: owner names on record and the owner-occupied status: Owner/Admin, the Project manager, Sales; never the General contractor or Crew
   "city.private", // A15c: an owner's mailing address and a permit's contractor name: Owner/Admin only (fixed lock)
   "city.refresh", // A15c: refresh a City store, upload a City export, change a permit tag: Owner/Admin only (fixed lock)
+  "customer.read", // A45: the customer list and one customer's panel: Owner/Admin, the Project manager, the General contractor (read only); Sales on their own jobs (job-scoped in server/customers.ts). Never Crew
+  "customer.manage", // A45: clear a customer's stop, merge and undo a merge: Owner/Admin only. In no area and no extra, so no stored permission opens it
+  "customer.stop", // A45: record a customer's stop on a channel (it only restricts contact, and never touches consent): Owner/Admin, the Project manager and Sales on their own-job customers (the handler also needs customer.read); never the General contractor or Crew
   "tools.notes", // A21: a member's own notes on the Tools page: every role but Crew (the Tools area; the rows are the member's own)
   "tools.tasks", // A21: a member's own tasks and saved lists on the Tools page: every role but Crew
 ] as const;
@@ -136,6 +139,8 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   permitRecord: { read: ["permit.read"], full: ["permit.record"] },
   cityPermitFacts: { read: ["city.read"], full: [] },
   cityOwnerNames: { read: ["city.owner"], full: [] },
+  // A45: reads only. Clearing a stop and merging (customer.manage) are not behind the area's Full; recording a stop (customer.stop) is a role default below.
+  customers: { read: ["customer.read"], full: [] },
   tools: { read: [], full: ["tools.notes", "tools.tasks"] },
 };
 
@@ -158,9 +163,9 @@ export const AMOUNT_BEARING: ReadonlySet<Action> = new Set<Action>(["estimate.re
  * and his own crew's rate override, and sees the permit fee, a job cost; every office role reads sources and evidence.
  */
 const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
-  project_manager: ["company.read", "source.read", "evidence.read", "evidence.append", "readiness.read", "readiness.sign", "sitereview.record", "crew.assign", "job.balance"],
+  project_manager: ["company.read", "source.read", "evidence.read", "evidence.append", "readiness.read", "readiness.sign", "sitereview.record", "crew.assign", "job.balance", "customer.stop"],
   // A15: Sales read every open job (2026-11-16: "without amounts on a job that is not their own") and every office role reads a job's balance word (job.balance); the amounts of a job that is not theirs are left out by the server (job-scope.ts).
-  estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read"],
+  estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read", "customer.read", "customer.stop"],
   // A15: photos and the readiness sign-off follow his assignment; the route and the database refuse them on any other job.
   general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance"],
   owner_admin: [],

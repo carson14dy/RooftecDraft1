@@ -22,6 +22,7 @@ export * from "./closeout-document";
 export * from "./commission";
 export * from "./costs";
 export * from "./crew";
+export * from "./customers";
 export * from "./delivery";
 export * from "./draft";
 export * from "./evidence";

@@ -99,7 +99,7 @@ const TABLES: TableSpec[] = [
           from roof_history_entry order by year, created_at, id`,
   },
   { table: "roof_history_source", sql: "select id, company_id, entry_id, kind, given_by, claim, evidence, created_at from roof_history_source order by created_at, id" },
-  { table: "contact", sql: "select id, company_id, name, revision, created_at, updated_at, retain_until from contact order by created_at, id" },
+  { table: "contact", sql: "select id, company_id, name, revision, created_at, updated_at, retain_until, merged_into, merged_by, merged_at, stop_call_at, stop_call_by, stop_text_at, stop_text_by, stop_email_at, stop_email_by from contact order by created_at, id" },
   { table: "contact_point", sql: "select id, company_id, contact_id, kind, value, normalized, consent_call, consent_text, consent_email, revision, created_at from contact_point order by created_at, id" },
   {
     table: "project",

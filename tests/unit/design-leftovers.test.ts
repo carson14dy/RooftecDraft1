@@ -91,6 +91,13 @@ const PINNED_SHELL_WORDS: Record<string, string[]> = {
   // The word files hold the pinned design's own rows for those words (A39a); every other rule still scans them (F33).
   "public/words/en.json": ["bell"],
   "public/words/es.json": ["bell"],
+  // A24 (2026-12-09): the Sign in page is the first production page drawn from a generated board. The pinned design writes
+  // the company and Carson on it (the subtitle, the Owner's name and number for an old invite or ended access), and its
+  // shared Kit and Sheets blocks hold a sample conflict line. OPEN for Carson: whether the subtitle reads the company's
+  // name from the server (F33) instead of the pinned text.
+  "app/ui/generated/SignIn.tsx": ["DeYoung Contracting", "DeYoung"],
+  "app/ui/generated/_shell/Kit.tsx": ["DeYoung"],
+  "app/ui/generated/_shell/Sheets.tsx": ["DeYoung"],
 };
 const allowedHere = (path: string, short: string) => (PINNED_SHELL_WORDS[path] ?? []).includes(short);
 

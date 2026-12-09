@@ -75,6 +75,7 @@ export class SampleSignIn extends DCLogic {
   private readonly c = new SignInController({
     client: sampleSignInClient(),
     env,
+    href: DASHBOARD,
     view: viewOf(typeof window === "undefined" ? "" : window.location.hash),
     onChange: () => this.forceUpdate(),
   });

@@ -47,7 +47,7 @@ export interface SignInEnv {
   entered(): void;
 }
 
-/** The board's own words (SignIn.dc.html), and the lines the server's answers add. */
+/** The board's own words (the design file SignIn), and the lines the server's answers add. */
 export const WORDS = {
   need: "Enter your email and password.",
   wrong: "That email and password do not match a member.",
@@ -77,7 +77,6 @@ export const MIN_PASSWORD = 8;
 export const HOLD_MS = 6000;
 /** How long "Saved" shows before the person moves on. */
 const SAVED_MS = 700;
-const DASHBOARD = "Artboard-brj7.dc.html";
 
 type Bad = { em?: boolean; pw?: boolean; n1?: boolean; n2?: boolean };
 
@@ -101,6 +100,8 @@ export interface SignInOptions {
   client: SignInClient;
   env: SignInEnv;
   view: SignInView;
+  /** Where the board's hidden "Open" link points before anyone has signed in (the build's own first page). */
+  href?: string;
   /** The invite link's token (the set-password view). */
   token?: string;
   /** Called after every change, so the host draws again. */
@@ -111,7 +112,7 @@ type Typed = { target?: { value?: string } };
 type Key = { key?: string; preventDefault?: () => void };
 
 export class SignInController {
-  private s: State = { em: "", pw: "", show: false, err: "", bad: {}, lock: false, busy: false, forgot: false, old: false, n1: "", n2: "", saved: false, goTo: DASHBOARD };
+  private s: State = { em: "", pw: "", show: false, err: "", bad: {}, lock: false, busy: false, forgot: false, old: false, n1: "", n2: "", saved: false, goTo: "" };
   private v: SignInView;
   /** Bumped when the view changes or the old-invite view opens: an answer that arrives after it is dropped. */
   private epoch = 0;
@@ -119,6 +120,7 @@ export class SignInController {
 
   constructor(private readonly o: SignInOptions) {
     this.v = o.view;
+    this.s.goTo = o.href ?? "";
   }
 
   get view(): SignInView {

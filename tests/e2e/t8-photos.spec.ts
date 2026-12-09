@@ -435,7 +435,7 @@ function suite(variant: "disk" | "s3") {
       const page = await ctx.newPage();
       await page.goto("/sign-in");
       await page.getByLabel("Email").fill(crew.email);
-      await page.getByLabel("Password").fill(crew.password);
+      await page.getByLabel("Password", { exact: true }).fill(crew.password);
       await page.getByRole("button", { name: "Sign in" }).click();
       await expect(page).toHaveURL(/\/crew/);
       await expect(page.getByRole("heading", { name: address })).toBeVisible();

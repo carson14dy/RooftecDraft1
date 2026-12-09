@@ -22,6 +22,8 @@ describe.skipIf(!hasDatabase)("A24: sign in, set a password, access ended", () =
       expect(INVITE_TTL_MS).toBe(24 * 3600 * 1000);
       const before = Date.now();
       const invite = await inviteUser(w.auth, "once@company-a.test", "Once");
+      // A new email gets a token (an existing account gets none: the invite hotfix, PR 87).
+      if (invite.existingAccount) throw new Error("a new email must get a set-password token");
       expect(invite.expiresAt.getTime() - before).toBeGreaterThan(INVITE_TTL_MS - 5000);
       expect(invite.expiresAt.getTime() - before).toBeLessThan(INVITE_TTL_MS + 5000);
 

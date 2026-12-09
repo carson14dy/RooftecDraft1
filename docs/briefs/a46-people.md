@@ -68,7 +68,7 @@ Plan A46, question 2 (Carson, 2026-11-16) and E10/E11 (2026-11-17). An Admin is 
 - **Devices:** a device label from the user agent, plus the last-seen time. Never the IP address.
 - **Commission projection:** its keys must not match the A16a company-total detector (`*Total*`). It is one person's per-job list.
 - **Words:** every new string gets its English and Español rows.
-- **Shared function:** `endMemberSessions(membershipId)` is exported from `server/auth.ts`, wrapping what `DELETE /members/:id` already does at `auth.ts:149`. It is renamed if the screens lane (A24) answers with another name.
+- **Ending sessions:** A46 calls the existing `revokeSessions(auth, userId, companyId)` (`server/auth.ts:149`) directly and adds no wrapper (the coordinator and the A24 lane, 2026-12-09).
 - **A15b's `GET /commission` is not changed here.** It gives Sales `payment_cents`; asked of the coordinator, since A15b's row allows "the installment".
 
 ## Tickets

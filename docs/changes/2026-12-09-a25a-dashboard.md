@@ -7,6 +7,20 @@
 - **Pin hash** (design/canvas/v1/SHA256SUMS, and the `design` field of each tests/visual/goldens/manifest.json entry for this board): `8274393b83ef06bfc4e117d1fe9c937704f7ff4ed74805ddd71608766bf98a55` to `18c2789073cc1bec4b00bcf06900816a5956aeff3dfb91c7554c3cda9a1b6b3a`. No golden picture and no other manifest value changed.
 - **Pixels unchanged.** Proved locally by `npm run port:check` (109 generated files match a fresh port), `npm run port:verify-canvas` (all checks pass, including the hash check), `tests/unit/a1a-pin.test.ts` and `tests/unit/dashboard-parity.test.ts` (the live bag's date line and period equal the design logic's, and the design's banner values are "Mon 2:10 pm" and "Tue 11:59 pm"). The pixel gate runs in CI.
 
+- **Final re-pin, eight more holes (coordinator-approved, 2026-12-09), same conditions.** Every other month name, day name, date and time the page's markup showed as text or aria is now a hole, each returning exactly its old string in the design's own logic, so the sample DOM, pixels, canvas and goldens are byte-identical. Old text, by hole:
+  - `pgBoardHead`, the Team Hub heading: "Leaderboard, November".
+  - `pgStatsAria`, the stats list's label: "Work done, November 1 to 14, against all of October".
+  - `pgWeekAria`, the week strip's label: "Week of Nov 8 to Nov 14. The bold date is the day shown.".
+  - `pgNowLabel`, the "Now" marker in the day and the week lists (two places): "Now 10:12".
+  - `pgNowTime`, the "Now" tab on the day grid: "10:12".
+  - `pgRevHead`, the hidden lead-in of the company totals: "Company totals, November: ".
+  - `pgMatchWhat`, the bold line of the booking-match dialog: "Roof inspection, Tue Nov 17, 4:00 pm".
+  - `pgMatchBooking`, the rest of that line: " · 1408 E Aspen Ridge Pl · booked online Fri Nov 13, 7:42 pm".
+  - **Pin hash:** `18c2789073cc1bec4b00bcf06900816a5956aeff3dfb91c7554c3cda9a1b6b3a` to `dd51e6028d533be6b16465d2766c294fcaa998532e55ab79c58cfabab68bc28d` (design/canvas/v1/SHA256SUMS and the `design` field of the 50 manifest entries). No golden picture changed.
+  - **Not holes:** the "Open in Maps" link's hash (`#storms=2026-11-13`) is a link, not text (see the Maps reading below); the map's aerial-photo caption lives in the shell's KitMap, not in this page, and is off on the Dashboard (`kitMapShow` false).
+  - **Live values** (`app/pages/dashboard/bag.ts`, the company's zone): `statsAria` names the same real period as the visible `pgProdPeriod` ("Work done, December 1 to 9, against all of November" beside "Dec 1–9 vs all of November"); the week is the Sunday-to-Saturday week holding today; the month headings name the real month. The booking-match texts are empty, because that dialog is closed on the Dashboard.
+- **Hydration.** The page reads the clock only after mount: on the server and the first client render `now` is null and every clock text (date line, periods, months, week, "Now", "Last worked") is empty; it is set on mount and read again each minute. `tests/unit/dashboard-hydration.test.ts` renders the page at different minutes and compares the markup.
+
 ## Routes
 
 - `/` renders the Dashboard in the office layout (`app/routes.ts`, `app/routes/_office.tsx`, `app/routes/dashboard.tsx`). `app/routes/index.tsx` and `app/paper/opening.ts` are deleted.
@@ -24,6 +38,8 @@
 ## Readings (2026-12-09, our reading, for Carson to overrule)
 
 - "Worked on last" means the newest of the person's own writes in the last 90 days (the audit read is bounded to 90 days).
+- **"Worked on" is the person's own writes only.** It counts only the person's own writes in the last 90 days, so someone who has written to no job in 90 days sees an empty Projects card even when open jobs exist.
+- **"Open in Maps" carries the design's hash.** The link keeps `#storms=2026-11-13`; the live link resolves through the shell's `$link`, which sends Maps to its old-screen address.
 - Retired jobs count in Follow Up and Lost & Dead.
 - The company time zone comes from the viewer record, with America/Chicago as the fallback.
 - "Your last N" is the design's wording, even for N=1.

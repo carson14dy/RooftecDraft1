@@ -9,9 +9,12 @@ import { useDashboardCards } from "./cards";
 
 export function Dashboard({ office, userId, companyId, timeZone }: { office: Bag; userId: string; companyId: string; timeZone?: string }) {
   const cards = useDashboardCards({ userId, companyId });
-  // The date line and "Last worked" read the clock: it is read again each minute, and the timer ends when the page does.
-  const [now, setNow] = useState(() => new Date());
+  // The date line, periods, months and "Last worked" read the clock. The server and the first client render have none (null: those texts are
+  // empty), so a minute rolling over between them cannot break hydration; the clock is set on mount, read again each minute, and the timer
+  // ends when the page does.
+  const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
+    setNow(new Date());
     const id = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(id);
   }, []);

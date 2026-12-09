@@ -14,7 +14,8 @@ export interface DashInput {
   pipeline: CardData<PipelineBody>;
   projects: CardData<ProjectsBody>;
   leads: CardData<LeadsBody>;
-  now: Date;
+  /** The moment to read the clock at; null before the page has mounted, when every time-dependent text is empty (server and first client render must match). */
+  now: Date | null;
   /** The company's IANA time zone (company.time_zone, which A19's business hours read, carried on the viewer). Missing or unreadable: America/Chicago. */
   timeZone?: string;
   /** The shell's own values (sh* keys: popups, menus, the page's role check). Anything missing takes a safe default. */
@@ -65,12 +66,41 @@ export function dateLine(now: Date, zone?: string): string {
   return `${d.get("weekday")}, ${d.get("month")} ${d.get("day")} · ${t.get("hour")}:${t.get("minute")} ${(t.get("dayPeriod") ?? "").toLowerCase()} ${name}`.trimEnd();
 }
 
+const monthName = (i: number, style: "short" | "long") => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: style }).format(new Date(Date.UTC(2001, ((i % 12) + 12) % 12, 15)));
+
+/** This month so far and last month, in the company's zone: the one source of every period, month and week wording on the page. */
+function periodOf(now: Date, zone?: string) {
+  const tz = validZone(zone);
+  const p = partsOf(now, tz, { year: "numeric", month: "numeric", day: "numeric", weekday: "short" });
+  const m = Number(p.get("month"));
+  const day = Number(p.get("day"));
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.get("weekday") ?? "");
+  return { tz, m, day, year: Number(p.get("year")), weekday, short: monthName(m - 1, "short"), long: monthName(m - 1, "long"), lastLong: monthName(m - 2, "long") };
+}
+
 /** The Productivity period: this month so far against all of last month ("Dec 1–9 vs all of November"). */
 export function prodPeriod(now: Date, zone?: string): string {
-  const p = partsOf(now, validZone(zone), { month: "numeric", day: "numeric" });
-  const m = Number(p.get("month"));
-  const monthName = (i: number, style: "short" | "long") => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: style }).format(new Date(Date.UTC(2001, i, 15)));
-  return `${monthName(m - 1, "short")} 1–${p.get("day")} vs all of ${monthName((m + 10) % 12, "long")}`;
+  const q = periodOf(now, zone);
+  return `${q.short} 1–${q.day} vs all of ${q.lastLong}`;
+}
+
+/** The same period for the stats list's label ("Work done, December 1 to 9, against all of November"): it names what prodPeriod shows. */
+export function statsAria(now: Date, zone?: string): string {
+  const q = periodOf(now, zone);
+  return `Work done, ${q.long} 1 to ${q.day}, against all of ${q.lastLong}`;
+}
+
+/** The calendar week (Sunday to Saturday) holding today ("Week of Dec 6 to Dec 12. The bold date is the day shown."). */
+export function weekAria(now: Date, zone?: string): string {
+  const q = periodOf(now, zone);
+  const edge = (plus: number) => { const d = new Date(Date.UTC(q.year, q.m - 1, q.day - q.weekday + plus)); return `${monthName(d.getUTCMonth(), "short")} ${d.getUTCDate()}`; };
+  return `Week of ${edge(0)} to ${edge(6)}. The bold date is the day shown.`;
+}
+
+/** The clock time without am or pm ("10:12"), as the design's "Now" marker shows it. */
+export function nowTime(now: Date, zone?: string): string {
+  const t = partsOf(now, validZone(zone), { hour: "numeric", minute: "2-digit", hour12: true });
+  return `${t.get("hour")}:${t.get("minute")}`;
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -108,14 +138,14 @@ function pipelineKeys(p: CardData<PipelineBody>): Bag {
   return { pgTops: p.groups.map((g) => topOf(g, "")) };
 }
 
-function projectsKeys(p: CardData<ProjectsBody>, now: Date, zone?: string): Bag {
+function projectsKeys(p: CardData<ProjectsBody>, now: Date | null, zone?: string): Bag {
   const rows = typeof p === "string" ? [] : p.projects.map((j, i) => {
     const addr = j.address ? (j.unit ? `${j.address}, ${j.unit}` : j.address) : "";
     const cust = j.customer ?? "";
     const stage = label(j.step);
     // A job whose amounts are withheld shows its step, as the design does for a role with no amount; an unknown figure says "unknown".
     const money = j.amountsWithheld ? stage : j.contractWord ?? "unknown";
-    const when = whenText(j.lastWorkedAt, now, zone);
+    const when = now ? whenText(j.lastWorkedAt, now, zone) : "";
     return {
       i, id: j.jobNumber, cust, addr, noAddr: !addr, when, go: `/projects/${j.id}`, blk: "", next: "", sid: j.step, stage, money, model: false, noModel: true, mid: j.jobNumber.replace(/^P-/, ""), alt: "",
       aria: `${j.jobNumber}${cust ? `, ${cust}` : ""}${addr ? `, ${addr}` : ", no address yet"}, ${stage}. ${money}.${when ? ` Last worked ${when}.` : ""}`,
@@ -149,18 +179,23 @@ function leadsKeys(l: CardData<LeadsBody>): Bag {
  * zero standing in for an unknown and the revenue totals off.
  */
 export function dashBag(input: DashInput): Bag {
-  const day = input.now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: validZone(input.timeZone) });
+  const { now, timeZone } = input;
+  // Every text that reads the clock, in one place: empty until the page has a clock (null).
+  const at = (f: (d: Date, z?: string) => string) => (now ? f(now, timeZone) : "");
+  const day = at((d, z) => d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: validZone(z) }));
   return {
     ...shellKeys(input.office),
     ...pipelineKeys(input.pipeline),
-    ...projectsKeys(input.projects, input.now, input.timeZone),
+    ...projectsKeys(input.projects, now, timeZone),
     ...leadsKeys(input.leads),
     // Schedule (A25b): first use, as the design's panel state; no day or week content.
     pgSchedPn: { ...PANEL_BASE, first: true, firstText: "Nothing scheduled today." },
-    pgStrip: [], pgDays: [], pgCalCls: "", pgCalAria: `${day}, by the hour.`, pgDayPressed: "true", pgWeekPressed: "false", pgShowDay: noop, pgShowWeek: noop,
+    pgStrip: [], pgDays: [], pgCalCls: "", pgCalAria: day ? `${day}, by the hour.` : "", pgDayPressed: "true", pgWeekPressed: "false", pgShowDay: noop, pgShowWeek: noop,
     pgOvOpen: false, pgOvText: "", pgOvAria: "", pgOvGo: noop,
     // Productivity (A25b): no cards, no pace line; the report link and the revenue totals stay off (the totals switch is off).
-    pgDateLine: dateLine(input.now, input.timeZone), pgProdPeriod: prodPeriod(input.now, input.timeZone),
+    pgDateLine: at(dateLine), pgProdPeriod: at(prodPeriod), pgStatsAria: at(statsAria),
+    pgWeekAria: at(weekAria), pgNowTime: at(nowTime), pgNowLabel: at((d, z) => `Now ${nowTime(d, z)}`),
+    pgRevHead: at((d, z) => `Company totals, ${periodOf(d, z).long}: `), pgBoardHead: at((d, z) => `Leaderboard, ${periodOf(d, z).long}`),
     // No clock reaches the Dashboard yet (the data has none), so the banner stays out.
     pgClockBanner: null,
     pgReportsOn: false, pgProdLine: "", pgStats: [],
@@ -176,7 +211,7 @@ export function dashBag(input: DashInput): Bag {
     // The booking match dialog and the two map popovers are closed.
     pgPin: { id: "", stage: "", addr: "", dist: "", href: "" }, pgOpp: { title: "", text: "", wait: "", waitCls: "", canFile: false, canMatch: false },
     pgFileWeb: noop, pgMatchOpen: noop, pgMatchQ: "", pgMatchIn: noop, pgMatchRows: [], pgMatchNone: false, pgMatchOff: true, pgMatchLabel: "Match",
-    pgMatchWhy: "Choose a job first.", pgMatchGo: noop, pgMatchLead: noop,
+    pgMatchWhat: "", pgMatchBooking: "", pgMatchWhy: "Choose a job first.", pgMatchGo: noop, pgMatchLead: noop,
     kitPaperShow: false,
   };
 }

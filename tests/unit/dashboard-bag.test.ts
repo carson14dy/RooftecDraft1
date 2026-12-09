@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { dashBag, dateLine, prodPeriod, whenText, type DashInput } from "../../app/pages/dashboard/bag";
+import { dashBag, dateLine, nowTime, prodPeriod, statsAria, weekAria, whenText, type DashInput } from "../../app/pages/dashboard/bag";
 import type { LeadsBody, PipelineBody, ProjectsBody } from "../../server/dashboard-cards";
 
 // A25a: the Dashboard's page bag. The keys come from the generated screen itself, so a key the screen adds is caught here.
@@ -146,6 +146,42 @@ describe("A25a: the date line, the period and the clocks banner", () => {
     expect(prodPeriod(design)).toBe("Nov 1–14 vs all of October");
     expect(prodPeriod(dec9)).toBe("Dec 1–9 vs all of November");
     expect(prodPeriod(new Date("2027-01-02T18:00:00Z"))).toBe("Jan 1–2 vs all of December");
+  });
+  it("names the same real period in the stats list's label as in the visible period", () => {
+    expect(statsAria(design)).toBe("Work done, November 1 to 14, against all of October");
+    expect(statsAria(dec9)).toBe("Work done, December 1 to 9, against all of November");
+    expect(statsAria(new Date("2027-01-02T18:00:00Z"))).toBe("Work done, January 1 to 2, against all of December");
+    // Auckland is already on Dec 10 when Chicago is on Dec 9; the label and the period follow the company's zone together.
+    const z = "Pacific/Auckland";
+    expect(prodPeriod(dec9, z)).toBe("Dec 1–10 vs all of November");
+    expect(statsAria(dec9, z)).toBe("Work done, December 1 to 10, against all of November");
+    // The first of the month in the zone, not in UTC: 2026-12-01 03:00 UTC is still Nov 30 in Chicago.
+    const edge = new Date("2026-12-01T03:00:00Z");
+    expect(prodPeriod(edge)).toBe("Nov 1–30 vs all of October");
+    expect(statsAria(edge)).toBe("Work done, November 1 to 30, against all of October");
+    const b = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: dec9 });
+    expect(b.pgStatsAria).toBe(statsAria(dec9));
+    expect(String(b.pgStatsAria)).toContain(String(b.pgProdPeriod).replace(/^Dec 1–9 vs all of /, "December 1 to 9, against all of "));
+  });
+  it("words the week, the Now marker and the month headings from the real clock in the company's zone", () => {
+    expect(weekAria(design)).toBe("Week of Nov 8 to Nov 14. The bold date is the day shown.");
+    expect(weekAria(dec9)).toBe("Week of Dec 6 to Dec 12. The bold date is the day shown.");
+    expect(weekAria(new Date("2026-12-30T18:00:00Z"))).toBe("Week of Dec 27 to Jan 2. The bold date is the day shown.");
+    expect(nowTime(design)).toBe("10:12");
+    expect(nowTime(dec9)).toBe("12:05");
+    const b = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: dec9 });
+    expect([b.pgWeekAria, b.pgNowTime, b.pgNowLabel, b.pgRevHead, b.pgBoardHead, b.pgMatchWhat, b.pgMatchBooking]).toEqual([
+      "Week of Dec 6 to Dec 12. The bold date is the day shown.", "12:05", "Now 12:05", "Company totals, December: ", "Leaderboard, December", "", "",
+    ]);
+    const denver = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: dec9, timeZone: "America/Denver" });
+    expect(denver.pgNowLabel).toBe("Now 11:05");
+  });
+  it("is empty of every clock text before the page has a clock (the server and the first client render)", () => {
+    const b = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: null });
+    for (const k of ["pgDateLine", "pgProdPeriod", "pgStatsAria", "pgWeekAria", "pgNowTime", "pgNowLabel", "pgRevHead", "pgBoardHead", "pgCalAria"]) expect(b[k], k).toBe("");
+    const d = dashBag({ ...input(0), now: null });
+    expect(d.pgProjects.length).toBeGreaterThan(0);
+    expect(d.pgProjects.every((p: any) => p.when === "" && !/Last worked/.test(p.aria))).toBe(true);
   });
   it("puts all three in the bag; the banner is null because the Dashboard has no clocks", () => {
     const b = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: dec9 });

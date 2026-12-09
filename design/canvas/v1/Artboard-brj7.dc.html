@@ -1310,7 +1310,7 @@ button.sv-key[aria-pressed="false"]{color:var(--muted)}button.sv-key[aria-presse
 </div>
 </div>
 <sc-if value="{{pgSchedPn.ready}}" hint-placeholder-val="{{true}}">
-<ul class="sv-wk" aria-label="Week of Nov 8 to Nov 14. The bold date is the day shown.">
+<ul class="sv-wk" aria-label="{{pgWeekAria}}">
 <sc-for list="{{pgStrip}}" as="d" hint-placeholder-count="7">
 <li><button type="button" class="sv-day sv-f{{d.cls}}" aria-label="{{d.label}}" aria-pressed="{{d.on}}" onClick="{{d.pick}}"><span class="sv-dw">{{d.w}}</span><span class="sv-dn sv-num">{{d.n}}</span></button></li>
 </sc-for>
@@ -1354,7 +1354,7 @@ button.sv-key[aria-pressed="false"]{color:var(--muted)}button.sv-key[aria-presse
 <sc-for list="{{d.marks}}" as="m" hint-placeholder-count="2"><span class="sv-hr sv-gm" aria-hidden="true" style="top:{{m.top}}">{{m.t}}</span></sc-for>
 <ol aria-label="{{d.head}}, appointments and to-dos in time order" style="list-style:none;margin:0;padding:0">
 <sc-for list="{{d.items}}" as="t" hint-placeholder-count="4">
-<sc-if value="{{t.isNow}}" hint-placeholder-val="{{false}}"><li class="sv-nowrow"><span class="sv-tab" style="font-size:12px;line-height:14px;font-weight:600;color:#FFFFFF;background:#0F1B2A;border-radius:999px;padding:3px 8px">Now 10:12</span><span aria-hidden="true" style="flex:1 1 0;height:2px;background:#0F1B2A"></span></li></sc-if>
+<sc-if value="{{t.isNow}}" hint-placeholder-val="{{false}}"><li class="sv-nowrow"><span class="sv-tab" style="font-size:12px;line-height:14px;font-weight:600;color:#FFFFFF;background:#0F1B2A;border-radius:999px;padding:3px 8px">{{pgNowLabel}}</span><span aria-hidden="true" style="flex:1 1 0;height:2px;background:#0F1B2A"></span></li></sc-if>
 <sc-if value="{{t.isEv}}" hint-placeholder-val="{{false}}"><li id="{{t.aid}}"><a class="sv-ev sv-f" href="{{t.href}}" title="{{t.stage}}: {{t.span}}, {{t.t}}. {{t.sub}}" style="top:{{t.top}};height:{{t.h}};right:6px"><svg class="sv-bd" width="18" height="18" role="img" aria-label="{{t.stage}}"><use href="#{{t.sym}}"></use></svg><span style="min-width:0;flex:1 1 0"><span style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b style="font-weight:600">{{t.t}}</b></span><span style="display:block;font-size:12px;line-height:15px;color:#4B5968;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="sv-tab">{{t.span}}</span> · {{t.sub}}</span></span></a></li></sc-if>
 <sc-if value="{{t.isTd}}" hint-placeholder-val="{{true}}"><li id="{{t.aid}}" class="sv-td {{t.cls}} sv-f" tabindex="-1" style="top:{{t.top}};height:{{t.h}};left:52px;scroll-margin-top:32px">
 <sc-if value="{{t.tick}}" hint-placeholder-val="{{true}}"><label class="sv-tc"><input id="cb-{{t.aid}}" class="sv-rc sv-f" type="checkbox" checked="{{t.done}}" disabled="{{t.leaving}}" aria-label="{{t.cbLabel}}" onChange="{{t.toggle}}"></label></sc-if><sc-if value="{{t.gateOpen}}" hint-placeholder-val="{{false}}"><span class="sv-tc sv-tg" role="img" aria-label="{{t.gateTip}}" title="{{t.gateTip}}"></span></sc-if><sc-if value="{{t.gateDone}}" hint-placeholder-val="{{false}}"><span class="sv-tc sv-tg is-done" role="img" aria-label="{{t.doneTip}}" title="{{t.doneTip}}"></span></sc-if>
@@ -1364,13 +1364,13 @@ button.sv-key[aria-pressed="false"]{color:var(--muted)}button.sv-key[aria-presse
 </li></sc-if>
 </sc-for>
 </ol>
-<sc-if value="{{d.today}}" hint-placeholder-val="{{false}}"><div class="sv-hr" aria-hidden="true" style="position:absolute;left:48px;right:0;top:{{d.nowLine}};height:2px;background:#0F1B2A;z-index:3"></div><span class="sv-tab sv-hr" style="position:absolute;left:2px;top:{{d.nowTop}};transform:translateY(-50%);z-index:4;font-size:12px;line-height:13px;font-weight:600;color:#FFFFFF;background:#0F1B2A;border-radius:999px;padding:3px 7px"><span class="sv-vh">Now, </span>10:12</span></sc-if>
+<sc-if value="{{d.today}}" hint-placeholder-val="{{false}}"><div class="sv-hr" aria-hidden="true" style="position:absolute;left:48px;right:0;top:{{d.nowLine}};height:2px;background:#0F1B2A;z-index:3"></div><span class="sv-tab sv-hr" style="position:absolute;left:2px;top:{{d.nowTop}};transform:translateY(-50%);z-index:4;font-size:12px;line-height:13px;font-weight:600;color:#FFFFFF;background:#0F1B2A;border-radius:999px;padding:3px 7px"><span class="sv-vh">Now, </span>{{pgNowTime}}</span></sc-if>
 </div>
 </sc-if>
 <sc-if value="{{d.weekView}}" hint-placeholder-val="{{false}}">
 <ol class="sv-ag" aria-label="{{d.head}}, in time order">
 <sc-for list="{{d.agenda}}" as="t" hint-placeholder-count="4">
-<sc-if value="{{t.isNow}}" hint-placeholder-val="{{false}}"><li class="sv-agnow"><span class="sv-tab">Now 10:12</span></li></sc-if>
+<sc-if value="{{t.isNow}}" hint-placeholder-val="{{false}}"><li class="sv-agnow"><span class="sv-tab">{{pgNowLabel}}</span></li></sc-if>
 <sc-if value="{{t.isItem}}" hint-placeholder-val="{{true}}"><li class="sv-agr{{t.agCls}}"><span class="sv-agt">{{t.when}}</span><svg class="sv-bd" width="16" height="16" role="img" aria-label="{{t.stage}}"><use href="#{{t.sym}}"></use></svg><span class="sv-ell" style="flex:1 1 0"><sc-if value="{{t.isBtn}}" hint-placeholder-val="{{false}}"><button type="button" id="ag-{{t.aid}}" class="sv-agn pg-agb sv-f" aria-haspopup="dialog" disabled="{{t.busy}}" onClick="{{t.onAct}}">{{t.title}}</button></sc-if><sc-if value="{{t.agLink}}" hint-placeholder-val="{{true}}"><a id="ag-{{t.aid}}" class="sv-agn sv-f" href="{{t.href}}">{{t.title}}</a></sc-if> <span style="color:#4B5968">· {{t.sub}}</span></span><sc-if value="{{t.ov}}" hint-placeholder-val="{{false}}"><span class="sv-ov"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="flex:0 0 auto"><circle cx="12" cy="12" r="11" fill="#FF3B30"></circle><path d="M12 6.5V12l3.4 2.2" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>{{t.ovText}}</span></sc-if><sc-if value="{{t.done}}" hint-placeholder-val="{{false}}"><span class="sv-agdone">Done</span></sc-if></li></sc-if>
 </sc-for>
 </ol>
@@ -1391,7 +1391,7 @@ button.sv-key[aria-pressed="false"]{color:var(--muted)}button.sv-key[aria-presse
 <sc-if value="{{pgReportsOn}}" hint-placeholder-val="{{true}}"><a class="pg-lnk sv-f" href="Reports.dc.html" style="margin-left:auto">Open the report</a></sc-if>
 </div>
 <p class="sv-pace"><b>{{pgProdLine}}</b><span aria-hidden="true" style="white-space:nowrap"><i></i>pace today</span></p>
-<ul aria-label="Work done, November 1 to 14, against all of October" class="sv-st">
+<ul aria-label="{{pgStatsAria}}" class="sv-st">
 <sc-for list="{{pgStats}}" as="s" hint-placeholder-count="6">
 <li><a class="sv-sta sv-hb sv-f" href="{{s.go}}" data-press="" aria-label="{{s.aria}}" title="{{s.tip}}">
 <div style="font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#4B5968">{{s.name}}</div>
@@ -1401,7 +1401,7 @@ button.sv-key[aria-pressed="false"]{color:var(--muted)}button.sv-key[aria-presse
 </a></li>
 </sc-for>
 </ul>
-<sc-if value="{{pgRevOn}}" hint-placeholder-val="{{false}}"><p class="pg-rev"><span class="sv-vh">Company totals, November: </span><sc-if value="{{pgReportsOn}}" hint-placeholder-val="{{true}}"><a id="pg-rev-paid" class="pg-lnk sv-f" href="Reports.dc.html#receivables" aria-label="{{pgRevPaidAria}}"><span class="pg-revt">{{pgRevPaid}}</span></a><a class="pg-lnk sv-f" href="Reports.dc.html#receivables" aria-label="{{pgRevOwedAria}}"><span class="pg-revt">{{pgRevOwed}}</span></a></sc-if><sc-if value="{{pgRevPlain}}" hint-placeholder-val="{{false}}"><span class="pg-revt">{{pgRevPaid}}</span><span class="pg-revt">{{pgRevOwed}}</span></sc-if></p></sc-if>
+<sc-if value="{{pgRevOn}}" hint-placeholder-val="{{false}}"><p class="pg-rev"><span class="sv-vh">{{pgRevHead}}</span><sc-if value="{{pgReportsOn}}" hint-placeholder-val="{{true}}"><a id="pg-rev-paid" class="pg-lnk sv-f" href="Reports.dc.html#receivables" aria-label="{{pgRevPaidAria}}"><span class="pg-revt">{{pgRevPaid}}</span></a><a class="pg-lnk sv-f" href="Reports.dc.html#receivables" aria-label="{{pgRevOwedAria}}"><span class="pg-revt">{{pgRevOwed}}</span></a></sc-if><sc-if value="{{pgRevPlain}}" hint-placeholder-val="{{false}}"><span class="pg-revt">{{pgRevPaid}}</span><span class="pg-revt">{{pgRevOwed}}</span></sc-if></p></sc-if>
 <sc-if value="{{pgRevHint}}" hint-placeholder-val="{{false}}"><p class="pg-hint"><span>Totals are hidden for your role.</span><button type="button" id="pg-rev-set" class="pg-lnk sv-f" aria-haspopup="dialog" aria-expanded="{{shx.P08}}" aria-controls="sh-p08" onClick="{{shOpen.P08}}">Open settings</button></p></sc-if>
 </section>
 </div>
@@ -1539,7 +1539,7 @@ button.sv-key[aria-pressed="false"]{color:var(--muted)}button.sv-key[aria-presse
 
 <div class="sv-thc" style="z-index:3">
 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-<h3 class="sv-h3s">Leaderboard, November</h3>
+<h3 class="sv-h3s">{{pgBoardHead}}</h3>
 <button type="button" id="pg-board-b" class="sv-pb sv-f" aria-haspopup="menu" aria-expanded="{{shx.P22}}" aria-controls="sh-board-menu" onClick="{{shBoardOpen}}" style="min-height:24px;padding:0 6px 0 8px"><span class="sv-vh">Leaderboard: </span><span>{{shBoardLabel}}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#4B5968" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:0 0 auto"><path d="m6 9.5 6 6 6-6"></path></svg></button>
 </div>
 <table class="sv-t" style="position:relative;margin-top:4px">
@@ -2251,7 +2251,7 @@ button.sv-key[aria-pressed="false"]{color:var(--muted)}button.sv-key[aria-presse
 <sc-if value="{{shp.PGMATCH}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-match-h" data-sh-pop="PG-MATCH" style="width:460px">
 <div class="sh-dlgh"><h2 id="pg-match-h" tabindex="-1">Match the booking to a job</h2><button type="button" class="sh-x sv-f" aria-label="Close match the booking" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<p class="kit-p"><b>Roof inspection, Tue Nov 17, 4:00 pm</b> · 1408 E Aspen Ridge Pl · booked online Fri Nov 13, 7:42 pm</p>
+<p class="kit-p"><b>{{pgMatchWhat}}</b>{{pgMatchBooking}}</p>
 <p class="kit-p kit-muted">No job at this address yet.</p>
 <label class="sv-lab" for="pg-match-q">Search open jobs</label>
 <input id="pg-match-q" class="sv-fld sv-f" type="search" autocomplete="off" value="{{pgMatchQ}}" onInput="{{pgMatchIn}}">
@@ -9138,6 +9138,9 @@ pgStrip: WEEK.map((d, i) => ({ w: WD[i], n: d.date.slice(4), on: i === SEL ? 'tr
 pgCalCls: view ? ' is-week' : '', pgDays: view ? days : [days[SEL]],
 pgCalAria: view ? 'This week, Sunday Nov 8 to Saturday Nov 14, as a list, one day after another.' : days[SEL].head + (SEL === TODAY ? ', today' : '') + ', by the hour.',
 pgDateLine: NOW.line, pgProdPeriod: NOW.short.slice(4).replace(/ (\d+)$/, ' 1–$1') + ' vs all of October',
+pgWeekAria: 'Week of Nov 8 to Nov 14. The bold date is the day shown.', pgNowLabel: 'Now ' + NOW.time.replace(/ [ap]m$/, ''), pgNowTime: NOW.time.replace(/ [ap]m$/, ''),
+pgStatsAria: 'Work done, November 1 to 14, against all of October', pgRevHead: 'Company totals, November: ', pgBoardHead: 'Leaderboard, November',
+pgMatchWhat: 'Roof inspection, Tue Nov 17, 4:00 pm', pgMatchBooking: ' · 1408 E Aspen Ridge Pl · booked online Fri Nov 13, 7:42 pm',
 pgClockBanner: ((c) => ({ job: 'P-1039', href: 'Project-Agreement.dc.html#job=P-1039&s=clocks', sd: c.sd.replace(/ Nov \d+,/, ''), ftc: c.ftc.replace(/ Nov \d+,/, '') }))(JOBS['P-1039'].clocks),
 pgProdLine: behindN ? behindN + ' of ' + pgStats.length + ' behind October’s pace' : 'All ' + pgStats.length + ' on October’s pace', pgStats,
 pgProjects, pgSortLabel: so[0], pgSortMsg: st.pgSortMsg || '',

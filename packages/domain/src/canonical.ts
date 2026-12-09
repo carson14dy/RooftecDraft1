@@ -261,7 +261,7 @@ const structure: Check = (v, p) => {
 const event: Check = (v, p) => {
   const kind = isRecord(v) ? v.kind : undefined;
   if (kind === "observed") shape(v, p, { id, seq: big, kind: any, cents: big, source: str, observedAtMs: big, storeRef: nullable(str) });
-  else if (kind === "marked_stale" || kind === "marked_unavailable") shape(v, p, { id, seq: big, kind: any, reason: str, enteredAtMs: big });
+  else if (kind === "marked_stale" || kind === "marked_unavailable" || kind === "restored_default") shape(v, p, { id, seq: big, kind: any, reason: str, enteredAtMs: big });
   else if (kind === "refresh_attempt") shape(v, p, { id, seq: big, kind: any, outcome: oneOf("failed", "no_permitted_source"), enteredAtMs: big });
   else fail(p, "not a price event");
 };

@@ -120,7 +120,7 @@ export const STORE_RULES: Readonly<Record<string, StoreRule>> = {
   production: { roles: SALES_PM_GC, max: "full", fullRoles: ["general_contractor"] },
   closeout: { roles: SALES_PM_GC, max: "full", fullRoles: ["general_contractor"] },
   // Supplier prices: Sales and the Project manager write one only with "Sees internal costs" (one person, never a role-wide Full); the
-  // General contractor's own supplier prices arrive with A43's split, so his Full waits.
+  // General contractor changes a supplier price by the narrow right "pricebook.price" (A43), never a role-wide Full: his Pricebook reads Read, with "can do part of this".
   pricebook: { roles: SALES_PM_GC, max: "full", fullRoles: [], grantFull: SALES_PM },
   tools: { roles: SALES_PM_GC, max: "full" },
   teamhub: { roles: SALES_PM_GC, max: "full" },

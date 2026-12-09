@@ -25,7 +25,7 @@ export default function PricebookPage() {
 
 interface PriceEventView {
   id: string;
-  kind: "observed" | "marked_stale" | "marked_unavailable" | "refresh_attempt";
+  kind: "observed" | "marked_stale" | "marked_unavailable" | "restored_default" | "refresh_attempt";
   price: string | null;
   source: string | null;
   observedAt: string | null;
@@ -282,7 +282,9 @@ function Line({ line, costs, isOwner, onDone, adding, setAdding }: { line: LineV
                       ? `${money(e.price ?? "")} · ${e.source ?? ""} · observed ${when(e.observedAt ?? e.enteredAt)}`
                       : e.kind === "refresh_attempt"
                         ? `Refresh attempt: ${e.outcome ?? ""} · ${when(e.enteredAt)}`
-                        : `Marked ${e.kind === "marked_stale" ? "stale" : "unavailable"}: ${e.reason ?? ""} · ${when(e.enteredAt)}`}
+                        : e.kind === "restored_default"
+                          ? `${e.reason ?? ""} · ${when(e.enteredAt)}`
+                          : `Marked ${e.kind === "marked_stale" ? "stale" : "unavailable"}: ${e.reason ?? ""} · ${when(e.enteredAt)}`}
                   </li>
                 ))}
               </ul>

@@ -29,6 +29,7 @@ import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerDashboardCardRoutes } from "./dashboard-cards";
+import { registerPricebookImportRoutes } from "./pricebook-import";
 import { registerCustomerRoutes } from "./customers";
 import { registerInquiryRoutes } from "./inquiries";
 import { registerNotificationRoutes } from "./notifications";
@@ -391,6 +392,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- measurements, the pricebook and the draft quote (T11) ----------
   registerMeasurementRoutes(api, route, { settingsFor });
   registerPricebookRoutes(api, route, { settings });
+  registerPricebookImportRoutes(api, route, { settings });
   registerDraftQuoteRoutes(api, route, { settingsFor });
 
   // ---------- quote versions, approval, the customer PDF and acceptance (T12) ----------

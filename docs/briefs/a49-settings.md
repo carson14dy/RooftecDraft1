@@ -87,6 +87,12 @@ Scope calls from the coordinator (2026-12-09):
   - Depends on T1 to T3.
   - Check: everything in "Acceptance checks".
 
-## Open questions
+## When A24 lands (the screens lane, 2026-12-09)
+- **Regenerate.** After merging main, run `npm run port`: all 29 files in `app/ui/generated` are regenerated with one import per shell block.
+- **REWRITTEN list.** `tools/port/port.mjs` gains a REWRITTEN list. Expect a small conflict on its Settings line. Adding Settings there means the legacy logic file is retired, and `port:check` fails if it comes back. That clashes with this brief's decision to keep the sample build on `Settings.logic.ts`. Settle it at that merge, with the coordinator. Either:
+  - move the sample onto `values.ts` with a fixture client (A24's model, proven by the unchanged `settings-*` pictures); or
+  - keep Settings off the REWRITTEN list until A50.
+- **Sign-in.** An e2e spec that signs in by form uses `getByLabel("Password", { exact: true })`.
+
 - Spanish paperwork versions: no server source yet. `has*` off; this is an open item for Carson or a later task.
 - None that blocks the build.

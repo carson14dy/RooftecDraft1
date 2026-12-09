@@ -238,8 +238,13 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
     );
     return { body: rows };
   }));
-  api.post("/members", route("member.manage", async (req, _a, c) => {
+  // A46: the Owner-only rules answer with a reason before the write (migration 037 refuses the same in the database).
+  const ADMIN_OWNER_ONLY = "Only the Owner makes or removes an Admin.";
+  const memberTarget = async (c: pg.PoolClient, id: string) =>
+    (await c.query<{ role: string; is_owner: boolean }>("select role, is_owner from membership where id = $1", [id])).rows[0];
+  api.post("/members", route("member.manage", async (req, a, c) => {
     const role = oneOf(req.body, "role", ROLES);
+    if (role === "owner_admin" && !a.isOwner) throw new HttpError(403, "owner_only_admin", ADMIN_OWNER_ONLY);
     const invite = await inviteUser(auth, text(req.body, "email", 320), text(req.body, "name"));
     const { rows } = await c.query(
       "insert into membership (company_id, user_id, role) values (app_company_id(), $1, $2) returning id, user_id, role, revision",
@@ -247,9 +252,15 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
     );
     return { status: 201, body: { member: rows[0], setPasswordToken: invite.token, expiresAt: invite.expiresAt } };
   }));
-  api.patch("/members/:id", route("member.manage", async (req, _a, c) => {
+  api.patch("/members/:id", route("member.manage", async (req, a, c) => {
     const id = idParam(req);
     const role = oneOf(req.body, "role", ROLES);
+    const target = await memberTarget(c, id);
+    if (target) {
+      if (target.is_owner) throw new HttpError(403, "owner_locked", "Nobody changes the Owner's role or removes the Owner.");
+      if (id === a.membershipId && role !== target.role) throw new HttpError(403, "own_role", "Nobody changes their own role.");
+      if (role !== target.role && (role === "owner_admin" || target.role === "owner_admin") && !a.isOwner) throw new HttpError(403, "owner_only_admin", ADMIN_OWNER_ONLY);
+    }
     // Each grant is stated with every change; an absent grant becomes false. A grant on anyone but an Estimator
     // is refused by the database (400).
     const granted = (key: string) => (req.body as Record<string, unknown> | undefined)?.[key] === true;
@@ -263,6 +274,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   }));
   api.delete("/members/:id", route("member.manage", async (req, a, c) => {
     const id = idParam(req);
+    const target = await memberTarget(c, id);
+    if (target?.is_owner) throw new HttpError(403, "owner_locked", "Nobody changes the Owner's role or removes the Owner.");
+    if (target?.role === "owner_admin" && !a.isOwner) throw new HttpError(403, "owner_only_admin", ADMIN_OWNER_ONLY);
     const { rows } = await c.query<{ user_id: string }>(
       "update membership set revoked_at = now() where id = $1 and revoked_at is null returning user_id",
       [id],

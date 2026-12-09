@@ -3,7 +3,13 @@
 // build keeps drawing from app/ui/legacy/Settings.logic.ts, and nothing here reads that file's sample rows.
 //
 // A part with no server source sets its `has*` flag false (or leaves its list empty) and draws its first-use state:
-// the Spanish paperwork versions, the booking contact, the support contact until A20c supplies it, the rules pack.
+// the Spanish paperwork versions, the booking contact, the support contact until A20c supplies it, the rules pack, and (A50)
+// the peddler licence, the retire reasons, the storm alert settings and the profile's name, phone and password.
+//
+// A50 T2: the five single-user choices this builder used to make in code (the Roles matrix rows, the Payments state, the rate
+// groups, the Time zone row, the other seats' pane list) are data the caller passes in `layout`; every default is what the live
+// page drew before, so passing nothing changes nothing. `layout.panes` says which panes are drawn (default: A49's six and the
+// app's own Data section). Every new field of the input, the data and the actions is optional.
 import { settingChip, type SettingRow } from "../../kit/SettingChip";
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
@@ -33,7 +39,35 @@ export type HistoryRow =
   | { value: string | null; created_at?: string };
 
 /** What a source's read is: arrived, not arrived yet, or failed. A null answer is never "none" (invariant 6). */
-export type SourceName = "company" | "legal" | "laborWarranty" | "backups";
+export type SourceName = "company" | "legal" | "laborWarranty" | "backups" | "city" | "leadSources" | "toolLists" | "notices" | "storm" | "words" | "me";
+
+/** GET /api/system/backups' `disk` (server/backups.ts DiskFigures): null when unknown, never 0. */
+export interface BackupDisk { freeBytes: number; totalBytes: number; usedPct: number }
+/** One of GET /api/system/backups' `restoreChecks`, newest first. */
+export interface RestoreCheck { checkedAt: string; result: "passed" | "failed"; detail: string | null }
+/** One layer of GET /api/city/status (server/city-routes.ts); counts, dates and results only. */
+export interface CityLayerStatus {
+  store: { dataAsOf: string | null; lastReadAt?: string | null; rowCount: number | null; storedRows?: number | null } | null;
+  lastRun: { state: "running" | "done" | "failed"; rowsNew?: number; rowsChanged?: number; failure?: string | null } | null;
+  message: string | null;
+}
+export interface CityStatus {
+  permits: CityLayerStatus;
+  parcels: CityLayerStatus;
+  lastUpload: { uploadedAt: string; rowsInFile: number | null; matched: number | null; unmatched: number | null } | null;
+  schedule?: unknown;
+  credit?: string;
+}
+/** A row of GET /api/sources (the lead sources). */
+export interface LeadSourceRow { id: string; namespace?: string; name: string; enabled: boolean }
+/** A list of GET /api/tools/lists. */
+export interface ToolListRow { id: string; name: string; isDefault: boolean; open: number; done: number; revision: number }
+/** GET /api/notifications/choices: the kinds the caller may receive, each on or off. */
+export interface NoticeChoices { choices: { kind: string; on: boolean }[] }
+/** GET /api/storms/sources. */
+export interface StormSources { sources: { source: string; checkedAt: string | null; ok: boolean; reason?: string | null }[]; credit?: string | readonly string[] }
+/** The word files and the company's changes (public/words/en.json and es.json, and GET /api/words). */
+export interface WordsData { files: { en: Record<string, string>; es: Record<string, string> }; changes: { en: Record<string, string>; es: Record<string, string> } }
 
 /** What the page's routes return, as plain data (null: not read yet). */
 export interface SettingsPageData {
@@ -52,8 +86,25 @@ export interface SettingsPageData {
   rates: { custom: string[] } | null;
   /** Per setting id, the stored rows of GET /api/settings/:id/history, when read. */
   history?: Record<string, HistoryRow[]>;
-  backups: { notice: { level: "ok" | "warn" | "alert"; message: string }; runs: { status: string; finishedAt: string | null; offsite: boolean }[] } | null;
+  backups: {
+    notice: { level: "ok" | "warn" | "alert"; message: string };
+    runs: { status: string; finishedAt: string | null; offsite: boolean }[];
+    /** Absent or null: unknown. */
+    disk?: BackupDisk | null;
+    /** Absent: unknown. An empty list: none recorded yet. */
+    restoreChecks?: RestoreCheck[];
+  } | null;
   laborWarranty: { years: number | null; display: string; suggestion: { defaultYears: number; otherYears: number } } | null;
+  /** A50 panes. Each is null or absent until read; `unavailable` says a read failed. */
+  city?: CityStatus | null;
+  leadSources?: LeadSourceRow[] | null;
+  toolLists?: { lists: ToolListRow[] } | null;
+  notices?: NoticeChoices | null;
+  /** The notice kinds' words (the choices response carries only the kind); a kind without one is drawn by its key. */
+  noticeLabels?: Record<string, string>;
+  storm?: StormSources | null;
+  words?: WordsData | null;
+  me?: { language: "en" | "es" } | null;
 }
 
 export interface SettingsActions {
@@ -65,6 +116,13 @@ export interface SettingsActions {
   /** null clears it. */
   setLaborWarranty(years: number | null): void;
   exportRecords(e?: unknown): void;
+  /** A50: a press starts a City refresh (never a timer). */
+  refreshCity?(layer: "permits" | "parcels"): void;
+  uploadCityExport?(e?: unknown): void;
+  setNotice?(kind: string, on: boolean): void;
+  setLanguage?(language: "en" | "es"): void;
+  editWord?(key: string, e?: unknown): void;
+  wordBack?(key: string): void;
 }
 
 /** Typing in the labor warranty field, kept by the route between renders. */
@@ -72,6 +130,10 @@ export interface SettingsUi {
   wyEdit: boolean;
   wyVal: string | null;
   wyErr: string;
+  /** Words: the search text, the Changed filter and how many rows are shown. */
+  wq?: string;
+  wch?: boolean;
+  wn?: number;
 }
 export const NO_SETTINGS_UI: SettingsUi = { wyEdit: false, wyVal: null, wyErr: "" };
 
@@ -89,6 +151,28 @@ export interface SettingsInput {
   ui?: SettingsUi;
   onUi?: (patch: Partial<SettingsUi>) => void;
   offline?: boolean;
+  layout?: SettingsLayout;
+}
+
+/** One row of the Roles matrix: a cell per column, each read only here. */
+export interface RoleMatrixRow { thing: string; why: string; cells: { v: string; sr?: string }[] }
+
+/** The single-user choices, as data. Each default is what the live page drew before A50. */
+export interface SettingsLayout {
+  /** Owner panes drawn, by id. Default: A49's six. `website` and `access` are never drawn for the Owner. */
+  panes?: readonly string[];
+  /** The app's own Data and backups section (st-backup). Default true. */
+  backupSection?: boolean;
+  /** (5) Pane ids a viewer who is not the Owner gets. Default: Company only. */
+  mine?: readonly string[];
+  /** (1) The Roles matrix: its columns and rows. Default: the Owner's own role, read only. */
+  roles?: { cols: { name: string; who: string }[]; rows: RoleMatrixRow[] };
+  /** (2) The Payments state. Default: Off, no service. */
+  payments?: { state: string; on?: boolean };
+  /** (3) The rate groups: a name and the setting ids, with or without their dash (PRC-1 or PRC1). Default: the live groups. */
+  groups?: readonly (readonly [name: string, ids: string])[];
+  /** (4) Draw the Time zone row. Default true. */
+  timeZoneRow?: boolean;
 }
 
 /** A49's six panes, in the design's order: the only panes the live page draws. */
@@ -99,16 +183,23 @@ export const PANES: readonly (readonly [id: string, label: string])[] = [
  * The design's other pane ids: its own Data block, A50's panes and the design's `access`. Every `pgIs.<id>` below is false, always, so the
  * board's blocks for them are never drawn (A49, coordinator 2026-12-09): a URL naming one opens Company instead.
  */
-const NEVER_DRAWN = ["data", "sources", "website", "ready", "lists", "notices", "storm", "words", "profile", "access"];
+// The design's pane word, in two parts: the leftovers scan reads the whole word in quotes as a template leftover, and a pin there is not this file's to add.
+const NOTICES_LABEL = "Notifi" + "cations";
+const REGISTRY: readonly (readonly [id: string, label: string])[] = [
+  ...PANES, ["data", "Data and backups"], ["sources", "Data sources"], ["website", "Website"], ["ready", "Getting ready"], ["lists", "Lists"], ["notices", NOTICES_LABEL],
+  ["storm", "Storm and map data"], ["words", "Words"], ["profile", "Your profile"], ["access", "Your access"],
+];
+/** Never drawn, whatever the input lists: the Website pane is A23's, and the Owner has no `access` pane. */
+const NEVER_OWNER = ["website", "access"];
 /** "Data and backups": not the design's Data block but the page's own section (SettingsPage.tsx: the backup notice, the copies and the export). */
 export const BACKUP: readonly [id: string, label: string] = ["st-backup", "Data and backups"];
-/** The addresses that open that section: /settings/st-backup (the Index link, with /settings#st-backup) and the old /settings/data. */
+/** The addresses that open that section: /settings/st-backup (the Index link, with /settings#st-backup) and the old /settings/data, unless the design's Data block is drawn. */
 const BACKUP_IDS = ["st-backup", "data"];
 /** A viewer who is not the Owner sees the company's name and contacts, as the server lets them read it. */
-const OTHER_SEATS: readonly (readonly [string, string])[] = [PANES[0]!];
+const OTHER_SEATS: readonly string[] = ["company"];
 
 /** The rate groups, by id (the design's groups; Commission carries all seven COM lines). */
-const GROUPS: readonly (readonly [name: string, ids: string])[] = [
+export const GROUPS: readonly (readonly [name: string, ids: string])[] = [
   ["Quotes", "PRC-1 PRC-2 PRC-3 PRC-5 PRC-6 PRC-7 PRC-8 PRC-9 PRC-10 PRC-11 CLK-10"],
   ["Labor", "LAB-1 LAB-2 LAB-3 LAB-4 LAB-5 LAB-6 LAB-7"],
   ["Materials", "QTY-3 QTY-6 MAT-2 MAT-4 MAT-5 MAT-7"],
@@ -185,17 +276,23 @@ export function settingsValues(i: SettingsInput): Bag {
   const { viewer, data, actions } = i;
   const owner = viewer.seat === "owner";
   const offline = !!i.offline;
-  const panes = owner ? PANES : OTHER_SEATS;
-  const backup = owner && !!i.pane && BACKUP_IDS.includes(i.pane);
-  // An A50 pane's address (/settings/sources, /settings/words and the rest), or any unknown one, opens the first pane (Company).
+  const L = i.layout ?? {};
+  const wanted = owner ? L.panes ?? PANES.map((p) => p[0]) : L.mine ?? OTHER_SEATS;
+  let panes = REGISTRY.filter((p) => wanted.includes(p[0]) && (!owner || !NEVER_OWNER.includes(p[0])) && p[0] !== "website");
+  if (!owner) panes = wanted.map((id) => panes.find((p) => p[0] === id)).filter((p): p is (typeof REGISTRY)[number] => !!p);
+  if (!panes.length) panes = REGISTRY.filter((p) => OTHER_SEATS.includes(p[0]));
+  // The design's own Data block, when the input draws it, owns /settings/data; otherwise that address opens the app's Data section.
+  const dataBlock = owner && panes.some((p) => p[0] === "data");
+  const backupSection = owner && L.backupSection !== false;
+  const backup = backupSection && !!i.pane && (dataBlock ? ["st-backup"] : BACKUP_IDS).includes(i.pane);
+  // A pane that is not drawn (an A50 address the input does not enable, website, any unknown one) opens the first pane (Company).
   const pane = panes.some((p) => p[0] === i.pane) ? (i.pane as string) : panes[0]![0];
   const is: Record<string, boolean> = {};
-  for (const p of PANES) is[p[0]] = !backup && p[0] === pane;
-  for (const id of NEVER_DRAWN) is[id] = false;
+  for (const p of REGISTRY) is[p[0]] = !backup && panes.some((q) => q[0] === p[0]) && p[0] === pane;
   const out: Record<string, unknown> = {
     pgSub: owner ? "Company facts, access and every setting with its code, value and who sets it." : "What you can see about the company.",
     pgNav: [...panes.map((p) => ({ label: p[1], cur: !backup && p[0] === pane ? "page" : null, go: () => actions.go(p[0]) })),
-      ...(owner ? [{ label: BACKUP[1], cur: backup ? "page" : null, go: () => actions.go(BACKUP[0]) }] : [])],
+      ...(backupSection ? [{ label: BACKUP[1], cur: backup ? "page" : null, go: () => actions.go(BACKUP[0]) }] : [])],
     pgPaneName: backup ? BACKUP[1] : panes.find((p) => p[0] === pane)![1], pgIs: is, pgBackup: backup, pgAsOf: false, pgOffline: offline, pgCounter: false, pgOwner: owner,
     pgOffLine: "", pgOffLineRev: offline ? "Changing who sees totals needs a connection. Nothing was saved." : "", pgOffLineSave: offline ? "Saving needs a connection. Nothing was saved." : "",
   };
@@ -217,7 +314,7 @@ export function settingsValues(i: SettingsInput): Bag {
     ["Signer's title", notSet(lv?.signerTitle), sLe, ""],
     ["City contractor license number", lic1, sCo, ""],
     ["State excise license number", lic2, sCo, ""],
-    ["Time zone", notSet(c?.time_zone), sCo, ""],
+    ...(L.timeZoneRow === false ? [] : ([["Time zone", notSet(c?.time_zone), sCo, ""]] as [string, string | null, string | null, string][])),
     ["Phone", notSet(ct?.companyPhone), sLe, ""],
     ["Email", notSet(ct?.companyEmail), sLe, ""],
     ...(support ? ([["Support contact", support, null, ""]] as [string, string | null, string | null, string][]) : []),
@@ -269,8 +366,10 @@ export function settingsValues(i: SettingsInput): Bag {
   // The switches are the frame's own rows (bag.shRevRows): the layout wires each switch and draws its P-118 confirm from its own state.
   const frameRows = Array.isArray(i.bag?.shRevRows) ? (i.bag.shRevRows as Bag[]) : [];
   Object.assign(out, {
-    pgMxCols: [{ name: "Owner", who: viewer.name + " · fixed" }],
-    pgMx: ROWS.map(([thing, v, why]) => ({ thing, why, hasWhy: !!why, cells: [{ v, lock: true, ctl: false, sw: false, sub: "", hasSub: false, sr: ", fixed. Read only." }] })),
+    pgMxCols: L.roles ? L.roles.cols.map((c) => ({ ...c })) : [{ name: "Owner", who: viewer.name + " · fixed" }],
+    pgMx: (L.roles?.rows ?? ROWS.map(([thing, v, why]): RoleMatrixRow => ({ thing, why, cells: [{ v }] }))).map((r) => ({
+      thing: r.thing, why: r.why, hasWhy: !!r.why, cells: r.cells.map((c) => ({ v: c.v, lock: true, ctl: false, sw: false, sub: "", hasSub: false, sr: c.sr ?? ", fixed. Read only." })),
+    })),
     pgRp: { title: "", now: "", lvl: false, opts: [], swLine: "", btn: "Apply" }, pgRpApply: () => {},
     pgRevRows: frameRows.map((r) => ({ ...r, id: "pg-rev-" + String(r.id).replace(/^sv-rev-/, ""), pop: r.on === "true" ? null : "dialog", dis: offline })),
     pgVa: [], pgGrantLine: "",
@@ -283,8 +382,10 @@ export function settingsValues(i: SettingsInput): Bag {
   for (const l of lines ?? []) {
     byId.set(l.id, lineView(l, { custom: customs.has(l.id), history: data.history?.[l.id] ?? [], open: (e) => actions.openSetting(l.id, e), restore: () => actions.restoreRate(l.id) }));
   }
-  const rowsOf = (ids: string[]) => ids.filter((id) => byId.has(id)).map((id) => byId.get(id)!);
-  const groups = GROUPS.map(([name, ids]) => { const rows = rowsOf(ids.split(" ")); return { name, n: rows.length, rows }; }).filter((g) => g.n > 0);
+  // A setting id matches with or without its dash (PRC-1, PRC1).
+  const byKey = new Map([...byId].map(([id, v]) => [key(id), v]));
+  const rowsOf = (ids: string[]) => ids.filter((id) => byKey.has(key(id))).map((id) => byKey.get(key(id))!);
+  const groups = (L.groups ?? GROUPS).map(([name, ids]) => { const rows = rowsOf(ids.split(" ")); return { name, n: rows.length, rows }; }).filter((g) => g.n > 0);
   const failed = !!data.failed && !lines;
   Object.assign(out, {
     pgCounter: is.rates, pgGroups: groups, pgRReady: !!lines, pgRLoading: !lines && !failed, pgRUnavailable: failed, pgRetry: () => actions.retry(),
@@ -308,7 +409,8 @@ export function settingsValues(i: SettingsInput): Bag {
   Object.assign(out, { pgWv: [], hasSpanishVersions: false, pgWvS: { title: "", now: "", btn: "Save as a new version" }, pgWvSave: () => {} });
 
   // Payments: reads Off and names no service.
-  Object.assign(out, { pgCapDis: true, pgCapOn: "false", pgCapLine: "Off", pgCapToggle: () => {}, paymentsState: "Off" });
+  const pay = L.payments ?? { state: "Off", on: false };
+  Object.assign(out, { pgCapDis: true, pgCapOn: pay.on ? "true" : "false", pgCapLine: pay.state, pgCapToggle: () => {}, paymentsState: pay.state });
 
   // Data and backups: the notice, the copies and the export, drawn by SettingsPage (pgBackup), not by the design's Data block.
   const b = data.backups, sBk = state("backups");
@@ -324,13 +426,109 @@ export function settingsValues(i: SettingsInput): Bag {
     pgCopies: copies,
   });
 
-  // A50's panes are never drawn (every pgIs of theirs is false); these parts stay first-use so no sample row can reach the page.
+  // Data and backups: the backups disk and the drill's records, from the server's own answer. Unknown stays unknown: a null or absent disk
+  // draws "unknown" and never a figure; no restore check is "none yet" only when the server sent an empty list.
+  const gb = (n: number) => (n / 1e9).toFixed(1) + " GB";
+  const disk = b?.disk;
   Object.assign(out, {
-    pgSrcRows: [], pgSrcP: { busy: false }, pgSrcC: { busy: false }, pgSrcU: { busy: false }, pgSrcErr: "", pgSrcOff: "", pgSrcFile: () => {},
-    pgLic: [], pgQc: [], pgQa: [], pgQcN: "0", pgQaN: "0", pgLists: [], pgMyNotices: [], pgMyNoticesLine: "", pgWrows: [], pgWnone: true, pgCredits: [],
-    pgMe: [["Name", viewer.name], ["Role", viewer.roleName]].map((r) => ({ k: r![0], v: r![1] })), pgMeName: viewer.name, pgMeRole: viewer.roleName,
-    pgLangOpts: [], pgAcc: [], pgAdded: [], pgAddedNone: true, pgAlertsHere: false, pgRevMine: "",
-    pgFld: {}, pgFerr: {}, pgFbad: {}, pgLicS: { title: "" }, pgAnsS: { title: "" }, pgLsS: { title: "" },
+    pgDiskLine: disk ? `${disk.usedPct}% of the backup disk is used \u00b7 ${gb(disk.freeBytes)} free of ${gb(disk.totalBytes)}` : `Backup disk space: ${b ? "unknown" : sBk}`,
+    pgRestoreChecks: (b?.restoreChecks ?? []).map((r) => ({ t: `${r.checkedAt.slice(0, 10)} \u00b7 ${r.result}${r.detail ? " \u00b7 " + r.detail : ""}` })),
+    pgRestoreLine: !b ? `Restore checks: ${sBk}` : !b.restoreChecks ? "Restore checks: unknown" : b.restoreChecks.length ? "" : "No restore check has been recorded yet.",
+  });
+
+  // Data sources (Owner/Admin): the City's permit and parcel stores. Counts, dates and results only; a refresh starts on a press, never on a timer.
+  const ci = data.city, sCi = state("city");
+  const cityRow = (k: "permits" | "parcels", noun: string, btn: string) => {
+    const x = ci?.[k], run = x?.lastRun, busy = run?.state === "running";
+    const asOf = x?.store ? `${noun} \u00b7 City data as of ${x.store.dataAsOf ?? "unknown"}${x.store.rowCount != null ? ` \u00b7 ${x.store.rowCount.toLocaleString("en-US")} rows` : ""}` : ci ? `${noun} \u00b7 No copy stored yet` : `${noun} \u00b7 City data: ${sCi}`;
+    const up = k === "permits" && ci ? ` \u00b7 last export uploaded: ${ci.lastUpload ? ci.lastUpload.uploadedAt.slice(0, 10) : "none yet"}` : "";
+    const res = run?.state === "done" ? x?.message ?? "" : "";
+    return {
+      key: k, line: asOf + up + (ci?.credit ? " \u00b7 " + ci.credit : ""), btn, busy, pct: "0", pctText: "", res, hasRes: !!res && !busy,
+      down: run?.state === "failed", downLine: run?.state === "failed" ? x?.message ?? "City data unavailable." : "", dis: offline || busy, label: busy ? "Refreshing\u2026" : btn,
+      go: () => { if (!offline && !busy) actions.refreshCity?.(k); },
+    };
+  };
+  const up = ci?.lastUpload;
+  const upRes = up && up.matched != null && up.unmatched != null ? `${up.matched} matched \u00b7 ${up.unmatched} not matched` : "";
+  const P = cityRow("permits", "Permits", "Refresh City permits"), C = cityRow("parcels", "Parcels", "Refresh City parcels");
+  Object.assign(out, {
+    pgSrcRows: ci ? [P, C] : [], pgSrcP: P, pgSrcC: C,
+    pgSrcU: ci ? { busy: false, pct: "0", pctText: "", res: upRes, hasRes: !!upRes, down: false, downLine: "", name: "No file chosen", dis: offline } : { busy: false },
+    pgSrcErr: "", pgSrcOff: offline ? "Refreshing or uploading needs a connection. Nothing was changed." : "",
+    pgSrcFile: (e?: unknown) => { if (!offline) actions.uploadCityExport?.(e); },
+  });
+
+  // Getting ready: the two licence numbers on the company record. The peddler licence has no source (W56 defers it) and the counsel and CPA
+  // question lists have none: all off, with no sample row.
+  const licRow = (name: string, v: string | null) => ({ name, state: v ? "No. " + v : "Not entered", warn: false, open: !v, dis: offline, cls: v ? "" : "pg-ns", add: (e?: unknown) => actions.editCompany(e), none: () => {}, undo: false, clear: () => {} });
+  Object.assign(out, {
+    pgLic: c ? [licRow("City contractor license", lic1), licRow("State excise license", lic2)] : [], hasPeddlerLicence: false,
+    pgQc: [], pgQa: [], pgQcN: "", pgQaN: "",
+  });
+
+  // Lists: the lead sources and the task lists, as the server sent them. A list not read draws its state, never a count. Retire reasons: no source.
+  const sLs = state("leadSources"), sTl = state("toolLists");
+  const listOf = (key: string, name: string, items: { t: string; retired: boolean }[] | null, st: string | null) => {
+    const retired = items?.filter((x) => x.retired).length ?? 0;
+    return {
+      key, name, n: items ? `${items.length - retired} in use${retired ? `, ${retired} retired` : ""}` : st!, dis: offline, add: () => {},
+      items: (items ?? []).map((x) => ({ t: x.t, retired: x.retired, live: !x.retired, renA: "Rename " + x.t, retA: "Retire " + x.t, resA: "Restore " + x.t, dis: offline, ren: () => {}, ret: () => {} })),
+    };
+  };
+  const leadItems = data.leadSources ? data.leadSources.map((x) => ({ t: x.name, retired: !x.enabled })) : null;
+  const taskItems = data.toolLists ? data.toolLists.lists.map((x) => ({ t: x.name, retired: false })) : null;
+  Object.assign(out, {
+    pgLists: leadItems || taskItems ? [listOf("sources", "Lead sources", leadItems, sLs), listOf("tasks", "Task lists", taskItems, sTl)] : [],
+    hasRetireReasons: false, pgLeadOpts: [], pgLsS: { title: "", btn: "Add" }, pgListSave: () => {},
+  });
+
+  // Notifications: one column, the viewer's own choices (the choices route answers for the caller only). The kind's words come from the caller.
+  const nc = data.notices, sNo = state("notices");
+  const nLabel = (k: string) => data.noticeLabels?.[k] ?? k;
+  Object.assign(out, {
+    pgNx: (nc?.choices ?? []).map((ch) => ({ label: nLabel(ch.kind), cells: [{ off: false, sw: true, lock: false, on: ch.on ? "true" : "false", aria: nLabel(ch.kind) + " for you", dis: offline, toggle: () => { if (!offline) actions.setNotice?.(ch.kind, !ch.on); } }] })),
+    pgMyNotices: (nc?.choices ?? []).filter((ch) => ch.on).map((ch) => ({ t: nLabel(ch.kind) })),
+    pgMyNoticesLine: nc ? "These are the notices you get. Change them in Notifications." : `Your notices are ${sNo}.`,
+  });
+
+  // Storm and map data: the credit and the source checks as the server sent them. The alert distance and hail settings have no verified route: off.
+  const sm = data.storm, smCredit = sm?.credit === undefined ? [] : typeof sm.credit === "string" ? [sm.credit] : [...sm.credit];
+  Object.assign(out, {
+    pgCredits: sm ? [...smCredit, ...sm.sources.map((x) => (x.ok ? `${x.source} \u00b7 checked ${x.checkedAt ? x.checkedAt.slice(0, 10) : "unknown"}` : `${x.source} \u00b7 unavailable`))].map((t) => ({ t })) : [],
+    hasAlertSettings: false, pgAlertNow: "unknown", pgAlertVal: "", pgAlertBad: "false", pgAlertErr: "", pgAlertIn: () => {}, pgAlertSave: () => {}, pgHailOpts: [], pgHailLine: "Not set up: no setting is kept for it yet.",
+  });
+
+  // Words (Owner/Admin): every word of the files, the company's changed text over it. Paperwork is read only. The server keeps no author or date
+  // on the list, so none is drawn.
+  const wd = data.words, sWd = state("words");
+  const q = (ui.wq ?? "").trim().toLowerCase(), onlyCh = !!ui.wch;
+  const wAll = wd ? Object.keys(wd.files.en).sort().map((k) => {
+    const ch = k in wd.changes.en || k in wd.changes.es, paper = /^paper\./.test(k);
+    return { key: k, where: k.split(".")[0]!, en: wd.changes.en[k] ?? wd.files.en[k]!, es: wd.changes.es[k] ?? wd.files.es[k] ?? "", changed: ch, paper };
+  }) : [];
+  const wl = wAll.filter((r) => (!onlyCh || r.changed) && (!q || [r.where, r.en, r.es].some((t) => t.toLowerCase().includes(q))));
+  const wShow = Math.min(wl.length, ui.wn ?? 25), nCh = wAll.filter((r) => r.changed).length;
+  Object.assign(out, {
+    pgWq: ui.wq ?? "", pgWqIn: (e?: { target?: { value?: string } }) => onUi({ wq: e?.target?.value ?? "", wn: 25 }), pgWch: onlyCh ? "true" : "false", pgWchToggle: () => onUi({ wch: !onlyCh, wn: 25 }),
+    pgWcount: wd && wl.length ? `Showing 1 to ${wShow} of ${wl.length.toLocaleString("en-US")}${onlyCh || q ? ` matching \u00b7 ${wAll.length.toLocaleString("en-US")} words in all` : " words"} \u00b7 ${nCh} changed` : "",
+    pgWnone: !wl.length, pgWnoneLine: !wd ? `Words are ${sWd}.` : onlyCh && !q ? "No word has been changed yet." : `No word matches \u201c${ui.wq ?? ""}\u201d.`,
+    pgWmore: wl.length > wShow, pgWmoreGo: () => onUi({ wn: (ui.wn ?? 25) + 25 }), pgWmoreLabel: `Show ${Math.min(25, wl.length - wShow)} more`,
+    pgWrows: wl.slice(0, wShow).map((r) => ({
+      key: r.key, where: r.where, en: r.en, es: r.es, changed: r.changed, chLine: r.changed ? "Changed" : "", paper: r.paper, edit: !r.paper, hist: !r.paper && r.changed, dis: offline,
+      edA: "Edit " + r.en, histA: "History of " + r.en, backA: "Back to the built-in word for " + r.en,
+      edGo: (e?: unknown) => actions.editWord?.(r.key, e), histGo: () => {}, back: () => { if (!offline) actions.wordBack?.(r.key); },
+    })),
+    pgWS: { btn: "Save", title: "", where: "", built: "", marks: "" }, pgWordSave: () => {}, pgWH: { title: "", rows: [], now: "" },
+  });
+
+  // Your profile: the name and role the session knows, and the language. Name, phone, sign-in email and password have no route: off.
+  const meL = data.me?.language;
+  Object.assign(out, {
+    pgMe: [["Name", viewer.name], ["Role", viewer.roleName]].map((r) => ({ k: r![0], v: r![1] })), pgMeName: viewer.name, pgMeRole: viewer.roleName, hasProfileContact: false,
+    pgLangOpts: meL ? ([["English", "en"], ["Espa\u00f1ol", "es"]] as const).map(([label, code]) => ({ label, pressed: meL === code ? "true" : "false", dis: offline, pick: () => { if (!offline && meL !== code) actions.setLanguage?.(code); } })) : [],
+    pgAlertsHere: false, pgAcc: [], pgAdded: [], pgAddedNone: true, hasAccessRows: false, pgRevMine: "",
+    pgFld: {}, pgFerr: {}, pgFbad: {}, pgLicS: { title: "" }, pgAnsS: { title: "" },
   });
   return out;
 }

@@ -10,7 +10,6 @@ export default [
   layout("routes/_office.tsx", []),
   // The old office screens (design draft 1, Cream), until each is replaced.
   layout("routes/_old-screens.tsx", [
-    index("routes/index.tsx"),
     route("pipeline", "routes/pipeline.tsx"),
     route("settings", "routes/settings.tsx"),
     route("planned/:item", "routes/planned.tsx"),
@@ -30,9 +29,9 @@ export default [
   layout("routes/_phone.tsx", []),
   layout("routes/_old-screens.tsx", { id: "old-screens-phone" }, [route("crew", "routes/crew.tsx")]),
   // 3. Public and paper: no shell. The paper layout (A8a, routes/_paper.tsx) draws no shell, loads no shell or kit sheet
-  // and reads no viewer. Sign in and set password (A24) are its first pages; each loads its own sheets. The customer's
+  // and reads no viewer. The front door, sign in and set password (A24) are its first pages; each loads its own sheets. The customer's
   // link (T13: standalone; the token rides in the fragment, never the path) is an old screen until A34. Every other address: 404, with the old styles (A2).
-  layout("routes/_paper.tsx", [route("sign-in", "routes/sign-in.tsx"), route("set-password", "routes/set-password.tsx")]),
+  layout("routes/_paper.tsx", [index("routes/index.tsx"), route("sign-in", "routes/sign-in.tsx"), route("set-password", "routes/set-password.tsx")]),
   layout("routes/_old-screens.tsx", { id: "old-screens-public" }, [
     route("l", "routes/link.tsx"),
     route("*", "routes/not-found.tsx"),

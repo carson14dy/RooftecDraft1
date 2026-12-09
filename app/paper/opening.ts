@@ -6,4 +6,4 @@
 export const OPENING_HEADING = "Opening Rooftec";
 
 /** The heading as the server writes it, for the stack job's grep. */
-export const OPENING_MARKUP = `<h1>${OPENING_HEADING}</h1>`;
+export const OPENING_MARKUP = `<h1 class="pg-h1">${OPENING_HEADING}</h1>`;

@@ -11,15 +11,16 @@ const ROOT = join(import.meta.dirname, "../..");
 const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
 
 describe("the index page's loading panel (A24)", () => {
-  it("the markup is the constant's heading in an h1", () => {
+  it("the markup is the constant's heading in the design's h1", () => {
     expect(OPENING_HEADING).toBe("Opening Rooftec");
-    expect(OPENING_MARKUP).toBe(`<h1>${OPENING_HEADING}</h1>`);
+    expect(OPENING_MARKUP).toBe(`<h1 class="pg-h1">${OPENING_HEADING}</h1>`);
   });
 
   it("the page draws the constant, as an h1", () => {
     const src = read("app/routes/index.tsx");
     expect(src).toContain("OPENING_HEADING");
-    expect(src).toMatch(/title=\{OPENING_HEADING\}\s+headingLevel=\{1\}/);
+    expect(src).toContain('from "../kit/PanelState"');
+    expect(src).toMatch(/<h1 className="pg-h1">\{OPENING_HEADING\}<\/h1>/);
   });
 
   it("the stack job's grep for GET / holds the constant's markup", () => {

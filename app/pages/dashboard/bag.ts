@@ -35,6 +35,21 @@ function shellKeys(office: Bag | undefined): Bag {
   };
 }
 
+/**
+ * "Last worked", in the design's words (its sample rows read "Today" and "Fri"): today as "Today", the last six days as the weekday,
+ * anything older as the plain date ("Nov 12", with the year when it is not this one). The company's Central time. A time that cannot be read is "".
+ */
+export function whenText(iso: string | undefined, now: Date): string {
+  const at = iso ? new Date(iso) : null;
+  if (!at || Number.isNaN(at.getTime())) return "";
+  const f = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString("en-US", { timeZone: "America/Chicago", ...o });
+  const day = (d: Date) => f(d, { year: "numeric", month: "numeric", day: "numeric" });
+  if (day(at) === day(now)) return "Today";
+  const days = (now.getTime() - at.getTime()) / 86_400_000;
+  if (days >= 0 && days < 6) return f(at, { weekday: "short" });
+  return f(at, { month: "short", day: "numeric", ...(f(at, { year: "numeric" }) === f(now, { year: "numeric" }) ? {} : { year: "numeric" }) });
+}
+
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 const andList = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 const label = (s: string) => STEP_LABELS[s as Step] ?? s;
@@ -70,16 +85,17 @@ function pipelineKeys(p: CardData<PipelineBody>): Bag {
   return { pgTops: p.groups.map((g) => topOf(g, "")) };
 }
 
-function projectsKeys(p: CardData<ProjectsBody>): Bag {
+function projectsKeys(p: CardData<ProjectsBody>, now: Date): Bag {
   const rows = typeof p === "string" ? [] : p.projects.map((j, i) => {
     const addr = j.address ? (j.unit ? `${j.address}, ${j.unit}` : j.address) : "";
     const cust = j.customer ?? "";
     const stage = label(j.step);
     // A job whose amounts are withheld shows its step, as the design does for a role with no amount; an unknown figure says "unknown".
     const money = j.amountsWithheld ? stage : j.contractWord ?? "unknown";
+    const when = whenText(j.lastWorkedAt, now);
     return {
-      i, id: j.jobNumber, cust, addr, noAddr: !addr, when: "", go: `/projects/${j.id}`, blk: "", next: "", sid: j.step, stage, money, model: false, noModel: true, mid: j.jobNumber.replace(/^P-/, ""), alt: "",
-      aria: `${j.jobNumber}${cust ? `, ${cust}` : ""}${addr ? `, ${addr}` : ", no address yet"}, ${stage}. ${money}.`,
+      i, id: j.jobNumber, cust, addr, noAddr: !addr, when, go: `/projects/${j.id}`, blk: "", next: "", sid: j.step, stage, money, model: false, noModel: true, mid: j.jobNumber.replace(/^P-/, ""), alt: "",
+      aria: `${j.jobNumber}${cust ? `, ${cust}` : ""}${addr ? `, ${addr}` : ", no address yet"}, ${stage}. ${money}.${when ? ` Last worked ${when}.` : ""}`,
     };
   });
   const ready = typeof p !== "string" && rows.length > 0;
@@ -114,7 +130,7 @@ export function dashBag(input: DashInput): Bag {
   return {
     ...shellKeys(input.office),
     ...pipelineKeys(input.pipeline),
-    ...projectsKeys(input.projects),
+    ...projectsKeys(input.projects, input.now),
     ...leadsKeys(input.leads),
     // Schedule (A25b): first use, as the design's panel state; no day or week content.
     pgSchedPn: { ...PANEL_BASE, first: true, firstText: "Nothing scheduled today." },

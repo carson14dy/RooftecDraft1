@@ -123,6 +123,11 @@ describe.skipIf(!hasDatabase)("A25a: dashboard cards", () => {
     }
     expect(plain.some((p) => p.contractWord === "unknown")).toBe(true);
     expect(new Set(list.map((p) => p.id)).size).toBe(6);
+    // lastWorkedAt is the job's newest own write, in order.
+    const at = (r.body.projects as Array<{ lastWorkedAt: string }>).map((p) => p.lastWorkedAt);
+    expect(at[0]).toBe("2032-01-02T12:00:00.000Z");
+    expect(at[1]).toBe("2032-01-01T12:00:00.000Z");
+    expect([...at].sort().reverse()).toEqual(at);
     expect(list[0]!.jobNumber).toMatch(/^P-\d+$/);
     // Another person's writes and another company's jobs never show.
     expect((await get(w.crewA, "projects")).status).toBe(403);

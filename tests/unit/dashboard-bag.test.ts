@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { dashBag, type DashInput } from "../../app/pages/dashboard/bag";
+import { dashBag, whenText, type DashInput } from "../../app/pages/dashboard/bag";
 import type { LeadsBody, PipelineBody, ProjectsBody } from "../../server/dashboard-cards";
 
 // A25a: the Dashboard's page bag. The keys come from the generated screen itself, so a key the screen adds is caught here.
@@ -22,9 +22,9 @@ const pipeline: PipelineBody = { groups: [
   { key: "lost-dead", label: "Lost & Dead", now: 2, steps: [{ step: "lost-dead", jobs: 2 }] },
 ] };
 const projects: ProjectsBody = { projects: [
-  { id: "11111111-1111-1111-1111-111111111111", jobNumber: "P-1001", address: "1 Test St", unit: null, customer: "Test Customer", step: "quote", contractCents: 1000000, contractWord: "$10000.00 contract" },
-  { id: "22222222-2222-2222-2222-222222222222", jobNumber: "P-1002", address: null, unit: null, customer: null, step: "leads", contractCents: null, contractWord: "unknown" },
-  { id: "33333333-3333-3333-3333-333333333333", jobNumber: "P-1003", address: "3 Test St", unit: "Unit 2", customer: "Other", step: "install", amountsWithheld: true },
+  { id: "11111111-1111-1111-1111-111111111111", jobNumber: "P-1001", address: "1 Test St", unit: null, customer: "Test Customer", step: "quote", lastWorkedAt: "2026-12-09T15:30:00Z", contractCents: 1000000, contractWord: "$10000.00 contract" },
+  { id: "22222222-2222-2222-2222-222222222222", jobNumber: "P-1002", address: null, unit: null, customer: null, step: "leads", lastWorkedAt: "2026-12-05T15:30:00Z", contractCents: null, contractWord: "unknown" },
+  { id: "33333333-3333-3333-3333-333333333333", jobNumber: "P-1003", address: "3 Test St", unit: "Unit 2", customer: "Other", step: "install", lastWorkedAt: "2026-11-12T15:30:00Z", amountsWithheld: true },
 ] };
 const leads: LeadsBody = { opportunities: 4, inLeads: 2 };
 const now = new Date("2026-12-09T16:00:00Z");
@@ -59,6 +59,8 @@ describe("dashBag", () => {
     expect(bag.pgProjSub).toBe("Your last 3");
     expect(bag.pgProjects.map((p: any) => p.money)).toEqual(["$10000.00 contract", "unknown", "Install"]);
     expect(bag.pgProjects[1]).toMatchObject({ id: "P-1002", noAddr: true, cust: "", go: "/projects/22222222-2222-2222-2222-222222222222" });
+    expect(bag.pgProjects.map((p: any) => p.when)).toEqual(["Today", "Sat", "Nov 12"]);
+    expect(bag.pgProjects[0].aria).toContain("Last worked Today.");
     expect(bag.pgProjects[2].addr).toBe("3 Test St, Unit 2");
     expect(bag.pgOppOpen).toBe(4);
     expect(bag.pgLeadsNow).toBe(2);
@@ -103,4 +105,16 @@ describe("dashBag", () => {
     walk(dashBag(i), "bag");
     expect(bad).toEqual([]);
   });
+});
+
+describe("A25a: Last worked wording", () => {
+  const n = new Date("2026-12-09T16:00:00Z");
+  it.each([
+    ["2026-12-09T06:30:00Z", "Today"],
+    ["2026-12-04T18:00:00Z", "Fri"],
+    ["2026-12-03T05:00:00Z", "Dec 2"],
+    ["2025-12-03T18:00:00Z", "Dec 3, 2025"],
+    ["not a time", ""],
+  ])("%s reads %j", (iso, want) => expect(whenText(iso, n)).toBe(want));
+  it("is empty when the server sent no time", () => expect(whenText(undefined, n)).toBe(""));
 });

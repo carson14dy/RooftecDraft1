@@ -207,7 +207,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.canvas == 'true'
     runs-on: ubuntu-latest
-    # 90 (2026-12-09): A8b's run reached 296 of 306 tests at the old 60, A8a's took 42 minutes.
     timeout-minutes: 90
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27

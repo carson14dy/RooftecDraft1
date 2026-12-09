@@ -4409,5 +4409,6 @@
  "app.t16-covers-the-internal-draft-panel-from-naip-2023-imagery-only": "T16 covers the internal draft panel from NAIP 2023 imagery only.",
  "app.t17-covers-the-pilot-report-wider-reporting-comes-after-the-pilo": "T17 covers the pilot report. Wider reporting comes after the pilot.",
  "app.x-hail": "{1#} hail",
- "app.lead-saved-possible-duplicates-x": "Lead saved. Possible duplicates: {1}."
+ "app.lead-saved-possible-duplicates-x": "Lead saved. Possible duplicates: {1}.",
+ "app.company-totals-are-off-for-your-role": "Company totals are off for your role. The Owner or an Admin turns them on in Settings."
 }

@@ -169,8 +169,7 @@ describe("ci.yml: workflow lint", () => {
       // The image's Playwright release is the one package.json pins, so the browser build is the same everywhere.
       expect(v.container!.image, id).toContain(`:v${PINNED.playwright}-`);
       // The pixel gate keeps main's 30 minutes. The canvas job crawls twelve pages at top (A7b: 22.3 minutes on 2 cores,
-      // 2026-11-29) and the shell template at full (13.3 to 17.3), so its cap was raised to 60 from the 30 that three pages fitted in, and to 90 on 2026-12-09, when A8b's run reached
-      // 296 of 306 tests at 60 (A8a's took 42 minutes).
+      // 2026-11-29) and the shell template at full (13.3 to 17.3), so its cap is 60, up from the 30 that three pages fitted in.
       expect(v["timeout-minutes"], id).toBe(id === "canvas" ? 90 : 30);
     }
     expect(JOBS.visual!.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run visual", "actions/upload-artifact@v4"]);

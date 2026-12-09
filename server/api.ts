@@ -24,6 +24,7 @@ import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people
 import { registerPermissionRoutes } from "./permissions";
 import { jobScopeFor, registerJobScopeRoutes, stripAmounts } from "./job-scope";
 import { registerPhotoRoutes } from "./photos";
+import { registerVisibilityRoutes } from "./visibility";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerInquiryRoutes } from "./inquiries";
@@ -127,6 +128,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- me, companies and teams (A13) ----------
   registerPeopleRoutes(api, route, { auth });
   registerPermissionRoutes(api, route);
+
+  // ---------- Show revenue totals, per role (A16a) ----------
+  registerVisibilityRoutes(api, route);
 
   // ---------- words and each person's language (A39a) ----------
   registerWordRoutes(api, route);

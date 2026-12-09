@@ -30,7 +30,8 @@ describe.skipIf(!hasDatabase)("A46: People rules", () => {
     expect(JSON.stringify(r.body)).toContain(code);
   };
   const audits = async (table: string, id: string) =>
-    (await w.pool.query<{ action: string; actor_user_id: string | null; at: Date }>("select action, actor_user_id, at from audit_event where table_name = $1 and record_id = $2 order by id", [table, id])).rows;
+    (await w.pool.query<{ action: string; actor_user_id: string | null; at: Date; after: Record<string, unknown> }>(
+      "select action, actor_user_id, at, after from audit_event where table_name = $1 and record_id = $2 order by id", [table, id])).rows;
 
   beforeAll(async () => {
     w = await createWorld();
@@ -69,6 +70,14 @@ describe.skipIf(!hasDatabase)("A46: People rules", () => {
     const owner = await rowOf(w.ownerA);
     expect(await asMember(w, admin, (c) => attemptWithMessage(c, "update membership set role = 'estimator' where id = $1", [owner.id]))).toMatch(/^42501/);
     expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, "update membership set revoked_at = now() where id = $1", [owner.id]))).toMatch(/^42501/);
+  });
+
+  it("refuses an Admin removing themselves, and a member of another company reading this company's people", async () => {
+    refused(await revoke(admin, admin), "owner_only_admin");
+    expect((await rowOf(admin)).revoked_at).toBeNull();
+    expect([403, 404]).toContain((await w.request(w.ownerB, "GET", `/api/members/${sales.membershipId}/devices`)).status);
+    expect([403, 404]).toContain((await w.request(w.ownerB, "GET", `/api/members/${sales.membershipId}/commission`)).status);
+    expect([403, 404]).toContain((await w.request(w.ownerB, "DELETE", `/api/members/${sales.membershipId}`)).status);
   });
 
   it("lets nobody change their own role", async () => {
@@ -162,6 +171,21 @@ describe.skipIf(!hasDatabase)("A46: People rules", () => {
       ["update", admin.userId],
       ["update", admin.userId],
     ]);
+    // The rows hold what changed, not only that something did.
+    expect(trail[1]!.after.role).toBe("project_manager");
+    expect(trail[2]!.after.role).toBe("owner_admin");
+    expect(trail[3]!.after.role).toBe("estimator");
+    expect(trail[4]!.after.readiness_grant).toBe(true);
+    expect(trail[4]!.after.revoked_at ?? null).toBeNull();
+    expect(trail[5]!.after.revoked_at ?? null).not.toBeNull();
+    // The Owner removes an Admin: the same audit shape, naming the Owner.
+    const fresh = await w.addMember(w.companyA, "owner_admin", "audit-admin@a46.test");
+    expect((await revoke(w.ownerA, fresh)).status).toBe(200);
+    const gone = await audits("membership", fresh.membershipId);
+    const last = gone[gone.length - 1]!;
+    expect(last.actor_user_id).toBe(w.ownerA.userId);
+    expect(last.after.role).toBe("owner_admin");
+    expect(last.after.revoked_at ?? null).not.toBeNull();
     // A permission added and removed: member_permission inserts, by the acting person.
     expect((await w.request(admin, "POST", "/api/permissions/members", { membershipId: gc.membershipId, area: "payments", level: "read" })).status).toBe(201);
     expect((await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: gc.membershipId, area: "payments", level: "removed" })).status).toBe(201);
@@ -245,6 +269,8 @@ describe.skipIf(!hasDatabase)("A46: People commission section", () => {
   let gc: Member;
   let job1: string;
   let job2: string;
+  let job4: string;
+  let job5: string;
   const get = (as: Member, m: Member) => w.request(as, "GET", `/api/members/${m.membershipId}/commission`);
   const keysDeep = (v: unknown): string[] => (v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => [k, ...keysDeep(x)]) : []);
 
@@ -258,16 +284,21 @@ describe.skipIf(!hasDatabase)("A46: People commission section", () => {
     job1 = (await newProject(w, w.ownerA, "101 Synthetic Way")).projectId;
     job2 = (await newProject(w, w.ownerA, "202 Synthetic Way")).projectId;
     const job3 = (await newProject(w, w.ownerA, "303 Synthetic Way")).projectId;
+    job4 = (await newProject(w, w.ownerA, "404 Synthetic Way")).projectId;
+    job5 = (await newProject(w, w.ownerA, "505 Synthetic Way")).projectId;
     // Lines are seeded directly (one client, so the checks that need real payment events are off for these inserts only).
     const c = await w.pool.connect();
     try {
       await c.query("set session_replication_role = replica");
-      const line = (project: string, who: Member, kind: string, amount: number | null, extra: { rate?: number; reverses?: boolean } = {}) =>
+      const line = (project: string, who: Member, kind: string, amount: number | null, extra: { rate?: number | null; reverses?: boolean; lead?: string } = {}) =>
         c.query(
           `insert into commission_line (company_id, project_id, person_id, kind, payment_event_id, reverses_line_id, lead_type, rate_pct, payment_cents, profit_source,
                                         amount_cents, unknown_reason, created_by)
-           values ($1, $2, $3, $4, gen_random_uuid(), $5, 'company', $6, 100000, 'estimate', $7, $8, $9)`,
-          [w.companyA, project, who.userId, kind, extra.reverses ? randomUUID() : null, extra.rate ?? 120000, amount, amount === null ? "this job's costs are not complete" : null, w.ownerA.userId],
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'estimate', $10, $11, $12)`,
+          [
+            w.companyA, project, who.userId, kind, kind === "closeout_adjustment" ? null : randomUUID(), extra.reverses ? randomUUID() : null, extra.lead ?? "company",
+            extra.rate === undefined ? 120000 : extra.rate, kind === "closeout_adjustment" ? null : 100000, amount, amount === null ? "this job's costs are not complete" : null, w.ownerA.userId,
+          ],
         );
       await line(job1, sales, "payment", 14400);
       await line(job1, sales, "payment", 2000);
@@ -275,6 +306,13 @@ describe.skipIf(!hasDatabase)("A46: People commission section", () => {
       await line(job2, sales, "payment", 7000);
       await line(job2, sales, "payment", null);
       await line(job3, sales2, "payment", 99900);
+      // A payment of 100.00, its reversal and a negative closeout adjustment (no rate on it): the job shows 0.00, never -50.00.
+      await line(job4, sales, "payment", 10000);
+      await line(job4, sales, "reversal", -10000, { reverses: true });
+      await line(job4, sales, "closeout_adjustment", -5000, { rate: null });
+      // A later adjustment line without a rate does not blank the rate or the lead type of the line that has one.
+      await line(job5, sales, "payment", 12000, { rate: 100000, lead: "found" });
+      await line(job5, sales, "closeout_adjustment", 300, { rate: null, lead: "company" });
     } finally {
       await c.query("set session_replication_role = default");
       c.release();
@@ -289,12 +327,16 @@ describe.skipIf(!hasDatabase)("A46: People commission section", () => {
       const r = await get(as, sales);
       expect(r.status, JSON.stringify(r.body)).toBe(200);
       const rows = r.body.commission as Array<{ job: { id: string; jobNumber: number; addressLine: string }; leadType: string; rate: string; lineCount: number; amount: { known: boolean; dollars?: string; text?: string } }>;
-      expect(rows.map((x) => x.job.id).sort()).toEqual([job1, job2].sort());
+      expect(rows.map((x) => x.job.id).sort()).toEqual([job1, job2, job4, job5].sort());
       const one = rows.find((x) => x.job.id === job1)!;
       expect(one.job.addressLine).toBe("101 Synthetic Way");
       expect(typeof one.job.jobNumber).toBe("number");
       expect([one.leadType, one.rate, one.lineCount]).toEqual(["company", "12", 3]);
       expect(one.amount).toEqual({ known: true, dollars: "159.00" });
+      // 100.00 - 100.00 - 50.00 is below nothing: the amount stops at 0.00.
+      expect(rows.find((x) => x.job.id === job4)!.amount).toEqual({ known: true, dollars: "0.00" });
+      const five = rows.find((x) => x.job.id === job5)!;
+      expect([five.leadType, five.rate, five.lineCount, five.amount]).toEqual(["found", "10", 2, { known: true, dollars: "123.00" }]);
     }
   });
 

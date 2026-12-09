@@ -494,7 +494,19 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       const page = answers.find((a) => a.route === "GET /commission")!;
       const soldIds = (await w.pool.query<{ id: string }>("select id from project where sold_by = $1", [gabe.userId])).rows.map((r) => r.id);
       expect((page.body as { commission: { lines: Array<{ projectId: string }> } }).commission.lines.every((l) => soldIds.includes(l.projectId))).toBe(true);
-      const found = leaks(answers.filter((a) => a !== page), [CUSTOMER_AMOUNT, SALES_HIDDEN, LEDGER, COMMISSION, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
+      // A46: the per-person page is a second own-commission page. The sweep fills :id with whichever membership the table returns first, so it
+      // answers 200 only when that is Gabe's own and 403 for any other person. Both are checked directly here, then 200 is exempt like GET /commission.
+      const person = answers.find((a) => a.route === "GET /members/:id/commission")!;
+      expect([200, 403, 404], `sweep answer ${person.status}`).toContain(person.status);
+      const mineRes = await w.request(gabe, "GET", `/api/members/${gabe.membershipId}/commission`);
+      expect(mineRes.status).toBe(200);
+      const mineRows = (mineRes.body as { commission: Array<{ job: { id: string } }> }).commission;
+      expect(mineRows.length).toBeGreaterThan(0);
+      expect(mineRows.every((r) => soldIds.includes(r.job.id))).toBe(true);
+      const others = (await w.pool.query<{ id: string }>("select id from membership where company_id = $1 and id <> $2", [w.companyA, gabe.membershipId])).rows;
+      for (const o of others) expect((await w.request(gabe, "GET", `/api/members/${o.id}/commission`)).status, o.id).toBe(403);
+      const exempt = new Set([page, ...(person.status === 200 ? [person] : [])]);
+      const found = leaks(answers.filter((a) => !exempt.has(a)), [CUSTOMER_AMOUNT, SALES_HIDDEN, LEDGER, COMMISSION, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
       const own = await sweep(gabe, gabes.projectId);
       const foundOwn = leaks(own.answers, [SALES_HIDDEN, LEDGER, PERMIT_FEE, MAILING, CONTRACTOR_NAME]);
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `SALES:\n${found.join("\n")}\n${foundOwn.join("\n")}\n`, { flag: "a" });

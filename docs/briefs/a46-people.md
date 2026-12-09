@@ -80,3 +80,18 @@ Plan A46, question 2 (Carson, 2026-11-16) and E10/E11 (2026-11-17). An Admin is 
 ## Open questions
 - The name of the shared "end every session" function with A24 (screens lane). Ask through the coordinator.
 - Whether the expired-crew-document block on readiness already exists. T1 checks; if it is missing, it is added and tested in T1.
+
+## Parked 2026-12-09
+Carson decided on 2026-12-09 that Rooftec is a private, single-user app for now. A46a is parked on this branch with no pull request.
+
+Done:
+- T1 to T3 are built;
+- the review findings are fixed;
+- three clean integration runs (123 of 123).
+
+The invite security hole was split out as its own hotfix (PR 87).
+
+Open when it resumes:
+- **The per-job commission amount** is floored at 0.00. Should it instead equal the sum of A15b's netted `payable` for that job? `netLines` carries negatives forward, so the two differ: 100.00 against 0.00 for a payment, reversal and adjustment; 164.00 against 159.00 in the test. A decision for the A15b owner.
+- **Merge main**, and run the sweeps again with View as (A16b).
+- **Add** the task record, the change note and the done gate.

@@ -6,7 +6,9 @@ import { type Handler, idParam } from "./http";
 
 // A46: a Sales person's Commission section on the People page. A projection over commission_line (A15b), read inside the same tenant context:
 // one row per job, with the lead type, the rate, the count of lines and the amount (the sum of this person's lines on that job). No payment
-// amount, received amount, clearing day, cost or profit, and no sum over jobs or people. No rate is set here. The Owner, an Admin and that
+// amount, received amount, clearing day, cost or profit, and no sum over jobs or people. The amount is never below 0.00: a reversal or a negative
+// closeout adjustment takes it down to nothing and no further (A15b: a line never charges the rep). The rate and lead type are those of the latest line
+// that has a rate, so an adjustment line does not blank them. No rate is set here. The Owner, an Admin and that
 // person read it; the Project manager, the General contractor and Crew are refused by the same fixed lock as A15b ("commission.read").
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
@@ -29,10 +31,10 @@ export function registerPeopleCommissionRoutes(api: express.Router, route: Route
       lead_type: string; rate_pct: string | null; line_count: number; total: string | null; any_unknown: boolean; reason: string | null;
     }>(
       `select l.project_id, p.job_number, pr.address_line, pr.unit, pr.city,
-              (array_agg(l.lead_type::text order by l.seq desc))[1] as lead_type,
-              (array_agg(l.rate_pct order by l.seq desc))[1]::text as rate_pct,
+              coalesce((array_agg(l.lead_type::text order by l.seq desc) filter (where l.rate_pct is not null))[1], (array_agg(l.lead_type::text order by l.seq desc))[1]) as lead_type,
+              (array_agg(l.rate_pct order by l.seq desc) filter (where l.rate_pct is not null))[1]::text as rate_pct,
               count(*)::int as line_count,
-              sum(l.amount_cents)::text as total,
+              greatest(sum(l.amount_cents), 0)::text as total,
               bool_or(l.amount_cents is null) as any_unknown,
               (array_agg(l.unknown_reason) filter (where l.amount_cents is null))[1] as reason
          from commission_line l

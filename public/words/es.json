@@ -4427,5 +4427,6 @@
  "app.notice-backup-local-only": "Las copias de seguridad quedan solo en este servidor: todavía no hay copia externa.",
  "app.notice-backup-photos-stay-on-phones": "Las fotos se quedan en los teléfonos de la cuadrilla hasta que una copia externa las guarde.",
  "app.notice-backup-ok": "Última copia de seguridad {1}, cifrada, con copia externa.",
+ "app.notice-support-message": "Un miembro envió un mensaje a soporte.",
  "app.help-sent-we-answer-at-x-or-x": "Enviado. Respondemos en {1} o {2}."
 }

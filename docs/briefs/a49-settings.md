@@ -98,3 +98,34 @@ Scope calls from the coordinator (2026-12-09):
 
 - Spanish paperwork versions: no server source yet. `has*` off; this is an open item for Carson or a later task.
 - None that blocks the build.
+
+## State at c801b64 (2026-12-09), waiting for A24
+- **Built:**
+  - T1 to T3, reviewed and fixed;
+  - the T4 live page;
+  - Company Edit, which opens P-60 (the shell's `KIT:SHEETS`), with display name, legal name, address and licence numbers through `PATCH /company`, and phone and email through `PUT /company/legal`;
+  - Applies to, read only;
+  - the Custom prices list, kept, because PG-119 has no restore slot and custom lines open PG-SET.
+- **Passing:**
+  - typecheck;
+  - the settings-values and office-context unit tests;
+  - a49-settings integration (9);
+  - five e2e specs, 21 tests (needs `BETTER_AUTH_URL=http://127.0.0.1:3100`);
+  - `words:check`.
+- **Failing until A24's pattern:**
+  - `port-isolation`: `ui/generated/Settings` and `ui/generated/_shell/Sheets`, the latter imported by `app/routes/settings.tsx` for P-60;
+  - `client-bundle`;
+  - `design-leftovers`: "bell" and "Carson DeYoung edited it" in the generated Settings, Kit and Sheets.
+- **After A24:**
+  - merge main and run `npm run port`;
+  - put Settings on the REWRITTEN list;
+  - P-60 also has to enter production the A24 way;
+  - the sample moves onto `values.ts` with a fixture client;
+  - keys override the design's sample lines;
+  - allowlist pinned strings per file.
+
+  Then the done gate, the task record, `docs/changes/2026-12-09-A49.md`, `CURRENT_STATE.md`, and the PR.
+
+## Open questions
+- Spanish paperwork versions have no server source: `has*` off; an open item for Carson or a later task.
+- The Company P-60 sheet has no business form, signer or title fields. Those stay with A18b's legal sheet.

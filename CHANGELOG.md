@@ -2,15 +2,7 @@
 
 Newest first, with one dated entry per session or change. A change to a golden fixture's expected value needs Carson's sign-off on its line (N18-3).
 
-## 2026-12-08: A16b, View as
-
-- **Scope:** A16b of the app plan ([record](docs/tasks/A16b.md)), on `claude/a16b-view-as`, cut from A16a's branch (pull request 74). New: migration `046_view_as_session.sql` (one column on the server's session record), `server/view-as.ts` (`POST` and `DELETE /api/view-as`, the write refusal), the view-as actor in `server/auth.ts`, the viewer's preview in `server/viewer.ts` and the shell's profile list and Back, `tests/integration/a16b-view-as.test.ts`.
-- While an Owner or an Admin views as a Project manager, Sales or General contractor, every read is that person's own (their role, added permissions, job scope and revenue switch), every change is refused with "Viewing as Gabe: read only", and the start and stop are audit rows. The flag lives only on the server's session record.
-- 2026-11-16, Carson: "Let's keep it as read-only preview checked by the server for now." Invariant 8 now reads: the role comes from membership; an Owner's view-as flag on the server session may narrow it for reads, never widens it and never writes.
-- 2026-12-08 (coordinator, under Carson's "just do recommended"): an Admin and Crew cannot be viewed as; any request that is not a read is refused while viewing as; the preview ends with the session or a move to another company. Open for Carson to overturn.
-- Fix round: Better Auth's own changes (update-user, change-password, revoke-sessions) are refused while previewing; sign-out passes and writes the stop row; a stop is always audited. 21 role-picture cases added (`tests/visual/cases-a16b.ts`), pictures to be made. Integration tests pass.
-- 2026-12-08 (coordinator, under Carson's "just do recommended"): View as shows totals when the previewed role's switch is on even if the Owner's own switch is off; the Owner controls both switches, so this grants no right the Owner lacks. Open for Carson: say if the preview should also require the Owner's own switch.
-- Open for Carson: the bar's "Back to Carson" is the pinned design's text; an Admin who is not Carson sees "Carson".
+**From 2026-12-09, new entries go in [docs/changes/](docs/changes/README.md), one file per task (Carson, 2026-12-09).** This file keeps the history up to that date and gets no new entries, so two pull requests no longer collide on its top lines.
 
 ## 2026-12-08: A16a, Show revenue totals
 

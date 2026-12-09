@@ -115,12 +115,11 @@ describe("A18: with nothing stored, the golden fixtures see the signed page", ()
 
 describe("A18: the page and the client", () => {
   const page = readFileSync("docs/spec/constants.md", "utf8");
-  it("the header carries the two dated notes, and the machine-readable block is untouched (version 0.5)", () => {
+  it("the header carries the two dated notes (A18 changes no row and no version; later tasks own the version)", () => {
     expect(page).toContain("A signed line always wins over a typed value. A typed value can fill only a line this file leaves unset.");
     expect(page).toContain("MAT-2 takes no custom value: it stays fixed per product.");
     expect(page).toContain("(2026-11-17, Carson: \"recommended on everything\"");
     expect(page).not.toContain("until Carson answers otherwise");
-    expect(CONSTANTS.version).toBe("0.5");
   });
   it("the settings list is server-only: the domain index, which the app imports, does not reach it", () => {
     expect(readFileSync("packages/domain/src/index.ts", "utf8")).not.toMatch(/settings-list|export \* from "\.\/settings"/);

@@ -18,6 +18,7 @@ import { exportParts, NoSuchPartError, planExport, streamExport } from "./export
 import { registerMeasurementRoutes } from "./measurements";
 import { resolvePaymentSettings } from "./payment-ledger";
 import { resolvePaymentSeams, type PaymentSeams } from "./payment-inbound";
+import { registerCommissionRoutes } from "./commission";
 import { registerPaymentRoutes } from "./payments";
 import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people";
 import { registerPermissionRoutes } from "./permissions";
@@ -329,6 +330,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerProjectRoutes(api, route);
   registerInquiryRoutes(api, route);
   registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word
+  registerCommissionRoutes(api, route); // A15b: the commission record, the two rates, a job's lead type
 
   // ---------- properties, the map and address search (T6) ----------
   registerPropertyRoutes(api, route);

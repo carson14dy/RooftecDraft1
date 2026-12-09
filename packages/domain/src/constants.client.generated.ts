@@ -2,7 +2,7 @@
 // Do not edit by hand; CI fails when this file is stale.
 // The lines client code may hold: the version and PHO-*. No rate, price or supplier line.
 export const CLIENT_CONSTANTS = {
-  "version": "0.5",
+  "version": "0.6",
   "PHO-1": {
     "capBytes": "8000000000"
   },

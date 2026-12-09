@@ -1,6 +1,6 @@
 # Constants page
 
-**Constants version 0.5 (first approved 2026-11-06 as 0.2; the machine-readable block below carries the version of record, stamped on every golden fixture).** Carson approved this page with the spec packet on 2026-11-06 and confirmed the lines marked Confirmed. Lines marked Provisional or Unset still wait for their signer.
+**Constants version 0.6 (first approved 2026-11-06 as 0.2; the machine-readable block below carries the version of record, stamped on every golden fixture).** Carson approved this page with the spec packet on 2026-11-06 and confirmed the lines marked Confirmed. Lines marked Provisional or Unset still wait for their signer.
 
 The one versioned table of rates, thresholds, clocks and settings (B8). Every migration imports it, and every quote stores the constants version it used. Code reads values from here and never invents one. An unset line stays unset, and the app shows "unknown".
 
@@ -197,7 +197,7 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
 
 ```json
 {
-  "version": "0.5",
+  "version": "0.6",
   "LAB-1": "100.00",
   "LAB-2": "7.00",
   "LAB-3": "20.00",
@@ -218,6 +218,8 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "MAT-4": null,
   "MAT-7": null,
   "MNY-4": null,
+  "COM-3": "12",
+  "COM-4": "20",
   "DUP-2": { "radiusMeters": "15" },
   "PHO-1": { "capBytes": "8000000000" },
   "PHO-2": { "maxDataLossHours": "24" },

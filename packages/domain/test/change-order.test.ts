@@ -47,7 +47,7 @@ const lineage = (l: Lin[]): LineageVersion[] => l.map((v) => ({ ...v, totalCents
 describe("FX10 change order fixture", () => {
   it("is signed 2026-11-16, constants 0.5, with the four cases", () => {
     expect(f.status.startsWith("signed 2026-11-16")).toBe(true);
-    expect(f.constantsVersion).toBe("0.5");
+    expect(f.constantsVersion).toBe("0.6");
     expect(f.cases.map((x) => x.id)).toEqual(["FX10-c1", "FX10-c2", "FX10-c3", "FX10-c4"]);
   });
 

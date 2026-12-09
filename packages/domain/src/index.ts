@@ -23,6 +23,7 @@ export * from "./commission";
 export * from "./costs";
 export * from "./csv";
 export * from "./crew";
+export * from "./customers";
 export * from "./delivery";
 export * from "./draft";
 export * from "./evidence";

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { recordStep } from "./steps";
 import {
+  type ContactChannel,
   DELIVERY_CHANNELS,
   type DeliveryChannel,
   type DeliveryFile,
@@ -21,6 +22,7 @@ import {
   isT15Purpose,
   linkExpiryDay,
   redactLink,
+  suppressionReason,
 } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
@@ -244,6 +246,7 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
     [d.approved_by, d.project_contact_id, d.project_id, d.agreement_id, d.contact_point_id, d.channel === "sms_carson_phone" ? "sms" : "email", isMoneyPurpose(d.purpose) || isT15Purpose(d.purpose)],
   );
   const f = rows[0]!;
+  const merged = await mergedStops(c, d.project_contact_id);
   let bound = (await filesFor(c, d.purpose, v, d.agreement_id, d.payment_document_id, d.closeout_document_id)) ?? [];
   // A certificate or warranty queued on one contract version is not handed over once a change moved the contract (document_changed, as 033).
   if ((d.purpose === "completion_certificate" || d.purpose === "warranty") && d.agreement_id !== null) {
@@ -273,12 +276,54 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
     boundFiles: bound,
     contactOnProject: f.on_project,
     recipient: { snapshot: d.recipient_snapshot, current: f.current },
-    channelConsent: d.channel === "sms_carson_phone" ? f.consent_text === true : d.channel === "email_carson_mailbox" ? f.consent_email === true : true,
-    optedOut: f.opted_out,
+    ...suppressionInputs(d.channel, f.opted_out || merged.optedOut, merged.consentFalseText ? false : f.consent_text, merged.consentFalseEmail ? false : f.consent_email, { text: merged.stoppedText, email: merged.stoppedEmail }),
     eRecordsConsent: f.erecords,
     linkExpiresOn: d.link_expires_on,
     ...(payment ? { payment } : {}),
   });
+}
+
+/**
+ * A45: what the recipient's customer has stopped. A customer's own stop (migration 072: contact.stop_*_at, on the recipient or on any contact
+ * merged with it, an unmerged contact being a group of one) stops the channel for every member. Only when the recipient is one of several contacts
+ * merged into a customer does a stop recorded elsewhere reach it: an opt-out on any member's jobs, or consent false on a member's phone
+ * numbers (text) or email addresses. Not merged: the project's own opt-out and the chosen point's consent decide, as before.
+ */
+async function mergedStops(c: pg.PoolClient, projectContactId: string): Promise<{ optedOut: boolean; consentFalseText: boolean; consentFalseEmail: boolean; stoppedText: boolean; stoppedEmail: boolean }> {
+  const { rows } = await c.query<{ opted_out: boolean; consent_false_text: boolean; consent_false_email: boolean; stopped_text: boolean; stopped_email: boolean }>(
+    `with me as (select coalesce(c.merged_into, c.id) as survivor from project_contact pc join contact c on c.id = pc.contact_id where pc.id = $1),
+          grp as (select c.id, c.stop_text_at, c.stop_email_at from contact c, me where c.id = me.survivor or c.merged_into = me.survivor),
+          pts as (select cp.contact_id, bool_or(cp.consent_text) filter (where cp.kind = 'phone') as text, bool_or(cp.consent_email) filter (where cp.kind = 'email') as email
+                    from contact_point cp where cp.contact_id in (select id from grp) group by cp.contact_id)
+     select (select count(*) from grp) > 1
+              and exists (select 1 from encounter_outcome e join project_contact p on p.project_id = e.project_id
+                           where p.contact_id in (select id from grp) and e.kind = 'opt_out') as opted_out,
+            (select count(*) from grp) > 1 and exists (select 1 from pts where text is false) as consent_false_text,
+            (select count(*) from grp) > 1 and exists (select 1 from pts where email is false) as consent_false_email,
+            exists (select 1 from grp where stop_text_at is not null) as stopped_text,
+            exists (select 1 from grp where stop_email_at is not null) as stopped_email`,
+    [projectContactId],
+  );
+  const r = rows[0]!;
+  return { optedOut: r.opted_out, consentFalseText: r.consent_false_text, consentFalseEmail: r.consent_false_email, stoppedText: r.stopped_text, stoppedEmail: r.stopped_email };
+}
+
+/**
+ * A45: the recheck's two suppression inputs, decided by the one rule in the domain (isSuppressed, CG5). The outcome is what the two inline
+ * lookups gave before: an opt-out stops every channel and is reported first; consent is read for the SMS and email channels only. A customer's
+ * stop on the channel is the same refusal as a missing consent here (no_channel_consent): the delivery's reasons are unchanged; the panel
+ * says which of the two it is.
+ */
+function suppressionInputs(
+  channel: DeliveryChannel,
+  optedOut: boolean,
+  consentText: boolean | null,
+  consentEmail: boolean | null,
+  stopped: { text: boolean; email: boolean },
+): { optedOut: boolean; channelConsent: boolean } {
+  const as: ContactChannel = channel === "sms_carson_phone" ? "text" : channel === "email_carson_mailbox" ? "email" : "in_person";
+  const reason = suppressionReason({ optedOut, consent: { call: null, text: consentText, email: consentEmail }, stopped: { call: false, ...stopped } }, as);
+  return { optedOut: reason === "opted_out", channelConsent: reason !== "no_channel_consent" && reason !== "stopped" };
 }
 
 /** One executed copy as requested: the signer, the channel, and for an SMS or email the signer's phone number or email. */
@@ -292,8 +337,8 @@ export interface CopyRequest {
  * The pre-send check (CG5) for an executed copy before it is queued, on the channel chosen for it: the signer on the
  * project, the phone number or email the signer's own, its channel consent and the manual e-records consent (N18-7).
  * A copy that would be suppressed at its handoff is refused before anything commits, so a signer is never left without
- * a deliverable executed copy (review F1). An opt-out suppresses every channel alike; it is left to the handoff (open
- * item for Carson).
+ * a deliverable executed copy (review F1). An opt-out suppresses every channel alike; the project's own is left to the handoff (open
+ * item for Carson). A45: a customer's stop, and an opt-out on another contact merged into the customer, are honoured here.
  */
 export async function executedCopyBlock(c: pg.PoolClient, a: { id: string; project_id: string }, copy: CopyRequest, today: string): Promise<SuppressReason | null> {
   const { rows } = await c.query<{ on_project: boolean; current: string | null; kind: string | null; consent_text: boolean | null; consent_email: boolean | null; erecords: boolean }>(
@@ -312,6 +357,7 @@ export async function executedCopyBlock(c: pg.PoolClient, a: { id: string; proje
   if (isElectronic(copy.channel) && (f.current === null || f.kind !== (copy.channel === "sms_carson_phone" ? "phone" : "email"))) {
     throw new HttpError(400, "invalid", `contactPointId is not this signer's ${copy.channel === "sms_carson_phone" ? "phone number" : "email address"}.`);
   }
+  const merged = await mergedStops(c, copy.projectContactId);
   const check = deliveryRecheck({
     purpose: "executed_copy",
     channel: copy.channel,
@@ -322,8 +368,7 @@ export async function executedCopyBlock(c: pg.PoolClient, a: { id: string; proje
     boundFiles: [],
     contactOnProject: f.on_project,
     recipient: { snapshot: f.current ?? "", current: f.current },
-    channelConsent: copy.channel === "sms_carson_phone" ? f.consent_text === true : copy.channel === "email_carson_mailbox" ? f.consent_email === true : true,
-    optedOut: false,
+    ...suppressionInputs(copy.channel, merged.optedOut, merged.consentFalseText ? false : f.consent_text, merged.consentFalseEmail ? false : f.consent_email, { text: merged.stoppedText, email: merged.stoppedEmail }),
     eRecordsConsent: f.erecords,
   });
   return check.ok ? null : check.reason;

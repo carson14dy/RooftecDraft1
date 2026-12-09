@@ -28,8 +28,11 @@ import { registerVisibilityRoutes } from "./visibility";
 import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
+import { registerPricebookImportRoutes } from "./pricebook-import";
+import { registerCustomerRoutes } from "./customers";
 import { registerInquiryRoutes } from "./inquiries";
 import { registerNotificationRoutes } from "./notifications";
+import { registerSupportRoutes } from "./support";
 import { registerNoteRoutes } from "./tools/notes";
 import { registerTaskRoutes } from "./tools/tasks";
 import { registerSearchRoutes } from "./search";
@@ -358,6 +361,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- the bell: notices and each person's choice of kinds (A20a) ----------
   registerNotificationRoutes(api, route);
+  registerCustomerRoutes(api, route);
+  registerSupportRoutes(api, route);
   // ---------- the Tools page: a member's own notes, tasks and lists (A21) ----------
   registerNoteRoutes(api, route);
   registerTaskRoutes(api, route);
@@ -385,6 +390,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- measurements, the pricebook and the draft quote (T11) ----------
   registerMeasurementRoutes(api, route, { settingsFor });
   registerPricebookRoutes(api, route, { settings });
+  registerPricebookImportRoutes(api, route, { settings });
   registerDraftQuoteRoutes(api, route, { settingsFor });
 
   // ---------- quote versions, approval, the customer PDF and acceptance (T12) ----------

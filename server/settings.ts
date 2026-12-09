@@ -43,15 +43,15 @@ import { ratesOf } from "./rates";
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 export type SettingsFor = (c: pg.PoolClient) => Promise<EngineSettings>;
 
-interface Stored {
+export interface Stored {
   readonly typed: Record<string, string>;
   readonly custom: Record<string, string>;
 }
 
 /** The newest row per line; a cleared or restored line has no value in use. */
-async function storedValues(c: pg.PoolClient): Promise<Stored> {
+export async function storedValues(c: pg.PoolClient): Promise<Stored> {
   const typed = await c.query<{ constant_id: string; v: string | null }>("select distinct on (constant_id) constant_id, value as v from setting_value order by constant_id, seq desc");
-  const custom = await c.query<{ constant_id: string; v: string | null }>("select distinct on (constant_id) constant_id, value_after as v from custom_rate order by constant_id, seq desc");
+  const custom = await c.query<{ constant_id: string; v: string | null }>("select distinct on (constant_id) constant_id, value_after as v from custom_rate_visible order by constant_id, seq desc");
   const keep = (rows: { constant_id: string; v: string | null }[]) => Object.fromEntries(rows.filter((r) => r.v !== null).map((r) => [r.constant_id, r.v!]));
   return { typed: keep(typed.rows), custom: keep(custom.rows) };
 }
@@ -101,7 +101,7 @@ export const seamSettingsFor = (base: EngineSettings): SettingsFor => async (c) 
   };
 };
 
-const entryOf = (id: string): SettingsListEntry => {
+export const entryOf = (id: string): SettingsListEntry => {
   const e = SETTINGS_LIST.find((x) => x.id === id);
   if (!e) throw new HttpError(404, "not_found", `No constants line ${id}.`);
   return e;
@@ -110,7 +110,7 @@ const entryOf = (id: string): SettingsListEntry => {
 /** Whether this person may see (and so change) a price of this kind (1.4c rule 3). Customer rates need the customer amounts; labor and pitch lines need rates.read. */
 /** Typed lines that are customer money (the pitch add-on, margin, floor, overhead maximum) or labor money: gated like the prices. */
 const MONEY_KIND: Readonly<Record<string, "customer" | "labor">> = { "PRC-3": "customer", "PRC-6": "customer", "PRC-7": "customer", "PRC-8": "customer", "LAB-5": "labor" };
-const maySee = (actor: Actor, id: string): boolean => {
+export const maySee = (actor: Actor, id: string): boolean => {
   const kind = priceKind(id) ?? MONEY_KIND[id];
   // A15 moved the customer-amounts test to amounts.read: the Owner, an Admin and the Project manager read customer rates; Sales (own jobs only), the General contractor and Crew do not.
   if (kind === "customer") return can(actor, "amounts.read");
@@ -121,7 +121,7 @@ const maySee = (actor: Actor, id: string): boolean => {
 };
 
 /** The signed value of a line: the machine-readable block for lines code reads, else the page's own words unless the line is unset. */
-const signedOf = (e: SettingsListEntry): unknown => (e.id in CONSTANTS ? (CONSTANTS as Record<string, unknown>)[e.id] : e.signed === "Unset" ? null : e.value);
+export const signedOf = (e: SettingsListEntry): unknown => (e.id in CONSTANTS ? (CONSTANTS as Record<string, unknown>)[e.id] : e.signed === "Unset" ? null : e.value);
 
 function lineView(e: SettingsListEntry, s: Stored, actor: Actor) {
   const signed = signedOf(e);
@@ -236,7 +236,7 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
     entryOf(id);
     if (CUSTOM_PRICE_IDS.includes(id)) {
       if (!maySee(actor, id)) throw new HttpError(403, "forbidden", "Your role does not see this kind of price.");
-      const rows = await c.query("select seq, value_before, value_after, source, created_by, created_at from custom_rate where constant_id = $1 order by seq", [id]);
+      const rows = await c.query("select r.seq, r.value_before, r.value_after, r.source, (select i.file_name from price_import i where i.id = r.price_import_id) as import_file, r.created_by, r.created_at from custom_rate_visible r where r.constant_id = $1 order by r.seq", [id]);
       return { body: { id, history: rows.rows } };
     }
     if (actor.role !== "owner_admin") throw new HttpError(403, "forbidden", "Your role does not allow this.");

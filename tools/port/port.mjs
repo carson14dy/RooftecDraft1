@@ -241,19 +241,30 @@ export function generate({ verify = true } = {}) {
       blocks: r.stats.calls,
     };
     const fname = fnName(d.name);
+    // The page parts get their own module (A49): a route that draws only Page and PageAfter must not reach the shell blocks
+    // the whole board calls, or the bundler moves Header, Foot and Rail into a chunk that route shares with the office layout.
+    const partNames = parts ? ["Page", ...(parts.body ? ["PageBody"] : []), "PageAfter"] : [];
+    if (parts) {
+      put(
+        `${OUT.generated}/_pages/${d.name}.tsx`,
+        genHeader(d, "the page parts") +
+          tsxImports(parts.partUses, 1, "_pages") +
+          "\n" +
+          (parts.body
+            ? fnText("Page", "<>\n{ProjectFrame(v)}\n{PageBody(v)}\n</>", "The page inside the office layout (A4): the content of <main>, the project frame first.") +
+              fnText("PageBody", parts.body.jsx, "A project page under its project frame (A6): what app/shell/ProjectFrame.tsx draws the frame above.")
+            : fnText("Page", parts.page.jsx, "The page inside the office layout (A4): the content of <main>.")) +
+          fnText("PageAfter", gateHeadings(d.name, parts.after.jsx), "The page's own popups, after the shell's shared blocks (A4).") +
+          "\n",
+      );
+    }
     put(
       `${OUT.generated}/${d.name}.tsx`,
       genHeader(d, "the whole board") +
         tsxImports(r.uses, 0, null) +
+        (parts ? `import { ${partNames.join(", ")} } from "./_pages/${d.name}";\n` : "") +
         `\nexport const meta = ${JSON.stringify(meta, null, 2)} as const;\n\n` +
-        (parts
-          ? (parts.body
-              ? fnText("Page", "<>\n{ProjectFrame(v)}\n{PageBody(v)}\n</>", "The page inside the office layout (A4): the content of <main>, the project frame first.") +
-                fnText("PageBody", parts.body.jsx, "A project page under its project frame (A6): what app/shell/ProjectFrame.tsx draws the frame above.")
-              : fnText("Page", parts.page.jsx, "The page inside the office layout (A4): the content of <main>.")) +
-            fnText("PageAfter", parts.after.jsx, "The page's own popups, after the shell's shared blocks (A4).") +
-            "\n"
-          : "") +
+        (parts ? `export { ${partNames.join(", ")} };\n\n` : "") +
         `export default function ${fname}(v: Bag): ReactNode {\n  return (\n${r.jsx}\n  );\n}\n`,
     );
     const pageCss = block(d.css, "PAGE:STYLE");
@@ -299,14 +310,16 @@ export function generate({ verify = true } = {}) {
       offset: d.templateAt,
       calls: [...outer, { from: mainFrom, to: mainTo, fn: "Page" }, { from: afterFrom, to: afterTo, fn: "PageAfter" }],
     });
-    const uses = new Set([...whole0.uses, ...page.uses, ...after.uses].filter((u) => u !== "call:Page" && u !== "call:PageAfter"));
+    // The board file keeps what its own outer markup uses; the parts' uses go with the parts (partUses).
+    const uses = new Set([...whole0.uses].filter((u) => u !== "call:Page" && u !== "call:PageAfter"));
+    const partUses = new Set([...page.uses, ...after.uses]);
     const st = { ...whole0.stats };
     for (const k of Object.keys(st)) {
       if (typeof st[k] === "number") st[k] += page.stats[k] + after.stats[k];
       else if (k === "rule10") st[k] = [...st[k], ...page.stats[k], ...after.stats[k]];
     }
     st.calls = whole0.stats.calls.flatMap((f) => (f === "Page" ? page.stats.calls : f === "PageAfter" ? after.stats.calls : [f]));
-    return { whole: { jsx: whole0.jsx, uses, stats: st }, page, after, body };
+    return { whole: { jsx: whole0.jsx, uses, stats: st }, page, after, body, partUses };
   }
 
   put(OUT.report, buildReport({ files, by, stats, shellStats, panelStats, regNames, loadTime, verify: v, outputs: out }));
@@ -318,6 +331,19 @@ export function generate({ verify = true } = {}) {
  * file for them, and --check fails if one comes back. The value names the task that did it.
  */
 export const REWRITTEN = { SignIn: "A24" };
+
+// Headings the live page draws only when their text exists (A49): board name -> the heading text and the condition.
+// A18 keeps the setting's "holds" list server-only, so the live sheet leaves it empty and must not show a bare heading.
+// The pinned design is not edited: the port wraps the exact heading and its paragraph.
+export const GATED_HEADINGS = { Settings: [{ heading: "What it holds back", when: "v.pgD?.holds" }] };
+function gateHeadings(name, jsx) {
+  for (const { heading, when } of GATED_HEADINGS[name] ?? []) {
+    const re = new RegExp(`(<h3 className=\\{"kit-h3"\\}>\\n\\{"${heading}"\\}\\n</h3>\\n<p className=\\{"kit-p"\\}>\\n\\{I\\(${when.replace(/[.?]/g, "\\$&")}\\)\\}\\n</p>)`);
+    if (!re.test(jsx)) throw new Error(`port: gated heading "${heading}" not found in ${name}`);
+    jsx = jsx.replace(re, `{${when} ? <>\n$1\n</> : null}`);
+  }
+  return jsx;
+}
 
 /** Folders the tool owns: every file in them is generated, so a stale one is removed by --write and fails --check. */
 const OWNED_DIRS = [OUT.generated, OUT.legacy, OUT.pagesCss];

@@ -1,0 +1,16 @@
+﻿line,supplier,product,unit,price,price_basis,coverage,observed_on,source,source_product_id,Private Store Name
+SHINGLE,"Store One, East","Test ""quoted"" shingle
+second line",bundle,10,basis,,2026-11-15,,SKU-1,SECRET-X
+COIL_NAILS,=Store One,+Test nails,box,=1+1,basis,,2026-11-15,,@SKU-2,SECRET-Y
+PIPE_BOOT,Store One,-Test boot,each,12.345,basis,,2026-11-15,,SKU-3,SECRET-Z
+LAB-2,Store One,Pitch row,each,5,basis,,2026-11-15,,SKU-4,SECRET-W
+lab-4,Store One,Bound row,each,5,basis,,2026-11-15,,SKU-5,SECRET-V
+SHINGLE_COVERAGE,Store One,Coverage row,each,5,basis,,2026-11-15,,SKU-6,SECRET-U
+CUSTOMER_RATE,Store One,Hidden row,each,5,basis,,2026-11-15,,SKU-7,SECRET-T
+NAILS,Store One,Short row
+NAILS,Store One,Bad day,each,5,basis,,2026-13-45,,SKU-8,SECRET-S
+NAILS,Store One,Bad source,each,5,basis,,2026-11-15,real brand listing,SKU-9,SECRET-R
+NAILS,Store One,No day,each,5,basis,,,,SKU-10,SECRET-Q
+NAILS,Store One,Zero,each,0.00,basis,,2026-11-15,,SKU-11,SECRET-P
+NAILS,Store One,Good nails,box,7.1,basis,,2026-11-15,,SKU-12,SECRET-O
+NAILS,Store One,Good nails,box,7.2,basis,,2026-11-15,,SKU-12,SECRET-N

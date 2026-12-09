@@ -4427,6 +4427,8 @@
  "app.notice-backup-local-only": "Backups stay on this server only: no offsite copy yet.",
  "app.notice-backup-photos-stay-on-phones": "Photos stay on the crew phones until an offsite backup holds them.",
  "app.notice-backup-ok": "Last backup {1}, encrypted, with an offsite copy.",
+ "app.notice-support-message": "A member sent a message to support.",
+ "app.help-sent-we-answer-at-x-or-x": "Sent. We answer at {1} or {2}.",
  "app.enter-your-email-and-password": "Enter your email and password.",
  "app.that-email-and-password-do-not-match-a": "That email and password do not match a member.",
  "app.too-many-tries-wait-a-few-seconds": "Too many tries. Wait a few seconds.",

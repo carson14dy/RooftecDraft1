@@ -66,6 +66,7 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   { route: /^GET \/projects\/:id\/closeout$/, path: /^\.flags\.paid$/, why: "the paid state that the word Paid, Not paid or Unknown comes from; no amount" },
   { route: /^GET \/me$/, path: /^\.internalCostGrant$/, why: "the person's own permission flag" },
   { route: /^GET \/pricebook\/costs$/, path: /./, only: "gc", why: "the General contractor's supplier prices and labor rates (what the company pays, never a customer rate)" },
+  { route: /^(GET \/pricebook|(POST|PATCH) \/pricebook\/products(\/:id(\/(prices|flags|restore))?)?)$/, path: /^(\.lines\[\d+\]\.products\[\d+\]|\.product)?\.(unitPrice|lastGood\.|history\[\d+\]\.)/, only: "gc", why: "the General contractor's supplier prices on the Pricebook (plan 1.4c rule 3, A43 review round 2); never a customer rate, margin or overhead" },
   { route: /^GET \/projects\/:id\/materials$/, path: /^\.orders\[\d+\]\.(lines\[\d+\]\.)?(unitPrice|lineTotal|total|supplierCosts)\b/, why: "purchase prices and totals on his own Materials screen" },
   { route: /^GET \/(projects\/:id\/(measurements|summary)|projects\/:id|projects\/:id\/materials|projects\/:id\/closeout)$/, path: /\.(value|current\.value|measured\.value|squares\.value|ready\.value|points\[\d+\]\.value|slopeFactor\.value)$|\.value\.value$/, why: "a measurement, a contact point or a state wrapper's value: lengths, counts, squares, a phone or an email, never dollars" },
   { route: /^(GET|POST) \/(projects\/:id\/draft-quote|quote-versions\/:id|projects\/:id\/quote-versions)$/, path: /\.costDerived$/, why: "the name of a pricing mode (its customer total, on a job the person may read); overhead and margin sit under it only with cost.read" },
@@ -114,7 +115,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
-    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", notifications: "notification", notes: "tool_note", tasks: "tool_task", lists: "tool_list",
+    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message",
   };
   const hasProject = new Set<string>();
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 3), Buffer.from([0xff, 0xd9])]);
@@ -138,6 +139,11 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     if (!table) return null;
     if (table === "company") return w.companyA;
     if (table === "project") return projectId;
+    // A45: a customer is a contact on the job (the seed's owner contact), so Sales' and the General contractor's sweeps reach a customer they may read.
+    if (table === "contact") {
+      const on = await w.pool.query<{ id: string }>("select contact_id as id from project_contact where company_id = $1 and project_id = $2 order by created_at limit 1", [w.companyA, projectId]);
+      if (on.rows[0]) return on.rows[0].id;
+    }
     const scoped = table === "building_index" ? "" : hasProject.has(table) ? "where company_id = $1 and project_id = $2" : table === "building_index" ? "" : "where company_id = $1";
     const params = table === "building_index" ? [] : hasProject.has(table) ? [w.companyA, projectId] : [w.companyA];
     const q = await w.pool.query<{ id: string }>(`select id from ${table} ${scoped} limit 1`, params);
@@ -293,6 +299,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     await w.pool.query("insert into inquiry (company_id, address_line, city, source_kind) values ($1, '1 Synthetic Sweep Ln', 'Sioux Falls', 'website_form')", [w.companyA]);
     // A20a: one notice for the swept General contractor, so the read-one route is reached (it answers 200 for his own, 404 for any other member's).
     await w.pool.query("insert into notification (company_id, membership_id, kind, payload) values ($1, $2, 'quote_decision', '{\"jobNumber\": \"P-1\", \"versionNumber\": 1}')", [w.companyA, jaran.membershipId]);
+    // A20c: one synthetic support message, so the Owner's read-one route is reached.
+    await w.pool.query("insert into support_message (company_id, membership_id, topic, text) values ($1, $2, 'question', 'Synthetic sweep question.')", [w.companyA, jaran.membershipId]);
     // A21: the Tools page's own notes, tasks and lists for the Owner, the swept General contractor, Sales and the Project manager (two of each, so a swept
     // delete leaves one), without a dollar amount. The General contractor's task is linked to the job he reads; the lists and tasks are theirs alone.
     for (const [m, label] of [[w.ownerA, "owner"], [jaran, "gc"], [gabe, "sales"], [allen, "pm"]] as const) {
@@ -355,6 +363,14 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       expect(answers.find((a) => a.route === "GET /city/permits/:number")?.status).toBe(200);
       expect(answers.find((a) => a.route === "GET /city/parcels/:parcelId")?.status).toBe(200);
       expect(answers.find((a) => a.route === "GET /city/status")?.status).toBe(403);
+      // A45: he reads the customer list and a customer's panel, with no delivery, no sent document and (above) no amount; he cannot stop a customer.
+      expect(answers.find((a) => a.route === "GET /customers")?.status).toBe(200);
+      const panel = answers.find((a) => a.route === "GET /customers/:id")!;
+      expect(panel.status).toBe(200);
+      expect(Object.keys(panel.body as object)).not.toEqual(expect.arrayContaining(["deliveries"]));
+      expect(Object.keys(panel.body as object)).not.toEqual(expect.arrayContaining(["documents"]));
+      expect(answers.find((a) => a.route === "POST /customers/:id/do-not-contact")?.status).toBe(403);
+      expect(answers.find((a) => a.route === "DELETE /customers/:id/do-not-contact")?.status).toBe(403);
       // He does get his own: purchase costs and the rate override, and he reads the work.
       const mats = answers.find((a) => a.route === "GET /projects/:id/materials")!;
       expect(mats.status).toBe(200);

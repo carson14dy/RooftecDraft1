@@ -51,11 +51,17 @@ const TABLES: TableSpec[] = [
   // Typed settings and custom rates (A18, migrations 043 and 044): append-only; the latest row for a constant is the value in use.
   { table: "setting_value", sql: "select seq, id, company_id, constant_id, value, source, created_by, created_at from setting_value order by seq" },
   { table: "company_legal_value", sql: "select seq, id, company_id, field, value, generated, created_by, created_at from company_legal_value order by seq" },
-  { table: "custom_rate", sql: "select seq, id, company_id, constant_id, value_before, value_after, source, created_by, created_at from custom_rate order by seq" },
+  { table: "custom_rate", sql: "select seq, id, company_id, constant_id, value_before, value_after, source, price_import_id, created_by, created_at from custom_rate_visible order by seq" },
+  // The price import record and the standing prices (A43, migrations 053 and 054): append-only.
+  { table: "price_import", sql: "select seq, id, company_id, file_name, sha256, rows_read, rows_saved, rows_refused, rows_skipped, imported_by, imported_at from price_import order by seq" },
+  { table: "standing_price", sql: "select seq, id, company_id, label, amount_cents, note, created_by, created_at from standing_price_visible order by seq" },
   // Opportunity leads and business hours (A19).
   { table: "inquiry", sql: "select id, company_id, property_id, address_line, city, source_kind, received_at, notes, filed_project_id, dismissed_at, dismissed_by, dismissed_reason, revision, created_at, updated_at from inquiry order by received_at, id" },
   { table: "business_hours", sql: "select id, company_id, week, revision, updated_at from business_hours order by company_id" },
   { table: "notification", sql: "select id, company_id, membership_id, kind, subject_table, subject_id, event_at, read_at, payload, revision, created_at, updated_at from notification order by event_at, id" },
+  // A20c: the message text goes only in the Owner's export (the Owner alone reads it); an Admin's export holds the row with the text empty.
+  { table: "company_support_value", sql: "select seq, id, company_id, field, value, created_by, created_at from company_support_value order by seq" },
+  { table: "support_message", sql: "select s.seq, s.id, s.company_id, s.membership_id, s.topic, case when exists (select 1 from membership o where o.company_id = s.company_id and o.user_id = app_user_id() and o.is_owner and o.revoked_at is null) then s.text else null end as text, s.created_at from support_message s order by s.seq" },
   { table: "notification_choice", sql: "select id, company_id, membership_id, kind, enabled, revision, created_at, updated_at from notification_choice order by created_at, id" },
   // A member's own notes, tasks and lists on the Tools page (A21, migration 071); the lists come before the tasks that name them.
   { table: "tool_list", sql: "select id, company_id, membership_id, name, is_default, idempotency_key, request_sha256, revision, created_at, updated_at from tool_list order by created_at, id" },
@@ -96,7 +102,7 @@ const TABLES: TableSpec[] = [
           from roof_history_entry order by year, created_at, id`,
   },
   { table: "roof_history_source", sql: "select id, company_id, entry_id, kind, given_by, claim, evidence, created_at from roof_history_source order by created_at, id" },
-  { table: "contact", sql: "select id, company_id, name, revision, created_at, updated_at, retain_until from contact order by created_at, id" },
+  { table: "contact", sql: "select id, company_id, name, revision, created_at, updated_at, retain_until, merged_into, merged_by, merged_at, stop_call_at, stop_call_by, stop_text_at, stop_text_by, stop_email_at, stop_email_by from contact order by created_at, id" },
   { table: "contact_point", sql: "select id, company_id, contact_id, kind, value, normalized, consent_call, consent_text, consent_email, consent_recorded_by, consent_recorded_at, revision, created_at from contact_point order by created_at, id" },
   {
     table: "project",
@@ -145,7 +151,7 @@ const TABLES: TableSpec[] = [
   {
     table: "price_event",
     sql: `select row_number() over (order by seq) as seq, id, company_id, product_id, kind, price_cents, source, observed_at, store_label, store_ref,
-            reason, outcome, idempotency_key, entered_by, entered_at from price_event order by seq`,
+            reason, outcome, idempotency_key, price_import_id, entered_by, entered_at from price_event order by seq`,
   },
   // Quote versions (T12): options, versions with every frozen and lifecycle column, their pins and the customer
   // documents. Money in integer cents, percentages numeric(7,4). The PDF bytes go in quotes/ beside the CSV, each
@@ -278,10 +284,22 @@ const TABLES: TableSpec[] = [
   { table: "audit_event", sql: "select id, company_id, at, actor_user_id, actor_link_id, action, table_name, record_id, before, after from audit_event order by id" },
 ];
 
+/** A number, with or without a sign, as the database writes one (a cent amount, a delta, a phone number with its plus): data, not a formula. */
+const PLAIN_NUMBER = /^[+-]?\d+(\.\d+)?$/;
+
+/**
+ * Text stored as typed (a price file's cell, a note) may begin like a spreadsheet formula. The export keeps the text and puts a single quote in front of a
+ * leading =, +, -, @, tab or carriage return, so a spreadsheet shows it and never runs it. A number is left as it is.
+ */
+function neutralised(s: string, value: unknown): string {
+  return typeof value === "string" && /^[=+\-@\t\r]/.test(s) && !PLAIN_NUMBER.test(s) ? `'${s}` : s;
+}
+
 function cell(value: unknown): string {
   if (value === null || value === undefined) return "";
-  const s =
+  const raw =
     value instanceof Date ? value.toISOString() : typeof value === "object" ? JSON.stringify(value) : String(value);
+  const s = neutralised(raw, value);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

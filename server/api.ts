@@ -25,6 +25,7 @@ import { registerPermissionRoutes } from "./permissions";
 import { jobScopeFor, registerJobScopeRoutes, stripAmounts } from "./job-scope";
 import { registerPhotoRoutes } from "./photos";
 import { registerVisibilityRoutes } from "./visibility";
+import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerInquiryRoutes } from "./inquiries";
@@ -78,6 +79,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   const api = express.Router();
   // Better Auth's own routes (sign-in, sign-out, reset-password, sessions). It joins the mount path and the
   // request path itself, and it must come before the JSON body parser.
+  // View as (A16b): while the Owner or an Admin previews someone, every change is refused first, Better Auth's own routes included
+  // (update-user, change-password, revoke-sessions); only sign-out and stopping the preview pass (server/view-as.ts).
+  api.use(refuseWritesWhileViewing(auth, db));
   api.all("/auth/*splat", toNodeHandler(auth));
   // The customer's public link (T13): its own 4 kB JSON parser and headers, so it comes before the API's parser. It
   // never resolves a session; a live link's own signed context is its only access.
@@ -137,6 +141,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- me, companies and teams (A13) ----------
   registerPeopleRoutes(api, route, { auth });
   registerPermissionRoutes(api, route);
+  registerViewAsRoutes(api, { auth, db });
 
   // ---------- Show revenue totals, per role (A16a) ----------
   registerVisibilityRoutes(api, route);

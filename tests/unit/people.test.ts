@@ -96,6 +96,8 @@ function world(over: Partial<Parameters<typeof viewerRecord>[0]> = {}, offline =
     switchTeam: async (id) => (calls.push("switchTeam " + id), result.next),
     setLanguage: async (l) => (calls.push("setLanguage " + l), result.next),
     setRevenue: async (r, on) => (calls.push("setRevenue " + r + " " + on), result.next),
+    viewAs: async (id) => (calls.push("viewAs " + id), result.next),
+    stopViewAs: async () => (calls.push("stopViewAs"), result.next),
   };
   let sheet: SheetState = NO_SHEET;
   const values = () =>
@@ -330,6 +332,14 @@ describe("the calls the shell makes (app/shell/people.ts)", () => {
       'POST /api/company/revenue-switch {"role":"general_contractor","on":false,"confirmed":false}',
     ]);
     expect(r.counts()).toEqual({ refreshed: 2, reloaded: 0 });
+  });
+
+  it("View as: starting and stopping call the server's own routes and load the page again, since every answer is the person's (A16b)", async () => {
+    const r = run();
+    expect(await r.act.viewAs("m7")).toEqual({ ok: true });
+    await r.act.stopViewAs();
+    expect(r.log).toEqual(['POST /api/view-as {"membershipId":"m7"}', "DELETE /api/view-as undefined"]);
+    expect(r.counts()).toEqual({ refreshed: 0, reloaded: 2 });
   });
 
   it("a failed call changes nothing and answers the server's own sentence, or the connection message when nothing answered", async () => {

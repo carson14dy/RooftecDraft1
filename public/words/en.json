@@ -3130,6 +3130,8 @@
  "app.each-one-is-in-all-settings": "Each one is in All settings.",
  "app.role-estimator": "Estimator",
  "app.x-estimator": "{1}, Estimator",
+ "app.company-totals-are-off-for-your-role": "Company totals are off for your role. The Owner or an Admin turns them on in Settings.",
+ "app.viewing-as-x-read-only": "Viewing as {1}: read only",
  "app.opening-today-s-jobs": "Opening today's jobs…",
  "app.photos-on-this-phone": "Photos on this phone",
  "app.every-photo-is-saved-here-first-then-uploads-photos-stay-on-this": "Every photo is saved here first, then uploads. Photos stay on this phone until a backup has them.",
@@ -4409,6 +4411,5 @@
  "app.t16-covers-the-internal-draft-panel-from-naip-2023-imagery-only": "T16 covers the internal draft panel from NAIP 2023 imagery only.",
  "app.t17-covers-the-pilot-report-wider-reporting-comes-after-the-pilo": "T17 covers the pilot report. Wider reporting comes after the pilot.",
  "app.x-hail": "{1#} hail",
- "app.lead-saved-possible-duplicates-x": "Lead saved. Possible duplicates: {1}.",
- "app.company-totals-are-off-for-your-role": "Company totals are off for your role. The Owner or an Admin turns them on in Settings."
+ "app.lead-saved-possible-duplicates-x": "Lead saved. Possible duplicates: {1}."
 }

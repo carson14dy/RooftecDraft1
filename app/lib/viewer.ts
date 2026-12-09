@@ -60,6 +60,17 @@ export interface ViewerRecord {
   revenueTotals: boolean;
   /** Show revenue totals, one row per role: sent to the Owner or an Admin only (A16a). */
   revenueSwitches?: RevenueSwitch[];
+  /** View as (A16b): true when the server answers this record for the person an Owner/Admin is previewing; the record is that person's own. */
+  previewing?: boolean;
+  /** View as (A16b): the people an Owner/Admin may preview, sent to them only, and only while not previewing. */
+  viewAsChoices?: ViewAsChoice[];
+}
+
+/** One person the Owner or an Admin may view as. */
+export interface ViewAsChoice {
+  id: string;
+  name: string;
+  role: MemberRole;
 }
 
 /** One role's Show revenue totals switch and the people who hold the role. */
@@ -96,10 +107,11 @@ export function initials(name: string): string {
     .join("");
 }
 
-/** The viewer the shell draws from what the server read. */
+/** The viewer the shell draws from what the server read. While previewing, the bar names the previewed person (the record is theirs). */
 export function viewerFrom(r: ViewerRecord): Viewer {
   const name = r.name.trim() || "Signed in";
-  return { ...r, name, seat: SEAT[r.role], roleName: r.role === "owner_admin" && r.isOwner === false ? "Admin" : ROLE_LABEL[r.role], initials: initials(name), viewingAs: null };
+  const roleName = r.role === "owner_admin" && r.isOwner === false ? "Admin" : ROLE_LABEL[r.role];
+  return { ...r, name, seat: SEAT[r.role], roleName, initials: initials(name), viewingAs: r.previewing ? { name, roleName } : null };
 }
 
 /** Reads the signed-in person for one request, or null when nobody is signed in (the server sets it; server/viewer.ts). */

@@ -34,4 +34,6 @@ export const NO_PEOPLE: PeopleActions = {
   switchTeam: async () => ({ ok: true }),
   setLanguage: async () => ({ ok: true }),
   setRevenue: async () => ({ ok: true }),
+  viewAs: async () => ({ ok: true }),
+  stopViewAs: async () => ({ ok: true }),
 };

@@ -56,10 +56,12 @@ Every build task tests the invariants its work touches. Each invariant below lis
 - **Rule:**
   - the company comes from the session's membership, never from a request parameter;
   - each transaction sets the tenant with a transaction-local setting, so a pooled connection never carries the previous request's company;
-  - foreign keys include `company_id`, and internal IDs are opaque.
+  - foreign keys include `company_id`, and internal IDs are opaque;
+  - the role comes from membership. An Owner's view-as flag on the server session may narrow it for reads. It never widens it and never writes. (Carson, 2026-11-16: "Let's keep it as read-only preview checked by the server for now.")
 - **Proof:**
   - a spoofed `company_id` and a cross-company foreign key are rejected;
-  - a pooled connection never carries the previous company (FX02).
+  - a pooled connection never carries the previous company (FX02);
+  - the view-as flag lives only on the server's session record, a read as another person equals that person's own read, and a change while viewing as is refused (A16b).
 - **First enforced:** T4. **Fixtures:** FX02.
 
 ## 9. Outbox and inbound identity (CG19)

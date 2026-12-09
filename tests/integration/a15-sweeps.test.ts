@@ -114,7 +114,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
-    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", notifications: "notification",
+    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", notifications: "notification", support: "support_message",
   };
   const hasProject = new Set<string>();
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 3), Buffer.from([0xff, 0xd9])]);
@@ -293,6 +293,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     await w.pool.query("insert into inquiry (company_id, address_line, city, source_kind) values ($1, '1 Synthetic Sweep Ln', 'Sioux Falls', 'website_form')", [w.companyA]);
     // A20a: one notice for the swept General contractor, so the read-one route is reached (it answers 200 for his own, 404 for any other member's).
     await w.pool.query("insert into notification (company_id, membership_id, kind, payload) values ($1, $2, 'quote_decision', '{\"jobNumber\": \"P-1\", \"versionNumber\": 1}')", [w.companyA, jaran.membershipId]);
+    // A20c: one synthetic support message, so the Owner's read-one route is reached.
+    await w.pool.query("insert into support_message (company_id, membership_id, topic, text) values ($1, $2, 'question', 'Synthetic sweep question.')", [w.companyA, jaran.membershipId]);
     for (const t of Object.values(TABLE)) {
       const { rows } = await w.pool.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = $1 and column_name = 'project_id'", [t]);
       if (rows[0]) hasProject.add(t);

@@ -4426,5 +4426,6 @@
  "app.notice-backup-stale-last": "No backup has completed in the last {1#} hours (PHO-2); the last one finished {2}.",
  "app.notice-backup-local-only": "Backups stay on this server only: no offsite copy yet.",
  "app.notice-backup-photos-stay-on-phones": "Photos stay on the crew phones until an offsite backup holds them.",
- "app.notice-backup-ok": "Last backup {1}, encrypted, with an offsite copy."
+ "app.notice-backup-ok": "Last backup {1}, encrypted, with an offsite copy.",
+ "app.help-sent-we-answer-at-x-or-x": "Sent. We answer at {1} or {2}."
 }

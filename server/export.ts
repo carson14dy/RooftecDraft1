@@ -56,6 +56,9 @@ const TABLES: TableSpec[] = [
   { table: "inquiry", sql: "select id, company_id, property_id, address_line, city, source_kind, received_at, notes, filed_project_id, dismissed_at, dismissed_by, dismissed_reason, revision, created_at, updated_at from inquiry order by received_at, id" },
   { table: "business_hours", sql: "select id, company_id, week, revision, updated_at from business_hours order by company_id" },
   { table: "notification", sql: "select id, company_id, membership_id, kind, subject_table, subject_id, event_at, read_at, payload, revision, created_at, updated_at from notification order by event_at, id" },
+  // A20c: the message text goes only in the Owner's export (the Owner alone reads it); an Admin's export holds the row with the text empty.
+  { table: "company_support_value", sql: "select seq, id, company_id, field, value, created_by, created_at from company_support_value order by seq" },
+  { table: "support_message", sql: "select s.seq, s.id, s.company_id, s.membership_id, s.topic, case when exists (select 1 from membership o where o.company_id = s.company_id and o.user_id = app_user_id() and o.is_owner and o.revoked_at is null) then s.text else null end as text, s.created_at from support_message s order by s.seq" },
   { table: "notification_choice", sql: "select id, company_id, membership_id, kind, enabled, revision, created_at, updated_at from notification_choice order by created_at, id" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
   // The company's changed words (A39a, migration 039): append-only; the latest row for a key and language is the word shown.

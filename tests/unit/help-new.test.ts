@@ -1,0 +1,113 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { viewerFrom } from "../../app/lib/viewer";
+import { contactFrom, makeHelpActions, mayAddLead, NO_HELP, sendOff, sentLine, SUPPORT_TOPICS, type HelpState } from "../../app/shell/help";
+import { helpValues, keyRows } from "../../app/shell/popups/help";
+import { LIVE_LOCAL, liveValues } from "../../app/shell/popups/live";
+import { PopupManager } from "../../app/shell/popups/manager";
+import { localStore } from "../../app/shell/popups/state";
+import { NO_PEOPLE, viewerRecord } from "../support/viewer-record";
+
+// A20c: Help sends the topic and text to POST /api/support and shows the stored contact ("Not set" when none); the shortcut switch
+// turns single-key shortcuts off and on; the New menu lists what the server says the person may use, and only items that open
+// something. Calls are fakes; synthetic values only.
+
+const harness = (call: (m: string, p: string, b?: unknown) => Promise<unknown>, offline = false) => {
+  let state: HelpState = NO_HELP;
+  const act = makeHelpActions({ call, get: () => state, set: (p) => (state = { ...state, ...p }), offline: () => offline, clip: vi.fn() });
+  return { act, get: () => state };
+};
+
+describe("Help: sending", () => {
+  it("has the design's three topics, sends the api topic and the trimmed text, then shows the sent line from the stored contact", async () => {
+    expect(SUPPORT_TOPICS.map((t) => t.label)).toEqual(["A question", "Something is not working", "An idea"]);
+    const call = vi.fn(async (m: string, p: string) => (m === "GET" ? { supportEmail: "help@example.test", supportPhone: null } : { id: "s1", sentAt: "x" }));
+    const h = harness(call);
+    h.act.setTopic("broken");
+    h.act.setText("  The map is blank  ");
+    expect(await h.act.send()).toEqual({ ok: true });
+    expect(call).toHaveBeenCalledWith("POST", "/api/support", { topic: "broken", text: "The map is blank" });
+    expect(h.get()).toMatchObject({ sent: true, text: "", sending: false });
+    expect(sentLine(h.get().contact)).toBe("Sent. We answer at help@example.test or Not set.");
+  });
+
+  it("does not send an empty message or offline, and keeps the text when the server refuses", async () => {
+    const call = vi.fn(async () => ({}));
+    const a = harness(call);
+    a.act.setText("   ");
+    await a.act.send();
+    const b = harness(call, true);
+    b.act.setText("hello");
+    await b.act.send();
+    expect(call).not.toHaveBeenCalled();
+    expect(sendOff(true, "x")).toBe(true);
+    expect(sendOff(false, " ")).toBe(true);
+    expect(sendOff(false, "x")).toBe(false);
+    const c = harness(async () => {
+      throw new Error("down");
+    });
+    c.act.setText("hello");
+    expect((await c.act.send()).ok).toBe(false);
+    expect(c.get()).toMatchObject({ sent: false, text: "hello", sending: false });
+  });
+
+  it("reads a missing contact as not set, and copies only an address that exists", () => {
+    expect(contactFrom({ supportEmail: null, supportPhone: " " })).toEqual({ email: null, phone: null });
+    expect(sentLine({ email: null, phone: null })).toBe("Sent. We answer at Not set or Not set.");
+    const clip = vi.fn();
+    let state: HelpState = NO_HELP;
+    const act = makeHelpActions({ call: async () => ({}), get: () => state, set: (p) => (state = { ...state, ...p }), offline: () => false, clip });
+    act.copy();
+    expect(clip).not.toHaveBeenCalled();
+    state = { ...state, contact: { email: "help@example.test", phone: null } };
+    act.copy();
+    expect(clip).toHaveBeenCalledWith("help@example.test");
+    expect(state.copied).toBe(true);
+  });
+});
+
+describe("Help: the popup's values and the shortcut switch", () => {
+  const m = () => new PopupManager(localStore());
+  it("shows Not set until a contact is stored, and Send is off while empty or offline", () => {
+    const v = helpValues(m(), { offline: false, keys: true, onKeys: () => undefined });
+    expect(v).toMatchObject({ shSupForm: true, shSupSent: false, shSupAddr: "Not set", shSupNo: true });
+    const w = helpValues(m(), { help: { state: { ...NO_HELP, text: "hi", contact: { email: "help@example.test", phone: null } }, act: harness(async () => ({})).act }, offline: true, keys: true, onKeys: () => undefined });
+    expect(w).toMatchObject({ shSupAddr: "help@example.test", shSupNo: true });
+  });
+
+  it("the switch turns single-key shortcuts off and on in the list", () => {
+    const toggle = vi.fn();
+    const on = helpValues(m(), { offline: false, keys: true, onKeys: toggle });
+    expect(on).toMatchObject({ shKeysChecked: "true", shKeysWord: "On" });
+    expect((on.shKeyRows as { key: string }[]).map((r) => r.key)).toEqual(["/", "T", "?", "Esc"]);
+    const off = helpValues(m(), { offline: false, keys: false, onKeys: toggle });
+    expect(off).toMatchObject({ shKeysChecked: "false", shKeysWord: "Off" });
+    expect(keyRows(false).map((r) => r.key)).toEqual(["Esc"]);
+    (off.shKeysToggle as () => void)();
+    expect(toggle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("New menu", () => {
+  const items = (may: boolean, go = vi.fn()) => {
+    const mgr = new PopupManager(localStore());
+    const v = liveValues(mgr, { viewer: viewerFrom(viewerRecord()), query: "", offline: false, keys: true, onKeys: () => undefined, local: LIVE_LOCAL, onLocal: () => undefined, act: NO_PEOPLE, mayAddLead: may, go });
+    return { rows: v.shNewItems as { label: string; pick: () => void }[], go };
+  };
+  it("reads the server's answer for leads: Full, or the part that creates a lead", () => {
+    expect(mayAddLead({ areas: [{ area: "leads", level: "full", partial: [] }] })).toBe(true);
+    expect(mayAddLead({ areas: [{ area: "leads", level: "none", partial: ["lead.create"] }] })).toBe(true);
+    expect(mayAddLead({ areas: [{ area: "leads", level: "read", partial: [] }] })).toBe(false);
+    expect(mayAddLead({ areas: [] })).toBe(false);
+    expect(mayAddLead(null)).toBe(false);
+  });
+  it("lists only items that open something: New lead when allowed, always New task and New note, never a contact or appointment item", () => {
+    expect(items(true).rows.map((r) => r.label)).toEqual(["New lead", "New task", "New note"]);
+    expect(items(false).rows.map((r) => r.label)).toEqual(["New task", "New note"]);
+  });
+  it("New lead opens the existing form", () => {
+    const { rows, go } = items(true);
+    rows[0]!.pick();
+    expect(go).toHaveBeenCalledWith("/projects/new");
+  });
+});

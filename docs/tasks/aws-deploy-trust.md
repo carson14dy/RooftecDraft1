@@ -22,6 +22,10 @@ No defects found.
 
 Exit lines: none touched.
 
+## Scope note
+
+The scope grew on 2026-12-09 by Carson's decision to include the plan, runbook and state changes for creating the stack now (see `docs/changes/2026-12-09-aws-deploy-trust.md`).
+
 ## Open items
 
 - A token subject built on the repository's number would survive a rename. It needs a GitHub setting and changes the check; not built, for Carson.

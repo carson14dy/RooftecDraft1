@@ -207,7 +207,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - with CLK-10 unset no real agreement executes, so nothing reaches the ledger in production until Carson sets it.
 - The T10 host also runs the Caddy log check in infra/aws/README.md step 10 (the link header masked in the access and error logs).
 - **Milestone P01 is complete:** T1–T5, T7 and T9's records part. FX01's nonvisual parts, FX02 for Owner and Crew, FX03–FX05, retry and concurrency proof, and an isolated restore of records all pass.
-- The backup scripts (`ops/backup/`) run end to end in CI's database job, against PostgreSQL 18 through `docker exec`, with a local rclone remote. Their production defaults (`docker compose exec …` on the host) first run on the AWS server (the rehearsal, A53b).
+- The backup scripts (`ops/backup/`) run end to end in CI's database job, against PostgreSQL 18 through `docker exec`, with a local rclone remote. Their production defaults (`docker compose exec …` on the host) first run on the AWS server (once Carson creates it, 2026-12-09).
 - Backups stay local-only until Carson makes the backup key (its public key on the server) and the AWS stack and the storage account outside AWS exist. Until then no photo is durable and the phones keep them; the app tells the Owner. Until task A52b adds the S3 photo store, photos and backups live in `/var/lib/rooftec`, outside the folder each deploy mirrors from git.
 - S38's 3 GB set has not been backed up and restored at full size (this environment's disk). That runs on the host with the second operator.
 - The PostGIS image (`ops/postgis/`) is built on the multi-arch postgres:18.7 image (18.6 until 2026-11-28). Its base image and its PostGIS package were checked for arm64 on 2026-11-18, and the new 3.7.0 package is in the arm64 list on 2026-11-28. Its first arm64 build was CI's arm64 stack run on main at A3's merge (run 46181011406, 2026-11-28, head aa990b0): the image built on the `ubuntu-24.04-arm` runner, the app started, ran its migrations (which create PostGIS) and answered its database health check, so the account may use that runner. The AWS server (A53b) still checks 2 GB of memory. If the arm64 leg is refused, or is still waiting for a runner 15 minutes after the x64 leg started, the session cancels it, records "arm64 runner not available" here, and the next task removes the ARM64 entry from `scripts/ci-changes.mjs`; A53b then covers the arm64 build. A waiting leg never fails by itself (the wait does not count toward its time cap), and a run with a cancelled leg is not green, so no deploy follows it: main's next green run is the next task's merge, without the arm64 entry.
@@ -219,7 +219,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 | Input | Owner | Status |
 |---|---|---|
 | Gmail connector (claude.ai connector settings), to place the City letter in Carson's drafts | Carson | Failing authentication. Alternatively Carson sends the letter himself |
-| AWS stack: Carson runs the OpenTofu files of A52, at A53b and at A54. GitHub deploy settings AWS_ROLE_ARN, AWS_REGION, EC2_INSTANCE_ID and DEPLOY_BUCKET (§2 row 22) | Carson | Not set up; the files come with A52 |
+| AWS stack: Carson runs the OpenTofu files of A52 now (decision 2026-12-09; the A53b rehearsal is dropped); green merges deploy by "Run workflow", and real use waits for A54. GitHub deploy settings AWS_ROLE_ARN, AWS_REGION, EC2_INSTANCE_ID and DEPLOY_BUCKET (§2 row 22) | Carson | Not set up; the files come with A52 |
 | DNS A record for app.rooftecstudio.com | Carson | After the server exists |
 | §2 rows 3, 4 and 6 signatures; row 7 values (overhead, margin, margin floor) | Carson | Provisional or unset. Carson let T4 go ahead before signing (2026-11-06) |
 | Constants signatures: money (CPA), pitch and sections (roofing reviewer), clocks (counsel) | Carson arranges | Not yet |
@@ -270,7 +270,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 - **Open for Carson:**
   - the picture cap: pictures fill about 71% of 40 MiB after A7c, and A7d, A8a and A8b need more; proposed 60 MB;
   - `design-ref/` for a second screen lane;
-  - the AWS rehearsal, A53b, which needs Carson's AWS account;
+  - the go-live AWS stack: Carson creates it on his desktop with the OpenTofu files (decision 2026-12-09, `rehearsal` off, `create_dns_records` on, `enable_email` off); the AWS rehearsal A53b is dropped, and rehearsals are local;
   - the crew phone logo, for A8b.
 - **Tools (Carson, 2026-11-30):**
   - graphify maps Rooftec (rebuilt after each merge; never in git), and agents query it before opening files;

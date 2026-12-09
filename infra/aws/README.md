@@ -117,25 +117,15 @@ else, stop and tell Carson.
 
 If your account already has a sign-in link for GitHub (`token.actions.githubusercontent.com`), see "Troubleshooting".
 
-## Step 5: The rehearsal (A53b; yours to skip, but decided yes on 2026-11-17)
+## Step 5: The rehearsal (dropped)
 
-At most two days and $3.00, synthetic data only. In `terraform.tfvars` set `rehearsal = true` and `create_dns_records = true`
-(the name is then `rehearsal.rooftecstudio.com`; leave `create_dns_records` off to skip the name and use the address).
-
-```bash
-tofu plan -out=rehearsal.tfplan
-```
-
-```bash
-tofu apply rehearsal.tfplan
-```
-
-Steps 6 to 8 then work the same way. When the rehearsal is done, **in the same sitting**, destroy it (see "Tear-down",
-the rehearsal list), and look at the bill a day or two later.
+The AWS rehearsal (A53b) is dropped (Carson, 2026-12-09). Rehearsals are local from now on. Go straight to Step 6 with
+`rehearsal` off. The `rehearsal` switch stays in the files, documented above, and is unused.
 
 ## Step 6: Create the stack and read the outputs
 
-For go-live, leave `rehearsal` off. Create the stack:
+For go-live, leave `rehearsal` off. Carson, 2026-12-09: the stack is created now. Set `create_dns_records = true` as well, so
+Caddy gets a real certificate for `app.rooftecstudio.com`; leave `enable_email` off until A54. Create the stack:
 
 ```bash
 tofu plan -out=stack.tfplan
@@ -197,6 +187,8 @@ typed here the same way.
 
 ## Step 8: Give GitHub its four settings, then deploy
 
+After the stack exists, each green merge to main is deployed by "Run workflow" on main, never by a push.
+
 In the repository on GitHub: **Settings → Secrets and variables → Actions → Variables → New repository variable.** Make four,
 with the values from `tofu output github_values` (none is a password):
 
@@ -237,9 +229,9 @@ Then check the app. It answers on its name, so this works once the name exists: 
 (`https://rehearsal.rooftecstudio.com/healthz`); for go-live, after Step 9 (`https://app.rooftecstudio.com/healthz`). It should
 report `"db":"ok"` and a PostGIS version.
 
-## Step 9: The app's address (go-live, A54)
+## Step 9: The app's address (go-live)
 
-In `terraform.tfvars` set `create_dns_records = true`, then:
+If you did not set `create_dns_records = true` in Step 6, do it now (recommended from 2026-12-09). In `terraform.tfvars` set `create_dns_records = true`, then:
 
 ```bash
 tofu plan -out=stack.tfplan

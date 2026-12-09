@@ -2,10 +2,9 @@
 // Owner's role read only, no sample rows with a part off, the backup notice, and the one status-word mapping.
 import { describe, expect, it, vi } from "vitest";
 
-import { settingsValues, type SettingsActions, type SettingsInput, type SettingsLine, type SettingsPageData } from "../../app/pages/settings/values";
+import { historyLines, settingsValues, type SettingsActions, type SettingsInput, type SettingsLine, type SettingsPageData } from "../../app/pages/settings/values";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
-import { NO_REVENUE } from "../../app/shell/popups/revenue";
-import type { PopupManager } from "../../app/shell/popups/manager";
+import type { Bag } from "../../app/ui/runtime";
 
 const record: ViewerRecord = {
   userId: "u1", id: "m1", name: "Test Owner", role: "owner_admin", isOwner: true, language: "en", companyId: "c1", companyName: "Example Roofing", companyRevision: 1,
@@ -21,15 +20,16 @@ const data = (over: Partial<SettingsPageData> = {}): SettingsPageData => ({
   settings: { settings: [line("PRC-1", { customizable: true, source: "custom", value: "385.00" }), line("PRC-3", { word: "Unset", status: "Unset", source: "unknown", value: undefined }), line("PRC-5", { word: "Provisional", status: "Provisional", source: "unknown", value: undefined }), line("LAB-2"), ...[1, 2, 3, 4, 5, 6, 7].map((n) => line("COM-" + n)), line("CLK-3"), line("MNY-7", { typeable: true, word: "Unset", source: "unknown", value: undefined }), line("NUM-1")] },
   rates: { custom: ["PRC-1"] },
   history: { "PRC-1": [{ value_before: "350.00", value_after: "385.00", created_at: "2026-12-01T10:00:00Z" }] },
-  revenueSwitch: { switches: [{ role: "owner_admin", on: true, who: "Test Owner" }, { role: "project_manager", on: false, who: "" }] },
   backups: { notice: { level: "warn", message: "No backup has run on this server yet." }, runs: [] },
   laborWarranty: { years: null, display: "Not set", suggestion: { defaultYears: 5, otherYears: 10 } },
   ...over,
 });
-const actions = (): SettingsActions => ({ go: vi.fn(), retry: vi.fn(), editCompany: vi.fn(), openSetting: vi.fn(), restoreRate: vi.fn(), setLaborWarranty: vi.fn(), exportRecords: vi.fn(), people: { setRevenue: vi.fn(async () => ({ ok: true as const })) } });
-const m = { state: { open: null }, open: vi.fn(), close: vi.fn(), toast: { show: vi.fn() } } as unknown as PopupManager;
+const actions = (): SettingsActions => ({ go: vi.fn(), retry: vi.fn(), editCompany: vi.fn(), openSetting: vi.fn(), restoreRate: vi.fn(), setLaborWarranty: vi.fn(), exportRecords: vi.fn() });
+// The frame's own switch rows (app/shell/popups/revenue.ts shRevRows): the layout wires each toggle to its P-118 confirm.
+const frameToggle = vi.fn();
+const bag: Bag = { shRevRows: [{ id: "sv-rev-owner_admin", role: "Owner", who: "Test Owner", on: "true", toggle: frameToggle }, { id: "sv-rev-project_manager", role: "Project manager", who: "Not assigned", on: "false", toggle: frameToggle }] };
 const build = (pane: string | null, d: SettingsPageData = data(), over: Partial<SettingsInput> = {}) =>
-  settingsValues({ viewer: owner, pane, data: d, actions: actions(), m, revenue: { state: NO_REVENUE, onState: vi.fn() }, ...over });
+  settingsValues({ viewer: owner, pane, data: d, actions: actions(), bag, ...over });
 const text = (x: unknown) => JSON.stringify(x, (_k, v) => (typeof v === "function" ? undefined : v));
 
 describe("the six panes", () => {
@@ -61,10 +61,10 @@ describe("the six panes", () => {
   });
   it("Company: the labor warranty saves a typed whole number and refuses the rest", () => {
     const a = actions(), onUi = vi.fn();
-    const v = settingsValues({ viewer: owner, pane: "documents", data: data(), actions: a, m, revenue: { state: NO_REVENUE, onState: vi.fn() }, ui: { wyEdit: true, wyVal: "7", wyErr: "" }, onUi });
+    const v = settingsValues({ viewer: owner, pane: "documents", data: data(), actions: a, bag, ui: { wyEdit: true, wyVal: "7", wyErr: "" }, onUi });
     v.pgWySave();
     expect(a.setLaborWarranty).toHaveBeenCalledWith(7);
-    const bad = settingsValues({ viewer: owner, pane: "documents", data: data(), actions: a, m, revenue: { state: NO_REVENUE, onState: vi.fn() }, ui: { wyEdit: true, wyVal: "x", wyErr: "" }, onUi });
+    const bad = settingsValues({ viewer: owner, pane: "documents", data: data(), actions: a, bag, ui: { wyEdit: true, wyVal: "x", wyErr: "" }, onUi });
     bad.pgWySave();
     expect(onUi).toHaveBeenCalledWith({ wyErr: "Enter 1 to 99 years." });
     expect(a.setLaborWarranty).toHaveBeenCalledTimes(1);
@@ -77,19 +77,21 @@ describe("the six panes", () => {
     expect(v.pgMx.map((r: { thing: string }) => r.thing)).toContain("Sales commission");
     expect(v.pgRevRows.map((r: { role: string; on: string }) => [r.role, r.on])).toEqual([["Owner", "true"], ["Project manager", "false"]]);
   });
-  it("Roles: turning a switch on asks the P-118 confirm; turning it off does not", () => {
-    const a = actions(), onState = vi.fn(), mm = { state: { open: null }, open: vi.fn(), toast: { show: vi.fn() } } as unknown as PopupManager;
-    const v = settingsValues({ viewer: owner, pane: "roles", data: data(), actions: a, m: mm, revenue: { state: NO_REVENUE, onState } });
+  it("Roles: the Show revenue totals rows are the frame's own shRevRows, so a toggle opens the layout's P-118", () => {
+    frameToggle.mockClear();
+    const v = build("roles");
+    expect(v.pgRevRows).toHaveLength(2);
+    expect(v.pgRevRows.map((r: { id: string; pop: unknown; dis: boolean }) => [r.id, r.pop, r.dis])).toEqual([["pg-rev-owner_admin", null, false], ["pg-rev-project_manager", "dialog", false]]);
+    // The same function the frame drew: calling it is the frame's own toggle, which opens P-118 on the layout's manager.
+    expect(v.pgRevRows[1].toggle).toBe((bag.shRevRows as Bag[])[1]!.toggle);
     v.pgRevRows[1].toggle({ currentTarget: null });
-    expect(mm.open).toHaveBeenCalledWith("P-118", null);
-    expect(onState).toHaveBeenCalledWith({ role: "project_manager" });
-    expect(a.people.setRevenue).not.toHaveBeenCalled();
-    v.pgRevRows[0].toggle({ currentTarget: null });
-    expect(a.people.setRevenue).toHaveBeenCalledWith("owner_admin", false);
+    expect(frameToggle).toHaveBeenCalledTimes(1);
+    expect(build("roles", data(), { offline: true }).pgRevRows.every((r: { dis: boolean }) => r.dis)).toBe(true);
+    expect(settingsValues({ viewer: owner, pane: "roles", data: data(), actions: actions(), bag: {} }).pgRevRows).toEqual([]);
   });
   it("Rates: groups, the seven commission lines, a custom value with history and restore", () => {
     const a = actions();
-    const v = settingsValues({ viewer: owner, pane: "rates", data: data(), actions: a, m, revenue: { state: NO_REVENUE, onState: vi.fn() } });
+    const v = settingsValues({ viewer: owner, pane: "rates", data: data(), actions: a, bag });
     const g = Object.fromEntries(v.pgGroups.map((x: { name: string; n: number }) => [x.name, x.n]));
     expect(g.Commission).toBe(7);
     const prc1 = v.pgGroups.find((x: { name: string }) => x.name === "Quotes").rows.find((r: { code: string }) => r.code === "PRC-1");
@@ -120,12 +122,12 @@ describe("the six panes", () => {
 
 describe("no sample rows", () => {
   it("with every part off, nothing from the design's sample data is drawn", () => {
-    const empty = data({ company: null, legal: null, settings: null, rates: null, history: undefined, revenueSwitch: null, backups: null, laborWarranty: null });
+    const empty = data({ company: null, legal: null, settings: null, rates: null, history: undefined, backups: null, laborWarranty: null });
     const all = ["company", "roles", "rates", "paperwork", "documents", "payments", "data", "sources", "website", "ready", "lists", "notices", "storm", "words", "profile"].map((p) => text(build(p, empty)));
     const joined = all.join("\n");
     for (const sample of ["DeYoung", "Carson", "Allen", "Gabe", "Eli", "Jaran", "212 ", "712", "gmail", "25-0417-R", "1601 S Discovery", "3:17 am", "Nov 14", "$385"]) expect(joined).not.toContain(sample);
     const v = build("company", empty);
-    expect(v.pgCo.find((r: { k: string }) => r.k === "Display name").v).toBe("Not set");
+    expect(v.pgCo.find((r: { k: string }) => r.k === "Display name").v).toBe("unknown");
     expect(build("data", empty)).toMatchObject({ hasBackupNote: false, pgBackupNote: null });
     expect([build("lists", empty).pgLists, build("notices", empty).pgMyNotices, build("sources", empty).pgSrcRows, build("ready", empty).pgQc]).toEqual([[], [], [], []]);
   });
@@ -134,7 +136,7 @@ describe("no sample rows", () => {
 describe("Data and backups", () => {
   it("shows the backup notice and the export, as the old screen does", () => {
     const a = actions();
-    const v = settingsValues({ viewer: owner, pane: "data", data: data(), actions: a, m, revenue: { state: NO_REVENUE, onState: vi.fn() } });
+    const v = settingsValues({ viewer: owner, pane: "data", data: data(), actions: a, bag });
     expect(v.pgIs.data).toBe(true);
     expect(v).toMatchObject({ hasBackupNote: true, pgBackupNote: { level: "warn", message: "No backup has run on this server yet." } });
     v.pgExport("e");
@@ -161,5 +163,66 @@ describe("other seats", () => {
     expect(v.pgNav.map((n: { label: string }) => n.label)).toEqual(["Your profile"]);
     expect(v.pgIs.profile).toBe(true);
     expect(v.pgIs.company).toBe(false);
+  });
+});
+
+describe("unknown is not Not set (invariant 6)", () => {
+  const rowsOf = (v: Bag) => Object.fromEntries((v.pgCo as { k: string; v: string }[]).map((r) => [r.k, r.v]));
+  it("Company: a company or legal read that has not arrived draws unknown, one that failed draws unavailable, never Not set", () => {
+    const loading = rowsOf(build("company", data({ company: null, legal: null })));
+    expect(Object.values(loading)).toEqual(Array(11).fill("unknown"));
+    const failed = rowsOf(build("company", data({ company: null, legal: null, unavailable: { company: true, legal: true } })));
+    expect(Object.values(failed)).toEqual(Array(11).fill("unavailable"));
+    expect(JSON.stringify([loading, failed])).not.toContain("Not set");
+    expect(build("company", data({ company: null })).pgCoPractice).toBe("");
+  });
+  it("Company: each source speaks for its own rows", () => {
+    const k = rowsOf(build("company", data({ legal: null, unavailable: { legal: true } })));
+    expect(k).toMatchObject({ "Display name": "Example Roofing", "Legal address": "1 Example Way", "City contractor license number": "Not set", "Legal name": "unavailable", "Business form": "unavailable", Signer: "unavailable", Phone: "unavailable", Email: "unavailable" });
+    const k2 = rowsOf(build("company", data({ company: null })));
+    expect(k2).toMatchObject({ "Display name": "unknown", "Time zone": "unknown", "City contractor license number": "unknown", "Business form": "LLC", Phone: "(555) 010-0100" });
+  });
+  it("Labor warranty: no Not set, no offer and no Accept while the read is loading or failed", () => {
+    for (const [d, word] of [[data({ laborWarranty: null }), "unknown"], [data({ laborWarranty: null, unavailable: { laborWarranty: true } }), "unavailable"]] as const) {
+      const a = actions(), v = settingsValues({ viewer: owner, pane: "documents", data: d, actions: a, bag });
+      expect(v).toMatchObject({ pgWyUnset: false, pgWyShow: false, pgWyEditing: false, pgWyChangeBtn: false, pgWyCanClear: false, pgWyAcceptLabel: "", pgWyHelp: `Labor warranty years is ${word}.` });
+      v.pgWyAccept(); v.pgWyClear(); v.pgWySave();
+      expect(a.setLaborWarranty).not.toHaveBeenCalled();
+    }
+  });
+  it("Labor warranty: Not set and the offer come only from a successful read that says not set", () => {
+    const a = actions(), v = settingsValues({ viewer: owner, pane: "documents", data: data(), actions: a, bag });
+    expect(v).toMatchObject({ pgWyUnset: true, pgWyAcceptLabel: "Accept 5 years", pgWyHelp: "Suggested: 5 years. Accept it or type another." });
+    v.pgWyAccept();
+    expect(a.setLaborWarranty).toHaveBeenCalledWith(5);
+  });
+  it("Backups: unknown when the read has not arrived, unavailable when it failed, never not set up or none yet", () => {
+    for (const [d, word] of [[data({ backups: null }), "unknown"], [data({ backups: null, unavailable: { backups: true } }), "unavailable"]] as const) {
+      const v = build("data", d);
+      expect(v).toMatchObject({ hasBackupNote: false, pgBackupNote: null });
+      expect(v.pgCopies).toEqual([{ name: "Offsite copy", state: word, last: "Last result: " + word }, { name: "Second offsite copy", state: word, last: "Last result: " + word }]);
+      expect(text(v.pgCopies)).not.toMatch(/not set up|none yet/);
+    }
+    expect(build("data").pgCopies[0]).toMatchObject({ state: "not set up", last: "Last result: none yet" });
+  });
+});
+
+describe("history, in both of the server's shapes", () => {
+  it("a custom line gives value_before and value_after; a typed line gives the one value, read against the row before", () => {
+    expect(historyLines([{ value_before: "350.00", value_after: "385.00", created_at: "2026-12-01T10:00:00Z" }, { value_before: "385.00", value_after: null }]).map((h) => h.t)).toEqual([
+      "350.00 to 385.00 · 2026-12-01",
+      "385.00 to signed default (restored)",
+    ]);
+    expect(historyLines([{ value: "25.00", created_at: "2026-12-02T09:00:00Z" }, { value: "30.00" }, { value: null }]).map((h) => h.t)).toEqual([
+      "not set to 25.00 · 2026-12-02",
+      "25.00 to 30.00",
+      "30.00 to not set (cleared)",
+    ]);
+  });
+  it("the rows of a typed line reach the list without the word undefined", () => {
+    const d = data({ history: { "MNY-7": [{ value: "10" }, { value: null }] } });
+    const row = build("payments", d).pgRowsA.concat(build("payments", d).pgRowsB).find((r: { code: string }) => r.code === "MNY-7");
+    expect(row.hist.map((h: { t: string }) => h.t)).toEqual(["not set to 10", "10 to not set (cleared)"]);
+    expect(JSON.stringify(row.hist)).not.toMatch(/undefined|null/);
   });
 });

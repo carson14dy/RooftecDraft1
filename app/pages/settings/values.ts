@@ -5,10 +5,7 @@
 // A part with no server source sets its `has*` flag false (or leaves its list empty) and draws its first-use state:
 // the Spanish paperwork versions, the booking contact, the support contact until A20c supplies it, the rules pack.
 import { settingChip, type SettingRow } from "../../kit/SettingChip";
-import type { RevenueSwitch, Viewer } from "../../lib/viewer";
-import type { PeopleActions } from "../../shell/people";
-import { type PopupManager } from "../../shell/popups/manager";
-import { NO_REVENUE, type RevenueState, revenueValues } from "../../shell/popups/revenue";
+import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
 
 /** One line of GET /api/settings (server/settings.ts lineView). */
@@ -28,16 +25,23 @@ export interface SettingsLine {
   signedValue?: unknown;
 }
 
-export interface HistoryRow {
-  value_before: string | null;
-  value_after: string | null;
-  created_at?: string;
-}
+/**
+ * One stored row of GET /api/settings/:id/history, in either of the two shapes the server gives (server/settings.ts):
+ * a custom price line has value_before and value_after; a typed line has the one `value` it was set to (null: cleared).
+ */
+export type HistoryRow =
+  | { value_before: string | null; value_after: string | null; created_at?: string }
+  | { value: string | null; created_at?: string };
+
+/** What a source's read is: arrived, not arrived yet, or failed. A null answer is never "none" (invariant 6). */
+export type SourceName = "company" | "legal" | "laborWarranty" | "backups";
 
 /** What the page's routes return, as plain data (null: not read yet). */
 export interface SettingsPageData {
   /** True when a read failed: the rates pane says so and offers Retry (that is not the same as none). */
   failed?: boolean;
+  /** Per source: true when its read failed. A null source that did not fail is still loading; both draw as unknown, never "Not set". */
+  unavailable?: Partial<Record<SourceName, boolean>>;
   company: { name: string; time_zone: string | null; legal_name: string | null; legal_address: string | null; city_license_no: string | null; excise_license_no: string | null; labor_warranty_years: number | null } | null;
   legal: {
     values: { businessForm: string | null; legalName: string | null; signerName: string | null; signerTitle: string | null };
@@ -49,7 +53,6 @@ export interface SettingsPageData {
   rates: { custom: string[] } | null;
   /** Per setting id, the stored rows of GET /api/settings/:id/history, when read. */
   history?: Record<string, HistoryRow[]>;
-  revenueSwitch: { switches: RevenueSwitch[] } | null;
   backups: { notice: { level: "ok" | "warn" | "alert"; message: string }; runs: { status: string; finishedAt: string | null; offsite: boolean }[] } | null;
   laborWarranty: { years: number | null; display: string; suggestion: { defaultYears: number; otherYears: number } } | null;
 }
@@ -63,8 +66,6 @@ export interface SettingsActions {
   /** null clears it. */
   setLaborWarranty(years: number | null): void;
   exportRecords(e?: unknown): void;
-  /** The revenue switch (A16a), through the shell's own action. */
-  people: Pick<PeopleActions, "setRevenue">;
 }
 
 /** Typing in the labor warranty field, kept by the route between renders. */
@@ -81,9 +82,11 @@ export interface SettingsInput {
   pane: string | null | undefined;
   data: SettingsPageData;
   actions: SettingsActions;
-  /** The office layout's one popup manager (the P-118 confirm opens on it). */
-  m: PopupManager;
-  revenue: { state: RevenueState; onState: (patch: Partial<RevenueState>) => void };
+  /**
+   * The office layout's frame bag (useOffice().bag). The Show revenue totals rows are the frame's own `shRevRows`: the layout
+   * draws P-118 from its own state, so a switch has to open the popup from those rows, not from rows this page builds.
+   */
+  bag: Bag;
   ui?: SettingsUi;
   onUi?: (patch: Partial<SettingsUi>) => void;
   offline?: boolean;
@@ -135,6 +138,22 @@ function customShown(id: string, v: unknown): string {
   return t;
 }
 
+/** The history as the page lists it, from either row shape: a custom line's before and after, or a typed line's value read against the one before it. */
+export function historyLines(rows: readonly HistoryRow[]): { t: string }[] {
+  let prev: string | null = null;
+  return rows.map((h) => {
+    const on = h.created_at ? ` · ${h.created_at.slice(0, 10)}` : "";
+    if ("value_after" in h || "value_before" in h) {
+      const x = h as { value_before?: string | null; value_after?: string | null };
+      return { t: `${x.value_before ?? "signed default"} to ${x.value_after ?? "signed default (restored)"}${on}` };
+    }
+    const now = (h as { value: string | null }).value ?? null;
+    const t = `${prev ?? "not set"} to ${now ?? "not set (cleared)"}${on}`;
+    prev = now;
+    return { t };
+  });
+}
+
 /** The one mapping of a setting to its status word: the kit's (settingWord, through settingChip). */
 export function lineView(l: SettingsLine, d: { custom: boolean; history: HistoryRow[]; open: (e?: unknown) => void; restore: () => void }) {
   const isSet = l.source !== "unknown" && l.value !== undefined && l.value !== null && l.word !== "Unset";
@@ -142,7 +161,7 @@ export function lineView(l: SettingsLine, d: { custom: boolean; history: History
   const chip = settingChip(row, isSet, d.open);
   const custom = d.custom || l.source === "custom";
   const value = custom ? customShown(l.id, l.value) : isSet ? shown(l.id, l.value) : "";
-  const hist = d.history.map((h) => ({ t: `${h.value_before ?? "signed default"} to ${h.value_after ?? "signed default (restored)"}${h.created_at ? ` · ${h.created_at.slice(0, 10)}` : ""}` }));
+  const hist = historyLines(d.history);
   return {
     key: key(l.id), rid: "pg-row-" + key(l.id), cls: "", name: l.name, code: l.id, codeShort: l.id, known: isSet, unknown: !isSet, value,
     status: custom ? "Custom" : chip.word === "set" ? "Set" : chip.word === "provisional" ? "Provisional" : "Unknown",
@@ -169,53 +188,58 @@ export function settingsValues(i: SettingsInput): Bag {
     pgOffLine: "", pgOffLineRev: offline ? "Changing who sees totals needs a connection. Nothing was saved." : "", pgOffLineSave: offline ? "Saving needs a connection. Nothing was saved." : "",
   };
 
-  // Company: every row from the company record, the legal store and the contacts; "Not set" until entered.
+  // Company: every row from the company record, the legal store and the contacts. "Not set" only after that source was read and
+  // has nothing; a source that has not arrived draws "unknown", and one that failed draws "unavailable" (invariant 6).
   const c = data.company, lv = data.legal?.values, ct = data.legal?.contacts;
+  const state = (src: SourceName): string | null => (data[src] ? null : data.unavailable?.[src] ? "unavailable" : "unknown");
+  const sCo = state("company"), sLe = state("legal");
   const lic1 = notSet(c?.city_license_no), lic2 = notSet(c?.excise_license_no);
   const support = [notSet(ct?.supportEmail), notSet(ct?.supportPhone)].filter(Boolean).join(" · ") || null;
-  const coRows: [string, string | null, string][] = [
-    ["Display name", c?.name ?? null, "Shown on screens and document headers."],
-    ["Legal name", notSet(lv?.legalName) ?? notSet(c?.legal_name), "Shown where a legal name belongs."],
-    ["Legal address", notSet(c?.legal_address), ""],
-    ["Business form", notSet(lv?.businessForm), ""],
-    ["Signer", notSet(lv?.signerName), ""],
-    ["Signer's title", notSet(lv?.signerTitle), ""],
-    ["City contractor license number", lic1, ""],
-    ["State excise license number", lic2, ""],
-    ["Time zone", notSet(c?.time_zone), ""],
-    ["Phone", notSet(ct?.companyPhone), ""],
-    ["Email", notSet(ct?.companyEmail), ""],
-    ...(support ? ([["Support contact", support, ""]] as [string, string | null, string][]) : []),
+  /** [label, value, the source's state when unread, sub line] */
+  const coRows: [string, string | null, string | null, string][] = [
+    ["Display name", c?.name ?? null, sCo, "Shown on screens and document headers."],
+    ["Legal name", notSet(lv?.legalName) ?? notSet(c?.legal_name), sLe, "Shown where a legal name belongs."],
+    ["Legal address", notSet(c?.legal_address), sCo, ""],
+    ["Business form", notSet(lv?.businessForm), sLe, ""],
+    ["Signer", notSet(lv?.signerName), sLe, ""],
+    ["Signer's title", notSet(lv?.signerTitle), sLe, ""],
+    ["City contractor license number", lic1, sCo, ""],
+    ["State excise license number", lic2, sCo, ""],
+    ["Time zone", notSet(c?.time_zone), sCo, ""],
+    ["Phone", notSet(ct?.companyPhone), sLe, ""],
+    ["Email", notSet(ct?.companyEmail), sLe, ""],
+    ...(support ? ([["Support contact", support, null, ""]] as [string, string | null, string | null, string][]) : []),
   ];
+  // A value in hand is shown even when it came from the column while the legal store is unread; only an empty value takes the state's word.
   Object.assign(out, {
-    pgCo: coRows.map((r) => ({ k: r[0], v: r[1] ?? "Not set", cls: r[1] ? "" : "pg-ns", sub: r[2], hasSub: !!r[2] })),
-    pgCoPractice: lic1 && lic2 ? "" : "Real agreements stay practice copies until both numbers are entered.",
+    pgCo: coRows.map(([k, v, st, sub]) => ({ k, v: v ?? st ?? "Not set", cls: v ? "" : "pg-ns", sub, hasSub: !!sub })),
+    pgCoPractice: sCo || (lic1 && lic2) ? "" : "Real agreements stay practice copies until both numbers are entered.",
     pgCoEdit: (e?: unknown) => actions.editCompany(e),
     hasSupport: !!support, hasBooking: false,
   });
 
-  // Labor warranty: Not set until the first entry, then the years with Change.
-  const lw = data.laborWarranty, years = lw?.years ?? null, unset = years === null;
+  // Labor warranty: unknown until read; "Not set" with the offer only after a read that says not set; then the years with Change.
+  const lw = data.laborWarranty, sLw = state("laborWarranty"), years = lw?.years ?? null, unset = !!lw && years === null;
   const sug = lw?.suggestion ?? { defaultYears: 5, otherYears: 10 };
   const ui = i.ui ?? NO_SETTINGS_UI, onUi = i.onUi ?? (() => {});
-  const editing = unset || ui.wyEdit;
+  const editing = unset || (!!lw && ui.wyEdit);
   const word = (n: number) => `${n} ${n === 1 ? "year" : "years"}`;
   const save = () => {
-    if (offline) return;
+    if (offline || !lw) return;
     const t = String(ui.wyVal ?? "").trim().replace(/\s*years?$/i, "");
     if (!/^\d{1,2}$/.test(t) || Number(t) < 1) { onUi({ wyErr: "Enter 1 to 99 years." }); return; }
     onUi({ wyErr: "", wyEdit: false, wyVal: null });
     actions.setLaborWarranty(Number(t));
   };
   Object.assign(out, {
-    pgWyUnset: unset, pgWyShow: !unset, pgWyNow: unset ? "" : word(years!), pgWyEditing: editing,
-    pgWyHelp: unset ? `Suggested: ${word(sug.defaultYears)}. Accept it or type another.` : `${word(sug.otherYears)} is the standard other choice.`,
-    pgWyUnsetLine: "Labor warranty years is not set.", pgWyVal: ui.wyVal ?? (unset ? "" : String(years)), pgWyBad: ui.wyErr ? "true" : "false", pgWyErr: ui.wyErr,
+    pgWyUnset: unset, pgWyShow: !!lw && !unset, pgWyNow: lw && !unset ? word(years!) : "", pgWyEditing: editing,
+    pgWyHelp: !lw ? `Labor warranty years is ${sLw}.` : unset ? `Suggested: ${word(sug.defaultYears)}. Accept it or type another.` : `${word(sug.otherYears)} is the standard other choice.`,
+    pgWyUnsetLine: "Labor warranty years is not set.", pgWyVal: ui.wyVal ?? (lw && !unset ? String(years) : ""), pgWyBad: ui.wyErr ? "true" : "false", pgWyErr: ui.wyErr,
     pgWyIn: (e?: { target?: { value?: string } }) => onUi({ wyVal: e?.target?.value ?? "", wyErr: "" }),
-    pgWyChange: () => onUi({ wyEdit: true, wyVal: null, wyErr: "" }), pgWyCancel: () => onUi({ wyEdit: false, wyVal: null, wyErr: "" }),
-    pgWyAccept: () => { if (!offline) actions.setLaborWarranty(sug.defaultYears); }, pgWyAcceptLabel: `Accept ${word(sug.defaultYears)}`,
-    pgWyClear: () => { if (!offline) { onUi({ wyEdit: false, wyVal: null, wyErr: "" }); actions.setLaborWarranty(null); } },
-    pgWyCanClear: !unset && editing, pgWyChangeBtn: !unset && !editing, pgWySave: save,
+    pgWyChange: () => { if (lw) onUi({ wyEdit: true, wyVal: null, wyErr: "" }); }, pgWyCancel: () => onUi({ wyEdit: false, wyVal: null, wyErr: "" }),
+    pgWyAccept: () => { if (!offline && unset) actions.setLaborWarranty(sug.defaultYears); }, pgWyAcceptLabel: unset ? `Accept ${word(sug.defaultYears)}` : "",
+    pgWyClear: () => { if (!offline && lw) { onUi({ wyEdit: false, wyVal: null, wyErr: "" }); actions.setLaborWarranty(null); } },
+    pgWyCanClear: !!lw && !unset && editing, pgWyChangeBtn: !!lw && !unset && !editing, pgWySave: save,
     pgMfgOpts: [], hasManufacturerRegistration: false,
   });
 
@@ -230,13 +254,13 @@ export function settingsValues(i: SettingsInput): Bag {
     ["Approve quotes", "Yes", "Fixed: the Owner, an Admin or the Project manager approves a quote version."],
     ["Approve change orders", "Yes", "Fixed: the Owner or an Admin approves a change order."],
   ];
-  const sw: RevenueSwitch[] = data.revenueSwitch?.switches ?? viewer.revenueSwitches ?? [];
-  const rev = revenueValues(i.m, { viewer: { ...viewer, revenueSwitches: sw }, state: i.revenue.state ?? NO_REVENUE, onState: i.revenue.onState, act: i.actions.people as PeopleActions });
+  // The switches are the frame's own rows (bag.shRevRows): the layout wires each switch and draws its P-118 confirm from its own state.
+  const frameRows = Array.isArray(i.bag?.shRevRows) ? (i.bag.shRevRows as Bag[]) : [];
   Object.assign(out, {
     pgMxCols: [{ name: "Owner", who: viewer.name + " · fixed" }],
     pgMx: ROWS.map(([thing, v, why]) => ({ thing, why, hasWhy: !!why, cells: [{ v, lock: true, ctl: false, sw: false, sub: "", hasSub: false, sr: ", fixed. Read only." }] })),
     pgRp: { title: "", now: "", lvl: false, opts: [], swLine: "", btn: "Apply" }, pgRpApply: () => {},
-    pgRevRows: (rev.shRevRows as Bag[]).map((r) => ({ ...r, id: "pg-rev-" + String(r.id).replace(/^sv-rev-/, ""), pop: r.on === "true" ? null : "dialog", dis: offline })),
+    pgRevRows: frameRows.map((r) => ({ ...r, id: "pg-rev-" + String(r.id).replace(/^sv-rev-/, ""), pop: r.on === "true" ? null : "dialog", dis: offline })),
     pgVa: [], pgGrantLine: "",
   });
 
@@ -275,13 +299,17 @@ export function settingsValues(i: SettingsInput): Bag {
   Object.assign(out, { pgCapDis: true, pgCapOn: "false", pgCapLine: "Off", pgCapToggle: () => {}, paymentsState: "Off" });
 
   // Data and backups: the notice and the export, as the old screen showed them.
-  const b = data.backups;
+  const b = data.backups, sBk = state("backups");
   const last = b?.runs?.[0];
+  // Until the read arrives (or when it failed) nothing is claimed about the copies: unknown, never "not set up" or "none yet".
+  const copies = b
+    ? [["Offsite copy", last ? (last.offsite ? "set up" : "not set up") : "not set up"], ["Second offsite copy", "not set up"]].map(([name, st]) => ({ name, state: st, last: "Last result: " + (last && name === "Offsite copy" ? last.status : "none yet") }))
+    : ["Offsite copy", "Second offsite copy"].map((name) => ({ name, state: sBk!, last: "Last result: " + sBk }));
   Object.assign(out, {
     pgExport: (e?: unknown) => actions.exportRecords(e),
     hasBackupNote: !!b, pgBackupNote: b ? { level: b.notice.level, message: b.notice.message } : null,
     pgBackupLine: "Every record, and every photo synced by the moment you ask; a large export comes in parts.",
-    pgCopies: [["Offsite copy", last ? (last.offsite ? "set up" : "not set up") : "not set up"], ["Second offsite copy", "not set up"]].map(([name, state]) => ({ name, state, last: "Last result: " + (last && name === "Offsite copy" ? last.status : "none yet") })),
+    pgCopies: copies,
   });
 
   // A50's panes: first-use state, every part off.

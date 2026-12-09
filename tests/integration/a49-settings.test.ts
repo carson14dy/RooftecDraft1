@@ -98,6 +98,9 @@ describe.skipIf(!hasDatabase)("A49: Settings server side", () => {
     expect(after.values.businessForm).toBeNull(); // contacts are not the identity block
     expect((await w.request(w.ownerA, "PUT", "/api/company/legal", { companyEmail: "not-an-email" })).body.error).toBe("invalid");
     expect((await w.request(w.ownerA, "PUT", "/api/company/legal", { companyPhone: "call me" })).status).toBe(400);
+    // At least 7 digits: the character set alone lets punctuation and "x" through.
+    for (const bad of ["-------", "xxxxxxx", "( ) + .", "123-456", "+1 (605) 55"]) expect((await w.request(w.ownerA, "PUT", "/api/company/legal", { companyPhone: bad })).status, bad).toBe(400);
+    expect((await w.request(w.ownerA, "PUT", "/api/company/legal", { companyPhone: "+1 (605) 555-0100 x12" })).status).toBe(201);
     expect((await w.request(w.ownerA, "PUT", "/api/company/legal", { companyEmail: null })).body.contacts.companyEmail).toBeNull();
     const stored = await tenant(async (c) => (await import("../../server/settings")).storedLegal(c));
     expect(stored.full).toBe(false);
@@ -134,5 +137,26 @@ describe.skipIf(!hasDatabase)("A49: Settings server side", () => {
     expect((await w.request(pm, "POST", "/api/company/revenue-switch", { role: "project_manager", on: true, confirmed: true })).status).toBe(403);
     expect((await w.request(w.ownerA, "POST", "/api/company/revenue-switch", { role: "project_manager", on: true, confirmed: true })).status).toBe(200);
     expect((await w.request(w.ownerA, "POST", "/api/company/revenue-switch", { role: "project_manager", on: false })).status).toBe(200);
+  });
+
+  it("the history rows name who made each change (created_by) to the Owner or an Admin only; the company's phone and email stay readable by every office role", async () => {
+    const legalHistory = (m: Member) => w.request(m, "GET", "/api/company/legal");
+    const owner = await legalHistory(w.ownerA);
+    expect(owner.body.history.length).toBeGreaterThan(0);
+    expect(owner.body.history.every((h: Record<string, unknown>) => "created_by" in h)).toBe(true);
+    const rateOwner = await w.request(w.ownerA, "GET", "/api/settings/PRC-1/history");
+    expect(rateOwner.body.history.length).toBeGreaterThan(0);
+    expect(rateOwner.body.history.every((h: Record<string, unknown>) => "created_by" in h)).toBe(true);
+    for (const m of [pm, gc]) {
+      const l = await legalHistory(m);
+      expect([m.email, l.status]).toEqual([m.email, 200]);
+      expect(l.body.contacts.companyEmail, m.email).toBe(owner.body.contacts.companyEmail);
+      expect(l.body.history, m.email).toHaveLength(owner.body.history.length);
+      expect(l.body.history.some((h: Record<string, unknown>) => "created_by" in h), m.email).toBe(false);
+    }
+    const rate = await w.request(pm, "GET", "/api/settings/PRC-1/history");
+    expect(rate.status).toBe(200);
+    expect(rate.body.history).toHaveLength(rateOwner.body.history.length);
+    expect(rate.body.history.some((h: Record<string, unknown>) => "created_by" in h)).toBe(false);
   });
 });

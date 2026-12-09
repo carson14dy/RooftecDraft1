@@ -378,6 +378,13 @@ Settings that were on (switches, email) go back in `terraform.tfvars` before the
 - **A deploy fails at the fetch (`rclone` cannot read the package).** The deploy command reads the server's role through the
   metadata service, which is version 2 only. Not yet tried on a real server (A53b does): if `rclone` cannot read the role, the
   fix is one more package in `cloud-init.yaml`, at $0.
+- **A deploy fails at sign-in with "Not authorized to perform sts:AssumeRoleWithWebIdentity".** The repository was renamed to
+  `carson14dy/RooftecDraft1` on 2026-12-09, and the deploy role must trust that name. If the stack already exists:
+  1. Run `tofu plan`. It should show exactly one change, an in-place update to `aws_iam_role.deploy` (its trust policy), and
+     nothing else.
+  2. Run `tofu apply`, then run the deploy workflow again.
+
+  Until then a deploy is refused, which is safe. If the stack does not exist yet, Step 6 creates the role with the new name.
 - **"InvalidParameterValue ... not supported in your requested Availability Zone".** Plan 3.6: the choice is a different
   zone of the same region, which needs Carson's word.
 - **`tofu destroy` on a go-live stack stops with "Instance cannot be destroyed" (`terraform_data.go_live_guard`).** That is the

@@ -16,12 +16,13 @@ Carson renamed the repository from `carson14dy/SiouxFallsApp` to `carson14dy/Roo
   - `scripts/infra-check.mjs:65`: `GITHUB_SUB`, the value the setup check requires.
   - `tests/unit/infra-check.test.ts:176`: the expected message in the "a GitHub trust for every branch" case.
   - `.github/workflows/deploy.yml:13`: the comment that names the trusted subject.
-  - `infra/aws/README.md`: one step telling Carson to run `tofu plan` and then `tofu apply` so the live role picks up the change. Say that the plan should show one in-place change, to the deploy role's trust policy.
+  - `infra/aws/README.md`: a conditional step. If the stack already exists, `tofu plan` should show one in-place update to `aws_iam_role.deploy` (its trust policy), then `tofu apply`; if not, Step 6 picks the change up.
   - The task record and the change entry: `docs/changes/` once PR 77 is in, otherwise CHANGELOG.md.
 - Out:
   - Any `tofu apply`, `tofu plan` against the real account, or other AWS call. Carson runs the apply.
   - The deploy workflow itself, and running it.
   - Historical documents that name the old repository (plan, decisions, research, archive, tasks). They are records.
+  - The server folder `/opt/siouxfallsapp` (cloud-init, deploy/, ops/backup/, the README). It is a path on the server, not the repository's identity; renaming it would move a live install for no gain.
   - `toolkit/registry.json`'s brain note name (`SiouxFallsApp (repo)`). It belongs to the DYT Brain note and is not a trust setting.
 
 ## Context pointers
@@ -30,15 +31,15 @@ Carson renamed the repository from `carson14dy/SiouxFallsApp` to `carson14dy/Roo
 - Pattern to follow: the existing trust block in `infra/aws/iam.tf`; the infra-check rule that compares `sub` to `GITHUB_SUB`
 
 ## Constraints
-- No credentials. Run only the local checks: `tofu fmt -check`, `tofu validate` with no backend, `npm run infra:check`, and the unit tests.
+- No credentials. Run only the local checks: `npm run infra:check` and the unit tests. OpenTofu is not installed here and no tool is added, so `tofu fmt -check` and `tofu validate` run in CI's "AWS setup files" job only.
 - `StringEquals` stays (exact match, case-sensitive). Do not widen to `StringLike` or a wildcard.
 - No new dependency or tool.
 
 ## Acceptance checks
-- [ ] `grep -rn "SiouxFallsApp" infra/ scripts/ tests/unit/infra-check.test.ts .github/` prints nothing
+- [ ] `grep -rni "carson14dy/siouxfallsapp" infra/ scripts/ tests/unit/infra-check.test.ts .github/ deploy/ ops/` prints nothing
 - [ ] `npx vitest run tests/unit/infra-check.test.ts` passes, including the cases that refuse a wildcard branch and another repository
 - [ ] The infra check passes on `infra/aws/`, and fails if `iam.tf` still names `SiouxFallsApp`. Show that red run once, then the green one.
-- [ ] `tofu fmt -check` and `tofu validate` pass in `infra/aws/` (as the CI setup-files job runs them)
+- [ ] CI's "AWS setup files" job passes `tofu fmt -check` and `tofu validate` on `infra/aws/`
 - [ ] The CI "AWS setup files" job is green on the pull request
 - [ ] The README step tells Carson the exact command and the one change the plan should show
 

@@ -34,7 +34,14 @@ export interface BackupRunSummary {
 
 export interface BackupNotice {
   level: "ok" | "warn" | "alert";
+  /** The notice in English, for the backups route. */
   message: string;
+  /**
+   * Which sentence this is, and the values that fill it (a date, a number of hours, the run's reason), so a reader's bell can
+   * word it in their own language from the word files (server/notifications.ts). The reason is typed text, as it is.
+   */
+  code: "none" | "failed" | "failed_reason" | "stale" | "stale_last" | "local_only" | "ok";
+  values: string[];
 }
 
 const when = (iso: string) => new Date(iso).toISOString().replace("T", " ").slice(0, 16) + " UTC";
@@ -78,21 +85,28 @@ export function backupNotice(runs: BackupRunSummary[], now: Date): BackupNotice 
   const last = finished[0];
   const complete = finished.find((r) => r.status === "ok" || r.status === "local_only");
   const keepOnPhones = "Photos stay on the crew phones until an offsite backup holds them.";
-  if (!last) return { level: "warn", message: `No backup has run on this server yet. ${keepOnPhones}` };
+  if (!last) return { level: "warn", message: `No backup has run on this server yet. ${keepOnPhones}`, code: "none", values: [] };
   if (last.status === "failed") {
-    return { level: "alert", message: `The last backup failed (${when(last.finishedAt!)})${last.reason ? `: ${last.reason}.` : "."} ${keepOnPhones}` };
+    return {
+      level: "alert",
+      message: `The last backup failed (${when(last.finishedAt!)})${last.reason ? `: ${last.reason}.` : "."} ${keepOnPhones}`,
+      code: last.reason ? "failed_reason" : "failed",
+      values: last.reason ? [when(last.finishedAt!), last.reason] : [when(last.finishedAt!)],
+    };
   }
   const limitMs = (MAX_DATA_LOSS_HOURS + RUN_GRACE_HOURS) * 3_600_000;
   if (!complete || now.getTime() - new Date(complete.finishedAt!).getTime() > limitMs) {
     return {
       level: "alert",
       message: `No backup has completed in the last ${MAX_DATA_LOSS_HOURS} hours (PHO-2)${complete ? `; the last one finished ${when(complete.finishedAt!)}` : ""}.`,
+      code: complete ? "stale_last" : "stale",
+      values: complete ? [String(MAX_DATA_LOSS_HOURS), when(complete.finishedAt!)] : [String(MAX_DATA_LOSS_HOURS)],
     };
   }
   if (complete.status === "local_only") {
-    return { level: "warn", message: `Backups stay on this server only: no offsite copy yet. ${keepOnPhones}` };
+    return { level: "warn", message: `Backups stay on this server only: no offsite copy yet. ${keepOnPhones}`, code: "local_only", values: [] };
   }
-  return { level: "ok", message: `Last backup ${when(complete.finishedAt!)}, encrypted, with an offsite copy.` };
+  return { level: "ok", message: `Last backup ${when(complete.finishedAt!)}, encrypted, with an offsite copy.`, code: "ok", values: [when(complete.finishedAt!)] };
 }
 
 interface RunRow {

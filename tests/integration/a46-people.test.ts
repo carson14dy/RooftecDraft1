@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { attemptWithMessage } from "./agreement-helpers";
-import { createWorld, hasDatabase, type Member, type World } from "./helpers";
+import { createWorld, hasDatabase, type Member, newProject, type World } from "./helpers";
 import { asMember } from "./payment-sql-helpers";
 
 // A46 (T1): the People rules on the server. The Owner is the one marked Owner/Admin; an Admin is any other owner_admin member.
@@ -229,5 +231,94 @@ describe.skipIf(!hasDatabase)("A46: People language and devices", () => {
     const after = await devicesOf(w.ownerA, gone.membershipId);
     expect(after.status).toBe(200);
     expect(after.body).toEqual({ lastActive: null, devices: [] });
+  });
+});
+
+// A46 (T3): a Sales person's Commission section on the People page. One row per job; no payment amount, received amount, clearing date,
+// cost or profit; no company total. Seen by the Owner, an Admin and that person only.
+describe.skipIf(!hasDatabase)("A46: People commission section", () => {
+  let w: World;
+  let sales: Member;
+  let sales2: Member;
+  let admin: Member;
+  let pm: Member;
+  let gc: Member;
+  let job1: string;
+  let job2: string;
+  const get = (as: Member, m: Member) => w.request(as, "GET", `/api/members/${m.membershipId}/commission`);
+  const keysDeep = (v: unknown): string[] => (v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => [k, ...keysDeep(x)]) : []);
+
+  beforeAll(async () => {
+    w = await createWorld();
+    sales = await w.addMember(w.companyA, "estimator", "sales@a46com.test");
+    sales2 = await w.addMember(w.companyA, "estimator", "sales2@a46com.test");
+    admin = await w.addMember(w.companyA, "owner_admin", "admin@a46com.test");
+    pm = await w.addMember(w.companyA, "project_manager", "pm@a46com.test");
+    gc = await w.addMember(w.companyA, "general_contractor", "gc@a46com.test");
+    job1 = (await newProject(w, w.ownerA, "101 Synthetic Way")).projectId;
+    job2 = (await newProject(w, w.ownerA, "202 Synthetic Way")).projectId;
+    const job3 = (await newProject(w, w.ownerA, "303 Synthetic Way")).projectId;
+    // Lines are seeded directly (one client, so the checks that need real payment events are off for these inserts only).
+    const c = await w.pool.connect();
+    try {
+      await c.query("set session_replication_role = replica");
+      const line = (project: string, who: Member, kind: string, amount: number | null, extra: { rate?: number; reverses?: boolean } = {}) =>
+        c.query(
+          `insert into commission_line (company_id, project_id, person_id, kind, payment_event_id, reverses_line_id, lead_type, rate_pct, payment_cents, profit_source,
+                                        amount_cents, unknown_reason, created_by)
+           values ($1, $2, $3, $4, gen_random_uuid(), $5, 'company', $6, 100000, 'estimate', $7, $8, $9)`,
+          [w.companyA, project, who.userId, kind, extra.reverses ? randomUUID() : null, extra.rate ?? 120000, amount, amount === null ? "this job's costs are not complete" : null, w.ownerA.userId],
+        );
+      await line(job1, sales, "payment", 14400);
+      await line(job1, sales, "payment", 2000);
+      await line(job1, sales, "reversal", -500, { reverses: true });
+      await line(job2, sales, "payment", 7000);
+      await line(job2, sales, "payment", null);
+      await line(job3, sales2, "payment", 99900);
+    } finally {
+      await c.query("set session_replication_role = default");
+      c.release();
+    }
+  }, 180_000);
+  afterAll(async () => {
+    await w?.close();
+  });
+
+  it("gives Sales their own rows and the Owner or an Admin anyone's, one row per job, with the line count and the summed amount", async () => {
+    for (const as of [sales, w.ownerA, admin]) {
+      const r = await get(as, sales);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      const rows = r.body.commission as Array<{ job: { id: string; jobNumber: number; addressLine: string }; leadType: string; rate: string; lineCount: number; amount: { known: boolean; dollars?: string; text?: string } }>;
+      expect(rows.map((x) => x.job.id).sort()).toEqual([job1, job2].sort());
+      const one = rows.find((x) => x.job.id === job1)!;
+      expect(one.job.addressLine).toBe("101 Synthetic Way");
+      expect(typeof one.job.jobNumber).toBe("number");
+      expect([one.leadType, one.rate, one.lineCount]).toEqual(["company", "12", 3]);
+      expect(one.amount).toEqual({ known: true, dollars: "159.00" });
+    }
+  });
+
+  it("shows an amount as unknown, never zero, when any of the job's lines is unknown", async () => {
+    const rows = (await get(sales, sales)).body.commission as Array<{ job: { id: string }; lineCount: number; amount: { known: boolean; dollars?: string; text?: string } }>;
+    const two = rows.find((x) => x.job.id === job2)!;
+    expect(two.lineCount).toBe(2);
+    expect(two.amount.known).toBe(false);
+    expect(two.amount.dollars).toBeUndefined();
+    expect(two.amount.text).toMatch(/^unknown/);
+  });
+
+  it("refuses another Sales person, the Project manager, the General contractor and Crew, and 404s a target who is not Sales", async () => {
+    for (const as of [sales2, pm, gc, w.crewA]) expect((await get(as, sales)).status, as.email).toBe(403);
+    expect((await get(sales2, sales2)).status).toBe(200);
+    expect((await get(w.ownerA, pm)).status).toBe(404);
+    expect((await get(pm, pm)).status).toBe(403);
+    expect((await w.request(w.ownerA, "GET", "/api/members/00000000-0000-4000-8000-000000000000/commission")).status).toBe(404);
+  });
+
+  it("holds no payment, received, clearing, cost, profit or company-total key", async () => {
+    for (const as of [sales, w.ownerA]) {
+      const r = await get(as, sales);
+      expect(keysDeep(r.body).filter((k) => /payment|received|clear|cost|profit|total/i.test(k))).toEqual([]);
+    }
   });
 });

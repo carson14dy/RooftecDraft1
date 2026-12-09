@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import { DRAFT_KEY } from "../../draft/overrides";
+import { A8B } from "./cases-a8b";
 import { A7C } from "./cases-a7c";
 import { A7B_CASES } from "./cases-a7b";
 import { A7D } from "./cases-a7d";
@@ -147,6 +148,8 @@ export const CASES: Case[] = [
   pop("p07-profile", on("P-07"), [{ click: "#sv-pf-b" }]),
   pop("p07-view-as", `${on("P-07")} #sh-va-b[aria-expanded="true"]`, [{ click: "#sv-pf-b" }, { click: "#sh-va-b" }]),
   pop("p08-settings", on("P-08"), [{ click: "#sv-pf-b" }, { click: menuItem("P-07", "Settings") }]),
+  // A16a: the confirm that stands in front of turning Show revenue totals on (P-118), opened from the Owner's switch in Settings.
+  pop("p118-revenue-confirm", on("P-118"), [{ click: "#sv-pf-b" }, { click: menuItem("P-07", "Settings") }, { click: "#sv-rev-owner" }]),
   pop("p09-new", on("P-09"), [{ click: "#sh-new-b" }]),
   pop("p10-calendar", rail("P-10"), [{ click: "#rt-tab-cal" }]),
   pop("p11-notes", rail("P-11"), [{ click: "#rt-tab-notes" }]),
@@ -314,6 +317,9 @@ CASES.push(
   // one difference, app/sample/office.tsx). Your profile is the last pane, the strip scrolled furthest (1,219 px).
   { id: "settings-profile-390x844", ...SETTINGS, app: "/settings/profile", designHash: "#profile", ...phone, shows: paneShows("Your profile"), ...first },
 );
+// A8b: Sales phone, Crew phone and Canvass phone, and the Español pictures (cases-a8b.ts).
+CASES.push(...A8B);
+
 // A7c: Maps, Canvass and Pricebook (cases-a7c.ts).
 CASES.push(...A7C);
 

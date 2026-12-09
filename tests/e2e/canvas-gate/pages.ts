@@ -24,6 +24,11 @@ export const PAGES: GatePage[] = [
   // A6: a project page under the project frame (app/shell/ProjectFrame.tsx), the Closeout tab of P-1032, at depth top
   // on main too (the frame's More menu, tabs and track are its own controls) until A7b wires the project pages.
   { board: "Project-Closeout", path: "/projects/P-1032/closeout", depth: "top" },
+  // A8b: the three phones (no office frame), at depth top on main too. The sales phone and the crew phone open at their
+  // design defaults (Gabe's Today; Jaran's install day, offline); the canvass phone opens as Eli.
+  { board: "Field-Sales", path: "/sales", depth: "top" },
+  { board: "Survey2-Crew", path: "/crew", depth: "top" },
+  { board: "Canvass-Phone", path: "/canvass/phone", depth: "top" },
   // A7a: Reports and Settings, at depth top on main too (their sections, panes, sheets and popovers are their own
   // controls, opened at top).
   { board: "Reports", path: "/reports", depth: "top" },

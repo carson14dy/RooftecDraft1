@@ -23,7 +23,7 @@ Scope calls from the coordinator (2026-12-09):
 - **Route.** It sits inside the office layout in `app/routes.ts`, with `/settings` and `/settings/:pane` as the sample uses them (`app/sample/addresses.ts:128-132`). It loads its own stylesheet from the route's `links`, and the generated board imports its blocks per file.
 - **Links.** `app/shell/links.ts` moves Settings from `OLD` to `REPLACED`. The old `/settings` route in `_old-screens` is removed, and the in-app links (`Shell.tsx:64`, `pricebook.tsx:105`, the Index's `#st-backup`) still land on the right place. The backup pane is A50's, so `#st-backup` keeps working: the A50 panes show the first-use state with `has*` flags off, or the old link target stays until A50 (decide in T4 and state which).
 - **No sample rows.** A pane part with no server source sets a `has*` flag false and draws nothing or its first-use state.
-- **Sample build.** It stays on `app/ui/legacy/Settings.logic.ts`, unchanged. The `settings-*`, `role-settings-*` and popup pictures and the canvas gate's Settings entry are the proof.
+- **Sample build (corrected 2026-12-09, coordinator; supersedes the first plan-gate choice).** Follow A24 (PR 88) exactly, once it is merged. Settings goes on `tools/port/port.mjs`'s REWRITTEN list, and `npm run port` retires `app/ui/legacy/Settings.logic.ts`. Production imports the rewritten board. The sample build feeds `values.ts` with a fixture client that lives only in `app/sample/`. Keys hide or override the design's sample lines ("Last backup 3:17 am today", "2.1 GB of 8 GB photos", and the like). Pinned strings are allowlisted per file, the way A24 does it. The `port-isolation`, `client-bundle` and `design-leftovers` guards are right to fail until then, and are not loosened. The unchanged `settings-*` pictures prove the sample still draws the same.
 
 ## Scope
 - In (server; migration 047 only if a column is truly missing):
@@ -71,6 +71,8 @@ Scope calls from the coordinator (2026-12-09):
 - **The full and empty seeds.** T4 finds out whether the pixel gate can render the live app with a seed, as A16b's role cases may. If it can, it adds Owner cases on the full and empty seeds (cases only; the coordinator makes the pictures). If not, the done gate says this is proven by the sample pictures and the end-to-end test only.
 - **The old screen.** T4 updates any end-to-end test that opens the old `/settings`, and removes the old screen's word rows if `words:check` flags them as unused.
 - **Test databases.** Each worktree uses its own test database (`rooftec_a49`, with postgis), so runs do not interfere.
+
+- **T4 waits for A24** (coordinator, 2026-12-09): A24 is not copied into this branch, because it would duplicate 29 regenerated files. After A24 merges, merge main, then do T4 A24's way.
 
 ## Tickets
 - **T1, the frame.** `app/routes/_office.tsx` (outlet context `{ bag, m }`), the `useOffice()` hook and its unit test. Goes first. Check: `npm run typecheck`, `npm test`, `npm run sample:build`, and the canvas gate's _Shell and Settings cases.

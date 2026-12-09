@@ -27,7 +27,7 @@ const forbidden: [string, RegExp, string][] = [
   ["the template badges: Example only / Example property", /example (only|property)\b/i, "Example only/property"],
   ["the template company name", /deyoung contracting/i, "DeYoung Contracting"],
   ["the Satellite layer (no licensed source)", /satellite/i, "Satellite"],
-  ["bell markup (no notification feature)", /\bbell\b|🔔|notifications?["'`]/i, "bell"],
+  ["bell markup (outside the files that wire the pinned shell)", /\bbell\b|🔔|notifications?["'`]/i, "bell"],
   ["the superseded quartzite accent", /#983e55/i, "#983e55"],
   ["the Blue variant's accent", /#064cff/i, "#064cff"],
   ["typed company name other than Rooftec (F33: the manifest and the rest of public/)", /deyoung/i, "DeYoung"],
@@ -81,13 +81,16 @@ const sources = all.filter((s) => !generated.test(s.path) || reached.has(s.path)
  * Words the pinned design itself draws in a part the app now wires, by file (A4, 2026-11-28). The bell rule above
  * kept the Cream templates' bell out while the app had no notifications. The pinned design (design/canvas/v1, "Pin
  * now, build app", Carson, 2026-11-25) draws the notifications button in the shell's header (S7, P-06), and the plan
- * adds notifications (plan section 0, "Added"); the office frame (app/shell/) wires that header as drawn, with no
- * count until notices exist. Only these files may hold the word, and only that word; every other rule applies to them.
+ * adds notifications (plan section 0, "Added"); the office frame (app/shell/) wires that header as drawn, and its count
+ * is the unread notices (A20a). Only these files may hold the word, and only that word; every other rule applies to them.
  */
 const PINNED_SHELL_WORDS: Record<string, string[]> = {
   "app/ui/generated/_shell/Header.tsx": ["bell"],
   "app/ui/generated/_shell/Symbols.tsx": ["bell"],
   "app/shell/bag.ts": ["bell"],
+  // The notices (A20a): the list's address (/api/notifications) and the sample build's id for the header's notifications button.
+  "app/shell/notices.ts": ["bell"],
+  "app/sample/office.tsx": ["bell"],
   // The word files hold the pinned design's own rows for those words (A39a); every other rule still scans them (F33).
   "public/words/en.json": ["bell"],
   "public/words/es.json": ["bell"],

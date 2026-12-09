@@ -1478,12 +1478,14 @@ export function PageAfter(v: Bag): ReactNode {
 </li>
 </Fragment>) : null}
 </ul>
+{v.pgD?.holds ? <>
 <h3 className={"kit-h3"}>
 {"What it holds back"}
 </h3>
 <p className={"kit-p"}>
 {I(v.pgD?.holds)}
 </p>
+</> : null}
 <h3 className={"kit-h3"}>
 {"History"}
 </h3>

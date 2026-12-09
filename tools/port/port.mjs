@@ -254,7 +254,7 @@ export function generate({ verify = true } = {}) {
             ? fnText("Page", "<>\n{ProjectFrame(v)}\n{PageBody(v)}\n</>", "The page inside the office layout (A4): the content of <main>, the project frame first.") +
               fnText("PageBody", parts.body.jsx, "A project page under its project frame (A6): what app/shell/ProjectFrame.tsx draws the frame above.")
             : fnText("Page", parts.page.jsx, "The page inside the office layout (A4): the content of <main>.")) +
-          fnText("PageAfter", parts.after.jsx, "The page's own popups, after the shell's shared blocks (A4).") +
+          fnText("PageAfter", gateHeadings(d.name, parts.after.jsx), "The page's own popups, after the shell's shared blocks (A4).") +
           "\n",
       );
     }
@@ -331,6 +331,19 @@ export function generate({ verify = true } = {}) {
  * file for them, and --check fails if one comes back. The value names the task that did it.
  */
 export const REWRITTEN = { SignIn: "A24" };
+
+// Headings the live page draws only when their text exists (A49): board name -> the heading text and the condition.
+// A18 keeps the setting's "holds" list server-only, so the live sheet leaves it empty and must not show a bare heading.
+// The pinned design is not edited: the port wraps the exact heading and its paragraph.
+export const GATED_HEADINGS = { Settings: [{ heading: "What it holds back", when: "v.pgD?.holds" }] };
+function gateHeadings(name, jsx) {
+  for (const { heading, when } of GATED_HEADINGS[name] ?? []) {
+    const re = new RegExp(`(<h3 className=\\{"kit-h3"\\}>\\n\\{"${heading}"\\}\\n</h3>\\n<p className=\\{"kit-p"\\}>\\n\\{I\\(${when.replace(/[.?]/g, "\\$&")}\\)\\}\\n</p>)`);
+    if (!re.test(jsx)) throw new Error(`port: gated heading "${heading}" not found in ${name}`);
+    jsx = jsx.replace(re, `{${when} ? <>\n$1\n</> : null}`);
+  }
+  return jsx;
+}
 
 /** Folders the tool owns: every file in them is generated, so a stale one is removed by --write and fails --check. */
 const OWNED_DIRS = [OUT.generated, OUT.legacy, OUT.pagesCss];

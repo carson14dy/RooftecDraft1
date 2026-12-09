@@ -1,5 +1,5 @@
 import { useCallback, useState, type ChangeEvent } from "react";
-import { Outlet, redirect, useLocation, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
+import { Outlet, redirect, useLocation, useNavigate, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
 
 import { OfficeFrame } from "../shell/Frame";
 import type { OfficeContext } from "../shell/office-context";
@@ -7,6 +7,8 @@ import { useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
 import { LIVE_LOCAL, officeBag, type LiveLocal } from "../shell/popups/live";
 import { useOfficePopups } from "../shell/popups/usePopups";
 import { useNotices } from "../shell/notices";
+import { useHelp, useMayAddLead } from "../shell/help";
+import { kindsOn, useSearch } from "../shell/search";
 import { usePeopleActions } from "../shell/people";
 import { useShellWords } from "../shell/words";
 import { useSignOut } from "../shell/signout";
@@ -56,6 +58,10 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   // "Sign out" in the profile menu ends the session, then opens the sign-in page; a failure stays and says so through
   // the toast (app/shell/signout.ts).
   useSignOut(m);
+  // Help's message to support and its contact (app/shell/help.ts), and whether the New menu offers New lead (GET /api/me/access).
+  const help = useHelp(loaderData, location.pathname, !online);
+  const mayAddLead = useMayAddLead(loaderData);
+  const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [local, setLocal] = useState<LiveLocal>(LIVE_LOCAL);
   const onLocal = useCallback(
@@ -66,6 +72,8 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const act = usePeopleActions(loaderData);
   // The notifications button: the person's notices, read once with the page and again after one is marked read (app/shell/notices.ts).
   const notices = useNotices(loaderData);
+  // The search results (P-01) for what is typed and the places left on in the filter (P-02): read from GET /api/search (app/shell/search.ts).
+  const search = useSearch(loaderData, query, kindsOn(local.searchIn), !online);
   // The frame reads in the person's own language (A39a): Español through the word files, English as drawn.
   useShellWords(loaderData.language, loaderData.companyId);
   // The search field (S2): two letters or more open the results (P-01) under it; fewer close them.
@@ -94,6 +102,10 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     onLocal,
     act,
     notices,
+    search,
+    help,
+    mayAddLead,
+    go: navigate,
   });
   return (
     <OfficeFrame bag={bag}>

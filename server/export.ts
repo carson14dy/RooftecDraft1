@@ -56,7 +56,14 @@ const TABLES: TableSpec[] = [
   { table: "inquiry", sql: "select id, company_id, property_id, address_line, city, source_kind, received_at, notes, filed_project_id, dismissed_at, dismissed_by, dismissed_reason, revision, created_at, updated_at from inquiry order by received_at, id" },
   { table: "business_hours", sql: "select id, company_id, week, revision, updated_at from business_hours order by company_id" },
   { table: "notification", sql: "select id, company_id, membership_id, kind, subject_table, subject_id, event_at, read_at, payload, revision, created_at, updated_at from notification order by event_at, id" },
+  // A20c: the message text goes only in the Owner's export (the Owner alone reads it); an Admin's export holds the row with the text empty.
+  { table: "company_support_value", sql: "select seq, id, company_id, field, value, created_by, created_at from company_support_value order by seq" },
+  { table: "support_message", sql: "select s.seq, s.id, s.company_id, s.membership_id, s.topic, case when exists (select 1 from membership o where o.company_id = s.company_id and o.user_id = app_user_id() and o.is_owner and o.revoked_at is null) then s.text else null end as text, s.created_at from support_message s order by s.seq" },
   { table: "notification_choice", sql: "select id, company_id, membership_id, kind, enabled, revision, created_at, updated_at from notification_choice order by created_at, id" },
+  // A member's own notes, tasks and lists on the Tools page (A21, migration 071); the lists come before the tasks that name them.
+  { table: "tool_list", sql: "select id, company_id, membership_id, name, is_default, idempotency_key, request_sha256, revision, created_at, updated_at from tool_list order by created_at, id" },
+  { table: "tool_task", sql: "select id, company_id, membership_id, list_id, project_id, title, due, done_at, idempotency_key, request_sha256, revision, created_at, updated_at from tool_task order by created_at, id" },
+  { table: "tool_note", sql: "select id, company_id, membership_id, project_id, title, body, pinned, idempotency_key, request_sha256, revision, created_at, updated_at from tool_note order by created_at, id" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
   // The company's changed words (A39a, migration 039): append-only; the latest row for a key and language is the word shown.
   { table: "word_change", sql: "select id, company_id, key, language, text, note, restores_id, idempotency_key, request_sha256, created_by, created_at from word_change order by created_at, id" },
@@ -92,7 +99,7 @@ const TABLES: TableSpec[] = [
           from roof_history_entry order by year, created_at, id`,
   },
   { table: "roof_history_source", sql: "select id, company_id, entry_id, kind, given_by, claim, evidence, created_at from roof_history_source order by created_at, id" },
-  { table: "contact", sql: "select id, company_id, name, revision, created_at, updated_at, retain_until from contact order by created_at, id" },
+  { table: "contact", sql: "select id, company_id, name, revision, created_at, updated_at, retain_until, merged_into, merged_by, merged_at, stop_call_at, stop_call_by, stop_text_at, stop_text_by, stop_email_at, stop_email_by from contact order by created_at, id" },
   { table: "contact_point", sql: "select id, company_id, contact_id, kind, value, normalized, consent_call, consent_text, consent_email, revision, created_at from contact_point order by created_at, id" },
   {
     table: "project",

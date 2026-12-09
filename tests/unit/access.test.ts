@@ -74,6 +74,7 @@ describe("the access matrix: the server's defaults against the table, for every 
   const PENDING = [
     "estimator:pipeline", // the table says own; Sales read every open job (2026-11-16) and the server leaves the amounts of another's job out (A15, job-scope.ts)
     "estimator:paymentSchedule", // the table says own; Sales read the schedule's amounts through the role's extras and the job scope (A15)
+    "estimator:customers", // the table says own; Sales read the customers on jobs they sold or are accountable for, by the server's job scope (A45, server/customers.ts)
     "general_contractor:pricebook", // supplier prices and labor rates apart from customer rates (A43, plan 1.4c)
   ];
   const roleAreas = (role: Role) => Object.entries(AREA_ACTIONS).map(([area, acts]) => ({ area, ...acts, cell: areaCell(role, area) }));
@@ -95,7 +96,7 @@ describe("the access matrix: the server's defaults against the table, for every 
 
   it("reads Sales' own-job cells as a read of every open job (2026-11-16); the amounts follow the job scope, not the cell", () => {
     const own = Object.keys(AREA_ACTIONS).filter((a) => areaCell("estimator", a) === "own");
-    expect(own).toEqual(["pipeline", "amounts", "paymentSchedule"]);
+    expect(own).toEqual(["pipeline", "amounts", "paymentSchedule", "customers"]);
     for (const a of AREA_ACTIONS.pipeline!.read) expect(can(actor("estimator"), a)).toBe(true);
     for (const a of AREA_ACTIONS.pipeline!.full) expect(can(actor("estimator"), a)).toBe(false);
     expect(can(actor("estimator"), "amounts.read")).toBe(false); // the quote routes read a job's own amounts through the scope
@@ -115,7 +116,7 @@ describe("the access matrix: the server's defaults against the table, for every 
     const lockedWithRoute = new Set(FIXED_LOCKS.filter((l) => l.actions.length > 0 && !l.builtBy).flatMap((l) => l.areas));
     const notBuilt = AREA_IDS.filter((a) => !(a in AREA_ACTIONS) && !lockedWithRoute.has(a));
     expect(notBuilt).toEqual([
-      "dashboard", "tools", "teamhub", "index", "reports", "customers", "website", "companies",
+      "dashboard", "teamhub", "index", "reports", "website", "companies",
       "takePayment", "words",
     ]);
   });
@@ -140,6 +141,21 @@ describe("the access matrix: the server's defaults against the table, for every 
     }
     for (const a of ["amounts.read", "payment.read", "payment.manage", "cost.read", "rates.read", "estimate.prepare", "estimate.approve", "estimate.void", "changeorder.approve", "agreement.manage", "closeout.paperwork", "job.close", "job.assign", "member.manage", "permission.manage", "crew.manage", "lead.create", "delivery.handover", "delivery.send", "pricebook.manage", "history.confirm"] as Action[]) {
       expect(can(gc, a), a).toBe(false);
+    }
+  });
+
+  it("gives every role but Crew its own notes and tasks (A21, the Tools area); Crew none, whatever is stored", () => {
+    for (const role of ["owner_admin", "project_manager", "estimator", "general_contractor"] as Role[]) {
+      for (const a of ["tools.notes", "tools.tasks"] as Action[]) {
+        expect(can(actor(role), a), `${role} ${a}`).toBe(true);
+        expect(roleDefaults(role).has(a), `${role} ${a} default`).toBe(true);
+      }
+    }
+    for (const a of ["tools.notes", "tools.tasks"] as Action[]) {
+      expect(can(actor("crew"), a), `crew ${a}`).toBe(false);
+      expect(can(actor("crew", { stored: { roleChanges: { tools: "full" }, added: { tools: "full" } } }), a), `crew ${a} stored`).toBe(false);
+      // The Owner can narrow a role's Tools to Read or None, which closes the writes.
+      expect(can(actor("estimator", { stored: { roleChanges: { tools: "none" } } }), a), `sales ${a} none`).toBe(false);
     }
   });
 

@@ -1,6 +1,6 @@
 // What the office layout's popups show before their data exists (A5). The popups open, close and move as designed
 // (./manager.ts, ./values.ts); their lists come from the tasks that build each record: notices with A20a (./notices.ts), search with
-// A20b, Help's support message and the New menu's sheets with A20c, companies and teams with A13 (./people.ts), the rail tools with
+// A20b (./search.ts), Help's support message and the New menu with A20c (./help.ts, ./new-menu.ts), companies and teams with A13 (./people.ts), the rail tools with
 // A21 to A23, the settings held at unknown with A18, View as with A16b, languages with A39a.
 // Until then each list is empty and the popup shows the design's own empty state. Nothing here is sample data, and no
 // person is named but the one signed in.
@@ -8,8 +8,8 @@
 // Every control a popup draws does something true now (tests/unit/live-popups.test.ts walks each popup for each role):
 // the search filter keeps the places to search in, Notes and Tasks keep what is typed (Save note and Add stay off until
 // A21 to A23 store them), the calendar shows this week's days in Central time, Activity's filter and Tasks' "My tasks /
-// Team" switch, the language list has English, the one language there is. Three parts of the pinned markup cannot be
-// switched off by a value: Help's support contact (A20c), Settings' "Alerts on this device" switch (A20a), and, offline,
+// Team" switch, the language list has English, the one language there is. Two parts of the pinned markup cannot be
+// switched off by a value: Settings' "Alerts on this device" switch (A20a), and, offline,
 // the design's fixed sample time "As of 10:12 am" in the connection popup and the Notifications header (until the app
 // keeps a real last-read time). The office layout's own sheet (./live.css) leaves them undrawn.
 //
@@ -26,9 +26,14 @@ import { toTop } from "../hooks";
 import { navFor, shellHref } from "../links";
 import { NO_NOTICE_ACTIONS, NO_NOTICES, noticeCounts, type NoticeActions, type NoticeState } from "../notices";
 import type { PeopleActions } from "../people";
+import { NO_SEARCH, type SearchState } from "../search";
+import type { Help } from "../help";
 import type { PopupManager } from "./manager";
+import { helpValues } from "./help";
+import { newMenuValues } from "./new-menu";
 import { noticeValues } from "./notices";
 import { NO_SHEET, peopleValues, type SheetState } from "./people";
+import { searchKey, searchTotal, searchValues } from "./search";
 import { NO_REVENUE, revenueValues, type RevenueState } from "./revenue";
 
 /** The notices a person can choose in Settings, by seat: the shell template's own words. */
@@ -106,6 +111,13 @@ export interface LiveInput {
   act: PeopleActions;
   /** The person's notices and the calls that mark them read (../notices.ts); none until read (the popup then shows its empty state). */
   notices?: { state: NoticeState; act: NoticeActions };
+  /** The search results for what is typed and the row the arrow keys are on (../search.ts); none until read (the popup then shows its empty state). */
+  search?: { state: SearchState; hi: number; setHi: (hi: number) => void };
+  /** Help's form, contact and calls (../help.ts); none until read (the popup then shows an empty form and "Not set"). */
+  help?: Help;
+  /** Whether the server says the person may add leads (../help.ts), and how the New menu opens an address. */
+  mayAddLead?: boolean;
+  go?: (to: string) => void;
   /** The time now (the calendar's week); the clock when not given. */
   now?: Date;
 }
@@ -145,13 +157,14 @@ export function officeBag(m: PopupManager, i: OfficeInput): Bag {
     ...bag,
     ...liveValues(m, i),
     // Esc in the search field closes its results and keeps the typing.
-    shQKey: (e: { key: string; preventDefault(): void; stopPropagation(): void }) => {
-      if (e.key === "Escape" && m.is("P-01")) {
-        e.preventDefault();
-        e.stopPropagation();
-        m.store.set({ open: null });
-      }
-    },
+    shQKey: searchKey(m, {
+      // Enter and the arrow keys act only on rows read for the text now typed; rows kept on screen while the next read is in flight are not theirs.
+      total: i.search && i.search.state.done && i.search.state.q === i.query.trim() ? searchTotal(i.search.state.groups) : 0,
+      hi: i.search?.hi ?? -1,
+      setHi: i.search?.setHi ?? (() => undefined),
+      query: i.query,
+      offline: i.offline,
+    }),
     shQFocus: (e: { target: Element }) => {
       if (i.query.trim().length >= 2 && !m.state.open) m.open("P-01", e.target);
     },
@@ -190,16 +203,14 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
       }
     }, 0);
   };
-  const keyRows = i.keys ? [{ key: "/", does: "Search" }, { key: "T", does: "Tasks for today" }, { key: "?", does: "This list" }] : [];
   return {
-    // Search (P-01, P-02): no source yet, so nothing matches (A20b).
-    shSrGroups: [],
-    shSrTail: false,
-    shSrTailRows: [],
+    // Search (P-01, P-02): the groups the API answered for what is typed (A20b, ../search.ts); a group with no row is not drawn.
+    ...searchValues(m, { groups: i.search?.state.groups ?? [], hi: i.search?.hi ?? -1 }),
     shSrOff: i.offline,
-    shSrNone: !i.offline && q.length >= 2,
+    // "Nothing matches" waits for the read of this very text to come back.
+    shSrNone: !i.offline && q.length >= 2 && (!i.search || (i.search.state.done && i.search.state.q === q && i.search.state.groups.length === 0)),
     shSrNoneText: "Nothing matches " + q + ". Check the P-number or try the street name.",
-    // The places to search in are kept for when search has a source; one place at least stays on (the template's rule).
+    // The places to search in go to the API as `in=` (../search.ts); one place at least stays on (the template's rule).
     shFilts: SEARCH_IN.map((k) => ({
       label: k,
       on: L.searchIn[k] !== false,
@@ -224,16 +235,8 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
       act: i.act,
     }),
 
-    // Help (P-05): the shortcuts and their switch. The support message comes with A20c.
-    shSupForm: false,
-    shSupSent: false,
-    shSupTopics: [],
-    // No support contact is in the app yet (A20c): Help's "Message support" part is left undrawn (./live.css).
-    shSupAddr: null,
-    shKeysChecked: i.keys ? "true" : "false",
-    shKeysWord: i.keys ? "On" : "Off",
-    shKeysToggle: i.onKeys,
-    shKeyRows: keyRows.concat({ key: "Esc", does: "Close a menu or popup" }),
+    // Help (P-05): the support message, its contact and the shortcuts' switch (A20c, ./help.ts, ../help.ts).
+    ...helpValues(m, { help: i.help, offline: i.offline, keys: i.keys, onKeys: i.onKeys }),
 
     // Notifications (P-06): the person's own, read from the API (A20a, ../notices.ts).
     ...noticeValues(m, {
@@ -291,11 +294,8 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     shAlertsOn: undefined,
     shNfmRows: NOTICES_FOR[me.seat].map((t) => ({ t })),
 
-    // New (P-09): a task and a note open their rail tool; the sheets for leads, contacts and appointments come later.
-    shNewItems: [
-      { label: "New task", icon: "shg-tasks", key: "", popup: "dialog", pick: () => m.railOpen("P-12", "#sh-task-in") },
-      { label: "New note", icon: "shg-note", key: "", popup: "dialog", pick: () => m.railOpen("P-11", "#sh-note-in") },
-    ],
+    // New (P-09): the items the server says the person may use; a task and a note open their rail tool (./new-menu.ts).
+    ...newMenuValues(m, { mayAddLead: i.mayAddLead ?? false, go: i.go ?? (() => undefined) }),
 
     // The rail tools (P-10 to P-14): their lists are empty until A21 to A23.
     shCalDays: week.map((w, n) => ({

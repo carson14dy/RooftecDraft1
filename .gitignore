@@ -53,3 +53,5 @@ toolkit/graphify-out/
 # Rehearsal on a desktop: generated secrets and the merged compose file
 deploy/.env.rehearsal
 deploy/.rehearsal/
+# A15c: the City's permit export file a person downloads and uploads (development); real City data is never committed
+/city-exports/

@@ -33,6 +33,9 @@ import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
 import { type BinaryHandler, registerBuildingRoutes } from "./buildings/routes";
 import { registerCanvassRoutes } from "./canvass/routes";
+import { cityDepsFromEnv, type CityDeps } from "./city-data";
+import { registerCityRoutes } from "./city-routes";
+import { registerPermitLookupRoutes } from "./permit-lookup";
 import { registerPublicLinkRoutes } from "./public-links";
 import { printable, registerQuoteRoutes } from "./quotes";
 import { resolveRulesPack } from "./rules-pack";
@@ -57,6 +60,8 @@ export interface ApiOptions {
   paymentSettings?: PaymentSettings;
   /** Tests only: the simulated provider route, stopping after the received row, a failure after the payment insert (T14); refused under NODE_ENV=production (D9). */
   paymentSeams?: PaymentSeams;
+  /** Tests only: a recorded synthetic City layer (fetch and layer addresses, A15c); refused under NODE_ENV=production. No test calls the City. */
+  city?: CityDeps;
 }
 
 export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {}): express.Router {
@@ -66,6 +71,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   const paymentSettings = resolvePaymentSettings(options.paymentSettings);
   const paymentSeams = resolvePaymentSeams(options.paymentSeams);
   const blobs = options.blobs ?? blobStoreFromEnv();
+  if (options.city && process.env.NODE_ENV === "production") throw new Error("city is a test seam and is refused under NODE_ENV=production (A15c)");
+  const city = options.city ?? cityDepsFromEnv();
   const api = express.Router();
   // Better Auth's own routes (sign-in, sign-out, reset-password, sessions). It joins the mount path and the
   // request path itself, and it must come before the JSON body parser.
@@ -339,6 +346,10 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- the shared building index: map tiles, a building, the list (MX1) ----------
   registerBuildingRoutes(api, route, binaryRoute);
   registerCanvassRoutes(api, route, binaryRoute);
+
+  // ---------- the City's permit and parcel stores: reads by role, refresh, upload and tag change by the Owner or an Admin (A15c) ----------
+  registerCityRoutes(api, route, { db, auth, city });
+  registerPermitLookupRoutes(api, route, { auth, city });
 
   // ---------- photos and crew assignments (T8) ----------
   registerPhotoRoutes(api, route, { db, auth, blobs });

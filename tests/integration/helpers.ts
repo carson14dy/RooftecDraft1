@@ -125,7 +125,7 @@ function cookieFrom(res: Response): string {
  * engineSettings is the test seam for synthetic settings (T11, D9); rulesPack, for a synthetic rules pack (T13);
  * paymentSettings and paymentSeams, for synthetic payment settings and the payment test seams (T14).
  */
-export async function createWorld(options: { blobs?: BlobStore; engineSettings?: EngineSettings; rulesPack?: RulesPack; paymentSettings?: PaymentSettings; paymentSeams?: PaymentSeams } = {}): Promise<World> {
+export async function createWorld(options: { blobs?: BlobStore; engineSettings?: EngineSettings; rulesPack?: RulesPack; paymentSettings?: PaymentSettings; paymentSeams?: PaymentSeams; city?: ApiOptions["city"] } = {}): Promise<World> {
   const db = await freshDatabase();
   const { pool } = db;
   const app = express();
@@ -141,6 +141,7 @@ export async function createWorld(options: { blobs?: BlobStore; engineSettings?:
     ...(options.rulesPack ? { rulesPack: options.rulesPack } : {}),
     ...(options.paymentSettings ? { paymentSettings: options.paymentSettings } : {}),
     ...(options.paymentSeams ? { paymentSeams: options.paymentSeams } : {}),
+    ...(options.city ? { city: options.city } : {}),
   });
   const { auth } = runtime;
   app.use("/api", runtime.router);

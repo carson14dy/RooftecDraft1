@@ -139,8 +139,12 @@ try {
     }
     const out = await mod.bootstrapOwner({ company, email, name, devSeed: rest.includes("--dev-seed") });
     console.log(`Company ${out.companyId} created with its Owner/Admin (${email}).`);
-    console.log("Set the password once, within 24 hours, with POST /api/auth/reset-password and this token:");
-    console.log(out.setPasswordToken);
+    if (out.existingAccount) {
+      console.log("This email already has an account: sign in with its existing password.");
+    } else {
+      console.log("Set the password once, within 24 hours, with POST /api/auth/reset-password and this token:");
+      console.log(out.setPasswordToken);
+    }
   }
 } finally {
   await mod.close?.();

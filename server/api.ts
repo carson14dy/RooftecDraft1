@@ -252,12 +252,14 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   }));
   api.post("/members", route("member.manage", async (req, _a, c) => {
     const role = oneOf(req.body, "role", ROLES);
+    // An existing account gets the membership and no token: the person signs in with their own password. There is
+    // no consent step yet (open item for Carson).
     const invite = await inviteUser(auth, text(req.body, "email", 320), text(req.body, "name"));
     const { rows } = await c.query(
       "insert into membership (company_id, user_id, role) values (app_company_id(), $1, $2) returning id, user_id, role, revision",
       [invite.userId, role],
     );
-    return { status: 201, body: { member: rows[0], setPasswordToken: invite.token, expiresAt: invite.expiresAt } };
+    return { status: 201, body: { member: rows[0], setPasswordToken: invite.token, expiresAt: invite.expiresAt, existingAccount: invite.existingAccount } };
   }));
   api.patch("/members/:id", route("member.manage", async (req, _a, c) => {
     const id = idParam(req);

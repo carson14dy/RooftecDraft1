@@ -917,6 +917,14 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
 
   api.get("/quote-versions/:id", route("estimate.read", async (req, actor, c) => ({ body: await detail(c, actor, idParam(req)) })));
 
+  /** An optional typed valid-until: an ISO calendar date, or null when none was typed. */
+  const typedValidUntil = (value: unknown): string | null => {
+    if (value === undefined || value === null) return null;
+    const ok = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+    if (!ok) throw new HttpError(400, "invalid", "validUntil is a date written YYYY-MM-DD.");
+    return value;
+  };
+
   // Approve: Owner/Admin only. Renders the customer PDF once, stores its bytes, binds document_sha256. Never accepts.
   api.post("/quote-versions/:id/approve", route("estimate.approve", async (req, actor, c) => {
     const id = idParam(req);
@@ -948,7 +956,12 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         body: { error: "total_unknown", message: `A version with an unknown total cannot be approved: ${reasons.join("; ")}.`, reasons },
       };
     }
-    const { dated, validUntil } = await holdDays(c, v.hold_days);
+    // The approver may type the valid-until date (question 4); with none typed it is the approval day plus the frozen hold days,
+    // computed in SQL (null while hold days are unset). A typed date before the approval's local day is refused.
+    const { dated, validUntil: defaultValidUntil } = await holdDays(c, v.hold_days);
+    const typed = typedValidUntil(b.validUntil);
+    if (typed !== null && typed < dated) throw new HttpError(400, "invalid", `validUntil ${typed} is before the approval day ${dated}; the price cannot be valid before it is approved.`);
+    const validUntil = typed ?? defaultValidUntil;
     let pdf: Uint8Array;
     let documentJson: string;
     if (v.amends_id !== null) {

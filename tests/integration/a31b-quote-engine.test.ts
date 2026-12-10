@@ -1,0 +1,228 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { buildRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
+import { flat, pdfText } from "../pdf-text";
+import { localDay } from "./agreement-helpers";
+import { executedAt, paymentApiWorld } from "./payment-api-helpers";
+import { asMember } from "./payment-sql-helpers";
+import { CASH, approve, oneSection, prepare, prepared } from "./quote-helpers";
+import { preparedChange } from "./t15-api-helpers";
+import { rawChangeDocument, rawChangeVersion } from "./t15-sql-helpers";
+
+// A31b engine: withdraw, valid-until at approval (steps 1 and 2). The raw-SQL cases go through the guard as a member, with no route
+// in between; the route cases read the stored rows. Every value is synthetic.
+
+let address = 900;
+const nextAddress = () => `${(address += 2)} Withdraw Ave`;
+const long = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+describe.skipIf(!hasDatabase)("A31b: the guard, raw SQL as a member", () => {
+  let w: World;
+  let pm: Member;
+  const state = async (id: string) =>
+    (await w.pool.query<{ state: string; withdrawn: boolean; closed_by: string | null }>("select state, withdrawn, closed_by from estimate_version where id = $1", [id])).rows[0]!;
+  const draftBy = async (m: Member) => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    const r = await prepare(w, m, built.projectId, { pricing: CASH });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    return r.body.version.id as string;
+  };
+  const withdraw = (m: Member, id: string, reason = "Withdrawn by the preparer") =>
+    asMember(w, m, (c) => c.query("update estimate_version set state = 'returned', state_reason = $2, withdrawn = true where id = $1", [id, reason]));
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a31b-guard");
+    pm = await w.addMember(w.companyA, "project_manager", "pm-a31b@company-a.test");
+  }, 120_000);
+  afterAll(async () => w?.close());
+
+  it("refuses a withdrawal by anyone but the preparer, even the Owner", async () => {
+    const id = await draftBy(w.estimatorA);
+    for (const m of [w.ownerA, pm]) await expect(withdraw(m, id)).rejects.toThrow(/only the active preparer of a quote version withdraws it/);
+    expect(await state(id)).toMatchObject({ state: "draft", withdrawn: false });
+  });
+
+  it("lets the preparer withdraw a draft: returned, flagged, closed by the preparer, final afterwards", async () => {
+    const id = await draftBy(w.estimatorA);
+    await withdraw(w.estimatorA, id);
+    expect(await state(id)).toEqual({ state: "returned", withdrawn: true, closed_by: w.estimatorA.userId });
+    await expect(withdraw(w.estimatorA, id)).rejects.toThrow(/final/);
+  });
+
+  it("keeps a plain return from Sales refused", async () => {
+    const id = await draftBy(w.estimatorA);
+    await expect(
+      asMember(w, w.estimatorA, (c) => c.query("update estimate_version set state = 'returned', state_reason = 'No' where id = $1", [id])),
+    ).rejects.toThrow(/only an active Owner, Admin or Project manager returns a quote version/);
+    expect(await state(id)).toMatchObject({ state: "draft", withdrawn: false });
+  });
+
+  it("still lets the Owner and a Project manager return a plain one, unflagged", async () => {
+    const id = await draftBy(w.estimatorA);
+    await asMember(w, pm, (c) => c.query("update estimate_version set state = 'returned', state_reason = 'Fix the scope' where id = $1", [id]));
+    expect(await state(id)).toMatchObject({ state: "returned", withdrawn: false });
+  });
+
+  it("needs a reason, and the flag rides only the draft -> returned move", async () => {
+    const id = await draftBy(w.ownerA);
+    await expect(withdraw(w.ownerA, id, "  ")).rejects.toThrow(/closed_fields/);
+    await expect(asMember(w, w.ownerA, (c) => c.query("update estimate_version set state = 'voided', state_reason = 'x', withdrawn = true where id = $1", [id]))).rejects.toThrow(
+      /a move to voided changes only its own fields/,
+    );
+    await expect(asMember(w, w.ownerA, (c) => c.query("update estimate_version set withdrawn = true where id = $1", [id]))).rejects.toThrow();
+    expect(await state(id)).toMatchObject({ state: "draft", withdrawn: false });
+  });
+
+  describe("on a change-order version", () => {
+    let rootId: string;
+    beforeAll(async () => {
+      rootId = (await executedAt(w, "10000.00")).versionId;
+    }, 120_000);
+
+    it("refuses a withdrawal, even by its own preparer", async () => {
+      const ids = await asMember(w, w.ownerA, (c) => rawChangeVersion(c, { rootVersionId: rootId, totalCents: 1_120_000n }));
+      await expect(withdraw(w.ownerA, ids.versionId)).rejects.toThrow(/a withdrawal is a quote version returned from a draft/);
+      expect(await state(ids.versionId)).toMatchObject({ state: "draft", withdrawn: false });
+    });
+
+    it("refuses a typed valid-until before the approval day, and no date while hold days are set; takes the approval day itself", async () => {
+      const ids = await asMember(w, w.ownerA, (c) => rawChangeVersion(c, { rootVersionId: rootId, totalCents: 1_130_000n, holdDays: 30 }));
+      const approveWith = (valid: string) =>
+        asMember(w, w.ownerA, async (c) => {
+          const sha = await rawChangeDocument(c, ids.versionId);
+          await c.query(
+            `update estimate_version set state = 'approved', approved_snapshot_sha256 = snapshot_sha256, document_sha256 = $2, valid_until = ${valid} where id = $1`,
+            [ids.versionId, sha],
+          );
+        });
+      const local = "(select (now() at time zone co.time_zone)::date from company co where co.id = app_company_id())";
+      await expect(approveWith(`${local} - 1`)).rejects.toThrow(/valid_until is on or after the approval day/);
+      await expect(approveWith("null")).rejects.toThrow(/valid_until is the approval day plus the frozen price-hold days/);
+      expect(await state(ids.versionId)).toMatchObject({ state: "draft" });
+      await approveWith(`${local}`);
+      const row = await w.pool.query("select valid_until = (now() at time zone (select time_zone from company where id = company_id))::date as same_day from estimate_version where id = $1", [ids.versionId]);
+      expect(row.rows[0].same_day).toBe(true);
+    });
+  });
+});
+
+describe.skipIf(!hasDatabase)("A31b: valid-until at approval", () => {
+  let w: World;
+  const stored = async (id: string) =>
+    (await w.pool.query<{ valid_until: string | null; document_json: string }>(
+      "select to_char(v.valid_until, 'YYYY-MM-DD') as valid_until, d.document_json from estimate_version v join estimate_document d on d.version_id = v.id where v.id = $1",
+      [id],
+    )).rows[0]!;
+  const printed = async (id: string) => {
+    const pdf = await w.fetchBytes(w.ownerA, `/api/quote-versions/${id}/document.pdf`);
+    expect(pdf.status).toBe(200);
+    return flat(pdfText(pdf.bytes));
+  };
+  const draft = async (m: Member = w.ownerA) => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    return (await prepared(w, m, built.projectId, { pricing: CASH })).version.id as string;
+  };
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a31b-valid");
+  }, 120_000);
+  afterAll(async () => w?.close());
+
+  it("an untyped approval stores approval day + 30 (CLK-10) and prints it, as before", async () => {
+    const id = await draft();
+    const r = await approve(w, w.ownerA, id);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const day = await localDay(w, 30);
+    expect(r.body.validUntil).toEqual({ known: true, value: day });
+    expect((await stored(id)).valid_until).toBe(day);
+    expect(await printed(id)).toContain(`Price valid until: ${long(day)}`);
+  });
+
+  it("a typed date is stored and printed in the stored document", async () => {
+    const id = await draft();
+    const day = await localDay(w, 45);
+    const r = await approve(w, w.ownerA, id, { validUntil: day });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.validUntil).toEqual({ known: true, value: day });
+    const s = await stored(id);
+    expect(s.valid_until).toBe(day);
+    expect(s.document_json).toContain(`Price valid until: ${long(day)}`);
+    const text = await printed(id);
+    expect(text).toContain(`Price valid until: ${long(day)}`);
+    expect(text).not.toContain(long(await localDay(w, 30)));
+  });
+
+  it("takes the approval day itself, and a Project manager's typed date too", async () => {
+    const pm = await w.addMember(w.companyA, "project_manager", "pm2-a31b@company-a.test");
+    const id = await draft(pm);
+    const day = await localDay(w, 0);
+    const r = await approve(w, pm, id, { validUntil: day });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect((await stored(id)).valid_until).toBe(day);
+  });
+
+  it("refuses a date before the approval day, or one that is not a date, with 400 and writes nothing", async () => {
+    const id = await draft();
+    for (const bad of [await localDay(w, -1), "2026-02-30", "next week", 20261231]) {
+      const r = await approve(w, w.ownerA, id, { validUntil: bad });
+      expect([r.status, r.body.error], JSON.stringify(bad)).toEqual([400, "invalid"]);
+    }
+    expect((await w.pool.query("select state, valid_until from estimate_version where id = $1", [id])).rows[0]).toEqual({ state: "draft", valid_until: null });
+    expect((await w.pool.query("select count(*)::int as n from estimate_document where version_id = $1", [id])).rows[0].n).toBe(0);
+  });
+
+  it("W11: an approved version's date never changes; a new date is a new version", async () => {
+    const id = await draft();
+    const day = await localDay(w, 40);
+    expect((await approve(w, w.ownerA, id, { validUntil: day })).status).toBe(200);
+    const again = await approve(w, w.ownerA, id, { validUntil: await localDay(w, 50) });
+    expect(again.status).toBe(409);
+    await expect(asMember(w, w.ownerA, (c) => c.query("update estimate_version set valid_until = valid_until + 10 where id = $1", [id]))).rejects.toThrow();
+    await expect(asMember(w, w.ownerA, (c) => c.query("update estimate_version set state = 'approved', valid_until = valid_until + 10 where id = $1", [id]))).rejects.toThrow();
+    expect((await stored(id)).valid_until).toBe(day);
+  });
+
+  it("the same for a change order's approval: typed date stored and printed, earlier date 400, untyped default kept", async () => {
+    const e = await executedAt(w, "10000.00");
+    const first = await preparedChange(w, w.ownerA, e.projectId, { total: "11200.00" });
+    const before = await approve(w, w.ownerA, first.version.id, { validUntil: await localDay(w, -1) });
+    expect([before.status, before.body.error]).toEqual([400, "invalid"]);
+    const day = await localDay(w, 20);
+    const r = await approve(w, w.ownerA, first.version.id, { validUntil: day });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.validUntil).toEqual({ known: true, value: day });
+    expect((await stored(first.version.id)).valid_until).toBe(day);
+    expect(await printed(first.version.id)).toContain(long(day));
+    // The next change order, untyped, keeps today's default: approval day + the frozen hold days.
+    const second = await preparedChange(w, w.ownerA, e.projectId, { total: "11300.00" });
+    const plain = await approve(w, w.ownerA, second.version.id);
+    expect(plain.status, JSON.stringify(plain.body)).toBe(200);
+    expect((await stored(second.version.id)).valid_until).toBe(await localDay(w, 30));
+  });
+
+  describe("with price-hold days unset (CLK-10, today's path)", () => {
+    let real: World;
+    beforeAll(async () => {
+      real = await createWorld();
+    }, 120_000);
+    afterAll(async () => real?.close());
+
+    it("an untyped approval keeps a null valid-until; a typed one is stored with no hold days", async () => {
+      const mk = async () => {
+        const built = await buildRoof(real, real.ownerA, nextAddress(), oneSection("2500", "6.00"));
+        return (await prepared(real, real.ownerA, built.projectId, { pricing: CASH })).version.id as string;
+      };
+      const plain = await mk();
+      const r = await approve(real, real.ownerA, plain);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.validUntil).toEqual({ known: false, reason: "unset (CLK-10)" });
+      expect((await real.pool.query("select valid_until, hold_days from estimate_version where id = $1", [plain])).rows[0]).toEqual({ valid_until: null, hold_days: null });
+      const typedId = await mk();
+      const day = await localDay(real, 14);
+      const t = await approve(real, real.ownerA, typedId, { validUntil: day });
+      expect(t.status, JSON.stringify(t.body)).toBe(200);
+      expect(t.body.validUntil).toEqual({ known: true, value: day });
+      expect((await real.pool.query("select to_char(valid_until, 'YYYY-MM-DD') as v, hold_days from estimate_version where id = $1", [typedId])).rows[0]).toEqual({ v: day, hold_days: null });
+    });
+  });
+});

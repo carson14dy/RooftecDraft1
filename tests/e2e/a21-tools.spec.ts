@@ -108,8 +108,10 @@ test("the Owner keeps a note and a task on the Tools page", async ({ context, pa
   await page.click("#rt-tab-notes");
   await expect(pop).toHaveAttribute("data-sh-pop", "P-11");
   await expect(pop.getByRole("link", { name: /Ridge vent plan/ })).toHaveAttribute("href", /\/tools\/notes\?note=.+/);
+  await expect(pop.getByRole("button", { name: "Mention a teammate" })).toBeHidden(); // single user (live.css)
   await page.click("#rt-tab-tasks");
   await expect(pop).toHaveAttribute("data-sh-pop", "P-12");
+  await expect(pop.getByRole("group", { name: "Whose tasks" })).toBeHidden(); // single user (live.css)
   await expect(pop.locator("li", { hasText: "Call Pat" })).toContainText("Tomorrow");
   await pop.getByRole("textbox", { name: "New task" }).fill("Rail task");
   await pop.getByRole("button", { name: "Add", exact: true }).click();

@@ -8,12 +8,16 @@
  *   Offline, the connection popup (CONN) and the Notifications header (P-06): "As of 10:12 am", the design's fixed
  *   sample time, written into the markup with no value behind it. It is left undrawn until the app keeps a real
  *   last-read time for its saved copies.
+ *   Notes (P-11) and Tasks (P-12) in the rail, A21 (Carson, 2026-12-09: a single-user app for now): the "Mention a
+ *   teammate" button and the My tasks / Team switch have no one else behind them, so they are left undrawn.
  * The sample test build never loads this sheet: there the design's own values and sample time are drawn, as pinned.
  */
 #sv-help > .sh-addr:has(> span:first-child:empty),
 #sv-help > .sh-addr:has(> span:first-child:empty) + .sv-ms,
 .sv-setlist > li:has(> #sh-alerts:not([aria-checked])),
 [data-sh-pop="CONN"] .sh-off,
-#sh-ntf .sh-asof {
+#sh-ntf .sh-asof,
+[data-sh-pop="P-11"] .rt-edbar > button[aria-label="Mention a teammate"],
+[data-sh-pop="P-12"] .rt-seg[aria-label="Whose tasks"] {
   display: none;
 }

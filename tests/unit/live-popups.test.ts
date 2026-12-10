@@ -45,6 +45,9 @@ function undrawn(n: Exclude<Node, string>, pop: string): boolean {
   const cls = String(n.props.className ?? "");
   if (pop === "CONN" && cls.split(" ").includes("sh-off")) return true;
   if (pop === "P-06" && cls.split(" ").includes("sh-asof")) return true;
+  // A21, single user: the rail's mention button (P-11) and its My tasks / Team switch (P-12).
+  if (pop === "P-11" && n.tag === "button" && n.props["aria-label"] === "Mention a teammate") return true;
+  if (pop === "P-12" && cls === "rt-seg" && n.props["aria-label"] === "Whose tasks") return true;
   if (cls === "sh-addr") {
     const first = n.kids.find((k) => typeof k !== "string");
     return !!first && typeof first !== "string" && first.tag === "span" && first.kids.length === 0;
@@ -231,6 +234,8 @@ describe("the office layout's popups before their data: nothing drawn does nothi
     expect(css).toContain(".sv-setlist > li:has(> #sh-alerts:not([aria-checked]))");
     expect(css).toContain('[data-sh-pop="CONN"] .sh-off');
     expect(css).toContain("#sh-ntf .sh-asof");
+    expect(css).toContain('[data-sh-pop="P-11"] .rt-edbar > button[aria-label="Mention a teammate"]');
+    expect(css).toContain('[data-sh-pop="P-12"] .rt-seg[aria-label="Whose tasks"]');
     expect(readFileSync(new URL("../../app/routes/_office.tsx", import.meta.url), "utf8")).toMatch(/import live from "\.\.\/shell\/popups\/live\.css\?url"[^]*\[shell, kit, live\]/);
   });
 });

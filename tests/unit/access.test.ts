@@ -263,6 +263,8 @@ const DB_WRITERS: Partial<Record<Action, readonly Role[]>> = {
   "estimate.prepare": ["estimator", "project_manager"],
   "delivery.handover": ["estimator", "project_manager"],
   "canvass.record": ["estimator", "project_manager"],
+  "measurement.write": ["estimator", "project_manager"],
+  "inspection.record": ["estimator", "project_manager"],
   "pricebook.manage": [],
   "pricebook.price": ["general_contractor"],
 };
@@ -281,7 +283,7 @@ describe("the store never claims what the database refuses", () => {
     // Each reproduced case: stored Full is refused, and the right is not there.
     const cases: Array<[Role, string, Action]> = [
       ["estimator", "materials", "material.manage"], ["estimator", "cost", "cost.record"], ["estimator", "production", "schedule.manage"],
-      ["general_contractor", "quote", "estimate.prepare"], ["project_manager", "permitRecord", "permit.record"], ["project_manager", "closeout", "closeout.manage"],
+      ["general_contractor", "quote", "estimate.prepare"], ["general_contractor", "measure", "measurement.write"], ["general_contractor", "measure", "inspection.record"], ["project_manager", "permitRecord", "permit.record"], ["project_manager", "closeout", "closeout.manage"],
     ];
     for (const [role, area, action] of cases) {
       expect(storeAllows(role, area, "full"), `${role} ${area}`).toBe(false);
@@ -289,6 +291,14 @@ describe("the store never claims what the database refuses", () => {
       expect(storeMax(role, area), `${role} ${area}`).toBe("read");
       expect(can(actor(role, { stored: { roleChanges: { [area]: "full" }, added: { [area]: "full" } } }), action), `${role} ${area}`).toBe(false);
     }
+  });
+
+  it("keeps the General contractor's Measure at Read whatever is stored (plan row :283, 2026-12-10)", () => {
+    expect(storeAllows("general_contractor", "measure", "full")).toBe(false);
+    expect(storeAllows("general_contractor", "measure", "read")).toBe(true);
+    expect(storeMax("general_contractor", "measure")).toBe("read");
+    expect(effectiveLevel("general_contractor", "measure", { roleChanges: { measure: "full" }, added: { measure: "full" } })).toBe("read");
+    for (const role of ["estimator", "project_manager"] as Role[]) expect(storeAllows(role, "measure", "full"), role).toBe(true);
   });
 
   it("opens a supplier-price write only for a person who sees supplier prices (plan 1.4c rule 3)", () => {

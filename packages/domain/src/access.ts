@@ -109,7 +109,8 @@ export const STORE_RULES: Readonly<Record<string, StoreRule>> = {
   leads: { roles: SALES_PM_GC, max: "full" },
   maps: { roles: SALES_PM_GC, max: "full" },
   canvass: { roles: SALES_PM_GC, max: "full", fullRoles: SALES_PM },
-  measure: { roles: SALES_PM_GC, max: "full" },
+  // The General contractor reads Measure and never changes a measurement or a finding (plan row :283, 2026-12-10): the database refuses his writes.
+  measure: { roles: SALES_PM_GC, max: "full", fullRoles: SALES_PM },
   quote: { roles: SALES_PM_GC, max: "full", fullRoles: SALES_PM },
   cost: { roles: SALES_PM_GC, max: "full", fullRoles: ["general_contractor"] },
   margin: { roles: SALES_PM_GC, max: "read" },

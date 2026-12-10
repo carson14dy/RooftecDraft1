@@ -8,7 +8,7 @@ import { accept, addPrices, approved, CASH, ODD_PRICES, oneSection, prepared, sy
 
 // A30 (docs/briefs/a30-measure-engine.md): the Measure tab through the API. Checklist answers and findings (Owner/Admin, Sales, the Project
 // manager; history kept), the General contractor's read without any customer amount and his writes by assignment, hidden conditions with their
-// photos, order waste, the takeoff that carries a price only for a role that may read it, and the lock once a quote version is accepted.
+// photos, order waste, the takeoff that carries a price only for a role that may read it, and, once a quote version is accepted, the lock on answers and findings (a measurement is re-measured for a change order; the version's pins are its lock).
 // Every value is synthetic. Jaran is the company's only General contractor, so the "count" rule opens every job to him and the "assigned" rule
 // is what the photo link and the hidden condition meet.
 describe.skipIf(!hasDatabase)("A30: the inspection API", () => {
@@ -279,7 +279,7 @@ describe.skipIf(!hasDatabase)("A30: the inspection API", () => {
   });
 
   describe("after a quote version is accepted", () => {
-    it("refuses a measurement, an answer and a finding with 409, keeps the pinned measurements, and still takes a photo link, a hidden condition and waste", async () => {
+    it("takes a new measurement and keeps the pinned ones, refuses an answer and a finding with 409, and still takes a photo link, a hidden condition and waste", async () => {
       const p = lockedJob;
       const before = await answer(w.ownerA, p, { line: "layers", answer: "ok" });
       expect(before.status).toBe(201);
@@ -288,16 +288,27 @@ describe.skipIf(!hasDatabase)("A30: the inspection API", () => {
       const acc = await accept(w, w.ownerA, v.version.id);
       expect(acc.status, JSON.stringify(acc.body)).toBe(200);
 
+      const propertyId = (await w.pool.query("select property_id from project where id = $1", [p.projectId])).rows[0].property_id;
       const pins = async () =>
-        (await w.pool.query("select (select count(*) from measurement where property_id = $2)::int as measurements, snapshot_sha256, (select count(*) from estimate_version_measurement where version_id = $1)::int as pinned from estimate_version where id = $1", [v.version.id, (await w.pool.query("select property_id from project where id = $1", [p.projectId])).rows[0].property_id])).rows[0];
+        (await w.pool.query("select (select count(*) from measurement where property_id = $2)::int as measurements, snapshot_sha256, (select count(*) from estimate_version_measurement where version_id = $1)::int as pinned from estimate_version where id = $1", [v.version.id, propertyId])).rows[0];
       const pinned = await pins();
       expect(pinned.pinned).toBeGreaterThan(0);
+      // The pin is the lock (2026-12-10): re-measuring after acceptance is allowed (FX07, a change order), the accepted version's pins never move.
+      const detailBefore = await get(w.ownerA, `/api/quote-versions/${v.version.id}`);
+      expect(detailBefore.status).toBe(200);
+      const pinsBefore = detailBefore.body.pins;
+      expect(pinsBefore.measurementIds.length).toBe(pinned.pinned);
 
-      const m = await post(sales, `/api/projects/${p.projectId}/measurements`, { sectionId: p.sections.A, kind: "plan_area", value: "1500", method: "footprint", footprintEdge: "walls", source: "synthetic" });
-      expect(m.status, JSON.stringify(m.body)).toBe(409);
-      expect(m.body.error).toBe("locked_after_acceptance");
-      const corr = await post(w.ownerA, `/api/projects/${p.projectId}/measurements`, { sectionId: p.sections.A, kind: "roof_area", value: "1900", method: "typed_report_total", source: "synthetic", supersedes: randomUUID(), reason: "x" });
-      expect(corr.status).toBe(409);
+      const head = (await w.pool.query<{ id: string }>(
+        `select m.id from measurement m where m.property_id = $1 and m.section_id = $2 and m.kind = 'roof_area'
+           and not exists (select 1 from measurement n where n.company_id = m.company_id and n.supersedes_id = m.id)`,
+        [propertyId, p.sections.A],
+      )).rows[0];
+      expect(head, "a head roof_area measurement to correct").toBeTruthy();
+      const m = await post(sales, `/api/projects/${p.projectId}/measurements`, { sectionId: p.sections.A, kind: "roof_area", value: "1900", method: "sloped_area_on_roof", source: "synthetic tape", supersedes: head!.id, reason: "synthetic: re-measured for a change order" });
+      expect(m.status, JSON.stringify(m.body)).toBe(201);
+      const newId = m.body.measurement.id as string;
+
       const a = await answer(w.ownerA, p, { line: "layers", answer: "issue", supersedesId: before.body.answer.id });
       expect(a.status).toBe(409);
       expect(a.body.error).toBe("locked_after_acceptance");
@@ -313,7 +324,11 @@ describe.skipIf(!hasDatabase)("A30: the inspection API", () => {
       expect((await waste(jaran, p, { percent: "9", reason: "synthetic: ordering" })).status).toBe(201);
 
       const after = await pins();
-      expect(after.measurements).toBe(pinned.measurements);
+      expect(after.measurements).toBe(pinned.measurements + 1);
+      const detailAfter = await get(w.ownerA, `/api/quote-versions/${v.version.id}`);
+      expect(detailAfter.body.pins).toEqual(pinsBefore);
+      expect(pinsBefore.measurementIds).not.toContain(newId);
+      expect(detailAfter.body.hashes).toEqual(detailBefore.body.hashes);
       expect(after.snapshot_sha256).toBe(pinned.snapshot_sha256);
       expect(after.pinned).toBe(pinned.pinned);
       const read = await view(w.ownerA, p);

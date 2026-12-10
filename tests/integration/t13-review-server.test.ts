@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import net from "node:net";
 
 import { strFromU8, unzipSync } from "fflate";
 import pg from "pg";
@@ -18,6 +17,7 @@ import {
   erecordsConsent,
   execute,
   localDay,
+  partialPost,
   oralNotice,
   prepareAgreement,
   publicLink,
@@ -50,38 +50,6 @@ async function backdateLinkDay(w: World, deliveryId: string, days = 1) {
   } finally {
     c.release();
   }
-}
-
-/** A raw HTTP request that sends its headers and part of its body, then waits: the status line and body, or "(no answer)". */
-async function partialPost(w: World, path: string, headers: Record<string, string>, contentLength: number, sendBytes = 1024, waitMs = 1500): Promise<{ status: string; body: string }> {
-  const u = new URL(w.baseURL);
-  return new Promise((resolve) => {
-    const socket = net.connect(Number(u.port), u.hostname);
-    let got = Buffer.alloc(0);
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      socket.destroy();
-      const text = got.toString("latin1");
-      const split = text.indexOf("\r\n\r\n");
-      resolve({ status: text.split("\r\n")[0] || "(no answer)", body: split >= 0 ? text.slice(split + 4) : "" });
-    };
-    const timer = setTimeout(finish, waitMs);
-    socket.on("data", (d: Buffer) => {
-      got = Buffer.concat([got, d]);
-      const text = got.toString("latin1");
-      const split = text.indexOf("\r\n\r\n");
-      if (split < 0) return;
-      const length = /\r\ncontent-length: (\d+)/i.exec(text.slice(0, split));
-      if (length && got.length - (split + 4) >= Number(length[1])) finish();
-    });
-    socket.on("error", finish);
-    socket.on("close", finish);
-    socket.write([`POST ${path} HTTP/1.1`, `Host: ${u.host}`, ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`), `Content-Length: ${contentLength}`, "", ""].join("\r\n"));
-    if (sendBytes > 0) socket.write(Buffer.alloc(sendBytes, 0x41));
-  });
 }
 
 /** A raw fetch with the world's origin (a browser on the app's own page), any headers and body. */
@@ -603,9 +571,17 @@ describe.skipIf(!hasDatabase)("T13 review: request bodies, origins and errors (F
     const headers = (m: Member | null) => ({ "Content-Type": "application/pdf", ...(m ? { Cookie: m.cookie } : {}) });
     expect((await partialPost(w, path, headers(null), 49_000_000)).status).toMatch(/^HTTP\/1\.1 401/);
     expect((await partialPost(w, path, headers(w.crewA), 49_000_000)).status).toMatch(/^HTTP\/1\.1 403/);
-    // Sales may attach a signed copy on a job he sold (A33a), so his refusal comes after the body; a Project manager is refused before it.
+    // A Project manager is refused before the body. Sales may attach a signed copy on a job he sold (A33a), so for him the refusal is the
+    // job's: a Sales member who did not sell it is refused before the body is read, too (plan 4.1: the behaviour test stays).
     const pm = await w.addMember(w.companyA, "project_manager", "pm@t13rv6.test");
     expect((await partialPost(w, path, headers(pm), 49_000_000)).status).toMatch(/^HTTP\/1\.1 403/);
+    const p = await approvedProject(w, false);
+    const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+    const stranger = await w.addMember(w.companyA, "estimator", "sales-stranger@t13rv6.test");
+    const real = `/api/agreements/${agreement.id}/returns?purpose=signature`;
+    const out = await partialPost(w, real, headers(stranger), 49_000_000);
+    expect(out.status).toMatch(/^HTTP\/1\.1 403/);
+    expect(JSON.parse(out.body).error).toBe("not_your_job");
   });
 
   it("F38: a returned file over PHO-3 is refused at once with the returned-file limit, not the photo-chunk message", async () => {

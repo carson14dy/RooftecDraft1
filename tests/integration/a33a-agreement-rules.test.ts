@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { withTenant } from "../../server/db";
-import { approvedProject, backdateExecution, execute, prepareAgreement, readyToExecute, setS49 } from "./agreement-helpers";
+import { approvedProject, backdateExecution, execute, partialPost, prepareAgreement, readyToExecute, setS49 } from "./agreement-helpers";
 import { createWorld, hasDatabase, keysOf, type Member, type World } from "./helpers";
 import { ODD_PRICES, addPrices, syntheticFull } from "./quote-helpers";
 
@@ -97,6 +98,33 @@ describe.skipIf(!hasDatabase)("A33a: the agreement rules", () => {
       expect((await upload(w.estimatorA, ag.id)).status).toBe(403);
     });
 
+    it("honors the Owner's stored level: a stored 'none' on Quote refuses his upload, and storing the level back restores it", async () => {
+      const p = await approvedProject(w, false);
+      const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+      expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "quote", level: "none" })).status).toBe(201);
+      try {
+        const refused = await upload(w.estimatorA, ag.id);
+        expect([refused.status, refused.body.error]).toEqual([403, "forbidden"]);
+        const { rows } = await w.pool.query("select count(*)::int as n from agreement_return_file where agreement_id = $1", [ag.id]);
+        expect(rows[0].n).toBe(0);
+      } finally {
+        expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "quote", level: "full" })).status).toBe(201);
+      }
+      expect((await upload(w.estimatorA, ag.id)).status).toBe(201);
+    });
+
+    it("is refused before the body is read: another Sales member's job, a voided agreement and another purpose answer 403 on a declared 49 MB body", async () => {
+      const p = await approvedProject(w, false);
+      const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+      const headers = (m: Member) => ({ "Content-Type": "application/pdf", Cookie: m.cookie });
+      const early = async (m: Member, purpose = "signature") => (await partialPost(w, `/api/agreements/${ag.id}/returns?purpose=${purpose}`, headers(m), 49_000_000)).status;
+      expect(await early(otherSales)).toMatch(/^HTTP\/1\.1 403/);
+      expect(await early(w.estimatorA, "cancellation")).toMatch(/^HTTP\/1\.1 403/);
+      const page = (await w.request(w.ownerA, "GET", `/api/projects/${p.projectId}/agreement`)).body;
+      expect((await w.request(w.ownerA, "POST", `/api/agreements/${ag.id}/void`, { reason: "Synthetic: void for the test", revision: page.agreement.revision })).status).toBe(200);
+      expect(await early(w.estimatorA)).toMatch(/^HTTP\/1\.1 403/);
+    });
+
     it("the database guard refuses Sales on another's job and Crew, and takes Sales on his own", async () => {
       const p = await approvedProject(w, false);
       const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
@@ -129,16 +157,48 @@ describe.skipIf(!hasDatabase)("A33a: the agreement rules", () => {
       expect(page.paper.map((x: { language: string }) => x.language)).toEqual(["en", "en", "en", "en"]);
     });
 
-    it("a Spanish sale shows the lawyer-approval reason and prepares its papers in Spanish, never English", async () => {
-      const p = await approvedProject(w, false);
-      const { rows } = await w.pool.query<{ revision: number }>("select revision from project where id = $1", [p.projectId]);
-      const set = await w.request(w.ownerA, "POST", `/api/projects/${p.projectId}/sales-language`, { salesLanguage: "es", note: "Synthetic: the customer speaks Spanish", revision: rows[0]!.revision });
+    const setSpanish = async (projectId: string) => {
+      const { rows } = await w.pool.query<{ revision: number }>("select revision from project where id = $1", [projectId]);
+      const set = await w.request(w.ownerA, "POST", `/api/projects/${projectId}/sales-language`, { salesLanguage: "es", note: "Synthetic: the customer speaks Spanish", revision: rows[0]!.revision });
       expect(set.status, JSON.stringify(set.body)).toBe(201);
+    };
+    const prepareBody = (p: { owner: { projectContactId: string } }) => ({ idempotencyKey: `spanish-${Math.random()}`, signers: [{ projectContactId: p.owner.projectContactId, relationship: "owner" }], paperOfRecord: "rooftec_pdf" });
+
+    it("a Spanish sale shows the lawyer-approval reason (a language set after the agreement was prepared)", async () => {
+      const p = await approvedProject(w, false);
       await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+      await setSpanish(p.projectId);
       const page = (await w.request(w.ownerA, "GET", `/api/projects/${p.projectId}/agreement`)).body.agreement;
       expect(page.gate.reasons.map((r: { code: string }) => r.code)).toContain("spanish_wording_not_lawyer_approved");
       expect(page.salesLanguage).toBe("es");
       expect(page.paper.map((x: { ok: boolean; language: string }) => [x.ok, x.language])).toEqual([[true, "es"], [true, "es"], [true, "es"], [true, "es"]]);
+    });
+
+    it("W40/W59: until A33b, a Spanish sale's agreement is refused when preparing, previewing and sending, with a reason whose words are in both word files; an English sale is not", async () => {
+      const p = await approvedProject(w, false);
+      await setSpanish(p.projectId);
+      const body = prepareBody(p);
+      for (const path of [`/api/quote-versions/${p.versionId}/agreements`, `/api/quote-versions/${p.versionId}/agreements/preview`]) {
+        const res = await w.request(w.ownerA, "POST", path, body);
+        expect([res.status, res.body.error, res.body.wordKey, res.body.message], path).toEqual([409, "spanish_papers_not_built", "app.agreement-spanish-papers-not-built", "The Spanish papers are not built yet."]);
+      }
+      expect((await w.pool.query("select count(*)::int as n from agreement where project_id = $1", [p.projectId])).rows[0].n).toBe(0);
+      // Sending: an agreement prepared while the sale was English, then the language changed to Spanish.
+      const q = await approvedProject(w, false);
+      const ag = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+      await setSpanish(q.projectId);
+      const sent = await w.request(w.ownerA, "POST", "/api/deliveries", {
+        idempotencyKey: `spanish-send-${Math.random()}`, mode: "manual", purpose: "agreement", versionId: q.versionId, agreementId: ag.id,
+        recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }],
+      });
+      expect([sent.status, sent.body.error]).toEqual([409, "spanish_papers_not_built"]);
+      const words = ["en", "es"].map((l) => JSON.parse(readFileSync(`public/words/${l}.json`, "utf8")) as Record<string, string>);
+      expect(words[0]!["app.agreement-spanish-papers-not-built"]).toBe("The Spanish papers are not built yet.");
+      expect(words[1]!["app.agreement-spanish-papers-not-built"]).toMatch(/español/);
+      // An English sale is unaffected.
+      const e = await approvedProject(w, false);
+      const ok = await w.request(w.ownerA, "POST", `/api/quote-versions/${e.versionId}/agreements`, prepareBody(e));
+      expect(ok.status, JSON.stringify(ok.body)).toBe(201);
     });
   });
 

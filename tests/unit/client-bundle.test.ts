@@ -103,7 +103,8 @@ function moneyLeaks(files: Map<string, string>, set: Set<string>): string[] {
 /** A card field or a payment service's host or SDK name, anywhere in a client file (A34a). Square is the chosen service (Carson, 2026-11-17); Stripe and Braintree are named so a swap cannot slip in. */
 const PAYMENT_SERVICE = /squareup|squarecdn|square\.js|web-?payments-?sdk|payments\.sdk|js\.stripe|stripe\.com|braintree|card-?number|cardnumber|cc-(?:number|exp|csc)/i;
 /** A pay button's text, in English and Spanish, in the code and pages and the word files. */
-const PAY_BUTTON = /\bPay now\b|\bPay by card\b|\bPay with card\b|\bPagar ahora\b|\bPagar con tarjeta\b/i;
+// Capitalised, as a button reads: a lower-case "nothing to pay now" is a status line, not a button.
+const PAY_BUTTON = /\bPay [Nn]ow\b|\bPay (?:by|with) [Cc]ard\b|\bPagar [Aa]hora\b|\bPagar con [Tt]arjeta\b/;
 /** The two word-file keys whose sentences a printed invoice carries ("Pay now (bank or card) through the pay link" and its mortgage-company twin), not a button. Exempt by key name, in every language file; A34b must not print them until A38b switches the payment service on. */
 const INVOICE_SENTENCE_KEYS = ["payments.how-to-pay-on-every-invoice-pay-now-bank-or", "payments.while-the-mortgage-company-holds-a-payment"];
 

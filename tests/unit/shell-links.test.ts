@@ -85,8 +85,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(OLD["Artboard-brj7"]).toBe("/planned/dashboard"); // the old page still exists
     expect(shellHref("Canvass")).toBe("/map?tab=canvass");
     expect(shellHref("Maps", "#storms=2026-11-13")).toBe("/map?tab=storms");
-    expect(shellHref("Tools", "#tool-inbox")).toBe("/tools/inbox#tool-inbox"); // A21: the route sends a tool not yet live to OLD.Tools
-    expect(OLD.Tools).toBe("/planned/calendar");
+    expect(shellHref("Tools", "#tool-inbox")).toBe("/tools/inbox#tool-inbox"); // A23: every tool is live; the old address is the Tools page itself
+    expect(OLD.Tools).toBe("/tools");
     // A45: Team Hub reaches Customers (/team redirects there); the panel keeps its customer id; People stays on its old address.
     expect(shellHref("TeamHub")).toBe("/team");
     expect(shellHref("TeamHub-Customers")).toBe("/team/customers");

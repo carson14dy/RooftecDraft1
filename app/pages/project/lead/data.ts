@@ -28,7 +28,7 @@ interface OverviewStep {
 const stepOf = (o: OverviewStep | null | undefined): LeadStep | null =>
   o?.step ? { id: o.step.id, label: o.step.label, accountable: o.step.accountable?.name ?? null, next: o.step.due?.text ?? null, due: o.step.due?.on ?? null } : null;
 
-export function useLeadData(jobId: string, who: { userId: string; role: MemberRole }): { data: LeadData; readAt: Date | null; reload: () => void } {
+export function useLeadData(jobId: string, who: { userId: string; role: MemberRole }): { data: LeadData; readAt: Date | null; reload: () => void; fresh: () => Promise<LeadHead | null> } {
   const [data, setData] = useState<LeadData>(LOADING);
   const [readAt, setReadAt] = useState<Date | null>(null);
   const [n, setN] = useState(0);
@@ -52,5 +52,13 @@ export function useLeadData(jobId: string, who: { userId: string; role: MemberRo
     }
     return () => ctl.abort();
   }, [jobId, userId, role, n]);
-  return { data, readAt, reload: useCallback(() => setN((x) => x + 1), []) };
+  /** The latest, read without clearing the page: the job and its step. null when the job cannot be read now. Used after a write and by a sheet's Reload. */
+  const fresh = useCallback(async (): Promise<LeadHead | null> => {
+    const [head, o] = await Promise.all([read(api<LeadHead>("GET", `/api/projects/${jobId}`)), api<OverviewStep>("GET", `/api/projects/${jobId}/overview`).catch(() => undefined)]);
+    if (typeof head === "string") return null;
+    setData((d) => ({ ...d, head, ...(o === undefined ? {} : { step: stepOf(o) }) }));
+    setReadAt(new Date());
+    return head;
+  }, [jobId]);
+  return { data, readAt, reload: useCallback(() => setN((x) => x + 1), []), fresh };
 }

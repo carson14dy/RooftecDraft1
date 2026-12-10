@@ -9,7 +9,7 @@ export default [
   // every page beneath it. The Dashboard (A25a, routes/dashboard.tsx) is its first page, at /; the front door (routes/index.tsx) is not
   // routed any more. Settings (A49) is the second, the Pipeline (A27a, routes/pipeline.tsx) the third, Tools (A21, routes/tools.tsx) the fourth, Customers (A45, routes/team-customers.tsx) the fifth, and the job's Overview (A28,
   // routes/project-overview.tsx) at /projects/:id after it.
-  layout("routes/_office.tsx", [index("routes/dashboard.tsx"), route("settings/:pane?", "routes/settings.tsx"), route("pipeline", "routes/pipeline.tsx"), route("tools/:tool?", "routes/tools.tsx"), route("team/customers", "routes/team-customers.tsx"), route("team", "routes/team.tsx"), route("projects/:id", "routes/project-overview.tsx")]),
+  layout("routes/_office.tsx", [index("routes/dashboard.tsx"), route("settings/:pane?", "routes/settings.tsx"), route("pipeline", "routes/pipeline.tsx"), route("tools/:tool?", "routes/tools.tsx"), route("team/customers", "routes/team-customers.tsx"), route("team", "routes/team.tsx"), route("projects/:id", "routes/project-overview.tsx"), route("projects/:id/lead", "routes/project-lead.tsx")]),
   // The old office screens (design draft 1, Cream), until each is replaced.
   layout("routes/_old-screens.tsx", [
     route("planned/:item", "routes/planned.tsx"),

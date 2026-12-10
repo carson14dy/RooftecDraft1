@@ -1,0 +1,186 @@
+// The Lead page (A29 T3, T4): the generated screen's Page (the project frame, then PageBody) and PageAfter (app/ui/generated/_pages/Project-Lead.tsx) drawn from the
+// page bag (./bag.ts) on the job's data (./data.ts), as A28's Overview and A30's Measure are. The shell's own values come from the office layout's bag (Outlet
+// context). What the person does here calls the real routes (./writes.ts); the sheets are the board's own (./sheets.ts). The page draws no action control while the
+// Owner is viewing as someone else: the server's `may` is withheld here, and every write also refuses before it is sent.
+// Waiting on their sheets (T5, and the kit's sender): Log a call, Book a visit, Reschedule, Cancel the visit, Text and Do not contact say so and send nothing. The
+// functions behind them are written and tested (./writes.ts).
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate } from "react-router";
+
+import type { MemberRole } from "../../../lib/viewer";
+import { syncModal, trapTab } from "../../../kit/Sheet";
+import { useOnline } from "../../../shell/hooks";
+import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Lead";
+import type { Bag } from "../../../ui/runtime";
+import { type Actions, leadBag, NO_UI, type UiState } from "./bag";
+import { useLeadData } from "./data";
+import { confFields, consFields, currentVisit, languageFields, leadFromFields, NO_SHEET, type Pop, refillFields, type Sheet, saveSheet, sheetBag } from "./sheets";
+import { t } from "./words";
+import { type Channel, markArrived } from "./writes";
+
+const DIALOG_FOCUS: Record<string, string> = { "PG-CONF": "pg-conf-h", "PG-LF": "pg-lf-h", "PG-LANG": "pg-lang-h", "PG-CONS": "pg-cons-p" };
+
+export function Lead({ office, jobId, userId, role, timeZone, viewing }: { office: Bag; jobId: string; userId: string; role: MemberRole; timeZone?: string; viewing?: boolean }) {
+  const navigate = useNavigate();
+  const { data: read, readAt, reload, fresh } = useLeadData(jobId, { userId, role });
+  const online = useOnline();
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const id = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useEffect(() => setHost(document.body), []);
+  const [ui, setUi] = useState<UiState>(NO_UI);
+  const [status, say] = useState("");
+  const [sheet, setSheet] = useState<Sheet>(NO_SHEET);
+  // A save and a press run once at a time: no lead route reads an idempotency key, so a second press before the first renders would be sent twice.
+  const busy = useRef(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const zone = timeZone || "America/Chicago";
+  const seeing = viewing === true;
+
+  // While the Owner views as someone else, `may` is withheld: every control is off and the page reads as read only.
+  const data = useMemo(() => (seeing && typeof read.head !== "string" ? { ...read, head: { ...read.head, may: undefined } } : read), [read, seeing]);
+  const head = typeof read.head === "string" ? null : read.head;
+  const headRef = useRef(head);
+  headRef.current = head;
+  const gate = useMemo(() => ({ may: head?.may, viewing: seeing, role }), [head, seeing, role]);
+  const gateRef = useRef(gate);
+  gateRef.current = gate;
+
+  const closeSheet = useCallback(() => {
+    setSheet(NO_SHEET);
+    const el = opener.current;
+    opener.current = null;
+    if (el && document.contains(el)) setTimeout(() => el.focus(), 0);
+  }, []);
+  const openSheet = useCallback((pop: Pop, F: Sheet["F"], anchor = "") => {
+    if (!opener.current) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSheet({ ...NO_SHEET, pop, F, anchor });
+  }, []);
+  const setField = useCallback((k: string, v: string) => setSheet((s) => ({ ...s, F: { ...s.F, [k]: v }, E: { ...s.E, [k]: "" }, msg: "" })), []);
+
+  const waiting = useCallback(() => say(t("This sheet is not built yet. Nothing was changed.")), []);
+  const act: Actions = useMemo(
+    () => ({
+      go: (href) => navigate(href),
+      retry: reload,
+      toggleMore: () => setUi((u) => ({ ...u, moreOpen: !u.moreOpen })),
+      menuKey: () => {},
+      logCall: waiting, bookVisit: waiting, rescheduleVisit: waiting, cancelVisit: waiting, text: waiting, doNotContact: waiting,
+      confirmVisit: () => openSheet("PG-CONF", confFields()),
+      arriveVisit: () => {
+        const h = headRef.current;
+        const v = h && currentVisit(h);
+        if (!v || busy.current || !online) return;
+        busy.current = true;
+        void markArrived(fetch, gateRef.current, { id: v.id, revision: v.revision })
+          .then(async (r) => {
+            say(r.ok ? t("Arrival recorded.") : r.message);
+            await fresh();
+          })
+          .finally(() => {
+            busy.current = false;
+          });
+      },
+      changeLeadFrom: () => openSheet("PG-LF", leadFromFields()),
+      changeLanguage: () => openSheet("PG-LANG", languageFields()),
+      consent: (ch: Channel) => {
+        const h = headRef.current;
+        if (!h) return;
+        const r = document.activeElement instanceof HTMLElement ? document.activeElement.getBoundingClientRect() : null;
+        const anchor = r ? `position:fixed;top:${Math.round(r.bottom + 4)}px;left:${Math.max(8, Math.round(r.left))}px;min-width:280px;z-index:60` : "";
+        openSheet("PG-CONS", consFields(h, ch), anchor);
+      },
+    }),
+    [navigate, reload, waiting, openSheet, online, fresh],
+  );
+
+  const save = useCallback(async () => {
+    const s = sheet;
+    const h = headRef.current;
+    if (!s.pop || !h || s.busy || busy.current || !online) return;
+    busy.current = true;
+    setSheet((x) => ({ ...x, busy: true, msg: "", E: {} }));
+    let r: Awaited<ReturnType<typeof saveSheet>>;
+    try {
+      r = await saveSheet(s, h, fetch, gateRef.current, zone);
+    } finally {
+      busy.current = false;
+    }
+    if (r.kind === "ok") {
+      closeSheet();
+      say(r.done);
+      await fresh();
+    } else if (r.kind === "errors") {
+      setSheet((x) => ({ ...x, busy: false, E: r.E, msg: r.msg }));
+      setTimeout(() => document.getElementById(`pg-f-${Object.keys(r.E).find((k) => r.E[k])}`)?.focus(), 0);
+    } else if (r.kind === "stale") setSheet((x) => ({ ...x, busy: false, stale: r.stale }));
+    else setSheet((x) => ({ ...x, busy: false, msg: r.message }));
+  }, [sheet, online, zone, closeSheet, fresh]);
+
+  /** Reload (the typing dropped) or Keep my text (the typing stays): either way the next Save meets the latest revision. */
+  const takeLatest = useCallback(
+    async (keepText: boolean) => {
+      setSheet((x) => ({ ...x, busy: true }));
+      const h = await fresh();
+      setSheet((x) => ({ ...x, busy: false, stale: null, staleOk: true, ...(keepText || !h || !x.pop ? {} : { F: refillFields(x.pop, h, x.F), E: {}, msg: "" }) }));
+    },
+    [fresh],
+  );
+
+  const input = { jobId, role, timeZone, data, now, offline: !online, asOf: readAt, ui, act, office };
+  const v = useMemo(() => {
+    const base = leadBag(input);
+    if (!head) return base;
+    const sh = sheetBag({ s: sheet, head, offline: !online, zone, setField, close: closeSheet, save: () => void save(), reload: () => void takeLatest(false), keep: () => void takeLatest(true) });
+    const saves = { pgConfSave: () => void save(), pgConsSave: () => void save(), pgLfSave: () => void save(), pgSlSave: () => void save() };
+    return sheet.pop ? { ...base, ...sh, ...saves, shp: { ...((base.shp as Bag | undefined) ?? {}), ...((sh.shp as Bag | undefined) ?? {}) } } : base;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, now, online, readAt, ui, act, office, role, timeZone, sheet, head, zone, save, takeLatest, closeSheet, setField]);
+
+  // A dialog sheet is modal: Tab stays inside, the page behind is inert, Escape closes it. The consent popover closes on Escape or a press outside.
+  const pop = sheet.pop;
+  useEffect(() => {
+    if (!pop) return undefined;
+    if (pop === "PG-CONS") {
+      setTimeout(() => document.getElementById("pg-cons-p")?.focus(), 0);
+      const away = (e: MouseEvent) => {
+        if (!(e.target as Element | null)?.closest?.("#pg-cons-p")) closeSheet();
+      };
+      const esc = (e: KeyboardEvent) => e.key === "Escape" && closeSheet();
+      document.addEventListener("mousedown", away);
+      document.addEventListener("keydown", esc);
+      return () => {
+        document.removeEventListener("mousedown", away);
+        document.removeEventListener("keydown", esc);
+      };
+    }
+    syncModal(false);
+    setTimeout(() => document.getElementById(DIALOG_FOCUS[pop] ?? "")?.focus(), 0);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeSheet();
+      else if (e.key === "Tab") trapTab(e, false);
+    };
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      setTimeout(() => syncModal(false), 0);
+    };
+  }, [pop, closeSheet]);
+
+  return (
+    <div data-sh-words style={{ display: "contents" }}>
+      {status ? (
+        <p className="kit-p" role="status">
+          {status}
+        </p>
+      ) : null}
+      {Page(v)}
+      {host ? createPortal(<>{PageAfter(v)}</>, host) : null}
+    </div>
+  );
+}

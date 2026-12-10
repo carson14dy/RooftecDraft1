@@ -47,6 +47,8 @@ export interface PointV {
   mayText: boolean;
   consentRecordedAt: string | null;
   consentRecordedByName?: string | null;
+  /** The record's revision, read by the consent write. */
+  revision?: number;
 }
 export interface ContactV {
   id: string;
@@ -73,6 +75,8 @@ export interface AppointmentV {
   arrived_at?: string | null;
   arrivedByName?: string | null;
   confirm_note?: string | null;
+  /** The record's revision, read by every visit write. */
+  revision?: number;
 }
 export interface LanguageChangeV {
   id: string;

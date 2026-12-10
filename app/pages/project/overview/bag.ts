@@ -211,7 +211,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   });
 
   // ---- tabs
-  const tabs = ([["summary", t("Summary"), ""], ["photos", t("Photos"), "?tab=photos"], ["history", t("History"), "?tab=history"]] as const).map(([k, label, q]) => ({ label, href: tabHref("overview") + q, cur: tab === k ? "page" : null }));
+  const tabs = ([["summary", t("Summary"), "?tab=summary"], ["photos", t("Photos"), "?tab=photos"], ["history", t("History"), "?tab=history"]] as const).map(([k, label, q]) => ({ label, href: tabHref("overview") + q, cur: tab === k ? "page" : null }));
 
   // ---- where the job stands (words only), before the next step
   const tri = o.trio.map((r) => {

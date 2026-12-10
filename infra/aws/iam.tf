@@ -149,7 +149,7 @@ data "aws_iam_policy_document" "github_trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:carson14dy/RooftecDraft1:ref:refs/heads/main"]
+      values   = ["repo:carson14dy@295004403/RooftecDraft1@1441473622:ref:refs/heads/main"]
     }
   }
 }

@@ -1,0 +1,37 @@
+# Rooftec A31a screen, 2026-12-10 — the quote's version life on the new screen
+
+- Mission: A31a screen (`/projects/:id/quote` in the office layout draws the generated `Survey2-Quote` page on real data), with A31b's screen controls (compare, valid-until, withdraw, signed copy); tier L (money on screen, a role read change, a design re-pin); branch `claude/a31a-quote-screen` (from main `0a20b1c`, main `00df1246` merged in). The old quote screen and four components retire.
+- Agents: not recorded in the sources (unchecked). Advisor gates: the plan gate passed 2026-12-10 after a spike (task record); the other gates are not recorded (unchecked).
+- Decisions (A31a lane, 2026-12-10, recommended option, for Carson to overrule):
+  - Cost and margin warning codes (overhead, margin, floor, cost scope, overrides, steep add-on, excise, missing or unavailable prices) reach only a role with `cost.read`. The change note and open items (line 349) record this as hidden from every role without `cost.read`, not only the General contractor. The FX06 golden warnings are unchanged.
+  - The drawn P-1041 branch runs live, because only it holds history, compare and accept. Its five drawn-sample cards, the Owner's "Adjustments" fieldset (no engine behind it), the warranty legend and the margin-floor row sit behind show keys: true in the design logic, false live.
+  - Acceptance methods: signed paper to `signed_paper`; `signed_pdf_returned` only with a signed PDF attached; an email or text reply, or in person, to `other` with the channel word in the note.
+  - The steep add-on label names the chosen section's own pitch, not the LAB-2 threshold (no setting value reaches the page).
+  - Withdraw asks for a reason on the page, though the engine takes a default.
+- Lessons:
+  - Show keys true in the design logic but false live can hide a drawn-sample card whose generated DOM is identical, giving 0 pixel difference. A pixel gate alone does not prove the key works; check the card's presence in the live DOM.
+  - A filter keyed on a permission must be checked against the spec's own words for each role. The cost-warning filter first hid the margin warning from approvers, which `docs/spec/c-asphalt.md:51` requires; it was narrowed to the General contractor (as recorded in the lesson brief; the change note and open items show the wider `cost.read` rule, unchecked against the code).
+  - A shared word key across screens can carry the wrong Spanish agreement: `app.returned` is used by the Quote page's status pill and A35's materials count tile, and its Spanish "Devueltas" reads wrong for a single returned quote version ("Devuelta" would be right). A separate key would fix it.
+- Checks (2026-12-10, local, from the task record `docs/tasks/A31a-screen.md`):
+  - `npm run typecheck`, `words:check`, `port:check`, `port:verify-canvas`, `secrets:check`, `licenses:check`, `constants:check`: passed.
+  - `npm test`: 4,596 passed after merging main `b9d86187`.
+  - `npm run build && npm run draft:check:prod`: passed (204 files, 11 sentinels).
+  - Pixel gate, pinned image (`page-quote-1440x900`, `page-quote-390x844`, `quote-history`): 0 different pixels.
+  - Canvas checks, Survey2-Quote, full depth: 8 passed, 2 skipped (the design detector is not installed here).
+  - Integration: 162 of 163 files, 2,222 of 2,224 tests before fixes; the two failures were fixed (c830ec10). Later subset: 8 files, 108 tests passed.
+  - End-to-end: 32 of 32 on the later subset; earlier full run 179 passed, 5 failed, with three failures in `a27b-pipeline` and `a28-project` from the sample time "10:12" crossing on the live clock.
+  - Exit lines: F.8 passed; invariant 2 passed; invariant 3 and R8 passed; invariant 6 passed; B1.5 passed for E1; W11 unchanged from A31b.
+- Cost: $0.
+- Held back:
+  - E2: Sales and the Project manager hand-over (migration 059 lets only the Owner or an Admin move a version to `issued`; the migration block 050–059 is used up; a new number is asked of the coordinator).
+  - The legacy logic file (the sample build needs it); Sales "submit with a note" (D54).
+- Open items (under "A31a screen" in `docs/plan/open-items.md`):
+  - E2 hand-over for Sales and the Project manager.
+  - Owner's "Adjustments", warranty choice and per-version "leave a section off" have no engine behind them and are off live.
+  - Thirteen pattern texts stay English in Spanish (the words check bans loose pattern rows).
+  - The P-31 popup only opens and closes in the end-to-end test; a 409 during approve is covered by a source-level test only.
+  - Carson may want Sales or the Project manager to see "margin unset".
+  - The `app.returned` Spanish word key (above).
+  - The time-sensitive spec checks (above) should use a fixed clock.
+- Record: `docs/tasks/A31a-screen.md`; change note `docs/changes/2026-12-10-a31a-quote-screen.md`; brief `docs/briefs/a31a-quote-screen.md`.
+- Related: [[2026-12-10-a31b-quote-engine]] (the A31b engine lane whose controls this screen uses).

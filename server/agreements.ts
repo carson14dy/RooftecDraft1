@@ -896,7 +896,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     };
 
   api.get("/agreements/:id/documents/:file", bytesRoute("agreement.read", async (req, actor, c) => {
-    refuseCustomerPaper(actor); // A32
+    refuseCustomerPaper(actor, "amounts"); // A32: lifted by his stored Customer amounts permission
     const id = idParam(req);
     const kind = { "contract.pdf": "contract", "notice.pdf": "notice", "execution_record.pdf": "execution_record" }[String(req.params.file)];
     if (!kind) throw new HttpError(404, "not_found", "Not found.");

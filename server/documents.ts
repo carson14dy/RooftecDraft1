@@ -118,7 +118,6 @@ async function capsOf(c: pg.PoolClient, actor: Actor, projectId: string): Promis
     if (error instanceof HttpError && error.status === 404) return null;
     throw error;
   }
-  const paper = !refusesCustomerPaper(actor);
   let workOrder = false;
   if (actor.role === "general_contractor") workOrder = (await jobFacts(c, actor, projectId)).assignedToActor;
   else if (can(actor, "job.read")) {
@@ -127,8 +126,8 @@ async function capsOf(c: pg.PoolClient, actor: Actor, projectId: string): Promis
       (await c.query("select 1 from crew_assignment where project_id = $1 and user_id = $2 and ended_at is null", [projectId, actor.userId])).rows.length > 0;
   }
   return {
-    amounts: paper && !strip,
-    payment: paper && can(actor, "payment.read"),
+    amounts: !refusesCustomerPaper(actor, "amounts") && !strip,
+    payment: !refusesCustomerPaper(actor, "payment") && can(actor, "payment.read"),
     closeout: can(actor, "closeout.read"),
     files: can(actor, "company.read") && can(actor, "photo.read"),
     workOrder,

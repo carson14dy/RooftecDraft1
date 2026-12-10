@@ -31,8 +31,12 @@ describe("A32: the open item and the General contractor's paper rule", () => {
       for (const k of KINDS.filter((x) => !["certificate", "warranty", "cancellation_notice"].includes(x))) expect(heldBack(role, k), `${role} ${k}`).toBe(false);
     }
   });
-  it("only the General contractor is refused customer paper by the shared guard", () => {
-    for (const role of MEMBER_ROLES) expect(refusesCustomerPaper({ role } as Actor), role).toBe(role === "general_contractor");
+  it("only the General contractor is refused customer paper by the shared guard, and his stored grants lift it by group", () => {
+    for (const role of MEMBER_ROLES) for (const group of ["amounts", "payment"] as const) expect(refusesCustomerPaper({ role } as Actor, group), `${role} ${group}`).toBe(role === "general_contractor");
+    const gc = (added: Record<string, "read">) => ({ role: "general_contractor", stored: { added } }) as unknown as Actor;
+    expect([refusesCustomerPaper(gc({ amounts: "read" }), "amounts"), refusesCustomerPaper(gc({ amounts: "read" }), "payment")]).toEqual([false, true]);
+    expect([refusesCustomerPaper(gc({ payments: "read" }), "amounts"), refusesCustomerPaper(gc({ payments: "read" }), "payment")]).toEqual([true, false]);
+    expect([refusesCustomerPaper(gc({ amounts: "read", payments: "read" }), "amounts"), refusesCustomerPaper(gc({ amounts: "read", payments: "read" }), "payment")]).toEqual([false, false]);
   });
 });
 

@@ -1069,7 +1069,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
   api.get("/quote-versions/:id/document.pdf", async (req: Request, res: Response, next: NextFunction) => {
     try {
       const actor = authorize(await resolveActor(auth, db, headersOf(req)), "estimate.read");
-      refuseCustomerPaper(actor); // A32: customer paper is not the General contractor's
+      refuseCustomerPaper(actor, "amounts"); // A32: customer paper is not the General contractor's unless his Customer amounts permission is stored
       const id = idParam(req);
       const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
         await jobScopeFor(c, actor, "estimate.read", req); // A15: Sales open a customer document only on a job they sold

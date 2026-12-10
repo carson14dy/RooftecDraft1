@@ -432,7 +432,7 @@ export function registerPaymentRoutes(
 
   // A payment document's stored bytes, served as stored.
   api.get("/payment-documents/:id/pdf", custom("payment.read", async (req, res, actor, tenant) => {
-    refuseCustomerPaper(actor); // A32: customer paper is not the General contractor's
+    refuseCustomerPaper(actor, "payment"); // A32: customer paper is not the General contractor's unless his Payments permission is stored
     const id = idParam(req);
     const out = await withTenant(db, tenant, async (c) => {
       // A47: a deleted job's document is 404 for all but the Owner or an Admin.

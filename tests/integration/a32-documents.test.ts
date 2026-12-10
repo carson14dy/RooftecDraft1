@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { MONEY_KEY } from "@rooftec/domain";
 import { pdfLines } from "../../server/pdf";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, type ExecutedAt, invoice, paymentApiWorld, pay, postSchedule, settled, today } from "./payment-api-helpers";
@@ -142,23 +143,45 @@ describe.skipIf(!hasDatabase)("A32: the document list, the inspection report and
     for (const r of mine) expect((await w.fetchBytes(gc, r.href)).status, `${r.kind} ${r.href}`).toBe(200);
   });
 
-  it("the General contractor is refused each customer paper on its direct route", async () => {
-    const refused = [
+  it("the General contractor is refused each customer paper by default, and his stored Customer amounts and Payments permissions lift it by group, on the list and on the routes", async () => {
+    const quotePaper = [
       `/api/quote-versions/${job.versionId}/document.pdf`,
       `/api/quote-versions/${changeVersionId}/document.pdf`,
       `/api/agreements/${job.agreementId}/documents/contract.pdf`,
       `/api/agreements/${job.agreementId}/documents/notice.pdf`,
       `/api/agreements/${job.agreementId}/documents/execution_record.pdf`,
-      `/api/payment-documents/${invoiceDocId}/pdf`,
-      `/api/payment-documents/${receiptDocId}/pdf`,
-      `/api/payment-documents/${memoDocId}/pdf`,
     ];
-    for (const path of refused) expect((await w.fetchBytes(gc, path)).status, path).toBe(403);
-    // Not even with the Customer amounts permission added for him.
-    expect((await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: gc.membershipId, area: "amounts", level: "read" })).status).toBe(201);
-    // Nor with the payments read permission stored for him (the payment documents' route).
-    expect((await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: gc.membershipId, area: "payments", level: "read" })).status).toBe(201);
-    for (const path of refused) expect((await w.fetchBytes(gc, path)).status, `${path} with stored permissions`).toBe(403);
+    const paymentPaper = [`/api/payment-documents/${invoiceDocId}/pdf`, `/api/payment-documents/${receiptDocId}/pdf`, `/api/payment-documents/${memoDocId}/pdf`];
+    const QUOTE_KINDS = ["quote", "change_order", "agreement", "cancellation_notice", "execution_record"];
+    const PAYMENT_KINDS = ["invoice", "receipt", "credit_memo"];
+    const expectOpen = async (paths: string[], kindsOpen: string[], open: boolean, why: string) => {
+      for (const path of paths) expect((await w.fetchBytes(gc, path)).status, `${why} ${path}`).toBe(open ? 200 : 403);
+      const shown = await rows(gc);
+      for (const k of kindsOpen) expect(shown.some((r) => r.kind === k), `${why} list ${k}`).toBe(open);
+      if (open) for (const r of shown.filter((x) => kindsOpen.includes(x.kind))) expect((await w.fetchBytes(gc, r.href)).status, `${why} ${r.kind} ${r.href}`).toBe(200);
+    };
+    const searched = async (q: string) => ((await w.request(gc, "GET", `/api/search?q=${encodeURIComponent(q)}&in=documents`)).body.groups[0].rows as unknown[]).length;
+    // By default: every customer paper is refused, on the routes and in the list.
+    await expectOpen(quotePaper, QUOTE_KINDS, false, "default");
+    await expectOpen(paymentPaper, PAYMENT_KINDS, false, "default");
+    expect(await searched("Roofing Agreement")).toBe(0);
+    expect(await searched("Invoice")).toBe(0);
+    try {
+      // With Customer amounts (Read) stored: the quote, agreement and change-order papers open; the payment papers stay refused.
+      expect((await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: gc.membershipId, area: "amounts", level: "read" })).status).toBe(201);
+      await expectOpen(quotePaper, QUOTE_KINDS, true, "amounts");
+      await expectOpen(paymentPaper, PAYMENT_KINDS, false, "amounts");
+      expect(await searched("Roofing Agreement")).toBeGreaterThan(0);
+      expect(await searched("Invoice")).toBe(0);
+      // With Payments (Read) stored too: the payment papers open.
+      expect((await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: gc.membershipId, area: "payments", level: "read" })).status).toBe(201);
+      await expectOpen(quotePaper, QUOTE_KINDS, true, "amounts and payments");
+      await expectOpen(paymentPaper, PAYMENT_KINDS, true, "amounts and payments");
+      expect(await searched("Invoice")).toBeGreaterThan(0);
+    } finally {
+      // The later tests read him without a stored permission.
+      for (const area of ["amounts", "payments"]) await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: gc.membershipId, area, level: "removed" });
+    }
     expect((await kinds(gc)).filter((x) => CUSTOMER_PAPER.includes(x))).toEqual([]);
   });
 
@@ -168,6 +191,10 @@ describe.skipIf(!hasDatabase)("A32: the document list, the inspection report and
     const mine = await w.request(gc, "GET", `/api/crew/jobs/${job.projectId}/work-order`);
     expect(mine.status, JSON.stringify(mine.body)).toBe(200);
     expect(mine.body.workOrder).not.toBeNull();
+    // The answer holds no customer amount, whatever grants he has: no money key at any depth, no "$" figure in any text (the work order is quantities only).
+    const keysOf = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap(keysOf) : v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => [k, ...keysOf(x)]) : []);
+    expect(keysOf(mine.body).filter((k) => MONEY_KEY.test(k)), "money keys in the General contractor's work order").toEqual([]);
+    expect(JSON.stringify(mine.body)).not.toMatch(/\$\s?\d/);
   });
 
   it("the Project manager and Sales still get 403 on the work order, and Sales sees no payment document", async () => {

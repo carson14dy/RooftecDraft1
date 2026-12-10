@@ -8,8 +8,9 @@
 //   * Role views come from the server's answers: a price, a supplier cost or a margin is drawn only when the server sent it, and a number the
 //     server did not send reads "unknown", never zero. The only arithmetic here is a line's own units times its own unit price, and the sum of
 //     units over lines whose quantity is known; the order total is the server's.
-//   * Actions are P3's: no control that records, places, confirms, moves or changes anything is drawn (each key that would draw one is false
-//     or a no-op that is not rendered). The page shows the line sheet (read only), the tabs and the pick list's two downloads.
+//   * Controls (P3): the Order card's, the Supplier card's, the line sheet's and the sheets that record come from ./sheets.ts, gated by the
+//     design's role rule cut down by the person's access levels; the order's own `complete` hides them. The A35b tabs (Order and deliveries,
+//     Returns, Costs) draw their values and none of their action controls.
 //   * Keys that would draw the design's own sample text stay false (they are listed in tests/unit/a35a-materials-parity.test.ts): the quote
 //     warnings, the Owner override line, "As of 10:12 am", the price source note and the Sales line "Carson or Jaran places the order".
 import { formatDollars, known, lineExtension, unknown } from "@rooftec/domain";
@@ -20,29 +21,13 @@ import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
 import type { EventView, Figures, LineView, MaterialsBody, MaterialsData, Money, OrderView, ScheduleEntry, SupplierView } from "./data";
 import { repinKeys } from "./repin-keys";
+import { canRecord, gatesOf, sheetKeys } from "./sheets";
+import { type Actions, type Tab, type UiState, TAB_IDS } from "./ui";
 import { t, tp } from "./words";
 
-export type Tab = "picklist" | "deliveries" | "returns" | "costs";
-export const TAB_IDS: readonly Tab[] = ["picklist", "deliveries", "returns", "costs"];
-
-/** What the person has chosen on the page (React state in Materials.tsx). */
-export interface UiState {
-  /** The pick list line whose events sheet is open (the row's id), or "". */
-  line: string;
-}
-export const NO_UI: UiState = { line: "" };
-
-/** What the page's controls do (Materials.tsx wires them; the tests pass no-ops). */
-export interface Actions {
-  go: (href: string) => void;
-  tab: (id: Tab) => void;
-  openLine: (id: string) => void;
-  closeSheet: () => void;
-  retry: () => void;
-  menuKey: (e: { key: string; currentTarget: EventTarget | null; preventDefault(): void }) => void;
-}
 const noop = () => {};
-export const NO_ACTIONS: Actions = { go: noop, tab: noop, openLine: noop, closeSheet: noop, retry: noop, menuKey: noop };
+export { NO_ACTIONS, NO_UI, TAB_IDS } from "./ui";
+export type { Actions, Tab, UiState } from "./ui";
 
 export interface MaterialsInput {
   jobId: string;
@@ -115,17 +100,8 @@ const figsOf = (f: Figures): Figs => ({
 const addFigs = (a: Figs, b: Figs): Figs => Object.fromEntries((Object.keys(a) as Array<keyof Figs>).map((k) => [k, a[k] + b[k]])) as unknown as Figs;
 
 export const isBought = (o: OrderView): boolean => o.lines.some((l) => l.events.some((e) => e.kind === "purchase"));
-const effMode = (o: OrderView): "pickup" | "delivery" | "undecided" => {
-  const e = o.effectiveFulfilment;
-  const v = typeof e === "string" ? e : e && typeof e === "object" ? (e.value ?? e.mode) : undefined;
-  return v === "pickup" || v === "delivery" || v === "undecided" ? v : o.fulfilment;
-};
-const effSupplierId = (o: OrderView): string | null => {
-  const e = o.effectiveSupplier;
-  if (e === undefined) return o.supplierId;
-  if (e === null) return null;
-  return typeof e === "string" ? e : (e.id ?? e.supplierId ?? o.supplierId);
-};
+/** What the order has now: the server's effective mode and supplier (the newest setting row over the order's own). */
+const effMode = (o: OrderView): "pickup" | "delivery" | "undecided" => o.effectiveFulfilment;
 
 export interface Model {
   orders: OrderView[];
@@ -245,9 +221,10 @@ const purchaseRef = (m: Model): string | null => {
 /** The supplier the execution order names, when the role may read the list: the row, or null (none named), or "withheld" (named, and the list is not sent). */
 function supplierOf(body: MaterialsBody, m: Model): SupplierView | null | "withheld" {
   if (!m.exec) return null;
-  const id = effSupplierId(m.exec);
+  const id = m.exec.effectiveSupplierId;
   if (id === null) return null;
-  const s = body.suppliers.find((x) => x.id === id);
+  // The full record rides with the order only for a reader of prices; otherwise the id is all there is.
+  const s = m.exec.effectiveSupplier ?? body.suppliers.find((x) => x.id === id);
   if (s) return s;
   return canSeePrices(m) ? { id, name: t("unknown"), kind: "other", storeRef: null, phone: null, email: null, addressLine: null, note: null, active: true } : "withheld";
 }
@@ -406,7 +383,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
   const boughtMeta = m.bought ? [sup === "withheld" ? "" : supName ?? t("no supplier named"), mdWord, acks[0] ? tp("supplier acknowledged {1}", day(acks[0])) : ""].filter(Boolean).join(" · ") : "";
 
   // ---- the delivery line and the pickup line
-  const delShown = m.bought && !m.complete && !!exec && effMode(exec) === "delivery" && !!dv;
+  const delShown = m.bought && !m.complete && !!exec && !exec.complete && effMode(exec) === "delivery" && !!dv;
   const conf = dv?.status === "confirmed";
   const moved = dv?.rescheduleReason && !conf ? MOVED[dv.rescheduleReason] ?? "" : "";
 
@@ -546,7 +523,14 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
   const flag = row && row.order.source === "change_order" ? t("Added by a change order.") : "";
 
   const dlBase = exec ? `/api/material-orders/${encodeURIComponent(exec.id)}` : "";
-  const frameActs = exec ? frameActions([{ label: t("Pick list (PDF)"), href: `${dlBase}/pick-list.pdf` }, { label: t("Pick list (table)"), href: `${dlBase}/pick-list.csv` }]) : [];
+  // Record delivery is the frame's action (the design's pgFrameActs): the Owner and the General contractor, while a bought line has units open.
+  const gates = gatesOf(i.role, levels, i.data.assignedToMe);
+  // The frame holds two actions: with Record delivery the table link moves to the page (Materials.tsx).
+  const frameActs = exec
+    ? frameActions(canRecord(m, gates)
+        ? [{ label: t("Record delivery"), popup: "dialog", go: () => act.open("rec") }, { label: t("Pick list (PDF)"), href: `${dlBase}/pick-list.pdf` }]
+        : [{ label: t("Pick list (PDF)"), href: `${dlBase}/pick-list.pdf` }, { label: t("Pick list (table)"), href: `${dlBase}/pick-list.csv` }])
+    : [];
   const holdReasons = m.held ? body.orderGate.reasons.map((r) => ({ t: HOLD_TEXT[r] ?? r })) : [];
   const word = mode === "differs" ? t("Differs by order") : mode === "pickup" ? (supName ? tp("The pickup is at {1}", supName) : t("Pickup")) : mode === "delivery" ? t("Delivery") : mode === "undecided" ? t("Not decided") : "";
 
@@ -559,7 +543,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
     pgFulOn: !!exec, pgFulRead: !!exec, pgFulWord: word,
     pgDelOn: delShown, pgDelCls: "pg-ent" + (conf ? " is-confirmed" : ""), pgDelLine: dv ? tp("Delivery on {1}", day(dv.startsOn)) : "", pgDelTag: conf ? t("confirmed") : t("tentative"), pgDelTagCls: conf ? "kit-pill is-sent" : "kit-pill is-draft pg-pu",
     pgDelNote: conf && dv?.confirmationNote ? tp("Confirmed how: {1}", dv.confirmationNote) : moved,
-    pgPickOn: m.bought && !m.complete && !!exec && effMode(exec) === "pickup", pgPickLine: tp("The pickup is at {1}", supName ?? t("the store")) + ` · ${dv ? day(dv.startsOn) : t("day not set")}`,
+    pgPickOn: m.bought && !m.complete && !!exec && !exec.complete && effMode(exec) === "pickup", pgPickLine: tp("The pickup is at {1}", supName ?? t("the store")) + ` · ${dv ? day(dv.startsOn) : t("day not set")}`,
     pgRdWord: rd[0], pgRdCls: rd[0] === t("Ready") ? "kit-pill is-sent" : "kit-pill is-failed", pgRdWhy: rd[1], pgRdHref: tabHref("production"), pgRdLink: mayOpen("production"),
     pgTilesOn: ready && m.bought, pgTilesWait: ready && !m.bought, pgTiles: tiles.map(([label, v]) => ({ label, v: real.length ? v.toString() : t("unknown") })), pgTilesNote: tilesNote,
     pgTabs: tabList.map(([id, label]) => ({ id: "pg-tab-" + id, label, sel: id === cur ? "true" : "false", ti: id === cur ? "0" : "-1", pick: () => act.tab(id) })), pgTabId: "pg-tab-" + cur, pgTabKey: tabKey,
@@ -571,8 +555,10 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
     pgCostRows: costRows.sort((a, b) => (a.day < b.day ? 1 : -1)).map((c) => ({ t: c.t })), pgCostNone: price && costRows.length === 0, pgEva: showCosts ? eva : [],
     pgSupOn: !!exec && sup !== "withheld", pgSupHas: !!sup && sup !== "withheld", pgSupNone: !!exec && sup === null, pgSupName: supName ?? "", pgSupKind: sup && sup !== "withheld" ? kindWord(sup.kind) : "", pgSupOther: sup && sup !== "withheld" ? others : "",
     pgSupMore: more, pgSupMoreOn: !!more, pgSupLink: price && mayOpen("pricebook"), pgTl: tl.map((x) => ({ t: x.t, meta: x.meta })),
-    shp: { PGLINE: !!row }, shCloseBtn: act.closeSheet, shScrim: act.closeSheet,
-    pgLnName: row?.label ?? "", pgLnFacts: facts, pgLnHist: hist, pgLnRead: !!row, pgLnReadT: t("This page shows the line. Recording what happened to it is not on this page yet."), pgLnFlag: flag, pgLnFlagOn: !!flag,
+    shp: { PGLINE: !!row && ui.sheet === "", PGACT: ui.sheet === "act", PG71: ui.sheet === "place", PGCONF: ui.sheet === "conf", PGSUP: ui.sheet === "sup" }, shCloseBtn: act.closeSheet, shScrim: act.closeSheet,
+    pgLnName: row?.label ?? "", pgLnFacts: facts, pgLnHist: hist, pgLnRead: !!row, pgLnReadT: "", pgLnFlag: flag, pgLnFlagOn: !!flag,
+    // The Order card's buttons, the Supplier card's, the line sheet's actions and every sheet that records (./sheets.ts).
+    ...sheetKeys({ jobNumber: head.jobNumber, gates, ui, act, m, body, exec, dv, today: i.now ? todayIn(i.now, zone ?? "America/Chicago") : null, sup, usd, day, rowOf: (id) => m.rows.find((r) => r.id === id) }),
   };
 }
 

@@ -60,14 +60,14 @@ function server(R: Record<string, any>, facts: Facts, prices: boolean): Material
     return prices ? { ...base, unitPrice: price === null ? { known: false, reason: "no price" } : { known: true, cents: String(Math.round(price * 100)) }, paid: { known: false, reason: "not purchased" }, pricePaidDiffers: false } : base;
   });
   const order: OrderView = {
-    id: id(1), agreementId: id(2), source: "execution_draft", fulfilment: facts.mode, supplierId: WEST.id, contractVersionId: id(3), changeVersionId: null, warnings: [], createdAt: "2026-10-30T20:30:00.000Z", lines,
+    id: id(1), agreementId: id(2), source: "execution_draft", fulfilment: facts.mode, supplierId: WEST.id, effectiveSupplierId: WEST.id, effectiveFulfilment: facts.mode, settingId: null, complete: false, ...(prices ? { effectiveSupplier: WEST } : {}), contractVersionId: id(3), changeVersionId: null, warnings: [], createdAt: "2026-10-30T20:30:00.000Z", lines,
     ready: { known: false, reason: "x" }, ...(prices ? { total: { known: false, reason: "a line has no price" } as const, supplierCosts: [], supplierCost: { known: false, reason: "no supplier cost recorded" } as const } : {}),
   };
   const entry: ScheduleEntry = { id: id(70), kind: "delivery", startsOn: "2026-11-18", endsOn: "2026-11-18", status: "tentative", rescheduleReason: null, confirmationNote: null, confirmationDocumentId: null };
   const materials: MaterialsBody = { orderGate: { allowed: true, releaseAt: "", reasons: [] }, orders: [order], suppliers: prices ? [WEST, EAST] : [] };
   return {
     head: { id: id(99), jobNumber: "P-1036", status: "open", revision: 1, work_type: "replacement", lead_source: "referral", address_line: "1 Test St", unit: null, city: "Sioux Falls" },
-    overview: "unavailable", materials, schedule: { schedule: { install: null, delivery: entry }, permit: null }, levels: { production: "full", pricebook: "full", materials: "full" },
+    overview: "unavailable", materials, schedule: { schedule: { install: null, delivery: entry }, permit: null }, levels: { production: "full", pricebook: "full", materials: "full" }, assignedToMe: null,
   };
 }
 const live = (d: MaterialsData, role: "owner_admin" | "estimator" = "owner_admin") => materialsBag({ jobId: id(99), role, tab: "picklist", data: d, now: null, ui: NO_UI, act: NO_ACTIONS });

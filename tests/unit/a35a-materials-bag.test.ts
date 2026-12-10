@@ -6,7 +6,7 @@ import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { StaticRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 
-import { canSeePrices, materialsBag, modelOf, NO_ACTIONS, NO_UI, type MaterialsInput } from "../../app/pages/project/materials/bag";
+import { canSeePrices, materialsBag, modelOf, NO_ACTIONS, NO_UI, type MaterialsInput, type UiState } from "../../app/pages/project/materials/bag";
 import {
   type EventKind, type EventView, type Figures, type LineView, LOADING, type MaterialsBody, type MaterialsData, type OrderView, type ScheduleBody, type ScheduleEntry,
 } from "../../app/pages/project/materials/data";
@@ -47,16 +47,20 @@ function line(n: number, label: string, ordered: number | null, events: EventVie
   if (!o.prices) return base;
   return { ...base, unitPrice: o.cents == null ? { known: false, reason: "no price" } : { known: true, cents: o.cents }, paid: { known: false, reason: "not purchased" }, pricePaidDiffers: false };
 }
-const order = (n: number, source: OrderView["source"], lines: LineView[], o: Partial<OrderView> = {}): OrderView => ({
-  id: id(n), agreementId: id(7), source, fulfilment: "undecided", supplierId: null, contractVersionId: id(8), changeVersionId: source === "change_order" ? id(9) : null, warnings: [], createdAt: "2026-12-01T16:00:00.000Z", lines,
-  ready: { known: false, reason: "a line's quantity is not known" }, ...o,
-});
+const order = (n: number, source: OrderView["source"], lines: LineView[], o: Partial<OrderView> = {}): OrderView => {
+  const r = {
+    id: id(n), agreementId: id(7), source, fulfilment: "undecided" as const, supplierId: null, contractVersionId: id(8), changeVersionId: source === "change_order" ? id(9) : null, warnings: [], createdAt: "2026-12-01T16:00:00.000Z", lines,
+    ready: { known: false as const, reason: "a line's quantity is not known" }, settingId: null, ...o,
+  };
+  // What the server sends since A35 settings: the effective supplier and mode (the order's own unless a test sets them) and the server's "complete".
+  return { ...r, effectiveSupplierId: o.effectiveSupplierId !== undefined ? o.effectiveSupplierId : r.supplierId, effectiveFulfilment: o.effectiveFulfilment ?? r.fulfilment, complete: o.complete ?? false } as OrderView;
+};
 const SUP = { id: id(50), name: "Test Supply Yard", kind: "local", storeRef: null, phone: "605-555-0100", email: null, addressLine: null, note: "Back gate", active: true };
 const GATE_OPEN = { allowed: true, releaseAt: "", reasons: [] };
 const body = (orders: OrderView[], o: Partial<MaterialsBody> = {}): MaterialsBody => ({ orderGate: GATE_OPEN, orders, suppliers: [], ...o });
 const entry = (o: Partial<ScheduleEntry> = {}): ScheduleEntry => ({ id: id(70), kind: "delivery", startsOn: "2026-12-18", endsOn: "2026-12-18", status: "tentative", rescheduleReason: null, confirmationNote: null, confirmationDocumentId: null, ...o });
 const sched = (delivery: ScheduleEntry | null = null, permit: ScheduleBody["permit"] = null): ScheduleBody => ({ schedule: { install: null, delivery }, permit });
-const data = (b: MaterialsBody | MaterialsData["materials"], over: Partial<MaterialsData> = {}): MaterialsData => ({ head, overview, materials: b, schedule: sched(), levels: LEVELS, ...over });
+const data = (b: MaterialsBody | MaterialsData["materials"], over: Partial<MaterialsData> = {}): MaterialsData => ({ head, overview, materials: b, schedule: sched(), levels: LEVELS, assignedToMe: null, ...over });
 const input = (d: MaterialsData, over: Partial<MaterialsInput> = {}): MaterialsInput => ({ jobId: JOB, role: "owner_admin", tab: "picklist", data: d, now: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act: NO_ACTIONS, ...over });
 const bagOf = (d: MaterialsData, over: Partial<MaterialsInput> = {}) => materialsBag(input(d, over));
 const text = (b: Record<string, unknown>) => JSON.stringify(b, (_k, v) => (typeof v === "function" ? undefined : v));
@@ -116,7 +120,10 @@ describe("the Materials bag's keys", () => {
     expect(tabs.find((x) => x.cur === "page")).toMatchObject({ label: "Materials", href: `/projects/${JOB}/materials` });
     expect(tabs.filter((x) => x.cur === "page")).toHaveLength(1);
     expect(b).toMatchObject({ kitFrCrumbTab: "Materials", kitFrTitle: "700 Dash Test Ave", kitFrStepName: "Materials", pgP: "P-2001" });
-    expect((b.kitFrActs as Array<{ href: string; label: string }>).map((a) => [a.label, a.href])).toEqual([["Pick list (PDF)", `/api/material-orders/${id(10)}/pick-list.pdf`], ["Pick list (table)", `/api/material-orders/${id(10)}/pick-list.csv`]]);
+    // A reader's frame holds the two downloads; a person who records deliveries has Record delivery first (the table link moves to the page).
+    const links = [["Pick list (PDF)", `/api/material-orders/${id(10)}/pick-list.pdf`], ["Pick list (table)", `/api/material-orders/${id(10)}/pick-list.csv`]];
+    expect((bagOf(data(body([boughtJob(false)])), { role: "estimator" }).kitFrActs as Array<{ href: string; label: string }>).map((a) => [a.label, a.href])).toEqual(links);
+    expect((b.kitFrActs as Array<{ href: string; label: string }>).map((a) => a.label)).toEqual(["Record delivery", "Pick list (PDF)"]);
     // Without the Overview's answer the page does not know the step: it draws no track.
     expect(bagOf(data(body([boughtJob(false)]), { overview: "unavailable" }))).toMatchObject({ kitFrTrack: [], kitFrStepName: "" });
   });
@@ -204,7 +211,7 @@ describe("unknown is never zero", () => {
     expect(b.pgTilesNote).toBe("Units across all lines; 1 line with an unknown quantity left out.");
     const d = bagOf(data(body([boughtJob(true)])), { tab: "deliveries" });
     expect((d.pgDRows as Array<{ name: string }>).map((r) => r.name)).toEqual(["Test shingle", "Test cap", "Test vent"]);
-    const sheet = bagOf(data(body([boughtJob(true)])), { ui: { line: id(4) } });
+    const sheet = bagOf(data(body([boughtJob(true)])), { ui: { ...NO_UI, line: id(4) } });
     expect(sheet.pgLnFacts).toEqual(["Ordered", "Delivered", "Open", "Short", "Cancelled by the store", "Reordered", "Delivered wrong", "Returned"].map((k) => ({ k, v: "unknown" })));
   });
 
@@ -243,20 +250,25 @@ describe("the Order card", () => {
   it("draws the delivery day as tentative or confirmed with how it was confirmed, and says moved", () => {
     const o = boughtJob(false, { fulfilment: "delivery" });
     const at = (e: ScheduleEntry | null) => bagOf(data(body([o]), { schedule: sched(e) }));
-    expect(at(entry())).toMatchObject({ pgDelOn: true, pgDelLine: "Delivery on Dec 18, 2026", pgDelTag: "tentative", pgDelCls: "pg-ent", pgDelNote: "", pgConfOn: false, pgMoveOn: false });
+    expect(at(entry())).toMatchObject({ pgDelOn: true, pgDelLine: "Delivery on Dec 18, 2026", pgDelTag: "tentative", pgDelCls: "pg-ent", pgDelNote: "", pgConfOn: true, pgMoveOn: true });
     expect(at(entry({ status: "confirmed", confirmationNote: "By phone with the yard" }))).toMatchObject({ pgDelTag: "confirmed", pgDelCls: "pg-ent is-confirmed", pgDelNote: "Confirmed how: By phone with the yard", pgDelTagCls: "kit-pill is-sent" });
     expect(at(entry({ rescheduleReason: "weather" }))).toMatchObject({ pgDelNote: "Moved for weather. A move clears the confirmation." });
     expect(at(null)).toMatchObject({ pgDelOn: false });
     expect(at(entry({ status: "cancelled" }))).toMatchObject({ pgDelOn: false });
   });
 
-  it("reads the effective supplier and mode when the engine sends them, else the order's own", () => {
+  it("reads the server's effective supplier id and mode, and the full supplier record only when it came with the order", () => {
     const own = boughtJob(false, { fulfilment: "pickup", supplierId: null });
     expect(bagOf(data(body([own]))).pgFulWord).toBe("Pickup");
-    const eff = boughtJob(false, { fulfilment: "undecided", supplierId: null, effectiveFulfilment: "pickup", effectiveSupplier: SUP.id });
-    expect(bagOf(data(body([eff]))).pgSupOn).toBe(false); // no price key on this order and no supplier list: the supplier is withheld, not "none"
-    const effP = boughtJob(true, { fulfilment: "undecided", supplierId: null, effectiveFulfilment: { value: "pickup" }, effectiveSupplier: { id: SUP.id } });
-    expect(bagOf(data(body([effP], { suppliers: [SUP] })))).toMatchObject({ pgFulWord: "The pickup is at Test Supply Yard", pgSupName: "Test Supply Yard", pgSupKind: "Local", pgPickOn: true });
+    // A reader without purchase.read: the id only, no record and no list, so the supplier is withheld, not "none".
+    const eff = boughtJob(false, { fulfilment: "undecided", supplierId: null, effectiveFulfilment: "pickup", effectiveSupplierId: SUP.id });
+    expect(bagOf(data(body([eff]))).pgSupOn).toBe(false);
+    // A reader of prices: the record rides with the order (effectiveSupplier), and the list is not needed for the name.
+    const effP = boughtJob(true, { fulfilment: "undecided", supplierId: null, effectiveFulfilment: "pickup", effectiveSupplierId: SUP.id, effectiveSupplier: SUP });
+    expect(bagOf(data(body([effP], { suppliers: [] })))).toMatchObject({ pgFulWord: "The pickup is at Test Supply Yard", pgSupName: "Test Supply Yard", pgSupKind: "Local", pgPickOn: true });
+    // The order's own supplier is not read when a setting row changed it.
+    const moved = boughtJob(true, { supplierId: SUP.id, effectiveSupplierId: null });
+    expect(bagOf(data(body([moved], { suppliers: [SUP] })))).toMatchObject({ pgSupNone: true, pgSupHas: false });
   });
 
   it("reads 'Differs by order' when a change order has another mode, and tags that order's lines with its own", () => {
@@ -267,12 +279,113 @@ describe("the Order card", () => {
     expect(b.pgRdWhy).not.toBe("every line delivered");
   });
 
-  it("never shows the design's sample-only controls or lines, and no recording control", () => {
+  it("never shows the design's sample-only lines, nor an A35b control (Order and deliveries, Returns, Costs)", () => {
     const b = bagOf(data(body([boughtJob(true)], { suppliers: [SUP], costViews: costViews() })));
     expect(b).toMatchObject({
-      pgPlaceOn: false, pgPlaceRead: false, pgConfOn: false, pgMoveOn: false, pgFulDo: false, pgRecOn: false, pgRcDo: false, pgRetDo: false, pgCostDo: false, pgSupChange: false, pgSupAdd: false, pgWasteBtn: false, pgWasteRow: false,
-      pgWarnOn: false, pgPriceMeta: false, pgAsOf: false, pgOverride: false, pgMailOn: false, pgMarginOn: false, kitStale: false, pgLnActsOn: false, pgLnDecOn: false,
+      pgRecOn: false, pgRcDo: false, pgRetDo: false, pgCostDo: false, pgWasteBtn: false, pgWasteRow: false,
+      pgWarnOn: false, pgPriceMeta: false, pgAsOf: false, pgOverride: false, pgMailOn: false, pgMarginOn: false, kitStale: false,
     });
+  });
+});
+
+describe("who may act: the design's role rule cut down by the access levels and the order's own complete", () => {
+  const draft = () => order(10, "execution_draft", [line(1, "Test shingle", 3, [], { prices: true, cents: "3900" })], { effectiveSupplierId: SUP.id, supplierId: SUP.id, effectiveSupplier: SUP, total: { known: false, reason: "a line has no price" } });
+  const placed = (o: Partial<OrderView> = {}) => boughtJob(true, { fulfilment: "undecided", effectiveFulfilment: "delivery", effectiveSupplierId: SUP.id, effectiveSupplier: SUP, ...o });
+  const at = (role: MaterialsInput["role"], d: MaterialsData) => bagOf(d, { role });
+
+  it("draws Place order for the Owner and the General contractor on a draft, and a words-only line for Sales and the Project manager", () => {
+    const d = data(body([draft()], { suppliers: [SUP] }));
+    for (const role of ["owner_admin", "general_contractor"] as const) expect(at(role, d)).toMatchObject({ pgPlaceOn: true, pgPlaceRead: false, pgPlaceOff: false, pgPlaceWhy: "" });
+    for (const role of ["estimator", "project_manager"] as const) expect(at(role, data(body([draft()]))), role).toMatchObject({ pgPlaceOn: false, pgPlaceRead: true, pgPlaceReadText: "Not ordered yet. The Owner or the General contractor places the order." });
+    // Held: the button is drawn and says why it is off.
+    expect(at("owner_admin", data(body([draft()], { orderGate: { allowed: false, releaseAt: "", reasons: ["windows_open"] }, suppliers: [SUP] })))).toMatchObject({ pgPlaceOn: true, pgPlaceOff: true, pgPlaceWhy: "Resolve the agreement hold first" });
+    // Nothing known to order: off, and says so.
+    const none = order(10, "execution_draft", [line(1, "Test boot", null, [], { prices: true })], {});
+    expect(at("owner_admin", data(body([none]))).pgPlaceWhy).toBe("No line has a known quantity yet, so nothing can be ordered.");
+  });
+
+  it("follows the access table: Materials below Full takes the controls away from a role that would hold them", () => {
+    const d = data(body([draft()], { suppliers: [SUP] }), { levels: { ...LEVELS, materials: "read" } });
+    expect(at("general_contractor", d)).toMatchObject({ pgPlaceOn: false, pgSupAdd: false });
+    expect(at("general_contractor", data(body([placed()], { suppliers: [SUP] }), { levels: { ...LEVELS, materials: "read" } }))).toMatchObject({ pgSupChange: false, pgSupAdd: false });
+  });
+
+  it("draws pickup or delivery as choices only on an order made undecided and not complete, else as words", () => {
+    const o = placed({ fulfilment: "undecided", effectiveFulfilment: "undecided" });
+    const b = at("general_contractor", data(body([o], { suppliers: [SUP] })));
+    expect(b).toMatchObject({ pgFulDo: true, pgFulRead: false });
+    expect((b.pgFuls as Array<{ label: string; pressed: string }>).map((x) => [x.label, x.pressed])).toEqual([["Pickup", "false"], ["Delivery", "false"], ["Undecided", "true"]]);
+    expect(at("general_contractor", data(body([placed({ fulfilment: "delivery" })], { suppliers: [SUP] })))).toMatchObject({ pgFulDo: false, pgFulRead: true });
+    expect(at("owner_admin", data(body([placed({ complete: true })], { suppliers: [SUP] })))).toMatchObject({ pgFulDo: false, pgFulRead: true, pgSupChange: false });
+    expect(at("estimator", data(body([o], { suppliers: [] })))).toMatchObject({ pgFulDo: false, pgFulRead: true });
+  });
+
+  it("hides every control of an order whose complete is true", () => {
+    const o = placed({ complete: true });
+    const b = at("owner_admin", data(body([o], { suppliers: [SUP] }), { schedule: sched(entry()) }));
+    expect(b).toMatchObject({ pgConfOn: false, pgMoveOn: false, pgDelOn: false, pgSupChange: false, pgFulDo: false });
+    expect((b.kitFrActs as Array<{ label: string }>).map((a) => a.label)).not.toContain("Record delivery");
+    const sheet = bagOf(data(body([o], { suppliers: [SUP] })), { ui: { ...NO_UI, line: id(1) } });
+    expect(sheet).toMatchObject({ pgLnActsOn: false, pgLnDecOn: false, pgLnRead: true, pgLnReadT: "Nothing more to record on this line." });
+  });
+
+  it("draws Confirm delivery for the Owner and the General contractor, and Move delivery for the Owner or the General contractor on his assigned job", () => {
+    const d = (assigned: boolean | null) => data(body([placed()], { suppliers: [SUP] }), { schedule: sched(entry()), assignedToMe: assigned });
+    expect(at("owner_admin", d(null))).toMatchObject({ pgConfOn: true, pgMoveOn: true });
+    expect(at("general_contractor", d(null))).toMatchObject({ pgConfOn: true, pgMoveOn: false });
+    expect(at("general_contractor", d(false))).toMatchObject({ pgConfOn: true, pgMoveOn: false });
+    expect(at("general_contractor", d(true))).toMatchObject({ pgConfOn: true, pgMoveOn: true });
+    expect(at("estimator", d(null))).toMatchObject({ pgConfOn: false, pgMoveOn: false });
+    // A confirmed day is not confirmed again; Production below Full takes both away.
+    expect(at("owner_admin", data(body([placed()], { suppliers: [SUP] }), { schedule: sched(entry({ status: "confirmed", confirmationNote: "By phone" })) }))).toMatchObject({ pgConfOn: false, pgMoveOn: true });
+    expect(at("owner_admin", data(body([placed()], { suppliers: [SUP] }), { schedule: sched(entry()), levels: { ...LEVELS, production: "read" } }))).toMatchObject({ pgConfOn: false, pgMoveOn: false });
+  });
+
+  it("offers Record delivery in the frame while a bought line has units open, to the doers only, never while held", () => {
+    const acts = (role: MaterialsInput["role"], d: MaterialsData) => (at(role, d).kitFrActs as Array<{ label: string }>).map((a) => a.label);
+    const d = data(body([placed()], { suppliers: [SUP] }));
+    expect(acts("owner_admin", d)).toEqual(["Record delivery", "Pick list (PDF)"]); // the frame holds two; the table link moves to the page
+expect(acts("estimator", d)).toEqual(["Pick list (PDF)", "Pick list (table)"]);
+    expect(acts("general_contractor", d)).toContain("Record delivery");
+    expect(acts("estimator", d)).not.toContain("Record delivery");
+    expect(acts("owner_admin", data(body([draft()], { suppliers: [SUP] })))).not.toContain("Record delivery");
+  });
+
+  it("draws the line sheet's actions on a bought line with units open, and accept or refuse on a substitution waiting for a decision", () => {
+    const l = line(1, "Test shingle", 10, [ev(id(1), "purchase", 10), ev(id(1), "delivered", 4), ev(id(1), "delivered_wrong", 2), ev(id(1), "shorted", 1)], { prices: true, cents: "3900" });
+    const o = order(10, "execution_draft", [l], { fulfilment: "delivery", effectiveSupplierId: SUP.id, effectiveSupplier: SUP, total: { known: false, reason: "x" } });
+    const sheet = (role: MaterialsInput["role"]) => bagOf(data(body([o], { suppliers: [SUP] })), { role, ui: { ...NO_UI, line: id(1) } });
+    const owner = sheet("owner_admin");
+    expect((owner.pgLnActs as Array<{ label: string; off: boolean }>).map((a) => [a.label, a.off])).toEqual([["Delivered wrong…", false], ["Mark short…", false], ["Cancelled by the store…", false], ["Reorder…", false]]);
+    expect(owner).toMatchObject({ pgLnActsOn: true, pgLnDecOn: true });
+    expect((owner.pgLnDecs as Array<{ t: string }>)[0]!.t).toBe("2 units substituted, waiting for a decision");
+    expect(sheet("general_contractor")).toMatchObject({ pgLnActsOn: true, pgLnDecOn: true });
+    // Sales read the line, and the sheet says so; no return control anywhere (A35b).
+    expect(sheet("estimator")).toMatchObject({ pgLnActsOn: false, pgLnDecOn: false, pgLnRead: true, pgLnReadT: "You can read this line. The Owner and the General contractor record what happens to it." });
+    expect(text(owner)).not.toContain("Record a return");
+  });
+
+  it("opens each sheet's keys from the typed state: Place order, Confirm, Move, Record delivery, Change and Add supplier", () => {
+    const d = data(body([placed({ fulfilment: "undecided", effectiveFulfilment: "undecided" })], { suppliers: [SUP] }), { schedule: sched(entry()) });
+    const sheet = (s: UiState["sheet"], f: Record<string, string> = {}, over: Partial<UiState> = {}) => bagOf(d, { ui: { ...NO_UI, sheet: s, f, ...over } });
+    const place = sheet("place", { sup: SUP.id, mode: "delivery", ["pp:" + id(1)]: "39.50" });
+    expect(place.shp).toMatchObject({ PG71: true, PGLINE: false });
+    expect((place.pg71Lines as Array<{ name: string; v: string; ps: string }>)[0]).toMatchObject({ name: "Test shingle", v: "39.50", ps: "Pricebook price $39.00" });
+    expect(place.pg71Total).toBe("Known so far $790.00 (order total unknown)"); // one line has no known quantity: the total stays unknown
+    expect((place.pgModes as Array<{ label: string; pressed: string }>).map((x) => [x.label, x.pressed])).toEqual([["Pickup", "false"], ["Delivery", "true"]]);
+    expect((place.pgSups as Array<{ label: string; pressed: string }>).map((x) => [x.label, x.pressed])).toEqual([["Test Supply Yard · Local supplier", "true"]]);
+    expect(sheet("place").pg71Total).toBe("unknown: no line has both a quantity and a price");
+    expect(sheet("conf").pgConfWhat).toBe("Delivery on Dec 18, 2026");
+    expect(sheet("conf", {}, { files: { confirm: "slip.pdf · 3 KB" } }).pgFileName).toBe("slip.pdf · 3 KB");
+    const move = sheet("move", { date: "Dec 21", reason: "weather" });
+    expect(move).toMatchObject({ kitSheetS: true, kitOn: { P76: true }, kitSheetTitle: "Reschedule the delivery · P-2001" });
+    expect((move.kitRs as { now: string; reasons: Array<{ label: string; pressed: string }> }).reasons.map((x) => [x.label, x.pressed])).toEqual([["Weather", "true"], ["Crew", "false"], ["Materials", "false"], ["Customer", "false"]]);
+    expect(sheet("rec")).toMatchObject({ kitOn: { P73: true }, kitSheetTitle: "Record delivery · P-2001" });
+    expect(sheet("supadd", { sname: "New Yard" })).toMatchObject({ kitOn: { P75: true }, kitF: { sname: "New Yard" } });
+    expect(sheet("sup", { sup: SUP.id }).shp).toMatchObject({ PGSUP: true });
+    // The stale banner is the PG sheets' own and says nothing of a person; a kit sheet never sets it (its text is the design's).
+    expect(sheet("place", {}, { stale: true })).toMatchObject({ kitStale: true, pgStaleOrder: "This changed since you opened it. Reload to see the latest, then try again." });
+    expect(sheet("move", {}, { stale: true, msg: "The delivery day changed since you opened this. Nothing was saved." })).toMatchObject({ kitStale: false, kitMsg: "The delivery day changed since you opened this. Nothing was saved." });
   });
 });
 
@@ -298,12 +411,14 @@ describe("the fold: a reorder line is no row, and no unit counts twice", () => {
   });
 
   it("keeps the reorder's events in the root line's sheet and in the timeline once each", () => {
-    const sheet = bagOf(data(body(orders)), { ui: { line: id(1) } });
-    expect(sheet.shp).toEqual({ PGLINE: true });
+    const sheet = bagOf(data(body(orders)), { ui: { ...NO_UI, line: id(1) } });
+    expect(sheet.shp).toMatchObject({ PGLINE: true, PGACT: false, PG71: false });
     expect((sheet.pgLnHist as Array<{ t: string }>).length).toBe(5);
     expect((sheet.pgLnFacts as Array<{ k: string; v: string }>).find((x) => x.k === "Reordered")!.v).toBe("8");
     expect((sheet.pgLnFacts as Array<{ k: string; v: string }>).find((x) => x.k === "Ordered")!.v).toBe("20");
-    expect(sheet).toMatchObject({ pgLnActsOn: false, pgLnActs: [], pgLnRead: true });
+    expect(sheet).toMatchObject({ pgLnActsOn: true, pgLnRead: false });
+    // 20 shorted 8 and 8 were reordered: nothing is left to reorder, and the control says so.
+    expect((sheet.pgLnActs as Array<{ label: string; off: boolean }>).find((a) => a.label === "Reorder…")).toMatchObject({ off: true });
     const tl = (b.pgTl as Array<{ t: string }>).map((x) => x.t);
     expect(tl.filter((x) => x === "Test shingle: 5 delivered")).toHaveLength(1);
   });
@@ -336,7 +451,7 @@ describe("no design sample reaches the bag's output", () => {
   const sentinels: string[] = [...sampleSentinels(registry), "West store", "Jaran", "Carson", "4471", "Nov 18", "Nov 12", "Nov 15", "Architectural shingle", "P-1036", "P-1032", "$3,656.60"];
   const everything = [
     bagOf(data(body([boughtJob(true)], { suppliers: [SUP], costViews: costViews() }))), bagOf(data(body([boughtJob(true)]))), bagOf(data(body([]))), bagOf(data("unavailable")),
-    ...(["picklist", "deliveries", "returns", "costs"] as const).flatMap((tab) => ["owner_admin", "general_contractor", "estimator", "project_manager"].map((role) => bagOf(data(body([boughtJob(role === "owner_admin" || role === "general_contractor", { fulfilment: "delivery" })], { suppliers: [SUP], costViews: costViews() }), { schedule: sched(entry({ status: "confirmed", confirmationNote: "By phone" })) }), { tab, role: role as never, ui: { line: id(1) } }))),
+    ...(["picklist", "deliveries", "returns", "costs"] as const).flatMap((tab) => ["owner_admin", "general_contractor", "estimator", "project_manager"].map((role) => bagOf(data(body([boughtJob(role === "owner_admin" || role === "general_contractor", { fulfilment: "delivery" })], { suppliers: [SUP], costViews: costViews() }), { schedule: sched(entry({ status: "confirmed", confirmationNote: "By phone" })) }), { tab, role: role as never, ui: { ...NO_UI, line: id(1) } }))),
   ];
   it("holds no sample customer, job number, supplier or figure for a synthetic job, in any role or tab", () => {
     expect(sentinels.length).toBeGreaterThan(30);
@@ -344,17 +459,20 @@ describe("no design sample reaches the bag's output", () => {
     expect(sentinels.filter((w) => out.includes(w))).toEqual([]);
   });
 
-  it("renders the page without the design's sample sentences or any recording control, per role and tab", () => {
+  it("renders the page without the design's sample sentences, with a control only where the role holds it, per role and tab", () => {
     const LITERALS = ["Carson or Jaran", "Wed Nov 18", "As of 10:12", "captured Nov 15", "quote v2", "Hidden-condition", "Starter strip rounds", "10:09 am", "Carson DeYoung"];
-    const CONTROLS = ["Place order…", "Confirm delivery…", "Move delivery…", "Record delivery…", "Record a return…", "Add supplier invoice…", "Add supplier credit…", "Record supplier payment…", "Type receipt totals…", "Change supplier…", "Add a supplier…", "Photograph the receipt…", "Enter waste for this job…", "Choose a receipt file", "Accept", "Refuse…", "Delivered wrong…", "Mark short…", "Reorder…"];
+    // A35b's controls are absent for everyone; the rest are the Owner's and the General contractor's, absent for Sales and the Project manager.
+    const A35B = ["Record a return…", "Add supplier invoice…", "Add supplier credit…", "Record supplier payment…", "Type receipt totals…", "Photograph the receipt…", "Choose a receipt file", "Enter waste for this job…", "Place order…"];
+    const DOERS = ["Confirm delivery…", "Move delivery…", "Change supplier…", "Add a supplier…", "Delivered wrong…", "Mark short…", "Reorder…", "Accept", "Refuse…"];
     for (const role of ["owner_admin", "general_contractor", "estimator", "project_manager"] as const) {
       for (const tab of ["picklist", "deliveries", "returns", "costs"] as const) {
         const priced = role === "owner_admin" || role === "general_contractor";
-        const v = bagOf(data(body([boughtJob(priced, { fulfilment: "delivery" })], { suppliers: [SUP], costViews: priced ? costViews() : undefined }), { schedule: sched(entry()) }), { role, tab, ui: { line: id(1) } });
+        const v = bagOf(data(body([boughtJob(priced, { fulfilment: "delivery" })], { suppliers: [SUP], costViews: priced ? costViews() : undefined }), { schedule: sched(entry()) }), { role, tab, ui: { ...NO_UI, line: id(1) } });
         const html = renderToStaticMarkup(createElement("div", null, Page(v), PageAfter(v)));
         const plain = html.replace(/<[^>]*>/g, " ");
         expect(LITERALS.filter((x) => plain.includes(x)), `${role} ${tab}`).toEqual([]);
-        expect(CONTROLS.filter((x) => plain.includes(x)), `${role} ${tab}`).toEqual([]);
+        expect(A35B.filter((x) => plain.includes(x)), `${role} ${tab}`).toEqual([]);
+        if (!priced) expect(DOERS.filter((x) => plain.includes(x)), `${role} ${tab}`).toEqual([]);
         expect(plain).toContain("Test shingle");
       }
     }
@@ -369,7 +487,7 @@ describe("no design sample reaches the bag's output", () => {
 
 describe("the page's words", () => {
   it("has every fixed sentence this page writes in both word files, with the same markers", () => {
-    const files = ["app/pages/project/materials/bag.ts", "app/pages/project/materials/Materials.tsx", "app/pages/project/materials/data.ts"];
+    const files = ["bag", "sheets", "save", "actions", "data"].map((f) => `app/pages/project/materials/${f}.ts`).concat("app/pages/project/materials/Materials.tsx");
     const found = new Set<string>();
     for (const f of files) for (const m of read(f).matchAll(/\bt[p]?\(\s*"((?:[^"\\]|\\.)*)"/g)) found.add(JSON.parse(`"${m[1]}"`));
     expect(found.size).toBeGreaterThan(60);

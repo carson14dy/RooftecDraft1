@@ -1,25 +1,34 @@
-// The Materials page (A35a, part 1: read only): the generated screen's Page (the project frame, then PageBody) and PageAfter
-// (app/ui/generated/_pages/Project-Materials.tsx) drawn from the page bag (./bag.ts) on the job's orders (./data.ts). The shell's own values come
-// from the office layout's bag (Outlet context). Nothing on it records, places, confirms, moves or changes anything yet: those controls are
-// P3's, and no control that does nothing is drawn. The line events sheet opens read only.
-import { useCallback, useEffect, useMemo, useState } from "react";
+// The Materials page (A35a): the generated screen's Page (the project frame, then PageBody) and PageAfter (app/ui/generated/_pages/Project-Materials.tsx)
+// drawn from the page bag (./bag.ts) on the job's orders (./data.ts). The shell's own values come from the office layout's bag (Outlet context).
+// P3 wires the controls: Place order, Confirm and Move delivery, pickup or delivery, the supplier, Record delivery and the line events, each by
+// the sheet's Save (./save.ts), and reads the page again after a write. A control the person's role or the order's `complete` rules out is not drawn.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { syncModal, trapTab } from "../../../kit/Sheet";
 import type { MemberRole } from "../../../lib/viewer";
+import { todayIn } from "../../../shell/ProjectFrame";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Materials";
 import type { Bag } from "../../../ui/runtime";
-import { type Actions, materialsBag, NO_UI, TAB_IDS, type Tab, type UiState } from "./bag";
+import { fileProblem, type KeyBook, type PickedFile, sizeText } from "./actions";
+import { type Actions, materialsBag, modelOf, NO_UI, TAB_IDS, type Tab, type UiState } from "./bag";
 import { useMaterialsData } from "./data";
+import { acceptSubstitution, chooseFulfilment, type Outcome, saveSheet, type SaveEnv } from "./save";
+import KitSheets from "./KitSheets";
+import { canRecord, gatesOf } from "./sheets";
+import type { FileSlot, Quick, Sheet } from "./ui";
 import { t } from "./words";
+
+/** The heading each sheet puts focus on when it opens. */
+const FOCUS: Record<string, string> = { line: "pg-line-h", act: "pg-act-h", place: "pg-71-h", conf: "pg-conf-h", sup: "pg-sup2-h", rec: "kit-sheet-s-h", supadd: "kit-sheet-s-h", move: "kit-sheet-s-h" };
 
 export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const asked = params.get("tab");
   const tab: Tab = TAB_IDS.find((x) => x === asked) ?? "picklist";
-  const { data, reload } = useMaterialsData(jobId);
+  const { data, reload } = useMaterialsData(jobId, role);
   // The clock is read only after mount (the frame's due chip is the one text that reads it), so the server's render and the first client render match.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -31,32 +40,121 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
   const [host, setHost] = useState<HTMLElement | null>(null);
   useEffect(() => setHost(document.body), []);
   const [ui, setUi] = useState<UiState>(NO_UI);
+  const [notice, setNotice] = useState<{ text: string; offerMove: boolean } | null>(null);
+  const uiRef = useRef(ui);
+  uiRef.current = ui;
+  // What a write needs that is not typed text: the chosen files, one key per intent, the documents already filed.
+  const files = useRef<Partial<Record<FileSlot, File>>>({});
+  const keys = useRef<KeyBook>(new Map());
+  const filed = useRef(new Map<string, string>());
 
-  const act: Actions = useMemo(
-    () => ({
+  const today = now ? todayIn(now, timeZone ?? "America/Chicago") : null;
+  const body = typeof data.materials === "string" ? null : data.materials;
+  const model = useMemo(() => (body ? modelOf(body) : null), [body]);
+  const envOf = useCallback((): SaveEnv | null => {
+    if (!body || !model || !today) return null;
+    const sched = typeof data.schedule === "string" ? null : data.schedule.schedule.delivery;
+    return { f: (...a) => fetch(...a), jobId, today, ui: uiRef.current, files: files.current as Partial<Record<FileSlot, PickedFile>>, keys: keys.current, filed: filed.current, m: model, body, exec: model.exec, dv: sched && sched.status !== "cancelled" ? sched : null };
+  }, [body, model, today, data.schedule, jobId]);
+
+  const finish = useCallback((o: Outcome) => {
+    if (o.done) {
+      keys.current.clear();
+      files.current = {};
+      setUi(NO_UI);
+      setNotice({ text: o.notice, offerMove: !!o.offerMove });
+      reload();
+      return;
+    }
+    setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "", stale: !!o.stale }));
+    if (o.reload) reload();
+  }, [reload]);
+
+  const closeAll = useCallback(() => {
+    files.current = {};
+    setUi(NO_UI);
+  }, []);
+  const act: Actions = useMemo(() => {
+    const chosen = (slot: FileSlot, file: File | null | undefined) => {
+      if (!file) return;
+      const problem = fileProblem(file);
+      const errKey = slot === "confirm" ? "file" : "photo";
+      if (problem) {
+        delete files.current[slot];
+        setUi((u) => ({ ...u, files: { ...u.files, [slot]: undefined }, err: { ...u.err, [errKey]: problem }, msg: "" }));
+        return;
+      }
+      files.current[slot] = file;
+      setUi((u) => ({ ...u, files: { ...u.files, [slot]: `${file.name} · ${sizeText(file.size)}` }, err: { ...u.err, [errKey]: "" }, msg: "" }));
+    };
+    return {
       go: (href) => navigate(href),
       tab: (id) => {
         setParams(id === "picklist" ? {} : { tab: id }, { replace: true });
         // The arrow keys move between tabs: focus follows the chosen tab.
         setTimeout(() => document.getElementById("pg-tab-" + id)?.focus(), 0);
       },
-      openLine: (id) => setUi({ line: id }),
-      closeSheet: () => setUi(NO_UI),
+      openLine: (id) => setUi({ ...NO_UI, line: id }),
+      closeSheet: closeAll,
       retry: reload,
       menuKey: () => {},
-    }),
-    [navigate, reload, setParams],
-  );
+      open: (sheet: Exclude<Sheet, "">, init) => {
+        files.current = {};
+        const exec = model?.exec ?? null;
+        const start: Record<string, string> =
+          sheet === "place" && exec ? { sup: exec.effectiveSupplierId ?? "", mode: exec.effectiveFulfilment === "undecided" ? "" : exec.effectiveFulfilment } : {};
+        setUi((u) => ({ ...NO_UI, line: sheet === "act" ? u.line : "", sheet, mode: init?.mode ?? "", actRow: init?.row ?? "", f: { ...start, ...init?.f } }));
+      },
+      field: (k, v) => setUi((u) => ({ ...u, f: { ...u.f, [k]: v }, err: { ...u.err, [k]: "" }, msg: "", stale: false })),
+      save: () => {
+        if (uiRef.current.busy) return;
+        const env = envOf();
+        if (!env) return;
+        setUi((u) => ({ ...u, busy: true, msg: "" }));
+        void saveSheet(env).then(finish);
+      },
+      pickFile: (slot) => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+        input.onchange = () => chosen(slot, input.files?.[0]);
+        input.click();
+      },
+      fileChosen: chosen,
+      quick: (q: Quick) => {
+        const env = envOf();
+        if (!env || uiRef.current.busy) return;
+        setNotice(null);
+        setUi((u) => ({ ...u, busy: true }));
+        void (q.kind === "fulfil" ? chooseFulfilment(env, q) : acceptSubstitution(env, q.row)).then((o) => {
+          if (o.done) finish(o);
+          else {
+            setUi((u) => ({ ...u, busy: false }));
+            if (o.msg) setNotice({ text: o.msg, offerMove: false });
+            if (o.stale || o.reload) reload();
+          }
+        });
+      },
+      reload: () => {
+        setUi((u) => ({ ...u, stale: false, msg: "" }));
+        reload();
+      },
+      keep: () => {
+        setUi((u) => ({ ...u, stale: false, msg: "" }));
+        reload();
+      },
+    };
+  }, [navigate, reload, setParams, model, envOf, finish, closeAll]);
   const v = useMemo(() => materialsBag({ jobId, role, timeZone, tab, data, now, ui, act, office }), [jobId, role, timeZone, tab, data, now, ui, act, office]);
 
-  // The line sheet is modal: Tab stays inside, the page behind is inert, Escape closes it and focus goes back to the line's button.
-  const lineOpen = ui.line !== "";
-  const close = useCallback(() => setUi(NO_UI), []);
+  // A sheet is modal: Tab stays inside, the page behind is inert, Escape closes it and focus goes back to the control that opened it.
+  const sheetKey = ui.sheet || (ui.line ? "line" : "");
+  const close = closeAll;
   useEffect(() => {
-    if (!lineOpen) return undefined;
+    if (!sheetKey) return undefined;
     const from = document.activeElement as HTMLElement | null;
     syncModal(false);
-    document.getElementById("pg-line-h")?.focus();
+    document.getElementById(FOCUS[sheetKey] ?? "pg-line-h")?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
       else if (e.key === "Tab") trapTab(e, false);
@@ -69,7 +167,14 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
         if (from && document.contains(from)) from.focus();
       }, 0);
     };
-  }, [lineOpen, close]);
+  }, [sheetKey, close]);
+
+  // The lines under the page's own cards: what the last write said, and what is missing (a delivery day, the waste that makes a quantity known).
+  const gates = gatesOf(role, data.levels, data.assignedToMe);
+  const exec = model?.exec ?? null;
+  const dv = typeof data.schedule === "string" ? null : data.schedule.schedule.delivery;
+  const dayMissing = !!exec && !exec.complete && model!.bought && exec.effectiveFulfilment !== "undecided" && typeof data.schedule !== "string" && (!dv || dv.status === "cancelled") && gates.move;
+  const wasteMissing = !!exec && !model!.bought && role === "owner_admin" && exec.lines.some((l) => l.ordered === null);
 
   const loading = data.head === "loading" || data.materials === "loading";
   return (
@@ -79,8 +184,49 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
           {t("Loading the order…")}
         </p>
       ) : null}
+      {notice ? (
+        <p className="kit-p kit-notice" role="status">
+          {notice.text}{" "}
+          {notice.offerMove && gates.move ? (
+            <button type="button" className="kit-act sv-f" aria-haspopup="dialog" onClick={() => act.open("move")}>
+              {t("Move delivery")}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+      {dayMissing && !(notice && notice.offerMove) ? (
+        <p className="kit-p kit-notice" role="status">
+          {t("No delivery day is saved for this order.")}{" "}
+          <button type="button" className="kit-act sv-f" aria-haspopup="dialog" onClick={() => act.open("move")}>
+            {t("Move delivery")}
+          </button>
+        </p>
+      ) : null}
+      {wasteMissing ? (
+        <p className="kit-p kit-notice" role="status">
+          {t("Some quantities are unknown until waste is entered for this job.")}{" "}
+          <button type="button" className="kit-act sv-f" onClick={() => act.go(`/projects/${encodeURIComponent(jobId)}/measurements`)}>
+            {t("Enter waste in Measure")}
+          </button>
+        </p>
+      ) : null}
+      {exec && model && canRecord(model, gates) ? (
+        <p className="kit-p">
+          <a className="kit-act sv-f" href={`/api/material-orders/${encodeURIComponent(exec.id)}/pick-list.csv`}>
+            {t("Pick list (table)")}
+          </a>
+        </p>
+      ) : null}
       {Page(v)}
-      {host ? createPortal(PageAfter(v), host) : null}
+      {host
+        ? createPortal(
+            <div data-sh-words style={{ display: "contents" }}>
+              {PageAfter(v)}
+              {v.kitSheetS ? <KitSheets v={v} /> : null}
+            </div>,
+            host,
+          )
+        : null}
     </div>
   );
 }

@@ -85,9 +85,15 @@ export interface OrderView {
   /** The order's own mode (set when it was created). */
   fulfilment: Fulfilment;
   supplierId: string | null;
-  /** The engine's effective supplier and mode (A35 order settings, a parallel pull request): read when present, else the order's own. */
-  effectiveSupplier?: string | { id?: string; supplierId?: string; name?: string } | null;
-  effectiveFulfilment?: Fulfilment | { value?: Fulfilment; mode?: Fulfilment } | null;
+  /** What the order has now (A35 order settings, migration 121): the newest setting row's supplier and mode over the order's own. */
+  effectiveSupplierId: string | null;
+  effectiveFulfilment: Fulfilment;
+  /** The newest setting row's id, or null when none: the `expectedSettingId` of every write that changes the supplier or the mode. */
+  settingId: string | null;
+  /** The server's one rule for a finished order (migration 122): its supplier and mode no longer change, and the page draws no control for it. */
+  complete: boolean;
+  /** The supplier's own record: only for a reader of prices (purchase.read). */
+  effectiveSupplier?: SupplierView | null;
   contractVersionId: string;
   changeVersionId: string | null;
   warnings: Array<{ code: string; constant: string | null; message: string }>;
@@ -138,6 +144,9 @@ export interface ScheduleEntry {
   rescheduleReason: string | null;
   confirmationNote: string | null;
   confirmationDocumentId: string | null;
+  /** Echoed by a confirmation, so the same dates and crew are no change. */
+  crewMemberId?: string | null;
+  moveGroup?: string | null;
 }
 
 /** The part of GET /api/projects/:id/readiness this page reads. `permit.feeCents` and `cardFeeCents` are there only for a role that sees the permit fee. */
@@ -154,9 +163,11 @@ export interface MaterialsData {
   schedule: Load<ScheduleBody>;
   /** The role's level on each access area (GET /api/me/access); null until read. */
   levels: Record<string, string> | null;
+  /** The General contractor's job: whether it is assigned to him (GET /api/projects/:id/gc-assignment); null while unread, and for any other role. */
+  assignedToMe: boolean | null;
 }
 
-export const LOADING: MaterialsData = { head: "loading", overview: "loading", materials: "loading", schedule: "loading", levels: null };
+export const LOADING: MaterialsData = { head: "loading", overview: "loading", materials: "loading", schedule: "loading", levels: null, assignedToMe: null };
 
 async function read<T>(call: Promise<T>): Promise<Load<T>> {
   try {
@@ -167,13 +178,14 @@ async function read<T>(call: Promise<T>): Promise<Load<T>> {
   }
 }
 
-export function useMaterialsData(jobId: string): { data: MaterialsData; reload: () => void } {
+export function useMaterialsData(jobId: string, role: string = ""): { data: MaterialsData; reload: () => void } {
   const [data, setData] = useState<MaterialsData>(LOADING);
   const [n, setN] = useState(0);
   useEffect(() => {
     const ctl = new AbortController();
     const set = (patch: Partial<MaterialsData>) => !ctl.signal.aborted && setData((d) => ({ ...d, ...patch }));
-    setData(LOADING);
+    // A reload keeps what is drawn (an open sheet, typed text) and replaces each part as its answer comes: only the first read shows the loading state.
+    if (n === 0) setData(LOADING);
     void read(api<JobHead>("GET", `/api/projects/${jobId}`, undefined, ctl.signal)).then((head) => set({ head }));
     void read(api<OverviewBody>("GET", `/api/projects/${jobId}/overview`, undefined, ctl.signal)).then((overview) => set({ overview }));
     void read(api<MaterialsBody>("GET", `/api/projects/${jobId}/materials`, undefined, ctl.signal)).then((materials) => set({ materials }));
@@ -181,7 +193,16 @@ export function useMaterialsData(jobId: string): { data: MaterialsData; reload: 
     void api<{ areas: Array<{ area: string; level: string }> }>("GET", "/api/me/access", undefined, ctl.signal)
       .then((a) => set({ levels: Object.fromEntries(a.areas.map((x) => [x.area, x.level])) }))
       .catch(() => set({ levels: null }));
+    if (role === "general_contractor") {
+      // Whose job it is: the assignment names a user, and /api/me says which user this is.
+      void Promise.all([
+        api<{ userId: string }>("GET", "/api/me", undefined, ctl.signal),
+        api<{ current: { generalContractor: { userId: string } } | null }>("GET", `/api/projects/${jobId}/gc-assignment`, undefined, ctl.signal),
+      ])
+        .then(([me, a]) => set({ assignedToMe: !!me.userId && a.current?.generalContractor.userId === me.userId }))
+        .catch(() => set({ assignedToMe: false }));
+    }
     return () => ctl.abort();
-  }, [jobId, n]);
+  }, [jobId, role, n]);
   return { data, reload: useCallback(() => setN((x) => x + 1), []) };
 }

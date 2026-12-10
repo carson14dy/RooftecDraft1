@@ -28,5 +28,5 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 ## Open items for Carson
 
-- `material_day`'s guard (028) is Owner/Admin only, so a General contractor's delivery that writes a lien day is refused by the database (403). The delivered default now reaches it for an order chosen `delivery`. Not changed (the lien ledger).
-- Nothing clears a choice back to none or `undecided`.
+- May the General contractor's delivery to site write the lien delivery day? Recommendation: yes, only the day the event trigger writes for an event he recorded; a direct `material_day` insert stays Owner/Admin. Until then his delivery saves with no stated receipt and no day, as on main (A14.md:92).
+- Nothing clears a supplier.

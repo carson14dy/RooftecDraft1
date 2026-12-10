@@ -1,7 +1,7 @@
 -- A35: the supplier and the pick-up or delivery of a material order, chosen after the order exists (the Materials screen's Supplier
 -- card, its Pickup/Delivery control and Place order). Append-only: the order row (030) is never changed. The newest row that sets a
--- field wins for that field, so a row may set the supplier, the fulfilment or both. Nothing here clears a value back to "none" or
--- "undecided". The fulfilment is chosen only on an order created 'undecided' (the execution draft always is), which keeps the lien
+-- field wins for that field, so a row may set the supplier, the fulfilment or both. Nothing here clears a supplier, and a fulfilment goes back to
+-- 'undecided' only by choosing 'undecided'. The fulfilment is chosen only on an order created 'undecided' (the execution draft always is), which keeps the lien
 -- delivery day of 030's material_event_day exact: that trigger still reads the order's own column and the event's received_as.
 -- Who: an active Owner/Admin or General contractor (the guards of 030 as widened by 037). The order hold does NOT hold a choice (choosing
 -- buys nothing); a cancelled agreement ('closed') does. The supplier is locked once the order has a purchase or a supplier invoice;
@@ -11,7 +11,7 @@ create table material_order_setting (
   company_id uuid not null references company (id),
   order_id uuid not null,
   supplier_id uuid,
-  fulfilment text check (fulfilment is null or fulfilment in ('pickup', 'delivery')),
+  fulfilment text check (fulfilment is null or fulfilment in ('pickup', 'delivery', 'undecided')),
   -- Written by the guard under the order's lock: 1, 2, 3 ... per order, so the newest row is exact (now() is the transaction's start).
   seq bigint not null default 0,
   idempotency_key text not null check (length(idempotency_key) between 8 and 200),

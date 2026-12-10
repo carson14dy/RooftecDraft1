@@ -730,7 +730,7 @@ interface EventInput {
 export function registerMaterialRoutes(api: express.Router, route: Route, deps: { db: RequestPool; auth: Auth; orderGate: OrderGate }): void {
   const { db, auth, orderGate } = deps;
 
-  const SETTING_FULFILMENT = ["pickup", "delivery"] as const;
+  const SETTING_FULFILMENT = ["pickup", "delivery", "undecided"] as const;
   /** The supplier and fulfilment a request names (each optional). Neither empty is refused by the caller. */
   function settingIn(b: Record<string, unknown>): { supplierId: string | null; fulfilment: (typeof SETTING_FULFILMENT)[number] | null } {
     return {
@@ -788,7 +788,8 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     // A35 (2026-12-10 reading): a delivery that says nothing about how it was received, on an order made 'undecided' whose pick-up or
     // delivery was chosen since, takes that choice. It is resolved after the replay check (the hash holds what the client sent) and the
     // stored row says it, so 030's day trigger and writesDeliveryDay agree. No choice means no stated receipt: no day, as before.
-    if (kind === "delivered" && receivedAs === null && line.fulfilment === "undecided") {
+    // Only for a person who may write a material day (agreement.manage, Owner/Admin; A14.md:92): the General contractor keeps no stated receipt, as on main.
+    if (kind === "delivered" && receivedAs === null && line.fulfilment === "undecided" && can(actor, "agreement.manage")) {
       receivedAs = line.effective === "delivery" ? "delivered_to_site" : line.effective === "pickup" ? "picked_up" : null;
     }
     if (kind === "purchase") await requireOrderOpen(c, orderGate, line.project_id);

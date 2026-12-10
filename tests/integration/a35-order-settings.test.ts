@@ -18,6 +18,7 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
   let held: ExecutedAt; // hold on
   let relA: ExecutedAt; // hold released: Place order with a choice, deliveries
   let relB: ExecutedAt; // hold released: pick-up, reorder, supplier invoice
+  let relC: ExecutedAt; // hold released: the General contractor's and the Owner's delivery
   let gone: ExecutedAt; // cancelled
   let TODAY = "";
   let supA = "";
@@ -65,9 +66,11 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     held = await executedAt(w, "10000.00");
     relA = await executedAt(w, "10000.00");
     relB = await executedAt(w, "10000.00");
+    relC = await executedAt(w, "10000.00");
     gone = await executedAt(w, "10000.00");
     await release(relA);
     await release(relB);
+    await release(relC);
     supA = await supplier("Synthetic Supply A");
     supB = await supplier("Synthetic Supply B");
   }, 300_000);
@@ -242,7 +245,7 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     const l0 = known(order)[0]!;
     const r1 = await setting(jaran, order.id, { supplierId: supA, fulfilment: "pickup", expectedSettingId: null });
     expect(r1.status, JSON.stringify(r1.body)).toBe(201);
-    const d = await ev(jaran, l0.id, "delivered", 1);
+    const d = await ev(w.ownerA, l0.id, "delivered", 1);
     expect(d.status, JSON.stringify(d.body)).toBe(201);
     expect(d.body.event.receivedAs).toBe("picked_up");
     expect(await days(relB)).toBe(0);
@@ -281,6 +284,37 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
       expect(await asMember(w, m, (cl) => attemptWithMessage(cl, settingSql, [order.id, supA, null, key("raw")]))).toMatch(/^RT409: order_closed/);
     }
     expect((await rows(order.id)).length).toBe(0);
+  });
+
+  it("j. the three modes; a delivery takes the choice only for a person who may write a lien day (A14.md:92): the Owner does, the General contractor saves as on main", async () => {
+    const order = await draftOrder(relC.projectId);
+    const line = known(order)[0]!;
+    const a = await setting(jaran, order.id, { fulfilment: "delivery", expectedSettingId: null });
+    expect(a.status, JSON.stringify(a.body)).toBe(201);
+    const b = await setting(jaran, order.id, { fulfilment: "undecided", expectedSettingId: a.body.order.settingId });
+    expect(b.status, JSON.stringify(b.body)).toBe(201);
+    expect(b.body.order.effectiveFulfilment).toBe("undecided");
+    const c = await setting(jaran, order.id, { fulfilment: "delivery", expectedSettingId: b.body.order.settingId });
+    expect(c.status, JSON.stringify(c.body)).toBe(201);
+    expect(c.body.order.effectiveFulfilment).toBe("delivery");
+    // Jaran, no receivedAs: saved with no stated receipt and no day, exactly as on main
+    const j = await ev(jaran, line.id, "delivered", 1);
+    expect(j.status, JSON.stringify(j.body)).toBe(201);
+    expect(j.body.event.receivedAs).toBeNull();
+    expect(await days(relC)).toBe(0);
+    // the Owner, no receivedAs: takes the choice and writes the day
+    const o = await ev(w.ownerA, line.id, "delivered", 1);
+    expect(o.status, JSON.stringify(o.body)).toBe(201);
+    expect(o.body.event.receivedAs).toBe("delivered_to_site");
+    expect(await days(relC)).toBe(1);
+    // Jaran saying delivered_to_site himself: the day's guard (028) refuses him, as on main
+    const x = await ev(jaran, line.id, "delivered", 1, { receivedAs: "delivered_to_site" });
+    expect(x.status, JSON.stringify(x.body)).toBe(403);
+    expect(await days(relC)).toBe(1);
+    // and the mode is locked after a delivery
+    const back = await setting(jaran, order.id, { fulfilment: "undecided", expectedSettingId: c.body.order.settingId });
+    expect(back.status).toBe(409);
+    expect(back.body.error).toBe("fulfilment_locked");
   });
 
   it("i. another company's owner cannot reach the order", async () => {

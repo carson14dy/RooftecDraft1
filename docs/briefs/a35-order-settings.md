@@ -16,7 +16,7 @@ Today an order's supplier and fulfilment are fixed when the order is made, and t
   - `server/materials.ts`: `POST /material-orders/:id/settings`; optional `supplierId` and `fulfilment` on `POST /material-orders/:id/purchase`; the effective values and `settingId` on `GET /projects/:id/materials`; the delivered-event default; the reorder copy.
   - `server/export.ts`, `tests/integration/t9-export-restore.test.ts`, `docs/spec/data-model.md`.
   - `tests/integration/a35-order-settings.test.ts`.
-- Out: the screen (A28), clearing a value back to none or `undecided`, widening `material_day`'s guard.
+- Out: the screen (A28), clearing a supplier, widening `material_day`'s guard.
 
 ## Constraints
 - No new dependency. Migration 121 only (the lane's block is 120 to 129). Fixtures synthetic.
@@ -48,8 +48,9 @@ Today an order's supplier and fulfilment are fixed when the order is made, and t
 - **`server/export.ts`:** the new table is exported; the order's own columns are exported as made.
 
 ## Dated readings (2026-12-10)
-- **Delivered default.** When the client sends no `receivedAs` on a `delivered` event and the order was created `undecided`, `receivedAs` takes the effective fulfilment: `delivery` gives `delivered_to_site`, `pickup` gives `picked_up`, no choice gives null (no stated receipt, no day: the old rule). It is resolved after the replay check, so the request hash holds only what the client sent and every older key still replays. An explicit `receivedAs` always wins.
+- **Delivered default (revised, coordinator done gate).** When the client sends no `receivedAs` on a `delivered` event, the order was created `undecided`, AND the actor may write a material day (`agreement.manage`, Owner/Admin: the right `server/lien.ts`'s manual-day route uses), `receivedAs` takes the effective fulfilment: `delivery` gives `delivered_to_site`, `pickup` gives `picked_up`, no choice gives null. For the General contractor `receivedAs` stays null, so his delivery saves exactly as on main (no stated receipt, no day). Reason: A14 recorded (docs/tasks/A14.md:92, 2026-11-30, recommended answer, Carson to confirm) that the General contractor is refused material days, so `material_day_guard` is not widened. It is resolved after the replay check, so the request hash holds only what the client sent. An explicit `receivedAs` always wins; the General contractor sending `delivered_to_site` is 403 from `material_day_guard`, unchanged from main.
+- **Three modes.** `fulfilment` may be `pickup`, `delivery` or `undecided`, only on an order created `undecided` and only until the first delivered, delivered_wrong or substitution_accepted event.
 - **Equal value is no change.** On Place order a supplier or fulfilment equal to the order's effective value writes no row (a second Place order for other lines may repeat it). A request whose body differs from the first on the same key is `key_reused`, checked against the hash of the fields the request named.
 - **Nothing clears a value.** A row cannot say "no supplier" or "back to undecided". Not built.
 - **Inactive supplier.** A setting that names an inactive supplier is 409 `supplier_inactive`; an unknown one is 400.
-- **Finding, not changed:** `material_day`'s guard (028) is Owner/Admin only. A General contractor who records a delivery that writes a lien day (an order chosen `delivery`, or an explicit `delivered_to_site`) is refused by the database (403). This was already true for an explicit `delivered_to_site`; the default now reaches it for an order chosen `delivery`. Widening that guard touches the lien ledger and is Carson's call. The tests use the Owner for those deliveries.
+- **Open item for Carson:** may the General contractor's delivery to site write the lien delivery day? Recommendation: yes, only the day the event trigger writes for an event he recorded; a direct `material_day` insert stays Owner/Admin.

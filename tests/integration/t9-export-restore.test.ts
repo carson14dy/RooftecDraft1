@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -567,6 +567,7 @@ describe.skipIf(!hasDatabase)("A10: crew, production and lien records in the rec
   let receipt = { id: "", bytes: Buffer.alloc(0) };
   let permitFile = { id: "", bytes: Buffer.alloc(0) };
   let crewDoc = { id: "", crewMemberId: "", bytes: Buffer.alloc(0) };
+  const studio = { id: "", bytes: Buffer.alloc(0) };
 
   async function download(): Promise<Uint8Array> {
     const res = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
@@ -618,10 +619,22 @@ describe.skipIf(!hasDatabase)("A10: crew, production and lien records in the rec
     const day = (await w.pool.query<{ d: string }>("select to_char((now() at time zone 'America/Chicago')::date, 'YYYY-MM-DD') as d")).rows[0]!.d;
     expect((await w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/material-days`, { idempotencyKey: key("mat"), day, kind: "delivery" })).status).toBe(201);
     expect((await w.request(w.ownerA, "POST", "/api/company/lien-days", { days: 120 })).status).toBe(201);
+    // A saved Roof Layer Studio file (migration 140): its raw bytes ride in the export beside the job documents.
+    studio.bytes = readFileSync(new URL("../../fixtures/studio/synthetic-v1.rooftec.json", import.meta.url));
+    const saved = await w.send(w.ownerA, "POST", `/api/projects/${projectId}/studio-imports?fileName=roof.rooftec.json`, studio.bytes, { "content-type": "application/vnd.rooftec-studio+json" });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+    studio.id = saved.body.set.id;
     files = unzipSync(await download());
     manifest = JSON.parse(strFromU8(files["manifest.json"]!));
   }, 240_000);
   afterAll(async () => w?.close());
+
+  it("carries a saved Roof Layer Studio file's raw bytes, by Project and import", () => {
+    expectFile(`studio-imports/${projectId}/${studio.id}.json`, studio.bytes, sha(studio.bytes));
+    expect(manifest.units.jobDocuments).toContain("studio-imports/");
+    expect(strFromU8(files["README.txt"]!)).toContain("studio-imports/");
+    expect(Object.keys(files)).toContain("csv/studio_import.csv");
+  });
 
   it("carries the job documents from the blob store, a project's and a crew member's, byte for byte", () => {
     expectFile(`job-documents/${projectId}/${receipt.id}.pdf`, receipt.bytes, sha(receipt.bytes));
@@ -629,8 +642,8 @@ describe.skipIf(!hasDatabase)("A10: crew, production and lien records in the rec
     expectFile(`job-documents/crew/${crewDoc.crewMemberId}/${crewDoc.id}.pdf`, crewDoc.bytes, sha(crewDoc.bytes));
     expect(manifest.units.jobDocuments).toMatch(/^job-documents\//);
     expect(strFromU8(files["README.txt"]!)).toContain("job-documents/");
-    expect(manifest.part.jobDocumentIds.sort()).toEqual([receipt.id, permitFile.id, crewDoc.id].sort());
-    expect(manifest.jobDocuments.included).toBe(3);
+    expect(manifest.part.jobDocumentIds.sort()).toEqual([receipt.id, permitFile.id, crewDoc.id, studio.id].sort());
+    expect(manifest.jobDocuments.included).toBe(4);
   });
 
   it("lists every A10 table as CSV with no bytes column, the permit's new columns, and no file the zip lacks", () => {

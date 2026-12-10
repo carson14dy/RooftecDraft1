@@ -56,6 +56,8 @@ const NO_PITCH_NOTE = "Per-face pitches are in the studio's measure block; draft
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+/** The raw file number kept for the preview (numeric(14,2) in the database); one too large to store is not kept. */
+const keep = (n: unknown): number | null => (isNum(n) && Math.abs(n) < 1e11 ? n : null);
 
 function describe(v: unknown): string {
   if (v === null) return "null";
@@ -65,6 +67,45 @@ function describe(v: unknown): string {
 
 const versionError = (v: unknown) =>
   `This file was saved by Roof Layer Studio format version ${typeof v === "string" ? `"${v}"` : String(v)}; Rooftec reads version ${STUDIO_VERSIONS_READ.join(", ")}. Ask for a Rooftec update before importing it.`;
+
+/** A sane ceiling per kind, in the line's own Rooftec unit. A value above it is unknown, never clamped. */
+const CAPS: Record<StudioLineKind, number> = {
+  roof_area: 1_000_000, // sq ft
+  eave: 1_000_000, rake: 1_000_000, ridge: 1_000_000, hip: 1_000_000, valley: 1_000_000, // inches
+  step_flashing: 1_000_000, headwall: 1_000_000, drip_edge: 1_000_000,
+  waste_pct: 100,
+  pitch: 24,
+};
+const OUT_OF_RANGE_NOTE = "The studio value is out of range; Rooftec keeps it unknown.";
+/** Largest estimate amount kept, in cents (10^12). Above it the amount is unknown. */
+const MAX_ESTIMATE_CENTS = 1e12;
+
+/**
+ * A saved time as a strict UTC ISO string, or null. Accepts YYYY-MM-DDTHH:MM(:SS)?(.fraction)?(Z|+-HH:MM)?, a real calendar time, a year in
+ * 1900..2200. A value without a zone is read as UTC wall time and written with Z: the pipeline's detail.json writes its `generated` time as local
+ * time without a zone, so the date shown is the file's own date, never shifted by a conversion.
+ */
+export function normalizeSavedAt(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:\d{2})?$/.exec(v.trim());
+  if (!m) return null;
+  const [y, mo, d, h, mi] = [m[1], m[2], m[3], m[4], m[5]].map(Number) as [number, number, number, number, number];
+  const sec = m[6] === undefined ? 0 : Number(m[6]);
+  const ms = m[7] === undefined ? 0 : Number(m[7].padEnd(3, "0").slice(0, 3));
+  if (y < 1900 || y > 2200 || h > 23 || mi > 59 || sec > 59) return null;
+  let offsetMin = 0;
+  if (m[8] !== undefined && m[8] !== "Z") {
+    const oh = Number(m[8].slice(1, 3));
+    const om = Number(m[8].slice(4, 6));
+    if (oh > 23 || om > 59) return null;
+    offsetMin = (m[8][0] === "-" ? -1 : 1) * (oh * 60 + om);
+  }
+  const wall = new Date(Date.UTC(y, mo - 1, d, h, mi, sec, ms));
+  if (wall.getUTCFullYear() !== y || wall.getUTCMonth() !== mo - 1 || wall.getUTCDate() !== d) return null; // 30 February and the like
+  const t = new Date(wall.getTime() - offsetMin * 60_000);
+  const year = t.getUTCFullYear();
+  return year < 1900 || year > 2200 ? null : t.toISOString();
+}
 
 const M2_TO_FT2 = 10.7639;
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -80,12 +121,24 @@ function parseDetail(raw: Record<string, unknown>): { ok: true; export: ParsedSt
     let value: number | null = null;
     let studioZero = false;
     let note: string | null = null;
-    if (isNum(n) && n > 0) value = convert(n);
-    else if (isNum(n) && n === 0) {
+    let studioValue: number | null = keep(n);
+    if (isNum(n) && n > 0) {
+      value = convert(n);
+      // A positive value that rounds to nothing is as unmeasured as the file's own 0: unknown, never a known 0.
+      if (value <= 0) {
+        value = null;
+        studioZero = true;
+        note = ZERO_NOTE;
+      } else if (value > CAPS[kind]) {
+        value = null;
+        studioValue = null;
+        note = OUT_OF_RANGE_NOTE;
+      }
+    } else if (isNum(n) && n === 0) {
       studioZero = true;
       note = ZERO_NOTE;
     } else if (n !== null && n !== undefined) note = UNUSABLE_NOTE;
-    lines.push({ kind, value, unit, label: "draft", studioZero, note, studioValue: isNum(n) ? n : null, uncertainty: sig });
+    lines.push({ kind, value, unit, label: "draft", studioZero, note, studioValue, uncertainty: sig === null || sig > CAPS[kind] ? null : sig });
   };
   const sigOf = (key: string, factor: (s: number) => number): number | null => {
     const s = sigma[key];
@@ -103,17 +156,19 @@ function parseDetail(raw: Record<string, unknown>): { ok: true; export: ParsedSt
     zeroAware(kind, "in", verified[key], (m) => Math.round(m / 0.0254), sigOf(key, (s) => s / 0.0254));
   }
   const wp = verified.wasteSuggestedPct;
+  const wasteOk = isNum(wp) && wp >= 0 && wp <= CAPS.waste_pct;
   lines.push({
     kind: "waste_pct",
-    value: isNum(wp) && wp >= 0 ? round2(wp) : null,
+    value: wasteOk ? round2(wp) : null,
     unit: "pct",
     label: "draft",
     studioZero: false,
-    note: isNum(wp) && wp >= 0 ? null : "The source gave no usable waste percentage.",
-    studioValue: isNum(wp) ? wp : null,
+    note: wasteOk ? null : isNum(wp) && wp > CAPS.waste_pct ? OUT_OF_RANGE_NOTE : "The source gave no usable waste percentage.",
+    studioValue: wasteOk ? wp : null,
     uncertainty: null,
   });
-  const rises = (raw.facets as unknown[]).map((f) => (isObj(f) ? f.rise : undefined)).filter(isNum);
+  const anyRise = (raw.facets as unknown[]).some((f) => isObj(f) && isNum(f.rise));
+  const rises = (raw.facets as unknown[]).map((f) => (isObj(f) ? f.rise : undefined)).filter((r): r is number => isNum(r) && r >= 0 && r <= CAPS.pitch);
   let best: number | null = null;
   if (rises.length > 0) {
     const counts = new Map<number, number>();
@@ -127,7 +182,7 @@ function parseDetail(raw: Record<string, unknown>): { ok: true; export: ParsedSt
     unit: "in12",
     label: "draft",
     studioZero: false,
-    note: best === null ? "The source gave no roof plane pitches." : `${rises.length} roof planes`,
+    note: best === null ? (anyRise ? OUT_OF_RANGE_NOTE : "The source gave no roof plane pitches.") : `${rises.length} roof planes`,
     studioValue: best,
     uncertainty: null,
   });
@@ -136,7 +191,6 @@ function parseDetail(raw: Record<string, unknown>): { ok: true; export: ParsedSt
     .map((x) => x.trim().slice(0, 300))
     .filter((x) => x.length > 0)
     .slice(0, 20);
-  const generated = str(raw.generated);
   const name = (str(raw.label) ?? "").trim().slice(0, 200);
   return {
     ok: true,
@@ -144,7 +198,7 @@ function parseDetail(raw: Record<string, unknown>): { ok: true; export: ParsedSt
       format: STUDIO_DETAIL_FORMAT,
       version: 1,
       name: name || "Untitled roof",
-      savedAt: generated !== null && !Number.isNaN(Date.parse(generated)) ? generated : null,
+      savedAt: normalizeSavedAt(raw.generated),
       houseSource: "glb",
       tier: "measured model",
       lines,
@@ -204,12 +258,23 @@ export function parseStudioExport(
     let value: number | null = null;
     let studioZero = false;
     let note: string | null = null;
-    if (isNum(n) && n > 0) value = convert(n);
-    else if (isNum(n) && n === 0) {
+    let studioValue: number | null = keep(n);
+    if (isNum(n) && n > 0) {
+      value = convert(n);
+      if (value <= 0) {
+        value = null;
+        studioZero = true;
+        note = ZERO_NOTE;
+      } else if (value > CAPS[kind]) {
+        value = null;
+        studioValue = null;
+        note = OUT_OF_RANGE_NOTE;
+      }
+    } else if (isNum(n) && n === 0) {
       studioZero = true;
       note = ZERO_NOTE;
     } else if (isNum(n) || (n !== null && n !== undefined)) note = UNUSABLE_NOTE;
-    lines.push({ kind, value, unit, label, studioZero, note: join(note, houseNote), studioValue: isNum(n) ? n : null, uncertainty: null });
+    lines.push({ kind, value, unit, label, studioZero, note: join(note, houseNote), studioValue, uncertainty: null });
   };
   measuredLine("roof_area", "areaSqft", "sq_ft", (n) => Math.round(n));
   for (const k of ["eave", "rake", "ridge", "hip", "valley"] as const) measuredLine(k, `${k}Ft`, "in", (n) => Math.round(n * 12));
@@ -217,21 +282,22 @@ export function parseStudioExport(
   // Waste: reference only.
   const waste = isObj(raw.waste) ? raw.waste : {};
   const wp = waste.pct;
+  const wasteOk = isNum(wp) && wp >= 0 && wp <= CAPS.waste_pct;
   lines.push({
     kind: "waste_pct",
-    value: isNum(wp) && wp >= 0 ? Math.round(wp * 100) / 100 : null,
+    value: wasteOk ? Math.round(wp * 100) / 100 : null,
     unit: "pct",
     label,
     studioZero: false,
-    note: isNum(wp) && wp >= 0 ? null : "The studio gave no usable waste percentage.",
-    studioValue: isNum(wp) ? wp : null,
+    note: wasteOk ? null : isNum(wp) && wp > CAPS.waste_pct ? OUT_OF_RANGE_NOTE : "The studio gave no usable waste percentage.",
+    studioValue: wasteOk ? wp : null,
     uncertainty: null,
   });
 
   // Pitch: reference only.
-  const gauges = isObj(measure.gauges) ? Object.values(measure.gauges).filter(isNum) : [];
+  const gauges = isObj(measure.gauges) ? Object.values(measure.gauges).filter((g): g is number => isNum(g) && g >= 0 && g <= CAPS.pitch) : [];
   let pitch: StudioLine;
-  if (houseSource === "preset" && isNum(house.pitch) && house.pitch >= 0) {
+  if (houseSource === "preset" && isNum(house.pitch) && house.pitch >= 0 && house.pitch <= CAPS.pitch) {
     pitch = { kind: "pitch", value: house.pitch, unit: "in12", label: "illustrative", studioZero: false, note: "Pitch of the studio's sample house.", studioValue: house.pitch, uncertainty: null };
   } else if (gauges.length > 0) {
     const counts = new Map<number, number>();
@@ -240,7 +306,8 @@ export function parseStudioExport(
     for (const [g, c] of counts) if (c > counts.get(best)! || (c === counts.get(best) && g > best)) best = g;
     pitch = { kind: "pitch", value: best, unit: "in12", label, studioZero: false, note: `Field gauge readings: ${gauges.length} faces`, studioValue: best, uncertainty: null };
   } else {
-    pitch = { kind: "pitch", value: null, unit: "in12", label: "illustrative", studioZero: false, note: NO_PITCH_NOTE, studioValue: null, uncertainty: null };
+    const anyGauge = isObj(measure.gauges) && Object.values(measure.gauges).some(isNum);
+    pitch = { kind: "pitch", value: null, unit: "in12", label: "illustrative", studioZero: false, note: anyGauge ? OUT_OF_RANGE_NOTE : NO_PITCH_NOTE, studioValue: null, uncertainty: null };
   }
   lines.push(pitch);
 
@@ -252,12 +319,11 @@ export function parseStudioExport(
       const e = isObj(t) ? t : {};
       rows.push({
         store,
-        amountCents: isNum(e.amount) && e.amount >= 0 ? Math.round(e.amount * 100) : null,
+        amountCents: isNum(e.amount) && e.amount >= 0 && Math.round(e.amount * 100) <= MAX_ESTIMATE_CENTS ? Math.round(e.amount * 100) : null,
         status: str(e.status),
       });
     }
   }
-  const savedAtRaw = str(raw.savedAt);
   const name = (str(raw.name) ?? "").trim().slice(0, 200);
   return {
     ok: true,
@@ -265,7 +331,7 @@ export function parseStudioExport(
       format: STUDIO_FORMAT,
       version: 1,
       name: name || "Untitled roof",
-      savedAt: savedAtRaw !== null && !Number.isNaN(Date.parse(savedAtRaw)) ? savedAtRaw : null,
+      savedAt: normalizeSavedAt(raw.savedAt),
       houseSource,
       tier: typeof measure.tier === "string" && measure.tier.trim() ? measure.tier.trim() : "desk",
       lines,
@@ -276,7 +342,7 @@ export function parseStudioExport(
 }
 
 export function studioSourceLabel(p: { version: number; tier: string; savedAt: string | null }): string {
-  const date = p.savedAt && /^\d{4}-\d{2}-\d{2}/.test(p.savedAt) ? p.savedAt.slice(0, 10) : "date unknown";
+  const date = normalizeSavedAt(p.savedAt)?.slice(0, 10) ?? "date unknown";
   return `Roof Layer Studio v${p.version}, ${p.tier}, ${date}`;
 }
 

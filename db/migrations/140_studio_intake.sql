@@ -82,7 +82,8 @@ create table studio_import_line (
   unique (company_id, id),
   unique (import_id, kind),
   foreign key (company_id, import_id) references studio_import (company_id, id),
-  constraint studio_import_line_value_known_or_unknown check (value is null or value >= 0),
+  -- A known value is above 0 (an area or edge of 0 is unknown, never 0). Waste and pitch are reference-only, and 0% waste or a flat 0/12 pitch is a real reading.
+  constraint studio_import_line_value_known_or_unknown check (value is null or value > 0 or (value = 0 and kind in ('waste_pct', 'pitch'))),
   constraint studio_import_line_zero_is_unknown check (not studio_zero or value is null),
   constraint studio_import_line_unit_fits_kind check (
     unit = case kind when 'roof_area' then 'sq_ft' when 'waste_pct' then 'pct' when 'pitch' then 'in12' else 'in' end)
@@ -139,11 +140,23 @@ begin
   if l.label <> 'draft' or l.kind not in ('roof_area', 'eave', 'rake', 'ridge', 'hip', 'valley') then
     raise exception 'only a draft area or edge line of a studio file is confirmed into a measurement' using errcode = 'check_violation';
   end if;
+  if l.id is null or i.id is null or m.id is null then
+    raise exception 'the confirmation names a line, its import and a measurement that must all exist' using errcode = 'check_violation';
+  end if;
   if l.value is null and not (new.as_zero and l.studio_zero) then
     raise exception 'an unknown studio line is not confirmed (only a line the file wrote as 0 is, on purpose, as zero)' using errcode = 'check_violation';
   end if;
-  if new.as_zero and l.value is not null then
+  if new.as_zero and not (l.studio_zero and l.value is null) then
     raise exception 'as_zero is for a line the file wrote as 0' using errcode = 'check_violation';
+  end if;
+  if m.value = 0 and not new.as_zero then
+    raise exception 'a measurement of 0 is confirmed only on purpose, as zero' using errcode = 'check_violation';
+  end if;
+  if m.method::text <> 'typed_report_total' or m.label::text <> 'entered' then
+    raise exception 'a confirmed studio line is a typed report total, label entered' using errcode = 'check_violation';
+  end if;
+  if m.property_id is distinct from i.property_id or m.project_id is distinct from i.project_id then
+    raise exception 'the measurement carries the line''s kind and value on the same job' using errcode = 'check_violation';
   end if;
   if m.uncertainty is distinct from l.uncertainty then
     raise exception 'the measurement carries the line''s uncertainty' using errcode = 'check_violation';

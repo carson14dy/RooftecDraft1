@@ -5,7 +5,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import type pg from "pg";
 
 import { type Auth, resolveActor } from "./auth";
-import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import { type Action, type Actor, authorize, HttpError } from "./authorize";
 import type { BlobStore } from "./blob";
 import { isUuid, withTenant } from "./db";
 import { type Handler, headersOf, idParam } from "./http";
@@ -139,8 +139,17 @@ function currentHeads(measurements: MeasurementDbRow[]): Map<string, Measurement
   return heads;
 }
 
+/**
+ * Whether the acting member reads the studio's own estimate: the database's own answer (can_read_studio_estimate, migration 140), the same test
+ * the view applies, so the app never shows an "estimate" key the view would leave empty, nor hides one it would fill.
+ */
+async function canSeeEstimate(c: pg.PoolClient): Promise<boolean> {
+  const { rows } = await c.query<{ ok: boolean | null }>("select can_read_studio_estimate(app_company_id()) as ok");
+  return rows[0]?.ok === true;
+}
+
 /** The sets on a Project, newest first (or one set), with each line's confirmation and the job's current value beside it. */
-async function setsView(c: pg.PoolClient, project: ProjectRef, actor: Actor, only?: string) {
+async function setsView(c: pg.PoolClient, project: ProjectRef, only?: string) {
   const { rows: sets } = await c.query<ImportRow>(
     `select i.id, i.file_name, i.sha256, i.byte_size, i.studio_format, i.studio_version, i.studio_name, i.studio_saved_at, i.house_source,
             i.studio_tier, i.notes, i.imported_by, (select n.name from company_member_names() n where n.user_id = i.imported_by) as imported_by_name, i.imported_at
@@ -172,7 +181,7 @@ async function setsView(c: pg.PoolClient, project: ProjectRef, actor: Actor, onl
       return h ? [{ scope: "structure" as const, id: st.id, name: st.name, measurement: measurementView(h) }] : [];
     });
   };
-  const withEstimate = can(actor, "cost.read");
+  const withEstimate = await canSeeEstimate(c);
   const estimates = new Map<string, { savedOn: string | null; totals: { store: string; amountCents: number | null; status: string | null }[] }>();
   if (withEstimate && ids.length > 0) {
     const { rows } = await c.query<{ import_id: string; store: string; amount_cents: string | null; status: string | null; saved_on: string | null }>(
@@ -232,7 +241,7 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
 
   api.post(
     "/projects/:id/studio-imports/preview",
-    studioUpload({ db, auth }, async (req, actor, c, file) => {
+    studioUpload({ db, auth }, async (req, _actor, c, file) => {
       await getProjectRef(c, idParam(req));
       const p = file.parsed;
       return {
@@ -246,7 +255,7 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
           tier: p.tier,
           lines: p.lines.map(lineView),
           notes: p.notes,
-          ...(can(actor, "cost.read") ? { estimate: estimateView(p.estimate) } : {}),
+          ...((await canSeeEstimate(c)) ? { estimate: estimateView(p.estimate) } : {}),
         },
       };
     }),
@@ -260,7 +269,7 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
       const existing = async () =>
         (await c.query<{ id: string }>("select id from studio_import where project_id = $1 and sha256 = $2", [project.id, sha256])).rows[0]?.id;
       const same = await existing();
-      if (same) return { status: 200, body: { set: (await setsView(c, project, actor, same))[0] } };
+      if (same) return { status: 200, body: { set: (await setsView(c, project, same))[0] } };
 
       // Content-addressed and never overwritten: the same bytes are stored once (server/job-documents.ts storeJobDocument).
       const { rows: company } = await c.query<{ id: string }>("select app_company_id() as id");
@@ -278,7 +287,7 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
       );
       if (!rows[0]) {
         // A concurrent save of the same file won; this request answers with its set.
-        return { status: 200, body: { set: (await setsView(c, project, actor, (await existing())!))[0] } };
+        return { status: 200, body: { set: (await setsView(c, project, (await existing())!))[0] } };
       }
       const importId = rows[0].id;
       for (const [seq, l] of p.lines.entries()) {
@@ -294,13 +303,13 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
           [importId, r.store.slice(0, 100), r.amountCents, r.status, p.estimate.savedOn && /^\d{4}-\d{2}-\d{2}$/.test(p.estimate.savedOn) ? p.estimate.savedOn : null],
         );
       }
-      return { status: 201, body: { set: (await setsView(c, project, actor, importId))[0] } };
+      return { status: 201, body: { set: (await setsView(c, project, importId))[0] } };
     }),
   );
 
   api.get("/projects/:id/studio-imports", route("measurement.read", async (req, actor, c) => {
     const project = await getProjectRef(c, idParam(req));
-    return { body: { sets: await setsView(c, project, actor) } };
+    return { body: { sets: await setsView(c, project) } };
   }));
 
   api.post("/projects/:id/studio-imports/:importId/confirm", route("measurement.write", async (req, actor, c) => {
@@ -348,6 +357,10 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
       if (!rows[0]) throw new HttpError(404, "not_found", "That section is not on this Project's property.");
       sectionStructure = rows[0].structure_id;
     }
+
+    // One confirm at a time per Property: a whole-roof area must not land beside another section's area from a concurrent confirm, and the
+    // chain heads read below must still be the heads when the new row is written.
+    await c.query("select pg_advisory_xact_lock(hashtextextended('studio-confirm:' || $1::uuid::text, 0))", [project.property_id]);
 
     const { rows: lines } = await c.query<LineRow>(
       `select l.id, l.import_id, l.seq, l.kind, l.value::text as value, l.uncertainty::text as uncertainty, l.unit, l.label, l.studio_zero, cf.measurement_id
@@ -442,6 +455,6 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
       );
       if (!conf[0]) throw new HttpError(409, "already_confirmed", "That line was confirmed while you confirmed it.", { lineId: line.id });
     }
-    return { body: { set: (await setsView(c, project, actor, imp.id))[0], confirmed: targets.length, skipped } };
+    return { body: { set: (await setsView(c, project, imp.id))[0], confirmed: targets.length, skipped } };
   }));
 }

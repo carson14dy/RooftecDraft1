@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   CONFIRMABLE_KINDS,
   isConfirmable,
+  normalizeSavedAt,
   parseStudioExport,
   studioSourceLabel,
   type ParsedStudioExport,
@@ -132,7 +133,8 @@ describe("pipeline detail.json", () => {
     expect(e.name).toBe("Synthetic test roof");
     expect(e.tier).toBe("measured model");
     expect(e.houseSource).toBe("glb");
-    expect(e.savedAt).toBe("2026-12-10T09:15");
+    // The pipeline writes local time without a zone: read as wall time, written with Z, so the date is the file's own.
+    expect(e.savedAt).toBe("2026-12-10T09:15:00.000Z");
     expect(e.estimate).toEqual({ savedOn: null, rows: [] });
     expect(e.notes).toEqual(["synthetic LiDAR", "Synthetic example: made-up numbers, not a real roof."]);
     expect(line(e, "roof_area")).toMatchObject({ value: 2412, unit: "sq_ft", label: "draft", studioValue: 2412.2 });
@@ -201,5 +203,114 @@ describe("studioSourceLabel", () => {
   it("names version, tier and date", () => {
     expect(studioSourceLabel({ version: 1, tier: "desk", savedAt: "2026-12-10T15:30:00.000Z" })).toBe("Roof Layer Studio v1, desk, 2026-12-10");
     expect(studioSourceLabel({ version: 1, tier: "desk", savedAt: null })).toBe("Roof Layer Studio v1, desk, date unknown");
+  });
+});
+
+describe("a positive value that rounds to nothing", () => {
+  it("is unknown with studioZero, never a known 0 (project file)", () => {
+    const b = base();
+    b.measured.areaSqft = 0.4;
+    b.measured.eaveFt = 0.03;
+    b.measured.rakeFt = 0.04; // 0.48 in rounds to 0
+    const e = ok(b);
+    for (const k of ["roof_area", "eave", "rake"]) {
+      expect(line(e, k), k).toMatchObject({ value: null, studioZero: true });
+      expect(line(e, k).note, k).toContain("writes 0");
+      expect(isConfirmable(line(e, k)), k).toBe(false);
+    }
+    expect(line(e, "roof_area").studioValue).toBe(0.4);
+    b.measured.eaveFt = 0.05; // 0.6 in rounds to 1
+    expect(line(ok(b), "eave")).toMatchObject({ value: 1, studioZero: false });
+  });
+
+  it("is unknown with studioZero on a detail line too", () => {
+    const d = detail();
+    d.verified.areaFt2 = 0.3;
+    d.verified.eaveM = 0.001; // 0.04 in
+    const e = ok(d);
+    expect(line(e, "roof_area")).toMatchObject({ value: null, studioZero: true });
+    expect(line(e, "eave")).toMatchObject({ value: null, studioZero: true });
+    expect(line(e, "eave").note).toContain("The source writes 0");
+  });
+});
+
+describe("out-of-range values", () => {
+  it("makes a measurement above its cap unknown with a note, and keeps the cap itself", () => {
+    const b = base();
+    b.measured.areaSqft = 1_000_001;
+    b.measured.eaveFt = 1e300;
+    b.measured.rakeFt = 1_000_000 / 12; // exactly the cap in inches
+    b.waste = { pct: 101 };
+    const e = ok(b);
+    for (const k of ["roof_area", "eave"]) {
+      expect(line(e, k), k).toMatchObject({ value: null, studioZero: false, studioValue: null });
+      expect(line(e, k).note, k).toContain("out of range");
+    }
+    expect(line(e, "rake").value).toBe(1_000_000);
+    expect(line(e, "waste_pct")).toMatchObject({ value: null });
+    expect(line(e, "waste_pct").note).toContain("out of range");
+    b.waste = { pct: 100 };
+    expect(line(ok(b), "waste_pct").value).toBe(100);
+  });
+
+  it("caps pitch and the detail file's lines and sigma", () => {
+    const b = base();
+    b.measure = { gauges: { a: 30, b: 31 } };
+    expect(line(ok(b), "pitch")).toMatchObject({ value: null });
+    expect(line(ok(b), "pitch").note).toContain("out of range");
+    b.measure = { gauges: { a: 6, b: 31 } };
+    expect(line(ok(b), "pitch").value).toBe(6);
+    const d = detail();
+    d.verified.areaFt2 = 2_000_000;
+    d.verified.ridgeM = 1e9;
+    d.verified.wasteSuggestedPct = 250;
+    d.sigma.eaveM = 1e9;
+    d.facets = [{ rise: 40 }];
+    const e = ok(d);
+    expect(line(e, "roof_area")).toMatchObject({ value: null });
+    expect(line(e, "roof_area").note).toContain("out of range");
+    expect(line(e, "ridge").value).toBeNull();
+    expect(line(e, "waste_pct").value).toBeNull();
+    expect(line(e, "eave").value).not.toBeNull();
+    expect(line(e, "eave").uncertainty).toBeNull();
+    expect(line(e, "pitch")).toMatchObject({ value: null });
+  });
+
+  it("makes an estimate amount above 10^12 cents unknown", () => {
+    const b = base();
+    b.priceSnapshot.totals["store-a"].amount = 1e11; // 10^13 cents
+    b.priceSnapshot.totals["store-b"].amount = 1e10; // exactly 10^12 cents
+    const rows = ok(b).estimate.rows;
+    expect(rows[0]!.amountCents).toBeNull();
+    expect(rows[1]!.amountCents).toBe(1e12);
+  });
+});
+
+describe("normalizeSavedAt", () => {
+  it("writes a strict UTC ISO string", () => {
+    expect(normalizeSavedAt("2026-12-10T15:30:00.000Z")).toBe("2026-12-10T15:30:00.000Z");
+    expect(normalizeSavedAt("2026-12-10T09:15")).toBe("2026-12-10T09:15:00.000Z");
+    expect(normalizeSavedAt("2026-12-10T09:15:30")).toBe("2026-12-10T09:15:30.000Z");
+    expect(normalizeSavedAt("2026-12-10T09:15:30.123456")).toBe("2026-12-10T09:15:30.123Z");
+    expect(normalizeSavedAt("2026-12-10T09:15:00-06:00")).toBe("2026-12-10T15:15:00.000Z");
+    expect(normalizeSavedAt("2026-12-10T09:15+05:30")).toBe("2026-12-10T03:45:00.000Z");
+  });
+
+  it("refuses everything else", () => {
+    for (const v of ["2026", "2026-12-10", "not a date", "", "1899-12-31T00:00", "2201-01-01T00:00", "2026-02-30T10:00", "2026-12-10T24:00", "2026-12-10T10:60",
+      "2026-12-10T10:00:00+25:00", "12/10/2026 09:15", "2026-12-10 09:15", null, 5, undefined]) {
+      expect(normalizeSavedAt(v), String(v)).toBeNull();
+    }
+  });
+
+  it("is what the parser and the label use: a zone-less time keeps the file's own date", () => {
+    const b = base();
+    b.savedAt = "2026-12-10T23:50";
+    expect(ok(b).savedAt).toBe("2026-12-10T23:50:00.000Z");
+    expect(studioSourceLabel({ version: 1, tier: "desk", savedAt: ok(b).savedAt })).toBe("Roof Layer Studio v1, desk, 2026-12-10");
+    b.savedAt = "2026";
+    expect(ok(b).savedAt).toBeNull();
+    expect(studioSourceLabel({ version: 1, tier: "desk", savedAt: "2026" })).toBe("Roof Layer Studio v1, desk, date unknown");
+    expect(studioSourceLabel({ version: 1, tier: "desk", savedAt: "2026-12-10" })).toBe("Roof Layer Studio v1, desk, date unknown");
   });
 });

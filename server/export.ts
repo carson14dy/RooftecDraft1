@@ -415,6 +415,12 @@ const EXPORT_CHANGE_RETURNS_SQL = `select f.id, v.project_id, f.version_id, f.me
 const EXPORT_JOB_DOCUMENTS_SQL = `select id, project_id, crew_member_id, blob_key, sha256, media_type, byte_size from job_document
   where created_at <= $1 order by created_at, id`;
 
+/**
+ * The Roof Layer Studio files an export holds (migration 140): each saved file's bytes, unchanged, from the same blob store as the job documents,
+ * sliced into parts with them. Listed as job documents (the plan's jobDocuments, the manifest's jobDocuments) under studio-imports/<project id>/.
+ */
+const EXPORT_STUDIO_IMPORTS_SQL = `select id, project_id, blob_key, sha256, byte_size from studio_import where imported_at <= $1 order by imported_at, id`;
+
 /** The file extension of a stored PDF or image (T13, T15). */
 const RETURN_EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
 
@@ -425,10 +431,12 @@ export async function exportParts(c: pg.PoolClient, asOf: Date): Promise<{ asOf:
   const photos = rows.map((r) => ({ id: r.id, size: Number(r.size_bytes) }));
   const { rows: changeReturned } = await c.query<{ id: string; byte_size: number }>(EXPORT_CHANGE_RETURNS_SQL, [asOf]);
   const { rows: jobDocuments } = await c.query<{ id: string; byte_size: number }>(EXPORT_JOB_DOCUMENTS_SQL, [asOf]);
+  const { rows: studioImports } = await c.query<{ id: string; byte_size: number }>(EXPORT_STUDIO_IMPORTS_SQL, [asOf]);
   const items = [
     ...returned.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...changeReturned.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...jobDocuments.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
+    ...studioImports.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...photos,
   ];
   return { asOf: asOf.toISOString(), parts: slicePhotos(items).length, photos: photos.length, bytes: photos.reduce((n, p) => n + p.size, 0) };
@@ -592,14 +600,25 @@ export async function planExport(
     EXPORT_JOB_DOCUMENTS_SQL,
     [asOf],
   );
-  const jobDocItems = jobDocRows.map((d) => ({
-    kind: "jobdoc" as const,
-    id: d.id,
-    size: Number(d.byte_size),
-    sha256: d.sha256,
-    blobKey: d.blob_key,
-    path: `job-documents/${d.project_id ?? `crew/${d.crew_member_id}`}/${d.id}.${RETURN_EXT[d.media_type] ?? "bin"}`,
-  }));
+  const { rows: studioRows } = await c.query<{ id: string; project_id: string; blob_key: string; sha256: string; byte_size: number }>(EXPORT_STUDIO_IMPORTS_SQL, [asOf]);
+  const jobDocItems = [
+    ...jobDocRows.map((d) => ({
+      kind: "jobdoc" as const,
+      id: d.id,
+      size: Number(d.byte_size),
+      sha256: d.sha256,
+      blobKey: d.blob_key,
+      path: `job-documents/${d.project_id ?? `crew/${d.crew_member_id}`}/${d.id}.${RETURN_EXT[d.media_type] ?? "bin"}`,
+    })),
+    ...studioRows.map((d) => ({
+      kind: "jobdoc" as const,
+      id: d.id,
+      size: Number(d.byte_size),
+      sha256: d.sha256,
+      blobKey: d.blob_key,
+      path: `studio-imports/${d.project_id}/${d.id}.json`,
+    })),
+  ];
   const { rows: photoRows } = await c.query<{
     id: string;
     project_id: string;
@@ -670,7 +689,7 @@ export async function planExport(
       changeOrders:
         "quotes/<project id>/<version id>-change-order.pdf: each change order's customer document (estimate_document.sha256); change-orders/<project id>/<version id>-returned-<file id>.<pdf|jpg|png>: each returned signed file (change_order_return_file.sha256)",
       jobDocuments:
-        "job-documents/<project id>/<document id>.<pdf|jpg|png> and job-documents/crew/<crew member id>/<document id>.<pdf|jpg|png>: each job document byte for byte from the file store (job_document.sha256), in one part with the photos",
+        "job-documents/<project id>/<document id>.<pdf|jpg|png> and job-documents/crew/<crew member id>/<document id>.<pdf|jpg|png>: each job document byte for byte from the file store (job_document.sha256), in one part with the photos; studio-imports/<project id>/<import id>.json: each saved Roof Layer Studio file byte for byte (studio_import.sha256), counted with the job documents",
       clocks: "deadline_clock.starts_at and due_at in UTC; start_local_day, due_local_day and agreement.refund_due_by are days in agreement.time_zone (CLK-1)",
       area: "square feet (measurement.value for roof_area and plan_area; section_draft_value.value for areas)",
       length: "inches (measurement.value for eave, rake, hip, ridge and valley; roof_section.eave_overhang_in)",
@@ -858,6 +877,7 @@ export async function streamExport(
         "  - closeout/ holds each completion certificate and warranty, by Project; csv/closeout_document.csv has each one's record.",
         "  - change-orders/ holds each returned signed change order, by Project; the change order's own document is in quotes/ as <version id>-change-order.pdf; csv/change_order.csv has each change's record.",
         "  - job-documents/ holds each receipt, delivery or return photo, form, permit file and crew document, by Project or crew member; csv/job_document.csv has each one's record.",
+        "  - studio-imports/ holds each saved Roof Layer Studio file as it was loaded, by Project; csv/studio_import.csv has each one's record.",
         "  - payments/ holds each invoice, receipt and credit memo, by Project; csv/payment_document.csv has each one's record, and csv/payment_event.csv the ledger.",
         "Check it:",
         "  - On Linux or macOS, in this folder: sha256sum -c SHA256SUMS  (or: shasum -a 256 -c SHA256SUMS)",

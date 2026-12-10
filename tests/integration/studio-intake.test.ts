@@ -281,6 +281,56 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
     });
   });
 
+  describe("rounding to nothing, saved time, and concurrent whole-roof confirms", () => {
+    it("keeps a positive value that rounds to 0 unknown, with studio_zero, and refuses to confirm it as a value", async () => {
+      const job = await buildRoof(w, w.ownerA, "55 Studio Ave", empty());
+      const tiny = JSON.stringify({ ...JSON.parse(V1), measured: { ...JSON.parse(V1).measured, areaSqft: 0.4, eaveFt: 0.03 } });
+      const r = await save(w.ownerA, job, tiny);
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      for (const k of ["roof_area", "eave"]) {
+        expect(line(r.body.set, k), k).toMatchObject({ value: null, studioZero: true, confirmable: false });
+      }
+      const rows = (await w.pool.query("select kind, value, studio_zero, studio_value::float8 as sv from studio_import_line where import_id = $1 and kind in ('roof_area', 'eave') order by kind", [r.body.set.id])).rows;
+      expect(rows).toEqual([
+        { kind: "eave", value: null, studio_zero: true, sv: 0.03 },
+        { kind: "roof_area", value: null, studio_zero: true, sv: 0.4 },
+      ]);
+      expect((await confirm(sales, job, r.body.set.id, { lineIds: [line(r.body.set, "eave").id] })).status).toBe(400);
+      expect(await heads(job, "eave")).toHaveLength(0);
+    });
+
+    it("keeps the file's own date for a time written without a zone, and nothing for a year-only time", async () => {
+      const job = await buildRoof(w, w.ownerA, "56 Studio Ave", empty());
+      const late = JSON.stringify({ ...JSON.parse(V1), savedAt: "2026-12-10T23:50" });
+      const r = await save(w.ownerA, job, late);
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      expect(r.body.set.savedAt).toBe("2026-12-10T23:50:00.000Z");
+      expect(r.body.set.source).toBe("Roof Layer Studio v1, field-confirmed, 2026-12-10");
+      expect((await w.pool.query("select to_char(studio_saved_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI') as t from studio_import where id = $1", [r.body.set.id])).rows[0].t).toBe("2026-12-10T23:50");
+      const year = await save(w.ownerA, job, JSON.stringify({ ...JSON.parse(V1), savedAt: "2026" }));
+      expect(year.status, JSON.stringify(year.body)).toBe(201);
+      expect(year.body.set.savedAt).toBeNull();
+      expect(year.body.set.source).toBe("Roof Layer Studio v1, field-confirmed, date unknown");
+    });
+
+    it("lets exactly one of two concurrent whole-roof confirms into two sections through", async () => {
+      const spec = oneSection("1", "6");
+      const job = await buildRoof(w, w.ownerA, "57 Studio Ave", {
+        structures: [{ id: "h", name: "House", kind: "house" }],
+        sections: [{ ...spec.sections[0]!, roofSqFt: undefined }, { ...spec.sections[0]!, id: "B", name: "B garage", roofSqFt: undefined }],
+      });
+      const one = (await save(w.ownerA, job, V1)).body.set;
+      const two = (await save(w.ownerA, job, V1_CHANGED)).body.set;
+      const results = await Promise.all([
+        confirm(w.ownerA, job, one.id, { lineIds: [line(one, "roof_area").id], sectionId: job.sections.A }),
+        confirm(w.ownerA, job, two.id, { lineIds: [line(two, "roof_area").id], sectionId: job.sections.B }),
+      ]);
+      expect(results.map((x) => x.status).sort(), JSON.stringify(results.map((x) => x.body))).toEqual([200, 409]);
+      expect(results.find((x) => x.status === 409)!.body.error).toBe("would_double_count");
+      expect(await heads(job, "roof_area")).toHaveLength(1);
+    });
+  });
+
   describe("after a quote version is accepted", () => {
     it("confirming still makes a new measurement and the accepted version's pinned measurements do not change", async () => {
       await addPrices(w, w.ownerA, ODD_PRICES);
@@ -364,6 +414,46 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
         attemptWithMessage(c, "insert into studio_import_confirmation (company_id, line_id, measurement_id) values ($1, $2, $3)", [w.companyA, eave.id, m.id]),
       );
       expect(msg).toMatch(/kind and value|carries/);
+    });
+  });
+
+  describe("the database guards", () => {
+    it("refuses a known 0 on an area or edge line, and keeps 0% waste and a flat pitch possible", async () => {
+      const set = (await get(w.ownerA, jobA)).body.sets[0];
+      const ins = (kind: string, unit: string, value: string, extra = "") =>
+        attempt(`insert into studio_import_line (company_id, import_id, seq, kind, value, unit, label) values ('${w.companyA}', '${set.id}', 40, '${kind}', ${value}, '${unit}', 'draft')${extra}`);
+      expect(await ins("step_flashing", "in", "0")).toMatch(/value_known_or_unknown/);
+      expect(await ins("roof_area", "sq_ft", "0")).toMatch(/value_known_or_unknown/);
+      expect(await ins("headwall", "in", "-1")).toMatch(/value_known_or_unknown/);
+      // 0 pitch passes the check (the next error is the duplicate kind on this import, not the check).
+      expect(await ins("pitch", "in12", "0")).toMatch(/duplicate key|unique/);
+    });
+
+    it("refuses a confirmation whose measurement is not a typed report total, label entered", async () => {
+      const job = await buildRoof(w, w.ownerA, "58 Studio Ave", empty());
+      const set = (await save(w.ownerA, job, V1)).body.set;
+      const c = await w.pool.connect();
+      try {
+        await c.query("begin");
+        const { rows } = await c.query<{ id: string }>(
+          `insert into measurement (company_id, property_id, structure_id, project_id, kind, value, method, label, source, includes_waste, retracted, measured_at, recorded_by)
+           values ($1, $2, $3, $4, 'eave', 1446, 'tape', 'measured', 'Synthetic tape', false, false, now(), $5) returning id`,
+          [w.companyA, job.propertyId, job.structures.h, job.projectId, w.ownerA.userId],
+        );
+        expect(await attemptWithMessage(c, "insert into studio_import_confirmation (company_id, line_id, measurement_id) values ($1, $2, $3)", [w.companyA, line(set, "eave").id, rows[0]!.id])).toMatch(/typed report total/);
+      } finally {
+        await c.query("rollback").catch(() => undefined);
+        c.release();
+      }
+    });
+
+    it("refuses as_zero for a line the file wrote with a value", async () => {
+      const set = (await get(w.ownerA, jobA)).body.sets.find((x: any) => x.id === set2.id);
+      const [m] = await heads(jobA, "hip");
+      const msg = await asMember(w, w.ownerA, (c) =>
+        attemptWithMessage(c, "insert into studio_import_confirmation (company_id, line_id, measurement_id, as_zero) values ($1, $2, $3, true)", [w.companyA, line(set, "eave").id, m.id]),
+      );
+      expect(msg).toMatch(/as_zero is for a line/);
     });
   });
 

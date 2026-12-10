@@ -40,6 +40,18 @@ export function documentTitle(kind: ListedKind, detail: string | null = null): s
   }
 }
 
+/** The kinds with a fixed title (every kind but "job_file", whose title carries its own kind). */
+const FIXED_TITLE_KINDS: readonly ListedKind[] = [
+  "quote", "change_order", "agreement", "cancellation_notice", "execution_record", "invoice", "receipt", "credit_memo",
+  "certificate", "warranty", "work_order", "pick_list", "inspection_report",
+];
+
+/** The fixed-title kinds whose title contains the text (case-insensitive). A job file's title is matched where its row is read. */
+export const kindsMatching = (text: string): ListedKind[] => {
+  const needle = text.toLowerCase();
+  return FIXED_TITLE_KINDS.filter((k) => documentTitle(k).toLowerCase().includes(needle));
+};
+
 /** First four and last four of the stored sha256, as the Index shows it; null when there is no stored hash. */
 export const shortFingerprint = (sha256: string | null): string | null => (sha256 ? `${sha256.slice(0, 4)}…${sha256.slice(-4)}` : null);
 

@@ -6,7 +6,7 @@ import type { Request } from "express";
 import { type Action, type Actor, can, HttpError, refusesCustomerPaper } from "./authorize";
 import type { BinaryHandler } from "./buildings/routes";
 import { type Handler, idParam } from "./http";
-import { documentTitle, heldBack, type ListedKind, shortFingerprint } from "./document-rows";
+import { documentTitle, heldBack, kindsMatching, type ListedKind, shortFingerprint } from "./document-rows";
 import { jobFacts, jobScopeFor } from "./job-scope";
 import { renderInspectionReportPdf } from "./inspection-report";
 import { headPermit } from "./production";
@@ -42,7 +42,10 @@ interface StoredRow {
   detail: string | null;
 }
 
-/** Every stored or printable document of the company's live jobs: one job ($1), or one job number ($2), or all, newest first. */
+/**
+ * Every stored or printable document of the company's live jobs: one job ($1), or one job number ($2), or all, newest first.
+ * The search's title match ($4 kinds, $5 text for a job file's title) is applied before the limit ($3), so the cap counts matches only.
+ */
 const ROWS_SQL = `
   select * from (
     select case when v.amends_id is null then 'quote' else 'change_order' end as kind, d.id, v.project_id, p.job_number, d.created_at, d.sha256 as sha,
@@ -78,12 +81,20 @@ const ROWS_SQL = `
      where not exists (select 1 from permit n where n.company_id = x.company_id and n.supersedes_id = x.id)
   ) r
   where ($1::uuid is null or r.project_id = $1) and ($2::int is null or r.job_number = $2)
+    and ($4::text[] is null or r.kind = any($4::text[])
+         or (r.kind = 'job_file' and position($5::text in lower('File: ' || replace(coalesce(r.detail, 'other'), '_', ' '))) > 0))
     and exists (select 1 from project p where p.id = r.project_id and p.deleted_at is null)
   order by r.created_at desc, r.id
   limit $3`;
 
-async function storedRows(c: pg.PoolClient, projectId: string | null, jobNumber: number | null, limit: number): Promise<StoredRow[]> {
-  return (await c.query<StoredRow>(ROWS_SQL, [projectId, jobNumber, limit])).rows;
+async function storedRows(
+  c: pg.PoolClient,
+  projectId: string | null,
+  jobNumber: number | null,
+  limit: number,
+  title: { kinds: ListedKind[]; text: string } | null = null,
+): Promise<StoredRow[]> {
+  return (await c.query<StoredRow>(ROWS_SQL, [projectId, jobNumber, limit, title ? title.kinds : null, title ? title.text : null])).rows;
 }
 
 /** What one actor may open on one job, asked of the same checks the routes apply. null: the job is not theirs to see at all. */
@@ -180,15 +191,16 @@ export async function searchDocuments(
   cap: number,
 ): Promise<Array<{ id: string; title: string; subtitle: string; href: string }>> {
   const needle = q.text.toLowerCase();
+  // A job number searches by number alone; otherwise the title match is made in the query, before its cap.
+  const title = q.jobNumber === null ? { kinds: kindsMatching(needle), text: needle } : null;
   const caps = new Map<string, Caps | null>();
   const out: Array<{ id: string; title: string; subtitle: string; href: string }> = [];
-  for (const r of await storedRows(c, null, q.jobNumber, 500)) {
-    const title = documentTitle(r.kind, r.detail);
-    if (q.jobNumber === null && !title.toLowerCase().includes(needle)) continue;
+  for (const r of await storedRows(c, null, q.jobNumber, 500, title)) {
+    const rowTitle = documentTitle(r.kind, r.detail);
     if (!caps.has(r.project_id)) caps.set(r.project_id, await capsOf(c, actor, r.project_id));
     const k = caps.get(r.project_id);
     if (!k || !mayOpenRow(actor, k, r)) continue;
-    out.push({ id: r.id, title, subtitle: formatJobNumber(r.job_number), href: `/projects/${r.project_id}/documents` });
+    out.push({ id: r.id, title: rowTitle, subtitle: formatJobNumber(r.job_number), href: `/projects/${r.project_id}/documents` });
     if (out.length >= cap) break;
   }
   return out;

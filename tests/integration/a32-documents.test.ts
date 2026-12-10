@@ -156,7 +156,9 @@ describe.skipIf(!hasDatabase)("A32: the document list, the inspection report and
     for (const path of refused) expect((await w.fetchBytes(gc, path)).status, path).toBe(403);
     // Not even with the Customer amounts permission added for him.
     expect((await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: gc.membershipId, area: "amounts", level: "read" })).status).toBe(201);
-    for (const path of refused.slice(0, 5)) expect((await w.fetchBytes(gc, path)).status, `${path} with amounts`).toBe(403);
+    // Nor with the payments read permission stored for him (the payment documents' route).
+    expect((await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: gc.membershipId, area: "payments", level: "read" })).status).toBe(201);
+    for (const path of refused) expect((await w.fetchBytes(gc, path)).status, `${path} with stored permissions`).toBe(403);
     expect((await kinds(gc)).filter((x) => CUSTOMER_PAPER.includes(x))).toEqual([]);
   });
 

@@ -41,6 +41,44 @@ Skill stack: Feature build, screen port
 | Supplier invoice, credit and payment, P-74 `pgInvGo`, `pgCrGo`, `pgPayGo`, `pgCostSave` (Costs) | Owner, GC | amount, invoice, day, file | supplier-costs route | A35b |
 | Tabs, `pgTabKey`; sheet close, scrim, menu keys | everyone | none | client only | A35a |
 
+## Readings for the screen (plan gate round 2, 2026-12-10)
+- **The fold rule.** The design draws one order per job. The engine has an execution order plus change-order and reorder orders.
+  - The Order card and Place order target the job's `execution_draft` order on its executed agreement.
+  - Change-order orders show their lines in the pick list with their source tag, and get their own Place order on their line group.
+  - Reorder lines attach to the line they reorder. They count as "reordered" in that line's figures, not as new rows.
+  - The tiles count across all orders, and unknown-quantity lines are left out and said so.
+  - The pickup-or-delivery control shows the execution order's effective mode. When orders differ, it reads "Differs by order", and each change-order group shows its own mode.
+- **The schedule route** (`server/production.ts:213`, guard 029 as widened by 037:124). The General contractor holds `schedule.manage` through Production "do" in the access table. A14's tests cover it (`tests/integration/a14-roles.test.ts:409`).
+  - **Confirm:** a new entry with the same dates, `status: confirmed`, `confirmationNote`, and `expectedHeadEntryId` set to the head.
+  - **Move (P-76):** new dates, `rescheduleReason` and the head id. The "together" toggle moves the install entry too, with a shared `moveGroup`.
+  - **The first day** (from Place order): `expectedHeadEntryId: null`, tentative.
+  - The design gives P-76 to the Owner, or to the General contractor on his assigned job. The route has no assignment check; the page shows the control by the design's rule.
+  - The missing server-side check is an open item for A36a, which owns Production.
+- **Place order is two writes.** The purchase writes first, then the delivery day. If the day fails, the page shows "Purchase recorded. The delivery day was not saved: <reason>", with Move delivery offered to set it. A purchase is never rolled back by the page.
+- **Files** (`102_job_document_filers.sql`). The General contractor files any kind except `supplier_file` on a job assigned to him.
+  - The Confirm delivery file is a `delivery_photo`, sent as `confirmationDocumentId`.
+  - The return photo is a `return_photo`, which A35b's Returns needs.
+  - Receipts (`supplier_file`) stay with the Owner and Admin, an open item for A35b.
+- **Parity test exclusions.** Keys whose design value comes from a sample fact the engine has no field for get "unknown" or are absent live. Each is listed in the test with its reason: Sales' substitution proposal, the receipt file, the Owner's override link (A33's), and mail grace.
+- **Screen done, clause by clause** (recorded at the end in the task record):
+  - pixels on the full seed as Owner at both sizes;
+  - the first-use state;
+  - the role views (Gabe, Eli, Jaran, Allen);
+  - ten canvas checks;
+  - no sample data in production;
+  - no design logic left in `app/ui/legacy/` for this page;
+  - no open-items line.
+
+  A35a cannot meet "no design logic left", because the logic file stays for the sample build until A35b. That is recorded as not met.
+
+## Tickets (screen)
+| Ticket | Goal | Owned files | Check | Depends on |
+|---|---|---|---|---|
+| P1 read | Route, full-key read-only bag from `GET /projects/:id/materials` and the schedule reads, data hook, words, page. Then run the bundle check | `app/pages/project/materials/*`, `app/routes/project-materials.tsx`, one line each in `app/routes.ts` and `app/shell/links.ts`, `tests/unit/a35a-materials-bag.test.ts`, `tests/unit/a35a-materials-parity.test.ts` | `npm run typecheck && npx vitest run tests/unit/a35a-materials-*.test.ts && npm run build && npm run draft:check:prod` | none |
+| P2 re-pin (only if P1's bundle check finds sample text live) | Holes in `Project-Materials.dc.html` by A28's rule, regenerated files, `SHA256SUMS`, the manifest's design field | the design file, `app/ui/generated/**` (regenerated), `tests/unit/repin-text-nodes.test.ts` | `npm run port:check && npm run port:verify-canvas && npx vitest run tests/unit/repin-text-nodes.test.ts` | P1 |
+| P3 actions | Wire each A35a row of the handler table | `app/pages/project/materials/*` | P1's check, plus `npx playwright test tests/e2e/a35a-materials.spec.ts --trace off` | P1, PR 1 on its branch |
+| P4 records | The open items :100-101, the words.txt comment, the change note, the task record, CURRENT_STATE, the plan block's A35a and A35b names | docs, `tests/e2e/canvas-gate/words.txt` | `npm test` | P3 |
+
 ## Scope
 - **In, PR 1 (engine):**
   - **Migration `121_material_order_setting.sql`.** An append-only `material_order_setting` table holds the company, the order, `supplier_id` (nullable), `fulfilment` (nullable: 'pickup' or 'delivery') and who set it and when. The newest row wins for each field.

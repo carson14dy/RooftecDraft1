@@ -95,7 +95,14 @@ interface EventRow {
 const EVENT_COLS = `e.id, e.project_id, e.kind, e.title, to_char(e.starts_on, 'YYYY-MM-DD') as starts_on, to_char(e.ends_on, 'YYYY-MM-DD') as ends_on,
   to_char(e.starts_time, 'HH24:MI') as starts_time, to_char(e.ends_time, 'HH24:MI') as ends_time, e.state, e.cancel_reason, e.crew_member_id, e.notes, e.revision`;
 
-const eventView = (e: EventRow, jobs: Map<string, string>) => ({
+/**
+ * What a member sees of a job: a member whose Pipeline is stored as None (no project.read) gets no job id, number, schedule entry, visit or clock,
+ * though the Tools area still lets him read the Calendar. A booking's address and note are the requester's own words: only booking.decide holders see them.
+ */
+const seesJobs = (a: Actor): boolean => can(a, "project.read");
+const seesBookingText = (a: Actor): boolean => can(a, "booking.decide");
+
+const eventView = (e: EventRow, jobs: Map<string, string>, showJob: boolean) => ({
   source: "calendar" as const,
   id: e.id,
   kind: e.kind,
@@ -106,17 +113,17 @@ const eventView = (e: EventRow, jobs: Map<string, string>) => ({
   endTime: e.ends_time,
   state: e.state,
   cancelReason: e.cancel_reason,
-  projectId: e.project_id,
-  jobNumber: e.project_id ? (jobs.get(e.project_id) ?? null) : null,
+  projectId: showJob ? e.project_id : null,
+  jobNumber: showJob && e.project_id ? (jobs.get(e.project_id) ?? null) : null,
   crewMemberId: e.crew_member_id,
   notes: e.notes,
   revision: e.revision,
 });
 
-async function oneEvent(c: pg.PoolClient, id: string) {
+async function oneEvent(c: pg.PoolClient, a: Actor, id: string) {
   const { rows } = await c.query<EventRow>(`select ${EVENT_COLS} from calendar_event e where e.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
-  return eventView(rows[0], await jobNumbers(c, [rows[0].project_id]));
+  return eventView(rows[0], await jobNumbers(c, [rows[0].project_id]), seesJobs(a));
 }
 
 /** What a role may write: install, delivery and closeout with calendar.write; inspection and office also need calendar.office. */
@@ -146,12 +153,14 @@ interface ScheduleRow {
   id: string; kind: string; starts_on: string; ends_on: string; status: string; crew_member_id: string | null; project_id: string; job_number: number; crew_overlap: boolean;
 }
 
-async function feed(c: pg.PoolClient, r: FeedRange) {
+async function feed(c: pg.PoolClient, a: Actor, r: FeedRange) {
   const events: Array<Record<string, unknown>> = [];
   const dayRange = [r.from, r.to];
+  const showJobs = seesJobs(a);
+  const showText = seesBookingText(a);
 
   // The head schedule entries that are not cancelled: read only. crewOverlap: a confirmed install whose crew has another confirmed install on an overlapping day (W9, a warning).
-  const schedule = await c.query<ScheduleRow>(
+  const schedule = !showJobs ? { rows: [] as ScheduleRow[] } : await c.query<ScheduleRow>(
     `select e.id, e.kind, to_char(e.starts_on, 'YYYY-MM-DD') as starts_on, to_char(e.ends_on, 'YYYY-MM-DD') as ends_on, e.status, e.crew_member_id, e.project_id, p.job_number,
             (e.kind = 'install' and e.status = 'confirmed' and e.crew_member_id is not null and exists (
                select 1 from schedule_entry o
@@ -177,10 +186,11 @@ async function feed(c: pg.PoolClient, r: FeedRange) {
     dayRange,
   );
   const jobs = await jobNumbers(c, own.rows.map((e) => e.project_id));
-  for (const e of own.rows) events.push(eventView(e, jobs));
+  for (const e of own.rows) events.push(eventView(e, jobs, showJobs));
 
   // Visits: appointments that are not cancelled, on their local days.
-  const visits = await c.query<{ id: string; project_id: string; job_number: number; state: string; starts_on: string; ends_on: string; starts_time: string; ends_time: string | null; revision: number }>(
+  type VisitRow = { id: string; project_id: string; job_number: number; state: string; starts_on: string; ends_on: string; starts_time: string; ends_time: string | null; revision: number };
+  const visits = !showJobs ? { rows: [] as VisitRow[] } : await c.query<VisitRow>(
     `select a.id, a.project_id, p.job_number, a.state::text as state, a.revision,
             to_char(a.starts_at at time zone $3, 'YYYY-MM-DD') as starts_on, to_char(coalesce(a.ends_at, a.starts_at) at time zone $3, 'YYYY-MM-DD') as ends_on,
             to_char(a.starts_at at time zone $3, 'HH24:MI') as starts_time, to_char(a.ends_at at time zone $3, 'HH24:MI') as ends_time
@@ -209,15 +219,17 @@ async function feed(c: pg.PoolClient, r: FeedRange) {
   for (const b of booked.rows) {
     events.push({
       source: "booking", id: b.id, kind: b.event_type, title: b.event_type === "inspection" ? "Roof inspection" : "Estimate review", startsOn: b.starts_on, endsOn: b.ends_on,
-      startTime: b.starts_time, endTime: b.ends_time, state: "confirmed", projectId: b.project_id, jobNumber: b.job_number === null ? null : formatJobNumber(b.job_number),
-      addressLine: b.address_line, notes: b.notes, readOnly: true, revision: b.revision,
+      startTime: b.starts_time, endTime: b.ends_time, state: "confirmed", projectId: showJobs ? b.project_id : null,
+      jobNumber: showJobs && b.job_number !== null ? formatJobNumber(b.job_number) : null,
+      addressLine: showText ? b.address_line : null, notes: showText ? b.notes : null, readOnly: true, revision: b.revision,
     });
   }
   events.sort((x, y) => String(x.startsOn).localeCompare(String(y.startsOn)) || String(x.startTime ?? "").localeCompare(String(y.startTime ?? "")) || String(x.source).localeCompare(String(y.source)) || String(x.id).localeCompare(String(y.id)));
 
   // The legal and money dates, as the clocks store them. A voided agreement's SD, FTC and hold dates are left out. The hold is stored as an instant only,
   // so its day is that instant's local day in the agreement's own zone; an unknown clock is never placed on a day.
-  const clocks = await c.query<{ id: string; kind: string; day: string | null; unknown_reason: string | null; agreement_id: string; project_id: string; job_number: number }>(
+  type ClockRow = { id: string; kind: string; day: string | null; unknown_reason: string | null; agreement_id: string; project_id: string; job_number: number };
+  const clocks = !showJobs ? { rows: [] as ClockRow[] } : await c.query<ClockRow>(
     `select k.id, k.kind::text as kind, k.unknown_reason, k.agreement_id, a.project_id, p.job_number,
             to_char(coalesce(k.due_local_day, (k.due_at at time zone a.time_zone)::date), 'YYYY-MM-DD') as day
        from deadline_clock k
@@ -290,24 +302,26 @@ async function availabilityCheck(c: pg.PoolClient, b: { eventType: string; start
   return { outsideAvailability: reasons.length > 0, availabilityReasons: reasons };
 }
 
-async function bookingView(c: pg.PoolClient, rows: BookingRow[], withAvailability: boolean) {
+async function bookingView(c: pg.PoolClient, a: Actor, rows: BookingRow[], withAvailability: boolean) {
+  const showJobs = seesJobs(a);
+  const showText = seesBookingText(a);
   const jobs = await jobNumbers(c, rows.map((r) => r.project_id));
   const out = [];
   for (const r of rows) {
     const fit = withAvailability && r.state !== "declined" ? await availabilityCheck(c, { eventType: r.event_type, start: r.requested_start, end: r.requested_end, excludeId: r.id }) : {};
     out.push({
-      id: r.id, eventType: r.event_type, requestedStart: r.requested_start, requestedEnd: r.requested_end, addressLine: r.address_line, notes: r.notes, state: r.state,
+      id: r.id, eventType: r.event_type, requestedStart: r.requested_start, requestedEnd: r.requested_end, addressLine: showText ? r.address_line : null, notes: showText ? r.notes : null, state: r.state,
       declineReason: r.decline_reason, earlierStart: r.earlier_start, earlierEnd: r.earlier_end, rescheduleReason: r.reschedule_reason,
-      projectId: r.project_id, jobNumber: r.project_id ? (jobs.get(r.project_id) ?? null) : null, decidedAt: r.decided_at, revision: r.revision, ...fit,
+      projectId: showJobs ? r.project_id : null, jobNumber: showJobs && r.project_id ? (jobs.get(r.project_id) ?? null) : null, decidedAt: r.decided_at, revision: r.revision, ...fit,
     });
   }
   return out;
 }
 
-async function oneBooking(c: pg.PoolClient, id: string, withAvailability = true) {
+async function oneBooking(c: pg.PoolClient, a: Actor, id: string, withAvailability = true) {
   const { rows } = await c.query<BookingRow>(`select ${BOOKING_COLS} from booking_request b where b.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
-  return (await bookingView(c, rows, withAvailability))[0]!;
+  return (await bookingView(c, a, rows, withAvailability))[0]!;
 }
 
 /**
@@ -402,7 +416,7 @@ const flagOf = (b: Record<string, unknown>, key: string): boolean | null | undef
 // ---------- routes ----------
 
 export function registerCalendarRoutes(api: express.Router, route: Route): void {
-  api.get("/tools/calendar", route("calendar.read", async (req, _a, c) => ({ body: await feed(c, await rangeOf(c, req.query as Record<string, unknown>)) })));
+  api.get("/tools/calendar", route("calendar.read", async (req, a, c) => ({ body: await feed(c, a, await rangeOf(c, req.query as Record<string, unknown>)) })));
 
   api.post("/tools/calendar/events", route("calendar.write", async (req, a, c) => {
     const b = body(req);
@@ -424,7 +438,7 @@ export function registerCalendarRoutes(api: express.Router, route: Route): void 
     const prior = await c.query<{ id: string; request_sha256: string }>("select id, request_sha256 from calendar_event where membership_id = $1 and idempotency_key = $2", [a.membershipId, key]);
     if (prior.rows[0]) {
       if (prior.rows[0].request_sha256 !== sha) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
-      return { status: 200, body: { replayed: true, event: await oneEvent(c, prior.rows[0].id) } };
+      return { status: 200, body: { replayed: true, event: await oneEvent(c, a, prior.rows[0].id) } };
     }
     await linkable(c, a, projectId);
     const { rows } = await c.query<{ id: string }>(
@@ -432,7 +446,7 @@ export function registerCalendarRoutes(api: express.Router, route: Route): void 
        values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
       [a.membershipId, projectId, kind, title, startsOn, endsOn, startTime, endTime, state, crewMemberId, notes, key, sha],
     );
-    return { status: 201, body: { replayed: false, event: await oneEvent(c, rows[0]!.id) } };
+    return { status: 201, body: { replayed: false, event: await oneEvent(c, a, rows[0]!.id) } };
   }));
 
   api.patch("/tools/calendar/events/:id", route("calendar.write", async (req, a, c) => {
@@ -491,13 +505,13 @@ export function registerCalendarRoutes(api: express.Router, route: Route): void 
     // The General contractor changes an event only on a job he may write on (the job the event is on now, as well as the one it moves to).
     await linkable(c, a, cur.project_id);
     await c.query(`update calendar_event set ${sets.join(", ")} where id = $1 and revision = $2`, params);
-    return { body: { event: await oneEvent(c, id) } };
+    return { body: { event: await oneEvent(c, a, id) } };
   }));
 
   // ---------- bookings ----------
-  api.get("/tools/bookings", route("calendar.read", async (_req, _a, c) => {
+  api.get("/tools/bookings", route("calendar.read", async (_req, a, c) => {
     const { rows } = await c.query<BookingRow>(`select ${BOOKING_COLS} from booking_request b order by (b.state = 'pending') desc, b.requested_start, b.id limit 500`);
-    return { body: { bookings: await bookingView(c, rows, true) } };
+    return { body: { bookings: await bookingView(c, a, rows, true) } };
   }));
 
   api.post("/tools/bookings/:id/accept", route("calendar.write", async (req, a, c) => {
@@ -513,7 +527,7 @@ export function registerCalendarRoutes(api: express.Router, route: Route): void 
       [id, a.membershipId, projectId ?? null],
     );
     await notify(c, { companyId: a.companyId, kind: "booking_decided", recipients: await recipientsOf(c, a.companyId, "booking_decided", { except: a.userId }), subject: { table: "booking_request", id }, payload: { bookingId: id, decision: "accepted" } });
-    return { body: { booking: await oneBooking(c, id) } };
+    return { body: { booking: await oneBooking(c, a, id) } };
   }));
 
   api.post("/tools/bookings/:id/decline", route("calendar.write", async (req, a, c) => {
@@ -526,7 +540,7 @@ export function registerCalendarRoutes(api: express.Router, route: Route): void 
     pendingOnly(cur);
     await c.query("update booking_request set state = 'declined', decline_reason = $2, decided_by_membership_id = $3, decided_at = now() where id = $1", [id, reason, a.membershipId]);
     await notify(c, { companyId: a.companyId, kind: "booking_decided", recipients: await recipientsOf(c, a.companyId, "booking_decided", { except: a.userId }), subject: { table: "booking_request", id }, payload: { bookingId: id, decision: "declined" } });
-    return { body: { booking: await oneBooking(c, id) } };
+    return { body: { booking: await oneBooking(c, a, id) } };
   }));
 
   api.post("/tools/bookings/:id/reschedule", route("calendar.write", async (req, a, c) => {
@@ -546,7 +560,7 @@ export function registerCalendarRoutes(api: express.Router, route: Route): void 
               requested_start = $2, requested_end = $3, reschedule_reason = $4 where id = $1`,
       [id, start, end, reason],
     );
-    return { body: { booking: await oneBooking(c, id) } };
+    return { body: { booking: await oneBooking(c, a, id) } };
   }));
 
   api.post("/tools/bookings/:id/match", route("calendar.write", async (req, a, c) => {
@@ -556,10 +570,11 @@ export function registerCalendarRoutes(api: express.Router, route: Route): void 
     const rev = revision(b);
     const projectId = optionalId(b, "projectId");
     if (!projectId) throw new HttpError(400, "invalid", "projectId is the job to match.");
-    await lockBooking(c, id, rev);
+    const cur = await lockBooking(c, id, rev);
+    if (cur.state === "declined") throw new HttpError(409, "declined", "A declined request is not matched to a job.");
     await linkable(c, a, projectId);
     await c.query("update booking_request set project_id = $2 where id = $1", [id, projectId]);
-    return { body: { booking: await oneBooking(c, id) } };
+    return { body: { booking: await oneBooking(c, a, id) } };
   }));
 
   // ---------- the booking contact ----------

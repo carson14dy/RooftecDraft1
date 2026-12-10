@@ -129,7 +129,7 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     // A22: a new booking request, for the people who may decide it. The payload holds the request's id and its type, never a name or contact.
     key: "booking_request",
     label: "New booking requests",
-    receive: ["booking.decide"],
+    receive: ["booking.decide", "calendar.read"],
     needsYou: false,
     text: (_p, w, l) => wordOr(w, "app.notice-booking-request", l, "A new booking request is waiting."),
     href: () => null, // the Calendar screen is not built yet (A22 screen); a link goes here when it is
@@ -138,7 +138,7 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     // A22: a booking request was accepted or declined by someone else who holds the right.
     key: "booking_decided",
     label: "Booking requests accepted or declined",
-    receive: ["booking.decide"],
+    receive: ["booking.decide", "calendar.read"],
     needsYou: false,
     text: (p, w, l) =>
       p.decision === "declined"

@@ -330,11 +330,13 @@ describe.skipIf(!hasDatabase)("A22: the Calendar and its bookings", () => {
       expect(ok.body.booking).toMatchObject({ state: "accepted", revision: 2, outsideAvailability: false });
       expect((await api(pm, "POST", `bookings/${r.id}/accept`, { revision: 2 })).body.error).toBe("not_pending");
       expect((await api(pm, "POST", `bookings/${r.id}/decline`, { revision: 2, reason: "Late" })).status).toBe(409);
-      const f = await feedOf(gc, day, day);
+      const f = await feedOf(pm, day, day);
       const shown = f.events.filter((e) => e.source === "booking" && e.id === r.id);
       expect(shown).toHaveLength(1);
       expect(shown[0]).toMatchObject({ kind: "inspection", state: "confirmed", startTime: "10:00", endTime: "11:00", startsOn: day, addressLine: "2 Example Test Rd", readOnly: true });
-      expect(f.events.filter((e) => e.source === "visit" && e.startsOn === day && e.title.includes(r.id))).toEqual([]);
+      // The booking is the only event with its id: no visit (an appointment row) was made from it, so it is never shown twice.
+      expect(f.events.filter((e) => e.id === r.id).map((e) => e.source)).toEqual(["booking"]);
+      expect(f.events.filter((e) => e.source === "visit" && e.id === r.id)).toEqual([]);
       expect(Number((await w.pool.query("select count(*) as n from appointment where project_id is not null")).rows[0].n)).toBe(0);
       expect((await bell(w.ownerA, "booking_decided")).length).toBe(before + 1);
       expect(await bell(pm, "booking_decided")).toEqual([]);
@@ -350,6 +352,10 @@ describe.skipIf(!hasDatabase)("A22: the Calendar and its bookings", () => {
       const ok = await api(sales, "POST", `bookings/${r.id}/decline`, { revision: 1, reason: "Outside our area" });
       expect(ok.status, JSON.stringify(ok.body)).toBe(200);
       expect(ok.body.booking).toMatchObject({ state: "declined", declineReason: "Outside our area" });
+      // A declined request is not matched to a job; an accepted one still may be (and a pending one, tested below).
+      const matchDeclined = await api(pm, "POST", `bookings/${r.id}/match`, { revision: ok.body.booking.revision, projectId: plain.projectId });
+      expect([matchDeclined.status, matchDeclined.body.error]).toEqual([409, "declined"]);
+      expect((await w.pool.query("select project_id from booking_request where id = $1", [r.id])).rows[0].project_id).toBeNull();
       expect((await bell(w.ownerA, "booking_decided"))[0]!.text).toMatch(/declined/i);
       const day = dayFrom(tz, 54);
       expect((await feedOf(pm, day, day)).events.filter((e) => e.source === "booking" && e.id === r.id)).toEqual([]);
@@ -418,6 +424,105 @@ describe.skipIf(!hasDatabase)("A22: the Calendar and its bookings", () => {
       expect((await api(w.ownerA, "PUT", "booking-availability", { revision: 1, weekly, noticeHours: 24 })).status).toBe(200);
       const tue = await record({ start: await at("2027-06-08", "13:00"), end: await at("2027-06-08", "14:00") });
       expect((await api(pm, "GET", "bookings")).body.bookings.find((b: { id: string }) => b.id === tue.id)).toMatchObject({ outsideAvailability: true, availabilityReasons: ["window", "daily_cap"] });
+    });
+  });
+
+  describe("what a member without the Pipeline sees, and who reads a booking's own words", () => {
+    it("Sales with a stored Pipeline of None get no job rows, chips or job fields from the feed or the booking list", async () => {
+      const day = dayFrom(tz, 18);
+      const job = (await newProject(w, w.ownerA, "30 Hidden Ave")).projectId;
+      expect((await w.request(w.ownerA, "POST", `/api/projects/${job}/schedule-entries`, { idempotencyKey: key("sched"), kind: "install", expectedHeadEntryId: null, startsOn: day, endsOn: day, status: "tentative" })).status).toBe(201);
+      const ev = await api(pm, "POST", "calendar/events", event({ projectId: job, title: "Linked event", startsOn: day, endsOn: day }));
+      expect(ev.status, JSON.stringify(ev.body)).toBe(201);
+      const r = await record({ start: await at(day, "10:00"), end: await at(day, "11:00"), addressLine: "3 Example Test Rd", notes: "Synthetic gate note." });
+      const acc = await api(pm, "POST", `bookings/${r.id}/accept`, { revision: 1, projectId: job });
+      expect(acc.status, JSON.stringify(acc.body)).toBe(200);
+      const from = dayFrom(tz, -1);
+      const to = dayFrom(tz, 60);
+      const n = await num(job);
+      // With the Pipeline as Sales has it, the job rows and chips are there.
+      const before = await feedOf(sales, from, to);
+      expect(before.events.filter((e) => e.projectId === job).map((e) => e.source).sort()).toEqual(["booking", "calendar", "schedule"]);
+      expect(before.chips.length).toBeGreaterThan(0);
+      expect((await api(sales, "GET", "bookings")).body.bookings.find((b: { id: string }) => b.id === r.id)).toMatchObject({ projectId: job, jobNumber: n });
+
+      expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "pipeline", level: "none" })).status).toBe(201);
+      try {
+        const f = await feedOf(sales, from, to);
+        expect(f.chips).toEqual([]);
+        expect(f.undated).toEqual([]);
+        expect(f.events.filter((e) => e.source === "schedule" || e.source === "visit")).toEqual([]);
+        for (const e of f.events) expect([e.id, e.projectId ?? null, e.jobNumber ?? null], `${e.source} ${e.id}`).toEqual([e.id, null, null]);
+        // The events themselves stay, without the job.
+        expect(f.events.find((e) => e.source === "calendar" && e.id === ev.body.event.id)).toMatchObject({ title: "Linked event", projectId: null, jobNumber: null });
+        expect(f.events.find((e) => e.source === "booking" && e.id === r.id)).toMatchObject({ state: "confirmed", projectId: null, jobNumber: null });
+        expect(JSON.stringify(f)).not.toContain(job);
+        const list = await api(sales, "GET", "bookings");
+        expect(list.status).toBe(200);
+        expect(list.body.bookings.length).toBeGreaterThan(0);
+        for (const b of list.body.bookings) expect([b.projectId, b.jobNumber], b.id).toEqual([null, null]);
+        expect(JSON.stringify(list.body)).not.toContain(job);
+        // The Project manager still sees the job.
+        expect((await feedOf(pm, day, day)).events.filter((e) => e.projectId === job)).toHaveLength(3);
+      } finally {
+        expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "pipeline", level: "full" })).status).toBe(201);
+      }
+      // An accepted request may still be matched (pending or accepted, not declined).
+      const again = await api(pm, "POST", `bookings/${r.id}/match`, { revision: acc.body.booking.revision, projectId: job });
+      expect(again.status, JSON.stringify(again.body)).toBe(200);
+    });
+
+    it("the General contractor does not read a booking's address or note, in the list or the feed; the people who decide do", async () => {
+      const day = dayFrom(tz, 19);
+      const r = await record({ start: await at(day, "10:00"), end: await at(day, "11:00"), addressLine: "4 Example Test Rd", notes: "Synthetic requester note." });
+      const own = (m: Member) => api(m, "GET", "bookings").then((x) => x.body.bookings.find((b: { id: string }) => b.id === r.id));
+      for (const m of [pm, sales, w.ownerA, admin]) expect(await own(m), m.email).toMatchObject({ addressLine: "4 Example Test Rd", notes: "Synthetic requester note." });
+      expect(await own(gc)).toMatchObject({ addressLine: null, notes: null, state: "pending" });
+      expect((await api(pm, "POST", `bookings/${r.id}/accept`, { revision: 1 })).status).toBe(200);
+      for (const m of [pm, sales, w.ownerA]) expect((await feedOf(m, day, day)).events.find((e) => e.source === "booking" && e.id === r.id), m.email).toMatchObject({ addressLine: "4 Example Test Rd", notes: "Synthetic requester note." });
+      const seen = (await feedOf(gc, day, day)).events.find((e) => e.source === "booking" && e.id === r.id)!;
+      expect(seen).toMatchObject({ addressLine: null, notes: null, state: "confirmed" });
+      expect(JSON.stringify(await feedOf(gc, day, day))).not.toMatch(/Example Test Rd|Synthetic requester note/);
+    });
+
+    it("Sales with a stored Tools level of None get no booking bell, and the people who may still do", async () => {
+      expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "tools", level: "none" })).status).toBe(201);
+      try {
+        const day = dayFrom(tz, 20);
+        const r = await record({ start: await at(day, "10:00"), end: await at(day, "11:00") });
+        const rows = async (m: Member, kind: string) => Number((await w.pool.query("select count(*) as n from notification where membership_id = $1 and kind = $2 and subject_id = $3", [m.membershipId, kind, r.id])).rows[0].n);
+        expect([await rows(sales, "booking_request"), await rows(pm, "booking_request"), await rows(w.ownerA, "booking_request")]).toEqual([0, 1, 1]);
+        expect((await api(pm, "POST", `bookings/${r.id}/decline`, { revision: 1, reason: "Synthetic no" })).status).toBe(200);
+        expect([await rows(sales, "booking_decided"), await rows(w.ownerA, "booking_decided")]).toEqual([0, 1]);
+      } finally {
+        expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "tools", level: "full" })).status).toBe(201);
+      }
+    });
+
+    it("a hold chip sits on the local day of its stored instant in the agreement's own zone, not on the UTC day", async () => {
+      const p4 = await executedAt(w, "13000.00");
+      const zone = (await w.pool.query<{ time_zone: string }>("select time_zone from agreement where id = $1", [p4.agreementId])).rows[0]!.time_zone;
+      // 23:30 local the evening before a UTC midnight: 04:30Z in the Chicago summer (UTC-5). The CLK-6 mail grace is unset, so the hold is unknown until it is made known here
+      // as the database's owner does it (the guard that writes a clock is not the thing under test).
+      const instant = "2027-07-01T04:30:00Z";
+      const local = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(instant));
+      expect(local).not.toBe(instant.slice(0, 10));
+      const client = await w.pool.connect();
+      try {
+        await client.query("begin");
+        await client.query("set local session_replication_role = replica");
+        const done = await client.query("update deadline_clock set due_at = $2, unknown_reason = null where agreement_id = $1 and kind = 'hold'", [p4.agreementId, instant]);
+        expect(done.rowCount).toBe(1);
+        await client.query("commit");
+      } finally {
+        await client.query("rollback").catch(() => undefined);
+        client.release();
+      }
+      const n = await num(p4.projectId);
+      const chip = (f: Awaited<ReturnType<typeof feedOf>>) => f.chips.find((c) => c.jobNumber === n && c.kind === "hold");
+      expect(chip(await feedOf(pm, local, local))).toMatchObject({ kind: "hold", category: "legal", day: local, projectId: p4.projectId });
+      expect(chip(await feedOf(pm, instant.slice(0, 10), instant.slice(0, 10)))).toBeUndefined();
+      expect((await feedOf(pm, local, local)).undated.filter((u) => u.jobNumber === n && u.kind === "hold")).toEqual([]);
     });
   });
 

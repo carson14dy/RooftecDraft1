@@ -66,3 +66,29 @@ describe("A48a countByAge", () => {
     expect(countByAge([-1])[0]!.count).toBe(1);
   });
 });
+
+// A48a R3: the two timers. Synthetic dates.
+import { businessTimer, wallClockTimer } from "../../packages/domain/src/reports";
+import { businessMinutesBetween, DEFAULT_BUSINESS_HOURS } from "../../packages/domain/src";
+
+describe("A48a R3: timers", () => {
+  const d = (s: string) => new Date(s);
+  it("wall-clock minutes are whole minutes, and 0 is a real 0 only when both events exist", () => {
+    expect(wallClockTimer(d("2026-03-02T10:00:00Z"), d("2026-03-02T11:30:59Z"))).toEqual({ recorded: true, minutes: 90 });
+    expect(wallClockTimer(d("2026-03-02T10:00:00Z"), d("2026-03-02T10:00:10Z"))).toEqual({ recorded: true, minutes: 0 });
+  });
+  it("a missing start or end, or an end before the start, is not recorded, never 0", () => {
+    const nr = { recorded: false, label: "not recorded" };
+    expect(wallClockTimer(null, d("2026-03-02T10:00:00Z"))).toEqual(nr);
+    expect(wallClockTimer(d("2026-03-02T10:00:00Z"), null)).toEqual(nr);
+    expect(wallClockTimer(d("2026-03-02T11:00:00Z"), d("2026-03-02T10:00:00Z"))).toEqual(nr);
+    expect(businessTimer(null, null, () => 5)).toEqual(nr);
+  });
+  it("business minutes use the given function, and an unusable zone reads not recorded", () => {
+    const between = (a: Date, b: Date) => businessMinutesBetween(a, b, DEFAULT_BUSINESS_HOURS, "America/Chicago");
+    // Friday 2026-03-06 16:30 to Monday 03-09 09:15 Chicago (CDT from 03-08): the default week is 08:00-17:00 Monday to Friday: 30 + 75 = 105.
+    expect(businessTimer(d("2026-03-06T22:30:00Z"), d("2026-03-09T14:15:00Z"), between)).toEqual({ recorded: true, minutes: 105 });
+    const bad = (a: Date, b: Date) => businessMinutesBetween(a, b, DEFAULT_BUSINESS_HOURS, "Not/AZone");
+    expect(businessTimer(d("2026-03-06T22:30:00Z"), d("2026-03-09T14:15:00Z"), bad)).toEqual({ recorded: false, label: "not recorded" });
+  });
+});

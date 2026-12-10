@@ -1,9 +1,10 @@
-import { countByAge, formatJobNumber, type InstallmentKind, jobReceivable, type Maybe } from "@rooftec/domain";
+import { businessMinutesBetween, businessTimer, countByAge, formatJobNumber, type InstallmentKind, jobReceivable, type Maybe, wallClockTimer } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
 
 import { type Action } from "./authorize";
 import { type Handler } from "./http";
+import { hoursOf } from "./inquiries";
 import { loadLedger } from "./payment-ledger";
 import { revenueTotalsOn } from "./visibility";
 
@@ -25,6 +26,15 @@ import { revenueTotalsOn } from "./visibility";
  *   - An invoice's age is whole days from the day it was created to today, both in the agreement's time zone. An invoice is unpaid when its
  *     installment's balance is above zero, or unknown.
  *   - A job whose total is unknown (an amount unset) is listed with the reason and adds nothing to the company sum, which is then unknown too.
+ *
+ * A48a R3, the two timers (W1), from stored events only: GET /api/timers/by-job needs project.read and lists the Pipeline's own scope: every
+ * job that is not deleted (retired ones too), the same rows for every role that may read a project (Pipeline, A27a: job scope narrows writes and
+ * amounts, not the list). Minutes only, no money. Also outside /reports, for the same reason as above.
+ *   - firstContact: inquiry_received_at to first_contact_at in business minutes, by the Pipeline's own businessMinutesBetween with the company's
+ *     week and time zone (hoursOf, server/inquiries.ts), so the two screens cannot disagree.
+ *   - arrivalToApproval: the job's first appointment.arrived_at to the approved_at of its first approved quote version (a change order, which
+ *     names its root in amends_id, is not a quote version here), wall-clock minutes.
+ *   A timer with no stored start or end, or an end before its start, reads "not recorded", never 0.
  */
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
@@ -92,5 +102,28 @@ export function registerReportRoutes(api: express.Router, route: Route): void {
       }
     }
     return { body: { buckets: countByAge(ages) } };
+  }));
+
+  api.get("/timers/by-job", route("project.read", async (_req, actor, c) => {
+    const { week, timeZone } = await hoursOf(c);
+    const { rows } = await c.query<{ id: string; job_number: number; received: Date | null; contact: Date | null; arrived: Date | null; approved: Date | null }>(
+      `select p.id, p.job_number, p.inquiry_received_at as received, p.first_contact_at as contact,
+              (select min(ap.arrived_at) from appointment ap where ap.project_id = p.id and ap.company_id = $1) as arrived,
+              (select min(v.approved_at) from estimate_version v where v.project_id = p.id and v.company_id = $1 and v.amends_id is null and v.approved_at is not null) as approved
+         from project p
+        where p.company_id = $1 and p.deleted_at is null
+        order by p.job_number`,
+      [actor.companyId],
+    );
+    return {
+      body: {
+        rows: rows.map((r) => ({
+          jobId: r.id,
+          jobNumber: formatJobNumber(r.job_number),
+          firstContact: businessTimer(r.received, r.contact, (from, to) => businessMinutesBetween(from, to, week, timeZone)),
+          arrivalToApproval: wallClockTimer(r.arrived, r.approved),
+        })),
+      },
+    };
   }));
 }

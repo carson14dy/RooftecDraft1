@@ -52,3 +52,25 @@ export function countByAge(ages: readonly number[]): { key: string; label: strin
     return { key: b.key, label: b.label, count: ages.filter((d) => (i === 0 ? d < next : d >= b.from && d < next)).length };
   });
 }
+
+/** A timer (W1): minutes when both stored events exist and run forward, otherwise "not recorded". Never 0 for a missing event. */
+export type Timer = { readonly recorded: true; readonly minutes: number } | { readonly recorded: false; readonly label: "not recorded" };
+const NOT_RECORDED: Timer = { recorded: false, label: "not recorded" };
+
+/**
+ * Wall-clock whole minutes from a start event to an end event. A missing start or end, or an end before the start (a bad
+ * record), is "not recorded": a timer is never made up as 0.
+ */
+export function wallClockTimer(start: Date | null, end: Date | null): Timer {
+  if (!start || !end || end.getTime() < start.getTime()) return NOT_RECORDED;
+  return { recorded: true, minutes: Math.floor((end.getTime() - start.getTime()) / 60_000) };
+}
+
+/**
+ * The same shape in business minutes, by the function the caller passes (the Pipeline's own businessMinutesBetween with the
+ * company's week and zone). A RangeError from an unusable zone reads "not recorded", as the Pipeline's wait does (null).
+ */
+export function businessTimer(start: Date | null, end: Date | null, between: (from: Date, to: Date) => number): Timer {
+  if (!start || !end || end.getTime() < start.getTime()) return NOT_RECORDED;
+  try { return { recorded: true, minutes: between(start, end) }; } catch (e) { if (e instanceof RangeError) return NOT_RECORDED; throw e; }
+}

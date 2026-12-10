@@ -5,7 +5,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Field | Value |
 |---|---|
 | Task | A30 of the app plan (`docs/plan/rooftec-app-plan.md`, "A30 · Project: measure and inspect"), engine only, tier L (role rules, a lock, a database guard rewrite). The screen `app/pages/project/measure/` waits for A28 |
-| Approved | The coordinator, 2026-12-10, under Carson DeYoung's standing approval of working through the plan's tasks in order (2026-11-06). Brief `docs/briefs/a30-measure-engine.md`. Migrations 075–077 from the screens lane's block 075–079 |
+| Approved | The coordinator, 2026-12-10, under Carson DeYoung's standing approval of working through the plan's tasks in order (2026-11-06). Brief `docs/briefs/a30-measure-engine.md`. Migrations 075 and 076 from the screens lane's block 075–079 |
 | Goal | The brief's acceptance checks: FX03 and FX04 unchanged; draft values never reach a customer line; checklist and findings locked after acceptance; the General contractor (Jaran) reads without the Customer price column, adds photos and reports a hidden condition only on a job assigned to him, and changes no measurement |
 | Branch | `claude/a30-measure-engine` (main at `c5a8037` merged in) |
 | Effort | Not measured |
@@ -23,11 +23,10 @@ This is the G7 record. Only measured values appear; anything not measured says s
   - Role guards mirror 037 and 042. Answers and findings take the Owner/Admin, Sales and the PM. A hidden condition takes the Owner/Admin and the General contractor on an assigned job. A photo link follows the assigned rule. Waste follows the General contractor's Materials count rule.
   - RT409 `locked_after_acceptance` refuses answers and findings. A deferred check requires at least one photo on a hidden condition. Idempotency keys stop duplicate findings and waste rows.
   - The live `completion_record_guard` is patched so its stage loop skips `inspection`. 037's General contractor change is kept.
-- **Migration 077** `db/migrations/077_measure_store_full.sql`: `permission_cell_ok()` with Measure Full for Sales and the PM only. A stored General contractor Full row gets a newer Read row.
 - **Routes** `server/inspection.ts`:
   - The view `GET /projects/:id/inspection` serves the checklist, findings, the hidden condition, photo links, waste and the takeoff, which is computed and never stored. `customerPrice` appears only for a reader of the job's amounts, and material prices only for a reader of supplier prices. The keys are absent otherwise.
   - Five writes: answers, findings, hidden condition, photos and waste.
-- **Access:** `inspection.record` (Measure Full), `waste.set` (Materials Full) and `hidden.report` (the General contractor's extras) in `server/authorize.ts`. `STORE_RULES.measure.fullRoles` covers Sales and the PM.
+- **Access:** `inspection.record` (Measure Full), `waste.set` (Materials Full) and `hidden.report` (the General contractor's extras) in `server/authorize.ts`.
 - **Domain:** `packages/domain/src/inspection.ts` holds the lines, answers, kinds, the waste validator and chain helpers. `INSPECTION_STAGE` and `UPLOAD_STAGES` are in `photos.ts`, and `PHOTO_STAGES` keeps the four required stages.
 - **Export and purge:** the five tables are in the company export and in the purge refusal labels.
 

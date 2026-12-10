@@ -156,17 +156,15 @@ describe.skipIf(!hasDatabase)("A30: inspection records in SQL (migrations 075, 0
   });
 
   describe("roles", () => {
-    it("lets the Owner/Admin, Sales and the Project manager write answers and findings, and refuses the General contractor and Crew", async () => {
+    it("lets the Owner/Admin, Sales, the Project manager and the General contractor write answers and findings (the roles a measurement write accepts), and refuses Crew", async () => {
       const { projectId } = await open("Roles");
-      for (const [i, m] of [w.ownerA, w.estimatorA, allen].entries()) {
-        const line = ["layers", "decking", "ventilation"][i]!;
+      for (const [i, m] of [w.ownerA, w.estimatorA, allen, jaran].entries()) {
+        const line = ["layers", "decking", "ventilation", "flashing"][i]!;
         expect(await tryAnswer(m, projectId, { line }), m.email).toBe("no error");
         expect(await tryFinding(m, projectId), m.email).toBe("no error");
       }
-      for (const m of [jaran, w.crewA]) {
-        expect(await tryAnswer(m, projectId, { line: "gutters" }), m.email).toMatch(/^42501: only an active Owner\/Admin, Sales or Project manager/);
-        expect(await tryFinding(m, projectId), m.email).toMatch(/^42501: /);
-      }
+      expect(await tryAnswer(w.crewA, projectId, { line: "gutters" }), w.crewA.email).toMatch(/^42501: only an active Owner\/Admin, Sales, Project manager or General contractor/);
+      expect(await tryFinding(w.crewA, projectId), w.crewA.email).toMatch(/^42501: /);
     });
 
     it("sets order waste for the Owner/Admin and the General contractor only, between 0 and 100, with a reason", async () => {

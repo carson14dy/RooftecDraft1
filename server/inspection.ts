@@ -218,9 +218,8 @@ async function takeoffView(c: pg.PoolClient, actor: Actor, projectId: string, pr
         ...(amounts ? { customerPrice: customer(s) } : {}),
       };
     }),
-    total: {
-      ...(amounts ? { customerPrice: { cash: money(q.directRate.cash.total), insurance: money(q.directRate.insurance.total), scope: "before customer pitch add-ons, extras and tax" } } : {}),
-    },
+    // The total is a customer amount only: absent for anyone who does not read the job's amounts.
+    ...(amounts ? { total: { customerPrice: { cash: money(q.directRate.cash.total), insurance: money(q.directRate.insurance.total), scope: "before customer pitch add-ons, extras and tax" } } } : {}),
     materials: q.takeoff.lines.map((l) => ({
       key: l.key,
       label: l.label,

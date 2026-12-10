@@ -141,6 +141,38 @@ describe.skipIf(!hasDatabase)("A30: the inspection API", () => {
       expect((await waste(w.crewA, job)).status).toBe(403);
       expect((await get(w.crewA, insp(job, ""))).status).toBe(403);
     });
+
+    it("answers 409 key_reused, never another job's row, when a key used on one job is sent to another", async () => {
+      const fKey = `finding-${randomUUID()}`;
+      const first = await finding(w.ownerA, draftJob, { kind: "access_limitation", note: "Low branch over the drive, synthetic.", key: fKey });
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      const crossed = await finding(w.ownerA, jaransJob, { kind: "access_limitation", note: "Low branch over the drive, synthetic.", key: fKey });
+      expect(crossed.status, JSON.stringify(crossed.body)).toBe(409);
+      expect(crossed.body.error).toBe("key_reused");
+      expect((await w.pool.query("select count(*)::int as n from inspection_finding where idempotency_key = $1", [fKey])).rows[0].n).toBe(1);
+
+      const wKey = `waste-${randomUUID()}`;
+      const body = { percent: "11", reason: "synthetic: key reuse", key: wKey };
+      expect((await waste(w.ownerA, lockedJob, body)).status).toBe(201);
+      const wasteCrossed = await waste(w.ownerA, jaransJob, body);
+      expect(wasteCrossed.status, JSON.stringify(wasteCrossed.body)).toBe(409);
+      expect(wasteCrossed.body.error).toBe("key_reused");
+      expect((await w.pool.query("select count(*)::int as n from project_waste where idempotency_key = $1", [wKey])).rows[0].n).toBe(1);
+    });
+
+    it("honours a Full on Measure the Owner stores for the General contractor: the store claims nothing the database refuses", async () => {
+      const store = (level: string) => post(w.ownerA, "/api/permissions/roles", { role: "general_contractor", area: "measure", level });
+      expect((await store("full")).status).toBe(201);
+      try {
+        const a = await answer(jaran, jaransJob, { line: "flashing", answer: "issue", note: "Synthetic: lifted step flashing." });
+        expect(a.status, JSON.stringify(a.body)).toBe(201);
+        const f = await finding(jaran, jaransJob, { kind: "pre_existing_damage", note: "Synthetic: cracked vent boot." });
+        expect(f.status, JSON.stringify(f.body)).toBe(201);
+      } finally {
+        expect((await store("read")).status).toBe(201);
+      }
+      expect((await answer(jaran, jaransJob, { line: "gutters", answer: "ok" })).status).toBe(403); // back to his default
+    });
   });
 
   describe("the General contractor reads Measure and changes none of it", () => {
@@ -155,7 +187,7 @@ describe.skipIf(!hasDatabase)("A30: the inspection API", () => {
       // The takeoff's lines stay (quantities, area), and his material prices are there (plan row :283).
       expect(r.body.takeoff.lines).toHaveLength(1);
       expect(r.body.takeoff.lines[0].area.squares).toMatchObject({ known: true });
-      expect(r.body.takeoff.total).toEqual({});
+      expect("total" in r.body.takeoff).toBe(false);
       expect(r.body.takeoff.materials.find((m: { key: string }) => m.key === "shingles").price.unitPrice).toBeTruthy();
     });
 

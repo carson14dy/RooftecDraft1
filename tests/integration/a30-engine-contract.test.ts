@@ -160,6 +160,57 @@ describe.skipIf(!hasDatabase)("A30: the engine contract for the Measure screen",
     });
   });
 
+  describe("locked: a rate change after acceptance", () => {
+    it("leaves the card's prices, squares, pitch and total as they were when a rate the pricing reads changes and a section is re-measured", async () => {
+      const job = await buildRoof(w, sales, "56 Contract Rate Ave", oneSection("1900", "6"));
+      const v = await prepared(w, sales, job.projectId, { pricing: CASH });
+      await approved(w, w.ownerA, v.version.id);
+      expect((await accept(w, w.ownerA, v.version.id)).status).toBe(200);
+      const l = (await view(w.ownerA, job)).locked;
+      expect(l.sections[0].customerPrice.cash.known).toBe(true);
+      const draft = async () => (await get(w.ownerA, `/api/projects/${job.projectId}/draft-quote`)).body.directRate.cash.baseKnownPart;
+      const priceBefore = await draft();
+      const set = await w.request(w.ownerA, "PUT", "/api/rates/PRC-1", { value: "999.00" });
+      try {
+        expect(set.status, JSON.stringify(set.body)).toBe(201);
+        // The rate is live: a new draft reads it.
+        expect(await draft()).not.toBe(priceBefore);
+        const head = (await w.pool.query<{ id: string }>(
+          `select m.id from measurement m where m.property_id = $1 and m.section_id = $2 and m.kind = 'roof_area'
+             and not exists (select 1 from measurement n where n.company_id = m.company_id and n.supersedes_id = m.id)`,
+          [job.propertyId, job.sections.A],
+        )).rows[0]!;
+        const re = await post(sales, `/api/projects/${job.projectId}/measurements`, { sectionId: job.sections.A, kind: "roof_area", value: "2600", method: "sloped_area_on_roof", source: "synthetic tape", supersedes: head.id, reason: "synthetic: re-measured after a rate change" });
+        expect(re.status, JSON.stringify(re.body)).toBe(201);
+        const after = (await view(w.ownerA, job)).locked;
+        expect(after.sections.map((x: { customerPrice: unknown }) => x.customerPrice)).toEqual(l.sections.map((x: { customerPrice: unknown }) => x.customerPrice));
+        expect(after.sections.map((x: { squares: unknown }) => x.squares)).toEqual(l.sections.map((x: { squares: unknown }) => x.squares));
+        expect(after.sections.map((x: { pitch: unknown }) => x.pitch)).toEqual(l.sections.map((x: { pitch: unknown }) => x.pitch));
+        expect(after.total).toEqual(l.total);
+      } finally {
+        await w.request(w.ownerA, "POST", "/api/rates/PRC-1/restore", {});
+      }
+    });
+  });
+
+  describe("locked: a section left out of the scope (SF3)", () => {
+    it("carries scope per section, for every reader, so the card leaves a left-out section out of its totals", async () => {
+      const base = oneSection("1800", "6");
+      const spec = { ...base, sections: [...base.sections, { id: "B", structureId: "h", name: "B shed", system: "asphalt_shingle", stories: 1, layers: 1, pitch: "4", roofSqFt: "700", excluded: "Not part of this job" }] };
+      const job = await buildRoof(w, sales, "55 Contract Left Out Ave", spec);
+      expect((await view(w.ownerA, job)).locked).toBeNull();
+      const v = await prepared(w, sales, job.projectId, { pricing: CASH });
+      await approved(w, w.ownerA, v.version.id);
+      expect((await accept(w, w.ownerA, v.version.id)).status).toBe(200);
+      for (const m of [w.ownerA, sales, jaran]) {
+        const l = (await view(m, job)).locked;
+        expect(l.sections.map((x: { id: string; scope: string }) => [x.id, x.scope]), "a left-out section is marked out, the rest in").toEqual([[job.sections.A, "in"], [job.sections.B, "out"]]);
+      }
+      // The Owner reads the amounts: the left-out section is not priced.
+      expect((await view(w.ownerA, job)).locked.sections[1].customerPrice.known).toBe(false);
+    });
+  });
+
   describe("takeoff.materialsTotal", () => {
     it("is the sum of the extended lines for a supplier-price reader and absent for the rest", async () => {
       const v = await view(w.ownerA, open);

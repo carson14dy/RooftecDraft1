@@ -26,6 +26,7 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
   [/^app\/ui\/generated\/_pages\/Artboard-brj7$/, "app/pages/dashboard/"],
   [/^app\/ui\/generated\/_pages\/Pipeline$/, "app/pages/pipeline/"],
   [/^app\/ui\/generated\/_pages\/Survey2-Project$/, "app/pages/project/overview/"], // A28
+  [/^app\/ui\/generated\/_pages\/Project-Measure$/, "app/pages/project/measure/"], // A30
   [/^app\/ui\/generated\/_pages\/Project-Materials$/, "app/pages/project/materials/"], // A35a
 ];
 /**

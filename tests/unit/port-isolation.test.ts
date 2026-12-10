@@ -42,9 +42,9 @@ const LET_IN_SETTINGS: Record<string, readonly string[]> = {
 const LET_IN_PIPELINE: Record<string, readonly string[]> = {
   "app/pages/pipeline/Pipeline.tsx": ["app/ui/generated/_shell/Sheets", "app/ui/generated/_shell/Kit"],
 };
-/** A21: the Tools page's generated page parts, by exact file and only from the one file that draws them. */
+/** A21: the Tools page's generated page parts, by exact file and only from the one file that draws them. A22: and the kit block that draws the reason dialog (K6). */
 const LET_IN_TOOLS: Record<string, readonly string[]> = {
-  "app/pages/tools/ToolsPage.tsx": ["app/ui/generated/_pages/Tools"],
+  "app/pages/tools/ToolsPage.tsx": ["app/ui/generated/_pages/Tools", "app/ui/generated/_shell/Kit"],
 };
 /** A45: the Customers page's generated page parts (both boards), by exact file and only from the one file that draws them. */
 const LET_IN_CUSTOMERS: Record<string, readonly string[]> = {

@@ -7,6 +7,9 @@ export const NOTICE_LABELS: Readonly<Record<string, string>> = {
   quote_decision: "The Owner’s approvals and returns on your quotes",
   change_order_decision: "Approvals and returns on your change orders",
   support_message: "Messages to support",
+  material_delivery: "Deliveries and delivery check-ins",
+  booking_request: "New booking requests",
+  booking_decided: "Booking requests accepted or declined",
   backup: "Backups that failed or are late",
   disk_space: "The backup disk is getting full",
 };

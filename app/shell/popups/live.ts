@@ -6,8 +6,8 @@
 // person is named but the one signed in.
 //
 // Every control a popup draws does something true now (tests/unit/live-popups.test.ts walks each popup for each role):
-// the search filter keeps the places to search in, Notes and Tasks keep what is typed (Save note and Add stay off until
-// A21 to A23 store them), the calendar shows this week's days in Central time, Activity's filter and Tasks' "My tasks /
+// the search filter keeps the places to search in, Notes and Tasks save the person's own notes and tasks (A21, ./rail.ts; with no
+// records read, Save note and Add stay off), the calendar shows this week's days in Central time, Activity's filter and Tasks' "My tasks /
 // Team" switch, the language list has English, the one language there is. Two parts of the pinned markup cannot be
 // switched off by a value: Settings' "Alerts on this device" switch (A20a), and, offline,
 // the design's fixed sample time "As of 10:12 am" in the connection popup and the Notifications header (until the app
@@ -33,6 +33,7 @@ import { helpValues } from "./help";
 import { newMenuValues } from "./new-menu";
 import { noticeValues } from "./notices";
 import { NO_SHEET, peopleValues, type SheetState } from "./people";
+import { railValues, type RailActions, type RailState } from "./rail";
 import { searchKey, searchTotal, searchValues } from "./search";
 import { NO_REVENUE, revenueValues, type RevenueState } from "./revenue";
 
@@ -113,6 +114,8 @@ export interface LiveInput {
   notices?: { state: NoticeState; act: NoticeActions };
   /** The search results for what is typed and the row the arrow keys are on (../search.ts); none until read (the popup then shows its empty state). */
   search?: { state: SearchState; hi: number; setHi: (hi: number) => void };
+  /** The person's notes and tasks for the rail's Notes and Tasks popups (../rail.ts); none until read (the popups then show their empty state). */
+  rail?: { state: RailState; act: RailActions };
   /** Help's form, contact and calls (../help.ts); none until read (the popup then shows an empty form and "Not set"). */
   help?: Help;
   /** Whether the server says the person may add leads (../help.ts), and how the New menu opens an address. */
@@ -297,7 +300,7 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     // New (P-09): the items the server says the person may use; a task and a note open their rail tool (./new-menu.ts).
     ...newMenuValues(m, { mayAddLead: i.mayAddLead ?? false, go: i.go ?? (() => undefined) }),
 
-    // The rail tools (P-10 to P-14): their lists are empty until A21 to A23.
+    // The rail tools (P-10 to P-14): Notes and Tasks are live (A21, below); the others are empty until A22 and A23.
     shCalDays: week.map((w, n) => ({
       w: w.day[0],
       n: w.n,
@@ -326,6 +329,21 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     shTaskNo: true,
     shTaskInput: (e: { target: { value: string } }) => i.onLocal({ task: e.target.value }),
     shTaskGroups: [],
+    // Notes (P-11) and Tasks (P-12): the person's own records and the calls that save them (A21, ./rail.ts, ../rail.ts); they replace
+    // the empty lists and the draft-only values above. Without them (tests, the first render) the popups keep the empty state.
+    ...(i.rail
+      ? railValues({
+          viewer: me,
+          state: i.rail.state,
+          act: i.rail.act,
+          offline: i.offline,
+          note: L.note,
+          task: L.task,
+          taskView: L.taskView,
+          onNote: (note) => i.onLocal({ note }),
+          onTask: (task) => i.onLocal({ task }),
+        })
+      : {}),
     shActs: [],
     shActFilters: ACT_FILTERS.map(([k, label]) => ({ label, on: L.actFilter === k ? "true" : "false", pick: () => i.onLocal({ actFilter: k }) })),
     shActNone: true,

@@ -19,6 +19,7 @@ import {
   costViews,
   dollars,
   foldPriceEvents,
+  formatJobNumber,
   isCommissionLineKey,
   jobDirectCosts,
   jobProfit,
@@ -26,6 +27,8 @@ import {
   lineFulfilment,
   orderReady,
   orderTotal,
+  paidTotal,
+  PRICE_PAID_NOT_ENTERED,
   pickListCsv,
   quoteFromSnapshot,
   reorderAllowed,
@@ -44,6 +47,7 @@ import { isUuid, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { type Handler, headersOf, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
 import { getProjectRef } from "./measurements";
+import { notify, recipientsOf } from "./notifications";
 import { pickListFromLines, renderPickListPdf } from "./pick-list";
 import { sha256Hex } from "./quote-pdf";
 import { idempotency, lockedVersion } from "./quotes";
@@ -302,6 +306,9 @@ interface EventRow {
   received_as: ReceivedAs | null;
   note: string | null;
   job_document_id: string | null;
+  paid_unit_cents?: string | null;
+  paid_price_unknown_reason?: string | null;
+  purchase_ref?: string | null;
 }
 interface SupplierCostRow {
   id: string;
@@ -333,7 +340,22 @@ const fulfilmentView = (f: Fulfilment) => ({
   reorderable: f.reorderable.toString(),
 });
 
-const eventView = (e: EventRow) => ({ id: e.id, lineId: e.line_id, kind: e.kind, units: e.units, occurredOn: e.occurred_on, receivedAs: e.received_as, note: e.note, jobDocumentId: e.job_document_id });
+/** The price paid of a purchase event: entered, or unknown (not entered, or the typed reason). Never zero. */
+const pricePaidOf = (e: EventRow): Maybe<Cents> =>
+  e.paid_unit_cents != null ? known(BigInt(e.paid_unit_cents)) : unknown(e.paid_price_unknown_reason ?? PRICE_PAID_NOT_ENTERED);
+
+/** The event as a screen reads it. The price paid (and the purchase reference) only with purchase.read (`withPaid`); nothing of them exists otherwise. */
+const eventView = (e: EventRow, withPaid = false) => ({
+  id: e.id,
+  lineId: e.line_id,
+  kind: e.kind,
+  units: e.units,
+  occurredOn: e.occurred_on,
+  receivedAs: e.received_as,
+  note: e.note,
+  jobDocumentId: e.job_document_id,
+  ...(withPaid && e.kind === "purchase" ? { pricePaid: money(pricePaidOf(e)), purchaseRef: e.purchase_ref ?? null } : {}),
+});
 
 async function loadOrders(c: pg.PoolClient, where: string, params: unknown[]): Promise<{ orders: OrderRow[]; lines: LineRow[]; events: EventRow[]; costs: SupplierCostRow[] }> {
   const { rows: orders } = await c.query<OrderRow>(`select ${ORDER_COLS} from material_order o where ${where} order by o.created_at, o.id`, params);
@@ -341,7 +363,7 @@ async function loadOrders(c: pg.PoolClient, where: string, params: unknown[]): P
   const { rows: lines } = await c.query<LineRow>(`select ${LINE_COLS} from material_order_line l where l.order_id = any($1::uuid[]) order by l.order_id, l.line_key`, [ids]);
   for (const l of lines) l.ordered_n = l.ordered_units === null ? null : BigInt(l.ordered_units);
   const { rows: events } = await c.query<EventRow>(
-    `select e.id, e.line_id, e.kind, e.units::text, to_char(e.occurred_on, 'YYYY-MM-DD') as occurred_on, e.received_as, e.note, e.job_document_id
+    `select e.id, e.line_id, e.kind, e.units::text, to_char(e.occurred_on, 'YYYY-MM-DD') as occurred_on, e.received_as, e.note, e.job_document_id, e.paid_unit_cents::text, e.paid_price_unknown_reason, e.purchase_ref
        from material_event e where e.line_id = any($1::uuid[]) order by e.occurred_on, e.created_at, e.id`,
     [lines.map((l) => l.id)],
   );
@@ -351,6 +373,23 @@ async function loadOrders(c: pg.PoolClient, where: string, params: unknown[]): P
     [ids],
   );
   return { orders, lines, events, costs };
+}
+
+/**
+ * What was paid on a line, beside its pricebook price (which this never changes). paid: the purchases' units times the price paid,
+ * unknown while any purchase has no price paid (never zero), "not purchased" with no purchase. pricePaidDiffers: some entered price
+ * paid is not the line's pricebook price.
+ */
+function paidSummary(l: LineRow, events: EventRow[]): { paid: unknown; pricePaidDiffers: boolean } {
+  const purchases = events.filter((e) => e.kind === "purchase");
+  if (purchases.length === 0) return { paid: money(unknown("not purchased")), pricePaidDiffers: false };
+  let total: Maybe<Cents> = known(0n);
+  for (const e of purchases) {
+    const t = paidTotal(BigInt(e.units), pricePaidOf(e));
+    total = !total.known ? total : !t.known ? t : known(total.value + t.value);
+  }
+  const differs = l.unit_cents !== null && purchases.some((e) => e.paid_unit_cents != null && e.paid_unit_cents !== l.unit_cents);
+  return { paid: money(total), pricePaidDiffers: differs };
 }
 
 /** The orders as a screen reads them. Prices, supplier costs and totals only with purchase.read (the Owner, an Admin, the General contractor, and a member with "Sees internal costs"); nothing of them exists without it. */
@@ -385,9 +424,12 @@ function ordersView(actor: Actor, data: { orders: OrderRow[]; lines: LineRow[]; 
           quantityUnknownReason: l.quantity_unknown_reason,
           reorderOfLineId: l.reorder_of_line_id,
           fulfilment,
-          events: events.map(eventView),
+          events: events.map((e) => eventView(e, costs)),
           ...(costs
-            ? { unitPrice: l.unit_cents !== null ? { known: true as const, cents: l.unit_cents } : { known: false as const, reason: l.price_unknown_reason ?? "no price" } }
+            ? {
+                unitPrice: l.unit_cents !== null ? { known: true as const, cents: l.unit_cents } : { known: false as const, reason: l.price_unknown_reason ?? "no price" },
+                ...paidSummary(l, events),
+              }
             : {}),
         },
         figures,
@@ -634,8 +676,110 @@ export async function loadJobProfit(c: pg.PoolClient, projectId: string) {
 
 // ---------- the routes ----------
 
+/** The price paid on a purchase: dollars per unit, or the reason it is unknown; neither means "not entered". Both is refused. */
+type PaidIn = { cents: Cents; reason: null } | { cents: null; reason: string } | null;
+function paidIn(b: Record<string, unknown>): PaidIn {
+  const hasPrice = b.paidUnitPrice !== undefined && b.paidUnitPrice !== null;
+  const reason = optionalText(b, "paidPriceUnknownReason", 200);
+  if (hasPrice && reason !== undefined) throw new HttpError(400, "invalid", "Give the price paid or the reason it is unknown, not both.", { field: "paidUnitPrice" });
+  if (hasPrice) return { cents: amountIn(b, "paidUnitPrice"), reason: null };
+  return reason !== undefined ? { cents: null, reason } : null;
+}
+/** A line's own key inside an order-level purchase: derived, fixed-length, and the same on a replay. */
+const lineKey = (key: string, lineId: string) => `po:${sha({ key, lineId }).slice(0, 48)}`;
+
+const NOTICE_EVENTS: readonly MaterialEventKind[] = ["delivered", "delivered_wrong", "shorted", "cancelled_by_supplier", "substitution_accepted", "substitution_refused", "returned"];
+
+interface EventInput {
+  lineId: string;
+  key: string;
+  kind: MaterialEventKind;
+  units: bigint;
+  occurredOn: string;
+  note: string | null;
+  jobDocumentId: string | null;
+  receivedAs: ReceivedAs | null;
+  paid: PaidIn;
+  ref: string | null;
+}
+
+
 export function registerMaterialRoutes(api: express.Router, route: Route, deps: { db: RequestPool; auth: Auth; orderGate: OrderGate }): void {
   const { db, auth, orderGate } = deps;
+
+  /**
+   * Writes one material event (the checks of migration 030 are pre-checked here) and, for a delivery-type kind, the delivery notice,
+   * in the same transaction. The price paid is in request_sha256 only when present, so a key used before A35 still replays.
+   */
+  async function recordEvent(c: pg.PoolClient, actor: Actor, i: EventInput): Promise<{ replayed: boolean; event: ReturnType<typeof eventView> }> {
+    const withPaid = can(actor, "purchase.read");
+    const { lineId, key, kind, units, occurredOn, note, jobDocumentId, receivedAs, paid, ref } = i;
+    const { rows: found } = await c.query<{ order_id: string; project_id: string; fulfilment: "pickup" | "delivery" | "undecided"; ordered_units: string | null; quantity_unknown_reason: string | null; label: string }>(
+      `select l.order_id, o.project_id, o.fulfilment, l.ordered_units::text, l.quantity_unknown_reason, l.label
+         from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id where l.id = $1`,
+      [lineId],
+    );
+    const line = found[0];
+    if (!line) throw new HttpError(404, "not_found", "Not found.");
+    const requestSha256 = sha({
+      kind: "material_event", lineId, eventKind: kind, units: units.toString(), occurredOn, note, jobDocumentId, receivedAs,
+      ...(paid !== null ? { paidUnitCents: paid.cents === null ? null : paid.cents.toString(), paidPriceUnknownReason: paid.reason } : {}),
+      ...(ref !== null ? { purchaseRef: ref } : {}),
+    });
+    await lockProjectAgreements(c, line.project_id);
+    await lockOrder(c, line.order_id);
+    const cols =
+      "e.id, e.line_id, e.kind, e.units::text, to_char(e.occurred_on, 'YYYY-MM-DD') as occurred_on, e.received_as, e.note, e.job_document_id, e.paid_unit_cents::text, e.paid_price_unknown_reason, e.purchase_ref, e.request_sha256";
+    const prior = await c.query<EventRow & { request_sha256: string }>(`select ${cols} from material_event e where e.idempotency_key = $1`, [key]);
+    if (prior.rows[0]) {
+      if (prior.rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", KEY_REUSED);
+      return { replayed: true, event: eventView(prior.rows[0], withPaid) };
+    }
+    if (kind === "purchase") await requireOrderOpen(c, orderGate, line.project_id);
+    // A delivery or a purchase over a day the agreement was not open is refused (the same dates the database checks).
+    if (writesDeliveryDay({ kind, fulfilment: line.fulfilment, receivedAs })) await requireMaterialDay(c, line.order_id, occurredOn);
+    if (kind === "returned" && jobDocumentId === null) throw new HttpError(400, "invalid", "A return names its document (jobDocumentId).", { field: "jobDocumentId" });
+    if (line.ordered_units === null) {
+      throw new HttpError(409, "quantity_unknown", `This line's quantity is not known (${line.quantity_unknown_reason ?? "unknown"}), so nothing is recorded against it.`);
+    }
+    const { rows: events } = await c.query<EventRow>("select e.kind, e.units::text from material_event e where e.line_id = $1", [lineId]);
+    const { rows: re } = await c.query<{ n: string }>("select coalesce(sum(ordered_units), 0)::text as n from material_order_line where reorder_of_line_id = $1", [lineId]);
+    const next = lineFulfilment(
+      BigInt(line.ordered_units),
+      [...events.map((e): MaterialEventInput => ({ kind: e.kind, units: BigInt(e.units) })), { kind, units }],
+      BigInt(re[0]!.n),
+    );
+    if (!next.ok) {
+      const messages = {
+        over_fulfilled: "Delivered, wrong, shorted and cancelled units pass what was ordered.",
+        substitution_exceeds_wrong: "More substitutions are decided than wrong units were delivered.",
+        return_exceeds_delivered: "More units are returned than were delivered or accepted.",
+        reorders_exceed_reorderable: "Reorders already cover more than the shorted and cancelled units.",
+      } as const;
+      throw new HttpError(409, next.code, messages[next.code]);
+    }
+    const { rows } = await c.query<EventRow>(
+      `insert into material_event (company_id, line_id, kind, units, job_document_id, occurred_on, received_as, note, paid_unit_cents, paid_price_unknown_reason, purchase_ref, idempotency_key, request_sha256)
+       values (app_company_id(), $1, $2, $3::bigint, $4, $5::date, $6, $7, $8::bigint, $9, $10, $11, $12)
+       returning id, line_id, kind, units::text, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, received_as, note, job_document_id, paid_unit_cents::text, paid_price_unknown_reason, purchase_ref`,
+      [lineId, kind, units.toString(), jobDocumentId, occurredOn, receivedAs, note, paid?.cents?.toString() ?? null, paid?.reason ?? null, ref, key, requestSha256],
+    );
+    // The delivery notice, in this transaction: to everyone who may receive it except the person who recorded the event. No amount in it.
+    if (NOTICE_EVENTS.includes(kind)) {
+      const recipients = await recipientsOf(c, actor.companyId, "material_delivery", { except: actor.userId });
+      if (recipients.length > 0) {
+        const { rows: pj } = await c.query<{ job_number: number }>("select job_number from project where id = $1", [line.project_id]);
+        await notify(c, {
+          companyId: actor.companyId,
+          kind: "material_delivery",
+          recipients,
+          subject: { table: "material_event", id: rows[0]!.id },
+          payload: { projectId: line.project_id, jobNumber: pj[0] ? formatJobNumber(pj[0].job_number) : undefined, eventKind: kind, label: line.label, units: units.toString() },
+        });
+      }
+    }
+    return { replayed: false, event: eventView(rows[0]!, withPaid) };
+  }
 
   // The Materials screen: orders with their lines and events, the order gate, suppliers; money only with cost.read.
   api.get("/projects/:id/materials", route("material.read", async (req, actor, c) => {
@@ -643,7 +787,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const data = await loadOrders(c, "o.project_id = $1", [project.id]);
     const { rows: suppliers } = await c.query<SupplierRow>(`select ${SUPPLIER_COLS} from supplier s order by s.name, s.id`);
     const body: Record<string, unknown> = { orderGate: await orderGate(c, project.id), orders: ordersView(actor, data), suppliers: can(actor, "purchase.read") ? suppliers.map(supplierView) : [] };
-    if (can(actor, "cost.read")) {
+    if (can(actor, "cost.read") || can(actor, "purchase.read")) {
       const { inputs, costs, contract, profit } = await loadJobProfit(c, project.id);
       body.costViews = costViewsView(costViews(inputs, project.id));
       // The permit fee and card fee are the permit record's (W46): the Project manager never sees them, with the grant or without it.
@@ -717,7 +861,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
   }));
 
   // A supplier event on a line. Purchase waits for the order hold; the other kinds never do.
-  api.post("/material-order-lines/:id/events", route("material.manage", async (req, _actor, c) => {
+  api.post("/material-order-lines/:id/events", route("material.manage", async (req, actor, c) => {
     const lineId = idParam(req);
     const b = obj(req.body);
     const key = idempotency(b);
@@ -730,53 +874,56 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     // undecided (the execution draft always is). No stated receipt on an undecided order writes no day (plan 1.4f, the safe side).
     const receivedAs = b.receivedAs === undefined || b.receivedAs === null ? null : oneOf(b, "receivedAs", RECEIVED_AS);
     if (receivedAs !== null && kind !== "delivered") throw new HttpError(400, "invalid", "receivedAs goes only with a delivered event.", { field: "receivedAs" });
-    const { rows: found } = await c.query<{ order_id: string; project_id: string; fulfilment: "pickup" | "delivery" | "undecided"; ordered_units: string | null; quantity_unknown_reason: string | null }>(
-      `select l.order_id, o.project_id, o.fulfilment, l.ordered_units::text, l.quantity_unknown_reason
-         from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id where l.id = $1`,
-      [lineId],
+    const paid = paidIn(b);
+    const ref = optionalText(b, "reference", 100) ?? null;
+    if ((paid !== null || ref !== null) && kind !== "purchase") throw new HttpError(400, "invalid", "The price paid and the reference go only with a purchase event.", { field: paid !== null ? "paidUnitPrice" : "reference" });
+    const r = await recordEvent(c, actor, { lineId, key, kind, units, occurredOn, note, jobDocumentId, receivedAs, paid, ref });
+    return { status: r.replayed ? 200 : 201, body: r.replayed ? { event: r.event, replayed: true } : { event: r.event } };
+  }));
+
+  /**
+   * "Place order" (P-71): one purchase event per line of an order, each with its quantity and price paid, in one transaction. The
+   * units default to the line's ordered units; a price paid left out reads "not entered". The hold is checked before any write.
+   */
+  api.post("/material-orders/:id/purchase", route("material.manage", async (req, actor, c) => {
+    const orderId = idParam(req);
+    const b = obj(req.body);
+    const key = idempotency(b);
+    const occurredOn = dayIn(b, "occurredOn");
+    const ref = optionalText(b, "reference", 100) ?? null;
+    if (!Array.isArray(b.lines) || b.lines.length === 0 || b.lines.length > 200) throw new HttpError(400, "invalid", "lines is a list of the order's lines to purchase.", { field: "lines" });
+    const picked = (b.lines as unknown[]).map((raw) => {
+      const l = obj(raw);
+      const lineId = uuidIn(l, "lineId")!;
+      return { lineId, units: l.units === undefined || l.units === null ? null : unitsIn(l, "units"), paid: paidIn(l) };
+    });
+    if (new Set(picked.map((l) => l.lineId)).size !== picked.length) throw new HttpError(400, "invalid", "A line is named once.", { field: "lines" });
+    const { rows: orders } = await c.query<{ project_id: string }>("select project_id from material_order where id = $1", [orderId]);
+    if (!orders[0]) throw new HttpError(404, "not_found", "Not found.");
+    const { rows: own } = await c.query<{ id: string; ordered_units: string | null; quantity_unknown_reason: string | null }>(
+      "select id, ordered_units::text, quantity_unknown_reason from material_order_line where order_id = $1",
+      [orderId],
     );
-    const line = found[0];
-    if (!line) throw new HttpError(404, "not_found", "Not found.");
-    const requestSha256 = sha({ kind: "material_event", lineId, eventKind: kind, units: units.toString(), occurredOn, note, jobDocumentId, receivedAs });
-    await lockProjectAgreements(c, line.project_id);
-    await lockOrder(c, line.order_id);
-    const cols = "e.id, e.line_id, e.kind, e.units::text, to_char(e.occurred_on, 'YYYY-MM-DD') as occurred_on, e.received_as, e.note, e.job_document_id, e.request_sha256";
-    const prior = await c.query<EventRow & { request_sha256: string }>(`select ${cols} from material_event e where e.idempotency_key = $1`, [key]);
-    if (prior.rows[0]) {
-      if (prior.rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", KEY_REUSED);
-      return { status: 200, body: { event: eventView(prior.rows[0]), replayed: true } };
+    const byId = new Map(own.map((l) => [l.id, l]));
+    for (const l of picked) if (!byId.has(l.lineId)) throw new HttpError(400, "invalid", "A line named here does not belong to this order.", { field: "lines" });
+    await lockProjectAgreements(c, orders[0].project_id);
+    await lockOrder(c, orderId);
+    // The hold answers before any line is written (and a replay of an earlier purchase still answers from its own rows).
+    const first = await c.query("select 1 from material_event where idempotency_key = $1", [lineKey(key, picked[0]!.lineId)]);
+    if (!first.rowCount) await requireOrderOpen(c, orderGate, orders[0].project_id);
+    const events: unknown[] = [];
+    let replayed = true;
+    for (const l of picked) {
+      const row = byId.get(l.lineId)!;
+      if (l.units === null && row.ordered_units === null) {
+        throw new HttpError(409, "quantity_unknown", `This line's quantity is not known (${row.quantity_unknown_reason ?? "unknown"}), so nothing is recorded against it.`, { lineId: l.lineId });
+      }
+      const units = l.units ?? BigInt(row.ordered_units!);
+      const r = await recordEvent(c, actor, { lineId: l.lineId, key: lineKey(key, l.lineId), kind: "purchase", units, occurredOn, note: null, jobDocumentId: null, receivedAs: null, paid: l.paid, ref });
+      if (!r.replayed) replayed = false;
+      events.push(r.event);
     }
-    if (kind === "purchase") await requireOrderOpen(c, orderGate, line.project_id);
-    // A delivery to the site is also a material day on the lien ledger (030); a return, a credit, a pick-up and a delivery of an
-    // undecided order with no stated receipt are not.
-    if (writesDeliveryDay({ kind, fulfilment: line.fulfilment, receivedAs })) await requireMaterialDay(c, line.order_id, occurredOn);
-    if (kind === "returned" && jobDocumentId === null) throw new HttpError(400, "invalid", "A return names its document (jobDocumentId).", { field: "jobDocumentId" });
-    if (line.ordered_units === null) {
-      throw new HttpError(409, "quantity_unknown", `This line's quantity is not known (${line.quantity_unknown_reason ?? "unknown"}), so nothing is recorded against it.`);
-    }
-    const { rows: events } = await c.query<EventRow>("select e.kind, e.units::text from material_event e where e.line_id = $1", [lineId]);
-    const { rows: re } = await c.query<{ n: string }>("select coalesce(sum(ordered_units), 0)::text as n from material_order_line where reorder_of_line_id = $1", [lineId]);
-    const next = lineFulfilment(
-      BigInt(line.ordered_units),
-      [...events.map((e): MaterialEventInput => ({ kind: e.kind, units: BigInt(e.units) })), { kind, units }],
-      BigInt(re[0]!.n),
-    );
-    if (!next.ok) {
-      const messages = {
-        over_fulfilled: "Delivered, wrong, shorted and cancelled units pass what was ordered.",
-        substitution_exceeds_wrong: "More substitutions are decided than wrong units were delivered.",
-        return_exceeds_delivered: "More units are returned than were delivered or accepted.",
-        reorders_exceed_reorderable: "Reorders already cover more than the shorted and cancelled units.",
-      } as const;
-      throw new HttpError(409, next.code, messages[next.code]);
-    }
-    const { rows } = await c.query<EventRow>(
-      `insert into material_event (company_id, line_id, kind, units, job_document_id, occurred_on, received_as, note, idempotency_key, request_sha256)
-       values (app_company_id(), $1, $2, $3::bigint, $4, $5::date, $6, $7, $8, $9)
-       returning id, line_id, kind, units::text, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, received_as, note, job_document_id`,
-      [lineId, kind, units.toString(), jobDocumentId, occurredOn, receivedAs, note, key, requestSha256],
-    );
-    return { status: 201, body: { event: eventView(rows[0]!) } };
+    return { status: replayed ? 200 : 201, body: replayed ? { events, replayed: true } : { events } };
   }));
 
   // A reorder of units the supplier shorted or cancelled: a new order of source 'reorder' with one line.

@@ -1,6 +1,7 @@
 import {
   balanceWord,
   type BalanceState,
+  type ChangedPrice,
   formatDollars,
   gcMayWriteAssigned,
   gcMayWriteJob,
@@ -9,6 +10,7 @@ import {
   JOB_NOT_ASSIGNED,
   mayReadJobAmounts,
   mayReadScheduleAmounts,
+  withoutAmounts,
 } from "@rooftec/domain";
 import type { Request } from "express";
 import type express from "express";
@@ -158,7 +160,12 @@ const AMOUNT_KEY = /^(contract\w*|total\w*|subtotal\w*|grand\w*|selling\w*|custo
 export function stripAmounts(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripAmounts);
   if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).filter(([k]) => !AMOUNT_KEY.test(k)).map(([k, v]) => [k, stripAmounts(v)]));
+    // The changed-price list (A31a) keeps its lines, who and when, and loses each line's default, value and reason.
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([k]) => !AMOUNT_KEY.test(k))
+        .map(([k, v]) => [k, k === "changedPrices" && Array.isArray(v) ? withoutAmounts(v as ChangedPrice[]) : stripAmounts(v)]),
+    );
   }
   return value;
 }

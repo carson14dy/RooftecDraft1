@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { historyLines, settingsValues, type SettingsActions, type SettingsInput, type SettingsLine, type SettingsPageData } from "../../app/pages/settings/values";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
+// @ts-expect-error the port tool is plain JavaScript
+import { GATED_PARTS } from "../../tools/port/port.mjs";
 import type { Bag } from "../../app/ui/runtime";
 
 const record: ViewerRecord = {
@@ -539,6 +541,24 @@ describe("review findings on T2", () => {
       expect(sub, pane).toHaveLength(102);
       expect(createHash("sha256").update(text(sub)).digest("hex").slice(0, 16), pane).toBe(hash);
       for (const id of ["sources", "ready", "lists", "notices", "storm", "words", "profile", "data", "access", "website"]) expect(v.pgIs[id], pane + " " + id).toBe(false);
+    }
+  });
+});
+
+describe("the port gate fails closed on the live page (A50a done gate)", () => {
+  // tools/port/port.mjs draws a GATED_PARTS part whenever its flag is not strictly false, so the legacy sample still draws it.
+  // On the live page every flag must therefore be present and false; a gate added there without a values.ts line fails here.
+  it("every GATED_PARTS flag is strictly false for the Owner and for Sales on every pane, with no storm rows", () => {
+    const flags = [...new Set(Object.values(GATED_PARTS as Record<string, { flag: string }[]>).flat().map((p) => p.flag))];
+    expect(flags.length).toBeGreaterThan(0);
+    const live = ["company", "roles", "rates", "paperwork", "documents", "payments", "sources", "ready", "lists", "notices", "storm", "words", "profile"];
+    for (const pane of live) {
+      const owner = build(pane, data(), { layout: { panes: live } });
+      const s = salesBuild(pane, { layout: { panes: live, mine: ["company", "profile"] } });
+      for (const f of flags) {
+        expect(owner[f], `owner ${pane} ${f}`).toBe(false);
+        expect(s[f], `sales ${pane} ${f}`).toBe(false);
+      }
     }
   });
 });

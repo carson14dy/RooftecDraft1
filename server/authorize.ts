@@ -60,8 +60,8 @@ export const ACTIONS = [
   "estimate.read", // the draft quote (T11): customer prices, quantities and warnings; costs only with cost.read
   "estimate.prepare", // freezing a quote version for approval (T12): Owner/Admin and Estimator (Dec. 15: Estimators prepare)
   "estimate.price_final", // typing the final selling price (PRC-11): Owner/Admin for now (provisional, T12)
-  "estimate.approve", // approving, returning or voiding a quote version (Dec. 15): Owner/Admin
-  "estimate.accept", // recording a customer's acceptance with its evidence (T12, before T13's signing): Owner/Admin
+  "estimate.approve", // approving or returning a quote version: Owner/Admin and Project manager (access.ts FIXED_LOCKS "quote-approve"); voiding is estimate.void, Owner/Admin
+  "estimate.accept", // recording a customer's acceptance with its evidence (T12, before T13's signing): Owner/Admin only
   "cost.read", // internal costs: labor amounts, supplier prices, materials, D, overhead, margin and the floor
   "pricebook.read", // the pricebook's products and price states; prices only with cost.read
   "pricebook.manage", // products and manual prices: Owner/Admin
@@ -115,9 +115,19 @@ export const ACTIONS = [
   "customer.stop", // A45: record a customer's stop on a channel (it only restricts contact, and never touches consent): Owner/Admin, the Project manager and Sales on their own-job customers (the handler also needs customer.read); never the General contractor or Crew
   "tools.notes", // A21: a member's own notes on the Tools page: every role but Crew (the Tools area; the rows are the member's own)
   "tools.tasks", // A21: a member's own tasks and saved lists on the Tools page: every role but Crew
+  // A22: the Calendar and its bookings.
+  "calendar.read", // A22: the Calendar feed, the booking list: the Tools area's read (every role but Crew)
+  "calendar.write", // A22: add and change a Calendar event, the Tools area's full; the General contractor adds install, delivery and closeout only (the route holds calendar.office back from him)
+  "calendar.office", // A22: inspection and office events: the Project manager and Sales (an extra on top of calendar.write)
+  "booking.decide", // A22: accept, decline, reschedule and match a booking request, and copy the booking contact: the Project manager and Sales (the people who hold lead.create)
+  "booking.settings", // A22: the booking availability and the booking contact: Owner/Admin only. In no area and no extra, so no stored permission opens it
   "index.read", // A47: the Index lists (the `index` area's read): Owner/Admin, the Project manager and Sales (their own jobs, job-scoped in the lists), the General contractor read only; never Crew
   "index.export", // A47: "this list as CSV": Owner/Admin only. In no area and no extra, so no stored permission opens it (the Project manager's export is open for Carson)
   "index.manage", // A47: delete a retired job, restore a deleted one, delete for good, the Deleted tab: Owner/Admin only. In no area and no extra, like customer.manage
+  // A30 (2026-12-10, docs/briefs/a30-measure-engine.md decision 5):
+  "inspection.record", // checklist answers and findings (plan row :283, "change a measurement or a finding"): Measure's Full: Owner/Admin, Sales, the Project manager; the General contractor reads only
+  "waste.set", // the job's order waste (plan row :287, "waste for the order is entered on Materials"): Materials' Full: Owner/Admin and the General contractor (the "count" rule)
+  "hidden.report", // a hidden condition found under the roof (plan row :283): Owner/Admin, and the General contractor on a job assigned to him (the "assigned" rule)
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -128,7 +138,7 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   leads: { read: [], full: ["lead.create"] },
   maps: { read: ["property.read", "storm.read"], full: [] },
   canvass: { read: ["canvass.read"], full: ["canvass.record"] },
-  measure: { read: ["measurement.read"], full: ["measurement.write"] },
+  measure: { read: ["measurement.read"], full: ["measurement.write", "inspection.record"] }, // A30: inspection.record (plan row :283, 2026-12-10)
   quote: { read: ["estimate.read"], full: ["estimate.prepare", "delivery.handover"] },
   cost: { read: ["purchase.read"], full: ["cost.record"] },
   margin: { read: ["cost.read", "rates.read"], full: [] },
@@ -136,7 +146,7 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   agreement: { read: ["agreement.read"], full: [] },
   payments: { read: ["payment.read"], full: [] },
   paymentSchedule: { read: ["schedule.read"], full: [] },
-  materials: { read: ["material.read"], full: ["material.manage"] },
+  materials: { read: ["material.read"], full: ["material.manage", "waste.set"] }, // A30: waste.set (plan row :287, 2026-12-10)
   production: { read: ["permit.read"], full: ["schedule.manage", "sitereview.record"] },
   closeout: { read: ["closeout.read"], full: ["closeout.manage"] },
   pricebook: { read: ["pricebook.read"], full: ["pricebook.manage", "pricebook.price"] },
@@ -145,7 +155,7 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   cityOwnerNames: { read: ["city.owner"], full: [] },
   // A45: reads only. Clearing a stop and merging (customer.manage) are not behind the area's Full; recording a stop (customer.stop) is a role default below.
   customers: { read: ["customer.read"], full: [] },
-  tools: { read: [], full: ["tools.notes", "tools.tasks"] },
+  tools: { read: ["calendar.read"], full: ["tools.notes", "tools.tasks", "calendar.write"] },
   // A47: reads only. Export, delete, restore and delete for good (index.export, index.manage) are not behind the area's Full: Owner/Admin only.
   index: { read: ["index.read"], full: [] },
 };
@@ -169,11 +179,11 @@ export const AMOUNT_BEARING: ReadonlySet<Action> = new Set<Action>(["estimate.re
  * and his own crew's rate override, and sees the permit fee, a job cost; every office role reads sources and evidence.
  */
 const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
-  project_manager: ["company.read", "source.read", "evidence.read", "evidence.append", "readiness.read", "readiness.sign", "sitereview.record", "crew.assign", "job.balance", "customer.stop"],
+  project_manager: ["company.read", "source.read", "evidence.read", "evidence.append", "readiness.read", "readiness.sign", "sitereview.record", "crew.assign", "job.balance", "customer.stop", "calendar.office", "booking.decide"],
   // A15: Sales read every open job (2026-11-16: "without amounts on a job that is not their own") and every office role reads a job's balance word (job.balance); the amounts of a job that is not theirs are left out by the server (job-scope.ts).
-  estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read", "customer.read", "customer.stop", "index.read"],
+  estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read", "customer.read", "customer.stop", "index.read", "calendar.office", "booking.decide"],
   // A15: photos and the readiness sign-off follow his assignment; the route and the database refuse them on any other job.
-  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance", "pricebook.price"],
+  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance", "pricebook.price", "hidden.report" /* A30: plan row :283, 2026-12-10; the route and the database hold it to a job assigned to him */],
   owner_admin: [],
   crew: [],
 };

@@ -504,7 +504,7 @@ export function settingsValues(i: SettingsInput): Bag {
   const sm = data.storm, smCredit = sm?.credit === undefined ? [] : typeof sm.credit === "string" ? [sm.credit] : [...sm.credit];
   Object.assign(out, {
     pgCredits: sm ? [...smCredit, ...sm.sources.map((x) => (x.ok ? `${x.source} \u00b7 checked ${x.checkedAt ? x.checkedAt.slice(0, 10) : "unknown"}` : `${x.source} \u00b7 unavailable`))].map((t) => ({ t })) : [],
-    hasAlertSettings: false, hasStormRows: A.length > 0, pgAlertNow: "unknown", pgAlertVal: "", pgAlertBad: "false", pgAlertErr: "", pgAlertIn: () => {}, pgAlertSave: () => {}, pgHailOpts: [], pgHailLine: "Not set up: no setting is kept for it yet.",
+    hasAlertSettings: false, hasStormRows: !!is.storm && A.length > 0, /* the Storm pane's own rows: A is the shared row list the board draws under the heading */ pgAlertNow: "unknown", pgAlertVal: "", pgAlertBad: "false", pgAlertErr: "", pgAlertIn: () => {}, pgAlertSave: () => {}, pgHailOpts: [], pgHailLine: "Not set up: no setting is kept for it yet.",
   });
 
   // Words (Owner/Admin): every word of the files, the company's changed text over it. Paperwork is read only. The server keeps no author or date

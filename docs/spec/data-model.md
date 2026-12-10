@@ -145,6 +145,7 @@ This file is entity-level. Column names, types and value lists the plan does not
   - Receipt (photo);
   - Return, as a negative cost (P8);
   - MaterialEvent (CG6): commitment, supplier acknowledgment, partial delivery, substitution (accepted or refused), return, supplier invoice and credit, payment.
+  - A `purchase` MaterialEvent (A35, migration 120) also holds the price paid per unit (`paid_unit_cents`, above zero) or the reason it is unknown (`paid_price_unknown_reason`), and an optional supplier reference (`purchase_ref`); neither price field set reads "not entered" (unknown, never zero). No other kind holds them. The line's `unit_cents` stays the pricebook price and is never changed; only `purchase.read` sees the price paid.
 - **Rules:**
   - a draft order is created from the accepted version at execution, and purchase stays blocked by the hold (A15, S32);
   - fulfilled units are never reordered;

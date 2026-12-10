@@ -15,6 +15,7 @@ const GLOBAL_TABLES: Record<string, string> = {
   auth_verification: "Better Auth one-time tokens",
   spatial_ref_sys: "PostGIS reference data",
   backup_run: "installation-wide nightly backup runs (T9); written by the backup command, read by Owner/Admin",
+  restore_check: "installation-wide restore drill record (A50a, migration 081); written by the drill, read by Owner/Admin through backup.read",
   tenant_key: "the key the server signs each request's tenant context with (F12 review, migration 011); only the owner reads it",
   storm_report: "public NOAA storm reports, the same for every company (MX3, migration 021); written by the import, read-only to requests",
   storm_grid: "public NOAA MRMS radar hail estimates, the same for every company (MX3, migration 021); written by the import, read-only to requests",

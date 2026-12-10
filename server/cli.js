@@ -9,7 +9,7 @@
 //   node server/cli.js backup-start                       prints the run id
 //   node server/cli.js backup-snapshot                    holds a snapshot until stdin closes (see server/backups.ts)
 //   node server/cli.js mark-durable                       photo ids on stdin, one per line; prints how many changed
-//   node server/cli.js backup-finish <run id> --status ok|local_only|failed [--detail …] [--free-disk-bytes N] [--second-copy ok|failed|not_configured|skipped] [more, below]
+//   node server/cli.js backup-finish <run id> --status ok|local_only|failed [--detail …] [--free-disk-bytes N] [--disk-total-bytes N] [--second-copy ok|failed|not_configured|skipped] [more, below]
 //   node server/cli.js reconcile-facts <facts.json, or - for stdin> <restored database name or URL>
 //
 // Storm data (MX3), public NOAA files into the shared storm tables, Sioux Falls service area only:
@@ -127,6 +127,7 @@ try {
       photosMarkedDurable: count("marked"),
       detail: flag("detail") || undefined,
       freeDiskBytes: flag("free-disk-bytes") ? Number(flag("free-disk-bytes")) : undefined,
+      diskTotalBytes: flag("disk-total-bytes") ? Number(flag("disk-total-bytes")) : undefined,
       secondCopy: flag("second-copy") || undefined,
     });
   } else {

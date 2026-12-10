@@ -19,7 +19,7 @@ Plan A33 (docs/plan/rooftec-app-plan.md:1676-1684). Dated lines: docs/changes/20
 - Out: printing from templates, migrations, notice PDFs (A33b); any screen (A33c, A33d); CLK-7; golden fixtures; constants.
 
 ## Constraints
-- No new dependencies. No migration. Unknown stays unknown. No PostGIS locally: integration tests run in CI; follow `tests/integration/t13-agreement-api.test.ts` and `agreement-helpers.ts` patterns.
+- No new dependencies. One migration, 110 (see the change note). Unknown stays unknown. No PostGIS locally: integration tests run in CI; follow `tests/integration/t13-agreement-api.test.ts` and `agreement-helpers.ts` patterns.
 - Report cap 15 lines.
 
 ## Acceptance checks

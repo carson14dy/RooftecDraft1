@@ -254,6 +254,36 @@ export function sentinelHits(build: Map<string, string>, sentinels: string[]): s
   return [...build].flatMap(([file, text]) => sentinels.filter((w) => text.includes(w)).map((w) => `${file}: ${w}`));
 }
 
+/**
+ * The one exemption (A41b, 2026-12-10, the A41 lane; the first loosening of this guard, approved by the A41 lane). The Maps page's frozen sheet
+ * (app/styles/pages/Maps.css, built as assets/Maps-*.css) has two `data-watch` rules for the design's sample pins of KitMap, written with the sample
+ * job numbers P-1029 and P-1024. The live page draws no `.kit-pin` and its values never set `data-watch` to a job number, so they cannot match.
+ * Each exemption names the file, the sentinel, the exact selector forms and the exact occurrence count; any other sentinel, any other form and
+ * any other count in that file still fails, and so does the same text in any other file.
+ */
+export const EXEMPT_SENTINELS: ReadonlyArray<{ file: RegExp; sentinel: string; forms: RegExp[]; count: number; reason: string }> = ["P-1029", "P-1024"].map((sentinel) => ({
+  file: /(^|\/)assets\/Maps-[^/]*\.css$/,
+  sentinel,
+  forms: [new RegExp(`\\[data-watch~=${sentinel}\\]`, "g"), new RegExp(`\\.kit-pin(?:\\.is-sel)?\\[aria-label\\^=${sentinel}\\\\,\\]`, "g")],
+  count: 4,
+  reason: "design sample pins of KitMap; the live page draws no .kit-pin; first loosening of this guard, approved by the A41 lane 2026-12-10",
+}));
+
+/** `sentinelHits` less the exemptions above: a hit is dropped only when every occurrence of the sentinel in that file is in an exempt selector form, and their count is the named one. */
+export function unexemptedHits(build: Map<string, string>, sentinels: string[]): string[] {
+  return sentinelHits(build, sentinels).filter((hit) => {
+    const at = hit.indexOf(": ");
+    const file = hit.slice(0, at), sentinel = hit.slice(at + 2);
+    const ex = EXEMPT_SENTINELS.find((e) => e.sentinel === sentinel && e.file.test(file));
+    if (!ex) return true;
+    const text = build.get(file)!;
+    const occurrences = text.split(sentinel).length - 1;
+    let rest = text;
+    for (const form of ex.forms) rest = rest.replace(form, "");
+    return occurrences !== ex.count || rest.includes(sentinel);
+  });
+}
+
 /** The route manifest's entries that belong to the sample test build: its index page, the shell page, its screens. */
 export function testRoutes(manifest: { routes: Record<string, { id?: string; path?: string; module: string }> }): string[] {
   return Object.entries(manifest.routes)
@@ -279,7 +309,20 @@ describe("client bundle: no test page and no sample name in the production build
 
   it("no file of the production build (client and server) holds a sample name or job number", () => {
     expect(build.size).toBeGreaterThan(10);
-    expect(sentinelHits(build, sentinels)).toEqual([]);
+    expect(unexemptedHits(build, sentinels)).toEqual([]);
+  });
+
+  it("the Maps sheet exemption is narrow: exactly the two sample pin selectors in Maps-*.css, with their count", () => {
+    const css = (ids: string[]) => ids.map((id) => `.pg-maps.is-watch[data-watch~=${id}] .kit-pin[aria-label^=${id}\\,] svg{opacity:1}`).join("") + ids.map((id) => `.pg-maps.is-watch[data-watch~=${id}] .kit-pin.is-sel[aria-label^=${id}\\,] svg{opacity:1}`).join("");
+    const exact = css(["P-1029", "P-1024"]);
+    expect(sentinelHits(new Map([["build/client/assets/Maps-abc.css", exact]]), sentinels)).toEqual(expect.arrayContaining(["build/client/assets/Maps-abc.css: P-1029", "build/client/assets/Maps-abc.css: P-1024"]));
+    expect(unexemptedHits(new Map([["build/client/assets/Maps-abc.css", exact]]), sentinels)).toEqual([]);
+    // Another sample id, a stray use, another count or another file still fails.
+    expect(unexemptedHits(new Map([["build/client/assets/Maps-abc.css", exact + ".x[data-watch~=P-1039]{}"]]), sentinels)).toEqual(["build/client/assets/Maps-abc.css: P-1039"]);
+    expect(unexemptedHits(new Map([["build/client/assets/Maps-abc.css", exact + ".pg-note::after{content:'P-1029'}"]]), sentinels)).toEqual(["build/client/assets/Maps-abc.css: P-1029"]);
+    expect(unexemptedHits(new Map([["build/client/assets/Maps-abc.css", exact + ".x[data-watch~=P-1029]{}"]]), sentinels)).toEqual(["build/client/assets/Maps-abc.css: P-1029"]);
+    expect(unexemptedHits(new Map([["build/client/assets/Tools-abc.css", exact]]), sentinels).length).toBe(2);
+    expect(unexemptedHits(new Map([["build/client/assets/Maps-abc.js", "const j='P-1029'"]]), sentinels)).toEqual(["build/client/assets/Maps-abc.js: P-1029"]);
   });
 
   it("the production build has no test page: no /test or /shell route and no sample-build module", () => {

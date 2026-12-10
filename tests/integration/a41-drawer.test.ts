@@ -343,6 +343,8 @@ describe.skipIf(!hasDatabase)("A41 T3: the building drawer", () => {
     const on = (await drawer(w.ownerA, "b1")).body.watched;
     expect(on).toMatchObject({ by: w.ownerA.userId });
     expect(Number.isNaN(Date.parse(on.since))).toBe(false);
+    const watchId = (await w.pool.query<{ id: string }>("select id from watched_address where property_id = $1", [propertyId])).rows[0]!.id;
+    expect(on.id).toBe(watchId); // the page stops the watch by this id
     expect((await drawer(sales, "b1")).body.watched).toEqual(on);
     expect((await drawer(gc, "b1")).body.watched).toBeNull();
     // A building with no property of the company: no watch to show.

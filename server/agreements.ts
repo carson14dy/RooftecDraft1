@@ -55,7 +55,7 @@ import type pg from "pg";
 import { storedLegal } from "./settings";
 import { renderContractPdf, renderExecutionRecordPdf, renderNoticePdf } from "./agreement-pdf";
 import { type Auth, resolveActor } from "./auth";
-import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper } from "./authorize";
 import { jobScopeFor } from "./job-scope";
 import { computeAgreementClocks, computeRefundClock, ISO_US, localTimes, nowMs } from "./clocks";
 import { type CopyRequest, executedCopyBlock, executedCopyRefusal } from "./deliveries";
@@ -895,7 +895,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       }
     };
 
-  api.get("/agreements/:id/documents/:file", bytesRoute("agreement.read", async (req, _actor, c) => {
+  api.get("/agreements/:id/documents/:file", bytesRoute("agreement.read", async (req, actor, c) => {
+    refuseCustomerPaper(actor, "amounts"); // A32: lifted by his stored Customer amounts permission
     const id = idParam(req);
     const kind = { "contract.pdf": "contract", "notice.pdf": "notice", "execution_record.pdf": "execution_record" }[String(req.params.file)];
     if (!kind) throw new HttpError(404, "not_found", "Not found.");

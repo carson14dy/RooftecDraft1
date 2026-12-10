@@ -17,11 +17,12 @@ import type express from "express";
 import type pg from "pg";
 
 import type { Auth } from "./auth";
-import { type Action, HttpError } from "./authorize";
+import { type Action, can, HttpError } from "./authorize";
 import type { BlobStore } from "./blob";
 import { isUuid } from "./db";
 import { type Handler, idParam, oneOf } from "./http";
 import { keyReused } from "./job-documents";
+import { assertGcScope } from "./job-scope";
 import { customerContext, idempotency, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
 
@@ -209,8 +210,11 @@ export function registerWorkOrderRoutes(api: express.Router, route: Route, _deps
   }));
 
   // ---------- the crew's view: quantities only ----------
-  api.get("/crew/jobs/:id/work-order", route("job.read", async (req, actor, c) => {
+  // A32: Crew (job.read) and the General contractor on a job assigned to him read it; the work order holds no customer amount.
+  api.get("/crew/jobs/:id/work-order", route("company.read", async (req, actor, c) => {
     const projectId = idParam(req);
+    if (!can(actor, "job.read") && actor.role !== "general_contractor") throw new HttpError(403, "forbidden", "Your role does not allow this.");
+    if (actor.role === "general_contractor") await assertGcScope(c, actor, projectId, "assigned");
     if (actor.role === "crew" && !(await isAssigned(c, projectId, actor.userId))) throw new HttpError(404, "not_found", "Not found.");
     const { rows: project } = await c.query("select 1 from project where id = $1", [projectId]);
     if (!project[0]) throw new HttpError(404, "not_found", "Not found.");

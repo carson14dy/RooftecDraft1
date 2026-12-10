@@ -149,7 +149,23 @@ describe.skipIf(!hasDatabase)("A20b: search", () => {
     expect(rowsOf(await search(w.ownerB, "Zephyr"), "addresses")).toEqual([]);
   });
 
-  it("messages, notes and documents are empty; a short or unknown query answers empty groups, not samples", async () => {
+  it("documents (A32) match by kind title or job number and show each role only what its list shows; an address matches none", async () => {
+    const up = await w.send(w.ownerA, "POST", `/api/projects/${jobId}/job-documents`, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 5), Buffer.from([0xff, 0xd9])]), {
+      "x-rooftec-kind": "inspection_document",
+      "x-rooftec-idempotency-key": `doc-${randomBytes(8).toString("hex")}`,
+      "content-type": "image/jpeg",
+    });
+    expect(up.status, JSON.stringify(up.body)).toBe(201);
+    const want = `/projects/${jobId}/documents`;
+    expect(rowsOf(await search(w.ownerA, number), "documents").map((r) => r.href)).toContain(want);
+    expect(rowsOf(await search(w.ownerA, "inspection document"), "documents").map((r) => r.href)).toContain(want);
+    expect(rowsOf(await search(gc, number), "documents").map((r) => r.href)).toContain(want); // job files: photo.read, which the General contractor holds
+    for (const who of [pm, w.estimatorA]) expect(rowsOf(await search(who, number), "documents"), who.email).toEqual([]); // no photo.read, no other stored paper
+    expect(rowsOf(await search(w.ownerB, number), "documents")).toEqual([]);
+    expect(rowsOf(await search(w.ownerA, "Quillon"), "documents")).toEqual([]);
+  });
+
+  it("messages and notes are empty; a short or unknown query answers empty groups, not samples", async () => {
     const r = await search(w.ownerA, "Quillon");
     for (const k of ["messages", "notes", "documents"]) expect(rowsOf(r, k)).toEqual([]);
     for (const q of ["", " ", "z", "no-such-thing-xyz"]) {

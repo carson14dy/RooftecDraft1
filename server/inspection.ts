@@ -10,6 +10,7 @@ import {
   type InspectionLine,
   type Maybe,
   chainHeads,
+  collectWarnings,
   currentOfChain,
   draftQuote,
   formatDollars,
@@ -229,9 +230,13 @@ async function takeoffView(c: pg.PoolClient, actor: Actor, projectId: string, pr
     s.customer === null
       ? unknown("not priced: excluded from the scope")
       : { cash: money(s.customer.cash.total), insurance: money(s.customer.insurance.total) };
+  // The waste-dependent quantity warnings (P10 waste applied twice, QTY-3 unset) and completeness belong to the run that made the order
+  // quantities; every other warning (prices, sections, pricing) stays from the standard run.
+  const WASTE_CODES: ReadonlySet<string> = new Set(["waste-twice", "waste-unset"]);
+  const warnings = jobWaste === null ? q.warnings : collectWarnings(q.warnings.filter((w) => !WASTE_CODES.has(w.code)), orderRun.warnings.filter((w) => WASTE_CODES.has(w.code)));
   return {
     constantsVersion: q.constantsVersion,
-    complete: q.complete,
+    complete: orderRun.complete,
     lines: q.sections.map((s) => {
       const r = sectionResultView(s);
       return {
@@ -254,10 +259,11 @@ async function takeoffView(c: pg.PoolClient, actor: Actor, projectId: string, pr
       label: l.label,
       basis: l.basis,
       quantity: maybeView(l.quantity, (v) => ({ net: v.net, withWaste: v.withWaste, exactUnits: v.exactUnits, units: v.units.toString(), warnings: v.warnings })),
-      provenance: l.provenance,
+      // Under a job waste the line was not made with QTY-3: the provenance names the job's entered waste instead.
+      provenance: jobWaste === null ? l.provenance : { ...l.provenance, constants: [...l.provenance.constants.filter((k) => k !== "QTY-3"), "job waste (entered)"] },
       ...(prices ? { price: statusView(l.price, true), extended: money(l.extended) } : {}),
     })),
-    warnings: q.warnings,
+    warnings,
   };
 }
 

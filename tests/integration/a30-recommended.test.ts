@@ -83,6 +83,29 @@ describe.skipIf(!hasDatabase)("A30: the recommended answers", () => {
     expect(after.takeoff.total).toEqual(before.takeoff.total);
   });
 
+  it("names the job's entered waste in each order line's provenance, not QTY-3", async () => {
+    const v = (await get(w.ownerA, insp(fx03Job, ""))).body;
+    expect(v.takeoff.waste.source).toBe("job");
+    const lines = v.takeoff.materials as Array<{ key: string; provenance: { constants: string[] } }>;
+    const shingleLine = lines.find((m) => m.key === "shingles")!;
+    expect(shingleLine.provenance.constants).toContain("job waste (entered)");
+    expect(shingleLine.provenance.constants).not.toContain("QTY-3");
+    // A job with no waste of its own keeps the engine's provenance untouched.
+    const plain = (await get(w.ownerA, insp(noWasteJob, ""))).body.takeoff.materials as Array<{ key: string; provenance: { constants: string[] } }>;
+    expect(plain.find((m) => m.key === "shingles")!.provenance.constants).toContain("QTY-3");
+  });
+
+  it("keeps the P10 waste-twice warning when the job's waste is applied to an area typed as a report total that includes waste", async () => {
+    const spec = oneSection("2000", "6");
+    spec.sections[0] = { ...spec.sections[0]!, roofLabel: "entered", roofIncludesWaste: true };
+    const typed = await buildRoof(w, sales, "44 Rec Typed Ave", spec);
+    const none = (await get(w.ownerA, insp(typed, ""))).body;
+    expect(none.takeoff.warnings.some((x: { code: string }) => x.code === "waste-twice")).toBe(false);
+    expect((await post(w.ownerA, insp(typed, "/waste"), { percent: "10", reason: "synthetic: waste over a typed total" })).status).toBe(201);
+    const after = (await get(w.ownerA, insp(typed, ""))).body;
+    expect(after.takeoff.warnings.some((x: { code: string; line?: string }) => x.code === "waste-twice" && x.line === "shingles")).toBe(true);
+  });
+
   it("reads a job with no waste of its own from the company setting: source company, unknown while QTY-3 is unset", async () => {
     const v = (await get(w.ownerA, insp(noWasteJob, ""))).body;
     expect(v.takeoff.waste.source).toBe("company");

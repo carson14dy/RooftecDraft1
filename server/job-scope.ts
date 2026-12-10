@@ -32,6 +32,31 @@ type Route = (action: Action, handler: Handler) => express.RequestHandler;
 const SALES_JOB_ACTIONS: ReadonlySet<Action> = new Set<Action>(["estimate.prepare", "delivery.handover", "estimate.accept", "agreement.manage"]);
 export const SALES_NOT_YOURS = "This job is not yours: you act on a job you sold.";
 
+// A27b: who may write which stage. The General contractor moves a job between Materials, Install and Closeout; Sales (estimator, with their
+// Pipeline area at Full) move a job up to Agreement and never past it. The stage route (jobScopeFor) and a Pipeline move (server/pipeline.ts)
+// both ask these two functions, so the rule is written once.
+const GC_STAGES: ReadonlySet<string> = new Set(["materials", "install", "closeout"]);
+const SALES_PAST_AGREEMENT_STAGES: ReadonlySet<string> = new Set(["materials", "install", "closeout", "paid"]);
+const SALES_PAST_AGREEMENT_STEPS: ReadonlySet<string> = new Set(["materials", "install", "closeout", "paid", "follow-up"]);
+const GC_NOT_YOURS = "A General contractor moves a job between Materials and Closeout; the lead is not his to change.";
+export const SALES_NOT_PAST_AGREEMENT = "Sales move a job up to Agreement. Past Agreement is the Owner's or the Project manager's.";
+
+export function assertStageWrite(actor: Actor, stageKey: string): void {
+  if (actor.role === "general_contractor" && !GC_STAGES.has(stageKey)) throw new HttpError(403, "forbidden", GC_NOT_YOURS);
+  if (actor.role === "estimator" && SALES_PAST_AGREEMENT_STAGES.has(stageKey)) throw new HttpError(403, "forbidden", SALES_NOT_PAST_AGREEMENT);
+}
+
+/** The General contractor moves only a job already at Materials, Install or Closeout (the step it is at now). */
+export function assertMoveFrom(actor: Actor, currentStep: string): void {
+  if (actor.role === "general_contractor" && !GC_STAGES.has(currentStep)) throw new HttpError(403, "forbidden", GC_NOT_YOURS);
+}
+
+/** The step a Pipeline move asks for, before any write is worked out. */
+export function assertMoveTarget(actor: Actor, step: string): void {
+  if (actor.role === "general_contractor" && !GC_STAGES.has(step)) throw new HttpError(403, "forbidden", GC_NOT_YOURS);
+  if (actor.role === "estimator" && SALES_PAST_AGREEMENT_STEPS.has(step)) throw new HttpError(403, "forbidden", SALES_NOT_PAST_AGREEMENT);
+}
+
 export interface JobFacts {
   projectId: string;
   soldBy: string | null;
@@ -134,9 +159,13 @@ export async function jobScopeFor(c: pg.PoolClient, actor: Actor, action: Action
     return out;
   }
   const gcWrite = actor.role === "general_contractor" && write;
+  // A stage write, through the stage route or a Pipeline move: one gate for both (assertStageWrite).
+  const stageRoute = write && action === "project.manage" ? /^\/projects\/[^/]+\/stages\/([^/]+)$/.exec(req.path) : null;
+  if (stageRoute) assertStageWrite(actor, stageRoute[1]!);
   // The General contractor's Pipeline: he moves a job between Materials and Closeout, and edits no lead, call, appointment or retirement.
-  if (gcWrite && action === "project.manage" && !/^\/projects\/[^/]+\/stages\/(materials|install|closeout)$/.test(req.path)) {
-    throw new HttpError(403, "forbidden", "A General contractor moves a job between Materials and Closeout; the lead is not his to change.");
+  // A Pipeline move passes here and answers to assertMoveTarget and assertStageWrite for each write it makes.
+  if (gcWrite && action === "project.manage" && !stageRoute && !/^\/pipeline\/[^/]+\/move$/.test(req.path)) {
+    throw new HttpError(403, "forbidden", GC_NOT_YOURS);
   }
   const amountRead = actor.role !== "owner_admin" && !write && AMOUNT_BEARING.has(action);
   if (!gcWrite && !amountRead) return out;

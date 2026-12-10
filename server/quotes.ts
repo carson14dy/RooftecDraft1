@@ -14,6 +14,7 @@ import {
   type OverheadOverride,
   type Percent,
   type QuoteChoices,
+  type Origin,
   type QuoteSnapshot,
   type QuoteVersionResult,
   type RecipeLineKey,
@@ -35,7 +36,9 @@ import {
   documentFromCanonical,
   documentLines,
   documentToCanonical,
+  changedPrices,
   dollars,
+  withoutCostAmounts,
   entered,
   formatDollars,
   formatLongDay,
@@ -52,7 +55,7 @@ import {
 } from "@rooftec/domain";
 
 import { type Auth, resolveActor } from "./auth";
-import { type SettingsFor } from "./settings";
+import { type DefaultsAsOf, type SettingsFor } from "./settings";
 import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper } from "./authorize";
 import { jobScopeFor } from "./job-scope";
 import { noticeVersionEvent } from "./notifications";
@@ -540,8 +543,8 @@ export async function projectHasAcceptedVersion(c: pg.PoolClient, projectId: str
 
 // ---------- the routes ----------
 
-export function registerQuoteRoutes(api: express.Router, route: Route, options: { settingsFor: SettingsFor; db: pg.Pool; auth: Auth }): void {
-  const { settingsFor, db, auth } = options;
+export function registerQuoteRoutes(api: express.Router, route: Route, options: { settingsFor: SettingsFor; defaultsFor: DefaultsAsOf; db: pg.Pool; auth: Auth }): void {
+  const { settingsFor, defaultsFor, db, auth } = options;
 
   // The Quote page's data: the options and every version in order, with what this person may do. Always 200.
   api.get("/projects/:id/quote", route("estimate.read", async (req, actor, c) => {
@@ -814,6 +817,39 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     return { status: 201, body: await detail(c, actor, id) };
   }));
 
+  /**
+   * Who set the custom price in use on a version, and when (A31a): the latest custom_rate_visible row per line at or before the version's
+   * preparation, named, and only when that row's value is the one frozen on the version (a later or unmatched row names nobody).
+   */
+  async function rateOrigins(c: pg.PoolClient, snapshot: QuoteSnapshot, versionId: string): Promise<Record<string, Origin>> {
+    const { rows } = await c.query<{ constant_id: string; value_after: string | null; created_at: Date; name: string | null }>(
+      `select r.constant_id, r.value_after, r.created_at, (select n.name from company_member_names() n where n.user_id = r.created_by) as name
+         from (select distinct on (constant_id) * from custom_rate_visible where created_at <= (select created_at from estimate_version where id = $1) order by constant_id, seq desc) r`,
+      [versionId],
+    );
+    const s = snapshot.settings;
+    const band = s.laborRates.schedule.firstBandUpper;
+    const matches = (id: string, v: string): boolean => {
+      try {
+        switch (id) {
+          case "PRC-1": return dollars(v) === s.basePerSquare.cash;
+          case "PRC-2": return dollars(v) === s.basePerSquare.insurance;
+          case "LAB-1": return dollars(v) === s.laborRates.perSquare;
+          case "LAB-3": return dollars(v) === s.laborRates.addOnPerSquare;
+          case "LAB-2": return Number(v) === Number(s.laborRates.schedule.threshold);
+          case "LAB-4": {
+            const b = JSON.parse(v) as { rise: string; inclusive: boolean };
+            return band !== null && Number(b.rise) === Number(band.rise) && b.inclusive === band.inclusive;
+          }
+          default: return false;
+        }
+      } catch {
+        return false;
+      }
+    };
+    return Object.fromEntries(rows.filter((r) => r.value_after !== null && matches(r.constant_id, r.value_after)).map((r) => [r.constant_id, { by: r.name, at: r.created_at.toISOString() }]));
+  }
+
   /** One version as GET /quote-versions/:id answers it. */
   async function detail(c: pg.PoolClient, actor: Actor, id: string) {
     const v = await getVersion(c, id);
@@ -846,8 +882,16 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       ? await c.query<{ id: string }>("select price_event_id as id from estimate_version_price_event where version_id = $1 order by price_event_id", [id])
       : { rows: [] };
     const totalKnown = v.total_cents !== null;
+    // The Approve sheet's list: every price used that differs from its default, as of the version's preparation. A changed cost shows who and when, not its amounts, to a role without cost.read.
+    const changed = changedPrices({
+      snapshot,
+      defaults: await defaultsFor(c, id),
+      rateOrigins: await rateOrigins(c, snapshot, id),
+      prepared: { by: v.prepared_name, at: v.created_at.toISOString() },
+    });
     return {
       version: versionHeader(v),
+      changedPrices: costs ? changed : withoutCostAmounts(changed),
       view: row.view,
       warnings: row.warnings,
       approvable: {

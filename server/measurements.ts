@@ -572,6 +572,16 @@ async function replayMeasurement(c: pg.PoolClient, key: string, want: Wanted): P
   return row.id as string;
 }
 
+/**
+ * A30 (decision 6): while the Project has an accepted quote version, a checklist answer or a finding answers 409 `locked_after_acceptance`
+ * (the inspection routes call this). Measurement writes are NOT locked here (2026-12-10): FX07 and the change order re-measure after
+ * acceptance, and the accepted version's pinned measurements (estimate_version_measurement, append-only) are the lock.
+ */
+export async function assertQuoteNotAccepted(c: pg.PoolClient, projectId: string): Promise<void> {
+  const { rows } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted' limit 1", [projectId]);
+  if (rows[0]) throw new HttpError(409, "locked_after_acceptance", "This job has an accepted quote version; its checklist and findings no longer change.");
+}
+
 export function registerMeasurementRoutes(api: express.Router, route: Route, options: { settingsFor: SettingsFor }): void {
   const { settingsFor } = options;
 

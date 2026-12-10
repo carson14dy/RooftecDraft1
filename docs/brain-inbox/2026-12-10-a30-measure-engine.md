@@ -1,0 +1,30 @@
+# A30, the Measure engine (2026-12-10)
+
+- Mission: Rooftec A30 engine (Project: measure and inspect, server side only); tier L; chain of command; branch `claude/a30-measure-engine`; PR 103. Merge state: (unchecked).
+- Agents: Explore x3, builder x2, checker x2 (one stopped as stale), reviewer x2, fixer x4, scribe. Advisor gates: plan and done.
+- Files: `db/migrations/075_inspection_stage.sql`, `db/migrations/076_inspection.sql`; `server/inspection.ts`; `packages/domain/src/inspection.ts`; `photos.ts` (INSPECTION_STAGE, UPLOAD_STAGES); `server/authorize.ts` (inspection.record, waste.set, hidden.report); `server/export.ts`, `server/index-delete.ts`; tests a30-inspection-api, a30-inspection-sql, unit inspection; a15-sweeps exemptions.
+- Commits (`git log --oneline -5`): `2366b22` takeoff total only for a reader of amounts; `cb74ae6` drop 077, align answer and finding guards (commit message says work in progress); `354abdd` task record and state line; `275384b` merge main; `effc344` change note.
+- Decisions (coordinator, 2026-12-10, from the recommended reading; Carson may overrule):
+  - GC already reads Measure via the access table cell.
+  - Measurement route lock dropped: signed FX07 tests re-measure after acceptance for a change order; the version pin is the lock.
+  - 077 (GC Measure stops at Read) dropped at the done gate: on main the database accepts an Owner-stored Full for him, so removing it is Carson's call.
+  - Answers and findings lock after acceptance; photos, hidden condition and order waste stay open.
+  - Hidden condition is record only, with at least 1 photo.
+  - Waste per job is order waste (Materials Full: Owner and GC); QTY-3 unset.
+- Lessons:
+  - A new enum value needs its own migration (one transaction per file).
+  - The closeout guard's live body was in 037, not 032: patch the live definition (`pg_get_functiondef` + replace), never copy an old file.
+  - Every new company table must join `server/export.ts` and the purge classification, or t9-export-restore and a47-purge fail.
+  - The A15 sweeps read keys by name (value, price, total): new views need narrow NOT_MONEY entries or must omit those keys.
+  - A local PostGIS install needs the matching PostgreSQL minor (`apt upgrade postgresql-16`).
+- Checks: (unchecked). The hand-off gave no check results; rerun typecheck, `npm test`, `npm run test:integration`, and the constants, licence and secret checks before relying on this note.
+- Cost: $0.
+- Open items for Carson:
+  - Crew writes on inspection records.
+  - Sales and PM linking inspection photos.
+  - Crew use of the inspection stage.
+  - Whether a stored Measure Full may reach the GC (plan row 283 denies by default).
+  - Measurements are still accepted after acceptance while the design shows them frozen; the screen task must know.
+  - Per-job waste feeding order quantities (Materials task).
+- Record: docs/tasks/ and docs/changes/ entries for A30 are in the branch (paths (unchecked)).
+- Vault: DYT Brain not reachable this session; parked here, not committed.

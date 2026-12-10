@@ -118,6 +118,13 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
 - Found by A24 (2026-12-09), the SignIn board: the public sign-in page shows the subtitle "DeYoung Contracting · Sioux Falls" and "Carson DeYoung · Owner · (712) 230-4608" (the old invite and access-ended states), typed in the design and kept as drawn (app/ui/generated/SignIn.tsx). The company name and the support contact should come from the company's settings. For Carson to decide; the A24 follow-up builds it.
 - Found by A24 (2026-12-09), the SignIn board: after "Password saved. Opening the Dashboard…" the page goes to /sign-in, because setting a password does not sign the person in, while the board's wording promises the Dashboard. For Carson to decide whether set-password should sign the person in.
 
+## A35 (2026-12-10, the materials engine)
+
+- Delivery notices (`material_delivery`) go to every member who manages Materials. Should they go only to the General contractor assigned to the job? This is for Carson.
+- "Place order" (P-71) records the purchase with each line's price paid. Choosing the supplier and pickup or delivery inside the sheet needs an order-update path, because `material_order` is fixed when it is created. Screen part of A35.
+- The canvas words item "fixed by A35" (`tests/e2e/canvas-gate/words.txt:110`) is deferred to the screen part.
+- No test yet for a Project manager or Sales member with a stored Cost Read and no grant. They see the job's costs but not the permit fee (permissions.md, the Costs tab reading).
+
 ## T15 engine over-refusals (A12b, 2026-11-29)
 
 - Change order, D2: any credit memo on the agreement refuses a change (`schedule_has_credits`), even a credit on the deposit or progress installment, which a change never touches. It fails closed. Narrowing it to credits on the final installment would make the refusal unreachable (a credit on the final needs a final invoice, and `final_invoiced` answers first) and would contradict FX10-c3's own wording ("a credit memo exists on the agreement"), so A12b left it as signed. Recommended: keep it until the CPA has reviewed billing; then narrow it in one task that edits FX10-c3 with Carson's dated sign-off. Until then the route for such a job is the adjustment invoice (question E8), which is not built.
@@ -282,3 +289,12 @@ A43 (2026-12-09):
 - `GET /pricebook/costs` (A15) checks `purchase.read` only, so a General contractor whose Pricebook is stored None still reads supplier prices there; the database (`can_read_supplier_prices`) ignores stored levels by design.
 
 - A32: `docs/spec/permissions.md` names no rule for the certificate, the warranty and the cancellation notice for Sales, the Project manager and Crew, so the document list refuses them for now (`server/document-rows.ts`, `HELD_BACK_*`); their own download routes still follow `closeout.read` and `agreement.read`, which those roles hold. Carson decides who opens them. The General contractor's direct `/job-documents/:id` route still serves a supplier receipt that the list hides from him.
+
+## A31a (engine, 2026-12-10)
+
+- The quote screen (`app/pages/project/quote/`) waits for A28; the Approve sheet will read `changedPrices` from `GET /quote-versions/:id`.
+- Sales hand-over of an approved version and the crew's read of quote versions are not built or tested here (Owner-first).
+- Supplier prices are not on the changed-price list: the pricebook is the company list, so a version's supplier price is its own default (A31a lane's reading, 2026-12-10). Carson may want a supplier price that differs from a signed or standing value listed instead.
+- Known limit: a company-list or custom-price write that commits while a version is being prepared can be in the version's snapshot but not in its as-of defaults (read by time), so a line may show as changed with no origin. A constants.md version change after preparation also moves an old version's defaults (only the company list and custom prices are read as of preparation).
+- Free text on the changed-price list: an extra's description and a section's name are shown where amounts are withheld. Nothing puts an amount there, but a preparer who types a dollar figure into an extra's description would show it (A31a review, 2026-12-10). Screen free text for dollar figures only if Carson wants it.
+- The company list (`setting_value`) holds only PRC-3, PRC-6, PRC-7 and PRC-8 today. None of them is a default the changed-price list compares: its "PRC-8" line is the per-job overhead override, compared with the version's own frozen overhead (PRC-5), and the company-list PRC-8 (the override's maximum) is not a default of it. So a list value never shows as a default yet; the as-of reader is in place for when one does.

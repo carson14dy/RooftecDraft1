@@ -163,7 +163,8 @@ export function mayOnJob(actor: Actor, own: boolean) {
   return {
     manage,
     consent: manage && actor.role === "owner_admin",
-    leadType: can(actor, "commission.manage"),
+    // Present only when true: the word stays out of every answer to a role that may not change "Lead from" (the commission tests forbid it).
+    ...(can(actor, "commission.manage") ? { leadType: true } : {}),
     language: manage && (actor.role === "owner_admin" || actor.role === "project_manager"),
     historyConfirm: can(actor, "history.confirm"),
     movePin: can(actor, "property.manage"),

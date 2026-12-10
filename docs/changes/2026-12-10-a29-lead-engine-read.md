@@ -22,3 +22,4 @@
 
 - `npm run typecheck`: see the task record.
 - Integration: `tests/integration/a29-lead-read.test.ts` (new), with the a29, t7, t6, mx2, a15-sweeps and a15-job-scope files.
+- Coordinator, 2026-12-10 (CI fix): `may.leadType` is sent only when it is true, which means for the Owner or an Admin. CI's `a15b-commission` test forbids the words "leadType" and "commission" in any answer to a Project manager, General contractor or Crew, so for every other role the key is absent. The screen reads an absent flag as false.

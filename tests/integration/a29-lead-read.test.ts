@@ -111,9 +111,10 @@ describe.skipIf(!hasDatabase)("A29: the lead read", () => {
       it(`${label}: each flag equals the write's answer`, async () => {
         const m = pick();
         const may = (await read(m, id)).body.may;
-        expect(Object.keys(may).sort()).toEqual([...KEYS].sort());
+        expect(Object.keys(may).sort()).toEqual([...KEYS].filter((k) => k !== "leadType" || may.leadType === true).sort());
         const call = attempts(m);
-        for (const k of KEYS) expect({ k, v: may[k] }).toEqual({ k, v: allowed(await call[k]()) });
+        for (const k of KEYS) expect({ k, v: may[k] === true }).toEqual({ k, v: allowed(await call[k]()) });
+        if (!may.leadType) expect(may).not.toHaveProperty("leadType");
       });
     }
 

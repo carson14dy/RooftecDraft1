@@ -492,8 +492,21 @@ describe("A26: the Approvals card, the Paperwork dates card and the clock banner
     expect(bag({ paperwork: { rows: [sd1, pr({ kind: "ftc", unknownReason: "holiday table" })] } }).pgBannerFtc).toBe(" unknown");
   });
 
+  it("only unknown legal clocks are running: the banner names that job and says unknown for each window; a dated one elsewhere still wins", () => {
+    const unknownSd = pr({ kind: "sd_signing", unknownReason: "x" });
+    const unknownFtc = pr({ kind: "ftc", unknownReason: "holiday table" });
+    const b = bag({ paperwork: { rows: [pr({ kind: "refund", dueDay: "2026-12-16" }), unknownSd, unknownFtc, pr({ kind: "sd_signing", jobId: "J9", jobNumber: "P-1009", unknownReason: "y" })] } });
+    expect(b.pgClockBanner).toEqual({ job: "P-1001", href: "/projects/J1/agreement" });
+    expect([b.pgBannerSd, b.pgBannerFtc]).toEqual([" unknown · ", " unknown"]);
+    // One of the two unknown: the other window is not in the list, so it has ended.
+    const half = bag({ paperwork: { rows: [unknownFtc] } });
+    expect([half.pgClockBanner.job, half.pgBannerSd, half.pgBannerFtc]).toEqual(["P-1001", " ended · ", " unknown"]);
+    // A dated window on another job is the soonest running one: it names that job.
+    expect(bag({ paperwork: { rows: [unknownSd, sd2] } }).pgClockBanner.job).toBe("P-1002");
+  });
+
   it("no running legal clock, or no read that worked: no banner and no design text", () => {
-    for (const p of [{ rows: [] }, { rows: [pr({ kind: "sd_signing", unknownReason: "x" }), pr({ kind: "refund", dueDay: "2026-12-16" })] }, "loading", "unavailable", "denied", undefined] as Array<PaperworkBody | "loading" | "unavailable" | "denied" | undefined>) {
+    for (const p of [{ rows: [] }, { rows: [pr({ kind: "refund", dueDay: "2026-12-16" }), pr({ kind: "hold", unknownReason: "x" })] }, "loading", "unavailable", "denied", undefined] as Array<PaperworkBody | "loading" | "unavailable" | "denied" | undefined>) {
       const b = bag({ paperwork: p });
       expect([b.pgClockBanner, b.pgBannerSd, b.pgBannerFtc], JSON.stringify(p)).toEqual([null, "", ""]);
     }

@@ -78,13 +78,14 @@ export function paperworkKeys(p: Data<PaperworkBody> | undefined, timeZone: stri
 /**
  * pgClockBanner: while a legal clock (SD or FTC) is running, the job whose SD or FTC ends soonest, with that job's two real ends in the company's zone
  * (" Mon 2:10 pm · " and " Tue 11:59 pm", the design's separators). A window that is not in the list has ended; one with no date says "unknown".
- * No running clock, or no read yet: no banner.
+ * With no dated SD or FTC row, the first unknown one names its job ("unknown" in the runs). No running clock, or no read yet: no banner.
  */
 export function bannerKeys(p: Data<PaperworkBody> | undefined, timeZone: string): Bag {
   const off = { pgClockBanner: null, pgBannerSd: "", pgBannerFtc: "" };
   if (p === undefined || typeof p === "string") return off;
   const legal = p.rows.filter((r) => r.kind === "sd_signing" || r.kind === "ftc");
-  const first = legal.find((r) => r.dueDay !== null);
+  // The soonest dated row; with none dated, the first unknown one (the list puts unknowns last, in job order): an unknown end is still a running clock.
+  const first = legal.find((r) => r.dueDay !== null) ?? legal[0];
   if (!first) return off;
   const same = legal.filter((r) => r.jobId === first.jobId);
   const sd = same.find((r) => r.kind === "sd_signing"), ftc = same.find((r) => r.kind === "ftc");

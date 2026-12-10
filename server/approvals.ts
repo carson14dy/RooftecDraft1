@@ -13,6 +13,10 @@ import { type Handler } from "./http";
  *   changeOrders  change-order versions waiting             changeorder.approve (Owner and Admin only)
  *   drafts        the person's own versions to work on      estimate.prepare    (their drafts waiting, and the ones returned to them)
  *
+ * No stored grant reaches these three actions: estimate.approve and changeorder.approve are fixed locks (access.ts FIXED_LOCKS), and the quote area, which
+ * holds estimate.prepare, is a fixed cell for each role (a stored row on it is refused on write and ignored by can()). So the groups below are the role's
+ * defaults, and a grant cannot add or remove one (tests/unit/approvals-groups.test.ts, tests/integration/a26-dashboard.test.ts).
+ *
  * Readings (2026-12-10):
  *   - "Waiting" is A27a's: an estimate_version in the draft state on an open job that is not deleted (server/pipeline.ts, the wait chip). The chip counts
  *     jobs and takes any draft, so a job's drafts here are split by kind (a first quote is an approval, a version with amends_id a change order) and the

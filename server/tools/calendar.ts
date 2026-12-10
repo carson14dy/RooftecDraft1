@@ -259,6 +259,8 @@ export interface DeadlineClockRow {
  * so is a deleted job; the callers decide what else is not running. "Ahead" is decided in SQL time (the database's now(), the company's zone), never with the process clock.
  */
 export async function deadlineClockRows(c: pg.PoolClient): Promise<DeadlineClockRow[]> {
+  // The query reads the company's zone in SQL; a zone that is not valid would be a database error there. companyToday answers it as the feed always did: 409 with a message.
+  await companyToday(c);
   const { rows } = await c.query<DeadlineClockRow>(
     `select k.id, k.kind::text as kind, k.unknown_reason, k.agreement_id, a.project_id, p.job_number,
             to_char(coalesce(k.due_local_day, (k.due_at at time zone a.time_zone)::date), 'YYYY-MM-DD') as day,

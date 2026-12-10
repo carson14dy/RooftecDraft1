@@ -1,4 +1,4 @@
-import { ftcWindow, sdWindowEndMs } from "@rooftec/domain";
+import { ftcWindow, type IsoDay, sdWindowEndMs } from "@rooftec/domain";
 import { RULES_PACK } from "@rooftec/domain/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -24,6 +24,8 @@ describe.skipIf(!hasDatabase)("A26: Approvals and Paperwork dates", () => {
   let gc: Member;
   let admin: Member;
   let s31: ExecutedAt;
+  /** An agreement executed tomorrow at 10:00 Central (its clocks stored for that instant), so its SD and FTC are running whatever day the suite runs. */
+  let rel: { e: ExecutedAt; instant: string; day: string };
   const paper = async (m: Member | null) => w.request(m, "GET", "/api/home/paperwork");
   const rowsOf = async (m: Member): Promise<Row[]> => {
     const r = await paper(m);
@@ -79,19 +81,31 @@ describe.skipIf(!hasDatabase)("A26: Approvals and Paperwork dates", () => {
     admin = await w.addMember(w.companyA, "owner_admin", "admin@company-a.test");
     s31 = await executedAt(w, "10000.00");
     await storeClocksAt(s31, V1.executedAt);
+    const t = (await w.pool.query<{ instant: string; day: string }>(
+      `select to_char(((((now() at time zone 'America/Chicago')::date + 1) + time '10:00') at time zone 'America/Chicago') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as instant,
+              to_char((now() at time zone 'America/Chicago')::date + 1, 'YYYY-MM-DD') as day`,
+    )).rows[0]!;
+    rel = { e: await executedAt(w, "10500.00"), instant: t.instant, day: t.day };
+    await storeClocksAt(rel.e, rel.instant);
   }, 600_000);
   afterAll(async () => w?.close());
 
   describe("Paperwork dates", () => {
-    it("S31-V1: the card, the Calendar's chip, the job's own clocks and the domain function give the same SD and FTC dates; the unknown hold is a row with its reason", async () => {
+    it("S31-V1: the domain functions equal the signed fixture, and the job's own clocks, the Calendar's chips and the card's unknown hold give those dates", async () => {
       const n = await jobNo(s31.projectId);
       const sdMs = sdWindowEndMs(BigInt(Date.parse(V1.executedAt)), RULES_PACK);
       const ftc = ftcWindow("2027-05-28", RULES_PACK);
       expect(ftc.known).toBe(true);
       if (!ftc.known) return;
-      // The domain function agrees with the signed fixture.
+      // The domain functions agree with the signed fixture's literals.
       expect(new Date(Number(sdMs)).toISOString()).toBe(new Date(V1.expect.sd.endsAt).toISOString());
       expect(ftc.value.lastDay).toBe(V1.expect.ftc.lastDay);
+
+      // The stored clocks, computed for the fixture's instant.
+      const stored = await withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, (c) => computeAgreementClocks(c, { executedAt: V1.executedAt, timeZone: "America/Chicago", pack: RULES_PACK }));
+      expect(Date.parse(stored.sd.dueAt)).toBe(Date.parse(V1.expect.sd.endsAt));
+      expect(stored.sd.local.day).toBe("2027-05-31");
+      expect(stored.ftc.known && Date.parse(stored.ftc.value.dueAt)).toBe(Date.parse(V1.expect.ftc.endsAt));
 
       // The job's own clocks: the agreement's route.
       const own = (await agreementOf(w, s31.projectId)).agreement.clocks;
@@ -106,24 +120,43 @@ describe.skipIf(!hasDatabase)("A26: Approvals and Paperwork dates", () => {
       expect(chip("ftc")!.day).toBe(ftc.value.lastDay);
       expect(f.undated.find((u) => u.projectId === s31.projectId && u.kind === "hold")!.unknownReason).toBe(V1.expect.hold.reason);
 
-      // The card, for every role that reads jobs; Crew is refused and nobody signed in gets 401.
-      const live = (await w.pool.query<{ live: boolean }>("select now() < $1::timestamptz as live", [V1.expect.sd.endsAt])).rows[0]!.live;
+      // The card, for every role that reads jobs: the hold's unknown date is listed with its reason, never left out, and has no instant or day.
+      // (Whether S31's SD and FTC are still running depends on today, so those two rows are checked on the relative job below.)
       for (const m of [w.ownerA, admin, pm, w.estimatorA, gc]) {
-        const mine = (await rowsOf(m)).filter((r) => r.jobId === s31.projectId);
-        const by = (kind: string) => mine.find((r) => r.kind === kind);
-        // The hold's unknown date is listed with its reason, never left out, and has no instant or day.
-        expect(by("hold"), m.email).toMatchObject({ jobNumber: n, dueAt: null, dueDay: null, unknownReason: V1.expect.hold.reason, href: `/projects/${s31.projectId}/agreement` });
-        if (live) {
-          expect(by("sd_signing"), m.email).toMatchObject({ dueDay: own.sd.dueLocalDay, label: "SD signing window ends" });
-          expect(Date.parse(by("sd_signing")!.dueAt!)).toBe(Number(sdMs));
-          expect(by("ftc"), m.email).toMatchObject({ dueDay: own.ftc.dueLocalDay, label: "FTC cancellation window ends" });
-          expect(Date.parse(by("ftc")!.dueAt!)).toBe(Date.parse(V1.expect.ftc.endsAt));
-          expect(by("sd_signing")!.dueDay).toBe(chip("sd_signing")!.day);
-          expect(by("ftc")!.dueDay).toBe(chip("ftc")!.day);
-        }
+        const hold = (await rowsOf(m)).find((r) => r.jobId === s31.projectId && r.kind === "hold");
+        expect(hold, m.email).toMatchObject({ jobNumber: n, dueAt: null, dueDay: null, unknownReason: V1.expect.hold.reason, href: `/projects/${s31.projectId}/agreement` });
       }
       expect((await paper(w.crewA)).status).toBe(403);
       expect((await paper(null)).status).toBe(401);
+    });
+
+    it("an agreement executed tomorrow: the card, the Calendar's chips, the job's own clocks and the domain functions give the same SD and FTC dates, whatever day the suite runs", async () => {
+      const n = await jobNo(rel.e.projectId);
+      const sdMs = sdWindowEndMs(BigInt(Date.parse(rel.instant)), RULES_PACK);
+      const ftc = ftcWindow(rel.day as IsoDay, RULES_PACK);
+      expect(ftc.known, `the rules pack no longer covers ${rel.day}: extend the holiday table (CLK-5)`).toBe(true);
+      if (!ftc.known) return;
+      const sdDay = (await w.pool.query<{ d: string }>("select to_char($1::timestamptz at time zone 'America/Chicago', 'YYYY-MM-DD') as d", [new Date(Number(sdMs)).toISOString()])).rows[0]!.d;
+
+      const own = (await agreementOf(w, rel.e.projectId)).agreement.clocks;
+      expect(own.sd.dueLocalDay).toBe(sdDay);
+      expect(own.ftc.dueLocalDay).toBe(ftc.value.lastDay);
+
+      const f = await feed(w.ownerA, rel.day, ftc.value.lastDay > sdDay ? ftc.value.lastDay : sdDay);
+      const chip = (kind: string) => f.chips.find((c) => c.projectId === rel.e.projectId && c.kind === kind);
+      expect(chip("sd_signing")!.day).toBe(sdDay);
+      expect(chip("ftc")!.day).toBe(ftc.value.lastDay);
+
+      for (const m of [w.ownerA, admin, pm, w.estimatorA, gc]) {
+        const mine = (await rowsOf(m)).filter((r) => r.jobId === rel.e.projectId);
+        const by = (kind: string) => mine.find((r) => r.kind === kind);
+        expect(by("sd_signing"), m.email).toMatchObject({ jobNumber: n, dueDay: sdDay, label: "SD signing window ends", href: `/projects/${rel.e.projectId}/agreement` });
+        expect(Date.parse(by("sd_signing")!.dueAt!)).toBe(Number(sdMs));
+        expect(by("ftc"), m.email).toMatchObject({ jobNumber: n, dueDay: ftc.value.lastDay, label: "FTC cancellation window ends" });
+        expect(by("sd_signing")!.dueDay).toBe(chip("sd_signing")!.day);
+        expect(by("ftc")!.dueDay).toBe(chip("ftc")!.day);
+        expect(by("hold"), m.email).toBeDefined();
+      }
     });
 
     it("lists soonest first (a day, then the unknowns), holds no amount, and never shows another company's jobs", async () => {
@@ -229,9 +262,56 @@ describe.skipIf(!hasDatabase)("A26: Approvals and Paperwork dates", () => {
         expect(Date.parse(hold.dueAt!)).toBe(Date.parse(instant));
         const f = await feed(w.ownerA, "2035-06-30", "2035-07-01");
         expect(f.chips.find((c) => c.projectId === e.projectId && c.kind === "hold")!.day).toBe(hold.dueDay);
-        // S31's rows are unchanged by the company's zone.
-        const sd = (await rowsOf(w.ownerA)).find((x) => x.jobId === s31.projectId && x.kind === "sd_signing");
-        if (sd) expect(sd.dueDay).toBe("2027-05-31");
+        // An SD row is unchanged by the company's zone: it is the agreement's own day.
+        const own = (await agreementOf(w, rel.e.projectId)).agreement.clocks.sd.dueLocalDay;
+        expect((await rowsOf(w.ownerA)).find((x) => x.jobId === rel.e.projectId && x.kind === "sd_signing")!.dueDay).toBe(own);
+      } finally {
+        await w.pool.query("update company set time_zone = 'America/Chicago' where id = $1", [w.companyA]);
+      }
+    });
+
+    it("an FTC day is running while it is today or later in the company's zone, not in the agreement's or the process's", async () => {
+      const e = await executedAt(w, "12500.00");
+      const dayIn = async (zone: string, plus = 0) => (await w.pool.query<{ d: string }>("select to_char((now() at time zone $1)::date + $2::int, 'YYYY-MM-DD') as d", [zone, plus])).rows[0]!.d;
+      const setFtcDay = (day: string) => asOwner(async (c) => { await c.query("update deadline_clock set due_local_day = $2 where agreement_id = $1 and kind = 'ftc'", [e.agreementId, day]); });
+      const setZone = (zone: string) => w.pool.query("update company set time_zone = $2 where id = $1", [w.companyA, zone]);
+      const ftc = async () => (await rowsOf(w.ownerA)).find((x) => x.jobId === e.projectId && x.kind === "ftc");
+      try {
+        // Denver: its own today is listed and its yesterday is gone.
+        await setZone("America/Denver");
+        await setFtcDay(await dayIn("America/Denver"));
+        expect(await ftc(), "Denver today").toMatchObject({ dueDay: await dayIn("America/Denver") });
+        await setFtcDay(await dayIn("America/Denver", -1));
+        expect(await ftc(), "Denver yesterday").toBeUndefined();
+        // Pago Pago (UTC-11) and Kiritimati (UTC+14) are 25 hours apart, so their calendar days always differ (the one-hour Central/Mountain gap
+        // would show it only once a day): one stored day, today in the first and past in the second.
+        for (let attempt = 0; ; attempt++) {
+          const day = await dayIn("Pacific/Pago_Pago");
+          await setFtcDay(day);
+          await setZone("Pacific/Pago_Pago");
+          const behind = await ftc();
+          await setZone("Pacific/Kiritimati");
+          const ahead = await ftc();
+          if ((await dayIn("Pacific/Pago_Pago")) !== day && attempt < 3) continue; // a midnight passed during the reads: again
+          expect(behind, "today in Pago Pago").toMatchObject({ dueDay: day, kind: "ftc" });
+          expect(ahead, "past in Kiritimati").toBeUndefined();
+          // The Calendar's chip does not depend on the company's zone: the clock's own day.
+          expect((await feed(w.ownerA, day, day)).chips.find((c) => c.projectId === e.projectId && c.kind === "ftc")!.day).toBe(day);
+          break;
+        }
+      } finally {
+        await setZone("America/Chicago");
+      }
+    });
+
+    it("a company whose time zone is not valid is refused with 409 and a message (the feed always answered so), not a database error: the Calendar's feed and the paperwork card", async () => {
+      await w.pool.query("update company set time_zone = 'Mars/Olympus' where id = $1", [w.companyA]);
+      try {
+        for (const url of ["/api/tools/calendar?from=2027-05-28&to=2027-06-10", "/api/tools/calendar", "/api/home/paperwork"]) {
+          const r = await w.request(w.ownerA, "GET", url);
+          expect(r.status, `${url}: ${JSON.stringify(r.body)}`).toBe(409);
+          expect(r.body, url).toMatchObject({ error: "time_zone_invalid", message: expect.stringMatching(/time zone/i) });
+        }
       } finally {
         await w.pool.query("update company set time_zone = 'America/Chicago' where id = $1", [w.companyA]);
       }

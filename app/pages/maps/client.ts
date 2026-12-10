@@ -3,7 +3,7 @@
 // Nothing is stored in the browser; no call, text or mail is made from here.
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, ApiError, newKey } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
 import type {
   CreditLine, DrawerBody, LayerListing, MapsData, MapsLoad, MapsProperty, PipelineBody, PipelineRowLite, StormDaysBody, StormReportsBody,
   StormSourcesBody, WatchedRing,
@@ -70,10 +70,6 @@ export async function startWatching(propertyId: string): Promise<void> {
 /** POST /api/maps/watched/:id/stop */
 export async function stopWatching(watchedId: string, reason?: string): Promise<void> {
   await api("POST", `/api/maps/watched/${encodeURIComponent(watchedId)}/stop`, reason === undefined ? {} : { reason });
-}
-/** POST /api/projects (lead.create). The body is the page's (work type, lead source, next action, ...); one key per intent (invariant 4). */
-export async function createLead(body: Record<string, unknown>, key = newKey()): Promise<unknown> {
-  return api("POST", "/api/projects", { ...body, idempotencyKey: key });
 }
 
 /** Run a write, then reload the reads whether it worked or not (a failed write leaves the screen unsure what the server holds); the write's error still reaches the caller. */
@@ -164,7 +160,7 @@ const INITIAL: MapsData = {
  * The page's data hook. The page holds the selection; this reads what it needs: the lists once and again on reload or a new period, the
  * day's reports, radar and ring once a day is chosen, the drawer once a building is. Before a day or a building is chosen those parts
  * read "idle". A reload of the same building or day keeps the last answer on screen until the new one comes; another building or day starts "loading". `reload` re-reads everything; `retry` is the same for the shell's retry button.
- * watch, unwatch and newLead write, then reload.
+ * watch and unwatch write, then reload. (New lead is not on /maps: it needs the New lead sheet of the A29 screen, which is not on main.)
  */
 export function useMapsData(selection: { stormDay: string | null; buildingId: string | null; period: string }): {
   data: MapsData;
@@ -173,7 +169,6 @@ export function useMapsData(selection: { stormDay: string | null; buildingId: st
   reload: () => void;
   watch: (propertyId: string) => Promise<void>;
   unwatch: (watchedId: string, reason?: string) => Promise<void>;
-  newLead: (body: Record<string, unknown>) => Promise<unknown>;
 } {
   const [data, setData] = useState<MapsData>(INITIAL);
   const [radar, setRadar] = useState<MapsLoad<RadarGrid>>(LOADING);
@@ -237,6 +232,5 @@ export function useMapsData(selection: { stormDay: string | null; buildingId: st
     reload,
     watch: (id) => afterAction(() => startWatching(id), reload),
     unwatch: (id, reason) => afterAction(() => stopWatching(id, reason), reload),
-    newLead: (body) => afterAction(() => createLead(body), reload),
   };
 }

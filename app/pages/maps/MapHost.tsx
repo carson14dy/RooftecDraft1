@@ -24,9 +24,9 @@ export function mapViewProps(props: MapHostProps & MapHostExtras): Parameters<ty
     points: props.layers.props && props.points ? [...props.points] : [],
     selectedId: null,
     onSelect: (id) => props.onPoint?.(id),
-    picking: props.picking,
-    // The nearest building within a finger's width is not known to MapView's pick: null (the page treats it as none).
-    onPick: (at) => props.onPick({ lat: at.lat, lng: at.lng, buildingId: null }),
+    // No pin placement on /maps (review round 1): MapView never picks a point.
+    picking: false,
+    onPick: () => {},
     preview: null,
     buildings: { selectedId: props.selectedBuildingId, onSelect: (b) => props.onBuilding(b) },
     storms: { reports, radar: props.layers.radar ? (props.radar ?? null) : null, onSelectReport: (id) => props.onReport(id) },
@@ -119,21 +119,60 @@ export function HostBody(props: MapHostProps & MapHostExtras): ReactNode {
   );
 }
 
+type Watcher = { observe(n: Node, o: MutationObserverInit): void; disconnect(): void };
+const makeWatcher = (cb: () => void): Watcher => new MutationObserver(cb);
+
+/**
+ * Follows the board's box: calls `onBox` with the element now holding the id (null when none), at once and after every change to the page.
+ * The board may draw `#kit-map` again (a new element) while MapHost stays mounted; the portal then moves to the new box. Returns the stop function.
+ */
+export function trackBox(doc: Pick<Document, "getElementById"> & { body: Node }, onBox: (box: HTMLElement | null) => void, make: (cb: () => void) => Watcher = makeWatcher): () => void {
+  let last: HTMLElement | null | undefined;
+  const look = () => {
+    const now = findHostBox(doc);
+    if (now !== last) { last = now; onBox(now); }
+  };
+  const watcher = make(look);
+  watcher.observe(doc.body, { childList: true, subtree: true });
+  look();
+  return () => watcher.disconnect();
+}
+
+/**
+ * Takes the box's other children (the design's sample art, its Street/Aerial and zoom buttons) out of the layout while the host is there, including any the
+ * board adds later, and returns the function that puts every one back as it was.
+ */
+export function hideUnder(box: HTMLElement, make: (cb: () => void) => Watcher = makeWatcher): () => void {
+  const was = new Map<HTMLElement, string>();
+  const sweep = () => {
+    for (const c of Array.from(box.children)) {
+      const n = c as HTMLElement;
+      if (n.style && !n.classList.contains("pg-maphost") && !was.has(n)) { was.set(n, n.style.display); n.style.display = "none"; }
+    }
+  };
+  const watcher = make(sweep);
+  watcher.observe(box, { childList: true });
+  sweep();
+  return () => {
+    watcher.disconnect();
+    for (const [n, d] of was) n.style.display = d;
+    was.clear();
+  };
+}
+
 export function MapHost(props: MapHostProps & MapHostExtras): ReactNode {
   const [box, setBox] = useState<HTMLElement | null>(null);
   const latest = useRef(props.onFail);
   latest.current = props.onFail;
-  const onFail = (reason: Exclude<MapFailure, null>) => latest.current(reason);
 
-  // After mount: the server and the first client render match (nothing), then the box is found.
+  // After mount: the server and the first client render match (nothing), then the box is found, and found again if the board draws it again.
   useEffect(() => {
-    const found = findHostBox(document);
-    if (!found) {
-      onFail("device");
-      return;
-    }
-    setBox(found);
-    return () => setBox(null);
+    let seen = false;
+    return trackBox(document, (b) => {
+      if (b === null && !seen) latest.current("device");
+      seen = seen || b !== null;
+      setBox(b);
+    });
   }, []);
 
   useEffect(() => {
@@ -145,10 +184,7 @@ export function MapHost(props: MapHostProps & MapHostExtras): ReactNode {
   // so they are taken out of the layout (no sight, no focus, no reading) while the host is there, and put back when it goes.
   useEffect(() => {
     if (!box) return;
-    const under = [...box.children].filter((n): n is HTMLElement => n instanceof HTMLElement && !n.classList.contains("pg-maphost"));
-    const was = under.map((n) => n.style.display);
-    for (const n of under) n.style.display = "none";
-    return () => under.forEach((n, i) => { n.style.display = was[i]!; });
+    return hideUnder(box);
   }, [box]);
 
   if (!box) return null;

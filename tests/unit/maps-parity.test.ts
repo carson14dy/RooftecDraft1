@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import type { DrawerBody, MapsActions, MapsData, MapsProperty, MapsState, PipelineRowLite, StormDayRow, StormReportRow, WatchedRing } from "../../app/pages/maps/types";
-import { mapsValues } from "../../app/pages/maps/values";
+import { lineText, mapsValues } from "../../app/pages/maps/values";
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
 
@@ -60,7 +60,7 @@ const record = (role: ViewerRecord["role"]): ViewerRecord => ({
 const noActions = new Proxy({}, { get: () => () => {} }) as unknown as MapsActions;
 const baseState: MapsState = {
   tab: "props", query: "", selectedPropertyId: null, selectedBuildingId: null, stormDay: null, kinds: { Hail: true, Wind: true, Tornado: true }, period: "12 months", size: "Any size",
-  layers: { dots: true, props: true, colour: true, reports: true, radar: true }, reportId: null, pinMode: false, fullScreen: false, me: "unasked", popup: null, tagOpen: false, message: "",
+  layers: { dots: true, props: true, colour: true, reports: true, radar: true }, reportId: null, fullScreen: false, me: "unasked", popup: null, tagOpen: false, message: "",
   listOpen: false, mapFailure: null, aerial: false, now: NOW,
 };
 const owner = () => viewerFrom(record("owner_admin"));
@@ -106,12 +106,14 @@ describe("the Maps values equal the design logic's on the registry's values (A41
       const { bag: want, R } = await design({}, who);
       const f = feed(R, want);
       const got = mapsValues(viewerFrom(record(role)), data(f), baseState, noActions);
-      for (const k of ["pgDateLine", "pgAsOfText", "pgCanLead", "pgFirstT", "pgTabP", "pgTabS", "pgTabPi", "pgTabSi", "pgHideP", "pgHideS", "pgPinP", "pgPin", "pgFull", "pgMe", "pgMeOff", "pgMsg", "pgQ", "pgCount", "pgReady", "pgFirst", "pgLoading", "pgWrapCls", "pgNoRes", "pgHasRes", "pgSearchDown", "pgSEmptyT", "pgSLoading", "pgSDown"]) {
+      for (const k of ["pgDateLine", "pgAsOfText", "pgTabP", "pgTabS", "pgTabPi", "pgTabSi", "pgHideP", "pgHideS", "pgFull", "pgMe", "pgMeOff", "pgMsg", "pgQ", "pgCount", "pgReady", "pgFirst", "pgLoading", "pgWrapCls", "pgNoRes", "pgHasRes", "pgSearchDown", "pgSEmptyT", "pgSLoading", "pgSDown"]) {
         expect(got[k], k).toEqual(want[k]);
       }
       expect(got.pgDateLine).toBe("Saturday, November 14 · 10:12 am Central");
       expect(got.pgAsOfText).toBe("As of 10:12 am");
-      expect(got.pgCanLead).toBe(true);
+      // New lead is off on /maps for every role (review round 1): the design's own pgCanLead, pgFirstT, pgPinP and pgPin are not compared.
+      expect(got.pgCanLead).toBe(false);
+      expect(got.pgFirstT).toBe("No properties yet.");
       const card = (c: Any) => ({ addr: noAddress(c.addr) ? "Address unknown" : c.addr, draft: c.draft, watch: c.watch, sel: c.sel, cls: c.cls, open: c.open });
       expect(got.pgCards.map(card)).toEqual(want.pgCards.map(card));
       // The step of a card whose job is open and whose address is on the list is the design's own.
@@ -172,7 +174,7 @@ describe("the Maps values equal the design logic's on the registry's values (A41
       const got = mapsValues(owner(), data(f, { stormDays: { status: "ok", data: { from: "x", to: "y", days: inPeriod } } }), { ...baseState, ...st }, noActions);
       expect(got.pgDayRows.map((r: Any) => [r.title, r.on, r.act, r.bid]), name).toEqual(want.pgDayRows.map((r: Any) => [r.title, r.on, r.act, r.bid]));
       // A day's line is the design's, except its second sample row, whose largest size has no "reported".
-      for (const [i, r] of (want.pgDayRows as Any[]).entries()) if (!/^Storm day Fri Aug 28/.test(r.title)) expect(got.pgDayRows[i].line, `${name} ${r.title}`).toBe(r.line);
+      for (const [i, r] of (want.pgDayRows as Any[]).entries()) if (!/^Storm day Fri Aug 28/.test(r.title)) expect(lineText(got.pgDayRows[i].line), `${name} ${r.title}`).toBe(r.line);
       for (const k of ["pgDayCount", "pgSReady", "pgSEmpty", "pgSEmptyT", "pgSizeNote", "pgTabP", "pgTabS", "pgHideP", "pgHideS"]) expect(got[k], `${name} ${k}`).toEqual(want[k]);
       for (const k of ["pgKindT", "pgPerT", "pgSizeT"]) expect(got[k].map((t: Any) => [t.label, t.on]), `${name} ${k}`).toEqual(want[k].map((t: Any) => [t.label, t.on]));
     }
@@ -198,7 +200,7 @@ describe("the Maps values equal the design logic's on the registry's values (A41
       const g = mapsValues(owner(), data(f), { ...baseState, stormDay: "2026-11-13", reportId: r.id }, noActions).pgRepV;
       expect(pick(g, ["title", "line"]), r.id).toEqual(pick(w, ["title", "line"]));
     }
-    // The Layers rows: the design's five less the colour row (no source in A41b), with no day, with one, and with two switched off.
+    // The Layers rows: the design's five less the colour row (no source in A41b) and the Building dots row (MapView's own menu holds it), with no day, with one, and with two switched off.
     const shape = (l: Any) => [l.label, l.on, l.off, !!l.dis, l.why];
     for (const [dsg, st, layers] of [
       [{}, null, baseState.layers],
@@ -207,11 +209,11 @@ describe("the Maps values equal the design logic's on the registry's values (A41
     ] as const) {
       const w = (await design(dsg)).bag.pgLayers as Any[];
       const g = mapsValues(owner(), data(f), { ...baseState, stormDay: st, layers }, noActions).pgLayers as Any[];
-      expect(g.map(shape)).toEqual(w.filter((l) => l.label !== "Canvass status colors").map(shape));
+      expect(g.map(shape)).toEqual(w.filter((l) => l.label !== "Canvass status colors" && l.label !== "Building dots").map(shape));
     }
-    // Full screen and pin mode, with the day on the map.
-    const w2 = (await design({ pgDay: "2026-11-13", pgFull: true, pgPin: true })).bag;
-    const g2 = mapsValues(owner(), data(f), { ...baseState, stormDay: "2026-11-13", fullScreen: true, pinMode: true }, noActions);
+    // Full screen, with the day on the map (pin mode is off on /maps).
+    const w2 = (await design({ pgDay: "2026-11-13", pgFull: true })).bag;
+    const g2 = mapsValues(owner(), data(f), { ...baseState, stormDay: "2026-11-13", fullScreen: true }, noActions);
     expect(pick(g2, ["pgWrapCls", "pgFull", "pgPin", "pgPinP"])).toEqual(pick(w2, ["pgWrapCls", "pgFull", "pgPin", "pgPinP"]));
   }, 60_000);
 

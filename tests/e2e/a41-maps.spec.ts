@@ -118,7 +118,9 @@ test("the Owner: the board, the map area with the credit lines word for word, an
   try {
     await page.goto("/maps");
     await expect(page.getByRole("heading", { name: "Maps", level: 1 })).toBeVisible();
-    await expect(page.getByRole("button", { name: "New lead", exact: true })).toBeVisible();
+    // No New lead or pin control on /maps for anyone (review round 1: the A29 New lead sheet is not on main).
+    await expect(page.getByRole("button", { name: "New lead", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Place a pin/ })).toHaveCount(0);
     // The board's map box holds the production map (not the design's sample art), with the credit lines inside it.
     const host = page.getByTestId("maphost");
     await expect(host).toBeVisible();
@@ -141,6 +143,8 @@ test("the Owner: the board, the map area with the credit lines word for word, an
     await expect(drawer).toContainText(CONTRACTOR);
     // The Owner's own actions on a permit.
     await expect(drawer.getByRole("button", { name: "Change tag" })).toBeVisible();
+    // The drawer carries no City link, so the board's "Open on the City's site" is hidden, not a dead button.
+    await expect(drawer.getByRole("button", { name: "Open on the City’s site" })).toBeHidden();
     expect(await page.content()).not.toMatch(NO_CONTACT_ACTIONS);
     expect(errors).toEqual([]);
   } finally {
@@ -158,7 +162,7 @@ test("Sales see the owner line only; the General contractor sees none of the thr
     await expect(drawer).not.toContainText("Mailing address");
     await expect(drawer).not.toContainText("Contractor on the permit");
     await expect(drawer.getByRole("button", { name: "Change tag" })).toHaveCount(0);
-    await expect(sales.page.getByRole("button", { name: "New lead", exact: true })).toBeVisible();
+    await expect(sales.page.getByRole("button", { name: "New lead", exact: true })).toHaveCount(0);
     expect(await sales.page.content()).not.toMatch(NO_CONTACT_ACTIONS);
   } finally {
     await sales.ctx.close();

@@ -4,9 +4,11 @@
 // logic (app/ui/legacy/Maps.logic.ts, pageVals), copied here and not imported; tests/unit/maps-parity.test.ts keeps the two from drifting.
 //
 // A part with no server source sets its has-flag false and draws no sample rows. Unknown is never zero or blank: it reads "unknown".
-// Writes (New lead, Place a pin, Stop watching) are wired only for a viewer who holds lead.create (Owner/Admin, Project manager, Sales); the General
-// contractor and Crew get none. Nothing here calls, texts or mails: no phone, text or mail link is ever built.
+// Stop watching is wired only for a viewer who holds lead.create (Owner/Admin, Project manager, Sales); the General contractor and Crew get none.
+// New lead, Place a pin and "New lead here" are not on /maps for anyone (review round 1, 2026-12-10): they need the New lead sheet of the A29 screen,
+// which is not on main, so pgCanLead is false and the board draws none of them. Nothing here calls, texts or mails: no phone, text or mail link is ever built.
 import { STEP_LABELS, type Step } from "@rooftec/domain";
+import { createElement, isValidElement, type ReactNode } from "react";
 
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
@@ -124,13 +126,31 @@ const openWords = (n: number) => (n === 0 ? "No open job" : n === 1 ? "1 open jo
 
 const SIZE_MIN: Record<MapsState["size"], number> = { "Any size": 0, "1 in or more": 1, "1.75 in or more": 1.75 };
 
+/** The reports of a storm day that the Kind and Size tiles keep. The one rule for the count on the board and the points on the map. */
+export function keptReports(reports: readonly StormReportRow[], day: StormDayRow, st: Pick<MapsState, "kinds" | "size">): StormReportRow[] {
+  const min = SIZE_MIN[st.size] ?? 0;
+  return reports.filter((r) => r.stormDay === day.day && st.kinds[KIND_WORD[r.kind] as "Hail" | "Wind" | "Tornado"] && (r.kind !== "hail" || !min || (day.largestHail !== null && day.largestHail >= min)));
+}
+
+/** The chosen day's kept reports, or none while the day, its reports or the tiles do not allow one. The map draws exactly this set and the board counts it. */
+export function shownReports(data: Pick<MapsData, "stormDays" | "stormReports">, st: MapsState): StormReportRow[] {
+  if (!st.stormDay || !ok(data.stormDays) || !ok(data.stormReports)) return [];
+  const chosen = keptDays(data.stormDays.data.days, st).find((d) => d.day === st.stormDay);
+  return chosen ? keptReports(data.stormReports.data.reports, chosen, st) : [];
+}
+
 /** The days the Kind and Size tiles keep. A day whose largest hail is unknown shows under Any size only. */
 function keptDays(days: StormDayRow[], st: MapsState): StormDayRow[] {
   const K = st.kinds, min = SIZE_MIN[st.size] ?? 0;
   return days.filter((d) => (K.Hail && d.hail > 0 && (!min || (d.largestHail !== null && d.largestHail >= min))) || (K.Wind && d.wind > 0) || (K.Tornado && d.tornado > 0));
 }
 
-function dayLine(d: StormDayRow, st: MapsState): string {
+/**
+ * The day's line, as its parts, each in its own span with " · " between: the word lookup (app/shell/words.ts) looks up the pieces of one element as one
+ * line, and the design's own row "{1#} hail{2}" would take that whole line and leave the rest in English. In separate spans each part is looked up by itself
+ * and reads in the person's language. `lineText` joins it back into the design's single line.
+ */
+function dayLine(d: StormDayRow, st: MapsState): ReactNode[] {
   const K = st.kinds, min = SIZE_MIN[st.size] ?? 0;
   const parts = [
     K.Hail && d.hail > 0 && (!min || (d.largestHail !== null && d.largestHail >= min)) ? `${d.hail} hail (${d.largestHail === null ? "size unknown" : `largest ${d.largestHail} in reported`})` : "",
@@ -138,8 +158,11 @@ function dayLine(d: StormDayRow, st: MapsState): string {
     K.Tornado && d.tornado > 0 ? `${d.tornado} tornado` : "",
     d.radarMaxMm === null ? "no radar estimate stored" : "radar estimate stored",
   ];
-  return parts.filter(Boolean).join(" · ");
+  return parts.filter(Boolean).flatMap((x, i) => (i === 0 ? [createElement("span", { key: i }, x)] : [" · ", createElement("span", { key: i }, x)]));
 }
+
+/** A day's line as the one string the design draws. */
+export const lineText = (line: unknown): string => (Array.isArray(line) ? line.map((x) => (isValidElement(x) ? String((x.props as { children?: unknown }).children ?? "") : String(x))).join("") : String(line ?? ""));
 
 const KIND_WORD: Record<StormReportRow["kind"], string> = { hail: "Hail", wind: "Wind", tornado: "Tornado" };
 
@@ -178,7 +201,7 @@ const SHELL_KEY = /^(sh|kitAnch$|kitChips$|\$link$)/;
  */
 export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, actions: MapsActions, office?: Readonly<Record<string, unknown>>): Bag {
   const zone = viewer.timeZone;
-  const canLead = mayCreateLead(viewer);
+  const canLead = mayCreateLead(viewer); // lead.create: Stop watching only (New lead and pins are off on /maps)
   const now = state.now;
   const shell = Object.fromEntries(Object.entries(office ?? {}).filter(([k]) => SHELL_KEY.test(k)));
   const wxUnset = Boolean((office as { kitChips?: { WX1?: unknown } } | undefined)?.kitChips?.WX1);
@@ -222,8 +245,7 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
 
   let pgOn: Bag | null = null;
   if (chosen && ok(reportsLoad)) {
-    const min = SIZE_MIN[state.size] ?? 0;
-    const shownAll = reportsLoad.data.reports.filter((r) => r.stormDay === chosen.day && state.kinds[KIND_WORD[r.kind] as "Hail" | "Wind" | "Tornado"] && (r.kind !== "hail" || !min || (chosen.largestHail !== null && chosen.largestHail >= min)));
+    const shownAll = keptReports(reportsLoad.data.reports, chosen, state);
     const shown = L.reports ? shownAll : [];
     const radarHere = chosen.radarMaxMm !== null;
     const label = dayLabel(chosen.day);
@@ -307,6 +329,8 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
       openLabel: first ? "Open job" : row ? "Open property" : "Back to Maps",
       work: first !== null, measure: first ? `/projects/${first.id}/measurements` : "", quote: first ? `/projects/${first.id}/quote` : "",
       watched: drawerWatched !== null,
+      // Not read by the board (it has no switch for Directions): the page hides the button when there is no point to open (MapsPage, pageCss).
+      hasPoint: dirPoint !== null && Boolean(actions.directions),
       watchLine: km !== null ? `An alert comes when a storm report lands within ${km} km.` : "An alert comes when a storm report lands near it.",
       canWatch: canLead && drawerWatched !== null && watchedId !== null,
       age: hist ? hist.roofAgeLine : "Roof age (inferred): unknown",
@@ -319,12 +343,13 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
 
   // ---- the map area, layers, credits
   const mapDown = state.mapFailure !== null;
-  const layerRow = (k: "dots" | "props" | "reports" | "radar", label: string, needDay: boolean): Bag => {
+  const layerRow = (k: "props" | "reports" | "radar", label: string, needDay: boolean): Bag => {
     const off = needDay && !state.stormDay;
     return { label, on: L[k] && !off ? "true" : "false", off: off ? "true" : "false", dis: off, why: off ? "Pick a storm day first" : "", tog: () => { if (!off) actions.toggleLayer(k); } };
   };
-  // "Canvass status colors" has no server source in A41b (pgNoCol is off): the menu does not list a switch that changes nothing.
-  const pgLayers = [layerRow("dots", "Building dots", false), layerRow("props", "My properties", false), layerRow("reports", "Storm reports", true), layerRow("radar", "Radar estimates", true)];
+  // "Canvass status colors" has no server source in A41b (pgNoCol is off), and "Building dots" cannot be switched from here (MapView keeps the building
+  // dots in its own Layers menu, which shows): the menu does not list a switch that changes nothing.
+  const pgLayers = [layerRow("props", "My properties", false), layerRow("reports", "Storm reports", true), layerRow("radar", "Radar estimates", true)];
 
   const credits = ok(data.credits) ? data.credits.data : null;
   const aerialLine = credits?.find((c) => c.id === "aerial" || /aerial/i.test(c.title))?.credit ?? "";
@@ -340,8 +365,7 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
   const shp = { ...((office?.shp as Bag | undefined) ?? {}), PGPROP: drawerOpen, PGLAYERS: popup === "PG-LAYERS", PGLOCATE: popup === "PG-LOCATE", PGREPORT: popup === "PG-REPORT" && state.reportId !== null, PGDAYDEF: popup === "PG-DAYDEF", PGCREDITS: popup === "PG-CREDITS" };
 
   const goTab = (t: MapsState["tab"]) => actions.selectTab(t);
-  const wrapCls = (drawerOpen ? " is-drawer" : "") + (state.fullScreen ? " is-full" : "") + (canLead && state.pinMode ? " is-pin" : "") + (pgAerQ ? " is-aerq" : "") + (ringed.size ? " is-watch" : "");
-  const writeOnly = (f: () => void) => (canLead ? f : noop);
+  const wrapCls = (drawerOpen ? " is-drawer" : "") + (state.fullScreen ? " is-full" : "") + (pgAerQ ? " is-aerq" : "") + (ringed.size ? " is-watch" : "");
 
   // The KitMap box under the production map: no pins, labels, paths, tools or handlers (types.ts MapHostMount; brief, "Under the cover").
   const hidden = "display:none";
@@ -358,7 +382,8 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
 
     // Header
     pgDateLine: now ? dateLine(now, zone) : "", pgAsOf: false, pgAsOfText: now ? `As of ${clockText(now, zone)}` : "",
-    pgCanLead: canLead, pgNewLead: writeOnly(actions.newLead), pgPlacePin: writeOnly(actions.newLead), pgPinP: canLead && state.pinMode ? "true" : "false",
+    // No New lead, Place a pin or "New lead here" on /maps for anyone: the board draws each of them under pgCanLead (the A29 New lead sheet is not on main).
+    pgCanLead: false, pgNewLead: noop, pgPlacePin: noop, pgPinP: "false",
 
     // Search
     pgQ: state.query, pgQIn: (e?: Ev) => actions.search(e?.target?.value ?? ""),
@@ -375,7 +400,7 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
 
     // Properties
     pgCount: ok(propsLoad) ? ` (${props.length})` : "", pgReady: ok(propsLoad) && props.length > 0, pgCards: cards, pgFirst: ok(propsLoad) && props.length === 0,
-    pgFirstT: canLead ? "No properties yet. New lead adds the first one." : "No properties yet.", pgLoading: propsLoad.status === "loading", pgUnavailable: failed(propsLoad),
+    pgFirstT: "No properties yet.", pgLoading: propsLoad.status === "loading", pgUnavailable: failed(propsLoad),
     pgRetry: actions.retry, pgMsg: state.message,
 
     // Storms
@@ -390,17 +415,15 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
 
     // Map area, tools, pin, layers
     kitMapShow: !mapDown, kitMap, kitPaperShow: false, pgMapDown: mapDown, pgFull: state.fullScreen, pgWrapCls: wrapCls, pgAerQ,
-    pgPin: canLead && state.pinMode,
-    // The overlay's tap cannot name a point or a building from here (types.ts: placePin needs lat, lng and the nearest building): the page that owns the map overrides it.
-    pgPinTap: noop, pgPinCancel: writeOnly(actions.cancelPin),
+    pgPin: false, pgPinTap: noop, pgPinCancel: noop,
     pgMe: state.me === "shown", pgMeOff: state.me === "refused", pgNoCol: false, pgLayers,
     pgLocYes: actions.locate, pgLocNo: () => actions.open(null),
-    pgDir: dirPoint && actions.directions ? () => actions.directions!(dirPoint) : noop, // the page opens a maps link at the point; no name or address is sent
+    pgDir: dirPoint && actions.directions ? () => actions.directions!(dirPoint) : noop, // the page opens the person's maps app at the point; no name or address is sent
     pgIndexLine, pgCredits: () => actions.open("PG-CREDITS"), pgCredX: popup === "PG-CREDITS" ? "true" : "false", pgCreditRows: creditRows,
 
     // Property panel
     pgP, pgUnwatch: canLead && watchedId ? () => actions.unwatch(watchedId) : noop,
     pgTagOpen: state.tagOpen && canTag, pgTagX: state.tagOpen ? "true" : "false", pgTags: pgP.tags as Bag[], pgTagTog: canTag ? actions.toggleTagMenu : noop,
-    pgCitySite: noop, // inert: the drawer answer carries no City link (only the action id), and none is built here
+    pgCitySite: noop, // no City link in the drawer answer (only the action id): the button is hidden by the page (MapsPage, PageCss), never a dead button
   };
 }

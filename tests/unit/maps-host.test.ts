@@ -21,7 +21,7 @@ const credits = [
 ];
 function base(over: Partial<MapHostProps> = {}): MapHostProps {
   return {
-    onBuilding: vi.fn(), selectedBuildingId: null, picking: false, onPick: vi.fn(),
+    onBuilding: vi.fn(), selectedBuildingId: null,
     layers: { dots: true, props: true, colour: false, reports: true, radar: true },
     aerial: false, reports: [report], onReport: vi.fn(), focus: null, credits, onFail: vi.fn(), ...over,
   };
@@ -38,15 +38,14 @@ describe("MapHost", () => {
     expect(renderToStaticMarkup(createElement(MapHost, base()))).toBe("");
   });
 
-  it("a building tap gives the page the building id; a report tap its id; a pick has no building", () => {
+  it("a building tap gives the page the building id; a report tap its id; no point is ever picked", () => {
     const p = base();
     const v = mapViewProps(p);
     v.buildings!.onSelect({ id: "b-uuid", lat: 1, lng: 2 });
     expect(p.onBuilding).toHaveBeenCalledWith({ id: "b-uuid", lat: 1, lng: 2 });
     v.storms!.onSelectReport!("r1");
     expect(p.onReport).toHaveBeenCalledWith("r1");
-    v.onPick({ lat: 3, lng: 4 });
-    expect(p.onPick).toHaveBeenCalledWith({ lat: 3, lng: 4, buildingId: null });
+    expect(v.picking).toBe(false);
     expect(v.storms!.reports).toEqual([expect.objectContaining({ id: "r1", kind: "hail", lon: -96.7 })]);
   });
 

@@ -22,8 +22,9 @@ import type { RadarGrid } from "../../map/layers";
 // All inline styles: the page sheet is frozen. The portal is the draft's own pattern (draft/live-maps-view.ts withLiveMap puts its pieces into
 // #kit-map the same way); the design's rail, zoom cluster and pins are not drawn (A41c). When the engine fails the host calls onFail(reason), the
 // page sets mapFailure, kitMapShow turns false, the board's own "map could not start" panel (pgMapDown) replaces the box, and MapHost unmounts
-// (its effect cleanup calls map.remove()). pin mode: `picking` is true, a tap calls onPick (point plus the nearest building, if any, within a
-// finger's width) and the cursor is crosshair; the board's pin overlay (pgPin) is the instruction text only.
+// (its effect cleanup calls map.remove()). New lead and pin
+// placement are not on /maps (review round 1, 2026-12-10): they need the New lead sheet of the A29 screen, which is not on main. The page sets pgCanLead
+// false for every role, so the board draws no New lead, Place a pin or "New lead here"; the host never picks a point.
 //
 // ---- Building and property (drawer keying, T0) ----
 // The board's drawer (pgP) is keyed by property; the server's (GET /api/maps/buildings/:id/drawer) by building (building_index uuid).
@@ -33,9 +34,8 @@ import type { RadarGrid } from "../../map/layers";
 //     owner, storm, watched). With several, the card shows the first and the rest are not hidden: pgP.jobs lists every job across them.
 //     Open property / Open job link to that property's page and job.
 //   - With none: pgP has no property card (no id, no address from a property); its title is the building's own address when the City parcel
-//     gives one (drawer.parcel.address), else "Address unknown". The building sections still draw. "New lead here" is offered when the viewer
-//     holds lead.create (the page's pgCanLead; the drawer's `actions` carries no lead action), through POST /api/projects (lead.create) with
-//     the building id, and the General contractor is offered no write.
+//     gives one (drawer.parcel.address), else "Address unknown". The building sections still draw. "New lead here" is not offered on /maps
+//     (review round 1: no New lead sheet on main yet); the General contractor is offered no write either.
 //   - A tap on a Properties card or a search result selects the PROPERTY (selectedPropertyId) and reads GET /api/properties/:id; the page then
 //     opens the building drawer only when the property has a building_id the page can read; else the property card draws alone, no building
 //     sections, no history (unknown, never "none").
@@ -237,8 +237,6 @@ export interface MapsState {
   layers: Readonly<Record<MapsLayerKey, boolean>>;
   /** The report point whose popover is open. */
   reportId: string | null;
-  /** "New lead" is waiting for a tap on the map (the design's pgPin). */
-  pinMode: boolean;
   fullScreen: boolean;
   /** Locate me: asked, shown, or refused (the position is shown, never stored or sent). */
   me: "unasked" | "shown" | "refused";
@@ -262,9 +260,6 @@ export interface MapHostProps {
   onBuilding(b: { id: string; lat: number; lng: number }): void;
   /** The selected building, drawn selected; null for none. */
   selectedBuildingId: string | null;
-  /** Pin mode: a tap places a pin (the nearest building within a finger's width, else null) instead of opening a drawer. */
-  picking: boolean;
-  onPick(at: { lat: number; lng: number; buildingId: string | null }): void;
   /** Layers on or off (dots = building dots; props = company property points; colour has no source in A41b). */
   layers: Readonly<Record<MapsLayerKey, boolean>>;
   /** Street or aerial; the flight date is read by the page from the credits. */
@@ -306,11 +301,6 @@ export interface MapsActions {
   setSize(s: StormSize): void;
   toggleLayer(k: MapsLayerKey): void;
   openReport(id: string): void;
-  /** The New lead button (pin mode on/off) and "Place a pin". */
-  newLead(): void;
-  /** A tap in pin mode: the sheet opens with the point, the nearest building when one is within a finger's width, and the storm day on the map. */
-  placePin(at: { lat: number; lng: number; buildingId: string | null }): void;
-  cancelPin(): void;
   toggleFullScreen(): void;
   locate(): void;
   open(popup: string | null): void;
@@ -319,7 +309,7 @@ export interface MapsActions {
   changeTag(tag: string): void;
   /** The shell's "retry" for any failed read, and the map's own retry after a failure. */
   retry(): void;
-  /** "Directions": open a maps link at this point (no name or address is sent). Optional: a page that does not offer it leaves the button inert. */
+  /** "Directions": open the person's maps app at this point (no name or address is sent). */
   directions?(at: { lat: number; lng: number }): void;
   /** The map host's report that the engine failed. */
   mapFailed(reason: Exclude<MapFailure, null>): void;

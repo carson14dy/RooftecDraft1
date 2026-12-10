@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import type { DrawerBody, MapsActions, MapsData, MapsLoad, MapsProperty, MapsState, PipelineRowLite, StormDayRow, StormReportRow, WatchedRing } from "../../app/pages/maps/types";
-import { clockText, dateLine, dayLabel, mapsValues, mayCreateLead } from "../../app/pages/maps/values";
+import { clockText, dateLine, dayLabel, lineText, mapsValues, mayCreateLead } from "../../app/pages/maps/values";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Maps";
 import type { Bag } from "../../app/ui/runtime";
 
@@ -24,11 +24,11 @@ const NOW = new Date("2026-12-10T16:12:00Z"); // Thursday Dec 10, 10:12 am Centr
 
 const state = (over: Partial<MapsState> = {}): MapsState => ({
   tab: "props", query: "", selectedPropertyId: null, selectedBuildingId: null, stormDay: null, kinds: { Hail: true, Wind: true, Tornado: true }, period: "12 months", size: "Any size",
-  layers: { dots: true, props: true, colour: true, reports: true, radar: true }, reportId: null, pinMode: false, fullScreen: false, me: "unasked", popup: null, tagOpen: false, message: "",
+  layers: { dots: true, props: true, colour: true, reports: true, radar: true }, reportId: null, fullScreen: false, me: "unasked", popup: null, tagOpen: false, message: "",
   listOpen: false, mapFailure: null, aerial: false, now: NOW, ...over,
 });
 const spies = () => {
-  const names = ["selectTab", "search", "openBuilding", "openProperty", "closeDrawer", "watch", "unwatch", "chooseDay", "toggleKind", "setPeriod", "setSize", "toggleLayer", "openReport", "newLead", "placePin", "cancelPin", "toggleFullScreen", "locate", "open", "toggleTagMenu", "changeTag", "retry", "mapFailed"] as const;
+  const names = ["selectTab", "search", "openBuilding", "openProperty", "closeDrawer", "watch", "unwatch", "chooseDay", "toggleKind", "setPeriod", "setSize", "toggleLayer", "openReport", "toggleFullScreen", "locate", "open", "toggleTagMenu", "changeTag", "retry", "mapFailed"] as const;
   return Object.fromEntries(names.map((n) => [n, vi.fn()])) as unknown as MapsActions & Record<(typeof names)[number], ReturnType<typeof vi.fn>>;
 };
 
@@ -99,7 +99,7 @@ const SCENARIOS: Array<[string, (role: (typeof ROLES)[number]) => [MapsData, Map
   ["all denied", () => [allOf("denied"), state({ stormDay: "2026-12-09", selectedPropertyId: "prop-1" })]],
   ["ok and empty", () => [data({ properties: okd([]), stormDays: okd({ from: "", to: "", days: [] }), stormReports: okd({ evidence: "reported", from: "", to: "", reports: [], truncated: false, credit: "" }), pipeline: okd({ rows: [], today: "" }), drawer: okd(drawer({ properties: [], jobs: [], watched: null })) }), state({ selectedBuildingId: "b1" })]],
   ["ok with data", () => [data(), state({ query: "example" })]],
-  ["a storm day, a report, the drawer, aerial, layers and pin mode", (role) => [data({ drawer: okd(drawerFor(role)) }), state({ tab: "storms", stormDay: "2026-12-09", reportId: "r1", selectedBuildingId: "b1", aerial: true, pinMode: true, tagOpen: true, popup: "PG-REPORT", me: "shown" })]],
+  ["a storm day, a report, the drawer, aerial, layers and pin mode", (role) => [data({ drawer: okd(drawerFor(role)) }), state({ tab: "storms", stormDay: "2026-12-09", reportId: "r1", selectedBuildingId: "b1", aerial: true, tagOpen: true, popup: "PG-REPORT", me: "shown" })]],
   ["the map failed, no clock", () => [data(), state({ mapFailure: "style", now: null })]],
 ];
 
@@ -177,7 +177,7 @@ describe("a part with no source draws nothing, and never a sample row", () => {
   it("ok and empty is its own first-use state, not unavailable", () => {
     const v = build("owner_admin", data({ properties: okd([]), stormDays: okd({ from: "", to: "", days: [] }) }), state());
     expect(v).toMatchObject({ pgFirst: true, pgReady: false, pgUnavailable: false, pgLoading: false, pgCount: " (0)", pgSEmpty: true, pgSReady: false, pgSDown: false, pgDayCount: " (0)" });
-    expect(v.pgFirstT).toBe("No properties yet. New lead adds the first one.");
+    expect(v.pgFirstT).toBe("No properties yet.");
     expect(build("general_contractor", data({ properties: okd([]) }), state()).pgFirstT).toBe("No properties yet.");
   });
   it("no sample name or job number from the design reaches any value", () => {
@@ -222,7 +222,7 @@ describe("unknown is shown as unknown", () => {
   });
   it("a day with no hail size and a source never checked read unknown, never zero", () => {
     const v = build("owner_admin", data(), state());
-    expect((v.pgDayRows as Bag[])[1]!.line).toBe("2 hail (size unknown) · 1 wind · no radar estimate stored");
+    expect(lineText((v.pgDayRows as Bag[])[1]!.line)).toBe("2 hail (size unknown) · 1 wind · no radar estimate stored");
     expect(v.pgFresh).toEqual([{ k: "Storm reports", v: "checked today 9:00 am · records to 2026-12-09" }, { k: "Radar estimates", v: "unknown" }]);
     const down = build("owner_admin", data({ stormSources: okd({ sources: [{ source: "spc_daily", checkedAt: "2026-12-10T15:00:00Z", ok: false, reason: "no answer", holdsFrom: null, holdsTo: null }], serviceArea: null, credit: "" }) }), state());
     expect((down.pgFresh as Bag[])[0]!.v).toBe("unavailable at the last check (no answer)");
@@ -270,45 +270,54 @@ describe("write controls are for lead.create only", () => {
   it("the right: the Owner or an Admin, the Project manager and Sales; not the General contractor or Crew", () => {
     expect(ROLES.map((r) => mayCreateLead({ role: r }))).toEqual([true, true, true, false, false]);
   });
-  for (const role of ["general_contractor", "crew"] as const) {
-    it(`${role}: no New lead, no Place a pin, no pin overlay, no watch or Stop watching, and no handler calls an action`, () => {
+  // Review round 1 (2026-12-10): no role sees a New lead or pin control on /maps (the A29 New lead sheet is not on main). Stop watching stays for lead.create.
+  for (const role of ROLES) {
+    it(`${role}: no New lead, no Place a pin, no "New lead here", no pin overlay; Stop watching only with lead.create`, () => {
       const a = spies();
-      const v = build(role, data({ drawer: okd(drawerFor(role)) }), state({ pinMode: true, selectedBuildingId: "b1", stormDay: "2026-12-09" }), a);
+      const v = build(role, data({ drawer: okd(drawerFor(role)) }), state({ selectedBuildingId: "b1", stormDay: "2026-12-09" }), a);
       expect(v.pgCanLead).toBe(false);
       expect(v.pgPin).toBe(false);
       expect(v.pgPinP).toBe("false");
       expect(v.pgWrapCls).not.toContain("is-pin");
-      expect(v.pgP.canWatch).toBe(false);
-      for (const k of ["pgNewLead", "pgPlacePin", "pgPinTap", "pgPinCancel", "pgUnwatch"]) v[k]();
-      for (const n of ["newLead", "placePin", "cancelPin", "unwatch", "watch"] as const) expect(a[n], n).not.toHaveBeenCalled();
-      const html = renderToStaticMarkup(createElement("div", null, Page(v), PageAfter(v)));
-      expect(html).not.toContain("New lead");
-      expect(html).not.toMatch(/>Place a pin</);
-      expect(html).not.toContain("Stop watching");
-      expect(html).not.toContain("pg-pinlay");
-      // The search-down and no-match panels offer no pin either.
-      const nm = renderToStaticMarkup(createElement("div", null, Page(build(role, data(), state({ query: "zzzz" })))));
-      expect(nm).toContain("No match");
-      expect(nm).not.toMatch(/>Place a pin</);
-      expect(renderToStaticMarkup(createElement("div", null, Page(build(role, data({ properties: ofKind("unavailable") }), state({ query: "zzzz" })))))).not.toMatch(/>Place a pin</);
+      expect(v.pgP.canWatch).toBe(mayCreateLead({ role }));
+      for (const k of ["pgNewLead", "pgPlacePin", "pgPinTap", "pgPinCancel"]) v[k]();
+      expect(a.chooseDay).not.toHaveBeenCalled();
+      const pages = [
+        [build(role, data({ drawer: okd(drawerFor(role)) }), state({ selectedBuildingId: "b1", stormDay: "2026-12-09" })), "building open"],
+        [build(role, data({ drawer: okd(drawerFor(role)), properties: okd([]) }), state()), "no properties"],
+        [build(role, data(), state({ query: "zzzz" })), "no match"],
+        [build(role, data({ properties: ofKind("unavailable") }), state({ query: "zzzz" })), "search down"],
+        [build(role, data(), state({ tab: "storms", stormDay: "2026-12-09" })), "a storm day"],
+        [build(role, data({ drawer: okd(drawer({ properties: [], jobs: [], watched: null })) }), state({ selectedBuildingId: "b1" })), "a building with no property"],
+      ] as const;
+      for (const [vals, name] of pages) {
+        const html = renderToStaticMarkup(createElement("div", null, Page(vals), PageAfter(vals)));
+        // The buttons (the board's fixed sentence "No match. Place a pin instead." has no switch in the board and stays).
+        expect(html, name).not.toMatch(/>New lead( here)?</);
+        expect(html, name).not.toMatch(/>Place a pin( for a lead on this day)?</);
+        expect(html, name).not.toContain("pg-pinlay");
+        expect(html, name).not.toContain("pg-newlead");
+      }
+    });
+  }
+  for (const role of ["general_contractor", "crew"] as const) {
+    it(`${role}: no watch or Stop watching, and no handler calls an action`, () => {
+      const a = spies();
+      const v = build(role, data({ drawer: okd(drawerFor(role)) }), state({ selectedBuildingId: "b1", stormDay: "2026-12-09" }), a);
+      v.pgUnwatch();
+      expect(a.unwatch).not.toHaveBeenCalled();
+      expect(a.watch).not.toHaveBeenCalled();
+      expect(renderToStaticMarkup(createElement("div", null, Page(v), PageAfter(v)))).not.toContain("Stop watching");
     });
   }
   for (const role of ["owner_admin", "project_manager", "estimator"] as const) {
-    it(`${role}: New lead, Place a pin and Cancel call the page's actions; Stop watching needs the ring's watched id`, () => {
+    it(`${role}: Stop watching needs the drawer's watched id`, () => {
       const a = spies();
-      const v = build(role, data({ drawer: okd(drawerFor(role)) }), state({ pinMode: true, selectedBuildingId: "b1", stormDay: "2026-12-09" }), a);
-      expect(v.pgCanLead).toBe(true);
-      expect(v.pgPin).toBe(true);
-      expect(v.pgPinP).toBe("true");
-      expect(v.pgWrapCls).toContain("is-pin");
-      v.pgNewLead(); v.pgPlacePin(); v.pgPinCancel();
-      expect(a.newLead).toHaveBeenCalledTimes(2);
-      expect(a.cancelPin).toHaveBeenCalledTimes(1);
+      const v = build(role, data({ drawer: okd(drawerFor(role)) }), state({ selectedBuildingId: "b1", stormDay: "2026-12-09" }), a);
       expect(v.pgP.canWatch).toBe(true);
       v.pgUnwatch();
       expect(a.unwatch).toHaveBeenCalledWith("w1");
       const html = renderToStaticMarkup(createElement("div", null, Page(v), PageAfter(v)));
-      expect(html).toContain("New lead");
       expect(html).toContain("Stop watching this address");
       // The stop uses the watch id the drawer gives, so no ring is needed (A41b); a building not watched offers no Stop.
       const noRing = build(role, data({ watched: ofKind("unavailable"), drawer: okd(drawerFor(role)) }), state({ selectedBuildingId: "b1", stormDay: "2026-12-09" }), spies());
@@ -318,11 +327,6 @@ describe("write controls are for lead.create only", () => {
       expect(notWatched.pgP.canWatch).toBe(false);
     });
   }
-  it("the pin overlay's tap is left to the page that owns the map", () => {
-    const a = spies();
-    build("owner_admin", data(), state({ pinMode: true }), a).pgPinTap({});
-    expect(a.placePin).not.toHaveBeenCalled();
-  });
 });
 
 // ---- the owner, mailing and contractor lines come from the drawer's answer, as it gives them
@@ -461,11 +465,11 @@ describe("property ids, the ring and the Properties list", () => {
     v.pgRetry(); expect(a.retry).toHaveBeenCalled();
     v.pgUseList(); expect(a.selectTab).toHaveBeenLastCalledWith("props");
     // Layers: the two day layers need a day.
-    expect((v.pgLayers as Bag[]).map((l) => [l.label, l.dis, l.why])).toEqual([["Building dots", false, ""], ["My properties", false, ""], ["Storm reports", true, "Pick a storm day first"], ["Radar estimates", true, "Pick a storm day first"]]);
-    v.pgLayers[0].tog(); expect(a.toggleLayer).toHaveBeenLastCalledWith("dots");
-    v.pgLayers[2].tog(); expect(a.toggleLayer).toHaveBeenCalledTimes(1);
+    expect((v.pgLayers as Bag[]).map((l) => [l.label, l.dis, l.why])).toEqual([["My properties", false, ""], ["Storm reports", true, "Pick a storm day first"], ["Radar estimates", true, "Pick a storm day first"]]);
+    v.pgLayers[0].tog(); expect(a.toggleLayer).toHaveBeenLastCalledWith("props");
+    v.pgLayers[1].tog(); expect(a.toggleLayer).toHaveBeenCalledTimes(1);
     const withDay = build("owner_admin", data(), state({ stormDay: "2026-12-09" }), a);
-    withDay.pgLayers[3].tog(); expect(a.toggleLayer).toHaveBeenLastCalledWith("radar");
+    withDay.pgLayers[2].tog(); expect(a.toggleLayer).toHaveBeenLastCalledWith("radar");
     // The popups the page's state opens, and the close button.
     const pop = build("owner_admin", data(), state({ popup: "PG-LAYERS", selectedBuildingId: "b1" }), a);
     expect(pop.shp).toMatchObject({ PGLAYERS: true, PGPROP: true, PGLOCATE: false, PGREPORT: false, PGDAYDEF: false, PGCREDITS: false });
@@ -492,7 +496,8 @@ describe("property ids, the ring and the Properties list", () => {
 describe("the Storms tab", () => {
   it("a day row, the day's block, the ring sentence, the report popover and the sources", () => {
     const v = build("owner_admin", data(), state({ stormDay: "2026-12-09", reportId: "r1" }));
-    expect((v.pgDayRows as Bag[])[0]).toMatchObject({ title: "Storm day Wed Dec 9, 2026", line: "2 hail (largest 1.25 in reported) · 1 wind · radar estimate stored", on: "true", act: "On the map. Press again to take it off." });
+    expect(lineText((v.pgDayRows as Bag[])[0]!.line)).toBe("2 hail (largest 1.25 in reported) · 1 wind · radar estimate stored");
+    expect((v.pgDayRows as Bag[])[0]).toMatchObject({ title: "Storm day Wed Dec 9, 2026", on: "true", act: "On the map. Press again to take it off." });
     expect(v.pgOn).toMatchObject({ label: "Wed Dec 9, 2026", watch: "1 watched past-customer address lies within 3 km of a hail report.", watchBtn: "Show it first on Properties", select: "" });
     expect(v.pgOn.stat).toBe("Wed Dec 9, 2026: 2 reports shown as points. Radar hail estimates are shaded in three size bands.");
     expect(build("owner_admin", data(), state({ stormDay: "2026-12-09" }), spies(), { kitChips: { WX1: {} } }).pgOn.stat).toContain("until hail sizes are set (WX-1)");
@@ -610,10 +615,8 @@ describe("idle answers, the watch id, directions and the pin overlay", () => {
     expect(a.directions).toHaveBeenCalledWith({ lat: 43.5, lng: -96.7 });
     expect(() => build("owner_admin", data(), state({ selectedBuildingId: "b1" }), spies()).pgDir()).not.toThrow();
   });
-  it("the board's pin overlay shows only in pin mode, for a person who may add a lead", () => {
+  it("the board's pin overlay never shows", () => {
     expect(build("owner_admin", data(), state()).pgPin).toBe(false);
-    expect(build("owner_admin", data(), state({ pinMode: true })).pgPin).toBe(true);
-    expect(build("general_contractor", data(), state({ pinMode: true })).pgPin).toBe(false);
     expect(renderToStaticMarkup(createElement("div", null, Page(build("owner_admin", data(), state()))))).not.toContain("pg-pinlay");
   });
 });

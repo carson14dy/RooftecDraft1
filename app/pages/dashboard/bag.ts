@@ -68,12 +68,17 @@ export function whenText(iso: string | undefined, now: Date, zone?: string): str
 
 const partsOf = (now: Date, timeZone: string, o: Intl.DateTimeFormatOptions) => new Map(new Intl.DateTimeFormat("en-US", { timeZone, ...o }).formatToParts(now).map((x) => [x.type, x.value]));
 
+/** The company's zone as a person says it ("Central": the zone's long name with no "Standard" or "Daylight"). */
+export function zoneName(now: Date, zone?: string): string {
+  return (partsOf(now, validZone(zone), { timeZoneName: "long" }).get("timeZoneName") ?? "").replace(/ (Standard|Daylight) Time$/, "");
+}
+
 /** The design's date line: "Saturday, November 14 · 10:12 am Central" (the zone's plain name, with no "Standard" or "Daylight"). */
 export function dateLine(now: Date, zone?: string): string {
   const tz = validZone(zone);
   const d = partsOf(now, tz, { weekday: "long", month: "long", day: "numeric" });
   const t = partsOf(now, tz, { hour: "numeric", minute: "2-digit", hour12: true });
-  const name = (partsOf(now, tz, { timeZoneName: "long" }).get("timeZoneName") ?? "").replace(/ (Standard|Daylight) Time$/, "");
+  const name = zoneName(now, zone);
   return `${d.get("weekday")}, ${d.get("month")} ${d.get("day")} · ${t.get("hour")}:${t.get("minute")} ${(t.get("dayPeriod") ?? "").toLowerCase()} ${name}`.trimEnd();
 }
 
@@ -225,7 +230,7 @@ export function dashBag(input: DashInput): Bag {
     pgWeekAria: at(weekAria), pgNowTime: at(nowTime), pgNowLabel: at((d, z) => `Now ${nowTime(d, z)}`), pgNowMark: at((d, z) => `Now ${nowTime(d, z)}`),
     pgRevHead: at((d, z) => `Company totals, ${periodOf(d, z).long}: `), pgBoardHead: at((d, z) => `Leaderboard, ${periodOf(d, z).long}`),
     // No clock reaches the Dashboard yet (the data has none), so the banner stays out.
-    pgClockBanner: null,
+    pgClockBanner: null, pgBannerSd: "", pgBannerFtc: "",
     pgReportsOn: false, ...productivityKeys(input.productivity ?? "loading"),
     pgRevOn: false, pgRevHint: false, pgRevPlain: false, pgRevPaid: "", pgRevOwed: "", pgRevPaidAria: "", pgRevOwedAria: "",
     // Approvals and Paperwork dates (A26): the design's empty groups, without a count.
@@ -233,7 +238,7 @@ export function dashBag(input: DashInput): Bag {
       { head: "Approvals", hasHead: true, rows: [], empty: true, emptyText: "Nothing waits on your approval." },
       { head: "Drafts", hasHead: true, rows: [], empty: true, emptyText: "No draft waits on you." },
     ] },
-    pgDates: { rows: [], empty: true },
+    pgDates: { rows: [], empty: true }, pgDatesSub: at((d, z) => `Soonest first · times are ${zoneName(d, z)}`),
     // Team Hub: no crew, board or chats.
     pgCrew: [], pgBoardCols: [], pgBoardRows: [], pgBoardCaption: "", pgChats: [], pgUnread: NONE,
     // The booking match dialog and the two map popovers are closed.

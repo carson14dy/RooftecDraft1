@@ -25,25 +25,21 @@ interface Board {
   /** Rules that reach a hole's wrapper and cannot show (named, approved exemptions). */
   exempt?: Record<string, string[]>;
 }
-// Dashboard, not holes on purpose: the clocks banner's SD and FTC runs stay the design's literal text, because ".sv-leg span" in the page
-// CSS would style a wrapper span (guard 3 below). A26 gives them data. The week agenda's "Now 10:12" is the hole pgNowMark since A25b
+// Dashboard: the clocks banner's SD and FTC runs (pgBannerSd, pgBannerFtc) and the Paperwork dates card's "times are Central" line
+// (pgDatesSub) are holes since the A26 spike: the rules ".sv-leg span" became ".sv-leg > span", which styles the banner's own span and not a
+// hole's wrapper inside it (guard 3 below). The week agenda's "Now 10:12" is the hole pgNowMark since A25b
 // (coordinator, 2026-12-10): its rule is ".sv-agnow > span", which styles the pill and not the wrapper inside it.
 // Pipeline (A27a re-pin, coordinator 2026-12-10): the date line and "As of 10:12 am" are the only holes; "Front end", "Back end" and
 // "All 12 steps" stay the design's literal text. The as-of span is hidden in the sample (pgAsOf false), so only the source guard sees it.
 const BOARDS: Board[] = [
   {
     file: "Artboard-brj7",
-    holes: ["pgDateLine", "pgProdPeriod", "pgBoardHead", "pgNowLabel", "pgNowTime", "pgNowMark", "pgRevHead", "pgMatchWhat", "pgMatchBooking", "pgClockBanner?.job"],
-    lone: ["P-1039", "Saturday, November 14 · 10:12 am Central", "Nov 1–14 vs all of October", "Leaderboard, November", "Now 10:12", "10:12"],
+    holes: ["pgDateLine", "pgProdPeriod", "pgBoardHead", "pgNowLabel", "pgNowTime", "pgNowMark", "pgRevHead", "pgMatchWhat", "pgMatchBooking", "pgClockBanner?.job", "pgBannerSd", "pgBannerFtc", "pgDatesSub"],
+    lone: ["P-1039", "Saturday, November 14 · 10:12 am Central", "Nov 1–14 vs all of October", "Leaderboard, November", "Now 10:12", "10:12", " Mon 2:10 pm · ", " Tue 11:59 pm", "Soonest first · times are Central"],
     extra: (html) => {
-      // The banner's two runs stay the design's literal text, with no wrapper span in them; only the job number is a hole.
-      expect(html).toContain('<b class="sv-num"><span class="sc-interp">P-1039</span></b> can cancel until <abbr title="South Dakota right to cancel, the state window">SD</abbr> Mon 2:10 pm · <abbr title="FTC cooling-off, the federal window">FTC</abbr> Tue 11:59 pm</span>');
+      // The banner: the job number and the two runs are whole-text-node holes, each a lone span.sc-interp between two tags (A26 spike).
+      expect(html).toContain('<b class="sv-num"><span class="sc-interp">P-1039</span></b> can cancel until <abbr title="South Dakota right to cancel, the state window">SD</abbr><span class="sc-interp"> Mon 2:10 pm · </span><abbr title="FTC cooling-off, the federal window">FTC</abbr><span class="sc-interp"> Tue 11:59 pm</span></span>');
     },
-    literals: [
-      '<span><b class="sv-num">{{pgClockBanner.job}}</b> can cancel until <abbr title="South Dakota right to cancel, the state window">SD</abbr> Mon 2:10 pm · <abbr title="FTC cooling-off, the federal window">FTC</abbr> Tue 11:59 pm</span>',
-    ],
-    // Approved by the coordinator on 2026-12-10 (pull request 95, merged as 04ebe51); A25b owns the banner when it goes live.
-    exempt: { "pgClockBanner.job": [".sv-leg span {min-width:0}", "@media (max-width:640px) .sv-leg span {white-space:normal}"] },
   },
   {
     file: "Pipeline",
@@ -261,6 +257,16 @@ describe("the CSS guard", () => {
     for (const css of [design, page]) {
       expect(css.includes(".sv-agnow > span{")).toBe(true);
       expect(css.includes(".sv-agnow span")).toBe(false);
+    }
+  });
+  it("the clocks banner's rules are child rules, so pgBannerSd, pgBannerFtc and the job hole's wrappers stay plain (A26 spike)", () => {
+    const design = readFileSync("design/canvas/v1/Artboard-brj7.dc.html", "utf8");
+    const page = readFileSync("app/styles/pages/Artboard-brj7.css", "utf8");
+    expect(design.includes("</abbr>{{pgBannerSd}}<abbr")).toBe(true);
+    for (const css of [design, page]) {
+      expect(css.includes(".sv-leg > span{min-width:0}")).toBe(true);
+      expect(css.includes(".sv-leg > span{white-space:normal}")).toBe(true);
+      expect(css.includes(".sv-leg span")).toBe(false);
     }
   });
   it("the guard sees the rules it exists for", () => {

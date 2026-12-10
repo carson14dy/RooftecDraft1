@@ -209,6 +209,7 @@ describe("A25a: the date line, the period and the clocks banner", () => {
     const denver = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: dec9, timeZone: "America/Denver" });
     expect(denver.pgNowLabel).toBe("Now 11:05");
     expect(denver.pgNowMark).toBe("Now 11:05");
+    expect([b.pgDatesSub, denver.pgDatesSub]).toEqual(["Soonest first · times are Central", "Soonest first · times are Mountain"]);
   });
   it("is empty of every clock text before the page has a clock (the server and the first client render)", () => {
     const b = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: null });

@@ -677,17 +677,26 @@ export function ToolsPage() {
                   ask={reason.kind === "cancel" ? { title: "Cancel this appointment", label: "Reason", confirm: "Cancel appointment" } : { title: "Decline this request", label: "Reason", confirm: "Decline" }}
                   closeAria={reason.kind === "cancel" ? "Close cancel this appointment" : "Close decline this request"}
                   done={async (text) => {
+                    // The write and the read after it are one held step, as hold() makes them (hold itself answers undefined when busy,
+                    // which the sheet would take for success, so the flag is set here by hand).
+                    calBusyRef.current = true;
+                    setCalBusy(true);
                     try {
-                      if (reason.kind === "cancel") await cancelEvent(reason.event, text);
-                      else await declineBooking(reason.booking, text);
-                    } catch (e) {
-                      if (e instanceof ApiError && e.status === 409) void refresh();
-                      throw e;
+                      try {
+                        if (reason.kind === "cancel") await cancelEvent(reason.event, text);
+                        else await declineBooking(reason.booking, text);
+                      } catch (e) {
+                        if (e instanceof ApiError && e.status === 409) void refresh();
+                        throw e;
+                      }
+                      m.close();
+                      setReason(null);
+                      toast(reason.kind === "cancel" ? "Appointment cancelled." : "Booking request declined.");
+                      await refresh();
+                    } finally {
+                      calBusyRef.current = false;
+                      setCalBusy(false);
                     }
-                    m.close();
-                    setReason(null);
-                    toast(reason.kind === "cancel" ? "Appointment cancelled." : "Booking request declined.");
-                    await refresh();
                   }}
                 />
               ) : null}

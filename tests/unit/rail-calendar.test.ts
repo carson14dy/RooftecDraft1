@@ -89,9 +89,11 @@ describe("the rail's Calendar popup shows the feed's today and next events (A22)
     expect(values(ready(feed({ chips: [chip] }))).shCalCount).toBe("");
   });
 
-  it("opening again marks the held feed out of date until the new read lands; offline with nothing read is unavailable, never Loading", () => {
+  it("opening again keeps the held feed as it was (only a failed read marks it out of date); offline with nothing read is unavailable, never Loading", () => {
     const held = afterCalRead(NO_CAL_HELD, "c:u1", feed());
-    expect(onReopen(held, "c:u1").state).toMatchObject({ state: "ready", stale: true });
+    expect(onReopen(held, "c:u1")).toBe(held);
+    expect(onReopen(held, "c:u1").state).toMatchObject({ state: "ready", stale: false });
+    expect(afterCalRead(held, "c:u1", null).state).toMatchObject({ state: "ready", stale: true });
     expect(onReopen(held, "c:u2")).toBe(held);
     expect(onReopen(NO_CAL_HELD, "c:u1")).toBe(NO_CAL_HELD);
     expect(afterCalRead(onReopen(held, "c:u1"), "c:u1", feed()).state.stale).toBe(false);

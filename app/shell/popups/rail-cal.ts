@@ -30,9 +30,10 @@ export function afterCalRead(held: RailCalHeld, who: string, feed: CalFeed | nul
   return { who, state: { state: "unavailable", feed: null, stale: false } };
 }
 
-/** A person opens the popup again: the feed held is what was read before, so it is marked out of date until the new read lands. */
-export function onReopen(held: RailCalHeld, who: string): RailCalHeld {
-  return held.who === who && held.state.state === "ready" && !held.state.stale ? { who, state: { ...held.state, stale: true } } : held;
+/** A person opens the popup again: the feed held stays as it was until the new read lands. Only a read that fails marks it out of
+ *  date (afterCalRead), so a good refresh never flashes "could not be refreshed". */
+export function onReopen(held: RailCalHeld, _who: string): RailCalHeld {
+  return held;
 }
 
 /** What the popup shows when no read can be made (offline) or none has landed: the held feed, else "unavailable", never "Loading" for good. */

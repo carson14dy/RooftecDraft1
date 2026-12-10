@@ -54,13 +54,12 @@ function studioUpload(
       if (mediaType !== STUDIO_MEDIA_TYPE) throw new HttpError(400, "invalid", `Send the file as ${STUDIO_MEDIA_TYPE}.`);
       const bytes = req.body as unknown;
       if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw new HttpError(400, "invalid", "The file is empty.");
-      const rawName = req.query.fileName;
-      if (rawName !== undefined && (typeof rawName !== "string" || rawName.length < 1 || rawName.length > 200)) {
-        throw new HttpError(400, "invalid", "fileName must be 1 to 200 characters.");
-      }
-      const fileName = typeof rawName === "string" ? rawName : "studio.json";
+      // The browser's file name is never sent: a studio file is named after the job, often its address, and the proxy's
+      // access log records the URL and the request headers (deploy/Caddyfile). The stored name says only which kind it is.
+      if (req.query.fileName !== undefined) throw new HttpError(400, "invalid", "Send the file without its name: the name can hold the job's address.");
       const parsed = parseStudioExport(bytes.toString("utf8"));
       if (!parsed.ok) throw new HttpError(400, "invalid_studio_file", parsed.errors[0] ?? "This is not a Roof Layer Studio file.", { errors: parsed.errors });
+      const fileName = parsed.export.format === "property-model-pipeline-detail" ? "detail.json" : "project.rooftec.json";
       const out = await withTenant(deps.db, { companyId: actor.companyId, userId: actor.userId }, (c) => handler(req, actor, c, { bytes, fileName, parsed: parsed.export }));
       res.status(out.status ?? 200).json(out.body);
     } catch (error) {

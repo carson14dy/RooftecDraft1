@@ -38,8 +38,8 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
   const base = (p: BuiltRoof) => `/api/projects/${p.projectId}/studio-imports`;
   const send = (m: Member | null, path: string, body: string | Uint8Array, headers: Record<string, string> = { "content-type": MEDIA }) =>
     w.send(m, "POST", path, typeof body === "string" ? Buffer.from(body) : body, headers);
-  const preview = (m: Member | null, p: BuiltRoof, body: string) => send(m, `${base(p)}/preview?fileName=x.rooftec.json`, body);
-  const save = (m: Member | null, p: BuiltRoof, body: string) => send(m, `${base(p)}?fileName=x.rooftec.json`, body);
+  const preview = (m: Member | null, p: BuiltRoof, body: string) => send(m, `${base(p)}/preview`, body);
+  const save = (m: Member | null, p: BuiltRoof, body: string) => send(m, base(p), body);
   const get = (m: Member | null, p: BuiltRoof) => w.request(m, "GET", base(p));
   const confirm = (m: Member | null, p: BuiltRoof, setId: string, body: Record<string, unknown>) =>
     w.request(m, "POST", `${base(p)}/${setId}/confirm`, { structureId: p.structures.h, sectionId: p.sections.A, ...body });
@@ -68,6 +68,11 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
   let set2: any;
 
   describe("preview and save", () => {
+    it("refuses a file name in the address (it can hold the job's address, and the proxy logs the URL); the stored name says only the kind", async () => {
+      const r = await send(w.ownerA, `${base(jobA)}/preview?fileName=1-main-st.rooftec.json`, V1);
+      expect(r.status).toBe(400);
+    });
+
     it("previews without writing anything, with the estimate for Owner/Admin and the confirmable flags", async () => {
       const r = await preview(w.ownerA, jobA, V1);
       expect(r.status, JSON.stringify(r.body)).toBe(200);
@@ -104,7 +109,7 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
       const r = await save(w.ownerA, jobA, V1);
       expect(r.status, JSON.stringify(r.body)).toBe(201);
       set1 = r.body.set;
-      expect(set1).toMatchObject({ fileName: "x.rooftec.json", sha256: sha256Of(V1), version: 1, houseSource: "glb", source: "Roof Layer Studio v1, field-confirmed, 2026-12-10" });
+      expect(set1).toMatchObject({ fileName: "project.rooftec.json", sha256: sha256Of(V1), version: 1, houseSource: "glb", source: "Roof Layer Studio v1, field-confirmed, 2026-12-10" });
       expect(set1.lines).toHaveLength(8);
       expect(set1.estimate.totals).toHaveLength(2);
       const files = filesNamed(w.blobDir, sha256Of(V1));

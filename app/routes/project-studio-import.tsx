@@ -425,7 +425,6 @@ function StudioImport({ id, me: _me }: { id: string; me: Me }) {
   const [address, setAddress] = useState("Project");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [text, setText] = useState("");
-  const [fileName, setFileName] = useState("studio.json");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -497,7 +496,6 @@ function StudioImport({ id, me: _me }: { id: string; me: Me }) {
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (!f) return;
-                  setFileName(f.name);
                   setText(await f.text());
                   setPreview(null);
                 }}
@@ -531,7 +529,7 @@ function StudioImport({ id, me: _me }: { id: string; me: Me }) {
                 type="button"
                 disabled={busy || !preview}
                 onClick={() =>
-                  send(`/api/projects/${id}/studio-imports?fileName=${encodeURIComponent(fileName)}`, (r) => {
+                  send(`/api/projects/${id}/studio-imports`, (r) => {
                     setSaved(r.status === 201 ? "Import saved. Its lines are draft until confirmed." : "This file was already saved. Showing the existing import.");
                     setPreview(null);
                     setText("");

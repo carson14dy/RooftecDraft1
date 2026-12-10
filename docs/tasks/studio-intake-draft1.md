@@ -16,7 +16,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Checks | All local checks pass (below); database result from CI's PostgreSQL 18 shards |
 | Defects found in review | 7 SHOULD-FIX fixed, and 1 more (`savedOn`) fixed |
 | CI defect | The A15 sweep could not fill `:importId`; fixed by seeding a synthetic import |
-| Exit lines | Not run. The brief names no rev 17 exit line. FX03 and FX04 (`t11-draft-quote`) unchanged, no expected value changed |
+| Exit lines | Passed (tests/integration/studio-intake.test.ts unless named): B1.2 the same file again gives the same set; B1.3 RLS hides another company's sets, the raw file is stored by its SHA-256 under the company and travels in the export; B1.5 import refused 403 for every role but the Owner/Admin, confirm 403 for the General contractor; B2.3 a 0, missing, negative, out-of-range or rounds-to-0 studio value stays unknown (tests/unit/studio-intake.test.ts) and only a person confirms a 0 on purpose; C.1 unknown vs zero and accepted-version immutability (a confirm after acceptance leaves the pinned measurements as they were); C.2 a draft line gives an unknown customer line in the draft quote, and the studio estimate never prints; F.3 the estimate goes only to cost.read roles, never the General contractor (a15-sweeps too); F.5 t9-export-restore carries the raw studio file; F.8 $0 new spend. FX03 and FX04 (t11-draft-quote) unchanged, no expected value changed |
 | Wall clock | Not measured |
 | Provider wait, user wait | Not measured |
 | Cost | $0: no paid service, purchase or package. Model usage is Carson's own |

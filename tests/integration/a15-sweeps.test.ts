@@ -277,7 +277,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     expect(doc.status, JSON.stringify(doc.body)).toBeLessThan(300);
     // Roof Layer Studio intake (2026-12-10): one synthetic measured-model file on the job, so the import routes have a record.
     const studioFile = readFileSync(new URL("../../fixtures/studio/synthetic-detail.json", import.meta.url));
-    const studio = await w.send(w.ownerA, "POST", `/api/projects/${gabes.projectId}/studio-imports?fileName=synthetic-detail.json`, studioFile, { "content-type": "application/vnd.rooftec-studio+json" });
+    const studio = await w.send(w.ownerA, "POST", `/api/projects/${gabes.projectId}/studio-imports`, studioFile, { "content-type": "application/vnd.rooftec-studio+json" });
     expect(studio.status, JSON.stringify(studio.body)).toBeLessThan(300);
     expect((await w.request(w.ownerA, "POST", "/api/sources", { namespace: "synthetic.sweep", name: "Synthetic source", capabilityMode: "manual" })).status).toBe(201);
     expect((await w.request(w.ownerA, "POST", "/api/evidence", { kind: "note", capabilityMode: "manual" })).status).toBeLessThan(300);

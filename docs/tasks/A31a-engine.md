@@ -33,7 +33,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Integration, first full run (head 36c44f3, PostgreSQL 16 + PostGIS 3.4 locally) | 133 of 135 files, 1,783 of 1,787 tests: `a15-job-scope.test.ts:76` and `a15-sweeps.test.ts:364, :471, :542` failed (both pass on main): `changedPrices[].value` reached a role whose customer amounts are withheld. Fixed in cf8fbcd |
 | Integration after the fix (head cf8fbcd) | `a15-job-scope`, `a15-sweeps`, `a31a-quote-engine`, `t12-quote-api`: 4 files, 76 tests passed. Full suite `npm run test:integration` on a fresh database: 135 files, 1,788 tests passed (1,219 s) |
 | After merging main `e5cb610` (A29) | `npm run typecheck` clean; `npm test` 3,377 passed, 5 skipped, 1 to do; integration `a15-sweeps`, `a15-job-scope`, `a31a-quote-engine`, `t12-quote-api`, `a29-lead-engine`, `a47-purge`, `t9-export-restore`: 7 files, 190 tests passed |
-| Review | One review (no blocker; one should-fix for these records, three nits); the SQL cutoff and the role-refusal assertion fixed, the concurrent-write limit recorded as an open item |
+| Done gate round (head 634754f) | Real defaults path tested without the seam (a custom PRC-1 reads the constants default, an unset LAB-4 default reads unknown, never a 500); LAB-2 and LAB-4 origins name who and when; the preview test pins its two differing lines (approval date, valid-until) and every amount. `npm run typecheck` clean; `npm test` 3,377 passed; integration `a31a-quote-engine` and `a15-sweeps`: 2 files, 30 tests passed |
+| Review | Two reviews. First (no blocker; one should-fix for these records, three nits): the SQL cutoff and the role-refusal assertion fixed, the concurrent-write limit recorded as an open item. Second, of the fix commit cf8fbcd: pass, one nit (free text on the list) recorded as an open item |
 
 ## Ours, for Carson to overrule
 

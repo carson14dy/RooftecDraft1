@@ -37,6 +37,7 @@ import { registerIndexDeleteRoutes } from "./index-delete";
 import { registerIndexListRoutes } from "./index-lists";
 import { registerSupportRoutes } from "./support";
 import { registerCalendarRoutes } from "./tools/calendar";
+import { registerWebsiteRoutes } from "./tools/website";
 import { registerNoteRoutes } from "./tools/notes";
 import { registerTaskRoutes } from "./tools/tasks";
 import { registerSearchRoutes } from "./search";
@@ -372,6 +373,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerNoteRoutes(api, route);
   registerTaskRoutes(api, route);
   registerCalendarRoutes(api, route); // A22: the Calendar feed, its events, booking requests, the booking contact and availability
+  registerWebsiteRoutes(api, route); // A23: the Website tab: inquiry counts and list, visit figures, the revenue line (behind its switch)
   registerIndexDeleteRoutes(api, route); // A47: delete a retired job, restore a deleted one
   registerIndexListRoutes(api, route, binaryRoute); // A47: the Index lists and "this list as CSV"
   registerSearchRoutes(api, route); // A20b: the shell's search box

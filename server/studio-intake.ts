@@ -300,7 +300,7 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
       for (const r of p.estimate.rows) {
         await c.query(
           "insert into studio_import_estimate (company_id, import_id, store, amount_cents, status, saved_on) values (app_company_id(), $1, $2, $3, $4, $5::date)",
-          [importId, r.store.slice(0, 100), r.amountCents, r.status, p.estimate.savedOn && /^\d{4}-\d{2}-\d{2}$/.test(p.estimate.savedOn) ? p.estimate.savedOn : null],
+          [importId, r.store.slice(0, 100), r.amountCents, r.status, p.estimate.savedOn /* a real calendar day or null (normalizeSavedOn) */],
         );
       }
       return { status: 201, body: { set: (await setsView(c, project, importId))[0] } };

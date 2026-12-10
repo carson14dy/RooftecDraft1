@@ -85,6 +85,13 @@ const MAX_ESTIMATE_CENTS = 1e12;
  * 1900..2200. A value without a zone is read as UTC wall time and written with Z: the pipeline's detail.json writes its `generated` time as local
  * time without a zone, so the date shown is the file's own date, never shifted by a conversion.
  */
+/** A calendar day `YYYY-MM-DD` (1900 to 2200) that exists, or null: the studio estimate's `savedOn`. */
+export function normalizeSavedOn(v: unknown): string | null {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v.trim())) return null;
+  const at = normalizeSavedAt(`${v.trim()}T00:00Z`);
+  return at === null ? null : at.slice(0, 10);
+}
+
 export function normalizeSavedAt(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:\d{2})?$/.exec(v.trim());
@@ -335,7 +342,7 @@ export function parseStudioExport(
       houseSource,
       tier: typeof measure.tier === "string" && measure.tier.trim() ? measure.tier.trim() : "desk",
       lines,
-      estimate: { savedOn: snap ? str(snap.savedOn) : null, rows },
+      estimate: { savedOn: snap ? normalizeSavedOn(snap.savedOn) : null, rows },
       notes: [],
     },
   };

@@ -4,6 +4,7 @@ import {
   CONFIRMABLE_KINDS,
   isConfirmable,
   normalizeSavedAt,
+  normalizeSavedOn,
   parseStudioExport,
   studioSourceLabel,
   type ParsedStudioExport,
@@ -312,5 +313,21 @@ describe("normalizeSavedAt", () => {
     expect(ok(b).savedAt).toBeNull();
     expect(studioSourceLabel({ version: 1, tier: "desk", savedAt: "2026" })).toBe("Roof Layer Studio v1, desk, date unknown");
     expect(studioSourceLabel({ version: 1, tier: "desk", savedAt: "2026-12-10" })).toBe("Roof Layer Studio v1, desk, date unknown");
+  });
+});
+
+describe("normalizeSavedOn (the studio estimate's day)", () => {
+  it("keeps a real calendar day and refuses an impossible one, so the save never fails on it", () => {
+    expect(normalizeSavedOn("2026-12-10")).toBe("2026-12-10");
+    expect(normalizeSavedOn("2026-02-31")).toBeNull();
+    expect(normalizeSavedOn("9999-99-99")).toBeNull();
+    expect(normalizeSavedOn("2026-12-10T00:00")).toBeNull();
+    expect(normalizeSavedOn(20261210)).toBeNull();
+  });
+  it("an impossible savedOn in a project file gives a null estimate day", () => {
+    const file = JSON.parse(readFileSync(new URL("../../fixtures/studio/synthetic-v1.rooftec.json", import.meta.url), "utf8"));
+    file.priceSnapshot.savedOn = "2026-02-31";
+    const r = parseStudioExport(file);
+    expect(r.ok && r.export.estimate.savedOn).toBeNull();
   });
 });

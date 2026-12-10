@@ -1,0 +1,5 @@
+# 2026-12-10: incident, real roof pitch values in main's git history
+
+- **What happened:** while building the studio intake follow-up (PR 140), commits on its branch briefly used two real roof pitches read from one of Carson's own studio houses in a brief, a fixture and unit tests. Commit b446fa5 on that branch replaced them with made-up values before the merge, so every current file is clean. PR 140 was merged by the coordinator with a merge commit (not a squash), so the intermediate commits, and the two values, are in main's history on this public repository. No address, owner name or other identifying data was in those commits.
+- **Decision (Carson, 2026-12-10):** "Leave history (Recommended)". Main's history is not rewritten. The values are not repeated in this note.
+- **Process change (coordinator, 2026-12-10):** lanes never put real values from a real job, house or studio file into any commit, even temporarily or on a branch; they test real files locally only and commit synthetic stand-ins from the first commit. The coordinator checks a PR's own commits, not only its final diff, before merging a PR that touched real-data imports.

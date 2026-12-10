@@ -96,7 +96,9 @@ function licenceState(number: string | null, expiresOn: string | null, now: Date
   if (!number) return "none";
   return expiresOn && now && expiresOn < todayIn(now, zone) ? "ended" : "on";
 }
-const licenceWords = (st: LicenceState, expiresOn: string | null): string => (st === "none" ? S("not on file") : st === "ended" ? S("ended {1}", shortDay(expiresOn).replace(/, \d{4}$/, "")) : expiresOn ? S("on file through {1}", shortDay(expiresOn)) : S("on file"));
+/** The last day of a license that has ended, without the year: "Jun 30". */
+const endedDay = (expiresOn: string | null): string => shortDay(expiresOn).replace(/, \d{4}$/, "");
+const licenceWords = (st: LicenceState, expiresOn: string | null): string => (st === "none" ? S("not on file") : st === "ended" ? S("license ended {1}", endedDay(expiresOn)) : expiresOn ? S("on file through {1}", shortDay(expiresOn)) : S("on file"));
 
 // ---------- loads ----------
 
@@ -167,7 +169,7 @@ export function canvassValues(viewer: Viewer, data: CanvassData, state: CanvassS
     };
   });
 
-  const noteWords = (n: number) => (n === 0 ? S("no notes") : n === 1 ? S("1 note") : S("{1} notes", fmt(n)));
+  const noteWords = (n: number) => (n === 0 ? S("no notes on file") : n === 1 ? S("1 note on file") : S("{1} notes on file", fmt(n)));
   const whoWords = (b: SelectionBuilding) => (b.assignedTo === null ? S("not assigned") : names.has(b.assignedTo) ? S("assigned to {1}", names.get(b.assignedTo)!) : S("assigned"));
   const rows = (sel?.buildings ?? []).slice(0, LIST_ROWS).map((b) => {
     const st = seen(b.status);
@@ -210,6 +212,7 @@ export function canvassValues(viewer: Viewer, data: CanvassData, state: CanvassS
       st = l.onFile ? "on" : "none"; exp = l.expiresOn;
       if (!l.onFile && l.number && l.expiresOn) st = "ended";
     } else return S("Your peddler license: unknown until you open a building.");
+    if (st === "ended") return S("Your peddler license ended {1}. A door result needs your peddler license on file.", endedDay(exp));
     return st === "on" ? S("Your peddler license: {1}.", licenceWords(st, exp)) : S("Your peddler license: {1}. A door result needs your peddler license on file.", licenceWords(st, exp));
   };
   const lics = licences.map((c) => {
@@ -343,7 +346,7 @@ export function canvassValues(viewer: Viewer, data: CanvassData, state: CanvassS
     pgCsvCredit: S("A last line: Building locations, {1}. Index release: {2}.", index?.credit || UNKNOWN, index?.release ?? UNKNOWN),
     pgCsvNever: S("No owner names, phones or emails"),
     pgCsvOff: offline, pgCsvLabel: S("Download"),
-    pgCsvDo: () => { if (!manage || offline) return; actions.exportCsv(); },
+    pgCsvDo: () => { if (!manage || offline) return; void actions.exportCsv(); },
 
     // The map box under the production map
     kitMapShow: !mapDown, kitMap, kitPaperShow: false,

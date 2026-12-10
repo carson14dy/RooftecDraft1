@@ -139,19 +139,65 @@ export async function postLicence(membershipId: string, licenceNumber: string | 
 
 /** The company's whole canvass file (not the selection). The server writes an audit row for each download. */
 export const EXPORT_HREF = "/api/canvass/export.csv";
+/** The file name when the server names none. */
 export const EXPORT_FILE = "rooftec-canvass.csv";
-/** Starts the download through a link, as the old tab did; nothing is read or stored here. */
-export function downloadExport(): void {
+export const EXPORT_OFFLINE = "No answer from the server. The canvass file was not downloaded. Try again when you are online.";
+
+/** The file name in a Content-Disposition header, or null. */
+export function exportFileName(disposition: string | null): string | null {
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition ?? "");
+  const name = m?.[1]?.trim();
+  return name ? name.replace(/[\\/]/g, "_") : null;
+}
+
+/**
+ * GET /api/canvass/export.csv, read whole. A refusal (403), a server failure or no answer throws (an ApiError, worded by refusalWords) and nothing is saved;
+ * the file comes back only when the server sent it.
+ */
+export async function fetchExport(): Promise<{ blob: Blob; filename: string }> {
+  let res: Response;
+  try {
+    res = await fetch(EXPORT_HREF, { credentials: "same-origin", headers: { accept: "text/csv" } });
+  } catch {
+    throw new ApiError(0, "offline", EXPORT_OFFLINE);
+  }
+  if (!res.ok) {
+    let data: { error?: string; code?: string; message?: string } | null = null;
+    try {
+      data = (await res.json()) as typeof data;
+    } catch {
+      data = null;
+    }
+    throw new ApiError(res.status, data?.error ?? data?.code ?? "error", data?.message ?? `Request failed (${res.status}).`);
+  }
+  let blob: Blob;
+  try {
+    blob = await res.blob();
+  } catch {
+    throw new ApiError(0, "offline", EXPORT_OFFLINE);
+  }
+  return { blob, filename: exportFileName(res.headers.get("content-disposition")) ?? EXPORT_FILE };
+}
+
+/** Hands a fetched file to the browser's download; nothing is stored here. */
+export function saveFile(file: { blob: Blob; filename: string }): void {
   if (typeof document === "undefined") return;
+  const url = URL.createObjectURL(file.blob);
   const a = document.createElement("a");
-  a.href = EXPORT_HREF;
-  a.download = EXPORT_FILE;
+  a.href = url;
+  a.download = file.filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** The words for a refused write: the server's own, except where the board has its own sentence. */
+/** Fetches the export, and only when the server gave it, saves it. Throws what fetchExport throws. */
+export async function downloadExport(): Promise<void> {
+  saveFile(await fetchExport());
+}
+
+/** The words for a refused write or read: the server's own, except where the board has its own sentence. */
 export function refusalWords(e: unknown, fallback = "That could not be saved. Try again."): string {
   if (!(e instanceof ApiError)) return "No answer from the server. Nothing was saved. Try again when you are online.";
   switch (e.code) {
@@ -280,5 +326,12 @@ export function useCanvassData(sel: CanvassSelectionIn): {
     exportCsv: downloadExport,
   };
 
-  return { data, drawer, dots, retry: reload, reload, writes };
+  // The record of a building opened a moment ago is never drawn for the one opened now: an answer is kept only when it is for the building asked about.
+  const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+  const building: CanvassData["building"] =
+    buildingId === null ? IDLE : data.building.status === "ok" && !same(data.building.data.buildingId, buildingId) ? LOADING : data.building;
+  const shownDrawer: CanvassLoad<DrawerBody> =
+    buildingId === null ? IDLE : drawer.status === "ok" && !same(drawer.data.building.id, buildingId) ? LOADING : drawer;
+
+  return { data: building === data.building ? data : { ...data, building }, drawer: shownDrawer, dots, retry: reload, reload, writes };
 }

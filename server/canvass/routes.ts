@@ -47,12 +47,23 @@ export const SELECTION_LIMIT = 500;
 /** The largest box a selection or the map's canvass layer reads: 0.2° each way, as the building list. */
 const MAX_BOX = 0.2;
 
-/** The latest status and assignment of each building, for this company (row-level security keeps it so). */
-const CURRENT = `
-  status as (select distinct on (building_id) building_id, status, dnk_reason, at from canvass_event where kind = 'status' order by building_id, seq desc),
+/**
+ * The latest status and assignment of each building, for this company (row-level security keeps it so). `hideDnk` is for a viewer who may not record
+ * (the General contractor, design D113.2): a building whose latest status is Do not knock answers as if it had none (no status, no reason, no time), and
+ * counts as not visited. Do not knock is permanent, so it is always a building's latest status and nothing older shows through.
+ */
+const current = (hideDnk: boolean): string => `
+  status as (select building_id, ${hideDnk ? "case when status = 'do_not_knock' then null else status end" : "status"} as status,
+                    ${hideDnk ? "case when status = 'do_not_knock' then null else dnk_reason end" : "dnk_reason"} as dnk_reason,
+                    ${hideDnk ? "case when status = 'do_not_knock' then null else at end" : "at"} as at,
+                    ${hideDnk ? "status = 'do_not_knock'" : "false"} as hidden
+               from (select distinct on (building_id) building_id, status, dnk_reason, at from canvass_event where kind = 'status' order by building_id, seq desc) latest),
   assigned as (select distinct on (building_id) building_id, assigned_to, at from canvass_event where kind = 'assign' order by building_id, seq desc),
   notes as (select building_id, count(*)::int as n from canvass_event where kind = 'note' group by building_id),
   last as (select building_id, max(at) as at from canvass_event group by building_id)`;
+const CURRENT = current(false);
+/** Whether the viewer is shown Do not knock: the roles that record door results. The General contractor reads the rest and is never told of it. */
+const seesDnk = (a: Parameters<typeof can>[0]): boolean => can(a, "canvass.record");
 
 function box(q: Record<string, unknown>): [number, number, number, number] {
   const v = ["west", "south", "east", "north"].map((k) => Number(q[k]));
@@ -98,7 +109,7 @@ async function myLicence(c: pg.PoolClient): Promise<{ onFile: boolean; number: s
   return { onFile: r?.current ?? false, number: r?.licence_number ?? null, expiresOn: r?.expires_on ?? null };
 }
 
-async function buildingCanvass(c: pg.PoolClient, buildingId: string) {
+async function buildingCanvass(c: pg.PoolClient, buildingId: string, hideDnk = false) {
   const b = await c.query<{ id: string; lat: number; lng: number; gone: boolean }>(
     "select id, st_y(location) as lat, st_x(location) as lng, gone_at is not null as gone from building_index where id = $1",
     [buildingId],
@@ -113,19 +124,23 @@ async function buildingCanvass(c: pg.PoolClient, buildingId: string) {
       where e.building_id = $1 order by e.seq desc limit 50`,
     [buildingId],
   );
-  const status = events.rows.find((e) => e.kind === "status") ?? null;
+  const latest = events.rows.find((e) => e.kind === "status") ?? null;
+  // A viewer who is not shown Do not knock gets no status for that building (and "" for its words, the design's "not shown"), and no event of it.
+  const hidden = hideDnk && latest?.status === "do_not_knock";
+  const status = hidden ? null : latest;
   const assign = events.rows.find((e) => e.kind === "assign") ?? null;
+  const shownEvents = hideDnk ? events.rows.filter((e) => e.status !== "do_not_knock") : events.rows;
   return {
     buildingId,
     gone: b.rows[0].gone,
     status: status?.status ?? null,
-    statusWords: status?.status ? CANVASS_STATUS_WORDS[status.status] : "Not visited",
+    statusWords: hidden ? "" : status?.status ? CANVASS_STATUS_WORDS[status.status] : "Not visited",
     statusAt: status?.at ?? null,
     dnkReason: status?.status === "do_not_knock" ? status.dnk_reason : null,
     dnkReasonWords: status?.status === "do_not_knock" ? dnkReasonWords(status.dnk_reason) : null,
     assignedTo: assign?.assigned_to ?? null,
     assignedName: assign?.assigned_to ? assign.assigned_name : null,
-    history: events.rows.map((e) => ({
+    history: shownEvents.map((e) => ({
       id: e.id,
       kind: e.kind,
       status: e.status,
@@ -143,7 +158,8 @@ async function buildingCanvass(c: pg.PoolClient, buildingId: string) {
 }
 
 /** A residential selection: inside a box, a territory, or near a storm day's reports. Never a lead list. */
-async function selection(c: pg.PoolClient, q: Record<string, unknown>) {
+async function selection(c: pg.PoolClient, q: Record<string, unknown>, hideDnk: boolean) {
+  const cur = current(hideDnk);
   const statuses = statusFilter(q);
   let where: string;
   let params: unknown[];
@@ -180,9 +196,9 @@ async function selection(c: pg.PoolClient, q: Record<string, unknown>) {
   const n = params.length;
   const statusClause = statuses ? `and coalesce(s.status, 'not_visited') = any($${n + 1})` : "";
   const all = statuses ? [...params, statuses] : params;
-  const base = `with ${CURRENT}
+  const base = `with ${cur}
     select b.id, st_y(b.location) as lat, st_x(b.location) as lng, b.primary_use as "primaryUse", b.sq_feet as "sqFeet",
-           s.status, s.at as "statusAt", a.assigned_to as "assignedTo", nt.n as notes
+           s.status, s.at as "statusAt", s.hidden as "hiddenDnk", a.assigned_to as "assignedTo", nt.n as notes
       from building_index b
       left join status s on s.building_id = b.id
       left join assigned a on a.building_id = b.id
@@ -190,7 +206,7 @@ async function selection(c: pg.PoolClient, q: Record<string, unknown>) {
      where b.gone_at is null and b.residential and ${where} ${statusClause}`;
   const rows = await c.query(`${base} order by b.id limit ${SELECTION_LIMIT}`, all);
   const counts = await c.query<{ status: string; n: number }>(
-    `with ${CURRENT}
+    `with ${cur}
      select coalesce(s.status, 'not_visited') as status, count(*)::int as n
        from building_index b left join status s on s.building_id = b.id
       where b.gone_at is null and b.residential and ${where}
@@ -201,7 +217,7 @@ async function selection(c: pg.PoolClient, q: Record<string, unknown>) {
   const total = statuses ? statuses.reduce((t, st) => t + (byStatus[st] ?? 0), 0) : counts.rows.reduce((t, r) => t + r.n, 0);
   return {
     label,
-    buildings: rows.rows.map((r) => ({ ...r, statusWords: r.status ? CANVASS_STATUS_WORDS[r.status as CanvassStatus] : "Not visited", notes: r.notes ?? 0 })),
+    buildings: rows.rows.map(({ hiddenDnk, ...r }) => ({ ...r, statusWords: r.status ? CANVASS_STATUS_WORDS[r.status as CanvassStatus] : hiddenDnk ? "" : "Not visited", notes: r.notes ?? 0 })),
     shown: rows.rows.length,
     total,
     byStatus,
@@ -227,10 +243,10 @@ function membershipField(v: unknown, key: string): string | null {
 
 export function registerCanvassRoutes(api: express.Router, route: Route, binary: BinaryRoute): void {
   // The company's canvassed buildings in a map box: statuses for the dots.
-  api.get("/canvass", route("canvass.read", async (req, _a, c) => {
+  api.get("/canvass", route("canvass.read", async (req, actor, c) => {
     const [west, south, east, north] = box(req.query);
     const { rows } = await c.query(
-      `with ${CURRENT}
+      `with ${current(!seesDnk(actor))}
        select b.id, s.status, a.assigned_to as "assignedTo"
          from building_index b
          left join status s on s.building_id = b.id
@@ -244,12 +260,13 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
 
   api.get("/canvass/buildings/:id", route("canvass.read", async (req, a, c) => {
     const id = idParam(req);
+    const hideDnk = !seesDnk(a);
     return {
       body: {
-        ...(await buildingCanvass(c, id)),
+        ...(await buildingCanvass(c, id, hideDnk)),
         me: { licence: await myLicence(c), canManage: can(a, "canvass.manage") },
         canvassers: can(a, "canvass.manage") ? (await canvassers(c)).map((m) => ({ id: m.id, name: m.name, role: m.role })) : [],
-        statuses: CANVASS_RESULTS.map((r) => ({
+        statuses: CANVASS_RESULTS.filter((r) => !hideDnk || r.key !== "do_not_knock").map((r) => ({
           id: r.key,
           words: r.words,
           wordsKey: r.wordsKey,
@@ -258,7 +275,7 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
           locksBuilding: r.locksBuilding,
           offersLead: r.offersLead,
         })),
-        dnkReasons: DNK_REASONS.map((r) => ({ id: r.key, words: r.words, wordsKey: r.wordsKey })),
+        dnkReasons: hideDnk ? [] : DNK_REASONS.map((r) => ({ id: r.key, words: r.words, wordsKey: r.wordsKey })),
         words: CANVASS_WORDS,
       },
     };
@@ -352,7 +369,7 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
 
   registerWalkListRoutes(api, route);
 
-  api.get("/canvass/selection", route("canvass.read", async (req, _a, c) => ({ body: await selection(c, req.query) })));
+  api.get("/canvass/selection", route("canvass.read", async (req, a, c) => ({ body: await selection(c, req.query, !seesDnk(a)) })));
 
   // Territories.
   api.get("/territories", route("canvass.read", async (_req, _a, c) => {
@@ -465,6 +482,6 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
        values (app_company_id(), app_user_id(), 'export', 'export', $1, $2)`,
       [randomUUID(), JSON.stringify({ kind: "canvass", scope: "company", rows: out.length })],
     );
-    return { body: Buffer.from(canvassCsv(out, USA_STRUCTURES_CREDIT), "utf8"), contentType: "text/csv; charset=utf-8", cacheControl: "no-store" };
+    return { body: Buffer.from(canvassCsv(out, USA_STRUCTURES_CREDIT), "utf8"), contentType: "text/csv; charset=utf-8", cacheControl: "no-store", headers: { "Content-Disposition": 'attachment; filename="rooftec-canvass.csv"' } };
   }));
 }

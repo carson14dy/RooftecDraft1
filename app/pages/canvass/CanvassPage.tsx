@@ -76,6 +76,8 @@ export function CanvassPage() {
   const [dnk, setDnk] = useState<{ chosen: DnkReason | null; err: string }>({ chosen: null, err: "" });
   // A press while a write is out does nothing: the ref answers at once, before the state has drawn.
   const out = useRef(false);
+  // The building whose sheet is open now, read by a write that finishes later (the person may have closed the sheet meanwhile).
+  const openId = useRef<string | null>(null);
   // A #building=<id> link centres the map on the building once its drawer says where it is.
   const centreOn = useRef<string | null>(null);
 
@@ -202,7 +204,8 @@ export function CanvassPage() {
       if (saved && number === null) m.close(true);
     },
     loadWalkList: writes.loadWalkList,
-    exportCsv: () => { writes.exportCsv(); toast(S("The canvass file is downloading.")); m.close(true); },
+    // The file is fetched first: a refusal or a failure is toasted as it is and nothing is saved; the file is handed to the browser only after the server sent it.
+    exportCsv: async () => { if (await run(() => writes.exportCsv(), S("The canvass file is downloading."))) m.close(true); },
     open: (popup) => {
       if (popup === null) { m.close(); return; }
       if (m.is(popup)) return;
@@ -224,6 +227,7 @@ export function CanvassPage() {
 
   // ---- the page's values, then the one sheet overlay (the drawer or the Do not knock sheet)
   const buildingId = st.selectedBuildingId;
+  openId.current = buildingId;
   const body = data.building.status === "ok" ? data.building.data : null;
   const timeZone = viewer.timeZone ?? "America/Chicago";
   const values = canvassValues(viewer, data, state, actions, office);
@@ -241,6 +245,8 @@ export function CanvassPage() {
     },
   });
   const backToDrawer = () => m.open("P-101", typeof document !== "undefined" ? document.activeElement : null);
+  // After a Do not knock save the drawer comes back only for the building it was saved on: if the sheet was closed (or another opened) during the request, nothing reopens.
+  const backToDrawerFor = (id: string) => { if (openId.current === id) backToDrawer(); };
   const sheet: Bag | null = buildingId === null || !drawerValues ? null
     : office.shp?.P100
       ? {
@@ -249,7 +255,7 @@ export function CanvassPage() {
           label: String((drawerValues.kitBd as Bag).label ?? ""),
           pick: (reason) => setDnk({ chosen: reason, err: "" }),
           fail: (message) => setDnk((d) => ({ ...d, err: message })),
-          save: (reason) => { void run(() => writes.recordResult(buildingId, "do_not_knock", reason), S("Door result saved."), (text) => toast(text)).then(backToDrawer); },
+          save: (reason) => { void run(() => writes.recordResult(buildingId, "do_not_knock", reason), S("Door result saved."), (text) => toast(text)).then(() => backToDrawerFor(buildingId)); },
         }),
         shCloseBtn: backToDrawer, shScrim: backToDrawer,
       }

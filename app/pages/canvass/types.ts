@@ -254,8 +254,8 @@ export interface CanvassActions {
   saveLicence(membershipId: string, licenceNumber: string | null, expiresOn: string | null): Promise<void>;
   /** GET /api/canvass/storm-walk-list?day= (no board control yet). */
   loadWalkList(day: string): void;
-  /** Opens GET /api/canvass/export.csv: the company's whole canvass file, not the selection. */
-  exportCsv(): void;
+  /** GET /api/canvass/export.csv: the company's whole canvass file, not the selection. Saves the file only once the server has sent it; a refusal or a failure rejects and saves nothing. */
+  exportCsv(): Promise<void>;
   // the page's own state
   open(popup: CanvassPopup): void;
   toggleLicences(): void;

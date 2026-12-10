@@ -168,9 +168,9 @@ describe("unknown is shown as unknown", () => {
   it("a row's footprint, assignee and notes: unknown size, no name, never a guess", () => {
     const rows = build("owner_admin", data(), state()).pgRows as Bag[];
     expect(rows).toHaveLength(4);
-    expect(rows[2]).toMatchObject({ foot: "unknown", notes: "3 notes", who: "not assigned" });
-    expect(rows[0]).toMatchObject({ id: "00000001", bid: "pg-row-00000001-aaaa-bbbb-cccc-dddddddddddd", foot: "1,801", notes: "no notes", extra: "", cls: "" });
-    expect(rows[1]).toMatchObject({ who: "assigned to Pat Example", notes: "1 note" }); // m2 is named by the territory's assignedName and the licence list
+    expect(rows[2]).toMatchObject({ foot: "unknown", notes: "3 notes on file", who: "not assigned" });
+    expect(rows[0]).toMatchObject({ id: "00000001", bid: "pg-row-00000001-aaaa-bbbb-cccc-dddddddddddd", foot: "1,801", notes: "no notes on file", extra: "", cls: "" });
+    expect(rows[1]).toMatchObject({ who: "assigned to Pat Example", notes: "1 note on file" }); // m2 is named by the territory's assignedName and the licence list
     expect(rows[3]).toMatchObject({ who: "assigned" }); // m9 has no name anywhere
     expect(rows[0]!.label).toBe("Residential building near 43.500, -96.700");
     expect(html(build("owner_admin", data(), state()))).toContain('<span class="sc-interp">unknown</span> sq ft footprint');
@@ -237,14 +237,14 @@ describe("unknown is shown as unknown", () => {
       expect(before).not.toMatch(/not on file|no license/i);
       expect(build(role, data({ licences: ofKind("denied"), building: okd(buildingBody()) }), state()).pgMyLic).toBe("Your peddler license: on file through Jan 31, 2027.");
       expect(build(role, data({ licences: ofKind("denied"), building: okd(buildingBody({ onFile: false, number: null, expiresOn: null })) }), state()).pgMyLic).toBe("Your peddler license: not on file. A door result needs your peddler license on file.");
-      expect(build(role, data({ licences: ofKind("denied"), building: okd(buildingBody({ onFile: false, number: "L-1", expiresOn: "2026-06-30" })) }), state()).pgMyLic).toBe("Your peddler license: ended Jun 30. A door result needs your peddler license on file.");
+      expect(build(role, data({ licences: ofKind("denied"), building: okd(buildingBody({ onFile: false, number: "L-1", expiresOn: "2026-06-30" })) }), state()).pgMyLic).toBe("Your peddler license ended Jun 30. A door result needs your peddler license on file.");
     }
   });
   it("the licence disclosure summary and rows: ended, on file, not on file; 'unknown' while unread", () => {
     const v = build("owner_admin", data(), state({ licOpen: true }));
     expect(v.pgLicSum).toBe("2 without one"); // Pat's ended Jun 30, Lee has none
     expect((v.pgLics as Bag[]).map((l) => [l.name, l.status, l.cls, l.canWd, l.n, l.d])).toEqual([
-      ["Test Person", "on file through Dec 31, 2027", "", true, "L-100", "Dec 31, 2027"], ["Pat Example", "ended Jun 30", "pg-bad", true, "L-200", "Jun 30, 2026"], ["Lee Example", "not on file", "", false, "", ""],
+      ["Test Person", "on file through Dec 31, 2027", "", true, "L-100", "Dec 31, 2027"], ["Pat Example", "license ended Jun 30", "pg-bad", true, "L-200", "Jun 30, 2026"], ["Lee Example", "not on file", "", false, "", ""],
     ]);
     expect(build("owner_admin", data({ licences: ofKind("unavailable") }), state()).pgLicSum).toBe("unknown");
     expect(build("owner_admin", data({ licences: okd({ words: "", canvassers: [licences.canvassers[0]!] }) }), state()).pgLicSum).toBe("all on file");

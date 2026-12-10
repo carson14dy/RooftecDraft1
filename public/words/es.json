@@ -4937,5 +4937,6 @@
  "app.this-property-already-has-an-open-job-opened-it": "Esta propiedad ya tiene un trabajo abierto. Se abrió.",
  "app.use-x-as-typed": "Usar “{1}” como se escribió",
  "app.wrong-number": "Número equivocado",
- "app.set-on-the-map": "puesto en el mapa"
+ "app.set-on-the-map": "puesto en el mapa",
+ "app.found-by-a-former-member": "Encontrado por un antiguo miembro"
 }

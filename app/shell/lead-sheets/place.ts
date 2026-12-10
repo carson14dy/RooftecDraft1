@@ -17,11 +17,14 @@ export interface Geocode {
   notice: string;
 }
 
+/** The words a pin carries when no address came with it (new-lead.ts says them through `t`); only these exact words, or the `unnamed` mark, are no address. */
+export const PIN_PLACEHOLDER = "Pin set on the map";
+
 export type Place =
   | { kind: "city"; text: string; candidate: CityCandidate; census: CensusMatch | null }
   | { kind: "census"; text: string; match: CensusMatch }
   | { kind: "typed"; text: string }
-  | { kind: "pin"; text: string; point: { lat: number; lng: number }; building: string | null };
+  | { kind: "pin"; text: string; point: { lat: number; lng: number }; building: string | null; unnamed?: boolean };
 
 /** The Property part of POST /api/projects for a chosen place. */
 export function propertyFor(place: Place): Record<string, unknown> {
@@ -32,7 +35,7 @@ export function propertyFor(place: Place): Record<string, unknown> {
   }
   if (place.kind === "census") return { addressLine: place.match.address.split(",")[0], city: "Sioux Falls", state: "SD", lat: place.match.point.lat, lng: place.match.point.lng, locationSource: "census_geocoder" };
   if (place.kind === "typed") return { addressLine: place.text.trim(), city: "Sioux Falls", state: "SD" };
-  return { ...(place.text.trim() && !/^pin/i.test(place.text) ? { addressLine: place.text.trim(), city: "Sioux Falls" } : {}), lat: place.point.lat, lng: place.point.lng, locationSource: "manual_pin", ...(place.building ? { buildingId: place.building } : {}) };
+  return { ...(place.text.trim() && !place.unnamed && place.text.trim() !== PIN_PLACEHOLDER ? { addressLine: place.text.trim(), city: "Sioux Falls" } : {}), lat: place.point.lat, lng: place.point.lng, locationSource: "manual_pin", ...(place.building ? { buildingId: place.building } : {}) };
 }
 
 /** The same address, as GET /api/duplicates reads it: the fields the create sends, so the two normalize alike. */

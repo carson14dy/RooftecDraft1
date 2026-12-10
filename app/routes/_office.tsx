@@ -3,6 +3,7 @@ import { Outlet, redirect, useLocation, useNavigate, type LoaderFunctionArgs, ty
 
 import { OfficeFrame } from "../shell/Frame";
 import { LeadSheets, makeOpeners } from "../shell/lead-sheets/LeadSheets";
+import { prefillOf } from "../shell/lead-sheets/new-lead";
 import type { OfficeContext } from "../shell/office-context";
 import { useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
 import { LIVE_LOCAL, officeBag, type LiveLocal } from "../shell/popups/live";
@@ -120,10 +121,12 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     if (!askedNewLead || !canNewLead) return; // the question waits for the server's answer on who may add leads
     const q = new URLSearchParams(location.search);
     if (q.get("new") !== "lead") return;
-    const lat = q.get("lat") === null ? NaN : Number(q.get("lat"));
-    const lng = q.get("lng") === null ? NaN : Number(q.get("lng"));
-    openers.openNewLead({ ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}), building: q.get("building") ?? undefined, address: q.get("address") ?? undefined });
-    navigate(location.pathname, { replace: true });
+    const prefill = prefillOf(q);
+    openers.openNewLead(prefill);
+    // Drop only what this hand-off carried; any other parameter and the hash stay.
+    for (const k of ["new", "lat", "lng", "building", "address"]) q.delete(k);
+    const rest = q.toString();
+    navigate({ pathname: location.pathname, search: rest ? `?${rest}` : "", hash: location.hash }, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askedNewLead, canNewLead]);
   m.opts = { keysOn: () => keys.on, canNewLead: () => canNewLead };

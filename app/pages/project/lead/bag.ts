@@ -103,6 +103,8 @@ export interface LeadHead extends JobHead {
   contacts?: ContactV[];
   calls?: CallV[];
   appointments?: AppointmentV[];
+  /** The job's encounter outcomes: an `opt_out` here means the customer asked us to stop. */
+  outcomes?: { id: string; kind: string }[];
   salesLanguageHistory?: LanguageChangeV[];
 }
 
@@ -346,8 +348,8 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
   });
 
   // ---- Lead from (the server sends it to the Owner or an Admin only) and Sales language
-  const found = h.leadFrom === "found" && !!h.soldByName;
-  const leadWords = h.leadFrom === undefined ? "" : found ? tp("Found by {1}", h.soldByName!) : t("Company lead");
+  // A found lead whose finder is gone from the company has no name to show: say so, and never "Company lead" for a lead that was found.
+  const leadWords = h.leadFrom === undefined ? "" : h.leadFrom === "found" ? (h.soldByName ? tp("Found by {1}", h.soldByName) : t("Found by a former member")) : t("Company lead");
   const seller = !!h.soldBy;
   const lang = h.sales_language === "es" ? t("Spanish") : h.sales_language === "en" ? t("English") : "";
   const langHist = [...(h.salesLanguageHistory ?? [])].sort((a, b) => (a.changedAt < b.changedAt ? 1 : -1));
@@ -370,7 +372,8 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
   const phone = point("phone");
   const mail = point("email");
   const cons: Record<Channel, "yes" | "no" | "unknown"> = { call: consentOf(phone, "call"), text: consentOf(phone, "text"), email: consentOf(mail, "email") };
-  const mayText = h.mayText === true;
+  // Text is gated on the primary phone's own answer (the one whose chip is drawn), with the server's job-level flag as the second key.
+  const mayText = h.mayText === true && phone?.mayText === true;
   // The General contractor reads the log and the contact block on any job (plan row 282 gives him read on leads, calls and visits); the design's lock is an open item for Carson.
   const can = work && !offline;
   Object.assign(out, {
@@ -380,7 +383,9 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
     pgEmailOff: true, pgEmailWhy: t("Email is not sent from here yet"), pgEmailWhyOn: true, pgEmail: noop,
     pgCallNow: can && may.logCall ? act.logCall : noop, pgLogCall: can && may.logCall ? act.logCall : noop,
   });
+  const optedOut = (h.outcomes ?? []).some((o) => o.kind === "opt_out");
   const custEdit = may.consent && work;
+  const editable = (ch: Channel) => custEdit && (ch === "email" ? !!mail : !!phone); // a channel with no point to answer for has nothing to edit
   const howWe = (p: PointV | null) =>
     p?.consentRecordedAt ? (p.consentRecordedByName ? tp("How we know: recorded by {1}, {2}", p.consentRecordedByName, dayWord(p.consentRecordedAt, zone)) : tp("How we know: recorded {1}", dayWord(p.consentRecordedAt, zone))) : t("How we know: not recorded");
   Object.assign(out, {
@@ -389,10 +394,10 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
       canEdit: false, editing: false, readOnly: true, readT: t("Contact details are read here. Editing them is not built yet."), own: "", ownOn: false, open: true,
     },
     pgCons: (["call", "text", "email"] as const).map((ch) => ({
-      ch, label: MAY_LABEL[ch][cons[ch]]!, how: howWe(ch === "email" ? mail : phone), cls: "pg-cons is-" + cons[ch], ed: custEdit, ro: !custEdit,
-      aria: MAY_ARIA[ch][cons[ch]]!, off: !can || !custEdit, go: can && custEdit ? () => act.consent(ch) : noop,
+      ch, label: MAY_LABEL[ch][cons[ch]]!, how: howWe(ch === "email" ? mail : phone), cls: "pg-cons is-" + cons[ch], ed: editable(ch), ro: !editable(ch),
+      aria: MAY_ARIA[ch][cons[ch]]!, off: !can || !editable(ch), go: can && editable(ch) ? () => act.consent(ch) : noop,
     })),
-    pgCanDnc: may.dnc && !retired, pgDncGo: !offline && may.dnc && !retired ? act.doNotContact : noop,
+    pgCanDnc: may.dnc && !retired && !optedOut, pgDncGo: !offline && may.dnc && !retired && !optedOut ? act.doNotContact : noop,
   });
 
   // ---- The contact log (newest first): the General contractor's lock on a job that is not his

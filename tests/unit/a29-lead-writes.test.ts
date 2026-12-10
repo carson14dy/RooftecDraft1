@@ -119,8 +119,8 @@ describe("the contact log and the visit", () => {
   it("marks arrived with no time of its own", async () => {
     const { f, calls } = fake({ status: 201, body: { changed: true } });
     await W.markArrived(f, owner, { id: "a1", revision: 2 });
-    expect(calls[0]).toEqual({ method: "POST", path: "/api/appointments/a1/arrived", body: { revision: 2 } });
-    expect(JSON.stringify(calls[0]!.body)).not.toMatch(/arrived_at|arrivedAt|at"/);
+    expect(calls[0]).toEqual({ method: "POST", path: "/api/appointments/a1/arrived", body: {} });
+    expect(JSON.stringify(calls[0]!.body)).not.toMatch(/arrived_at|arrivedAt|at"|revision/);
   });
 
   it("cancels with a reason and reschedules with the new time, each on the revision read", async () => {

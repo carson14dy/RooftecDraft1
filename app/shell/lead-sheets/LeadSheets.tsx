@@ -13,7 +13,7 @@ import type { Bag } from "../../ui/runtime";
 import type { PopupManager } from "../popups/manager";
 import type { LocalStore } from "../popups/state";
 import { blankCall, type CallForm, callValues, type JobOption, saveCall } from "./log-call";
-import { blankLead, checkDuplicates, type Dup, errorsOf, type Errs, type LeadForm, type LeadPrefill, leadSession, leadValues, openProjects, placesFrom, type ProjectRow, searchAddress } from "./new-lead";
+import { blankLead, checkDuplicates, type Dup, errorsOf, type Errs, jobHref, type LeadForm, type LeadPrefill, leadSession, leadValues, openProjects, placesFrom, type ProjectRow, searchAddress } from "./new-lead";
 import type { Geocode, Place } from "./place";
 import { t } from "./words";
 
@@ -139,7 +139,7 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
     }
     m.close(true);
     if (existing) m.toast.show(t("This property already has an open job. Opened it."));
-    navigate(`/projects/${r.id}`);
+    navigate(jobHref(r.id, r.step));
   };
 
   const v = leadValues(

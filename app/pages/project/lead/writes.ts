@@ -116,10 +116,10 @@ export async function confirmVisit(f: Fetch, g: Gate, visit: VisitRef, v: { how:
   return send(f, "POST", `/api/appointments/${visit.id}/confirm`, { revision: visit.revision, note });
 }
 
-/** Arrived: one press. The time is the server's. A second press changes nothing. */
+/** Arrived: one press. The time is the server's. A second press changes nothing. No revision is sent: the server's answer cannot differ, and a stale one would only refuse the press. */
 export async function markArrived(f: Fetch, g: Gate, visit: VisitRef): Promise<Done> {
   if (!allowed(g, "bookVisit")) return denied(g);
-  return send(f, "POST", `/api/appointments/${visit.id}/arrived`, visit.revision === undefined ? {} : { revision: visit.revision });
+  return send(f, "POST", `/api/appointments/${visit.id}/arrived`, {});
 }
 
 /** Cancel the visit: a reason is required. */

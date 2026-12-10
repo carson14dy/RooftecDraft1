@@ -46,6 +46,20 @@ export interface LeadPrefill {
   building?: string;
   source?: string;
 }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The New lead prefill an address (`?new=lead&lat=…&lng=…&building=…&address=…`) asks for. A pin needs both coordinates in range; a building must be a uuid. A bad value is ignored. */
+export function prefillOf(q: URLSearchParams): LeadPrefill {
+  const num = (k: string) => {
+    const v = q.get(k);
+    return v === null || v.trim() === "" ? NaN : Number(v);
+  };
+  const lat = num("lat");
+  const lng = num("lng");
+  const pin = Number.isFinite(lat) && lat >= -90 && lat <= 90 && Number.isFinite(lng) && lng >= -180 && lng <= 180;
+  const building = q.get("building");
+  const address = q.get("address");
+  return { ...(pin ? { lat, lng } : {}), ...(building && UUID.test(building) ? { building } : {}), ...(address ? { address } : {}) };
+}
 export const blankLead = (p: LeadPrefill = {}): { F: LeadForm; place: Place | null } => {
   const pin = typeof p.lat === "number" && typeof p.lng === "number" && Number.isFinite(p.lat) && Number.isFinite(p.lng);
   return {
@@ -53,7 +67,7 @@ export const blankLead = (p: LeadPrefill = {}): { F: LeadForm; place: Place | nu
       addr: pin ? "" : (p.address ?? ""), unit: "", name: "", phone: "", email: "", mayCall: false, mayText: false, mayEmail: false,
       work: WORK_LABEL.replacement, source: p.source && (SOURCE_KEYS as string[]).includes(p.source) ? p.source : "", sourceOther: "", salesLanguage: "English", repeat: false, dupOk: false, next: "", due: "",
     },
-    place: pin ? { kind: "pin", text: p.address?.trim() || t("Pin set on the map"), point: { lat: p.lat!, lng: p.lng! }, building: p.building ?? null } : null,
+    place: pin ? { kind: "pin", text: p.address?.trim() || t("Pin set on the map"), point: { lat: p.lat!, lng: p.lng! }, building: p.building ?? null, ...(p.address?.trim() ? {} : { unnamed: true }) } : null,
   };
 };
 
@@ -131,7 +145,11 @@ export function leadBody(key: string, F: LeadForm, place: Place, today: string, 
 
 // ---------- the calls ----------
 
-export type Result = { ok: true; id: string; created: boolean; reason: string | null } | { ok: false; message: string; code: string };
+/** The steps whose job opens on its Lead page (the same two routes/project-overview.tsx sends there). */
+const LEAD_STEPS = new Set(["opportunity-leads", "leads"]);
+/** Where a job opens after Create or open: the Lead page for a job in a lead step (the create answer says the step), else the Overview. */
+export const jobHref = (id: string, step: string | null | undefined): string => `/projects/${encodeURIComponent(id)}${step && LEAD_STEPS.has(step) ? "/lead" : ""}`;
+export type Result = { ok: true; id: string; created: boolean; reason: string | null; step: string | null } | { ok: false; message: string; code: string };
 async function send(f: Fetch, method: string, path: string, json?: unknown): Promise<{ ok: true; body: any } | { ok: false; status: number; code: string; message: string }> {
   let res: Response;
   try {
@@ -171,7 +189,7 @@ export function leadSession(d: { fetch: Fetch; newKey: () => string; today: () =
       try {
         const r = await send(d.fetch, "POST", "/api/projects", leadBody(key, F, place, d.today(), repeatOf));
         if (!r.ok) return { ok: false, code: r.code, message: r.message };
-        return { ok: true, id: String(r.body?.project?.id), created: r.body?.created === true, reason: r.body?.reason ?? null };
+        return { ok: true, id: String(r.body?.project?.id), created: r.body?.created === true, reason: r.body?.reason ?? null, step: typeof r.body?.project?.step === "string" ? r.body.project.step : null };
       } finally {
         busy = false;
       }

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { blankLead, checkDuplicates, dupQuery, errorsOf, leadBody, leadSession, leadValues, parseDue, readDuplicates, type LeadForm } from "../../app/shell/lead-sheets/new-lead";
+import { blankLead, checkDuplicates, dupQuery, errorsOf, jobHref, leadBody, leadSession, leadValues, parseDue, prefillOf, readDuplicates, type LeadForm } from "../../app/shell/lead-sheets/new-lead";
 import type { Place } from "../../app/shell/lead-sheets/place";
 import { Sheets } from "../../app/ui/generated/_shell/Sheets";
 import { wordKey } from "../../app/shell/lead-sheets/words";
@@ -63,7 +63,7 @@ describe("New lead: create", () => {
     const b = s.submit(form(), typed, null);
     expect(await b).toMatchObject({ ok: false, code: "busy" });
     release(json(201, { created: true, project: { id: "job-2" } }));
-    expect(await a).toEqual({ ok: true, id: "job-2", created: true, reason: null });
+    expect(await a).toEqual({ ok: true, id: "job-2", created: true, reason: null, step: null });
     expect(f).toHaveBeenCalledTimes(1);
     expect(JSON.parse((f.mock.calls[0] as unknown as [string, { body: string }])[1].body).idempotencyKey).toBe("key-1-0000");
     // a retry after the answer is the same request: the server answers it with the same job
@@ -75,7 +75,7 @@ describe("New lead: create", () => {
   it("the same address opens the open job: the answer's job is returned, not created", async () => {
     const f = vi.fn(async () => json(200, { created: false, reason: "open_project_exists", project: { id: "job-1" } }));
     const s = leadSession({ fetch: f as unknown as typeof fetch, newKey: () => "key-aaaa-1111", today: () => TODAY });
-    expect(await s.submit(form(), typed, null)).toEqual({ ok: true, id: "job-1", created: false, reason: "open_project_exists" });
+    expect(await s.submit(form(), typed, null)).toEqual({ ok: true, id: "job-1", created: false, reason: "open_project_exists", step: null });
     const [url, init] = f.mock.calls[0] as unknown as [string, { method: string; body: string }];
     expect(url).toBe("/api/projects");
     expect(init.method).toBe("POST");
@@ -151,5 +151,33 @@ describe("New lead: words and the parts the server has no field for", () => {
     expect(v(false).kitL).toMatchObject({ sentOn: false, stormDay: "", wide: false, narrow: false, areaOn: false, pickWho: false, tarp: false, why: "Ready to create." });
     expect(v(false, true)).toMatchObject({ kitBusy: true, kitOffline: false });
     expect(v(false, true).kitL.why).toBe("New lead needs a connection.");
+  });
+});
+
+describe("New lead: a pin, the address keeps its name, and where Create goes", () => {
+  it("drops only the pin placeholder, never an address that starts with Pin", () => {
+    const named = blankLead({ lat: 43.55, lng: -96.7, address: "Pinewood Dr" }).place!;
+    expect(leadBody("key-aaaa-1111", form(), named, TODAY, null)).toMatchObject({ property: { addressLine: "Pinewood Dr", lat: 43.55 } });
+    const bare = blankLead({ lat: 43.55, lng: -96.7 }).place!;
+    expect((leadBody("key-aaaa-1111", form(), bare, TODAY, null) as any).property.addressLine).toBeUndefined();
+    expect((leadBody("key-aaaa-1111", form(), { kind: "pin", text: "Pin set on the map", point: { lat: 1, lng: 2 }, building: null }, TODAY, null) as any).property.addressLine).toBeUndefined();
+  });
+  it("opens a lead-step job on its Lead page and any other on its Overview", async () => {
+    expect(jobHref("job-1", "leads")).toBe("/projects/job-1/lead");
+    expect(jobHref("job-1", "opportunity-leads")).toBe("/projects/job-1/lead");
+    expect(jobHref("job-1", "production")).toBe("/projects/job-1");
+    expect(jobHref("job-1", null)).toBe("/projects/job-1");
+    const f = vi.fn(async () => json(201, { created: true, reason: "created", project: { id: "job-1", step: "leads" } }));
+    expect(await leadSession({ fetch: f as unknown as typeof fetch, newKey: () => "key-aaaa-1111", today: () => TODAY }).submit(form(), typed, null)).toMatchObject({ ok: true, id: "job-1", step: "leads" });
+  });
+  it("reads the ?new=lead prefill: a bad coordinate or building is ignored", () => {
+    const q = (s: string) => prefillOf(new URLSearchParams(s));
+    const B = "11111111-2222-3333-4444-555555555555";
+    expect(q(`lat=43.5&lng=-96.7&building=${B}&address=1+Test+St`)).toEqual({ lat: 43.5, lng: -96.7, building: B, address: "1 Test St" });
+    expect(q("lat=91&lng=0")).toEqual({});
+    expect(q("lat=0&lng=181")).toEqual({});
+    expect(q("lat=abc&lng=1")).toEqual({});
+    expect(q("lat=43.5")).toEqual({});
+    expect(q("building=not-a-uuid")).toEqual({});
   });
 });

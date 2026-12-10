@@ -171,6 +171,23 @@ describe("text is offered only with consent", () => {
     expect(bag({}, { head: head({ mayText: true, may: NO_MAY }) }).pgTextOff).toBe(true);
     expect(bag({ offline: true }, { head: head({ mayText: true }) }).pgTextOff).toBe(true);
   });
+  it("gates Text on the primary phone's own answer, not the job-level flag", () => {
+    const two = [{ id: "c1", name: "Mara Quill", role: null, is_primary: true, points: [pt("phone", "1", { call: true, recorded: true })] }, { id: "c2", name: "Pat Roe", role: null, is_primary: false, points: [pt("phone", "2", { text: true, recorded: true })] }];
+    expect(bag({}, { head: head({ mayText: true, contacts: two }) })).toMatchObject({ pgTextOff: true, pgTextWhyOn: true });
+    expect(bag({}, { head: head({ mayText: true, contacts: [] }) }).pgTextOff).toBe(true);
+  });
+  it("makes a consent chip editable only with a point to answer for, and draws Do not contact only while not opted out", () => {
+    const phoneOnly = [{ id: "c1", name: "Mara Quill", role: null, is_primary: true, points: [pt("phone", "1", { call: true, recorded: true })] }];
+    const ed = (b: Record<string, unknown>) => (b.pgCons as Array<{ ch: string; ed: boolean; ro: boolean; off: boolean }>).map((c) => [c.ch, c.ed, c.ro, c.off]);
+    expect(ed(bag({}, { head: head({ contacts: phoneOnly }) }))).toEqual([["call", true, false, false], ["text", true, false, false], ["email", false, true, true]]);
+    expect((bag({}, { head: head({ contacts: [] }) }).pgCons as Array<{ ed: boolean }>).some((c) => c.ed)).toBe(false);
+    expect(bag({}, { head: head({ outcomes: [] }) })).toMatchObject({ pgCanDnc: true });
+    const out = bag({}, { head: head({ outcomes: [{ id: "o1", kind: "opt_out" }] }) });
+    expect(out.pgCanDnc).toBe(false);
+    const spy = spies();
+    expect((bag({ act: spy }, { head: head({ outcomes: [{ id: "o1", kind: "opt_out" }] }) }).pgDncGo as () => void)()).toBeUndefined();
+    expect(spy.doNotContact).not.toHaveBeenCalled();
+  });
   it("never infers an opt-out from mayText false, and never offers email", () => {
     const b = bag({}, { head: head({ mayText: false }) });
     expect(b.pgDnc).toBe(false);
@@ -253,6 +270,8 @@ describe("the offline notice and the times", () => {
   it("shows Lead from only where the server sent it", () => {
     expect(bag({}, { head: head({ leadFrom: "company", soldBy: null }) }).pgLf).toMatchObject({ words: "Company lead", can: false, noneOn: true });
     expect(bag({}, { head: head({ leadFrom: "found", soldBy: "u", soldByName: "Wren Tester" }) }).pgLf).toMatchObject({ words: "Found by Wren Tester", can: true });
+    // a found lead whose finder is gone from the company is never "Company lead"
+    expect(bag({}, { head: head({ leadFrom: "found", soldBy: null, soldByName: null }) }).pgLf).toMatchObject({ words: "Found by a former member", can: false });
     expect(bag({ role: "project_manager" }, { head: head({ may: { ...ALL, leadFrom: false } }) }).pgLf).toMatchObject({ words: "", can: false, noneOn: false });
   });
 });

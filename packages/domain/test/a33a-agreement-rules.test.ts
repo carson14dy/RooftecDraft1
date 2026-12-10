@@ -204,6 +204,16 @@ describe("dated line: question 53, the override is offered only after both windo
     const one = [known(storm)];
     expect(canOverride({ ...base, windowEndsMs: one, releaseAtMs: holdReleaseAtMs(one, RULES_PACK) })).toBe(false);
   });
+  it("a job known not to be a storm job needs only the door-to-door window ended; an unknown storm answer keeps both", () => {
+    const one = [known(doorToDoor)];
+    const alone = { ...base, windowEndsMs: one, releaseAtMs: holdReleaseAtMs(one, RULES_PACK) };
+    expect(canOverride({ ...alone, storm: false })).toBe(true);
+    expect(canOverride({ ...alone, storm: null })).toBe(false);
+    expect(canOverride(alone)).toBe(false);
+    expect(canOverride({ ...alone, storm: true })).toBe(false);
+    // the one window still has to have ended
+    expect(canOverride({ ...alone, storm: false, nowMs: ms("2027-06-02T00:00:00Z") })).toBe(false);
+  });
   it("CLK-7 is untouched: the release is the later end plus the mail grace, unknown while CLK-6 is unset", () => {
     expect(holdReleaseAtMs(windows, RULES_PACK)).toEqual(unknown("mail grace is not set (CLK-6)"));
   });

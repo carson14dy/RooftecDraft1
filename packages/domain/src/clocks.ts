@@ -289,6 +289,12 @@ export interface HoldInput {
   readonly released: { readonly atMs: bigint; readonly kind: HoldReleaseKind } | null;
   /** SQL now(), as epoch milliseconds. */
   readonly nowMs: bigint;
+  /**
+   * Whether the job is a storm job (the notice's storm answer). Only `false`, a job known not to be a storm job, drops the 72-hour storm
+   * window: `windowEndsMs` then holds the door-to-door window alone and the override needs only that one to have ended. Absent, null or
+   * true keeps both windows required (an unknown answer is treated as a storm job, 1.4e).
+   */
+  readonly storm?: boolean | null;
 }
 
 /**
@@ -315,9 +321,11 @@ export function holdState(i: HoldInput): HoldState {
   if (!i.everySignerAcknowledged) reasons.push("acknowledgment_missing");
 
   if (reasons.length === 0 && i.releaseAtMs.known) return { status: "releasable", releaseAtMs: i.releaseAtMs.value };
-  // A33a (question 53): both windows (door-to-door and the 72-hour storm window) must be present, known and ended.
+  // A33a (question 53): both windows (door-to-door and the 72-hour storm window) must be present, known and ended; a job known not to be a
+  // storm job has the door-to-door window only.
+  const windowsNeeded = i.storm === false ? 1 : 2;
   const canOverride =
-    windowsKnown && i.windowEndsMs.length >= 2 && !windowsOpen && i.oralNoticeBeforeExecution && i.everySignerAcknowledged && (!i.releaseAtMs.known || i.releaseAtMs.value > i.nowMs);
+    windowsKnown && i.windowEndsMs.length >= windowsNeeded && !windowsOpen && i.oralNoticeBeforeExecution && i.everySignerAcknowledged && (!i.releaseAtMs.known || i.releaseAtMs.value > i.nowMs);
   return { status: "held", releaseAt: i.releaseAtMs, canOverride, reasons };
 }
 

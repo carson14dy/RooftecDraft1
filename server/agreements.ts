@@ -491,6 +491,16 @@ async function localizer(c: pg.PoolClient, timeZone: string, instants: readonly 
 }
 
 
+/**
+ * A33a (rows W40, W59): until A33b prints Spanish papers, the only agreement renderer prints English, so a job whose sales language is
+ * Spanish is refused when its agreement is prepared or sent (and its receipt handed over). The reason's words are in both word files.
+ */
+export const SPANISH_PAPERS_NOT_BUILT = { code: "spanish_papers_not_built", wordKey: "app.agreement-spanish-papers-not-built", text: "The Spanish papers are not built yet." } as const;
+export async function refuseSpanishPapers(c: pg.PoolClient, projectId: string): Promise<void> {
+  const { rows } = await c.query<{ language: string | null }>("select sales_language::text as language from project where id = $1", [projectId]);
+  if (rows[0]?.language === "es") throw new HttpError(409, SPANISH_PAPERS_NOT_BUILT.code, SPANISH_PAPERS_NOT_BUILT.text, { wordKey: SPANISH_PAPERS_NOT_BUILT.wordKey });
+}
+
 /** The papers a sale prepares, for the language check: the agreement, both notices, the receipt. */
 const GATE_KINDS = ["agreement", "door_to_door_notice", "storm_notice", "receipt"] as const;
 
@@ -856,6 +866,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
   // What prepare would print, with no write.
   api.post("/quote-versions/:id/agreements/preview", route("agreement.manage", async (req, _actor, c) => {
     const v = await getVersion(c, idParam(req));
+    await refuseSpanishPapers(c, v.project_id);
     const input = parsePrepare(obj(req.body));
     const built = await buildDocuments(c, v, input, randomUUID(), pack);
     return {
@@ -881,6 +892,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       if (replay[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
       return { body: { agreement: await viewOf(c, replay[0].id) } };
     }
+    await refuseSpanishPapers(c, v.project_id);
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version gets an agreement.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", "Another version of this project is accepted; changes go through a change order.");

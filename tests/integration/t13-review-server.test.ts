@@ -603,7 +603,9 @@ describe.skipIf(!hasDatabase)("T13 review: request bodies, origins and errors (F
     const headers = (m: Member | null) => ({ "Content-Type": "application/pdf", ...(m ? { Cookie: m.cookie } : {}) });
     expect((await partialPost(w, path, headers(null), 49_000_000)).status).toMatch(/^HTTP\/1\.1 401/);
     expect((await partialPost(w, path, headers(w.crewA), 49_000_000)).status).toMatch(/^HTTP\/1\.1 403/);
-    expect((await partialPost(w, path, headers(w.estimatorA), 49_000_000)).status).toMatch(/^HTTP\/1\.1 403/);
+    // Sales may attach a signed copy on a job he sold (A33a), so his refusal comes after the body; a Project manager is refused before it.
+    const pm = await w.addMember(w.companyA, "project_manager", "pm@t13rv6.test");
+    expect((await partialPost(w, path, headers(pm), 49_000_000)).status).toMatch(/^HTTP\/1\.1 403/);
   });
 
   it("F38: a returned file over PHO-3 is refused at once with the returned-file limit, not the photo-chunk message", async () => {

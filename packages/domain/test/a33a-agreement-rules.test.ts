@@ -6,7 +6,7 @@ import {
   PRACTICE_REASONS,
   type PracticeInput,
   RULES_PACK,
-  STORM_REFUND_CALENDAR_DAYS,
+  STORM_REFUND_UNSET,
   cancellationTimeliness,
   holdReleaseAtMs,
   holdState,
@@ -146,20 +146,18 @@ describe("dated line: canvas decision C2, the refund lines", () => {
     expect(line.day).toEqual(refundDueDay("2027-05-31", RULES_PACK));
     expect("stormTarget" in line).toBe(false);
   });
-  it("a storm job adds the earlier target, the canceled day plus ten calendar days (SDCL 37-24-51)", () => {
-    expect(STORM_REFUND_CALENDAR_DAYS).toBe(10n);
-    expect(refundLine({ receivedDay: "2027-05-31", pack: RULES_PACK, storm: { canceledDay: "2027-05-31" } })).toEqual({ day: known("2027-06-11"), provisional: true, stormTarget: known("2027-06-10") });
+  it("a storm job adds the SDCL 37-24-51 target, which reads not set: constants.md holds no line for its period, so no date is ever computed", () => {
+    const line = refundLine({ receivedDay: "2027-05-31", pack: RULES_PACK, storm: true });
+    expect(line).toEqual({ day: known("2027-06-11"), provisional: true, stormTarget: unknown(STORM_REFUND_UNSET) });
+    expect(STORM_REFUND_UNSET).toMatch(/^not set/);
   });
-  it("the target is left out when it is not earlier, so no later date is ever shown", () => {
-    expect(refundLine({ receivedDay: "2027-05-31", pack: RULES_PACK, storm: { canceledDay: "2027-06-01" } })).toEqual({ day: known("2027-06-11"), provisional: true });
-    expect("stormTarget" in refundLine({ receivedDay: "2027-05-31", pack: RULES_PACK, storm: { canceledDay: "2027-06-05" } })).toBe(false);
-  });
-  it("an unset refund day stays unknown, never a date, and the storm target is still the earlier line", () => {
-    const line = refundLine({ receivedDay: "2030-01-04", pack: RULES_PACK, storm: { canceledDay: "2030-01-04" } });
+  it("an unset refund day stays unknown, and so does the storm target; a job that is not a storm job has no target line", () => {
+    const line = refundLine({ receivedDay: "2030-01-04", pack: RULES_PACK, storm: true });
     expect(line.day.known).toBe(false);
     expect(line.provisional).toBe(true);
-    expect(line.stormTarget).toEqual(known("2030-01-14"));
+    expect(line.stormTarget?.known).toBe(false);
     expect("stormTarget" in refundLine({ receivedDay: "2030-01-04", pack: RULES_PACK })).toBe(false);
+    expect("stormTarget" in refundLine({ receivedDay: "2030-01-04", pack: RULES_PACK, storm: false })).toBe(false);
   });
 });
 

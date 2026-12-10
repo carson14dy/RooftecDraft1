@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { withTenant } from "../../server/db";
 import { approvedProject, backdateExecution, execute, prepareAgreement, readyToExecute, setS49 } from "./agreement-helpers";
 import { createWorld, hasDatabase, keysOf, type Member, type World } from "./helpers";
 import { ODD_PRICES, addPrices, syntheticFull } from "./quote-helpers";
@@ -9,12 +12,14 @@ import { ODD_PRICES, addPrices, syntheticFull } from "./quote-helpers";
 describe.skipIf(!hasDatabase)("A33a: the agreement rules", () => {
   let w: World;
   let jaran: Member;
+  let otherSales: Member;
 
   beforeAll(async () => {
     w = await createWorld({ engineSettings: syntheticFull("a33a") });
     await addPrices(w, w.ownerA, ODD_PRICES);
     await setS49(w);
     jaran = await w.addMember(w.companyA, "general_contractor", "jaran@a33a.test");
+    otherSales = await w.addMember(w.companyA, "estimator", "other-sales@a33a.test");
   });
   afterAll(async () => w?.close());
 
@@ -27,7 +32,7 @@ describe.skipIf(!hasDatabase)("A33a: the agreement rules", () => {
       const read = await w.request(jaran, "GET", `/api/projects/${p.projectId}/agreement`);
       expect(read.status, JSON.stringify(read.body)).toBe(200);
       expect(read.body.amountsWithheld).toBe(true);
-      expect([...keysOf(read.body)].filter((k) => AMOUNT_KEY.test(k))).toEqual([]);
+      expect([...keysOf(read.body)].filter((k) => k !== "amountsWithheld" && AMOUNT_KEY.test(k))).toEqual([]);
       // The owner still reads the same tab with the gate, and the amounts the General contractor does not get.
       const owner = await w.request(w.ownerA, "GET", `/api/projects/${p.projectId}/agreement`);
       expect(owner.body.amountsWithheld).toBeUndefined();
@@ -50,6 +55,61 @@ describe.skipIf(!hasDatabase)("A33a: the agreement rules", () => {
       const bytes = Buffer.from("%PDF-1.4\n%%EOF\n", "latin1");
       expect((await w.send(jaran, "POST", `/api/agreements/${id}/returns?purpose=signature`, bytes, { "content-type": "application/pdf", "x-rooftec-sha256": "0".repeat(64) })).status).toBe(403);
       expect((await w.request(jaran, "GET", `/api/agreements/${id}/returns/${dummy}`)).status).toBe(403);
+    });
+  });
+
+  describe("dated line: Sales attach a signed copy on a job he sold, for an approved agreement (migration 110)", () => {
+    const pdf = Buffer.from("%PDF-1.4\n% synthetic signed copy\n%%EOF\n", "latin1");
+    const upload = (m: Member, agreementId: string, purpose = "signature") =>
+      w.send(m, "POST", `/api/agreements/${agreementId}/returns?purpose=${purpose}`, pdf, {
+        "content-type": "application/pdf",
+        "x-rooftec-sha256": createHash("sha256").update(pdf).digest("hex"),
+      });
+
+    it("Sales upload on their own job (201), the Owner still does, and Sales cannot read the file back", async () => {
+      const p = await approvedProject(w, false);
+      const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+      const mine = await upload(w.estimatorA, ag.id);
+      expect(mine.status, JSON.stringify(mine.body)).toBe(201);
+      expect(mine.body.file.purpose).toBe("signature");
+      const owner = await upload(w.ownerA, ag.id, "acknowledgment");
+      expect(owner.status, JSON.stringify(owner.body)).toBe(201);
+      expect((await w.request(w.estimatorA, "GET", `/api/agreements/${ag.id}/returns/${mine.body.file.id}`)).status).toBe(403);
+      expect((await w.request(w.ownerA, "GET", `/api/agreements/${ag.id}/returns/${mine.body.file.id}`)).status).toBe(200);
+    });
+
+    it("is refused (403) on a job another Sales member sold, and for a purpose other than a signed copy", async () => {
+      const p = await approvedProject(w, false);
+      const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+      const refused = await upload(otherSales, ag.id);
+      expect(refused.status, JSON.stringify(refused.body)).toBe(403);
+      expect((await upload(w.estimatorA, ag.id, "cancellation")).status).toBe(403);
+      const { rows } = await w.pool.query("select count(*)::int as n from agreement_return_file where agreement_id = $1", [ag.id]);
+      expect(rows[0].n).toBe(0);
+    });
+
+    it("is refused (403) when the agreement is not approved, here a voided one", async () => {
+      const p = await approvedProject(w, false);
+      const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+      const page = (await w.request(w.ownerA, "GET", `/api/projects/${p.projectId}/agreement`)).body;
+      const voided = await w.request(w.ownerA, "POST", `/api/agreements/${ag.id}/void`, { reason: "Synthetic: void for the test", revision: page.agreement.revision });
+      expect(voided.status, JSON.stringify(voided.body)).toBe(200);
+      expect((await upload(w.estimatorA, ag.id)).status).toBe(403);
+    });
+
+    it("the database guard refuses Sales on another's job and Crew, and takes Sales on his own", async () => {
+      const p = await approvedProject(w, false);
+      const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+      const insert = (m: Member) =>
+        withTenant(w.requests, { companyId: w.companyA, userId: m.userId }, (c) =>
+          c.query(
+            "insert into agreement_return_file (company_id, agreement_id, purpose, media_type, bytes, byte_size, sha256) values (app_company_id(), $1, 'signature', 'application/pdf', $2, $3, $4)",
+            [ag.id, pdf, pdf.length, createHash("sha256").update(pdf).digest("hex")],
+          ),
+        );
+      await expect(insert(otherSales)).rejects.toMatchObject({ code: "42501" });
+      await expect(insert(w.crewA)).rejects.toMatchObject({ code: "42501" });
+      await expect(insert(w.estimatorA)).resolves.toBeDefined();
     });
   });
 
@@ -122,14 +182,18 @@ describe.skipIf(!hasDatabase)("A33a: the agreement rules", () => {
       expect(ok.status, JSON.stringify(ok.body)).toBe(200);
       const c = ok.body.agreement.cancellation;
       expect(c.postmark).toBe("unreadable");
-      expect(c.note).toMatch(/^Postmark unreadable: honored as on time\. Synthetic: envelope smudged$/);
+      expect(c.note).toBe("Synthetic: envelope smudged");
+      const { rows: fact } = await w.pool.query("select cancellation_postmark_unreadable as u from agreement where id = $1", [unreadable.r.agreement.id]);
+      expect(fact[0].u).toBe(true);
+      const { rows: other } = await w.pool.query("select cancellation_postmark_unreadable as u from agreement where id = $1", [late.r.agreement.id]);
+      expect(other[0].u).toBe(false);
       expect(c.timeliness).toEqual([
         { window: "sd_signing", known: true, withinWindow: true, because: "postmark_unreadable", label: "pending counsel" },
         { window: "ftc", known: true, withinWindow: true, because: "postmark_unreadable", label: "pending counsel" },
       ]);
     });
 
-    it("the refund line is the provisional tenth business day, and a storm job adds the earlier target (canceled day plus ten days)", async () => {
+    it("the refund line is the provisional tenth business day, and a storm job adds the storm target, which reads not set (no signed constant)", async () => {
       const e = await executedAndAged(0);
       const c = await w.request(w.ownerA, "POST", `/api/agreements/${e.r.agreement.id}/cancellation`, {
         customerSentAt: new Date(Date.now() - 3600_000).toISOString(),
@@ -141,8 +205,7 @@ describe.skipIf(!hasDatabase)("A33a: the agreement rules", () => {
       const refund = c.body.agreement.refund;
       expect(refund.provisional).toBe(true);
       expect(refund.day).toMatchObject({ known: true, day: c.body.agreement.cancellation.refundDueBy.day });
-      expect(refund.stormTarget.known).toBe(true);
-      expect(refund.stormTarget.day < refund.day.day).toBe(true);
+      expect(refund.stormTarget).toEqual({ known: false, reason: expect.stringMatching(/^not set/) });
     });
 
     it("the override is not offered while the storm window (or the door-to-door window) is open, and release-hold refuses it", async () => {

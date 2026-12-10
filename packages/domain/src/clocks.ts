@@ -195,28 +195,26 @@ export function refundDueDay(receivedDay: IsoDay, pack: RulesPack): Maybe<IsoDay
   return w.known ? known(w.value.lastDay) : w;
 }
 
-/** SDCL 37-24-51 (A33a dated line, canvas decision C2): on a storm job the refund target is ten calendar days after the contract was canceled. */
-export const STORM_REFUND_CALENDAR_DAYS = 10n;
+/** Why the storm refund target of SDCL 37-24-51 is unknown: docs/spec/constants.md holds no line for its period (CLK-3 is the 72-hour cancellation window). */
+export const STORM_REFUND_UNSET = "not set: the storm refund period of SDCL 37-24-51 has no signed line in docs/spec/constants.md";
 
 export interface RefundLine {
   /** The tenth business day after the notice arrives (CLK-8); unknown stays unknown. */
   readonly day: Maybe<IsoDay>;
   /** Always provisional until counsel signs CLK-8; no later date is ever shown. */
   readonly provisional: true;
-  /** Storm jobs only, and only when earlier than the refund day: the canceled day plus ten calendar days. Absent otherwise. */
+  /** Storm jobs only: the SDCL 37-24-51 target. Always unknown ("not set", with its reason) until Carson signs a constant for the period; no number is written in code. Absent on a job that is not a storm job. */
   readonly stormTarget?: Maybe<IsoDay>;
 }
 
 /**
- * The refund lines of a cancellation (C2): the CLK-8 day, provisional, and on a storm job the earlier statutory target. The target is shown
- * when it is earlier than the refund day, or when the refund day is unknown (it cannot then be later); a target on or after the refund day is left out.
+ * The refund lines of a cancellation (C2): the CLK-8 day, provisional, and on a storm job the statutory target, which reads "not set" while
+ * constants.md holds no line for its period. An unset value never becomes a date.
  */
-export function refundLine(input: { readonly receivedDay: IsoDay; readonly pack: RulesPack; readonly storm?: { readonly canceledDay: IsoDay } }): RefundLine {
+export function refundLine(input: { readonly receivedDay: IsoDay; readonly pack: RulesPack; readonly storm?: boolean }): RefundLine {
   const day = refundDueDay(input.receivedDay, input.pack);
-  if (input.storm === undefined) return { day, provisional: true };
-  const target = addDays(input.storm.canceledDay, STORM_REFUND_CALENDAR_DAYS);
-  if (day.known && target >= day.value) return { day, provisional: true };
-  return { day, provisional: true, stormTarget: known(target) };
+  if (input.storm !== true) return { day, provisional: true };
+  return { day, provisional: true, stormTarget: unknown(STORM_REFUND_UNSET) };
 }
 
 export interface CancellationTimeInput {

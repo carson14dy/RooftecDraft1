@@ -168,9 +168,10 @@ describe.skipIf(!hasDatabase)("T13 review F43/F48: timeliness, refund local day 
           expect(res.body.error ?? res.body.code, `${who} POST ${path}`).toBe("forbidden");
         }
       }
-      // The raw-bytes return upload, too.
+      // The raw-bytes return upload, too. Crew is refused by authorize(); Sales may attach a signed copy on a job he sold, while the
+      // agreement is approved (A33a, migration 110; a33a-agreement-rules.test.ts), so he is not in this list.
       const paper = signedPaper();
-      for (const m of [w.crewA, w.estimatorA]) {
+      for (const m of [w.crewA]) {
         const up = await w.send(m, "POST", `/api/agreements/${a.id}/returns?purpose=signature`, paper, { "content-type": "application/pdf", "x-rooftec-sha256": sha256(paper) });
         expect(up.status).toBe(403);
         expect(up.body.message).toBe(AUTHORIZE_MESSAGE);

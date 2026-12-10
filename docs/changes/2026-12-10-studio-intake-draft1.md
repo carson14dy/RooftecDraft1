@@ -24,7 +24,7 @@
 - **Golden fixtures:** FX03 and FX04 unchanged. No expected value changed, so no sign-off was needed.
 - **Exit lines touched:** none recorded as changed. Not run (the brief names none).
 - **Review:** two review passes. Seven SHOULD-FIX items fixed, and one more (`savedOn`). A CI defect: the A15 sweep could not fill `:importId`, fixed by seeding a synthetic import.
-- **Checks:** the final run numbers are added by the coordinator. Not measured by the scribe. See the task record.
+- **Checks (coordinator, 2026-12-10, head 8073cf9 plus the main merges):** `npm run typecheck` exit 0; `npm test` 214 files passed, 1 skipped, 3705 tests passed; `npm run build` built; `npm run licenses:check` current (182 packages, no copyleft); `npm run constants:check` matches constants.md v0.6; `npm run secrets:check` no credentials. Database tests run locally on PostgreSQL 16 + PostGIS 3.4 file by file: studio-intake, t11-draft-quote (FX03, FX04 unchanged), t11-measurements, a30-inspection-api, a47-purge, t9-export-restore, a15-sweeps (19 of 19) passed. The full local database run (`npm run test:integration`) was stopped: it printed no summary while other runs shared the local database, so it is not counted. The authoritative database result is CI's three PostgreSQL 18 shards on the merge head.
 - **Open items for Carson:**
   - Which studio fields are final: per-face areas and pitches from roof.json, step flashing, headwall, drip edge, penetration counts. Draft 1 takes the whole-roof totals in `measured` only.
   - Whether a confirmed studio total is labelled `entered` (draft 1) or `measured`.

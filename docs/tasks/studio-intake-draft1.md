@@ -13,7 +13,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Tier | L (measurements feed pricing; a product rule on draft and measured values; migration 140) |
 | Agents | Explore x3; builder x4 tickets (T1 parser, T1b detail.json, T2a migration and action, T2a-2 widen, purge and export, T2b routes and tests, T3 screen, T3b words) plus a fixer x1; reviewer x2 passes; checker |
 | Gates | Advisor plan gate: done (2026-12-10). Done gate: see change note |
-| Checks | See change note, final run. Numbers are added by the coordinator |
+| Checks | All local checks pass (below); database result from CI's PostgreSQL 18 shards |
 | Defects found in review | 7 SHOULD-FIX fixed, and 1 more (`savedOn`) fixed |
 | CI defect | The A15 sweep could not fill `:importId`; fixed by seeding a synthetic import |
 | Exit lines | Not run. The brief names no rev 17 exit line. FX03 and FX04 (`t11-draft-quote`) unchanged, no expected value changed |
@@ -37,8 +37,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 | Check | Result |
 |---|---|
-| `npm run typecheck` | See change note, final run |
-| `npm test` | See change note, final run |
-| `npm run test:integration` (new file, t11-draft-quote, t11-measurements, a30-inspection-*) | See change note, final run. Local database on PostgreSQL 16 with PostGIS (CI uses 18) |
-| `npm run secrets:check`, `npm run licenses:check`, `npm run constants:check` | See change note, final run |
+| `npm run typecheck` | Pass, exit 0 |
+| `npm test` | Pass: 214 files, 3705 tests (1 file, 5 tests skipped) |
+| Database tests, file by file on local PostgreSQL 16 + PostGIS 3.4 | Pass: studio-intake, t11-draft-quote (FX03, FX04 unchanged), t11-measurements, a30-inspection-api, a47-purge, t9-export-restore, a15-sweeps (19 of 19). The full local run printed no summary while sharing the database and is not counted; CI's three PostgreSQL 18 shards are the record |
+| `npm run secrets:check`, `npm run licenses:check`, `npm run constants:check`, `npm run build` | Pass |
 | Re-run | `npm run typecheck`; `npx vitest run tests/unit/studio-intake.test.ts`; `npm run test:integration` with `TEST_DATABASE_URL` set |

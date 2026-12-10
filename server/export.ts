@@ -280,6 +280,12 @@ const TABLES: TableSpec[] = [
   { table: "hidden_condition", sql: `select id, company_id, project_id, what, section_id, sheets, note, supersedes_id, created_by, created_at from hidden_condition order by created_at, id` },
   { table: "inspection_photo", sql: `select id, company_id, project_id, photo_id, line, finding_id, hidden_condition_id, created_by, created_at from inspection_photo order by created_at, id` },
   { table: "project_waste", sql: `select id, company_id, project_id, percent, reason, idempotency_key, created_by, created_at from project_waste order by created_at, id` },
+  // Roof Layer Studio intake (migration 140): the saved file's record, its draft lines, who confirmed what, and the studio's own price totals.
+  // The estimate is read through its view (the app role cannot select the base table): the export is the Owner's or an Admin's, who hold cost.read.
+  { table: "studio_import", sql: `select id, company_id, project_id, property_id, blob_key, sha256, byte_size, file_name, studio_format, studio_version, studio_name, studio_saved_at, house_source, studio_tier, notes, imported_by, imported_at from studio_import order by imported_at, id` },
+  { table: "studio_import_line", sql: `select id, company_id, import_id, seq, kind, value, studio_value, unit, label, studio_zero, uncertainty, note from studio_import_line order by import_id, seq, id` },
+  { table: "studio_import_confirmation", sql: `select id, company_id, line_id, measurement_id, as_zero, confirmed_by, confirmed_at from studio_import_confirmation order by confirmed_at, id` },
+  { table: "studio_import_estimate", sql: `select id, company_id, import_id, store, amount_cents, status, saved_on from studio_import_estimate_visible order by import_id, store, id` },
   // Canvassing (MX4): statuses, notes and assignments per building of the shared index, canvassers' peddler licences
   // (W6) and territories. Coordinates come from the shared index, credited in the canvass CSV; no contact data exists.
   { table: "canvass_event", sql: `select id, company_id, building_id, kind, status, note, assigned_to, idempotency_key, request_sha256, actor, at, seq from canvass_event order by seq` },

@@ -339,6 +339,7 @@ A43 (2026-12-09):
 - Sales "submit for approval with a note" and "withdraw the request" (design D54) are not modelled: preparing is submitting today.
 - Compare shows a General contractor and Sales on another rep's job the section names, extras descriptions and work-not-included lines (no amounts), which the detail's customer preview hides; like A31a's free-text item, a dollar figure typed into such text would show. Hide the text too if Carson wants it.
 - CLK-10's title in `docs/spec/constants.md` reads "Price-hold days (equal to `valid_until`)"; since A31b the approver can type another date, so it is only the default. Carson may want the title reworded (not edited here).
+- Found by A35b screen (2026-12-10): the supplier-costs route keeps no reference or note, but the design's PG-COST sheet draws a Reference field and the credit a note. The page refuses typed text there ("not kept yet") instead of dropping it. Needs an engine field (a migration) or a re-pin that removes the fields. Also: the receipt photo's camera button opens the file picker (no live camera sheet), and a receipt is not linked to its photo (`jobDocumentId` is not sent).
 
 ## A31a screen (2026-12-10)
 

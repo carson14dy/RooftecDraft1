@@ -286,3 +286,129 @@ test("Sales sees no price on the Materials page", async ({ browser }) => {
     await ctx.close();
   }
 });
+
+// ---------- A35b: the Order and deliveries receipt photo, Returns and Costs ----------
+
+const PDF = Buffer.from("%PDF-1.4\n% synthetic A35b slip\n%%EOF\n", "latin1");
+const execOrder = async () => (await call("GET", `/api/projects/${projectId}/materials`)).body.orders[0];
+
+test("A35b: the General contractor records an invoice on the Costs tab and sees no receipt-photo control, no Returns control and no margin line", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, gc, 6);
+  try {
+    await page.goto(`/projects/${projectId}/materials?tab=costs`);
+    await expect(page.getByRole("tab", { name: "Costs" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("button", { name: "Add supplier invoice…" })).toBeEnabled();
+    await expect(page.locator("#sv-main")).not.toContainText("Realized margin");
+    await page.getByRole("button", { name: "Add supplier invoice…" }).click();
+    const sheet = page.getByRole("dialog").filter({ hasText: "Add supplier invoice" });
+    await sheet.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(sheet.getByText("Enter the amount.")).toBeVisible();
+    await sheet.locator("#pg-f-amount").fill("4,000.00");
+    await sheet.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText(/Supplier invoice recorded: \$4,000\.00/)).toBeVisible();
+    const order = await execOrder();
+    expect(order.supplierCosts).toMatchObject([{ kind: "supplier_invoice", amount: "400000" }]);
+    await expect(page.locator(".pg-state", { hasText: "Invoiced" })).toContainText("$4,000.00");
+    await expect(page.locator(".pg-state", { hasText: "Paid" })).toContainText("No supplier payment yet");
+    // A credit above what is left is refused on the page before any request.
+    await page.getByRole("button", { name: "Add supplier credit…" }).click();
+    const cr = page.getByRole("dialog").filter({ hasText: "Add supplier credit" });
+    await cr.locator("#pg-f-amount").fill("4000.01");
+    await cr.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(cr.getByText(/more than what is left on its invoice: \$4,000\.00/)).toBeVisible();
+    await cr.getByRole("button", { name: "Cancel" }).click();
+    // The Returns tab and the Order and deliveries tab hold no control that files a photo for him.
+    await page.goto(`/projects/${projectId}/materials?tab=returns`);
+    await expect(page.getByRole("tab", { name: "Returns" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("button", { name: "Record a return…" })).toHaveCount(0);
+    await page.goto(`/projects/${projectId}/materials?tab=deliveries`);
+    await expect(page.getByRole("tab", { name: "Order and deliveries" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("button", { name: "Photograph the receipt…" })).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("A35b: the Owner files a receipt photo, types receipt totals, credits and pays an invoice, and records a return with its photo; the four states read from the server", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 7);
+  try {
+    // Order and deliveries: the receipt photo is a job document of kind receipt, listed on the page.
+    await page.goto(`/projects/${projectId}/materials?tab=deliveries`);
+    await page.locator("#pg-rc-file").setInputFiles({ name: "store-receipt.pdf", mimeType: "application/pdf", buffer: PDF });
+    await expect(page.locator(".pg-rcs")).toContainText("store-receipt.pdf");
+    const docs = (await call("GET", `/api/projects/${projectId}/job-documents`)).body.documents as Array<{ kind: string; fileName: string }>;
+    expect(docs.filter((d) => d.kind === "receipt").map((d) => d.fileName)).toContain("store-receipt.pdf");
+
+    // Costs: receipt totals (the total must be the subtotal plus the tax).
+    await page.goto(`/projects/${projectId}/materials?tab=costs`);
+    await expect(page.locator(".pg-line", { hasText: "Realized margin" })).toContainText("MNY-4");
+    await page.getByRole("button", { name: "Type receipt totals…" }).click();
+    const rc = page.getByRole("dialog").filter({ hasText: "Receipt totals" });
+    await rc.locator("#pg-f-sub").fill("1,250.00");
+    await rc.locator("#pg-f-tax").fill("87.50");
+    await rc.locator("#pg-f-total").fill("1,337.49");
+    await rc.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(rc.getByText("The total is not the subtotal plus tax.")).toBeVisible();
+    await rc.locator("#pg-f-total").fill("1,337.50");
+    await rc.locator("#pg-f-rebate").fill("50.00");
+    await rc.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Receipt totals saved: $1,337.50")).toBeVisible();
+    const order = await execOrder();
+    expect(order.receipts.at(-1)).toMatchObject({ subtotal: "125000", tax: "8750", total: "133750", rebate: "5000" });
+    await expect(page.locator(".pg-state", { hasText: "Committed" })).toContainText("$1,337.50");
+    await expect(page.locator(".pg-state", { hasText: "Committed" })).toContainText("subtotal $1,250.00, tax $87.50, rebate expected $50.00");
+
+    // A payment, then a credit against the invoice the General contractor recorded.
+    await page.getByRole("button", { name: "Record supplier payment…" }).click();
+    const pay = page.getByRole("dialog").filter({ hasText: "Record supplier payment" });
+    await pay.locator("#pg-f-amount").fill("1,500.00");
+    await pay.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText(/Supplier payment recorded: \$1,500\.00/)).toBeVisible();
+    await page.getByRole("button", { name: "Add supplier credit…" }).click();
+    const cr = page.getByRole("dialog").filter({ hasText: "Add supplier credit" });
+    await cr.locator("#pg-f-amount").fill("200.00");
+    await cr.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText(/Supplier credit recorded: \$200\.00/)).toBeVisible();
+    await expect(page.locator(".pg-state", { hasText: "Invoiced" })).toContainText("$3,800.00");
+    await expect(page.locator(".pg-state", { hasText: "Paid" })).toContainText("$1,500.00");
+    const costs = (await execOrder()).supplierCosts as Array<{ id: string; kind: string; amount: string; invoiceId: string | null }>;
+    expect(costs.map((c) => c.kind).sort()).toEqual(["supplier_credit", "supplier_invoice", "supplier_payment"]);
+    expect(costs.find((c) => c.kind === "supplier_credit")!.invoiceId).toBe(costs.find((c) => c.kind === "supplier_invoice")!.id);
+
+    // Returns: a photo is required; then the returned event names the return_photo document.
+    await page.goto(`/projects/${projectId}/materials?tab=returns`);
+    await page.getByRole("button", { name: "Record a return…" }).click();
+    const ret = page.getByRole("dialog").filter({ hasText: "Record a return" });
+    await ret.locator("#pg-f-units").fill("2");
+    await ret.getByRole("button", { name: "Record the return" }).click();
+    await expect(ret.getByText("A return needs a photo of the slip or the items.")).toBeVisible();
+    const chooser = page.waitForEvent("filechooser");
+    await ret.locator("#pg-f-photo").click();
+    await (await chooser).setFiles({ name: "slip.pdf", mimeType: "application/pdf", buffer: PDF });
+    await ret.getByRole("button", { name: "Record the return" }).click();
+    await expect(page.getByText(/2 returned on Shingles\./)).toBeVisible();
+    const line = (await execOrder()).lines.find((l: { label: string }) => l.label === "Shingles");
+    const returned = line.events.filter((e: { kind: string }) => e.kind === "returned");
+    expect(returned).toMatchObject([{ units: "2", jobDocumentId: expect.any(String) }]);
+    await expect(page.locator(".pg-hist")).toContainText("2 units returned");
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("A35b: Sales has no Costs tab, no money and no recording control on the three tabs", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, sales, 8);
+  try {
+    for (const tab of ["deliveries", "returns", "costs"]) {
+      await page.goto(`/projects/${projectId}/materials?tab=${tab}`);
+      await expect(page.locator("#sv-main")).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await expect(page.getByRole("tab", { name: "Costs" })).toHaveCount(0);
+      const text = (await page.locator("#sv-main").innerText()).replace(/\s+/g, " ");
+      expect(text, tab).not.toMatch(/\$\s?\d/);
+      await expect(page.getByRole("button", { name: /^(Record a return|Type receipt totals|Add supplier|Record supplier|Photograph the receipt|Record delivery)/ })).toHaveCount(0);
+    }
+  } finally {
+    await ctx.close();
+  }
+});

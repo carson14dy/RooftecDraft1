@@ -14,7 +14,7 @@ import type { Bag } from "../../../ui/runtime";
 import { fileProblem, fileRefusal, type KeyBook, type PickedFile, sizeText } from "./actions";
 import { type Actions, materialsBag, modelOf, NO_UI, TAB_IDS, type Tab, type UiState } from "./bag";
 import { useMaterialsData } from "./data";
-import { acceptSubstitution, chooseFulfilment, type Outcome, saveSheet, type SaveEnv } from "./save";
+import { acceptSubstitution, chooseFulfilment, type Outcome, saveReceiptPhoto, saveSheet, type SaveEnv } from "./save";
 import { canRecord, gatesOf } from "./sheets";
 import type { FileSlot, Quick, Sheet } from "./ui";
 import { t } from "./words";
@@ -34,7 +34,7 @@ const KitSheets = lazy(() =>
 );
 
 /** The heading each sheet puts focus on when it opens. */
-const FOCUS: Record<string, string> = { line: "pg-line-h", act: "pg-act-h", place: "pg-71-h", conf: "pg-conf-h", sup: "pg-sup2-h", rec: "kit-sheet-s-h", supadd: "kit-sheet-s-h", move: "kit-sheet-s-h" };
+const FOCUS: Record<string, string> = { line: "pg-line-h", act: "pg-act-h", place: "pg-71-h", conf: "pg-conf-h", sup: "pg-sup2-h", rec: "kit-sheet-s-h", supadd: "kit-sheet-s-h", move: "kit-sheet-s-h", rcpt: "pg-rcpt-h", cost: "pg-cost-h" };
 
 export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
@@ -168,6 +168,27 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
             setUi((u) => ({ ...u, busy: false }));
             if (o.msg) say(o.msg);
             if (o.stale || o.reload) reload();
+          }
+        });
+      },
+      // The receipt photo is filed at once, with no sheet: the picker opens, and the chosen file goes up as a job document of kind receipt.
+      receiptPick: () => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+        input.onchange = () => act.receiptFile(input.files?.[0]);
+        input.click();
+      },
+      receiptFile: (file) => {
+        if (!file || uiRef.current.busy) return;
+        const env = envOf();
+        if (!env) return;
+        setUi((u) => ({ ...u, busy: true }));
+        void saveReceiptPhoto(env, file).then((o) => {
+          if (o.done) finish(o);
+          else {
+            setUi((u) => ({ ...u, busy: false }));
+            if (o.msg) say(o.msg);
           }
         });
       },

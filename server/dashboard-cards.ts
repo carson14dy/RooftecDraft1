@@ -84,7 +84,63 @@ const IN_LEADS = `(p.status <> 'retired' or p.retirement_reason is null)
   and not exists (select 1 from estimate_version v where v.project_id = p.id)
   and not exists (select 1 from completion_record r where r.project_id = p.id and r.kind = 'physical')`;
 
+export interface ProductivityRow { key: string; thisMonth: number; lastMonth: number }
+export interface ProductivityBody {
+  period: { thisStart: string; thisEnd: string; lastStart: string; lastEnd: string; dayOfMonth: number; daysInMonth: number };
+  rows: ProductivityRow[];
+  mine?: ProductivityRow[];
+}
+
+/**
+ * The six productivity counts (A25b), in order. Each counts a job once per period where the event is a step entry, and excludes soft-deleted
+ * jobs. `own` is the Sales "Yours" test: isOwnJob's rule (sold_by or accountable_user_id) on the job, or the person's own act for a proposal
+ * (issued_by) and a call (by_user_id). $1 company, $2 this month's start, $3 the start of tomorrow, $4 last month's start, $5 the person.
+ */
+const OWN_JOB = "(p.sold_by = $5 or p.accountable_user_id = $5)";
+const PRODUCTIVITY: Array<{ key: string; id: string; from: string; ts: string; where: string; own: string }> = [
+  { key: "leads", id: "p.id", from: "project p", ts: "p.created_at", where: "true", own: OWN_JOB },
+  { key: "inspections", id: "e.project_id", from: "project_step_entered e join project p on p.company_id = e.company_id and p.id = e.project_id", ts: "e.entered_at", where: "e.step = 'inspection'", own: OWN_JOB },
+  { key: "proposals", id: "v.id", from: "estimate_version v join project p on p.company_id = v.company_id and p.id = v.project_id", ts: "v.issued_at", where: "v.amends_id is null", own: "v.issued_by = $5" },
+  { key: "agreements", id: "a.id", from: "agreement a join estimate_version v on v.company_id = a.company_id and v.id = a.version_id join project p on p.company_id = a.company_id and p.id = a.project_id", ts: "a.executed_at", where: "a.state = 'executed' and v.amends_id is null", own: OWN_JOB },
+  { key: "installs", id: "e.project_id", from: "project_step_entered e join project p on p.company_id = e.company_id and p.id = e.project_id", ts: "e.entered_at", where: "e.step = 'install'", own: OWN_JOB },
+  { key: "calls", id: "k.id", from: "call_activity k join project p on p.company_id = k.company_id and p.id = k.project_id", ts: "k.at", where: "true", own: "k.by_user_id = $5" },
+];
+
 export function registerDashboardCardRoutes(api: express.Router, route: Route): void {
+  // Month bounds in the company's time zone (company.time_zone): the month starts at local midnight, and "this month so far" runs to the end
+  // of today (local). project.read, like the other /home routes: every office role (the General contractor through the pipeline area), never Crew.
+  api.get("/home/productivity", route("project.read", async (_req, actor, c) => {
+    const b = (await c.query<{ ts: Date; te: Date; ls: Date; this_start: string; today: string; last_start: string; last_end: string; dom: number; dim: number }>(
+      `with z as (select time_zone as tz, (now() at time zone time_zone) as local from company where id = $1),
+            m as (select tz, local, date_trunc('month', local) as ms from z)
+       select (ms at time zone tz) as ts, ((local::date + 1)::timestamp at time zone tz) as te, ((ms - interval '1 month') at time zone tz) as ls,
+              to_char(ms, 'YYYY-MM-DD') as this_start, to_char(local, 'YYYY-MM-DD') as today,
+              to_char(ms - interval '1 month', 'YYYY-MM-DD') as last_start, to_char(ms - interval '1 day', 'YYYY-MM-DD') as last_end,
+              extract(day from local)::int as dom, extract(day from (ms + interval '1 month' - interval '1 day'))::int as dim
+         from m`,
+      [actor.companyId],
+    )).rows[0]!;
+    const count = async (own: boolean): Promise<ProductivityRow[]> => {
+      const out: ProductivityRow[] = [];
+      for (const q of PRODUCTIVITY) {
+        const r = (await c.query<{ this_n: number; last_n: number }>(
+          `select count(distinct ${q.id}) filter (where ${q.ts} >= $2 and ${q.ts} < $3)::int as this_n,
+                  count(distinct ${q.id}) filter (where ${q.ts} >= $4 and ${q.ts} < $2)::int as last_n
+             from ${q.from} where p.company_id = $1 and p.deleted_at is null and ${q.where}${own ? ` and ${q.own}` : ""}`,
+          own ? [actor.companyId, b.ts, b.te, b.ls, actor.userId] : [actor.companyId, b.ts, b.te, b.ls],
+        )).rows[0]!;
+        out.push({ key: q.key, thisMonth: r.this_n, lastMonth: r.last_n });
+      }
+      return out;
+    };
+    const body: ProductivityBody = {
+      period: { thisStart: b.this_start, thisEnd: b.today, lastStart: b.last_start, lastEnd: b.last_end, dayOfMonth: b.dom, daysInMonth: b.dim },
+      rows: await count(false),
+    };
+    if (actor.role === "estimator") body.mine = await count(true);
+    return { body };
+  }));
+
   api.get("/home/pipeline", route("project.read", async (_req, _a, c) => {
     const { rows } = await c.query<{ id: string }>("select id from project where deleted_at is null");
     const counted = countSteps((await stepsOf(c, rows.map((r) => r.id))).values());

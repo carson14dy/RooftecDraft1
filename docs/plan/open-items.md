@@ -6,7 +6,7 @@ The list the app plan keeps in 4.1. Carson's decision of 2026-11-25 ("Pin now, b
 
 Quote versions after v2 (row D1 of the second pass):
 
-- `Document.dc.html`, contract preview: before acceptance it prints quote version 2 when a later version is the approved one; it must print the accepted version, else the latest approved one, with that version's lines and total. Fixed by the A32 Document screen (not yet built; the A32 engine, PR 111, did not touch this region).
+- `Document.dc.html`, contract preview: before acceptance it prints quote version 2 when a later version is the approved one; it must print the accepted version, else the latest approved one, with that version's lines and total. Fixed by A32.
 - `Customer-Link.dc.html`, contract preview (the copied document block): prints quote version 2 when a later version is the approved one, as in the document viewer. Fixed by A38.
 - `Field-Sales.dc.html`, contract preview (the copied document block): prints quote version 2 when a later version is the approved one, as in the document viewer. Fixed by A40.
 - `Project-Agreement.dc.html`, practice-copy list: "Extras: not set" stays when the named version has an extra line and is not yet accepted. Fixed by A33.
@@ -32,7 +32,7 @@ Lead calls (row C1):
 Money documents (row C2):
 
 - `Index.dc.html`, Documents rows: "No contract yet" on an executed contract. Fixed by A47.
-- `Document.dc.html`, invoice made on a job with no contract in the sample registry: prints "Due: not set", "contract version not recorded" and "Original contract price unknown". Fixed by the A32 Document screen (not yet built; the A32 engine, PR 111, did not touch this region).
+- `Document.dc.html`, invoice made on a job with no contract in the sample registry: prints "Due: not set", "contract version not recorded" and "Original contract price unknown". Fixed by A32.
 - `Customer-Link.dc.html`, invoice page: Pay now shows on an invoice that asks $0.00. Fixed by A38.
 
 The 12-step track on a cancelled job (row C3):

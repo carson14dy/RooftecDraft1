@@ -94,3 +94,18 @@ Skill stack: Feature build, screen port
 ## Plan gate
 
 The reads were done on 2026-12-10. They settled W5, the merge, the deleted-jobs reading, the popups and literals, the row opens per role, the address `/index` (plan 1.2, `:208`), no row cap, and screen done. A34 is split into A34a, on main as PR 139, plus A34b and screens, not on main. So A36a waits.
+
+## Paused 2026-12-10 (Carson's pause, through the coordinator)
+
+**Done:**
+- Ticket S (`87aa5a2`): the customers and warranties tabs, `canOpen` per row, the W5 merge refusal (`open_job_conflict`, by `work_type`). 8 database files, 134 tests passed; typecheck clean.
+- Ticket P2 (`d3abe68`): the Index re-pin. Five holes: `pgDateLine`, `pgAsOfText`, `pgArchiveNote`, `pgDeletedNote`, `pgOldLabel`. 11 cases at 0 different pixels. Note: `docs/changes/2026-12-10-a47-index-repin.md`.
+
+**Left:**
+- Ticket P, the page.
+- Review, the full local suites, the change note, the record and the CURRENT_STATE line.
+- The done gate, then one push and the pull request.
+
+**Decide first:**
+- **Certificates and warranties.** The brief's premise was wrong: the access table gives `closeout.read` to the Project manager, Sales and the General contractor too, and the comments in `authorize.ts` are stale. S lists these documents to the Owner and Admins only, which hides them from roles that may open them. Recommended: follow A32's `heldBack` rule, a one-line change in `server/index-lists.ts`.
+- **The General contractor's Customers tab.** It lists every customer name, while his Jobs tab hides names on unassigned jobs (D112.2). Recommended: follow D112.2.

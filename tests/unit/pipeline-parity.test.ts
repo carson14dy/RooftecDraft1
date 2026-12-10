@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { pipelineBag, type Chip, type PipelineInput } from "../../app/pages/pipeline/bag";
+import { pipelineBag, type Chip, type InquiryIn, type PipelineInput } from "../../app/pages/pipeline/bag";
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
 import type { Bag } from "../../app/ui/runtime";
@@ -8,6 +8,18 @@ import type { PipelineListBody, PipelineRow } from "../../server/pipeline";
 
 // A27a: the Pipeline's page bag, fed the design registry's values, gives the same strip, rows and chip counts as the design's own logic
 // (the Owner, a fresh story). The sample render stays on the design logic; this test keeps the production page bag and the design from drifting.
+// A27b: and the same board (its six columns, the cards in each, the counts) and the same lead work list (which leads, which timers are red).
+//
+// WHAT THIS TEST DOES NOT COMPARE (A27b's spike drew the sample build through the live bag: all 11 Pipeline goldens then differed, by 9,494 to
+// 1,304,640 pixels, on the things below):
+//   - the period's "entered" count on the strip (A17's step log, which the page does not read: a dash);
+//   - every row's blocker text, money wording and next-action wording (the page words them from the job's own facts);
+//   - the accountable person's name and avatar colour (the design's registry names people; GET /api/members names none);
+//   - the opportunity leads' source, address and wait wording, their last contact and next visit (an inquiry has none on record: "Not recorded");
+//   - the lead jobs' source and first-reply wait (the row carries neither: "unknown"), and the design's 3D thumbnails;
+//   - the golden counts include the design's opportunity leads, which a real company has only as open inquiries (A19).
+// The list view compared here is therefore the structure, the ids, the steps, the "last worked" word and the counts, not the pictures. A27a's note
+// that the list view "matches on both seeds" meant these fields only; it is not a pixel claim.
 // The server's flags are not read off the design's chip counts (that would be circular): each chip is picked in the design, the jobs it lists
 // are noted, and those notes are the flags of the rows the bag is fed. What is compared is what the real page can know: the strip's "now"
 // counts and structure (not the period's "entered" count, which is A17's log), each row's id, address, step and "last worked" word (not its
@@ -132,6 +144,59 @@ describe("the Pipeline's page bag equals the design logic's on the registry's va
     expect(gotQuote.pgRows.map(row)).toEqual(quote.pgRows.map(row));
     for (const k of ["pgJobsTitle", "pgJobsSub", "pgStepOn", "pgBarOn", "pgLostOn", "pgEmpty"]) expect(gotQuote[k], k).toEqual(quote[k]);
     expect(gotQuote.pgKidsF.map(kid)).toEqual(quote.pgKidsF.map(kid));
+  }, 60_000);
+
+  it("the board and the lead work list are the design's: the same six columns, the same cards in each, the same counts, the same red timers (A27b)", async () => {
+    const { bagWith, R } = await design();
+    const wantBoard = bagWith({ pgView: "board", pgSmall: false });
+    expect(wantBoard.pgBoardShow).toBe(true);
+    const cardIds = (c: Bag) => (c.cards as Bag[]).map((k) => k.id as string);
+    const all = (wantBoard.pgCols as Bag[]).flatMap(cardIds);
+    expect(all.length).toBeGreaterThan(5);
+    expect((wantBoard.pgCols as Bag[]).find((c) => c.id === "lost-dead")!.cards).not.toHaveLength(0);
+    const rowFor = (id: string, step: string): PipelineRow => ({
+      id: uuid(id), jobNumber: id, address: R.JOBS[id]?.addr || null, unit: null, city: null, customer: null, workType: "re_roof", step: step as PipelineRow["step"],
+      nextAction: null, nextActionDue: null, accountableUserId: null, lastActivityAt: NOW.toISOString(), moveRevision: 1,
+      flags: { mine: false, wait: false, overdue: false, held: false }, contractCents: null, contractWord: "unknown",
+    });
+    const stepOf = (id: string) => (R.JOBS[id]?.step ?? "leads") as string;
+    const rows = all.map((id) => rowFor(id, stepOf(id)));
+    // The design's opportunity leads, as the inquiries a real company would have: the wait in business minutes, from the design's own "waiting N min".
+    const oppCards = (wantBoard.pgCols as Bag[]).flatMap((c) => c.opps as Bag[]);
+    const minutes = (w: string): number | null => { const m = /waiting (\d+) min/i.exec(w); return m ? Number(m[1]) : null; };
+    const inquiries: InquiryIn[] = oppCards.map((o, n) => ({ id: `q-${n}`, addressLine: String(o.where), city: null, sourceKind: "storm_opportunity", inquiryReceivedAt: NOW.toISOString(), waitBusinessMinutes: minutes(String(o.wait)) }));
+    const body = (rs: PipelineRow[]): PipelineListBody => ({ rows: rs, steps: { groups: [] }, chips: { all: rs.length, mine: 0, wait: 0, overdue: 0, held: 0 }, today: "2026-11-14" });
+    const got = pipelineBag({ data: body(rows.filter((r) => r.step !== "lost-dead")), chip: "all", sort: "last", step: "", hl: "", now: NOW, role: "owner_admin", view: "board", board: body(rows.filter((r) => r.step !== "lost-dead")), archive: body(rows.filter((r) => r.step === "lost-dead")), inquiries });
+    expect(got.pgBoardShow).toBe(true);
+    const col = (c: Bag) => ({ id: c.id, name: c.name, sym: c.sym, n: c.n, none: c.none, cards: cardIds(c), opps: (c.opps as Bag[]).length });
+    expect((got.pgCols as Bag[]).map(col)).toEqual((wantBoard.pgCols as Bag[]).map(col));
+    expect(got.pgJobsTitle).toBe(wantBoard.pgJobsTitle);
+    expect(got.pgChipsOn).toBe(wantBoard.pgChipsOn);
+    for (const k of ["pgSegOn", "pgBoardOn", "pgListOn", "pgListCls", "pgBoardShow"]) expect(got[k], k).toEqual(wantBoard[k]);
+    // The cards' own flags and the opportunity cards' timers.
+    const card = (k: Bag) => ({ id: k.id, sid: k.sid, stage: k.stage, lost: k.lost });
+    expect((got.pgCols as Bag[]).flatMap((c) => c.cards as Bag[]).map(card)).toEqual((wantBoard.pgCols as Bag[]).flatMap((c) => c.cards as Bag[]).map(card));
+    const timer = (o: Bag) => ({ timer: o.timer, noTimer: o.noTimer, red: o.red, waitCls: o.waitCls });
+    expect((got.pgCols as Bag[]).flatMap((c) => c.opps as Bag[]).map(timer)).toEqual(oppCards.map(timer));
+    expect(oppCards.some((o) => o.red)).toBe(true);
+
+    // The lead work list: Opportunity Leads (which leads, which timers are red), then the Leads and Inspection jobs (which jobs).
+    const wantOpp = bagWith({ pgStep: "opportunity-leads", pgHl: "leads" });
+    const gotOpp = pipelineBag({ data: body([]), chip: "all", sort: "last", step: "opportunity-leads", hl: "leads", now: NOW, role: "owner_admin", inquiries });
+    expect(gotOpp.pgLeadOn).toBe(wantOpp.pgLeadOn);
+    expect(gotOpp.pgPlainOn).toBe(wantOpp.pgPlainOn);
+    expect(gotOpp.pgLeadEmpty).toBe(wantOpp.pgLeadEmpty);
+    expect((gotOpp.pgLeadRows as Bag[]).map(timer)).toEqual((wantOpp.pgLeadRows as Bag[]).map(timer));
+    expect((gotOpp.pgLeadRows as Bag[]).map((l) => [l.isOpp, l.isJob, l.canFile, l.act, l.canText])).toEqual((wantOpp.pgLeadRows as Bag[]).map((l) => [l.isOpp, l.isJob, l.canFile, l.act, l.canText]).map((x) => [x[0], x[1], x[2], false, false]));
+    for (const step of ["leads", "inspection"]) {
+      const want = bagWith({ pgStep: step, pgHl: "leads" });
+      const got2 = pipelineBag({ data: body(rows.filter((r) => r.step === step)), chip: "all", sort: "last", step, hl: "leads", now: NOW, role: "owner_admin" });
+      expect((got2.pgLeadRows as Bag[]).map((l) => l.id), step).toEqual((want.pgLeadRows as Bag[]).map((l) => l.id));
+      expect(got2.pgLeadOn, step).toBe(want.pgLeadOn);
+      expect(got2.pgLeadEmpty, step).toBe(want.pgLeadEmpty);
+      expect(got2.pgPlainOn, step).toBe(want.pgPlainOn);
+      if (step === "leads") expect((want.pgLeadRows as Bag[]).length).toBeGreaterThan(0);
+    }
   }, 60_000);
 
   it("a company with no jobs is the design's first-use state", async () => {

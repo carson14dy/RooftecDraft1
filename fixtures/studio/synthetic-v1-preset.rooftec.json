@@ -1,0 +1,11 @@
+{
+  "format": "rooftec-studio-project",
+  "version": 1,
+  "name": "Synthetic preset roof",
+  "savedAt": "2026-12-10T16:00:00.000Z",
+  "measured": { "areaSqft": 1800, "squares": 18, "eaveFt": 100, "rakeFt": 60, "ridgeFt": 30, "hipFt": 0, "valleyFt": 10 },
+  "waste": { "pct": 10 },
+  "house": { "source": "preset", "presetId": "preset-1", "pitch": 6 },
+  "priceSnapshot": { "savedOn": "2026-12-01", "sources": [], "items": [], "totals": { "store-a": { "amount": 4000, "status": "complete" } } },
+  "job": { "location": null, "lat": null, "lon": null, "tz": "America/Chicago" }
+}

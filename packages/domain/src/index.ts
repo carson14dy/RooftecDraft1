@@ -60,6 +60,7 @@ export type { ConstantsInput, EngineSettings, PaymentSettings } from "./settings
 export * from "./slope";
 export * from "./steps";
 export * from "./task-groups";
+export * from "./quick-task";
 export * from "./storm";
 export * from "./units";
 export * from "./unknown";

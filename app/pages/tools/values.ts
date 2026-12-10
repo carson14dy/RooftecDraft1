@@ -204,7 +204,7 @@ export function dueText(due: string | null, today: string): string {
 }
 
 /** The day of an instant in the company's zone, as "Today", the weekday or the plain date. */
-function whenText(iso: string, today: string, zone: string): string {
+export function whenText(iso: string, today: string, zone: string): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";
   const p = new Map(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at).map((x) => [x.type, x.value]));

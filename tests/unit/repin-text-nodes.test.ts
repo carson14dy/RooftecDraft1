@@ -96,6 +96,14 @@ const BOARDS: Board[] = [
     holes: ["pgDateLine", "pgAsOfText", "pgLicHint", "pgIndexLine", "pgCsvResult", "pgCsvNotes", "pgCsvCredit", "pgCsvNever"],
     lone: ["Saturday, November 14 · 10:12 am Central"],
   },
+  {
+    // A47 P2 re-pin (coordinator, 2026-12-10): the date line, the "As of 10:12 am" stamp (offline only) and the three sentences that say "90 days" (the
+    // Archive note, the Deleted explanation and the "older" chip), which the page builds from the server's restore window. The tabs, the stamp and the
+    // chip are not drawn in the sample's first tab, so only the source guard sees all but the date line.
+    file: "Index",
+    holes: ["pgDateLine", "pgAsOfText", "pgArchiveNote", "pgDeletedNote", "pgOldLabel"],
+    lone: ["Saturday, November 14 · 10:12 am Central · Everything on file"],
+  },
 ];
 
 describe.each(BOARDS)("every text hole in the $file board is one whole text node (A25a re-pin rule)", (B) => {

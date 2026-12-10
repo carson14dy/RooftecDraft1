@@ -4744,7 +4744,6 @@
  "app.rail-your-notes-and-tasks-could-not-be-read": "No se pudieron leer sus notas y tareas. Revise la conexión e intente de nuevo.",
  "app.move-delivery": "Mover la entrega",
  "app.no-delivery-day-is-saved-for-this-order": "No hay día de entrega guardado para este pedido.",
- "app.some-quantities-are-unknown-until-waste-is-entered-for-this-job": "Algunas cantidades se desconocen hasta que se anote el desperdicio de este trabajo.",
  "app.enter-waste-in-measure": "Anotar el desperdicio en Medidas",
  "app.use-a-point-for-cents-like-9-400-00": "Use un punto para los centavos, como 9,400.00.",
  "app.enter-an-amount-like-12-50": "Escriba un monto como 12.50.",
@@ -4832,5 +4831,6 @@
  "app.a-move-clears-the-confirmation": "Un cambio borra la confirmación.",
  "app.set-to-pickup": "Fijado en recogida.",
  "app.set-to-delivery": "Fijado en entrega.",
- "app.set-to-not-decided": "Fijado en sin decidir."
+ "app.set-to-not-decided": "Fijado en sin decidir.",
+ "app.some-quantities-are-unknown-the-waste-for-this-job-is-entered-in-measure": "Algunas cantidades se desconocen. El desperdicio de este trabajo se anota en Medidas."
 }

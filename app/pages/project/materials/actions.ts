@@ -67,7 +67,12 @@ export function parseDay(text: string, today: string): string | null {
   m = /^(?:[A-Za-z]{3,9},?\s+)?([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?$/.exec(s);
   if (!m) return null;
   const mo = MONTH.indexOf(m[1]!.slice(0, 3).toLowerCase());
-  return mo < 0 ? null : real(m[3] ? Number(m[3]) : Number(today.slice(0, 4)), mo + 1, Number(m[2]));
+  if (mo < 0) return null;
+  const year = Number(today.slice(0, 4));
+  const day = real(m[3] ? Number(m[3]) : year, mo + 1, Number(m[2]));
+  // No year: this year's, and the next year's when that day is long past ("Jan 5" typed in December). A day a little past stays past, so the sheet says so.
+  if (day !== null && !m[3] && (Date.parse(today) - Date.parse(day)) / 86_400_000 > 90) return real(year + 1, mo + 1, Number(m[2]));
+  return day;
 }
 
 /** The price paid per unit as typed ("1,250.00", "$12.5") to the server's plain dollar text, or why not. Empty is left out (not entered), never zero. */

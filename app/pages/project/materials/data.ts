@@ -4,7 +4,7 @@
 // Production uses, server/readiness.ts) and what the role may open (GET /api/me/access). On the client, so the loading and unavailable states
 // can be reached. Every shape below is what the server sends; a field that is absent is absent (a role the server withholds a price from is
 // sent no price at all), and the page never fills it in.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "../../../lib/api";
 import type { JobHead, Load, OverviewBody } from "../overview/data";
@@ -181,11 +181,15 @@ async function read<T>(call: Promise<T>): Promise<Load<T>> {
 export function useMaterialsData(jobId: string, role: string = ""): { data: MaterialsData; reload: () => void } {
   const [data, setData] = useState<MaterialsData>(LOADING);
   const [n, setN] = useState(0);
+  const shown = useRef<string | null>(null);
   useEffect(() => {
     const ctl = new AbortController();
     const set = (patch: Partial<MaterialsData>) => !ctl.signal.aborted && setData((d) => ({ ...d, ...patch }));
-    // A reload keeps what is drawn (an open sheet, typed text) and replaces each part as its answer comes: only the first read shows the loading state.
-    if (n === 0) setData(LOADING);
+    // A reload keeps what is drawn (an open sheet, typed text) and replaces each part as its answer comes: the first read of a job shows the loading state.
+    if (shown.current !== jobId) {
+      shown.current = jobId;
+      setData(LOADING);
+    }
     void read(api<JobHead>("GET", `/api/projects/${jobId}`, undefined, ctl.signal)).then((head) => set({ head }));
     void read(api<OverviewBody>("GET", `/api/projects/${jobId}/overview`, undefined, ctl.signal)).then((overview) => set({ overview }));
     void read(api<MaterialsBody>("GET", `/api/projects/${jobId}/materials`, undefined, ctl.signal)).then((materials) => set({ materials }));

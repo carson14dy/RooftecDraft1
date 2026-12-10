@@ -48,6 +48,18 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
   const keys = useRef<KeyBook>(new Map());
   const filed = useRef(new Map<string, string>());
 
+  // Another job: nothing of the last one stays (an open sheet, typed text, a notice, the keys and files of an unfinished write).
+  const lastJob = useRef(jobId);
+  useEffect(() => {
+    if (lastJob.current === jobId) return;
+    lastJob.current = jobId;
+    files.current = {};
+    keys.current.clear();
+    filed.current.clear();
+    setUi(NO_UI);
+    setNotice(null);
+  }, [jobId]);
+
   const today = now ? todayIn(now, timeZone ?? "America/Chicago") : null;
   const body = typeof data.materials === "string" ? null : data.materials;
   const model = useMemo(() => (body ? modelOf(body) : null), [body]);
@@ -67,7 +79,8 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
       return;
     }
     setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "", stale: !!o.stale }));
-    if (o.reload) reload();
+    // A stale refusal reads again at once: the kit sheets have no Reload control of their own, so a retry would send the old head again.
+    if (o.reload || o.stale) reload();
   }, [reload]);
 
   const closeAll = useCallback(() => {
@@ -204,7 +217,7 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
       ) : null}
       {wasteMissing ? (
         <p className="kit-p kit-notice" role="status">
-          {t("Some quantities are unknown until waste is entered for this job.")}{" "}
+          {t("Some quantities are unknown. The waste for this job is entered in Measure.")}{" "}
           <button type="button" className="kit-act sv-f" onClick={() => act.go(`/projects/${encodeURIComponent(jobId)}/measurements`)}>
             {t("Enter waste in Measure")}
           </button>

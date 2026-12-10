@@ -320,13 +320,25 @@ describe("who may act: the design's role rule cut down by the access levels and 
     expect(at("estimator", data(body([o], { suppliers: [] })))).toMatchObject({ pgFulDo: false, pgFulRead: true });
   });
 
-  it("hides every control of an order whose complete is true", () => {
+  it("hides the supplier, mode and delivery-day controls of an order whose complete is true, and every event control of a row with nothing left to record", () => {
     const o = placed({ complete: true });
     const b = at("owner_admin", data(body([o], { suppliers: [SUP] }), { schedule: sched(entry()) }));
     expect(b).toMatchObject({ pgConfOn: false, pgMoveOn: false, pgDelOn: false, pgSupChange: false, pgFulDo: false });
-    expect((b.kitFrActs as Array<{ label: string }>).map((a) => a.label)).not.toContain("Record delivery");
-    const sheet = bagOf(data(body([o], { suppliers: [SUP] })), { ui: { ...NO_UI, line: id(1) } });
-    expect(sheet).toMatchObject({ pgLnActsOn: false, pgLnDecOn: false, pgLnRead: true, pgLnReadT: "Nothing more to record on this line." });
+    // Every unit delivered: nothing to record on the line, no Record delivery in the frame.
+    const done = order(10, "execution_draft", [line(1, "Test shingle", 10, [ev(id(1), "purchase", 10), ev(id(1), "delivered", 10)], { prices: true, cents: "3900" })], { fulfilment: "undecided", effectiveFulfilment: "delivery", effectiveSupplierId: SUP.id, effectiveSupplier: SUP, complete: true, total: { known: false, reason: "x" } });
+    const d = data(body([done], { suppliers: [SUP] }));
+    expect((at("owner_admin", d).kitFrActs as Array<{ label: string }>).map((a) => a.label)).not.toContain("Record delivery");
+    expect(bagOf(d, { ui: { ...NO_UI, line: id(1) } })).toMatchObject({ pgLnActsOn: false, pgLnDecOn: false, pgLnRead: true, pgLnReadT: "Nothing more to record on this line." });
+  });
+
+  it("keeps Record delivery for a row whose own order is complete while the units it reordered are still to come (the reorder line sits on an order of its own)", () => {
+    // 10 ordered, 4 delivered, 6 shorted and all 6 reordered: the root order has nothing open and nothing to reorder (complete), the reorder order has 6 open.
+    const root = line(1, "Test shingle", 10, [ev(id(1), "purchase", 10), ev(id(1), "delivered", 4), ev(id(1), "shorted", 6)], { prices: true, cents: "3900", reordered: 6 });
+    const re = line(2, "Test shingle", 6, [ev(id(2), "purchase", 6)], { reorderOf: id(1), prices: true, cents: "3900" });
+    const orders = [order(10, "execution_draft", [root], { fulfilment: "delivery", complete: true, effectiveSupplierId: SUP.id, effectiveSupplier: SUP, total: { known: false, reason: "x" } }), order(11, "reorder", [re], { fulfilment: "delivery", total: { known: false, reason: "x" } })];
+    const b = at("owner_admin", data(body(orders, { suppliers: [SUP] })));
+    expect((b.kitFrActs as Array<{ label: string }>).map((a) => a.label)).toContain("Record delivery");
+    expect(b.pgSupChange).toBe(false); // the order itself is complete: its supplier stays
   });
 
   it("draws Confirm delivery for the Owner and the General contractor, and Move delivery for the Owner or the General contractor on his assigned job", () => {
@@ -487,7 +499,7 @@ describe("no design sample reaches the bag's output", () => {
 
 describe("the page's words", () => {
   it("has every fixed sentence this page writes in both word files, with the same markers", () => {
-    const files = ["bag", "sheets", "save", "actions", "data"].map((f) => `app/pages/project/materials/${f}.ts`).concat("app/pages/project/materials/Materials.tsx");
+    const files = ["bag", "sheets", "save", "actions", "data"].map((f) => `app/pages/project/materials/${f}.ts`).concat(["Materials", "KitSheets"].map((f) => `app/pages/project/materials/${f}.tsx`));
     const found = new Set<string>();
     for (const f of files) for (const m of read(f).matchAll(/\bt[p]?\(\s*"((?:[^"\\]|\\.)*)"/g)) found.add(JSON.parse(`"${m[1]}"`));
     expect(found.size).toBeGreaterThan(60);

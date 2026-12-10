@@ -19,6 +19,8 @@ describe("typed days and prices", () => {
     expect(parseDay("Dec 18", TODAY)).toBe("2026-12-18");
     expect(parseDay("Fri Dec 18", TODAY)).toBe("2026-12-18");
     expect(parseDay("December 18, 2027", TODAY)).toBe("2027-12-18");
+    expect(parseDay("Jan 5", TODAY)).toBe("2027-01-05"); // long past this year: next year's
+    expect(parseDay("Dec 1", TODAY)).toBe("2026-12-01"); // a little past stays past
     expect(parseDay("Feb 30", TODAY)).toBeNull();
     expect(parseDay("2026-13-01", TODAY)).toBeNull();
     expect(parseDay("soon", TODAY)).toBeNull();
@@ -157,7 +159,7 @@ describe("Place order: the purchase first, then the delivery day", () => {
 
   it("checks the typed values first and writes nothing: supplier, mode, a real day, the reference, each price, a price on a line with no known quantity", async () => {
     const { f, calls } = fake();
-    const o = await saveSheet(env({ orders: [draft()], f, ui: { sheet: "place", f: { ["pp:" + id(1)]: "abc", ["pp:" + id(3)]: "5", date: "Dec 1" } } }));
+    const o = await saveSheet(env({ orders: [draft()], f, ui: { sheet: "place", f: { ["pp:" + id(1)]: "abc", ["pp:" + id(3)]: "5", date: "2026-12-01" } } }));
     expect(o).toMatchObject({ done: false, err: { sup: "Choose the supplier.", mode: "Choose pickup or delivery.", date: "Pick today or a later day.", ref: "Enter the store’s order reference.", ["pp:" + id(1)]: "Enter an amount like 12.50.", ["pp:" + id(3)]: "The quantity is unknown, so nothing is placed on this line." } });
     expect(calls).toEqual([]);
   });

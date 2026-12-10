@@ -268,13 +268,20 @@ test("the General contractor's Place order with a typed price paid records the p
 test("Sales sees no price on the Materials page", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, sales, 5);
   try {
+    const asked = page.waitForResponse((r) => r.url().includes(`/api/projects/${projectId}/materials`));
     await page.goto(`/projects/${projectId}/materials`);
+    // Sales read this job's orders (200) with no price in the answer: the page draws the pick list and no figure, and no control that records.
+    expect((await asked).status()).toBe(200);
     await expect(page.locator("#sv-main")).toBeVisible();
     await page.waitForLoadState("networkidle");
     const text = (await page.locator("#sv-main").innerText()).replace(/\s+/g, " ");
     expect(text).not.toMatch(/\$\s?\d/);
     expect(text).not.toContain(TYPED_PRICE);
+    expect(text).toContain("Shingles");
+    expect(text).not.toContain("Permission needed");
     await expect(page.locator("#pg-place-b")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Confirm delivery|Move delivery|Record delivery|Change supplier|Add a supplier)/ })).toHaveCount(0);
+    await expect(page.locator("#pg-line-h, .kit-pill").first()).toBeVisible();
   } finally {
     await ctx.close();
   }

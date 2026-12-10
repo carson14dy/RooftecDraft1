@@ -48,8 +48,11 @@ const KINDS: ReadonlyArray<readonly [string, string]> = [["menards", t("Store pi
 const PG_FIELDS = ["units", "what", "offer", "photo", "note", "line", "sup", "mode", "date", "ref", "sub", "tax", "total", "rebate", "amount", "day", "inv", "file"];
 const STALE = () => t("This changed since you opened it. Reload to see the latest, then try again.");
 
-/** The rows Record delivery lists: bought, with units still open, on an order that is not complete. */
-export const recRows = (m: Model): Row[] => m.rows.filter((r) => r.bought && r.figs !== null && r.figs.open > 0n && !r.order.complete);
+/**
+ * The rows Record delivery lists: bought, with units still open. A row folds the lines that reorder it, which sit on orders of their own, so the
+ * row's own order being complete (its units shorted and reordered) does not close the row: only "no unit open" does, and that is the server's count.
+ */
+export const recRows = (m: Model): Row[] => m.rows.filter((r) => r.bought && r.figs !== null && r.figs.open > 0n);
 /** Record delivery is offered to the doers while a bought line has units open, and never while the hold stands. */
 export const canRecord = (m: Model, gates: Gates): boolean => gates.place && !m.held && recRows(m).length > 0;
 
@@ -71,7 +74,7 @@ export function sheetKeys(c: SheetCtx): Bag {
   const out: Bag = {
     pgPlaceOn: !!exec && !m.bought && gates.place, pgPlaceRead: !!exec && !m.bought && !gates.place, pgPlaceReadText: t("Not ordered yet. The Owner or the General contractor places the order."),
     pgPlaceWhy: placeWhy, pgPlaceOff: placeWhy !== "" || ui.busy, pgPlaceGo: () => act.open("place"),
-    pgFulDo: mayFul, pgFulRead: !!exec && !mayFul, pgFulOff: ui.busy,
+    pgFulDo: mayFul, pgFulRead: !!exec && !mayFul, pgFulOff: false,
     pgFuls: (["pickup", "delivery", "undecided"] as const).map((v) => ({ label: v === "pickup" ? t("Pickup") : v === "delivery" ? t("Delivery") : t("Undecided"), pressed: exec && exec.effectiveFulfilment === v ? "true" : "false", pick: () => act.quick({ kind: "fulfil", value: v }) })),
     pgConfOn: delShown && c.dv!.status !== "confirmed" && gates.sched, pgMoveOn: delShown && gates.move, pgConfGo: () => act.open("conf"), pgMoveGo: () => act.open("move"),
     pgSupChange: gates.place && !!exec && !exec.complete && !!c.sup && c.sup !== "withheld", pgSupAdd: gates.place, pgSupChangeGo: () => act.open("sup", { f: { sup: exec?.effectiveSupplierId ?? "" } }), pgSupAddGo: () => act.open("supadd", { f: { kind: "menards" } }),
@@ -81,7 +84,8 @@ export function sheetKeys(c: SheetCtx): Bag {
   const row = ui.line ? c.rowOf(ui.line) : undefined;
   if (row) {
     const fg = row.figs;
-    const can = gates.place && row.bought && fg !== null && !row.order.complete;
+    // Nothing to record once no unit is open, none is short or cancelled and unreordered, and no substitution waits (the row, reorder lines folded in).
+    const can = gates.place && row.bought && fg !== null && !(fg.open === 0n && fg.reorderable === 0n && fg.pending === 0n);
     const mk = (label: string, off: boolean, why: string, go: () => void) => ({ label, off, why: off ? why : "", go });
     const none = t("Nothing open on this line.");
     const acts = can && fg

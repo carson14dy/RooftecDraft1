@@ -4744,7 +4744,6 @@
  "app.rail-your-notes-and-tasks-could-not-be-read": "Your notes and tasks could not be read. Check the connection and try again.",
  "app.move-delivery": "Move delivery",
  "app.no-delivery-day-is-saved-for-this-order": "No delivery day is saved for this order.",
- "app.some-quantities-are-unknown-until-waste-is-entered-for-this-job": "Some quantities are unknown until waste is entered for this job.",
  "app.enter-waste-in-measure": "Enter waste in Measure",
  "app.use-a-point-for-cents-like-9-400-00": "Use a point for cents, like 9,400.00.",
  "app.enter-an-amount-like-12-50": "Enter an amount like 12.50.",
@@ -4832,5 +4831,6 @@
  "app.a-move-clears-the-confirmation": "A move clears the confirmation.",
  "app.set-to-pickup": "Set to pickup.",
  "app.set-to-delivery": "Set to delivery.",
- "app.set-to-not-decided": "Set to not decided."
+ "app.set-to-not-decided": "Set to not decided.",
+ "app.some-quantities-are-unknown-the-waste-for-this-job-is-entered-in-measure": "Some quantities are unknown. The waste for this job is entered in Measure."
 }

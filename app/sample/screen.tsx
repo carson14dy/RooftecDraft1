@@ -13,6 +13,7 @@ import { boardProps, mountBoard, type BoardMeta, type LogicClass, type Screen as
 import type { Bag } from "../ui/runtime";
 import { addressFor, boardInPath, pickBoard, ROUTES, routeId } from "./addresses";
 import { mark, overviewFor, takeMark } from "./memory";
+import type { ShellModule } from "./settings-client";
 
 type ScreenModule = { default: ScreenFn; meta: BoardMeta; Page?: (v: Bag) => ReactNode; PageBody?: (v: Bag) => ReactNode; PageAfter?: (v: Bag) => ReactNode };
 type LogicModule = { default: LogicClass };
@@ -135,6 +136,12 @@ function wire(): void {
  */
 async function logicFor(file: string): Promise<LogicModule> {
   if (file === "SignIn") return { default: (await import("./signin-client")).SampleSignIn };
+  if (file === "Settings") {
+    // A50b: the production values builder on the sample's fixture. It stands on the design's shared shell logic (the sample frame reads
+    // the frame's values from the board's own ShellLogic instance), which is loaded here, from the same glob as every other board's.
+    const [shell, { sampleSettings }] = await Promise.all([load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>, import("./settings-client")]);
+    return { default: sampleSettings(shell, { onAddress: syncPath }) };
+  }
   return load(logics, `../ui/legacy/${file}.logic.ts`);
 }
 
@@ -185,10 +192,6 @@ async function start(el: HTMLElement, routePath: string, routeFile: string, para
     (window as unknown as { Motion: unknown }).Motion = { animate, hover, press };
     mountBoard(el, file, logic.default, screen.default, props);
   }
-  // A hand-typed or bookmarked Settings address can name a pane other than the one its hash opens (/settings#set-LAB-4
-  // opens Rates): the address is written to match, as after an in-page link. Only Settings: a project page's path
-  // names its job, which its hash may not.
-  if (file === "Settings") syncPath();
   document.documentElement.setAttribute("data-dc-mounted", file);
 }
 

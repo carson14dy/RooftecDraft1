@@ -6,12 +6,15 @@
 // check what is drawn; this checks what the rules do on presses, keys, drags and timers, and the values no picture shows.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { rewrittenLogic } from "./rewritten-logic";
 import { boardProps, type BoardMeta, type LogicClass } from "../../app/ui/dc";
 import { DOCS, JOB_ORDER } from "../../fixtures/canvas/registry";
 
 type Any = Record<string, any>;
 const screens = import.meta.glob<{ meta: BoardMeta }>("../../app/ui/generated/*.tsx");
 const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/*.logic.ts");
+/** A board's logic: the design's, or for Settings (rewritten, A50b) the sample's class on the design's shared shell logic. */
+const logicOf = async (name: string): Promise<LogicClass> => (name === "Settings" ? rewrittenLogic(name, logics) : (await logics[`../../app/ui/legacy/${name}.logic.ts`]!()).default);
 const T0 = new Date("2026-11-25T15:00:00-06:00");
 const VIEWERS = ["owner", "pm", "sales-gabe", "sales-eli", "gc"];
 /** Each pair of runs loads a board's modules afresh; a test with many runs gets its own limit (as in popups.test.ts). */
@@ -31,7 +34,7 @@ async function run(name: string, kit: boolean, props: Any, patch: Any, act: (l: 
   vi.resetModules();
   vi.setSystemTime(T0);
   const s = await screens[`../../app/ui/generated/${name}.tsx`]!();
-  const L = (await logics[`../../app/ui/legacy/${name}.logic.ts`]!()).default;
+  const L = await logicOf(name);
   const C = kit ? (await import("../../app/sample/kit")).withKit(L) : L;
   const l = new C(boardProps(s.meta, props)) as unknown as Any;
   l.state = { ...l.state, ...patch };
@@ -246,13 +249,13 @@ describe("the kit's rules do what the pinned design's logic does (A6)", () => {
 
   it("K15 page gate: the shell values' gate and panel words on every board, for every viewer", async () => {
     // shVals() itself, not the drawn values: a board may set the gate again after it (Reports does, for Sales'
-    // replies), so neither a picture nor renderVals() holds the kit's decision on every board. 28 boards with a design logic (SignIn's was rewritten, A24), 5 viewers.
-    const names = Object.keys(screens).map((k) => k.replace(/^.*\/(.+)\.tsx$/, "$1")).filter((n) => logics[`../../app/ui/legacy/${n}.logic.ts`]);
+    // replies), so neither a picture nor renderVals() holds the kit's decision on every board. 28 boards with a logic of the shell's own kind (SignIn's was rewritten in A24 and has none; Settings' stands on the shell logic, A50b), 5 viewers.
+    const names = Object.keys(screens).map((k) => k.replace(/^.*\/(.+)\.tsx$/, "$1")).filter((n) => logics[`../../app/ui/legacy/${n}.logic.ts`] || n === "Settings");
     const gate = async (name: string, kit: boolean) => {
       vi.resetModules();
       vi.setSystemTime(T0);
       const s = await screens[`../../app/ui/generated/${name}.tsx`]!();
-      const L = (await logics[`../../app/ui/legacy/${name}.logic.ts`]!()).default;
+      const L = await logicOf(name);
       const C = kit ? (await import("../../app/sample/kit")).withKit(L) : L;
       return VIEWERS.map((viewAs) => plain((new C(boardProps(s.meta, { viewAs })) as unknown as Any).shVals()));
     };

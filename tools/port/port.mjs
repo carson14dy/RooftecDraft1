@@ -340,7 +340,7 @@ export function generate({ verify = true } = {}) {
  * Boards whose design logic was rewritten as app code (plan 4.1, "Logic rewrite"): the tool writes no legacy logic
  * file for them, and --check fails if one comes back. The value names the task that did it.
  */
-export const REWRITTEN = { SignIn: "A24" };
+export const REWRITTEN = { SignIn: "A24", Settings: "A50b" };
 
 // Headings the live page draws only when their text exists (A49): board name -> the heading text and the condition.
 // A18 keeps the setting's "holds" list server-only, so the live sheet leaves it empty and must not show a bare heading.
@@ -356,8 +356,9 @@ function gateHeadings(name, jsx) {
 }
 
 // Fixed parts of a board that the live page draws only when it has a source for them (A50). Each part is named by its exact first
-// and last lines in the generated JSX (no pattern), found exactly once, and wrapped in its `has*` flag. The legacy sample logic sets
-// no such flag, so the gate reads `!== false`: values.ts sets the flag false on the live page, and the sample draws the part as pinned.
+// and last lines in the generated JSX (no pattern), found exactly once, and wrapped in its `has*` flag. The other boards' design logic sets
+// no such flag, and the sample's Settings sets each one true (app/sample/settings-client.ts), so the gate reads `!== false`: values.ts sets the flag
+// false on the live page, and the sample draws the part as pinned.
 // The peddler licence row and the retire reasons are rows of data (`pgLic`, `pgLists`), not fixed text, so they need no rule here:
 // values.ts leaves them out and tests/unit/port-pages.test.ts checks the board holds no fixed text for either.
 export const GATED_PARTS = {

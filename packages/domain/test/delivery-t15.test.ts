@@ -8,6 +8,7 @@ import {
   type RecheckInput,
   boundFiles,
   composeHandoffMessage,
+  composeHandoffSubject,
   deliveryRecheck,
   initialDeliveryStatus,
   isMoneyPurpose,
@@ -44,7 +45,7 @@ describe("T15 delivery purposes", () => {
       expect(DELIVERY_PURPOSES).toContain(p);
       expect(isMoneyPurpose(p)).toBe(false);
     }
-    expect(DELIVERY_PURPOSES.slice(-3)).toEqual(MONEY_PURPOSES);
+    expect(DELIVERY_PURPOSES.slice(-MONEY_PURPOSES.length)).toEqual(MONEY_PURPOSES);
   });
 
   it("each starts as a draft", () => {
@@ -56,6 +57,26 @@ describe("T15 delivery purposes", () => {
     for (const p of NEW) {
       expect(composeHandoffMessage({ companyName: "Synthetic Roofing Co", purpose: p, propertyLine: "100 Example Ave", linkUrl: null, expiresOnText: null, simulated: true })).toContain("Synthetic Roofing Co");
     }
+  });
+
+  it("the mailto subject: the quote, agreement, reminder and executed copy keep their old text byte for byte; each new paper has its own", () => {
+    const by = (p: DeliveryPurpose) => composeHandoffSubject({ companyName: "Synthetic Roofing Co", purpose: p });
+    // What main sent before A38a: `${company}: ${purpose === "quote" ? "your quote" : "your agreement"}`.
+    expect(by("quote")).toBe("Synthetic Roofing Co: your quote");
+    expect(by("agreement")).toBe("Synthetic Roofing Co: your agreement");
+    expect(by("reminder")).toBe("Synthetic Roofing Co: your agreement");
+    expect(by("executed_copy")).toBe("Synthetic Roofing Co: your agreement");
+    const fresh: DeliveryPurpose[] = ["invoice", "receipt", "credit_memo", "change_order", "completion_certificate", "warranty", "payment_reminder"];
+    const subjects = fresh.map(by);
+    expect(new Set(subjects).size).toBe(fresh.length);
+    for (const s of subjects) expect(s).not.toMatch(/: your (quote|agreement)$/);
+    expect(by("invoice")).toBe("Synthetic Roofing Co: your invoice");
+    expect(by("receipt")).toContain("receipt");
+    expect(by("credit_memo")).toContain("credit memo");
+    expect(by("change_order")).toContain("change order");
+    expect(by("completion_certificate")).toContain("certificate");
+    expect(by("warranty")).toContain("warranty");
+    expect(by("payment_reminder")).toContain("reminder");
   });
 
   it("binds its stored document only", () => {
@@ -72,8 +93,8 @@ describe("T15 delivery purposes", () => {
     for (const p of NEW) expect(deliveryRecheck(base(p))).toEqual({ ok: true, paymentState: "not_applicable" });
   });
 
-  it("goes in person only", () => {
-    for (const p of NEW) for (const channel of ["sms_carson_phone", "email_carson_mailbox"] as const) expect(() => deliveryRecheck({ ...base(p), channel })).toThrow(TypeError);
+  it("goes in person or by link (A38a)", () => {
+    for (const p of NEW) for (const channel of ["sms_carson_phone", "email_carson_mailbox"] as const) expect(() => deliveryRecheck({ ...base(p), channel })).not.toThrow();
   });
 
   it("checks in the SQL order: version state, superseded, expired, voided, cancelled, purpose, approver, files, contact, opt-out", () => {

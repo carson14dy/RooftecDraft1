@@ -32,6 +32,7 @@ import { type Handler, headersOf, idParam, oneOf } from "./http";
 import { registerCloseoutRoutes } from "./closeout";
 import { lienView, recordMaterialDay, recordWorkDay } from "./lien";
 import { type MaybeView, getProjectRef, maybeView } from "./measurements";
+import { paperSendControls } from "./paper-send";
 import { createCreditMemo, createInvoice, documentText, type PaymentDocumentView, paymentDocumentPdf, paymentDocumentsView, receiptAfterApply } from "./payment-documents";
 import { applyInboundEvent, type PaymentSeams, recordManualInbound, recordSimulatedInbound, resumeAgreement, resumeInboundEvents, unappliedInbound } from "./payment-inbound";
 import { createSchedule, type LedgerFacts, loadLedger, lockPayments, type PaymentEventRow, type ScheduleRow } from "./payment-ledger";
@@ -292,6 +293,9 @@ export function registerPaymentRoutes(
       pending: facts.summary.pending,
       heldByMortgagee: facts.summary.heldByMortgagee,
     });
+    const documents = await paymentDocumentsView(c, a.id);
+    // A34: each paper's "Send by email" and "Send by text", present only when the send may be used now.
+    const controls = await paperSendControls(c, a, documents);
     return {
       body: {
         agreement: { id: a.id, state: a.state, executedAt: a.executed_at, refundDueBy: a.refund_due_by },
@@ -302,11 +306,11 @@ export function registerPaymentRoutes(
         events: await eventViews(c, facts.events),
         waiting: inbound.filter((r) => r.conflictsWith === null),
         conflicts: inbound.filter((r) => r.conflictsWith !== null),
-        documents: await paymentDocumentsView(c, a.id),
+        documents: documents.map((d) => (controls.has(d.id) ? { ...d, send: controls.get(d.id) } : d)),
         refund: { owed: maybeView(refund.owed, formatDollars), dueBy: maybeView(refund.dueBy, (d) => d) },
         lien: await lienView(c, a.id, lienInput),
         // A34a: only the Owner or an Admin (payment.read is theirs alone). The next reminder day reads "not set" until Carson signs the
-        // cadence; there is no automatic draft, and no "Send by email" or "Send by text" until A38 adds a link kind for a money paper.
+        // cadence; there is no automatic draft. A34: a paper's send controls are on the paper (documents[].send), when usable.
         reminder: { nextDay: maybeView(nextReminderDay({ dueOn: nextDueDay(facts), remindersSent: 0, cadence: REMINDER_CADENCE }), (d) => d) },
       },
     };

@@ -17,6 +17,7 @@ import {
   composeHandoffSubject,
   deliveryRecheck,
   formatLongDay,
+  handoffUri,
   initialDeliveryStatus,
   isElectronic,
   isMoneyPurpose,
@@ -733,10 +734,12 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       });
       const stored = redactLink(message, url);
       await c.query("update delivery set status = 'handed', link_id = $1, message_text = $2, message_sha256 = $3 where id = $4", [link[0]!.id, stored, sha256Hex(stored), id]);
-      const uri =
-        d.channel === "sms_carson_phone"
-          ? `sms:${d.recipient_snapshot}?body=${encodeURIComponent(message)}`
-          : `mailto:${d.recipient_snapshot}?subject=${encodeURIComponent(composeHandoffSubject({ companyName: co.legal_name ?? co.name, purpose: d.purpose }))}&body=${encodeURIComponent(message)}`;
+      const uri = handoffUri({
+        channel: d.channel,
+        recipient: d.recipient_snapshot,
+        subject: composeHandoffSubject({ companyName: co.legal_name ?? co.name, purpose: d.purpose }),
+        message,
+      });
       return { body: { status: "handed", message, uri, delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0] } };
     }
     // In person, or simulated: sent now, with no link. A simulated message is labelled and never reaches a customer.

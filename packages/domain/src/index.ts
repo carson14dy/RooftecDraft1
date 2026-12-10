@@ -31,6 +31,7 @@ export * from "./document-template";
 export * from "./document-templates.generated";
 export * from "./draft";
 export * from "./evidence";
+export * from "./handoff-address";
 export * from "./inspection";
 export * from "./internal-figure";
 export * from "./labels";

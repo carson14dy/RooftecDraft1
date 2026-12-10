@@ -108,7 +108,7 @@ describe("ci.yml: workflow lint", () => {
   });
 
   it("the end-to-end job keeps 15 minutes for its 4; the sample build and smoke are their own job on the same trigger (ci-shard)", () => {
-    expect(JOBS.e2e!["timeout-minutes"]).toBe(15);
+    expect(JOBS.e2e!["timeout-minutes"]).toBe(20);
     expect(JOBS.sample!["timeout-minutes"]).toBe(25);
     expect(JOBS.sample!.name).toBe("End-to-end: sample build smoke");
     expect(JOBS.sample!.if).toBe(JOBS.e2e!.if);

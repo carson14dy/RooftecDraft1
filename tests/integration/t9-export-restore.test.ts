@@ -209,7 +209,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
         "payment_document", "work_day", "change_order", "change_order_return_file", "material_day", "job_document", "crew_member", "crew_document",
         "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "supplier", "material_order",
         "material_order_line", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff", "project", "punch_item", "closeout_check", "inspection_answer", "inspection_finding", "hidden_condition", "inspection_photo", "project_waste",
-        "completion_record", "closeout_document", "warranty_record", "team", "role_permission", "member_permission", "word_change", "job_counter", "project_step_entered", "inquiry", "business_hours", "notification", "notification_choice", "tool_list", "tool_task", "tool_note", "project_gc_assignment", "commission_rate", "project_lead_type", "commission_line", "revenue_visibility",
+        "completion_record", "closeout_document", "warranty_record", "team", "role_permission", "member_permission", "word_change", "job_counter", "project_step_entered", "inquiry", "business_hours", "notification", "notification_choice", "tool_list", "tool_task", "tool_note", "project_gc_assignment", "commission_rate", "project_lead_type", "commission_line", "revenue_visibility", "project_sales_language_change",
         "city_tag_change", "city_refresh_run", "city_export_upload", "city_permit_export", "setting_value", "custom_rate", "company_legal_value", "company_support_value", "support_message", "price_import", "standing_price"];
       // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
       const asFiles: Record<string, string> = {
@@ -228,6 +228,11 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
         expect(header, table).not.toContain("pdf");
         if (asFiles[table]) expect(header, table).not.toContain(asFiles[table]);
       }
+      // A29 (migrations 057, 058): the visit's arrived time and confirm note, the consent stamp and the sales language.
+      const header = (table: string) => strFromU8(files[`csv/${table}.csv`]!).split("\r\n")[0]!.split(",");
+      expect(header("appointment")).toEqual(expect.arrayContaining(["arrived_at", "arrived_by", "confirm_note"]));
+      expect(header("contact_point")).toEqual(expect.arrayContaining(["consent_recorded_by", "consent_recorded_at"]));
+      expect(header("project")).toContain("sales_language");
       // Money in integer cents, areas in sq ft, lengths in inches; the SKU keeps its leading zeros.
       expect(manifest.units).toMatchObject({
         money: "integer cents (price_event.price_cents; estimate_version.base_cents, extras_cents and total_cents; payment_schedule.contract_cents; installment.amount_cents; payment_event.amount_cents; payment_document.contract_cents, paid_to_date_cents, due_now_cents and amount_cents)",

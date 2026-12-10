@@ -5,7 +5,9 @@ Tier guess: L (it changes who AWS lets deploy)
 Skill stack (DYT Brain, Skill stacks): Bug fix
 
 ## Goal
-The deploy workflow can sign in to AWS again after the rename. The deploy role trusts exactly `repo:carson14dy/RooftecDraft1:ref:refs/heads/main` and no other repository or branch.
+The deploy workflow can sign in to AWS again after the rename. The deploy role trusts exactly `repo:carson14dy@295004403/RooftecDraft1@1441473622:ref:refs/heads/main` and no other repository or branch.
+
+Update 2026-12-10: GitHub's token for this repository carries the ID form of the subject (owner and repository each followed by `@` and their number), not the name form `repo:carson14dy/RooftecDraft1:ref:refs/heads/main` this brief first named. CloudTrail recorded the ID form on the refused sign-in; Carson approved and applied the ID-form trust live, and main follows it ([note](../changes/2026-12-10-deploy-trust-id-sub.md)).
 
 ## Why
 Carson renamed the repository from `carson14dy/SiouxFallsApp` to `carson14dy/RooftecDraft1` and made it public (2026-12-09). GitHub's sign-in token names the repository by its current name. The role still names the old one, so every deploy would be refused, and nothing deploys until this is fixed. Pinning the new name exactly keeps the old rule: only `main` of this one repository may deploy. That matters more now that the repository is public and anyone can open a pull request against it.

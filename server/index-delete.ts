@@ -42,7 +42,7 @@ export const PURGE_REASONS: Record<string, string> = {
   ...Object.fromEntries(
     [
       "appointment", "call_activity", "closeout_check", "closeout_document", "commission_line", "completion_record", "cost_entry", "crew_assignment",
-      "hidden_condition", "inbound_event", "inquiry", "inspection_answer", "inspection_finding", "inspection_photo", "job_document", "measurement", "permit", "project_waste", "punch_item", "readiness_signoff", "schedule_entry", "signed_link",
+      "hidden_condition", "inbound_event", "inquiry", "inspection_answer", "inspection_finding", "inspection_photo", "job_document", "measurement", "permit", "project_sales_language_change", "project_waste", "punch_item", "readiness_signoff", "schedule_entry", "signed_link",
       "site_review", "tool_note", "tool_task", "warranty_record",
     ].map((t) => [t, "other records"]),
   ),

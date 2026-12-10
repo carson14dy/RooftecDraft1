@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import {
   CONSTANTS,
+  CUSTOM_PRICE_IDS,
   SETTINGS_LIST,
   READ_TYPED_IDS,
   designWord,
@@ -137,6 +138,19 @@ describe("A18 round 1: stored-not-read, canonical prices, LAB-4 above LAB-2", ()
   });
   it("the typeable lines are the Owner-only unset ones", () => {
     expect(SETTINGS_LIST.filter(isTypeable).map((e) => e.id).sort()).toEqual(["LAB-5", "MAT-4", "MAT-7", "PRC-3", "PRC-6", "PRC-7", "PRC-8", "PRM-1", "PRM-2", "STM-6"]);
+  });
+  it("the canvass score lines (CNV-1 to CNV-10) are signed Provisional and read-only: not typeable, no custom price, no typed read, so no value is stored and not read", () => {
+    const cnv = SETTINGS_LIST.filter((e) => e.id.startsWith("CNV-"));
+    expect(cnv.map((e) => e.id)).toEqual(Array.from({ length: 10 }, (_, i) => `CNV-${i + 1}`));
+    for (const e of cnv) {
+      expect(e.signed, e.id).toBe("Provisional");
+      expect(isTypeable(e), e.id).toBe(false);
+      expect(CUSTOM_PRICE_IDS, e.id).not.toContain(e.id);
+      expect(READ_TYPED_IDS, e.id).not.toContain(e.id);
+      // The walk list reads the signed block (CONSTANTS); a typed value on the line resolves to nothing (and the line view never shows storedNotRead).
+      expect(resolveTyped(e, null, "99").value, e.id).toBeNull();
+      expect(CONSTANTS, e.id).toHaveProperty(e.id);
+    }
   });
   it("a custom price is positive, canonical and at most two places", () => {
     expect(customText("PRC-1", "385")).toBe("385.00");

@@ -168,6 +168,11 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
     const target = oneOf(req.body, "step", STEPS);
     const token = revision(req.body);
     assertMoveTarget(actor, target);
+    // Lock the job, then its stage rows (the stage route locks the job first too), and only then read the token and the stages: a stage write
+    // that was already in flight finishes first and this read sees it, so the token check below answers 409 instead of planning on a stale state.
+    const locked = await c.query("select 1 from project where id = $1 and company_id = $2 and deleted_at is null for update", [id, actor.companyId]);
+    if (!locked.rowCount) throw new HttpError(404, "not_found", "Not found.");
+    await c.query("select 1 from project_stage_status where project_id = $1 order by stage_key for update", [id]);
     const job = await c.query<{ revision: number; stages: Record<string, StageState>; quote_states: QuoteState[]; completions: string[]; retired_reason: string | null }>(
       `select p.revision + coalesce((select sum(s.revision) from project_stage_status s where s.project_id = p.id), 0) as revision,
               (select coalesce(json_object_agg(s.stage_key, s.state), '{}') from project_stage_status s where s.project_id = p.id) as stages,
@@ -188,8 +193,9 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
     if ("refused" in plan) throw new HttpError(422, "move_refused", plan.refused.message, { reason: plan.refused.code, ...(plan.refused.stage ? { stage: plan.refused.stage } : {}) });
     for (const w of plan.writes) {
       assertStageWrite(actor, w.stage);
-      const done = await c.query("update project_stage_status set state = $1 where project_id = $2 and stage_key = $3 returning 1", [w.state, id, w.stage]);
-      if (!done.rowCount) throw new HttpError(404, "not_found", "Not found.");
+      // Guarded by the state the plan started from: a stage that is no longer in it is a change this move did not see, never overwritten.
+      const done = await c.query("update project_stage_status set state = $1 where project_id = $2 and stage_key = $3 and state = $4 returning 1", [w.state, id, w.stage, j.stages[w.stage]]);
+      if (!done.rowCount) throw new HttpError(409, "stale_revision", "This job changed since you read it; read it again and retry.");
     }
     const step = plan.writes.length ? await recordStep(c, id) : (await stepsOf(c, [id])).get(id)!;
     // The second check: the stored facts, not the plan, say where the job is. Anything but the target rolls the writes back.

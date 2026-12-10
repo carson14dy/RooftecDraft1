@@ -20,6 +20,7 @@ import {
 
 import { type Action, type Actor, canSeeCommission, HttpError } from "./authorize";
 import { isUuid } from "./db";
+import { assertStageWrite } from "./job-scope";
 import { recordStep, stepsOf } from "./steps";
 import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
 import { registerProductionRoutes } from "./production";
@@ -430,11 +431,15 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   }));
 
   // A stage status is a status: it never creates a Project or any evidence (CG1, invariant 10).
-  api.post("/projects/:id/stages/:key", route("project.manage", async (req, _a, c) => {
+  // A27b: the role gate asks the decoded :key here (assertStageWrite), the one gate a Pipeline move asks too; no path pattern stands in for it.
+  // The job row is locked first, as a Pipeline move locks it before its stage rows, so the two never wait on each other in a circle.
+  api.post("/projects/:id/stages/:key", route("project.manage", async (req, actor, c) => {
     const id = idParam(req);
     const state = oneOf(req.body, "state", STAGE_STATES);
     const stageKey = String(req.params.key);
+    assertStageWrite(actor, stageKey);
     const b = obj(req.body);
+    await c.query("select 1 from project where id = $1 for update", [id]);
     const { rows } = await c.query(
       "update project_stage_status set state = $1 where project_id = $2 and stage_key = $3 and revision = $4 returning stage_key as key, state, revision",
       [state, id, stageKey, revision(b)],

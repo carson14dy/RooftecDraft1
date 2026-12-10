@@ -143,6 +143,78 @@ describe.skipIf(!hasDatabase)("A27b: pipeline moves", () => {
     expect(await move(gc, id, "materials")).toMatchObject({ status: 422, body: { reason: "resets_stage", stage: "install" } });
   });
 
+  // Express routes a trailing slash, an encoded letter in :key and any letter case to the stage handler; the role gate asks the decoded key there.
+  const variants = (id: string, key: string) => {
+    const enc = `%${key.charCodeAt(0).toString(16)}${key.slice(1)}`;
+    return [`/api/projects/${id}/stages/${key}/`, `/api/projects/${id}/stages/${enc}`, `/api/Projects/${id}/Stages/${key}`];
+  };
+
+  it("Sales at Full cannot write a stage past Agreement by a trailing slash, an encoded key or another letter case", async () => {
+    const id = await fresh("sales-variants");
+    expect((await setPipeline("estimator", "full")).status).toBe(201);
+    try {
+      for (const key of ["materials", "install", "closeout", "paid"]) {
+        for (const path of variants(id, key)) {
+          const rev = ((await w.request(sales, "GET", `/api/projects/${id}`)).body.stages as { key: string; revision: number }[]).find((s) => s.key === key)!.revision;
+          const r = await w.request(sales, "POST", path, { state: "in_progress", revision: rev });
+          expect(r.status, path).toBe(403);
+          expect(r.body.message, path).toMatch(/up to Agreement/);
+        }
+      }
+      expect(await stages(id)).toMatchObject({ materials: "not_started", install: "not_started", closeout: "not_started", paid: "not_started" });
+    } finally {
+      expect((await setPipeline("estimator", "read")).status).toBe(201);
+    }
+  });
+
+  it("the General contractor cannot write a stage outside Materials, Install and Closeout by any URL form (the path gate fails closed)", async () => {
+    const id = await fresh("gc-variants");
+    expect((await move(pm, id, "materials")).status).toBe(200);
+    for (const key of ["lead", "inspection", "quote", "agreement", "paid"]) {
+      for (const path of [`/api/projects/${id}/stages/${key}`, ...variants(id, key)]) {
+        const rev = ((await w.request(gc, "GET", `/api/projects/${id}`)).body.stages as { key: string; revision: number }[]).find((s) => s.key === key)!.revision;
+        const r = await w.request(gc, "POST", path, { state: "done", revision: rev });
+        expect(r.status, path).toBe(403);
+      }
+    }
+    expect(await stages(id)).toMatchObject({ lead: "in_progress", inspection: "not_started", quote: "not_started", agreement: "not_started", paid: "not_started" });
+  });
+
+  it("a stage written after the move's read cannot be reset by the move: 409, and the stage keeps its state", async () => {
+    const id = await fresh("lost-update");
+    expect((await move(w.ownerA, id, "install")).status).toBe(200);
+    expect(await stages(id)).toMatchObject({ install: "in_progress" });
+    const token = (await row(w.ownerA, id)).moveRevision;
+    // A second connection sets Install done and holds the row until after the move has started: the move would plan Install back to not started.
+    const other = await w.pool.connect();
+    try {
+      await other.query("begin");
+      await other.query("update project_stage_status set state = 'done' where project_id = $1 and stage_key = 'install'", [id]);
+      const pending = move(w.ownerA, id, "materials", token);
+      await new Promise((r) => setTimeout(r, 700));
+      await other.query("commit");
+      const r = await pending;
+      expect(r.status, JSON.stringify(r.body)).toBe(409);
+      expect(r.body.error).toBe("stale_revision");
+    } finally {
+      other.release();
+    }
+    expect((await stages(id)).install).toBe("done");
+  });
+
+  it("a stage write and a move on one job at the same time never deadlock", async () => {
+    const id = await fresh("no-deadlock");
+    for (let i = 0; i < 6; i++) {
+      const detail = (await w.request(w.ownerA, "GET", `/api/projects/${id}`)).body.stages as { key: string; revision: number }[];
+      const tok = (await row(w.ownerA, id)).moveRevision;
+      const rs = await Promise.all([
+        w.request(w.ownerA, "POST", `/api/projects/${id}/stages/inspection`, { state: i % 2 ? "in_progress" : "not_started", revision: detail.find((s) => s.key === "inspection")!.revision }),
+        w.request(pm, "POST", `/api/pipeline/${id}/move`, { step: i % 2 ? "leads" : "quote", revision: tok }),
+      ]);
+      for (const r of rs) expect([200, 409, 422], JSON.stringify(r.body)).toContain(r.status);
+    }
+  });
+
   it("Crew move nothing, and the unsigned move nothing", async () => {
     const id = await fresh("crew");
     expect((await w.request(w.crewA, "POST", `/api/pipeline/${id}/move`, { step: "quote", revision: 1 })).status).toBe(403);

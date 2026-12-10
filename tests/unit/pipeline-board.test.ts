@@ -79,6 +79,14 @@ describe("the Move sheet's step list (the design's P-23)", () => {
     expect(staysOpenLines(null, "materials")).toEqual([]);
     expect(staysOpenLines(preview, "proposal")).toEqual([]);
   });
+  it("what stays open also lists an in-progress stage a move back puts back to not started", () => {
+    const at = { stages: { lead: "done", inspection: "done", quote: "done", agreement: "done", materials: "done", install: "in_progress" }, retiredReason: null } as const;
+    expect(staysOpenLines({ ...at, stages: { ...at.stages } }, "materials")).toEqual(["Goes back to not started: Install"]);
+    // Forward writes (a stage started) are not listed as open work.
+    expect(staysOpenLines({ stages: { lead: "done", inspection: "done", quote: "done", agreement: "done" }, retiredReason: null }, "install")).toEqual(["Materials is not done."]);
+    const b = moveSheetBag({ job: "P-1001", role: "owner_admin", current: "install", chosen: "materials", preview: { ...at, stages: { ...at.stages } }, previewFailed: false, err: "", busy: false, pick: () => {}, save: () => {} });
+    expect(b.kitM.blockers).toEqual([{ t: "Goes back to not started: Install" }]);
+  });
 });
 
 describe("the sheets' values", () => {

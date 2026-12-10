@@ -159,11 +159,11 @@ export async function jobScopeFor(c: pg.PoolClient, actor: Actor, action: Action
     return out;
   }
   const gcWrite = actor.role === "general_contractor" && write;
-  // A stage write, through the stage route or a Pipeline move: one gate for both (assertStageWrite).
-  const stageRoute = write && action === "project.manage" ? /^\/projects\/[^/]+\/stages\/([^/]+)$/.exec(req.path) : null;
-  if (stageRoute) assertStageWrite(actor, stageRoute[1]!);
   // The General contractor's Pipeline: he moves a job between Materials and Closeout, and edits no lead, call, appointment or retirement.
-  // A Pipeline move passes here and answers to assertMoveTarget and assertStageWrite for each write it makes.
+  // The role gate on a stage (assertStageWrite) is not asked here by path: a path regex misses what Express still routes (a trailing slash, an
+  // encoded letter, another letter case). The stage route and a Pipeline move ask it on the decoded key and the planned writes, in the handler.
+  // This path test only lets the two exact paths through for the General contractor; any other form of them is refused (it fails closed).
+  const stageRoute = write && action === "project.manage" ? /^\/projects\/[^/]+\/stages\/[^/]+$/.test(req.path) : false;
   if (gcWrite && action === "project.manage" && !stageRoute && !/^\/pipeline\/[^/]+\/move$/.test(req.path)) {
     throw new HttpError(403, "forbidden", GC_NOT_YOURS);
   }

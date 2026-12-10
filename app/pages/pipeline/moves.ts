@@ -66,10 +66,14 @@ export function moveSteps(role: string | undefined, current: string, chosen: str
   });
 }
 
-/** "What stays open" for the chosen step: the earlier stages that are not done (planMove's staysOpen), worded for the sheet. */
+/**
+ * "What stays open" for the chosen step: the earlier stages that are not done (planMove's staysOpen), worded for the sheet, then each
+ * in-progress stage a move back puts back to not started (planMove's writes to not_started), so the sheet shows every write that undoes work.
+ */
 export function staysOpenLines(p: PreviewInput | null, target: string): string[] {
   if (!p || !target || !(STEPS as readonly string[]).includes(target)) return [];
   const plan = previewMove(p, target as Step);
   if ("refused" in plan) return [];
-  return plan.staysOpen.filter((k) => (MOVE_STAGES as readonly string[]).includes(k)).map((k) => `${STAGE_WORD[k]} is not done.`);
+  const open = plan.staysOpen.filter((k) => (MOVE_STAGES as readonly string[]).includes(k)).map((k) => `${STAGE_WORD[k]} is not done.`);
+  return [...open, ...plan.writes.filter((w) => w.state === "not_started").map((w) => `Goes back to not started: ${STAGE_WORD[w.stage]}`)];
 }

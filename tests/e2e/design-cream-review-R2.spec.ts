@@ -303,9 +303,12 @@ test("A15: an Estimator on a job another rep sold opens Measurements, Quote and 
     await page.goto(`/projects/${job}/measurements`);
     await expect(page.getByRole("heading", { name: "Sections" })).toBeVisible();
     await expect(page.locator("main")).not.toContainText("$");
-    for (const tab of ["quote", "agreement"]) {
+    // A31a: the Quote page answers an Estimator on another rep's job with its own "on another person's job" panel (old: the "Permission needed" state panel,
+    // which the Agreement page still shows). The assertion's intent is unchanged: a refusal heading and no dollar figure.
+    const refusals = { quote: "This quote is on another person’s job", agreement: "Permission needed" };
+    for (const [tab, heading] of Object.entries(refusals)) {
       await page.goto(`/projects/${job}/${tab}`);
-      await expect(page.getByRole("heading", { name: "Permission needed" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: heading })).toBeVisible();
       await expect(page.locator("main")).not.toContainText("$");
     }
     expect(problems).toEqual([]);

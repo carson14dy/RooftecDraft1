@@ -320,7 +320,8 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
     [
       v.prepared ? tp("Prepared {1} by {2}", momentText(v.prepared.at, zone), v.prepared.name ?? t("a former member")) : "",
       MODE_WORD(v),
-      !gc && v.total?.known ? tp("Total {1}", money(v.total.value)) : "",
+      // Unknown is not zero and not silent: a cost-derived version with no total yet (margin unset) says so in its row.
+      gc ? "" : v.total?.known ? tp("Total {1}", money(v.total.value)) : t("Total unknown"),
       v.state === "returned" && v.stateReason ? tp("{1}: {2}", (v.withdrawn ? t("Withdrawn") : t("Returned")).toLowerCase(), v.stateReason) : "",
     ].filter(Boolean).join(" · ");
   const verList = vers.slice().reverse().map((v) => {

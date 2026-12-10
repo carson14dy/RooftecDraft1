@@ -297,6 +297,8 @@ test("FX07: an approved version keeps $9,250.00 after the live inputs move to $9
     await ap.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(ap).toHaveCount(0);
     await expect(main.getByText(/^Approved by /).first()).toBeVisible();
+    // The stored copy's fingerprint shows once the approval's document is stored and the page has reloaded: wait for it rather than read the text at once.
+    await expect(main).toContainText(/Fingerprint [0-9a-f]{4}…[0-9a-f]{4}/);
     const hash = /Fingerprint ([0-9a-f]{4}…[0-9a-f]{4})/.exec(await main.innerText())![1];
     await expect(main).toContainText("House, A main: asphalt shingles, 15.00 squares, pitch 6.00/12");
 

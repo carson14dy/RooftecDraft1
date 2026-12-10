@@ -91,21 +91,97 @@ create constraint trigger project_sales_language_change_settled after insert on 
   deferrable initially deferred for each row execute function project_sales_language_change_settled();
 revoke all on function project_sales_language_change_settled() from public;
 
--- ---------- one contact's opt-out, wherever it was recorded ----------
--- An opt-out recorded on any job of the company wins for the same person and the same number or address on every job (the point's own
--- contact, or any contact with the same kind and normalized value). Used by the project read, the delivery recheck and the send form.
+-- ---------- one contact's opt-out and stop, wherever it was recorded ----------
+-- An opt-out recorded on any job of the company wins for the same person and the same number or address on every job: the point's own
+-- contact, any contact merged with it (A45, 072: coalesce(merged_into, id) is the customer, seen from the survivor or from a member), or
+-- any contact with the same kind and normalized value. Two separate EXISTS clauses, so each reads an index (project_contact_contact_idx by
+-- contact, encounter_outcome_opt_out_idx by job, both made below; contact_point_match_idx by company, kind, normalized) instead of scanning the company. Not security definer: row-level security
+-- and the company filter apply as the caller. plpgsql, so that the merge and stop columns (added by 072, after this file) are read late.
+create index project_contact_contact_idx on project_contact (company_id, contact_id);
+create index encounter_outcome_opt_out_idx on encounter_outcome (company_id, project_id) where kind = 'opt_out';
 create function contact_point_opted_out(p_point uuid) returns boolean
-  language sql stable set search_path = public, pg_temp
+  language plpgsql stable set search_path = public, pg_temp
   as $$
-    select exists (
-      select 1
-        from contact_point me
-        join contact_point cp on cp.company_id = me.company_id
-         and (cp.contact_id = me.contact_id or (cp.kind = me.kind and cp.normalized = me.normalized))
-        join project_contact pc on pc.company_id = cp.company_id and pc.contact_id = cp.contact_id
-        join encounter_outcome e on e.company_id = pc.company_id and e.project_id = pc.project_id and e.kind = 'opt_out'
-       where me.id = p_point and me.company_id = app_company_id())
-  $$;
+declare
+  me record;
+begin
+  select cp.company_id, cp.kind, cp.normalized, coalesce(c.merged_into, c.id) as survivor into me
+    from contact_point cp join contact c on c.company_id = cp.company_id and c.id = cp.contact_id
+   where cp.id = p_point and cp.company_id = app_company_id();
+  if not found then
+    return false;
+  end if;
+  -- by the customer: this contact and every contact merged with it
+  if exists (
+       select 1
+         from contact g
+         join project_contact pc on pc.company_id = g.company_id and pc.contact_id = g.id
+         join encounter_outcome e on e.company_id = pc.company_id and e.project_id = pc.project_id and e.kind = 'opt_out'
+        where g.company_id = me.company_id and (g.id = me.survivor or g.merged_into = me.survivor)) then
+    return true;
+  end if;
+  -- by the number or address, on any contact of the company
+  return exists (
+       select 1
+         from contact_point cp
+         join project_contact pc on pc.company_id = cp.company_id and pc.contact_id = cp.contact_id
+         join encounter_outcome e on e.company_id = pc.company_id and e.project_id = pc.project_id and e.kind = 'opt_out'
+        where cp.company_id = me.company_id and cp.kind = me.kind and cp.normalized = me.normalized);
+end
+$$;
+
+-- ---------- may this point be offered text (or email)? one rule for the project read and the send form ----------
+-- False when: the point is not the channel's kind or has no consent for it; an opt-out stands (contact_point_opted_out, or an opt-out on the
+-- job p_project); a customer's stop on the channel (contact.stop_text_at / stop_email_at, 072) is set on any contact in the merge group; or,
+-- for a merged customer (more than one contact in the group), a member's phone (or email) points say no with none saying yes.
+-- This mirrors server/deliveries.ts mergedStops + suppressionInputs, which refuse the same cases at send time (CG5).
+create function contact_point_may_contact(p_point uuid, p_channel text, p_project uuid default null) returns boolean
+  language plpgsql stable set search_path = public, pg_temp
+  as $$
+declare
+  me record;
+  merged boolean;
+begin
+  if p_channel not in ('text', 'email') then
+    return false;
+  end if;
+  select cp.company_id, cp.kind, cp.consent_text, cp.consent_email, coalesce(c.merged_into, c.id) as survivor into me
+    from contact_point cp join contact c on c.company_id = cp.company_id and c.id = cp.contact_id
+   where cp.id = p_point and cp.company_id = app_company_id();
+  if not found then
+    return false;
+  end if;
+  if p_channel = 'text' and not (me.kind = 'phone' and me.consent_text) then
+    return false;
+  end if;
+  if p_channel = 'email' and not (me.kind = 'email' and me.consent_email) then
+    return false;
+  end if;
+  if contact_point_opted_out(p_point) then
+    return false;
+  end if;
+  if p_project is not null and exists (select 1 from encounter_outcome e where e.company_id = me.company_id and e.project_id = p_project and e.kind = 'opt_out') then
+    return false;
+  end if;
+  if exists (
+       select 1 from contact g
+        where g.company_id = me.company_id and (g.id = me.survivor or g.merged_into = me.survivor)
+          and (case p_channel when 'text' then g.stop_text_at else g.stop_email_at end) is not null) then
+    return false;
+  end if;
+  select count(*) > 1 into merged from contact g where g.company_id = me.company_id and (g.id = me.survivor or g.merged_into = me.survivor);
+  if merged and exists (
+       select 1
+         from contact g
+         join contact_point q on q.company_id = g.company_id and q.contact_id = g.id and q.kind::text = (case p_channel when 'text' then 'phone' else 'email' end)
+        where g.company_id = me.company_id and (g.id = me.survivor or g.merged_into = me.survivor)
+        group by g.id
+       having not bool_or(case p_channel when 'text' then q.consent_text else q.consent_email end)) then
+    return false;
+  end if;
+  return true;
+end
+$$;
 
 -- ---------- row-level security and grants (the house shape) ----------
 alter table project_sales_language_change enable row level security;

@@ -25,7 +25,10 @@ begin
   if old.arrived_at is not null then
     new.arrived_at := old.arrived_at;
     new.arrived_by := old.arrived_by;
-    -- The visit happened: it is not cancelled afterwards.
+    -- The visit happened: it is not cancelled or moved afterwards (the route says 409; this is the same rule in the database).
+    if new.starts_at is distinct from old.starts_at or new.ends_at is distinct from old.ends_at then
+      raise exception 'a visit that has arrived cannot be moved' using errcode = 'check_violation';
+    end if;
     if new.state = 'cancelled' and old.state <> 'cancelled' then
       raise exception 'a visit that has arrived cannot be cancelled' using errcode = 'check_violation';
     end if;
@@ -35,7 +38,8 @@ begin
     if not is_active_member(new.company_id, array['owner_admin', 'project_manager']::member_role[]) then
       raise exception 'only an active Owner, Admin or Project manager marks a visit arrived' using errcode = 'insufficient_privilege';
     end if;
-    if old.state = 'cancelled' then
+    -- Arriving while cancelling in the same statement is the same refusal: a visit is never both cancelled and arrived.
+    if old.state = 'cancelled' or new.state = 'cancelled' then
       raise exception 'a cancelled visit has no arrived time' using errcode = 'check_violation';
     end if;
     new.arrived_at := now();
@@ -61,7 +65,9 @@ alter table contact_point
 -- "no" until a yes), and "unknown" is carried by the stamp: a point nobody answered has no stamp and reads "not recorded". The stamp is
 -- set here, never from the request: on insert when a choice is yes or the route says the request answered (the transaction setting
 -- rooftec.consent_answered, set by the route only when the request sent an explicit yes or no), and on any change of a choice or the first
--- answer to an unanswered point. A body that changes nothing on an answered point does not restamp. The table's owner (restore, seed)
+-- answer to an unanswered point. (rooftec.consent_answered is a transaction-local hint, set by the routes with set_config(..., true); it
+-- decides only whether an unanswered point counts as answered. The stamp itself is always the caller and now(), never a value the hint or
+-- the request carries.) A body that changes nothing on an answered point does not restamp. The table's owner (restore, seed)
 -- keeps what it writes.
 create function contact_point_consent_stamp() returns trigger
   language plpgsql set search_path = public, pg_temp

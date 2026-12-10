@@ -373,8 +373,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
                                'text', cp.consent_text, 'email', cp.consent_email, 'revision', cp.revision,
                                -- Text is offered only with the person's text consent and while no opt-out is recorded for that person
                                -- or number on any job of the company (058).
-                               'mayText', (cp.kind = 'phone' and cp.consent_text and not contact_point_opted_out(cp.id)
-                                 and not exists (select 1 from encounter_outcome e where e.project_id = $1 and e.kind = 'opt_out')),
+                               'mayText', contact_point_may_contact(cp.id, 'text', $1),
                                -- Null for a point made before the record existed: the page reads "not recorded".
                                'consentRecordedAt', cp.consent_recorded_at, 'consentRecordedBy', cp.consent_recorded_by)) filter (where cp.id is not null), '[]') as points
                            from project_contact pc join contact ct on ct.id = pc.contact_id

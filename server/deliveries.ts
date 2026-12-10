@@ -338,13 +338,15 @@ export interface CopyRequest {
  * The pre-send check (CG5) for an executed copy before it is queued, on the channel chosen for it: the signer on the
  * project, the phone number or email the signer's own, its channel consent and the manual e-records consent (N18-7).
  * A copy that would be suppressed at its handoff is refused before anything commits, so a signer is never left without
- * a deliverable executed copy (review F1). An opt-out suppresses every channel alike; the project's own is left to the handoff (open
- * item for Carson). A45: a customer's stop, and an opt-out on another contact merged into the customer, are honoured here.
+ * a deliverable executed copy (review F1). An opt-out suppresses every channel alike, and the check reads the same three as the handoff's
+ * recheck (recheckFacts): the job's own opt-out, one on the number or address on another job (contact_point_opted_out) and one in the merge group. A45: a customer's stop, and an opt-out on another contact merged into the customer, are honoured here.
  */
 export async function executedCopyBlock(c: pg.PoolClient, a: { id: string; project_id: string }, copy: CopyRequest, today: string): Promise<SuppressReason | null> {
-  const { rows } = await c.query<{ on_project: boolean; current: string | null; kind: string | null; consent_text: boolean | null; consent_email: boolean | null; erecords: boolean }>(
+  const { rows } = await c.query<{ on_project: boolean; opted_out: boolean; current: string | null; kind: string | null; consent_text: boolean | null; consent_email: boolean | null; erecords: boolean }>(
     `select exists (select 1 from project_contact pc where pc.id = $1 and pc.project_id = $2 and pc.role in ('owner', 'signer'))
               and exists (select 1 from agreement_signer s where s.agreement_id = $3 and s.project_contact_id = $1) as on_project,
+            (exists (select 1 from encounter_outcome e where e.project_id = $2 and e.kind = 'opt_out')
+              or (cp.id is not null and contact_point_opted_out(cp.id))) as opted_out,
             cp.normalized as current, cp.kind, cp.consent_text, cp.consent_email,
             exists (select 1 from evidence e where e.kind = 'e_records_consent' and e.capability_mode in ('manual', 'live') and e.subject_table = 'project_contact'
                       and e.subject_id in (select p2.id::text from project_contact p1 join project_contact p2 on p2.company_id = p1.company_id
@@ -369,7 +371,7 @@ export async function executedCopyBlock(c: pg.PoolClient, a: { id: string; proje
     boundFiles: [],
     contactOnProject: f.on_project,
     recipient: { snapshot: f.current ?? "", current: f.current },
-    ...suppressionInputs(copy.channel, merged.optedOut, merged.consentFalseText ? false : f.consent_text, merged.consentFalseEmail ? false : f.consent_email, { text: merged.stoppedText, email: merged.stoppedEmail }),
+    ...suppressionInputs(copy.channel, merged.optedOut || f.opted_out, merged.consentFalseText ? false : f.consent_text, merged.consentFalseEmail ? false : f.consent_email, { text: merged.stoppedText, email: merged.stoppedEmail }),
     eRecordsConsent: f.erecords,
   });
   return check.ok ? null : check.reason;

@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { attemptWithMessage } from "./agreement-helpers";
-import { createWorld, hasDatabase, type Member, type World } from "./helpers";
+import { attemptWithMessage, execute, localDay, readyToExecute, seedContact, setS49 } from "./agreement-helpers";
+import { createWorld, hasDatabase, type Member, newProject, type World } from "./helpers";
+import { addPrices, ODD_PRICES, syntheticFull } from "./quote-helpers";
 import { asMember } from "./payment-sql-helpers";
 
 // A29 (Project: lead), engine part (Carson, 2026-12-09, Owner first): a visit's arrived time and confirm note (057), consent recorded by and
@@ -374,6 +375,149 @@ describe.skipIf(!hasDatabase)("A29: the lead engine", () => {
       const pmLang = await w.request(pm, "POST", `/api/projects/${made.id}/sales-language`, { salesLanguage: "en", note: "Back", revision: cls.body.revision });
       expect(pmLang.status).toBe(201);
       expect(pmLang.body).not.toHaveProperty("leadFrom");
+    });
+  });
+  describe("a customer's stop and the merge group win over consent wherever text or email is offered (round 2)", () => {
+    let seq = 300;
+    const mk = async (over: Record<string, unknown> = {}) => {
+      const n = seq++;
+      return (await w.request(w.ownerA, "POST", "/api/projects", lead({ contact: { name: `Stop Sam ${n}`, phone: `605-555-${String(n).padStart(4, "0")}`, email: `stop${n}@example.test`, consentText: true, consentEmail: true, ...over } }))).body.project.id as string;
+    };
+    const contactOf = async (pid: string) => (await w.pool.query("select contact_id from project_contact where project_id = $1", [pid])).rows[0].contact_id as string;
+    const rev = async (cid: string) => (await w.pool.query("select revision from contact where id = $1", [cid])).rows[0].revision as number;
+    const stop = async (cid: string, channels: string[]) =>
+      expect((await w.request(w.ownerA, "POST", `/api/customers/${cid}/do-not-contact`, { channels, revision: await rev(cid) })).status).toBe(200);
+    const merge = async (member: string, into: string) =>
+      expect((await w.request(w.ownerA, "POST", `/api/customers/${member}/merge`, { into, revision: await rev(member), idempotencyKey: randomUUID() })).status).toBe(200);
+    const form = async (pid: string) => {
+      const f = await w.request(w.ownerA, "GET", `/api/projects/${pid}/agreement`);
+      expect(f.status, JSON.stringify(f.body)).toBe(200);
+      const pts = f.body.contacts[0].points as { kind: string; consent: boolean }[];
+      return { phone: pts.find((x) => x.kind === "phone")!.consent, email: pts.find((x) => x.kind === "email")!.consent };
+    };
+    const emailPoint = (p: any) => p.contacts[0].points.find((x: { kind: string }) => x.kind === "email");
+
+    it("a stopped contact: mayText false and the form's phone consent false; a text stop leaves email, an email stop leaves text", async () => {
+      const a = await mk();
+      expect(await form(a)).toEqual({ phone: true, email: true });
+      await stop(await contactOf(a), ["text"]);
+      expect(phonePoint(await read(a)).mayText).toBe(false);
+      expect((await read(a)).mayText).toBe(false);
+      expect(await form(a)).toEqual({ phone: false, email: true });
+      const b = await mk();
+      await stop(await contactOf(b), ["email"]);
+      expect(await form(b)).toEqual({ phone: true, email: false });
+      expect(phonePoint(await read(b)).mayText).toBe(true);
+    });
+
+    it("the stop reaches the whole merge group, from the survivor and from the member", async () => {
+      const keep = await mk(), member = await mk(), other = await mk();
+      const ck = await contactOf(keep), cm = await contactOf(member);
+      await stop(cm, ["text", "email"]); // stop recorded on the member, then merged into the survivor
+      await merge(cm, ck);
+      for (const id of [keep, member]) {
+        expect([id, phonePoint(await read(id)).mayText]).toEqual([id, false]);
+        expect([id, await form(id)]).toEqual([id, { phone: false, email: false }]);
+      }
+      expect((await form(other)).phone).toBe(true);
+      // and the other way: stop on the survivor, seen from a member merged later
+      const s2 = await mk(), m2 = await mk();
+      await stop(await contactOf(s2), ["text"]);
+      await merge(await contactOf(m2), await contactOf(s2));
+      expect(phonePoint(await read(m2)).mayText).toBe(false);
+      expect((await form(m2)).phone).toBe(false);
+    });
+
+    it("an opt-out on a merged sibling's job stops text and email on every job of the group", async () => {
+      const keep = await mk(), member = await mk();
+      await merge(await contactOf(member), await contactOf(keep));
+      expect((await w.request(w.ownerA, "POST", `/api/projects/${member}/outcomes`, { kind: "opt_out", note: "Stop" })).status).toBe(201);
+      for (const id of [keep, member]) {
+        expect(phonePoint(await read(id)).mayText, id).toBe(false);
+        expect(emailPoint(await read(id)).mayText ?? false, id).toBe(false);
+        expect(await form(id), id).toEqual({ phone: false, email: false });
+      }
+    });
+
+    it("the send form's email row honours an email stop and an opt-out", async () => {
+      const a = await mk();
+      await stop(await contactOf(a), ["email"]);
+      expect((await form(a)).email).toBe(false);
+      const b = await mk();
+      expect((await w.request(w.ownerA, "POST", `/api/projects/${b}/outcomes`, { kind: "opt_out", note: "Stop" })).status).toBe(201);
+      expect((await form(b)).email).toBe(false);
+    });
+
+    it("the lookup is plain SQL (not security definer, fixed search_path) and answers false for another company's point", async () => {
+      const row = (await w.pool.query("select prosecdef, proconfig from pg_proc where proname in ('contact_point_opted_out', 'contact_point_may_contact')")).rows;
+      expect(row.length).toBe(2);
+      for (const r of row) {
+        expect(r.prosecdef).toBe(false);
+        expect(String(r.proconfig)).toMatch(/search_path/);
+      }
+      const a = await mk();
+      const pt = (await w.pool.query("select cp.id from contact_point cp join project_contact pc on pc.contact_id = cp.contact_id where pc.project_id = $1 and cp.kind = 'phone'", [a])).rows[0].id;
+      expect(await asMember(w, w.ownerB, async (c) => (await c.query("select contact_point_may_contact($1, 'text') as v, contact_point_opted_out($1) as o", [pt])).rows[0])).toEqual({ v: false, o: false });
+    });
+
+    it("an arrived visit's times are frozen in the database, as the runtime role", async () => {
+      const id = await mk();
+      const v = (await w.request(w.ownerA, "POST", `/api/projects/${id}/appointments`, { startsAt: "2026-12-24T15:00:00Z", endsAt: "2026-12-24T16:00:00Z" })).body;
+      await asMember(w, w.ownerA, (c) => c.query("update appointment set starts_at = starts_at - interval '1 hour' where id = $1", [v.id])); // before arrival: allowed
+      expect((await w.request(w.ownerA, "POST", `/api/appointments/${v.id}/arrived`, {})).status).toBe(201);
+      for (const sql of ["update appointment set starts_at = starts_at - interval '1 day' where id = $1", "update appointment set ends_at = null where id = $1"]) {
+        expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, sql, [v.id])), sql).toMatch(/cannot be moved/);
+      }
+    });
+  });
+
+  describe("review round 3", () => {
+    it("a proposed visit cannot arrive and be cancelled in one statement, as the runtime role", async () => {
+      const id = (await w.request(w.ownerA, "POST", "/api/projects", lead())).body.project.id;
+      const v = (await w.request(w.ownerA, "POST", `/api/projects/${id}/appointments`, { startsAt: "2026-12-28T15:00:00Z" })).body;
+      const r = await asMember(w, w.ownerA, (c) => attemptWithMessage(c, "update appointment set arrived_at = now(), state = 'cancelled', cancel_reason = 'x' where id = $1", [v.id]));
+      expect(r).toMatch(/^23514.*cancelled visit has no arrived time/);
+      expect((await w.pool.query("select state, arrived_at from appointment where id = $1", [v.id])).rows[0]).toMatchObject({ state: "proposed", arrived_at: null });
+    });
+
+    it("the opt-out lookups have indexes: project_contact by contact, encounter_outcome opt-outs by job", async () => {
+      const { rows } = await w.pool.query("select indexname from pg_indexes where indexname in ('project_contact_contact_idx', 'encounter_outcome_opt_out_idx')");
+      expect(rows.map((x: { indexname: string }) => x.indexname).sort()).toEqual(["encounter_outcome_opt_out_idx", "project_contact_contact_idx"]);
+    });
+
+    describe("an executed copy is refused at the request when the handoff would suppress it", () => {
+      let w2: World;
+      beforeAll(async () => {
+        w2 = await createWorld({ engineSettings: syntheticFull("a29r3") });
+        await addPrices(w2, w2.ownerA, ODD_PRICES);
+        await setS49(w2);
+      }, 120_000);
+      afterAll(async () => w2?.close());
+      const optOut = (projectId: string) => w2.request(w2.ownerA, "POST", `/api/projects/${projectId}/outcomes`, { kind: "opt_out", note: "Synthetic: asked not to be contacted" });
+
+      it("a number that opted out on another job", async () => {
+        const r = await readyToExecute(w2);
+        const other = await newProject(w2, w2.ownerA, "9 Synthetic Optout Way");
+        const o = await seedContact(w2, w2.companyA, other.projectId, "Other Job Opt Out");
+        await w2.pool.query("update contact_point set normalized = (select normalized from contact_point where id = $2) where id = $1", [o.phonePointId, r.owner.phonePointId]);
+        expect((await optOut(other.projectId)).status).toBe(201);
+        const refused = await execute(w2, r.agreement, r.owner, {
+          executedCopyTo: [{ projectContactId: r.owner.projectContactId, channel: "sms_carson_phone", contactPointId: r.owner.phonePointId }],
+          linkExpiresOn: await localDay(w2, 7),
+        });
+        expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+        expect(refused.body).toMatchObject({ error: "executed_copy_unsendable", copies: [{ reason: "opted_out" }] });
+        expect((await w2.pool.query("select state from agreement where id = $1", [r.agreement.id])).rows[0].state).toBe("approved");
+        expect((await w2.pool.query("select count(*)::int as n from delivery where agreement_id = $1 and purpose = 'executed_copy'", [r.agreement.id])).rows[0].n).toBe(0);
+      });
+
+      it("the job's own opt-out", async () => {
+        const r = await readyToExecute(w2);
+        expect((await optOut(r.projectId)).status).toBe(201);
+        const refused = await execute(w2, r.agreement, r.owner);
+        expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+        expect(refused.body).toMatchObject({ error: "executed_copy_unsendable", copies: [{ reason: "opted_out" }] });
+      });
     });
   });
 });

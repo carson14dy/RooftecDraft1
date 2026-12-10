@@ -52,6 +52,10 @@ Carson, 2026-12-10: "The estimates and measurements will be coming from my roof 
 - **Screen.** Self-contained at its own route. Shared edits are one line each in `app/routes.ts` and `server/api.ts`; do not edit `project-measurements.tsx` (A31a retires it). The fixture uses made-up store ids, product ids and amounts; run `npm run secrets:check` early.
 - **Spec pointers for builders:** `docs/spec/README.md`, `data-model.md`, `permissions.md`, `invariants.md`.
 
+## Carson's later words (relayed by the coordinator, 2026-12-10)
+- 2026-12-10. Carson: "you can pull from its knowledge and base so far to put it into place." The coordinator names carson14dy/blender-suite `property-model-pipeline/` (commit ac02c0b) as the source of truth for the export format; its pure data-shape and validation logic may be ported to TypeScript; nothing that imports bpy or Blender is copied (W9).
+- 2026-12-10. Carson: "Make sure it's just a copy." blender-suite and blender-skills are read-only clones (no push, branch, PR or issue there); what Rooftec uses from them is a copy inside this repository (no submodule, package dependency or runtime fetch); each copied piece carries a header naming the source repository, file and commit, so the copy and the original can drift independently.
+
 ## Tests
 - Unit `tests/unit/studio-intake.test.ts` (or the repo's unit folder): accepts the documented shape (synthetic fixture `fixtures/studio/synthetic-v1.rooftec.json`, made-up name, no address, lat/lon null); rejects non-JSON, wrong format, version 2, version "1"; 0/null/negative → unknown; ft → inches and sq ft rounding; estimate amounts null stay null.
 - Integration `tests/integration/studio-intake.test.ts` (TEST_DATABASE_URL):

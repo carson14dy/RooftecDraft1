@@ -14,3 +14,4 @@
 - **Legal audit:** whether a customer's stop and an opt-out on one job must block text and email on every job with the same number or address. The rule here blocks them; send time already did for stops.
 - **Open items:** under "A29" in `docs/plan/open-items.md`.
 - **Checks:** typecheck, unit tests and the database suite (1,729 of 1,730 locally; the one failure is `t14-work-day` test 1, local only), three review rounds.
+- **CI fix (2026-12-10):** the A47 purge guard classifies `project_sales_language_change` (migration 058) as "other records": it is append-only history, so a job that holds a language change refuses a delete for good (`server/index-delete.ts`). Found by `tests/integration/a47-purge.test.ts` on CI; it and `a29-lead-engine.test.ts` pass locally, 79 of 79.

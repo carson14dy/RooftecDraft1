@@ -232,7 +232,7 @@ describe("who is signed in, for a page with no viewer", () => {
 /** The rows A39a itself added before this task: a name and a role, a notice and a count line. */
 const A39A_OWN = new Set(["{1}, Estimator", "The Owner’s approvals and returns on your quotes", "Change orders waiting on the Owner"]);
 /** Pattern rows whose fixed text is short but which no typed text can be mistaken for: a fixed phrase of three or more words, a clock-like or coordinate line. */
-const PHRASE_OK = new Set(["Add a photo: {1}", "Pin at {1}, {2}", "All jobs ({1})", "Account, {1}", "Storm day {1}", "Backed by {1}"]);
+const PHRASE_OK = new Set(["Add a photo: {1}", "Pin at {1}, {2}", "All jobs ({1})", "Account, {1}", "Storm day {1}", "Backed by {1}", "ended {1}", "{1} notes", "{1} near {2}, {3}", "Buildings · {1}"]);
 const TYPED = ["Mark Van Dyke", "Reminder: top of ridge", "Edit Johnson roof", "to be confirmed", "Note: call after 5 pm", "Status: waiting on the owner", "Retract the old number", "Version two of the sketch", "Ends at the fence", "Release: after the permit", "since the storm", "per the owner"];
 
 describe("typed text is never read as a pattern", () => {

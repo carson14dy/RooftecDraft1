@@ -49,7 +49,7 @@ export type SelectionSource =
   | { kind: "territory"; id: string }
   | { kind: "storm"; day: string; km: 0.5 | 1 | 3 };
 
-// ---- GET /api/territories (canvass.read): active ones only. It carries NO stormDay (only POST takes it), and no member list.
+// ---- GET /api/territories (canvass.read): active ones only, with the storm day one was made from (null for a map view), and no member list.
 export interface TerritoryRow {
   id: string;
   name: string;
@@ -62,6 +62,8 @@ export interface TerritoryRow {
   revision: number;
   /** Residential buildings inside it now. */
   buildings: number;
+  /** YYYY-MM-DD when it was made from a storm day, else null. */
+  stormDay: string | null;
 }
 
 // ---- GET /api/canvass/licences (canvass.manage only): Owner/Admin, Project manager and Sales members, with their latest licence
@@ -263,4 +265,8 @@ export interface CanvassActions {
   mapFailed(reason: Exclude<CanvassMapFailure, null>): void;
   /** "Directions": open the person's maps app at the building's point; the coordinates only. */
   directions?(at: { lat: number; lng: number }): void;
+  /** Opens the Withdraw popup for this member (`open("PG-WD")` cannot say whose licence). */
+  openWithdraw?(membershipId: string): void;
+  /** Shows a licence form's refusal under its row. */
+  setLicError?(membershipId: string, text: string): void;
 }

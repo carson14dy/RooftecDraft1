@@ -77,7 +77,7 @@ function feed(R: Any, territory: string, who: string): { data: CanvassData; list
   const t = (R.STORMS.territories as Any[]).find((x) => x.id === territory)!;
   const selection: SelectionBody = { label: t.name, buildings: buildings.slice(0, 500), shown: Math.min(500, buildings.length), total: buildings.length, byStatus, limit: 500, words: { selection: "", notALead: "" }, credit: "" };
   const territories: TerritoryRow[] = (R.STORMS.territories as Any[]).map((x) => ({
-    id: x.id, name: x.name, area: null, assignedTo: x.who ? ID(x.who) : null, assignedName: x.who ? R.PEOPLE[x.who].name : null, createdAt: "2026-11-01T00:00:00Z", revision: 1, buildings: x.buildings,
+    id: x.id, name: x.name, area: null, assignedTo: x.who ? ID(x.who) : null, assignedName: x.who ? R.PEOPLE[x.who].name : null, createdAt: "2026-11-01T00:00:00Z", revision: 1, buildings: x.buildings, stormDay: null,
   }));
   // The roster as the licence list holds it: Gabe and Eli on file through Dec 31, 2026, Carson and Allen not on file (D112.6).
   const lic = (p: string) => R.licOf(p) as Any;

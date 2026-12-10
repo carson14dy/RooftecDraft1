@@ -47,7 +47,7 @@ const selection = (over: Partial<SelectionBody> = {}): SelectionBody => {
   const buildings = [bld(1), bld(2, { status: "interested", assignedTo: "m2", notes: 1 }), bld(3, { status: "do_not_knock", notes: 3, sqFeet: null }), bld(4, { status: "no_answer", assignedTo: "m9", notes: 2 })];
   return { label: "Territory East side", buildings, shown: buildings.length, total: buildings.length, byStatus: byStatus(), limit: 500, words: { selection: "x", notALead: "y" }, credit: "c", ...over };
 };
-const terr = (n: number, over: Partial<TerritoryRow> = {}): TerritoryRow => ({ id: `t-${n}`, name: `Territory ${n}`, area: null, assignedTo: n === 1 ? "m2" : null, assignedName: n === 1 ? "Pat Example" : null, createdAt: "2026-12-01T00:00:00Z", revision: 3, buildings: 40 + n, ...over });
+const terr = (n: number, over: Partial<TerritoryRow> = {}): TerritoryRow => ({ id: `t-${n}`, name: `Territory ${n}`, area: null, assignedTo: n === 1 ? "m2" : null, assignedName: n === 1 ? "Pat Example" : null, createdAt: "2026-12-01T00:00:00Z", revision: 3, buildings: 40 + n, stormDay: null, ...over });
 const licences: LicencesBody = {
   words: "", canvassers: [
     { id: "m1", name: "Test Person", role: "owner_admin", licenceNumber: "L-100", expiresOn: "2027-12-31" },

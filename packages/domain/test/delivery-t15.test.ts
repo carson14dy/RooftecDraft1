@@ -44,7 +44,7 @@ describe("T15 delivery purposes", () => {
       expect(DELIVERY_PURPOSES).toContain(p);
       expect(isMoneyPurpose(p)).toBe(false);
     }
-    expect(DELIVERY_PURPOSES.slice(-3)).toEqual(MONEY_PURPOSES);
+    expect(DELIVERY_PURPOSES.slice(-MONEY_PURPOSES.length)).toEqual(MONEY_PURPOSES);
   });
 
   it("each starts as a draft", () => {
@@ -72,8 +72,8 @@ describe("T15 delivery purposes", () => {
     for (const p of NEW) expect(deliveryRecheck(base(p))).toEqual({ ok: true, paymentState: "not_applicable" });
   });
 
-  it("goes in person only", () => {
-    for (const p of NEW) for (const channel of ["sms_carson_phone", "email_carson_mailbox"] as const) expect(() => deliveryRecheck({ ...base(p), channel })).toThrow(TypeError);
+  it("goes in person or by link (A38a)", () => {
+    for (const p of NEW) for (const channel of ["sms_carson_phone", "email_carson_mailbox"] as const) expect(() => deliveryRecheck({ ...base(p), channel })).not.toThrow();
   });
 
   it("checks in the SQL order: version state, superseded, expired, voided, cancelled, purpose, approver, files, contact, opt-out", () => {

@@ -240,9 +240,9 @@ describe("money documents (T14)", () => {
     expect(deliveryRecheck({ ...paid, agreement: { state: "voided" } })).toEqual({ ok: false, reason: "agreement_voided" });
   });
 
-  it("goes in person only, and an invoice needs the payment state", () => {
-    expect(() => deliveryRecheck({ ...base, channel: "sms_carson_phone" })).toThrow(TypeError);
-    expect(() => deliveryRecheck({ ...base, channel: "email_carson_mailbox" })).toThrow(TypeError);
+  it("goes in person or by link (A38a), and an invoice needs the payment state", () => {
+    expect(() => deliveryRecheck({ ...base, channel: "sms_carson_phone" })).not.toThrow();
+    expect(() => deliveryRecheck({ ...base, channel: "email_carson_mailbox" })).not.toThrow();
     expect(() => deliveryRecheck({ ...base, payment: undefined })).toThrow(TypeError);
     expect(() => deliveryRecheck({ ...base, purpose: "payment_reminder", payment: undefined })).toThrow(TypeError);
   });
@@ -252,9 +252,20 @@ describe("money documents (T14)", () => {
     expect(deliveryRecheck({ ...f.baseRecheck, purpose: "quote", agreement: null })).toEqual({ ok: true, paymentState: "not_applicable" });
   });
 
+  it("A38a: a credit memo binds its own credit memo; a paper link's expiry is the entered day only", () => {
+    const docs = { quoteSha256: null, contractSha256: null, noticeSha256: null, executionRecordSha256: null };
+    expect(boundFiles("credit_memo", { ...docs, paymentDocument: { kind: "credit_memo", sha256: "e".repeat(64) } })).toEqual(known([{ kind: "credit_memo", sha256: "e".repeat(64) }]));
+    expect(boundFiles("credit_memo", { ...docs, paymentDocument: { kind: "invoice", sha256: "e".repeat(64) } }).known).toBe(false);
+    expect(boundFiles("invoice", { ...docs, paymentDocument: { kind: "credit_memo", sha256: "e".repeat(64) } }).known).toBe(false);
+    for (const purpose of ["invoice", "receipt", "credit_memo", "change_order", "warranty"] as const) {
+      expect(linkExpiryDay({ validUntil: "2026-11-01", enteredDay: null, today: "2026-11-06", purpose }).known).toBe(false);
+      expect(linkExpiryDay({ validUntil: "2026-11-01", enteredDay: "2026-11-30", today: "2026-11-06", purpose })).toEqual(known("2026-11-30"));
+    }
+  });
+
   it("lists the money purposes last", () => {
-    expect(DELIVERY_PURPOSES.slice(-3)).toEqual(["invoice", "receipt", "payment_reminder"]);
-    expect(MONEY_PURPOSES).toEqual(["invoice", "receipt", "payment_reminder"]);
+    expect(DELIVERY_PURPOSES.slice(-4)).toEqual(["invoice", "receipt", "payment_reminder", "credit_memo"]);
+    expect(MONEY_PURPOSES).toEqual(["invoice", "receipt", "payment_reminder", "credit_memo"]);
     for (const p of DELIVERY_PURPOSES) expect(isMoneyPurpose(p)).toBe(MONEY_PURPOSES.includes(p));
   });
 

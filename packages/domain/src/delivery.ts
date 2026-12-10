@@ -19,23 +19,25 @@ export type DeliveryPurpose =
   | "warranty"
   | "invoice"
   | "receipt"
-  | "payment_reminder";
+  | "payment_reminder"
+  | "credit_memo";
 export type DeliveryChannel = "sms_carson_phone" | "email_carson_mailbox" | "in_person";
 export type DeliveryStatus = "draft" | "queued" | "handed" | "sent" | "failed" | "suppressed";
 
-export const DELIVERY_PURPOSES: readonly DeliveryPurpose[] = ["quote", "agreement", "executed_copy", "reminder", "change_order", "completion_certificate", "warranty", "invoice", "receipt", "payment_reminder"];
+export const DELIVERY_PURPOSES: readonly DeliveryPurpose[] = ["quote", "agreement", "executed_copy", "reminder", "change_order", "completion_certificate", "warranty", "invoice", "receipt", "payment_reminder", "credit_memo"];
 
 /**
  * The T15 documents (migration 033): a change order, a completion certificate and a warranty. Each starts as a draft for
- * Owner/Admin review, goes in person only (link delivery waits) and needs an executed agreement. They are not money documents.
+ * Owner/Admin review, goes in person or by link (A38a) and needs an executed agreement. They are not money documents.
  */
 export const T15_PURPOSES: readonly DeliveryPurpose[] = ["change_order", "completion_certificate", "warranty"];
 export const isT15Purpose = (p: DeliveryPurpose): boolean => T15_PURPOSES.includes(p);
-/** The purposes that are handed over in person only: the money documents and the T15 documents. */
-export const isInPersonOnly = (p: DeliveryPurpose): boolean => isMoneyPurpose(p) || isT15Purpose(p);
 
-/** The money documents (T14): an invoice, a receipt and a payment reminder. They need an executed agreement and go in person only. */
-export const MONEY_PURPOSES: readonly DeliveryPurpose[] = ["invoice", "receipt", "payment_reminder"];
+/**
+ * The money documents (T14, A38a): an invoice, a receipt, a payment reminder and a credit memo. They need an executed agreement. They go in
+ * person or by link; only the Owner or an Admin queues one, and a Spanish sale's invoice, receipt and credit memo wait for the Spanish papers.
+ */
+export const MONEY_PURPOSES: readonly DeliveryPurpose[] = ["invoice", "receipt", "payment_reminder", "credit_memo"];
 export const isMoneyPurpose = (p: DeliveryPurpose): boolean => MONEY_PURPOSES.includes(p);
 export const DELIVERY_CHANNELS: readonly DeliveryChannel[] = ["sms_carson_phone", "email_carson_mailbox", "in_person"];
 
@@ -65,7 +67,7 @@ export const initialDeliveryStatus = (purpose: DeliveryPurpose): "draft" | "queu
 export const isElectronic = (channel: DeliveryChannel): boolean => channel !== "in_person";
 
 /** The file kinds a delivery may carry, each bound by its SHA-256. */
-export type DeliveryFileKind = "customer_quote" | "contract" | "notice" | "execution_record" | "invoice" | "receipt" | "change_order" | "completion_certificate" | "warranty";
+export type DeliveryFileKind = "customer_quote" | "contract" | "notice" | "execution_record" | "invoice" | "receipt" | "credit_memo" | "change_order" | "completion_certificate" | "warranty";
 
 export interface DeliveryFile {
   readonly kind: DeliveryFileKind;
@@ -75,12 +77,12 @@ export interface DeliveryFile {
 /**
  * The files a delivery must carry, from the bound documents only (never the request): the quote's document for
  * a quote; the contract and notice for an agreement or a reminder; plus the execution record for an executed copy;
- * the stored invoice for an invoice or a payment reminder (a reminder binds its invoice), the receipt for a receipt; the
+ * the stored invoice for an invoice or a payment reminder (a reminder binds its invoice), the receipt for a receipt, the credit memo for a credit memo; the
  * change-order document for a change order, the stored closeout document of its own kind for a certificate or warranty.
  */
 export function boundFiles(
   purpose: DeliveryPurpose,
-  docs: { readonly quoteSha256: string | null; readonly contractSha256: string | null; readonly noticeSha256: string | null; readonly executionRecordSha256: string | null; readonly paymentDocument?: { readonly kind: "invoice" | "receipt"; readonly sha256: string } | null; readonly changeOrderSha256?: string | null; readonly closeoutDocument?: { readonly kind: "completion_certificate" | "warranty"; readonly sha256: string } | null },
+  docs: { readonly quoteSha256: string | null; readonly contractSha256: string | null; readonly noticeSha256: string | null; readonly executionRecordSha256: string | null; readonly paymentDocument?: { readonly kind: "invoice" | "receipt" | "credit_memo"; readonly sha256: string } | null; readonly changeOrderSha256?: string | null; readonly closeoutDocument?: { readonly kind: "completion_certificate" | "warranty"; readonly sha256: string } | null },
 ): Maybe<readonly DeliveryFile[]> {
   if (purpose === "change_order") {
     return docs.changeOrderSha256 === undefined || docs.changeOrderSha256 === null ? unknown("a change_order delivery has no stored document to carry") : known([{ kind: "change_order", sha256: docs.changeOrderSha256 }]);
@@ -91,7 +93,7 @@ export function boundFiles(
     return known([{ kind: d.kind, sha256: d.sha256 }]);
   }
   if (isMoneyPurpose(purpose)) {
-    const want = purpose === "receipt" ? "receipt" : "invoice";
+    const want = purpose === "receipt" ? "receipt" : purpose === "credit_memo" ? "credit_memo" : "invoice";
     const d = docs.paymentDocument;
     if (d === undefined || d === null || d.kind !== want) return unknown(`a ${purpose} delivery has no stored document to carry`);
     return known([{ kind: d.kind, sha256: d.sha256 }]);
@@ -205,9 +207,7 @@ export function deliveryRecheck(i: RecheckInput): RecheckResult {
   if (!isIsoDay(v.today) || (v.validUntil !== null && !isIsoDay(v.validUntil))) throw new RangeError("Days are YYYY-MM-DD");
   const money = isMoneyPurpose(i.purpose);
   const payable = i.purpose === "invoice" || i.purpose === "payment_reminder";
-  if (money && isElectronic(i.channel)) throw new TypeError("A money document is delivered in person only (T14)");
   const t15 = isT15Purpose(i.purpose);
-  if (t15 && isElectronic(i.channel)) throw new TypeError("A change order, certificate or warranty is delivered in person only (T15)");
   if (payable && i.payment === undefined) throw new TypeError(`A ${i.purpose} delivery needs the installment's payment state`);
   const no = (reason: SuppressReason): RecheckResult => ({ ok: false, reason });
   if (!OPEN_VERSION.includes(v.state)) return no("approval_revoked");
@@ -243,12 +243,12 @@ export function deliveryRecheck(i: RecheckInput): RecheckResult {
 /**
  * The day a link stops working, at the midnight ending it. A quote, agreement or reminder link expires on the
  * earlier of valid_until and the day Owner/Admin enters; while valid_until is unset (CLK-10) an entered day is
- * required. An executed copy uses the entered day only. There is no default lifetime: unknown is refused.
+ * required. An executed copy, a money paper and a change order, certificate or warranty (A38a) use the entered day only. There is no default lifetime: unknown is refused.
  */
 export function linkExpiryDay(i: { readonly validUntil: IsoDay | null; readonly enteredDay: IsoDay | null; readonly today: IsoDay; readonly purpose: DeliveryPurpose }): Maybe<IsoDay> {
   for (const d of [i.validUntil, i.enteredDay, i.today]) if (d !== null && !isIsoDay(d)) throw new RangeError("Days are YYYY-MM-DD");
   if (i.enteredDay !== null && i.enteredDay < i.today) return unknown("the link expiry day is before today");
-  if (i.purpose === "executed_copy") return i.enteredDay === null ? unknown("enter a link expiry day for the executed copy (no default lifetime)") : known(i.enteredDay);
+  if (i.purpose === "executed_copy" || isMoneyPurpose(i.purpose) || isT15Purpose(i.purpose)) return i.enteredDay === null ? unknown("enter a link expiry day for the executed copy (no default lifetime)") : known(i.enteredDay);
   if (i.validUntil === null) return i.enteredDay === null ? unknown("valid-until is not set (CLK-10): enter a link expiry day") : known(i.enteredDay);
   if (i.validUntil < i.today) return unknown("the quote's valid-until day has passed");
   if (i.enteredDay === null) return known(i.validUntil);
@@ -338,6 +338,7 @@ const PURPOSE_TEXT: Readonly<Record<DeliveryPurpose, string>> = {
   warranty: "your warranty",
   invoice: "your invoice",
   receipt: "your payment receipt",
+  credit_memo: "your credit memo",
   payment_reminder: "a reminder: your invoice",
 };
 

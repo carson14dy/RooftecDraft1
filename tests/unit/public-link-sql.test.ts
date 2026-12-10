@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 const SRC = readFileSync(join(process.cwd(), "server", "public-links.ts"), "utf8");
 
 /** The tables the public routes read today, and the only tables they write. */
-const READS = ["agreement", "agreement_document", "agreement_signature", "company", "estimate_document", "estimate_version", "evidence", "project", "property", "signed_link"];
+const READS = ["agreement", "agreement_document", "agreement_signature", "closeout_document", "company", "estimate_document", "estimate_version", "evidence", "payment_document", "project", "property", "signed_link"];
 const WRITES = ["agreement_signature", "evidence"];
 /** SECURITY DEFINER functions: none is called from the public routes' SQL. */
 const DEFINERS = ["app_request_context", "app_tenant_context", "auth_first_company_id", "company_member_names", "resolve_signed_link", "schema_version"];

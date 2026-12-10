@@ -392,8 +392,9 @@ describe.skipIf(!hasDatabase)("T15: deliveries of change orders, certificates an
 
   describe("the delivery table and evidence", () => {
     it("12: the new column, its constraints and its grants", async () => {
-      const cons = (await w.pool.query<{ conname: string }>("select conname from pg_constraint where conrelid = 'delivery'::regclass and conname like 'delivery_closeout%' or conname = 'delivery_t15_in_person' order by conname")).rows.map((r) => r.conname);
-      expect(cons).toEqual(["delivery_closeout_document", "delivery_closeout_document_fk", "delivery_t15_in_person"]);
+      const cons = (await w.pool.query<{ conname: string }>("select conname from pg_constraint where conrelid = 'delivery'::regclass and conname like 'delivery_closeout%' order by conname")).rows.map((r) => r.conname);
+      // A38a (migration 112) dropped delivery_t15_in_person: these papers may go by link as well as in person.
+      expect(cons).toEqual(["delivery_closeout_document", "delivery_closeout_document_fk"]);
       const col = await w.pool.query("select 1 from information_schema.columns where table_name = 'delivery' and column_name = 'closeout_document_id' and is_nullable = 'YES'");
       expect(col.rowCount).toBe(1);
       const upd = await w.pool.query("select 1 from information_schema.column_privileges where table_name = 'delivery' and column_name = 'closeout_document_id' and grantee = 'rooftec_app' and privilege_type = 'UPDATE'");

@@ -204,10 +204,10 @@ async function filesFor(
     contractSha256: null as string | null,
     noticeSha256: null as string | null,
     executionRecordSha256: null as string | null,
-    paymentDocument: null as { kind: "invoice" | "receipt"; sha256: string } | null,
+    paymentDocument: null as { kind: "invoice" | "receipt" | "credit_memo"; sha256: string } | null,
   };
   if (isMoneyPurpose(purpose)) {
-    const { rows } = await c.query<{ kind: "invoice" | "receipt"; sha256: string }>("select kind, sha256 from payment_document where id = $1", [paymentDocumentId]);
+    const { rows } = await c.query<{ kind: "invoice" | "receipt" | "credit_memo"; sha256: string }>("select kind, sha256 from payment_document where id = $1", [paymentDocumentId]);
     docs.paymentDocument = rows[0] ?? null;
   } else if (agreementId !== null) {
     const { rows } = await c.query<{ kind: string; sha256: string }>("select kind, sha256 from agreement_document where agreement_id = $1", [agreementId]);
@@ -406,6 +406,17 @@ function composeOr409(i: Parameters<typeof composeHandoffMessage>[0]): string {
   }
 }
 
+/**
+ * A38a: the day a paper's link stops, for a delivery that goes by link: the entered day only (a paper is not a quote, so no valid-until
+ * day sets one, and there is no default lifetime). Null when every recipient is handed the paper in person.
+ */
+function paperLinkExpiry(recipients: ReadonlyArray<{ channel: DeliveryChannel }>, purpose: DeliveryPurpose, enteredExpiry: string | null, today: string): string | null {
+  if (!recipients.some((r) => isElectronic(r.channel))) return null;
+  const day = linkExpiryDay({ validUntil: null, enteredDay: enteredExpiry, today, purpose });
+  if (!day.known) throw new HttpError(400, "invalid", `linkExpiresOn: ${day.reason}.`);
+  return day.value;
+}
+
 /** A quote, agreement or reminder version and agreement, locked; refuses what may not be sent. */
 async function lockedBinding(c: pg.PoolClient, versionId: string, agreementId: string | null, t15 = false) {
   const v = await lockedVersion(c, versionId);
@@ -419,11 +430,11 @@ async function lockedBinding(c: pg.PoolClient, versionId: string, agreementId: s
 export function registerDeliveryRoutes(api: express.Router, route: Route, options: { db: RequestPool; linkOrigin: string }, binaryRoute: BinaryRoute): void {
   const { linkOrigin } = options;
 
-  // A money document (invoice, receipt, payment reminder): in person only, a draft for Owner/Admin review, bound to one
-  // stored payment document on an executed agreement. Nothing here is a link, a message or an issue of a version.
+  // A money document (invoice, receipt, payment reminder, credit memo): in person or by link (A38a), a draft for Owner/Admin review, bound to
+  // one stored payment document on an executed agreement. The link is made at the handoff, as for a quote; sending issues no version.
   async function moneyDelivery(
     c: pg.PoolClient,
-    i: { key: string; purpose: DeliveryPurpose; paymentDocumentId: string; mode: "manual" | "simulated"; recipients: Array<{ projectContactId: string; channel: DeliveryChannel }> },
+    i: { key: string; purpose: DeliveryPurpose; paymentDocumentId: string; mode: "manual" | "simulated"; enteredExpiry: string | null; recipients: Array<{ projectContactId: string; channel: DeliveryChannel; contactPointId: string | null }> },
   ) {
     const { rows: found } = await c.query<{ id: string; kind: "invoice" | "receipt" | "credit_memo"; agreement_id: string; sha256: string }>(
       "select id, kind, agreement_id, sha256 from payment_document where id = $1",
@@ -431,12 +442,15 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     );
     const doc = found[0];
     if (!doc) throw new HttpError(404, "not_found", "Not found.");
-    const wants = i.purpose === "receipt" ? "receipt" : "invoice";
-    if (doc.kind !== wants) throw new HttpError(400, "invalid", `A ${i.purpose.replace("_", " ")} carries ${wants === "receipt" ? "a receipt" : "an invoice"}, not ${doc.kind === "invoice" ? "an invoice" : `a ${doc.kind.replace("_", " ")}`}.`);
+    const wants = i.purpose === "receipt" ? "receipt" : i.purpose === "credit_memo" ? "credit_memo" : "invoice";
+    const nounOf = (k: string) => (k === "invoice" ? "an invoice" : `a ${k.replace("_", " ")}`);
+    if (doc.kind !== wants) throw new HttpError(400, "invalid", `A ${i.purpose.replace("_", " ")} carries ${nounOf(wants)}, not ${nounOf(doc.kind)}.`);
     const a = await getAgreement(c, doc.agreement_id);
-    if (i.purpose === "receipt") await refuseSpanishPapers(c, a.project_id); // A33a: the receipt prints in English only until A33b
+    // A33a (W40, W59), A38a: the receipt prints in English only until A33b, so it is refused whatever the channel; an invoice, a payment
+    // reminder (which carries the invoice) and a credit memo follow the receipt's rule once they would go by link.
+    if (i.purpose === "receipt" || i.recipients.some((r) => isElectronic(r.channel))) await refuseSpanishPapers(c, a.project_id);
     const { v } = await lockedBinding(c, a.version_id, a.id);
-    const requestSha256 = sha256Hex(canonicalJson({ purpose: i.purpose, paymentDocumentId: i.paymentDocumentId, mode: i.mode, recipients: i.recipients }));
+    const requestSha256 = sha256Hex(canonicalJson({ purpose: i.purpose, paymentDocumentId: i.paymentDocumentId, mode: i.mode, enteredExpiry: i.enteredExpiry, recipients: i.recipients }));
     const keys = i.recipients.map((_r, n) => `${i.key}:${n}`);
     const { rows: replay } = await c.query<{ id: string; idempotency_key: string; request_sha256: string }>(
       "select id, idempotency_key, request_sha256 from delivery where idempotency_key = any($1)",
@@ -455,13 +469,14 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     if (new Set(i.recipients.map((r) => r.projectContactId)).size !== ok.length) throw new HttpError(400, "invalid", "A money document goes to an owner, signer or payer contact on the project.");
     const files = await filesFor(c, i.purpose, v, a.id, doc.id);
     if (files === null) throw new HttpError(409, "no_document", "There is no stored document to send.");
+    const expiry = paperLinkExpiry(i.recipients, i.purpose, i.enteredExpiry, v.today);
     const ids: string[] = [];
     for (const [n, r] of i.recipients.entries()) {
       const { rows } = await c.query<{ id: string }>(
         `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
            recipient_snapshot, files, link_expires_on, status, idempotency_key, request_sha256, payment_document_id)
-         values (app_company_id(), $1, $2, $3, $4, 'in_person', 'manual', $5, null, '-', $6, null, $7, $8, $9, $10) returning id`,
-        [a.project_id, v.id, a.id, i.purpose, r.projectContactId, JSON.stringify(files), initialDeliveryStatus(i.purpose), keys[n], requestSha256, doc.id],
+         values (app_company_id(), $1, $2, $3, $4, $5, 'manual', $6, $7, '-', $8, $9::date, $10, $11, $12, $13) returning id`,
+        [a.project_id, v.id, a.id, i.purpose, r.channel, r.projectContactId, r.contactPointId, JSON.stringify(files), isElectronic(r.channel) ? expiry : null, initialDeliveryStatus(i.purpose), keys[n], requestSha256, doc.id],
       );
       ids.push(rows[0]!.id);
     }
@@ -469,12 +484,12 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     return { status: 201, body: { deliveries: await viewsOf(c, rows) } };
   }
 
-  // A change order, a completion certificate or a warranty: in person only, a draft for Owner/Admin review, bound to one
+  // A change order, a completion certificate or a warranty: in person or by link (A38a), a draft for Owner/Admin review, bound to one
   // stored document on an executed agreement. A change order is the change version (amending the agreement's own accepted
   // version); a certificate or warranty is a stored closeout document, current for the agreement's contract version.
   async function t15Delivery(
     c: pg.PoolClient,
-    i: { key: string; purpose: DeliveryPurpose; versionId: string | null; agreementId: string; closeoutDocumentId: string | null; recipients: Array<{ projectContactId: string; channel: DeliveryChannel }> },
+    i: { key: string; purpose: DeliveryPurpose; versionId: string | null; agreementId: string; closeoutDocumentId: string | null; enteredExpiry: string | null; recipients: Array<{ projectContactId: string; channel: DeliveryChannel; contactPointId: string | null }> },
   ) {
     const label = i.purpose.replace(/_/g, " ");
     let versionId = i.versionId;
@@ -491,7 +506,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     }
     const a = await getAgreement(c, i.agreementId);
     const { v } = await lockedBinding(c, versionId!, a.id, true);
-    const requestSha256 = sha256Hex(canonicalJson({ purpose: i.purpose, versionId: i.versionId, agreementId: i.agreementId, closeoutDocumentId: i.closeoutDocumentId, mode: "manual", recipients: i.recipients }));
+    const requestSha256 = sha256Hex(canonicalJson({ purpose: i.purpose, versionId: i.versionId, agreementId: i.agreementId, closeoutDocumentId: i.closeoutDocumentId, mode: "manual", enteredExpiry: i.enteredExpiry, recipients: i.recipients }));
     const keys = i.recipients.map((_r, n) => `${i.key}:${n}`);
     const { rows: replay } = await c.query<{ id: string; idempotency_key: string; request_sha256: string }>(
       "select id, idempotency_key, request_sha256 from delivery where idempotency_key = any($1)",
@@ -523,13 +538,14 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     if (new Set(i.recipients.map((r) => r.projectContactId)).size !== ok.length) throw new HttpError(400, "invalid", `A ${label} goes to an owner or signer contact on the project.`);
     const files = await filesFor(c, i.purpose, v, a.id, null, i.closeoutDocumentId);
     if (files === null) throw new HttpError(409, "no_document", "There is no stored document to send.");
+    const expiry = paperLinkExpiry(i.recipients, i.purpose, i.enteredExpiry, v.today);
     const ids: string[] = [];
     for (const [n, r] of i.recipients.entries()) {
       const { rows } = await c.query<{ id: string }>(
         `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
            recipient_snapshot, files, link_expires_on, status, idempotency_key, request_sha256, closeout_document_id)
-         values (app_company_id(), $1, $2, $3, $4, 'in_person', 'manual', $5, null, '-', $6, null, $7, $8, $9, $10) returning id`,
-        [a.project_id, v.id, a.id, i.purpose, r.projectContactId, JSON.stringify(files), initialDeliveryStatus(i.purpose), keys[n], requestSha256, i.closeoutDocumentId],
+         values (app_company_id(), $1, $2, $3, $4, $5, 'manual', $6, $7, '-', $8, $9::date, $10, $11, $12, $13) returning id`,
+        [a.project_id, v.id, a.id, i.purpose, r.channel, r.projectContactId, r.contactPointId, JSON.stringify(files), isElectronic(r.channel) ? expiry : null, initialDeliveryStatus(i.purpose), keys[n], requestSha256, i.closeoutDocumentId],
       );
       ids.push(rows[0]!.id);
     }
@@ -541,7 +557,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
   api.post("/deliveries", route("delivery.handover", async (req, actor, c) => {
     const b = obj(req.body);
     const key = idempotency(b);
-    const purpose = oneOf(b, "purpose", ["quote", "agreement", "reminder", "invoice", "receipt", "payment_reminder", "change_order", "completion_certificate", "warranty"] as const);
+    const purpose = oneOf(b, "purpose", ["quote", "agreement", "reminder", "invoice", "receipt", "payment_reminder", "credit_memo", "change_order", "completion_certificate", "warranty"] as const);
     // Sales and a Project manager hand over an approved quote or agreement and nothing else; the Owner or an Admin queues every delivery (A14).
     const handoverOnly = !can(actor, "delivery.send");
     if (handoverOnly && purpose !== "quote" && purpose !== "agreement") throw new HttpError(403, "forbidden", "Your role hands over an approved quote or agreement only.");
@@ -562,13 +578,11 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     });
     if (money) {
       if (mode !== "manual") throw new HttpError(400, "invalid", "A money document is a recorded handover; it is never simulated.");
-      if (recipients.some((r) => r.channel !== "in_person")) throw new HttpError(400, "invalid", "A money document is handed over in person only (T14).");
-      return moneyDelivery(c, { key, purpose, paymentDocumentId: paymentDocumentId!, mode, recipients });
+      return moneyDelivery(c, { key, purpose, paymentDocumentId: paymentDocumentId!, mode, enteredExpiry, recipients });
     }
     if (t15) {
-      if (recipients.some((r) => r.channel !== "in_person")) throw new HttpError(400, "invalid", "A change order, certificate or warranty is handed over in person (link delivery waits).");
       if (mode !== "manual") throw new HttpError(400, "invalid", "A change order, certificate or warranty is a recorded handover; it is never simulated.");
-      return t15Delivery(c, { key, purpose, versionId, agreementId: agreementId!, closeoutDocumentId, recipients });
+      return t15Delivery(c, { key, purpose, versionId, agreementId: agreementId!, closeoutDocumentId, enteredExpiry, recipients });
     }
     const requestSha256 = sha256Hex(canonicalJson({ purpose, versionId, agreementId, mode, enteredExpiry, recipients }));
     const { v, a } = await lockedBinding(c, versionId!, agreementId);
@@ -687,6 +701,9 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     if (d.status !== "queued") throw new HttpError(409, d.status === "suppressed" ? "suppressed" : "already_handed", `This delivery is ${d.status}; it is never handed off again.`);
     // F-A: refused before any link exists; the row stays queued (an executed copy is the accepted version's own).
     if (d.purpose !== "executed_copy" && (await projectHasAcceptedVersion(c, v.project_id, v.id))) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
+    // A33a, A38a: a Spanish sale's invoice, receipt and credit memo are not handed over by link until A33b prints them in Spanish; refused
+    // before any link exists, and the row stays queued.
+    if (isMoneyPurpose(d.purpose) && isElectronic(d.channel)) await refuseSpanishPapers(c, d.project_id);
     const check = await recheckFacts(c, d, v, a);
     if (!check.ok) {
       await c.query("update delivery set status = 'suppressed', suppressed_reason = $1 where id = $2", [check.reason, id]);
@@ -776,7 +793,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     // The message already left Carson's phone or mailbox, so the outcome is recorded as it happened. The version is
     // issued only while that move is still allowed: approved, with no newer version and no other version of the project
     // accepted since the handoff (estimate_version_guard refuses the rest, which would roll the true outcome back).
-    if (outcome === "sent" && d.capability_mode === "manual" && v.state === "approved" && !(await isSuperseded(c, v.id, d.purpose))) {
+    if (outcome === "sent" && d.capability_mode === "manual" && v.state === "approved" && !isT15Purpose(d.purpose) && !(await isSuperseded(c, v.id, d.purpose))) {
       if (!(await projectHasAcceptedVersion(c, v.project_id, v.id))) {
         await c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2 and revision = $3", [id, v.id, v.revision]);
         await recordStep(c, v.project_id);

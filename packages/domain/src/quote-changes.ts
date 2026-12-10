@@ -1,5 +1,5 @@
+import { sectionScope } from "./draft";
 import { formatScaled } from "./fixed";
-import { foldPriceEvents, type PriceEvent } from "./pricebook";
 import type { QuoteSnapshot } from "./quote";
 import type { EngineSettings } from "./settings";
 import { type Cents, formatDollars } from "./units";
@@ -8,7 +8,7 @@ import { type Cents, formatDollars } from "./units";
 // from its default, with the default by its ID, the price used, who changed it and when. "Default" is the signed value (constants.md) or
 // the company's default list value, never the previous version (Carson, 2026-12-10: "just do recommended"). A price the version's lines
 // do not use is not listed. A changed cost is listed for an approver who may not see costs, without its amounts (1.4c): see
-// withoutCostAmounts. The server supplies the defaults and the origins (who, when) it reads from the custom-price and price-event history.
+// withoutCostAmounts. The server supplies the defaults and the origins (who, when) it reads from the custom-price history.
 
 /** A person and a time, as the stored history names them. The server resolves the user id to a name. */
 export interface Origin {
@@ -19,7 +19,7 @@ export interface Origin {
 export type DefaultValue = { readonly known: true; readonly value: string } | { readonly known: false; readonly reason: string };
 
 export interface ChangedPrice {
-  /** The constants ID ("PRC-1", "LAB-1", ...), or "LAB-6", "LAB-7", "PRC-8", "PRC-11", "PRC-4" for a choice on the version, or "SUPPLIER" for a product price. */
+  /** The constants ID ("PRC-1", "LAB-1", ...), or "LAB-6", "LAB-7", "PRC-8", "PRC-11", "PRC-4" for a choice on the version. */
   readonly id: string;
   /** Plain words: what the price is (a section or product name where it applies). */
   readonly what: string;
@@ -29,7 +29,7 @@ export interface ChangedPrice {
   readonly value?: string;
   readonly by: string | null;
   readonly at: string | null;
-  /** True for a cost (supplier price, labor cost, overhead): its amounts are withheld from a role that does not read costs. */
+  /** True for a cost (labor cost, overhead): its amounts are withheld from a role that does not read costs. */
   readonly isCost: boolean;
   /** True once the amounts were removed (withoutCostAmounts). */
   readonly amountHidden: boolean;
@@ -43,8 +43,6 @@ export interface ChangedPricesInput {
   readonly defaults: EngineSettings;
   /** Who stored the custom value of a rate line and when, by constants ID (PRC-1, LAB-1, ...). A line without one has no origin. */
   readonly rateOrigins: Readonly<Record<string, Origin>>;
-  /** Who entered a price event and when, by event id. */
-  readonly eventOrigins: Readonly<Record<string, Origin>>;
   /** Who prepared the version, and when: the origin of every per-version choice. */
   readonly prepared: Origin;
 }
@@ -61,17 +59,17 @@ const dflt = (text: string | null, reason: string): DefaultValue => (text === nu
 /**
  * Every price used on the version that differs from its default. A line the version does not use (the insurance rate on a cash
  * quote, labor rates on a cost-derived or typed price with no section in scope) is left out. An unset default with a value used is
- * a change (its default reads unknown, never zero). Order: customer rates, labor, supplier, then the version's own choices.
+ * a change (its default reads unknown, never zero). Order: customer rates, labor, then the version's own choices.
  */
 export function changedPrices(input: ChangedPricesInput): ChangedPrice[] {
-  const { snapshot, defaults, rateOrigins, eventOrigins, prepared } = input;
+  const { snapshot, defaults, rateOrigins, prepared } = input;
   const s = snapshot.settings;
   const out: ChangedPrice[] = [];
   const add = (p: Omit<ChangedPrice, "amountHidden">): void => void out.push({ ...p, amountHidden: false });
   const rateOrigin = (id: string): Origin => rateOrigins[id] ?? { by: null, at: null };
 
   const choices = snapshot.choices;
-  const inScope = snapshot.sections.some((x) => x.scope.kind === "in-scope");
+  const inScope = snapshot.sections.some((x) => sectionScope(x).kind === "in-scope");
   const direct = choices.pricing.mode === "direct-rate";
   const basis = choices.pricing.mode === "direct-rate" ? choices.pricing.basis : null;
 
@@ -99,17 +97,7 @@ export function changedPrices(input: ChangedPricesInput): ChangedPrice[] {
     add({ id: "LAB-3", what: "Labor add-on per square", default: { known: true, value: money(defaults.laborRates.addOnPerSquare) }, value: money(s.laborRates.addOnPerSquare), ...rateOrigin("LAB-3"), isCost: true });
   }
 
-  // Supplier prices: a product used on the version whose latest price differs from the first price recorded for it (its list default).
-  for (const [line, product] of Object.entries(snapshot.products)) {
-    if (product === undefined) continue;
-    const events: PriceEvent[] = [...product.events];
-    const latest = foldPriceEvents(events).lastGood;
-    if (latest === null) continue;
-    const first = events.filter((e) => e.kind === "observed").sort((a, b) => (a.seq < b.seq ? -1 : 1))[0];
-    if (first === undefined || first.kind !== "observed" || first.cents === latest.cents) continue;
-    const o = (latest.id !== undefined ? eventOrigins[latest.id] : undefined) ?? { by: null, at: null };
-    add({ id: "SUPPLIER", what: `Supplier price: ${product.name} (${line})`, default: { known: true, value: money(first.cents) }, value: money(latest.cents), by: o.by, at: o.at, isCost: true });
-  }
+  // A supplier price on a version is the pricebook's price, and the pricebook is the company list: it is its own default and is not listed (dated reading, 2026-12-10).
 
   // The version's own choices: typed by the preparer when the version was made. Their default is "none": unknown.
   const sectionName = (id: string): string => snapshot.sections.find((x) => x.id === id)?.name ?? id;

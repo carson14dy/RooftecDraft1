@@ -91,7 +91,7 @@ function literals(text: string): string[] {
 const MONEY_MARKERS: [string, RegExp][] = [
   ["the Payments screens (components/payments)", /Record a payment|Installment schedule|Lien deadline/],
   ["the quote components (components/quote)", /Internal figures stay in the fold below/],
-  ["the pricing panel (components/measurements/PricingPanel)", /Pricing readiness|Cost-derived: an alternative/],
+  ["the Measure page (pages/project/measure)", /Measured values behind version/],
   ["the office shell, which links every money page", /Export records and photos/],
 ];
 const DOLLAR = /\$\s?\d[\d,]*\.\d{2}\b/;
@@ -193,7 +193,7 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
 
   it("the chunks Crew and the customer link page /l load carry no money module, screen or route (F34)", () => {
     const manifest = readManifest(sources);
-    const forbiddenRoutes = ["routes/project-payments", "routes/project-quote", "routes/project-measurements", "routes/project-studio-import", "routes/project-agreement", "routes/pricebook", "routes/project-overview", "routes/pipeline"];
+    const forbiddenRoutes = ["routes/project-payments", "routes/project-quote", "routes/project-measure", "routes/project-studio-import", "routes/project-agreement", "routes/pricebook", "routes/project-overview", "routes/pipeline"];
     for (const route of ["routes/crew", "routes/link"]) {
       const set = chunkSet(sources, manifest, route);
       expect(set.size, route).toBeGreaterThan(2);

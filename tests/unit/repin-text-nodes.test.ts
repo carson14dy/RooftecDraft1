@@ -63,6 +63,13 @@ const BOARDS: Board[] = [
     holes: ["pgAsOfText", "pgLogAsOfText", "pgStaleText", "pgStHitB", "pgStHitT", "pgStRadarT"],
     lone: ["Hail reported 1.4 km away on Fri Nov 13", " · 1.25 in reported · early report", "Radar estimate above zero at this spot on Nov 13: any size, even a trace. "],
   },
+  {
+    // A30 T1 re-pin (coordinator, 2026-12-10): "As of 10:12 am" (shown only offline) and the stale-edit alert in the page's seven sheets. Neither shows in
+    // the sample (pgAsOf and kitStale are false), so only the source guard sees them. The kit's and the shell's own copies of the alert stay the design's text.
+    file: "Project-Measure",
+    holes: ["pgAsOfText", "pgStaleText"],
+    lone: [],
+  },
 ];
 
 describe.each(BOARDS)("every text hole in the $file board is one whole text node (A25a re-pin rule)", (B) => {

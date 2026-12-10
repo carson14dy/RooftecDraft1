@@ -130,3 +130,16 @@ export function optionalText(body: unknown, key: string, max = 2000): string | u
   if (typeof v !== "string" || v.length > max) throw new HttpError(400, "invalid", `${key} must be text of at most ${max} characters.`);
   return v.trim();
 }
+
+/**
+ * Who made the newer write and when, from the record's newest audit row (null when nothing is on record). A 409's `details`
+ * carries it, so the writer can be told "changed by X at T" (A30: the inspection and measurement chains; staleOrMissing above has the same query inline, as A28 wrote it).
+ */
+export async function changeDetails(db: pg.PoolClient, table: string, id: string): Promise<{ changedBy: string | null; changedAt: string | null }> {
+  const { rows: last } = await db.query<{ at: Date; name: string | null }>(
+    `select e.at, (select n.name from company_member_names() n where n.user_id = e.actor_user_id) as name
+       from audit_event e where e.table_name = $1 and e.record_id = $2 order by e.id desc limit 1`,
+    [table, id],
+  );
+  return { changedBy: last[0]?.name ?? null, changedAt: last[0] ? last[0].at.toISOString() : null };
+}

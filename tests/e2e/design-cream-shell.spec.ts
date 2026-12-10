@@ -165,8 +165,7 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
     for (const [path, item] of [
       ["/map", "maps"],
       [`/properties/${propertyId}`, "maps"],
-      // A28: /projects/:id is the Overview in the new office shell (tests/e2e/a28-project.spec.ts), not the old shell this test reads.
-      [`/projects/${projectId}/measurements`, "pipeline"],
+      // A28: /projects/:id is the Overview in the new office shell (tests/e2e/a28-project.spec.ts), not the old shell this test reads; the same holds for the Measure tab (A30, tests/e2e/a30-measure.spec.ts).
       [`/projects/${projectId}/quote`, "pipeline"],
       [`/projects/${projectId}/agreement`, "pipeline"],
       [`/projects/${projectId}/payments`, "pipeline"],

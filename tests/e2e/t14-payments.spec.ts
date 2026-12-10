@@ -294,7 +294,8 @@ test("Owner: the Payments page from the Agreement page through a schedule, payme
     await expect(page.getByTestId("agreement-state")).toHaveText("Executed");
     expect(before.summary.collected).toBe("0.00");
     await expect(page.getByTestId("payments-summary")).toHaveText(`Payments: nothing collected yet, ${dollarsText(before.summary.outstanding)} outstanding`);
-    for (const path of ["quote", "measurements"]) {
+    // A30: the Measure tab is the new frame, whose Payments tab is the frame's own (tests/e2e/a30-measure.spec.ts), not this page's link.
+    for (const path of ["quote"]) {
       await page.goto(`/projects/${projectId}/${path}`);
       await expect(page.getByTestId("payments-link")).toHaveAttribute("href", paymentsPath(projectId));
     }

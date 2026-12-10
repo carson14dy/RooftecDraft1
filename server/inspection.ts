@@ -20,7 +20,7 @@ import type pg from "pg";
 
 import { type Action, type Actor, can, HttpError } from "./authorize";
 import { isUuid } from "./db";
-import { loadPricingInputs } from "./draft-quote";
+import { loadPricingInputs, visibleWarnings } from "./draft-quote";
 import { type Handler, idParam, oneOf, optionalText, text } from "./http";
 import { assertGcScope, assertJobVisible, jobFacts } from "./job-scope";
 import { assertQuoteNotAccepted, getProjectRef, maybeView, measurementsView, sectionResultView } from "./measurements";
@@ -228,7 +228,7 @@ async function takeoffView(c: pg.PoolClient, actor: Actor, projectId: string, pr
       provenance: l.provenance,
       ...(prices ? { price: statusView(l.price, true), extended: money(l.extended) } : {}),
     })),
-    warnings: q.warnings,
+    warnings: visibleWarnings(q.warnings, can(actor, "cost.read")),
   };
 }
 

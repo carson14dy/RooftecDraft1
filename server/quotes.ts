@@ -63,7 +63,7 @@ import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper
 import { jobScopeFor } from "./job-scope";
 import { noticeVersionEvent } from "./notifications";
 import { isUuid, withTenant } from "./db";
-import { loadPricingInputs, money, percentSetting, shapeDraftQuote } from "./draft-quote";
+import { COST_WARNING_CODES, loadPricingInputs, money, percentSetting, shapeDraftQuote } from "./draft-quote";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef, maybeView } from "./measurements";
 import {
@@ -308,10 +308,6 @@ function choicesOf(r: PrepareRequest, actor: Actor, at: string): QuoteChoices {
 
 // ---------- views ----------
 
-/** The warning codes that speak of cost or margin (A31a E1): shown only with cost.read. */
-const COST_WARNING_CODES: ReadonlySet<string> = new Set([
-  "overhead-unset", "margin-unset", "floor-not-checked", "cost-scope", "overhead-overridden", "labor-overridden", "steep-add-on", "excise-unset", "price-missing", "price-unavailable",
-]);
 
 /** A Percent (4 decimals, signed) as text: "20.0000", "-10.0000". */
 function percentValue(p: bigint): string {

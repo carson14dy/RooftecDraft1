@@ -36,6 +36,7 @@ describe.skipIf(!hasDatabase)("A31a E1: quote warnings follow cost.read", () => 
   let pm: Member;
   let gc: Member;
   let versionId = "";
+  let projectId = "";
   const read = async (m: Member) => {
     const r = await w.request(m, "GET", `/api/quote-versions/${versionId}`);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
@@ -47,6 +48,7 @@ describe.skipIf(!hasDatabase)("A31a E1: quote warnings follow cost.read", () => 
     pm = await w.addMember(w.companyA, "project_manager", "pm-e1@company-a.test");
     gc = await w.addMember(w.companyA, "general_contractor", "gc-e1@company-a.test");
     const built = await buildRoof(w, w.ownerA, "900 Roles Ave", oneSection("2500", "6.00"));
+    projectId = built.projectId;
     versionId = (await prepared(w, w.ownerA, built.projectId, { pricing: CASH })).version.id;
   });
   afterAll(async () => w?.close());
@@ -80,5 +82,24 @@ describe.skipIf(!hasDatabase)("A31a E1: quote warnings follow cost.read", () => 
     for (const c of COST_CODES) expect(codes, c).not.toContain(c);
     expect(r.body.version.state).toBe("draft");
     expect(r.body.view.draft.sections[0].area.squares).toEqual({ known: true, value: "25.00" }); // the section's quantity stays
+  });
+
+  it("leaves the cost codes out of the draft quote and the inspection takeoff for the General contractor and Sales, and keeps them for the Owner", async () => {
+    for (const path of [`/api/projects/${projectId}/draft-quote`, `/api/projects/${projectId}/inspection`]) {
+      const owner = await w.request(w.ownerA, "GET", path);
+      expect(owner.status, `${path} ${JSON.stringify(owner.body)}`).toBe(200);
+      const ownerCodes = codesIn(owner.body);
+      expect(ownerCodes, path).toContain("recipe-unvalidated");
+      for (const m of [gc, w.estimatorA]) {
+        const r = await w.request(m, "GET", path);
+        expect(r.status, `${path} ${m.email} ${JSON.stringify(r.body)}`).toBe(200);
+        const codes = codesIn(r.body);
+        expect(codes, `${path} ${m.email}`).toContain("recipe-unvalidated");
+        for (const c of COST_CODES) expect(codes, `${path} ${m.email} ${c}`).not.toContain(c);
+      }
+    }
+    // the draft quote's Owner answer holds at least one cost code, so the filter is proven on a real difference
+    const draft = codesIn((await w.request(w.ownerA, "GET", `/api/projects/${projectId}/draft-quote`)).body);
+    expect(COST_CODES.some((c) => draft.includes(c))).toBe(true);
   });
 });

@@ -116,6 +116,16 @@ export const percentSetting = (p: Percent | null, id: string) => {
 };
 
 /** The JSON view of a draft quote. Without `costs`, every internal cost key is left out. */
+/** The warning codes that speak of cost or margin (A31a E1): shown only with cost.read. */
+export const COST_WARNING_CODES: ReadonlySet<string> = new Set([
+  "overhead-unset", "margin-unset", "floor-not-checked", "cost-scope", "overhead-overridden", "labor-overridden", "steep-add-on", "excise-unset", "price-missing", "price-unavailable",
+]);
+
+/** A warning list as a role may read it: without cost.read, the cost and margin codes are left out. */
+export function visibleWarnings<W extends { readonly code: string }>(warnings: readonly W[], costs: boolean): readonly W[] {
+  return costs ? warnings : warnings.filter((w) => !COST_WARNING_CODES.has(w.code));
+}
+
 export function shapeDraftQuote(q: DraftQuote, options: { costs: boolean }) {
   const { costs } = options;
   return {
@@ -193,7 +203,7 @@ export function shapeDraftQuote(q: DraftQuote, options: { costs: boolean }) {
     ...(costs ? { floor: { cash: q.floor.cash, insurance: q.floor.insurance, costDerived: q.floor.costDerived } } : {}),
     workNotIncluded: q.workNotIncluded,
     complete: q.complete,
-    warnings: q.warnings,
+    warnings: visibleWarnings(q.warnings, costs),
   };
 }
 

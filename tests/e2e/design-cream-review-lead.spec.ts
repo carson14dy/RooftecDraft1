@@ -111,7 +111,7 @@ test("F11: Planned pages reached from Settings and the project hub mark their se
   }
 });
 
-// A27a: /pipeline is in the office shell now (its header and sheet are checked by the shell's own tests); this checks the old shell, on Settings.
+// A27a: /pipeline is in the office shell now (its header and sheet are checked by the shell's own tests); this checks the old shell, on the map (A49 moved Settings into the office shell too).
 test("F15: the header carries the account chip, which opens the account menu", async ({ browser }) => {
   const own = await signedIn(browser, owner, 6);
   try {

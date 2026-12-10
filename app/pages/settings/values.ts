@@ -219,6 +219,17 @@ const PER_SQUARE = ["PRC-1", "PRC-2", "PRC-3", "LAB-1", "LAB-3"];
 const key = (id: string) => id.replace(/-/g, "");
 const cap = (t: string) => t.replace(/^./, (c) => c.toUpperCase());
 const notSet = (v: string | null | undefined) => (v && v.trim() ? v : null);
+/** The calendar day of a stored time (an ISO string) in the company's time zone, as YYYY-MM-DD; a missing or unknown zone reads in Central, the company's home zone. */
+function dayIn(iso: string, zone: string | null | undefined): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso.slice(0, 10);
+  const parts = (timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+  try {
+    return parts(zone && zone.trim() ? zone : "America/Chicago");
+  } catch {
+    return parts("America/Chicago");
+  }
+}
 
 /** A value as the list shows it: the page's own words, a number as typed, LAB-4's band as its rise. */
 function shown(id: string, v: unknown): string {
@@ -434,7 +445,7 @@ export function settingsValues(i: SettingsInput): Bag {
   const disk = b?.disk;
   Object.assign(out, {
     pgDiskLine: !owner ? "" : disk ? `${disk.usedPct}% of the backup disk is used \u00b7 ${gb(disk.freeBytes)} free of ${gb(disk.totalBytes)}` : `Backup disk space: ${b ? "unknown" : sBk}`,
-    pgRestoreChecks: (b?.restoreChecks ?? []).map((r) => ({ t: `${r.checkedAt.slice(0, 10)} \u00b7 ${r.result}${r.detail ? " \u00b7 " + r.detail : ""}` })),
+    pgRestoreChecks: (b?.restoreChecks ?? []).map((r) => ({ t: `${dayIn(r.checkedAt, c?.time_zone)} \u00b7 ${r.result}${r.detail ? " \u00b7 " + r.detail : ""}` })),
     pgRestoreLine: !owner ? "" : !b ? `Restore checks: ${sBk}` : !b.restoreChecks ? "Restore checks: unknown" : b.restoreChecks.length ? "" : "No restore check has been recorded yet.",
   });
 

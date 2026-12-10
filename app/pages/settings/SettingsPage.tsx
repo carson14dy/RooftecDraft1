@@ -17,10 +17,11 @@ import { Sheets } from "../../ui/generated/_shell/Sheets";
 // (so authorize(), cookies and View as all apply), and fetches its own data again after each write. The values the design's
 // board reads come from app/pages/settings/values.ts. The sample build draws the same board through the same values builder, on a fixture client (app/sample/settings-client.ts).
 //
-// A50a (T3): Data sources, Words and Your profile join the page, and Data and backups gains the disk and the restore checks. Getting ready,
-// Lists, Storm and map data and Notifications stay off until the port gate wraps their no-source parts (the Notifications pane's client
-// wiring, the choices and notice-labels.ts, is kept but unreachable). The Owner/Admin routes (City, Words, backups) are read for the
-// Owner/Admin only; every write refetches the reads it changes.
+// A50a (T3): LAYOUT below lists every pane the page draws: A49's six, then Getting ready, Lists, Notifications, Storm and map data, Data sources,
+// Words and Your profile, and the app's own Data and backups section (the design's Data block stays off). The panes with no source
+// (the peddler licence, the retire reasons, the storm alert settings, the device-alerts switch, the role notice) are wrapped by the
+// port gate and left off by values.ts. The Owner/Admin routes (City, Words, backups, storm) are read for the Owner/Admin only; every write
+// refetches the reads it changes.
 
 /** The company identity sheet (the design's P-60): the seven fields it draws, as typed. */
 const CO_KEYS = ["dname", "legal", "laddr", "phone", "email", "lic1", "lic2"] as const;

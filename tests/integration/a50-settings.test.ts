@@ -1,10 +1,13 @@
+import { spawnSync } from "node:child_process";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { finishBackupRun, startBackupRun } from "../../server/backups";
-import { createWorld, hasDatabase, type Member, type World } from "./helpers";
+import { startBackupRun } from "../../server/backups";
+import { recordBackupFinish } from "../../server/notifications";
+import { ADMIN_URL, createWorld, hasDatabase, type Member, type World } from "./helpers";
 
 // A50a T1: what Settings, Data and backups reads from the server: the backups disk figure, the restore drill's record, and the
-// disk-space notice. The runs are recorded the way the nightly script records them (finishBackupRun, as the migration owner).
+// disk-space notice. The runs are recorded the way the nightly script records them (recordBackupFinish, as the migration owner).
 const GB = 1_000_000_000;
 
 describe.skipIf(!hasDatabase)("A50a T1: disk figure, restore checks and the disk-space notice", () => {
@@ -30,7 +33,7 @@ describe.skipIf(!hasDatabase)("A50a T1: disk figure, restore checks and the disk
     const id = await startBackupRun(w.pool);
     clock += 86_400_000;
     await w.pool.query("update backup_run set started_at = $2 where id = $1", [id, new Date(clock)]);
-    await finishBackupRun(w.pool, id, { status, freeDiskBytes: figures.free, diskTotalBytes: figures.total, detail: status === "ok" ? undefined : "stopped while copying offsite (exit 2)" });
+    await recordBackupFinish(w.pool, id, { status, freeDiskBytes: figures.free, diskTotalBytes: figures.total, detail: status === "ok" ? undefined : "stopped while copying offsite (exit 2)" });
     return id;
   }
   const diskNotices = async (m: Member) => ((await w.request(m, "GET", "/api/notifications")).body.items as Array<{ kind: string; text: string; readAt: string | null }>).filter((i) => i.kind === "disk_space");
@@ -119,6 +122,27 @@ describe.skipIf(!hasDatabase)("A50a T1: disk figure, restore checks and the disk
     expect(many[4].checkedAt).toBe(at(3).toISOString());
     expect(many[0]).toEqual({ checkedAt: at(7).toISOString(), result: "passed", detail: null });
   });
+
+  it("raises the disk-space notice through the real backup-finish command, as backup.sh runs it", async () => {
+    await run({ free: 60 * GB, total: 100 * GB }); // the run before is under the line, so this one is a crossing
+    const before = await stored();
+    const u = new URL(ADMIN_URL!);
+    u.pathname = `/${w.dbName}`;
+    const id = await startBackupRun(w.pool);
+    clock += 86_400_000;
+    await w.pool.query("update backup_run set started_at = $2 where id = $1", [id, new Date(clock)]);
+    // The same words backup.sh passes: the run id, the status and the two disk figures (81% used, so over the 80% line).
+    const r = spawnSync("node", ["server/cli.js", "backup-finish", id, "--status", "ok", "--free-disk-bytes", String(19 * GB), "--disk-total-bytes", String(100 * GB)], {
+      encoding: "utf8",
+      env: { ...process.env, DATABASE_URL: u.toString() },
+    });
+    expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+    expect(r.stderr).not.toContain("could not raise the disk-space notice");
+    const row = (await w.pool.query("select status, free_disk_bytes, disk_total_bytes from backup_run where id = $1", [id])).rows[0];
+    expect(row).toMatchObject({ status: "ok", free_disk_bytes: String(19 * GB), disk_total_bytes: String(100 * GB) });
+    expect(await stored()).toBe(before + 1);
+    expect((await diskNotices(w.ownerA)).some((n) => n.text === "The backup disk is 81% full.")).toBe(true);
+  }, 60_000);
 
   it("lets the app role read the figures and the record, and nothing else of them, and write neither", async () => {
     const priv = async (table: string, column: string, kind: string) =>

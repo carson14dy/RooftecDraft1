@@ -238,14 +238,6 @@ export async function finishBackupRun(pool: pg.Pool, id: string, o: BackupOutcom
     ],
   );
   if (rowCount !== 1) throw new Error(`backup run ${id} is not running`);
-  // The disk-space notice (A50a): raised in the same step that records the run, never allowed to fail the record.
-  try {
-    // Loaded here, not at the top: notifications.ts imports this file.
-    const { noticeDiskSpace } = await import("./notifications");
-    await noticeDiskSpace(pool, id);
-  } catch (error) {
-    console.error("backup: could not raise the disk-space notice:", error instanceof Error ? error.message : error);
-  }
 }
 
 /**

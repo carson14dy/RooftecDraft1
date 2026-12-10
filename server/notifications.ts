@@ -5,7 +5,7 @@ import type pg from "pg";
 import { DEFAULT_LANGUAGE, type Language } from "../app/lib/people";
 import { MissingWordError, type Words } from "../app/lib/words";
 import { type Action, type Actor, can, HttpError, type Role } from "./authorize";
-import { backupNotice, DISK_WARN_PCT, diskFigures, diskOverLimit, recentBackups } from "./backups";
+import { type BackupOutcome, backupNotice, DISK_WARN_PCT, diskFigures, diskOverLimit, finishBackupRun, recentBackups } from "./backups";
 import { withTenant } from "./db";
 import { type Handler, idParam } from "./http";
 import { readChanges, words } from "./words";
@@ -268,6 +268,20 @@ export async function noticeDiskSpace(pool: pg.Pool, runId: string): Promise<num
     }
   }
   return written;
+}
+
+/**
+ * What `backup-finish` does (server/app.ts) and what the tests call: records the run, then raises the disk-space notice. It lives here,
+ * not in backups.ts, because this file imports backups.ts: the one-way import keeps the notice off any dynamic load. The notice
+ * never fails the record (the run is already stored); a failure is logged.
+ */
+export async function recordBackupFinish(pool: pg.Pool, id: string, o: BackupOutcome): Promise<void> {
+  await finishBackupRun(pool, id, o);
+  try {
+    await noticeDiskSpace(pool, id);
+  } catch (error) {
+    console.error("backup: could not raise the disk-space notice:", error instanceof Error ? error.message : error);
+  }
 }
 
 export interface NoticeItem {

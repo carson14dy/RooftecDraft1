@@ -356,9 +356,18 @@ describe("Data and backups: disk and restore checks (A50 T2)", () => {
     }
     expect(build("st-backup", data({ backups: null, unavailable: { backups: true } })).pgDiskLine).toBe("Backup disk space: unavailable");
   });
+  it("restore checks: a late-evening UTC time reads as the company's own day", () => {
+    // 2026-12-09 02:30 UTC is 8:30 pm on 12-08 in Central (UTC-6 in winter); in Auckland it is already the 9th, at 3:30 pm.
+    const rows = [{ checkedAt: "2026-12-09T02:30:00Z", result: "passed" as const, detail: null }];
+    expect(build("st-backup", withBackups({ restoreChecks: rows })).pgRestoreChecks.map((r: { t: string }) => r.t)).toEqual(["2026-12-08 · passed"]);
+    const zoned = (time_zone: string | null) => data({ company: { ...data().company!, time_zone }, backups: withBackups({ restoreChecks: rows }).backups });
+    expect(build("st-backup", zoned("Pacific/Auckland")).pgRestoreChecks.map((r: { t: string }) => r.t)).toEqual(["2026-12-09 · passed"]);
+    // No zone recorded, or one the runtime does not know, reads in Central rather than failing.
+    for (const z of [null, "Not/AZone"]) expect(build("st-backup", zoned(z)).pgRestoreChecks.map((r: { t: string }) => r.t), String(z)).toEqual(["2026-12-08 · passed"]);
+  });
   it("restore checks: newest first as sent; none yet only when the server sent an empty list", () => {
     const v = build("st-backup", withBackups({ restoreChecks: [{ checkedAt: "2026-12-08T03:00:00Z", result: "passed", detail: null }, { checkedAt: "2026-12-01T03:00:00Z", result: "failed", detail: "No space left" }] }));
-    expect(v.pgRestoreChecks.map((r: { t: string }) => r.t)).toEqual(["2026-12-08 · passed", "2026-12-01 · failed · No space left"]);
+    expect(v.pgRestoreChecks.map((r: { t: string }) => r.t)).toEqual(["2026-12-07 · passed", "2026-11-30 · failed · No space left"]); // 03:00 UTC is the evening before in Central
     expect(v.pgRestoreLine).toBe("");
     expect(build("st-backup", withBackups({ restoreChecks: [] })).pgRestoreLine).toBe("No restore check has been recorded yet.");
     expect(build("st-backup", withBackups({})).pgRestoreLine).toBe("Restore checks: unknown");

@@ -328,7 +328,7 @@ describe("the store never claims what the database refuses", () => {
 describe("the constants page after A14's dated note", () => {
   // Plan A14: the note goes in the header, not in the PRC-11 row, so no stamped value moves. These hashes are of the block, the version
   // and the row as they were on main before the task. A47 (2026-12-09) moved the block hash for one new line, IDX-1 (restore window,
-  // 90 days, Carson 2026-11-17); see the dated note in constants.md. A50a (2026-12-10) moved it again for PHO-6 (the backup disk warning, 80 percent, plan G23).
+  // 90 days, Carson 2026-11-17); see the dated note in constants.md. A50a (2026-12-10) moved it again for PHO-6 (the backup disk warning, 80 percent, plan G23; see the dated A50a note in constants.md).
   const md = readFileSync("docs/spec/constants.md", "utf8");
   const sha = (x: string) => createHash("sha256").update(x).digest("hex");
   it("leaves the machine-readable block, the constants version and the PRC-11 row byte for byte as they were", () => {

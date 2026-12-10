@@ -2617,7 +2617,7 @@
    "pictureHeight": 3294,
    "sha256": "9cf529a794e3e61ccbb8c02f94fad8d6033c9641aa88ece5b6a96af5c4aac250",
    "bytes": 539350,
-   "design": "a74c9d48e2b61be358baa10c548d4a0b9cfc6de9cba55ba14328510b1bcc3119"
+   "design": "67fb934a3bc01edc61968affaf7d998061139f513c3cd5bb2ef8ab01dbf5ea13"
   },
   "page-overview-390x844": {
    "file": "page-overview-390x844.png",
@@ -2627,7 +2627,7 @@
    "pictureHeight": 6470,
    "sha256": "c42631e19d102d209f6ead5dc04409c4ba5cde200821813e664bf21dab07cde9",
    "bytes": 442196,
-   "design": "a74c9d48e2b61be358baa10c548d4a0b9cfc6de9cba55ba14328510b1bcc3119"
+   "design": "67fb934a3bc01edc61968affaf7d998061139f513c3cd5bb2ef8ab01dbf5ea13"
   },
   "page-lead-1440x900": {
    "file": "page-lead-1440x900.png",
@@ -2827,7 +2827,7 @@
    "pictureHeight": 900,
    "sha256": "34c42ef6ac7d0fcd527c3f8d9081d58fda378a588afd4863975f967d70d471bd",
    "bytes": 146981,
-   "design": "a74c9d48e2b61be358baa10c548d4a0b9cfc6de9cba55ba14328510b1bcc3119"
+   "design": "67fb934a3bc01edc61968affaf7d998061139f513c3cd5bb2ef8ab01dbf5ea13"
   },
   "role-payments-gabe": {
    "file": "role-payments-gabe.png",
@@ -2877,7 +2877,7 @@
    "pictureHeight": 900,
    "sha256": "743113ed7b48844ca64aeeda810712dc3eeafe9b627a8fde811600dcab1dc5bd",
    "bytes": 116043,
-   "design": "a74c9d48e2b61be358baa10c548d4a0b9cfc6de9cba55ba14328510b1bcc3119"
+   "design": "67fb934a3bc01edc61968affaf7d998061139f513c3cd5bb2ef8ab01dbf5ea13"
   },
   "unavailable-materials": {
    "file": "unavailable-materials.png",
@@ -3677,7 +3677,7 @@
    "pictureHeight": 900,
    "sha256": "c658d03f9ea9ad729b394d83480fdbe97501d8275ba0f744c2b81b3236236985",
    "bytes": 158912,
-   "design": "a74c9d48e2b61be358baa10c548d4a0b9cfc6de9cba55ba14328510b1bcc3119"
+   "design": "67fb934a3bc01edc61968affaf7d998061139f513c3cd5bb2ef8ab01dbf5ea13"
   },
   "role-overview-gabe-390x844": {
    "file": "role-overview-gabe-390x844.png",
@@ -3687,7 +3687,7 @@
    "pictureHeight": 844,
    "sha256": "f8bb456a76b44e0c41e23d466ba1961de96b4a5b210680c2bf307bb9be4e4696",
    "bytes": 69124,
-   "design": "a74c9d48e2b61be358baa10c548d4a0b9cfc6de9cba55ba14328510b1bcc3119"
+   "design": "67fb934a3bc01edc61968affaf7d998061139f513c3cd5bb2ef8ab01dbf5ea13"
   },
   "role-overview-eli-1440x900": {
    "file": "role-overview-eli-1440x900.png",
@@ -3697,7 +3697,7 @@
    "pictureHeight": 900,
    "sha256": "f6329105afd88a30e3cf7ebe7cdd6762c3033c96291fc5be81590feb9423598f",
    "bytes": 156685,
-   "design": "a74c9d48e2b61be358baa10c548d4a0b9cfc6de9cba55ba14328510b1bcc3119"
+   "design": "67fb934a3bc01edc61968affaf7d998061139f513c3cd5bb2ef8ab01dbf5ea13"
   },
   "role-overview-eli-390x844": {
    "file": "role-overview-eli-390x844.png",
@@ -3707,7 +3707,7 @@
    "pictureHeight": 844,
    "sha256": "6749370a5fc89c4d6ef743aa3ab16e8f48b0a5d18d5cb88968e21056ff2b850c",
    "bytes": 72222,
-   "design": "a74c9d48e2b61be358baa10c548d4a0b9cfc6de9cba55ba14328510b1bcc3119"
+   "design": "67fb934a3bc01edc61968affaf7d998061139f513c3cd5bb2ef8ab01dbf5ea13"
   },
   "role-overview-gc-390x844": {
    "file": "role-overview-gc-390x844.png",
@@ -3717,7 +3717,7 @@
    "pictureHeight": 844,
    "sha256": "ed8faf6c91c0cbc15afb71b048ee5fa4986e00a0ef538405a37b5de852fed56c",
    "bytes": 68418,
-   "design": "a74c9d48e2b61be358baa10c548d4a0b9cfc6de9cba55ba14328510b1bcc3119"
+   "design": "67fb934a3bc01edc61968affaf7d998061139f513c3cd5bb2ef8ab01dbf5ea13"
   },
   "role-payments-gabe-390x844": {
    "file": "role-payments-gabe-390x844.png",

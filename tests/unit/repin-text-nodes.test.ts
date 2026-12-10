@@ -55,8 +55,8 @@ const BOARDS: Board[] = [
     // A28 P2 re-pin (coordinator, 2026-12-10): the drawn sample job's name, address and job number as holes. The attribute holes (the thumb's and the
     // two roof sections' aria-labels, the four hrefs) are whole attribute values and are checked by the bundle test. The two section sizes stay literal.
     file: "Survey2-Project",
-    holes: ["pgThumbText", "pgAskText", "pgReplyLabel", "pgStillLine"],
-    lone: ["House: 12 photos, roof plan", "Pat Lindgren asked: “Signed the agreement yesterday. When can you start?”"],  // the reply label and the "still waiting" line show only while editing or after sending: the source guard sees them
+    holes: ["pgStreet", "pgThumbText", "pgAskText", "pgReplyLabel", "pgStillLine"],
+    lone: ["W Kestrel Ct", "House: 12 photos, roof plan", "Pat Lindgren asked: “Signed the agreement yesterday. When can you start?”"],  // the reply label and the "still waiting" line show only while editing or after sending: the source guard sees them
     // ".pg-secl span{display:block}" reaches a wrapper inside the section links' span.pg-mono, so the two sizes stay the design's text.
     literals: ['<span class="pg-mono">14.60 sq · 6.00/12</span>', '<span class="pg-mono">8.20 sq<br>4.00/12</span>'],
   },

@@ -5,7 +5,7 @@ import type { Bag } from "../../../ui/runtime";
 
 export function repinKeys(): Bag {
   return {
-    pgThumbAria: "", pgThumbText: "", pgAskText: "", pgReplyLabel: "", pgStillLine: "",
+    pgStreet: "", pgThumbAria: "", pgThumbText: "", pgAskText: "", pgReplyLabel: "", pgStillLine: "",
     pgOrderHref: "", pgOvrHref: "", pgMainHref: "", pgGarHref: "", pgMainAria: "", pgGarAria: "",
   };
 }

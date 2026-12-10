@@ -132,6 +132,23 @@ test("the Owner works the Calendar: a chip and an event on the company's day, co
   await expect(page.locator('[data-s="types"] > .sv-hdr > .sv-sub')).toBeHidden();
   await expect(page.locator('[data-s="availability"] > .sv-hdr > .sv-sub')).toBeHidden();
 
+  // The rail's Calendar popup (P-10) shows the same events from the same feed, each row linking to the Tools Calendar, with the
+  // company's day, the legal date as an all-day row and no amount.
+  await page.locator("#rt-tab-cal").click();
+  const rail = page.locator('[data-sh-pop="P-10"]');
+  await expect(rail).toBeVisible();
+  await expect(rail.locator(".rt-sh").first()).toContainText("Today · " + weekday);
+  const railWalk = rail.locator("a.rt-row", { hasText: "Roof walk Pat" });
+  await expect(railWalk).toContainText("9:00 am");
+  await expect(railWalk).toHaveAttribute("href", "/tools/cal");
+  await expect(rail.locator("a.rt-row", { hasText: "Supplier call" })).toContainText("1:00 pm");
+  const railChip = rail.locator("a.rt-row", { hasText: "SD signing window ends · " + job.jobNumber });
+  await expect(railChip).toContainText("All day");
+  await expect(railChip).toHaveAttribute("href", "/tools/cal");
+  expect(await rail.innerText()).not.toMatch(/\$|Nothing scheduled|Roof inspection · 45 min|Aspen Ridge/);
+  await page.keyboard.press("Escape");
+  await expect(rail).toBeHidden();
+
   // Confirm: the tentative appointment becomes confirmed. The popover says the day, the time and the company's zone.
   await walk.click();
   const pop = page.locator("#pg-ev");

@@ -4592,5 +4592,8 @@
  "app.cal-booking-email": "Correo de reservas",
  "app.cal-booking-phone": "Teléfono de reservas",
  "app.cal-the-booking-contact-is-what-the-office-copies-fr": "El contacto de reservas es lo que la oficina copia desde Herramientas para una solicitud de reserva. Borre ambos para quitarlo.",
- "app.cal-copied-from-tools-for-booking-requests": "Se copia desde Herramientas para las solicitudes de reserva."
+ "app.cal-copied-from-tools-for-booking-requests": "Se copia desde Herramientas para las solicitudes de reserva.",
+ "app.rail-cal-x-events-times-are-y": "{1#} eventos · Horario: {2}",
+ "app.rail-cal-1-event-times-are-x": "1 evento · Horario: {1}",
+ "app.rail-cal-the-calendar-could-not-be-refreshed": "No se pudo actualizar el calendario. Lo que se muestra puede estar desactualizado."
 }

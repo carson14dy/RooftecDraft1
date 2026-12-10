@@ -4592,5 +4592,8 @@
  "app.cal-booking-email": "Booking email",
  "app.cal-booking-phone": "Booking phone",
  "app.cal-the-booking-contact-is-what-the-office-copies-fr": "The booking contact is what the office copies from Tools for a booking request. Clear both to remove it.",
- "app.cal-copied-from-tools-for-booking-requests": "Copied from Tools for booking requests."
+ "app.cal-copied-from-tools-for-booking-requests": "Copied from Tools for booking requests.",
+ "app.rail-cal-x-events-times-are-y": "{1#} events · Times are {2}",
+ "app.rail-cal-1-event-times-are-x": "1 event · Times are {1}",
+ "app.rail-cal-the-calendar-could-not-be-refreshed": "The calendar could not be refreshed. What is shown may be out of date."
 }

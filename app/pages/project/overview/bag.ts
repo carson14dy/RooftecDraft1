@@ -15,6 +15,7 @@ import { settingChip } from "../../../kit/SettingChip";
 import type { Bag } from "../../../ui/runtime";
 import type { FileKind, HistoryRow, OverviewBody, OverviewData } from "./data";
 import { t, tp } from "./words";
+import { repinKeys } from "./repin-keys";
 
 export type Tab = "summary" | "photos" | "history";
 
@@ -119,6 +120,7 @@ const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 /** Every key of the page with its quiet value: off, empty or a no-op. A state overrides what it draws. */
 function quiet(): Bag {
   return {
+    ...repinKeys(), // A28 P2: the re-pin's holes, all empty live
     shPageOk: false, kitFrFull: false, pgRich: true, pgOther: false, pgShow: false, pgSum: false, pgCompact: false, pgTabPh: false, pgTabHi: false, pgOwner: false, pgTabs: [],
     // Drawn only for the design's sample job: always off.
     pgToHouse: noop, pgNowLine: "", pgWaitOn: false, pgWaitH: "", pgDraftOpen: false, pgDraftsLeft: "", pgShowText: false, pgDraftText: "", pgEditing: false, pgEditText: "",

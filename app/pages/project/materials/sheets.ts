@@ -17,14 +17,12 @@ export interface Gates {
   sched: boolean;
   /** Move delivery: the Owner, or the General contractor on a job assigned to him (the design's rule; the route has no assignment check, A36a's). */
   move: boolean;
-  /** Confirm delivery's optional file: the Owner and an Admin. The General contractor cannot file a delivery photo (the route answers 403), so he has no file there (A35b). */
-  confirmFile: boolean;
 }
 export function gatesOf(role: MemberRole, levels: Record<string, string> | null, assigned: boolean | null): Gates {
   const doer = role === "owner_admin" || role === "general_contractor";
   const full = (area: string) => (levels ? levels[area] === "full" : true);
   const sched = doer && full("production");
-  return { place: doer && full("materials"), sched, move: sched && (role === "owner_admin" || assigned === true), confirmFile: role === "owner_admin" };
+  return { place: doer && full("materials"), sched, move: sched && (role === "owner_admin" || assigned === true) };
 }
 
 export interface SheetCtx {

@@ -111,7 +111,7 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
       const refused = fileRefusal(role, slot);
       if (refused) {
         delete files.current[slot];
-        setUi((u) => ({ ...u, files: { ...u.files, [slot]: undefined }, err: slot === "confirm" ? { ...u.err, file: refused } : u.err, msg: slot === "confirm" ? "" : refused }));
+        setUi((u) => ({ ...u, files: { ...u.files, [slot]: undefined }, err: slot === "confirm" ? { ...u.err, file: refused } : slot === "photo" ? { ...u.err, photo: refused } : u.err, msg: slot === "drop" ? refused : "" }));
         return;
       }
       const problem = fileProblem(file);

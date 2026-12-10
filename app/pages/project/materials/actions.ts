@@ -7,6 +7,7 @@ import { dollars, extensionsSoFar, formatDollars, known, lineExtension, unknown 
 import { newKey } from "../../../lib/api";
 import { sha256Hex } from "../overview/data";
 import type { Figures, LineView, ScheduleEntry } from "./data";
+import type { FileSlot } from "./ui";
 import { t, tp } from "./words";
 
 export type Fetch = typeof fetch;
@@ -263,11 +264,11 @@ export function fileProblem(file: { name: string; type: string; size: number }):
  * Why a chosen file is not taken, by role and slot, or "". The route refuses the General contractor the delivery photo (403), on Confirm
  * delivery and on Record delivery alike, so the page says so when he picks one rather than dropping it (A35b).
  */
-export function fileRefusal(role: string, slot: "photo" | "confirm" | "drop"): string {
+export function fileRefusal(role: string, slot: FileSlot): string {
   if (role !== "general_contractor") return "";
   if (slot === "confirm") return t("Only the Owner or an Admin attaches this file. Confirm without it.");
   if (slot === "drop") return t("Only the Owner or an Admin attaches a photo. Record the delivery without it.");
-  return "";
+  return t("Only the Owner or an Admin attaches a photo. Record it without one.");
 }
 export const sizeText = (n: number): string => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
 

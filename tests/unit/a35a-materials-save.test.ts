@@ -7,7 +7,6 @@ import {
 import { modelOf, NO_UI, type UiState } from "../../app/pages/project/materials/bag";
 import type { EventView, Figures, LineView, MaterialsBody, OrderView, ScheduleEntry } from "../../app/pages/project/materials/data";
 import { acceptSubstitution, chooseFulfilment, saveSheet, type SaveEnv } from "../../app/pages/project/materials/save";
-import { gatesOf } from "../../app/pages/project/materials/sheets";
 
 // A35a P3: what the page sends. The bodies are read against the server's own routes (server/materials.ts, server/production.ts); the writes run
 // against a fake fetch that records each request. Synthetic data only.
@@ -213,12 +212,7 @@ describe("Confirm delivery and Move delivery", () => {
     expect(fileRefusal("general_contractor", "confirm")).toBe("Only the Owner or an Admin attaches this file. Confirm without it.");
     expect(fileRefusal("general_contractor", "drop")).toBe("Only the Owner or an Admin attaches a photo. Record the delivery without it.");
     for (const r of ["owner_admin", "project_manager", "estimator", "crew"]) for (const slot of ["confirm", "drop", "photo"] as const) expect(fileRefusal(r, slot), r + slot).toBe("");
-    expect(fileRefusal("general_contractor", "photo")).toBe("");
-  });
-
-  it("A35b: only the Owner and an Admin have Confirm delivery's file", () => {
-    expect(gatesOf("owner_admin", null, null).confirmFile).toBe(true);
-    for (const r of ["general_contractor", "project_manager", "estimator", "crew"] as const) expect(gatesOf(r, null, true).confirmFile, r).toBe(false);
+    expect(fileRefusal("general_contractor", "photo")).toBe("Only the Owner or an Admin attaches a photo. Record it without one.");
   });
 
   it("does not file the file twice when the confirm is refused and tried again", async () => {
@@ -286,6 +280,21 @@ describe("Record delivery and the line events", () => {
     expect(allocate([root, re], 8n, (f) => f.outstanding)).toEqual([{ lineId: id(1), units: 6n }, { lineId: id(2), units: 2n }]);
     expect(allocate([root, re], 11n, (f) => f.outstanding)).toBeNull();
     expect(allocate([root, line(3, "x", null)], 1n, (f) => f.outstanding)).toEqual([{ lineId: id(1), units: 1n }]);
+  });
+
+  it("A35b: for the General contractor a wrong delivery needs no photo and sends no file: it is recorded without one", async () => {
+    const bought = () => placed([line(1, "Test shingle", 10, [ev(id(1), "purchase", 10), ev(id(1), "delivered", 2)])]);
+    const file = { name: "what-came.jpg", type: "image/jpeg", size: 12, arrayBuffer: async () => new TextEncoder().encode("jpeg").buffer as ArrayBuffer };
+    const { f, calls } = fake();
+    const base = env({ orders: [bought()], f, files: { photo: file }, ui: { sheet: "act", mode: "wrong", actRow: id(1), f: { units: "2", what: "Wrong color" } } });
+    expect(await saveSheet({ ...base, noConfirmFile: true })).toMatchObject({ done: true });
+    expect(calls.every((c) => !c.path.includes("job-documents"))).toBe(true);
+    expect(calls[0]).toMatchObject({ path: `/api/material-order-lines/${id(1)}/events`, body: { kind: "delivered_wrong", units: "2" } });
+    expect(calls[0]!.body).not.toHaveProperty("jobDocumentId");
+    // with no file chosen he is not asked for one either; the Owner still is
+    const none = env({ orders: [bought()], f: fake().f, ui: { sheet: "act", mode: "wrong", actRow: id(1), f: { units: "2", what: "Wrong color" } } });
+    expect(await saveSheet({ ...none, noConfirmFile: true })).toMatchObject({ done: true });
+    expect(await saveSheet(none)).toMatchObject({ done: false, err: { photo: "Add a photo of what came." } });
   });
 
   it("delivered wrong needs what was wrong and a photo; short and cancelled use the engine's kinds; reorder posts to the reorder route", async () => {

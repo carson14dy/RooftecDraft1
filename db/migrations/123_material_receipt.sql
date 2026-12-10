@@ -1,9 +1,10 @@
 -- A35b: a store receipt's totals for a material order (the Materials screen's Costs tab, PG-RCPT). Append-only: a receipt is never changed.
 -- A receipt holds subtotal, tax and total, always known (the sheet requires all three; tax may be $0), and an optional rebate, an expected
--- figure that never counts as a cost. The total is the subtotal plus the tax. A receipt is the order's job cost: the route writes the order's
--- 'committed' cost entry (line 'materials', kind 'material', the order named) for the total in the same transaction, correcting the
--- order's current committed entry when it has one, so the latest receipt counts and nothing counts twice. This guard checks that the named
--- entry is that entry. Supplier invoices, credits and payments write no cost entry.
+-- figure that never counts as a cost. The total is the subtotal plus the tax. A receipt is the order's job cost: the route writes a
+-- 'committed' cost entry (kind 'material', the order named) for the total in the same transaction, and leaves it the order's only effective
+-- committed cost: the newest effective committed entry of the order (any line) is corrected by it, and each other one by a known $0
+-- no-charge entry, so the latest receipt counts and nothing counts twice. This guard checks that the named entry is such an entry (the
+-- order's, committed, material, for the total). Supplier invoices, credits and payments write no cost entry.
 -- Who: an active Owner/Admin or General contractor (as supplier_cost_event, 037). The order hold applies as it does for an invoice.
 create table material_receipt (
   id uuid primary key default gen_random_uuid(),
@@ -55,9 +56,9 @@ begin
     raise exception 'order_hold: nothing is bought while the order hold is on' using errcode = 'RT409';
   end if;
   select * into e from cost_entry x where x.company_id = new.company_id and x.id = new.cost_entry_id;
-  if not found or e.material_order_id is distinct from new.order_id or e.line_key <> 'materials' or e.state <> 'committed' or e.kind <> 'material'
+  if not found or e.material_order_id is distinct from new.order_id or e.project_id is distinct from o.project_id or e.state <> 'committed' or e.kind <> 'material'
      or e.amount_cents is distinct from new.total_cents then
-    raise exception 'receipt_entry_mismatch: a receipt names the order''s committed materials cost entry for its total' using errcode = 'check_violation';
+    raise exception 'receipt_entry_mismatch: a receipt names a committed material cost entry of the order, for its total' using errcode = 'check_violation';
   end if;
   new.created_by := app_user_id();
   new.created_at := now();

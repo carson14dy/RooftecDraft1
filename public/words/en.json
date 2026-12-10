@@ -4797,6 +4797,7 @@
  "app.larger-than-50-mb": "Larger than 50 MB.",
  "app.only-the-owner-or-an-admin-attaches-this-file-confirm-without-it": "Only the Owner or an Admin attaches this file. Confirm without it.",
  "app.only-the-owner-or-an-admin-attaches-a-photo-record-the-delivery-without-it": "Only the Owner or an Admin attaches a photo. Record the delivery without it.",
+ "app.only-the-owner-or-an-admin-attaches-a-photo-record-it-without-one": "Only the Owner or an Admin attaches a photo. Record it without one.",
  "app.this-line-is-not-on-the-order-any-more-close-the-sheet-and-read-the-page-again": "This line is not on the order any more. Close the sheet and read the page again.",
  "app.choose-the-supplier": "Choose the supplier.",
  "app.choose-pickup-or-delivery": "Choose pickup or delivery.",

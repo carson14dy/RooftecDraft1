@@ -19,7 +19,8 @@ describe.skipIf(!hasDatabase)("A35b engine: receipts", () => {
   let gabe: Member;
   let allen: Member;
   let rel: ExecutedAt; // hold released: the chain of receipts
-  let rel2: ExecutedAt; // hold released: replay, the direct costs, the ambiguity
+  let rel2: ExecutedAt; // hold released: replay, the direct costs
+  let rel3: ExecutedAt; // hold released: typed entries on other lines
   let held: ExecutedAt; // hold on
   let TODAY = "";
   const get = (m: Member | null, path: string) => w.request(m, "GET", `/api${path}`);
@@ -78,9 +79,11 @@ describe.skipIf(!hasDatabase)("A35b engine: receipts", () => {
     TODAY = await today(w);
     rel = await executedAt(w, "10000.00");
     rel2 = await executedAt(w, "10000.00");
+    rel3 = await executedAt(w, "10000.00");
     held = await executedAt(w, "10000.00");
     await release(rel);
     await release(rel2);
+    await release(rel3);
   }, 240_000);
   afterAll(async () => w?.close());
 
@@ -204,16 +207,77 @@ describe.skipIf(!hasDatabase)("A35b engine: receipts", () => {
     expect((await entriesOf(order.id)).length).toBe(1);
   });
 
-  it("g. two typed committed entries on the line are both effective, so a receipt cannot replace them: 409 committed_entries_many, nothing written", async () => {
-    const order = await orderOf(rel2.projectId);
-    const typed = await post(w.ownerA, `/projects/${rel2.projectId}/cost-entries`, { idempotencyKey: key("ce"), lineKey: "materials", state: "committed", amount: "5.00", materialOrderId: order.id });
-    expect(typed.status, JSON.stringify(typed.body)).toBe(201);
-    const before = await entriesOf(order.id);
-    const r = await receipt(w.ownerA, order.id);
-    expect(r.status, JSON.stringify(r.body)).toBe(409);
-    expect(r.body.error).toBe("committed_entries_many");
-    expect(await entriesOf(order.id)).toEqual(before);
-    expect(await count("material_receipt", order.id)).toBe(1);
+  it("g. a receipt leaves exactly one effective committed cost for the order, whatever lines typed entries used; jobDirectCosts counts it once", async () => {
+    const order = await orderOf(rel3.projectId);
+    const typed = async (lineKey: string, amount: string) => {
+      const r = await post(w.ownerA, `/projects/${rel3.projectId}/cost-entries`, { idempotencyKey: key("ce"), lineKey, state: "committed", amount, materialOrderId: order.id });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      return r.body.costEntry.id as string;
+    };
+    const effective = async () =>
+      (await w.pool.query(
+        `select e.line_key, e.amount_cents::text as cents from cost_entry e where e.material_order_id = $1 and e.state = 'committed' and e.amount_cents is distinct from 0
+            and not exists (select 1 from cost_entry n where n.corrects_id = e.id) order by e.created_at, e.created_xact, e.id`, [order.id])).rows as Array<{ line_key: string; cents: string }>;
+    const line = order.lines.find((l: { ordered: string | null }) => l.ordered !== null);
+    expect((await ev(w.ownerA, line.id, "purchase", line.ordered)).status).toBe(201);
+    expect((await post(w.ownerA, `/projects/${rel3.projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit on this job" })).status).toBe(201);
+    const direct = async () => (await mats(rel3.projectId, w.ownerA)).body.jobCosts.direct;
+
+    // a typed committed entry on another line (shingles) and a receipt: one figure, the receipt's total
+    const shingles = await typed("shingles", "300.00");
+    expect((await direct()).cents).toBe("30000");
+    const r1 = await receipt(w.ownerA, order.id);
+    expect(r1.status, JSON.stringify(r1.body)).toBe(201);
+    expect(r1.body.corrects).toBe(shingles);
+    expect(await effective()).toEqual([{ line_key: "shingles", cents: "107000" }]);
+    expect(await direct()).toEqual({ known: true, cents: "107000" });
+
+    // two more typed committed entries (a hand-typed 'materials' addition and another line) and a second receipt: still one figure
+    await typed("materials", "200.00");
+    await typed("gutters", "50.00");
+    expect((await effective()).length).toBe(3);
+    expect(await direct()).toEqual({ known: true, cents: "132000" }); // the entries add up until a receipt replaces them
+    const r2 = await receipt(w.ownerA, order.id, { subtotal: "480.00", tax: "0.00", total: "480.00" });
+    expect(r2.status, JSON.stringify(r2.body)).toBe(201);
+    expect(await effective()).toEqual([{ line_key: "gutters", cents: "48000" }]);
+    expect(await direct()).toEqual({ known: true, cents: "48000" });
+    // the entries it replaced are corrected by known $0 no-charge entries that say why
+    const zeros = await w.pool.query("select line_key, no_charge_reason from cost_entry where material_order_id = $1 and amount_cents = 0 order by line_key", [order.id]);
+    expect(zeros.rows).toEqual([
+      { line_key: "materials", no_charge_reason: `replaced by the store receipt of ${TODAY}` },
+      { line_key: "shingles", no_charge_reason: `replaced by the store receipt of ${TODAY}` },
+    ]);
+    // a replay writes nothing more
+    const k2 = (await w.pool.query("select idempotency_key as k from material_receipt where id = $1", [r2.body.receipt.id])).rows[0].k;
+    const again = await receipt(w.ownerA, order.id, { idempotencyKey: k2, subtotal: "480.00", tax: "0.00", total: "480.00" });
+    expect(again.status).toBe(200);
+    expect(await effective()).toEqual([{ line_key: "gutters", cents: "48000" }]);
+  });
+
+  it("g2. the database refuses a receipt whose entry is not a committed material entry of the order for its total (receipt_entry_mismatch)", async () => {
+    const order = await orderOf(rel.projectId);
+    const other = await orderOf(rel2.projectId);
+    const attempt = (entry: { project: string; order: string | null; state: string; kind: string; line: string; cents: number }, total: number) =>
+      asMember(w, w.ownerA, (c) =>
+        attemptWithMessage(c, async () => {
+          const id = (await c.query<{ id: string }>(
+            `insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, material_order_id, kind, idempotency_key, request_sha256)
+             values (app_company_id(), $1, $1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+            [entry.project, entry.line, entry.state, entry.cents, entry.order, entry.kind, key("raw-ce"), SHA],
+          )).rows[0]!.id;
+          await c.query(
+            `insert into material_receipt (company_id, order_id, subtotal_cents, tax_cents, total_cents, occurred_on, cost_entry_id, idempotency_key, request_sha256)
+             values (app_company_id(), $1, $2, 0, $2, (now() at time zone 'America/Chicago')::date, $3, $4, $5)`,
+            [order.id, total, id, key("raw-rc"), SHA],
+          );
+        }),
+      );
+    const good = { project: rel.projectId, order: order.id as string | null, state: "committed", kind: "material", line: "shingles", cents: 5000 };
+    expect(await attempt(good, 5000), "control: a committed material entry of the order on any line for its total").toBe("no error");
+    expect(await attempt(good, 5001), "wrong total").toMatch(/receipt_entry_mismatch/);
+    expect(await attempt({ ...good, project: rel2.projectId, order: other.id }, 5000), "another order").toMatch(/receipt_entry_mismatch/);
+    expect(await attempt({ ...good, state: "invoiced" }, 5000), "wrong state").toMatch(/receipt_entry_mismatch/);
+    expect(await attempt({ ...good, order: null, kind: "other" }, 5000), "no order, kind other").toMatch(/receipt_entry_mismatch/);
   });
 
   it("h. supplier invoices, credits and payments write no cost entry; a receipt's counted cost is untouched by them", async () => {

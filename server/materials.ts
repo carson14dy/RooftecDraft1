@@ -1193,7 +1193,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
   }));
 
   // A store receipt's totals on an order (A35b, migration 123). A receipt is the order's job cost: it writes the order's committed cost entry
-  // (line "materials") for its total, correcting the order's current committed entry when it has one, so the latest receipt counts and
+  // for its total and leaves it the order's only effective committed cost (see below), so the latest receipt counts and
   // nothing counts twice. Supplier invoices, credits and payments write no cost entry. The rebate is an expected figure and never counts.
   api.post("/material-orders/:id/receipts", route("material.manage", async (req, actor, c) => {
     const orderId = idParam(req);
@@ -1222,25 +1222,30 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
       if (prior.rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", KEY_REUSED);
       return { status: 200, body: { receipt: await view(prior.rows[0].id), replayed: true } };
     }
-    // The entry this receipt corrects: the order's committed materials entry that nothing corrects yet. Typed entries on the line add up, so
-    // two of them cannot both be superseded by one correction: that is refused rather than counted twice.
-    const { rows: heads } = await c.query<{ id: string; posts_to_project_id: string }>(
-      `select e.id, e.posts_to_project_id from cost_entry e
-        where e.project_id = $1 and e.material_order_id = $2 and e.line_key = 'materials' and e.state = 'committed' and e.kind = 'material' and e.crew_member_id is null
+    // A receipt leaves exactly one effective committed cost for the order, equal to its total, whatever lines the typed entries used (reading
+    // 2026-12-10). Every effective committed entry naming the order counts today (entries add up), so the newest is corrected by the receipt's
+    // entry (its own line, so the correction matches) and each other one by a known $0 no-charge entry on its own line. A known $0 entry adds nothing, so it is left as it is.
+    const { rows: heads } = await c.query<{ id: string; line_key: string; posts_to_project_id: string }>(
+      `select e.id, e.line_key, e.posts_to_project_id from cost_entry e
+        where e.project_id = $1 and e.material_order_id = $2 and e.state = 'committed' and e.kind = 'material' and e.crew_member_id is null and e.amount_cents is distinct from 0
           and not exists (select 1 from cost_entry n where n.corrects_id = e.id)
-        order by e.created_at, e.id`,
+        order by e.created_at, e.created_xact, e.id`,
       [projectId, orderId],
     );
-    if (heads.length > 1) {
-      throw new HttpError(409, "committed_entries_many", "This order has more than one committed materials cost entered by hand, so a receipt cannot replace them. Correct them first.");
-    }
-    const target = heads[0] ?? null;
+    const target = heads.length > 0 ? heads[heads.length - 1]! : null;
     await refuseUnlessOpen(c, orderGate, projectId, target ? ["hold"] : ["hold", "closed"]);
     const entry = await c.query<{ id: string }>(
       `insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, material_order_id, kind, corrects_id, note, idempotency_key, request_sha256)
-       values (app_company_id(), $1, $2, 'materials', 'committed', $3::bigint, $4, 'material', $5, 'From a receipt', $6, $7) returning id`,
-      [projectId, target?.posts_to_project_id ?? projectId, total.toString(), orderId, target?.id ?? null, "receipt:" + sha256Hex(key), sha({ kind: "receipt_cost_entry", requestSha256 })],
+       values (app_company_id(), $1, $2, $3, 'committed', $4::bigint, $5, 'material', $6, 'From a receipt', $7, $8) returning id`,
+      [projectId, target?.posts_to_project_id ?? projectId, target?.line_key ?? "materials", total.toString(), orderId, target?.id ?? null, "receipt:" + sha256Hex(key), sha({ kind: "receipt_cost_entry", requestSha256 })],
     );
+    for (const old of heads.slice(0, -1)) {
+      await c.query(
+        `insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, no_charge_reason, material_order_id, kind, corrects_id, note, idempotency_key, request_sha256)
+         values (app_company_id(), $1, $2, $3, 'committed', 0, $4, $5, 'material', $6, 'Replaced by a receipt', $7, $8)`,
+        [projectId, old.posts_to_project_id, old.line_key, `replaced by the store receipt of ${occurredOn}`, orderId, old.id, "receipt:" + sha256Hex(key + ":" + old.id), sha({ kind: "receipt_replaced_entry", requestSha256, replaces: old.id })],
+      );
+    }
     const { rows } = await c.query<{ id: string }>(
       `insert into material_receipt (company_id, order_id, subtotal_cents, tax_cents, total_cents, rebate_cents, occurred_on, job_document_id, cost_entry_id, idempotency_key, request_sha256)
        values (app_company_id(), $1, $2::bigint, $3::bigint, $4::bigint, $5::bigint, $6::date, $7, $8, $9, $10) returning id`,

@@ -26,7 +26,7 @@ export interface SaveEnv {
   dv: ScheduleEntry | null;
   /** The delivery entry that heads its kind, a cancelled one included: every write names it as `expectedHeadEntryId` (the server answers schedule_moved otherwise). */
   head: ScheduleEntry | null;
-  /** The General contractor may not file a delivery photo (job-documents refuses him, 403): Confirm delivery files no file for him, and sends none. */
+  /** The General contractor may not file a delivery photo (job-documents refuses him, 403): no sheet files a file for him (Confirm delivery, Record delivery, a wrong delivery), and none is sent. */
   noConfirmFile?: boolean;
 }
 
@@ -39,7 +39,7 @@ const noRow = (): Outcome => ({ done: false, msg: t("This line is not on the ord
 const units = (s: string): bigint | null => (/^\d{1,7}$/.test(s.trim()) ? BigInt(s.trim()) : null);
 
 async function fileOf(env: SaveEnv, slot: FileSlot): Promise<{ id: string | null } | { err: string }> {
-  const file = env.files[slot];
+  const file = env.noConfirmFile ? undefined : env.files[slot]; // never a file for the General contractor
   if (!file) return { id: null };
   const sig = `${slot}:${file.name}:${file.size}`;
   const had = env.filed.get(sig);
@@ -184,9 +184,10 @@ async function saveAct(env: SaveEnv): Promise<Outcome> {
   else if (n > cap) err.units = mode === "reorder" ? tp("You can reorder up to {1}.", cap.toString()) : t("That is more than is open on this line.");
   const typed = (ui.f.note ?? "").trim();
   if (mode === "wrong" && !ui.f.what) err.what = t("Say what was wrong.");
-  if (mode === "wrong" && !env.files.photo) err.photo = t("Add a photo of what came.");
+  // The General contractor cannot file the photo (delivery_photo is the Owner's, an Admin's and Crew's): his wrong delivery is recorded without one.
+  if (mode === "wrong" && !env.files.photo && !env.noConfirmFile) err.photo = t("Add a photo of what came.");
   if (mode === "refuse" && !typed) err.note = t("Say why it is refused.");
-  const file = env.files.photo;
+  const file = env.noConfirmFile ? undefined : env.files.photo;
   if (file && fileProblem(file)) err.photo = fileProblem(file);
   if (Object.keys(err).length) return fail(err);
   const count = n!;
@@ -200,7 +201,7 @@ async function saveAct(env: SaveEnv): Promise<Outcome> {
     }
     return { done: true, notice: tp("{1} reordered on {2}.", count.toString(), row.label) };
   }
-  const doc = mode === "wrong" ? await fileOf(env, "photo") : { id: null };
+  const doc = mode === "wrong" && !env.noConfirmFile ? await fileOf(env, "photo") : { id: null };
   if ("err" in doc) return { done: false, msg: doc.err };
   const note = mode === "wrong" ? [ui.f.what, typed].filter(Boolean).join(" · ") : typed;
   const r = await eventsOver(env, row, count, KIND[mode], (f) => (mode === "refuse" ? f.pendingSubstitution : f.outstanding), { note: note || null, doc: doc.id });

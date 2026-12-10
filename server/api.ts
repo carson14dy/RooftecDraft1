@@ -15,6 +15,7 @@ import { registerDraftQuoteRoutes, resolveEngineSettings } from "./draft-quote";
 import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
 import { registerDeliveryRoutes } from "./deliveries";
 import { exportParts, NoSuchPartError, planExport, streamExport } from "./export";
+import { registerInspectionRoutes } from "./inspection";
 import { registerMeasurementRoutes } from "./measurements";
 import { resolvePaymentSettings } from "./payment-ledger";
 import { resolvePaymentSeams, type PaymentSeams } from "./payment-inbound";
@@ -395,6 +396,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- measurements, the pricebook and the draft quote (T11) ----------
   registerMeasurementRoutes(api, route, { settingsFor });
+  registerInspectionRoutes(api, route, { settingsFor }); // A30: the Measure tab's checklist, findings, hidden condition, order waste and takeoff
   registerPricebookRoutes(api, route, { settings });
   registerPricebookImportRoutes(api, route, { settings });
   registerDraftQuoteRoutes(api, route, { settingsFor });

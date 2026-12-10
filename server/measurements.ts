@@ -572,6 +572,15 @@ async function replayMeasurement(c: pg.PoolClient, key: string, want: Wanted): P
   return row.id as string;
 }
 
+/**
+ * A30 (decision 6): measurements are Property rows and an accepted version pins the rows it was priced from, so the lock is per Project, here
+ * at the route: while the Project has an accepted quote version, a measurement write answers 409 `locked_after_acceptance`.
+ */
+export async function assertQuoteNotAccepted(c: pg.PoolClient, projectId: string): Promise<void> {
+  const { rows } = await c.query("select 1 from estimate_version where project_id = $1 and state = 'accepted' limit 1", [projectId]);
+  if (rows[0]) throw new HttpError(409, "locked_after_acceptance", "This job has an accepted quote version; its measurements, checklist and findings no longer change.");
+}
+
 export function registerMeasurementRoutes(api: express.Router, route: Route, options: { settingsFor: SettingsFor }): void {
   const { settingsFor } = options;
 
@@ -668,6 +677,7 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
       const again = await replayMeasurement(c, key, want);
       if (again) return done(again, 200);
     }
+    await assertQuoteNotAccepted(c, project.id);
 
     const conflict = async () => {
       // A concurrent request with this key may have made the row after the first replay check: a retry gets its

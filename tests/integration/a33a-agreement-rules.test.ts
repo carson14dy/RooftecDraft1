@@ -185,12 +185,41 @@ describe.skipIf(!hasDatabase)("A33a: the agreement rules", () => {
       expect(c.note).toBe("Synthetic: envelope smudged");
       const { rows: fact } = await w.pool.query("select cancellation_postmark_unreadable as u from agreement where id = $1", [unreadable.r.agreement.id]);
       expect(fact[0].u).toBe(true);
+      // No sent time was given, so none is stored or shown: unknown is never the received time, and no canceled day is invented.
+      const { rows: sent } = await w.pool.query("select cancellation_sent_at as s, cancellation_received_at as r from agreement where id = $1", [unreadable.r.agreement.id]);
+      expect(sent[0].s).toBeNull();
+      expect(sent[0].r).not.toBeNull();
+      expect(c.customerSentAt).toBeNull();
+      expect(c.receivedAt).not.toBeNull();
+      expect(ok.body.agreement.refund.canceledDay).toBeNull();
+      expect(ok.body.agreement.refund.receivedDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       const { rows: other } = await w.pool.query("select cancellation_postmark_unreadable as u from agreement where id = $1", [late.r.agreement.id]);
       expect(other[0].u).toBe(false);
       expect(c.timeliness).toEqual([
         { window: "sd_signing", known: true, withinWindow: true, because: "postmark_unreadable", label: "pending counsel" },
         { window: "ftc", known: true, withinWindow: true, because: "postmark_unreadable", label: "pending counsel" },
       ]);
+    });
+
+    it("a mailed cancellation with a readable postmark needs its sent time; an unreadable one keeps a sent time when one is given", async () => {
+      const e = await executedAndAged(0);
+      const missing = await w.request(w.ownerA, "POST", `/api/agreements/${e.r.agreement.id}/cancellation`, {
+        receivedAt: new Date(Date.now() - 1800_000).toISOString(),
+        method: "mail",
+        revision: e.revision,
+      });
+      expect(missing.status).toBe(400);
+      const given = new Date(Date.now() - 3600_000).toISOString();
+      const ok = await w.request(w.ownerA, "POST", `/api/agreements/${e.r.agreement.id}/cancellation`, {
+        customerSentAt: given,
+        receivedAt: new Date(Date.now() - 1800_000).toISOString(),
+        method: "mail",
+        postmark: "unreadable",
+        revision: e.revision,
+      });
+      expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+      expect(ok.body.agreement.cancellation.customerSentAt).not.toBeNull();
+      expect(ok.body.agreement.refund.canceledDay).not.toBeNull();
     });
 
     it("the refund line is the provisional tenth business day, and a storm job adds the storm target, which reads not set (no signed constant)", async () => {

@@ -42,6 +42,7 @@ import {
   noticeToCanonical,
   noticesRequired,
   paperLanguageFor,
+  paymentScheduleSet,
   practiceCopy,
   practiceReasonWordKey,
   refundLine,
@@ -499,11 +500,11 @@ const GATE_KINDS = ["agreement", "door_to_door_notice", "storm_notice", "receipt
  */
 async function agreementRules(c: pg.PoolClient, a: AgreementRow) {
   const co = await companyIdentity(c);
-  const { rows: facts } = await c.query<{ total: string | null; extras: string | null; valid_until: string | null; language: PaperLanguage; years: number | null; scheduled: boolean }>(
+  const { rows: facts } = await c.query<{ total: string | null; extras: string | null; valid_until: string | null; language: PaperLanguage; years: number | null; deposit_rule: unknown }>(
     `select v.total_cents::text as total, v.extras_cents::text as extras, to_char(v.valid_until, 'YYYY-MM-DD') as valid_until,
             (select p.sales_language::text from project p where p.id = $2) as language,
             (select c2.labor_warranty_years from company c2 where c2.id = app_company_id()) as years,
-            exists (select 1 from payment_schedule ps where ps.agreement_id = $3) as scheduled
+            (select ps.deposit_rule from payment_schedule ps where ps.agreement_id = $3 order by ps.schedule_number desc limit 1) as deposit_rule
        from estimate_version v where v.id = $1`,
     [a.version_id, a.project_id, a.id],
   );
@@ -514,7 +515,7 @@ async function agreementRules(c: pg.PoolClient, a: AgreementRow) {
     legalName: co.legal_name,
     totalCents: f.total === null ? null : BigInt(f.total),
     extrasCents: f.extras === null ? null : BigInt(f.extras),
-    paymentScheduleSet: f.scheduled,
+    paymentScheduleSet: paymentScheduleSet(f.deposit_rule === null ? null : { depositRule: f.deposit_rule }),
     validUntil: f.valid_until,
     warrantyYears: f.years,
     salesLanguage: f.language,
@@ -601,22 +602,23 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
   const postmark = a.cancellation_postmark_unreadable ? ("unreadable" as const) : ("readable" as const);
   const timeliness = (window: "sd_signing" | "ftc") => {
     const k = clocks.get(window);
-    if (a.cancellation_sent_at === null || !k) return null;
-    // A33a (question 57): a mailed cancellation whose postmark cannot be read counts as on time.
+    if (!k) return null;
+    // A33a (question 57): a mailed cancellation whose postmark cannot be read counts as on time, whether or not a sent time was given.
     if (postmark === "unreadable") {
       const t = cancellationTimeliness({ method: "mail", postmark, sentAtMs: null, windowEndMs: unknown("") });
       return { window, known: true as const, withinWindow: t.known && t.onTime, because: "postmark_unreadable" as const, label: "pending counsel" };
     }
+    if (a.cancellation_sent_at === null) return null;
     if (k.due_at === null) return { window, known: false as const, reason: k.unknown_reason, label: "pending counsel" };
     return { window, known: true as const, withinWindow: a.cancellation_sent_at <= k.due_at, label: "pending counsel" };
   };
   const rules = await agreementRules(c, a);
   // C2: the refund line (tenth business day, provisional) and, on a storm job, the storm target (unknown: no signed constant). The storm notice is required while the answers are unknown.
   const refund =
-    a.state !== "cancelled" || a.cancellation_received_at === null || a.cancellation_sent_at === null
+    a.state !== "cancelled" || a.cancellation_received_at === null
       ? null
       : await (async () => {
-          const [received, sent] = await localTimes(c, a.time_zone, [a.cancellation_received_at!, a.cancellation_sent_at!]);
+          const [received, sent] = await localTimes(c, a.time_zone, a.cancellation_sent_at === null ? [a.cancellation_received_at!] : [a.cancellation_received_at!, a.cancellation_sent_at]);
           const line = refundLine({
             receivedDay: received!.day,
             pack: pack.pack,
@@ -624,7 +626,7 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
           });
           return {
             receivedDay: received!.day,
-            canceledDay: sent!.day,
+            canceledDay: sent === undefined ? null : sent.day,
             day: line.day.known ? { known: true as const, day: line.day.value, text: formatLongDay(line.day.value) } : { known: false as const, reason: line.day.reason },
             provisional: line.provisional,
             stormTarget:
@@ -1472,7 +1474,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     // A33a (question 57): a mailed cancellation whose postmark cannot be read is honored as on time; the sent time is then not required.
     const postmark = b.postmark === undefined || b.postmark === null ? "readable" : oneOf(b, "postmark", ["readable", "unreadable"] as const);
     if (postmark === "unreadable" && method !== "mail") throw new HttpError(400, "invalid", "A postmark is read on a mailed cancellation only.");
-    const sentAt = postmark === "unreadable" && (b.customerSentAt === undefined || b.customerSentAt === null) ? receivedAt : instantField(b, "customerSentAt")!;
+    // No sent time with an unreadable postmark stays unknown (null): the received time is never copied into it.
+    const sentAt = postmark === "unreadable" && (b.customerSentAt === undefined || b.customerSentAt === null) ? null : instantField(b, "customerSentAt")!;
     const typed = b.note === undefined || b.note === null ? null : printable(text(b, "note", 500), "note");
     const fileId = b.returnedFileId === undefined || b.returnedFileId === null ? null : uuidField(b, "returnedFileId");
     const { a } = await lockedAgreement(c, id);
@@ -1482,7 +1485,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     // by deadline_clock_guard), so old packs must stay loadable, or the refund clock needs a rule, before that release.
     if (a.rules_pack_sha256 !== resolved.sha256) throw new HttpError(409, "rules_pack_changed", `This agreement froze rules pack v${a.rules_pack_version}; the server now runs v${pack.version}.`);
     const { rows: ok } = await c.query<{ past: boolean; ordered: boolean }>(
-      "select ($1::timestamptz <= now() and $2::timestamptz <= now()) as past, $2::timestamptz >= $1::timestamptz as ordered",
+      "select (coalesce($1::timestamptz <= now(), true) and $2::timestamptz <= now()) as past, coalesce($2::timestamptz >= $1::timestamptz, true) as ordered",
       [sentAt, receivedAt],
     );
     if (!ok[0]!.past) throw new HttpError(400, "invalid", "The stated times cannot be in the future.");

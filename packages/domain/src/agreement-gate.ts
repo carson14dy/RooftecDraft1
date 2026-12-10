@@ -24,6 +24,17 @@ export const practiceReasonWordKey = (code: PracticeReason): string => `app.agre
 /** The papers a Spanish sale prepares: the agreement, both notices and the receipt (W40, W59). */
 export const SPANISH_SALE_KINDS: readonly TemplateKind[] = ["agreement", "door_to_door_notice", "storm_notice", "receipt"];
 
+/**
+ * Whether an agreement's payment schedule counts as set for the gate: there is a current schedule and its deposit rule is not the
+ * "unset" rule (MNY-7 unset, 016). A missing schedule or an unset rule is not set; the installments' amounts are entered, so only the rule can be unset.
+ */
+export function paymentScheduleSet(current: { readonly depositRule: unknown } | null): boolean {
+  if (current === null) return false;
+  const r = current.depositRule;
+  if (typeof r !== "object" || r === null) return false;
+  return (r as { rule?: unknown }).rule !== "unset";
+}
+
 export interface PracticeInput {
   /** The City contractor license number; null, or only spaces, is "not set". */
   readonly cityLicenseNo: string | null;

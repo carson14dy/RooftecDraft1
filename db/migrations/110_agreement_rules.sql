@@ -10,6 +10,17 @@ alter table agreement add column cancellation_postmark_unreadable boolean not nu
 alter table agreement add constraint postmark_fields check (
   not cancellation_postmark_unreadable or (state = 'cancelled' and cancellation_method = 'mail'));
 grant update (cancellation_postmark_unreadable) on agreement to rooftec_app;
+-- A cancelled agreement's sent time is null exactly when its postmark was unreadable and the customer gave no sent time: unknown is not a
+-- date, so the received time is never copied into it. 013's cancelled_fields required a sent time on every cancelled agreement; it is
+-- the same rule here with that one exception.
+alter table agreement drop constraint cancelled_fields;
+alter table agreement add constraint cancelled_fields check (
+  (state = 'cancelled') = (cancelled_by is not null and cancelled_at is not null and cancelled_xact is not null
+                           and cancellation_received_at is not null and cancellation_method is not null
+                           and (cancellation_sent_at is not null or cancellation_postmark_unreadable))
+  and (state = 'cancelled' or (cancelled_by is null and cancelled_at is null and cancelled_xact is null and cancellation_sent_at is null
+                               and cancellation_received_at is null and cancellation_method is null and cancellation_note is null
+                               and cancellation_file_id is null and refund_due_by is null)));
 
 -- The agreement's guard as 013 wrote it, with the new column in the lifecycle list and in the cancel move's own fields, and an insert
 -- that cannot start with the postmark flag set.
@@ -204,13 +215,13 @@ begin
 
   elsif v_move = 'cancel' then
     perform lock_quote_chain(old.project_id, old.option_id);
-    if new.cancellation_sent_at is null or new.cancellation_received_at is null or new.cancellation_method is null then
+    if (new.cancellation_sent_at is null and not new.cancellation_postmark_unreadable) or new.cancellation_received_at is null or new.cancellation_method is null then
       raise exception 'a cancellation states when it was sent and received, and how' using errcode = 'check_violation';
     end if;
     if new.cancellation_sent_at > now() or new.cancellation_received_at > now() then
       raise exception 'a cancellation''s stated times cannot be in the future' using errcode = 'check_violation';
     end if;
-    if new.cancellation_received_at < new.cancellation_sent_at then
+    if new.cancellation_sent_at is not null and new.cancellation_received_at < new.cancellation_sent_at then
       raise exception 'a cancellation is received after it is sent' using errcode = 'check_violation';
     end if;
     if new.cancellation_file_id is not null and not exists (

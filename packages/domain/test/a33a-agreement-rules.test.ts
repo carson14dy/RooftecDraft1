@@ -12,6 +12,7 @@ import {
   holdState,
   known,
   noticesRequired,
+  paymentScheduleSet,
   paperLanguageFor,
   practiceCopy,
   practiceReasonWordKey,
@@ -64,6 +65,16 @@ describe("dated line: question 59 and 1.4e, the practice-copy gate", () => {
   it("everything unset lists every reason, each once, in the declared order", () => {
     const r = practiceCopy({ ...complete, cityLicenseNo: null, exciseLicenseNo: null, legalName: null, totalCents: null, extrasCents: null, paymentScheduleSet: false, validUntil: null, warrantyYears: null });
     expect(r.practice && r.reasons).toEqual(PRACTICE_REASONS.filter((c) => c !== "spanish_wording_not_lawyer_approved"));
+  });
+
+  it("a payment schedule is set only when a schedule exists and its deposit rule is not the unset rule", () => {
+    expect(paymentScheduleSet(null)).toBe(false);
+    expect(paymentScheduleSet({ depositRule: { rule: "unset" } })).toBe(false);
+    expect(paymentScheduleSet({ depositRule: null })).toBe(false);
+    expect(paymentScheduleSet({ depositRule: { cap: "off" } })).toBe(true);
+    expect(paymentScheduleSet({ depositRule: { cap: "on", percent: "100000", maxCents: "500000" } })).toBe(true);
+    const unsetRule = practiceCopy({ ...complete, paymentScheduleSet: paymentScheduleSet({ depositRule: { rule: "unset" } }) });
+    expect(unsetRule.practice && unsetRule.reasons).toContain("payment_schedule_not_set");
   });
 
   it("every reason code has a word key in the app. namespace", () => {

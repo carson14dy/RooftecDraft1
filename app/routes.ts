@@ -7,15 +7,15 @@ import { type RouteConfig, index, layout, route } from "@react-router/dev/routes
 export default [
   // 1. Office: the one shared shell (A4, routes/_office.tsx) around every office page. It reads the viewer once for
   // every page beneath it. The Dashboard (A25a, routes/dashboard.tsx) is its first page, at /; the front door (routes/index.tsx) is not
-  // routed any more. Settings (A49) is the second, the Pipeline (A27a, routes/pipeline.tsx) the third, and Tools (A21, routes/tools.tsx) the fourth.
-  layout("routes/_office.tsx", [index("routes/dashboard.tsx"), route("settings/:pane?", "routes/settings.tsx"), route("pipeline", "routes/pipeline.tsx"), route("tools/:tool?", "routes/tools.tsx")]),
+  // routed any more. Settings (A49) is the second, the Pipeline (A27a, routes/pipeline.tsx) the third, Tools (A21, routes/tools.tsx) the fourth, Customers (A45, routes/team-customers.tsx) the fifth, and the job's Overview (A28,
+  // routes/project-overview.tsx) at /projects/:id after it.
+  layout("routes/_office.tsx", [index("routes/dashboard.tsx"), route("settings/:pane?", "routes/settings.tsx"), route("pipeline", "routes/pipeline.tsx"), route("tools/:tool?", "routes/tools.tsx"), route("team/customers", "routes/team-customers.tsx"), route("team", "routes/team.tsx"), route("projects/:id", "routes/project-overview.tsx")]),
   // The old office screens (design draft 1, Cream), until each is replaced.
   layout("routes/_old-screens.tsx", [
     route("planned/:item", "routes/planned.tsx"),
     route("map", "routes/map.tsx"),
     route("properties/:id", "routes/property.tsx"),
     route("projects/new", "routes/project-new.tsx"),
-    route("projects/:id", "routes/project.tsx"),
     route("projects/:id/measurements", "routes/project-measurements.tsx"),
     route("projects/:id/quote", "routes/project-quote.tsx"),
     route("projects/:id/agreement", "routes/project-agreement.tsx"),

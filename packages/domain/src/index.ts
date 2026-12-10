@@ -7,6 +7,7 @@
 // arithmetic, which hold no data of their own.
 export { CONSTANTS_VERSION } from "./constants.client.generated";
 export * from "./agreement";
+export * from "./agreement-gate";
 export * from "./agreement-document";
 export * from "./business-minutes";
 export * from "./buildings";
@@ -55,6 +56,7 @@ export * from "./project-summary";
 export * from "./quantity";
 export * from "./quote";
 export * from "./quote-changes";
+export * from "./quote-compare";
 export * from "./quote-document";
 export * from "./readiness";
 export * from "./recipe";

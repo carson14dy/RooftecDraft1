@@ -1225,7 +1225,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgSum}}" hint-placeholder-val="{{true}}">
 <sc-if value="{{pgShow}}" hint-placeholder-val="{{true}}">
 <div class="pg-top">
-<button type="button" class="pg-thumb sv-f" aria-label="House at 2207 W Kestrel Ct: photos and roof plan, jump to the house section" onClick="{{pgToHouse}}"><svg width="88" height="66" viewBox="0 0 480 320" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="480" height="300" fill="#CFE0EC"></rect>
+<button type="button" class="pg-thumb sv-f" aria-label="{{pgThumbAria}}" onClick="{{pgToHouse}}"><svg width="88" height="66" viewBox="0 0 480 320" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="480" height="300" fill="#CFE0EC"></rect>
 <path d="M60 300 150 70 480 40v260z" fill="#56626F"></path>
 <path d="M139 98 480 71M128 125 480 102M118 153 480 134M107 180 480 165M96 208 480 196M85 236 480 227M74 263 480 258M64 291 480 290" stroke="#3D4855" stroke-width="2" stroke-dasharray="46 2" fill="none"></path>
 <path d="M150 70 480 40" stroke="#3D4855" stroke-width="8" fill="none"></path>
@@ -1235,19 +1235,19 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <path d="M136 141 190 137 194 160 126 165z" fill="#8A96A3"></path>
 <path d="M110 209 160 206 166 228 102 233z" fill="#2B3440"></path>
 <path d="M114 198 162 194 165 216 104 221z" fill="#8A96A3"></path>
-</svg><span>House: 12 photos, roof plan</span></button>
+</svg><span>{{pgThumbText}}</span></button>
 <p class="pg-now">{{pgNowLine}}</p>
 </div>
 <sc-if value="{{pgWaitOn}}" hint-placeholder-val="{{true}}"><section class="pg-wait" aria-labelledby="pg-wait-h" data-s="wait">
 <div class="pg-wait-m">
 <div class="pg-meta"><h2 id="pg-wait-h" class="sv-h2" tabindex="-1">{{pgWaitH}}</h2><span class="pg-src">Inbox · email</span><span class="pg-mono" style="font-size:12px;color:#4B5968">Nov 14 9:40 am</span></div>
-<p class="pg-ask">Pat Lindgren asked: “Signed the agreement yesterday. When can you start?”</p>
+<p class="pg-ask">{{pgAskText}}</p>
 <p class="pg-small" style="margin-top:2px">Text 9:36 am · email 9:40 am, the same question</p>
 <sc-if value="{{pgDraftOpen}}" hint-placeholder-val="{{true}}">
 <h3 class="pg-dh">Draft reply 2 of 2 · {{pgDraftsLeft}} waiting for Carson’s OK</h3>
 <sc-if value="{{pgShowText}}" hint-placeholder-val="{{true}}"><p class="pg-draft">“{{pgDraftText}}”</p></sc-if>
 <sc-if value="{{pgEditing}}" hint-placeholder-val="{{false}}">
-<label class="sv-vh" for="pg-draft-in">Reply to Pat Lindgren</label>
+<label class="sv-vh" for="pg-draft-in">{{pgReplyLabel}}</label>
 <textarea id="pg-draft-in" class="pg-ta sv-f" value="{{pgEditText}}" onChange="{{pgEditIn}}"></textarea>
 <p class="pg-small">A reply never promises a start date before the windows end.</p>
 <sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="pg-stale" role="alert"><span>Carson changed this at 10:09 am. Reload to see it, then try again.</span><button type="button" class="kit-act sv-f" onClick="{{pgReload}}">Reload</button></div></sc-if>
@@ -1258,7 +1258,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgSent}}" hint-placeholder-val="{{false}}">
 <p class="pg-sent" role="status"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-tick"></use></svg>Reply sent {{pgSentAt}} · Carson</p>
 <p class="pg-draft">“{{pgDraftText}}”</p>
-<p class="pg-small">{{pgDraftsLeft}} still waiting: Morgan Tate’s question about the garage price, P-1041.</p>
+<p class="pg-small">{{pgStillLine}}</p>
 </sc-if>
 </div>
 <div class="pg-wait-a">
@@ -1315,9 +1315,9 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </ul>
 <div class="pg-acts">
 <sc-if value="{{pgOrderHeld}}" hint-placeholder-val="{{true}}"><button type="button" class="pg-dis sv-f" aria-disabled="true" aria-describedby="pg-hold-why" aria-haspopup="dialog" aria-expanded="{{pgHoldX}}" onClick="{{pgHoldWhy}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="1.8"></rect><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"></path></svg>Order materials</button></sc-if>
-<sc-if value="{{pgOrderGo}}" hint-placeholder-val="{{false}}"><a class="sv-btn sv-pri sv-f" href="Project-Materials.dc.html#job=P-1039">Order materials</a></sc-if>
+<sc-if value="{{pgOrderGo}}" hint-placeholder-val="{{false}}"><a class="sv-btn sv-pri sv-f" href="{{pgOrderHref}}">Order materials</a></sc-if>
 <sc-if value="{{pgOvrWait}}" hint-placeholder-val="{{true}}"><button type="button" class="pg-dis sv-f" disabled="{{true}}" aria-describedby="pg-ovr-why"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="1.8"></rect><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"></path></svg>Owner override…</button></sc-if>
-<sc-if value="{{pgOvrGo}}" hint-placeholder-val="{{false}}"><a class="sv-btn sv-f" href="Project-Agreement.dc.html#job=P-1039&amp;s=hold">Owner override…</a></sc-if>
+<sc-if value="{{pgOvrGo}}" hint-placeholder-val="{{false}}"><a class="sv-btn sv-f" href="{{pgOvrHref}}">Owner override…</a></sc-if>
 <sc-if value="{{pgGcHoldOn}}" hint-placeholder-val="{{false}}"><p class="kit-p" style="margin:0">{{pgGcHold}}</p></sc-if>
 <sc-if value="{{pgHoldLineOn}}" hint-placeholder-val="{{true}}"><div class="pg-why">
 <p id="pg-hold-why"><b>Order materials:</b> {{pgHoldLine}} <sc-if value="{{pgChipLink}}" hint-placeholder-val="{{true}}"><button type="button" class="{{kitChips.CLK6.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.CLK6.aria}}" onClick="{{kitChips.CLK6.open}}">{{kitChips.CLK6.label}}</button></sc-if><sc-if value="{{pgChipText}}" hint-placeholder-val="{{false}}"><span class="kit-chip" style="cursor:default">{{kitChips.CLK6.label}}</span></sc-if></p>
@@ -1375,9 +1375,9 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgShow}}" hint-placeholder-val="{{true}}">
 <div class="pg-plan-c">
 <div class="pg-plan">
-<div class="pg-street" aria-hidden="true">W Kestrel Ct</div>
-<div class="pg-sec pg-sec-main"><div class="pg-ridge-h" aria-hidden="true"></div><a class="pg-secl sv-f" href="Project-Measure.dc.html#job=P-1039&amp;s=sections" aria-label="Main house, 14.60 squares at 6.00 over 12, measured and locked. Open it on the Measure tab"><b>Main house</b><span class="pg-mono">14.60 sq · 6.00/12</span><span class="pg-lock"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="1.8"></rect><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"></path></svg>measured, locked</span></a></div>
-<div class="pg-sec pg-sec-gar"><div class="pg-ridge-v" aria-hidden="true"></div><a class="pg-secl sv-f" href="Project-Measure.dc.html#job=P-1039&amp;s=sections" aria-label="Garage, 8.20 squares at 4.00 over 12, measured and locked. Open it on the Measure tab"><b>Garage</b><span class="pg-mono">8.20 sq<br>4.00/12</span><span class="pg-lock"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="1.8"></rect><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"></path></svg>measured, locked</span></a></div>
+<div class="pg-street" aria-hidden="true">{{pgStreet}}</div>
+<div class="pg-sec pg-sec-main"><div class="pg-ridge-h" aria-hidden="true"></div><a class="pg-secl sv-f" href="{{pgMainHref}}" aria-label="{{pgMainAria}}"><b>Main house</b><span class="pg-mono">14.60 sq · 6.00/12</span><span class="pg-lock"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="1.8"></rect><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"></path></svg>measured, locked</span></a></div>
+<div class="pg-sec pg-sec-gar"><div class="pg-ridge-v" aria-hidden="true"></div><a class="pg-secl sv-f" href="{{pgGarHref}}" aria-label="{{pgGarAria}}"><b>Garage</b><span class="pg-mono">8.20 sq<br>4.00/12</span><span class="pg-lock"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="1.8"></rect><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"></path></svg>measured, locked</span></a></div>
 <span class="pg-pin" aria-hidden="true">1</span>
 <span class="pg-north" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M6 10l6-6 6 6"></path></svg>N</span>
 </div>
@@ -9148,6 +9148,13 @@ const canEdit = owner || (sb && mine), text = String(st.pgEditText || '');
 const lane = (k) => (e) => this.kitClockOpen(k, e, 'P-1039', after ? Object.assign({ start: J.agreement.executed }, J.clocks, { refundIfCancelledToday: '' }) : null);
 return Object.assign(out, {
 pgNowLine: after ? 'Wednesday, November 18 · 12:05 am Central' : NOW.line,
+// The drawn sample job's own text, as holes so the live page holds none of it (A28 P2): each returns exactly the design's old text.
+pgThumbAria: 'House at 2207 W Kestrel Ct: photos and roof plan, jump to the house section', pgThumbText: 'House: 12 photos, roof plan',
+pgAskText: 'Pat Lindgren asked: “Signed the agreement yesterday. When can you start?”', pgReplyLabel: 'Reply to Pat Lindgren',
+pgStreet: 'W Kestrel Ct', pgStillLine: (left === 1 ? '1 draft' : left + ' drafts') + ' still waiting: Morgan Tate’s question about the garage price, P-1041.',
+pgOrderHref: 'Project-Materials.dc.html#job=P-1039', pgOvrHref: 'Project-Agreement.dc.html#job=P-1039&s=hold',
+pgMainHref: 'Project-Measure.dc.html#job=P-1039&s=sections', pgGarHref: 'Project-Measure.dc.html#job=P-1039&s=sections',
+pgMainAria: 'Main house, 14.60 squares at 6.00 over 12, measured and locked. Open it on the Measure tab', pgGarAria: 'Garage, 8.20 squares at 4.00 over 12, measured and locked. Open it on the Measure tab',
 // Waiting on you: the Owner sends; Sales and the Project manager edit their own draft and send it to Carson; the General contractor reads it.
 pgWaitOn: !gc, pgWaitH: owner ? 'Waiting on you' : 'Waiting on Carson', pgDraftOpen: !sent, pgSent: sent, pgSentAt: sentAt, pgDraftText: draft, pgShowText: !editing, pgEditing: editing,
 pgDraftsLeft: left === 1 ? '1 draft' : left + ' drafts',

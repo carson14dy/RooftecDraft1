@@ -280,6 +280,10 @@ export interface MapHostExtras {
   radar?: RadarGrid | null;
   /** A tap on one of `points`: the property's id. */
   onPoint?(id: string): void;
+  /** Canvass status by building id, drawn as MapView's status dots (A42b). /maps passes none. */
+  canvass?: Record<string, string>;
+  /** The map's view after each move (A42b). /maps passes none. */
+  onView?: (v: { west: number; south: number; east: number; north: number; zoom: number }) => void;
 }
 
 /** The callbacks the values builder wires into the board. Each is a plain function: the page decides what it does (state, fetch, navigate). */

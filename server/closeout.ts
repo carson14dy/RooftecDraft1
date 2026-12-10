@@ -81,10 +81,10 @@ export const CLOSEOUT_FOLLOW_UP_DAYS = 30;
 const followUpKey = (projectId: string) => `closeout-follow-up:${projectId}`;
 
 /**
- * The follow-up's person: the seller while active, else the accountable person while active, else the company's Owner (D46's hand-over step is left out: no stored hand-over until A46).
+ * The follow-up's person: the seller while active, else the accountable person while active, else the company's Owner, else any active Owner/Admin (D46's hand-over step is left out: no stored hand-over until A46). The review request's "handed to" is the same person.
  * A General contractor or Crew member is passed over: the task title holds the customer's name, which those roles may not see.
  */
-async function followUpPerson(c: pg.PoolClient, projectId: string): Promise<{ membershipId: string; userId: string } | null> {
+export async function followUpPerson(c: pg.PoolClient, projectId: string): Promise<{ membershipId: string; userId: string } | null> {
   const { rows } = await c.query<{ membership_id: string; user_id: string }>(
     `with p as (select sold_by, accountable_user_id from project where id = $1),
           cands as (
@@ -106,17 +106,24 @@ async function followUpView(c: pg.PoolClient, projectId: string) {
   return { taskId: t.id, title: t.title, due: t.due, assignee: { userId: t.user_id, name: (await memberNames(c, [t.user_id])).get(t.user_id) ?? null } };
 }
 
-/** The follow-up behind a savepoint, like the commission line: a failure never blocks the close; the answer says so (null). */
-async function writeFollowUpSafely(c: pg.PoolClient, projectId: string) {
+const NO_PERSON = "No active Owner, Admin, Project manager or Sales member could take the follow-up task.";
+const NOT_WRITTEN = "The follow-up task could not be written; the close stands. Add it by hand.";
+
+/** The follow-up answer: the task, or null with a plain reason. */
+type FollowUpOut = { followUp: Awaited<ReturnType<typeof followUpView>>; followUpReason?: string };
+const withReason = (followUp: FollowUpOut["followUp"], reason: string): FollowUpOut => (followUp ? { followUp } : { followUp, followUpReason: reason });
+
+/** The follow-up behind a savepoint, like the commission line: a failure never blocks the close; the answer says so (null, with its reason). */
+async function writeFollowUpSafely(c: pg.PoolClient, projectId: string): Promise<FollowUpOut> {
   await c.query("savepoint follow_up");
   try {
     const out = await writeFollowUp(c, projectId);
     await c.query("release savepoint follow_up");
-    return out;
+    return withReason(out, NO_PERSON);
   } catch (error) {
     await c.query("rollback to savepoint follow_up");
     console.error(`follow-up task failed for project ${projectId}; the close stands: ${(error as Error).message}`);
-    return null;
+    return withReason(null, NOT_WRITTEN);
   }
 }
 
@@ -131,10 +138,16 @@ async function writeFollowUp(c: pg.PoolClient, projectId: string) {
   const day = new Date(`${await companyToday(c)}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() + CLOSEOUT_FOLLOW_UP_DAYS);
   const due = day.toISOString().slice(0, 10);
-  await c.query(
-    `insert into tool_list (company_id, membership_id, name, is_default) values (app_company_id(), $1, 'Tasks', true)
-     on conflict (company_id, membership_id) where is_default do nothing`, [person.membershipId]);
-  const list = (await c.query<{ id: string }>("select id from tool_list where membership_id = $1 and is_default", [person.membershipId])).rows[0]!.id;
+  // The person's own default list when they have one (A21 makes it on a first task); else make it. A list already named "Tasks" that is not the
+  // default holds the task rather than clashing on the name (a silent null before).
+  const mine = (sql: string) => c.query<{ id: string }>(sql, [person.membershipId]);
+  let list = (await mine("select id from tool_list where membership_id = $1 and is_default")).rows[0]?.id;
+  if (!list) {
+    await c.query(
+      `insert into tool_list (company_id, membership_id, name, is_default) values (app_company_id(), $1, 'Tasks', true)
+       on conflict do nothing`, [person.membershipId]);
+    list = (await mine("select id from tool_list where membership_id = $1 order by is_default desc, (lower(name) = 'tasks') desc, created_at, id limit 1")).rows[0]!.id;
+  }
   await c.query(
     `insert into tool_task (company_id, membership_id, list_id, project_id, title, due, idempotency_key, request_sha256)
      values (app_company_id(), $1, $2, $3, $4, $5::date, $6, $7) on conflict (company_id, membership_id, idempotency_key) do nothing`,
@@ -363,7 +376,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
     };
     await lockCloseout(c, project.id);
     const prior = await replayOf(c, "completion_record", key, sha);
-    if (prior) return { status: 200, body: { record: await view(prior), replayed: true, ...(kind === "closed" ? { followUp: await followUpView(c, project.id) } : {}) } };
+    if (prior) return { status: 200, body: { record: await view(prior), replayed: true, ...(kind === "closed" ? withReason(await followUpView(c, project.id), NOT_WRITTEN) : {}) } };
     const head = (await c.query<{ id: string; completed_on: string }>(
       `select id, to_char(completed_on, 'YYYY-MM-DD') as completed_on from completion_record where project_id = $1 and kind = $2 and ${RECORD_HEAD}`, [project.id, kind])).rows[0];
     if (head && supersedesId === null) throw new HttpError(409, "already_recorded", kind === "physical" ? "Physical completion is already recorded; a correction names it as supersedesId." : "This completion is already recorded.");
@@ -388,7 +401,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
       const adjusted = await closeoutCommissionSafely(c, project.id);
       return {
         status: 201,
-        body: { record, followUp: await writeFollowUpSafely(c, project.id), commission: canSeeCommission(actor) ? { ...(await commissionBasis(c, project.id)), adjustmentLineId: adjusted.made, held: adjusted.held } : null },
+        body: { record, ...(await writeFollowUpSafely(c, project.id)), commission: canSeeCommission(actor) ? { ...(await commissionBasis(c, project.id)), adjustmentLineId: adjusted.made, held: adjusted.held } : null },
       };
     } catch (error) {
       if ((error as { code?: string }).code === "23505") throw new HttpError(409, "already_recorded", "This completion is already recorded.");

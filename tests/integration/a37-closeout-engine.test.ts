@@ -208,6 +208,16 @@ describe.skipIf(!hasDatabase)("A37: closing, the follow-up task, the review requ
       const due = await plus30();
       expect(closed.body.followUp).toMatchObject({ due, assignee: { userId: gabe.userId } });
       expect(typeof closed.body.followUp.assignee.name).toBe("string");
+      expect(closed.body.followUpReason).toBeUndefined();
+      // A21's own read: the assignee lists the task (in their default list); another member does not.
+      const mine = await w.request(gabe, "GET", "/api/tools/tasks");
+      expect(mine.status, JSON.stringify(mine.body)).toBe(200);
+      expect(mine.body.tasks.find((t: { id: string }) => t.id === closed.body.followUp.taskId)).toMatchObject({ projectId: e.projectId, due, listId: mine.body.defaultListId });
+      for (const other of [allen, w.ownerA]) {
+        const theirs = await w.request(other, "GET", "/api/tools/tasks");
+        expect(theirs.status).toBe(200);
+        expect(theirs.body.tasks.map((t: { id: string }) => t.id)).not.toContain(closed.body.followUp.taskId);
+      }
       const rows = (await taskRows(e.projectId)).rows;
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ user_id: gabe.userId, due, project_id: e.projectId });
@@ -248,6 +258,36 @@ describe.skipIf(!hasDatabase)("A37: closing, the follow-up task, the review requ
       expect((await taskRows(o.projectId)).rows.map((r) => r.user_id)).toEqual([w.ownerA.userId]);
     });
 
+    it("puts the task in the assignee's existing default list, or in a list they already named Tasks when they have no default: never a silent null", async () => {
+      const mkJob = async (seller: Member) => {
+        const j = await paidJob();
+        await readyToClose(j);
+        await soldBy(j.projectId, seller.userId);
+        return j;
+      };
+      // an existing default list "Tasks" (made by their first task) holds it, and no second default appears
+      const rae = await w.addMember(w.companyA, "estimator", "rae@company-a.test");
+      expect((await w.request(rae, "POST", "/api/tools/tasks", { idempotencyKey: key("t"), title: "Synthetic own task" })).status).toBe(201);
+      const defaultId = (await w.request(rae, "GET", "/api/tools/tasks")).body.defaultListId as string;
+      expect(defaultId).toBeTruthy();
+      const j1 = await mkJob(rae);
+      const c1 = await complete(j1.projectId, "closed");
+      expect(c1.status, JSON.stringify(c1.body)).toBe(201);
+      expect(c1.body.followUp).toMatchObject({ assignee: { userId: rae.userId } });
+      const listed = await w.request(rae, "GET", "/api/tools/tasks");
+      expect(listed.body.tasks.find((t: { id: string }) => t.id === c1.body.followUp.taskId)).toMatchObject({ listId: defaultId });
+      expect(await count("select count(*) as n from tool_list where membership_id = $1", [rae.membershipId])).toBe(1);
+      // no default, but a list named Tasks that is not the default: the name clash holds the task instead of failing
+      const sam = await w.addMember(w.companyA, "estimator", "sam@company-a.test");
+      const clash = (await w.pool.query<{ id: string }>("insert into tool_list (company_id, membership_id, name, is_default) values ($1, $2, 'Tasks', false) returning id", [w.companyA, sam.membershipId])).rows[0]!.id;
+      const j2 = await mkJob(sam);
+      const c2 = await complete(j2.projectId, "closed");
+      expect(c2.status, JSON.stringify(c2.body)).toBe(201);
+      expect(c2.body.followUp, JSON.stringify(c2.body)).toMatchObject({ assignee: { userId: sam.userId } });
+      const listed2 = await w.request(sam, "GET", "/api/tools/tasks");
+      expect(listed2.body.tasks.find((t: { id: string }) => t.id === c2.body.followUp.taskId)).toMatchObject({ listId: clash });
+    });
+
     it("never hands the task to a General contractor or Crew member: the next in the chain gets it", async () => {
       const g = await paidJob();
       await readyToClose(g);
@@ -267,6 +307,7 @@ describe.skipIf(!hasDatabase)("A37: closing, the follow-up task, the review requ
         const r = await complete(f.projectId, "closed");
         expect(r.status, JSON.stringify(r.body)).toBe(201);
         expect(r.body.followUp).toBeNull();
+        expect(r.body.followUpReason).toMatch(/could not be written/);
       } finally {
         await w.pool.query("drop trigger a37_follow_up_fails on tool_task");
         await w.pool.query("drop function a37_follow_up_fails()");
@@ -315,8 +356,13 @@ describe.skipIf(!hasDatabase)("A37: closing, the follow-up task, the review requ
 
   describe("the review request", () => {
     let closedJob: string;
-    const rr = (projectId: string, m: Member, body: unknown = { body: "Thanks again! Would you leave us a review? https://example.test/review" }) =>
-      w.request(m, "POST", at(projectId, "/review-request"), body);
+    const BODY = "Thanks again! Would you leave us a review? https://example.test/review";
+    /** The job's customer's first phone number (the one a hand-over would pick). */
+    const phoneOf = async (projectId: string) => (await w.pool.query<{ id: string }>(
+      `select cp.id from project_contact pc join contact_point cp on cp.contact_id = pc.contact_id and cp.kind = 'phone'
+        where pc.project_id = $1 order by pc.is_primary desc, cp.created_at, cp.id limit 1`, [projectId])).rows[0]!.id;
+    const rr = async (projectId: string, m: Member, body?: Record<string, unknown>) =>
+      w.request(m, "POST", at(projectId, "/review-request"), { body: BODY, contactPointId: await phoneOf(projectId), ...body });
     const result = (projectId: string, m: Member, body: unknown) => w.request(m, "POST", at(projectId, "/review-request/result"), body);
 
     beforeAll(async () => {
@@ -332,11 +378,33 @@ describe.skipIf(!hasDatabase)("A37: closing, the follow-up task, the review requ
       expect((await rr(closedJob, gabe)).status).toBe(403); // not their job
       const made = await rr(closedJob, allen);
       expect(made.status, JSON.stringify(made.body)).toBe(201);
-      expect(made.body.reviewRequest).toMatchObject({ projectId: closedJob, handedTo: allen.membershipId, handedBy: allen.membershipId, result: null });
+      expect(made.body.reviewRequest).toMatchObject({ projectId: closedJob, handedBy: allen.membershipId, result: null });
       const again = await rr(closedJob, w.ownerA);
       expect(again.status).toBe(200);
       expect(again.body.reviewRequest.id).toBe(made.body.reviewRequest.id);
       expect(await count("select count(*) as n from review_request where project_id = $1", [closedJob])).toBe(1);
+    });
+
+    it("hands the draft to the follow-up person (the close task's chain) and records the caller as the one who handed it; both names come back", async () => {
+      // the seller, while active: Allen hands it over, Gabe is to send it
+      const a = await paidJob();
+      await soldBy(a.projectId, gabe.userId);
+      const sellerFirst = await rr(a.projectId, allen);
+      expect(sellerFirst.status, JSON.stringify(sellerFirst.body)).toBe(201);
+      const names = (await asMember(w, w.ownerA, (c: pg.PoolClient) => c.query<{ user_id: string; name: string }>("select user_id, name from company_member_names()"))).rows;
+      const nameOf = (m: Member) => names.find((n) => n.user_id === m.userId)!.name;
+      expect(sellerFirst.body.reviewRequest).toMatchObject({ handedTo: gabe.membershipId, handedToName: nameOf(gabe), handedBy: allen.membershipId, handedByName: nameOf(allen), contactPointId: await phoneOf(a.projectId) });
+      expect(nameOf(gabe)).not.toBe(nameOf(allen));
+      // no seller: the accountable person
+      const b = await paidJob();
+      await w.pool.query("update project set sold_by = null, accountable_user_id = $2 where id = $1", [b.projectId, allen.userId]);
+      expect((await rr(b.projectId, w.ownerA)).body.reviewRequest).toMatchObject({ handedTo: allen.membershipId, handedBy: w.ownerA.membershipId });
+      // a General contractor as the seller is passed over: the Owner is next
+      const c = await paidJob();
+      await w.pool.query("update project set sold_by = $2, accountable_user_id = $3 where id = $1", [c.projectId, jaran.userId, w.crewA.userId]);
+      expect((await rr(c.projectId, allen)).body.reviewRequest).toMatchObject({ handedTo: w.ownerA.membershipId, handedBy: allen.membershipId });
+      // handed before the close: the design does not gate it (these three jobs are not closed)
+      expect(await count("select count(*) as n from completion_record where kind = 'closed' and project_id = any($1)", [[a.projectId, b.projectId, c.projectId]])).toBe(0);
     });
 
     it("takes a result once, from the same roles; the database refuses a change, a delete and another draft text", async () => {
@@ -351,36 +419,70 @@ describe.skipIf(!hasDatabase)("A37: closing, the follow-up task, the review requ
       const sqlRefused = async (text: string) => asMember(w, w.ownerA, (c: pg.PoolClient) => c.query("savepoint s").then(() => c.query(text)).then(() => "allowed", async (e: Error) => { await c.query("rollback to savepoint s"); return e.message; }));
       expect(await sqlRefused(`update review_request set result = 'no_answer', result_by_membership_id = '${w.ownerA.membershipId}' where project_id = '${closedJob}'`)).not.toBe("allowed");
       expect(await sqlRefused(`update review_request set body = 'changed' where project_id = '${closedJob}'`)).not.toBe("allowed");
+      expect(await sqlRefused(`update review_request set contact_point_id = '${await phoneOf(closedJob)}' where project_id = '${closedJob}'`)).not.toBe("allowed");
       expect(await sqlRefused(`delete from review_request where project_id = '${closedJob}'`)).not.toBe("allowed");
       expect((await w.pool.query("select result from review_request where project_id = $1", [closedJob])).rows[0].result).toBe("said_not_now");
     });
 
-    it("refuses with 409 and a plain reason when the customer opted out, stopped texts, or has no text consent", async () => {
-      const refused = async (prep: (projectId: string, contactId: string) => Promise<unknown>, want: string) => {
-        const e = await executedAt(w, "10000.00");
-        const contact = (await w.pool.query<{ contact_id: string }>("select contact_id from project_contact where project_id = $1 limit 1", [e.projectId])).rows[0]!.contact_id;
-        await prep(e.projectId, contact);
-        const r = await rr(e.projectId, w.ownerA);
+    describe("checks the one number chosen, as the hand-over path does", () => {
+      const none = async (projectId: string) => expect(await count("select count(*) as n from review_request where project_id = $1", [projectId])).toBe(0);
+      const refused = (r: { status: number; body: any }, want: string) => {
         expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, want]);
         expect(r.body.message.length).toBeGreaterThan(10);
-        expect(await count("select count(*) as n from review_request where project_id = $1", [e.projectId])).toBe(0);
       };
-      await refused((p) => w.pool.query("insert into encounter_outcome (company_id, project_id, kind, by_user_id) values ($1, $2, 'opt_out', $3)", [w.companyA, p, w.ownerA.userId]), "opted_out");
-      await refused((_p, c) => w.pool.query("update contact set stop_text_at = now(), stop_text_by = $2 where id = $1", [c, w.ownerA.userId]), "stopped");
-      await refused(async (_p, c) => {
-        // every phone number says no (some point consenting would be consent: the same bool_or the hand-over reads)
-        await w.pool.query("update contact_point set consent_text = false where contact_id = $1 and kind = 'phone'", [c]);
-      }, "no_consent");
-      // unknown is not yes: a phone number with no answer, or no phone number at all, is refused like a no
-      const freshCustomer = async (projectId: string, phoneConsent: "unanswered" | "none") => {
-        await w.pool.query("update project_contact set is_primary = false where project_id = $1", [projectId]);
-        const contact = (await w.pool.query<{ id: string }>("insert into contact (company_id, name) values ($1, 'Synthetic Fresh Customer') returning id", [w.companyA])).rows[0]!.id;
-        await w.pool.query("insert into project_contact (company_id, project_id, contact_id, role, is_primary) values ($1, $2, $3, 'owner', true)", [w.companyA, projectId, contact]);
-        await w.pool.query("insert into contact_point (company_id, contact_id, kind, value, normalized, consent_email) values ($1, $2, 'email', 'fresh@example.test', 'fresh@example.test', true)", [w.companyA, contact]);
-        if (phoneConsent === "unanswered") await w.pool.query("insert into contact_point (company_id, contact_id, kind, value, normalized) values ($1, $2, 'phone', '605-555-0177', '+16055550177')", [w.companyA, contact]);
-      };
-      await refused((p) => freshCustomer(p, "unanswered"), "no_consent");
-      await refused((p) => freshCustomer(p, "none"), "no_consent");
+
+      it("refuses when the customer opted out", async () => {
+        const e = await executedAt(w, "10000.00");
+        await w.pool.query("insert into encounter_outcome (company_id, project_id, kind, by_user_id) values ($1, $2, 'opt_out', $3)", [w.companyA, e.projectId, w.ownerA.userId]);
+        refused(await rr(e.projectId, w.ownerA), "opted_out");
+        await none(e.projectId);
+      });
+
+      it("refuses when the customer has stopped texts", async () => {
+        const e = await executedAt(w, "10000.00");
+        await w.pool.query("update contact set stop_text_at = now(), stop_text_by = $2 where id = $1", [e.owner.contactId, w.ownerA.userId]);
+        refused(await rr(e.projectId, w.ownerA), "stopped");
+        await none(e.projectId);
+      });
+
+      it("refuses a chosen number whose consent was never answered (the column cannot hold a null: unanswered is the default no)", async () => {
+        const e = await executedAt(w, "10000.00");
+        const p = (await w.pool.query<{ id: string }>("insert into contact_point (company_id, contact_id, kind, value, normalized) values ($1, $2, 'phone', '605-555-0177', '+16055550177') returning id", [w.companyA, e.owner.contactId])).rows[0]!.id;
+        expect((await w.pool.query("select consent_text, consent_recorded_at from contact_point where id = $1", [p])).rows[0]).toEqual({ consent_text: false, consent_recorded_at: null });
+        refused(await rr(e.projectId, w.ownerA, { contactPointId: p }), "no_consent");
+        await none(e.projectId);
+      });
+
+      it("refuses a chosen number with consent false while another number of the customer consents, and takes the consenting one", async () => {
+        const e = await executedAt(w, "10000.00");
+        const no = (await w.pool.query<{ id: string }>("insert into contact_point (company_id, contact_id, kind, value, normalized, consent_text) values ($1, $2, 'phone', '605-555-0178', '+16055550178', false) returning id", [w.companyA, e.owner.contactId])).rows[0]!.id;
+        expect((await w.pool.query("select consent_text from contact_point where id = $1", [e.owner.phonePointId])).rows[0].consent_text).toBe(true);
+        refused(await rr(e.projectId, w.ownerA, { contactPointId: no }), "no_consent");
+        await none(e.projectId);
+        const yes = await rr(e.projectId, w.ownerA, { contactPointId: e.owner.phonePointId });
+        expect(yes.status, JSON.stringify(yes.body)).toBe(201);
+        expect(yes.body.reviewRequest.contactPointId).toBe(e.owner.phonePointId);
+      });
+
+      it("answers 400 for a number that is not a phone number of the job's customer, or no number at all", async () => {
+        const e = await executedAt(w, "10000.00");
+        const other = await executedAt(w, "10000.00"); // another customer's phone number
+        for (const contactPointId of [other.owner.phonePointId, e.owner.emailPointId, randomUUID(), "not-an-id"]) {
+          const r = await rr(e.projectId, w.ownerA, { contactPointId });
+          expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([400, "invalid"]);
+        }
+        const missing = await w.request(w.ownerA, "POST", at(e.projectId, "/review-request"), { body: BODY });
+        expect(missing.status).toBe(400);
+        await none(e.projectId);
+      });
+
+      it("takes a customer who consents on the chosen number, and stores that number", async () => {
+        const e = await executedAt(w, "10000.00");
+        const r = await rr(e.projectId, w.ownerA, { contactPointId: e.owner.phonePointId });
+        expect(r.status, JSON.stringify(r.body)).toBe(201);
+        expect(r.body.reviewRequest).toMatchObject({ contactPointId: e.owner.phonePointId, body: BODY });
+        expect((await w.pool.query("select contact_point_id from review_request where project_id = $1", [e.projectId])).rows[0].contact_point_id).toBe(e.owner.phonePointId);
+      });
     });
 
     it("Sales hands it over on their own job", async () => {

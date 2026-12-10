@@ -395,7 +395,7 @@ export function ToolsPage() {
       }
     });
     // What a person typed (a note's title and body, a task's title) is theirs: the words walk (app/shell/words.ts) leaves it as typed.
-    r.querySelectorAll<HTMLElement>(".pg-nrow .rt-tx > b, .pg-trow .rt-tx > b, .pg-tcard > b, #pg-note-body").forEach((b) => b.setAttribute("data-sh-nw", ""));
+    r.querySelectorAll<HTMLElement>(".pg-nrow .rt-tx > b, .pg-trow .rt-tx > b, .pg-tcard .pg-top > b, #pg-note-body").forEach((b) => b.setAttribute("data-sh-nw", ""));
     // The note body is plain text: set as text, never as markup; an unsaved edit is never overwritten.
     const el = r.querySelector<HTMLElement>("#pg-note-body");
     const n = selRef.current;

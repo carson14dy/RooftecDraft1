@@ -101,6 +101,9 @@ const PINNED_SHELL_WORDS: Record<string, string[]> = {
   "app/ui/generated/SignIn.tsx": ["DeYoung Contracting", "DeYoung"],
   "app/ui/generated/_shell/Kit.tsx": ["DeYoung"],
   "app/ui/generated/_shell/Sheets.tsx": ["DeYoung"],
+  // A49: the Settings page parts (_pages/Settings.tsx) are drawn live. The exact lines pinned below never reach the DOM on any pane
+  // (tests/e2e/a49-settings.spec.ts proves it).
+  "app/ui/generated/_pages/Settings.tsx": ["bell", "DeYoung"],
 };
 /**
  * For a file listed here the word is allowed only on a line that holds one of these exact texts (A24 review), so a new
@@ -110,6 +113,22 @@ const PINNED_SHELL_TEXTS: Record<string, string[]> = {
   "app/ui/generated/SignIn.tsx": ['{"DeYoung Contracting · Sioux Falls"}', '{"Carson DeYoung · Owner · "}'],
   "app/ui/generated/_shell/Kit.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],
   "app/ui/generated/_shell/Sheets.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],
+  // The Settings lines the live page never draws (A49): the row warning (gated on a licence row that has a warning; none is built), the
+  // popup's licence line, the conflict banner (drawn only on a conflict, which the page does not raise) and the A50 panes' lines.
+  // The live Settings page shows only A49's six panes, so a pane of A50 is never drawn (pgIs.<pane> is false, always), and each exact
+  // string is pinned with a test in tests/e2e/a49-settings.spec.ts that proves it never reaches the DOM. The path is the port's
+  // split page parts (_pages/); it was app/ui/generated/Settings.tsx before the split and moves with the port.
+  "app/ui/generated/_pages/Settings.tsx": [
+    '{"Expires within 30 days. A bell item is raised."}', // the Company pane's licence row warning: no licence row is built
+    '{"A license that expires within 30 days raises a bell item."}', // the licence popup's line: A50's, never opened
+    '{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}', // the sample conflict banner: never raised
+    '{"A backup runs every night. If none finishes within 26 hours you are told here and in the bell."}', // A50 pane, never drawn on the live page (A49)
+    '{"A license that is not entered never reads as valid. One that expires within 30 days raises a bell item."}', // A50 pane, never drawn on the live page (A49)
+    '{"Notices arrive in the bell. Which notices each role gets:"}', // A50 pane, never drawn on the live page (A49)
+    '{"Which notices each role gets in the bell"}', // A50 pane, never drawn on the live page (A49)
+    '{"The alert goes to the bell of the Owner and an Admin, and of the Project manager while he holds Maps. No homeowner is messaged."}', // A50 pane, never drawn on the live page (A49)
+    '{"Notices you get in the bell"}', // A50 pane, never drawn on the live page (A49)
+  ],
 };
 const allowedHere = (path: string, short: string, line: string) =>
   (PINNED_SHELL_WORDS[path] ?? []).includes(short) && (PINNED_SHELL_TEXTS[path] ?? [line]).some((t) => line.includes(t));

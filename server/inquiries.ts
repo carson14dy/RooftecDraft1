@@ -58,7 +58,7 @@ export function registerInquiryRoutes(api: express.Router, route: Route): void {
     const q = rows[0];
     if (!q) throw new HttpError(404, "not_found", "Not found.");
     if (q.dismissed_at) throw new HttpError(409, "dismissed", "This inquiry was dismissed.");
-    if (q.filed_project_id) return { body: { created: false, reason: "already_filed", project: await getProject(c, q.filed_project_id), warnings: [] } };
+    if (q.filed_project_id) return { body: { created: false, reason: "already_filed", project: await getProject(c, q.filed_project_id, actor), warnings: [] } };
     const b = (req.body ?? {}) as Record<string, unknown>;
     const out = await createOrOpenProject(c, actor, {
       workType: b.workType, nextAction: b.nextAction, nextActionDue: b.nextActionDue, accountableUserId: b.accountableUserId,

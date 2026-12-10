@@ -11,7 +11,7 @@ export type Done<T = unknown> =
   | { ok: true; body: T }
   | { ok: false; status: number; code: string; message: string; details?: { changedBy?: string | null; changedAt?: string | null }; headId?: string | null };
 
-async function send<T>(f: Fetch, method: string, path: string, json?: unknown): Promise<Done<T>> {
+export async function send<T>(f: Fetch, method: string, path: string, json?: unknown): Promise<Done<T>> {
   let res: Response;
   try {
     res = await f(path, {
@@ -37,8 +37,8 @@ async function send<T>(f: Fetch, method: string, path: string, json?: unknown): 
 /** A 409 that means "this changed since you read it": the section or structure moved on (stale_revision), or the value was measured or corrected meanwhile. */
 export const isStale = (r: Done): boolean => !r.ok && r.status === 409 && (r.code === "stale_revision" || r.code === "already_measured" || r.code === "already_recorded" || r.code === "already_corrected");
 
-const refuse = (message: string, code = "invalid"): Done<never> => ({ ok: false, status: 400, code, message });
-const clean = (s: string | null | undefined): string => (s ?? "").trim();
+export const refuse = (message: string, code = "invalid"): Done<never> => ({ ok: false, status: 400, code, message });
+export const clean = (s: string | null | undefined): string => (s ?? "").trim();
 
 // ---------- one save, in steps ----------
 
@@ -49,10 +49,10 @@ export interface Ticket {
   revision: number | null;
 }
 export const newTicket = (): Ticket => ({ keys: {}, done: [], sectionId: null, revision: null });
-const keyOf = (k: Ticket, step: string): string => (k.keys[step] ??= newKey());
+export const keyOf = (k: Ticket, step: string): string => (k.keys[step] ??= newKey());
 
 /** Run the steps in order; a step already done is skipped; the first refusal stops the save and is returned. */
-async function steps(k: Ticket, list: Array<[string, () => Promise<Done<any>>]>): Promise<Done> {
+export async function steps(k: Ticket, list: Array<[string, () => Promise<Done<any>>]>): Promise<Done> {
   let last: Done = { ok: true, body: null };
   for (const [id, run] of list) {
     if (k.done.includes(id)) continue;

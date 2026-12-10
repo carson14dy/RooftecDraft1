@@ -178,12 +178,13 @@ const SAME = [
   "pgLock", "pgLiveCards", "pgEditOn", "pgOwner", "pgNotGc", "pgGc", "pgOffline", "pgOnline", "pgGridCls",
   "pgColDraft", "pgColDiff", "pgCols", "pgColPrice", "pgColAct", "pgTotSq", "pgTotSub", "pgTotPrice", "pgFindCls", "pgWarnN", "pgWarnNone", "pgWarnList", "pgWarnHas", "pgWarnX", "pgWarnTogT",
   "pgReadyOn", "pgReadyCls", "pgReady", "pgNotReady", "pgPnReady", "pgPnFirst", "pgPnFirstT", "pgPnFirstS", "pgPnFirstAdd", "pgSecBtns", "pgSecAddOn",
-  "pgCkDone", "pgCanAnswer", "pgCanCam", "pgReadAnswer", "pgCkOff", "pgEdgesOn", "pgEdgeMeta", "pgWasteNone", "pgWasteOn", "pgWasteT", "pgEmptyOn", "pgTwJudge", "pgWasteBtn", "pgWasteBtnT", "pgTkCost", "pgTkTotal",
+  "pgCkDone", "pgCanAnswer", "pgCanCam", "pgReadAnswer", "pgCkOff", "pgEdgesOn", "pgEdgeMeta", "pgWasteNone", "pgWasteOn", "pgWasteT", "pgEmptyOn", "pgTwJudge", "pgWasteBtnT", "pgTkCost", "pgTkTotal",
   "pgTwOn", "pgTwNone", "pgTwTol", "pgTwJ", "pgTwSec", "pgOutN", "pgFindNone", "pgAsOf", "pgPnLoad", "pgPnUnav", "pgMsgOn", "pgOffLine", "pgSaveOff",
 ] as const;
 
 /** What the design says and the live data cannot, key by key, with the reason. */
 const DIFFERENCES: Record<string, string> = {
+  pgWasteBtn: "held: the button opens P-72, the waste sheet, which lives in the shell template and belongs to A35; the design draws it for the Owner, live draws it for no one (listed in the brief).",
   pgTotDraft: "the API carries a draft area per section only; the design adds a structure-level draft (the house's 21.90) that no response holds.",
   pgTkState: "the server leaves out a material's price state for a reader of no supplier prices (Sales); the design draws the state without the price.",
   pgTkKnown: "a 'known so far' total is a client-made sum of money; the bag never adds money.",

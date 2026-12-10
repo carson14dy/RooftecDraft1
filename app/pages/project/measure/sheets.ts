@@ -9,12 +9,13 @@
 //   * Edges and counts of a second structure: the sheet has no structure choice. It writes the first structure's. Held.
 //   * Leaving a whole structure out of scope: held (engine contract). The bag draws no control for it.
 import type { Bag } from "../../../ui/runtime";
-import { fromHundredths, hundredths, type InspectionBody, type MeasurementV, pitchOf, riseText, type SectionV, type StructureV } from "./bag";
+import { ANSWER_WORD, FINDING_WORD, fromHundredths, HIDDEN_WORD, hundredths, type InspectionBody, type MeasurementV, pitchOf, riseText, type SectionV, type StructureV } from "./bag";
 import { t, tp } from "./words";
 import type { AreaIn, BatchItem, Done, Fetch, Label, PitchIn, Ticket } from "./writes-measure";
+import { recordAnswer, recordFinding, reportHidden } from "./writes-inspection";
 import { addSection, addStructure, correctArea, correctPitch, editSection, isStale, retractArea, retractPitch, saveEdges } from "./writes-measure";
 
-export type Pop = "PG-RM" | "PG-SEC" | "PG-COR" | "PG-RET" | "PG-STR" | "PG-EDGE";
+export type Pop = "PG-RM" | "PG-SEC" | "PG-COR" | "PG-RET" | "PG-STR" | "PG-EDGE" | "PG-NOTE" | "PG-FIND" | "PG-HC";
 export type Fields = Record<string, string>;
 export interface Stale {
   changedBy: string | null;
@@ -306,8 +307,73 @@ export function planEdges(F: Fields, b: InspectionBody): Plan {
   return { run: (f, projectId, k, reason) => saveEdges(f, projectId, { structureId: st.id, source: typed ? "Typed from a report" : "Taped and counted on the roof", items, ...(corrects ? { reason } : {}) }, k), done: t("Edges and counts saved."), ...(corrects ? { needsReason: true } : {}) };
 }
 
+// ---------- the inspection's sheets (T4b): PG-NOTE, PG-FIND, PG-HC ----------
+
+const WHOLE_ROOF = "whole";
+const HIDDEN_WHATS: ReadonlyArray<readonly [string, string]> = [["soft_decking", t("Soft decking")], ["extra_layer", t("Extra layer")], ["other", t("Other")]];
+const FIND_KINDS: ReadonlyArray<readonly [string, string]> = [["pre_existing_damage", t("Pre-existing damage")], ["access_limitation", t("Access limitation")]];
+const answerOf = (b: InspectionBody, line: string) => {
+  const l = b.checklist.find((x) => x.line === line);
+  return { l, cur: l && l.answer.known ? l.answer.value : null };
+};
+const hiddenOf = (b: InspectionBody) => (b.hiddenCondition.current.known ? b.hiddenCondition.current.value : null);
+const idsOf = (F: Fields): string[] => (F.photoIds ? F.photoIds.split(",").filter(Boolean) : []);
+
+/** PG-NOTE opens on the note on file for the line (`was` keeps it, to refuse a save that changes nothing). */
+export function noteFields(b: InspectionBody, line: string): Fields {
+  const { l, cur } = answerOf(b, line);
+  return { lineKey: line, line: l?.label ?? "", note: cur?.note ?? "", was: cur?.note ?? "" };
+}
+export const findFields = (): Fields => ({ kind: "", note: "" });
+/** PG-HC opens blank, on the job's first section (the design's default), with no photo chosen yet. */
+export function hcFields(b: InspectionBody): Fields {
+  const first = sectionsOf(b)[0];
+  return { what: "", other: "", n: "", where: first ? first.id : WHOLE_ROOF, photoIds: "", photos: "0" };
+}
+
+/** PG-NOTE: the note is part of the line's answer row, so the save sends the line's current answer with the new note, superseding the current row. */
+export function planNote(F: Fields, b: InspectionBody): Plan {
+  const { l, cur } = answerOf(b, F.lineKey ?? "");
+  if (!l) return { E: {}, msg: t("That line is not on this job's checklist. Reload the page.") };
+  // A note rides on an answer; a line never answered has none to carry it, and an answer is never made up (unknown is not "not inspected").
+  if (!cur) return { E: {}, msg: t("Answer this line first, then add a note.") };
+  const note = trim(F.note);
+  if (note === trim(cur.note ?? "")) return { E: { note: t("The note is the same as before.") } };
+  return { run: (f, projectId) => recordAnswer(f, projectId, { line: l.line, answer: cur.answer, note: note || null, supersedesId: cur.id }), done: tp("{1} note saved. The earlier note stays in the history.", l.label) };
+}
+
+/** PG-FIND: a finding is a kind and a note; photos are added to it from its card once it is saved. */
+export function planFinding(F: Fields): Plan {
+  const E: Fields = {};
+  if (!FIND_KINDS.some(([k]) => k === F.kind)) E.kind = t("Choose the kind of finding.");
+  if (!trim(F.note)) E.note = t("Say what was found.");
+  if (Object.keys(E).length) return { E };
+  return { run: (f, projectId, k) => recordFinding(f, projectId, { kind: F.kind!, note: trim(F.note) }, k), done: tp("{1} recorded. Add its photos from the finding.", FINDING_WORD[F.kind!] ?? F.kind!) };
+}
+
+/** PG-HC: what, how many sheets, where, and at least one photo already on the job. "Other" is said in words and goes in the note. */
+export function planHidden(F: Fields, b: InspectionBody): Plan {
+  const E: Fields = {};
+  const n = trim(F.n);
+  if (!HIDDEN_WHATS.some(([k]) => k === F.what)) E.what = t("Choose what you found.");
+  else if (F.what === "other" && !trim(F.other)) E.other = t("Say what it is.");
+  if (!/^\d{1,6}$/.test(n) || Number(n) < 1 || Number(n) > 100000) E.n = t("Enter how many sheets, as a whole number like 2.");
+  const photoIds = idsOf(F);
+  if (!photoIds.length) E.photos = t("Add at least one photo of it first.");
+  const where = F.where && F.where !== WHOLE_ROOF ? F.where : null;
+  if (where && !findSection(b, where)) E.where = t("Choose where it is.");
+  if (Object.keys(E).length) return { E, msg: Object.keys(E).length > 1 ? tp("Fix the {1} marked fields. Nothing was saved.", Object.keys(E).length) : "" };
+  const cur = hiddenOf(b);
+  const sheets = Number(n);
+  return {
+    run: (f, projectId) => reportHidden(f, projectId, { what: F.what!, sectionId: where, sheets, note: F.what === "other" ? trim(F.other) : null, photoIds, supersedesId: cur?.id ?? null }),
+    done: tp("{1} recorded. Carson decides what happens next.", sheets === 1 ? t("1 sheet") : tp("{1} sheets", sheets)),
+  };
+}
+
 export const planOf = (pop: Pop, F: Fields, b: InspectionBody): Plan | null =>
-  pop === "PG-SEC" ? planSection(F, b) : pop === "PG-COR" ? planCorrect(F, b) : pop === "PG-RET" ? planRetract(F, b) : pop === "PG-STR" ? planStructure(F, b) : pop === "PG-EDGE" ? planEdges(F, b) : null;
+  pop === "PG-SEC" ? planSection(F, b) : pop === "PG-COR" ? planCorrect(F, b) : pop === "PG-RET" ? planRetract(F, b) : pop === "PG-STR" ? planStructure(F, b) : pop === "PG-EDGE" ? planEdges(F, b)
+    : pop === "PG-NOTE" ? planNote(F, b) : pop === "PG-FIND" ? planFinding(F) : pop === "PG-HC" ? planHidden(F, b) : null;
 
 // ---------- the sheets' values ----------
 
@@ -320,12 +386,14 @@ export interface SheetIn {
   setField: (k: string, v: string) => void;
   close: () => void;
   save: () => void;
+  /** PG-HC: open the photo picker over the job's photos. */
+  photos?: () => void;
   reload: () => void;
   keep: () => void;
   menu: { edit: (id: string) => void; correct: (id: string) => void; retract: (id: string) => void; out: (id: string) => void; back: (id: string) => void; key: (e: { key: string; currentTarget: EventTarget | null; preventDefault(): void }) => void };
 }
 
-const FIELDS = ["name", "rise", "rise2", "sqft", "eave", "stories", "layers", "system", "note", "why", "val", "kind", "field", "struct", "eavesFt", "eavesIn", "rakesFt", "rakesIn", "ridgeFt", "ridgeIn", "valleysFt", "valleysIn", "vents", "boots", "what", "other", "n", "where"] as const;
+const FIELDS = ["name", "rise", "rise2", "sqft", "eave", "stories", "layers", "system", "note", "why", "val", "kind", "field", "struct", "eavesFt", "eavesIn", "rakesFt", "rakesIn", "ridgeFt", "ridgeIn", "valleysFt", "valleysIn", "vents", "boots", "what", "other", "n", "where", "line"] as const;
 
 /** "This changed since you opened it. <person> edited it at <time>." from what the server gave; without a name, the first sentence only. */
 export function staleText(st: Stale | null, zone: string): string {
@@ -353,6 +421,7 @@ export function sheetBag(i: SheetIn): Bag {
   const inert = () => {};
   const off: Record<string, string> = {
     "PG-SEC": t("Saving a section"), "PG-COR": t("Recording a correction"), "PG-RET": t("Retracting a value"), "PG-STR": t("Adding a structure"), "PG-EDGE": t("Saving edges and counts"),
+    "PG-NOTE": t("Saving a note"), "PG-FIND": t("Adding a finding"), "PG-HC": t("Recording a hidden condition"),
   };
   const sec = findSection(body, F.key ?? "");
   const structs = body.measure.structures;
@@ -392,13 +461,18 @@ export function sheetBag(i: SheetIn): Bag {
   const cf = F.field === "pitch" ? "pitch" : "sq";
   const csAr = cs ? areaChain(cs) : null;
 
+  // The section sheet's free note has no column (held, see the top); the note and finding sheets' note is real.
+  const noteOn = pop === "PG-NOTE" || pop === "PG-FIND";
+  const hcCur = hiddenOf(body);
+  const hcWhere = hcCur ? (hcCur.sectionId ? (findSection(body, hcCur.sectionId)?.name ?? t("Whole roof")) : t("Whole roof")) : "";
+  const hcN = idsOf(F).length;
   return {
     // The shell's own sh keys are not replaced while no sheet of this page is open.
-    ...(pop ? { shp: { PGRM: pop === "PG-RM", PGSEC: pop === "PG-SEC", PGCOR: pop === "PG-COR", PGRET: pop === "PG-RET", PGSTR: pop === "PG-STR", PGEDGE: pop === "PG-EDGE" }, shCloseBtn: i.close, shScrim: i.close, shMenuKey: i.menu.key, kitAnch: s.anchor } : {}),
+    ...(pop ? { shp: { PGRM: pop === "PG-RM", PGSEC: pop === "PG-SEC", PGCOR: pop === "PG-COR", PGRET: pop === "PG-RET", PGSTR: pop === "PG-STR", PGEDGE: pop === "PG-EDGE", PGNOTE: pop === "PG-NOTE", PGFIND: pop === "PG-FIND", PGHC: pop === "PG-HC" }, shCloseBtn: i.close, shScrim: i.close, shMenuKey: i.menu.key, kitAnch: s.anchor } : {}),
     kitStale: !!s.stale, pgStaleText: staleText(s.stale, i.zone), pgStaleReload: i.reload, kitStaleKeep: i.keep,
-    pgF: Object.fromEntries(FIELDS.map((k) => [k, k === "note" ? "" : (F[k] ?? "")])),
+    pgF: Object.fromEntries(FIELDS.map((k) => [k, k === "note" && !noteOn ? "" : (F[k] ?? "")])),
     pgErr: s.E, pgBadA: Object.fromEntries(FIELDS.map((k) => [k, s.E[k] ? "true" : "false"])),
-    pgIn: Object.fromEntries(FIELDS.map((k) => [k, k === "note" ? inert : inF(k)])),
+    pgIn: Object.fromEntries(FIELDS.map((k) => [k, k === "note" && !noteOn ? inert : inF(k)])),
     pgMsg: s.msg, pgMsgOn: !!s.msg, pgSaveOff: offline || s.busy,
     pgOffLine: offline && pop && off[pop] ? tp("{1} needs a connection. Nothing was saved.", off[pop]!) : "", pgLabel: s.busy ? t("Saving…") : t("Save"),
     pgSec: {
@@ -434,6 +508,12 @@ export function sheetBag(i: SheetIn): Bag {
       name: t(name), ftId: `pg-f-${k}Ft`, inId: `pg-f-${k}In`, ft: F[`${k}Ft`] ?? "", inch: F[`${k}In`] ?? "", inFt: inF(`${k}Ft`), inIn: inF(`${k}In`),
       err: s.E[`${k}Ft`] || s.E[`${k}In`] || "", bad: s.E[`${k}Ft`] || s.E[`${k}In`] ? "true" : "false", ftAria: tp("Enter the feet for {1}", t(name)), inAria: tp("Enter the inches for {1}", t(name)),
     })),
+    pgFindKinds: opts("kind", FIND_KINDS),
+    pgHcWhats: opts("what", HIDDEN_WHATS), pgHcOther: F.what === "other",
+    pgHcWheres: opts("where", [...sectionsOf(body).map((x) => [x.id, x.name] as const), [WHOLE_ROOF, t("Whole roof")] as const]),
+    pgHcWas: hcCur ? tp("This replaces the hidden condition recorded by {1}: {2}, {3}.", hcCur.createdByName || t("not recorded"), hcCur.what === "other" && hcCur.note ? hcCur.note : (HIDDEN_WORD[hcCur.what] ?? hcCur.what), hcWhere) : "",
+    pgHcPhT: hcN === 0 ? t("No photo yet") : hcN === 1 ? t("1 photo added") : tp("{1} photos added", hcN), pgHcPhoto: i.photos ?? inert,
+    pgFindSave: i.save, pgNoteSave: i.save, pgHcSave: i.save,
     pgSecSave: i.save, pgCorSave: i.save, pgRetSave: i.save, pgStrSave: i.save, pgEdgeSave: i.save,
   };
 }
@@ -448,7 +528,7 @@ export type Outcome =
   | { kind: "refused"; message: string };
 
 /** Save the sheet on the data as it is now: the fields that are wrong, a reason to ask for, a 409 (who and when, as the server gave them), or what went through. */
-export async function saveSheet(s: Sheet, b: InspectionBody, f: Fetch, jobId: string, k: Ticket, reason?: string): Promise<Outcome> {
+export async function saveSheet(s: Sheet, b: InspectionBody, f: Fetch, jobId: string, k: Ticket, reason?: string, zone = "America/Chicago"): Promise<Outcome> {
   if (!s.pop) return { kind: "refused", message: "" };
   const plan = planOf(s.pop, s.F, b);
   if (!plan) return { kind: "refused", message: "" };
@@ -459,12 +539,16 @@ export async function saveSheet(s: Sheet, b: InspectionBody, f: Fetch, jobId: st
   if (plan.needsReason && !reason) return { kind: "reason", plan };
   const r = await plan.run(f, jobId, k, reason);
   if (r.ok) return { kind: "ok", done: plan.done };
-  if (isStale(r)) return { kind: "stale", stale: { changedBy: r.details?.changedBy ?? null, changedAt: r.details?.changedAt ?? null } };
+  if (isStale(r)) {
+    const stale = { changedBy: r.details?.changedBy ?? null, changedAt: r.details?.changedAt ?? null };
+    // The hidden-condition sheet has no stale alert on the board: its 409 reads in the sheet's message line.
+    return s.pop === "PG-HC" ? { kind: "refused", message: staleText(stale, zone) } : { kind: "stale", stale };
+  }
   return { kind: "refused", message: r.message };
 }
 
 /** The fields a sheet opens with from the latest data: what "Reload latest" puts back (the typing dropped). */
 export function refillFields(s: Sheet, b: InspectionBody): Fields {
   const sec = findSection(b, s.F.key ?? "");
-  return s.pop === "PG-SEC" ? secFields(b, s.F.mode === "edit" ? (s.F.key ?? null) : null, s.F.struct ?? null) : (s.pop === "PG-COR" || s.pop === "PG-RET") && sec ? corFields(sec) : s.pop === "PG-STR" ? strFields() : s.pop === "PG-EDGE" ? edgeFields(b) : s.F;
+  return s.pop === "PG-SEC" ? secFields(b, s.F.mode === "edit" ? (s.F.key ?? null) : null, s.F.struct ?? null) : (s.pop === "PG-COR" || s.pop === "PG-RET") && sec ? corFields(sec) : s.pop === "PG-STR" ? strFields() : s.pop === "PG-EDGE" ? edgeFields(b) : s.pop === "PG-NOTE" ? noteFields(b, s.F.lineKey ?? "") : s.pop === "PG-HC" ? hcFields(b) : s.F;
 }

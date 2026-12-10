@@ -293,9 +293,9 @@ const hasPitch = (p: PitchText) => pitchOf(p) !== t("unknown");
 const STRUCT_KIND: Record<string, string> = { house: t("House"), detached_garage: t("Detached garage"), other: t("Other") };
 const SYSTEM_WORD: Record<string, string> = { asphalt_shingle: t("asphalt shingle"), low_slope: t("low slope"), metal: t("metal"), other: t("other") };
 const METHOD_WORD: Record<string, string> = { sloped_area_on_roof: t("Sloped area on the roof"), typed_report_total: t("Typed from a report"), footprint: t("Footprint") };
-const ANSWER_WORD: Record<string, string> = { ok: t("OK"), issue: t("Issue"), not_inspected: t("Not inspected") };
-const FINDING_WORD: Record<string, string> = { pre_existing_damage: t("Pre-existing damage"), access_limitation: t("Access limitation") };
-const HIDDEN_WORD: Record<string, string> = { soft_decking: t("Soft decking"), extra_layer: t("Extra layer"), other: t("Other") };
+export const ANSWER_WORD: Record<string, string> = { ok: t("OK"), issue: t("Issue"), not_inspected: t("Not inspected") };
+export const FINDING_WORD: Record<string, string> = { pre_existing_damage: t("Pre-existing damage"), access_limitation: t("Access limitation") };
+export const HIDDEN_WORD: Record<string, string> = { soft_decking: t("Soft decking"), extra_layer: t("Extra layer"), other: t("Other") };
 const EDGES: ReadonlyArray<readonly [string, string]> = [["eave", t("Eaves")], ["rake", t("Rakes")], ["hip", t("Hips")], ["ridge", t("Ridges")], ["valley", t("Valleys")]];
 const COUNTS: ReadonlyArray<readonly [string, string]> = [["roof_vent", t("Vents")], ["pipe_boot", t("Pipe boots")]];
 /** What each recipe line is driven by (the recipe, packages/domain/src/recipe.ts; the view carries the basis only). */
@@ -307,7 +307,7 @@ const NET_UNIT: Record<string, string> = { area: t("sq"), linear: t("ft"), count
 const LINES_TOTAL = 6;
 const NO_MAY: MayV = { editMeasure: false, recordInspection: false, linkPhoto: false, reportHidden: false, setWaste: false };
 
-const FIELDS = ["name", "rise", "rise2", "sqft", "eave", "stories", "layers", "system", "note", "why", "val", "kind", "field", "struct",
+const FIELDS = ["line", "name", "rise", "rise2", "sqft", "eave", "stories", "layers", "system", "note", "why", "val", "kind", "field", "struct",
   "eavesFt", "eavesIn", "rakesFt", "rakesIn", "ridgeFt", "ridgeIn", "valleysFt", "valleysIn", "vents", "boots", "what", "other", "n", "where"] as const;
 
 /** Every key of the page with its quiet value: off, empty or a no-op. A state overrides what it draws. */
@@ -660,7 +660,8 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
     // edges and counts, waste
     pgEdgesOn: true, pgEditOn: edit, pgEdgeGo: act.editEdges, pgEdgeCards: cards, pgEdgeMeta: edgeMeta,
     pgWasteOn: !!waste, pgWasteNone: !waste, pgWasteT: waste ? tp("{1}% entered for this job · {2}", waste.percent, waste.reason || t("no reason on file")) : "",
-    pgWasteChip: { cls: "kit-chip sv-f", label: "", aria: "", go: () => act.openSetting("QTY-3") }, pgWasteBtn: may.setWaste && owner, pgWasteGo: act.setWaste, pgWasteBtnT: waste ? t("Change waste for this job…") : t("Enter waste for this job…"),
+    // pgWasteBtn is held (false): the board's waste button opens P-72, which lives in the shell template and belongs to A35 (docs/briefs/a30-measure-screen.md). The design draws it for the Owner (`owner`).
+    pgWasteChip: { cls: "kit-chip sv-f", label: "", aria: "", go: () => act.openSetting("QTY-3") }, pgWasteBtn: false, pgWasteGo: act.setWaste, pgWasteBtnT: waste ? t("Change waste for this job…") : t("Enter waste for this job…"),
     // takeoff
     pgTkState: supplier, pgTkCost: supplier, pgTk: tk, pgTkTotal: b.takeoff.materialsTotal && b.takeoff.materialsTotal.known ? b.takeoff.materialsTotal.value : t("unknown"), pgTkKnown: false, pgTkKnownT: "",
     pgTkMeta: supplier ? t("Unit prices are internal costs, before rebates and tax. A quantity is unknown until its coverage and the job’s waste are entered.") : t("A quantity is unknown until its coverage and the job’s waste are entered."),

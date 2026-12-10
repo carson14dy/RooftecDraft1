@@ -45,4 +45,4 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | `npm test` | 3,378 passed, 5 skipped, 1 to do (before the merge) |
 | Integration, mission files | a30-inspection-api, a30-inspection-sql, t12-fx07-version-chain, t15-change-order-api, a14-roles, t11-measurements and migrations: 7 files, 129 passed. t9-export-restore, a47-purge, a30 api and SQL, a14-roles and migrations after the merge: 6 files, 160 passed |
 | Full integration suite | See the pull request's CI run on the final head |
-| Review | One review (verdict fix-needed: one blocker, one should-fix, three nits). Four were fixed. One nit stays open for Carson: the Crew `inspection` stage |
+| Review | One review (verdict fix-needed: one blocker, one should-fix, three nits). Four were fixed. One nit stays open for Carson: the Crew `inspection` stage. Done gate: 077 dropped, the answer and finding guards aligned, the A15 sweeps fixed (`total` absent for non-readers of amounts; two narrow exemptions). Re-review of the fix rounds on a database: pass (two nits, no change); a30 api and SQL, a15-sweeps, t9-export-restore and a47-purge 146 of 146; access and authorize 47 of 47 |

@@ -127,3 +127,11 @@ export function withoutCostAmounts(list: readonly ChangedPrice[]): ChangedPrice[
     return { ...rest, amountHidden: true };
   });
 }
+
+/** The list for a role whose customer amounts are withheld (A15): every line keeps its ID, words, who and when, and loses default, value and reason. */
+export function withoutAmounts(list: readonly ChangedPrice[]): ChangedPrice[] {
+  return list.map((p) => {
+    const { default: _d, value: _v, reason: _r, ...rest } = p;
+    return { ...rest, amountHidden: true };
+  });
+}

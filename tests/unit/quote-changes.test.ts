@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type EngineSettings, type QuoteSnapshot, dollars, percent, settingsFromConstants } from "@rooftec/domain/server";
-import { type ChangedPrice, changedPrices, withoutCostAmounts } from "@rooftec/domain/server";
+import { type ChangedPrice, changedPrices, withoutAmounts, withoutCostAmounts } from "@rooftec/domain/server";
 
 import { FULL_PRICES, MAIN, ZEROS, choices, freeze, snapshotProducts, typed } from "../../packages/domain/test/quote-input";
 
@@ -127,5 +127,22 @@ describe("withoutCostAmounts", () => {
     expect(cut[1]).toMatchObject({ id: "LAB-1", what: "Labor per square", ...ORIGIN });
     expect(cut[2]).toMatchObject({ id: "LAB-7", ...PREPARED });
     expect(JSON.stringify(cut.slice(1))).not.toMatch(/123\.00|17\.19|slow access/);
+  });
+});
+
+describe("withoutAmounts", () => {
+  it("keeps id, words, who and when and drops default, value and reason on every line, customer prices and pitch lines included", () => {
+    const s: EngineSettings = { ...defaults, basePerSquare: { cash: dollars("401.00"), insurance: defaults.basePerSquare.insurance }, laborRates: { ...defaults.laborRates, perSquare: dollars("123.00") } };
+    const c = choices({ mode: "direct-rate", basis: "cash" }, { steepAddOns: [{ sectionId: MAIN.id, perSquare: typed(dollars("17.19")), reason: "Synthetic: slow access" }] });
+    const full = list(snap(s, c), { "PRC-1": ORIGIN, "LAB-1": ORIGIN });
+    const cut = withoutAmounts(full);
+    expect(ids(cut)).toEqual(ids(full));
+    for (const [i, p] of cut.entries()) {
+      expect(p).toMatchObject({ id: full[i]!.id, what: full[i]!.what, by: full[i]!.by, at: full[i]!.at, isCost: full[i]!.isCost, amountHidden: true });
+      expect(p).not.toHaveProperty("default");
+      expect(p).not.toHaveProperty("value");
+      expect(p).not.toHaveProperty("reason");
+    }
+    expect(JSON.stringify(cut)).not.toMatch(/401\.00|123\.00|17\.19|slow access/);
   });
 });

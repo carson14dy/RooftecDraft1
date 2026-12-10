@@ -55,6 +55,7 @@ describe.skipIf(!hasDatabase)("A31a: the quote version's approval rules and chan
     for (const m of [w.estimatorA, w.crewA]) {
       const r = await approve(w, m, v.version.id);
       expect(r.status).toBe(403);
+      expect(r.body.error).toBe("forbidden"); // the role's refusal, not a job-scope one ("not_your_job")
     }
     expect((await detail(w.ownerA, v.version.id)).version.state).toBe("draft");
   });
@@ -67,6 +68,24 @@ describe.skipIf(!hasDatabase)("A31a: the quote version's approval rules and chan
     const l = ok.body.changedPrices.find((p: { id: string }) => p.id === "PRC-11");
     expect(l).toMatchObject({ value: "$11111.11", by: await nameOf(w.ownerA), isCost: false, amountHidden: false });
     expect(typeof l.at).toBe("string");
+  });
+
+  it("gives a role whose amounts are withheld the changed-price lines with no default, value or reason (a General contractor; Sales on another rep's job)", async () => {
+    const gc = await w.addMember(w.companyA, "general_contractor", "gc-a31a@company-a.test");
+    const otherRep = await w.addMember(w.companyA, "estimator", "rep-a31a@company-a.test"); // the helper makes estimatorA the seller of the job
+    const mine = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    const typed = await prepared(w, w.ownerA, mine.projectId, { pricing: { mode: "final-entered", total: "22222.22" } });
+    const full = await detail(w.ownerA, typed.version.id);
+    expect(full.changedPrices.find((p: { id: string }) => p.id === "PRC-11")).toMatchObject({ value: "$22222.22", amountHidden: false });
+    for (const m of [gc, otherRep]) {
+      const r = await w.request(m, "GET", `/api/quote-versions/${typed.version.id}`);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.amountsWithheld, `${m.email} ${r.status}`).toBe(true);
+      const l = r.body.changedPrices.find((p: { id: string }) => p.id === "PRC-11");
+      expect(l).toMatchObject({ id: "PRC-11", by: await nameOf(w.ownerA), isCost: false, amountHidden: true });
+      for (const k of ["value", "default", "reason"]) expect(l).not.toHaveProperty(k);
+      expect(JSON.stringify(r.body)).not.toContain("22222");
+    }
   });
 
   it("shows the draft's customer preview lines equal to the stored customer PDF lines", async () => {

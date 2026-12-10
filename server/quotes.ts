@@ -821,11 +821,11 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
    * Who set the custom price in use on a version, and when (A31a): the latest custom_rate_visible row per line at or before the version's
    * preparation, named, and only when that row's value is the one frozen on the version (a later or unmatched row names nobody).
    */
-  async function rateOrigins(c: pg.PoolClient, snapshot: QuoteSnapshot, preparedAt: Date): Promise<Record<string, Origin>> {
+  async function rateOrigins(c: pg.PoolClient, snapshot: QuoteSnapshot, versionId: string): Promise<Record<string, Origin>> {
     const { rows } = await c.query<{ constant_id: string; value_after: string | null; created_at: Date; name: string | null }>(
       `select r.constant_id, r.value_after, r.created_at, (select n.name from company_member_names() n where n.user_id = r.created_by) as name
-         from (select distinct on (constant_id) * from custom_rate_visible where created_at <= $1 order by constant_id, seq desc) r`,
-      [preparedAt],
+         from (select distinct on (constant_id) * from custom_rate_visible where created_at <= (select created_at from estimate_version where id = $1) order by constant_id, seq desc) r`,
+      [versionId],
     );
     const s = snapshot.settings;
     const band = s.laborRates.schedule.firstBandUpper;
@@ -885,8 +885,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     // The Approve sheet's list: every price used that differs from its default, as of the version's preparation. A changed cost shows who and when, not its amounts, to a role without cost.read.
     const changed = changedPrices({
       snapshot,
-      defaults: await defaultsFor(c, v.created_at),
-      rateOrigins: await rateOrigins(c, snapshot, v.created_at),
+      defaults: await defaultsFor(c, id),
+      rateOrigins: await rateOrigins(c, snapshot, id),
       prepared: { by: v.prepared_name, at: v.created_at.toISOString() },
     });
     return {

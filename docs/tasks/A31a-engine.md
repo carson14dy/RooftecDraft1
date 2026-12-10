@@ -46,3 +46,4 @@ This is the G7 record. Only measured values appear; anything not measured says s
 ## Defects
 
 - The changed-price list first leaked customer amounts to roles whose amounts are withheld; the brief's dated reading that it added no exposure was wrong (the route's `stripAmounts` removes keys by name). Caught by the existing amount sweeps, fixed at the shared withholding step.
+- CI on b6bbddb failed once in A29's `a29-lead-engine.test.ts:302` (shard 2, no A31a file): the test's `lead()` drew a random street number, and a repeated address reuses that property's open job, which may carry an earlier opt-out. Fixed in the test: a counter gives each lead its own address, and the opt-out point query filters `kind = 'phone'` with an order. 29 of 29 passed twice locally after the change.

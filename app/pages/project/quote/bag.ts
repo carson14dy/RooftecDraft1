@@ -478,7 +478,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
       v: x!.number, pills, old: !isCur, showBlk: editable && !approvable && reasons.length > 0, blkText: tp(reasons.length === 1 ? "Blocked, {1} reason" : "Blocked, {1} reasons", reasons.length), ready: editable && approvable,
       modeText: MODE_WORD(x!), hasRate: false, rate: "", lineNote: sup && !isCur ? tp("· superseded by v{1}", sup.number) : isCur && vers.length > 1 ? tp("· v{1} superseded", x!.number - 1) : "",
       addUnk: false, hasGarage: false, garageLab: "", garStyle: "", rows, lines, adj, hasAdj: adj.length > 0,
-      sqLine: view?.draft?.laborSquares ? (view.draft.laborSquares.total.known ? tp("{1} squares", grouped(view.draft.laborSquares.total.value)) : tp("{1} squares known", grouped(view.draft.laborSquares.knownPart))) : "",
+      sqLine: view?.draft?.laborSquares?.total ? (view.draft.laborSquares.total.known ? tp("{1} squares", grouped(view.draft.laborSquares.total.value)) : tp("{1} squares known", grouped(view.draft.laborSquares.knownPart))) : "",
       totalKnown, totalText: totalKnown ? money((x!.total as { value: string }).value) : "", totalLink: false, totalBare: !gc && !totalKnown, blkLink: "",
       laborText: costs && view?.draft?.labor ? (view.draft.labor.total.known ? money(view.draft.labor.total.value) : tp("unknown ({1})", view.draft.labor.total.reason)) : "",
       bigText: gc ? "" : totalKnown ? money((x!.total as { value: string }).value) : t("Unknown"), typedLab: totalKnown && x!.pricing.mode === "final-entered",

@@ -104,7 +104,7 @@ export interface VersionViewBody {
   warnings?: WarningView[];
   draft?: {
     sections: SectionBody[];
-    laborSquares?: DraftQuoteData["laborSquares"];
+    laborSquares?: { knownPart: string; total?: MaybeView<string> };
     directRate?: { billableSquares?: DraftQuoteData["directRate"]["billableSquares"]; cash?: { baseKnownPart?: string }; insurance?: { baseKnownPart?: string } };
     labor?: DraftQuoteData["labor"];
   };

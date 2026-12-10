@@ -268,6 +268,15 @@ describe("the General contractor's bag", () => {
 describe("the General contractor's body as the server sends it (amountsWithheld set)", () => {
   // The server strips amounts for his role and sets amountsWithheld: that is not the "another rep's job" panel, he reads versions and states.
   const stripped = bag({ role: "general_contractor", data: data({ quote: { ...quote([v1, v2]), amountsWithheld: true as const }, assignedToMe: true }) });
+  it("survives the keys the server strips (a section's labor squares total, directRate, labor)", () => {
+    const d = detailOf(v2);
+    const { total: _t, ...squares } = d.view!.draft!.laborSquares!;
+    const { directRate: _d, labor: _l, ...rest } = d.view!.draft!;
+    const body = detailOf(v2, { view: { ...d.view, draft: { ...rest, laborSquares: squares } } });
+    const b = bag({ role: "general_contractor", data: data({ quote: { ...quote([v1, v2]), amountsWithheld: true as const }, detail: body, assignedToMe: true }) });
+    expect(b).toMatchObject({ pgFull: true, pgNotOwn: false });
+    expect((b.pgV as { sqLine: string }).sqLine).toBe("");
+  });
   it("takes the read-only version branch, not the other-rep panel", () => {
     expect(stripped).toMatchObject({ pgFull: true, pgNotOwn: false, pgGc: true, pgAmt: false, pgCv0: false, pgFold: false, pgMargin: false });
     expect((stripped.pgVerList as unknown[]).length).toBe(2);

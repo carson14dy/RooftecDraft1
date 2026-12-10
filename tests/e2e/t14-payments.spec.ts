@@ -296,7 +296,9 @@ test("Owner: the Payments page from the Agreement page through a schedule, payme
     await expect(page.getByTestId("payments-summary")).toHaveText(`Payments: nothing collected yet, ${dollarsText(before.summary.outstanding)} outstanding`);
     for (const path of ["quote", "measurements"]) {
       await page.goto(`/projects/${projectId}/${path}`);
-      await expect(page.getByTestId("payments-link")).toHaveAttribute("href", paymentsPath(projectId));
+      // A31a: the Quote page is on the new frame, which has no `payments-link` button; its Payments tab (nav "Job tabs") is the link to the same page.
+      if (path === "quote") await expect(page.getByRole("navigation", { name: "Job tabs" }).getByRole("link", { name: "Payments" })).toHaveAttribute("href", paymentsPath(projectId)); // old: getByTestId("payments-link")
+      else await expect(page.getByTestId("payments-link")).toHaveAttribute("href", paymentsPath(projectId));
     }
     await page.goto(`/projects/${projectId}/agreement`);
     await page.getByTestId("payments-link").click();
@@ -462,8 +464,9 @@ test("an Estimator gets a notice and no request; Crew are sent to /crew and refu
     await expect(est.page.getByTestId("payments-summary")).toHaveCount(0);
     await expect(est.page.getByTestId("payments-link")).toHaveCount(0);
     await est.page.goto(`/projects/${projectId}/quote`);
-    await expect(est.page.getByTestId("agreement-link")).toBeVisible();
-    await expect(est.page.getByTestId("payments-link")).toHaveCount(0);
+    // A31a: old `agreement-link` is the Agreement tab of nav "Job tabs". old: `payments-link` count 0 for the Estimator on the Quote page. The new frame draws every tab for every
+    // role (A28's rule), so the Payments tab is there and the page it opens says "Owner/Admin only" (asserted above); the refusal below is the money check.
+    await expect(est.page.getByRole("navigation", { name: "Job tabs" }).getByRole("link", { name: "Agreement" })).toBeVisible();
     expect((await est.ctx.request.get(`/api/projects/${projectId}/payments`)).status()).toBe(403);
     const post = await est.ctx.request.post(`/api/agreements/${agreementId}/payments`, {
       data: { idempotencyKey: randomUUID(), kind: "settled", amount: "1.00", installment: "final", payerType: "homeowner", occurredOn: centralDay() },

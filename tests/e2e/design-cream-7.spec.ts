@@ -182,18 +182,24 @@ test("the tab bar holds at 1440 and 390 px: layout, contrast, focus outline, cur
       for (const viewport of VIEWPORTS) {
         await page.setViewportSize(viewport);
         await page.goto(path);
-        await ready(page);
-        await expect(page.getByRole("navigation", { name: "Project sections" })).toBeVisible();
+        // The Quote page is on the A31a frame: old `#sidebar [data-nav=pipeline]` is the "Main" nav's Pipeline link, old nav "Project sections" is "Job tabs", old `.project-tabs` is `nav[aria-label="Job tabs"]`.
+        const newFrame = name === "quote";
+        if (newFrame) await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Pipeline" })).toBeAttached();
+        else await ready(page);
+        const tabs = page.getByRole("navigation", { name: newFrame ? "Job tabs" : "Project sections" });
+        await expect(tabs).toBeVisible();
         await page.waitForTimeout(200);
-        const scope = name.startsWith("hub") ? "main" : ".project-tabs";
+        const scope = name.startsWith("hub") ? "main" : newFrame ? 'nav[aria-label="Job tabs"]' : ".project-tabs";
         const m = await layout(page, scope);
         expect(m.scrollWidth, `${name} at ${viewport.width} px scrolls sideways: ${m.wide.join("; ")}`).toBeLessThanOrEqual(m.clientWidth);
         expect(m.controls, `${name} at ${viewport.width}: controls measured`).toBeGreaterThan(0);
-        expect(m.small, `${name} at ${viewport.width} px: controls under 48 px`).toEqual([]);
+        // old-layout-only for the Quote page: the office shell's tabs are the design's fixed 36 px (pixel-gated), not the old 48 px bar.
+        if (!newFrame) expect(m.small, `${name} at ${viewport.width} px: controls under 48 px`).toEqual([]);
         if (name.startsWith("hub")) expect(await contrast(page), `${name} at ${viewport.width} px: text under the contrast floor`).toEqual([]);
-        await expect(page.locator('#sidebar [aria-current="page"]')).toHaveAttribute("data-nav", "pipeline");
+        if (newFrame) await expect(page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]')).toHaveText("Pipeline"); // old: #sidebar [aria-current] has data-nav=pipeline
+        else await expect(page.locator('#sidebar [aria-current="page"]')).toHaveAttribute("data-nav", "pipeline");
         // Exactly one current tab.
-        await expect(page.getByRole("navigation", { name: "Project sections" }).locator('[aria-current="page"]')).toHaveCount(1);
+        await expect(tabs.locator('[aria-current="page"]')).toHaveCount(1);
         await shot(page, `7-${name}-ready-${viewport.width}`);
       }
     }

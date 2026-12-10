@@ -297,14 +297,23 @@ test("F40: the acceptance dialog sends the bound PDF hash and shows the server's
       return { ...v, validUntil: { known: true, value: "2099-12-31" }, expired: { known: true, value: false } };
     };
     await page.route((url) => url.pathname === `/api/quote-versions/${v1}`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
-      await route.fulfill({ response: res, json: { ...body, version: held(body.version) } });
+      // The new page aborts a read its effect replaces (an abort controller), and the route is then already handled: not a failure.
+      try {
+        const res = await route.fetch();
+        const body = await res.json();
+        await route.fulfill({ response: res, json: { ...body, version: held(body.version) } });
+      } catch {
+        /* aborted by the page */
+      }
     });
     await page.route((url) => url.pathname === `/api/projects/${projectId}/quote`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
-      await route.fulfill({ response: res, json: { ...body, versions: body.versions.map(held) } });
+      try {
+        const res = await route.fetch();
+        const body = await res.json();
+        await route.fulfill({ response: res, json: { ...body, versions: body.versions.map(held) } });
+      } catch {
+        /* aborted by the page */
+      }
     });
     const sent: Record<string, unknown>[] = [];
     page.on("request", (r) => {
@@ -330,8 +339,9 @@ test("F40: the acceptance dialog sends the bound PDF hash and shows the server's
     expect(String(sent[0]!.idempotencyKey).length).toBeGreaterThanOrEqual(8);
     await expect(accept.getByRole("alert")).toHaveText("Price-hold days are unset (CLK-10), so no version can be accepted yet.");
     expect(await versionsOf(projectId)).toEqual(["1:approved:9250.00"]);
-    // The 409 reloads the page through the rewritten routes; let that finish before the context closes.
-    await page.unrouteAll({ behavior: "wait" });
+    // The 409 reloads the page through the rewritten routes, and the new page aborts a read its effect replaces, which leaves a handler with a request that is gone:
+    // stop the handlers and ignore what they throw (old: behavior "wait", which waited for a handler that could not finish).
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   } finally {
     await ctx.close();
   }

@@ -61,6 +61,44 @@ Plan A23 (`docs/plan/rooftec-app-plan.md`, "A23 · Tools: Activity and Website",
      - If the source cannot be traced, the value is `unknown` with the reason, and the change note says so.
 5. **Migration 091.** `website_visit_day`: forced row-level security, audit, and the A21/A22 grant pattern (the app role only selects). It joins the export and the table guard. It has no job link, so the purge is not touched.
 
+## Plan gate round 2 (2026-12-10): settled readings, which replace the Design items above where they differ
+- **Permissions (probed with `can()`).**
+  - `payment.read` and `audit.read` are held by the Owner or an Admin only.
+  - `project.read` is held by the Owner, the Project manager, Sales and the General contractor.
+  - `amounts.read` is held by the Owner and the Project manager.
+  - `lead.create` is held by the Owner, the Project manager and Sales.
+- **Who sees which rows.** Plan 1.4a wins over the design's `ok` rule (`Tools.logic.ts:215-218`), and the difference is listed for Carson. Every row tied to a job needs `project.read` and a job in the reader's scope.
+
+  | Kind | Owner or Admin | Project manager | Sales | General contractor |
+  |---|---|---|---|---|
+  | team | all | all | all | all |
+  | cust | all | jobs in scope | jobs in scope | jobs in scope |
+  | appr, paper | all | jobs in scope | jobs in scope | none (1.4a gives him team and customer rows) |
+  | money | all, with the amount | jobs in scope, no amount | own jobs only, no amount | jobs in scope, no amount |
+
+  The design shows money rows only to the Owner and to Sales on their own jobs. Plan 1.4a says his "Payment recorded" row shows without the amount, so he sees it. The difference is an open item.
+- **Registry**, one or two entries per kind. A row's job comes from `project_id` in the event's `after` or `before`. An event whose job cannot be resolved shows under Audit only, and an unmapped event likewise.
+  - money: `payment_event` insert (`017_payment_ledger.sql:352`; `kind` settled, failed, reversal); the amount is a separate `amountCents` field for `payment.read` holders only.
+  - appr: `estimate_version` update into `state = 'approved'` (`009:31`, `:183`, trigger `:413`). A change-order version is the same table (A9).
+  - paper: `agreement` update into `executed`, `voided` or `cancelled` (`013:264-325`, trigger `:569`).
+  - cust: `delivery` update into `sent` or `handed` (`014:62`, trigger `:434`; `packages/domain/src/delivery.ts:24`).
+  - team: `project_step_entered` insert (`040:62-88`), `schedule_entry` insert (`029:120`).
+  - The registry tables are filtered in SQL, and pages are taken by an audit-id cursor, so 150 unmapped events never hide a mapped one.
+- **Words.** A row carries `{ code, params }`, never English text, with words in `en.json` and `es.json` as notices do. The amount is never inside a parameter shown as text.
+- **The Audit filter** returns the existing `GET /audit` shape (`server/api.ts:304-309`): no `before` or `after`.
+- **Needs attention: one route**, `filter=needs`.
+  - Photos in `pending` (no threshold: constants.md has no photo-wait line), for their member and the Owner.
+  - Deliveries with `status = 'failed'`, with `failed_reason`, for the member who made them and the Owner.
+  - The latest `backup_run` with `status = 'failed'` or `second_copy = 'failed'` (`006_backup_runs.sql:6-23`; 034), for the Owner or an Admin only.
+- **Revenue.**
+  - No server function computes revenue from website leads. The gate ships, and its value is `{ revenueTotal: "unknown", reason }`. The definition is an open item for Carson (the design's line: "1 job won from a website lead this month").
+  - The key is present only when `revenueTotalsOn(role)` is true and the role's Customer amounts level is not None (the design's `revOn`, `Tools.logic.ts:448`). So the General contractor never gets it, even with his switch on.
+- **Inquiry address and notes** go only to `lead.create` holders. That is A22's rule for requester text, and it is open for Carson. The General contractor reads the counts, sources, states, times and job numbers.
+- **Tickets, in sequence.**
+  1. Migration 091, every shared-file edit (both actions, export, guard, matrix), `website.ts` and its tests.
+  2. `activity.ts`, its registry, its words, and its tests.
+- **No "go" awaited.** A23 came from the coordinator's queue under Carson's standing approval of 2026-11-06.
+
 ## Context pointers
 - Audit trail: `db/migrations/001_tenancy_auth_audit.sql:127-142`, `:265-286`; `db/migrations/013_agreements.sql:100-128` (`audit_row`); readers at `server/api.ts:304-309`, `server/export.ts:291`, `server/dashboard-cards.ts:103`.
 - Design: `app/ui/legacy/Tools.logic.ts:180-232` (rows, the visibility rule `ok`), `:219-227` (needs attention), `:393` (filters), `:425-454` (website).

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { Fragment, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -213,5 +215,30 @@ describe("the inspection sheets' values", () => {
     expect((b.pgHcWheres as Array<{ label: string }>).map((w) => w.label)).toEqual(["Front", "Garage", "Whole roof"]);
     expect((b.pgHcWhats as Array<{ label: string }>).map((w) => w.label)).toEqual(["Soft decking", "Extra layer", "Other"]);
     expect(sheetBag(input({ s: { ...NO_SHEET, pop: "PG-HC", F: hcFields(body()) } }))).toMatchObject({ pgHcPhT: "No photo yet", pgHcWas: "" });
+  });
+});
+
+describe("the photo picker's line", () => {
+  const at = "2026-12-01T18:30:00.000Z";
+  it("says the stage in the page's words, not the stored key", () => {
+    expect(I.photoLine({ stage: "underlayment_flashing", capturedAt: at, capturedBy: "Wren Tester" }, "America/Chicago")).toMatch(/^Underlayment and flashing · .+ · Wren Tester$/);
+    expect(I.photoLine({ stage: "inspection", capturedAt: at, capturedBy: "Wren Tester" }, "America/Chicago")).toMatch(/^Inspection · /);
+    expect(I.photoLine({ stage: "before_work", capturedAt: at, capturedBy: null }, "America/Chicago")).not.toContain("_");
+  });
+  it("shows a name or nothing, never an id (the photos route falls back to the member's id)", () => {
+    const id = "8f14e45f-ceea-4e67-a1b2-0c9d4f7a1b2c";
+    const line = I.photoLine({ stage: "before_work", capturedAt: at, capturedBy: id }, "America/Chicago");
+    expect(line).not.toContain(id);
+    expect(line.split(" · ")).toHaveLength(2);
+    expect(I.photoLine({ stage: "before_work", capturedAt: at, capturedBy: "" }, "America/Chicago").split(" · ")).toHaveLength(2);
+  });
+});
+
+describe("the page guards a second Save and keeps its actions current", () => {
+  it("holds a ref over a Save (released when it ends), and `act` depends on online, zone and the job", () => {
+    const src = readFileSync(new URL("../../app/pages/project/measure/Measure.tsx", import.meta.url), "utf8");
+    expect(src).toMatch(/saving\.current \|\| !online\) return/);
+    expect(src).toMatch(/finally \{\s*saving\.current = false;/);
+    expect(src).toMatch(/\[body, navigate, openSheet, reload, online, zone, jobId, fresh\]/);
   });
 });

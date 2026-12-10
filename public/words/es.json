@@ -4909,5 +4909,7 @@
  "app.customers-customer-opted-out-every-send-to": "El cliente pidió no ser contactado. Todo envío a",
  "app.customers-is-off": "está desactivado.",
  "app.customers-customers-can-t-be-shown-right-now": "Los clientes no se pueden mostrar ahora.",
- "app.customers-reading-the-customers": "Leyendo los clientes…"
+ "app.customers-reading-the-customers": "Leyendo los clientes…",
+ "app.nothing-was-changed-so-nothing-was-saved": "No se cambió nada, así que no se guardó nada.",
+ "app.the-area-keeps-how-it-was-taken-to-change-that-correct-the-area-or-set-the-toggle-back": "El área conserva cómo se tomó. Para cambiarlo, corrija el área, o vuelva a poner el interruptor como estaba."
 }

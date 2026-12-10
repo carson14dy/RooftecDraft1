@@ -16,11 +16,10 @@ import { useOnline } from "../../../shell/hooks";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Measure";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, ANSWER_WORD, type InspectionBody, measureBag, NO_UI, type UiState } from "./bag";
-import { momentText } from "../overview/bag";
 import { useMeasureData } from "./data";
 import { corFields, edgeFields, type Fields, findFields, findSection, hcFields, noteFields, NO_SHEET, type Pop, refillFields, saveSheet, secFields, type Sheet, sheetBag, staleText, strFields } from "./sheets";
 import { t, tp } from "./words";
-import { type JobPhoto, linkPhoto, type LinkTarget, listPhotos, recordAnswer } from "./writes-inspection";
+import { type JobPhoto, linkPhoto, type LinkTarget, listPhotos, photoLine, recordAnswer } from "./writes-inspection";
 import { type Done, isStale, newTicket, setSectionScope, type Ticket } from "./writes-measure";
 
 const DIALOG_FOCUS: Record<string, string> = { "PG-SEC": "pg-sec-sh", "PG-COR": "pg-cor-h", "PG-RET": "pg-ret-h", "PG-STR": "pg-str-h", "PG-EDGE": "pg-edge-h", "PG-NOTE": "pg-note-h", "PG-FIND": "pg-find-h", "PG-HC": "pg-hcs-h" };
@@ -48,6 +47,8 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
   const [asking, setAsking] = useState(false);
   const [picker, setPicker] = useState<Picker | null>(null);
   const pressing = useRef(false);
+  // A Save runs once at a time: a second press before the first renders (a double click) would send a keyless write twice.
+  const saving = useRef(false);
   const ticket = useRef<Ticket>(newTicket());
   const opener = useRef<HTMLElement | null>(null);
   const body: InspectionBody | null = typeof data.inspection === "string" ? null : data.inspection;
@@ -76,9 +77,15 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
   const save = useCallback(async (reason?: string): Promise<Done> => {
     const s = sheet;
     const b = bodyRef.current;
-    if (!s.pop || !b || s.busy || !online) return { ok: false, status: 0, code: "busy", message: "" };
+    if (!s.pop || !b || s.busy || saving.current || !online) return { ok: false, status: 0, code: "busy", message: "" };
+    saving.current = true;
     setSheet((x) => ({ ...x, busy: true, msg: "", E: {} }));
-    const r = await saveSheet(s, b, fetch, jobId, ticket.current, reason, zone);
+    let r: Awaited<ReturnType<typeof saveSheet>>;
+    try {
+      r = await saveSheet(s, b, fetch, jobId, ticket.current, reason, zone);
+    } finally {
+      saving.current = false;
+    }
     if (r.kind === "ok") {
       ticket.current = newTicket();
       closeSheet();
@@ -153,7 +160,9 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
       retry: reload,
       menuKey: () => {},
     }),
-    [body, navigate, openSheet, reload],
+    // `online`, `zone`, `jobId` and `fresh` are read by pressAnswer and the camera: a stale copy would send a press the page thinks is offline.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [body, navigate, openSheet, reload, online, zone, jobId, fresh],
   );
 
   const input = { jobId, role, timeZone, data, now, offline: !online, asOf: readAt, ui, act, office };
@@ -521,7 +530,7 @@ function PhotoPicker(p: { jobId: string; picker: Picker; zone: string; online: b
             {list.map((x) => (
               <button key={x.id} type="button" className="kit-opt sv-f" aria-pressed={chosen.includes(x.id) ? "true" : "false"} disabled={view} onClick={() => toggle(x.id)}>
                 <span className="kit-ind" aria-hidden="true" />
-                {[x.stage, momentText(x.capturedAt, p.zone), x.capturedBy].filter(Boolean).join(" · ")}
+                {photoLine(x, p.zone)}
               </button>
             ))}
           </div>

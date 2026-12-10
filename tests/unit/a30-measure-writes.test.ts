@@ -488,7 +488,7 @@ describe("a typed report total that includes waste stays that way when it is cor
   });
   it("sends it from the Edit sheet too, though the sheet's gauge/typed toggle reads the pitch's label (measured)", async () => {
     const F = { ...secFields(wasteBody(), "s1", null), sqft: "2310", why: "typo in the report total" };
-    expect(F.how).toBe("Gauge on the roof");
+    expect(secFields(wasteBody(), "s1", null).how).toBe("Gauge on the roof");
     const { f, calls } = fake({ body: {} });
     await run(planSection(F, wasteBody()), f);
     expect(calls).toHaveLength(1);
@@ -508,7 +508,7 @@ describe("a typed report total that includes waste stays that way when it is cor
     const b = body();
     b.measure.structures[0]!.sections[0] = { ...front(), pitchLabel: "entered" };
     const F = { ...secFields(b, "s1", null), sqft: "1900", why: "Tape was short" };
-    expect(F.how).toBe("Typed from a report");
+    expect(secFields(b, "s1", null).how).toBe("Typed from a report");
     const c = fake({ body: {} });
     await run(planSection(F, b), c.f);
     expect(c.calls[0]!.body).toMatchObject({ method: "sloped_area_on_roof", source: "Measured on the roof", supersedes: "area1" });

@@ -4,6 +4,7 @@
 // condition is reported with at least one photo that already exists on the job; a photo link names exactly one target. The page does not upload a photo (A28's
 // reading: the phone view takes them), so a photo here is always one the job already holds.
 import { clean, type Done, type Fetch, keyOf, refuse, send, steps, type Ticket } from "./writes-measure";
+import { momentText } from "../overview/bag";
 import { t } from "./words";
 
 export type { Done, Fetch };
@@ -67,4 +68,20 @@ export async function listPhotos(f: Fetch, projectId: string): Promise<Done<JobP
   const r = await send<JobPhoto[]>(f, "GET", `/api/projects/${projectId}/photos`);
   if (!r.ok) return r.status === 403 ? { ...r, message: t("Your role cannot list this job's photos here.") } : r;
   return { ok: true, body: (Array.isArray(r.body) ? r.body : []).filter((p) => p.state === "synced").sort((a, b) => (a.capturedAt < b.capturedAt ? -1 : a.capturedAt > b.capturedAt ? 1 : 0)) };
+}
+
+const STAGE_WORD: Record<string, string> = {
+  before_work: t("Before work"),
+  decking_repairs: t("Decking and repairs"),
+  underlayment_flashing: t("Underlayment and flashing"),
+  finished_cleanup: t("Finished roof and cleanup"),
+  inspection: t("Inspection"),
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A photo of the job as one line of words for the picker: the stage as the page words it (not the stored key), when, and by whom. A name or nothing, never an id. */
+export function photoLine(p: Pick<JobPhoto, "stage" | "capturedAt" | "capturedBy">, zone: string): string {
+  const stage = STAGE_WORD[p.stage] ?? p.stage.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+  const by = p.capturedBy && !UUID.test(p.capturedBy.trim()) ? p.capturedBy : "";
+  return [stage, momentText(p.capturedAt, zone), by].filter(Boolean).join(" · ");
 }

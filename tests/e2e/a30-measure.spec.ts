@@ -35,6 +35,10 @@ let draftJob = "";
 let lockedJob = "";
 let jaranFree = "";
 let jaranOwn = "";
+let jaranOpen = "";
+let jaranLockedFree = "";
+let wasteJob = "";
+let wasteSection = "";
 
 async function ok(method: "GET" | "POST" | "PATCH", path: string, data?: unknown, expected = 201) {
   const res = await ownerApi.fetch(path, { method, data });
@@ -136,6 +140,17 @@ test.beforeAll(async ({ baseURL: base }) => {
   await syncedPhoto(jaranOwn);
   await syncedPhoto(jaranOwn, "inspection");
   await ok("POST", `/api/projects/${jaranOwn}/gc-assignment`, { membershipId: invited.member.id }, 201);
+  // An UNLOCKED job assigned to him (his checklist photos), and a LOCKED job that is not (the lock card with no way to report or add a photo).
+  jaranOpen = (await roofedJob("Open", "1500")).projectId;
+  await syncedPhoto(jaranOpen);
+  await ok("POST", `/api/projects/${jaranOpen}/gc-assignment`, { membershipId: invited.member.id }, 201);
+  jaranLockedFree = await acceptedJob("LockedFree");
+  await syncedPhoto(jaranLockedFree);
+  // A section whose area is a typed report total that includes waste (the old F2).
+  const waste = await roofedJob("Waste");
+  wasteJob = waste.projectId;
+  wasteSection = waste.sectionId;
+  await ok("POST", `/api/projects/${wasteJob}/measurements`, { kind: "roof_area", sectionId: wasteSection, value: "2300", method: "typed_report_total", includesWaste: true, source: "Synthetic report p.2" });
 });
 
 test.afterAll(async () => {
@@ -215,6 +230,9 @@ test("after a version is accepted the lock card shows the change-order copy and 
     await expect(page.getByText("A change goes through a change order.").first()).toBeVisible();
     await expect(page.getByText(/Measured values behind version 1 are locked/)).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Quote v1" })).toBeVisible();
+    // The Owner reads the amounts on this same job (Jaran's lock card, below, has none).
+    // (The server writes a dollar amount as digits, "9250.00", so the amount itself is what is looked for.)
+    await expect(page.locator("main")).toContainText("9250.00");
     await expect(page.getByRole("button", { name: "Add section…" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Add structure…" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Edit / })).toHaveCount(0);
@@ -272,8 +290,86 @@ test("Jaran on his assigned job records a hidden condition with a photo and link
     await link.getByRole("button", { name: "Link this photo" }).click();
     await expect(link).toHaveCount(0);
     await expect(page.getByText(/Recorded by Jaran Tester · 2 photos/)).toBeVisible();
+    await expect(page.locator("main")).not.toContainText("$");
+    await expect(page.locator("main")).not.toContainText("9250");
     await expect(page.getByRole("button", { name: "Add section…" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Edit / })).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("correcting a typed report total that includes waste keeps 'includes waste' (through the page, not priced as net squares)", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 8);
+  try {
+    await page.goto(measure(wasteJob));
+    const row = rowOf(page, "Main roof");
+    await expect(row).not.toContainText("23.00");
+    await page.getByRole("button", { name: "More for Main roof" }).click();
+    await page.getByRole("menuitem", { name: "Correct a value…" }).click();
+    const cor = page.getByRole("dialog").filter({ has: page.locator("#pg-cor-h") });
+    await expect(cor).toContainText("includes waste");
+    await cor.locator("#pg-f-val").fill("23.10");
+    await cor.locator("#pg-f-why").fill("typo in the report total");
+    await cor.getByRole("button", { name: "Save the correction" }).click();
+    await expect(cor).toHaveCount(0);
+    const m = await ok("GET", `/api/projects/${wasteJob}/measurements`, undefined, 200);
+    const sec = m.structures[0].sections.find((x: { id: string }) => x.id === wasteSection);
+    expect(sec.roofArea.current.value).toMatchObject({ value: "2310", method: "typed_report_total", includesWaste: true, source: "Synthetic report p.2" });
+    expect(sec.roofArea.versions).toBe(2);
+    // Still a total with waste in it: no net squares are shown or priced from it.
+    await expect(rowOf(page, "Main roof")).not.toContainText("23.10");
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("Jaran on an UNLOCKED job assigned to him links a photo to a checklist line, with no measurement edit control", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, jaran, 9);
+  try {
+    await page.goto(measure(jaranOpen));
+    await expect(page.getByRole("heading", { name: /^Sections · P-/ })).toBeVisible();
+    await expect(page.getByText("A change goes through a change order.")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add section…" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add structure…" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Edit / })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^More for / })).toHaveCount(0);
+    // The checklist's own Add photo (the lock card's name ends in the job number).
+    await page.getByRole("button", { name: /^Add photo, (?!P-)/ }).first().click();
+    const link = page.getByRole("dialog", { name: "Add a photo from the job" });
+    // The picker words the stage, and names a person or nobody: no stored key, no id.
+    await expect(link).toContainText("Before work");
+    await expect(link).not.toContainText("before_work");
+    await expect(link).not.toContainText(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    await link.getByRole("group", { name: "The job's photos" }).getByRole("button").first().click();
+    await link.getByRole("button", { name: "Link this photo" }).click();
+    await expect(link).toHaveCount(0);
+    const v = await ok("GET", `/api/projects/${jaranOpen}/inspection`, undefined, 200);
+    expect(v.checklist.flatMap((l: { photos: unknown[] }) => l.photos)).toHaveLength(1);
+    // The server refuses his measurement writes, whatever the page draws.
+    const api = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(10) } });
+    expect((await api.post("/api/auth/sign-in/email", { data: jaran })).ok()).toBe(true);
+    for (const job of [jaranOpen, jaranOwn]) {
+      const w = await api.post(`/api/projects/${job}/measurements`, { data: { key: randomUUID(), kind: "roof_area", sectionId: randomUUID(), value: "1500", method: "sloped_area_on_roof", source: "synthetic" } });
+      expect(w.status(), await w.text()).toBe(403);
+    }
+    await api.dispose();
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("Jaran on a LOCKED job not assigned to him reads the lock card: no price, no hidden-condition button, no Add photo", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, jaran, 11);
+  try {
+    await page.goto(measure(jaranLockedFree));
+    await expect(page.getByText("A change goes through a change order.").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /Record a hidden condition/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Add photo/ })).toHaveCount(0);
+    // The Owner's lock card on the same kind of job carries the amounts (above); his has none.
+    await expect(page.locator("main")).toContainText("25.00 billable squares");
+    await expect(page.locator("main")).not.toContainText("$");
+    await expect(page.locator("main")).not.toContainText("9250");
   } finally {
     await ctx.close();
   }

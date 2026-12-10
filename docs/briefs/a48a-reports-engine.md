@@ -34,3 +34,27 @@ A12b, A16a, A19, A29 and A31a are on main. A34 is split (A34a rules on main; A34
 ## Open questions
 - Migration number (coordinator).
 - Which timers and pass marks are signed in `docs/spec/constants.md`; unset ones stay unset and the timer reports "not set".
+
+## Definitions and readings after the plan-gate reads (A31a lane, 2026-12-10, recommended option, for Carson to overrule)
+- **Receivable (by job):** the unpaid balance of each invoiced installment (settled payments, refunds and reversals applied as the ledger does); an amount not yet invoiced is not a receivable (FX10, `acceptance-pack.md:118`). Expected values in tests come from `fixtures/golden/fx09-installments.json` and `fx10-change-order.json`, not from `loadLedger`.
+- **Margin by job:** actual, from recorded costs (plan :731 "margin by job (needs T15 costs)"): contract amount (accepted version plus applied change orders) less recorded costs; unknown while any cost, overhead (PRC-5) or the excise factor (MNY-4) is unknown, which is every job today. Never the accepted version's internal estimate. For Carson.
+- **Timers (W1, rev19 :205):** inquiry received to first contact in business minutes (`packages/domain/src/business-minutes.ts:47`, as the Pipeline's wait timers); arrival on site to approved quote in wall-clock minutes (the paper baseline item, rev19 :195-201); the other W1 events (sections entered, PDF approved, sent, signed, photo capture to durable) where a stored event exists; a timer with no stored start or end reads "not recorded", never 0.
+- **CPA export (c-asphalt.md:133):** a company-period CSV with the basis (cash or accrual) and period given at export, an `owner_furnished` flag, deposit liability only on an accrual basis; every cell through `csvCell`; it includes deleted jobs (it must reconcile to the ledger), with a deleted flag. The test sums it in raw SQL against the ledger on a ledger with a refund, a reversal and a credit memo.
+- **Access:** money reports (receivables, margin, CPA export) are Owner/Admin only (W8 :1930; the design gives the General contractor no money section and Sales paperwork dates only), although `access.ts:128` gives Sales, the Project manager and the General contractor Reports read; that read gets the timer counts only. Amount keys are named to match `AMOUNT_KEY` (`receivable…`, `margin…`, `…Cents`) and company totals `COMPANY_TOTAL_KEY` (`outstandingTotal…`, `paidTotal…`), so the sweeps see them. The CPA export is a company total: it obeys the revenue switch.
+- **Deleted jobs:** per-job report rows exclude them (as A47's lists do); the CPA export and ledger totals include them, flagged. Both tested.
+- **A34:** A34 adds sends and reminder drafts but no ledger row or state a report reads; reminder drafts are not receivables.
+- **Review results:** not defined beyond "small event tables" (plan :731); built only with the migration part, after a definition (open item for Carson).
+- **t9-export:** `tests/e2e/t9-export.spec.ts` drives the existing records export from the map; a re-point that belongs to the Reports screen is A48b's; recorded as not run here unless the CPA export joins that zip.
+
+## Split (plan gate)
+- **A48a part 1 (now):** receivables, margin, timers, the CPA export, their routes and tests. No migration.
+- **A48a part 2 (after the coordinator assigns a migration number):** the fix log, baseline and review results tables, their routes, every inventory (export, `t9-export-restore` table list, the A47 purge classification in `server/index-delete.ts`, role hiding), tests. "Done when" is met only after part 2.
+
+## Tickets (part 1)
+| Ticket | Goal | Owned files | Check |
+|---|---|---|---|
+| R1 receivables | Receivables by job (Owner/Admin), FX09/FX10 from the golden files, deleted jobs excluded | `server/reports.ts` (receivables), `packages/domain/src/reports.ts` (pure maths), `tests/integration/a48a-receivables.test.ts`, `tests/unit/a48a-reports.test.ts` | those tests, `a16a-visibility`, `a15-sweeps` |
+| R2 margin | Margin by job, unknown with MNY-4/PRC-5 unset or a cost unknown | same files (margin) | `tests/integration/a48a-margin.test.ts` |
+| R3 timers | W1 timers from stored events; business minutes for first contact | same files (timers) | `tests/integration/a48a-timers.test.ts` |
+| R4 CPA export | Company-period CSV, basis and period, owner_furnished, deposit liability on accrual, formulas escaped, sums to the ledger to the cent (raw SQL check, refund, reversal, credit memo), deleted jobs included; obeys the switch | `server/reports.ts` (export), `tests/integration/a48a-cpa-export.test.ts` | that test, `a16a-visibility` |
+Every route is in the A15 and A16a sweeps. The PR opens with a hold title until the done gate passes.

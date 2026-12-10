@@ -71,6 +71,15 @@ const BOARDS: Board[] = [
     lone: ["Hail reported 1.4 km away on Fri Nov 13", " · 1.25 in reported · early report", "Radar estimate above zero at this spot on Nov 13: any size, even a trace. "],
   },
   {
+    // A31a R re-pin (coordinator, 2026-12-10): the sample job's street, name and job number, the preparer's and the setter's names, the "As of" time and the
+    // sent-for-approval time as holes; the five drawn-sample cards and the warranty fieldset behind show keys (pgShowPlan, pgShowScale, pgShowInsp,
+    // pgShowAsk, pgShowMat, pgWarrShow). The fix-up added pgPrAdjShow (the prepare sheet's engine-less "Adjustments, Owner only" fieldset) and pgTpFloorShow (the typed-price sheet's margin-floor row), and
+    // holes for the steep add-on's label, the typed-price fold's rule sentence and the floor row's text. The attribute holes (four placeholders and hrefs, two placeholders) are whole attribute values.
+    file: "Survey2-Quote",
+    holes: ["pgPlanStreet", "pgInspLink", "pgAskWho", "pgReturnLabel", "pgHoldRepText", "pgSubSentText", "pgAsOfText", "pgOhChip", "pgAccVer", "pgPrStLab", "pgFoldText", "pgTpFloorText"],
+    lone: [],  // each sits in a branch the sample board does not draw (a sheet, a card behind its key, a role's control): the source guard sees them
+  },
+  {
     // A30 T1 re-pin (coordinator, 2026-12-10): "As of 10:12 am" (shown only offline) and the stale-edit alert in the page's seven sheets. Neither shows in
     // the sample (pgAsOf and kitStale are false), so only the source guard sees them. The kit's and the shell's own copies of the alert stay the design's text.
     file: "Project-Measure",

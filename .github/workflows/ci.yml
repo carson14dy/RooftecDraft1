@@ -131,8 +131,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
-    # 25, not 15: since A1b's sample build and smoke the job takes 14 to 15 minutes, and main's run 92 was cancelled at the old 15-minute cap.
-    timeout-minutes: 25
+    # 20: the Playwright tests take about 4 minutes (3 m 40 s on PR 95), with the PostGIS build and install on top. The sample build and its smoke (7 m 36 s) are their
+    # own job below since ci-shard (Carson, 2026-12-10); with them this job took 14 to 15 minutes, and main's run 92 was
+    # cancelled at the old 15-minute cap.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -159,8 +161,31 @@ jobs:
         env:
           DATABASE_URL: postgres://rooftec:rooftec-ci@127.0.0.1:5432/rooftec
           BETTER_AUTH_URL: http://127.0.0.1:3100
-      # The sample test build (plan 1.3, Stage 1): the app's server and router with the 28 design screens at the plan
-      # 1.2 addresses on the design's sample data. Built into .sample-build/, never build/; no database.
+
+  # The sample test build (plan 1.3, Stage 1): the app's server and router with the 28 design screens at the plan 1.2
+  # addresses on the design's sample data, built into .sample-build/, never build/; no database. Its build and smoke ran
+  # inside the end-to-end job until ci-shard (Carson, 2026-12-10); they are their own job on the same trigger so the two
+  # run side by side. It makes the same two secrets as the end-to-end job, so the smoke sees the same environment.
+  sample:
+    name: "End-to-end: sample build smoke"
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Make the secrets the end-to-end job makes
+        run: |
+          echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "ROOFTEC_DB_LOGIN_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      # Browser only, as in the end-to-end job.
+      - run: npx playwright install chromium
+        timeout-minutes: 5
       - run: npm run sample:build
       - run: npm run sample:smoke
 
@@ -170,12 +195,20 @@ jobs:
   # pull request only when a screen, design, port-tool or style file changed (the visual group of scripts/ci-changes.mjs);
   # on main, unless its pull request already passed this exact code. The image is pinned by digest and brings its own
   # Node 24 and browser. The canvas crawl is its own job below.
+  # ci-shard (Carson, 2026-12-10): two shards of the 377 tests (about 5.5 minutes each; 11.6 minutes in one), the same order
+  # and one worker inside each shard (--fully-parallel --workers=1 --shard=k/2). The check named "Pixel gate (pinned browser
+  # image)" is visual-all below: it fails unless both shards passed, then proves from their reports that together they ran
+  # every test of the unsharded list exactly once.
   visual:
-    name: Pixel gate (pinned browser image)
+    name: Pixel gate ${{ matrix.shard }} of 2 (pinned browser image)
     needs: changes
     if: needs.changes.outputs.visual == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
       options: --ipc=host
@@ -183,31 +216,81 @@ jobs:
       - uses: actions/checkout@v5
       - run: npm ci --no-audit --no-fund
       - run: npm run sample:build
-      - run: npm run visual
+      # The JSON report goes to an absolute path: Playwright resolves a relative one against the config's folder.
+      - name: npm run visual (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+        run: PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/shard-reports/visual-${{ matrix.shard }}.json" npm run visual -- --fully-parallel --workers=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=list,json
+      # The shard's report, whether it passed or failed (not when the run was cancelled): visual-all reads them all.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-report-${{ matrix.shard }}
+          overwrite: true
+          path: shard-reports/
+          retention-days: 7
+          if-no-files-found: ignore
       # On a failure only: the app's picture and the difference picture (magenta where it differs), kept 7 days.
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: visual-differences
+          name: visual-differences-${{ matrix.shard }}
+          overwrite: true
           path: test-results/visual/
           retention-days: 7
           if-no-files-found: ignore
 
+  # The pixel gate's check name and coverage proof (ci-shard): fails unless both shards passed, then the unsharded
+  # --list must equal the union of the shards' reports, each test run exactly once (scripts/ci-shards.mjs).
+  visual-all:
+    name: Pixel gate (pinned browser image)
+    needs: [changes, visual]
+    if: ${{ !cancelled() && needs.changes.outputs.visual == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Both pixel gate shards passed
+        env:
+          RESULT: ${{ needs.visual.result }}
+        run: |
+          echo "pixel gate shards: $RESULT"
+          test "$RESULT" = success
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: visual-report-*
+          path: shard-reports
+          merge-multiple: true
+      - name: Every pixel test ran exactly once
+        run: |
+          npx playwright test -c tests/visual/playwright.config.ts --project=gate --fully-parallel --list --reporter=json > "$RUNNER_TEMP/visual-list.json"
+          node scripts/ci-shards.mjs playwright "$RUNNER_TEMP/visual-list.json" shard-reports/visual-*.json
+
   # The canvas checks (A3; plan 1.5), in the same pinned image and for the same files as the pixel gate (the visual
   # group), on a pull request and on main alike, and skipped on main when its pull request already passed this exact
-  # code. They crawl the pages of tests/e2e/canvas-gate/pages.ts one after the other: the shell template goes one level
-  # into each popup (depth full) and the other pages stay at depth top. Measured in this image on 2 cores with CI=true
-  # (2026-11-29, A7b, before A7a's two pages joined): the twelve pages at top 22.3 minutes (about 2 minutes each), and the shell template at full 13.3
-  # to 17.3 minutes in place of its top crawl; the install and sample build come on top, and A7a's pages and A7c's and
-  # A7d's are still to come. So the cap is 60 minutes (it was 30 for three pages). The pixel gate (about 3 minutes) is a
-  # separate job so that a slower GitHub runner cannot push the two together over one cap; each page's crawl is capped
-  # at 25 minutes (canvas-gate.spec.ts). GitHub's runner is not measured: tests/visual/README.md.
+  # code. They crawl the pages of tests/e2e/canvas-gate/pages.ts one after the other inside each shard: the shell template
+  # goes one level into each popup (depth full) and the other pages stay at depth top.
+  # ci-shard (Carson, 2026-12-10): four shards (CANVAS_GATE_SHARD=k/4). shard.ts gives each page a weight, 10 at depth
+  # full and 1 at depth top, puts the heaviest first onto the least-loaded shard and keeps pages.ts order inside a shard,
+  # so the shell template (7.4 minutes on PR 95) crawls alone and the 28 top pages share the other three; a5-popups.spec.ts
+  # (24 seconds) runs in the last shard. Measured on GitHub's runner on PR 95 (2026-12-09): top pages 0.1 to 2.6 minutes
+  # each, the shell template at full 7.4, the whole crawl 29.0 (13.3 to 17.3 for the shell template in this image on 2
+  # cores locally, 2026-11-28/29); the install and sample build come on top of each shard, and the cap is 60 minutes. The pixel gate is a separate job so that a slower GitHub runner cannot push the two
+  # together over one cap; each page's crawl is capped at 25 minutes (canvas-gate.spec.ts). GitHub's runner is not
+  # measured: tests/visual/README.md. The check named "Canvas checks (pinned browser image)" is canvas-all below.
   canvas:
-    name: Canvas checks (pinned browser image)
+    name: Canvas checks ${{ matrix.shard }} of 4 (pinned browser image)
     needs: changes
     if: needs.changes.outputs.canvas == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
       options: --ipc=host
@@ -216,25 +299,78 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run sample:build
       # The same depth on a pull request and on main, so main can skip it when its pull request passed.
-      - run: npm run canvas-gate
+      # The JSON report goes to an absolute path: Playwright resolves a relative one against the config's folder.
+      - name: npm run canvas-gate (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+        run: PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/shard-reports/canvas-${{ matrix.shard }}.json" npm run canvas-gate -- --reporter=list,json
         env:
           CANVAS_GATE_DEPTH: full
+          CANVAS_GATE_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+      # The shard's report, whether it passed or failed (not when the run was cancelled): canvas-all reads them all.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: canvas-report-${{ matrix.shard }}
+          overwrite: true
+          path: shard-reports/
+          retention-days: 7
+          if-no-files-found: ignore
       # On a failure only: the crawl's results, kept 7 days.
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: canvas-results
+          name: canvas-results-${{ matrix.shard }}
+          overwrite: true
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
 
+  # The canvas checks' check name and coverage proof (ci-shard): fails unless all four shards passed, then the unsharded
+  # --list (every page and a5, no CANVAS_GATE_SHARD) must equal the union of the shards' reports, each test run once.
+  canvas-all:
+    name: Canvas checks (pinned browser image)
+    needs: [changes, canvas]
+    if: ${{ !cancelled() && needs.changes.outputs.canvas == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: All four canvas shards passed
+        env:
+          RESULT: ${{ needs.canvas.result }}
+        run: |
+          echo "canvas shards: $RESULT"
+          test "$RESULT" = success
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: canvas-report-*
+          path: shard-reports
+          merge-multiple: true
+      - name: Every canvas test ran exactly once
+        env:
+          CANVAS_GATE_DEPTH: full
+        run: |
+          npx playwright test -c tests/e2e/canvas-gate/playwright.config.ts --list --reporter=json > "$RUNNER_TEMP/canvas-list.json"
+          node scripts/ci-shards.mjs playwright "$RUNNER_TEMP/canvas-list.json" shard-reports/canvas-*.json
+
   # On a pull request, only when a server, database, migration, rule, backup, fixture or workflow file changed.
+  # ci-shard (Carson, 2026-12-10): three shards (vitest --shard=k/3), each on its own fresh PostGIS container: every test
+  # file makes and drops its own database, and the f12 role probes clean up in `finally`. The check named
+  # "Integration (PostgreSQL 18 + PostGIS)" is integration-all below.
   integration:
-    name: Integration (PostgreSQL 18 + PostGIS)
+    name: Integration ${{ matrix.shard }} of 3 (PostgreSQL 18 + PostGIS)
     needs: changes
     if: needs.changes.outputs.database == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -276,17 +412,56 @@ jobs:
           # the image's first start runs its init step on a temporary server, then restarts
           for i in $(seq 1 90); do docker logs pg 2>&1 | grep -q "init process complete" && break; sleep 1; done
           for i in $(seq 1 30); do docker exec pg pg_isready -U rooftec -d rooftec && break; sleep 1; done
-      - name: npm run test:integration
-        run: npm run test:integration
+      - name: npm run test:integration (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+        run: npm run test:integration -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=shard-reports/integration-${{ matrix.shard }}.json
         env:
           TEST_DATABASE_URL: postgres://rooftec:rooftec-ci@127.0.0.1:5432/rooftec
           # T9's restore test: dump and restore with the server's own PostgreSQL 18 tools, inside the container
           PG_DUMP: docker exec pg pg_dump
           PG_RESTORE: docker exec -i pg pg_restore
           PSQL: docker exec -i pg psql
+      # The shard's report, whether it passed or failed (not when the run was cancelled): integration-all reads them all.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-report-${{ matrix.shard }}
+          overwrite: true
+          path: shard-reports/
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Database logs on failure
         if: failure()
         run: docker logs pg
+
+  # The integration check's name and coverage proof (ci-shard): fails unless all three shards passed, then the files in
+  # the shard reports must equal the files vitest.integration.config.ts includes, each exactly once.
+  integration-all:
+    name: Integration (PostgreSQL 18 + PostGIS)
+    needs: [changes, integration]
+    if: ${{ !cancelled() && needs.changes.outputs.database == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: All three integration shards passed
+        env:
+          RESULT: ${{ needs.integration.result }}
+        run: |
+          echo "integration shards: $RESULT"
+          test "$RESULT" = success
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: integration-report-*
+          path: shard-reports
+          merge-multiple: true
+      # The include pattern of vitest.integration.config.ts (tests/unit/ci-shards.test.ts checks they agree).
+      - name: Every integration test file ran exactly once
+        run: node scripts/ci-shards.mjs vitest "tests/integration/**/*.test.ts" shard-reports/integration-*.json
 
   # A52: the OpenTofu setup files in infra/aws/. On a pull request only when infra/aws/, the check script, its test or one
   # of the three files that pin the base images changed (the infra group of scripts/ci-changes.mjs); always on main.

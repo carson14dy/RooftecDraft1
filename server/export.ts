@@ -267,6 +267,13 @@ const TABLES: TableSpec[] = [
   { table: "completion_record", sql: `select id, company_id, project_id, kind, to_char(completed_on, 'YYYY-MM-DD') as completed_on, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from completion_record order by created_at, id` },
   { table: "closeout_document", sql: `select id, company_id, project_id, agreement_id, kind, schema, contract_version_id, media_type, canonical_json, canonical_sha256, byte_size, sha256, number, number_unknown_reason, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from closeout_document order by created_at, id` },
   { table: "warranty_record", sql: `select id, company_id, project_id, labor_years, manufacturer_registration_number, product, color, to_char(starts_on, 'YYYY-MM-DD') as starts_on, shift_code_document_id, receipt_document_id, registration_document_id, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from warranty_record order by created_at, id` },
+  // Inspection and measure records (A30): the checklist answers, findings, hidden conditions, their photo links and the order waste. All
+  // append-only; a correction or a retraction is a new row naming the one it supersedes. The photo bytes are in photos/.
+  { table: "inspection_answer", sql: `select id, company_id, project_id, line, answer, note, supersedes_id, created_by, created_at from inspection_answer order by created_at, id` },
+  { table: "inspection_finding", sql: `select id, company_id, project_id, kind, note, retracted, supersedes_id, idempotency_key, created_by, created_at from inspection_finding order by created_at, id` },
+  { table: "hidden_condition", sql: `select id, company_id, project_id, what, section_id, sheets, note, supersedes_id, created_by, created_at from hidden_condition order by created_at, id` },
+  { table: "inspection_photo", sql: `select id, company_id, project_id, photo_id, line, finding_id, hidden_condition_id, created_by, created_at from inspection_photo order by created_at, id` },
+  { table: "project_waste", sql: `select id, company_id, project_id, percent, reason, idempotency_key, created_by, created_at from project_waste order by created_at, id` },
   // Canvassing (MX4): statuses, notes and assignments per building of the shared index, canvassers' peddler licences
   // (W6) and territories. Coordinates come from the shared index, credited in the canvass CSV; no contact data exists.
   { table: "canvass_event", sql: `select id, company_id, building_id, kind, status, note, assigned_to, idempotency_key, request_sha256, actor, at, seq from canvass_event order by seq` },

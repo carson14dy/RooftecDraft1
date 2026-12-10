@@ -11,6 +11,8 @@
 --   inspection photo: Owner/Admin, Sales, Project manager, or the General contractor assigned to the job (042 gc_assigned_guard)
 --   waste: Owner/Admin, or the General contractor under the "count" rule of his Materials writes (042 gc_job_scope_guard)
 -- Photos, hidden conditions and waste stay writable after acceptance (they happen during the work and the ordering).
+-- A finding and a waste row (which have no natural chain to stop a repeat) take an optional idempotency key, as a measurement does: the same
+-- key with the same content replays the stored row.
 -- A missing waste, answer or section value is unknown, never zero (invariant 6): nothing here defaults to 0.
 
 -- ---------- the lock ----------
@@ -82,10 +84,12 @@ create table inspection_finding (
   note text not null check (length(trim(note)) between 1 and 1000),
   retracted boolean not null default false,
   supersedes_id uuid,
+  idempotency_key text check (idempotency_key is null or length(idempotency_key) between 8 and 200),
   created_by text not null default app_user_id() references auth_user ("id"),
   created_at timestamptz not null default now(),
   unique (company_id, id),
   unique (company_id, supersedes_id),
+  unique (company_id, idempotency_key),
   foreign key (company_id, project_id) references project (company_id, id),
   foreign key (company_id, supersedes_id) references inspection_finding (company_id, id),
   constraint inspection_finding_not_self check (supersedes_id is distinct from id),
@@ -253,9 +257,11 @@ create table project_waste (
   project_id uuid not null,
   percent numeric(5, 2) not null check (percent >= 0 and percent <= 100),
   reason text not null check (length(trim(reason)) between 1 and 500),
+  idempotency_key text check (idempotency_key is null or length(idempotency_key) between 8 and 200),
   created_by text not null default app_user_id() references auth_user ("id"),
   created_at timestamptz not null default now(),
   unique (company_id, id),
+  unique (company_id, idempotency_key),
   foreign key (company_id, project_id) references project (company_id, id)
 );
 create index project_waste_project_idx on project_waste (company_id, project_id, created_at desc);

@@ -41,3 +41,14 @@ create or replace function permission_cell_ok(p_role member_role, p_area text, p
        where r.area = p_area and p_role::text = any (string_to_array(r.roles, ','))
          and (p_level = 'none' or p_level = 'read' or p_role::text = any (string_to_array(r.full_roles, ','))))
   $$;
+
+-- A Full on Measure the store already holds for the General contractor is withdrawn the way the store records every change: a new row, level
+-- 'read', for each company whose latest row for (general_contractor, measure) is 'full' (role_permission is append-only; the head per
+-- (company, role, area) is the row with the highest seq). The new row keeps the author of the row it replaces; the audit trigger records it.
+insert into role_permission (company_id, role, area, level, created_by)
+select h.company_id, h.role, h.area, 'read', h.created_by
+  from (select distinct on (company_id) company_id, role, area, level, created_by
+          from role_permission
+         where role = 'general_contractor' and area = 'measure'
+         order by company_id, seq desc) h
+ where h.level = 'full';

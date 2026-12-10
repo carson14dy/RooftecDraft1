@@ -114,6 +114,21 @@ describe.skipIf(!hasDatabase)("A30: the inspection API", () => {
       expect(v.withdrawnFindings[0].history).toHaveLength(2);
     });
 
+    it("a finding retried with the same key is one row", async () => {
+      // A retry with the same key answers with the stored finding and adds no row; the same key with other content is refused.
+      const key = `finding-${randomUUID()}`;
+      const keyed = { kind: "pre_existing_damage", note: "Sagging ridge, synthetic.", key };
+      const k1 = await finding(w.ownerA, draftJob, keyed);
+      expect(k1.status, JSON.stringify(k1.body)).toBe(201);
+      const k2 = await finding(w.ownerA, draftJob, keyed);
+      expect(k2.status).toBe(200);
+      expect(k2.body.finding).toEqual(k1.body.finding);
+      expect((await w.pool.query("select count(*)::int as n from inspection_finding where project_id = $1 and idempotency_key = $2", [draftJob.projectId, key])).rows[0].n).toBe(1);
+      const k3 = await finding(w.ownerA, draftJob, { ...keyed, note: "Something else." });
+      expect(k3.status).toBe(409);
+      expect(k3.body.error).toBe("key_reused");
+    });
+
     it("refuses answers and findings from the General contractor and Crew, and hidden conditions from Sales, the Project manager and Crew", async () => {
       for (const m of [jaran, w.crewA]) {
         expect((await answer(m, job, { line: "gutters", answer: "ok" })).status, m.email).toBe(403);
@@ -275,6 +290,23 @@ describe.skipIf(!hasDatabase)("A30: the inspection API", () => {
       expect(v.waste.current.value).toMatchObject({ percent: "8.00", reason: "synthetic: simpler than it looked" });
       expect(v.waste.history.map((h: { percent: string }) => h.percent)).toEqual(["12.50", "8.00"]);
       expect((await waste(w.ownerA, job, { reason: "no percent" })).status).toBe(400);
+    });
+
+    it("a retry with the same key gives one row and the same answer; the same key with other content is refused", async () => {
+      const key = `waste-${randomUUID()}`;
+      const body = { percent: "9", reason: "synthetic: retry test", key };
+      const first = await waste(w.ownerA, draftJob, body);
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      const again = await waste(w.ownerA, draftJob, body);
+      expect(again.status).toBe(200);
+      expect(again.body.waste).toEqual(first.body.waste);
+      expect(again.body.current).toEqual(first.body.current);
+      expect((await w.pool.query("select count(*)::int as n from project_waste where project_id = $1 and idempotency_key = $2", [draftJob.projectId, key])).rows[0].n).toBe(1);
+      const other = await waste(w.ownerA, draftJob, { ...body, percent: "10" });
+      expect(other.status).toBe(409);
+      expect(other.body.error).toBe("key_reused");
+      expect((await w.pool.query("select count(*)::int as n from project_waste where project_id = $1", [draftJob.projectId])).rows[0].n).toBe(1);
+      expect((await waste(w.ownerA, draftJob, { ...body, key: "short" })).status).toBe(400);
     });
   });
 

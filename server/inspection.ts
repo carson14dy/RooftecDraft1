@@ -25,6 +25,7 @@ import { type Handler, idParam, oneOf, optionalText, text } from "./http";
 import { assertGcScope, assertJobVisible, jobFacts } from "./job-scope";
 import { assertQuoteNotAccepted, getProjectRef, maybeView, measurementsView, sectionResultView } from "./measurements";
 import { seesSupplierPrices, statusView } from "./pricebook";
+import { idempotencyKey } from "./properties";
 import { type SettingsFor } from "./settings";
 
 /**
@@ -257,6 +258,17 @@ async function headOf(c: pg.PoolClient, table: "inspection_answer" | "inspection
   return rows[0]?.id ?? null;
 }
 
+/**
+ * A row already stored under this key (measurements' mechanism: the body's optional `key`, unique per company). The same key with the same content
+ * is a replay and answers with the stored row's id; with other content it is refused (invariant 4). `same` is a SQL condition over the stored row x.
+ */
+async function replayOf(c: pg.PoolClient, table: "inspection_finding" | "project_waste", key: string, same: string, params: unknown[]): Promise<string | null> {
+  const { rows } = await c.query<{ id: string; same: boolean }>(`select x.id, (${same}) as same from ${table} x where x.idempotency_key = $1`, [key, ...params]);
+  if (!rows[0]) return null;
+  if (!rows[0].same) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+  return rows[0].id;
+}
+
 function chainConflict(head: string | null, supersedes: string | null, what: string): HttpError | null {
   if (supersedes === null && head !== null) return new HttpError(409, "already_recorded", `This ${what} is already recorded: send supersedesId with the current one's id to change it.`, { headId: head });
   if (supersedes !== null && supersedes !== head) return new HttpError(409, "stale_revision", `That ${what} was already changed; change the current one instead.`, { headId: head });
@@ -316,6 +328,15 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
     if (b.retracted !== undefined && typeof b.retracted !== "boolean") throw new HttpError(400, "invalid", "retracted must be true or false.");
     const retracted = b.retracted === true;
     if (retracted && supersedes === null) throw new HttpError(400, "invalid", "A retraction names the finding it withdraws in supersedesId.");
+    const key = idempotencyKey(b) ?? null;
+    const sameFinding = "x.project_id = $2 and x.kind = $3 and x.note = $4 and x.retracted = $5 and x.supersedes_id is not distinct from $6::uuid";
+    const sameParams = [project.id, kind, note, retracted, supersedes];
+    const done = async (id: string, status: number) => ({ status, body: { finding: (await loadFindings(c, project.id)).find((f) => f.id === id)! } });
+    // A retry of a request that was answered gets the stored row back, even after the job was accepted or the finding superseded.
+    if (key !== null) {
+      const again = await replayOf(c, "inspection_finding", key, sameFinding, sameParams);
+      if (again) return done(again, 200);
+    }
     await assertQuoteNotAccepted(c, project.id);
     if (supersedes !== null) {
       const head = await headOf(c, "inspection_finding", "x.project_id = $1 and x.id = $2", [project.id, supersedes]);
@@ -326,11 +347,15 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
       }
     }
     const { rows } = await c.query(
-      `insert into inspection_finding (company_id, project_id, kind, note, retracted, supersedes_id) values (app_company_id(), $1, $2, $3, $4, $5) returning id`,
-      [project.id, kind, note, retracted, supersedes],
+      `insert into inspection_finding (company_id, project_id, kind, note, retracted, supersedes_id, idempotency_key) values (app_company_id(), $1, $2, $3, $4, $5, $6)
+       on conflict do nothing returning id`,
+      [...sameParams, key],
     );
-    const made = (await loadFindings(c, project.id)).find((f) => f.id === rows[0].id)!;
-    return { status: 201, body: { finding: made } };
+    if (rows[0]) return done(rows[0].id, 201);
+    // A concurrent request took the key (or the correction): a retry gets its own row back, never a 409.
+    const again = key === null ? null : await replayOf(c, "inspection_finding", key, sameFinding, sameParams);
+    if (again) return done(again, 200);
+    throw new HttpError(409, "stale_revision", "That finding was already changed; change the current one instead.");
   }));
 
   // A hidden condition is reported with at least one photo of the job, written in the same transaction. Record only: no price, no change order (Q47, C14).
@@ -408,8 +433,24 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
     if (result.status === "unknown") throw new HttpError(400, "invalid", "percent is required: a blank waste stays unknown, so send nothing instead of a blank.");
     if (result.status === "problem") throw new HttpError(400, "invalid", result.message);
     const reason = text(b, "reason", 500);
-    const { rows } = await c.query("insert into project_waste (company_id, project_id, percent, reason) values (app_company_id(), $1, $2, $3) returning id", [project.id, result.percent, reason]);
-    const all = await loadWaste(c, project.id);
-    return { status: 201, body: { waste: all.find((w) => w.id === rows[0].id)!, ...wasteView(all) } };
+    const key = idempotencyKey(b) ?? null;
+    const sameWaste = "x.project_id = $2 and x.percent = $3::numeric and x.reason = $4";
+    const sameParams = [project.id, result.percent, reason];
+    const done = async (id: string, status: number) => {
+      const all = await loadWaste(c, project.id);
+      return { status, body: { waste: all.find((w) => w.id === id)!, ...wasteView(all) } };
+    };
+    if (key !== null) {
+      const again = await replayOf(c, "project_waste", key, sameWaste, sameParams);
+      if (again) return done(again, 200);
+    }
+    const { rows } = await c.query(
+      "insert into project_waste (company_id, project_id, percent, reason, idempotency_key) values (app_company_id(), $1, $2, $3, $4) on conflict do nothing returning id",
+      [...sameParams, key],
+    );
+    if (rows[0]) return done(rows[0].id, 201);
+    // A concurrent request took the key: a retry gets its row back, never a second row.
+    const again = await replayOf(c, "project_waste", key!, sameWaste, sameParams);
+    return done(again!, 200);
   }));
 }

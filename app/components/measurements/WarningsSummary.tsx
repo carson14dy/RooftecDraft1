@@ -19,6 +19,7 @@ const TITLES: Record<WarningCode, string> = {
   "system-unsupported": "Roof system outside this scope",
   "footprint-walls": "Footprint traced at the walls",
   "edges-scope-check": "Check the edges",
+  "whole-roof-may-double-count": "May double count roof area",
   "addon-unset": "Pitch add-on unknown",
   "waste-unset": "Order quantities unknown",
   "waste-twice": "Waste applied twice",

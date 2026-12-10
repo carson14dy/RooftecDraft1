@@ -307,6 +307,15 @@ describe("the page's words", () => {
     expect(bad).toEqual([]);
   });
 
+  it("shows the engine's whole-roof double-count warning (Carson, 2026-12-10: \"warn it\") in its own group", () => {
+    const b = body();
+    b.measure.warnings = [{ code: "whole-roof-may-double-count", constant: null, sectionId: "s1", message: "Front: a whole-roof studio total sits beside another section's area; may double count the roof area" }];
+    const groups = (bag({}, { inspection: b }).pgWarns as Array<{ kind: string; n: number; items: Array<{ text: string }> }>);
+    const g = groups.find((x) => x.items.some((i) => i.text.includes("may double count the roof area")));
+    expect(g).toBeDefined();
+    expect(g!.n).toBe(1);
+  });
+
   it("turns the page's own sentences, including the ones with a value in them, into Spanish when the page is drawn", () => {
     const W = makeWords({ en, es }, rules);
     const blocked = body();

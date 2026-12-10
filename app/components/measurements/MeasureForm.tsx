@@ -1,4 +1,4 @@
-import { COUNT_KINDS, type CountKind, EDGE_KINDS, type EdgeKind, parsePitchText, ROOF_SYSTEMS, type RoofSystem } from "@rooftec/domain";
+import { COUNT_KINDS, type CountKind, EDGE_KINDS, type EdgeKind, ordinaryMethodFor, parsePitchText, ROOF_SYSTEMS, type RoofSystem } from "@rooftec/domain";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
 import { api, newKey } from "../../lib/api";
@@ -481,11 +481,13 @@ function headLine(h: MeasurementView): string {
   const how =
     h.method === "typed_report_total"
       ? `typed report total (entered)${h.includesWaste ? ", includes waste" : ""}`
-      : h.method === "footprint"
-        ? `footprint at the ${h.footprintEdge === "drip_line" ? "drip line" : "walls"} (measured)`
-        : h.method === "sloped_area_on_roof"
-          ? "sloped on the roof (measured)"
-          : `${h.method} (measured)`;
+      : h.method === "studio_model_total"
+        ? "studio model total (measured)"
+        : h.method === "footprint"
+          ? `footprint at the ${h.footprintEdge === "drip_line" ? "drip line" : "walls"} (measured)`
+          : h.method === "sloped_area_on_roof"
+            ? "sloped on the roof (measured)"
+            : `${h.method} (measured)`;
   return `${how} · ${h.source} · ${when(h.measuredAt)}${h.recordedByName ? ` by ${h.recordedByName}` : ""}`;
 }
 
@@ -512,7 +514,9 @@ function SlotEditor({
   // A 409 reloads the screen with the form left open: the next save supersedes the current head (review F9).
   const { error, busy, run } = useSubmit(onDone, onDone);
   const head = chain.current.known ? chain.current.value : null;
-  const firstMethod = () => head?.method ?? (slot.kind === "roof_area" ? "sloped_area_on_roof" : "footprint");
+  // A confirmed studio line is corrected or retracted as the kind's ordinary measured method: the route takes no other (studio_model_total is written only by the studio's confirm).
+  const sendMethod = ordinaryMethodFor(slot.kind, head?.method ?? null);
+  const firstMethod = () => (head ? sendMethod : slot.kind === "roof_area" ? "sloped_area_on_roof" : "footprint");
   const [method, setMethod] = useState<string>(firstMethod);
   const focus = useInlineFocus(mode === "view" ? null : mode);
   const prefix = `${"sectionId" in slot ? slot.sectionId : slot.structureId}-${slot.kind}`;
@@ -534,7 +538,7 @@ function SlotEditor({
         key,
         kind: slot.kind,
         ...slotTarget(slot),
-        ...valueBody(slot, f, head?.method ?? null),
+        ...valueBody(slot, f, head ? sendMethod : null),
         source: field(f, "source"),
         ...(chain.headId ? { supersedes: chain.headId, reason: field(f, "reason") } : {}),
       }),
@@ -546,7 +550,7 @@ function SlotEditor({
         key,
         kind: slot.kind,
         ...slotTarget(slot),
-        method: head?.method ?? (slot.kind === "plan_area" ? "footprint" : slot.kind === "roof_area" ? "sloped_area_on_roof" : isEdge(slot.kind) ? "tape" : "count"),
+        method: ordinaryMethodFor(slot.kind, head?.method ?? null),
         source: head?.source ?? defaultSource,
         retract: true,
         supersedes: chain.headId,

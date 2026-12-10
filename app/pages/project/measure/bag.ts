@@ -49,8 +49,12 @@ export interface SectionV {
   id: string;
   structureId: string;
   name: string;
+  /** The record's revision: a PATCH of the section sends it (invariant 7). */
+  revision?: number;
   pitchText: PitchText;
   pitchLabel: "measured" | "entered" | null;
+  pitchSource?: string | null;
+  eaveOverhangIn?: string | number | null;
   stories: number | null;
   layers: number | null;
   system: string | null;
@@ -69,6 +73,7 @@ export interface StructureV {
   id: string;
   name: string;
   kind: string;
+  revision?: number;
   edges: Record<string, ChainV>;
   counts: Record<string, ChainV>;
   sections: SectionV[];
@@ -149,7 +154,7 @@ export interface MayV {
   setWaste: boolean;
 }
 export interface InspectionBody {
-  measure: { structures: StructureV[]; warnings: WarningV[] };
+  measure: { project?: { propertyId: string }; structures: StructureV[]; warnings: WarningV[] };
   checklist: ChecklistV[];
   findings: FindingV[];
   hiddenCondition: { current: Maybe<HiddenRec>; history: HiddenRec[] };

@@ -82,8 +82,8 @@ export const OLD: Readonly<Record<string, string>> = {
   Index: "/settings#st-backup",
 };
 
-/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A28: the job's Overview (its link leads to /projects/:id). */
-export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Survey2-Project"]);
+/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A28: the job's Overview (its link leads to /projects/:id); A30: the job's Measure tab (/projects/:id/measure). */
+export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Survey2-Project", "Project-Measure"]);
 
 /**
  * The old screens that do a job tab's work today, kept by the job: a design link to one of these tabs that names its job (#job=…) leads to the old
@@ -91,7 +91,6 @@ export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "
  * and Closeout tabs have no old screen of their own: their "Planned" pages hold no job. Removed from here as each tab's task replaces its page.
  */
 const OLD_JOB_TAB: Readonly<Record<string, string>> = {
-  "Project-Measure": "/measurements",
   "Survey2-Quote": "/quote",
   "Project-Agreement": "/agreement",
   "Project-Payments": "/payments",

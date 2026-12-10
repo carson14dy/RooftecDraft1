@@ -25,7 +25,9 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | T4: typecheck; `npm test`; `words:check`; `port:check`; e2e a22-calendar and a21-tools (one worker) | Clean; 3,717 passed; ok (4,597 keys each); 132 files match; 3 passed |
 | After merging main (`9e0f453`): typecheck, `npm test`, `port:check`, `words:check` | Clean; 3,790 passed; 132 files match; 4,630 keys each |
 | Defect found by review | The e2e decline step depended on order: it clicked Decline before the refetch after Accept. The fix round is below |
-| Fix round and CI on the final head | See pull request 118 |
+| Fix round: typecheck; `npm test`; `words:check`; integration a22-calendar; e2e a22-calendar with `--repeat-each=5 --workers=2`; a21-tools | Clean; 3,796 passed; ok; 29 passed; 10 of 10 passed; 1 passed |
+| After the second merge of main (A45 words): typecheck, `npm test`, `words:check` (no duplicate keys) | Clean; 3,860 passed; 4,679 keys each |
+| CI on the final head | See pull request 118 |
 
 ## Open questions for Carson
 

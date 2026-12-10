@@ -118,7 +118,7 @@ test("the shell holds at 1440, 390 and 320 px: no sideways scroll, every control
   try {
     for (const [name, path, scope] of [
       ["map", "/map", "#sidebar, #topbar, .app-head"],
-      ["pipeline", "/pipeline", "#sidebar, #topbar, .app-head, main"],
+      ["pricebook", "/pricebook", "#sidebar, #topbar, .app-head, main"], // A27a: /pipeline moved to the office shell (its own check is below the loop)
       ["planned-dashboard", "/planned/dashboard", "#sidebar, #topbar, .app-head, main"],
       ["settings", "/settings", "#sidebar, #topbar, .app-head, main"],
       ["project", `/projects/${projectId}`, "#sidebar, #topbar, .app-head, main"],
@@ -135,6 +135,16 @@ test("the shell holds at 1440, 390 and 320 px: no sideways scroll, every control
         expect(m.small, `${name} at ${viewport.width} px: controls under 48 px`).toEqual([]);
         await shot(page, `shell-${name}-${viewport.width}`);
       }
+    }
+    // A27a: the Pipeline is the office shell's page: no sideways scroll at any of the three widths (its 48 px controls are the pixel gate's).
+    for (const viewport of VIEWPORTS) {
+      await page.setViewportSize(viewport);
+      await page.goto("/pipeline");
+      await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
+      await expect(page.getByText("Loading the jobs…")).toHaveCount(0);
+      await page.waitForTimeout(150);
+      const m = await layout(page, "main");
+      expect(m.scrollWidth, `pipeline at ${viewport.width} px scrolls sideways: ${m.wide.join("; ")}`).toBeLessThanOrEqual(m.clientWidth);
     }
     // The open phone sheet and the collapsed rail measure the same way.
     await page.setViewportSize(VIEWPORTS[1]!);
@@ -157,7 +167,6 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
     for (const [path, item] of [
       ["/map", "maps"],
       [`/properties/${propertyId}`, "maps"],
-      ["/pipeline", "pipeline"],
       ["/projects/new", "pipeline"],
       [`/projects/${projectId}`, "pipeline"],
       [`/projects/${projectId}/measurements`, "pipeline"],
@@ -176,6 +185,12 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
       await expect(current, `${path}: one current item`).toHaveCount(1);
       await expect(current, `${path}: current item`).toHaveAttribute("data-nav", item);
     }
+    // A27a: the Pipeline is in the office shell, whose nav is the design's: its Pipeline link is the one current item.
+    await page.goto("/pipeline");
+    await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
+    await expect(nav.locator('[aria-current="page"]')).toHaveText("Pipeline");
+    await page.goto("/map");
+    await ready(page);
     // Nine items in Carson's order; no Pricebook or Crew view among them.
     await expect(nav.locator(".nav-items .nav-item .nav-label")).toHaveText(["Dashboard", "Pipeline", "Maps", "Calendar", "Planner", "Aerial Imagery", "Documents", "Productivity", "Settings"]);
     await expect(nav.getByRole("link", { name: /Pricebook|Crew view/ })).toHaveCount(0);
@@ -275,7 +290,7 @@ test("the collapsed rail is remembered across a reload and every item keeps its 
 test("on a phone the menu opens the sheet; Escape and a link close it", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 7, VIEWPORTS[1]);
   try {
-    await page.goto("/pipeline");
+    await page.goto("/settings"); // A27a: /pipeline is in the office shell now
     await ready(page);
     const sidebar = page.locator("#sidebar");
     const menu = page.getByRole("button", { name: "Open menu" });
@@ -303,7 +318,7 @@ test("on a phone the menu opens the sheet; Escape and a link close it", async ({
 test("tabbing through the shell shows a 2 px focus outline on every control", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 8);
   try {
-    await page.goto("/pipeline");
+    await page.goto("/settings"); // A27a: /pipeline is in the office shell now
     await ready(page);
     await page.locator("body").focus();
     const seen: string[] = [];

@@ -1,0 +1,22 @@
+Source: https://sdlegislature.gov/api/Statutes/37-24-5.4.html
+Read: 2026-12-10 (A32b), converted from the page's HTML to plain text: tags removed, one paragraph per line, spacing collapsed. No word changed.
+
+37-24-5.4. Cancellation notice form to be furnished and filled in by door to door seller.
+It is a deceptive act or practice, within the meaning of § 37-24-6, for any seller, in connection with any door to door sale, to:
+(1) Fail to furnish each buyer, at the time the buyer signs the door to door sales contract or otherwise agrees to buy goods or services from the seller, a completed form in duplicate, captioned "NOTICE OF CANCELLATION," which shall be attached to the contract or receipt and easily detachable, and which shall contain in ten point bold face type the following information:
+NOTICE OF CANCELLATION
+(enter date of transaction)
+(Date)
+YOU MAY CANCEL THIS TRANSACTION, WITHOUT ANY PENALTY OR OBLIGATION, WITHIN THREE BUSINESS DAYS FROM THE ABOVE DATE.
+IF YOU CANCEL, ANY PROPERTY TRADED IN, ANY PAYMENTS MADE BY YOU UNDER THE CONTRACT OR SALE, AND ANY NEGOTIABLE INSTRUMENT EXECUTED BY YOU WILL BE RETURNED WITHIN TEN BUSINESS DAYS FOLLOWING RECEIPT BY THE SELLER OF YOUR CANCELLATION NOTICE, AND ANY SECURITY INTEREST ARISING OUT OF THE TRANSACTION WILL BE CANCELED. IF YOU CANCEL, YOU MUST MAKE AVAILABLE TO THE SELLER AT YOU RESIDENCE, IN SUBSTANTIALLY AS GOOD CONDITION AS WHEN RECEIVED, ANY GOODS DELIVERED TO YOU UNDER THIS CONTRACT OR SALE; OR YOU MAY IF YOU WISH, COMPLY WITH THE INSTRUCTIONS OF THE SELLER REGARDING THE RETURN SHIPMENT OF THE GOODS AT THE SELLER'S EXPENSE AND RISK.
+IF YOU DO MAKE THE GOODS AVAILABLE TO THE SELLER AND THE SELLER DOES NOT PICK THEM UP WITHIN TWENTY DAYS OF THE DATE OF YOUR NOTICE OF CANCELLATION, YOU MAY RETAIN OR DISPOSE OF THE GOODS WITHOUT ANY FURTHER OBLIGATION. IF YOU FAIL TO MAKE THE GOODS AVAILABLE TO THE SELLER, OR IF YOU AGREE TO RETURN THE GOODS TO THE SELLER AND FAIL TO DO SO, THEN YOU REMAIN LIABLE FOR PERFORMANCE OF ALL OBLIGATIONS UNDER THE CONTRACT.
+TO CANCEL THIS TRANSACTION, MAIL, OR DELIVER A SIGNED AND DATED COPY OF THIS CANCELLATION NOTICE OR ANY OTHER WRITTEN NOTICE, OR SEND AN ELECTRONIC NOTICE, TO (Name of seller) AT (address of seller's place of business) NOT LATER THAN MIDNIGHT OF
+__________
+(Date)
+I HEREBY CANCEL THIS TRANSACTION.
+__________________
+(Date)
+__________________
+(Buyer's signature)
+(2) Fail, before furnishing copies of the notice of cancellation to the buyer, to complete both copies by entering the name of the seller, the address of the seller's place of business, the date of the transaction, and the date, not earlier than the third business day following the date of transaction, by which the buyer may give notice of cancellation.
+Source: SDCL § 37-24-6 as added by SL 1975, ch 244, § 7 (b), (c); SL 1984, ch 258, § 3; SL 2019, ch 177, § 2.

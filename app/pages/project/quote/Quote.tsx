@@ -26,7 +26,7 @@ import { t, tp } from "./words";
 
 type Dlg =
   | null
-  | { kind: "return" | "void" | "decline" }
+  | { kind: "return" | "void" | "decline" | "withdraw" }
   | { kind: "failed" | "earlier"; d: DeliveryView }
   | { kind: "signed" }
   | { kind: "send" };
@@ -447,15 +447,7 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
         setUi((u) => ({ ...u, sheet: "" }));
         setDlg({ kind: "decline" });
       },
-      withdraw: () => {
-        const x = shownNow();
-        if (!x) return;
-        void run(async () => {
-          const r = await withdrawVersion(x.id, fetch);
-          if (r.ok) refreshed(tp("Version {1} was withdrawn.", x.number));
-          else setStatus(r.message);
-        });
-      },
+      withdraw: () => setDlg({ kind: "withdraw" }),
       openPrepare: () => {
         patch({ sheet: "prep", prep: NO_PREP, prepErr: "" });
       },
@@ -694,6 +686,11 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
         return (
           <ReasonDialog id="kit-k-K6" title={tp("Mark version {1} declined", x.number)} hint={t("The customer said no. What did they say?")} label={t("What the customer said")} confirm={t("Mark declined")}
             close={closeDlg} run={async (reason) => held(x, asResult(await declineVersion(x, reason, fetch)))} done={finished(tp("Version {1} was marked declined.", x.number))} />
+        );
+      case "withdraw":
+        return (
+          <ReasonDialog id="kit-k-K6" title={tp("Withdraw version {1}", x.number)} hint={tp("Withdrawing takes version {1} back from approval. Prepare a new version to change it.", x.number)} label={t("Why it is withdrawn")} confirm={t("Withdraw")}
+            close={closeDlg} run={async (reason) => held(x, asResult(await withdrawVersion(x.id, fetch, reason)))} done={finished(tp("Version {1} was withdrawn.", x.number))} />
         );
       case "failed":
         return (

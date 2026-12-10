@@ -162,11 +162,11 @@ async function needs(c: pg.PoolClient, a: Actor) {
       where d.status = 'failed' and p.deleted_at is null and ($1::boolean or d.created_by = $2) order by coalesce(d.outcome_at, d.created_at), d.id limit ${NEEDS_LIMIT + 1}`,
     [all, a.userId],
   );
-  // Only the newest run counts: an older failure that a later run has passed is not listed. A run whose copy outside AWS failed counts too.
+  // Only the newest run counts: an older failure that a later run has passed is not listed. A failed copy outside AWS fails the run itself (034), so status alone tells it; the app role never reads second_copy.
   const backup = !all ? { rows: [] as Array<{ id: string; reason: string | null; at: string }> } : await c.query<{ id: string; reason: string | null; at: string }>(
     `select id, reason, at from (
-       select id, reason, status, second_copy, ${ISO_US("coalesce(finished_at, started_at)")} as at from backup_run order by started_at desc limit 1) newest
-      where status = 'failed' or second_copy = 'failed'`,
+       select id, reason, status, ${ISO_US("coalesce(finished_at, started_at)")} as at from backup_run order by started_at desc limit 1) newest
+      where status = 'failed'`,
   );
   const truncated = photos.rows.length > NEEDS_LIMIT || failed.rows.length > NEEDS_LIMIT;
   photos.rows.length = Math.min(photos.rows.length, NEEDS_LIMIT);

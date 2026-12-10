@@ -339,10 +339,10 @@ describe.skipIf(!hasDatabase)("A23: the Activity feed", () => {
       expect(await backupRows(w.ownerA)).toEqual([]);
     });
 
-    it("the newest run with a failed second copy is listed for the Owner only (the app role reads second_copy)", async () => {
+    it("the newest run whose second copy failed (which fails the run, 034) is listed for the Owner only", async () => {
       await w.pool.query("delete from backup_run");
       await backupRun("ok", 120, "ok");
-      await backupRun("ok", 60, "failed");
+      await backupRun("failed", 60, "failed", "the second copy failed its check");
       const rows = await backupRows(w.ownerA);
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ kind: "needs", jobNumber: null, projectId: null });

@@ -26,6 +26,3 @@ create trigger website_visit_day_audit after insert or update or delete on websi
 
 grant select on website_visit_day to rooftec_app;
 
--- The Activity needs-attention queue reads the newest backup run's second_copy result (034); 006 granted the app role only its other columns.
--- backup_run is an installation-wide system table: the app still never writes it.
-grant select (second_copy) on backup_run to rooftec_app;

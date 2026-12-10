@@ -11,7 +11,7 @@
   - 9d82e4b merge of origin/main into the branch (CI green on this commit before the fixes, per the coordinator)
   - 797f531 A23 engine ticket 2: the Activity feed from the audit trail, the needs-attention queue, row words, database tests
   - 49ef856 A23 engine ticket 1: website_visit_day (migration 091), activity.read and website.read, the Website route
-- Where: repo `RooftecDraft1`, branch `claude/a23-activity-website-engine`. Files as reported by the coordinator: migration 091 (`website_visit_day`; grant select on `backup_run` `second_copy`); `server/tools/activity.ts`; `server/tools/website.ts`; `authorize.test.ts` (action slices). Other paths not listed (unchecked). Uncommitted change in `docs/changes/2026-12-10-A23-engine.md` seen in `git status` at scribe time (unchecked; not touched by the scribe).
+- Where: repo `RooftecDraft1`, branch `claude/a23-activity-website-engine`. Files as reported by the coordinator: migration 091 (`website_visit_day`); `server/tools/activity.ts`; `server/tools/website.ts`; `authorize.test.ts` (action slices). Other paths not listed (unchecked). Uncommitted change in `docs/changes/2026-12-10-A23-engine.md` seen in `git status` at scribe time (unchecked; not touched by the scribe).
 - Why: give the office and crew one activity feed of what happened on a job, and a website view of inquiries and visits, each limited by role so that money and contact details reach only the roles allowed to see them.
 - How:
   - Checks, as reported by the coordinator (not re-run by the scribe): typecheck pass; unit 3599 pass; 10 integration files, 205 pass; fix round 78/78 pass; secrets, licences, constants and words checks pass.

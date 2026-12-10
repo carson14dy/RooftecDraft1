@@ -17,7 +17,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 ## What was built
 
-- **Migration 091** `db/migrations/091_website_visit_day.sql`: `website_visit_day` (forced row-level security, audit, select only for the app role) and the app role's read of `backup_run.second_copy`.
+- **Migration 091** `db/migrations/091_website_visit_day.sql`: `website_visit_day` (forced row-level security, audit, select only for the app role).
 - **Routes:**
   - `server/tools/activity.ts`: `GET /api/tools/activity`, with a registry over `audit_event` and the needs-attention filter;
   - `server/tools/website.ts`: `GET /api/tools/website`.
@@ -35,6 +35,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | CI on `9d82e4b` (before the fix round) | Success |
 | Fix round: `npm run typecheck`, `words:check`, `tests/unit/authorize.test.ts`, integration a23-activity, a23-website, table-guard, migrations, t9-export-restore | Clean; 4,503 keys each; 21 passed; 78 passed |
 | Done-gate checks: `npm run typecheck`; integration a23-activity and a23-website | Clean; 29 passed. Includes a real payment recorded through the API (the audit trigger's keys), no repeat row on a second update into the same state, and Website job numbers blank without `project.read` or on a soft-deleted job (this one needed a fix) |
+| CI on `51542a2` | Failed: `a53-backups` (Integration 3 of 3) found the app role could read `backup_run.second_copy`, against A53's column rule. The grant was removed, and needs attention reads the run's `status`, which a failed second copy already sets (034) |
 | CI on the final head | See pull request 109 |
 
 ## Open questions for Carson

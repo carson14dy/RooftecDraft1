@@ -103,7 +103,8 @@ test("the Owner reads Data and backups, Data sources, Words and Your profile; Sa
     await page.reload();
     await expect(page.getByTestId("settings-backup-disk")).toHaveText("75% of the backup disk is used · 25.0 GB free of 100.0 GB");
     await expect(page.getByTestId("settings-restore-line")).toHaveCount(0);
-    await expect(page.getByTestId("settings-restore-checks").locator("li")).toHaveText(["2026-12-05 · failed · photo originals did not verify", "2026-12-04 · passed · restored, reconciled with the backup's snapshot, photos verified"]);
+    // 04:00 UTC is the evening before in the company's zone (America/Chicago), so each check reads as the company's own day (A50a review).
+    await expect(page.getByTestId("settings-restore-checks").locator("li")).toHaveText(["2026-12-04 · failed · photo originals did not verify", "2026-12-03 · passed · restored, reconciled with the backup's snapshot, photos verified"]);
   } finally {
     if (ids.checks.length) await db.query("delete from restore_check where id = any($1)", [ids.checks]);
     if (ids.run) await db.query("delete from backup_run where id = $1", [ids.run]);

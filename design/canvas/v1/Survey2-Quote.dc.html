@@ -1329,7 +1329,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <button type="button" class="sv-btn sv-f" aria-haspopup="dialog" onClick="{{pgReturn}}">{{pgReturnLabel}}</button>
 <sc-if value="{{pgOwner}}" hint-placeholder-val="{{true}}"><button type="button" class="pg-tog sv-f" aria-expanded="{{pgFoldX}}" aria-controls="pg-fold" onClick="{{pgFoldToggle}}"><span>Or set a final price yourself…</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9.5 6 6 6-6"></path></svg></button>
 <sc-if value="{{pgFold}}" hint-placeholder-val="{{false}}"><div id="pg-fold" class="pg-fold">
-<p class="kit-p">A job at or above 7.00/12 can be approved only with a typed price until the pitch add-on is set. The typed price replaces the computed total.</p>
+<p class="kit-p">{{pgFoldText}}</p>
 <sc-if value="{{pgTpE.msg}}" hint-placeholder-val="{{false}}"><p class="sv-err" role="alert">{{pgTpE.msg}}</p></sc-if>
 <label class="sv-lab">Final price ($)<input id="pg-f-price" class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" placeholder="8,950.00" value="{{pgTp.price}}" aria-invalid="{{pgTpBad.price}}" onChange="{{pgTpIn.price}}"></label>
 <sc-if value="{{pgTpE.price}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgTpE.price}}</p></sc-if>
@@ -2208,7 +2208,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div><dt>Version</dt><dd>{{pgTpOk.vText}}</dd></div>
 <div><dt>Typed final price</dt><dd class="pg-num">{{pgTpOk.priceT}}</dd></div>
 <div><dt>Known cost so far</dt><dd><span class="pg-num">{{pgTpOk.costT}}</span><span class="pg-sub">{{pgTpOk.costWhat}}</span></dd></div>
-<div><dt>Margin floor</dt><dd>not checked · PRC-7</dd></div>
+<sc-if value="{{pgTpFloorShow}}" hint-placeholder-val="{{true}}"><div><dt>Margin floor</dt><dd>{{pgTpFloorText}}</dd></div></sc-if>
 <div><dt>Price valid until</dt><dd>{{pgTpOk.until}}</dd></div>
 </dl>
 <p class="kit-p">Approving stores the customer document with its fingerprint. The stored document never changes.</p>
@@ -2254,16 +2254,16 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgOwner}}" hint-placeholder-val="{{true}}">
 <fieldset class="pg-fs"><legend>Internal adjustments, Owner only</legend>
 <div class="pg-xrow pg-xrow3"><label class="sv-lab">Labor entered by hand, section<select class="sv-fld sv-f" value="{{pgPr.labSec}}" onChange="{{pgPrIn.labSec}}"><sc-for list="{{pgPrSecs}}" as="s" hint-placeholder-count="2"><option value="{{s.v}}">{{s.t}}</option></sc-for></select></label><label class="sv-lab">Dollars<input class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" value="{{pgPr.labA}}" onChange="{{pgPrIn.labA}}"></label><label class="sv-lab">Why<input class="sv-fld sv-f" type="text" autocomplete="off" maxlength="200" value="{{pgPr.labWhy}}" onChange="{{pgPrIn.labWhy}}"></label></div>
-<div class="pg-xrow"><label class="sv-lab">Steep add-on for the 7.00/12 section, dollars<input class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" value="{{pgPr.stA}}" onChange="{{pgPrIn.stA}}"></label><label class="sv-lab">Why<input class="sv-fld sv-f" type="text" autocomplete="off" maxlength="200" value="{{pgPr.stWhy}}" onChange="{{pgPrIn.stWhy}}"></label></div>
+<div class="pg-xrow"><label class="sv-lab">{{pgPrStLab}}<input class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" value="{{pgPr.stA}}" onChange="{{pgPrIn.stA}}"></label><label class="sv-lab">Why<input class="sv-fld sv-f" type="text" autocomplete="off" maxlength="200" value="{{pgPr.stWhy}}" onChange="{{pgPrIn.stWhy}}"></label></div>
 <p class="kit-p kit-muted">These change your cost view only, never the customer price.</p>
 </fieldset>
-<fieldset class="pg-fs"><legend>Adjustments, Owner only</legend>
+<sc-if value="{{pgPrAdjShow}}" hint-placeholder-val="{{true}}"><fieldset class="pg-fs"><legend>Adjustments, Owner only</legend>
 <sc-for list="{{pgPrDisc}}" as="x" hint-placeholder-count="0"><div class="pg-xrow pg-xrow3"><label class="sv-lab">{{x.lab}}<input id="{{x.idT}}" class="sv-fld sv-f" type="text" autocomplete="off" maxlength="120" value="{{x.t}}" onChange="{{x.inT}}"></label><label class="sv-lab">Dollars<input class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" value="{{x.a}}" onChange="{{x.inA}}"></label><label class="sv-lab">Why<input class="sv-fld sv-f" type="text" autocomplete="off" maxlength="200" value="{{x.why}}" onChange="{{x.inW}}"></label><button type="button" class="kit-act sv-f" aria-label="Remove discount {{x.n}}" onClick="{{x.rm}}">Remove</button></div></sc-for>
 <div class="kit-row"><button type="button" class="kit-act sv-f" onClick="{{pgPrDAdd}}">Add a discount line</button><span class="kit-p kit-muted">It prints as its own line with a minus sign.</span></div>
 <div class="kit-row"><button type="button" class="kit-act sv-f" disabled="{{pgTrue}}" aria-describedby="pg-exc-why">Add the excise line</button><span id="pg-exc-why" class="pg-chiptext">unknown · Excise factor · MNY-4 · CPA</span></div>
 <div class="kit-row"><button type="button" class="kit-act sv-f" disabled="{{pgTrue}}" aria-describedby="pg-oh-why">Override overhead for this job</button><button type="button" class="kit-act sv-f" disabled="{{pgTrue}}" aria-describedby="pg-oh-why">Back-solve from a target margin</button></div>
 <p id="pg-oh-why" class="kit-p kit-muted">Overhead and margin are unset (PRC-5, PRC-6). <span class="pg-chiptext">{{pgOhChip}}</span></p>
-</fieldset>
+</fieldset></sc-if>
 </sc-if>
 <p class="kit-p">{{pgT.prepNote}}</p>
 <sc-if value="{{pgOffline}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Preparing a version needs a connection. Nothing was saved.</p></sc-if>
@@ -9056,7 +9056,7 @@ pgTicks: [4, 5, 6, 7, 8, 9, 10, 11, 12].map((p) => ({ left: ((p - 4) / 8 * 100) 
 pgShReady: pn.ready, pgShFirst: pn.first, pgShLoading: pn.loading, pgShUnavail: pn.unavailable, pgShRetry: pn.retry, pgAsOf: pn.offline, pgShFirstText: (panel('Sent history (Quote)') || {}).first || 'Nothing sent yet.',
 pgPage: [], pgSigned: [],
 pgShNone: (J.versions || []).some((v) => v.state === 'accepted') && job !== 'P-1041' ? 'No hand-over is on file for this job.' : 'Nothing sent yet.' };
-Object.assign(out, { pgShowPlan: true, pgShowScale: true, pgShowInsp: true, pgShowAsk: true, pgShowMat: true, pgWarrShow: true, pgPlanStreet: 'S Larkspur Ave', pgAskWho: 'Morgan Tate · Thu Nov 12, 7:05 pm', pgInspLink: 'Open P-1041 inspection notes',
+Object.assign(out, { pgShowPlan: true, pgShowScale: true, pgShowInsp: true, pgShowAsk: true, pgShowMat: true, pgWarrShow: true, pgPrAdjShow: true, pgTpFloorShow: true, pgTpFloorText: 'not checked · PRC-7', pgPrStLab: 'Steep add-on for the 7.00/12 section, dollars', pgFoldText: 'A job at or above 7.00/12 can be approved only with a typed price until the pitch add-on is set. The typed price replaces the computed total.', pgPlanStreet: 'S Larkspur Ave', pgAskWho: 'Morgan Tate · Thu Nov 12, 7:05 pm', pgInspLink: 'Open P-1041 inspection notes',
 pgReturnLabel: 'Return to Gabe…', pgHoldRepText: 'Carson enters the date.', pgSubSentText: 'Sent to Carson for approval · 10:24 am', pgAsOfText: NOW.asOf, pgOhChip: 'unknown · Per-job overhead cap · PRC-8 · Carson',
 pgSubNotePh: 'Can you set a price for the steep front?', pgOffWhyPh: 'Customer wants the garage left', pgHrefTotal: '#job=P-1041&s=total', pgHrefAgr: 'Project-Agreement.dc.html#job=P-1041&from=accepted', pgHrefCo: 'Project-Production.dc.html#job=P-1041&s=changes',
 pgHrefGar: 'Project-Measure.dc.html#job=P-1041&s=garage', pgHrefMeas: 'Project-Measure.dc.html#job=P-1041', pgHrefChk: 'Project-Measure.dc.html#job=P-1041&s=checklist' });

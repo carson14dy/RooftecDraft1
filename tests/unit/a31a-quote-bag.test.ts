@@ -2,12 +2,12 @@ import { readFileSync, readdirSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { NO_ACTIONS, NO_UI, quoteBag, type QuoteInput, type UiState } from "../../app/pages/project/quote/bag";
+import { NO_ACTIONS, NO_PREP, NO_UI, quoteBag, type QuoteInput, type UiState } from "../../app/pages/project/quote/bag";
 import {
   acceptMethod, acceptVersion, approveVersion, LOADING, prepareVersion, type JobHead, type QuoteData, type QuoteDetail, type QuotePageBody, type QuoteVersionHead, type SectionBody, type DeliveryView,
   typedDay, typedDollars, typedFinalPrice, uploadSignedCopy, withdrawVersion, returnVersion, voidVersion, declineVersion,
 } from "../../app/pages/project/quote/data";
-import { HOLE_KEYS, SHOW_KEYS, WARRANTY_KEY } from "../../app/pages/project/quote/repin-keys";
+import { ADJ_KEY, FLOOR_KEY, HOLE_KEYS, SHOW_KEYS, WARRANTY_KEY } from "../../app/pages/project/quote/repin-keys";
 import { wordKey } from "../../app/pages/project/quote/words";
 
 // A31a P1: the Quote page's bag. The keys come from the generated page itself (PageBody and PageAfter, the project frame it draws first, and the
@@ -317,12 +317,26 @@ describe("no design sample text reaches the bag", () => {
 // nothing where the branch is not drawn.
 describe("the re-pin's holes and gates", () => {
   it("names every hole and gate the generated page reads, each defined, and gates the warranty fieldset off", () => {
-    for (const k of [...HOLE_KEYS, WARRANTY_KEY]) expect(TOP, k).toContain(k);
+    for (const k of [...HOLE_KEYS, WARRANTY_KEY, ADJ_KEY, FLOOR_KEY]) expect(TOP, k).toContain(k);
     for (const role of ["owner_admin", "project_manager", "estimator", "general_contractor"] as const) {
       const b = bag({ role });
       for (const k of HOLE_KEYS) expect(typeof b[k], `${role} ${k}`).toBe("string");
       expect(b[WARRANTY_KEY], role).toBe(false);
+      expect(b[ADJ_KEY], `${role} the engine-less adjustments fieldset is off`).toBe(false);
     }
+  });
+
+  it("words the prepare sheet's steep add-on label from the chosen section's own pitch, and the typed-price fold and floor row from the engine", () => {
+    const draft = { sections: [section({ id: "s1", name: "Back", pitch: { kind: "exact", rise: "8.50" } }), section({ id: "s2", name: "Garage", pitch: { kind: "unknown" } })], workNotIncluded: [] } as never;
+    const b = bag({ data: data({ draft }) });
+    expect(b.pgPrStLab).toBe("Steep add-on for the 8.50/12 section, dollars");
+    expect(bag({ data: data({ draft }), ui: ui({ prep: { ...NO_PREP, labSec: "s2" } }) }).pgPrStLab).toBe("Steep add-on for the chosen section, dollars");
+    expect(b.pgPrStLab).not.toContain("7.00");
+    expect(b.pgFoldText).toBe("The typed price replaces the computed total.");
+    expect(b).toMatchObject({ pgTpFloorShow: true, pgTpFloorText: "not checked · PRC-7" });
+    const none = bag({ data: data({ detail: detailOf(v2, { warnings: [] }) }) });
+    expect(none).toMatchObject({ pgTpFloorShow: false, pgTpFloorText: "" });
+    expect(bag({ role: "estimator", data: data({ quote: quote([v1, v2], { can: { ...CAN, costs: false } }) }) })).toMatchObject({ pgTpFloorShow: false, pgTpFloorText: "" });
   });
 
   it("fills the links with the job's own address, never the sample job's", () => {

@@ -4992,5 +4992,9 @@
  "app.a-signed-pdf-the-customer-sent-back": "Un PDF firmado que el cliente devolvió",
  "app.a-photo-of-the-signed-form": "Una foto del formulario firmado",
  "app.signed-paper-in-person": "Papel firmado, en persona",
- "app.close-this-dialog": "Cerrar este cuadro"
+ "app.close-this-dialog": "Cerrar este cuadro",
+ "app.steep-add-on-for-the-x-section-dollars": "Recargo por pendiente fuerte para la sección de {1}, en dólares",
+ "app.steep-add-on-for-the-chosen-section-dollars": "Recargo por pendiente fuerte para la sección elegida, en dólares",
+ "app.the-typed-price-replaces-the-computed-total": "El precio escrito reemplaza el total calculado.",
+ "app.not-checked-prc-7": "sin revisar · PRC-7"
 }

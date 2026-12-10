@@ -469,7 +469,12 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
     return typeof f === "function" ? (f as (file: string, hash: string) => string)(file, hash) : shellHref(file, hash);
   };
   const asOf = offline ? asOfText(i.fetchedAt, i.timeZone) : "";
+  // The steep add-on goes on the chosen section (Quote.tsx: the picked one, else the first in scope), so its label names that section's own pitch.
+  const stSec = draftSecs.find((s) => s.id === pr.labSec) ?? draftSecs.find((s) => s.scope.kind === "in-scope");
   const holes = {
+    pgPrStLab: stSec && stSec.pitch.kind !== "unknown" ? tp("Steep add-on for the {1} section, dollars", pitchText(stSec.pitch)) : t("Steep add-on for the chosen section, dollars"),
+    // The typed-price fold says only what holds on every job. The Margin floor row shows only when this version's own warnings say the floor was not checked.
+    pgFoldText: t("The typed price replaces the computed total."), pgTpFloorShow: costs && warnCodes.has("floor-not-checked"), pgTpFloorText: costs && warnCodes.has("floor-not-checked") ? t("not checked · PRC-7") : "",
     pgHrefTotal: "#pg-tot-h", pgHrefAgr: link("Project-Agreement", `#job=${jobId}&from=accepted`), pgHrefCo: link("Project-Production", `#job=${jobId}&s=changes`),
     pgHrefGar: link("Project-Measure", `#job=${jobId}&s=garage`), pgHrefMeas: link("Project-Measure", `#job=${jobId}`), pgHrefChk: link("Project-Measure", `#job=${jobId}&s=checklist`),
     pgReturnLabel: `${t("Return to the estimator")}…`,

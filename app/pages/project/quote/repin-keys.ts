@@ -9,12 +9,16 @@ import type { Bag } from "../../../ui/runtime";
 export const SHOW_KEYS = ["pgShowPlan", "pgShowScale", "pgShowInsp", "pgShowAsk", "pgShowMat"] as const;
 /** The prepare sheet's warranty fieldset: drawn only when the bag can fill its choices. */
 export const WARRANTY_KEY = "pgWarrShow";
+/** Gates for the prepare sheet's "Adjustments, Owner only" fieldset (a discount line, the excise line, an overhead override and the back-solve have no engine behind them)
+ * and the typed-price sheet's "Margin floor" row (drawn only when the version's own warnings say the floor was not checked). True in the design's logic, false live. */
+export const ADJ_KEY = "pgPrAdjShow";
+export const FLOOR_KEY = "pgTpFloorShow";
 /** The holes, text and attribute, that the sample's own words and links used to fill (design `Object.assign(out, …)` after `pgShNone`). */
 export const HOLE_KEYS = [
-  "pgPlanStreet", "pgAskWho", "pgInspLink", "pgReturnLabel", "pgHoldRepText", "pgSubSentText", "pgAsOfText", "pgOhChip", "pgAccVer", "pgSubNotePh", "pgOffWhyPh",
+  "pgPlanStreet", "pgAskWho", "pgInspLink", "pgReturnLabel", "pgHoldRepText", "pgSubSentText", "pgAsOfText", "pgOhChip", "pgAccVer", "pgSubNotePh", "pgOffWhyPh", "pgPrStLab", "pgFoldText", "pgTpFloorText",
   "pgHrefTotal", "pgHrefAgr", "pgHrefCo", "pgHrefGar", "pgHrefMeas", "pgHrefChk",
 ] as const;
 
 export function repinKeys(): Bag {
-  return { ...Object.fromEntries(SHOW_KEYS.map((k) => [k, false])), [WARRANTY_KEY]: false, ...Object.fromEntries(HOLE_KEYS.map((k) => [k, ""])) };
+  return { ...Object.fromEntries(SHOW_KEYS.map((k) => [k, false])), [WARRANTY_KEY]: false, [ADJ_KEY]: false, [FLOOR_KEY]: false, ...Object.fromEntries(HOLE_KEYS.map((k) => [k, ""])) };
 }

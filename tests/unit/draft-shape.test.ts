@@ -13,7 +13,7 @@ import {
 } from "@rooftec/domain/server";
 
 import { type FixtureSection, type FixtureStructure, sectionInput, structureInput } from "../../packages/domain/test/fixture-input";
-import { COST_KEYS, shapeDraftQuote } from "../../server/draft-quote";
+import { COST_KEYS, COST_WARNING_CODES, shapeDraftQuote } from "../../server/draft-quote";
 
 // FX02 for the draft quote's JSON (T11, D8): without cost.read no internal cost key is present at all, and no
 // synthetic supplier price appears anywhere; an unknown is never serialized as 0, "0.00" or null; bigints go
@@ -133,7 +133,7 @@ describe("shapeDraftQuote (FX02)", () => {
     expect(JSON.stringify(withCosts)).toContain("99.47");
   });
 
-  it("keeps the customer prices, quantities, price states and warnings for everyone", () => {
+  it("keeps the customer prices, quantities, price states and the non-cost warnings for everyone", () => {
     expect(without.directRate.cash.total).toEqual({ known: true, value: "9250.00" });
     expect(without.directRate.insurance.total).toEqual({ known: true, value: "10500.00" });
     expect(without.costDerived.total.known).toBe(true);
@@ -142,7 +142,9 @@ describe("shapeDraftQuote (FX02)", () => {
     const starter = without.takeoff.lines.find((l) => l.key === "starter")!;
     expect(starter.price).toEqual({ state: "stale", ageHours: "1", observedAt: new Date(Number(NOW - 3_600_000n)).toISOString() });
     expect(without.warnings.length).toBeGreaterThan(0);
-    expect(without.warnings).toEqual(withCosts.warnings);
+    // A31a E1: the cost and margin warning codes go only to a role that reads costs; every other warning reaches everyone.
+    expect(without.warnings).toEqual(withCosts.warnings.filter((w) => !COST_WARNING_CODES.has(w.code)));
+    expect(withCosts.warnings.some((w) => COST_WARNING_CODES.has(w.code))).toBe(true);
   });
 
   it("sends bigints as strings, so the JSON never fails or loses digits", () => {

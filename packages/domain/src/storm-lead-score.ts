@@ -1,7 +1,9 @@
 /**
  * The storm walk list's score (A42a-2). Pure code: no I/O.
  *
- * ported from storm-atlas e969d5e / Storm Atlas 6a338b0 storm_leads.py:102-125 (score), :28 (tiers), :449-452 (order)
+ * ported from storm-atlas e969d5e / Storm Atlas 6a338b0 storm_leads.py:102-125 (score), :28 (tiers), :449-452 (order).
+ * One difference: hail points round half up (Math.round), where Python's round() rounds half to even, so a 1.75 in report gives 53 here and
+ * 52 there. Storm Atlas's radar bins never land on a half; Rooftec's quarter-inch reports can. No tier changes at today's weights.
  *
  * Rules kept with it:
  * - The weights are CNV-1 to CNV-10 of docs/spec/constants.md, read from CONSTANTS; this file holds no number of its own.

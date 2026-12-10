@@ -253,9 +253,9 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
   }
   const dated = roofPermits.flatMap((p) => {
     const d = layerDay(p.finalized_ms === null ? null : Number(p.finalized_ms)) ?? layerDay(p.issued_ms === null ? null : Number(p.issued_ms));
-    if (!d) return [];
     const point = p.lat !== null && p.lon !== null ? { lat: p.lat, lon: p.lon } : null;
-    return [{ address: p.address, day: d.day, point, parcels: permitParcels.get(p.object_id) ?? new Set<string>() }];
+    // A42a-2 review: a Roof permit with no date is still a record. It makes the roof part unknown, never "no City roof record".
+    return [{ address: p.address, day: d ? d.day : null, point, parcels: permitParcels.get(p.object_id) ?? new Set<string>() }];
   });
 
   for (const b of buildings) {
@@ -266,8 +266,13 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
     else {
       const mine = new Set((byBuilding.get(b.id) ?? []).map((r) => r.object_id));
       const onParcel = (p: (typeof dated)[number]) => p.point === null || (inCityExtent(p.point) !== false && [...p.parcels].some((o) => mine.has(o)));
-      const latest = dated.filter((p) => addressMatches(one.address, p.address) && onParcel(p)).map((p) => p.day).sort().pop();
-      out.set(b.id, { input: latest ? { kind: "permit", date: latest } : { kind: "none" }, address: one.address });
+      const here = dated.filter((p) => addressMatches(one.address, p.address) && onParcel(p));
+      const latest = here.map((p) => p.day).filter((d): d is string => d !== null).sort().pop();
+      const undated = here.some((p) => p.day === null);
+      out.set(b.id, {
+        input: undated && !latest ? { kind: "unknown", why: "a City Roof permit with no date" } : latest ? { kind: "permit", date: latest } : { kind: "none" },
+        address: one.address,
+      });
     }
   }
   return out;

@@ -47,7 +47,7 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
   }
 
   let permitNo = 4300000;
-  async function permit(address: string, status: string, workClass: string, finalizedMs: number, point?: { lat: number; lng: number }) {
+  async function permit(address: string, status: string, workClass: string, finalizedMs: number | null, point?: { lat: number; lng: number }) {
     permitNo++;
     await w.pool.query(
       `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, point, raw, data_as_of, source_line)
@@ -211,6 +211,21 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
       expect(row(k), k).toMatchObject({ score: 63 });
       expect(row(k).parts[1]!.label, k).toBe("no City roof record since 2015");
     }
+  });
+
+  it("reads a City Roof permit with no date as an unknown roof, never as no record (review, 2026-12-10)", async () => {
+    const DAY3 = "2026-06-14";
+    const here = { lat: 43.4704, lng: -96.6192 };
+    await report("hail", 1.25, 43.47, -96.62, `${DAY3}T22:00:00Z`);
+    await building("p-undated", here, { address: "2400 Walk Ave" });
+    await permit("2400 Walk Ave", "Finaled", "Reshingle", null, here);
+    const r = await get(w.ownerA, `day=${DAY3}`);
+    expect(r.status).toBe(200);
+    const row = r.body.rows.find((x: { buildingId: string }) => x.buildingId === ids["p-undated"]) as { score: number | null; tier: string | null; parts: Array<{ points: number | null; label: string }> };
+    expect(row.score).toBeNull();
+    expect(row.tier).toBeNull();
+    expect(row.parts[1]!.points).toBeNull();
+    expect(row.parts.some((p) => p.label === "no City roof record since 2015")).toBe(false);
   });
 
   it("gives the same list when run twice, and honours the limit (at most 500)", async () => {

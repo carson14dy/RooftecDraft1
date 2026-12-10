@@ -384,6 +384,7 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
     // the table there until a later task builds the view that leaves money out.
     const probes = (): Array<[string, "read" | "full", string, string]> => [
       ["pipeline", "read", "GET", "/api/projects"],
+      ["pipeline", "read", "GET", "/api/pipeline"], // A27a: the Pipeline page's list
       ["pipeline", "full", "PATCH", `/api/projects/${ZERO}`],
       ["leads", "full", "POST", "/api/projects"],
       ["maps", "read", "GET", "/api/properties"],
@@ -616,6 +617,7 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       await clearStore();
       const sample: Array<[string, "read" | "full", string, string]> = [
         ["pipeline", "read", "GET", "/api/projects"],
+        ["pipeline", "read", "GET", "/api/pipeline"],
         ["quote", "read", "GET", `/api/projects/${exec.projectId}/quote`],
         ["quote", "full", "POST", `/api/projects/${ZERO}/estimate-options`],
         ["cost", "read", "GET", "/api/suppliers"],

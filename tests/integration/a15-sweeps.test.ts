@@ -80,6 +80,7 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   // kind of price, so the General contractor reads LAB-1 to LAB-4, Sales and the Project manager read the customer rates and LAB-2 and LAB-4, and Crew none.
   // The route already leaves out the value of any line the role may not see; the sweeps below name which lines carry one.
   { route: /^GET \/index\/:tab$/, path: /^\.rows\[\d+\]\.contract$/, why: "A47: the Jobs tab's contract on a job the role may read amounts of (Sales: their own jobs only; the Project manager and the Owner: every job); null for the General contractor and for Crew (refused), so the exemption never covers him. tests/integration/a47-lists.test.ts holds the matrix", except: "gc" },
+  { route: /^GET \/pipeline$/, path: /^\.rows\[\d+\]\.contract(Cents|Word)$/, why: "A27a: the Pipeline row's contract on a job the role may read amounts of (Sales: their own jobs only; the Project manager and the Owner: every job); withheld for the General contractor, so the exemption never covers him. tests/integration/a27a-pipeline.test.ts holds the matrix", except: "gc" },
   { route: /^GET \/settings$/, path: /^\.settings\[\d+\]\.value$/, why: "a price line's value, only for a role that sees that kind of price (server/settings.ts maySee)" },
 ];
 /** Routes that answer bytes or text, each with the reason it holds no customer money for the roles that can open it. */

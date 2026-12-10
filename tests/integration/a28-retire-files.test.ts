@@ -145,7 +145,7 @@ describe.skipIf(!hasDatabase)("A28 S2: retire, stale details and who opens a job
       expect(await listed(gc, projectId)).toEqual(["other", "permit"]);
       expect(await listed(gcOther, projectId)).toEqual(["permit"]);
       const one = (await w.request(w.ownerA, "GET", `/api/projects/${projectId}/job-documents`)).body.documents[0];
-      expect(Object.keys(one).sort()).toEqual(["createdAt", "createdBy", "id", "kind"]);
+      expect(Object.keys(one).sort()).toEqual(["createdAt", "createdBy", "fileName", "id", "kind"]);
       expect((await w.request(w.ownerA, "GET", `/api/projects/${randomUUID()}/job-documents`)).status).toBe(404);
       expect((await w.request(w.crewA, "GET", `/api/projects/${projectId}/job-documents`)).status).toBe(403);
     });

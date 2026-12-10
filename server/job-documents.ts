@@ -7,7 +7,7 @@ import type pg from "pg";
 
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
-import { assertGcScope, assertJobVisible, jobFacts } from "./job-scope";
+import { assertGcScope, assertJobVisible, jobFacts, SALES_NOT_YOURS } from "./job-scope";
 import { memberNames } from "./agreements";
 import type { BlobStore } from "./blob";
 import { withTenant } from "./db";
@@ -39,6 +39,7 @@ export interface StoredDocument {
   readonly sha256: string;
   readonly mediaType: string;
   readonly byteSize: number;
+  readonly fileName: string | null;
   readonly createdAt: string;
 }
 
@@ -51,11 +52,12 @@ interface DocumentRow {
   sha256: string;
   media_type: string;
   byte_size: number;
+  file_name: string | null;
   request_sha256: string;
   created_at: Date;
   created_by: string;
 }
-const COLS = "id, kind, project_id, crew_member_id, blob_key, sha256, media_type, byte_size, request_sha256, created_at, created_by";
+const COLS = "id, kind, project_id, crew_member_id, blob_key, sha256, media_type, byte_size, file_name, request_sha256, created_at, created_by";
 
 const viewOf = (r: DocumentRow): StoredDocument => ({
   id: r.id,
@@ -65,6 +67,7 @@ const viewOf = (r: DocumentRow): StoredDocument => ({
   sha256: r.sha256,
   mediaType: r.media_type,
   byteSize: r.byte_size,
+  fileName: r.file_name,
   createdAt: r.created_at.toISOString(),
 });
 
@@ -78,6 +81,8 @@ export interface StoreInput {
   readonly mediaType: MediaType;
   readonly key: string;
   readonly requestSha256: string;
+  /** The plain name the uploader typed (A28 S3); null when none. */
+  readonly fileName?: string | null;
 }
 
 /**
@@ -100,9 +105,9 @@ export async function storeJobDocument(c: pg.PoolClient, blobs: BlobStore, i: St
   await blobs.writePartial(company[0]!.id, uploadId, 0, i.bytes);
   const blobKey = await blobs.commitPartial(company[0]!.id, uploadId, sha256);
   const { rows } = await c.query<DocumentRow>(
-    `insert into job_document (company_id, project_id, crew_member_id, kind, blob_key, sha256, media_type, byte_size, idempotency_key, request_sha256)
-     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9) returning ${COLS}`,
-    [i.projectId ?? null, i.crewMemberId ?? null, i.kind, blobKey, sha256, i.mediaType, i.bytes.length, i.key, i.requestSha256],
+    `insert into job_document (company_id, project_id, crew_member_id, kind, blob_key, sha256, media_type, byte_size, file_name, idempotency_key, request_sha256)
+     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning ${COLS}`,
+    [i.projectId ?? null, i.crewMemberId ?? null, i.kind, blobKey, sha256, i.mediaType, i.bytes.length, i.fileName ?? null, i.key, i.requestSha256],
   );
   return { document: viewOf(rows[0]!), created: true };
 }
@@ -110,6 +115,21 @@ export async function storeJobDocument(c: pg.PoolClient, blobs: BlobStore, i: St
 /** The request fingerprint of one upload: where it belongs, its kind and the bytes' hash, never the key. */
 export const uploadFingerprint = (owner: { projectId?: string; crewMemberId?: string }, kind: string, bytes: Buffer, mediaType: string, extra: Record<string, unknown> = {}) =>
   sha256Hex(canonicalJson({ ...owner, kind, mediaType, sha256: sha256Hex(bytes), ...extra }));
+
+/** What the uploader typed as the file's name (A28 S3): URL-decoded, trimmed, 1 to 200 characters, a plain name (no path, no control character). */
+export function fileNameOf(header: string | string[] | undefined): string | null {
+  if (header === undefined) return null;
+  let name: string;
+  try {
+    name = decodeURIComponent(String(header)).trim();
+  } catch {
+    throw new HttpError(400, "invalid", "x-rooftec-file-name must be a URL-encoded name.");
+  }
+  if (name === "") return null;
+  // eslint-disable-next-line no-control-regex
+  if (name.length > 200 || /[\\/\u0000-\u001f\u007f]/.test(name)) throw new HttpError(400, "invalid", "A file name is a plain name of at most 200 characters, with no slash or control character.");
+  return name;
+}
 
 /**
  * Who opens a project file (A28, W34; the design's pgFileMay): a permit, everyone who may open the job; the General contractor, only
@@ -128,10 +148,12 @@ export async function mayOpenProjectFile(c: pg.PoolClient, actor: Actor, project
 export function registerJobDocumentRoutes(api: express.Router, route: Route, deps: { db: pg.Pool; auth: Auth; blobs: BlobStore }): void {
   const { db, auth, blobs } = deps;
 
-  // A project's document. Owner/Admin any kind; Crew only the four field kinds and only on a job assigned to them.
+  // A project's document (A28 S3, W34: Add file). Owner/Admin any kind; the Project manager any kind but a supplier file; Sales on a job they
+  // sold; the General contractor on a job assigned to him; Crew only the four field kinds and only on a job assigned to them. The database's
+  // guard (102) asks the same again. Every role holds company.read; the role and job checks below and in the guard decide.
   api.post(
     "/projects/:id/job-documents",
-    rawUpload({ db, auth }, "photo.upload", async (req, actor, c, file) => {
+    rawUpload({ db, auth }, "company.read", async (req, actor, c, file) => {
       const projectId = idParam(req);
       const kind = String(req.headers["x-rooftec-kind"] ?? "");
       if (actor.role === "crew" && !CREW_DOCUMENT_KINDS.includes(kind)) {
@@ -140,9 +162,13 @@ export function registerJobDocumentRoutes(api: express.Router, route: Route, dep
       if (!(PROJECT_DOCUMENT_KINDS as readonly string[]).includes(kind)) {
         throw new HttpError(400, "invalid", `x-rooftec-kind must be one of ${PROJECT_DOCUMENT_KINDS.join(", ")}.`);
       }
+      if (kind === "supplier_file" && actor.role !== "owner_admin") throw new HttpError(403, "forbidden", "Only the Owner or an Admin adds a supplier file.");
+      const fileName = fileNameOf(req.headers["x-rooftec-file-name"]);
       const { rows: project } = await c.query("select 1 from project where id = $1", [projectId]);
       if (!project[0]) throw new HttpError(404, "not_found", "Not found.");
-      await assertGcScope(c, actor, projectId); // A15: the jobs his work covers (the count rule)
+      await assertJobVisible(c, actor, projectId);
+      await assertGcScope(c, actor, projectId, "assigned"); // W34: the job assigned to him
+      if (actor.role === "estimator" && !(await jobFacts(c, actor, projectId)).own) throw new HttpError(403, "not_your_job", SALES_NOT_YOURS);
       if (actor.role === "crew") {
         const { rows } = await c.query("select 1 from crew_assignment where project_id = $1 and user_id = $2 and ended_at is null", [projectId, actor.userId]);
         if (!rows[0]) throw new HttpError(403, "not_assigned", "This job is not assigned to you.");
@@ -153,7 +179,8 @@ export function registerJobDocumentRoutes(api: express.Router, route: Route, dep
         bytes: file.bytes,
         mediaType: file.mediaType,
         key: file.key,
-        requestSha256: uploadFingerprint({ projectId }, kind, file.bytes, file.mediaType),
+        fileName,
+        requestSha256: uploadFingerprint({ projectId }, kind, file.bytes, file.mediaType, fileName === null ? {} : { fileName }),
       });
       return { status: out.created ? 201 : 200, body: { document: out.document } };
     }),
@@ -172,7 +199,7 @@ export function registerJobDocumentRoutes(api: express.Router, route: Route, dep
       const visible: DocumentRow[] = [];
       for (const r of rows) if (await mayOpenProjectFile(c, actor, projectId, r.kind, r.created_by)) visible.push(r);
       const names = await memberNames(c, visible.map((r) => r.created_by));
-      return { body: { documents: visible.map((r) => ({ id: r.id, kind: r.kind, createdBy: names.get(r.created_by) ?? null, createdAt: r.created_at.toISOString() })) } };
+      return { body: { documents: visible.map((r) => ({ id: r.id, kind: r.kind, fileName: r.file_name, createdBy: names.get(r.created_by) ?? null, createdAt: r.created_at.toISOString() })) } };
     }),
   );
 

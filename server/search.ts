@@ -3,6 +3,7 @@ import type express from "express";
 import type pg from "pg";
 
 import { type Action, type Actor, can } from "./authorize";
+import { JOB_SCOPE, scopeParam } from "./customers";
 import type { Handler } from "./http";
 import { searchNotes } from "./tools/notes";
 
@@ -104,21 +105,32 @@ export const REGISTRY: Group[] = [
   },
   {
     key: "customers",
-    async run({ c, q }) {
+    async run({ c, actor, q }) {
+      // One row per customer (a contact, or the survivor of a merged group), in the actor's job scope (customers.ts: Sales see their own jobs only).
+      if (!can(actor, "customer.read")) return [];
       const { rows } = await c.query(
-        `select pc.id, ct.name, p.id as project_id, p.job_number, pr.address_line, pr.unit, pr.city
-           from contact ct
-           join project_contact pc on pc.contact_id = ct.id and pc.company_id = ct.company_id
-           join project p on p.id = pc.project_id join property pr on pr.id = p.property_id
-          where ct.company_id = app_company_id() and lower(ct.name) like lower($1) and p.deleted_at is null
-          order by ct.name, p.job_number limit $2`,
-        [like(q.text), GROUP_CAP],
+        `with scoped as (
+           select ct.id, ct.name, ct.created_at, coalesce(ct.merged_into, ct.id) as survivor from contact ct
+            where ct.company_id = app_company_id()
+              and exists (select 1 from project_contact pc join project p on p.id = pc.project_id where pc.contact_id = ct.id and ${JOB_SCOPE})
+         ), hit as (select distinct survivor from scoped where lower(name) like lower($2))
+         select h.survivor as id,
+                case when $1::text is null then (select sv.name from contact sv where sv.id = h.survivor)
+                     else (select s.name from scoped s where s.survivor = h.survivor order by (s.id = s.survivor) desc, s.created_at, s.id limit 1) end as name,
+                j.job_number, pr.address_line, pr.unit, pr.city
+           from hit h
+           join lateral (select p.job_number, p.property_id from project_contact pc join project p on p.id = pc.project_id
+                          where pc.contact_id in (select s.id from scoped s where s.survivor = h.survivor) and ${JOB_SCOPE}
+                          order by p.job_number limit 1) j on true
+           join property pr on pr.id = j.property_id
+          order by 2, h.survivor limit $3`,
+        [scopeParam(actor), like(q.text), GROUP_CAP],
       );
       return rows.map((r) => ({
         id: r.id,
         title: r.name,
         subtitle: [formatJobNumber(r.job_number), addressLine(r)].filter(Boolean).join(" · "),
-        href: `/projects/${r.project_id}`,
+        href: `/team/customers?customer=${r.id}`,
       }));
     },
   },

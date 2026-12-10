@@ -3,7 +3,9 @@ import type express from "express";
 import type pg from "pg";
 
 import { type Action, type Actor, can } from "./authorize";
+import { searchDocuments } from "./documents";
 import type { Handler } from "./http";
+import { searchNotes } from "./tools/notes";
 
 /**
  * Search (A20b): one registry of search groups and one route, GET /api/search?q=<text>&in=<comma list of group keys>.
@@ -143,8 +145,14 @@ export const REGISTRY: Group[] = [
     },
   },
   { key: "messages", run: none },
-  { key: "notes", run: none },
-  { key: "documents", run: none },
+  { key: "notes", run: searchNotes },
+  {
+    key: "documents",
+    // A32: stored documents by kind title or job number; each row passes the list's per-row checks, so no role finds a paper it may not open.
+    async run({ c, actor, q }) {
+      return searchDocuments(c, actor, q, GROUP_CAP);
+    },
+  },
 ];
 
 export function registerSearchRoutes(api: express.Router, route: Route): void {

@@ -2,7 +2,7 @@ import type express from "express";
 import type pg from "pg";
 
 import { ISO_US } from "../clocks";
-import { HttpError } from "../authorize";
+import { type Actor, can, HttpError } from "../authorize";
 import { idParam, revision } from "../http";
 import { body, checkProject, hashOf, jobNumbers, keyOf, optionalId, plain, replayOf, type Route, staleOrNotMine } from "./common";
 
@@ -43,6 +43,25 @@ async function one(c: pg.PoolClient, id: string, membershipId: string) {
   const { rows } = await c.query<NoteRow>(`select ${COLS} from tool_note where id = $1 and membership_id = $2`, [id, membershipId]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
   return (await view(c, rows))[0]!;
+}
+
+/** The search group "notes" (A21): the caller's own notes whose title or body holds the text, pinned first, then newest. Roles without tools.notes get none. */
+export async function searchNotes({ c, actor, q, limit = 8 }: { c: pg.PoolClient; actor: Actor; q: { text: string }; limit?: number }) {
+  if (!can(actor, "tools.notes")) return [];
+  const pattern = `%${q.text.replace(/[\\%_]/g, "\\$&")}%`;
+  const { rows } = await c.query<{ id: string; title: string; body: string; project_id: string | null }>(
+    `select id, title, body, project_id from tool_note
+      where company_id = app_company_id() and membership_id = $1 and (title ilike $2 or body ilike $2)
+      order by pinned desc, updated_at desc, id limit $3`,
+    [actor.membershipId, pattern, limit],
+  );
+  const jobs = await jobNumbers(c, rows.map((r) => r.project_id));
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title.trim() || "Untitled note",
+    subtitle: (r.project_id ? jobs.get(r.project_id) : undefined) ?? r.body.replace(/\s+/g, " ").trim().slice(0, 80),
+    href: `/tools/notes?note=${r.id}`,
+  }));
 }
 
 export function registerNoteRoutes(api: express.Router, route: Route): void {

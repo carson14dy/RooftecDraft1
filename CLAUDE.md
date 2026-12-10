@@ -46,6 +46,8 @@ Hard limits. Each names who handles the thing instead.
   - vendor outputs such as Hover, Roofr or JobNimbus files (C3).
 
   Carson's recorded rates and signed constants live only in [docs/spec/constants.md](docs/spec/constants.md).
+
+  One exception (Carson, 2026-12-10: "having the real numbers in there isnt bad. Thats what I want"): real measurement numbers (pitches, areas, line lengths, waste) from Carson's own Roof Layer Studio houses may be used in fixtures and tests. Their addresses, owner names and any customer data still stay out.
 - **Copyleft (W9).**
   - GPL and AGPL tools (roofer, Blender, ODM, Documenso and the like) run unmodified as separate server processes.
   - The crew web app and every shipped client contain only permissively licensed code.
@@ -84,7 +86,7 @@ server/blob/       Blob-store interface: local-disk and S3-compatible (AWS S3) a
 packages/domain/   Pure money, pitch, quantity, pricing-mode, deadline-clock and idempotency code
 workers/geo/       Open-source draft jobs calling PDAL, roofer and Blender as separate processes
 db/migrations/     SQL: PostGIS, company_id plus RLS, audit trigger, version-immutability trigger
-fixtures/          Golden inputs and outputs; synthetic only
+fixtures/          Golden inputs and outputs; synthetic, plus real measurement numbers from Carson's own studio houses (2026-12-10)
 tests/             Unit, hook and integration tests (Vitest) and Playwright (tests/e2e)
 ops/               Development Compose (compose.yaml), the PostGIS image (postgis/), and backup/: the nightly backup, the restore drill, their systemd timer and the runbook
 deploy/            Production Compose and Caddy for the AWS host

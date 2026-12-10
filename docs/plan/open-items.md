@@ -306,3 +306,4 @@ A43 (2026-12-09):
 - A typed valid-until has no upper bound (CLK-11 unset).
 - Compare has no discount or warranty rows: the stored customer view holds neither.
 - Sales "submit for approval with a note" and "withdraw the request" (design D54) are not modelled: preparing is submitting today.
+- Compare shows a General contractor and Sales on another rep's job the section names, extras descriptions and work-not-included lines (no amounts), which the detail's customer preview hides; like A31a's free-text item, a dollar figure typed into such text would show. Hide the text too if Carson wants it.

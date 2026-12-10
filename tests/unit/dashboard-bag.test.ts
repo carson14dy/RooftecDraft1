@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import type { Bag } from "../../app/ui/runtime";
 import { dashBag, dateLine, nowTime, prodPeriod, statsAria, weekAria, whenText, type DashInput } from "../../app/pages/dashboard/bag";
 import type { LeadsBody, PipelineBody, ProductivityBody, ProjectsBody } from "../../server/dashboard-cards";
+import type { ApprovalsBody } from "../../server/approvals";
+import type { PaperworkBody, PaperworkRow } from "../../server/paperwork-dates";
 import type { CalendarFeedBody, CalendarFeedEvent } from "../../server/tools/calendar";
 
 // A25a: the Dashboard's page bag. The keys come from the generated screen itself, so a key the screen adds is caught here.
@@ -209,6 +211,7 @@ describe("A25a: the date line, the period and the clocks banner", () => {
     const denver = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: dec9, timeZone: "America/Denver" });
     expect(denver.pgNowLabel).toBe("Now 11:05");
     expect(denver.pgNowMark).toBe("Now 11:05");
+    expect([b.pgDatesSub, denver.pgDatesSub]).toEqual(["Soonest first · times are Central", "Soonest first · times are Mountain"]);
   });
   it("is empty of every clock text before the page has a clock (the server and the first client render)", () => {
     const b = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: null });
@@ -404,5 +407,110 @@ describe("A25b: the Team Hub and the leads map stay as A25a left them", () => {
     expect([b.pgCrew, b.pgBoardRows, b.pgBoardCols, b.pgChats]).toEqual([[], [], [], []]);
     expect([b.pgBoardCaption, b.pgUnread]).toEqual(["", "–"]);
     expect(b).toMatchObject({ kitMapShow: false, pgLegend: [], pgRefOn: false, pgRefNote: "", pgMapOn: true, pgOppOpen: 4, pgLeadsNow: 2 });
+  });
+});
+
+describe("A26: the Approvals card, the Paperwork dates card and the clock banner", () => {
+  const base = { pipeline: "loading", projects: "loading", leads: "loading" } as const;
+  const dec9 = new Date("2026-12-09T18:05:00Z");
+  const ap = (o: Partial<ApprovalsBody["approvals"] extends (infer R)[] | undefined ? R : never> = {}) => ({
+    id: "v1", jobId: "J1", jobNumber: "P-1001", versionNumber: 2, isChangeOrder: false, preparedBy: { userId: "u1", name: "Gabe Prep" }, preparedAt: "2026-12-09T15:30:00Z", href: "/projects/J1/quote", ...o,
+  });
+  const pr = (o: Partial<PaperworkRow> & Pick<PaperworkRow, "kind">): PaperworkRow => ({ jobId: "J1", jobNumber: "P-1001", label: o.kind, dueAt: null, dueDay: null, href: "/projects/J1/agreement", ...o });
+  // SD ends Mon Dec 14 2:10 pm Central (20:10 UTC); FTC Tue Dec 15; a later job's SD.
+  const sd1 = pr({ kind: "sd_signing", dueAt: "2026-12-14T20:10:00.000Z", dueDay: "2026-12-14" });
+  const ftc1 = pr({ kind: "ftc", dueDay: "2026-12-15" });
+  const sd2 = pr({ kind: "sd_signing", jobId: "J2", jobNumber: "P-1002", dueAt: "2026-12-20T20:10:00.000Z", dueDay: "2026-12-20", href: "/projects/J2/agreement" });
+  const full: PaperworkBody = { rows: [sd1, ftc1, pr({ kind: "refund", jobId: "J3", jobNumber: "P-1003", dueDay: "2026-12-16", href: "/projects/J3/payments" }), sd2,
+    pr({ kind: "lien", jobId: "J4", jobNumber: "P-1004", dueDay: "2027-02-01", provisional: true }), pr({ kind: "hold", unknownReason: "mail grace is not set" })] };
+  const bag = (o: Partial<DashInput>) => dashBag({ ...base, now: dec9, ...o });
+
+  it("Approvals: the groups the server sent, change orders first; an absent group is not shown; an empty one says so", () => {
+    const b = bag({ approvals: { approvals: [ap()], changeOrders: [ap({ id: "c1", isChangeOrder: true, versionNumber: 3, jobNumber: "P-1002" })], drafts: [] } });
+    expect(b.pgAp.groups.map((g: any) => [g.head, g.empty, g.emptyText])).toEqual([["Approvals · 2", false, "Nothing waits on your approval."], ["Drafts · 0", true, "No draft waits on you."]]);
+    expect(b.pgAp.groups[0].rows.map((r: any) => [r.kind, r.job, r.go, r.href])).toEqual([["Change order v3", "P-1002", "Review", "/projects/J1/quote"], ["Quote v2", "P-1001", "Review", "/projects/J1/quote"]]);
+    expect(b.pgAp.groups[0].rows[1].who).toBe("from Gabe Prep, today, 9:30 am");
+    expect(b.pgAp.groups[0].rows[1].aria).toBe("Quote v2, P-1001, from Gabe Prep, today, 9:30 am. Review");
+    // A person with no approval permission sees only their drafts; one with none of the three sees no group.
+    expect(bag({ approvals: { drafts: [] } }).pgAp.groups.map((g: any) => g.head)).toEqual(["Drafts · 0"]);
+    expect(bag({ approvals: {} }).pgAp.groups).toEqual([]);
+    expect(bag({ approvals: { approvals: [] } }).pgAp.groups[0]).toMatchObject({ head: "Approvals · 0", empty: true, emptyText: "Nothing waits on your approval." });
+  });
+
+  it("Drafts: waiting, returned with its note, withdrawn", () => {
+    const d = (o: object) => ({ ...ap(), status: "draft" as const, withdrawn: false, returnNote: null, ...o });
+    const rows = bag({ approvals: { drafts: [d({}), d({ status: "returned", returnNote: "Add the gutters" }), d({ status: "returned", withdrawn: true })] } }).pgAp.groups[0].rows;
+    expect(rows.map((r: any) => [r.status, r.go])).toEqual([["Draft, waiting for approval", "Open"], ["Returned: Add the gutters", "Open"], ["Withdrawn", "Open"]]);
+  });
+
+  it("Approvals: loading, unavailable and denied never say nothing waits", () => {
+    for (const a of ["loading", "unavailable", "denied", undefined] as const) {
+      const g = bag({ approvals: a }).pgAp.groups;
+      expect(g, String(a)).toHaveLength(1);
+      expect(g[0]).toMatchObject({ empty: true, rows: [] });
+      expect(JSON.stringify(g)).not.toMatch(/Nothing waits|No draft waits/);
+    }
+    expect(bag({ approvals: "unavailable" }).pgAp.groups[0].emptyText).toMatch(/cannot be shown right now/);
+  });
+
+  it("Paperwork dates: rows in the server's order with real times in the company's zone, unknown with its reason, lien provisional", () => {
+    const b = bag({ paperwork: full });
+    expect(b.pgDates.empty).toBe(false);
+    expect(b.pgDates.rows.map((r: any) => [r.job, r.what, r.when, r.note])).toEqual([
+      ["P-1001", "sd_signing", "Mon Dec 14, 2:10 pm", ""], ["P-1001", "ftc", "Tue Dec 15, 11:59 pm", ""], ["P-1003", "refund", "Wed Dec 16", ""], ["P-1002", "sd_signing", "Sun Dec 20, 2:10 pm", ""],
+      ["P-1004", "lien", "Mon Feb 1", "provisional"], ["P-1001", "hold", "unknown", "mail grace is not set"],
+    ]);
+    expect(b.pgDates.rows[0]).toMatchObject({ href: "/projects/J1/agreement", chip: null, aria: "P-1001, sd_signing, Mon Dec 14, 2:10 pm. Open the source card" });
+    // The same instant in Denver reads an hour earlier.
+    expect(bag({ paperwork: full, timeZone: "America/Denver" }).pgDates.rows[0].when).toBe("Mon Dec 14, 1:10 pm");
+    expect(bag({ paperwork: full, timeZone: "America/Denver" }).pgDatesSub).toBe("Soonest first · times are Mountain");
+  });
+
+  it("Paperwork dates: 'No legal clock is running.' only after a read that worked and found none", () => {
+    expect(bag({ paperwork: { rows: [] } }).pgDates).toEqual({ rows: [], empty: true });
+    for (const p of ["loading", "unavailable", "denied", undefined] as const) {
+      const d = bag({ paperwork: p }).pgDates;
+      expect(d.empty, String(p)).toBe(false);
+      expect(d.rows, String(p)).toHaveLength(1);
+      expect(d.rows[0].href).toBeUndefined();
+    }
+    expect(bag({ paperwork: "unavailable" }).pgDates.rows[0].what).toMatch(/cannot be shown right now/);
+  });
+
+  it("the banner names the job whose SD or FTC ends soonest, with that job's own ends, in the company's zone", () => {
+    const b = bag({ paperwork: full });
+    expect(b.pgClockBanner).toEqual({ job: "P-1001", href: "/projects/J1/agreement" });
+    expect([b.pgBannerSd, b.pgBannerFtc]).toEqual([" Mon 2:10 pm · ", " Tue 11:59 pm"]);
+    expect(bag({ paperwork: full, timeZone: "America/Denver" }).pgBannerSd).toBe(" Mon 1:10 pm · ");
+    // Another job's clock is soonest: its ends, not the first job's.
+    const other = bag({ paperwork: { rows: [sd2, pr({ kind: "ftc", jobId: "J2", jobNumber: "P-1002", dueDay: "2026-12-21", href: "/projects/J2/agreement" }), sd1] } });
+    expect(other.pgClockBanner.job).toBe("P-1002");
+    expect([other.pgBannerSd, other.pgBannerFtc]).toEqual([" Sun 2:10 pm · ", " Mon 11:59 pm"]);
+    // Only the FTC window is left: the SD one has ended.
+    expect([bag({ paperwork: { rows: [ftc1] } }).pgBannerSd, bag({ paperwork: { rows: [ftc1] } }).pgBannerFtc]).toEqual([" ended · ", " Tue 11:59 pm"]);
+    // An unknown window says unknown.
+    expect(bag({ paperwork: { rows: [sd1, pr({ kind: "ftc", unknownReason: "holiday table" })] } }).pgBannerFtc).toBe(" unknown");
+  });
+
+  it("only unknown legal clocks are running: the banner names that job and says unknown for each window; a dated one elsewhere still wins", () => {
+    const unknownSd = pr({ kind: "sd_signing", unknownReason: "x" });
+    const unknownFtc = pr({ kind: "ftc", unknownReason: "holiday table" });
+    const b = bag({ paperwork: { rows: [pr({ kind: "refund", dueDay: "2026-12-16" }), unknownSd, unknownFtc, pr({ kind: "sd_signing", jobId: "J9", jobNumber: "P-1009", unknownReason: "y" })] } });
+    expect(b.pgClockBanner).toEqual({ job: "P-1001", href: "/projects/J1/agreement" });
+    expect([b.pgBannerSd, b.pgBannerFtc]).toEqual([" unknown · ", " unknown"]);
+    // One of the two unknown: the other window is not in the list, so it has ended.
+    const half = bag({ paperwork: { rows: [unknownFtc] } });
+    expect([half.pgClockBanner.job, half.pgBannerSd, half.pgBannerFtc]).toEqual(["P-1001", " ended · ", " unknown"]);
+    // A dated window on another job is the soonest running one: it names that job.
+    expect(bag({ paperwork: { rows: [unknownSd, sd2] } }).pgClockBanner.job).toBe("P-1002");
+  });
+
+  it("no running legal clock, or no read that worked: no banner and no design text", () => {
+    for (const p of [{ rows: [] }, { rows: [pr({ kind: "refund", dueDay: "2026-12-16" }), pr({ kind: "hold", unknownReason: "x" })] }, "loading", "unavailable", "denied", undefined] as Array<PaperworkBody | "loading" | "unavailable" | "denied" | undefined>) {
+      const b = bag({ paperwork: p });
+      expect([b.pgClockBanner, b.pgBannerSd, b.pgBannerFtc], JSON.stringify(p)).toEqual([null, "", ""]);
+    }
+    const text = JSON.stringify([bag({ paperwork: full, approvals: { approvals: [ap()] } }).pgAp, bag({ paperwork: full }).pgDates]);
+    expect(text).not.toMatch(/P-1039|P-1041|P-1036|Mon 2:10 pm · |Carson|Morgan|Owner override|Sunday not counted/);
   });
 });

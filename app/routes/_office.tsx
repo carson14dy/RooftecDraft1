@@ -14,7 +14,7 @@ import { useRail } from "../shell/rail";
 import { usePeopleActions } from "../shell/people";
 import { useShellWords } from "../shell/words";
 import { useSignOut } from "../shell/signout";
-import { takeViewerStale, viewerFrom, viewerSource, type Viewer } from "../lib/viewer";
+import { viewerIsStale, viewerFrom, viewerSource, type Viewer } from "../lib/viewer";
 // The design's shared styles (A2): the shell and kit sheets set element-wide rules, so they load with this layout only,
 // never on the old screens, the phones or the link page. The tokens and fonts come from the root.
 import kit from "../styles/kit.css?url";
@@ -49,8 +49,9 @@ export async function loader({ url, context }: LoaderFunctionArgs): Promise<View
 
 /** The viewer is read once: moving between office pages does not read it again; a form sent from a page does. */
 export const shouldRevalidate: ShouldRevalidateFunction = ({ formMethod, defaultShouldRevalidate }) =>
-  // markViewerStale(): the person changed a name or a team in the header, so the next read is let through, once (A13).
-  takeViewerStale() ? true : formMethod ? defaultShouldRevalidate : false;
+  // markViewerStale(): the person changed a name, a team or the language in the header, so the read is let through until
+  // that revalidation finishes (A13; usePeopleActions clears it), however many times the router asks.
+  viewerIsStale() ? true : formMethod ? defaultShouldRevalidate : false;
 
 export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const location = useLocation();

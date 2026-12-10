@@ -1,0 +1,40 @@
+# A28, Project frame and Overview (2026-12-10)
+
+- Mission: A28 Project frame and Overview (Rooftec); tier L; PR 112; branch `claude/a28-project-frame`. Brief `docs/briefs/a28-project-frame.md`; task record `docs/tasks/A28.md`; change notes `docs/changes/2026-12-10-a28-project-frame.md` and `docs/changes/2026-12-10-a28-repin.md`. Status as reported: CI green on 88675b6 (all jobs, including pixel gate, canvas, integration and e2e); the final head is pending CI (unchecked).
+- Who: Explore x3 (recon; sample-literal audit; plan rows, blob and audit). Builders: S1 (model file, migration 100); S2 (retire guard, stale 409 details, file kinds; worktree); S3 (who files, file names, migration 102; worktree); S4 (history, per-job export, overview read); P1 (page and frame); P2 (re-pin; worktree). Reviewer x1. Fixer x3. Checker x1 (stopped without a report). Advisor gates: plan (failed once: sentinel re-pin treated as certain because the bundle test reads the built module; claim details belong to A34; model file must work on S3; export needs a PDF; history scope undefined; passed on the second call). Done (failed once: older job-file kinds opened to PM/Sales and the record overclaimed; passed after fixes, with one filer-rule fix). Coordinator (Opus) tiered and accepted. Scribe wrote this note.
+- What: a project frame with the Overview and the tabs of the pinned design; a model file (cap PHO-3); retire guard (only an executed agreement blocks retire); 409 stale details; job-document file kinds and who files (W34 kinds follow `permissions.md:53`; older kinds keep their pre-A28 open and file rules); job-document file names; project history (rows by table, "customer's" wording); per-job export (needs a PDF); overview read; re-pinned sample house (identifying text removed; roof drawing kept).
+- When (`git log --oneline -5`, branch):
+  - eed50e8 A28: task record and state after the done gate (exit lines, level of done, checks as run)
+  - 2a1d024 Merge origin/main (A21 screen, A31a engine) into claude/a28-project-frame
+  - 8632289 A28: done-gate fixes (job-file kinds, model-file writes, PHO-3 cap, frame tabs, data model)
+  - bdf7f01 Merge pull request #110 from carson14dy/claude/a21-notes-tasks-screen
+  - f035678 A28: open items carry every gap A28 leaves, with its owner; change note readings from the done gate
+- Where: repo `RooftecDraft1`, branch `claude/a28-project-frame`. Files named in the summary: `db/migrations/100` (model file), `db/migrations/102_job_document_filers.sql` (who files; uncommitted at the time of this note), `docs/briefs/a28-project-frame.md`, `docs/tasks/A28.md`, `docs/changes/2026-12-10-a28-project-frame.md` (uncommitted), `docs/changes/2026-12-10-a28-repin.md`. Other folders touched (app, server, tests, fixtures) not listed (unchecked). Uncommitted changes were present when this note was written: `db/migrations/102_job_document_filers.sql` and `docs/changes/2026-12-10-a28-project-frame.md` (unchecked whether they are part of the reviewed head).
+- Why: give each job one project frame with the Overview and its tabs, so the office can read a job's state, history, files and export from one place.
+- How:
+  - Checks, as reported by the coordinator (not re-run by the scribe): CI green on 88675b6 across all jobs; final head pending CI. Checker's report was not received.
+  - Lessons (how-to):
+    - A generated page imported into production carries every literal of every branch into the bundle; re-pin before importing.
+    - Parallel builders in one tree need worktrees when migrations are involved.
+    - Integration tests sharing one PostgreSQL cluster can flake if two runs overlap.
+    - A fixer at its turn limit needs a narrow "continue" message.
+  - Verify again: `git log --oneline -5`; `git status -sb`; `npm run typecheck`; `npm test`; `npm run test:integration` with `TEST_DATABASE_URL` set; `npm run test:e2e`; `npm run secrets:check`; `npm run licenses:check`; `npm run constants:check`.
+- Decisions for Carson's yes (choices by the coordinator under the recommended-reading rule, not by Carson, 2026-12-10):
+  - The frame shows all eight tabs as the pinned design; hiding a tab is Carson's question (coordinator).
+  - Model file cap is PHO-3 (coordinator).
+  - Only an executed agreement blocks retire (coordinator).
+  - W34 file kinds follow `permissions.md:53`; older kinds keep their pre-A28 open and file rules (coordinator).
+  - History rows say "customer's" by table (coordinator).
+  - Re-pin removes identifying text from the sample house; the roof drawing stays (coordinator).
+  - Photos upload is not drawn in this task; it is an A28 follow-up (coordinator).
+  - Claim details belong to A34 (coordinator).
+- Held: none recorded.
+- Cost: $0 (not measured).
+- Vault: DYT Brain (`../dyt-brain`) not reachable this session; this note is parked here. Finish steps (links, CHANGELOG line, check-publish, brain build) were skipped. Carry this note into `00 Inbox` when the vault is back.
+- Next (open items for Carson):
+  - Five popups and Photos upload (A28 follow-up).
+  - Log a call (A29).
+  - Funding, product and sales language (A29, A34, A35).
+  - Job documents on S3 and their nightly backup (pre-existing).
+  - Frame-tab question for Carson: hide any of the eight tabs or keep all eight.
+  - CI result on the final head of PR 112 (unchecked).

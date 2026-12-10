@@ -211,45 +211,25 @@ test("F8: the typed pin and the password match mark their fields invalid and poi
   }
 });
 
-test("F23: the hub's panels carry the page's one h1", async ({ browser }) => {
+test("F23: the job page's panels carry the page's one h1 (A28: the Overview's permission panel)", async ({ browser }) => {
   const e = await signedIn(browser, estimator, 10);
   try {
     await e.page.goto(`/projects/${projectA}`);
-    // A15: Sales read every open job without amounts, so the hub shows (no "Permission needed" panel) with its one h1.
-    await expect(e.page.getByRole("heading", { name: "Permission needed" })).toHaveCount(0);
+    // A15: Sales read every open job without amounts, so the page shows (no "Permission needed" panel) with its one h1.
     await expect(e.page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(e.page.getByRole("heading", { name: "Permission needed" })).toHaveCount(0);
+    // ... and no customer amount on it (the old hub's "no figure" line, kept for the job page).
+    await expect(e.page.locator("#sv-main")).not.toContainText("$");
   } finally {
     await e.ctx.close();
   }
   const o = await signedIn(browser, owner, 11);
   try {
     await o.page.goto(`/projects/${randomUUID()}`);
-    await expect(o.page.getByRole("heading", { name: "Project not found" })).toBeVisible();
+    await expect(o.page.getByRole("heading", { name: "Job not found" })).toBeVisible();
     await expect(o.page.getByRole("heading", { level: 1 })).toHaveCount(1);
   } finally {
     await o.ctx.close();
-  }
-});
-
-test("F27: a tracker connector is lit into a step that is done or in progress", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 12);
-  try {
-    await page.goto(`/projects/${projectA}`);
-    await ready(page);
-    const steps = page.locator('[data-testid="stage-tracker"] > li');
-    await expect(steps).toHaveCount(8);
-    const colours = await steps.evaluateAll((els) => els.map((el) => ({ state: el.getAttribute("data-state"), bg: getComputedStyle(el, "::before").backgroundColor })));
-    const ACCENT = "rgb(195, 138, 41)";
-    for (const [i, s] of colours.entries()) {
-      if (i === 0) continue;
-      const lit = s.state === "done" || s.state === "in_progress";
-      if (lit) expect(s.bg, `step ${i} (${s.state}) connector`).toBe(ACCENT);
-      else expect(s.bg, `step ${i} (${s.state}) connector`).not.toBe(ACCENT);
-    }
-    expect(colours.map((c) => c.state)).toContain("done");
-    await shot(page, "R3-hub-1440");
-  } finally {
-    await ctx.close();
   }
 });
 

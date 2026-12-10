@@ -197,7 +197,11 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
     it("reads and writes Materials, costs, the schedule, the permit, the punch list and a crew's rate override", async () => {
       const mat = await get(jaran, `/api/projects/${exec.projectId}/materials`);
       expect(mat.status, JSON.stringify(mat.body)).toBe(200);
-      expect(mat.body.jobCosts).toBeUndefined(); // no contract, profit or margin
+      // A35: the Costs tab for him: direct, recorded and the permit fee, and still no contract, profit or margin.
+      expect(mat.body.jobCosts).toBeDefined();
+      expect(Object.keys(mat.body.jobCosts).sort()).toEqual(expect.arrayContaining(["direct", "recorded"]));
+      expect(mat.body.jobCosts.contract).toBeUndefined();
+      expect(mat.body.jobCosts.profit).toBeUndefined();
       expect((await get(gabe, `/api/projects/${exec.projectId}/materials`)).body.orders.every((o: { lines: Array<Record<string, unknown>> }) => o.lines.every((l) => !("unitPrice" in l)))).toBe(true);
       const sup = await post(jaran, "/api/suppliers", { idempotencyKey: key("sup"), name: "Synthetic Yard", kind: "other" });
       expect(sup.status, JSON.stringify(sup.body)).toBe(201);
@@ -799,8 +803,8 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
         expect(k!.recorded, m.email).toEqual({ withheld: true });
       }
       await clearStore();
-      // The General contractor: no cost.read, so no job costs; with a stored Margin read he holds permit.fee and sees every line.
-      expect(await keys(jaran)).toBeUndefined();
+      // A35: the General contractor holds purchase.read, so he reads the job costs; with a stored Margin read he holds permit.fee and sees every line.
+      expect(await keys(jaran)).toBeDefined();
       expect((await post(w.ownerA, "/api/permissions/roles", { role: "general_contractor", area: "margin", level: "read" })).status).toBe(201);
       expect(Object.keys((await keys(jaran))!).filter((k) => both.includes(k)).sort()).toEqual(both);
       await clearStore();

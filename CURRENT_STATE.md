@@ -308,7 +308,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 
 ## Next
 
-- **Studio intake draft 1 (2026-12-10), for Carson:** which studio fields are final (per-face areas and pitches, step flashing, headwall, drip edge, penetrations); entered or measured for a confirmed studio total; the studio should write null, not 0, for an unmeasured line; a licence for blender-suite. The A28 model-file link waits for `server/project-model.ts` on main (A28 and A31a own the project-page link).
+- **Studio intake draft 1 (2026-12-10), for Carson:** which studio fields are final (per-face areas and pitches, step flashing, headwall, drip edge, penetrations); entered or measured for a confirmed studio total; the studio should write null, not 0, for an unmeasured line; a licence for blender-suite. Each import links to the A28 model file live when it was saved; a link to the screen from the project pages is A28's and A31a's.
 
 - **Next task in this lane (coordinator, 2026-12-10): A27b** (Pipeline: board, lead work list, the retired, follow-up and lost-dead steps, and deletion of `Pipeline.logic.ts`). **A26** (Dashboard: Approvals and Paperwork dates, with the clock banner) follows it.
 

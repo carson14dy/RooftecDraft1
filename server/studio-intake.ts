@@ -101,6 +101,9 @@ interface ImportRow {
   imported_by: string;
   imported_by_name: string | null;
   imported_at: Date;
+  model_file_id: string | null;
+  model_attached_at: Date | null;
+  model_ended_at: Date | null;
 }
 
 interface LineRow {
@@ -151,8 +154,11 @@ async function canSeeEstimate(c: pg.PoolClient): Promise<boolean> {
 async function setsView(c: pg.PoolClient, project: ProjectRef, only?: string) {
   const { rows: sets } = await c.query<ImportRow>(
     `select i.id, i.file_name, i.sha256, i.byte_size, i.studio_format, i.studio_version, i.studio_name, i.studio_saved_at, i.house_source,
-            i.studio_tier, i.notes, i.imported_by, (select n.name from company_member_names() n where n.user_id = i.imported_by) as imported_by_name, i.imported_at
-       from studio_import i where i.project_id = $1 and ($2::uuid is null or i.id = $2) order by i.imported_at desc, i.id desc`,
+            i.studio_tier, i.notes, i.imported_by, (select n.name from company_member_names() n where n.user_id = i.imported_by) as imported_by_name, i.imported_at,
+            i.model_file_id, m.attached_at as model_attached_at, m.ended_at as model_ended_at
+       from studio_import i
+       left join job_model_file m on m.company_id = i.company_id and m.id = i.model_file_id
+      where i.project_id = $1 and ($2::uuid is null or i.id = $2) order by i.imported_at desc, i.id desc`,
     [project.id, only ?? null],
   );
   const ids = sets.map((s) => s.id);
@@ -209,6 +215,8 @@ async function setsView(c: pg.PoolClient, project: ProjectRef, only?: string) {
     importedBy: s.imported_by,
     importedByName: s.imported_by_name,
     importedAt: s.imported_at.toISOString(),
+    // A28: the job's model file live when this was saved (null when none was attached); ended later or not.
+    modelFile: s.model_file_id ? { id: s.model_file_id, attachedAt: s.model_attached_at!.toISOString(), ended: s.model_ended_at !== null } : null,
     lines: lines
       .filter((l) => l.import_id === s.id)
       .map((l) => {
@@ -279,8 +287,9 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
       const p = file.parsed;
       const { rows } = await c.query<{ id: string }>(
         `insert into studio_import (company_id, project_id, property_id, blob_key, sha256, byte_size, file_name, studio_format, studio_version, studio_name,
-           studio_saved_at, house_source, studio_tier, notes)
-         values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11, $12, $13)
+           studio_saved_at, house_source, studio_tier, notes, model_file_id)
+         values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11, $12, $13,
+           (select m.id from job_model_file m where m.company_id = app_company_id() and m.project_id = $1 and m.ended_at is null))
          on conflict (company_id, project_id, sha256) do nothing returning id`,
         [project.id, project.property_id, blobKey, sha256, file.bytes.length, file.fileName, p.format, p.version, p.name, p.savedAt, p.houseSource, p.tier, p.notes],
       );

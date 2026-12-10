@@ -336,6 +336,26 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
     });
   });
 
+  describe("the job's model file (A28)", () => {
+    it("links an import to the model file live on the job when it is saved, and to none when there is none", async () => {
+      const job = await buildRoof(w, sales, "77 Model File Ave", oneSection("1800", "6"));
+      const before = await save(w.ownerA, job, V1);
+      expect(before.status, JSON.stringify(before.body)).toBe(201);
+      expect(before.body.set.modelFile).toBeNull();
+      const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(300, 7)]);
+      const model = await w.send(w.ownerA, "POST", `/api/projects/${job.projectId}/model-file`, png, { "content-type": "image/png", "x-rooftec-file-name": "model.png" });
+      expect(model.status, JSON.stringify(model.body)).toBe(201);
+      const live = (await w.pool.query<{ id: string }>("select id from job_model_file where project_id = $1 and ended_at is null", [job.projectId])).rows[0]!.id;
+      const changed = JSON.stringify({ ...JSON.parse(V1), name: "Synthetic test roof, second save" });
+      const after = await save(w.ownerA, job, changed);
+      expect(after.status, JSON.stringify(after.body)).toBe(201);
+      expect(after.body.set.modelFile).toMatchObject({ id: live, ended: false });
+      // The earlier set keeps its own link (none); a link is fixed when the file is saved.
+      const list = await w.request(w.ownerA, "GET", base(job));
+      expect(list.body.sets.find((x: { id: string }) => x.id === before.body.set.id).modelFile).toBeNull();
+    });
+  });
+
   describe("after a quote version is accepted", () => {
     it("confirming still makes a new measurement and the accepted version's pinned measurements do not change", async () => {
       await addPrices(w, w.ownerA, ODD_PRICES);

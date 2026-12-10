@@ -18,7 +18,7 @@
   - `waste_pct` and `pitch` may be 0 and are reference-only.
   - A confirmed line's `measured_at` is the moment of confirmation.
   - Re-confirming after a retracted head writes a correction without `replace`.
-  - The A28 model-file link is not built: `server/project-model.ts` is not on main.
+  - 2026-12-10 (coordinator, after A28 merged): each import links to A28's model file live on the job when the file was saved (`studio_import.model_file_id`, null when none; fixed at save; the screen says which). A28's model file is a picture of the model (PNG, JPEG or WebP), not the studio JSON, so no storage was duplicated either way.
 - **Copy only (Carson, 2026-12-10, relayed):** blender-suite and blender-skills are read-only for this work. What Rooftec uses is a copy inside this repository, with no submodule, package dependency or runtime fetch. Each copied piece carries a header naming the source repository, file and commit.
 - **Tests added:** `tests/unit/studio-intake.test.ts`; `tests/integration/studio-intake.test.ts`; additions to `tests/unit/authorize.test.ts`, `tests/unit/client-bundle.test.ts`, `tests/integration/a47-purge.test.ts`, `tests/integration/t9-export-restore.test.ts` and `tests/integration/a15-sweeps.test.ts`. Synthetic fixtures: `fixtures/studio/synthetic-v1.rooftec.json`, `fixtures/studio/synthetic-v1-preset.rooftec.json`, `fixtures/studio/synthetic-detail.json` (made-up names, no address, store and product ids made up).
 - **Golden fixtures:** FX03 and FX04 unchanged. No expected value changed, so no sign-off was needed.
@@ -36,7 +36,6 @@
   - Whether a confirmed studio total is labelled `entered` (draft 1) or `measured`.
   - The studio and the pipeline should write null, not 0, for an unmeasured line (a change on their side).
   - The blender-suite licence: it has none, so only the shape is matched.
-  - Link to A28's model file once `server/project-model.ts` is on main (A28 and A31a own this).
   - A link to the screen from the project pages (A28 and A31a own this).
   - Purge refuses a job with a studio import, as it does for `project_waste`.
   - The screen's Spanish wording was written in-session, for Carson to check.

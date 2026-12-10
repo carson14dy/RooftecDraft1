@@ -41,8 +41,12 @@ create table studio_import (
   notes text[] not null default '{}',                         -- the pipeline file's sources and caveats, kept as the set's notes
   imported_by text not null default app_user_id() references auth_user ("id"),
   imported_at timestamptz not null default now(),
+  -- A28's model file (migration 100) that was live on the job when the studio file was saved, or null: the import links to it
+  -- rather than storing the model again (the brief). The server sets it from the job's own live row.
+  model_file_id uuid,
   unique (company_id, id),
   unique (company_id, project_id, sha256),
+  foreign key (company_id, model_file_id) references job_model_file (company_id, id),
   foreign key (company_id, property_id, project_id) references project (company_id, property_id, id),
   constraint studio_import_notes_shape check (
     studio_notes_ok(notes))

@@ -64,6 +64,7 @@ interface StudioSet {
   source: string;
   importedByName: string | null;
   importedAt: string;
+  modelFile: { id: string; attachedAt: string; ended: boolean } | null;
   name: string;
   savedAt: string | null;
   houseSource: string;
@@ -264,6 +265,9 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
         <div>
           <h2 id={`${idp}-h`}>{set.source}</h2>
           <p>{`${set.fileName} · imported by ${set.importedByName ?? "unknown"} on ${when(set.importedAt)}`}</p>
+          <p data-testid="studio-model-file">
+            {set.modelFile ? `Model file on the job when imported: attached ${when(set.modelFile.attachedAt)}` : "No model file was on the job when this was imported."}
+          </p>
         </div>
       </header>
       {set.notes.length > 0 ? (

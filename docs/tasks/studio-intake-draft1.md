@@ -47,3 +47,4 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 - `tests/e2e/studio-intake.spec.ts`: the Owner previews, saves and confirms; illustrative lines stay unconfirmable; the General contractor sees no estimate and cannot import; no sideways scroll at 1440 and 390 px. Passed locally (2 of 2) and in CI on 08c5e55.
 - Defects after review: lines tables hidden at 390 px (fixed); the export test still sent a file name (fixed). CI on 08c5e55: every job passed.
+- A28 link (after A28 merged, 2026-12-10): `studio_import.model_file_id`, set at save to the job's live model file; test "the job's model file (A28)" in tests/integration/studio-intake.test.ts. Local checks after the main merge: typecheck clean; `npm test` 3922 passed; studio-intake 27, plus t9-export-restore, a15-sweeps, a47-purge, a28-model-file and t11-draft-quote 138 passed; studio e2e 2 of 2.

@@ -4495,6 +4495,8 @@
  "app.studio-estimate": "Studio estimate",
  "app.studio-estimate-internal-reference-only-rooftec-prices-from-its-own-pricebook": "Studio estimate (internal reference only; Rooftec prices from its own pricebook)",
  "app.1-imported-by-2-on-3": "{1} · imported by {2} on {3}",
+ "app.model-file-on-the-job-when-imported-attached-1": "Model file on the job when imported: attached {1}",
+ "app.no-model-file-was-on-the-job-when-this-was-imported": "No model file was on the job when this was imported.",
  "app.structure": "Structure",
  "app.choose-a-structure": "Choose a structure",
  "app.section-for-the-roof-area": "Section (for the roof area)",

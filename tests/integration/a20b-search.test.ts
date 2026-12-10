@@ -102,9 +102,18 @@ describe.skipIf(!hasDatabase)("A20b: search", () => {
       expect(rowsOf(byAddress, "addresses").map((j) => j.href)).toContain(`/projects/${jobId}`);
       const byName = await search(who, "lindq");
       const cust = rowsOf(byName, "customers");
-      expect(cust).toHaveLength(1);
-      expect(cust[0]).toMatchObject({ title: "Zelda Lindqvist", href: `/projects/${jobId}` });
-      expect(cust[0]!.subtitle).toContain(number);
+      if (role === "sales") {
+        // A45: Sales see only customers of jobs they sold or are accountable for (server/customers.ts JOB_SCOPE), the same as the
+        // customer panel; this job is not theirs, so the customer is not listed (its panel would refuse them).
+        expect(cust).toHaveLength(0);
+      } else {
+        expect(cust).toHaveLength(1);
+        expect(cust[0]).toMatchObject({ title: "Zelda Lindqvist", href: expect.stringMatching(/^\/team\/customers\?customer=[0-9a-f-]{36}$/) });
+        expect(cust[0]!.subtitle).toContain(number);
+        // The row opens the customer panel for this viewer.
+        const id = /customer=([0-9a-f-]{36})$/.exec(cust[0]!.href)![1];
+        expect((await w.request(who, "GET", `/api/customers/${id}`)).status, cust[0]!.href).toBe(200);
+      }
       for (const r of [byAddress, byName, await search(who, number)]) {
         for (const g of groups(r)) {
           for (const row of g.rows) {

@@ -29,11 +29,13 @@ import { registerPhotoRoutes } from "./photos";
 import { registerProjectModelRoutes } from "./project-model";
 import { registerProjectHistoryRoutes } from "./project-history";
 import { registerProjectExportRoutes } from "./project-export";
+import { registerPaperworkRoutes } from "./paperwork-dates";
 import { registerProjectOverviewRoutes } from "./project-overview";
 import { registerVisibilityRoutes } from "./visibility";
 import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
+import { registerApprovalRoutes } from "./approvals";
 import { registerDashboardCardRoutes } from "./dashboard-cards";
 import { registerPricebookImportRoutes } from "./pricebook-import";
 import { registerCustomerRoutes } from "./customers";
@@ -375,6 +377,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerInquiryRoutes(api, route);
   registerPipelineRoutes(api, route); // A27a: the Pipeline page's list, counts and chips for the viewer
   registerDashboardCardRoutes(api, route); // A25a: /home/* (not /dashboard: counts and one job's own figure, no sum)
+  registerApprovalRoutes(api, route); // A26: /home/approvals, the Approvals card's groups for the viewer (no amount, no sum)
+  registerPaperworkRoutes(api, route, { rulesPack, settings: paymentSettings }); // A26: /home/paperwork, the Paperwork dates card (stored clocks, lien, valid-until; no amount)
 
   // ---------- the bell: notices and each person's choice of kinds (A20a) ----------
   registerNotificationRoutes(api, route);

@@ -49,6 +49,8 @@ export interface ViewerRecord {
   companyName: string;
   /** The revision a rename quotes (invariant 7). */
   companyRevision: number;
+  /** The company's IANA time zone (company.time_zone; the Dashboard's date line and "Last worked" read it). Absent in the sample build: Central. */
+  timeZone?: string;
   teamId: string;
   /** The person's team in this company; every company starts with "Team 1". */
   teamName: string;

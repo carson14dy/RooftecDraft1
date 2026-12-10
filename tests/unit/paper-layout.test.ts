@@ -11,9 +11,9 @@ const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
 const code = (f: string) => read(f).replace(/^\s*\/\/.*$/gm, "");
 
 describe("the paper layout (A8a, app/routes/_paper.tsx)", () => {
-  it("is in the production route table, in the public tree, holding the front door, sign in and set password (A24)", () => {
+  it("is in the production route table, in the public tree, holding sign in and set password (A24; the front door at / is the Dashboard in the office layout since A25a)", () => {
     const routes = code("app/routes.ts");
-    expect(routes).toContain('layout("routes/_paper.tsx", [index("routes/index.tsx"), route("sign-in", "routes/sign-in.tsx"), route("set-password", "routes/set-password.tsx")])');
+    expect(routes).toContain('layout("routes/_paper.tsx", [route("sign-in", "routes/sign-in.tsx"), route("set-password", "routes/set-password.tsx")])');
     // After the phones' layout and before the old public screens: tree 3 of plan 1.1.
     expect(routes.indexOf('layout("routes/_paper.tsx"')).toBeGreaterThan(routes.indexOf("old-screens-phone"));
     expect(routes.indexOf('layout("routes/_paper.tsx"')).toBeLessThan(routes.indexOf("old-screens-public"));
@@ -26,7 +26,7 @@ describe("the paper layout (A8a, app/routes/_paper.tsx)", () => {
   });
 
   it("each paper page loads its own sheets, the layout none", () => {
-    for (const f of ["app/routes/index.tsx", "app/routes/sign-in.tsx", "app/routes/set-password.tsx"]) {
+    for (const f of ["app/routes/sign-in.tsx", "app/routes/set-password.tsx"]) {
       const src = code(f);
       expect(src, f).toMatch(/export const links = /);
       expect(src, f).toContain("pages/SignIn.css?url");

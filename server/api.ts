@@ -3,6 +3,7 @@ import { LABOR_WARRANTY_NOT_SET, LABOR_WARRANTY_SUGGESTION, LIEN_DAYS_READING, t
 import type pg from "pg";
 import express, { type NextFunction, type Request, type Response } from "express";
 
+import { registerMapRoutes } from "./map/routes";
 import { defaultsAsOf, effectiveEngineSettings, registerSettingsRoutes, seamDefaultsAsOf, seamSettingsFor, type DefaultsAsOf, type SettingsFor } from "./settings";
 import { memberNames, registerAgreementRoutes } from "./agreements";
 import { type Auth, hasEndedAccess, inviteUser, resolveActor, revokeSessions } from "./auth";
@@ -406,6 +407,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- the shared building index: map tiles, a building, the list (MX1) ----------
   registerBuildingRoutes(api, route, binaryRoute);
   registerCanvassRoutes(api, route, binaryRoute);
+
+  // ---------- Maps: the layer seam, the building drawer, watched addresses and the storm-day notice (A41) ----------
+  registerMapRoutes(api, route);
 
   // ---------- the City's permit and parcel stores: reads by role, refresh, upload and tag change by the Owner or an Admin (A15c) ----------
   registerCityRoutes(api, route, { db, auth, city });

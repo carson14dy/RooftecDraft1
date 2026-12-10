@@ -54,3 +54,11 @@
   - No export of the second house was found on any branch.
   - The Spanish for "Studio model total" was written in-session.
 - **Environment:** the local database tests ran on PostgreSQL 16 (CI uses 18). The checker installed PostGIS 3 for PostgreSQL 16 in this container only.
+- **2026-12-10, merge of main (A30's Measure screen):**
+  - Main replaced `app/components/measurements/SectionsTable.tsx` with `app/pages/project/measure/`. The new screen carries the same fixes:
+    - its retract and correct sheets send the kind's ordinary method for a `studio_model_total` head (`ordinaryMethodFor`);
+    - it labels a studio total "Studio model total";
+    - it shows the whole-roof warning in its own group, worded by the server.
+  - Tests are added in `tests/unit/a30-measure-writes.test.ts` and `tests/unit/a30-measure-bag.test.ts`.
+  - Checks after the merge: typecheck exit 0; `npm test` 240 files passed, 1 skipped, 4367 tests passed; `words:check` ok; build built; secret scan clean.
+  - Database: studio-intake, t11-measurements, t11-draft-quote and t11-schema ran on PostgreSQL 16 here, 92 passed.

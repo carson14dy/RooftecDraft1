@@ -9,7 +9,10 @@
  *   sample time, written into the markup with no value behind it. It is left undrawn until the app keeps a real
  *   last-read time for its saved copies.
  *   Notes (P-11) and Tasks (P-12) in the rail, A21 (Carson, 2026-12-09: a single-user app for now): the "Mention a
- *   teammate" button and the My tasks / Team switch have no one else behind them, so they are left undrawn.
+ *   teammate" button and the My tasks / Team switch have no one else behind them, so they are left undrawn. They are found
+ *   by place, never by their label: in Español the word walk (app/shell/words.ts) rewrites the label. The mention button is
+ *   the 4th button of the formatting bar (Bold, Italic, Checklist, @, #) and the switch is the first thing in the popup's body;
+ *   tests/unit/live-popups.test.ts checks both places against the pinned markup.
  * The sample test build never loads this sheet: there the design's own values and sample time are drawn, as pinned.
  */
 #sv-help > .sh-addr:has(> span:first-child:empty),
@@ -17,7 +20,7 @@
 .sv-setlist > li:has(> #sh-alerts:not([aria-checked])),
 [data-sh-pop="CONN"] .sh-off,
 #sh-ntf .sh-asof,
-[data-sh-pop="P-11"] .rt-edbar > button[aria-label="Mention a teammate"],
-[data-sh-pop="P-12"] .rt-seg[aria-label="Whose tasks"] {
+[data-sh-pop="P-11"] .rt-edbar > button:nth-child(4),
+[data-sh-pop="P-12"] .rt-body > .rt-seg:first-child {
   display: none;
 }

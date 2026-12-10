@@ -3,6 +3,7 @@
 // shapes are the shell template's own (app/ui/legacy/_shell.logic.ts "P-11 Notes", "P-12 Tasks"). Plain text only; the server's
 // `today` and each task's `group` decide the headings; a task with no day is under "Coming up", never "Today"; one person, so
 // the "Team" view has no rows. No sample row is ever drawn: an empty list is an empty list.
+import { newKey } from "../../lib/api";
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
 import type { ToolsLoad } from "../../pages/tools/client";
@@ -12,13 +13,61 @@ export type RailState = ToolsLoad;
 /** Nothing read yet: the popups show their empty state. */
 export const NO_RAIL: RailState = { state: "loading", notes: [], tasks: [], today: "", defaultListId: null, lists: [], jobs: [] };
 
+/** What the rail says when a task cannot be added offline (the Tools page's own words). */
+export const OFFLINE_ADD = "Adding a task needs a connection. Nothing was saved.";
+/** What the rail says when a read failed: with the last good rows kept, and with none to keep. */
+export const UNREAD_STALE = "Your notes and tasks could not be refreshed. What is shown may be out of date.";
+export const UNREAD_NONE = "Your notes and tasks could not be read. Check the connection and try again.";
+
 export interface RailActions {
   /** Saves the typed text as a note; the layout clears the draft when it is saved. */
   saveNote(text: string): void;
   addTask(text: string): void;
   toggleTask(t: TaskRecord, done: boolean): void;
+  /** Says something in the shell's toast (an offline Enter in the task box). */
+  say(text: string): void;
 }
-export const NO_RAIL_ACTIONS: RailActions = { saveNote: () => undefined, addTask: () => undefined, toggleTask: () => undefined };
+export const NO_RAIL_ACTIONS: RailActions = { saveNote: () => undefined, addTask: () => undefined, toggleTask: () => undefined, say: () => undefined };
+
+/** The one person and company whose rows the rail holds: another person (or View as another) never sees these rows. */
+export const railWho = (w: { userId: string; companyId: string }) => w.companyId + ":" + w.userId;
+
+/** The rows the popups hold, with the person they were read for. */
+export interface RailHeld {
+  who: string;
+  state: RailState;
+}
+export const NO_HELD: RailHeld = { who: "", state: NO_RAIL };
+
+/**
+ * What the popups hold after a read for `who`. A read that fails is never drawn as an empty list ("unknown is not zero"): the last
+ * good rows for the same person stay, and `unread` says what to tell them. Rows read for another person are dropped.
+ */
+export function afterRead(held: RailHeld, who: string, d: RailState): { held: RailHeld; unread: "none" | "stale" | "empty" } {
+  if (d.state === "ready") return { held: { who, state: d }, unread: "none" };
+  if (held.who === who && held.state.state === "ready") return { held, unread: "stale" };
+  return { held: { who, state: { ...NO_RAIL, state: "unavailable" } }, unread: "empty" };
+}
+
+/**
+ * One idempotency key per draft (invariant 4): a press that gets no answer and is pressed again sends the same key, so the one
+ * note or task is never made twice. A change to the draft (`sig`) starts a new key; so does a saved draft (`done`).
+ */
+export function heldKeys(make: () => string = newKey) {
+  let held: { sig: string; key: string } | null = null;
+  return {
+    keyFor(sig: string): string {
+      if (!held || held.sig !== sig) held = { sig, key: make() };
+      return held.key;
+    },
+    done(): void {
+      held = null;
+    },
+  };
+}
+
+/** The rail's user text: a note's or task's title. The words walk (app/shell/words.ts) leaves what has this attribute as typed. */
+export const RAIL_USER_TEXT = '[data-sh-pop="P-11"] .rt-list .rt-tx > b, [data-sh-pop="P-12"] .rt-list .rt-tx > b';
 
 const AVATAR = "background:#E7EEF7;color:#1F3A5F";
 const ZONE = "America/Chicago";
@@ -79,7 +128,9 @@ export function railValues(i: RailInput): Bag {
   };
   const add = () => {
     const text = i.task.trim();
-    if (text && !i.offline) i.act.addTask(text);
+    if (!text) return;
+    if (i.offline) return i.act.say(OFFLINE_ADD);
+    i.act.addTask(text);
   };
   return {
     shNoteDraft: i.note,

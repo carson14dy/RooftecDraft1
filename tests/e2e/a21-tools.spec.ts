@@ -127,6 +127,24 @@ test("the Owner keeps a note and a task on the Tools page", async ({ context, pa
   await expect(page.getByRole("textbox", { name: "New task" })).toHaveAttribute("placeholder", "Add a task… try “Call the supplier tomorrow”");
   expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain("P-1039");
 
+  // In Español the word walk rewrites every aria-label: what is left undrawn is found by place, so it stays undrawn.
+  expect((await context.request.put("/api/me/language", { data: { language: "es" }, headers: { origin: baseURL! } })).ok()).toBe(true);
+  await page.goto("/tools/notes");
+  await expect(page.locator("html")).toHaveAttribute("lang", "es");
+  await expect(page.locator(".pg-bar > .pg-fb:visible")).toHaveCount(1); // only the job button stays
+  await expect(page.locator("#pg-note-body")).toBeVisible();
+  await page.goto("/tools/tasks");
+  await expect(page.locator(".pg-bar2 .rt-seg:visible")).toHaveCount(1); // the Layout switch; "Whose tasks" stays undrawn
+  await page.click("#rt-tab-notes");
+  await expect(pop).toHaveAttribute("data-sh-pop", "P-11");
+  await expect(pop.locator(".rt-edbar > button:visible")).toHaveCount(4); // the mention button stays undrawn
+  await page.click("#rt-tab-tasks");
+  await expect(pop).toHaveAttribute("data-sh-pop", "P-12");
+  await expect(pop.locator(".rt-seg:visible")).toHaveCount(0);
+  await expect(pop.locator("li", { hasText: "Rail task" })).toBeVisible(); // a title typed in English is left as typed
+  await page.keyboard.press("Escape");
+  expect((await context.request.put("/api/me/language", { data: { language: "en" }, headers: { origin: baseURL! } })).ok()).toBe(true);
+
   // The tools not live yet land on the old address; any other name is the 404.
   await page.goto("/tools/cal");
   await expect(page).toHaveURL(/\/planned\/calendar$/);

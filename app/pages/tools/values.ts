@@ -114,6 +114,31 @@ export interface ToolsUi {
   listId: string | null;
   pop: Pop | null;
 }
+/**
+ * The parts of the page left undrawn (single user; the engine stores plain text), found by their place in the pinned markup and
+ * never by their label: in Español the word walk (app/shell/words.ts) rewrites every aria-label. The formatting bar is Bold, Italic,
+ * Strikethrough, a separator, Heading, Link a job, @ Mention; only Link a job stays. The first thing in the task row is the My tasks / Team switch.
+ * tests/unit/rail-tools.test.ts checks each against the pinned markup.
+ */
+export const TOOLS_UNDRAWN = [
+  ".pg-bar > .pg-fb:nth-child(1)",
+  ".pg-bar > .pg-fb:nth-child(2)",
+  ".pg-bar > .pg-fb:nth-child(3)",
+  ".pg-bar > .pg-bsep",
+  ".pg-bar > .pg-fb:nth-child(5)",
+  ".pg-bar > .pg-fb:nth-child(7)",
+  ".pg-bar2 > .pg-row > .rt-seg:first-child",
+] as const;
+
+/**
+ * What a note save does after it failed for a reason that may pass: try again in a few seconds while the page is here; once it has
+ * gone, one more try (the browser keeps it going after the page) and then stop. `keep` is whether the try was the page-going kind.
+ */
+export function afterFailedSave(keep: boolean, gone: boolean): "later" | "once-more" | "stop" {
+  if (keep) return "stop";
+  return gone ? "once-more" : "later";
+}
+
 export const NO_TOOLS_UI: ToolsUi = { noteId: null, noteQ: "", titles: {}, saved: "", taskDraft: "", taskJob: "", taskDue: "", taskErr: "", taskView: "list", listId: null, pop: null };
 
 type Ev = { target?: { value?: string }; key?: string; preventDefault?: () => void; currentTarget?: unknown };

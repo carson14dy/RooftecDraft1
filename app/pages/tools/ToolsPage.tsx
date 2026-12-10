@@ -1,5 +1,5 @@
 import { parseDue, parseQuickTask, type IsoDay } from "@rooftec/domain";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -9,17 +9,17 @@ import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
 import { PageAfter, Page } from "../../ui/generated/_pages/Tools";
 import { createNote, createTask, loadTools, markDone, reopenTask, saveNote, type ToolsLoad } from "./client";
-import { NO_TOOLS_UI, toolOf, toolsValues, type Pop, type TaskRecord, type ToolsActions, type ToolsUi } from "./values";
+import { afterFailedSave, NO_TOOLS_UI, TOOLS_UNDRAWN, toolOf, toolsValues, type Pop, type TaskRecord, type ToolsActions, type ToolsUi } from "./values";
 
 // Tools, Notes and Tasks (A21): the third live office page, built on A49's pattern. It sits inside the office layout, reads the frame
 // bag and the one popup manager through useOffice(), reads and writes through app/pages/tools/client.ts (the same client the shell
 // rail uses), and fetches again after each write. The values the generated board reads come from app/pages/tools/values.ts.
 //
 // A note's body is plain text (the engine stores plain text with #P-n tokens): it is set with textContent and read with innerText,
-// never as HTML. The formatting buttons that could not persist are hidden by DOM, as A49 makes #pg-f-eff read only.
+// never as HTML. The formatting buttons that could not persist are hidden by DOM (by place, never by label: Español rewrites labels),
+// as A49 makes #pg-f-eff read only.
 
 const EMPTY: ToolsLoad = { state: "loading", notes: [], tasks: [], today: "", defaultListId: null, lists: [], jobs: [] };
-const HIDE_LABELS = ["Bold", "Italic", "Strikethrough", "Heading", "Mention a teammate"];
 const SAVE_MS = 700;
 const CONFLICT = "This note changed somewhere else. Your last edit was not saved, and the note now shows the saved version.";
 const FAILED = "Could not save. Check the connection and try again.";
@@ -85,6 +85,7 @@ export function ToolsPage() {
   const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const leaving = useRef(false);
+  const gone = useRef(false);
   const warned = useRef(false);
 
   const flush = useCallback(async (): Promise<void> => {
@@ -153,26 +154,37 @@ export function ToolsPage() {
     again.current = false;
     if (Object.keys(dirty.current).some((id) => !failed.has(id))) return flush();
     if (failed.size) {
-      if (!keep) timer.current = setTimeout(() => void flushRef.current(), RETRY_MS);
+      const next = afterFailedSave(keep, gone.current);
+      if (next === "later") timer.current = setTimeout(() => void flushRef.current(), RETRY_MS);
+      // The page went while a plain save was out: it gets the one keepalive try the page-going save has, and no timer.
+      else if (next === "once-more") {
+        leaving.current = true;
+        return flush();
+      }
       return;
     }
     if (wrote) setUi((u) => ({ ...u, saved: "saved" }));
-    if (!keep) await refresh();
+    if (!keep && !gone.current) await refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refresh, m]);
   const flushRef = useRef(flush);
   flushRef.current = flush;
   const later = () => {
     clearTimeout(timer.current);
+    if (gone.current) return;
     timer.current = setTimeout(() => void flushRef.current(), SAVE_MS);
   };
-  // What is waiting is saved when the page goes.
-  useEffect(
-    () => () => {
+  // What is waiting is saved when the page goes: one keepalive try, never a retry timer after the page is gone.
+  useEffect(() => {
+    gone.current = false;
+    leaving.current = false;
+    return () => {
+      gone.current = true;
+      clearTimeout(timer.current);
+      leaving.current = true;
       if (Object.keys(dirty.current).length) void flushRef.current();
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     const go = () => {
       leaving.current = true;
@@ -375,14 +387,13 @@ export function ToolsPage() {
     return { ...bag, ...v, shPageOk: true, shPageDenied: false };
   })();
 
-  // ---- by DOM, after each draw
-  useEffect(() => {
+  // ---- by DOM, after each draw (a layout effect: the marks are on before the words walk that follows the draw)
+  useLayoutEffect(() => {
     const r = root.current;
     if (!r) return;
     // The formatting that cannot persist (the engine stores plain text), and the team switch (single user), are not offered.
-    for (const label of HIDE_LABELS) r.querySelectorAll<HTMLElement>(`.pg-bar [aria-label="${label}"]`).forEach((b) => (b.style.display = "none"));
-    r.querySelectorAll<HTMLElement>(".pg-bar .pg-bsep").forEach((b) => (b.style.display = "none"));
-    r.querySelectorAll<HTMLElement>('[role="group"][aria-label="Whose tasks"]').forEach((b) => (b.style.display = "none"));
+    // Found by place (TOOLS_UNDRAWN), never by label: in Español the words walk rewrites the labels.
+    for (const sel of TOOLS_UNDRAWN) r.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = "none"));
     // A job chip leads to its job.
     r.querySelectorAll<HTMLElement>(".rt-job").forEach((chip) => {
       const num = /P-\d+/.exec(chip.textContent ?? "")?.[0];

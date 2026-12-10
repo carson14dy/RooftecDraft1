@@ -112,7 +112,9 @@ const DUE_PHRASE = new RegExp(
 
 // "3/4 inch plywood" is a size, not March 4; "sat" in "sat nav" is not a day. The short weekday forms count only as the last word
 // or after on, by or due; the full names count anywhere.
-const UNIT_AFTER = /^\s*(?:inch(?:es)?\b|in\b|ft\b|foot\b|feet\b|mm\b|cm\b|["”″])/i;
+// "in" is the unit only when it is not the start of a phrase: "3/4 in the morning" is a day, "1/2 in ply" and "3/4 in." are sizes.
+const IN_PHRASE = "in\\b(?!\\s+(?:the|a|an|my|our|your|his|her|their|its|this|that|these|those|next|early|late)\\b)";
+const UNIT_AFTER = new RegExp(`^\\s*(?:inch(?:es)?\\b|${IN_PHRASE}|ft\\b|foot\\b|feet\\b|mm\\b|cm\\b|["”″])`, "i");
 const SHORT_DAY = new Set(WEEKDAYS.flatMap((names) => names.slice(1)));
 const LEAD_IN = /\b(?:on|by|due)\s+$/i;
 

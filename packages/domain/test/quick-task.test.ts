@@ -98,6 +98,11 @@ describe("parseDue (A21)", () => {
     expect(parseDue("blah", today)).toEqual({ due: null, error: "Could not read “blah” as a date." });
     expect(parseDue("soon tomorrow", today).error).toBe("Could not read “soon tomorrow” as a date.");
   });
+  it("reads a day before 'in the ...' as a day: 'in' is a unit only when no phrase follows it", () => {
+    expect(parseQuickTask("Call Pat due 3/4 in the morning", today)).toMatchObject({ title: "Call Pat due in the morning", due: "2027-03-04" });
+    expect(due("Visit 3/4 in a week")).toBe("2027-03-04");
+    expect(due("Visit 3/4 in my truck")).toBe("2027-03-04");
+  });
   it("errors on an impossible date", () => {
     const r = parseDue("2/30", today);
     expect(r.due).toBeNull();
@@ -108,6 +113,8 @@ describe("parseDue (A21)", () => {
     expect(due('Order 3/4" plywood')).toBeNull();
     expect(due("Cut 1/2 in ply")).toBeNull();
     expect(due("Buy 5/8 ft stock")).toBeNull();
+    expect(due("Cut 1/2 in. ply")).toBeNull();
+    expect(due("Cut 1/2 in")).toBeNull();
     expect(due("Order 3/4 inch plywood friday")).toBe("2026-12-11");
     expect(parseQuickTask("Order 3/4 inch plywood 12/20", today)).toMatchObject({ title: "Order 3/4 inch plywood", due: "2026-12-20" });
     expect(parseQuickTask("Check sun shade", today)).toMatchObject({ title: "Check sun shade", due: null });

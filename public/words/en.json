@@ -4502,5 +4502,7 @@
  "app.tools-notes-cannot-be-shown-right-now-that-is-not-the": "Notes cannot be shown right now. That is not the same as none.",
  "app.tools-tasks-cannot-be-shown-right-now-that-is-not-the": "Tasks cannot be shown right now. That is not the same as none.",
  "app.tools-no-note-matches-x": "No note matches “{1}”.",
- "app.tools-untitled-note": "Untitled note"
+ "app.tools-untitled-note": "Untitled note",
+ "app.rail-your-notes-and-tasks-could-not-be-refreshed": "Your notes and tasks could not be refreshed. What is shown may be out of date.",
+ "app.rail-your-notes-and-tasks-could-not-be-read": "Your notes and tasks could not be read. Check the connection and try again."
 }

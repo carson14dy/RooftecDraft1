@@ -70,12 +70,12 @@ The `Canvass` board and the canvass phone (`Canvass-Phone`) run on real data: ca
 2. **W20, the reason for Do not knock.**
    - Do not knock needs a reason, "Sign posted" or "Asked not to return", in the route and the database.
    - Earlier Do-not-knock events read "reason not recorded".
-3. **The 500 cap in the database:**
-   - a check that refuses an assignment past 500 open buildings for one canvasser;
-   - a test in the route and the database.
-4. **The General contractor reads Canvass** (plan A42 row; the store already says read).
+3. **Superseded 2026-12-10 (see "A42a split and A42a-1 decisions": the cap is per request and a route rule, with no database check). ~~The 500 cap in the database:~~**
+   - ~~a check that refuses an assignment past 500 open buildings for one canvasser;~~
+   - ~~a test in the route and the database.~~
+4. **The General contractor reads Canvass** (plan A42 row; the store already says read). Partly superseded 2026-12-10: the guards (migrations 037 and 038) already hold it, so "the database guards repeat it" is not new work (see "A42a split and A42a-1 decisions").
    - `canvass.read` joins his defaults. He gets no `canvass.record` and no `canvass.manage`.
-   - The database guards repeat it.
+   - ~~The database guards repeat it.~~ (Superseded 2026-12-10: they already do, as built.)
    - The A14 and A15 sweeps and `authorize.test.ts` are updated.
 5. **The storm walk list, ported from Storm Atlas** (`storm_leads.py:102-124`, `:451`; `data/storm-leads.js:188-208`). Header: "ported from storm-atlas e969d5e / Storm Atlas 6a338b0".
    - **The score, pure** (`packages/domain/src/storm-lead-score.ts`): a hail part and a roof part.
@@ -97,7 +97,7 @@ The `Canvass` board and the canvass phone (`Canvass-Phone`) run on real data: ca
      - nothing else: no owner, no address beyond the City's site address for an Owner or Admin, no phone, no email;
      - Do-not-knock buildings and buildings with an open job left out, and counted only.
    - **Using the list:** the Owner or an Admin turns the list into a territory and an assignment through the existing routes, under the 500 cap. The skip rule "already added for this day" is ported from `storm-leads.js:191`.
-6. **W10, a lead started from a door keeps the storm day.** It uses the source Storm opportunity and a storm-day field if the lead record has one. If not, that is the migration's second column.
+6. **Superseded 2026-12-10 (W10 waits for the first task that files a lead from a door; A42a-1 does not build it).** **W10, a lead started from a door keeps the storm day.** It uses the source Storm opportunity and a storm-day field if the lead record has one. If not, that is the migration's second column.
 
 ## A42a acceptance checks
 - [ ] **Unit:** `storm-lead-score` on worked figures from Storm Atlas's rule:
@@ -110,7 +110,7 @@ The `Canvass` board and the canvass phone (`Canvass-Phone`) run on real data: ca
   - "Come back" is recorded and counts as a knock;
   - Do not knock needs a reason;
   - Do not knock stays permanent in the route and the database;
-  - the 501st assignment is refused in the route and the database;
+  - ~~the 501st assignment is refused in the route and the database~~ (superseded 2026-12-10: the 501st assignment is refused in the route; the cap is per request and a route rule, with no database check);
   - the General contractor reads and is refused record and manage, and Crew is refused all;
   - the walk list answers each role per the public-data rules: no owner field ever, the site address only for the Owner or an Admin, Do-not-knock and open-job buildings left out;
   - the list is the same when run twice;
@@ -142,7 +142,7 @@ The `Canvass` board and the canvass phone (`Canvass-Phone`) run on real data: ca
   - Crew: none.
   - A42a-1 proves this with tests and brings `docs/spec/permissions.md` in line (it names neither the Project manager nor the General contractor today), with a dated line.
 - **W20, the reason for Do not knock** (migration 152):
-  - `canvass_event.dnk_reason` holds `sign_posted` or `asked_not_to_return`;
+  - `canvass_event.dnk_reason` (the request body field is `dnkReason`) holds `sign_posted` or `asked_not_to_return`;
   - the trigger requires it on a new Do-not-knock status event;
   - earlier rows stay null and read "reason not recorded";
   - the route requires it;

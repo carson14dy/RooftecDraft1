@@ -129,7 +129,7 @@ export function CanvassSection(props: { buildingId: string; onChange?: () => voi
               onClick={() => {
                 if (busy) return;
                 if (!window.confirm("Do not knock is permanent for this building. Record it?")) return;
-                void record({ kind: "status", status: "do_not_knock", dnk_reason: r.id }, `Status: Do not knock (${r.words})`);
+                void record({ kind: "status", status: "do_not_knock", dnkReason: r.id }, `Status: Do not knock (${r.words})`);
               }}
             >
               {r.words}

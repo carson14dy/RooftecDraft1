@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 
+import { canonicalJson } from "@rooftec/domain";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { sha256Hex } from "../../server/quote-pdf";
 import { createWorld, hasDatabase, type Member, type World } from "./helpers";
 
 // A42a-1 (2026-12-10, rows W19 and W20): the door results as a list with behaviours, the reason for Do not knock, the
@@ -19,7 +21,7 @@ async function building(w: World, lat: number, lng: number) {
 }
 
 const status = (s: string, extra: Record<string, unknown> = {}) => ({ idempotencyKey: randomUUID(), kind: "status", status: s, ...extra });
-const dnk = (reason: string) => status("do_not_knock", { dnk_reason: reason });
+const dnk = (reason: string) => status("do_not_knock", { dnkReason: reason });
 const note = () => ({ idempotencyKey: randomUUID(), kind: "note", note: "Fence gate sticks." });
 
 describe.skipIf(!hasDatabase)("canvass results, Do not knock reasons and roles (A42a-1)", () => {
@@ -97,7 +99,7 @@ describe.skipIf(!hasDatabase)("canvass results, Do not knock reasons and roles (
     expect(none.status).toBe(400);
     expect(none.body.error).toBe("dnk_reason_required");
     expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${b}/events`, dnk("rude"))).status).toBe(400);
-    expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${b}/events`, status("interested", { dnk_reason: "sign_posted" }))).status).toBe(400);
+    expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${b}/events`, status("interested", { dnkReason: "sign_posted" }))).status).toBe(400);
     // The database: no reason, a wrong reason, and a reason on another result.
     await expect(insertAs(w.ownerA, w.companyA, b, "status", ["do_not_knock"])).rejects.toThrow(/dnk_reason_required/);
     await expect(insertAs(w.ownerA, w.companyA, b, "status, dnk_reason", ["do_not_knock", "rude"])).rejects.toThrow(/dnk_reason_values/);
@@ -159,6 +161,48 @@ describe.skipIf(!hasDatabase)("canvass results, Do not knock reasons and roles (
     expect(csv.find((l) => l.startsWith(`${b},`))).toContain(",do_not_knock,Do not knock,reason not recorded,");
     // Still permanent.
     expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${b}/events`, status("not_visited"))).status).toBe(409);
+  });
+
+  it("replays a retry of a Do not knock sent before reasons (same key, no reason), and still refuses a new one without a reason", async () => {
+    const b = await building(w, 43.7035, -96.7035);
+    const key = randomUUID();
+    // The earlier event, as the route wrote it before migration 152: its fingerprint holds no reason.
+    const fingerprint = sha256Hex(canonicalJson({ buildingId: b, kind: "status", status: "do_not_knock", note: null, assignedTo: null }));
+    const c = await w.pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("alter table canvass_event disable trigger canvass_event_guard");
+      await c.query("select set_config('app.company_id', $1, true), set_config('app.user_id', $2, true)", [w.companyA, w.ownerA.userId]);
+      await c.query(
+        `insert into canvass_event (company_id, building_id, kind, status, idempotency_key, request_sha256, actor)
+         values ($1, $2, 'status', 'do_not_knock', $3, $4, $5)`,
+        [w.companyA, b, key, fingerprint, w.ownerA.userId],
+      );
+      await c.query("alter table canvass_event enable trigger canvass_event_guard");
+      await c.query("commit");
+    } catch (e) {
+      await c.query("rollback");
+      throw e;
+    } finally {
+      c.release();
+    }
+    const retry = await w.request(w.ownerA, "POST", `/api/canvass/buildings/${b}/events`, { idempotencyKey: key, kind: "status", status: "do_not_knock" });
+    expect(retry.status).toBe(200);
+    expect(retry.body.replayed).toBe(true);
+    expect(retry.body.canvass).toMatchObject({ status: "do_not_knock", dnkReason: null, dnkReasonWords: "reason not recorded" });
+    // The same key with a reason is a different request.
+    expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${b}/events`, { idempotencyKey: key, kind: "status", status: "do_not_knock", dnkReason: "sign_posted" })).status).toBe(409);
+    // A new Do not knock without a reason (a new key) is still refused, on a building with no history.
+    const fresh = await building(w, 43.7036, -96.7036);
+    const none = await w.request(w.ownerA, "POST", `/api/canvass/buildings/${fresh}/events`, status("do_not_knock"));
+    expect(none.status).toBe(400);
+    expect(none.body.error).toBe("dnk_reason_required");
+    // A reason-given request replays by its own fingerprint.
+    const given = dnk("sign_posted");
+    expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${fresh}/events`, given)).status).toBe(201);
+    const again = await w.request(w.ownerA, "POST", `/api/canvass/buildings/${fresh}/events`, given);
+    expect(again.status).toBe(200);
+    expect(again.body.replayed).toBe(true);
   });
 
   it("gives each role its canvass rights as built: Owner/Admin all, Sales and Project manager read and record, General contractor read only, Crew none", async () => {

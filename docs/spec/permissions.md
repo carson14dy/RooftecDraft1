@@ -41,6 +41,10 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
   - Crew: none.
   `canvass.manage` stays assigning, territories, peddler licences and the export. Do not knock needs a reason, Sign posted or Asked not to return (W20), for every role that records it. The 500-building cap is per request, on a bulk assignment, and is a route rule.
   - 2026-12-10 (A42a-1, rows W19 and W20): this list replaces the two role lines above, which named only Owner/Admin and Estimators. The tests are `tests/integration/a42-canvass.test.ts`.
+  - Sources for the roles named here:
+    - the General contractor reads only: the plan's A42 row, "Canvass is read-only for Jaran and the canvass phone is not offered to him", and the plan's role table row "Canvass" (1.4a);
+    - the Project manager: Carson, 2026-11-17, "Project manager can be Allen. Let's keep it at default" (decision register, answer 4 and its mapping E11: the default is "Sales' rights on every job" plus approving and returning quotes, assigning jobs and signing readiness), with A14's record ("canvasses as Sales do", `docs/tasks/A14.md`, migrations 037 and 038).
+    - Reading, not a signed line of its own: no signed line names the Project manager's canvass rights word for word; they follow from "Sales' rights". It is listed as open for Carson in the change note.
 
 **Rules from Carson's answers of 2026-11-17 and 2026-11-18.** The roles General contractor, Project manager and Sales arrive with task A14 of the app plan, which writes their rows in the matrix above. These rules are what that task and the tasks named below build.
 - **The payment schedule** (Carson, 2026-11-17: "yes to both, they can see the amounts"): on a quote, an agreement or a contract, the deposit and installment amounts show to Sales on their own jobs and to the Project manager on every job. Recording a payment, the ledger, received payments, receipts, invoices and the outstanding amount stay with Owner/Admin. The General contractor sees no customer amount.

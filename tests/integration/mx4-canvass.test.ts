@@ -18,7 +18,7 @@ async function building(w: World, lat: number, lng: number, residential = true) 
 }
 
 // Do not knock needs a reason (A42a-1, W20).
-const status = (s: string) => ({ idempotencyKey: randomUUID(), kind: "status", status: s, ...(s === "do_not_knock" ? { dnk_reason: "sign_posted" } : {}) });
+const status = (s: string) => ({ idempotencyKey: randomUUID(), kind: "status", status: s, ...(s === "do_not_knock" ? { dnkReason: "sign_posted" } : {}) });
 
 describe.skipIf(!hasDatabase)("canvassing (MX4)", () => {
   let w: World;

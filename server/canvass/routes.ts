@@ -269,6 +269,7 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     const kind = b.kind;
     let status: CanvassStatus | null = null;
     let dnkReason: DnkReason | null = null;
+    let dnkReasonMissing = false;
     let note: string | null = null;
     let assignedTo: string | null = null;
     if (kind === "status") {
@@ -276,12 +277,17 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
       status = b.status;
       // W20: a new Do not knock says why (Sign posted, or Asked not to return); no other status takes a reason.
       if (status === "do_not_knock") {
-        if (!isDnkReason(b.dnk_reason)) {
-          throw new HttpError(400, "dnk_reason_required", `dnk_reason is needed for Do not knock: ${DNK_REASONS.map((r) => r.key).join(" or ")}.`);
+        const needed = `dnkReason is needed for Do not knock: ${DNK_REASONS.map((r) => r.key).join(" or ")}.`;
+        if (b.dnkReason === undefined || b.dnkReason === null) {
+          // A missing reason is refused only after the replay lookup below: a retry of an event sent before migration 152 replays.
+          dnkReasonMissing = true;
+        } else if (isDnkReason(b.dnkReason)) {
+          dnkReason = b.dnkReason;
+        } else {
+          throw new HttpError(400, "dnk_reason_required", needed);
         }
-        dnkReason = b.dnk_reason;
-      } else if (b.dnk_reason !== undefined && b.dnk_reason !== null) {
-        throw new HttpError(400, "invalid", "dnk_reason goes only with Do not knock.");
+      } else if (b.dnkReason !== undefined && b.dnkReason !== null) {
+        throw new HttpError(400, "invalid", "dnkReason goes only with Do not knock.");
       }
     } else if (kind === "note") {
       if (typeof b.note !== "string" || !b.note.trim() || b.note.length > 1000) throw new HttpError(400, "invalid", "note is 1 to 1000 characters.");
@@ -295,6 +301,9 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     // A42a-1: the reason joins the fingerprint only when given, so a retry of an event sent before migration 152 (no reason) still replays.
     const requestSha256 = sha256Hex(canonicalJson(dnkReason === null ? { buildingId, kind, status, note, assignedTo } : { buildingId, kind, status, dnkReason, note, assignedTo }));
     if (await priorEvent(c, key, requestSha256)) return { status: 200, body: { replayed: true, canvass: await buildingCanvass(c, buildingId) } };
+    if (dnkReasonMissing) {
+      throw new HttpError(400, "dnk_reason_required", `dnkReason is needed for Do not knock: ${DNK_REASONS.map((r) => r.key).join(" or ")}.`);
+    }
     const exists = await c.query("select 1 from building_index where id = $1 and gone_at is null", [buildingId]);
     if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
     if (status !== null) {

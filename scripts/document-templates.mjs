@@ -16,6 +16,8 @@ const APPROVED_ON = "2026-11-17";
 // A segment runs from "from" to "to" (both lines included), "toBefore" (that line excluded) or the end of the file.
 // A cut removes lines from "from" to "to" (included) or "toBefore" (excluded), or just the "from" line.
 // "leftOut" names a marker that must exist in the draft and must not reach the template.
+// "substitutions" are named, listed changes to printed text: "from" must appear exactly once in the extracted text
+// (else the script exits 1) and is replaced by "to"; "reason" says why. Nothing else is changed from the draft.
 const BEGIN = "<!-- BEGIN PRINTED DOCUMENT";
 const END = "<!-- END PRINTED DOCUMENT";
 const whole = (file, kind, docId) => ({ kind, docId, file, segments: [{ from: BEGIN, to: END }] });
@@ -43,6 +45,13 @@ const MANIFEST = [
     segments: [{ from: "<!-- Printed document starts here.", to: "EOF" }],
     cuts: [{ from: "## Part 3. Written consent for automated marketing calls and texts", toBefore: "<!-- Footer, regular type. -->" }],
     leftOut: [{ marker: "## Part 3. Written consent for automated marketing calls and texts", reason: "the app-sent part of the contact consent is not switched on (question 42)" }],
+    substitutions: [
+      {
+        from: " (counsel to confirm, header note, item 6)",
+        to: "{{pending_counsel}}",
+        reason: "a drafting note must not print on a customer paper; the clause awaits counsel, which the drafts mark with {{pending_counsel}} (its value starts with a space, as in the footer line)",
+      },
+    ],
   },
   { kind: "execution_record", docId: "D13", file: "execution-record.md", segments: [{ from: "<!-- Printed record starts here.", to: "EOF" }] },
   {
@@ -108,7 +117,12 @@ function extract(entry) {
     const to = seg.to === "EOF" ? lines.length - 1 : locateFrom(lines, seg.to, entry.file, from);
     for (let i = from; i <= to; i++) if (!removed.has(i)) kept.push(lines[i]);
   }
-  const text = `${kept.join("\n").replace(/\s+$/, "")}\n`;
+  let text = `${kept.join("\n").replace(/\s+$/, "")}\n`;
+  for (const sub of entry.substitutions ?? []) {
+    const count = text.split(sub.from).length - 1;
+    if (count !== 1) fail(`${entry.file}: substitution source ${JSON.stringify(sub.from)} (${sub.reason}) found ${count} times in the printed text, not exactly 1`);
+    text = text.replace(sub.from, () => sub.to);
+  }
   for (const out of entry.leftOut ?? []) {
     locate(lines, out.marker, entry.file); // the left-out part is still in the draft ...
     if (text.includes(out.marker)) fail(`${entry.file}: left-out part "${out.marker}" reached the template`); // ... and not in the template

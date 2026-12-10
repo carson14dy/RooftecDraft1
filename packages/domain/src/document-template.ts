@@ -88,6 +88,7 @@ function lookup(scopes: readonly TemplateData[], name: string) {
   throw new Error(`Template field "${name}" is missing from the data`);
 }
 
+// Callers pass a boolean (or an absent/empty value) to an {{#if}} block, never printMoney output: the word printed for an unknown amount is non-empty text and would read as set.
 function truthy(value: TemplateScalar | readonly TemplateData[] | undefined): boolean {
   if (Array.isArray(value)) return value.length > 0;
   if (typeof value === "string") return value.trim() !== "";
@@ -146,7 +147,8 @@ const group = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g
  */
 export function printMoney(m: Maybe<Cents | number>, unknownWord: string): string {
   if (!m.known) {
-    if (/^\s*[$]?\s*0+([.,]0+)?\s*$/.test(unknownWord) || unknownWord.trim() === "") throw new RangeError("An unknown amount never prints as zero or as nothing");
+    // Refuses an empty word, a bare zero amount ("0", "$0.00", "0,00"), and any word that carries a zero amount ("$0", "0.00 owed").
+    if (unknownWord.trim() === "" || /^\s*[$]?\s*0+([.,]0+)?\s*$/.test(unknownWord) || /\$\s*0+(\.0+)?(?![\d.,])|(?<![\d.,])0+\.0+(?!\d)/.test(unknownWord)) throw new RangeError("An unknown amount never prints as zero or as nothing");
     return unknownWord;
   }
   const cents = typeof m.value === "number" ? BigInt(Math.round(m.value)) : m.value;

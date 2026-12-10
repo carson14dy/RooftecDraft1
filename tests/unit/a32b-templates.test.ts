@@ -194,12 +194,30 @@ describe("the law's own words equal the saved statute text (1.4e, rule 3)", () =
   it("pins where a template carries a statute's-words comment, so a new block cannot appear unchecked", () => {
     const withBlocks = KINDS.filter((k) => /statute's words/i.test(DOCUMENT_TEMPLATES[k]));
     expect(withBlocks.sort()).toEqual(["agreement", "change_order", "door_to_door_notice", "insurance_addendum", "storm_notice", "warranty"]);
-    // The warranty's three 16 CFR 701.3(a) sentences are not compared: no saved text of 701.3 exists (open item, reported 2026-12-10).
-    expect(existsSync("docs/reference/legal/statutes/cfr-16-701.3.txt")).toBe(false);
     // The blocks compared above: D02 two, D03 one, D05 two, D07 the form, D08 the form.
     expect((DOCUMENT_TEMPLATES.agreement.match(/^\*\*(YOU, THE BUYER|You may cancel this contract within seventy-two)/gm) ?? []).length).toBe(2);
     expect((DOCUMENT_TEMPLATES.change_order.match(/^\*\*(YOU, THE BUYER|You may cancel this contract within seventy-two)/gm) ?? []).length).toBe(2);
     expect((DOCUMENT_TEMPLATES.insurance_addendum.match(/^\*\*(YOU, THE BUYER|You may cancel this contract within seventy-two)/gm) ?? []).length).toBe(1);
+  });
+
+  it("the warranty's three 16 CFR 701.3(a)(7), (a)(8), (a)(9) sentences are found verbatim in the saved rule text", () => {
+    const rule = words(statute("cfr-16-701.3"));
+    const printedWarranty = words(printed("warranty"));
+    const SENTENCES = [
+      "Some States do not allow limitations on how long an implied warranty lasts, so the above limitation may not apply to you.",
+      "Some States do not allow the exclusion or limitation of incidental or consequential damages, so the above limitation or exclusion may not apply to you.",
+      "This warranty gives you specific legal rights, and you may also have other rights which vary from State to State.",
+    ];
+    for (const sentence of SENTENCES) {
+      // as the template prints it (bold markers dropped, whitespace collapsed) ...
+      expect(printedWarranty, `the warranty template no longer prints: ${sentence}`).toContain(sentence);
+      // ... and as the rule has it
+      expect(rule, `not in the saved 16 CFR 701.3 text: ${sentence}`).toContain(sentence);
+      // non-vacuous: a one-word change is not found
+      const mutated = sentence.replace(/\b(allow|legal)\b/, "XX");
+      expect(mutated).not.toBe(sentence);
+      expect(rule).not.toContain(mutated);
+    }
   });
 
   it("no pending-counsel mark sits inside a statute's words or a form", () => {
@@ -253,11 +271,19 @@ describe("rules every customer paper keeps", () => {
   it("holds no card or bank payment line, no late fee, no store or brand name", () => {
     for (const kind of KINDS) {
       const text = printed(kind);
-      expect(text, kind).not.toMatch(/credit card|debit card|card number|bank transfer|routing number/i);
-      expect(text, kind).not.toMatch(/\bACH\b|\b[Ww]ire\b/);
-      expect(text, kind).not.toMatch(/late fees?|late charge|interest charge/i);
-      expect(text, kind).not.toMatch(/Home Depot|Menards|Lowe's|ABC Supply|\bBeacon\b|\bSRS\b|\bGAF\b|Owens Corning|CertainTeed|\bIKO\b|\bAtlas\b|Malarkey|TAMKO/);
+      expect(text, kind).not.toMatch(/credit card|debit card|payment card|card number|bank transfer|routing number/i);
+      expect(text, kind).not.toMatch(/\bACH\b|\bwire\b/i);
+      expect(text, kind).not.toMatch(/late fees?|late charge|interest charge|finance charge/i);
+      expect(text, kind).not.toMatch(/home\s+depot|menards|lowe'?s|abc\s+supply|\bbeacon\b|\bsrs\b|\bgaf\b|owens\s+corning|certainteed|\biko\b|\batlas\b|malarkey|tamko/i);
     }
+  });
+
+  it("no printed text carries a drafting note", () => {
+    for (const kind of KINDS) expect(printed(kind), kind).not.toMatch(/counsel to confirm|header note|drafting note|outline section/i);
+  });
+
+  it("D11 prints the pending-counsel mark where the draft had its counsel note", () => {
+    expect(printed("contact_consent")).toContain("not only a spoken yes{{pending_counsel}}.");
   });
 
   it("every sentence that names the deductible is a negative one", () => {
@@ -434,6 +460,8 @@ describe("the renderer", () => {
     expect(printMoney(unknown("no price"), "not set")).toBe("not set");
     expect(() => printMoney(unknown("no price"), "$0.00")).toThrow();
     expect(() => printMoney(unknown("no price"), "")).toThrow();
+    for (const zero of ["0", "0.00", "$0", "$0.00", "$ 0.00 owed", "0.00 due"]) expect(() => printMoney(unknown("no price"), zero), zero).toThrow();
+    for (const word of ["not set", "unknown", "10 days", "$0.50"]) expect(printMoney(unknown("no price"), word)).toBe(word);
     expect(printMoney(known(925000n), "not set")).toBe("$9,250.00");
     expect(printMoney(known(5), "not set")).toBe("$0.05");
     expect(printMoney(known(-12345), "not set")).toBe("-$123.45");

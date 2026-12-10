@@ -167,5 +167,20 @@ describe.skipIf(!hasDatabase)("Sales work their own jobs' contacts and visits; t
       const photo = await photoOn(own);
       for (const m of [pm, w.estimatorA]) expect((await w.request(m, "GET", `/api/photos/${photo}/original`)).status).toBe(403);
     });
+
+    it("a General contractor whose stored Pipeline is none still lists photos, as on main (photo.read decides); the flag says the same", async () => {
+      const notOwn = await open();
+      const p1 = await photoOn(notOwn);
+      expect((await post(w.ownerA, "/api/permissions/roles", { role: "general_contractor", area: "pipeline", level: "none" })).status).toBe(201);
+      try {
+        const r = await list(gc, notOwn);
+        expect({ status: r.status, ids: r.status === 200 ? r.body.map((x: { id: string }) => x.id) : r.body }).toEqual({ status: 200, ids: [p1] });
+        expect(await flag(gc, notOwn)).toBe(true);
+      } finally {
+        await w.pool.query("alter table role_permission disable trigger user");
+        await w.pool.query("delete from role_permission where role = 'general_contractor' and area = 'pipeline'");
+        await w.pool.query("alter table role_permission enable trigger user");
+      }
+    });
   });
 });

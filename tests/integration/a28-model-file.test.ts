@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
+import { PHOTO_MAX_BYTES } from "@rooftec/domain";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { blobStoreFromEnv } from "../../server/blob";
@@ -118,9 +119,37 @@ describe.skipIf(!hasDatabase)("A28 S1: the model file, disk store", () => {
     expect(await rows(p)).toHaveLength(1);
   });
 
-  it("refuses a file over the cap before reading it", async () => {
-    const r = await w.send(w.ownerA, "POST", `/api/projects/${projectId}/model-file`, png(25_000_100), headers("image/png"));
+  it("refuses a file over the cap (PHO-3, the photo cap from the constants) before reading it", async () => {
+    const r = await w.send(w.ownerA, "POST", `/api/projects/${projectId}/model-file`, png(PHOTO_MAX_BYTES + 100), headers("image/png"));
     expect(r.status).toBe(413);
+  });
+
+  it("is refused while the Owner previews someone (View as: read only), for a member whose access ended, and on a deleted job; the confirm too", async () => {
+    const before = (await rows()).length;
+    const gone = (await newProject(w, w.ownerA, "5 Synthetic Model Way")).projectId;
+    await w.pool.query("update project set status = 'retired', retirement_reason = 'duplicate', retired_at = now(), deleted_at = now(), deleted_by = $2 where id = $1", [gone, w.ownerA.userId]);
+    const confirm = (m: Member, id = projectId) => w.request(m, "POST", `/api/projects/${id}/model-file/confirm`, { mime: "image/png", sizeBytes: 600, sha256: "0".repeat(64), fileName: "x.png" });
+    // View as: refused before any handler by the one middleware ahead of every route (server/view-as.ts), so the previewed person's name shows.
+    await w.pool.query(`update auth_user set name = 'Gabe' where id = $1`, [sales.userId]);
+    expect((await w.request(w.ownerA, "POST", "/api/view-as", { membershipId: sales.membershipId })).status).toBe(200);
+    try {
+      const a = await attach(w.ownerA, png(), "image/png", "view.png");
+      expect([a.status, a.body.error, a.body.message]).toEqual([403, "view_as_read_only", "Viewing as Gabe: read only"]);
+      const c = await confirm(w.ownerA);
+      expect([c.status, c.body.error]).toEqual([403, "view_as_read_only"]);
+      expect((await w.request(w.ownerA, "GET", `/api/projects/${projectId}/model-file`)).status).toBe(200); // reads are still the preview's reads
+    } finally {
+      expect((await w.request(w.ownerA, "DELETE", "/api/view-as")).status).toBe(200);
+    }
+    // Access ended: the Admin's session ends with the membership, so the write is a 401 and writes nothing.
+    const leaver = await w.addMember(w.companyA, "owner_admin", "leaver-a28@company-a.test");
+    expect((await w.request(w.ownerA, "DELETE", `/api/members/${leaver.membershipId}`)).status).toBe(200);
+    expect((await attach(leaver, png(), "image/png", "left.png")).status).toBe(401);
+    expect((await confirm(leaver)).status).toBe(401);
+    // A deleted job: the Owner's write is a 404 (not found); the S3 store's register and confirm on one are in the next describe.
+    expect((await attach(w.ownerA, png(), "image/png", "gone.png", gone)).status).toBe(404);
+    expect(await rows(gone)).toHaveLength(0);
+    expect(await rows()).toHaveLength(before);
   });
 
   it("another company's job and a deleted job answer 404; so does a stranger's read", async () => {
@@ -263,6 +292,16 @@ describe.skipIf(!hasDatabase)("A28 S1: the model file, S3 store (upload link and
     expect(all.filter((r) => r.ended_at === null)).toHaveLength(1);
   });
 
+  it("a deleted job: the register and the confirm answer 404 and make no link and no row", async () => {
+    const gone = (await newProject(w, w.ownerA, "6 Synthetic S3 Model Way")).projectId;
+    await w.pool.query("update project set status = 'retired', retirement_reason = 'duplicate', retired_at = now(), deleted_at = now(), deleted_by = $2 where id = $1", [gone, w.ownerA.userId]);
+    const bytes = png(900);
+    const path = `/api/projects/${gone}/model-file`;
+    expect((await w.request(w.ownerA, "POST", path, body(bytes))).status).toBe(404);
+    expect((await w.request(w.ownerA, "POST", `${path}/confirm`, body(bytes))).status).toBe(404);
+    expect((await w.pool.query("select 1 from job_model_file where project_id = $1", [gone])).rows).toHaveLength(0);
+  });
+
   it("the confirm refuses a wrong size, wrong bytes and a non-image in the bucket; a bad request makes no link", async () => {
     const path = `/api/projects/${projectId}/model-file`;
     const bytes = png(2000);
@@ -275,7 +314,7 @@ describe.skipIf(!hasDatabase)("A28 S1: the model file, S3 store (upload link and
     expect((await put(regText.body.upload, text)).status).toBe(200);
     expect((await w.request(w.ownerA, "POST", `${path}/confirm`, body(text))).status).toBe(415);
     expect((await w.request(w.ownerA, "POST", path, body(bytes, { mime: "application/pdf" }))).status).toBe(400);
-    expect((await w.request(w.ownerA, "POST", path, body(bytes, { sizeBytes: 25_000_001 }))).status).toBe(413);
+    expect((await w.request(w.ownerA, "POST", path, body(bytes, { sizeBytes: PHOTO_MAX_BYTES + 1 }))).status).toBe(413);
     expect((await w.request(w.ownerA, "POST", path, body(bytes, { sha256: "xyz" }))).status).toBe(400);
     expect((await w.pool.query("select 1 from job_model_file where sha256 = $1", [sha(text)])).rows).toHaveLength(0);
   });

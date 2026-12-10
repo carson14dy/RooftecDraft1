@@ -178,8 +178,9 @@ export interface FrameInput {
   /** The clock, null until the page has mounted (so the server and the first client render match). */
   today: string | null;
   /**
-   * Whether the viewer may open a tab's page (their access to the tab's area is not "none"; the page passes it from GET /api/me/access, so only a
-   * tab the role can open is drawn). A tab that is not open is left out of the tab bar, and no button or step on the frame leads to it.
+   * Whether the viewer may open a tab's page. A tab that is not open is left out of the tab bar, and no button or step on the frame leads to it.
+   * The seam stays, but the Overview page passes an always-true answer: the pinned design draws all eight tabs for every role (open question
+   * for Carson, see app/pages/project/overview/bag.ts), and a page a role cannot open shows its own refusal when the person lands.
    */
   mayOpen: (tab: JobTab) => boolean;
   moreOpen: boolean;

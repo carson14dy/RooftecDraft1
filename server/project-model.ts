@@ -1,4 +1,4 @@
-import { sniffPhotoType } from "@rooftec/domain";
+import { PHOTO_MAX_BYTES, sniffPhotoType } from "@rooftec/domain";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type pg from "pg";
 
@@ -28,10 +28,10 @@ import { sha256Hex } from "./quote-pdf";
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 
 /**
- * The most a model file may be: 25 MB. A dated reading (2026-12-10) with no constants.md line: a picture of a house model, not
- * a photo original, so it sits under PHO-3's photo cap and nothing in the plan sets another number.
+ * The most a model file may be: PHO-3, the largest single photo (docs/spec/constants.md, 50 MB). It is stored the way a photo is (the
+ * same content-addressed key), so it follows the photo cap from the generated constants, not a number of its own.
  */
-export const MODEL_FILE_MAX_BYTES = 25_000_000;
+export const MODEL_FILE_MAX_BYTES = PHOTO_MAX_BYTES;
 const MEDIA_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 type ModelMedia = (typeof MEDIA_TYPES)[number];
 
@@ -72,7 +72,7 @@ const viewOf = (r: ModelRow): ModelFileRecord => ({
   revision: r.revision,
 });
 
-const tooLarge = () => new HttpError(413, "too_large", `A model file is at most ${MODEL_FILE_MAX_BYTES / 1_000_000} MB.`);
+const tooLarge = () => new HttpError(413, "too_large", `A model file is at most ${MODEL_FILE_MAX_BYTES / 1_000_000} MB (PHO-3).`);
 const notAnImage = () => new HttpError(415, "not_an_image", "The model file must be a PNG, JPEG or WebP picture. Its bytes are not one. Nothing was saved.");
 
 /** A file name for display: no path, no control characters, at most 200 characters. */

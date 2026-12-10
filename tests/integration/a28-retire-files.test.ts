@@ -137,13 +137,58 @@ describe.skipIf(!hasDatabase)("A28 S2: retire, stale details and who opens a job
       expect(await status(w.crewA, ids.permit!)).toBe(403);
     });
 
+    it("per kind and role, by id and in the job's list (an older kind keeps its pre-A28 rule: photo.read; the four W34 kinds follow permissions.md)", async () => {
+      const oldKinds = ["receipt", "return_photo", "delivery_photo", "shift_code_photo", "inspection_document", "warranty_registration", "field_form"];
+      const w34 = ["permit", "insurance_paper", "other", "supplier_file"];
+      const projectId = (await newProject(w, w.ownerA, "5 Matrix Ln")).projectId; // sold by the world's Sales member (seller); the stranger sold another
+      const own: Record<string, string> = {}; // filed by the Owner on the job Sales sold
+      const byGc: Record<string, string> = {}; // filed by the General contractor on the same job
+      for (const k of [...oldKinds, ...w34]) {
+        own[k] = await upload(projectId, k);
+        byGc[k] = await upload(projectId, k);
+      }
+      await w.pool.query("alter table job_document disable trigger job_document_append_only");
+      for (const k of Object.keys(byGc)) await w.pool.query("update job_document set created_by = $2 where id = $1", [byGc[k], gc.userId]);
+      await w.pool.query("alter table job_document enable trigger job_document_append_only");
+      for (const k of oldKinds) {
+        expect(await status(w.ownerA, own[k]!), `owner ${k}`).toBe(200);
+        expect(await status(pm, own[k]!), `pm ${k}`).toBe(403); // no photo.read by default: the pre-A28 refusal
+        expect(await status(seller, own[k]!), `sales own ${k}`).toBe(403);
+        expect(await status(stranger, own[k]!), `sales other ${k}`).toBe(403);
+        expect(await status(gc, own[k]!), `gc not uploader ${k}`).toBe(200); // photo.read, whoever filed it
+        expect(await status(gc, byGc[k]!), `gc uploader ${k}`).toBe(200);
+        expect(await status(gcOther, own[k]!), `gc other ${k}`).toBe(200);
+        expect(await status(w.crewA, own[k]!), `crew ${k}`).toBe(403);
+      }
+      // [Owner, PM, Sales own job, Sales other's job, GC uploader, GC not uploader, Crew]
+      const w34Matrix: Record<string, Array<number>> = {
+        permit: [200, 200, 200, 200, 200, 200, 403],
+        insurance_paper: [200, 200, 200, 404, 200, 404, 403],
+        other: [200, 200, 200, 404, 200, 404, 403],
+        supplier_file: [200, 404, 404, 404, 200, 404, 403],
+      };
+      for (const k of w34) {
+        const row = [
+          await status(w.ownerA, own[k]!), await status(pm, own[k]!), await status(seller, own[k]!), await status(stranger, own[k]!),
+          await status(gc, byGc[k]!), await status(gc, own[k]!), await status(w.crewA, own[k]!),
+        ];
+        expect(row, k).toEqual(w34Matrix[k]);
+      }
+      // The list shows exactly the files the by-id route opens.
+      for (const m of [pm, seller, stranger, gc, gcOther]) {
+        const shown = new Set(((await w.request(m, "GET", `/api/projects/${projectId}/job-documents`)).body.documents as Array<{ id: string }>).map((d) => d.id));
+        for (const id of [...Object.values(own), ...Object.values(byGc)]) expect(shown.has(id), `${m.userId} ${id}`).toBe((await status(m, id)) === 200);
+      }
+    });
+
     it("the list route shows each person only the files they may open, with no bytes", async () => {
+      // delivery_photo is an older operational kind: it keeps the pre-A28 rule (photo.read), not the four-kind rule.
       expect(await listed(w.ownerA, projectId)).toEqual(["delivery_photo", "insurance_paper", "other", "other", "permit", "supplier_file"]);
-      expect(await listed(pm, projectId)).toEqual(["delivery_photo", "insurance_paper", "other", "other", "permit"]);
-      expect(await listed(seller, projectId)).toEqual(["delivery_photo", "insurance_paper", "other", "other", "permit"]);
+      expect(await listed(pm, projectId)).toEqual(["insurance_paper", "other", "other", "permit"]);
+      expect(await listed(seller, projectId)).toEqual(["insurance_paper", "other", "other", "permit"]);
       expect(await listed(stranger, projectId)).toEqual(["permit"]);
-      expect(await listed(gc, projectId)).toEqual(["other", "permit"]);
-      expect(await listed(gcOther, projectId)).toEqual(["permit"]);
+      expect(await listed(gc, projectId)).toEqual(["delivery_photo", "other", "permit"]);
+      expect(await listed(gcOther, projectId)).toEqual(["delivery_photo", "permit"]);
       const one = (await w.request(w.ownerA, "GET", `/api/projects/${projectId}/job-documents`)).body.documents[0];
       expect(Object.keys(one).sort()).toEqual(["createdAt", "createdBy", "fileName", "id", "kind"]);
       expect((await w.request(w.ownerA, "GET", `/api/projects/${randomUUID()}/job-documents`)).status).toBe(404);

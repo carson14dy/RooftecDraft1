@@ -256,10 +256,10 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
       name: "job document upload (permit file)", method: "POST", owner: 201, crew: 403, est: 201, other: 404,
       build: async () => ({ path: PROJECT(W, "job-documents"), bytes: pdf("permit"), headers: { "content-type": "application/pdf", "x-rooftec-idempotency-key": idem(), "x-rooftec-kind": "permit" } }),
     },
-    // A28: the file is a permit, which everyone who may open the job opens (Sales included).
+    // A28: an older operational kind (a delivery photo) keeps its pre-A28 rule: Owner/Admin open it, Sales and Crew do not (the W34 kinds are in a28-retire-files.test.ts).
     {
-      name: "job document download", method: "GET", fetch: true, owner: 200, crew: 403, est: 200, other: 404,
-      build: async () => ({ path: `/api/job-documents/${(await one<{ id: string }>("select id from job_document where project_id = $1 order by created_at desc limit 1", [W.projectId])).id}` }),
+      name: "job document download", method: "GET", fetch: true, owner: 200, crew: 403, est: 403, other: 404,
+      build: async () => ({ path: `/api/job-documents/${(await one<{ id: string }>("select id from job_document where project_id = $1 and kind = 'delivery_photo' order by created_at desc limit 1", [W.projectId])).id}` }),
     },
     // ---- work orders
     {

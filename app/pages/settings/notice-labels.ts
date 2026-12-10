@@ -12,4 +12,5 @@ export const NOTICE_LABELS: Readonly<Record<string, string>> = {
   booking_decided: "Booking requests accepted or declined",
   backup: "Backups that failed or are late",
   disk_space: "The backup disk is getting full",
+  storm_day: "Storm days near watched addresses",
 };

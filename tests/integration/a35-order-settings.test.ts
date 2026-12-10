@@ -386,6 +386,85 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     expect((await rows(order.id)).length).toBe(1);
   });
 
+  /** Orders made straight in the database (their guards off for the insert only) so a line can have an unknown quantity or a chosen size. */
+  const makeOrder = async (e: ExecutedAt, units: (number | null)[]) => {
+    const cx = await w.pool.connect();
+    try {
+      await cx.query("begin");
+      await cx.query("alter table material_order disable trigger user");
+      await cx.query("alter table material_order_line disable trigger user");
+      const o = await cx.query(
+        `insert into material_order (company_id, project_id, agreement_id, contract_version_id, fulfilment, source, warnings, idempotency_key, request_sha256, created_by, created_xact)
+         select a.company_id, a.project_id, a.id, agreement_contract_version(a.company_id, a.id), 'undecided', 'reorder', '[]'::jsonb, $2, $3, $4, 1 from agreement a where a.id = $1 returning id`,
+        [e.agreementId, key("mk"), SHA, w.ownerA.userId],
+      );
+      const lineIds: string[] = [];
+      for (const [i, u] of units.entries()) {
+        const l = await cx.query(
+          `insert into material_order_line (company_id, order_id, line_key, label, unit, ordered_units, quantity_unknown_reason, price_unknown_reason, created_by, created_xact)
+           select company_id, id, $2, $2, 'bundle', $3::bigint, $4, 'Synthetic: no price', created_by, 1 from material_order where id = $1 returning id`,
+          [o.rows[0].id, `line-${i}`, u, u === null ? "Synthetic: not measured" : null],
+        );
+        lineIds.push(l.rows[0].id);
+      }
+      await cx.query("alter table material_order enable trigger user");
+      await cx.query("alter table material_order_line enable trigger user");
+      await cx.query("commit");
+      return { id: o.rows[0].id as string, lineIds };
+    } catch (err) {
+      await cx.query("rollback");
+      throw err;
+    } finally {
+      cx.release();
+    }
+  };
+  const head = async (orderId: string) => ((await w.pool.query("select id from material_order_setting where order_id = $1 order by seq desc limit 1", [orderId])).rows[0]?.id ?? null) as string | null;
+  /** The route and a raw insert both take a choice. */
+  const changeable = async (orderId: string) => {
+    const r = await setting(w.ownerA, orderId, { supplierId: supB, expectedSettingId: await head(orderId) });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, settingSql, [orderId, supA, null, key("raw")]))).toBe("no error");
+  };
+  const complete = async (orderId: string) => {
+    const r = await setting(w.ownerA, orderId, { supplierId: supB, expectedSettingId: await head(orderId) });
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    expect(r.body.error).toBe("order_complete");
+    expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, settingSql, [orderId, supA, null, key("raw")]))).toMatch(/^RT409: order_complete/);
+  };
+
+  it("n. complete means nothing left to arrive or reorder: an unknown quantity, a shortage not reordered and an order with no lines are open; a return never reopens", async () => {
+    // an unknown-quantity line keeps the order changeable even when its other line is fully delivered
+    const unk = await makeOrder(relE, [4, null]);
+    expect((await ev(w.ownerA, unk.lineIds[0]!, "delivered", 4)).status).toBe(201);
+    await changeable(unk.id);
+    // no lines: not complete (conservative)
+    const none = await makeOrder(relE, []);
+    await changeable(none.id);
+    // a shortage not yet reordered keeps the order changeable; once reordered it is complete, and so is the reorder when delivered
+    const sh = await makeOrder(relE, [5]);
+    expect((await ev(w.ownerA, sh.lineIds[0]!, "delivered", 3)).status).toBe(201);
+    expect((await ev(w.ownerA, sh.lineIds[0]!, "shorted", 2)).status).toBe(201);
+    await changeable(sh.id);
+    const ro = await post(w.ownerA, `/material-order-lines/${sh.lineIds[0]}/reorder`, { idempotencyKey: key("ro"), units: 2 });
+    expect(ro.status, JSON.stringify(ro.body)).toBe(201);
+    await complete(sh.id);
+    await changeable(ro.body.order.id);
+    expect((await ev(w.ownerA, ro.body.order.lines[0].id, "delivered", 2)).status).toBe(201);
+    await complete(ro.body.order.id);
+    // a return after full delivery does not reopen the order
+    const rt = await makeOrder(relE, [5]);
+    expect((await ev(w.ownerA, rt.lineIds[0]!, "delivered", 3)).status).toBe(201);
+    await changeable(rt.id);
+    expect((await ev(w.ownerA, rt.lineIds[0]!, "delivered", 2)).status).toBe(201);
+    await complete(rt.id);
+    const slip = Buffer.from(`%PDF-1.4\n% synthetic return slip ${key("slip")}\n%%EOF\n`, "latin1");
+    const up = await w.send(w.ownerA, "POST", `/api/projects/${relE.projectId}/job-documents`, slip, { "content-type": "application/pdf", "x-rooftec-idempotency-key": key("up"), "x-rooftec-kind": "return_photo" });
+    expect(up.status, JSON.stringify(up.body)).toBe(201);
+    const back = await ev(w.ownerA, rt.lineIds[0]!, "returned", 1, { jobDocumentId: up.body.document.id });
+    expect(back.status, JSON.stringify(back.body)).toBe(201);
+    await complete(rt.id);
+  });
+
   it("i. another company's owner cannot reach the order", async () => {
     const order = await draftOrder(relA.projectId);
     const r = await setting(w.ownerB, order.id, { supplierId: supA, expectedSettingId: null });

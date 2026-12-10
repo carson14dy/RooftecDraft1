@@ -1,8 +1,9 @@
 -- A35 order settings, locks aligned with the Materials screen (the design's pgFulDo and pgSupChange end at "complete", not at the first
 -- delivery, purchase or invoice). Migration 121 is applied, so the guard is replaced here and 121 stays as it was.
 -- The supplier and the fulfilment may change until the ORDER IS COMPLETE: the order has lines, every line's quantity is known, and no line
--- has units still to arrive or units shorted or cancelled that nobody reordered (line_fulfilment, 030). A line with an unknown quantity
--- means not complete (never zero). Kept from 121: the fulfilment only on an order made 'undecided'; a cancelled agreement ('closed') refuses;
+-- has units still to arrive (ordered less delivered and accepted substitutions, shorted and cancelled; a return never reopens an order, as
+-- in the design's `open`) or units shorted or cancelled that nobody reordered (line_fulfilment, 030). A line with an unknown quantity means
+-- not complete (never zero), and so does an order with no lines (conservative). Kept from 121: the fulfilment only on an order made 'undecided'; a cancelled agreement ('closed') refuses;
 -- the order hold does not stop a choice; only an active Owner/Admin or General contractor writes. The lien delivery day stays exact because
 -- each delivery event stores its own received_as when it is recorded, and a later change of the choice never rewrites an event.
 create function material_order_complete(p_company uuid, p_order uuid) returns boolean
@@ -11,7 +12,10 @@ create function material_order_complete(p_company uuid, p_order uuid) returns bo
   select exists (select 1 from material_order_line l where l.company_id = p_company and l.order_id = p_order)
      and not exists (select 1 from material_order_line l cross join lateral line_fulfilment(l.company_id, l.id) f
                       where l.company_id = p_company and l.order_id = p_order
-                        and (l.ordered_units is null or f.outstanding <> 0 or f.reorderable <> 0))
+                        and (l.ordered_units is null
+                             -- open units as the design counts them: a return never reopens (returned units are only "returnable")
+                             or f.ordered - (f.delivered + f.substitution_accepted) - f.shorted - f.cancelled <> 0
+                             or f.reorderable <> 0))
 $$;
 revoke all on function material_order_complete(uuid, uuid) from public;
 grant execute on function material_order_complete(uuid, uuid) to rooftec_app;

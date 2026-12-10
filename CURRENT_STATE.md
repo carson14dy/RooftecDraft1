@@ -204,6 +204,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
   - [docs/correspondence/city-gis-rights-inquiry-DRAFT.md](docs/correspondence/city-gis-rights-inquiry-DRAFT.md), with DeYoung Roofing as sender and Carson signing;
   - addressed to cityofsfgis@siouxfalls.gov, the City's "Contact Civic Analytics" address;
   - **not sent, and not yet in Carson's Gmail:** the Gmail connector failed to authenticate ("does not support dynamic client registration").
+- **Roof Layer Studio intake, draft 1 (2026-12-10, branch `claude/studio-intake-draft1`, not merged):** on a job, the Owner or an Admin loads a studio project file or the pipeline's `detail.json` at `/projects/:id/studio-import`, previews it and saves it. The raw file is kept unchanged; its measurements arrive as draft lines, and a person with `measurement.write` confirms them into measurement rows labelled entered. The studio estimate is internal only and never feeds a quote ([record](docs/tasks/studio-intake-draft1.md)).
 
 ## Limits and checks still owed
 
@@ -249,6 +250,7 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 - The PostGIS image (`ops/postgis/`) is built on the multi-arch postgres:18.7 image (18.6 until 2026-11-28). Its base image and its PostGIS package were checked for arm64 on 2026-11-18, and the new 3.7.0 package is in the arm64 list on 2026-11-28. Its first arm64 build was CI's arm64 stack run on main at A3's merge (run 46181011406, 2026-11-28, head aa990b0): the image built on the `ubuntu-24.04-arm` runner, the app started, ran its migrations (which create PostGIS) and answered its database health check, so the account may use that runner. The first deploy on the go-live stack (after Carson applies) still checks arm64 and 2 GB of memory on the real server (the A53b rehearsal is dropped, superseded 2026-12-09). If it fails, a server-size change is a stop and start of the instance, not a replacement; a role or bucket fix is an apply. The local desktop rehearsal covers the app, the backup and the rollback, but not these. If the arm64 leg is refused, or is still waiting for a runner 15 minutes after the x64 leg started, the session cancels it, records "arm64 runner not available" here, and the next task removes the ARM64 entry from `scripts/ci-changes.mjs`; the first deploy on the go-live stack then covers the arm64 build. A waiting leg never fails by itself (the wait does not count toward its time cap), and a run with a cancelled leg is not green, so no deploy follows it: main's next green run is the next task's merge, without the arm64 entry.
 - T8 ran in desktop Chromium only. FX12 and A10 on both real pilot phones (low storage, Safari's seven-day eviction, home-screen install) wait for the host (T10).
 - T10 is replaced by tasks A52 to A55 of the app plan. They wait for the AWS stack, the GitHub deploy settings and DNS, all Carson's.
+- Studio intake draft 1: no end-to-end test or browser look at the screen yet; the local database tests ran on PostgreSQL 16 (CI uses 18). Final check numbers are in [the change note](docs/changes/2026-12-10-studio-intake-draft1.md).
 
 ## Inputs and owners
 
@@ -294,8 +296,11 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
 | The golden fixtures' constants-version stamp, 0.2 to 0.3 (T8) and 0.3 to 0.4 (T9), with no expected value changed | Carson | To confirm on the CHANGELOG lines |
 | The backup key: `age-keygen` on Carson's own computer, its public key on the server (backup-restore.md open item 3) | Carson | Built to use it; runs stay local-only until it exists ([runbook](ops/backup/README.md)) |
 | Backup decisions: age encryption; durable only after a verified offsite copy; data in `/var/lib/rooftec` | Carson | Built as described in [T9-backups.md](docs/tasks/T9-backups.md); to confirm |
+| Studio intake draft 1: which studio fields are final; entered or measured for a confirmed studio total; null, not 0, from the studio and the pipeline; a licence for blender-suite (no licence file, only a shape copy) | Carson | Open; draft 1 built on the recorded reading ([change note](docs/changes/2026-12-10-studio-intake-draft1.md)) |
 
 ## Next
+
+- **Studio intake draft 1 (2026-12-10), for Carson:** which studio fields are final (per-face areas and pitches, step flashing, headwall, drip edge, penetrations); entered or measured for a confirmed studio total; the studio should write null, not 0, for an unmeasured line; a licence for blender-suite. The A28 model-file link waits for `server/project-model.ts` on main (A28 and A31a own the project-page link).
 
 - **Next task in this lane (coordinator, 2026-12-10): A25b** (Schedule and productivity). **A27b** follows it: the Pipeline's board, lead work list and the retired, follow-up and lost-dead steps, and deletion of `Pipeline.logic.ts`.
 

@@ -1,0 +1,39 @@
+## 2026-12-10: Roof Layer Studio intake, draft 1
+
+- **Scope:** the server, database, form and tests for draft 1 of the studio intake. An Owner or an Admin loads a studio project file (`<slug>.rooftec.json`) or the pipeline's `detail.json` on a job at `/projects/:id/studio-import`. The raw file is kept unchanged, its measurements arrive as draft lines, and a person with `measurement.write` confirms them into measurement rows. Migration 140 (block 140 to 149); `server/studio-intake.ts`; `packages/domain/src/studio-intake.ts`; the new action `studio.import`. Pricing is untouched: `server/draft-quote.ts`, the pricebook and the constants do not change. Brief: [studio-intake-draft1](../briefs/studio-intake-draft1.md). Task record: [studio-intake-draft1](../tasks/studio-intake-draft1.md). Format reference: [roof-layer-studio-format](../reference/roof-layer-studio-format.md).
+- **Carson, 2026-12-10:** "The estimates and measurements will be coming from my roof layer studio artifact in a form on the server. i am still working on the kinks but you can implement it as a draft 1 on rooftec."
+- **Carson, 2026-12-10:** "just do recommended."
+- **Carson (relayed by the coordinator), 2026-12-10:** "you can pull from its knowledge and base so far to put it into place."
+- **Carson (relayed by the coordinator), 2026-12-10:** "Make sure it's just a copy."
+- **Coordinator, recommended, 2026-12-10 (for Carson to overrule):**
+  - Confirmed studio values are written as `typed_report_total` with the label `entered`, so they print like measured (007 rule; `entered` reaches a customer line exactly as `measured` does).
+  - Preset-house numbers are illustrative and never confirmable: the studio's `measured` block is computed from a sample house with `house.source: "preset"`. With `house.source: "glb"` the lines are draft and confirmable.
+  - A 0 from the studio is unknown. It is confirmable as 0 only per line, on purpose (`asZero: true`); "confirm all" skips it and lists it as skipped.
+  - A whole-roof area is refused (409 `would_double_count`) when another section on the Property already has a current roof area.
+  - The raw file is stored content-addressed in the existing blob namespace, like job documents (`writePartial` and `commitPartial`); `KEY` and the adapters are not widened.
+  - Route-level 2 MB raw body, media type `application/vnd.rooftec-studio+json`, with `fileName` as a query parameter.
+  - The estimate is in its own table `studio_import_estimate`, read through a view that returns rows only to `cost.read` roles. The General contractor never sees it.
+  - The pipeline `detail.json` is accepted as format `property-model-pipeline-detail`, version 1 (the blender-suite ac02c0b shape; upstream has no version key).
+  - No code is copied from blender-suite, which has no licence file. Only field names and units are matched, with a header in each file naming the sources.
+  - `waste_pct` and `pitch` may be 0 and are reference-only.
+  - A confirmed line's `measured_at` is the moment of confirmation.
+  - Re-confirming after a retracted head writes a correction without `replace`.
+  - The A28 model-file link is not built: `server/project-model.ts` is not on main.
+- **Copy only (Carson, 2026-12-10, relayed):** blender-suite and blender-skills are read-only for this work. What Rooftec uses is a copy inside this repository, with no submodule, package dependency or runtime fetch. Each copied piece carries a header naming the source repository, file and commit.
+- **Tests added:** `tests/unit/studio-intake.test.ts`; `tests/integration/studio-intake.test.ts`; additions to `tests/unit/authorize.test.ts`, `tests/unit/client-bundle.test.ts`, `tests/integration/a47-purge.test.ts`, `tests/integration/t9-export-restore.test.ts` and `tests/integration/a15-sweeps.test.ts`. Synthetic fixtures: `fixtures/studio/synthetic-v1.rooftec.json`, `fixtures/studio/synthetic-v1-preset.rooftec.json`, `fixtures/studio/synthetic-detail.json` (made-up names, no address, store and product ids made up).
+- **Golden fixtures:** FX03 and FX04 unchanged. No expected value changed, so no sign-off was needed.
+- **Exit lines touched:** none recorded as changed. Not run (the brief names none).
+- **Review:** two review passes. Seven SHOULD-FIX items fixed, and one more (`savedOn`). A CI defect: the A15 sweep could not fill `:importId`, fixed by seeding a synthetic import.
+- **Checks:** the final run numbers are added by the coordinator. Not measured by the scribe. See the task record.
+- **Open items for Carson:**
+  - Which studio fields are final: per-face areas and pitches from roof.json, step flashing, headwall, drip edge, penetration counts. Draft 1 takes the whole-roof totals in `measured` only.
+  - Whether a confirmed studio total is labelled `entered` (draft 1) or `measured`.
+  - The studio and the pipeline should write null, not 0, for an unmeasured line (a change on their side).
+  - The blender-suite licence: it has none, so only the shape is matched.
+  - Link to A28's model file once `server/project-model.ts` is on main (A28 and A31a own this).
+  - A link to the screen from the project pages (A28 and A31a own this).
+  - Purge refuses a job with a studio import, as it does for `project_waste`.
+  - The screen's Spanish wording was written in-session, for Carson to check.
+  - Pitch and waste are reference lines only. Writing them to a section pitch or the job's waste is a later step.
+- **Not done:** an end-to-end test and a browser look at the screen.
+- **Environment:** the local database tests ran on PostgreSQL 16 (CI uses 18).

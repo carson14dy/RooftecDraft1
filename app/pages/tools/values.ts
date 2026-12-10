@@ -903,6 +903,7 @@ function websiteValues(input: ToolsInput, act: ToolsActions): { keys: Bag; panel
   const zone = validZone(answer?.timeZone ?? input.timeZone ?? input.viewer.timeZone);
   const today = answer?.today ?? "";
   const canFile = loaded && answer!.can.file === true;
+  const canDo = canFile && !!act.fileInquiry; // no filing action is wired (the route needs a work type and a next action no one entered), so File is not drawn
 
   const reqs = loaded ? answer!.inquiries.list.map((q) => {
     const open = q.state === "open";
@@ -912,8 +913,8 @@ function websiteValues(input: ToolsInput, act: ToolsActions): { keys: Bag; panel
       when: stampOf(q.inquiredAt, today, zone), site: "Website form", where, asked, wait: "", late: false, waitCls: "pg-wait",
       state: q.state === "filed" ? (q.jobNumber ? "Filed as " + q.jobNumber : "Filed") : q.state === "dismissed" ? "Dismissed" : "Not filed",
       stCls: q.state === "filed" ? "pg-st is-ok" : "pg-st is-dash",
-      canFile: canFile && open, canReply: false, canHandle: false, handleLabel: "",
-      file: (e?: { currentTarget?: unknown }) => { if (canFile && open) act.fileInquiry?.(q, e?.currentTarget); }, reply: noop, handle: noop,
+      canFile: canDo && open, canReply: false, canHandle: false, handleLabel: "",
+      file: (e?: { currentTarget?: unknown }) => { if (canDo && open) act.fileInquiry?.(q, e?.currentTarget); }, reply: noop, handle: noop,
     };
   }) : [];
   // No website is connected until a visit row is written (question 17): the first-use card shows (the answer's firstUse), and no figure, chart or revenue line is drawn.

@@ -680,6 +680,11 @@ describe("Website: first use and the inquiry list", () => {
     // The pinned markup draws the Inquiries card inside the pgSiteOn block, so with pgSiteOn false the list is in the bag and not on the page.
     expect(v.pgReqNone).toBe(false);
   });
+  it("with no filing action wired, File is not drawn even for a lead.create holder", () => {
+    const v = build("stats", siteData(site()));
+    expect(v.pgReqs[0]).toMatchObject({ canFile: false, where: "12 Elm St, Sioux Falls" });
+    expect(() => v.pgReqs[0].file()).not.toThrow();
+  });
   it("without can.file there is no File, and no address or note is claimed", () => {
     const file = vi.fn();
     const v = build("stats", siteData(site({ can: { file: false }, inquiries: { count: 1, truncated: false, bySource: [], list: [inq("i1", { addressLine: null, city: null, notes: null })] } })), { viewer: pm, actions: { fileInquiry: file } });

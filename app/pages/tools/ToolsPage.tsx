@@ -9,8 +9,9 @@ import { ApiError } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
 import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
+import { refreshBadges } from "../../shell/popups/rail-activity";
 import { PageAfter, Page } from "../../ui/generated/_pages/Tools";
-import { acceptBooking, bookingContact, cancelEvent, confirmEvent, createNote, createTask, declineBooking, fileInquiry, loadActivity, loadCalendar, loadMoreActivity, loadTools, loadWebsite, markDone, reopenTask, saveNote, setTypeAllowed, type ToolsLoad } from "./client";
+import { acceptBooking, bookingContact, cancelEvent, confirmEvent, createNote, createTask, declineBooking, loadActivity, loadCalendar, loadMoreActivity, loadTools, loadWebsite, markDone, reopenTask, saveNote, setTypeAllowed, type ToolsLoad } from "./client";
 import { afterFailedSave, keepaliveFits, NO_TOOLS_UI, TOOLS_UNDRAWN, toolOf, toolsValues, type ActivityData, type BookingRecord, type CalEvent, type CalendarData, type Pop, type TaskRecord, type ToolsActions, type ToolsUi, type WebsiteData } from "./values";
 
 // Tools, Notes and Tasks (A21): the third live office page, built on A49's pattern. It sits inside the office layout, reads the frame
@@ -71,7 +72,6 @@ const ACT_UNDRAWN = [".pg-need .pg-nrow2 .pg-acts > button.kit-act", ".pg-detail
 const ACT_NEEDS_JOB = [".pg-need .pg-nrow2 .pg-acts > a.kit-act", ".pg-detail .pg-acts > a.kit-act"] as const;
 const COPIED_MS = 3000;
 const MORE_FAILED = "Could not load older activity. Check the connection and try again.";
-const FILE_DOWN = "Could not file this request. Check the connection and try again.";
 const OFFLINE_CAL = "This needs a connection. Nothing was saved.";
 const NO_CONTACT = "Could not read the booking contact.";
 const CAL_DOWN = "Could not save. Check the connection and try again.";
@@ -166,10 +166,7 @@ export function ToolsPage() {
   calRef.current = cal;
   const activityRef = useRef(activity);
   activityRef.current = activity;
-  const websiteRef = useRef(website);
-  websiteRef.current = website;
   const moreBusy = useRef(false);
-  const fileBusy = useRef(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
   const dataRef = useRef(data);
@@ -187,8 +184,12 @@ export function ToolsPage() {
     const mine = ++seq.current;
     if (toolRef.current === "inbox") {
       actReading.current = mine;
-      const a = await loadActivity(filter ?? uiRef.current.actFilter ?? "all");
-      if (actReading.current === mine) actReading.current = 0;
+      let a: ActivityData;
+      try {
+        a = await loadActivity(filter ?? uiRef.current.actFilter ?? "all");
+      } finally {
+        if (actReading.current === mine) actReading.current = 0;
+      }
       if (mine === seq.current) setActivity(a);
       return;
     }
@@ -523,6 +524,7 @@ export function ToolsPage() {
         } catch (e) {
           toast(e instanceof ApiError ? e.message : CAL_DOWN);
         }
+        refreshBadges(); // the Calendar tab's count (also after a refusal: the request may be gone already)
         await refresh();
       });
     },
@@ -564,24 +566,6 @@ export function ToolsPage() {
         } finally {
           moreBusy.current = false;
         }
-      })();
-    },
-    fileInquiry: (q) => {
-      const w = websiteRef.current?.answer;
-      if (!w || !w.can.file || q.state !== "open" || fileBusy.current) return;
-      if (!online) return toast(OFFLINE_CAL);
-      fileBusy.current = true;
-      void (async () => {
-        try {
-          // The route needs a work type, a next action and its due day (A19's rule for every open Project); the first two are the plainest honest ones.
-          await fileInquiry(q.id, { workType: "other", nextAction: "Call the customer back", nextActionDue: w.today });
-          toast("Filed as a lead.");
-        } catch (e) {
-          toast(e instanceof ApiError ? e.message : FILE_DOWN);
-        } finally {
-          fileBusy.current = false;
-        }
-        await refresh();
       })();
     },
     copyContact: () => {
@@ -760,9 +744,13 @@ export function ToolsPage() {
                         if (reason.kind === "cancel") await cancelEvent(reason.event, text);
                         else await declineBooking(reason.booking, text);
                       } catch (e) {
-                        if (e instanceof ApiError && e.status === 409) void refresh();
+                        if (e instanceof ApiError && e.status === 409) {
+                          refreshBadges();
+                          void refresh();
+                        }
                         throw e;
                       }
+                      if (reason.kind === "decline") refreshBadges();
                       m.close();
                       setReason(null);
                       toast(reason.kind === "cancel" ? "Appointment cancelled." : "Booking request declined.");

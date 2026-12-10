@@ -119,6 +119,18 @@ export function parseBadges(x: unknown): RailBadges | null {
   const o = x as { bookings?: unknown; siteRequests?: unknown } | null;
   return o && count(o.bookings) && count(o.siteRequests) ? { bookings: o.bookings, siteRequests: o.siteRequests } : null;
 }
+const badgeListeners = new Set<() => void>();
+/** The rail's badge hook asks to be told when a page changed what the badges count (a booking accepted or declined). Returns the way to stop. */
+export function onBadgesRefresh(fn: () => void): () => void {
+  badgeListeners.add(fn);
+  return () => {
+    badgeListeners.delete(fn);
+  };
+}
+/** Tell the rail to read its badges again (no timer: a page calls this after the change it made). */
+export function refreshBadges(): void {
+  for (const fn of [...badgeListeners]) fn();
+}
 /** The counts with the badges' two numbers in. No read (or a failed one) leaves the counts as they were; drafts stay as they are (0). */
 export function mergeBadges(c: ShellCounts, b: RailBadges | null | undefined): ShellCounts {
   return b ? { ...c, bookings: b.bookings, siteRequests: b.siteRequests } : c;

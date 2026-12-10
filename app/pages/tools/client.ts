@@ -183,7 +183,3 @@ export async function loadWebsite(): Promise<WebsiteData> {
     return { state: "unavailable", answer: null };
   }
 }
-/** File an inquiry as a lead (A19's route, lead.create). The engine makes the Project, or returns the one a first press made. */
-export async function fileInquiry(id: string, input: { workType: string; nextAction: string; nextActionDue: string }): Promise<{ created: boolean; reason: string }> {
-  return api("POST", `/api/inquiries/${encodeURIComponent(id)}/file`, input);
-}

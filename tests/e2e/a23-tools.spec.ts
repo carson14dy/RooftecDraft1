@@ -15,6 +15,7 @@ const RUN = randomBytes(1)[0]! % 200;
 const client = (n: number) => ({ "x-forwarded-for": `10.23.${n}.${RUN}` });
 
 test.setTimeout(180_000);
+test.use({ timezoneId: "America/Denver" }); // the company is in America/Chicago: nothing may read the browser's clock
 
 const COMPANY = `E2E A23 Office ${Date.now()}`;
 const stamp = Date.now();
@@ -43,9 +44,9 @@ test("Activity and Website on the live app: amounts by role, the filters each ro
     encoding: "utf8",
   });
   await setPassword(baseURL!, out.trim().split("\n").at(-1)!, owner.password, 1);
-  const ownerCtx = await browser.newContext({ baseURL: baseURL!, viewport: { width: 1440, height: 1000 } });
-  const salesCtx = await browser.newContext({ baseURL: baseURL!, viewport: { width: 1440, height: 1000 } });
-  const gcCtx = await browser.newContext({ baseURL: baseURL!, viewport: { width: 1440, height: 1000 } });
+  const ownerCtx = await browser.newContext({ baseURL: baseURL!, timezoneId: "America/Denver", viewport: { width: 1440, height: 1000 } });
+  const salesCtx = await browser.newContext({ baseURL: baseURL!, timezoneId: "America/Denver", viewport: { width: 1440, height: 1000 } });
+  const gcCtx = await browser.newContext({ baseURL: baseURL!, timezoneId: "America/Denver", viewport: { width: 1440, height: 1000 } });
   const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
   try {
@@ -144,6 +145,18 @@ test("Activity and Website on the live app: amounts by role, the filters each ro
     await page.goto("/");
     await expect(page.locator("#rt-tab-cal")).toHaveAttribute("aria-label", "Calendar: 1 booking request");
     await expect(page.locator("#rt-tab-cal")).toContainText("1");
+    // Declining it on /tools/cal clears the badge without a reload.
+    await page.goto("/tools/cal");
+    await expect(page.locator("#rt-tab-cal")).toHaveAttribute("aria-label", "Calendar: 1 booking request");
+    await page.locator("main").getByRole("button", { name: /^Pending/ }).click();
+    await page.locator("main").locator('[data-s="bookings"]').getByRole("button", { name: "Decline" }).click();
+    const reasonDlg = page.locator("#kit-k-K6");
+    await reasonDlg.getByRole("textbox").fill("Outside our area");
+    await reasonDlg.getByRole("button", { name: "Decline", exact: true }).click();
+    await expect(reasonDlg).toBeHidden();
+    await expect(page.locator("#rt-tab-cal")).not.toHaveAttribute("aria-label", /booking request/);
+    await expect(page.locator("#rt-tab-cal")).not.toContainText("1");
+    await page.goto("/");
     await page.locator("#rt-tab-inbox").click();
     const act = page.locator('[data-sh-pop="P-13"]');
     await expect(act).toContainText("Payment recorded · $76,543.21 · " + job.jobNumber);

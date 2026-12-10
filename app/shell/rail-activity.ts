@@ -1,12 +1,12 @@
 // The rail's Activity (P-13) and Website (P-14) reads, and the rail's badges (A23): Activity and Website are read when their popup opens
-// (and again for the person, the company or an online return); the badges once when the page loads for the person. No timer. Answers are
+// (and again for the person, the company or an online return); the badges when the page loads for the person and when a page that changed them says so (refreshBadges). No timer. Answers are
 // held with the person they were read for. A failed badge read leaves the counts as they were.
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "../lib/api";
 import { activity, website } from "../pages/tools/client";
 import type { ActivityAnswer, WebsiteAnswer } from "../pages/tools/values";
-import { afterRead, noHeld, parseBadges, whenNoRead, type RailBadges, type RailHeld, type RailRead } from "./popups/rail-activity";
+import { afterRead, noHeld, onBadgesRefresh, parseBadges, whenNoRead, type RailBadges, type RailHeld, type RailRead } from "./popups/rail-activity";
 import { railWho } from "./popups/rail";
 
 function useHeldRead<T>(who_: { userId: string; companyId: string }, want: boolean, read: () => Promise<T>, offline: boolean): RailRead<T> {
@@ -47,12 +47,15 @@ export function useRailWebsite(who: { userId: string; companyId: string }, open:
   return useHeldRead(who, open === "P-14", () => website(), offline);
 }
 
-/** The rail's badge numbers, read once with the page for the person. Null until read, and after a failed read of a person never read. */
-export function useRailBadges(who: { userId: string; companyId: string }, offline: boolean, skip: boolean): RailBadges | null {
+/** The rail's badge numbers, read once with the page for the person and again when a page calls refreshBadges(). Every seat reads them: the
+ *  server answers 0 to a seat that holds neither permission. Null until read, and after a failed read of a person never read. */
+export function useRailBadges(who: { userId: string; companyId: string }, offline: boolean): RailBadges | null {
   const [got, setGot] = useState<{ who: string; b: RailBadges } | null>(null);
+  const [again, setAgain] = useState(0);
   const key = railWho(who);
+  useEffect(() => onBadgesRefresh(() => setAgain((n) => n + 1)), []);
   useEffect(() => {
-    if (skip || offline) return;
+    if (offline) return;
     const ctl = new AbortController();
     api<unknown>("GET", "/api/tools/badges", undefined, ctl.signal)
       .then((x) => {
@@ -61,6 +64,6 @@ export function useRailBadges(who: { userId: string; companyId: string }, offlin
       })
       .catch(() => undefined);
     return () => ctl.abort();
-  }, [key, offline, skip]);
+  }, [key, offline, again]);
   return got && got.who === key ? got.b : null;
 }

@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { NO_COUNTS } from "../../app/shell/bag";
 import {
-  afterRead, mergeBadges, noHeld, NO_RAIL_READ, parseBadges, railActivityValues, railWebsiteValues, whenNoRead, type RailActivityState,
+  afterRead, mergeBadges, noHeld, NO_RAIL_READ, onBadgesRefresh, parseBadges, refreshBadges, railActivityValues, railWebsiteValues, whenNoRead, type RailActivityState,
 } from "../../app/shell/popups/rail-activity";
 import type { ActivityAnswer, ActivityRow } from "../../app/pages/tools/values";
 
@@ -93,5 +93,22 @@ describe("the rail's badges merged into the shell's counts", () => {
     expect(mergeBadges(c, undefined)).toBe(c);
     for (const bad of [null, {}, { bookings: -1, siteRequests: 0 }, { bookings: "1", siteRequests: 0 }, { bookings: 1.5, siteRequests: 0 }]) expect(parseBadges(bad)).toBeNull();
     expect(parseBadges({ bookings: 1, siteRequests: 0, extra: 9 })).toEqual({ bookings: 1, siteRequests: 0 });
+  });
+});
+
+describe("the badges' refresh signal", () => {
+  it("tells every listener once per call, and not after it stopped listening", () => {
+    const a = vi.fn();
+    const b = vi.fn();
+    const offA = onBadgesRefresh(a);
+    const offB = onBadgesRefresh(b);
+    refreshBadges();
+    expect([a.mock.calls.length, b.mock.calls.length]).toEqual([1, 1]);
+    offA();
+    refreshBadges();
+    expect([a.mock.calls.length, b.mock.calls.length]).toEqual([1, 2]);
+    offB();
+    refreshBadges();
+    expect(b).toHaveBeenCalledTimes(2);
   });
 });

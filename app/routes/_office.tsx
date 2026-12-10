@@ -92,7 +92,7 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   // Activity and Website (P-13, P-14) read when they open; the rail's two badges once with the page (app/shell/rail-activity.ts). The crew phone has no Tools rail.
   const railAct = useRailActivity(loaderData, m.state.open, !online);
   const railSite = useRailWebsite(loaderData, m.state.open, !online);
-  const badges = useRailBadges(loaderData, !online, loaderData.seat === "gc");
+  const badges = useRailBadges(loaderData, !online);
   // The frame reads in the person's own language (A39a): Español through the word files, English as drawn.
   useShellWords(loaderData.language, loaderData.companyId);
   // The search field (S2): two letters or more open the results (P-01) under it; fewer close them.

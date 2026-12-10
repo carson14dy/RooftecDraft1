@@ -69,11 +69,24 @@ export function idParam(req: Request): string {
   return id.toLowerCase();
 }
 
+/**
+ * A28: who made the newer write and when, from the record's newest audit row (null when nothing is on record). A 409's `details`
+ * carries it, so the writer can be told "changed by X at T" (A30 uses it for the inspection and measurement chains too).
+ */
+export async function changeDetails(db: pg.PoolClient, table: string, id: string): Promise<{ changedBy: string | null; changedAt: string | null }> {
+  const { rows: last } = await db.query<{ at: Date; name: string | null }>(
+    `select e.at, (select n.name from company_member_names() n where n.user_id = e.actor_user_id) as name
+       from audit_event e where e.table_name = $1 and e.record_id = $2 order by e.id desc limit 1`,
+    [table, id],
+  );
+  return { changedBy: last[0]?.name ?? null, changedAt: last[0] ? last[0].at.toISOString() : null };
+}
+
 /** An update that matched nothing: either the record is not ours (404) or its revision moved on (409). */
 export async function staleOrMissing(db: pg.PoolClient, table: RevisedTable, id: string): Promise<never> {
   const { rows } = await db.query<{ revision: number }>(`select revision from ${table} where id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
-  throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${rows[0].revision}.`);
+  throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${rows[0].revision}.`, { details: await changeDetails(db, table, id) });
 }
 
 export function pgError(error: unknown): HttpError | null {

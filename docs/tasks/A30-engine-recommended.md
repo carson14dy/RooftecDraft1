@@ -15,3 +15,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Checks | See the change note's run in the session report: typecheck, unit tests, the listed integration files, secret scan |
 | Exit lines | F.8 ($0 new spend): passed. FX03, FX04 (`t11-draft-quote`): passed unchanged. No other exit line touched |
 | Legal audit | None |
+
+## T0: the engine contract
+
+Added the screen brief's engine contract: `locked`, `may`, `takeoff.materialsTotal`, 409 `details` (changedBy, changedAt), an optional reason for a pitch change or retraction (stored when given; the new screen requires it) (migration `077_section_pitch_reason.sql`, one nullable column), and `POST /projects/:id/measurements/batch`. New test file `tests/integration/a30-engine-contract.test.ts` (14 tests). No existing test was edited. Check results: see the session report (typecheck, `npm test`, the listed integration files). FX03 and FX04 unchanged. Effort, wall clock and cost: not measured; $0.

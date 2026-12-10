@@ -8,12 +8,18 @@ import {
   INSPECTION_LINES,
   type InspectionAnswer,
   type InspectionLine,
+  type Maybe,
   chainHeads,
   currentOfChain,
   draftQuote,
   formatDollars,
+  formatSquares,
+  gcMayWriteAssigned,
+  gcMayWriteJob,
   mayReadJobAmounts,
   percent,
+  quoteFromSnapshot,
+  snapshotFromCanonical,
   validateWaste,
 } from "@rooftec/domain";
 import type express from "express";
@@ -22,7 +28,7 @@ import type pg from "pg";
 import { type Action, type Actor, can, HttpError } from "./authorize";
 import { isUuid } from "./db";
 import { loadPricingInputs } from "./draft-quote";
-import { type Handler, idParam, oneOf, optionalText, text } from "./http";
+import { changeDetails, type Handler, idParam, oneOf, optionalText, text } from "./http";
 import { assertGcScope, assertJobVisible, jobFacts } from "./job-scope";
 import { assertQuoteNotAccepted, getProjectRef, maybeView, measurementsView, sectionResultView } from "./measurements";
 import { seesSupplierPrices, statusView } from "./pricebook";
@@ -191,6 +197,15 @@ function wasteView(rows: readonly WasteRec[]) {
 
 const money = <T>(m: Parameters<typeof maybeView<bigint, string>>[0]) => maybeView(m, formatDollars);
 
+export function materialsTotal(lines: ReadonlyArray<Maybe<bigint>>) {
+  let sum = 0n;
+  for (const l of lines) {
+    if (!l.known) return { known: false as const, reason: `unknown: a material line is unknown (${l.reason})` };
+    sum += l.value;
+  }
+  return { known: true as const, value: formatDollars(sum) };
+}
+
 /**
  * The takeoff: the draft quote's computation (server/draft-quote.ts), never stored. Lines are the roof's sections. A section priced from a draft or
  * inferred value comes out of the engine as an unknown, so its customerPrice reads unknown, never a number.
@@ -232,6 +247,8 @@ async function takeoffView(c: pg.PoolClient, actor: Actor, projectId: string, pr
     // The total is a customer amount only: absent for anyone who does not read the job's amounts.
     ...(amounts ? { total: { customerPrice: { cash: money(q.directRate.cash.total), insurance: money(q.directRate.insurance.total), scope: "before customer pitch add-ons, extras and tax" } } } : {}),
     waste: wasteUsed,
+    // The sum of the order's extended lines, for a supplier-price reader only: unknown as soon as one line is (never a partial sum).
+    ...(prices ? { materialsTotal: materialsTotal(orderRun.takeoff.lines.map((l) => l.extended)) } : {}),
     materials: orderRun.takeoff.lines.map((l) => ({
       key: l.key,
       label: l.label,
@@ -241,6 +258,69 @@ async function takeoffView(c: pg.PoolClient, actor: Actor, projectId: string, pr
       ...(prices ? { price: statusView(l.price, true), extended: money(l.extended) } : {}),
     })),
     warnings: q.warnings,
+  };
+}
+
+
+/** Pitch as text for the lock card (rise per 12, as "6.00/12"): an exact rise, a range, or unknown. */
+function pitchKnown(p: { kind: string; rise?: string; low?: string; high?: string; highInclusive?: boolean }) {
+  if (p.kind === "exact") return { known: true as const, value: `${p.rise}/12` };
+  if (p.kind === "range") return { known: true as const, value: `${p.low}-${p.high}/12${p.highInclusive === false ? " (top not included)" : ""}` };
+  return unknown("pitch unknown");
+}
+
+/**
+ * What the job's accepted version was priced from (A30, Carson's item 5): null while no version is accepted. The sections, their pitch and
+ * squares come from the version's frozen snapshot, which holds exactly the rows pinned in estimate_version_measurement, never from the live
+ * measurements, so a later re-measure (a change order) leaves this as it was. A customer price per section and the total are for a reader of
+ * the job's amounts only; the total is the version's own stored total.
+ */
+async function lockedView(c: pg.PoolClient, projectId: string, amounts: boolean) {
+  const { rows } = await c.query<{ number: number; accepted_at: Date; snapshot_json: string; total_cents: string | null; total_unknown_reason: string | null }>(
+    `select number, accepted_at, snapshot_json, total_cents::text as total_cents, total_unknown_reason
+       from estimate_version where project_id = $1 and state = 'accepted' order by accepted_at desc, number desc limit 1`,
+    [projectId],
+  );
+  const v = rows[0];
+  if (!v) return null;
+  const priced = quoteFromSnapshot(snapshotFromCanonical(v.snapshot_json)).draft;
+  return {
+    versionNumber: v.number,
+    acceptedAt: iso(v.accepted_at),
+    sections: priced.sections.map((s) => ({
+      id: s.id,
+      structureId: s.structureId,
+      name: s.name,
+      pitch: pitchKnown(s.pitch),
+      squares: maybeView(s.area.squares, formatSquares),
+      ...(amounts
+        ? { customerPrice: s.customer === null ? unknown("not priced: excluded from the scope") : { cash: money(s.customer.cash.total), insurance: money(s.customer.insurance.total) } }
+        : {}),
+    })),
+    ...(amounts
+      ? { total: { customerPrice: v.total_cents === null ? unknown(v.total_unknown_reason ?? "unknown") : { known: true as const, value: formatDollars(BigInt(v.total_cents)) } } }
+      : {}),
+  };
+}
+
+/**
+ * The buttons the screen may draw, decided here from the same rules the routes apply (authorize, the General contractor's count and
+ * assignment rules, the lock), so a flag is true exactly when the matching write goes through. `editMeasure` is the one flag that is not a
+ * route refusal on a locked job: measurements stay accepted after acceptance (FX07, the change order), and the screen draws them frozen (item 5).
+ */
+async function mayView(c: pg.PoolClient, actor: Actor, projectId: string, locked: boolean) {
+  if (actor.viewingAs) return { editMeasure: false, recordInspection: false, linkPhoto: false, reportHidden: false, setWaste: false };
+  const gc = actor.role === "general_contractor" ? await jobFacts(c, actor, projectId) : null;
+  // The router's job scope (jobScopeFor): a General contractor's write on a job the count rule refuses never reaches the route.
+  const count = gc === null || gcMayWriteJob(gc);
+  const assigned = gc === null || gcMayWriteAssigned(gc);
+  const uploads = can(actor, "photo.upload");
+  return {
+    editMeasure: count && can(actor, "measurement.write") && !locked,
+    recordInspection: count && can(actor, "inspection.record") && !locked,
+    linkPhoto: count && assigned && actor.role !== "crew" && (uploads || (can(actor, "inspection.record") && !locked)),
+    reportHidden: count && assigned && can(actor, "hidden.report"),
+    setWaste: count && can(actor, "waste.set"),
   };
 }
 
@@ -280,9 +360,27 @@ async function replayOf(c: pg.PoolClient, table: "inspection_finding" | "project
   return rows[0].id;
 }
 
-function chainConflict(head: string | null, supersedes: string | null, what: string): HttpError | null {
-  if (supersedes === null && head !== null) return new HttpError(409, "already_recorded", `This ${what} is already recorded: send supersedesId with the current one's id to change it.`, { headId: head });
-  if (supersedes !== null && supersedes !== head) return new HttpError(409, "stale_revision", `That ${what} was already changed; change the current one instead.`, { headId: head });
+/** The newest row of the chain a row belongs to (follows supersedes_id forward), for the 409's details. */
+async function tipOf(c: pg.PoolClient, table: "inspection_finding", id: string): Promise<string> {
+  const { rows } = await c.query<{ id: string }>(
+    `with recursive f as (select x.id, x.company_id, 0 as depth from ${table} x where x.id = $1
+       union all select n.id, n.company_id, f.depth + 1 from ${table} n join f on n.company_id = f.company_id and n.supersedes_id = f.id)
+     select id from f order by depth desc limit 1`,
+    [id],
+  );
+  return rows[0]?.id ?? id;
+}
+
+async function staleFinding(c: pg.PoolClient, supersedes: string | null): Promise<HttpError> {
+  const tip = supersedes === null ? null : await tipOf(c, "inspection_finding", supersedes);
+  return new HttpError(409, "stale_revision", "That finding was already changed; change the current one instead.", tip === null ? {} : { headId: tip, details: await changeDetails(c, "inspection_finding", tip) });
+}
+
+async function chainConflict(c: pg.PoolClient, table: "inspection_answer" | "hidden_condition", head: string | null, supersedes: string | null, what: string): Promise<HttpError | null> {
+  // A30: who made the current row and when, from its audit row, so the writer can be told what changed under him.
+  const details = async () => (head === null ? {} : { details: await changeDetails(c, table, head) });
+  if (supersedes === null && head !== null) return new HttpError(409, "already_recorded", `This ${what} is already recorded: send supersedesId with the current one's id to change it.`, { headId: head, ...(await details()) });
+  if (supersedes !== null && supersedes !== head) return new HttpError(409, "stale_revision", `That ${what} was already changed; change the current one instead.`, { headId: head, ...(await details()) });
   return null;
 }
 
@@ -299,8 +397,13 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
       loadPhotoLinks(c, project.id),
     ]);
     const f = findingsView(findings, links);
+    const facts = await jobFacts(c, actor, project.id);
+    const amounts = mayReadJobAmounts(actor.role, facts.own, can(actor, "amounts.read"), actor.stored?.roleChanges?.amounts === "none");
+    const locked = await lockedView(c, project.id, amounts);
     return {
       body: {
+        locked,
+        may: await mayView(c, actor, project.id, locked !== null),
         measure: await measurementsView(c, project, await settingsFor(c)),
         checklist: checklistView(answers, links),
         findings: f.findings,
@@ -320,7 +423,7 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
     const note = optionalText(b, "note", 1000) ?? null;
     const supersedes = optionalUuid(b, "supersedesId");
     await assertQuoteNotAccepted(c, project.id);
-    const conflict = chainConflict(await headOf(c, "inspection_answer", "x.project_id = $1 and x.line = $2", [project.id, line]), supersedes, "answer");
+    const conflict = await chainConflict(c, "inspection_answer", await headOf(c, "inspection_answer", "x.project_id = $1 and x.line = $2", [project.id, line]), supersedes, "answer");
     if (conflict) throw conflict;
     const { rows } = await c.query(
       `insert into inspection_answer (company_id, project_id, line, answer, note, supersedes_id) values (app_company_id(), $1, $2, $3, $4, $5) returning id`,
@@ -354,7 +457,7 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
       if (head === null) {
         const exists = await c.query("select 1 from inspection_finding where project_id = $1 and id = $2", [project.id, supersedes]);
         if (!exists.rowCount) throw new HttpError(404, "not_found", "The finding to change was not found.");
-        throw new HttpError(409, "stale_revision", "That finding was already changed; change the current one instead.");
+        throw await staleFinding(c, supersedes);
       }
     }
     const { rows } = await c.query(
@@ -366,7 +469,7 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
     // A concurrent request took the key (or the correction): a retry gets its own row back, never a 409.
     const again = key === null ? null : await replayOf(c, "inspection_finding", key, sameFinding, sameParams);
     if (again) return done(again, 200);
-    throw new HttpError(409, "stale_revision", "That finding was already changed; change the current one instead.");
+    throw await staleFinding(c, supersedes);
   }));
 
   // A hidden condition is reported with at least one photo of the job, written in the same transaction. Record only: no price, no change order (Q47, C14).
@@ -387,7 +490,7 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
     const photoIds = [...new Set((raw as string[]).map((p) => p.toLowerCase()))];
     const { rows: found } = await c.query("select id from photo where project_id = $1 and id = any($2::uuid[])", [project.id, photoIds]);
     if (found.length !== photoIds.length) throw new HttpError(404, "not_found", "A photo named here is not on this job.");
-    const conflict = chainConflict(await headOf(c, "hidden_condition", "x.project_id = $1", [project.id]), supersedes, "hidden condition report");
+    const conflict = await chainConflict(c, "hidden_condition", await headOf(c, "hidden_condition", "x.project_id = $1", [project.id]), supersedes, "hidden condition report");
     if (conflict) throw conflict;
     if (sectionId !== null) {
       const { rows } = await c.query(

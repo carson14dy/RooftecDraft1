@@ -17,35 +17,58 @@ Skill stack: Feature build, screen port
 - **The size rule** (plan :1170, :1190). Project-Materials page logic is 53,316 bytes, over 40,960, so A35's screen is split by tab before it starts (coordinator reading, 2026-12-10):
   - **A35a (this brief):** the page frame and route, the finding line, the Order card (P-71, Confirm delivery, Move delivery P-76, pickup or delivery, the readiness line, the warnings), the fulfilment tiles, the supplier card, the timeline, and the **Pick list** tab with its line sheets (PG-LINE, PG-ACT, P-73 record delivery, the receipt photo) and its PDF and CSV.
   - **A35b (next):** the **Order and deliveries**, **Returns** and **Costs** tabs (P-74 supplier invoices, credits and payments, the cost entries, the Permit fee line, the margin line for the Owner only).
-  - Until A35b, those three tabs render from the same bag in read-only form: values only, with their action keys inert and labelled "Coming with A35b" in the change note, not on the page. Or they show their first-use state. The builder picks whichever the parity test allows and records it.
-- **The stack.** A35a sits on A28's branch (PR 112). It merges only after A28 is on main.
+  - Until A35b, those three tabs show real values with their action controls absent (plan gate round 1).
+- **The stack.** A35a sits on A28's branch (PR 112) and on the order-settings PR. It merges only after both are on main. Coordinator, 2026-12-10 (dated line): "start the A35 Materials screen NOW stacked on A28's branch ... merge ONLY after A28 is on main".
+
+## Two pull requests (plan gate round 1, 2026-12-10)
+1. **A35 order settings (engine)**: branch `claude/a35-order-settings` from main, its own PR and done gate. It does not depend on A28.
+2. **A35a screen**: branch `claude/a35-materials-screen`, stacked on A28 (PR 112) and on PR 1. It holds `app/` and its tests only. It touches A28's files `app/routes.ts` and `app/shell/links.ts` by one line each. It merges after A28 and PR 1 are on main, and is rebuilt as main plus its own diff if A28 is squashed.
+
+## Handlers and fields, mapped to routes (from app/ui/legacy/Project-Materials.logic.ts)
+| Design action (card or tab) | Who (design) | Fields | Route | Part |
+|---|---|---|---|---|
+| Place order, PG-71 `pgPlaceGo`, `pg71Save` (Order card) | Owner, GC | supplier, pickup or delivery, day, store reference, each line's price paid | `POST /material-orders/:id/purchase`, with PR 1's `supplierId` and `fulfilment`. The day is a delivery `schedule_entry` (`POST /projects/:id/schedule-entries`, kind delivery, tentative). | A35a |
+| Confirm delivery, PG-CONF `pgConfGo`, `pgConfSave` (Order card) | Owner, GC | who confirmed and how (required), optional file | `POST /projects/:id/schedule-entries`: a new delivery entry superseding the head, status `confirmed`, `confirmation_note`. This is a slot confirmation and writes no lien day. The file is dropped while `supplier_file` is Owner/Admin only. | A35a |
+| Move delivery, P-76 `pgMoveGo` (Order card) | Owner; GC on his own job | new day, reason (weather, crew, materials, customer) | `POST /projects/:id/schedule-entries` (supersedes, `reschedule_reason`) | A35a |
+| Pickup or delivery, `pgFuls` (Order card) | Owner, GC | mode | PR 1 `POST /material-orders/:id/settings`, only on an order created `undecided` | A35a |
+| Supplier card: change or add a supplier, `pgSupSave`, `pgSupChangeGo`, `pgSupAddGo` | Owner, GC | supplier, or a new one | PR 1 settings; `POST /suppliers` | A35a |
+| Record delivery, P-73 `pgRecGo` (Pick list) | Owner, GC | units per line, day | `POST /material-order-lines/:id/events`, kind `delivered`. `receivedAs` follows the effective mode: `delivered_to_site` for Delivery, `picked_up` for Pickup, nothing when undecided. | A35a |
+| Line events, PG-LINE and PG-ACT `act()`, `pgActSave` (Pick list): wrong, short, cancel, substitution (Sales propose; Owner or GC accept or refuse), reorder | Owner, GC (Sales propose a substitution) | units, what, photo, note | events route (`delivered_wrong`, `shorted`, `cancelled_by_supplier`, `substitution_accepted` and `refused`), reorder route. Sales' substitution proposal has no engine kind: the control is absent and this is an open item. | A35a |
+| Return (PG-ACT `return`, `pgRetGo`; Returns tab) | Owner, GC | units, photo (required) | events `returned` (needs `jobDocumentId`) | A35b |
+| Waste, P-72 `pgWasteGo` | Measure's | waste | the page links to Measure, where `POST /projects/:id/inspection/waste` is | A35a (link only) |
+| Pick list CSV and PDF `pgCsvGo` | readers | none | `GET` pick list routes | A35a |
+| Receipt, PG-RCPT `pgRcptSave`, `pgRcFile` (Costs) | Owner, GC | subtotal, tax, total, rebate, file | cost entries and supplier costs | A35b |
+| Supplier invoice, credit and payment, P-74 `pgInvGo`, `pgCrGo`, `pgPayGo`, `pgCostSave` (Costs) | Owner, GC | amount, invoice, day, file | supplier-costs route | A35b |
+| Tabs, `pgTabKey`; sheet close, scrim, menu keys | everyone | none | client only | A35a |
 
 ## Scope
-- In (server, the order's settings):
-  - **Migration `121_material_order_setting.sql`.** An append-only `material_order_setting` table holds the company, the order, `supplier_id`, `fulfilment` ('pickup', 'delivery' or 'undecided'), `delivery_on` (date, nullable) and who set it and when. The newest row wins. The guard admits the Owner or an Admin and the General contractor. RLS by company. The table goes into the export and the audit.
-  - `material_order.supplier_id` and `fulfilment` stay as created. The effective values are the newest setting row, or else the order's own.
-  - **The lien rule is unchanged.** `writesDeliveryDay` still reads the order's own fulfilment and the event's `receivedAs`. The screen's Confirm delivery sends `receivedAs: 'delivered_to_site'` when the effective mode is Delivery, and `'picked_up'` when it is Pickup. This is a reading; the change note gets a dated line.
-  - `POST /material-orders/:id/settings` takes `supplierId?`, `fulfilment?`, `deliveryOn?`, an idempotency key and the expected current setting id (stale-safe). It is gated by `material.manage`, and it is not held by the order hold: choosing a supplier or a day buys nothing.
-  - `POST /material-orders/:id/purchase` (Place order) also takes the same optional `supplierId`, `fulfilment` and `deliveryOn`, and writes one setting row in the same transaction.
-  - `GET /projects/:id/materials` adds each order's effective `supplier`, `fulfilment` and `deliveryOn`.
-- In (page): `app/pages/project/materials/`, on the A28 and A25a pattern. It holds a pure `bag.ts` covering every `v.*` key that `PageBody` and `PageAfter` read in `app/ui/generated/_pages/Project-Materials.tsx`, a `data.ts` client hook, `words.ts`, and `Materials.tsx`.
-  - **The route.** `app/routes/project-materials.tsx`, plus the `projects/:id/materials` entry in `app/routes.ts`. `app/shell/links.ts` gets the Materials tab and drops the planned fallback.
-  - **Role views, from the server's answers only:**
-    - The Owner, an Admin and the General contractor act.
-    - Sales and a Project manager read. They see prices only where the server sends them.
-    - Crew has no page.
-  - **Unknown values.** An unknown price or quantity reads "unknown" and is never 0. There are no summed amounts beyond what the server sends.
-  - **The pick list note and its price source label** (open items `docs/plan/open-items.md:100-101`): the live page names the real source, the pricebook price with its date, or "unknown". The two open-items lines close. If the closing leaves `tests/e2e/canvas-gate/words.txt:110` unused for Materials, its comment is updated; the line itself stays while the Pricebook (A43b) still needs it.
-  - **Waste (P-72).** The page reads whether order quantities are known from the server, since the order line's quantity is either known or unknown with a reason. If A30's engine (now on main) has a waste route, P-72 posts to it. If not, P-72 says where waste is entered and links to Measure. The builder checks which, and records it.
-  - **Receipt photo and returns documents.** These go through `POST /projects/:id/job-documents` with kind `supplier_file` (A28's migration 101).
-- In (pin): if the live page would render design sample text (job numbers, supplier names, figures, dates) from a literal in the generated page, re-pin `design/canvas/v1/Project-Materials.dc.html` with holes, following the A28 and A25a rule (`tests/unit/repin-text-nodes.test.ts`):
-  - whole text nodes only;
-  - the design logic returns the same strings;
-  - the design renders identically;
-  - `SHA256SUMS` and the manifest's design field are updated.
+- **In, PR 1 (engine):**
+  - **Migration `121_material_order_setting.sql`.** An append-only `material_order_setting` table holds the company, the order, `supplier_id` (nullable), `fulfilment` (nullable: 'pickup' or 'delivery') and who set it and when. The newest row wins for each field.
+    - A `fulfilment` value is refused unless the order was created `undecided`. That keeps the lien rule, `writesDeliveryDay` and the 030 `material_event_day` trigger, exact.
+    - The guard admits the Owner or an Admin and the General contractor. RLS by company. The table goes into the export and the audit.
+    - It is not held by the order hold, because choosing buys nothing.
+  - **`POST /material-orders/:id/settings`** takes `supplierId?`, `fulfilment?`, an idempotency key and the expected current setting id, which makes it stale-safe. It is gated by `material.manage`.
+  - **The purchase route** takes the same optional fields and writes the setting row in its own transaction.
+  - **The GET** returns each order's effective `supplier` and `fulfilment`.
+  - **Tests:** `tests/integration/a35-order-settings.test.ts` covers roles in the route and the database, the hold, stale writes, a fulfilment refused on a created mode, the lien day unchanged, the export and the A15 sweep.
+- **In, PR 2 (screen):**
+  - `app/pages/project/materials/` holds `bag.ts` (every `v.*` key of PageBody, PageAfter and the frame), `data.ts`, `words.ts` and `Materials.tsx`.
+  - The route is `app/routes/project-materials.tsx`, plus one line each in `app/routes.ts` and `app/shell/links.ts`.
+  - **A35b's three tabs** show real values with their action controls absent (not inert, not a first-use state on a job that has data).
+  - **Role views come from the server's answers.** An unknown price or quantity reads "unknown".
+  - **The pick list note and source label** name the real source (pricebook price and date, or "unknown"). Open items :100-101 close.
+  - **Re-pin** `Project-Materials.dc.html` if the live page would render design sample text, by A28's rule. `npm run port` regenerates without `design-ref/`; only `visual:remake` needs it, and it is not used here.
+- **Out:**
+  - A35b's actions;
+  - Sales' substitution proposal (no engine kind);
+  - the Confirm delivery file and receipt photos, while `supplier_file` is Owner/Admin only;
+  - Crew;
+  - deploys.
 
-  Add the client-bundle sentinel for the page.
-- Out: A35b's three tabs' actions, Crew, the Pricebook, deploys.
+## Baseline on the stacked branch (`e35244a`, 2026-12-10)
+- These pass: typecheck, `port:check`, `port:verify-canvas`, and the build with `draft:check:prod`.
+- `npm test` passes 3,638 tests with 1 failure: `tests/unit/a1a-records.test.ts:567`, three `_Shell.dc.html` open-items lines written by A28. That failure is A28's, not this lane's; it is left to A28.
+- The A28 end-to-end test needs the local database (since restarted).
 
 ## Context pointers
 - Generated page: `app/ui/generated/_pages/Project-Materials.tsx` (`Page` :10, `PageBody` :20, `PageAfter` :912; 195 keys, 34 handlers).
@@ -64,14 +87,7 @@ Skill stack: Feature build, screen port
 ## Acceptance checks
 - [ ] `npm run typecheck`, `npm test`, `words:check`, `port:check`, `port:verify-canvas`, `secrets:check`, `constants:check`, `licenses:check`, and `npm run build && npm run draft:check:prod` all exit 0.
 - [ ] Unit: the bag covers every key of PageBody, PageAfter and the frame. A parity test shows the bag, fed the design's facts, equals the design logic's output for the Order card, tiles, supplier card, timeline and Pick list. The role views (Owner, General contractor, Sales, Project manager) show prices only where they are given. No design sample name appears in the bag's output.
-- [ ] `tests/integration/a35a-order-settings.test.ts`:
-  - settings are written by the Owner and the General contractor, and refused for Sales, the Project manager and Crew (route and database);
-  - settings are allowed while the hold is on, and a purchase is still refused then;
-  - a stale setting returns 409;
-  - Place order writes its setting in the same transaction;
-  - the GET returns the effective values;
-  - the lien day still follows `receivedAs`;
-  - the export holds the table.
+- [ ] PR 1: `tests/integration/a35-order-settings.test.ts` as above, and its own CI green and its own done gate.
 - [ ] End-to-end as the Owner: `/projects/:id/materials` on a seeded executed job shows the frame, the Order card and the Pick list on real data, and no design sample name, date or figure. As the General contractor, Place order with a typed price paid records the purchase. As Sales, no price shows.
 - [ ] A15 sweep: the new routes are in it and pass. A16a passes.
 - [ ] Pixel gate and canvas checks green in CI (the sample build). Full database and end-to-end suites green in CI on the same head, after A28 is on main.

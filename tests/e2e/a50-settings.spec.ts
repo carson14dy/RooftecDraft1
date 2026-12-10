@@ -206,8 +206,7 @@ test("the Owner reads Data and backups, Data sources, Words and Your profile; Sa
   await expect(main.getByRole("button", { name: "English" })).toHaveAttribute("aria-pressed", "true");
   await main.getByRole("button", { name: "Español" }).click();
   await expect(main.getByRole("button", { name: "Español" })).toHaveAttribute("aria-pressed", "true");
-  // The page reads in Español (after a reload: the frame's own switch reads the viewer again on the next load), and the Words pane keeps each English word English.
-  await page.reload();
+  // The page reads in Español at once, with no reload (the pick reads the viewer again), and the Words pane keeps each English word English.
   await expect(main.locator("nav.pg-nav").getByText("Fuentes de datos")).toBeVisible();
   // In Español the Words pane's own words read in Español, and each side-by-side text stays as stored (English stays English).
   const esFile = (await (await context.request.get("/words/es.json")).json()) as Record<string, string>;

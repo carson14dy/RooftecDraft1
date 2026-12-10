@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { NOTICE_LABELS } from "../../app/pages/settings/notice-labels";
+import { NOTICE_LABELS } from "../../app/shell/notice-labels";
 import en from "../../public/words/en.json";
 import es from "../../public/words/es.json";
 import { NOTICE_KINDS } from "../../server/notifications";

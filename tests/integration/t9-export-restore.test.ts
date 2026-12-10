@@ -621,7 +621,7 @@ describe.skipIf(!hasDatabase)("A10: crew, production and lien records in the rec
     expect((await w.request(w.ownerA, "POST", "/api/company/lien-days", { days: 120 })).status).toBe(201);
     // A saved Roof Layer Studio file (migration 140): its raw bytes ride in the export beside the job documents.
     studio.bytes = readFileSync(new URL("../../fixtures/studio/synthetic-v1.rooftec.json", import.meta.url));
-    const saved = await w.send(w.ownerA, "POST", `/api/projects/${projectId}/studio-imports?fileName=roof.rooftec.json`, studio.bytes, { "content-type": "application/vnd.rooftec-studio+json" });
+    const saved = await w.send(w.ownerA, "POST", `/api/projects/${projectId}/studio-imports`, studio.bytes, { "content-type": "application/vnd.rooftec-studio+json" });
     expect(saved.status, JSON.stringify(saved.body)).toBe(201);
     studio.id = saved.body.set.id;
     files = unzipSync(await download());

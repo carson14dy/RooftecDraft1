@@ -9,7 +9,7 @@
 import { initials, type Viewer } from "../../../lib/viewer";
 import type { Bag } from "../../../ui/runtime";
 import {
-  addressLine, CUSTOMERS_UNDRAWN_PANEL, CUSTOMERS_UNDRAWN_TALK, jobLabel, panelValues, statusWord,
+  addressLine, CUSTOMERS_UNDRAWN_PANEL, CUSTOMERS_UNDRAWN_TALK, FALLBACK_WORDS, jobLabel, LIST_DOWN_LINE, LIST_LOADING_LINE, panelValues, statusWord,
   type CustomerDetail, type CustomerRow, type LoadState, type PanelActions, type PanelUi,
 } from "./panel";
 
@@ -21,6 +21,15 @@ export type Board = "list" | "drawer";
 
 const NEUTRAL = "#8A97A6";
 const noop = () => {};
+const TRY_AGAIN = "Try again";
+
+const MADE_BY_CODE: readonly string[] = [...FALLBACK_WORDS, LIST_DOWN_LINE, LIST_LOADING_LINE, TRY_AGAIN];
+/**
+ * True when a node's text is (or, between " · ", holds) a word this code made up, not a record's own text. The page marks a node data-sh-nw
+ * (the Spanish walk leaves it as typed) only when this is false, so "not on file" and "no address yet" read in the person's language and a
+ * name or an address does not.
+ */
+export const madeByCode = (text: string | null | undefined): boolean => String(text ?? "").split(" · ").some((seg) => MADE_BY_CODE.includes(seg.trim()));
 
 /**
  * Parts the Team Hub board draws unconditionally that have no live meaning, found by their place in the pinned markup and never by their label:
@@ -104,7 +113,11 @@ export function customersValues(input: CustomersInput): Bag {
   const line = (c: CustomerRow) => addressLine(firstJob(c));
 
   // The Team Hub board's pgPn: ready with no rows draws "No customers yet." (pgList.none), never the design's "No conversations yet." + New chat.
-  const pn = { ready: loaded, first: false, loading: list.state === "loading", unavailable: list.state === "unavailable", offline: false, retry: act.retry ?? noop };
+  // The design's own loading and failed lines say "conversations", so pgPn.loading and pgPn.unavailable stay false (nothing is drawn while a read is
+  // out). A failed read draws in the list's none slot with its own words and a button that stays (the toast's Retry goes after 15 seconds): `ready`
+  // opens the pane, and pgList says "can't be shown", never "none".
+  const down = list.state === "unavailable";
+  const pn = { ready: loaded || down, first: false, loading: false, unavailable: false, offline: false, retry: act.retry ?? noop };
 
   // ---- the list's rows: the second line is the first job's address, never a phone number (no role gets a phone here)
   const stoppedAll = (c: CustomerRow) => c.doNotContact.call && c.doNotContact.text && c.doNotContact.email;
@@ -124,11 +137,13 @@ export function customersValues(input: CustomersInput): Bag {
     // Only All has a source: the server already limits Sales to their own jobs' customers, and no job here names who is accountable.
     filters: loaded ? [{ label: "All", n: String(rows.length), on: "true", pick: noop }] : [],
     hasAdd: false, addText: "", add: null,
-    rows: shown.map(rowOf), none: q ? "No customer matches." : "No customers yet.", noneAct: false, noneLabel: "", noneGo: null,
-    isNone: !shown.length, q: ui.q ?? "", onQ: (e: { target?: { value?: string } }) => act.search?.(e.target?.value ?? ""),
+    rows: shown.map(rowOf),
+    none: down ? LIST_DOWN_LINE : q ? "No customer matches." : "No customers yet.",
+    noneAct: down, noneLabel: down ? TRY_AGAIN : "", noneGo: down ? (act.retry ?? noop) : null,
+    isNone: down || (loaded && !shown.length), q: ui.q ?? "", onQ: (e: { target?: { value?: string } }) => act.search?.(e.target?.value ?? ""),
   };
 
-  const { cp, ...popups } = panelValues({ viewer, state: input.panel.state, detail: input.panel.detail, customers: rows, ui, actions: act, timeZone: input.timeZone }) as Bag & { cp: Bag };
+  const { cp, ...popups } = panelValues({ viewer, state: input.panel.state, detail: input.panel.detail, customers: rows, customersState: list.state, ui, actions: act, timeZone: input.timeZone }) as Bag & { cp: Bag };
   const out: Bag = {
     ...shellKeys(input.office, ui.pop),
     // The tab strip is Customers only (single user). The People link keeps its old address.
@@ -142,12 +157,16 @@ export function customersValues(input: CustomersInput): Bag {
   // ---- the drawer board: the switcher, the still behind, the note and the links
   const d = input.panel.detail;
   const swQ = (ui.swQ ?? "").trim().toLowerCase();
-  const swItems = rows
+  const swRows = rows
     .filter((c) => !swQ || (c.name + " " + c.jobs.map((j) => j.jobNumber).join(" ") + " " + line(c)).toLowerCase().includes(swQ))
     .map((c) => ({
       name: c.name, sub: (c.jobs.map((j) => j.jobNumber).join(", ") || "no job yet") + (firstJob(c) ? " · " + statusWord(firstJob(c)!.status) : ""),
       sw: "background:" + NEUTRAL, cur: c.id === (d?.id ?? cur?.id) ? "true" : "false", pick: () => act.pick?.(c.id),
     }));
+  // The switcher's only slot besides its rows is the fixed "No customer matches.", which is a ready list's answer. A list that is loading or
+  // failed is one row that says so; the failed one is a button that reads the list again.
+  const swItems = loaded ? swRows
+    : [{ name: down ? LIST_DOWN_LINE : LIST_LOADING_LINE, sub: down ? TRY_AGAIN : "", sw: "background:" + NEUTRAL, cur: "false", pick: down ? (act.retry ?? noop) : noop }];
   const seen = new Set<string>();
   const still = rows.flatMap((c) => c.jobs.map((j) => ({ id: j.jobNumber, key: j.projectId, step: statusWord(j.status), sw: "background:" + NEUTRAL, cust: c.name })))
     .filter((j) => (seen.has(j.key) ? false : (seen.add(j.key), true))).slice(0, STILL_MAX).map(({ key: _k, ...j }) => j);
@@ -159,7 +178,7 @@ export function customersValues(input: CustomersInput): Bag {
     pgHasNote: !!d && merged > 0,
     pgSwAria: "Switch customer." + (d ? " Open now: " + d.name : ""), pgSwX: ui.pop === "PG-SWITCH" ? "true" : "false",
     pgSwOpen: (e: unknown) => act.swOpen?.(e), pgSwQ: ui.swQ ?? "", pgSwIn: (e: { target?: { value?: string } }) => act.swSearch?.(e.target?.value ?? ""),
-    pgSwItems: swItems, pgSwNone: !swItems.length, pgStill: still, pgStillOn: still.length > 0,
+    pgSwItems: swItems, pgSwNone: loaded && !swItems.length, pgStill: still, pgStillOn: still.length > 0,
   };
 }
 

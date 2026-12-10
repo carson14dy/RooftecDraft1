@@ -4567,5 +4567,8 @@
  "app.customers-merge-with-another-customer-2": "Unir con otro cliente…",
  "app.customers-any-customer-name-on-any-page-opens-this-panel-o": "El nombre de un cliente en cualquier página abre este panel sobre la página en que está.",
  "app.customers-customer-opted-out-every-send-to": "El cliente pidió no ser contactado. Todo envío a",
- "app.customers-is-off": "está desactivado."
+ "app.customers-is-off": "está desactivado.",
+ "app.customers-customers-can-t-be-shown-right-now": "Los clientes no se pueden mostrar ahora.",
+ "app.customers-reading-the-customers": "Leyendo los clientes…",
+ "app.customers-made-x": "Creado el {1}"
 }

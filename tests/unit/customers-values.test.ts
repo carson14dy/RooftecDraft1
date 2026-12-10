@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import { panelValues, type CustomerDetail, type CustomerRow, type DeliveryRecord } from "../../app/pages/team/customers/panel";
 import {
-  CUSTOMERS_UNDRAWN, CUSTOMERS_UNDRAWN_TALK, customersUndrawn, customersValues, selectedOf,
+  CUSTOMERS_UNDRAWN, CUSTOMERS_UNDRAWN_TALK, customersUndrawn, customersValues, madeByCode, selectedOf,
   type Board, type CustomersInput, type CustomersUi, type LoadState,
 } from "../../app/pages/team/customers/values";
 import { Page as DrawerPage, PageAfter as DrawerAfter } from "../../app/ui/generated/_pages/CustomerDrawer";
@@ -103,10 +103,20 @@ describe("the list board", () => {
     expect(build("list", { viewer: sales }).pgList).toMatchObject({ hasAdd: false });
   });
   it("loading, failed and first use: a failed read is never none, and the empty list never says conversations", () => {
-    expect(build("list", { list: { state: "loading", customers: [] } }).pgPn).toMatchObject({ loading: true, ready: false, first: false, unavailable: false });
-    const bad = build("list", { list: { state: "unavailable", customers: [] } });
-    expect(bad.pgPn).toMatchObject({ unavailable: true, ready: false, first: false });
-    expect(bad.pgList).toMatchObject({ sub: "", filters: [] });
+    expect(build("list", { list: { state: "loading", customers: [] } }).pgPn).toMatchObject({ loading: false, ready: false, first: false, unavailable: false });
+    expect(build("list", { list: { state: "loading", customers: [] } }).pgList).toMatchObject({ isNone: false });
+    const retry = vi.fn();
+    const bad = build("list", { list: { state: "unavailable", customers: [] }, actions: { retry } });
+    // The design's own failed line says "conversations": it stays off, and the list's none slot draws our words with a button that stays.
+    expect(bad.pgPn).toMatchObject({ unavailable: false, loading: false, ready: true, first: false });
+    expect(bad.pgList).toMatchObject({ sub: "", filters: [], isNone: true, none: "Customers can't be shown right now.", noneAct: true, noneLabel: "Try again" });
+    bad.pgList.noneGo(); expect(retry).toHaveBeenCalledTimes(1);
+    const page = html("list", { list: { state: "unavailable", customers: [] }, panel: { state: "unavailable", detail: null } });
+    expect(page).toContain("Customers can&#x27;t be shown right now.");
+    expect(page).toContain("Try again");
+    expect(page).not.toContain("conversations");
+    expect(page).not.toContain("No customers yet.");
+    expect(html("list", { list: { state: "loading", customers: [] }, panel: { state: "loading", detail: null } })).not.toMatch(/No customers yet|can&#x27;t be shown|conversations/);
     const empty = build("list", { list: { state: "ready", customers: [] }, panel: { state: "ready", detail: null }, selectedId: null });
     expect(empty.pgPn).toMatchObject({ ready: true, first: false });
     expect(empty.pgList).toMatchObject({ isNone: true, none: "No customers yet." });
@@ -223,6 +233,16 @@ describe("merge", () => {
     expect(needs).toHaveBeenCalled();
     expect(merge).toHaveBeenCalledTimes(1);
   });
+  it("a list that is loading or failed is never \"no other customer\": Merge is not offered, and the picker says why", () => {
+    for (const [state, line] of [["unavailable", "Customers can't be shown right now."], ["loading", "Reading the customers…"]] as const) {
+      const v = panelValues({ viewer: owner, state: "ready", detail: detail(), customers: [], customersState: state });
+      expect(v).toMatchObject({ cpPickAny: false, cpPickNone: true, cpPickNoneLine: line });
+      expect(v.cpPickNoneLine).not.toBe("No other customer to merge with.");
+      expect(v.cp.canMerge).toBe(false);
+      expect(panelValues({ viewer: owner, state: "ready", detail: detail(), customers: ROWS, customersState: state }).cpPickItems).toEqual([]);
+    }
+    expect(panelValues({ viewer: owner, state: "ready", detail: detail(), customers: ROWS, customersState: "ready" }).cp.canMerge).toBe(true);
+  });
   it("nobody to merge with, and a refused merge is said in the picker", () => {
     const v = panelValues({ viewer: owner, state: "ready", detail: detail(), customers: [ROWS[0]!], ui: { mergeErr: "Stale." } });
     expect(v).toMatchObject({ cpPickAny: false, cpPickNone: true, cpPickNoneLine: "No other customer to merge with.", cpPickHasErr: true, cpPickErr: "Stale." });
@@ -239,6 +259,15 @@ describe("the drawer board: the switcher, the still, the links", () => {
     expect(v.pgSwAria).toBe("Switch customer. Open now: Robin Example");
     expect(build("drawer", { ui: { swQ: "p-1063" } }).pgSwItems.map((x: Bag) => x.name)).toEqual(["Sam Sample"]);
     expect(build("drawer", { ui: { swQ: "zzz" } })).toMatchObject({ pgSwNone: true });
+    // A failed or loading list is not "No customer matches.": one row says so, and the failed one reads the list again.
+    const retry = vi.fn();
+    const bad = build("drawer", { list: { state: "unavailable", customers: [] }, actions: { retry } });
+    expect(bad.pgSwNone).toBe(false);
+    expect(bad.pgSwItems.map((x: Bag) => [x.name, x.sub])).toEqual([["Customers can't be shown right now.", "Try again"]]);
+    bad.pgSwItems[0].pick(); expect(retry).toHaveBeenCalledTimes(1);
+    const wait = build("drawer", { list: { state: "loading", customers: [] } });
+    expect(wait.pgSwNone).toBe(false);
+    expect(wait.pgSwItems.map((x: Bag) => x.name)).toEqual(["Reading the customers…"]);
     expect(build("drawer", { ui: { pop: "PG-SWITCH" } })).toMatchObject({ pgSwX: "true" });
   });
   it("the still behind lists the jobs with their customers; the full-page and close links", () => {
@@ -331,6 +360,13 @@ describe("Page(v) and PageAfter(v) drawn from the bags", () => {
 });
 
 // ---- CUSTOMERS_UNDRAWN: each selector finds the one element it is for, by its place in the pinned markup
+describe("words the code makes", () => {
+  it("madeByCode tells a fallback word from a record's own text", () => {
+    for (const t of ["not on file", "no address yet", "no job yet", "P-1063 · Open · no address yet", "P-1 · no address yet", "Customers can't be shown right now.", "Try again"]) expect(madeByCode(t), t).toBe(true);
+    for (const t of ["6400 W Example St, Sioux Falls", "605-555-0100", "Sam Sample", "P-1063 · Open · 6400 W Example St", "", null, undefined]) expect(madeByCode(t), String(t)).toBe(false);
+  });
+});
+
 describe("CUSTOMERS_UNDRAWN against the pinned markup", () => {
   const count = (board: Board, sel: string, over: Over = {}) => selectAll(parseHtml(html(board, over)), sel).length;
   const filled = (viewer: typeof owner): Over => ({ viewer, panel: { state: "ready", detail: viewer === gc ? noDeliveries(detail()) : detail() } });

@@ -113,6 +113,8 @@ export interface PanelInput {
   detail: CustomerDetail | null;
   /** The customer list, for the merge picker. */
   customers?: readonly CustomerRow[];
+  /** What the list read is (absent: ready). Only a ready list can say "no other customer"; a loading or failed one is never "none". */
+  customersState?: LoadState;
   ui?: PanelUi;
   actions?: PanelActions;
   /** The IANA zone of the company, for the days shown. Missing or unreadable: America/Chicago. */
@@ -200,6 +202,12 @@ export const CUSTOMERS_UNDRAWN_TALK = [
 /** Parts that hold in every state: the panel's "Team on this customer" (no team source) and, for the General contractor, the line that names the design's sample people. */
 export const CUSTOMERS_UNDRAWN_PANEL = [".cp-det > .th-sec:nth-child(3)", ".cp-thread > .cp-ro"] as const;
 
+/** Words the code makes itself where the markup holds record text: the page marks a node as the record's own (data-sh-nw) only when it is not one of these. */
+export const FALLBACK_WORDS = ["not on file", "no address yet", "no job yet"] as const;
+/** The picker's lines when the list is not there (words rows: app.customers-*). */
+export const LIST_DOWN_LINE = "Customers can't be shown right now.";
+export const LIST_LOADING_LINE = "Reading the customers…";
+
 const consentWord = (c: boolean | null | undefined) => (c === true ? "Yes" : c === false ? "No" : "Unknown");
 
 /** The inert popup keys (calls, files, links, teammates): none of those popups opens, the markup still reads their keys. */
@@ -221,7 +229,9 @@ export function panelValues(input: PanelInput): Bag {
   const talk = talkOf(viewer);
   const canStop = talk;
   const canClear = viewer.seat === "owner";
-  const canMerge = viewer.seat === "owner";
+  const listState: LoadState = input.customersState ?? "ready";
+  // Merge needs the list to pick from: while it is loading or failed, Merge is not offered (the page says why, with Try again).
+  const canMerge = viewer.seat === "owner" && listState === "ready";
   const d = detail;
   const ready = state === "ready" && !!d;
 
@@ -304,7 +314,7 @@ export function panelValues(input: PanelInput): Bag {
   };
 
   // ---- the merge picker, on the design's CP-PICK dialog (one choice; its fixed button word is the markup's)
-  const others = (input.customers ?? []).filter((c) => c.id !== d?.id);
+  const others = (listState === "ready" ? input.customers ?? [] : []).filter((c) => c.id !== d?.id);
   const picked = ui.pickId ?? null;
   const items = others.map((c) => ({
     name: c.name, meta: c.jobs[0] ? jobLabel(c.jobs[0]) + " · " + addressLine(c.jobs[0]) : "no job yet",
@@ -312,7 +322,9 @@ export function panelValues(input: PanelInput): Bag {
   }));
   return {
     cp, ...inertPopups(),
-    cpPickTitle: "Merge with another customer", cpPickItems: items, cpPickNone: !items.length, cpPickAny: items.length > 0, cpPickNoneLine: "No other customer to merge with.",
+    cpPickTitle: "Merge with another customer", cpPickItems: items, cpPickNone: !items.length, cpPickAny: items.length > 0,
+    // The none line is for a list that arrived with nobody else in it; a list that is loading or failed says so (invariant 6).
+    cpPickNoneLine: listState === "ready" ? "No other customer to merge with." : listState === "loading" ? LIST_LOADING_LINE : LIST_DOWN_LINE,
     cpPickErr: ui.mergeErr ?? "", cpPickHasErr: !!ui.mergeErr,
     cpPickUse: () => { if (picked) act.merge?.(picked); else act.mergeNeedsPick?.(); },
     cuPanelState: state, cuPanelRetry: act.retry ?? noop,

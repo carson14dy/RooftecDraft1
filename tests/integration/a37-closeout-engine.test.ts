@@ -464,6 +464,55 @@ describe.skipIf(!hasDatabase)("A37: closing, the follow-up task, the review requ
         expect(yes.body.reviewRequest.contactPointId).toBe(e.owner.phonePointId);
       });
 
+      it("refuses a number opted out on an earlier job under another, unmerged contact (the hand-over path's contact_point_opted_out)", async () => {
+        const earlier = await executedAt(w, "10000.00");
+        const e = await executedAt(w, "10000.00");
+        await w.pool.query("insert into encounter_outcome (company_id, project_id, kind, by_user_id) values ($1, $2, 'opt_out', $3)", [w.companyA, earlier.projectId, w.ownerA.userId]);
+        const same = (await w.pool.query<{ id: string }>("insert into contact_point (company_id, contact_id, kind, value, normalized, consent_text) select company_id, $2, 'phone', value, normalized, true from contact_point where id = $1 returning id", [earlier.owner.phonePointId, e.owner.contactId])).rows[0]!.id;
+        refused(await rr(e.projectId, w.ownerA, { contactPointId: same }), "opted_out");
+        await none(e.projectId);
+      });
+
+      describe("a customer merged from another contact", () => {
+        /** A second contact (one phone number) merged into the job's customer. */
+        const mergeMember = async (survivor: string, consentText: boolean) => {
+          const member = (await w.pool.query<{ id: string }>("insert into contact (company_id, name) values ($1, 'Synthetic Member') returning id", [w.companyA])).rows[0]!.id;
+          await w.pool.query("insert into contact_point (company_id, contact_id, kind, value, normalized, consent_text) values ($1, $2, 'phone', '605-555-0190', '+16055550190', $3)", [w.companyA, member, consentText]);
+          await w.pool.query("update contact set merged_into = $2, merged_by = $3, merged_at = now() where id = $1", [member, survivor, w.ownerA.userId]);
+          return member;
+        };
+
+        it("refuses when a contact merged into the customer asked for no more texts", async () => {
+          const e = await executedAt(w, "10000.00");
+          const member = await mergeMember(e.owner.contactId, true);
+          await w.pool.query("update contact set stop_text_at = now(), stop_text_by = $2 where id = $1", [member, w.ownerA.userId]);
+          refused(await rr(e.projectId, w.ownerA, { contactPointId: e.owner.phonePointId }), "stopped");
+          await none(e.projectId);
+        });
+
+        it("refuses when a merged member's number has text consent false, though the chosen number's is true", async () => {
+          const e = await executedAt(w, "10000.00");
+          expect((await w.pool.query("select consent_text from contact_point where id = $1", [e.owner.phonePointId])).rows[0].consent_text).toBe(true);
+          await mergeMember(e.owner.contactId, false);
+          refused(await rr(e.projectId, w.ownerA, { contactPointId: e.owner.phonePointId }), "no_consent");
+          await none(e.projectId);
+        });
+      });
+
+      it("answers 409 key_reused to a repeat with another body or number, and the same row to an identical repeat", async () => {
+        const e = await executedAt(w, "10000.00");
+        const second = (await w.pool.query<{ id: string }>("insert into contact_point (company_id, contact_id, kind, value, normalized, consent_text) values ($1, $2, 'phone', '605-555-0191', '+16055550191', true) returning id", [w.companyA, e.owner.contactId])).rows[0]!.id;
+        const first = await rr(e.projectId, w.ownerA, { contactPointId: e.owner.phonePointId });
+        expect(first.status, JSON.stringify(first.body)).toBe(201);
+        const same = await rr(e.projectId, w.ownerA, { contactPointId: e.owner.phonePointId });
+        expect([same.status, same.body.replayed, same.body.reviewRequest.id]).toEqual([200, true, first.body.reviewRequest.id]);
+        const otherBody = await rr(e.projectId, w.ownerA, { contactPointId: e.owner.phonePointId, body: "A different message." });
+        expect([otherBody.status, otherBody.body.error], JSON.stringify(otherBody.body)).toEqual([409, "key_reused"]);
+        const otherNumber = await rr(e.projectId, w.ownerA, { contactPointId: second });
+        expect([otherNumber.status, otherNumber.body.error], JSON.stringify(otherNumber.body)).toEqual([409, "key_reused"]);
+        expect((await w.pool.query("select body, contact_point_id from review_request where project_id = $1", [e.projectId])).rows).toEqual([{ body: BODY, contact_point_id: e.owner.phonePointId }]);
+      });
+
       it("answers 400 for a number that is not a phone number of the job's customer, or no number at all", async () => {
         const e = await executedAt(w, "10000.00");
         const other = await executedAt(w, "10000.00"); // another customer's phone number

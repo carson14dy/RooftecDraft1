@@ -48,7 +48,11 @@ export function registerReviewRequestRoutes(api: express.Router, route: Route): 
     const contactPointId = uuidField(b, "contactPointId");
     const select = `select ${COLS} from review_request r where r.project_id = $1`;
     const existing = (await c.query<Row>(select, [project.id])).rows[0];
-    if (existing) return { status: 200, body: { reviewRequest: await view(c, existing), replayed: true } };
+    if (existing) {
+      // The job's one request is the key: a repeat with another body or number is a different request, not the old row.
+      if (existing.body !== body || existing.contact_point_id !== contactPointId) throw new HttpError(409, "key_reused", "A review request was already handed over for this job with a different body or phone number.");
+      return { status: 200, body: { reviewRequest: await view(c, existing), replayed: true } };
+    }
     // The customer: the job's first contact. The one phone number chosen is the one checked, as the hand-over path checks the number it is given.
     const pc = (await c.query<{ id: string; contact_id: string }>(
       "select id, contact_id from project_contact where project_id = $1 order by is_primary desc, created_at, id limit 1", [project.id])).rows[0];
@@ -57,7 +61,9 @@ export function registerReviewRequestRoutes(api: express.Router, route: Route): 
       "select consent_text from contact_point where id = $1 and contact_id = $2 and kind = 'phone'", [contactPointId, pc.contact_id])).rows[0];
     if (!point) throw new HttpError(400, "invalid", "contactPointId is not a phone number of the job's customer.", { field: "contactPointId" });
     const merged = await mergedStops(c, pc.id);
-    const opted = (await c.query<{ opted_out: boolean }>("select exists (select 1 from encounter_outcome e where e.project_id = $1 and e.kind = 'opt_out') as opted_out", [project.id])).rows[0]!.opted_out;
+    // The hand-over path's own opt-out check (recheckFacts): this job's opt-out, or one on any job under this number or this customer's merge group.
+    const opted = (await c.query<{ opted_out: boolean }>(
+      "select (exists (select 1 from encounter_outcome e where e.project_id = $1 and e.kind = 'opt_out') or contact_point_opted_out($2)) as opted_out", [project.id, contactPointId])).rows[0]!.opted_out;
     // Text consent is the hand-over's rule (suppressionReason): exactly true on this number is consent; false or unknown is refused. Another number's yes never counts.
     const reason = suppressionReason({
       optedOut: merged.optedOut || opted,
@@ -76,6 +82,7 @@ export function registerReviewRequestRoutes(api: express.Router, route: Route): 
       [project.id, contactPointId, body, handedTo, actor.membershipId],
     );
     const row = (await c.query<Row>(select, [project.id])).rows[0]!;
+    if (!rows[0] && (row.body !== body || row.contact_point_id !== contactPointId)) throw new HttpError(409, "key_reused", "A review request was already handed over for this job with a different body or phone number.");
     return { status: rows[0] ? 201 : 200, body: { reviewRequest: await view(c, row), ...(rows[0] ? {} : { replayed: true }) } };
   }));
 

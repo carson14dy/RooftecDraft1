@@ -1,0 +1,457 @@
+// The Payments page's bag (A34c, the first part): every value the generated page (app/ui/generated/_pages/Project-Payments.tsx, PageBody and PageAfter, and the
+// project frame it draws first) reads for the schedule, the ledger and its money states, Record payment, invoices, receipts and credit memos, the documents,
+// the hand-overs and the role states, from the payments read (GET /api/projects/:id/payments) or, for a role that is not the Owner's office, the balance read.
+// Pure: no I/O, no clock of its own, no design logic and no sample data. The meaning of each key follows the design's logic (app/ui/legacy/Project-Payments.logic.ts,
+// pageVals), read and not imported. Role views come from the server's answers: the Owner and an Admin read the ledger (payment.read, theirs alone); Sales on an own
+// job and the Project manager read the schedule's amounts and the balance word; the General contractor reads the word and no amount; the Crew role has no page.
+//   * Unknown is not zero: a figure the server sent as unknown reads "unknown", and a figure a role was not sent is not drawn.
+//   * No money arithmetic but the schedule's own: the contract shown to Sales is the sum of the installments the server sent (they add up to it by the server's rule).
+//   * The cards of A34d (refund and follow-up, commission, the pay link, the lien card's controls, the send controls) show the design's first-use or hidden
+//     state: `pgCom.on`, `pgRf.on` and the pay link are off, a ledger row has no follow-up control, and a document row has no send control (key `send`).
+//   * `pgCanPay` stays false: in the generated page it gates the in-card "Record payment…" buttons, and the payment service is off. Record payment and Create
+//     invoice are the frame's two buttons instead.
+import { dollars, formatDollars } from "@rooftec/domain";
+
+import { statusText } from "../../../components/agreement/view";
+import { INSTALLMENTS, payerContacts, waitLine, type EventView, type InstallmentKind, type PaymentDocumentView, type PaymentEventKind } from "../../../components/payments/payments-view";
+import type { MemberRole } from "../../../lib/viewer";
+import { settingChip } from "../../../kit/SettingChip";
+import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
+import type { Bag } from "../../../ui/runtime";
+import { momentText } from "../overview/bag";
+import { opensPage, readsLedger, type BalanceBody, type DeliveryView, type PageData, type PaymentsBody } from "./data";
+import { dollarText, INST_WORD, typedAmount } from "./save";
+import { repinKeys } from "./repin-keys";
+import { type Actions, type UiState } from "./ui";
+import { t, tp } from "./words";
+
+export { NO_ACTIONS, NO_UI } from "./ui";
+export type { Actions, UiState } from "./ui";
+const noop = () => {};
+
+export interface PaymentsInput {
+  jobId: string;
+  role: MemberRole;
+  timeZone?: string;
+  data: PageData;
+  /** The moment to read the clock at; null before the page has mounted (so the first render holds no clock text). */
+  now: Date | null;
+  ui: UiState;
+  act: Actions;
+  /** Whether the browser says it is online (false: a sheet's Save is held and says why). */
+  online?: boolean;
+  /** The shell's own values (sh* keys). */
+  office?: Bag;
+}
+
+type Executed = Extract<PaymentsBody, { agreement: { id: string } }>;
+const isExecuted = (p: PaymentsBody): p is Executed => p.agreement !== null;
+
+// ---------- words ----------
+
+const KIND: Record<PaymentEventKind, string> = {
+  settled: t("Settled"), pending: t("Pending"), failed: t("Failed"), held_by_mortgagee: t("Held by mortgage company"), released_by_mortgagee: t("Released"), refund: t("Refund"), reversal: t("Reversal"),
+};
+const PILL: Record<PaymentEventKind, string> = {
+  settled: "kit-pill is-sent", failed: "kit-pill is-failed", reversal: "kit-pill is-failed", pending: "kit-pill is-draft", released_by_mortgagee: "kit-pill is-draft", refund: "kit-pill is-draft", held_by_mortgagee: "kit-pill",
+};
+const PAYER: Record<string, string> = { homeowner: t("homeowner"), insurer: t("insurance company"), mortgagee: t("mortgage company") };
+/** A document's name with its installment: "Deposit invoice", "Deposit receipt", "Credit memo, deposit invoice". */
+const docName = (kind: PaymentDocumentView["kind"], inst: string): string => (kind === "invoice" ? tp("{1} invoice", inst) : kind === "receipt" ? tp("{1} receipt", inst) : tp("Credit memo, {1} invoice", low(inst)));
+const DOC_KIND: Record<PaymentDocumentView["kind"], string> = { invoice: t("Invoice"), receipt: t("Receipt"), credit_memo: t("Credit memo") };
+const MONEY_PURPOSE = new Set(["invoice", "receipt", "credit_memo", "payment_reminder"]);
+const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+const low = (s: string) => s.toLowerCase();
+
+/** The sum of dollar texts, in cents (no float). */
+const sumText = (list: string[]): string => formatDollars(list.reduce((n, x) => n + dollars(x), 0n));
+
+// ---------- the ledger: chains of one payment and the entries that follow it ----------
+
+type Status = "settled" | "pending" | "held" | "released" | "failed" | "reversed";
+interface Chain {
+  root: EventView;
+  status: Status;
+  kids: EventView[];
+}
+
+/** One chain per entry that follows no other: its status is its last settling answer (settled, failed, released or reversed). */
+export function chainsOf(events: readonly EventView[]): Map<string, Chain> {
+  const out = new Map<string, Chain>();
+  for (const e of events) if (!e.relatesTo) out.set(e.id, { root: e, status: e.kind === "settled" ? "settled" : e.kind === "held_by_mortgagee" ? "held" : e.kind === "failed" ? "failed" : "pending", kids: [] });
+  for (const e of events) {
+    const c = e.relatesTo ? out.get(e.relatesTo) : undefined;
+    if (!c) continue;
+    c.kids.push(e);
+    if (e.kind === "settled") c.status = "settled";
+    else if (e.kind === "failed") c.status = "failed";
+    else if (e.kind === "released_by_mortgagee") c.status = "released";
+    else if (e.kind === "reversal") c.status = "reversed";
+  }
+  return out;
+}
+const chainOf = (chains: Map<string, Chain>, e: EventView): Chain | undefined => chains.get(e.relatesTo ?? e.id);
+
+// ---------- the bag ----------
+
+/** Every key of the page with its quiet value: off, empty or a no-op. A state overrides what it draws. */
+function quiet(): Bag {
+  return {
+    ...repinKeys(),
+    // The page
+    kitAnch: "", kitChips: {}, kitFrFull: false, kitStale: false, kitStaleKeep: noop, shPageOk: false, shPageDenied: false, shPermTitle: "", shPermText: "", shPermHref: "", shPermLink: "", shp: {},
+    shCloseBtn: noop, shScrim: noop, shMenuKey: noop,
+    pgGc: false, pgGcWord: "", pgGcIns: false, pgGcFund: "", pgSales: false, pgSalesFund: false, pgSalesAmt: "", pgSalesYours: false, pgSalesSch: { show: false, rows: [], contract: "", head: "" },
+    pgWord: "", pgOverHref: "", pgAgrHref: "", pgOwnerOn: false, pgPre: false, pgPreLine: "", pgFull: false, pgFunding: "", pgCl: { on: false, sum: "", x: "false", fields: [], payers: [], view: [], papers: [], noPapers: true, paperOn: false, ask: false, payer: "" },
+    pgClaimOpen: noop, pgClaimPayerIn: noop, pgClaimSave: noop, pgPaperAskGo: noop, pgPaperAdd: noop, pgClTitle: "",
+    pgComAlone: false, pgCom: { on: false, title: "", lead: "", owner: false, seller: false, leadHref: "", costHref: "", rows: [], has: false, none: true, held: [], hasHeld: false },
+    pgSch: { rows: [], none: true, lock: false, canEdit: false, btn: "", title: "", x: "false", head: "", co: "", intro: "" }, pgSchF: [], pgSumLine: "", pgSchOpen: noop, pgSchSave: noop, pgCapOpen: noop,
+    pgWaiver: { label: "", cls: "kit-chip sv-f", aria: "", open: noop },
+    // The ledger
+    pgCanPay: false, pgNoPay: false, pgPayOpen: noop, pgPayX: "false", pgPayTitle: "", pgPaySave: noop, pgRecLabel: "", pgReady: false, pgFirst: false, pgLoading: false, pgUnavailable: false, pgRetry: noop, pgAsOf: false,
+    pgFiltered: false, pgFiltLabel: "", pgFiltCount: "", pgFiltClear: noop, pgHasRows: false, pgEmpty: false, pgFiltNone: false, pgFiltNoneText: "", pgFiltNoneGen: false, pgRowsList: [], pgStats: [],
+    pgF: {}, pgIn: {}, pgErr: {}, pgBad: {}, pgMsg: "", pgOptWhat: [], pgOptInst: [], pgOptPayer: [], pgInstHint: "", pgHold: false, pgOffLine: "", pgSaveLabel: "", pgStaleReload: noop,
+    // The follow-up sheets (A34d): never open
+    pgFx: { closeAria: "", line: "", title: "", dateLabel: "", note: "", btn: "", fail: false, refund: false, reverse: false, left: "", revLine: "", most: "" }, pgFollowSave: noop, pgRefundSave: noop,
+    // Documents
+    pgIv: { opts: [], pick: false, again: false, fresh: true, againText: "", againHref: "", againAria: "", lines: [], x: "false", can: false, no: false, cut: false, label: "" }, pgIvTitle: "", pgInvOpen: noop, pgInvSave: noop,
+    pgDocRows: [], pgDocNone: true, pgCr: { title: "", asks: "", label: "" }, pgCredSave: noop, pgHowPay: "", pgHowHeldOn: false, pgHowHeld: "",
+    // Hand-overs, the reminder sheet and the pay link (A34d): the sheets are never open
+    pgHandRows: [], pgHandNone: true, pgHo: { what: [], none: true, to: [], x: "false", label: "" }, pgHandOpen: noop, pgHandSave: noop, pgHoX: "false", pgHoTitle: "",
+    pgRm: { title: "" }, pgRemHand: noop, pgRemSkip: noop, pgRemLabel: "", pgPl: { title: "", how: [], code: false, cells: [], codeAria: "", noCode: true, label: "", last: "" }, pgLinkSend: noop, pgLinkDone: noop,
+    // The rail
+    pgWait: [], pgWaitNone: true, pgWaitSome: false, pgWd: { rows: [], none: true, add: false, unknown: false, line: "", used: "", howGo: noop, howX: "false", prop: false, propLine: "", propNote: "", propHasNote: false, propOwner: false, propNot: false, accept: noop, ret: noop, off: false },
+    pgRf: { on: false, owed: "", due: "", restock: noop },
+    // The project frame's own keys.
+    kitFrOn: false, kitFrCrumb: "", kitFrCrumbHref: "", kitFrCrumbJob: "", kitFrCrumbTab: "", kitFrTitle: "", kitFrSub: "", kitFrActs: [], kitFrHasMore: false, kitFrMoreX: "false", kitFrMoreOpen: noop,
+    kitOn: {}, kitFrMore: [], kitFrWhoAv: "background:#ECEEF2;color:#3B4A5A", kitFrWhoInit: "?", kitFrWho: "", kitFrNextText: "", kitFrDueCls: "kit-due", kitFrDue: "", kitFrCanStrip: false,
+    kitFrDone: noop, kitFrChange: noop, kitFrCanReassign: false, kitFrReassign: noop, kitFrTabsList: [], kitFrStepName: "", kitFrTrack: [], kitFrEmpty: false, kitFrFirst: { title: "", text: "" }, kitJobId: "",
+  };
+}
+
+const shellKeys = (office: Bag | undefined): Bag => Object.fromEntries(Object.entries(office ?? {}).filter(([k]) => /^(sh|kitAnch$|\$link$)/.test(k)));
+
+function denied(title: string, text: string, link: string): Bag {
+  return { shPageDenied: true, shPermTitle: title, shPermText: text, shPermHref: "/pipeline", shPermLink: link };
+}
+
+/** The page's bag. While the job is read it draws nothing; a job or a role that cannot open the page draws the permission panel. */
+export function paymentsBag(i: PaymentsInput): Bag {
+  const base = { ...quiet(), ...shellKeys(i.office) };
+  const back = t("Back to Pipeline");
+  const { head } = i.data;
+  if (!opensPage(i.role) || head === "denied") return { ...base, ...denied(t("Permission needed"), t("Your role does not open this page."), back) };
+  if (head === "missing") return { ...base, ...denied(t("Job not found"), t("This job does not exist, or it belongs to another company."), back) };
+  if (head === "unavailable") return { ...base, ...denied(t("Could not load the job"), t("Try again in a moment, or go back to the Pipeline."), back) };
+  if (head === "loading") return base;
+  return { ...base, ...loaded(i, head) };
+}
+
+function loaded(i: PaymentsInput, head: Exclude<PageData["head"], string>): Bag {
+  const { jobId, ui, act, data, role } = i;
+  const zone = i.timeZone;
+  const o = typeof data.overview === "string" ? null : data.overview;
+  const levels = data.levels;
+  const mayOpen = (k: string): boolean => (levels ? (levels[k] ?? "full") !== "none" : true);
+  const address = head.address_line ? [head.address_line, head.unit].filter(Boolean).join(", ") : null;
+  const retired = head.status === "retired";
+  const squares = o ? o.sections.filter((s) => s.measured && s.squares !== null).reduce((n, s) => n + Number(s.squares), 0) : 0;
+  const today = i.now ? todayIn(i.now, zone ?? "America/Chicago") : null;
+  const frame = frameValues({
+    jobId, jobNumber: head.jobNumber, address,
+    sub: [head.jobNumber, wordOf(head.work_type), o?.funding ? `Funding: ${o.funding}` : "", o && o.sections.some((s) => s.measured) ? tp("{1} squares measured", squares.toFixed(2)) : "", head.lead_source ? `Source: ${wordOf(head.lead_source)}` : ""],
+    step: { id: o ? (retired ? "lost-dead" : o.step.id) : "", label: o ? (retired ? "Lost & Dead" : o.step.label) : "" },
+    accountable: o?.step.accountable?.name ?? null, next: o?.step.due?.text ?? null, due: o?.step.due?.on ?? null, today,
+    mayOpen, moreOpen: false, moreToggle: noop, menuKey: act.menuKey, moreItems: [],
+  });
+  const frameBag: Bag = {
+    ...frame,
+    kitFrCrumbTab: t("Payments"),
+    kitFrTabsList: JOB_TABS.filter(([k]) => mayOpen(k)).map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, jobId) }, "payments", [])),
+    ...(o ? {} : { kitFrTrack: [], kitFrStepName: "" }),
+  };
+  const funding = o?.funding ? tp("Funding: {1}", o.funding) : t("Funding: not chosen");
+  const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true, pgOverHref: `/projects/${encodeURIComponent(jobId)}`, pgAgrHref: `/projects/${encodeURIComponent(jobId)}/agreement`, pgFunding: funding };
+
+  if (!readsLedger(role)) return { ...common, ...otherRole(i, o?.funding ?? "", head.jobNumber) };
+  return { ...common, ...owner(i, head.jobNumber, today, zone) };
+}
+
+// ---------- every role but the Owner and an Admin ----------
+
+/** The word and, where the role may read them, the schedule's amounts. The ledger is not here: no role but the Owner's office reads it. */
+function otherRole(i: PaymentsInput, funding: string, jobNumber: string): Bag {
+  const b = i.data.balance;
+  if (b === "loading" || b === "skipped") return {};
+  if (b === "denied") return denied(t("Permission needed"), t("Your role does not open this page."), t("Back to Pipeline"));
+  if (b === "missing") return denied(t("Job not found"), t("This job does not exist, or it belongs to another company."), t("Back to Pipeline"));
+  if (b === "unavailable") return denied(t("Could not load the job"), t("Try again in a moment, or go back to the Pipeline."), t("Back to Pipeline"));
+  const word = b.balance.word;
+  if (i.role === "general_contractor") {
+    return { pgGc: true, pgGcWord: word, pgGcIns: low(funding) === "insurance", pgGcFund: t("Funding: insurance") };
+  }
+  const sch = b.schedule && b.schedule.known ? b.schedule.installments : null;
+  const rows = sch ? sch.map((x) => ({ name: INST_WORD[x.kind], amount: dollarText(x.amount), upon: x.dueUpon + (x.dueOn ? " · " + tp("due {1}", dayText(x.dueOn)) : "") })) : [];
+  return {
+    pgSales: true, pgWord: word,
+    pgSalesFund: !!sch, pgSalesYours: i.role === "estimator" && !!sch,
+    pgSalesSch: { show: !!sch, rows, contract: sch ? tp("Contract {1}", dollarText(sumText(sch.map((x) => x.amount)))) : "", head: tp("Payment schedule, {1}", jobNumber) },
+  };
+}
+
+// ---------- the Owner and an Admin ----------
+
+function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: string | undefined): Bag {
+  const { jobId, ui, act, data } = i;
+  const p = data.payments;
+  if (p === "loading" || p === "skipped" || p === "unavailable" || p === "missing" || p === "denied") return { pgOwnerOn: true };
+  if (!isExecuted(p)) {
+    return { pgOwnerOn: true, pgPre: true, pgPreLine: tp("Nothing is owed and nothing can be recorded on {1} until then.", jobNumber) };
+  }
+  const agreementRead = typeof data.agreement === "string" ? null : data.agreement;
+  const deliveries = typeof data.deliveries === "string" ? null : data.deliveries.deliveries;
+  const manage = p.can.manage && p.agreement.state === "executed";
+  const sched = p.schedule.known ? p.schedule : null;
+  const events = p.events.filter((e) => e.mode === "manual");
+  const chains = chainsOf(events);
+  const S = p.summary as Executed["summary"] & { credited?: string };
+  const hasInvoice = (k: InstallmentKind) => p.documents.some((d) => d.kind === "invoice" && d.installment === k);
+  const invDay = (k: InstallmentKind) => p.documents.find((d) => d.kind === "invoice" && d.installment === k)?.issuedOn ?? "";
+  const per = (k: InstallmentKind) => S.perInstallment[k] as Executed["summary"]["perInstallment"][InstallmentKind] & { credited?: string };
+  const paid = (k: InstallmentKind) => {
+    const x = per(k).isPaid;
+    return x.known && x.value;
+  };
+  const partOf = (k: InstallmentKind): string => {
+    const mine = [...chains.values()].filter((c) => c.root.installment === k);
+    if (mine.some((c) => c.status === "held")) return t("held by mortgage company");
+    if (mine.some((c) => c.status === "released")) return t("released, not yet settled");
+    if (mine.some((c) => c.status === "pending")) return t("not yet cleared");
+    return dollars(per(k).paid) > 0n ? t("part paid") : "";
+  };
+  const open = ui.sheet;
+  const busy = ui.busy;
+  const setF = (k: string, v: string) => act.field(k, v);
+  const pgIn: Record<string, (e: { target?: { value?: string } } | string) => void> = {};
+  const pgErr: Record<string, string> = {};
+  const pgBad: Record<string, string> = {};
+  for (const k of ["a0", "a1", "a2", "u0", "u1", "u2", "o0", "o1", "o2", "amt", "date", "tender", "ref", "why", "what", "inst", "payer", "how", "to", "text"]) {
+    pgIn[k] = (e) => setF(k, typeof e === "string" ? e : e?.target?.value ?? "");
+    pgErr[k] = ui.err[k] ?? "";
+    pgBad[k] = ui.err[k] ? "true" : "false";
+  }
+  const F = ui.f;
+  const opts = (key: string, list: Array<[string, string]>) => list.map(([v, label]) => ({ label, pressed: F[key] === v ? "true" : "false", pick: () => setF(key, v) }));
+
+  // ---- the schedule card
+  const filt = ui.filter;
+  const chosen = filt.startsWith("inst:") ? filt.slice(5) : "";
+  const names = INSTALLMENTS.map((k) => INST_WORD[k]);
+  const schRows = INSTALLMENTS.map((k, n) => {
+    const row = sched?.installments[n];
+    const part = partOf(k);
+    const isPaid = paid(k);
+    const status = !sched ? t("Unknown") : isPaid ? t("Paid") : hasInvoice(k) ? tp("Invoiced {1}, {2}", dayText(invDay(k)), part || t("not paid")) : part ? cap(part) : t("Not invoiced");
+    const has = events.some((e) => e.installment === k);
+    const name = INST_WORD[k];
+    const on = chosen === name;
+    return {
+      name, amount: row ? dollarText(row.amount) : t("unknown"), upon: (row?.dueUpon ?? "") + (row?.dueOn ? " · " + tp("due {1}", dayText(row.dueOn)) : ""), status, canFilter: has, noFilter: !has, on: on ? "true" : "false",
+      cls: "kit-pill pg-chipb sv-f" + (isPaid ? " is-sent" : ""), aria: tp("{1}: {2}. Show its ledger rows", name, status), waiver: k !== "deposit",
+      pick: () => act.setFilter(on ? "" : `inst:${name}`),
+      // The pay link is not drawn: the payment service is off (A38b).
+      link: false, linkLabel: "", linkAria: "", linkX: "false", linkGo: noop, linkRec: "", hasRec: false, recOnly: false,
+    };
+  });
+  const locked = hasInvoice("deposit") || hasInvoice("progress") || hasInvoice("final") || events.length > 0;
+  const schHead = sched ? tp("Schedule {1}", sched.number) + (sched.createdAt ? " · " + tp("entered {1}", dayText(sched.createdAt.slice(0, 10))) : "") + (sched.supersedesId ? " · " + tp("schedule {1} kept on file", sched.number - 1) : "") : t("No schedule");
+  const chip = (id: string, name: string, who: string, status = "Unset") => settingChip({ id, name, who, status }, false, () => act.go("/settings"));
+  const owners = t("the Owner or an Admin");
+
+  // ---- the schedule sheet
+  const typed = INSTALLMENTS.map((_k, n) => F["a" + n] ?? "");
+  const pgSchF = INSTALLMENTS.map((k, n) => ({
+    name: INST_WORD[k], aid: "pg-f-a" + n, uid: "pg-f-u" + n, oid: "pg-f-o" + n, a: F["a" + n] ?? "", u: F["u" + n] ?? "", o: F["o" + n] ?? "", ain: pgIn["a" + n], uin: pgIn["u" + n], oin: pgIn["o" + n],
+    aerr: pgErr["a" + n], uerr: pgErr["u" + n], oerr: pgErr["o" + n], abad: pgBad["a" + n], ubad: pgBad["u" + n], obad: pgBad["o" + n],
+  }));
+  const amts = typed.map((x) => amountOf(x));
+  const sumLine = (() => {
+    const known = amts.filter((x): x is string => x !== null);
+    const total = known.length ? dollarText(sumText(known)) : "";
+    if (amts.some((x) => x === null)) return tp("Sum so far {1} · enter all three amounts", total || t("unknown"));
+    return sumText(amts as string[]) === S.contract ? tp("Sum {1} · matches the contract", total) : tp("Sum {1} · does not match the contract ({2})", total, dollarText(S.contract));
+  })();
+
+  // ---- the money states and the ledger rows
+  const inSet = (fn: (c: Chain) => boolean) => (e: EventView) => {
+    const c = chainOf(chains, e);
+    return !!c && fn(c);
+  };
+  const instOk = (e: EventView, f: (k: InstallmentKind) => boolean) => f(e.installment);
+  const maybe = (m: { known: true; value: string } | { known: false; reason: string }) => (m.known ? { v: dollarText(m.value), unknown: false, reason: "" } : { v: t("unknown"), unknown: true, reason: m.reason });
+  const STATS: Array<[string, string, { v: string; unknown: boolean; reason: string }, string, (e: EventView) => boolean]> = [
+    ["contract", t("Contract"), maybe({ known: true, value: S.contract }), "", () => true],
+    ["collected", t("Collected"), maybe({ known: true, value: S.collected }), "", (e) => ["settled", "refund", "reversal"].includes(e.kind)],
+    ["pending", t("Pending"), maybe({ known: true, value: S.pending }), t("not yet cleared"), inSet((c) => c.status === "pending" || c.status === "released")],
+    ["failed", t("Failed"), maybe({ known: true, value: S.failed }), "", inSet((c) => c.status === "failed")],
+    ["held", t("Held by mortgage company"), maybe({ known: true, value: S.heldByMortgagee }), t("not paid"), inSet((c) => c.status === "held")],
+    ["refunded", t("Refunded"), maybe({ known: true, value: S.refunded }), "", (e) => e.kind === "refund"],
+    ["reversed", t("Reversed"), maybe({ known: true, value: S.reversed }), "", (e) => e.kind === "reversal"],
+    ["invoiced", t("Invoiced"), maybe({ known: true, value: S.invoiced }), "", (e) => instOk(e, hasInvoice)],
+    ["receivable", t("Receivable"), maybe({ known: true, value: S.receivable }), "", (e) => instOk(e, (k) => hasInvoice(k) && !paid(k))],
+    ["notinv", t("Remaining not invoiced"), maybe(S.remainingNotInvoiced), t("not a receivable until invoiced"), (e) => instOk(e, (k) => !hasInvoice(k))],
+    ["outstanding", t("Outstanding"), maybe({ known: true, value: S.outstanding }), "", (e) => instOk(e, (k) => !paid(k))],
+    ["overpaid", t("Overpaid"), maybe({ known: true, value: S.overpaid }), "", () => false],
+    ["credited", t("Credited"), maybe(S.credited ? { known: true, value: S.credited } : { known: false, reason: "" }), "", () => false],
+    ["payout", t("Payout"), { v: t("unknown"), unknown: true, reason: S.payout.reason }, S.payout.reason, () => false],
+  ];
+  const pgStats = STATS.map(([key, label, m, note, _pred]) => {
+    const on = filt === key;
+    return {
+      label, value: m.v, note: m.unknown && key !== "payout" ? (m.reason || t("no schedule yet")) : note, vcls: "pg-stat-v" + (m.unknown ? " is-word" : ""), on: on ? "true" : "false",
+      aria: tp("{1}, {2}. Show the ledger rows behind it", label, m.v), pick: () => act.setFilter(on ? "" : key),
+    };
+  });
+  const stat = STATS.find((x) => x[0] === filt);
+  const pred = stat ? stat[4] : chosen ? (e: EventView) => INST_WORD[e.installment] === chosen : () => true;
+  const sorted = events.slice().sort((a, b) => (a.occurredOn === b.occurredOn ? a.recorded.at.localeCompare(b.recorded.at) : a.occurredOn.localeCompare(b.occurredOn)));
+  const shown = sorted.filter(pred);
+  const label = stat ? stat[1] : chosen ? tp("the {1} installment", low(chosen)) : "";
+  const byId = new Map(events.map((e) => [e.id, e]));
+  const rowsList = shown.map((e) => {
+    const root = e.relatesTo ? byId.get(e.relatesTo) : undefined;
+    const payer = PAYER[e.payerType] ? tp("from the {1}", PAYER[e.payerType]!) : "";
+    const meta = e.kind === "released_by_mortgagee" ? tp("Released by the mortgage company · {1}", payer) : e.kind === "refund" ? tp("Refunded to the {1}", PAYER[e.payerType] ?? "") + (e.tender ? ` · ${e.tender}` : "") : [payer, e.tender ?? "", e.reference ? tp("ref {1}", e.reference) : ""].filter(Boolean).join(" · ");
+    return {
+      kind: KIND[e.kind], pill: PILL[e.kind], amount: dollarText(e.amount), inst: INST_WORD[e.installment], on: dayText(e.occurredOn), meta: cap(meta), hasMeta: !!meta,
+      by: tp("Recorded {1} by {2}", momentText(e.recorded.at, zone), e.recorded.name ?? t("a former member")),
+      fee: false, feeLabel: "", feeGo: noop,
+      linked: root ? tp("Follows the {1} entry: {2} · {3} · {4}", dayText(root.occurredOn), low(KIND[root.kind]), dollarText(root.amount), low(INST_WORD[root.installment])) : "",
+      acts: [] as Array<{ label: string; aria: string; go: () => void }>, hasActs: false,
+    };
+  });
+
+  // ---- documents
+  const docTitle = (d: PaymentDocumentView) => docName(d.kind, INST_WORD[d.installment]);
+  const docs = p.documents.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const docRows = docs.map((d) => ({
+    title: docTitle(d), line: [DOC_KIND[d.kind], INST_WORD[d.installment], d.issuedOn ? dayText(d.issuedOn) : "", d.amount ? dollarText(d.amount) : ""].filter(Boolean).join(" · "),
+    href: d.pdfUrl, aria: tp("Open the {1}", low(docTitle(d))), fp: tp("Fingerprint {1}…{2}", d.sha256.slice(0, 4), d.sha256.slice(-4)),
+    rec: "", hasRec: false, send: false, email: noop, text: noop, sendMail: "", sendText: "",
+    credit: d.kind === "invoice" && p.can.manage, creditAria: tp("Credit memo on the {1} invoice", low(INST_WORD[d.installment])), creditX: open === "cred" && ui.creditFor === d.id ? "true" : "false",
+    creditGo: () => act.open("cred", { creditFor: d.id }), asks: "",
+  }));
+  const instChosen = INSTALLMENTS.find((k) => INST_WORD[k] === F.inst) ?? null;
+  const invFor = instChosen ? p.documents.find((d) => d.kind === "invoice" && d.installment === instChosen) : undefined;
+  const cancelled = p.agreement.state === "cancelled";
+  const pgIv = {
+    opts: INSTALLMENTS.map((k, n) => ({ label: INST_WORD[k] + (sched ? ` · ${dollarText(sched.installments[n]!.amount)}` : "") + (hasInvoice(k) ? " · " + tp("invoiced {1}", dayText(invDay(k))) : ""), pressed: F.inst === INST_WORD[k] ? "true" : "false", pick: () => setF("inst", INST_WORD[k]) })),
+    pick: !!instChosen, again: !!invFor, fresh: !invFor, againText: invFor ? tp("Already invoiced {1}.", dayText(invFor.issuedOn)) : "", againHref: invFor?.pdfUrl ?? "", againAria: instChosen ? tp("Open the {1} invoice", low(INST_WORD[instChosen])) : t("Open the invoice"),
+    lines: instChosen && sched ? [{ k: t("Contract"), v: dollarText(S.contract) }, { k: tp("{1} installment", INST_WORD[instChosen]), v: dollarText(sched.installments[INSTALLMENTS.indexOf(instChosen)]!.amount) }, { k: t("Paid on it so far"), v: dollarText(per(instChosen).paid) }, ...(per(instChosen).credited === undefined ? [] : [{ k: t("Credited on it"), v: dollarText(per(instChosen).credited!) }])] : [],
+    x: open === "inv" ? "true" : "false", can: manage && !!sched, no: manage && !sched, cut: cancelled, label: busy ? t("Creating…") : t("Create invoice"),
+  };
+  const creditDoc = p.documents.find((d) => d.id === ui.creditFor);
+  const pgCr = { title: creditDoc ? tp("Credit memo on the {1} invoice", low(INST_WORD[creditDoc.installment])) : t("Credit memo"), asks: creditDoc ? tp("This invoice asked for {1} when it was made.", creditDoc.dueNow ? dollarText(creditDoc.dueNow) : t("unknown")) : "", label: busy ? t("Creating…") : t("Create credit memo") };
+
+  // ---- hand-overs (from the delivery rows alone)
+  const contacts = agreementRead ? payerContacts(agreementRead.contacts) : [];
+  const docOf = (id: string | null | undefined) => (id ? p.documents.find((d) => d.id === id) : undefined);
+  const handRows = (deliveries ?? []).filter((d) => MONEY_PURPOSE.has(d.purpose)).map((d) => handRow(d, docOf(d.paymentDocumentId), manage, act, zone));
+  const hOpts: Array<[string, string]> = [
+    ...p.documents.map((d): [string, string] => [`doc:${d.id}`, docTitle(d)]),
+    ...p.documents.filter((d) => d.kind === "invoice").map((d): [string, string] => [`rem:${d.id}`, tp("Payment reminder, {1}", low(INST_WORD[d.installment]))]),
+  ];
+  const pgHo = {
+    what: hOpts.map(([v, label]) => ({ label, pressed: F.what === v ? "true" : "false", pick: () => setF("what", v) })), none: !hOpts.length,
+    to: contacts.map((c) => ({ label: c.name, checked: F["to:" + c.projectContactId] === "true" ? "true" : "false", pick: () => setF("to:" + c.projectContactId, F["to:" + c.projectContactId] === "true" ? "false" : "true") })),
+    x: open === "hand" ? "true" : "false", label: busy ? t("Saving…") : t("Save draft"),
+  };
+
+  // ---- the rail: waiting entries and the lien card, drawn from the read with no control (A34d)
+  const waits = [...p.waiting, ...p.conflicts].map((w) => {
+    const line = waitLine(w.reason, w.detail);
+    return { what: `${KIND[w.kind]} · ${dollarText(w.amount)}`, why: line.detail ? `${line.label}. ${line.detail}` : line.label };
+  });
+  const L = p.lien;
+  const lienUnknown = !L.lienDeadline.known;
+  const actName = ({ sch: t("Saving the schedule"), pay: t("Recording a payment"), inv: t("Creating an invoice"), cred: t("Creating a credit memo"), hand: t("Saving a hand-over") } as Record<string, string>)[open] ?? "";
+  const online = i.online !== false;
+  const first = !sched && events.length === 0;
+  // The two buttons on the frame (the design's pgFrameActs): Create invoice first while nothing is recorded and an installment has none, then Record payment. A cancelled agreement has neither.
+  const nextInvoice = INSTALLMENTS.find((k) => !hasInvoice(k) && !paid(k));
+  const frameBtns = frameActions(
+    manage && sched
+      ? [
+          ...(nextInvoice && events.length === 0 ? [{ label: t("Create invoice…"), popup: "dialog", go: () => act.open("inv", { f: { inst: INST_WORD[nextInvoice] } }) }] : []),
+          { label: t("Record payment…"), popup: "dialog", go: () => act.open("pay", { f: { date: today ?? "" } }) },
+        ]
+      : [],
+  );
+  const instHint = instChosen && sched ? tp("{1} is scheduled at {2}; {3} collected on it so far.", INST_WORD[instChosen], dollarText(sched.installments[INSTALLMENTS.indexOf(instChosen)]!.amount), dollarText(per(instChosen).paid)) : "";
+
+  return {
+    pgOwnerOn: true, pgFull: true, pgPre: false,
+    kitFrActs: frameBtns, kitFrHasActs: frameBtns.length > 0,
+    kitChips: { MNY7: chip("MNY-7", t("Deposit cap"), owners), NUM1: chip("NUM-1", t("Document numbers"), owners), CLK9: chip("CLK-9", t("Lien deadline"), t("counsel"), "Provisional") },
+    pgSch: { rows: schRows, none: !sched, lock: !!sched && locked, canEdit: manage && !locked, btn: sched ? t("Replace the schedule…") : t("Enter the installment schedule…"), title: sched ? t("Replace the installment schedule") : t("Enter the installment schedule"), x: open === "sch" ? "true" : "false", head: schHead, co: "", intro: tp("Contract {1}. The three amounts must add up to it.", dollarText(S.contract)) },
+    pgSchF, pgSumLine: sumLine, pgSchOpen: () => act.open("sch", { f: schedForm(sched) }), pgSchSave: act.save, pgCapOpen: () => act.go("/settings"),
+    pgWaiver: { ...chip("", t("Lien waiver wording"), t("counsel")), },
+    pgCanPay: false, pgNoPay: manage && !sched, pgPayOpen: () => act.open("pay", { f: { date: today ?? "" } }), pgPayX: open === "pay" ? "true" : "false", pgPayTitle: tp("Record payment · {1}", jobNumber), pgPaySave: act.save, pgRecLabel: busy ? t("Recording…") : t("Record"),
+    pgReady: !first, pgFirst: first, pgEmpty: !first && events.length === 0,
+    pgFiltered: !!label, pgFiltLabel: label, pgFiltCount: tp("{1} of {2} rows", shown.length, events.length), pgFiltClear: () => act.setFilter(""),
+    pgHasRows: shown.length > 0, pgFiltNone: !!label && !shown.length && events.length > 0,
+    pgFiltNoneText: filt === "payout" ? t("No pay-page payment has cleared, so no rows sit behind Payout.") : filt === "credited" ? t("Credits are credit memos, not ledger rows. They are listed with the documents.") : "", pgFiltNoneGen: filt !== "payout" && filt !== "credited",
+    pgRowsList: rowsList, pgStats, pgF: F, pgIn, pgErr, pgBad, pgMsg: ui.msg,
+    pgOptWhat: opts("what", [["settled", t("Settled, money received")], ["pending", t("Pending, not yet cleared")], ["held", t("Held by mortgage company")]]),
+    pgOptInst: opts("inst", sched ? names.map((n): [string, string] => [n, n]) : []), pgInstHint: instHint,
+    pgOptPayer: opts("payer", [["Homeowner", t("Homeowner")], ["Insurance company", t("Insurance company")], ["Mortgage company", t("Mortgage company")]]),
+    pgHold: busy || !online, pgOffLine: !online && actName ? tp("{1} needs a connection. Nothing was saved.", actName) : "", pgSaveLabel: busy ? t("Saving…") : t("Save schedule"),
+    pgIv, pgIvTitle: tp("Create invoice · {1}", jobNumber), pgInvOpen: () => act.open("inv", { f: { inst: INST_WORD[(INSTALLMENTS.find((k) => !hasInvoice(k)) ?? "deposit") as InstallmentKind] } }), pgInvSave: act.save,
+    pgDocRows: docRows, pgDocNone: !docRows.length, pgCr, pgCredSave: act.save,
+    // The payment service is off: no sentence offers a pay link or a card (A34a, A38b).
+    pgHowPay: "", pgHowHeldOn: false, pgHowHeld: "",
+    pgHandRows: handRows, pgHandNone: !handRows.length, pgHo, pgHoX: open === "hand" ? "true" : "false", pgHoTitle: tp("Hand over in person · {1}", jobNumber), pgHandOpen: () => act.open("hand", { f: {} }), pgHandSave: act.save,
+    pgWait: waits, pgWaitNone: !waits.length, pgWaitSome: waits.length > 0,
+    pgWd: {
+      rows: L.workDays.map((w) => ({ day: dayText(w.day), note: w.note ?? "", hasNote: !!w.note, struck: w.superseded, live: !w.superseded, fix: false, fixAria: "", fixGo: noop })), none: !L.workDays.length, add: false,
+      unknown: lienUnknown, line: L.lienDeadline.known ? tp("Last day of work {1} · Lien deadline {2}", L.lastWorkDay.known ? dayText(L.lastWorkDay.value) : t("not recorded"), dayText(L.lienDeadline.value)) : "", used: L.lienDeadline.known ? L.lienDeadlineLabel : "",
+      howGo: () => act.go("/settings"), howX: "false", prop: false, propLine: "", propNote: "", propHasNote: false, propOwner: false, propNot: false, accept: noop, ret: noop, off: false,
+    },
+    shp: { PG61: open === "sch", PG62: open === "pay", PG65: open === "inv", PG66: open === "cred", PG67: open === "hand", PG63: false, PG64: false, PG69: false, PGPAY: false, PGCLAIM: false }, shCloseBtn: act.close, shScrim: act.close,
+  };
+}
+
+/** A hand-over row from one delivery of a money paper: its state is the delivery's own status. */
+function handRow(d: DeliveryView, doc: PaymentDocumentView | undefined, manage: boolean, act: Actions, zone: string | undefined) {
+  const inst = doc ? INST_WORD[doc.installment] : "";
+  const what = d.purpose === "payment_reminder" ? tp("Payment reminder · {1}", inst) : doc ? docName(doc.kind, inst) : cap(d.purpose.replace(/_/g, " "));
+  const done = d.status === "sent" || d.status === "handed";
+  const state = d.status === "draft" ? t("Draft") : d.status === "queued" ? t("Approved") : done ? t("Handed") : statusText(d);
+  const who = (p: { name: string | null } | null) => p?.name ?? t("a former member");
+  const line = d.status === "draft" ? tp("Draft saved by {1}, {2}", who(d.created), momentText(d.created?.at, zone))
+    : d.status === "queued" ? tp("Approved by {1}, {2}", who(d.approved), momentText(d.approved?.at, zone))
+    : done ? tp("Handed in person by {1}, {2}", who(d.handed ?? d.created), momentText(d.sentAt ?? d.handed?.at ?? d.created?.at, zone))
+    : statusText(d);
+  const acts = !manage ? [] : d.status === "draft" ? [{ label: t("Approve"), aria: t("Approve the hand-over"), popup: "false", x: "false", go: () => act.approve(d.id) }]
+    : d.status === "queued" ? [{ label: t("Mark handed"), aria: t("Mark the hand-over handed"), popup: "false", x: "false", go: () => act.handed(d.id) }] : [];
+  return { what, to: d.contactName, state, pill: done ? "kit-pill is-sent" : d.status === "draft" ? "kit-pill is-draft" : d.status === "queued" ? "kit-pill is-draft" : "kit-pill", line, acts, hasActs: acts.length > 0 };
+}
+
+/** The schedule sheet's starting values: the current schedule's, or the design's usual "due upon" words for the first one. */
+export function schedForm(sched: Extract<Executed["schedule"], { known: true }> | null): Record<string, string> {
+  const f: Record<string, string> = {};
+  const UP = [t("Signed agreement"), t("Material delivery"), t("Completion")];
+  INSTALLMENTS.forEach((_k, n) => {
+    const x = sched?.installments[n];
+    f["a" + n] = x ? typedAmount(x.amount) : "";
+    f["u" + n] = x?.dueUpon ?? UP[n]!;
+    f["o" + n] = x?.dueOn ?? "";
+  });
+  return f;
+}
+
+/** A typed amount as the server's dollar text, or null. */
+function amountOf(text: string): string | null {
+  const s = text.replace(/\s+/g, "").replace(/^\$/, "").replace(/,/g, "");
+  return /^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$/.test(s) && dollars(s) > 0n ? s : null;
+}

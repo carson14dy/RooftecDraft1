@@ -1254,7 +1254,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <p class="pg-line pg-num-l"><span>Number: not assigned</span><button type="button" class="{{kitChips.NUM1.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.NUM1.aria}}" onClick="{{kitChips.NUM1.open}}">{{kitChips.NUM1.label}}</button><span class="pg-meta">{{d.fp}}</span></p>
 <sc-if value="{{d.asks}}" hint-placeholder-val="{{false}}"><p class="pg-meta">{{d.asks}}</p></sc-if>
 <sc-if value="{{d.hasRec}}" hint-placeholder-val="{{false}}"><p class="pg-meta">{{d.rec}}</p></sc-if>
-<div class="kit-row"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="{{d.sendMail}}" onClick="{{d.email}}">Send by email</button><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="{{d.sendText}}" onClick="{{d.text}}">Send by text</button>
+<div class="kit-row"><sc-if value="{{d.send}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="{{d.sendMail}}" onClick="{{d.email}}">Send by email</button><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="{{d.sendText}}" onClick="{{d.text}}">Send by text</button></sc-if>
 <sc-if value="{{d.credit}}" hint-placeholder-val="{{false}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-expanded="{{d.creditX}}" aria-label="{{d.creditAria}}" onClick="{{d.creditGo}}">Credit memo…</button></sc-if></div>
 </li></sc-for></ul>
 <p class="kit-p kit-muted">{{pgHowPay}}</p>
@@ -9248,7 +9248,7 @@ x: open === 'PG-65' ? 'true' : 'false', can: full && !!m.sched && gate.invoice, 
 // The documents card (rail): invoices, receipts and credit memos.
 const pgDocRows = docs.map((d) => { const rec = this.kitDocRec(d.id), isInv = d.kind === 'Invoice', i = I[d.inst] || {};
 return { title: this.pgDocLabel(d, id).replace(/, P-\d+$/, ''), line: d.kind + ' · ' + d.inst + (d.on ? ' · ' + d.on : '') + (d.amount ? ' · ' + usd(d.amount) : ''), href: this.pgDocHref(d.id), aria: 'Open the ' + this.pgDocLabel(d, id).replace(/, P-\d+$/, '').toLowerCase(),
-fp: 'Fingerprint ' + this.pgFp(d.id), rec, hasRec: !!rec, email: (e) => this.kitOpen('P-31', e, {}, { kitSend: { doc: d.id } }), text: (e) => this.kitOpen('P-31', e, {}, { kitSend: { doc: d.id } }),
+fp: 'Fingerprint ' + this.pgFp(d.id), rec, hasRec: !!rec, send: true, email: (e) => this.kitOpen('P-31', e, {}, { kitSend: { doc: d.id } }), text: (e) => this.kitOpen('P-31', e, {}, { kitSend: { doc: d.id } }),
 sendMail: 'Send the ' + this.pgDocLabel(d, id).replace(/, P-\d+$/, '').toLowerCase() + ' by email', sendText: 'Send the ' + this.pgDocLabel(d, id).replace(/, P-\d+$/, '').toLowerCase() + ' by text', credit: isInv, creditAria: 'Credit memo on the ' + d.inst.toLowerCase() + ' invoice', creditX: open === 'PG-66' && st.pgDocFor === d.inst ? 'true' : 'false',
 creditGo: (e) => this.pgOpenSheet('PG-66', e, { amt: '', why: '' }, { pgDocFor: d.inst }), asks: isInv ? (i.asks === null || i.asks === undefined ? '' : 'Still asks for ' + usd(i.asks)) : '' }; });
 const ci = I[st.pgDocFor] || null;

@@ -74,6 +74,8 @@ const WORDS: Record<string, readonly [string, Kind]> = {
   material_order: ["Material order", "Field"],
   material_order_line: ["Material order line", "Field"],
   material_event: ["Material delivery", "Field"],
+  material_order_setting: ["Order choice", "Field"],
+  material_receipt: ["Receipt", "Money"],
   work_day: ["Work day", "Field"],
   material_day: ["Material day", "Field"],
   payment_schedule: ["Payment schedule", "Money"],
@@ -106,6 +108,8 @@ export const GRANDCHILDREN = `
   union all select 'installment', d.id::text from installment d join payment_schedule s on s.id = d.schedule_id where s.project_id::text = $1::text
   union all select 'material_order_line', d.id::text from material_order_line d join material_order o on o.id = d.order_id where o.project_id::text = $1::text
   union all select 'material_event', d.id::text from material_event d join material_order_line l on l.id = d.line_id join material_order o on o.id = l.order_id where o.project_id::text = $1::text
+  union all select 'material_order_setting', d.id::text from material_order_setting d join material_order o on o.id = d.order_id where o.project_id::text = $1::text
+  union all select 'material_receipt', d.id::text from material_receipt d join material_order o on o.id = d.order_id where o.project_id::text = $1::text
   union all select 'supplier_cost_event', d.id::text from supplier_cost_event d join material_order o on o.id = d.order_id where o.project_id::text = $1::text
   union all select 'work_order_acceptance', d.id::text from work_order_acceptance d join work_order_version w on w.id = d.work_order_version_id where w.project_id::text = $1::text
   union all select 'evidence', e.id::text from evidence e where e.subject_id in (

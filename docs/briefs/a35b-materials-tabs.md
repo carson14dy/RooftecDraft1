@@ -50,7 +50,7 @@ Plan A35 (`docs/plan/rooftec-app-plan.md:1695-1712`). The A35a and A35b split is
   - A line counts at its furthest state.
   - A correction (`correctsId`, one per entry) supersedes the entry it names.
 - **Fold rule (final).** Only a receipt writes a job cost, and it does so as the order's `committed` entry (lineKey `materials`, `materialOrderId`), for its total.
-  - A newer receipt corrects the order's current committed entry, whether that came from a receipt or was typed, through `correctsId`. So the latest counts, as in the design ("latest receipt"), and nothing double counts.
+  - A receipt replaces what the order already counts (reading 2026-12-10, review): it corrects the order's newest effective committed entry through `correctsId` (on that entry's own line), and every other effective committed or estimated entry naming the order by a known $0 no-charge correction in its own state and line. So the order has one cost, the latest receipt's total, and the latest counts, as in the design ("latest receipt"), and nothing double counts.
   - Supplier invoices, credits and payments stay on the supplier ledger only, as today. They feed the tab's Invoiced and Paid states and write no cost entry.
   - A11's rule (a bought or invoiced order needs a cost entry naming it) is unchanged.
   - Open for Carson: should a supplier invoice also count as the order's job cost? Recommendation: no automatic cover. A part invoice as the furthest state would undercount, and an automatic entry beside a typed one would add up.
@@ -70,7 +70,7 @@ Plan A35 (`docs/plan/rooftec-app-plan.md:1695-1712`). The A35a and A35b split is
      - The guard admits the Owner or an Admin and the General contractor. The order hold applies, as for invoices.
      - RLS, audit and export.
    - **`POST /material-orders/:id/receipts`** writes, in one transaction and replay-safe:
-     - the order's `committed` cost entry for the total, correcting the order's current committed entry when there is one;
+     - a `committed` cost entry for the total that replaces the order's other effective committed and estimated entries (see the fold rule);
      - the receipt row.
    - **GET** adds `receipts`. Its money goes only to `purchase.read`.
    - **A15 sweep:** one named General-contractor allowance for the exact receipt keys.

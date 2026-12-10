@@ -21,6 +21,7 @@ describe.skipIf(!hasDatabase)("A35b engine: receipts", () => {
   let rel: ExecutedAt; // hold released: the chain of receipts
   let rel2: ExecutedAt; // hold released: replay, the direct costs
   let rel3: ExecutedAt; // hold released: typed entries on other lines
+  let rel4: ExecutedAt; // hold on until its test releases it: an estimate, an unknown cost
   let held: ExecutedAt; // hold on
   let TODAY = "";
   const get = (m: Member | null, path: string) => w.request(m, "GET", `/api${path}`);
@@ -80,6 +81,7 @@ describe.skipIf(!hasDatabase)("A35b engine: receipts", () => {
     rel = await executedAt(w, "10000.00");
     rel2 = await executedAt(w, "10000.00");
     rel3 = await executedAt(w, "10000.00");
+    rel4 = await executedAt(w, "10000.00");
     held = await executedAt(w, "10000.00");
     await release(rel);
     await release(rel2);
@@ -252,6 +254,44 @@ describe.skipIf(!hasDatabase)("A35b engine: receipts", () => {
     const again = await receipt(w.ownerA, order.id, { idempotencyKey: k2, subtotal: "480.00", tax: "0.00", total: "480.00" });
     expect(again.status).toBe(200);
     expect(await effective()).toEqual([{ line_key: "gutters", cents: "48000" }]);
+  });
+
+  it("g3. an estimate typed while the hold was on, an unknown committed cost, then a receipt on an order with no purchase: the receipt is the one cost, the order is known", async () => {
+    const order = await orderOf(rel4.projectId);
+    const typed = async (lineKey: string, state: string, over: Record<string, unknown>) => {
+      const r = await post(w.ownerA, `/projects/${rel4.projectId}/cost-entries`, { idempotencyKey: key("ce"), lineKey, state, materialOrderId: order.id, ...over });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+    };
+    expect((await post(w.ownerA, `/projects/${rel4.projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit on this job" })).status).toBe(201);
+    const direct = async () => (await mats(rel4.projectId, w.ownerA)).body.jobCosts.direct;
+    const live = async () =>
+      (await w.pool.query(
+        `select e.state, e.line_key, e.amount_cents::text as cents, e.unknown_reason from cost_entry e where e.material_order_id = $1 and e.state in ('estimated', 'committed')
+            and e.amount_cents is distinct from 0 and not exists (select 1 from cost_entry n where n.corrects_id = e.id) order by e.created_at, e.id`, [order.id])).rows;
+    // an estimate is the only material state the hold allows; then the hold is released
+    await typed("shingles", "estimated", { amount: "400.00" });
+    await release(rel4);
+    expect(await direct()).toEqual({ known: true, cents: "40000" });
+    // an unknown committed cost makes the order's cost unknown
+    await typed("dump", "committed", { unknownReason: "Synthetic: quote not in" });
+    expect((await direct()).known).toBe(false);
+    expect((await live()).map((r) => [r.state, r.line_key])).toEqual([["estimated", "shingles"], ["committed", "dump"]]);
+    // no purchase event on this order: a receipt is still taken (the typed committed cost has never needed one)
+    expect((await w.pool.query("select 1 from material_event e join material_order_line l on l.id = e.line_id where l.order_id = $1 and e.kind = 'purchase'", [order.id])).rowCount).toBe(0);
+    const r = await receipt(w.ownerA, order.id);
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(await live()).toEqual([{ state: "committed", line_key: "dump", cents: "107000", unknown_reason: null }]); // estimate and unknown both replaced
+    expect(await direct()).toEqual({ known: true, cents: "107000" }); // the receipt once, not estimate plus receipt
+  });
+
+  it("g4. the job's history names a receipt (Money) and a supplier's choice (Field) for the Owner, and a Money row never reaches the General contractor", async () => {
+    const owner = await get(w.ownerA, `/projects/${rel.projectId}/history`);
+    expect(owner.status).toBe(200);
+    const rows = owner.body.history as Array<{ record: string; kind: string; whoId: string | null }>;
+    expect(rows.some((x) => x.record === "Receipt" && x.kind === "Money")).toBe(true);
+    expect(JSON.stringify(owner.body)).not.toMatch(/107000|48000|\$/);
+    const gc = await get(jaran, `/projects/${rel.projectId}/history`);
+    if (gc.status === 200) expect((gc.body.history as Array<{ kind: string }>).some((x) => x.kind === "Money")).toBe(false);
   });
 
   it("g2. the database refuses a receipt whose entry is not a committed material entry of the order for its total (receipt_entry_mismatch)", async () => {

@@ -19,7 +19,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Check | Result |
 |---|---|
 | `npm run typecheck` | passed |
-| `npm test` | 232 files passed, 1 skipped; 4,180 tests passed, 5 skipped, 1 todo. One earlier run showed 1 failed test in a file not recorded; the rerun was clean (not diagnosed) |
+| `npm test` | 232 files passed, 1 skipped; 4,180 tests passed, 5 skipped, 1 todo. One early run showed 1 failed test; the file was not recorded, and three later full runs were clean. **Unexplained:** not diagnosed, not reproduced |
 | `words:check`, `secrets:check` | passed (5,013 keys in English and Español; 2,156 files) |
 | Database suite, local PostgreSQL 16 | 14 files, 273 of 273 tests: a35b-engine (10), a35-materials, a35-order-settings, a15-sweeps, a15b-commission, t15-closeout-sql, t15-closeout-api, t9-export-restore, a11-purchase-lien-costs, t15-schema, t15-tenancy-roles, a12b-roundtrip, t15-materials-sql, t15-materials-api |
 
@@ -30,3 +30,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - The A15 General contractor sweep's world has no receipt, so its allowance (one exact-keys entry for `receipts` and its subtotal, tax, total, rebate and cost entry keys) was written from the red output for `.orders[0].receipts`; the nested keys are not exercised there.
 - The Confirm sheet's file control is drawn by the generated frame for every role; it is inert for the General contractor and needs a re-pin to be absent. Playwright, pixel gate and canvas checks were not run here; judged by CI.
 - The repository visibility check was run before the commit (see the session report).
+
+## Done-gate additions (2026-12-10)
+
+- Inputs the replace rule had not met, tested in `a35b-engine` (g3): (1) an `estimated` material entry typed on another line while the hold was on, then a receipt: **failed** (estimate plus receipt both counted, 40000 and 107000 at their furthest states); fixed, a receipt also replaces the order's effective estimated entries by $0 no-charge corrections. (2) a committed entry with an unknown amount, then a receipt: **held** (an unknown amount is not $0, so it is replaced and the order becomes known). (3) an order with no purchase event: a receipt is **allowed** (reading: a typed committed cost has never needed a purchase, and the receipt may be for material bought outside the app; recommended, dated 2026-12-10).
+- `server/project-history.ts` maps `material_order_setting` (Field, "Order choice") and `material_receipt` (Money, "Receipt") as it does `material_event`, `cost_entry` and `supplier_cost_event`, in the labels and in the grandchild list the job export reads; test g4 checks the Owner's history and that no Money row reaches the General contractor. `server/project-export.ts` reads the same list; it has no table list of its own.

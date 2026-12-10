@@ -1222,16 +1222,21 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
       if (prior.rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", KEY_REUSED);
       return { status: 200, body: { receipt: await view(prior.rows[0].id), replayed: true } };
     }
-    // A receipt leaves exactly one effective committed cost for the order, equal to its total, whatever lines the typed entries used (reading
-    // 2026-12-10). Every effective committed entry naming the order counts today (entries add up), so the newest is corrected by the receipt's
-    // entry (its own line, so the correction matches) and each other one by a known $0 no-charge entry on its own line. A known $0 entry adds nothing, so it is left as it is.
-    const { rows: heads } = await c.query<{ id: string; line_key: string; posts_to_project_id: string }>(
-      `select e.id, e.line_key, e.posts_to_project_id from cost_entry e
-        where e.project_id = $1 and e.material_order_id = $2 and e.state = 'committed' and e.kind = 'material' and e.crew_member_id is null and e.amount_cents is distinct from 0
+    // A receipt leaves exactly one effective cost for the order, its total as a committed cost, whatever lines typed entries used (readings
+    // 2026-12-10). Entries in different states on different lines each count at their furthest state, so the receipt replaces every other
+    // effective committed or estimated entry naming the order (no crew member; known or unknown amount; a known $0 entry adds nothing and is
+    // left alone). The newest committed one is corrected by the receipt's entry (its own line, so `corrects_mismatch` holds); each other one,
+    // and each estimated one, by a known $0 no-charge entry in its own state and line, all in the same transaction. An invoiced or paid
+    // entry is a later state of a real cost and is never touched.
+    const { rows: live } = await c.query<{ id: string; line_key: string; state: "committed" | "estimated"; posts_to_project_id: string }>(
+      `select e.id, e.line_key, e.state, e.posts_to_project_id from cost_entry e
+        where e.project_id = $1 and e.material_order_id = $2 and e.state in ('committed', 'estimated') and e.kind = 'material' and e.crew_member_id is null
+          and e.amount_cents is distinct from 0
           and not exists (select 1 from cost_entry n where n.corrects_id = e.id)
         order by e.created_at, e.created_xact, e.id`,
       [projectId, orderId],
     );
+    const heads = live.filter((e) => e.state === "committed");
     const target = heads.length > 0 ? heads[heads.length - 1]! : null;
     await refuseUnlessOpen(c, orderGate, projectId, target ? ["hold"] : ["hold", "closed"]);
     const entry = await c.query<{ id: string }>(
@@ -1239,11 +1244,11 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
        values (app_company_id(), $1, $2, $3, 'committed', $4::bigint, $5, 'material', $6, 'From a receipt', $7, $8) returning id`,
       [projectId, target?.posts_to_project_id ?? projectId, target?.line_key ?? "materials", total.toString(), orderId, target?.id ?? null, "receipt:" + sha256Hex(key), sha({ kind: "receipt_cost_entry", requestSha256 })],
     );
-    for (const old of heads.slice(0, -1)) {
+    for (const old of [...heads.slice(0, -1), ...live.filter((e) => e.state === "estimated")]) {
       await c.query(
         `insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, no_charge_reason, material_order_id, kind, corrects_id, note, idempotency_key, request_sha256)
-         values (app_company_id(), $1, $2, $3, 'committed', 0, $4, $5, 'material', $6, 'Replaced by a receipt', $7, $8)`,
-        [projectId, old.posts_to_project_id, old.line_key, `replaced by the store receipt of ${occurredOn}`, orderId, old.id, "receipt:" + sha256Hex(key + ":" + old.id), sha({ kind: "receipt_replaced_entry", requestSha256, replaces: old.id })],
+         values (app_company_id(), $1, $2, $3, $9, 0, $4, $5, 'material', $6, 'Replaced by a receipt', $7, $8)`,
+        [projectId, old.posts_to_project_id, old.line_key, `replaced by the store receipt of ${occurredOn}`, orderId, old.id, "receipt:" + sha256Hex(key + ":" + old.id), sha({ kind: "receipt_replaced_entry", requestSha256, replaces: old.id }), old.state],
       );
     }
     const { rows } = await c.query<{ id: string }>(

@@ -74,6 +74,13 @@ export const LOGO_ROW = "Logo";
 
 // ---- Rates and settings rows
 export const PB_STATUS = "Default";
+/** A Pricebook price written over a rate row's default (story fact custom.<ID>), and a proposal waiting for approval (proposed.<ID>). */
+export const CUSTOM_STATUS = "Custom";
+export const CUSTOM_HEAD = "Custom · ";
+export const CUSTOM_DEFAULT = " · default ";
+export const PROPOSED_HEAD = "Proposed by ";
+export const NOT_ON_FILE_WHO = "not on file";
+export const PROPOSED_TAIL = ". Waiting for approval.";
 export const NO_CODE = "no code";
 export const RULE_VALUE = "Rule, no value";
 export const ANSWER_LINE = "Answer recorded Nov 14 · ";

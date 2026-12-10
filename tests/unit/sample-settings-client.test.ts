@@ -11,6 +11,7 @@ import { settingsValues } from "../../app/pages/settings/values";
 import { sampleSettings, type ShellModule } from "../../app/sample/settings-client";
 import { DcHost, boardProps, type LogicClass } from "../../app/ui/dc";
 import * as D from "../../app/sample/settings-design";
+import * as registry from "../../fixtures/canvas/registry";
 
 type Any = any;
 
@@ -131,8 +132,15 @@ describe("the hooks the sample frame's wrappers used to carry for Settings (A7a)
 });
 
 describe("the values the board draws: the live builder's, with the design's state laid over", () => {
-  async function host(viewAs: string, patch: Any = {}, props: Any = {}) {
+  async function host(viewAs: string, patch: Any = {}, props: Any = {}, facts: Record<string, unknown> = {}) {
     vi.resetModules();
+    // The story facts live in the browser's storage: a memory one for the test, written through the registry sample-settings-client.ts holds
+    // (the static import, not a reloaded one). unstubAllGlobals after each test drops it.
+    if (Object.keys(facts).length) {
+      const mem = new Map<string, string>();
+      vi.stubGlobal("window", { localStorage: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) } });
+      for (const [k, v] of Object.entries(facts)) (registry as Any).story(k, v);
+    }
     const shell = (await import("../../app/ui/legacy/_shell.logic")) as unknown as ShellModule;
     const screen = (await import("../../app/ui/generated/Settings")) as Any;
     const L = sampleSettings(shell);
@@ -193,6 +201,34 @@ describe("the values the board draws: the live builder's, with the design's stat
     expect(tarp.code, "a row without an ID").toBe(D.NO_CODE);
     expect(tarp.unknown).toBe(true);
     expect(tarp.chip.label).toMatch(/^unknown · Emergency tarp standing price · Carson$/);
+  });
+
+  it("a Pricebook price over a rate row's default reads Custom with its value, and a proposal adds its line (custom.<ID>, proposed.<ID>)", async () => {
+    const rowOf = (bag: Any, key: string) => (bag.pgGroups as Any[]).flatMap((g) => g.rows).find((r) => r.key === key);
+    const rates = async (facts: Record<string, unknown>) => (await host("owner", { pgPane: "rates" }, {}, facts)).bag;
+    const was = rowOf(await rates({}), "PRC1");
+    expect(was.status).toBe(D.PB_STATUS);
+    expect(was.setLine).toBe("");
+    const custom = { value: 185, who: "Carson", when: "Nov 20" };
+    const cu = rowOf(await rates({ "custom.PRC-1": custom }), "PRC1");
+    expect(cu.status).toBe("Custom");
+    expect(cu.value).toBe("$185.00 per square");
+    expect(cu.setLine).toMatch(/^Custom · Carson · Nov 20 · default /);
+    const proposal = { value: 190, who: "Allen", when: "Nov 21" };
+    const line = "Proposed by Allen: $190.00 per square. Waiting for approval.";
+    const both = rowOf(await rates({ "custom.PRC-1": custom, "proposed.PRC-1": proposal }), "PRC1");
+    expect(both.status, "the custom price is still the one in use").toBe("Custom");
+    expect(both.value).toBe("$185.00 per square");
+    expect(both.setLine).toBe(line);
+    // a proposal on a row with no custom price keeps the default's status and value
+    const only = rowOf(await rates({ "proposed.PRC-1": proposal }), "PRC1");
+    expect(only.status).toBe(D.PB_STATUS);
+    expect(only.value).toBe(was.value);
+    expect(only.setLine).toBe(line);
+    // a row that carries no default takes neither
+    const tarp = rowOf(await rates({ "custom.TARP": custom, "proposed.TARP": proposal }), "TARP");
+    expect(tarp.status).not.toBe("Custom");
+    expect(tarp.setLine).toBe("");
   });
 
   it("Company: the design's rows, with the live page's legal rows left out and the Logo row added", async () => {

@@ -1,6 +1,9 @@
 // The sample build's Settings (A50b, B3b): the live page's values builder (app/pages/settings/values.ts) on the design's fixture,
 // behind the logic class the sample frame mounts. It replaces the design's own logic (the retired app/ui/legacy/Settings.logic.ts),
-// as app/sample/signin-client.ts does for Sign in (A24), so the sample build draws the same pixels from the production module.
+// as app/sample/signin-client.ts does for Sign in (A24). Not everything the board draws comes through values.ts: the overlay (below) replaces
+// the keys of settingsValues() listed in docs/tasks/A50b-B3b.md ("Not done") wholesale, so on those keys, and the panes that draw them
+// (Roles and visibility's sheet, Paperwork rules' sign-off and holidays, Documents' Spanish paperwork, Payments' cap switch, Data sources,
+// Getting ready, Lists, Notifications, Storm and map data, Words, Your profile, Your access), the sample proves the board, not values.ts.
 //
 // What it does, in order:
 //   1. builds a SettingsInput at runtime from the sample registry (fixtures/canvas/registry.ts) and the design's own text
@@ -47,6 +50,9 @@ const usd0 = usd as unknown as (n: number) => string;
 const putFact = story as unknown as (key: string, value: unknown) => void;
 
 /** The viewer the live builder reads: the seat, the name and the role's name (the rest is the frame's). */
+/** A story fact that is a record (the Pricebook's custom.<ID> and proposed.<ID>), else null. */
+const recOf = (v: unknown): Any => (v && typeof v === "object" ? v : null);
+
 function viewerOf(who: string): Viewer {
   const me = person(who) as Any;
   return { seat: me.role, name: me.name, roleName: me.roleName, initials: me.init, id: me.id, userId: me.id } as unknown as Viewer;
@@ -198,10 +204,18 @@ export function sampleSettings(shell: ShellModule, opts: { onAddress?: () => voi
       const cleared = !!(rec && rec.cleared);
       const r = cleared ? null : rec;
       const known = !cleared && (!!r || s.status !== "Unknown");
+      const cu = this.pgCustom(s);
       return {
         id: s.id || this.kitSetKey(s), name: s.name, status: s.status, word: known ? (s.status === "Unknown" ? "Set" : s.status) : "Unset", setters: [s.who],
-        typeable: this.pgAct(s) === "set", source: known ? "signed" : "unknown", ...(known ? { value: r ? r.show : s.value } : {}),
+        typeable: this.pgAct(s) === "set", source: cu ? "custom" : known ? "signed" : "unknown", ...(cu ? { value: cu.value, signedValue: s.value } : known ? { value: r ? r.show : s.value } : {}),
       };
+    }
+    /** The Pricebook's price over a rate row's default (story fact custom.<ID>): only the rows that carry a default take one. */
+    pgCustom(s: Any): Any {
+      return this.pgPbRows().indexOf(this.kitSetKey(s)) >= 0 ? recOf((this._pgStory || facts())["custom." + s.id]) : null;
+    }
+    pgProposed(s: Any): Any {
+      return this.pgPbRows().indexOf(this.kitSetKey(s)) >= 0 ? recOf((this._pgStory || facts())["proposed." + s.id]) : null;
     }
     pgPbRows() {
       return D.PB_ROWS;
@@ -234,7 +248,7 @@ export function sampleSettings(shell: ShellModule, opts: { onAddress?: () => voi
         company: { name: COMPANY.name, time_zone: D.TIME_ZONE, legal_name: ci.legal || COMPANY.legalName, legal_address: ci.laddr || COMPANY.legalAddress, city_license_no: lic1, excise_license_no: lic2, labor_warranty_years: null },
         legal: { values: { businessForm: null, legalName: null, signerName: null, signerTitle: null }, contacts: { companyPhone: ci.phone || COMPANY.phone, companyEmail: ci.email || COMPANY.email, supportEmail: COMPANY.support } },
         settings: { settings: SETTINGS.map((s: Any) => this.lineOf(s)) },
-        rates: { custom: [] },
+        rates: { custom: (SETTINGS as Any[]).filter((s) => this.pgCustom(s)).map((s) => s.id || this.kitSetKey(s)) },
         backups: { notice: { level: "ok", message: "" }, runs: [] },
         laborWarranty: { years: wUnset ? null : wR0 ? Number(wR0.value) : WARRANTY.years, display: "", suggestion: { defaultYears: WARRANTY.years, otherYears: WARRANTY.other } },
         booking: { email: COMPANY.bookingContact, phone: null },
@@ -883,12 +897,17 @@ export function sampleSettings(shell: ShellModule, opts: { onAddress?: () => voi
         const known = !cleared && (!!r || s.status !== "Unknown");
         const prov = !r && !cleared && s.status === "Provisional";
         const pb = D.PB_ROWS.includes(k);
+        const cu = this.pgCustom(s);
+        const pr = this.pgProposed(s);
+        const fmtV = (x: unknown) => (typeof x === "number" ? (/^dollars/.test(s.format) ? usd0(x) + D.PER_SQUARE : String(x)) : String(x));
         const chip = settingChip({ id: s.id, name: s.name, who: s.who, status: prov ? "Provisional" : "Unknown" }, false, (e?: unknown) => this.kitSetOpen(k, e));
         const o: Any = {
           ...v, who: cap(s.who), cls: st.pgRing === k ? "pg-ring" : "", code: s.id || D.NO_CODE, codeShort: s.id || "", known, unknown: !known,
-          value: r ? r.show : s.value === "rule" ? D.RULE_VALUE : s.value,
-          status: pb ? D.PB_STATUS : r ? "Set" : cleared ? "Unknown" : s.status, chip,
-          setLine: !r ? "" : r.mode === "answer" ? D.ANSWER_LINE + r.file : D.SET_LINE,
+          value: cu ? fmtV(cu.value) : r ? r.show : s.value === "rule" ? D.RULE_VALUE : s.value,
+          status: cu ? D.CUSTOM_STATUS : pb ? D.PB_STATUS : r ? "Set" : cleared ? "Unknown" : s.status, chip,
+          setLine: pr ? D.PROPOSED_HEAD + (pr.who || D.NOT_ON_FILE_WHO) + ": " + fmtV(pr.value) + D.PROPOSED_TAIL
+            : cu ? D.CUSTOM_HEAD + (cu.who || "") + " · " + (cu.when || "") + D.CUSTOM_DEFAULT + s.value
+            : !r ? "" : r.mode === "answer" ? D.ANSWER_LINE + r.file : D.SET_LINE,
           pb, pbHref: D.PB_HREF, pbLabel: D.PB_LABEL, canSet: act === "set", canAnswer: act === "answer", hasAct: !!act,
           set: (e?: unknown) => this.pgSetOpen(k, "set", e), answer: (e?: unknown) => this.pgSetOpen(k, "answer", e), open: (e?: unknown) => this.pgDetailOpen(k, e),
           note: "", hol: false, holOpen: false,

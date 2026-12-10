@@ -1,5 +1,6 @@
 // A6: each kit rule the sample build hands to the kit (app/sample/kit.ts) against the pinned design's own logic, on the
-// sample registry, action by action. Each case runs twice on freshly loaded modules (the design logic keeps its story
+// sample registry, action by action. For Settings (rewritten, A50b) "the design's logic" is the sample's class (app/sample/settings-client.ts,
+// the live values builder on the design's shell logic), run with and without the kit: the pinned legacy Settings logic is gone. Each case runs twice on freshly loaded modules (the design logic keeps its story
 // facts in module memory, so the two runs never share them): once on the design's logic alone, once with the kit's
 // pieces behind it (withKit), at the same frozen clock. The state after the same presses and the values the board
 // draws (functions left out) must be the same. The markup tests (popups.test.ts) and the pixel gate (tests/visual)

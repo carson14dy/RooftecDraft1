@@ -32,6 +32,7 @@ export const PURGE_REASONS: Record<string, string> = {
   payment_document: "a payment",
   payment_schedule: "a payment",
   photo: "a photo",
+  job_model_file: "a model file", // A28: an attached model file is kept, never deleted, so it refuses like a photo
   delivery: "a delivery",
   encounter_outcome: "a recorded outcome",
   change_order: "a change order or work order",

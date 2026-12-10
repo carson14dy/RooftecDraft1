@@ -92,7 +92,7 @@ Part 2 is A41b, the first live slice. What the draft's map does beyond it become
   - **The map:** the engine mounted in the board's map area with the production style, the server's building tiles, a tap that opens the drawer, and the credit lines inside the map area. A failure shows the design's "unavailable" state.
   - **Board parts with no server source** (the rail's drawing tools, territories, note pins, the several-day calendar, opportunity leads): a `has*` flag is off, and the part draws nothing or the design's first-use state. No sample rows.
   - **Retire:** nothing in A41b. See the re-scope below.
-  - **Links and doors:** unchanged in A41b. The storm-day notice gets its link `/maps#storms=<day>` back.
+  - **Links and doors:** see "The door to `/maps`" below. The storm-day notice gets its link `/maps#storms=<day>` back.
   - **A credits page** at `/maps/credits`.
   - **The sample build** stays on the design logic, as A25a did. A parity unit test feeds the values builder the design's values and compares the keys it sets. The Maps pixel cases and the canvas checks are unchanged. Holes are added only if a live string has no other path; if they are, the hole audit applies (`tests/unit/repin-text-nodes.test.ts`, PR 95).
 - **A41c (later).** The rail's drawing tools, saved territories and note pins, the several-day storm calendar, opportunity leads, and the Dashboard's leads map card (`app/pages/dashboard/bag.ts:198` `kitMapShow`).
@@ -116,6 +116,12 @@ Part 2 is A41b, the first live slice. What the draft's map does beyond it become
 - **The step on a card** comes from `/api/pipeline`, matched by address when the property has exactly one open job. The accountable person reads "unknown", because no route gives member names to the page.
 - **A tap on a building** with a company property shows that property's card and the building sections. A building with no company property shows the building sections only, with "New lead here" offered through `lead.create`.
 - **The radar grid** stays off in A41b (A41c). The Storms tab shows days and reports.
+
+### The door to `/maps` (2026-12-10, the lane, under "recommended")
+- The nav's Maps link and its storms link (`app/shell/links.ts:73,195`) move to `/maps`, because `/maps` is the designed Maps page.
+- Canvass stays on `/map?tab=canvass` until A42.
+- Sales' front door (`_office.tsx:45`, `planned.tsx:20`) stays on `/map` until A42, because Sales canvass there.
+- A41's "done when" line (retire `map.tsx` and `property.tsx`) is not met in A41b. That is reported to the coordinator.
 
 ### Acceptance checks (part 2)
 - [ ] **The drawer on the screen** (end-to-end, invented data), for each role.
@@ -146,7 +152,7 @@ Part 2 is A41b, the first live slice. What the draft's map does beyond it become
   - It follows `MapView.tsx` and does not touch `MapView.tsx` itself.
   - Check: the unit file and `tests/unit/map-layers.test.ts`.
 - **T8, the page, route, guards and holes.**
-  - Owns `app/pages/maps/MapsPage.tsx`, `app/routes/maps.tsx`, `app/routes/maps-credits.tsx`, the `app/routes.ts` entries, the port-isolation allowlist line, the client-bundle exemption, the holes and re-pin in `design/canvas/v1/Maps.dc.html` with its `SHA256SUMS`, the `server/notifications.ts` href with its test line, the words files, and `tests/e2e/a41-maps.spec.ts`.
+  - Owns `app/pages/maps/MapsPage.tsx`, `app/routes/maps.tsx`, `app/routes/maps-credits.tsx`, the `app/routes.ts` entries, the two link lines in `app/shell/links.ts`, the port-isolation allowlist line, the client-bundle exemption, the holes and re-pin in `design/canvas/v1/Maps.dc.html` with its `SHA256SUMS`, the `server/notifications.ts` href with its test line, the words files, and `tests/e2e/a41-maps.spec.ts`.
   - Check: `npm run typecheck`, `npm test`, `npm run words:check`, `npm run sample:build`, and the end-to-end spec.
   - Depends on: T5 to T7.
 - **T5, T6 and T7 run in parallel.** Their files are disjoint.

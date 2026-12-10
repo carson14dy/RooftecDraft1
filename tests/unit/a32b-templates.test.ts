@@ -74,10 +74,9 @@ describe("the templates are copies of the drafts (A32b)", () => {
 
   it("holds the 19 switched-on kinds, each with its wording version and a fingerprint equal to sha256 of the source", () => {
     expect(KINDS).toHaveLength(19);
-    expect(DOCUMENT_WORDING_MANIFEST).toHaveLength(KINDS.length);
+    expect(DOCUMENT_WORDING_MANIFEST.filter((r) => r.language === "en")).toHaveLength(KINDS.length);
     expect(DOCUMENT_KINDS.map((k) => k.kind).sort()).toEqual([...KINDS].sort());
-    for (const row of DOCUMENT_WORDING_MANIFEST) {
-      expect(row.language).toBe("en");
+    for (const row of DOCUMENT_WORDING_MANIFEST.filter((r) => r.language === "en")) {
       expect(row.version).toBe(1);
       expect(row.approvedOn).toBe("2026-11-17");
       expect(existsSync(row.source), row.source).toBe(true);

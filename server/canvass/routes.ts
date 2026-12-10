@@ -28,6 +28,7 @@ import { isUuid } from "../db";
 import { type Handler, idParam } from "../http";
 import { sha256Hex } from "../quote-pdf";
 import { idempotency, printable } from "../quotes";
+import { isCalendarDay, registerWalkListRoutes } from "./walk-list";
 
 /**
  * Canvassing (MX4): the company's statuses, notes and assignments on buildings of the shared index, territories,
@@ -347,6 +348,8 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     return { status: 201, body: { replayed: false, assigned: buildingIds.length } };
   }));
 
+  registerWalkListRoutes(api, route);
+
   api.get("/canvass/selection", route("canvass.read", async (req, _a, c) => ({ body: await selection(c, req.query) })));
 
   // Territories.
@@ -369,12 +372,18 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     const name = printable(b.name.trim(), "name");
     const [west, south, east, north] = box(b);
     const assignedTo = membershipField(b.assignedTo ?? null, "assignedTo");
+    // A42a-2: the storm day the territory was made for (a calendar day), so a storm walk list leaves its buildings out.
+    let stormDay: string | null = null;
+    if (b.stormDay !== undefined && b.stormDay !== null) {
+      if (!isCalendarDay(b.stormDay)) throw new HttpError(400, "invalid", "stormDay is a calendar day, YYYY-MM-DD.");
+      stormDay = b.stormDay;
+    }
     const taken = await c.query("select 1 from territory where lower(name) = lower($1) and retired_at is null", [name]);
     if (taken.rows[0]) throw new HttpError(409, "name_taken", "A territory with that name already exists.");
     const { rows } = await c.query<{ id: string }>(
-      `insert into territory (company_id, name, area, assigned_to, created_by)
-       values (app_company_id(), $1, st_makeenvelope($2, $3, $4, $5, 4326), $6, app_user_id()) returning id`,
-      [name, west, south, east, north, assignedTo],
+      `insert into territory (company_id, name, area, assigned_to, created_by, storm_day)
+       values (app_company_id(), $1, st_makeenvelope($2, $3, $4, $5, 4326), $6, app_user_id(), $7) returning id`,
+      [name, west, south, east, north, assignedTo, stormDay],
     );
     return { status: 201, body: { id: rows[0]!.id } };
   }));

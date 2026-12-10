@@ -303,7 +303,7 @@ const TABLES: TableSpec[] = [
   // (W6) and territories. Coordinates come from the shared index, credited in the canvass CSV; no contact data exists.
   { table: "canvass_event", sql: `select id, company_id, building_id, kind, status, dnk_reason, note, assigned_to, idempotency_key, request_sha256, actor, at, seq from canvass_event order by seq` },
   { table: "canvasser_licence", sql: `select id, company_id, membership_id, licence_number, to_char(expires_on, 'YYYY-MM-DD') as expires_on, recorded_by, recorded_at, seq from canvasser_licence order by seq` },
-  { table: "territory", sql: `select id, company_id, name, st_asgeojson(area, 6) as area, assigned_to, created_by, created_at, retired_at, revision, updated_at from territory order by created_at, id` },
+  { table: "territory", sql: `select id, company_id, name, st_asgeojson(area, 6) as area, assigned_to, to_char(storm_day, 'YYYY-MM-DD') as storm_day, created_by, created_at, retired_at, revision, updated_at from territory order by created_at, id` },
   // The City's records (A15c): the company's tag changes, refresh runs and export uploads. The City permit and parcel stores themselves are shared
   // reference tables, the same for every company: they are not exported here (see manifest.json, leftOut) and are in every backup.
   { table: "city_tag_change", sql: "select seq, id, company_id, permit_number, address_key, tag, note, created_by, created_at from city_tag_change order by seq" },

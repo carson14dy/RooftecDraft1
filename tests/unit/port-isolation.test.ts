@@ -28,6 +28,7 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
   [/^app\/ui\/generated\/_pages\/Survey2-Project$/, "app/pages/project/overview/"], // A28
   [/^app\/ui\/generated\/_pages\/Project-Lead$/, "app/pages/project/lead/"], // A29
   [/^app\/ui\/generated\/_pages\/Project-Measure$/, "app/pages/project/measure/"], // A30
+  [/^app\/ui\/generated\/_pages\/Project-Materials$/, "app/pages/project/materials/"], // A35a
 ];
 /**
  * A49: the Settings page's generated parts, by exact file and only from the one file that draws them: its page parts (A1b's _pages
@@ -36,6 +37,7 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
  */
 const LET_IN_SETTINGS: Record<string, readonly string[]> = {
   "app/pages/settings/SettingsPage.tsx": ["app/ui/generated/_pages/Settings", "app/ui/generated/_shell/Sheets"],
+  "app/pages/project/materials/Materials.tsx": ["app/ui/generated/_shell/Sheets"], // A35a: the kit sheets P-73, P-75 and P-76
 };
 /**
  * A27b: the Pipeline's sheets, by exact file: the shell's sheet block (P-23 Move to a step) and the kit block (K6, the reason dialog for Retire and Restore),

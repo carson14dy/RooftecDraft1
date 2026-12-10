@@ -70,6 +70,15 @@ const BOARDS: Board[] = [
     holes: ["pgAsOfText", "pgStaleText"],
     lone: [],
   },
+  {
+    // A35a P2 re-pin (coordinator, 2026-12-10): the drawn sample job's own sentences, dates and times as holes. The two attribute holes (the sheets'
+    // day placeholders pgPlDate and pgPlDay) are whole attribute values and are checked by the bundle test. The stale-edit banners are drawn only on a
+    // conflict, and the Sales line, the Owner override note, "As of" and the price source note only in a story or role the sample board does not
+    // open: the source guard sees them.
+    file: "Project-Materials",
+    holes: ["pgPlaceReadText", "pgOvrNote", "pgWarnHead", "pgWarnPrcText", "pgWarnStrip", "pgAsOfText", "pgPriceMetaText", "pgStaleLine", "pgStaleOrder", "pgStaleDel", "pgStaleSup", "pgStaleCosts"],
+    lone: ["Warnings from quote v2", "Starter strip rounds up to a full bundle."],
+  },
 ];
 
 describe.each(BOARDS)("every text hole in the $file board is one whole text node (A25a re-pin rule)", (B) => {

@@ -62,8 +62,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(newAddress("Tools", "#tool-inbox")).toBe("/tools/inbox");
   });
 
-  it("sends every link of the office frame to an old screen while its page is not replaced (replaced: the Dashboard, A25a, Settings, A49, the Pipeline, A27a, Tools, A21, and Team Hub with Customers and the customer panel, A45; People keeps its old address, the job's Overview, A28, its Measure tab, A30, and the job's Lead, A29)", () => {
-    expect([...REPLACED]).toEqual(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Project-Lead", "Project-Measure"]);
+  it("sends every link of the office frame to an old screen while its page is not replaced (replaced: the Dashboard, A25a, Settings, A49, the Pipeline, A27a, Tools, A21, and Team Hub with Customers and the customer panel, A45; People keeps its old address, the job's Overview, A28, its Measure tab, A30, the job's Lead, A29, and its Materials tab, A35a)", () => {
+    expect([...REPLACED]).toEqual(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Project-Lead", "Project-Measure", "Project-Materials"]);
     const links = frameLinks();
     expect(links.length).toBeGreaterThanOrEqual(10);
     const routes = read("app/routes.ts");

@@ -82,8 +82,20 @@ export const OLD: Readonly<Record<string, string>> = {
   Index: "/settings#st-backup",
 };
 
-/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A21: Tools; A45: Customers and the customer panel (Team Hub reaches Customers until A44b; People keeps its old address). */
-export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer"]);
+/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A21: Tools; A45: Customers and the customer panel (Team Hub reaches Customers until A44b; People keeps its old address). A28: the job's Overview (its link leads to /projects/:id). */
+export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project"]);
+
+/**
+ * The old screens that do a job tab's work today, kept by the job: a design link to one of these tabs that names its job (#job=…) leads to the old
+ * screen of that job, not to the Pipeline (A28: the Overview is replaced, so the other tabs are reached from its frame). The Production, Materials
+ * and Closeout tabs have no old screen of their own: their "Planned" pages hold no job. Removed from here as each tab's task replaces its page.
+ */
+const OLD_JOB_TAB: Readonly<Record<string, string>> = {
+  "Project-Measure": "/measurements",
+  "Survey2-Quote": "/quote",
+  "Project-Agreement": "/agreement",
+  "Project-Payments": "/payments",
+};
 
 /** The design's fragment as key=value pairs (split on &, then on the first =, as the design reads it). */
 function hashParams(hash: string): Map<string, string> {
@@ -181,6 +193,8 @@ export function shellHref(file: string, hash = "", replaced: ReadonlySet<string>
     if (to) return to + (file in PROJECT_TAB || file === "Document" || file === "CustomerDrawer" ? "" : hash);
   }
   if (file === "Maps" && hashParams(hash).has("storms")) return "/map?tab=storms";
+  const job = file in OLD_JOB_TAB ? hashParams(hash).get("job") : undefined;
+  if (job) return `/projects/${seg(job)}${OLD_JOB_TAB[file]}`;
   return OLD[file] ?? "/";
 }
 

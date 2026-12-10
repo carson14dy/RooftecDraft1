@@ -164,6 +164,7 @@ This file is entity-level. Column names, types and value lists the plan does not
 - **InspectionChecklist** (S5/P14): the fixed Duration checklist with per-line photos, plus pre-existing damage and access-limitation findings.
 - **Photo:** blob reference, stage, section, capture metadata, hash, sync state and `durable_at`. An original is never overwritten ([photo-contract.md](photo-contract.md)).
 - **Job file (Carson, 2026-11-17).** A file added to a job with a kind (Permit, Insurance, Supplier or Other): blob reference, hash, file name, an optional note, who added it and when. It is stored like a photo original and never overwritten; a newer file is a new row. Who opens one depends on its kind ([permissions.md](permissions.md)). No number is read from a file, and no file prints on a customer document. The kind "Outside measurement report" is not offered until the providers' terms are checked.
+- **Model file (A28, migration 100, `job_model_file`).** One picture (PNG, JPEG or WebP, read from the bytes, at most 25 MB) the Owner or an Admin attaches to a job: blob reference under the company's content-addressed key, SHA-256, size, file name, media type, who attached it and when, and who ended it and when. One live row per job; a replacement ends the earlier row in the same transaction and never deletes it (no delete, no update but the ending). It is shown as an illustration only: no area, quantity or price is read from it. The export carries every row and its bytes.
 
 ### Closeout
 - **PunchItem, CompletionCertificate.**

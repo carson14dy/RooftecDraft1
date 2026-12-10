@@ -239,6 +239,8 @@ const TABLES: TableSpec[] = [
   // A10: the material days behind the lien deadline (a delivery moves it; a return, a credit and a pick-up never do).
   { table: "material_day", sql: `select id, company_id, agreement_id, kind, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, corrects_id, note, idempotency_key, request_sha256, entered_by, entered_at, entered_xact from material_day order by entered_at, id` },
   // A10: the crew and its documents, production records and work orders. The job documents' bytes are in job-documents/.
+  // The model file of a job (A28, migration 100): every row, the ended ones too. The bytes are in model-files/ (read by row, like job documents).
+  { table: "job_model_file", sql: `select id, company_id, project_id, blob_key, sha256, byte_size, file_name, media_type, attached_by, attached_at, ended_by, ended_at, revision, created_at, updated_at from job_model_file order by attached_at, id` },
   { table: "job_document", sql: `select id, company_id, project_id, crew_member_id, kind, blob_key, sha256, media_type, byte_size, idempotency_key, request_sha256, created_by, created_at, created_xact from job_document order by created_at, id` },
   { table: "crew_member", sql: `select id, company_id, display_name, trades, user_id, pay_to, payment_terms, rate_override_cents, form_1099, active, revision, idempotency_key, request_sha256, created_by, created_at, updated_at from crew_member order by created_at, id` },
   { table: "crew_document", sql: `select id, company_id, crew_member_id, kind, job_document_id, to_char(expires_on, 'YYYY-MM-DD') as expires_on, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from crew_document order by created_at, id` },
@@ -396,8 +398,12 @@ const EXPORT_CHANGE_RETURNS_SQL = `select f.id, v.project_id, f.version_id, f.me
 const EXPORT_JOB_DOCUMENTS_SQL = `select id, project_id, crew_member_id, blob_key, sha256, media_type, byte_size from job_document
   where created_at <= $1 order by created_at, id`;
 
-/** The file extension of a stored PDF or image (T13, T15). */
-const RETURN_EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
+/** The model files an export holds (A28): attached by `asOf`, ended ones too; sliced into parts with the job documents, whose way they go. */
+const EXPORT_MODEL_FILES_SQL = `select id, project_id, blob_key, sha256, media_type, byte_size from job_model_file
+  where attached_at <= $1 order by attached_at, id`;
+
+/** The file extension of a stored PDF or image (T13, T15, A28). */
+const RETURN_EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
 /** How many parts an export as of `asOf` has, for the Owner's export buttons. Inside a tenant transaction. */
 export async function exportParts(c: pg.PoolClient, asOf: Date): Promise<{ asOf: string; parts: number; photos: number; bytes: number }> {
@@ -406,10 +412,12 @@ export async function exportParts(c: pg.PoolClient, asOf: Date): Promise<{ asOf:
   const photos = rows.map((r) => ({ id: r.id, size: Number(r.size_bytes) }));
   const { rows: changeReturned } = await c.query<{ id: string; byte_size: number }>(EXPORT_CHANGE_RETURNS_SQL, [asOf]);
   const { rows: jobDocuments } = await c.query<{ id: string; byte_size: number }>(EXPORT_JOB_DOCUMENTS_SQL, [asOf]);
+  const { rows: modelFiles } = await c.query<{ id: string; byte_size: number }>(EXPORT_MODEL_FILES_SQL, [asOf]);
   const items = [
     ...returned.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...changeReturned.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...jobDocuments.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
+    ...modelFiles.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...photos,
   ];
   return { asOf: asOf.toISOString(), parts: slicePhotos(items).length, photos: photos.length, bytes: photos.reduce((n, p) => n + p.size, 0) };
@@ -573,14 +581,26 @@ export async function planExport(
     EXPORT_JOB_DOCUMENTS_SQL,
     [asOf],
   );
-  const jobDocItems = jobDocRows.map((d) => ({
-    kind: "jobdoc" as const,
-    id: d.id,
-    size: Number(d.byte_size),
-    sha256: d.sha256,
-    blobKey: d.blob_key,
-    path: `job-documents/${d.project_id ?? `crew/${d.crew_member_id}`}/${d.id}.${RETURN_EXT[d.media_type] ?? "bin"}`,
-  }));
+  const { rows: modelRows } = await c.query<{ id: string; project_id: string; blob_key: string; sha256: string; media_type: string; byte_size: number }>(EXPORT_MODEL_FILES_SQL, [asOf]);
+  const jobDocItems = [
+    ...jobDocRows.map((d) => ({
+      kind: "jobdoc" as const,
+      id: d.id,
+      size: Number(d.byte_size),
+      sha256: d.sha256,
+      blobKey: d.blob_key,
+      path: `job-documents/${d.project_id ?? `crew/${d.crew_member_id}`}/${d.id}.${RETURN_EXT[d.media_type] ?? "bin"}`,
+    })),
+    // A28: a job's model files (the live one and the ended ones), read by row from the store like a job document.
+    ...modelRows.map((d) => ({
+      kind: "jobdoc" as const,
+      id: d.id,
+      size: Number(d.byte_size),
+      sha256: d.sha256,
+      blobKey: d.blob_key,
+      path: `model-files/${d.project_id}/${d.id}.${RETURN_EXT[d.media_type] ?? "bin"}`,
+    })),
+  ];
   const { rows: photoRows } = await c.query<{
     id: string;
     project_id: string;

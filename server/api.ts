@@ -24,6 +24,7 @@ import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people
 import { registerPermissionRoutes } from "./permissions";
 import { jobScopeFor, registerJobScopeRoutes, stripAmounts } from "./job-scope";
 import { registerPhotoRoutes } from "./photos";
+import { registerProjectModelRoutes } from "./project-model";
 import { registerVisibilityRoutes } from "./visibility";
 import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
@@ -392,6 +393,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- photos and crew assignments (T8) ----------
   registerPhotoRoutes(api, route, { db, auth, blobs });
+  registerProjectModelRoutes(api, route, { db, auth, blobs }); // A28: a job's model file (the Owner or an Admin attaches)
 
   // ---------- measurements, the pricebook and the draft quote (T11) ----------
   registerMeasurementRoutes(api, route, { settingsFor });

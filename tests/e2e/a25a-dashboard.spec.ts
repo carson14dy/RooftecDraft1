@@ -100,7 +100,7 @@ test("the Owner's / is the Dashboard: three cards on real data, the rest in firs
     expect(pipeHref).toMatch(/^\/pipeline/);
 
     // The other cards are in first use, and the revenue totals stay off.
-    await expect(page.getByText("Nothing scheduled today.")).toBeVisible();
+    await expect(page.getByText("Nothing scheduled.", { exact: true }).first()).toBeVisible(); // A25b: the schedule reads the real (empty) Calendar feed
     await expect(page.getByText("Nothing waits on your approval.")).toBeVisible();
     await expect(page.getByText("No legal clock is running.")).toBeVisible();
     await expect(page.getByText("Company totals")).toHaveCount(0);

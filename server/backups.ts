@@ -137,6 +137,55 @@ export async function recentBackups(c: pg.PoolClient, limit = 10): Promise<Backu
   }));
 }
 
+/** The backups disk, as the latest finished run left it. */
+export interface DiskFigures {
+  freeBytes: number;
+  totalBytes: number;
+  /** Used share of the disk, one decimal (83.4). */
+  usedPct: number;
+}
+
+/** The notice's line: the backups disk is over this share used (PHO-6, A50a). Exactly this share does not warn. */
+export const DISK_WARN_PCT = Number(CONSTANTS["PHO-6"].warnAbovePercent);
+
+/**
+ * The disk figures, or null when either is unknown (never 0 for unknown), or cannot be a disk (no size, more free than the whole).
+ * The database returns bigint as text.
+ */
+export function diskFigures(free: unknown, total: unknown): DiskFigures | null {
+  if (free === null || free === undefined || free === "" || total === null || total === undefined || total === "") return null;
+  const f = Number(free);
+  const t = Number(total);
+  if (!Number.isFinite(f) || !Number.isFinite(t) || t <= 0 || f < 0 || f > t) return null;
+  return { freeBytes: f, totalBytes: t, usedPct: Math.round(((t - f) / t) * 1000) / 10 };
+}
+
+/** True when more than DISK_WARN_PCT of the disk is used, worked out in whole bytes so 80.0% itself is not over. */
+export const diskOverLimit = (d: DiskFigures | null): boolean => d !== null && (d.totalBytes - d.freeBytes) * 100 > d.totalBytes * DISK_WARN_PCT;
+
+/** The latest finished run's disk figures (rooftec_app may read these two columns, migration 081). Null when that run left either unknown. */
+export async function latestDisk(c: pg.PoolClient): Promise<DiskFigures | null> {
+  const { rows } = await c.query<{ free: string | null; total: string | null }>(
+    "select free_disk_bytes as free, disk_total_bytes as total from backup_run where finished_at is not null order by started_at desc limit 1",
+  );
+  return rows[0] ? diskFigures(rows[0].free, rows[0].total) : null;
+}
+
+export interface RestoreCheckSummary {
+  checkedAt: string;
+  result: "passed" | "failed";
+  detail: string | null;
+}
+
+/** The newest restore drills, newest first, at most 5 (migration 081). */
+export async function recentRestoreChecks(c: pg.PoolClient, limit = 5): Promise<RestoreCheckSummary[]> {
+  const { rows } = await c.query<{ checked_at: Date; result: "passed" | "failed"; detail: string | null }>(
+    "select checked_at, result, detail from restore_check order by checked_at desc, id limit $1",
+    [Math.min(limit, 5)],
+  );
+  return rows.map((r) => ({ checkedAt: r.checked_at.toISOString(), result: r.result, detail: r.detail }));
+}
+
 export async function startBackupRun(pool: pg.Pool): Promise<string> {
   const { rows } = await pool.query<{ id: string }>("insert into backup_run default values returning id");
   return rows[0]!.id;
@@ -155,6 +204,8 @@ export interface BackupOutcome {
   detail?: string;
   /** Free bytes on the backups folder's disk when the run finished (migration 034). */
   freeDiskBytes?: number;
+  /** The size of that disk (migration 081). */
+  diskTotalBytes?: number;
   /** The copy to the storage account outside AWS: ok, failed, not_configured or skipped (migration 034). */
   secondCopy?: SecondCopy;
 }
@@ -166,7 +217,7 @@ export async function finishBackupRun(pool: pg.Pool, id: string, o: BackupOutcom
   const { rowCount } = await pool.query(
     `update backup_run set status = $2, finished_at = now(), snapshot_at = $3, encrypted = $4, remotes = $5, dump_file = $6,
             dump_sha256 = $7, photos_in_backup = $8, photos_copied = $9, photos_marked_durable = $10, detail = $11,
-            reason = $12, free_disk_bytes = $13, second_copy = $14
+            reason = $12, free_disk_bytes = $13, second_copy = $14, disk_total_bytes = $15
      where id = $1 and status = 'running'`,
     [
       id,
@@ -183,6 +234,7 @@ export async function finishBackupRun(pool: pg.Pool, id: string, o: BackupOutcom
       o.status === "ok" ? null : publicReason(o.detail),
       o.freeDiskBytes ?? null,
       o.secondCopy ?? null,
+      o.diskTotalBytes !== undefined && Number.isFinite(o.diskTotalBytes) ? o.diskTotalBytes : null,
     ],
   );
   if (rowCount !== 1) throw new Error(`backup run ${id} is not running`);

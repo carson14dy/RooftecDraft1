@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router";
 
-import { api, ApiError } from "../../lib/api";
+import { api, ApiError, newKey } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
-import { historyLines, NO_SETTINGS_UI, settingsValues, type HistoryRow, type SettingsActions, type SettingsLine, type SettingsPageData, type SettingsUi } from "./values";
+import { NOTICE_LABELS } from "./notice-labels";
+import { historyLines, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
 import { useOnline } from "../../shell/hooks";
+import { usePeopleActions } from "../../shell/people";
 import { useOffice } from "../../shell/office-context";
 import { PageAfter, Page } from "../../ui/generated/_pages/Settings";
 import { Sheets } from "../../ui/generated/_shell/Sheets";
@@ -14,6 +16,12 @@ import { Sheets } from "../../ui/generated/_shell/Sheets";
 // frame bag and the one popup manager through useOffice(), reads and writes through the same /api calls the shell uses
 // (so authorize(), cookies and View as all apply), and fetches its own data again after each write. The values the design's
 // board reads come from app/pages/settings/values.ts. The sample build draws the same board through the same values builder, on a fixture client (app/sample/settings-client.ts).
+//
+// A50a (T3): LAYOUT below lists every pane the page draws: A49's six, then Getting ready, Lists, Notifications, Storm and map data, Data sources,
+// Words and Your profile, and the app's own Data and backups section (the design's Data block stays off). The panes with no source
+// (the peddler licence, the retire reasons, the storm alert settings, the device-alerts switch, the role notice) are wrapped by the
+// port gate and left off by values.ts. The Owner/Admin routes (City, Words, backups, storm) are read for the Owner/Admin only; every write
+// refetches the reads it changes.
 
 /** The company identity sheet (the design's P-60): the seven fields it draws, as typed, and the two booking contact fields (A22) the page adds for the Owner and Admin. */
 const CO_KEYS = ["dname", "legal", "laddr", "phone", "email", "lic1", "lic2", "bkemail", "bkphone"] as const;
@@ -25,6 +33,17 @@ interface CoSheet {
   busy: boolean;
 }
 
+/**
+ * What this page draws: A49's six panes, then Getting ready, Lists, Notifications, Storm and map data, Data sources, Words and Your profile, and the app's own Data and backups section.
+ * The design's Data block is never listed (its sample figures stay off the page); a viewer who is not the Owner/Admin gets Company
+ * and Your profile (values.ts drops the Owner/Admin-only panes whatever is listed here). The board's fixed parts with no source (the
+ * device-alerts switch, the role notice, the storm alert settings, the Applies to date) are wrapped by the port gate and left off by values.ts.
+ */
+const LAYOUT: SettingsLayout = { panes: [...PANES.map((p) => p[0]), "sources", "ready", "lists", "notices", "storm", "words", "profile"], mine: ["company", "profile"] };
+
+/** The one line every write says when the connection is down (values.ts draws the same words under a sheet's Save). */
+const OFFLINE_SAVE = "Saving needs a connection. Nothing was saved.";
+
 const EMPTY: SettingsPageData = { company: null, legal: null, settings: null, rates: null, backups: null, laborWarranty: null };
 
 /** The sheet the page keeps while a setting is being set (PG-SET) or its detail is open (PG-119). */
@@ -35,6 +54,27 @@ interface Sheet {
   msg: string;
   busy: boolean;
 }
+
+/** The sheet the Words pane keeps while a word is edited (PG-WORD): both texts as typed and as they were, and one idempotency key for the intent. */
+interface WordSheet {
+  key: string;
+  en: string;
+  es: string;
+  was: { en: string; es: string };
+  note: string;
+  err: { en: string; es: string };
+  msg: string;
+  busy: boolean;
+  intent: string;
+}
+/** One stored change of a word (GET /api/words/history). */
+interface WordRow { id: string; text: string; note: string | null; createdAt: string; language: "en" | "es" }
+/** The history sheet (PG-WHIST): every stored change of the word, in both languages, newest first. */
+interface WordHist { key: string; title: string; now: string; rows: (WordRow & { language: "en" | "es" })[] }
+/** The City export upload on the Data sources pane: only what the person just did; the last upload comes from /city/status. */
+interface Upload { busy: boolean; name: string; res: string; err: string }
+const NO_UPLOAD: Upload = { busy: false, name: "", res: "", err: "" };
+const LANG_NAME = { en: "English", es: "Español" } as const;
 
 async function read<T>(path: string): Promise<T | null> {
   try {
@@ -55,13 +95,21 @@ async function readBooking(): Promise<SettingsPageData["booking"]> {
 }
 
 async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsPageData> {
-  const [company, legal, settings, rates, backups, laborWarranty, booking] = await Promise.all([
+  const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs, storm, booking] = await Promise.all([
     read<Record<string, unknown>>("/api/company"),
     read<{ values: any; contacts: any }>("/api/company/legal"),
     read<{ settings: SettingsLine[] }>("/api/settings"),
     read<{ custom: string[] }>("/api/company/rates"),
     owner ? read<NonNullable<SettingsPageData["backups"]>>("/api/system/backups") : Promise.resolve(null),
     owner ? read<NonNullable<SettingsPageData["laborWarranty"]>>("/api/company/labor-warranty") : Promise.resolve(null),
+    // GET /api/words answers for every member: their own language, and the company's changed words (the Words pane's, for the Owner/Admin).
+    read<{ language: "en" | "es"; changes: WordsData["changes"] }>("/api/words"),
+    // The Owner/Admin-only reads are never asked for another role (the routes refuse them).
+    owner ? read<CityStatus>("/api/city/status") : Promise.resolve(null),
+    read<NoticeChoices>("/api/notifications/choices"),
+    owner ? read<Record<string, string>>("/words/en.json") : Promise.resolve(null),
+    owner ? read<Record<string, string>>("/words/es.json") : Promise.resolve(null),
+    owner ? read<NonNullable<SettingsPageData["storm"]>>("/api/storms/sources") : Promise.resolve(null),
     owner ? readBooking() : Promise.resolve(undefined),
   ]);
   const ids = new Set([...(rates?.custom ?? []), ...touched]);
@@ -70,8 +118,10 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
     const h = await read<{ history: HistoryRow[] }>(`/api/settings/${encodeURIComponent(id)}/history`);
     if (h) history[id] = h.history;
   }));
+  const words = me && wordFileEn && wordFileEs ? { files: { en: wordFileEn, es: wordFileEs }, changes: me.changes } : null;
   return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates, history, backups, laborWarranty, booking,
-    unavailable: { company: !company, legal: !legal, ...(owner ? { backups: !backups, laborWarranty: !laborWarranty } : {}) } };
+    city, notices, storm, noticeLabels: NOTICE_LABELS, me: me ? { language: me.language } : null, words: owner ? words : null,
+    unavailable: { company: !company, legal: !legal, notices: !notices, me: !me, ...(owner ? { backups: !backups, laborWarranty: !laborWarranty, city: !city, words: !words, storm: !storm } : {}) } };
 }
 
 const FORMAT = (id: string) => (id === "LAB-2" ? "a rise per 12, such as 6.50" : "dollars, such as 385.00");
@@ -91,10 +141,15 @@ export function SettingsPage() {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const [co, setCo] = useState<CoSheet | null>(null);
+  const [wordSheet, setWordSheet] = useState<WordSheet | null>(null);
+  const [hist, setHist] = useState<WordHist | null>(null);
+  const [up, setUp] = useState<Upload>(NO_UPLOAD);
+  const [srcErr, setSrcErr] = useState("");
   const [mounted, setMounted] = useState(false);
   // The booking contact's two fields (A22) are drawn inside the open company sheet, above its buttons, for the Owner and Admin
   // (data.booking is read only for them). The pinned sheet has no hole for them, so the page adds a host node by place.
   const [bkHost, setBkHost] = useState<HTMLElement | null>(null);
+  const people = usePeopleActions(viewer);
   useEffect(() => setMounted(true), []);
 
   const bkOpen = !!(bag.shp?.P60 && co && data.booking);
@@ -121,6 +176,23 @@ export function SettingsPage() {
     };
   }, [owner, tries]);
 
+  // A City refresh the server is still driving: read its state again until it finishes. A read only; nothing here starts a run.
+  // The tick reads only /api/city/status. A failed read keeps what is drawn and tries again on the next tick; after a press whose first read
+  // failed there is nothing drawn yet, so `watch` keeps the ticks going until one read arrives.
+  const [watch, setWatch] = useState(false);
+  const [pollN, setPollN] = useState(0);
+  const running = owner && ((["permits", "parcels"] as const).some((k) => data.city?.[k]?.lastRun?.state === "running") || (watch && !data.city));
+  useEffect(() => {
+    if (!running) return;
+    const t = setTimeout(() => {
+      void read<CityStatus>("/api/city/status").then((city) => {
+        if (city) setData((d) => ({ ...d, city, unavailable: { ...d.unavailable, city: false } }));
+        setPollN((n) => n + 1);
+      });
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [running, pollN]);
+
   // The server never sees the fragment, so the hash reads only after mount (no hydration mismatch). The Index's "#st-backup" link, and its address (/settings/st-backup), open the Data and backups section this page draws itself.
   const pane = params.pane === "st-backup" || (!params.pane && mounted && hash === "#st-backup") ? "st-backup" : params.pane;
 
@@ -130,7 +202,130 @@ export function SettingsPage() {
   const toast = (t: string) => m.toast.show(t);
   const fail = (e: unknown) => toast(e instanceof ApiError ? e.message : "Could not save. Check the connection and try again.");
 
+  const message = (e: unknown) => (e instanceof ApiError ? e.message : "Could not save. Check the connection and try again.");
+  const triggerOf = (e: unknown) => ((e as { currentTarget?: Element | null } | undefined)?.currentTarget ?? null) as Element | null;
+  const wordsData = data.words;
+  const current = (key: string, lang: "en" | "es") => wordsData?.changes[lang][key] ?? wordsData?.files[lang][key] ?? "";
+
+  // Data sources: a press starts a refresh; the route's own refusal is shown as it came. The reads are fetched again at once and while it runs.
+  const refreshCity = (layer: "permits" | "parcels") => {
+    setSrcErr("");
+    api("POST", "/api/city/refresh", { layer }).then(async () => {
+      setWatch(true);
+      await refresh();
+    }, async (e) => {
+      setSrcErr(message(e));
+      await refresh();
+    });
+  };
+  const uploadCityExport = (e: unknown) => {
+    const input = (e as { target?: HTMLInputElement } | undefined)?.target;
+    const file = input?.files?.[0];
+    if (!file) return;
+    if (input) input.value = "";
+    setSrcErr("");
+    if (!/\.csv$/i.test(file.name)) return setUp({ busy: false, name: file.name, res: "", err: "The export is read as a .csv file. Save it as CSV and choose it again." });
+    setUp({ busy: true, name: file.name, res: "", err: "" });
+    void (async () => {
+      try {
+        const res = await fetch("/api/city/export-uploads", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { accept: "application/json", "content-type": "text/csv", "x-rooftec-file-name": file.name.replace(/[^\x20-\x7e]/g, "?").slice(0, 200) },
+          body: file,
+        });
+        const body = (await res.json().catch(() => null)) as { summary?: string; message?: string } | null;
+        if (!res.ok) throw new ApiError(res.status, "error", body?.message ?? `The upload was refused (${res.status}).`);
+        setUp({ busy: false, name: file.name, res: body?.summary ?? "", err: "" });
+      } catch (x) {
+        return setUp({ busy: false, name: file.name, res: "", err: message(x) });
+      }
+      await refresh();
+    })();
+  };
+
+  // Notifications and Your profile: each write is fetched again, and a language change reads the shell's viewer again too.
+  const setNotice = (kind: string, on: boolean) => {
+    api("PUT", "/api/notifications/choices", { kind, on }).then(refresh, fail);
+  };
+  const setLanguage = (language: "en" | "es") => {
+    // The shell's own action (app/shell/people.ts): the same write, then the layout reads the viewer again, so the whole frame changes language.
+    void people.setLanguage(language).then(async (r) => {
+      if (!r.ok) return toast(r.message);
+      await refresh();
+    });
+  };
+
+  // Words: edit (one write for each language that changed, with the person's note), history, restore, back to the built-in word.
+  const editWord = (key: string, e?: unknown) => {
+    if (!wordsData) return;
+    const was = { en: current(key, "en"), es: current(key, "es") };
+    setWordSheet({ key, en: was.en, es: was.es, was, note: "", err: { en: "", es: "" }, msg: "", busy: false, intent: newKey() });
+    m.open("PG-WORD", triggerOf(e));
+  };
+  const saveWord = async () => {
+    if (!wordSheet || wordSheet.busy || !online) return;
+    const w = wordSheet;
+    const todo = (["en", "es"] as const).filter((l) => w[l].trim() !== w.was[l].trim());
+    if (!todo.length) return setWordSheet({ ...w, msg: "Nothing was saved. Change a word first." });
+    setWordSheet({ ...w, busy: true, err: { en: "", es: "" }, msg: "" });
+    const was = { ...w.was };
+    for (const l of todo) {
+      try {
+        await api("POST", "/api/words", { idempotencyKey: `${w.intent}:${l}`, key: w.key, language: l, text: w[l], ...(w.note.trim() ? { note: w.note.trim() } : {}) });
+        was[l] = w[l].trim();
+      } catch (x) {
+        if (was.en !== w.was.en || was.es !== w.was.es) await refresh();
+        const saved = todo.filter((t) => was[t] === w[t].trim());
+        return setWordSheet({ ...w, was, busy: false, err: { en: "", es: "", [l]: message(x) }, msg: (saved.length ? `${LANG_NAME[saved[0]!]} was saved; ${LANG_NAME[l]} was not. ` : "Nothing was saved. ") + message(x) });
+      }
+    }
+    m.close();
+    setWordSheet(null);
+    await refresh();
+    toast("The word is saved. It shows at once wherever it is used.");
+  };
+  const wordBack = (key: string) => {
+    if (!online) return toast(OFFLINE_SAVE);
+    void (async () => {
+      try {
+        for (const l of ["en", "es"] as const) {
+          if (wordsData && key in wordsData.changes[l] && current(key, l) !== wordsData.files[l][key]) await api("POST", "/api/words/restore", { idempotencyKey: newKey(), key, language: l });
+        }
+      } catch (x) {
+        toast(message(x));
+      }
+      await refresh();
+    })();
+  };
+  const loadHist = async (key: string): Promise<WordHist | null> => {
+    const both = await Promise.all((["en", "es"] as const).map((l) => read<{ file: string; history: Omit<WordRow, "language">[] }>(`/api/words/history?key=${encodeURIComponent(key)}&language=${l}`)));
+    if (!both[0] || !both[1]) return null;
+    const rows = both.flatMap((b, i) => b!.history.map((r) => ({ ...r, language: (["en", "es"] as const)[i]! })));
+    rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    return { key, title: `History · ${both[0].file}`, now: `Now: English: ${both[0].history[0]?.text ?? both[0].file} · Español: ${both[1].history[0]?.text ?? both[1].file}`, rows };
+  };
+  const openHistory = (key: string, e?: unknown) => {
+    const trigger = triggerOf(e);
+    void loadHist(key).then((h) => {
+      if (!h) return toast("The history could not be read. Try again.");
+      setHist(h);
+      m.open("PG-WHIST", trigger);
+    });
+  };
+  const restoreWord = (row: WordRow, key: string) => {
+    if (!online) return toast(OFFLINE_SAVE);
+    api("POST", "/api/words/restore", { idempotencyKey: newKey(), key, language: row.language, restoresId: row.id }).then(async () => {
+      await refresh();
+      // The restore is done; if the history cannot be read again the open sheet says so, never an empty list.
+      const h = await loadHist(key);
+      setHist((cur) => h ?? { key, title: cur?.title ?? "History", now: "The history is unavailable. Close it and open it again.", rows: [] });
+      toast("The earlier text is back.");
+    }, fail);
+  };
+
   const actions: SettingsActions = {
+    refreshCity, uploadCityExport, setNotice, setLanguage, editWord, wordBack,
     go: (p) => navigate(`/settings/${p}`),
     retry: () => setTries((n) => n + 1),
     editCompany: (e) => {
@@ -250,16 +445,9 @@ export function SettingsPage() {
     toast("Company identity saved. Documents made from now on use it.");
   };
 
-  // The design's "Applies to" box (PG-SET) is a date the server has no place for: it reads, and does not change.
-  useEffect(() => {
-    const el = document.getElementById("pg-f-eff");
-    el?.setAttribute("readonly", "");
-    el?.setAttribute("aria-readonly", "true");
-  });
-
   const values: Record<string, any> = (() => {
     const v: Record<string, any> = { ...settingsValues({
-      viewer, pane, data, actions, bag, offline: !online, ui, onUi: (p) => setUi((u) => ({ ...u, ...p })),
+      viewer, pane, data, actions, bag, offline: !online, ui, onUi: (p) => setUi((u) => ({ ...u, ...p })), layout: LAYOUT,
     }) };
     const sl = sheet ? lineOf(sheet.id) : undefined;
     const dl = detail ? lineOf(detail) : undefined;
@@ -269,19 +457,50 @@ export function SettingsPage() {
       kitIn: Object.fromEntries(CO_KEYS.map((k) => [k, (e: { target?: { value?: string } }) => setCo((s) => (s ? { ...s, f: { ...s.f, [k]: e?.target?.value ?? "" }, err: "", msg: "" } : s))])),
       kitCo: { label: co?.busy ? "Saving…" : "Save" }, kitCoSave: () => void saveCo(), kitOffHold: !!co?.busy || !online,
     };
+    // Words (A50a): the design's board has no hook for these, so the page supplies them. A button the values builder leaves without an
+    // action (History on a row, the sheet's Save) is wired here; the sheets read the same keys as the design's.
+    const wordOpen = !!bag.shp?.PGWORD;
+    const ws = wordSheet;
+    const wk = ws?.key ?? "";
+    const marks = (wordsData?.files.en[wk] ?? "").match(/\{\d#?\}/g);
+    const fieldIn = (f: "en" | "es" | "note") => (e: { target?: { value?: string } }) => setWordSheet((x) => (x ? { ...x, [f]: e?.target?.value ?? "", ...(f === "note" ? {} : { err: { ...x.err, [f]: "" } }), msg: "" } : x));
+    const wordBag = {
+      // A word put back to the built-in text keeps its rows (the history is append-only), so "Changed" is read against the built-in text.
+      pgWrows: (v.pgWrows as Record<string, any>[]).map((r) => {
+        const f = wordsData?.files, differs = f ? r.en !== f.en[r.key] || r.es !== (f.es[r.key] ?? "") : r.changed;
+        // Each side-by-side text is its own data-sh-nw span, so the page's translation leaves it alone and the pane's own words still translate.
+        return { ...r, en: <span data-sh-nw="">{r.en}</span>, es: <span data-sh-nw="">{r.es}</span>, changed: differs, chLine: differs ? "Changed" : "", histGo: (e: unknown) => openHistory(r.key, e) };
+      }),
+      pgWS: { btn: ws?.busy ? "Saving…" : "Save", title: ws ? "Edit a word" : "", where: ws ? "Used in: " + wk.split(".")[0] : "", built: ws ? `Built in: ${wordsData?.files.en[wk] ?? ""} · ${wordsData?.files.es[wk] ?? ""}` : "", marks: marks ? `Keep ${[...new Set(marks)].join(" and ")} in both texts. It stands for a value.` : "" },
+      pgFld: { en: fieldIn("en"), es: fieldIn("es"), note: fieldIn("note") },
+      pgFbad: { en: ws?.err.en ? "true" : "false", es: ws?.err.es ? "true" : "false", note: "false" },
+      pgFerr: { en: ws?.err.en ?? "", es: ws?.err.es ?? "", note: "" },
+      pgWordSave: () => void saveWord(),
+      pgWH: { title: hist?.title ?? "", now: hist?.now ?? "", rows: (hist?.rows ?? []).map((r) => ({ t: `${r.createdAt.slice(0, 10)} · ${LANG_NAME[r.language]}: ${r.text}${r.note ? ` · Note: ${r.note}` : ""}`, restore: () => restoreWord(r, hist!.key) })) },
+    };
+    // Data sources: the upload's own state (a refusal, the name chosen, the result) over what the last upload on record says.
+    const srcU = v.pgSrcU as Record<string, unknown>;
+    const city = owner && v.pgIs?.sources ? {
+      pgSrcErr: up.err || srcErr,
+      pgSrcU: { ...srcU, busy: up.busy, dis: !!srcU.dis || up.busy, ...(up.name ? { name: up.name } : {}), ...(up.res ? { res: up.res, hasRes: true } : {}) },
+    } : {};
     return {
       ...bag,
       ...v,
+      ...(v.pgIs?.words || bag.shp?.PGWORD || bag.shp?.PGWHIST ? wordBag : {}),
+      ...city,
+      // Notifications: the one column is the viewer's own choices, so it carries the viewer's role, not the design's Owner column.
+      ...(v.pgIs?.notices ? { pgMxCols: [{ name: viewer.roleName, who: "" }] } : {}),
       ...(v.pgIs?.company && bag.shp?.P60 ? coBag : {}),
       shPageOk: true,
       shPageDenied: false,
       pgS: { title: sl ? `${sl.customizable ? "Custom price" : "Set"}: ${sl.name}` : "", code: sl?.id ?? "", now: sl && sl.value !== undefined && sl.value !== null ? String(sl.value) : "Unknown", who: sl?.setters.join(" and ") ?? "", valLabel: sl?.customizable ? "Custom price" : "Value", format: sl ? FORMAT(sl.id) : "", effLabel: "Applies to", isSet: false, isAns: false, fileName: "", foot: "The signed value stays in the history, and Restore brings it back.", save: sheet?.busy ? "Saving…" : "Save" },
-      pgF: { value: sheet?.value ?? "", eff: "New quotes and clocks", who: "", note: "" },
+      pgF: { value: sheet?.value ?? "", eff: "New quotes and clocks", who: "", note: wordSheet?.note ?? "", en: wordSheet?.en ?? "", es: wordSheet?.es ?? "" },
       pgBad: { value: sheet?.err ? "true" : "false" },
       pgErr: { value: sheet?.err ?? "" },
       pgIn: { value: (e: { target?: { value?: string } }) => setSheet((s) => (s ? { ...s, value: e?.target?.value ?? "", err: "", msg: "" } : s)), eff: () => {}, who: () => {}, note: () => {} },
-      pgMsg: sheet?.msg ?? "",
-      pgHold: !!sheet?.busy || !online,
+      pgMsg: wordOpen ? wordSheet?.msg ?? "" : sheet?.msg ?? "",
+      pgHold: wordOpen ? !!wordSheet?.busy || !online : !!sheet?.busy || !online,
       pgSetSave: () => void saveSheet(),
       pgStaleReload: () => {},
       pgD: { name: dl?.name ?? "", code: dl?.id ?? "", value: dl && dl.value !== undefined && dl.value !== null ? String(dl.value) : "Unknown", status: dl?.word ?? "", who: dl?.setters.join(" and ") ?? "", format: "", drives: [], holds: "", hist: [], hasAct: false, canSet: false, canAnswer: false, noneText: "", pb: false },
@@ -292,10 +511,11 @@ export function SettingsPage() {
   const customIds = [...new Set([...(data.rates?.custom ?? []), ...Object.keys(data.history ?? {})])].filter((id) => lineOf(id) && (data.history?.[id]?.length ?? 0) > 0);
   const showCustom = values.pgIs?.rates && customIds.length > 0;
   const showBackup = owner && values.pgBackup;
+  const wordsRead = { "data-sh-words": "" };
   return (
     // data-sh-words: the page reads in the person's language through the word files (app/shell/words.ts).
     <>
-    <div data-sh-words="" style={{ display: "contents" }}>
+    <div {...wordsRead} style={{ display: "contents" }}>
       {Page(values)}
       {showCustom ? (
         <section id="st-custom" data-testid="settings-custom" aria-label="Custom prices">
@@ -343,6 +563,25 @@ export function SettingsPage() {
               </li>
             ))}
           </ul>
+          {/* The backups disk and the restore drill's record, from GET /system/backups. Unknown reads unknown, never a figure or a zero. */}
+          <h3 className="kit-h3">Backup disk</h3>
+          <p className="kit-p" data-testid="settings-backup-disk">{values.pgDiskLine}</p>
+          <h3 className="kit-h3">Restore checks</h3>
+          {values.pgRestoreLine ? <p className="kit-p kit-muted" data-testid="settings-restore-line">{values.pgRestoreLine}</p> : null}
+          <ul className="pg-rows" data-testid="settings-restore-checks">
+            {(values.pgRestoreChecks as { t: string }[]).map((r, i) => {
+              // "<date> · <result>[ · <detail>]": the result is its own word, so it reads in the person's language; the detail stays as recorded.
+              const [day, result, ...detail] = r.t.split(" · ");
+              return (
+                <li key={i}>
+                  <p className="kit-p">
+                    {day} · <span>{result}</span>
+                    {detail.length ? ` · ${detail.join(" · ")}` : ""}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
           <div className="kit-row">
             <button type="button" className="kit-act sv-f" data-testid="settings-export" aria-haspopup="dialog" onClick={values.pgExport}>
               Export records and photos…
@@ -352,7 +591,7 @@ export function SettingsPage() {
       ) : null}
     </div>
     {/* The sheets are drawn outside <main>, as the sample frame draws them (its `after`). */}
-    {mounted ? createPortal(<div data-sh-words="" style={{ display: "contents" }}>{PageAfter(values)}{values.shp?.P60 ? Sheets(values) : null}</div>, document.body) : null}
+    {mounted ? createPortal(<div {...wordsRead} style={{ display: "contents" }}>{PageAfter(values)}{values.shp?.P60 ? Sheets(values) : null}</div>, document.body) : null}
     {bkHost && bkOpen && co
       ? createPortal(
           <>

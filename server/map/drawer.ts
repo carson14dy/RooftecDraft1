@@ -182,10 +182,10 @@ export function registerDrawerRoutes(api: express.Router, route: Route): void {
 }
 
 /** "Watched since..." for one property. The watched list is Maps' own (lead.create): the General contractor, who reads the drawer, is not told. */
-async function watchedOf(c: pg.PoolClient, a: Actor, propertyId: string | null): Promise<DrawerWatched | null> {
+async function watchedOf(c: pg.PoolClient, a: Actor, propertyId: string | null): Promise<(DrawerWatched & { id: string }) | null> {
   if (propertyId === null || !can(a, "lead.create")) return null;
   const w = await watchOf(c, propertyId);
-  return w.watching && w.since !== null ? { since: w.since, by: w.by } : null;
+  return w.watching && w.since !== null && w.id !== null ? { id: w.id, since: w.since, by: w.by } : null;
 }
 
 // ---------- the City's records at the building ----------

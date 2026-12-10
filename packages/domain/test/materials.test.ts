@@ -9,6 +9,7 @@ import {
   PRICE_STALE,
   type PickListSource,
   type SupplierCostEvent,
+  lineExtension,
   lineFulfilment,
   orderReady,
   orderTotal,
@@ -265,5 +266,19 @@ describe("A35: the paid total of a purchase", () => {
     expect(r).toEqual(unknown("price paid not entered"));
     expect(r.known).toBe(false);
     expect(paidTotal(5n, unknown("supplier gave no price"))).toEqual(unknown("supplier gave no price"));
+  });
+});
+
+describe("lineExtension: a line's quantity times its unit price", () => {
+  it("multiplies a known price by a known quantity", () => {
+    expect(lineExtension(known(1250n), 4n)).toEqual(known(5000n));
+    expect(lineExtension(known(1250n), 0n)).toEqual(known(0n));
+  });
+  it("keeps an unknown price unknown, with its reason, never zero", () => {
+    expect(lineExtension(unknown("no price entered"), 4n)).toEqual(unknown("no price entered"));
+    expect(lineExtension(unknown("no price entered"), null)).toEqual(unknown("no price entered"));
+  });
+  it("keeps an unknown quantity unknown", () => {
+    expect(lineExtension(known(1250n), null)).toEqual(unknown("quantity unknown"));
   });
 });

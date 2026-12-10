@@ -70,11 +70,11 @@ export const OLD: Readonly<Record<string, string>> = {
   "Field-Sales": "/map",
   "Survey2-Crew": "/crew",
   "Customer-Link": "/pipeline",
-  Maps: "/map",
+  Maps: "/maps",
   Canvass: "/map?tab=canvass",
   "Canvass-Phone": "/map?tab=canvass",
   Pricebook: "/pricebook",
-  Tools: "/planned/calendar",
+  Tools: "/tools",
   TeamHub: "/planned/team",
   "TeamHub-Customers": "/pipeline",
   "TeamHub-People": "/planned/team",
@@ -82,8 +82,8 @@ export const OLD: Readonly<Record<string, string>> = {
   Index: "/settings#st-backup",
 };
 
-/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A21: Tools; A45: Customers and the customer panel (Team Hub reaches Customers until A44b; People keeps its old address). A28: the job's Overview (its link leads to /projects/:id). A31a: the job's Quote (/projects/:id/quote). */
-export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Survey2-Quote"]);
+/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A21: Tools; A45: Customers and the customer panel (Team Hub reaches Customers until A44b; People keeps its old address). A28: the job's Overview (its link leads to /projects/:id); A30: the job's Measure tab (/projects/:id/measure). A31a: the job's Quote (/projects/:id/quote). A35a: the job's Materials tab (its link leads to /projects/:id/materials). */
+export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Survey2-Quote", "Project-Measure", "Project-Materials"]);
 
 /**
  * The old screens that do a job tab's work today, kept by the job: a design link to one of these tabs that names its job (#job=…) leads to the old
@@ -91,7 +91,6 @@ export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "
  * and Closeout tabs have no old screen of their own: their "Planned" pages hold no job. Removed from here as each tab's task replaces its page.
  */
 const OLD_JOB_TAB: Readonly<Record<string, string>> = {
-  "Project-Measure": "/measurements",
   "Project-Agreement": "/agreement",
   "Project-Payments": "/payments",
 };
@@ -191,7 +190,7 @@ export function shellHref(file: string, hash = "", replaced: ReadonlySet<string>
     const to = newAddress(file, hash);
     if (to) return to + (file in PROJECT_TAB || file === "Document" || file === "CustomerDrawer" ? "" : hash);
   }
-  if (file === "Maps" && hashParams(hash).has("storms")) return "/map?tab=storms";
+  if (file === "Maps" && hashParams(hash).has("storms")) return `/maps${hash}`;
   const job = file in OLD_JOB_TAB ? hashParams(hash).get("job") : undefined;
   if (job) return `/projects/${seg(job)}${OLD_JOB_TAB[file]}`;
   return OLD[file] ?? "/";
@@ -202,7 +201,7 @@ export function navFor(pathname: string): NavKey | null {
   const p = pathname.replace(/\/+$/, "") || "/";
   if (p === "/") return "dashboard";
   if (p === "/pipeline" || p.startsWith("/projects/")) return "pipeline";
-  if (p === "/maps") return "maps";
+  if (p === "/maps" || p.startsWith("/maps/")) return "maps";
   if (p === "/canvass") return "canvass";
   if (p === "/pricebook") return "pricebook";
   if (p === "/tools" || p.startsWith("/tools/")) return "tools";

@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 // @ts-expect-error the port tool is plain JavaScript
 import { REWRITTEN } from "../../tools/port/port.mjs";
+import { rewrittenLogic } from "./rewritten-logic";
 import { DcHost, boardProps, type LogicClass, type Screen, type BoardMeta } from "../../app/ui/dc";
 
 const screens = import.meta.glob<{ default: Screen; meta: BoardMeta }>("../../app/ui/generated/*.tsx");
@@ -24,7 +25,7 @@ describe("ported boards", () => {
   for (const name of names) {
     it(`${name} builds its bag and renders`, { timeout: 60_000 }, async () => {
       const s = await screens[`../../app/ui/generated/${name}.tsx`]!();
-      const l = Object.hasOwn(REWRITTEN, name) ? { default: (await import("../../app/sample/signin-client")).SampleSignIn } : await logics[`../../app/ui/legacy/${name}.logic.ts`]!();
+      const l = Object.hasOwn(REWRITTEN, name) ? { default: await rewrittenLogic(name, logics) } : await logics[`../../app/ui/legacy/${name}.logic.ts`]!();
       expect(s.meta.file).toBe(name);
       const props = boardProps(s.meta);
       // React's development warnings (an unknown DOM prop, a bad style key) fail the test.

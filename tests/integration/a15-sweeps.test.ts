@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { COMPANY_TOTAL_KEY } from "../../server/visibility";
-import { approvedProject, prepareAgreement, uploadReturn } from "./agreement-helpers";
+import { agreementOf, approvedProject, backdateExecution, prepareAgreement, uploadReturn } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, type ExecutedAt, invoice, paymentApiWorld, pay, postSchedule, settled, today } from "./payment-api-helpers";
 import { key, prepared } from "./quote-helpers";
@@ -68,14 +68,17 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   { route: /^GET \/pricebook\/costs$/, path: /./, only: "gc", why: "the General contractor's supplier prices and labor rates (what the company pays, never a customer rate)" },
   { route: /^(GET \/pricebook|(POST|PATCH) \/pricebook\/products(\/:id(\/(prices|flags|restore))?)?)$/, path: /^(\.lines\[\d+\]\.products\[\d+\]|\.product)?\.(unitPrice|lastGood\.|history\[\d+\]\.)/, only: "gc", why: "the General contractor's supplier prices on the Pricebook (plan 1.4c rule 3, A43 review round 2); never a customer rate, margin or overhead" },
   { route: /^GET \/projects\/:id\/materials$/, path: /^\.orders\[\d+\]\.(lines\[\d+\]\.)?(unitPrice|lineTotal|total|supplierCosts)\b/, why: "purchase prices and totals on his own Materials screen" },
+  // A35b (2026-12-10): a store receipt's totals on his own Materials screen: what the company paid the store, never a customer amount.
+  { route: /^GET \/projects\/:id\/materials$/, only: "gc", path: /^\.orders\[\d+\]\.receipts(\[\d+\]\.(subtotal|tax|total|rebate|costEntryId))?$/, why: "A35b: a receipt's subtotal, tax, total, rebate and the cost entry it wrote (purchase costs are his)" },
   // A35 (2026-12-10): the Costs tab is his. The price paid on a purchase and the job's costs by state are purchase and labor costs
   // (permissions.md dated line 2: he sees purchase costs, supplier prices and labor rates), never a customer amount; the contract,
   // profit, margin and commission stay out of his answer (tests/integration/a35-materials.test.ts, check e).
   { route: /^GET \/projects\/:id\/materials$/, only: "gc", path: /^\.(costViews\.(byState\.(estimated|committed|invoiced|paid)(\.total)?|counted\.cents|lines\[\d+\]\.(counted\.cents|states\.(estimated|committed|invoiced|paid)(\.cents)?))|jobCosts\.(direct|recorded|permitFee|cardFee)(\.cents)?|orders\[\d+\]\.lines\[\d+\]\.(paid|pricePaid)(\.cents)?|orders\[\d+\]\.lines\[\d+\]\.events\[\d+\]\.pricePaid(\.cents)?)$/, why: "A35: the price paid on his purchases and the job's costs by state on his Costs tab" },
   { route: /^GET \/(projects\/:id\/(measurements|summary)|projects\/:id|projects\/:id\/materials|projects\/:id\/closeout)$/, path: /\.(value|current\.value|measured\.value|squares\.value|ready\.value|points\[\d+\]\.value|slopeFactor\.value)$|\.value\.value$/, why: "a measurement, a contact point or a state wrapper's value: lengths, counts, squares, a phone or an email, never dollars" },
+  { route: /^GET \/projects\/:id\/inspection$/, path: /^\.locked\.sections\[\d+\]\.(pitch|squares)\.value$/, why: "A30: the lock card's pitch (rise per 12) and squares, measured values from the accepted version's pins, never dollars" },
   { route: /^GET \/projects\/:id\/studio-imports$/, path: /^\.sets\[\d+\]\.lines\[\d+\]\.(value|uncertainty|studioValue|current\[\d+\]\.measurement\.(value|uncertainty))$/, why: "Roof Layer Studio intake (2026-12-10): draft and current measurements (square feet, inches, waste %, pitch), the same kind of values GET /projects/:id/measurements serves, never dollars; the studio estimate is a separate key sent only with cost.read" },
   { route: /^GET \/projects\/:id\/inspection$/, path: /^\.measure\..*(\.value|\.value\.value)$/, why: "A30: the Measure view's measurements (lengths, counts, squares), the same values GET /projects/:id/measurements serves, never dollars" },
-  { route: /^GET \/projects\/:id\/inspection$/, path: /^\.takeoff\.materials\[\d+\]\.(price|extended)(\.|$)/, only: "gc", why: "A30: the takeoff with material prices for the General contractor (plan row 283; seesSupplierPrices), what the company pays, never a customer price (customerPrice is absent for him)" },
+  { route: /^GET \/projects\/:id\/inspection$/, path: /^\.takeoff\.(materials\[\d+\]\.(price|extended)|materialsTotal)(\.|$)/, only: "gc", why: "A30: the takeoff with material prices and their total for the General contractor (plan row 283; seesSupplierPrices), what the company pays, never a customer price (customerPrice is absent for him)" },
   { route: /^(GET|POST) \/(projects\/:id\/draft-quote|quote-versions\/:id|projects\/:id\/quote-versions)$/, path: /\.costDerived$/, why: "the name of a pricing mode (its customer total, on a job the person may read); overhead and margin sit under it only with cost.read" },
   { route: /^GET \/(storms\/\w+|buildings\/:id)$/, path: /\.credit$/, why: "the data source's attribution line" },
   { route: /^GET \/maps\/(layers|credits|buildings\/:id\/drawer)$/, path: /\.credits?$/, why: "A41: a licence credit line (the data source's attribution), not money" },
@@ -252,6 +255,13 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     await uploadedChangeReturn(w, change.version.id);
     await uploadReturn(w, gabes.agreementId);
     expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "shingles", state: "invoiced", amount: "3800.00" })).status).toBe(201);
+    // A35b: one store receipt on the job's order (as the Owner, once the hold is released), so the General contractor's Materials answer carries `orders[n].receipts[m]` money keys.
+    await backdateExecution(w, gabes.agreementId, 30);
+    const gabesPage = await agreementOf(w, gabes.projectId);
+    expect((await w.request(w.ownerA, "POST", `/api/agreements/${gabes.agreementId}/release-hold`, { revision: gabesPage.agreement.revision, override: { reason: "Synthetic: both windows ended; mail grace is not set" } })).status).toBe(200);
+    const gabesOrder = (await w.request(w.ownerA, "GET", `/api/projects/${gabes.projectId}/materials`)).body.orders.find((o: { source: string }) => o.source === "execution_draft");
+    const rc = await w.request(w.ownerA, "POST", `/api/material-orders/${gabesOrder.id}/receipts`, { idempotencyKey: key("rcpt"), subtotal: "100.00", tax: "7.00", total: "107.00", rebate: "5.00", occurredOn: day });
+    expect(rc.status, JSON.stringify(rc.body)).toBe(201);
     const crew = await w.request(w.ownerA, "POST", "/api/crew-members", { idempotencyKey: key("crew"), displayName: "Synthetic Sweep Crew", trades: ["shingle"], rateOverride: "42.50", payTo: "Synthetic Crew LLC", paymentTerms: "Net 7", userId: w.crewA.userId });
     expect(crew.status, JSON.stringify(crew.body)).toBe(201);
     expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/crew`, { userId: w.crewA.userId })).status).toBeLessThan(300);
@@ -408,6 +418,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       // He does get his own: purchase costs and the rate override, and he reads the work.
       const mats = answers.find((a) => a.route === "GET /projects/:id/materials")!;
       expect(mats.status).toBe(200);
+      // A35b: the answer really carries a receipt's money keys, so the sweep's allowance for them is exercised (and Sales and the Project manager, below, get none)
+      expect((mats.body as { orders: Array<{ receipts?: Array<{ subtotal?: string; tax?: string; total?: string }> }> }).orders.some((o) => o.receipts?.some((r) => r.total === "10700" && r.subtotal === "10000" && r.tax === "700"))).toBe(true);
       const crew = answers.find((a) => a.route === "GET /crew-members")!;
       expect(crew.status).toBe(200);
       expect(JSON.stringify(crew.body)).toContain("42.50");

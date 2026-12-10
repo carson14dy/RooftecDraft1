@@ -108,11 +108,11 @@ export type JobTab = (typeof JOB_TABS)[number][0];
 export function projectTabHref(tab: string, id: string): string {
   const seg = encodeURIComponent(id);
   switch (tab) {
-    case "measure": return `/projects/${seg}/measurements`;
+    case "measure": return `/projects/${seg}/measure`;
     case "quote": return `/projects/${seg}/quote`;
     case "agreement": return `/projects/${seg}/agreement`;
     case "payments": return `/projects/${seg}/payments`;
-    case "materials": return "/planned/materials";
+    case "materials": return `/projects/${seg}/materials`;
     case "production": return "/planned/production";
     case "closeout": return "/planned/closeout";
     default: return `/projects/${seg}`;

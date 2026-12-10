@@ -9,9 +9,10 @@ import { ApiError } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
 import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
+import { refreshBadges } from "../../shell/popups/rail-activity";
 import { PageAfter, Page } from "../../ui/generated/_pages/Tools";
-import { acceptBooking, bookingContact, cancelEvent, confirmEvent, createNote, createTask, declineBooking, loadCalendar, loadTools, markDone, reopenTask, saveNote, setTypeAllowed, type ToolsLoad } from "./client";
-import { afterFailedSave, keepaliveFits, NO_TOOLS_UI, TOOLS_UNDRAWN, toolOf, toolsValues, type BookingRecord, type CalEvent, type CalendarData, type Pop, type TaskRecord, type ToolsActions, type ToolsUi } from "./values";
+import { acceptBooking, bookingContact, cancelEvent, confirmEvent, createNote, createTask, declineBooking, loadActivity, loadCalendar, loadMoreActivity, loadTools, loadWebsite, markDone, reopenTask, saveNote, setTypeAllowed, type ToolsLoad } from "./client";
+import { afterFailedSave, keepaliveFits, NO_TOOLS_UI, TOOLS_UNDRAWN, toolOf, toolsValues, type ActivityData, type BookingRecord, type CalEvent, type CalendarData, type Pop, type TaskRecord, type ToolsActions, type ToolsUi, type WebsiteData } from "./values";
 
 // Tools, Notes and Tasks (A21): the third live office page, built on A49's pattern. It sits inside the office layout, reads the frame
 // bag and the one popup manager through useOffice(), reads and writes through app/pages/tools/client.ts (the same client the shell
@@ -62,7 +63,15 @@ const CAL_UNDRAWN = [
   '[data-s="availability"] > .sv-hdr > .sv-sub',
 ] as const;
 const CAL_POP_UNDRAWN = ["#pg-ev > .kit-muted:last-child"] as const;
+// Activity and Website (A23): what the live page does not draw, by place. The markup draws a needs row's Open link and Retry button for every row:
+// Retry has no engine (nothing retries a failed send or upload from here), so it is always hidden; Open and "View job" lead to the job and are hidden
+// for a row with no job (their href is empty). The detail card's helper lines ("Replies, approvals and clock details open from the row." and the
+// Needs attention card's list of what it holds: the daily price check and backup notices are not in the feed) claim what the page does not do, so
+// they are hidden; their headings stay. Everything else the design draws on Website sits inside pgSiteOn, which stays false (no visit rows).
+const ACT_UNDRAWN = [".pg-need .pg-nrow2 .pg-acts > button.kit-act", ".pg-detail > .kit-panel > p"] as const;
+const ACT_NEEDS_JOB = [".pg-need .pg-nrow2 .pg-acts > a.kit-act", ".pg-detail .pg-acts > a.kit-act"] as const;
 const COPIED_MS = 3000;
+const MORE_FAILED = "Could not load older activity. Check the connection and try again.";
 const OFFLINE_CAL = "This needs a connection. Nothing was saved.";
 const NO_CONTACT = "Could not read the booking contact.";
 const CAL_DOWN = "Could not save. Check the connection and try again.";
@@ -118,6 +127,8 @@ export function ToolsPage() {
 
   const [data, setData] = useState<ToolsLoad>(EMPTY);
   const [cal, setCal] = useState<CalendarData | undefined>(undefined);
+  const [activity, setActivity] = useState<ActivityData | undefined>(undefined);
+  const [website, setWebsite] = useState<WebsiteData | undefined>(undefined);
   const [reason, setReason] = useState<ReasonFor | null>(null);
   // A Calendar write and the read that follows it are one step: until it ends, Accept, Decline and Confirm are held (a second press
   // would quote the revision just used, or answer the request that is already answered).
@@ -153,6 +164,9 @@ export function ToolsPage() {
 
   const calRef = useRef(cal);
   calRef.current = cal;
+  const activityRef = useRef(activity);
+  activityRef.current = activity;
+  const moreBusy = useRef(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
   const dataRef = useRef(data);
@@ -165,8 +179,25 @@ export function ToolsPage() {
   // good read is kept (not drawn) so a note's revision is still known while a later read is unavailable.
   const seq = useRef(0);
   const lastGood = useRef<ToolsLoad | null>(null);
-  const refresh = useCallback(async () => {
+  const actReading = useRef(0); // the number of the Activity read that is pending, or 0: older rows are not paged meanwhile
+  const refresh = useCallback(async (filter?: string) => {
     const mine = ++seq.current;
+    if (toolRef.current === "inbox") {
+      actReading.current = mine;
+      let a: ActivityData;
+      try {
+        a = await loadActivity(filter ?? uiRef.current.actFilter ?? "all");
+      } finally {
+        if (actReading.current === mine) actReading.current = 0;
+      }
+      if (mine === seq.current) setActivity(a);
+      return;
+    }
+    if (toolRef.current === "stats") {
+      const w = await loadWebsite();
+      if (mine === seq.current) setWebsite(w);
+      return;
+    }
     if (toolRef.current === "cal") {
       const w = week.current;
       const next = w.which === "next" && w.thisFrom ? { from: shiftDay(w.thisFrom, 7), to: shiftDay(w.thisFrom, 13) } : undefined;
@@ -493,6 +524,7 @@ export function ToolsPage() {
         } catch (e) {
           toast(e instanceof ApiError ? e.message : CAL_DOWN);
         }
+        refreshBadges(); // the Calendar tab's count (also after a refusal: the request may be gone already)
         await refresh();
       });
     },
@@ -511,6 +543,30 @@ export function ToolsPage() {
         }
         await refresh();
       });
+    },
+    // ---- Activity and Website (A23)
+    actFilter: (filter) => {
+      setUi((u) => ({ ...u, actFilter: filter, actSel: null }));
+      void refresh(filter);
+    },
+    actPick: (id) => setUi((u) => ({ ...u, actSel: id })),
+    actMore: () => {
+      const have = activityRef.current?.answer;
+      // A filter read in flight owns the screen: paging the old answer would discard it (seq) and draw the old filter's rows.
+      if (!have || have.nextBefore === null || have.nextBefore === undefined || moreBusy.current || actReading.current !== 0) return;
+      const asked = activityRef.current?.filter ?? "all";
+      moreBusy.current = true;
+      const mine = ++seq.current;
+      void (async () => {
+        try {
+          const next = await loadMoreActivity(have, asked);
+          if (mine === seq.current) setActivity({ state: "ready", answer: next, filter: asked });
+        } catch (e) {
+          toast(e instanceof ApiError ? e.message : MORE_FAILED);
+        } finally {
+          moreBusy.current = false;
+        }
+      })();
     },
     copyContact: () => {
       void (async () => {
@@ -592,7 +648,7 @@ export function ToolsPage() {
   // ---- the board's values
   const open = bag.shp?.PGLISTS ? "PG-LISTS" : bag.shp?.PGLINKJOB ? "PG-LINKJOB" : bag.shp?.PGEV ? "PG-EV" : null;
   const values: Record<string, any> = (() => {
-    const v: Record<string, any> = { ...toolsValues({ viewer, tool, data: { ...data, cal }, ui: { ...ui, pop: open as Pop | null, calBusy }, actions, office: bag }) };
+    const v: Record<string, any> = { ...toolsValues({ viewer, tool, data: { ...data, cal, activity, website }, ui: { ...ui, pop: open as Pop | null, calBusy }, actions, office: bag }) };
     v.pgOff = !online;
     if (bag.shAnchStyle) v.pgMenuAnch = String(bag.shAnchStyle) + ";max-width:320px";
     v.pgTaskAddOff = !online;
@@ -606,6 +662,8 @@ export function ToolsPage() {
     // The formatting that cannot persist (the engine stores plain text), and the team switch (single user), are not offered.
     // Found by place (TOOLS_UNDRAWN), never by label: in Español the words walk rewrites the labels.
     for (const sel of [...TOOLS_UNDRAWN, ...CAL_UNDRAWN]) r.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = "none"));
+    for (const sel of ACT_UNDRAWN) r.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = "none"));
+    for (const sel of ACT_NEEDS_JOB) r.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = b.getAttribute("href") ? "" : "none"));
     for (const sel of CAL_POP_UNDRAWN) after.current?.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = "none"));
     // A job chip leads to its job.
     r.querySelectorAll<HTMLElement>(".rt-job").forEach((chip) => {
@@ -686,9 +744,13 @@ export function ToolsPage() {
                         if (reason.kind === "cancel") await cancelEvent(reason.event, text);
                         else await declineBooking(reason.booking, text);
                       } catch (e) {
-                        if (e instanceof ApiError && e.status === 409) void refresh();
+                        if (e instanceof ApiError && e.status === 409) {
+                          refreshBadges();
+                          void refresh();
+                        }
                         throw e;
                       }
+                      if (reason.kind === "decline") refreshBadges();
                       m.close();
                       setReason(null);
                       toast(reason.kind === "cancel" ? "Appointment cancelled." : "Booking request declined.");

@@ -19,6 +19,7 @@ export const WARNING_CODES = [
   "system-unsupported",
   "footprint-walls",
   "edges-scope-check",
+  "whole-roof-may-double-count",
   // quantities and recipe
   "addon-unset",
   "waste-unset",

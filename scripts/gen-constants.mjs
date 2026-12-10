@@ -3,7 +3,8 @@
 // constants page (CLAUDE.md: values come from constants.md).
 //
 // It also writes packages/domain/src/constants.client.generated.ts with only the lines
-// client code may hold: the version and the photo limits (PHO-*). Rates, customer prices
+// client code may hold: the version, the photo limits (PHO-*) and the first pitch threshold
+// (LAB-2, a rise and not a price, under the key `pitch.steepFromRise`). Rates, customer prices
 // and supplier lines stay in the full file, which only @rooftec/domain/server exports, so
 // they never reach a client bundle (FX02; tests/unit/client-bundle.test.ts).
 //
@@ -61,12 +62,19 @@ const output = [
   "",
 ].join("\n");
 
-const clientValues = Object.fromEntries(
-  Object.entries(values).filter(([id]) => id === "version" || CLIENT_PREFIXES.some((prefix) => id.startsWith(prefix))),
-);
+// LAB-2 is the pitch at which a roof counts as steep (7.00 per 12). It is a rise, not a rate, and the pages already print it,
+// so the Measure screen may hold it. It sits under its own key, never as a "LAB-2" key, so the constants object does not reach a bundle.
+if (typeof values["LAB-2"] !== "string") {
+  console.error("constants: LAB-2 (the first pitch threshold) must be text; the client file carries it as pitch.steepFromRise");
+  process.exit(1);
+}
+const clientValues = {
+  ...Object.fromEntries(Object.entries(values).filter(([id]) => id === "version" || CLIENT_PREFIXES.some((prefix) => id.startsWith(prefix)))),
+  pitch: { steepFromRise: values["LAB-2"] },
+};
 const clientOutput = [
   ...header,
-  `// The lines client code may hold: the version and ${CLIENT_PREFIXES.map((p) => `${p}*`).join(", ")}. No rate, price or supplier line.`,
+  `// The lines client code may hold: the version, ${CLIENT_PREFIXES.map((p) => `${p}*`).join(", ")} and the first pitch threshold (LAB-2, as pitch.steepFromRise). No rate, price or supplier line.`,
   `export const CLIENT_CONSTANTS = ${JSON.stringify(clientValues, null, 2)} as const;`,
   "",
   "export const CONSTANTS_VERSION = CLIENT_CONSTANTS.version;",

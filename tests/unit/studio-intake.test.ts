@@ -9,6 +9,7 @@ import {
   studioSourceLabel,
   type ParsedStudioExport,
 } from "../../packages/domain/src/studio-intake";
+import { parsePitch, pitchTextToIn12 } from "../../packages/domain/src/studio-pitch";
 
 const load = (f: string) => readFileSync(`fixtures/studio/${f}`, "utf8");
 const base = () => JSON.parse(load("synthetic-v1.rooftec.json")) as Record<string, any>;
@@ -195,7 +196,7 @@ describe("pipeline detail.json", () => {
   });
 
   it("refuses an object that is neither document", () => {
-    const r = parseStudioExport({ modelFrame: "x", verified: {} }) as any;
+    const r = parseStudioExport({ modelFrame: "x" }) as any;
     expect(r.errors[0]).toContain("not a Roof Layer Studio file");
   });
 });
@@ -329,5 +330,93 @@ describe("normalizeSavedOn (the studio estimate's day)", () => {
     file.priceSnapshot.savedOn = "2026-02-31";
     const r = parseStudioExport(file);
     expect(r.ok && r.export.estimate.savedOn).toBeNull();
+  });
+});
+
+describe("studio-lab site detail.json (no facets array)", () => {
+  const site = () => JSON.parse(load("synthetic-detail-site.json")) as Record<string, any>;
+
+  it("is detected and read into draft lines", () => {
+    const e = ok(site());
+    expect(e.format).toBe("property-model-pipeline-detail");
+    expect(e.version).toBe(1);
+    expect(e.tier).toBe("measured model");
+    expect(JSON.stringify(e)).not.toContain("Synthetic address");
+    expect(line(e, "roof_area")).toMatchObject({ value: 2153, unit: "sq_ft", label: "draft" }); // 200 m2 x 10.7639
+    expect(line(e, "roof_area").uncertainty).toBe(21.53);
+    expect(line(e, "eave")).toMatchObject({ value: 1200, unit: "in", uncertainty: 10 });
+    expect(line(e, "rake")).toMatchObject({ value: 800, uncertainty: 5 });
+    expect(line(e, "ridge")).toMatchObject({ value: 400, uncertainty: null });
+    expect(line(e, "step_flashing").value).toBe(100);
+    expect(line(e, "headwall").value).toBe(50);
+    expect(line(e, "drip_edge").value).toBe(200);
+    expect(line(e, "waste_pct")).toMatchObject({ value: 9, note: null });
+    expect(line(e, "pitch")).toMatchObject({ value: 7.35, unit: "in12", note: "2 roof pitches" });
+  });
+
+  it("keeps hipM 0 unknown with studioZero", () => {
+    const hip = line(ok(site()), "hip");
+    expect(hip).toMatchObject({ value: null, studioZero: true, studioValue: 0 });
+    expect(hip.note).toContain("writes 0");
+  });
+
+  it("reads a null line as plain unknown, with no note", () => {
+    const valley = line(ok(site()), "valley");
+    expect(valley).toMatchObject({ value: null, studioZero: false, studioValue: null, note: null });
+    expect(isConfirmable(valley)).toBe(false);
+    const d = detail();
+    d.verified.rakeM = null;
+    expect(line(ok(d), "rake")).toMatchObject({ value: null, studioZero: false, note: null });
+  });
+
+  it("prefers verified.wasteSuggestedPct over the top-level number", () => {
+    const d = site();
+    d.verified.wasteSuggestedPct = 15;
+    expect(line(ok(d), "waste_pct").value).toBe(15);
+  });
+
+  it("falls back to the largest pitch when there is no main, and handles bad or out-of-range text", () => {
+    const d = site();
+    d.pitch = { garage: "4.6/12 ± 0.2", porch: "3:12" };
+    expect(line(ok(d), "pitch").value).toBe(4.6);
+    d.pitch = { main: "steep" };
+    expect(line(ok(d), "pitch")).toMatchObject({ value: null, note: "The source gave no roof plane pitches." });
+    d.pitch = { main: "40/12" };
+    expect(line(ok(d), "pitch")).toMatchObject({ value: null, note: "The studio value is out of range; Rooftec keeps it unknown." });
+    delete d.pitch;
+    expect(line(ok(d), "pitch").value).toBeNull();
+  });
+
+  it("still refuses a file with a facets value that is not an array", () => {
+    const d = site();
+    d.facets = "x";
+    expect(parseStudioExport(d).ok).toBe(false);
+  });
+
+  it("still reads the facets shape as before", () => {
+    const e = ok(detail());
+    expect(line(e, "pitch")).toMatchObject({ value: 6, note: "3 roof planes" });
+    expect(line(e, "waste_pct").value).toBe(12);
+  });
+});
+
+describe("parsePitch (copy of Blender-Suite parse_pitch)", () => {
+  it("reads the documented forms as rise/run", () => {
+    expect(parsePitch(6)).toBeCloseTo(0.5, 10);
+    expect(parsePitch("6")).toBeCloseTo(0.5, 10);
+    expect(parsePitch("6/12")).toBeCloseTo(0.5, 10);
+    expect(parsePitch("6:12")).toBeCloseTo(0.5, 10);
+    expect(parsePitch("26.6deg")).toBeCloseTo(0.50076, 4);
+    expect(parsePitch("26.6°")).toBeCloseTo(0.50076, 4);
+    expect(parsePitch(" 6 / 12 ")).toBeCloseTo(0.5, 10);
+  });
+  it("returns null, never throws, on bad text", () => {
+    for (const bad of ["garbage", "", "6/0", "NaN", "Infinity", "6/", null, undefined, {}, NaN]) expect(parsePitch(bad)).toBeNull();
+  });
+  it("strips an uncertainty and returns rise per 12", () => {
+    expect(pitchTextToIn12("7.35/12 ± 0.1")).toBe(7.35);
+    expect(pitchTextToIn12("4.6/12 +/- 0.2")).toBe(4.6);
+    expect(pitchTextToIn12("26.6deg")).toBe(6.01);
+    expect(pitchTextToIn12("garbage")).toBeNull();
   });
 });

@@ -294,7 +294,8 @@ test("Owner: the Payments page from the Agreement page through a schedule, payme
     await expect(page.getByTestId("agreement-state")).toHaveText("Executed");
     expect(before.summary.collected).toBe("0.00");
     await expect(page.getByTestId("payments-summary")).toHaveText(`Payments: nothing collected yet, ${dollarsText(before.summary.outstanding)} outstanding`);
-    for (const path of ["quote", "measurements"]) {
+    // A30: the Measure tab is the new frame, whose Payments tab is the frame's own (tests/e2e/a30-measure.spec.ts), not this page's link.
+    for (const path of ["quote"]) {
       await page.goto(`/projects/${projectId}/${path}`);
       // A31a: the Quote page is on the new frame, which has no `payments-link` button; its Payments tab (nav "Job tabs") is the link to the same page.
       if (path === "quote") await expect(page.getByRole("navigation", { name: "Job tabs" }).getByRole("link", { name: "Payments" })).toHaveAttribute("href", paymentsPath(projectId)); // old: getByTestId("payments-link")

@@ -8,6 +8,8 @@ export const NOTICE_LABELS: Readonly<Record<string, string>> = {
   change_order_decision: "Approvals and returns on your change orders",
   support_message: "Messages to support",
   material_delivery: "Deliveries and delivery check-ins",
+  payment_recorded: "Payments recorded on a job",
+  invoice_issued: "Invoices issued on a job",
   booking_request: "New booking requests",
   booking_decided: "Booking requests accepted or declined",
   backup: "Backups that failed or are late",

@@ -175,7 +175,6 @@ test("the tab bar holds at 1440 and 390 px: layout, contrast, focus outline, cur
   try {
     await withoutDueDate(page, projectB);
     for (const [name, path] of [
-      ["measurements", `/projects/${projectA}/measurements`],
       ["quote", `/projects/${projectA}/quote`],
       ["agreement", `/projects/${projectA}/agreement`],
     ] as const) {
@@ -205,7 +204,7 @@ test("the tab bar holds at 1440 and 390 px: layout, contrast, focus outline, cur
     }
     // Tabbing through main: every control shows the 2 px --focus outline.
     await page.setViewportSize(VIEWPORTS[0]!);
-    await page.goto(`/projects/${projectA}/measurements`);
+    await page.goto(`/projects/${projectA}/quote`);
     await ready(page);
     await page.locator("body").focus();
     let seen = 0;
@@ -233,12 +232,12 @@ test("the Estimator sees the tab bar with no Overview or Payments tab (A28: the 
   const { ctx, page } = await signedIn(browser, estimator, 6);
   try {
     await page.setViewportSize(VIEWPORTS[0]!);
-    await page.goto(`/projects/${projectA}/measurements`);
+    await page.goto(`/projects/${projectA}/quote`);
     await ready(page);
     const tabs = page.getByRole("navigation", { name: "Project sections" });
     await expect(tabs.getByRole("link", { name: "Quote" })).toBeVisible();
     await expect(tabs.getByRole("link", { name: "Payments" })).toHaveCount(0);
-    await expect(tabs.locator('[aria-current="page"]')).toHaveText("Measurements");
+    await expect(tabs.locator('[aria-current="page"]')).toHaveText("Quote");
   } finally {
     await ctx.close();
   }

@@ -1,0 +1,22 @@
+import { useOutletContext, useParams } from "react-router";
+
+import { useViewer } from "../lib/viewer";
+import { Materials } from "../pages/project/materials/Materials";
+import type { Bag } from "../ui/runtime";
+import page from "../styles/pages/Project-Materials.css?url";
+
+// The job's Materials tab (A35a): the office layout's page at /projects/:id/materials, the project frame and the pick list, the Order card and
+// the other tabs on the job's real orders (app/pages/project/materials/). No text here: every word is the page's own
+// (app/pages/project/materials/words.ts) so the word sweep of app/routes finds none.
+export function meta() {
+  return [{ title: "Materials · Rooftec" }];
+}
+
+export const links = () => [{ rel: "stylesheet", href: page }];
+
+export default function ProjectMaterialsRoute() {
+  const office = useOutletContext<Bag>();
+  const viewer = useViewer();
+  const { id = "" } = useParams();
+  return <Materials office={office} jobId={id} role={viewer.role} timeZone={viewer.timeZone} />;
+}

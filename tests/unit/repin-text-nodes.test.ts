@@ -48,6 +48,13 @@ const BOARDS: Board[] = [
     literals: [">Front end<", ">Back end<", ">All 12 steps<"],
   },
   {
+    // A41b re-pin (coordinator, 2026-12-10): the date line and the two "As of 10:12 am" stamps. The stamps show only offline (pgAsOf, off in A41b), so only the
+    // source guard sees them. Every other literal on the board is a fixed word of the design; its "14"s are svg sizes, not text.
+    file: "Maps",
+    holes: ["pgDateLine", "pgAsOfText"],
+    lone: ["Saturday, November 14 · 10:12 am Central"],
+  },
+  {
     // A28 P2 re-pin (coordinator, 2026-12-10): the drawn sample job's name, address and job number as holes. The attribute holes (the thumb's and the
     // two roof sections' aria-labels, the four hrefs) are whole attribute values and are checked by the bundle test. The two section sizes stay literal.
     file: "Survey2-Project",
@@ -64,6 +71,22 @@ const BOARDS: Board[] = [
     file: "Survey2-Quote",
     holes: ["pgPlanStreet", "pgInspLink", "pgAskWho", "pgReturnLabel", "pgHoldRepText", "pgSubSentText", "pgAsOfText", "pgOhChip", "pgAccVer", "pgPrStLab", "pgFoldText", "pgTpFloorText"],
     lone: [],  // each sits in a branch the sample board does not draw (a sheet, a card behind its key, a role's control): the source guard sees them
+  },
+  {
+    // A30 T1 re-pin (coordinator, 2026-12-10): "As of 10:12 am" (shown only offline) and the stale-edit alert in the page's seven sheets. Neither shows in
+    // the sample (pgAsOf and kitStale are false), so only the source guard sees them. The kit's and the shell's own copies of the alert stay the design's text.
+    file: "Project-Measure",
+    holes: ["pgAsOfText", "pgStaleText"],
+    lone: [],
+  },
+  {
+    // A35a P2 re-pin (coordinator, 2026-12-10): the drawn sample job's own sentences, dates and times as holes. The two attribute holes (the sheets'
+    // day placeholders pgPlDate and pgPlDay) are whole attribute values and are checked by the bundle test. The stale-edit banners are drawn only on a
+    // conflict, and the Sales line, the Owner override note, "As of" and the price source note only in a story or role the sample board does not
+    // open: the source guard sees them.
+    file: "Project-Materials",
+    holes: ["pgPlaceReadText", "pgOvrNote", "pgWarnHead", "pgWarnPrcText", "pgWarnStrip", "pgAsOfText", "pgPriceMetaText", "pgStaleLine", "pgStaleOrder", "pgStaleDel", "pgStaleSup", "pgStaleCosts"],
+    lone: ["Warnings from quote v2", "Starter strip rounds up to a full bundle."],
   },
 ];
 

@@ -7,9 +7,9 @@ import { type RouteConfig, index, layout, route } from "@react-router/dev/routes
 export default [
   // 1. Office: the one shared shell (A4, routes/_office.tsx) around every office page. It reads the viewer once for
   // every page beneath it. The Dashboard (A25a, routes/dashboard.tsx) is its first page, at /; the front door (routes/index.tsx) is not
-  // routed any more. Settings (A49) is the second, the Pipeline (A27a, routes/pipeline.tsx) the third, and the job's Overview (A28,
-  // routes/project-overview.tsx) at /projects/:id the fourth, and its Measure tab (A30, routes/project-measure.tsx) at /projects/:id/measure the fifth. The old /measurements screen stays until A30 T5.
-  layout("routes/_office.tsx", [index("routes/dashboard.tsx"), route("settings/:pane?", "routes/settings.tsx"), route("pipeline", "routes/pipeline.tsx"), route("projects/:id", "routes/project-overview.tsx"), route("projects/:id/measure", "routes/project-measure.tsx")]),
+  // routed any more. Settings (A49) is the second, the Pipeline (A27a, routes/pipeline.tsx) the third, Tools (A21, routes/tools.tsx) the fourth, the job's Overview (A28,
+  // routes/project-overview.tsx) at /projects/:id the fifth, and its Measure tab (A30, routes/project-measure.tsx) at /projects/:id/measure the sixth. The old /measurements screen stays until A30 T5.
+  layout("routes/_office.tsx", [index("routes/dashboard.tsx"), route("settings/:pane?", "routes/settings.tsx"), route("pipeline", "routes/pipeline.tsx"), route("tools/:tool?", "routes/tools.tsx"), route("projects/:id", "routes/project-overview.tsx"), route("projects/:id/measure", "routes/project-measure.tsx")]),
   // The old office screens (design draft 1, Cream), until each is replaced.
   layout("routes/_old-screens.tsx", [
     route("planned/:item", "routes/planned.tsx"),

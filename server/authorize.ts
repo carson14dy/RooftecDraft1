@@ -60,8 +60,8 @@ export const ACTIONS = [
   "estimate.read", // the draft quote (T11): customer prices, quantities and warnings; costs only with cost.read
   "estimate.prepare", // freezing a quote version for approval (T12): Owner/Admin and Estimator (Dec. 15: Estimators prepare)
   "estimate.price_final", // typing the final selling price (PRC-11): Owner/Admin for now (provisional, T12)
-  "estimate.approve", // approving, returning or voiding a quote version (Dec. 15): Owner/Admin
-  "estimate.accept", // recording a customer's acceptance with its evidence (T12, before T13's signing): Owner/Admin
+  "estimate.approve", // approving or returning a quote version: Owner/Admin and Project manager (access.ts FIXED_LOCKS "quote-approve"); voiding is estimate.void, Owner/Admin
+  "estimate.accept", // recording a customer's acceptance with its evidence (T12, before T13's signing): Owner/Admin only
   "cost.read", // internal costs: labor amounts, supplier prices, materials, D, overhead, margin and the floor
   "pricebook.read", // the pricebook's products and price states; prices only with cost.read
   "pricebook.manage", // products and manual prices: Owner/Admin
@@ -121,6 +121,9 @@ export const ACTIONS = [
   "calendar.office", // A22: inspection and office events: the Project manager and Sales (an extra on top of calendar.write)
   "booking.decide", // A22: accept, decline, reschedule and match a booking request, and copy the booking contact: the Project manager and Sales (the people who hold lead.create)
   "booking.settings", // A22: the booking availability and the booking contact: Owner/Admin only. In no area and no extra, so no stored permission opens it
+  // A23: the Activity and Website tabs.
+  "activity.read", // A23: the Activity feed and the needs-attention queue: the Tools area's read (every role but Crew); each row is filtered by role and amounts need payment.read
+  "website.read", // A23: the Website tab (inquiry counts and list, visit figures): the Tools area's read; the inquiry's address and notes need lead.create
   "index.read", // A47: the Index lists (the `index` area's read): Owner/Admin, the Project manager and Sales (their own jobs, job-scoped in the lists), the General contractor read only; never Crew
   "index.export", // A47: "this list as CSV": Owner/Admin only. In no area and no extra, so no stored permission opens it (the Project manager's export is open for Carson)
   "index.manage", // A47: delete a retired job, restore a deleted one, delete for good, the Deleted tab: Owner/Admin only. In no area and no extra, like customer.manage
@@ -155,7 +158,7 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   cityOwnerNames: { read: ["city.owner"], full: [] },
   // A45: reads only. Clearing a stop and merging (customer.manage) are not behind the area's Full; recording a stop (customer.stop) is a role default below.
   customers: { read: ["customer.read"], full: [] },
-  tools: { read: ["calendar.read"], full: ["tools.notes", "tools.tasks", "calendar.write"] },
+  tools: { read: ["calendar.read", "activity.read", "website.read"], full: ["tools.notes", "tools.tasks", "calendar.write"] },
   // A47: reads only. Export, delete, restore and delete for good (index.export, index.manage) are not behind the area's Full: Owner/Admin only.
   index: { read: ["index.read"], full: [] },
 };
@@ -309,4 +312,17 @@ export function authorize(actor: Actor | null, action: Action): Actor {
   if (!actor) throw new HttpError(401, "unauthenticated", "Sign in first.");
   if (!can(actor, action)) throw new HttpError(403, "forbidden", "Your role does not allow this.");
   return actor;
+}
+
+/**
+ * A32: customer paper (a quote, an agreement, its notice and execution record, a change order, an invoice, a receipt, a credit memo) is not
+ * opened by the General contractor unless the Owner or an Admin adds the permission (plan 1.4, question 34: "Jaran does not see, unless the
+ * Owner or an Admin adds it"). Two groups, each lifted by its own stored grant, read through can(): the quote, agreement and change-order papers
+ * by Customer amounts (Read), the invoice, receipt and credit memo by Payments (Read). Called by the list and by the paper routes.
+ */
+export type CustomerPaperGroup = "amounts" | "payment";
+export const refusesCustomerPaper = (actor: Actor, group: CustomerPaperGroup): boolean =>
+  actor.role === "general_contractor" && !can(actor, group === "payment" ? "payment.read" : "amounts.read");
+export function refuseCustomerPaper(actor: Actor, group: CustomerPaperGroup): void {
+  if (refusesCustomerPaper(actor, group)) throw new HttpError(403, "forbidden", "Customer papers are not opened by a General contractor unless the Owner or an Admin adds the permission.");
 }

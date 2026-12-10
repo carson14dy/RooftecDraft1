@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type express from "express";
 import type pg from "pg";
 
@@ -38,9 +40,9 @@ import {
   parseEdge,
 } from "@rooftec/domain";
 
-import { type Action, HttpError } from "./authorize";
+import { type Action, type Actor, HttpError } from "./authorize";
 import { isUuid } from "./db";
-import { type Handler, idParam, oneOf, optionalText, text } from "./http";
+import { changeDetails, type Handler, idParam, oneOf, optionalText, text } from "./http";
 import { type SettingsFor } from "./settings";
 
 /**
@@ -57,6 +59,8 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object"
 
 export const MEASUREMENT_KINDS: readonly MeasurementKind[] = ["roof_area", "plan_area", ...EDGE_KINDS, ...COUNT_KINDS];
 export const MEASUREMENT_METHODS: readonly MeasurementMethod[] = ["sloped_area_on_roof", "footprint", "tape", "count", "typed_report_total"];
+/** The most values one batch saves: the six edge and count values of a structure (A30). */
+const BATCH_MAX = 6;
 const FOOTPRINT_EDGES: readonly FootprintEdge[] = ["walls", "drip_line"];
 
 const isArea = (k: MeasurementKind): boolean => k === "roof_area" || k === "plan_area";
@@ -90,6 +94,7 @@ export interface RoofSectionRow {
   pitchLabel: "measured" | "entered" | null;
   pitchSource: string | null;
   pitchAt: string | null;
+  pitchReason: string | null;
   stories: number | null;
   layers: number | null;
   system: RoofSystem | null;
@@ -154,7 +159,7 @@ export async function loadRoof(c: pg.PoolClient, propertyId: string): Promise<Ro
           from structure s where s.property_id = $1) as structures,
        (select coalesce(json_agg(json_build_object('id', r.id, 'structureId', r.structure_id, 'name', r.name, 'pitch', r.pitch::text,
                                    'pitchLow', r.pitch_low::text, 'pitchHigh', r.pitch_high::text, 'pitchHighInclusive', r.pitch_high_inclusive,
-                                   'pitchLabel', r.pitch_label, 'pitchSource', r.pitch_source, 'pitchAt', r.pitch_at, 'stories', r.stories,
+                                   'pitchLabel', r.pitch_label, 'pitchSource', r.pitch_source, 'pitchAt', r.pitch_at, 'pitchReason', r.pitch_reason, 'stories', r.stories,
                                    'layers', r.layers, 'system', r.system, 'eaveOverhangIn', r.eave_overhang_in::text,
                                    'excluded', r.excluded_from_scope, 'exclusionReason', r.exclusion_reason, 'revision', r.revision)
                                  order by st.created_at, st.id, r.created_at, r.id), '[]')
@@ -437,6 +442,7 @@ export async function measurementsView(c: pg.PoolClient, project: ProjectRef, se
             pitchLabel: r.pitchLabel,
             pitchSource: r.pitchSource,
             pitchAt: r.pitchAt,
+            pitchReason: r.pitchReason,
             stories: r.stories,
             layers: r.layers,
             system: r.system,
@@ -590,9 +596,8 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
     return { body: await measurementsView(c, project, await settingsFor(c)) };
   }));
 
-  api.post("/projects/:id/measurements", route("measurement.write", async (req, actor, c) => {
-    const project = await getProjectRef(c, idParam(req));
-    const b = obj(req.body);
+  /** Records one measurement (or answers its conflict): the body of POST /projects/:id/measurements, and each value of a batch. */
+  const recordMeasurement = async (c: pg.PoolClient, actor: Actor, project: ProjectRef, b: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> => {
     const key = b.key === undefined || b.key === null ? null : b.key;
     if (key !== null && (typeof key !== "string" || key.length < 8 || key.length > 200)) throw new HttpError(400, "invalid", "key must be 8 to 200 characters.");
     const kind = oneOf(b, "kind", MEASUREMENT_KINDS);
@@ -690,12 +695,12 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
       if (supersedes !== null) {
         return {
           status: 409,
-          body: { error: "stale_revision", message: "That measurement was already corrected; correct the current one instead.", headId },
+          body: { error: "stale_revision", message: "That measurement was already corrected; correct the current one instead.", headId, ...(headId === null ? {} : { details: await changeDetails(c, "measurement", headId) }) },
         };
       }
       return {
         status: 409,
-        body: { error: "already_measured", message: "This is already measured: send supersedes with the current measurement's id to correct it.", headId },
+        body: { error: "already_measured", message: "This is already measured: send supersedes with the current measurement's id to correct it.", headId, ...(headId === null ? {} : { details: await changeDetails(c, "measurement", headId) }) },
       };
     };
 
@@ -731,5 +736,41 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
       if (again) return done(again, 200);
     }
     return conflict();
+  };
+
+  api.post("/projects/:id/measurements", route("measurement.write", async (req, actor, c) => recordMeasurement(c, actor, await getProjectRef(c, idParam(req)), obj(req.body))));
+
+  // A30: up to six edge and count values for one structure, saved together in this one transaction: each with its own supersedes, one
+  // shared reason, one key (each value's own key derives from it). A refusal on any one answers with that error and writes none of them.
+  api.post("/projects/:id/measurements/batch", route("measurement.write", async (req, actor, c) => {
+    const project = await getProjectRef(c, idParam(req));
+    const b = obj(req.body);
+    const key = b.key === undefined || b.key === null ? null : b.key;
+    if (key !== null && (typeof key !== "string" || key.length < 8 || key.length > 200)) throw new HttpError(400, "invalid", "key must be 8 to 200 characters.");
+    if (!Array.isArray(b.items) || b.items.length < 1 || b.items.length > BATCH_MAX) throw new HttpError(400, "invalid", `items is 1 to ${BATCH_MAX} edge or count values.`);
+    if (!isUuid(b.structureId)) throw new HttpError(400, "invalid", "Edges and counts belong to a structure: send structureId.");
+    const reason = optionalText(b, "reason", 1000);
+    const items = b.items.map((raw: unknown) => obj(raw));
+    const kinds = items.map((i) => oneOf(i, "kind", [...EDGE_KINDS, ...COUNT_KINDS] as const));
+    if (new Set(kinds).size !== kinds.length) throw new HttpError(400, "invalid", "Each kind appears once in a batch.");
+    if (items.some((i) => i.supersedes !== undefined && i.supersedes !== null) && !reason) throw new HttpError(400, "invalid", "A correction or retraction needs a reason.");
+    const results: Array<{ status: number; body: Record<string, unknown> }> = [];
+    for (const [i, item] of items.entries()) {
+      if (item.structureId !== undefined || item.sectionId !== undefined || item.reason !== undefined || item.key !== undefined) {
+        throw new HttpError(400, "invalid", "structureId, reason and key are sent once for the batch, not on each value.");
+      }
+      results.push(await recordMeasurement(c, actor, project, { ...item, structureId: b.structureId, ...(reason === undefined ? {} : { reason }), ...(key === null ? {} : { key: `${createHash("sha256").update(key).digest("hex")}:${i}` }) }));
+    }
+    const failed = results.find((r) => r.status >= 400);
+    if (failed) {
+      // Thrown, so the transaction rolls back and no value of the batch is kept.
+      const { error, message, ...extra } = failed.body as { error: string; message: string } & Record<string, unknown>;
+      throw new HttpError(failed.status, error, message, extra);
+    }
+    const last = results.at(-1)!.body;
+    return {
+      status: results.some((r) => r.status === 201) ? 201 : 200,
+      body: { measurements: results.map((r) => r.body.measurement), structure: last.structure, warnings: last.warnings },
+    };
   }));
 }

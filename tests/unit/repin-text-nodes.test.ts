@@ -25,21 +25,21 @@ interface Board {
   /** Rules that reach a hole's wrapper and cannot show (named, approved exemptions). */
   exempt?: Record<string, string[]>;
 }
-// Dashboard, not holes on purpose: the clocks banner's SD and FTC runs and the week agenda's "Now 10:12" stay the design's literal text,
-// because ".sv-leg span" and ".sv-agnow span" in the page CSS would style a wrapper span (guard 3 below). A25b gives them data.
+// Dashboard, not holes on purpose: the clocks banner's SD and FTC runs stay the design's literal text, because ".sv-leg span" in the page
+// CSS would style a wrapper span (guard 3 below). A26 gives them data. The week agenda's "Now 10:12" is the hole pgNowMark since A25b
+// (coordinator, 2026-12-10): its rule is ".sv-agnow > span", which styles the pill and not the wrapper inside it.
 // Pipeline (A27a re-pin, coordinator 2026-12-10): the date line and "As of 10:12 am" are the only holes; "Front end", "Back end" and
 // "All 12 steps" stay the design's literal text. The as-of span is hidden in the sample (pgAsOf false), so only the source guard sees it.
 const BOARDS: Board[] = [
   {
     file: "Artboard-brj7",
-    holes: ["pgDateLine", "pgProdPeriod", "pgBoardHead", "pgNowLabel", "pgNowTime", "pgRevHead", "pgMatchWhat", "pgMatchBooking", "pgClockBanner?.job"],
+    holes: ["pgDateLine", "pgProdPeriod", "pgBoardHead", "pgNowLabel", "pgNowTime", "pgNowMark", "pgRevHead", "pgMatchWhat", "pgMatchBooking", "pgClockBanner?.job"],
     lone: ["P-1039", "Saturday, November 14 · 10:12 am Central", "Nov 1–14 vs all of October", "Leaderboard, November", "Now 10:12", "10:12"],
     extra: (html) => {
       // The banner's two runs stay the design's literal text, with no wrapper span in them; only the job number is a hole.
       expect(html).toContain('<b class="sv-num"><span class="sc-interp">P-1039</span></b> can cancel until <abbr title="South Dakota right to cancel, the state window">SD</abbr> Mon 2:10 pm · <abbr title="FTC cooling-off, the federal window">FTC</abbr> Tue 11:59 pm</span>');
     },
     literals: [
-      '<li class="sv-agnow"><span class="sv-tab">Now 10:12</span></li>',
       '<span><b class="sv-num">{{pgClockBanner.job}}</b> can cancel until <abbr title="South Dakota right to cancel, the state window">SD</abbr> Mon 2:10 pm · <abbr title="FTC cooling-off, the federal window">FTC</abbr> Tue 11:59 pm</span>',
     ],
     // Approved by the coordinator on 2026-12-10 (pull request 95, merged as 04ebe51); A25b owns the banner when it goes live.
@@ -261,6 +261,15 @@ describe.each(BOARDS)("no CSS rule styles a text hole's wrapper span in $file (A
 });
 
 describe("the CSS guard", () => {
+  it("the week agenda's marker pill is styled by a child rule, so pgNowMark's wrapper stays plain (A25b)", () => {
+    const design = readFileSync("design/canvas/v1/Artboard-brj7.dc.html", "utf8");
+    const page = readFileSync("app/styles/pages/Artboard-brj7.css", "utf8");
+    expect(design.includes('<li class="sv-agnow"><span class="sv-tab">{{pgNowMark}}</span></li>')).toBe(true);
+    for (const css of [design, page]) {
+      expect(css.includes(".sv-agnow > span{")).toBe(true);
+      expect(css.includes(".sv-agnow span")).toBe(false);
+    }
+  });
   it("the guard sees the rules it exists for", () => {
     const html = '<ul><li class="sv-agnow"><span class="sv-tab">{{pgNowLabel}}</span></li></ul><p class="a"><b>{{pgMatchWhat}}</b>{{pgMatchBooking}}</p>';
     const [now, what, booking] = holeWrappers(html, ["pgNowLabel", "pgMatchWhat", "pgMatchBooking"]).map((w) => w.wrapper);

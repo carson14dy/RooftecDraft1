@@ -71,6 +71,8 @@ const TABLES: TableSpec[] = [
   { table: "booking_request", sql: "select id, company_id, event_type, requested_start, requested_end, address_line, notes, state, decline_reason, earlier_start, earlier_end, reschedule_reason, project_id, decided_by_membership_id, decided_at, idempotency_key, request_sha256, revision, created_at, updated_at from booking_request order by created_at, id" },
   { table: "booking_availability", sql: "select id, company_id, weekly, notice_hours, daily_cap, allow_inspection, allow_estimate_review, revision, updated_at from booking_availability order by company_id" },
   { table: "company_booking_value", sql: "select seq, id, company_id, field, value, created_by, created_at from company_booking_value order by seq" },
+  // The Website tab's daily visit figures (A23, migration 091): nothing writes it on the live app; no amount, no person.
+  { table: "website_visit_day", sql: "select id, company_id, day, visitors, visits, views, bounce_rate, avg_duration_seconds, source_note, created_at from website_visit_day order by company_id, day" },
   { table: "index_action", sql: "select id, company_id, idempotency_key, request_sha256, action, project_id, by_user_id, created_at from index_action order by created_at, id" },
   { table: "tool_note", sql: "select id, company_id, membership_id, project_id, title, body, pinned, idempotency_key, request_sha256, revision, created_at, updated_at from tool_note order by created_at, id" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
@@ -87,7 +89,7 @@ const TABLES: TableSpec[] = [
   { table: "structure", sql: "select id, company_id, property_id, name, kind, idempotency_key, revision, created_at, updated_at from structure order by created_at, id" },
   {
     table: "roof_section",
-    sql: `select id, company_id, structure_id, name, pitch, pitch_low, pitch_high, pitch_high_inclusive, pitch_label, pitch_source, pitch_at,
+    sql: `select id, company_id, structure_id, name, pitch, pitch_low, pitch_high, pitch_high_inclusive, pitch_label, pitch_source, pitch_at, pitch_reason,
             stories, layers, system, eave_overhang_in, excluded_from_scope, exclusion_reason, idempotency_key, revision, created_at, updated_at
           from roof_section order by created_at, id`,
   },
@@ -259,6 +261,7 @@ const TABLES: TableSpec[] = [
   // state of a line, never added together) and readiness sign-offs. Receipts and return slips are job documents (job-documents/).
   { table: "supplier", sql: `select id, company_id, name, kind, store_ref, phone, email, address_line, note, active, revision, idempotency_key, request_sha256, created_by, created_at, created_xact, updated_at from supplier order by created_at, id` },
   { table: "material_order", sql: `select id, company_id, project_id, agreement_id, contract_version_id, supplier_id, fulfilment, source, change_version_id, warnings, idempotency_key, request_sha256, created_by, created_at, created_xact from material_order order by created_at, id` },
+  { table: "material_order_setting", sql: `select id, company_id, order_id, supplier_id, fulfilment, seq, idempotency_key, request_sha256, created_by, created_at, created_xact from material_order_setting order by created_at, id` },
   { table: "material_order_line", sql: `select id, company_id, order_id, line_key, product_id, sku, label, unit, ordered_units, quantity_unknown_reason, unit_cents, price_unknown_reason, price_event_id, reorder_of_line_id, created_by, created_at, created_xact from material_order_line order by created_at, id` },
   { table: "material_event", sql: `select id, company_id, line_id, kind, units, job_document_id, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, received_as, note, paid_unit_cents, paid_price_unknown_reason, purchase_ref, idempotency_key, request_sha256, created_by, created_at, created_xact from material_event order by created_at, id` },
   { table: "supplier_cost_event", sql: `select id, company_id, order_id, kind, amount_cents, invoice_id, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, job_document_id, idempotency_key, request_sha256, created_by, created_at, created_xact from supplier_cost_event order by created_at, id` },

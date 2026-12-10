@@ -228,6 +228,7 @@ export function generate({ verify = true } = {}) {
   put(`${OUT.legacy}/_shell.logic.ts`, shellModule(shell, regNames));
   put(`${OUT.legacy}/_docs.logic.ts`, docsModule(docSrc, regNames));
 
+  gatedSeen.clear();
   // Each of the 29 files
   for (const d of files) {
     const { docs } = checkLogicSkeleton(d);
@@ -256,8 +257,8 @@ export function generate({ verify = true } = {}) {
           (parts.body
             ? fnText("Page", "<>\n{ProjectFrame(v)}\n{PageBody(v)}\n</>", "The page inside the office layout (A4): the content of <main>, the project frame first.") +
               fnText("PageBody", parts.body.jsx, "A project page under its project frame (A6): what app/shell/ProjectFrame.tsx draws the frame above.")
-            : fnText("Page", parts.page.jsx, "The page inside the office layout (A4): the content of <main>.")) +
-          fnText("PageAfter", gateHeadings(d.name, parts.after.jsx), "The page's own popups, after the shell's shared blocks (A4).") +
+            : fnText("Page", gateParts(d.name, "page", parts.page.jsx), "The page inside the office layout (A4): the content of <main>.")) +
+          fnText("PageAfter", gateParts(d.name, "after", gateHeadings(d.name, parts.after.jsx)), "The page's own popups, after the shell's shared blocks (A4).") +
           "\n",
       );
     }
@@ -274,6 +275,12 @@ export function generate({ verify = true } = {}) {
     put(`${OUT.pagesCss}/${d.name}.css`, cssHeader(d, "the PAGE:STYLE block") + d.style.slice(pageCss.from, pageCss.to) + "\n");
     if (!Object.hasOwn(REWRITTEN, d.name)) put(`${OUT.legacy}/${d.name}.logic.ts`, pageModule(d, regNames, docs));
     stats[d.name] = { stats: r.stats, layout, docs, calls: r.stats.calls };
+  }
+  // A board named in GATED_PARTS that the tool never reached (renamed, made bare, split differently) would draw its parts ungated.
+  for (const [name, list] of Object.entries(GATED_PARTS)) {
+    for (const which of new Set(list.map((g) => g.in))) {
+      if (!gatedSeen.has(`${name}:${which}`)) throw new Error(`port: GATED_PARTS names ${name} (${which}) but the board was never processed`);
+    }
   }
 
   /**
@@ -344,6 +351,62 @@ function gateHeadings(name, jsx) {
     const re = new RegExp(`(<h3 className=\\{"kit-h3"\\}>\\n\\{"${heading}"\\}\\n</h3>\\n<p className=\\{"kit-p"\\}>\\n\\{I\\(${when.replace(/[.?]/g, "\\$&")}\\)\\}\\n</p>)`);
     if (!re.test(jsx)) throw new Error(`port: gated heading "${heading}" not found in ${name}`);
     jsx = jsx.replace(re, `{${when} ? <>\n$1\n</> : null}`);
+  }
+  return jsx;
+}
+
+// Fixed parts of a board that the live page draws only when it has a source for them (A50). Each part is named by its exact first
+// and last lines in the generated JSX (no pattern), found exactly once, and wrapped in its `has*` flag. The legacy sample logic sets
+// no such flag, so the gate reads `!== false`: values.ts sets the flag false on the live page, and the sample draws the part as pinned.
+// The peddler licence row and the retire reasons are rows of data (`pgLic`, `pgLists`), not fixed text, so they need no rule here:
+// values.ts leaves them out and tests/unit/port-pages.test.ts checks the board holds no fixed text for either.
+export const GATED_PARTS = {
+  Settings: [
+    { part: "role notice", in: "page", flag: "hasRoleNotices",
+      first: `<p className={"kit-p kit-muted"}>\n{"The General contractor is offered job, delivery, upload and change-order notices. A change applies to everyone with that role."}\n</p>\n`,
+      last: `{"The General contractor is offered job, delivery, upload and change-order notices. A change applies to everyone with that role."}\n</p>\n` },
+    { part: "licence expiry line", in: "page", flag: "hasLicenceExpiry",
+      first: `<p className={"kit-p kit-muted"}>\n{"A license that is not entered never reads as valid. One that expires within 30 days raises a bell item."}\n</p>\n`,
+      last: `{"A license that is not entered never reads as valid. One that expires within 30 days raises a bell item."}\n</p>\n` },
+    { part: "device alerts", in: "page", flag: "hasDeviceAlerts",
+      first: `<h3 className={"kit-h3"}>\n{"This device"}\n</h3>\n<div className={"pg-blk pg-sw"}>\n`,
+      last: `{I(v.pgAlertText)}\n</span>\n</p>\n</div>\n` },
+    { part: "storm alert", in: "page", flag: "hasAlertSettings",
+      first: `<h3 className={"kit-h3"}>\n{"Storm alert for past customers"}\n</h3>\n`,
+      last: `{"The alert goes to the bell of the Owner and an Admin, and of the Project manager while he holds Maps. No homeowner is messaged."}\n</p>\n` },
+    { part: "licence Not required button", in: "page", flag: "hasLicenceNotRequired",
+      first: `<button type={"button"} className={"kit-act sv-f"} disabled={$l?.dis} onClick={$l?.none}>\n{"Not required"}\n</button>\n`,
+      last: `{"Not required"}\n</button>\n` },
+    { part: "counsel questions", in: "page", flag: "hasQuestionLists",
+      first: `<h3 className={"kit-h3"}>\n{"Counsel questions "}\n`,
+      last: `</Fragment>) : null}\n</ol>\n` },
+    { part: "CPA questions", in: "page", flag: "hasQuestionLists",
+      first: `<h3 className={"kit-h3"}>\n{"CPA questions "}\n`,
+      last: `</Fragment>) : null}\n</ol>\n` },
+    { part: "default person for new leads", in: "page", flag: "hasDefaultLeadPerson",
+      first: `<fieldset className={"kit-fs pg-blk"}>\n<legend className={"sv-lab"}>\n{"Default person for new leads"}\n</legend>\n`,
+      last: `</div>\n</fieldset>\n` },
+    { part: "retired value line", in: "page", flag: "hasRetireNote",
+      first: `<p className={"kit-p kit-muted"}>\n{"A retired value leaves the pick lists. Records that already use it keep it."}\n</p>\n`,
+      last: `{"A retired value leaves the pick lists. Records that already use it keep it."}\n</p>\n` },
+    { part: "hail, wind and pins heading", in: "page", flag: "hasStormRows",
+      first: `<h3 className={"kit-h3"}>\n{"Hail, wind and pins"}\n</h3>\n`,
+      last: `{"Hail, wind and pins"}\n</h3>\n` },
+    { part: "applies-to date", in: "after", flag: "hasEffectiveFrom",
+      first: `<label className={"sv-lab"}>\n{I(v.pgS?.effLabel)}\n<input id={"pg-f-eff"}`,
+      last: `{I(v.pgErr?.eff)}\n</p>\n</> : null}\n` },
+  ],
+};
+const gatedSeen = new Set();
+function gateParts(name, which, jsx) {
+  gatedSeen.add(`${name}:${which}`);
+  for (const { part, flag, first, last } of (GATED_PARTS[name] ?? []).filter((g) => g.in === which)) {
+    const at = jsx.indexOf(first);
+    if (at < 0 || jsx.indexOf(first, at + 1) >= 0) throw new Error(`port: gated part "${part}" not found exactly once in ${name}`);
+    const end = jsx.indexOf(last, at);
+    if (end < 0) throw new Error(`port: gated part "${part}" has no end in ${name}`);
+    const stop = end + last.length;
+    jsx = `${jsx.slice(0, at)}{v.${flag} !== false ? <>\n${jsx.slice(at, stop)}</> : null}\n${jsx.slice(stop)}`;
   }
   return jsx;
 }

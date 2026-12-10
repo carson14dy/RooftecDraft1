@@ -73,8 +73,9 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   // profit, margin and commission stay out of his answer (tests/integration/a35-materials.test.ts, check e).
   { route: /^GET \/projects\/:id\/materials$/, only: "gc", path: /^\.(costViews\.(byState\.(estimated|committed|invoiced|paid)(\.total)?|counted\.cents|lines\[\d+\]\.(counted\.cents|states\.(estimated|committed|invoiced|paid)(\.cents)?))|jobCosts\.(direct|recorded|permitFee|cardFee)(\.cents)?|orders\[\d+\]\.lines\[\d+\]\.(paid|pricePaid)(\.cents)?|orders\[\d+\]\.lines\[\d+\]\.events\[\d+\]\.pricePaid(\.cents)?)$/, why: "A35: the price paid on his purchases and the job's costs by state on his Costs tab" },
   { route: /^GET \/(projects\/:id\/(measurements|summary)|projects\/:id|projects\/:id\/materials|projects\/:id\/closeout)$/, path: /\.(value|current\.value|measured\.value|squares\.value|ready\.value|points\[\d+\]\.value|slopeFactor\.value)$|\.value\.value$/, why: "a measurement, a contact point or a state wrapper's value: lengths, counts, squares, a phone or an email, never dollars" },
+  { route: /^GET \/projects\/:id\/inspection$/, path: /^\.locked\.sections\[\d+\]\.(pitch|squares)\.value$/, why: "A30: the lock card's pitch (rise per 12) and squares, measured values from the accepted version's pins, never dollars" },
   { route: /^GET \/projects\/:id\/inspection$/, path: /^\.measure\..*(\.value|\.value\.value)$/, why: "A30: the Measure view's measurements (lengths, counts, squares), the same values GET /projects/:id/measurements serves, never dollars" },
-  { route: /^GET \/projects\/:id\/inspection$/, path: /^\.takeoff\.materials\[\d+\]\.(price|extended)(\.|$)/, only: "gc", why: "A30: the takeoff with material prices for the General contractor (plan row 283; seesSupplierPrices), what the company pays, never a customer price (customerPrice is absent for him)" },
+  { route: /^GET \/projects\/:id\/inspection$/, path: /^\.takeoff\.(materials\[\d+\]\.(price|extended)|materialsTotal)(\.|$)/, only: "gc", why: "A30: the takeoff with material prices and their total for the General contractor (plan row 283; seesSupplierPrices), what the company pays, never a customer price (customerPrice is absent for him)" },
   { route: /^(GET|POST) \/(projects\/:id\/draft-quote|quote-versions\/:id|projects\/:id\/quote-versions)$/, path: /\.costDerived$/, why: "the name of a pricing mode (its customer total, on a job the person may read); overhead and margin sit under it only with cost.read" },
   { route: /^GET \/(storms\/\w+|buildings\/:id)$/, path: /\.credit$/, why: "the data source's attribution line" },
   { route: /^(GET \/city\/|GET \/projects\/:id\/permit-history$|POST \/(projects\/:id\/permit-lookup|permit-checks)$)/, path: /\.credit$/, why: "the City's attribution line (CC BY 4.0)" },
@@ -93,6 +94,7 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
 const NON_JSON: Array<{ route: RegExp; why: string }> = [
   { route: /^GET \/material-orders\/:id\/pick-list\.(pdf|csv)$/, why: "quantities only (t15-materials-api b)" },
   { route: /^GET \/closeout-documents\/:id\/document\.pdf$/, why: "the certificate and warranty print no customer amount" },
+  { route: /^GET \/projects\/:id\/inspection-report\.pdf$/, why: "entered inspection entries under fixed labels; no amount (A32)" },
   { route: /^GET \/job-documents\/:id$/, why: "a stored field file" },
   { route: /^GET \/projects\/:id\/model-file\/content$/, why: "A28: a job's model file, a picture the Owner or an Admin attached; no amount is read from it" },
   { route: /^GET \/photos\/:id\/original$/, why: "a stored photo" },
@@ -252,6 +254,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     expect(crew.status, JSON.stringify(crew.body)).toBe(201);
     expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/crew`, { userId: w.crewA.userId })).status).toBeLessThan(300);
     expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: null, notes: ["Tarp the porch before tear-off."] })).status).toBeLessThan(300);
+    // A32: the General contractor is assigned to this job, so the sweep reads his assigned-job answers (the work order among them) instead of a refusal.
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/gc-assignment`, { membershipId: jaran.membershipId })).status).toBe(201);
     // Four synced photos (one per stage, the Crew member took them), physical completion and a completion certificate.
     for (const stage of ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"]) {
       const id = randomUUID();

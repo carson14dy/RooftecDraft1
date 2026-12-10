@@ -1,0 +1,7 @@
+# A25b, the Dashboard's schedule and productivity (2026-12-10)
+
+- Mission: A25b, tier L, chain of command; on `claude/a25b-dashboard-schedule` from `main` `6119d7a`. Plan gate passed by the advisor on 2026-12-10.
+- Decisions: leads filed = jobs created in the period; inspections and installs count distinct jobs entering the step; proposals = root estimate versions (change orders excluded); agreements counted by `executed_at`, including later cancelled ones; calls = every call logged on a job; Sales' own rows use sold_by or accountable_user_id, issued_by and by_user_id; pace = day of month over days in month; a zero last month has no pace; a missing row shows "–", never 0. Week runs Sunday to Saturday (A22's business-hours input and the design are Sunday-first).
+- Lessons: the productivity route is `server/dashboard-cards.ts`, not the plan's `server/dashboard.ts`; the gate is `project.read`, since the General contractor holds it; the week marker's CSS selector became `.sv-agnow > span` after a whole-text hole wrapped its span, and the re-pin changed no picture (50 Dashboard cases at 0 different pixels on the same Chromium).
+- Record: docs/tasks/A25b.md; change note docs/changes/2026-12-10-a25b-dashboard.md.
+- Open: Carson to confirm the six readings; the clock banner passes to A26; A22's feed needs typed internals (A22's page half); end-to-end and the CI pixel gate are to be filled.

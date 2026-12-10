@@ -18,6 +18,9 @@ export const CLIENT_CONSTANTS = {
   "PHO-5": {
     "linkLifeSeconds": "900"
   },
+  "PHO-6": {
+    "warnAbovePercent": "80"
+  },
   "pitch": {
     "steepFromRise": "7.00"
   }

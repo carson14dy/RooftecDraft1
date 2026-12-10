@@ -128,12 +128,13 @@ describe.skipIf(!hasDatabase || !tools)("A53: second copy, free disk space and t
     const run = await lastRun();
     expect(run).toMatchObject({ status: "ok", second_copy: "not_configured" });
     expect(Number(run.free_disk_bytes)).toBeGreaterThan(0);
+    expect(Number(run.disk_total_bytes)).toBeGreaterThanOrEqual(Number(run.free_disk_bytes));
     expect(await durable(p.id)).not.toBeNull();
     // The Owner's notice is untouched: nothing to raise.
     expect((await w.request(w.ownerA, "GET", "/api/system/backups")).body.notice.level).toBe("ok");
-    // The app's login cannot read the two new columns (the column grant of migration 006 stands).
+    // The app's login reads the disk figures (migration 081) and still not the second copy's result (the column grant of migration 006).
     const priv = await w.pool.query("select has_column_privilege('rooftec_app', 'backup_run', 'free_disk_bytes', 'select') as a, has_column_privilege('rooftec_app', 'backup_run', 'second_copy', 'select') as b");
-    expect(priv.rows[0]).toEqual({ a: false, b: false });
+    expect(priv.rows[0]).toEqual({ a: true, b: false });
   }, 120_000);
 
   it("copies a second time to the storage account outside AWS, verifies it there, and records ok", async () => {
@@ -218,9 +219,13 @@ describe.skipIf(!hasDatabase || !tools)("A53: second copy, free disk space and t
         ROOFTEC_PSQL: `${process.env.PSQL ?? "psql"} -v ON_ERROR_STOP=1`,
         ROOFTEC_PG_RESTORE: `${process.env.PG_RESTORE ?? "pg_restore"} --no-owner --exit-on-error`,
         RESTORE_ADMIN_DB: ADMIN_URL!,
+        RESTORE_RECORD_DB: dbUrl,
         RESTORE_TARGET_PREFIX: new URL("/", ADMIN_URL!).toString(),
       },
     });
+    // The drill wrote its one record (migration 081).
+    const checks = await w.pool.query("select result, detail from restore_check order by checked_at desc");
+    expect(checks.rows[0]).toMatchObject({ result: "passed" });
     const name = /Restored database: (\S+)\./.exec(drill.stdout)?.[1];
     expect(drill.status, `${drill.stdout}\n${drill.stderr}`).toBe(0);
     expect(drill.stdout).toMatch(/PHOTOS VERIFIED: \d+ originals match their SHA-256\./);

@@ -964,5 +964,17 @@ export const SETTINGS_LIST: readonly SettingsListEntry[] = [
     ],
     "source": "photo-contract.md rule 4, plan A52b",
     "holdsBack": null
+  },
+  {
+    "id": "PHO-6",
+    "name": "Backup disk warning",
+    "value": "The Owner and an Admin get a bell notice when a nightly backup finds its disk more than 80 percent full (exactly 80 does not warn)",
+    "status": "Recorded",
+    "signed": "Recorded",
+    "setters": [
+      "Owner"
+    ],
+    "source": "plan 3.5, G23; A50a",
+    "holdsBack": null
   }
 ];

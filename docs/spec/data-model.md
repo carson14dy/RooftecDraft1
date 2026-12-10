@@ -146,6 +146,7 @@ This file is entity-level. Column names, types and value lists the plan does not
   - Return, as a negative cost (P8);
   - MaterialEvent (CG6): commitment, supplier acknowledgment, partial delivery, substitution (accepted or refused), return, supplier invoice and credit, payment.
   - A `purchase` MaterialEvent (A35, migration 120) also holds the price paid per unit (`paid_unit_cents`, above zero) or the reason it is unknown (`paid_price_unknown_reason`), and an optional supplier reference (`purchase_ref`); neither price field set reads "not entered" (unknown, never zero). No other kind holds them. The line's `unit_cents` stays the pricebook price and is never changed; only `purchase.read` sees the price paid.
+  - MaterialOrderSetting (A35, migration 121): append-only; one row names a supplier, a fulfilment (`pickup` or `delivery`) or both for an order, and the newest row that sets a field wins for it (`material_order_effective`). The order row is never changed. The fulfilment is chosen only on an order made `undecided`. Both choices may change until the order is complete (migration 122: every line's quantity known, nothing left to arrive or reorder, a return never reopens it, no lines is not complete; `material_order_complete`). Migration 121 shipped earlier locks (first delivery, first purchase or invoice) that 122 replaced. The order hold does not stop a choice; a cancelled agreement does. Owner/Admin and the General contractor write it. The fulfilment may be set back to `undecided` while the order is not complete; nothing clears a supplier.
 - **Rules:**
   - a draft order is created from the accepted version at execution, and purchase stays blocked by the hold (A15, S32);
   - fulfilled units are never reordered;
@@ -180,6 +181,8 @@ This file is entity-level. Column names, types and value lists the plan does not
   - **WorkflowState.**
   - **ExportBundle:** with its manifest ([backup-restore.md](backup-restore.md)).
   - **BackupRecord, RestoreDrill.**
+    - `backup_run` also keeps `disk_total_bytes` (migration 081, A50a): the size of the backups folder's disk when the run finished, beside `free_disk_bytes`. Null on older runs and when `df` cannot say; never 0 for unknown.
+    - `restore_check` (migration 081, A50a): one row for each restore drill, pass or fail (`id`, `checked_at`, `backup_file`, `result` in passed or failed, `detail`, a short fixed phrase with no ids, counts or names). Installation-wide like `backup_run`: no `company_id` and no row-level security, written only by the drill. The Owner and Admins read `id`, `checked_at`, `result` and `detail` through `backup.read`; the file name stays unreadable to the app.
   - **CapabilityLedger:** per feature, its mode and cost (A12).
   - **TaskRecord** (G7).
   - An operational error queue (CG16).

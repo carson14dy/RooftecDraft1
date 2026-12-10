@@ -465,6 +465,46 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     await complete(rt.id);
   });
 
+  it("o. a second Place order on a bought order writes its choice, or is 409 stale_revision with nothing bought; the page reads complete from the database", async () => {
+    const o = await makeOrder(relE, [6, 3]);
+    const place = (over: Record<string, unknown>, lineIdx = 0, units = 1) =>
+      post(w.ownerA, `/material-orders/${o.id}/purchase`, { idempotencyKey: key("po"), occurredOn: TODAY, lines: [{ lineId: o.lineIds[lineIdx], units }], ...over });
+    const first = await place({ supplierId: supA });
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    const row1 = await head(o.id);
+    // a new key on an order that already has a purchase: a different supplier and mode are written, not dropped
+    const second = await place({ supplierId: supB, fulfilment: "pickup" }, 1);
+    expect(second.status, JSON.stringify(second.body)).toBe(201);
+    expect((await rows(o.id)).length).toBe(2);
+    let view = (await mats(relE.projectId, w.ownerA)).body.orders.find((x: { id: string }) => x.id === o.id);
+    expect(view.effectiveSupplierId).toBe(supB);
+    expect(view.effectiveFulfilment).toBe("pickup");
+    // a stale head: refused whole, no purchase written (the same transaction)
+    const eventsOf = async () => Number((await w.pool.query("select count(*) as n from material_event where line_id = any($1)", [o.lineIds])).rows[0].n);
+    const before = await eventsOf();
+    const stale = await place({ supplierId: supA, expectedSettingId: row1 });
+    expect(stale.status, JSON.stringify(stale.body)).toBe(409);
+    expect(stale.body.error).toBe("stale_revision");
+    expect(await eventsOf()).toBe(before);
+    expect((await rows(o.id)).length).toBe(2);
+    // the head as read: written
+    const fresh = await place({ supplierId: supA, expectedSettingId: await head(o.id) });
+    expect(fresh.status, JSON.stringify(fresh.body)).toBe(201);
+    expect((await rows(o.id)).length).toBe(3);
+    // complete, from material_order_complete(): false with open units, true when delivered, still true after a return
+    const flag = async () => (await mats(relE.projectId, w.ownerA)).body.orders.find((x: { id: string }) => x.id === o.id).complete;
+    expect(await flag()).toBe(false);
+    for (const [i, n] of [6, 3].entries()) expect((await ev(w.ownerA, o.lineIds[i]!, "delivered", n)).status).toBe(201);
+    expect(await flag()).toBe(true);
+    const slip = Buffer.from(`%PDF-1.4\n% synthetic return slip ${key("slip")}\n%%EOF\n`, "latin1");
+    const up = await w.send(w.ownerA, "POST", `/api/projects/${relE.projectId}/job-documents`, slip, { "content-type": "application/pdf", "x-rooftec-idempotency-key": key("up"), "x-rooftec-kind": "return_photo" });
+    expect(up.status, JSON.stringify(up.body)).toBe(201);
+    expect((await ev(w.ownerA, o.lineIds[0]!, "returned", 1, { jobDocumentId: up.body.document.id })).status).toBe(201);
+    expect(await flag()).toBe(true);
+    view = (await mats(relE.projectId, w.ownerA)).body.orders.find((x: { id: string }) => x.id === o.id);
+    expect(view.complete).toBe(true);
+  });
+
   it("i. another company's owner cannot reach the order", async () => {
     const order = await draftOrder(relA.projectId);
     const r = await setting(w.ownerB, order.id, { supplierId: supA, expectedSettingId: null });

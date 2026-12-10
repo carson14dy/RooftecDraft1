@@ -11,7 +11,7 @@
 import type { Bag } from "../../../ui/runtime";
 import { ANSWER_WORD, FINDING_WORD, fromHundredths, HIDDEN_WORD, hundredths, type InspectionBody, type MeasurementV, pitchOf, riseText, type SectionV, type StructureV } from "./bag";
 import { t, tp } from "./words";
-import type { AreaIn, BatchItem, Done, Fetch, Label, PitchIn, Ticket } from "./writes-measure";
+import type { AreaIn, BatchItem, Done, Fetch, Label, PitchIn, SectionEdit, Ticket } from "./writes-measure";
 import { recordAnswer, recordFinding, reportHidden } from "./writes-inspection";
 import { addSection, addStructure, correctArea, correctPitch, editSection, isStale, retractArea, retractPitch, saveEdges } from "./writes-measure";
 
@@ -174,34 +174,51 @@ export function planSection(F: Fields, b: InspectionBody): Plan {
   const system = sysText ? (SYSTEMS[sysText] ?? null) : null;
   const ar = s0 ? areaChain(s0) : null;
   const want = s0 ? pitchIn(s0) : null;
+  const label = labelOf(F.how);
+  // The toggle opens on the pitch's label (secFields); flipping it is a change of how the PITCH was taken, or of a first area's.
+  const flipped = !!s0 && label !== (s0.pitchLabel ?? ar?.head?.label ?? "measured");
   if (s0 && ar?.head && !sqft && !E.sqft) E.sqft = t("A measured area is never cleared here. Use Retract a value in the row menu.");
   if (s0 && want && !pitch && !E.rise && !E.rise2) E.rise = t("A measured pitch is never cleared here. Use Retract a value in the row menu.");
   const chain = s0 ? (kind === "roof_area" ? s0.roofArea : s0.planArea) : null;
   const onFile = chain ? headOf(chain as never) : null;
   const cSq = !!onFile && !!sqft && !E.sqft && !sameArea(sqft, onFile.value ?? "0");
   const cP = !!want && !!pitch && !samePitch(pitch, want);
-  if ((cSq || cP) && !trim(F.why)) E.why = t("Say why the measured value changes.");
+  // Only the toggle changed on a pitch on file: the same pitch with the other label (the server keeps it as a new reading, with its reason).
+  const cL = flipped && !!want && !!pitch && samePitch(pitch, want);
+  if ((cSq || cP || cL) && !trim(F.why)) E.why = t("Say why the measured value changes.");
   if (Object.keys(E).length) return { E };
-  const label = labelOf(F.how);
+  // A correction of an area keeps how that area was taken: its method, its source and whether its total includes waste (the toggle is the pitch's).
+  const headId = onFile && chain?.headId ? chain.headId : null;
   const area: AreaIn | null = sqft && (!s0 || !onFile || cSq)
-    ? { kind, value: sqft, method: kind === "plan_area" ? "footprint" : label === "entered" ? "typed_report_total" : "sloped_area_on_roof", source: label === "entered" ? "Typed from a report" : "Measured on the roof", ...(kind === "plan_area" ? { footprintEdge: F.traced === "drip line" ? "drip_line" as const : "walls" as const } : {}), ...(onFile && chain?.headId ? { supersedes: chain.headId, reason: trim(F.why) } : {}) }
+    ? {
+        kind, value: sqft,
+        method: kind === "plan_area" ? "footprint" : onFile && headId ? (onFile.method as AreaIn["method"]) : label === "entered" ? "typed_report_total" : "sloped_area_on_roof",
+        source: onFile && headId ? onFile.source : label === "entered" ? "Typed from a report" : "Measured on the roof",
+        ...(kind === "plan_area" ? { footprintEdge: F.traced === "drip line" ? "drip_line" as const : "walls" as const } : {}),
+        ...(onFile && headId && onFile.includesWaste ? { includesWaste: true } : {}),
+        ...(onFile && headId ? { supersedes: headId, reason: trim(F.why) } : {}),
+      }
     : null;
   if (!s0) {
     return { run: (f, projectId, k) => addSection(f, projectId, F.struct!, { name, pitch, label, stories: stories ?? null, layers: layers ?? null, system, eave: eave || null, area }, k), done: tp("The section {1} was saved.", name) };
   }
+  // A flip nothing carries (no pitch to relabel, no first area to label) would send nothing and still say saved.
+  if (flipped && !pitch && !(area && !onFile)) return { E: {}, msg: t("The area keeps how it was taken. To change that, correct the area, or set the toggle back.") };
   const sameN = (a: string, c: string | number | null | undefined) => (c === null || c === undefined ? a === "" : a !== "" && Number(a) === Number(c));
+  const edit: SectionEdit = {
+    section: { id: s0.id, revision: s0.revision ?? 0 },
+    ...(name !== s0.name ? { name } : {}),
+    ...(pitch && (!samePitch(pitch, want) || cL) ? { pitch: { value: pitch, label, ...(want ? { reason: trim(F.why) } : {}) } } : {}),
+    // A field cleared on the sheet is cleared on the section (null), not dropped.
+    ...((stories ?? null) !== (s0.stories ?? null) ? { stories: stories ?? null } : {}), ...((layers ?? null) !== (s0.layers ?? null) ? { layers: layers ?? null } : {}), ...(system !== (s0.system ?? null) ? { system } : {}),
+    ...(!sameN(eave, s0.eaveOverhangIn) ? { eave: eave || null } : {}),
+    ...(area ? { area } : {}),
+  };
+  // Nothing differs from what is on file: nothing is sent, so nothing is said to be saved.
+  if (Object.keys(edit).length === 1) return { E: {}, msg: t("Nothing was changed, so nothing was saved.") };
   return {
-    done: cSq || cP ? tp("Correction recorded on {1}. The old value stays in the history.", name) : tp("The section {1} was saved.", name),
-    run: (f, projectId, k) =>
-      editSection(f, projectId, {
-        section: { id: s0.id, revision: s0.revision ?? 0 },
-        ...(name !== s0.name ? { name } : {}),
-        ...(pitch && !samePitch(pitch, want) ? { pitch: { value: pitch, label, ...(want ? { reason: trim(F.why) } : {}) } } : {}),
-        // A field cleared on the sheet is cleared on the section (null), not dropped.
-        ...((stories ?? null) !== (s0.stories ?? null) ? { stories: stories ?? null } : {}), ...((layers ?? null) !== (s0.layers ?? null) ? { layers: layers ?? null } : {}), ...(system !== (s0.system ?? null) ? { system } : {}),
-        ...(!sameN(eave, s0.eaveOverhangIn) ? { eave: eave || null } : {}),
-        ...(area ? { area } : {}),
-      }, k),
+    done: cSq || cP || cL ? tp("Correction recorded on {1}. The old value stays in the history.", name) : tp("The section {1} was saved.", name),
+    run: (f, projectId, k) => editSection(f, projectId, edit, k),
   };
 }
 
@@ -235,7 +252,7 @@ export function planCorrect(F: Fields, b: InspectionBody): Plan {
   if (Object.keys(E).length) return { E };
   if (field === "sq") {
     const head = ar.head!;
-    return { run: (f, projectId, k) => correctArea(f, projectId, s.id, { kind: "roof_area", value: sqft, method: head.method === "typed_report_total" ? "typed_report_total" : "sloped_area_on_roof", source: head.source, supersedes: ar.headId!, reason: why }, k), done: tp("Correction recorded on {1}. The old value stays in the history.", s.name) };
+    return { run: (f, projectId, k) => correctArea(f, projectId, s.id, { kind: "roof_area", value: sqft, method: head.method === "typed_report_total" ? "typed_report_total" : "sloped_area_on_roof", source: head.source, ...(head.includesWaste ? { includesWaste: true } : {}), supersedes: ar.headId!, reason: why }, k), done: tp("Correction recorded on {1}. The old value stays in the history.", s.name) };
   }
   return { run: (f) => correctPitch(f, s.id, { revision: s.revision ?? 0, pitch: pitch!, label: s.pitchLabel ?? "entered", reason: why }), done: tp("Correction recorded on {1}. The old value stays in the history.", s.name) };
 }
@@ -250,7 +267,7 @@ export function planRetract(F: Fields, b: InspectionBody): Plan {
   const ar = areaChain(s);
   if (!ar.head || !ar.headId) return { E: {}, msg: t("This section has no area to retract.") };
   return {
-    run: (f, projectId, k) => retractArea(f, projectId, s.id, { kind: ar.kind, method: ar.head!.method, source: ar.head!.source, supersedes: ar.headId!, reason: why }, k),
+    run: (f, projectId, k) => retractArea(f, projectId, s.id, { kind: ar.kind, method: ar.head!.method, source: ar.head!.source, includesWaste: ar.head!.includesWaste, supersedes: ar.headId!, reason: why }, k),
     done: tp("Area retracted on {1}. It reads unknown now; the old value stays in the history.", s.name),
   };
 }
@@ -290,7 +307,7 @@ export function planEdges(F: Fields, b: InspectionBody): Plan {
     const head = cur && cur.known ? cur.value : null;
     if (head && Number(head.value) === total) continue;
     if (head) corrects = true;
-    items.push({ kind, method: typed ? "typed_report_total" : "tape", edge: { feet: a as string, ...(i === null ? {} : { inches: i as string }) }, ...(head && st.edges[kind]?.headId ? { supersedes: st.edges[kind]!.headId! } : {}) });
+    items.push({ kind, method: typed ? "typed_report_total" : "tape", edge: { feet: a as string, ...(i === null ? {} : { inches: i as string }) }, ...(head && st.edges[kind]?.headId ? { supersedes: st.edges[kind]!.headId! } : {}), ...(typed && head?.includesWaste ? { includesWaste: true } : {}) });
   }
   for (const [k, kind] of COUNT_ROWS) {
     const c = whole(F[k]);
@@ -499,7 +516,7 @@ export function sheetBag(i: SheetIn): Bag {
       name: cs?.name ?? "",
       fields: csHas.map(([k, lab]) => ({ label: lab, pressed: cf === k ? "true" : "false", pick: pick("field", k!) })),
       isSq: cf === "sq", isPitch: cf === "pitch",
-      cur: !cs ? "" : cf === "sq" ? (cs.area.squares.known ? `${cs.area.squares.value} sq` : t("unknown")) : pitchOf(cs.pitchText),
+      cur: !cs ? "" : cf === "sq" ? (cs.area.squares.known ? `${cs.area.squares.value} sq` : csAr?.head?.includesWaste ? `${csAr.head.value} sq ft · ${t("includes waste")}` : t("unknown")) : pitchOf(cs.pitchText),
       pmodes: opts("pmode", [["one", t("One pitch")], ["range", t("A range")]]), range: F.pmode === "range", label: s.busy ? t("Saving…") : t("Save the correction"), retLabel: s.busy ? t("Saving…") : t("Retract"),
     },
     pgStrKinds: opts("kind", [["House", t("House")], ["Detached garage", t("Detached garage")], ["Other", t("Other")]]),

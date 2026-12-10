@@ -160,6 +160,24 @@ describe.skipIf(!hasDatabase)("A30: the engine contract for the Measure screen",
     });
   });
 
+  describe("locked: a section left out of the scope (SF3)", () => {
+    it("carries scope per section, for every reader, so the card leaves a left-out section out of its totals", async () => {
+      const base = oneSection("1800", "6");
+      const spec = { ...base, sections: [...base.sections, { id: "B", structureId: "h", name: "B shed", system: "asphalt_shingle", stories: 1, layers: 1, pitch: "4", roofSqFt: "700", excluded: "Not part of this job" }] };
+      const job = await buildRoof(w, sales, "55 Contract Left Out Ave", spec);
+      expect((await view(w.ownerA, job)).locked).toBeNull();
+      const v = await prepared(w, sales, job.projectId, { pricing: CASH });
+      await approved(w, w.ownerA, v.version.id);
+      expect((await accept(w, w.ownerA, v.version.id)).status).toBe(200);
+      for (const m of [w.ownerA, sales, jaran]) {
+        const l = (await view(m, job)).locked;
+        expect(l.sections.map((x: { id: string; scope: string }) => [x.id, x.scope]), "a left-out section is marked out, the rest in").toEqual([[job.sections.A, "in"], [job.sections.B, "out"]]);
+      }
+      // The Owner reads the amounts: the left-out section is not priced.
+      expect((await view(w.ownerA, job)).locked.sections[1].customerPrice.known).toBe(false);
+    });
+  });
+
   describe("takeoff.materialsTotal", () => {
     it("is the sum of the extended lines for a supplier-price reader and absent for the rest", async () => {
       const v = await view(w.ownerA, open);

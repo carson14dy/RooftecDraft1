@@ -193,7 +193,7 @@ describe("a 409 and a lost connection", () => {
 const ok = <T>(value: T) => ({ known: true as const, value });
 const no = (reason: string) => ({ known: false as const, reason });
 const NONE = { current: no("not measured"), headId: null, versions: 0 };
-const head = (kind: string, value: string, method = "sloped_area_on_roof"): MeasurementV & { footprintEdge?: string } => ({ id: "m", kind, value, display: value, method, label: "measured", source: "Measured on the roof", retracted: false, measuredAt: "2026-12-01T18:00:00.000Z", recordedByName: "Wren Tester", recordedAt: "2026-12-01T18:00:00.000Z" });
+const head = (kind: string, value: string, method = "sloped_area_on_roof"): MeasurementV & { footprintEdge?: string } => ({ id: "m", kind, value, display: value, method, label: "measured", source: "Measured on the roof", includesWaste: false, retracted: false, measuredAt: "2026-12-01T18:00:00.000Z", recordedByName: "Wren Tester", recordedAt: "2026-12-01T18:00:00.000Z" });
 const front = (): SectionV => ({
   id: "s1", structureId: "st1", name: "Front", revision: 5, pitchText: { exact: "6.00", low: null, high: null, highInclusive: null }, pitchLabel: "measured", stories: 1, layers: 1, system: "asphalt_shingle", excluded: false, exclusionReason: null,
   roofArea: { current: ok(head("roof_area", "1840")), headId: "area1", versions: 1 }, planArea: NONE, draft: null, scope: { kind: "in-scope" },
@@ -217,9 +217,8 @@ describe("the section sheet", () => {
   it("opens with what is on file and saves nothing when nothing changed", async () => {
     const F = secFields(body(), "s1", null);
     expect(F).toMatchObject({ mode: "edit", name: "Front", rise: "6.00", sqft: "1840", how: "Gauge on the roof", system: "asphalt shingle", stories: "1" });
-    const { f, calls } = fake();
-    expect((await run(planSection(F, body()), f)).ok).toBe(true);
-    expect(calls).toHaveLength(0);
+    // Nothing differs, so nothing is sent and nothing is said to be saved (SF2).
+    expect(planSection(F, body())).toMatchObject({ E: {}, msg: "Nothing was changed, so nothing was saved." });
   });
   it("needs a reason to change a measured pitch or area, then sends the correction with it", async () => {
     const F = { ...secFields(body(), "s1", null), rise: "7", sqft: "1900" };
@@ -470,5 +469,90 @@ describe("the page", () => {
     expect(routes.indexOf('"routes/project-measure.tsx"')).toBeLessThan(routes.indexOf("_old-screens"));
     expect(routes).not.toContain("project-measurements");
     expect(existsSync(new URL("../../app/routes/project-measurements.tsx", import.meta.url))).toBe(false);
+  });
+});
+
+// ---------- review findings: a typed report total that includes waste (blocker), the area's own method (SF1), a Save that sends nothing (SF2) ----------
+describe("a typed report total that includes waste stays that way when it is corrected or retracted (the old F2)", () => {
+  /** A section whose area is a typed report total of 2300 sq ft that includes waste, entered, and whose pitch is a gauge reading. */
+  const wasteBody = (waste = true): InspectionBody => {
+    const b = body();
+    const area = { ...head("roof_area", "2300", "typed_report_total"), label: "entered" as const, source: "Synthetic report p.2", includesWaste: waste };
+    b.measure.structures[0]!.sections[0] = { ...front(), roofArea: { current: ok(area), headId: "wasteArea", versions: 1 }, area: { squares: no("net area unknown: the total includes waste"), method: "typed_report_total", exactSqFt: null } };
+    return b;
+  };
+  it("sends includesWaste, the head's method and its source when the Correct sheet changes the total", async () => {
+    const { f, calls } = fake({ body: {} });
+    await run(planCorrect({ ...corFields(front()), field: "sq", val: "23.10", why: "typo in the report total" }, wasteBody()), f);
+    expect(calls[0]!.body).toMatchObject({ kind: "roof_area", value: "2310", method: "typed_report_total", source: "Synthetic report p.2", includesWaste: true, supersedes: "wasteArea" });
+  });
+  it("sends it from the Edit sheet too, though the sheet's gauge/typed toggle reads the pitch's label (measured)", async () => {
+    const F = { ...secFields(wasteBody(), "s1", null), sqft: "2310", why: "typo in the report total" };
+    expect(F.how).toBe("Gauge on the roof");
+    const { f, calls } = fake({ body: {} });
+    await run(planSection(F, wasteBody()), f);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body).toMatchObject({ kind: "roof_area", value: "2310", method: "typed_report_total", source: "Synthetic report p.2", includesWaste: true, supersedes: "wasteArea" });
+  });
+  it("sends it on a retraction", async () => {
+    const { f, calls } = fake({ body: {} });
+    await run(planRetract({ ...corFields(front()), field: "sq", why: "Wrong roof" }, wasteBody()), f);
+    expect(calls[0]!.body).toMatchObject({ retract: true, method: "typed_report_total", includesWaste: true, supersedes: "wasteArea" });
+  });
+  it("sends nothing about waste for a net area, and a gauge area keeps its own method and source (SF1)", async () => {
+    const a = fake({ body: {} });
+    await run(planCorrect({ ...corFields(front()), field: "sq", val: "19.00", why: "x" }, wasteBody(false)), a.f);
+    expect(a.calls[0]!.body).toMatchObject({ method: "typed_report_total" });
+    expect(a.calls[0]!.body).not.toHaveProperty("includesWaste");
+    // The Edit sheet's toggle reads "Typed from a report" (a typed pitch); the area on file was taken on the roof: its correction stays a gauge area.
+    const b = body();
+    b.measure.structures[0]!.sections[0] = { ...front(), pitchLabel: "entered" };
+    const F = { ...secFields(b, "s1", null), sqft: "1900", why: "Tape was short" };
+    expect(F.how).toBe("Typed from a report");
+    const c = fake({ body: {} });
+    await run(planSection(F, b), c.f);
+    expect(c.calls[0]!.body).toMatchObject({ method: "sloped_area_on_roof", source: "Measured on the roof", supersedes: "area1" });
+    expect(c.calls[0]!.body).not.toHaveProperty("includesWaste");
+  });
+  it("shows on the Correct sheet that the total on file includes waste", () => {
+    const b = wasteBody();
+    const sh = sheetBag({ s: { ...NO_SHEET, pop: "PG-COR", F: { ...corFields(front()), field: "sq" } }, body: b, jobNumber: "P-1", offline: false, zone: "America/Chicago", setField: () => {}, close: () => {}, save: () => {}, reload: () => {}, keep: () => {}, menu: { edit: () => {}, correct: () => {}, retract: () => {}, out: () => {}, back: () => {}, key: () => {} } });
+    expect((sh.pgCor as Record<string, string>).cur).toBe("2300 sq ft · includes waste");
+  });
+});
+
+describe("a Save that would send nothing says so, and never says it saved (SF2)", () => {
+  const flip = (b: InspectionBody, id: string) => ({ ...secFields(b, id, null), how: HOW_TYPED });
+  it("refuses a Save that changes nothing at all", () => {
+    expect(planSection(secFields(body(), "s1", null), body())).toMatchObject({ E: {}, msg: expect.stringContaining("Nothing was changed") });
+  });
+  it("sends the pitch's label change (same pitch, new label) with a reason when only the toggle flipped on a pitch on file", async () => {
+    const F = flip(body(), "s1");
+    expect(planSection(F, body())).toMatchObject({ E: { why: "Say why the measured value changes." } });
+    const { f, calls } = fake({ body: {} });
+    await run(planSection({ ...F, why: "It was typed from the report" }, body()), f);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ method: "PATCH", path: "/api/sections/s1", body: { revision: 5, pitch: "6.00", pitchLabel: "entered", pitchSource: "report", reason: "It was typed from the report" } });
+  });
+  it("refuses a toggle flip that nothing can carry (no pitch on file, an area on file): the area keeps how it was taken", () => {
+    const b = body();
+    b.measure.structures[0]!.sections[0] = { ...front(), pitchText: { exact: null, low: null, high: null, highInclusive: null }, pitchLabel: null };
+    expect(secFields(b, "s1", null).how).toBe("Gauge on the roof");
+    const p = planSection(flip(b, "s1"), b);
+    expect(p).toMatchObject({ E: {}, msg: expect.stringContaining("correct the area") });
+    expect("run" in p).toBe(false);
+  });
+});
+
+describe("an edge typed from a report that includes waste keeps that when it is corrected (the batch carries it per value)", () => {
+  it("sends includesWaste on the item that replaces such an edge, and on no other", async () => {
+    const b = body();
+    b.measure.structures[0]!.edges = { eave: { current: ok({ ...head("eave", "510", "typed_report_total"), label: "entered" as const, includesWaste: true }), headId: "eaveHead", versions: 1 } };
+    const F = { ...edgeFields(b), how: HOW_TYPED, eavesFt: "40", rakesFt: "20" };
+    const { f, calls } = fake({ body: {} });
+    const done = await saveSheet({ ...NO_SHEET, pop: "PG-EDGE", F }, b, f, "job1", W.newTicket(), "Re-read the report");
+    expect(done.kind).toBe("ok");
+    expect(calls[0]!.body.items[0]).toMatchObject({ kind: "eave", method: "typed_report_total", supersedes: "eaveHead", includesWaste: true });
+    expect(calls[0]!.body.items[1]).not.toHaveProperty("includesWaste");
   });
 });

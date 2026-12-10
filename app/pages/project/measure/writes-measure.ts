@@ -87,6 +87,8 @@ export interface AreaIn {
   method: "sloped_area_on_roof" | "typed_report_total" | "footprint";
   source: string;
   footprintEdge?: "walls" | "drip_line";
+  /** A typed report total that already includes waste (P10). A correction of one carries it on, or the server stores the new total as a net area. */
+  includesWaste?: boolean;
   /** The head of this area's chain, when there is one: this is then a correction. */
   supersedes?: string | null;
   reason?: string | null;
@@ -95,6 +97,7 @@ export interface AreaIn {
 const areaBody = (projectId: string, sectionId: string, a: AreaIn, key: string) => ({
   key, kind: a.kind, sectionId, method: a.method, source: a.source, value: a.value,
   ...(a.kind === "plan_area" ? { footprintEdge: a.footprintEdge ?? "walls" } : {}),
+  ...(a.includesWaste && a.method === "typed_report_total" ? { includesWaste: true } : {}),
   ...(a.supersedes ? { supersedes: a.supersedes, reason: clean(a.reason) } : {}),
 });
 
@@ -190,9 +193,9 @@ export async function correctArea(f: Fetch, projectId: string, sectionId: string
 }
 
 /** PG-RET, area: retract the area on file; the section's area reads unknown after. The reason is required. */
-export async function retractArea(f: Fetch, projectId: string, sectionId: string, v: { kind: "roof_area" | "plan_area"; method: string; source: string; supersedes: string; reason: string }, k: Ticket): Promise<Done> {
+export async function retractArea(f: Fetch, projectId: string, sectionId: string, v: { kind: "roof_area" | "plan_area"; method: string; source: string; includesWaste?: boolean; supersedes: string; reason: string }, k: Ticket): Promise<Done> {
   if (!clean(v.reason)) return refuse(t("Say why it is retracted."));
-  return steps(k, [["area", () => send(f, "POST", `/api/projects/${projectId}/measurements`, { key: keyOf(k, "area"), kind: v.kind, sectionId, method: v.method, source: v.source, retract: true, supersedes: v.supersedes, reason: clean(v.reason) })]]);
+  return steps(k, [["area", () => send(f, "POST", `/api/projects/${projectId}/measurements`, { key: keyOf(k, "area"), kind: v.kind, sectionId, method: v.method, source: v.source, ...(v.includesWaste && v.method === "typed_report_total" ? { includesWaste: true } : {}), retract: true, supersedes: v.supersedes, reason: clean(v.reason) })]]);
 }
 
 /** PG-COR, pitch: a new pitch for the section (a PATCH with the reason, which the section's history keeps). The reason is required. */
@@ -228,6 +231,8 @@ export interface BatchItem {
   source?: string;
   /** The head of this value's chain when one is on file: a correction. */
   supersedes?: string;
+  /** An edge typed from a report whose total includes waste: a correction of one carries it on (as for an area). */
+  includesWaste?: boolean;
 }
 /**
  * POST /projects/:id/measurements/batch (server/measurements.ts, engine PR 120): the edge and count values of one structure saved together or not at

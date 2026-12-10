@@ -38,7 +38,7 @@ const JOB = "11111111-1111-1111-1111-111111111111";
 const head = (jobNumber: string): JobHead => ({ id: JOB, jobNumber, status: "open", revision: 1, work_type: "replacement", lead_source: "referral", address_line: "1 Test St", unit: null, city: "Sioux Falls" });
 const NONE: ChainV = { current: no("not measured"), headId: null, versions: 0 };
 const meas = (kind: string, by: string, at: string, label: "measured" | "entered" = "measured"): ChainV => ({
-  current: ok({ id: "m-" + kind + at, kind, value: "1", display: "1", method: "tape", label, source: "s", retracted: false, measuredAt: at, recordedByName: by, recordedAt: at }), headId: "h", versions: 1,
+  current: ok({ id: "m-" + kind + at, kind, value: "1", display: "1", method: "tape", label, source: "s", includesWaste: false, retracted: false, measuredAt: at, recordedByName: by, recordedAt: at }), headId: "h", versions: 1,
 });
 interface SecOpts { id: string; name: string; structureId: string; rise?: string; sq?: string; sqft?: string; layers?: number; draft?: string; by?: string; at?: string; foot?: boolean }
 const NO_PITCH = { exact: null, low: null, high: null, highInclusive: null };

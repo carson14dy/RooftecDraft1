@@ -39,7 +39,7 @@ const no = (reason: string) => ({ known: false as const, reason });
 const NONE = { current: no("not measured"), headId: null, versions: 0 };
 const NO_PITCH = { exact: null, low: null, high: null, highInclusive: null };
 const measured = (at = "2026-12-01T18:00:00.000Z", label: "measured" | "entered" = "measured") => ({
-  current: ok({ id: "m1", kind: "roof_area", value: "1", display: "1", method: "tape", label, source: "s", retracted: false, measuredAt: at, recordedByName: "Wren Tester", recordedAt: at }), headId: "h", versions: 1,
+  current: ok({ id: "m1", kind: "roof_area", value: "1", display: "1", method: "tape", label, source: "s", includesWaste: false, retracted: false, measuredAt: at, recordedByName: "Wren Tester", recordedAt: at }), headId: "h", versions: 1,
 });
 function sec(o: { id: string; name: string; sq?: string; rise?: string; draft?: string; excluded?: boolean }): SectionV {
   const has = o.sq !== undefined;
@@ -164,11 +164,26 @@ describe("locked after acceptance", () => {
     // No section edit, add, answer or edge control on the lock card.
     expect(b).toMatchObject({ pgColAct: false, pgSecBtns: false, pgSecAddOn: false, pgCanAnswer: false, pgWasteBtn: false });
   });
-  it("reads a locked section that is unknown as unknown, and the total with it (never 0.00)", () => {
-    const l = { ...LOCKED, sections: [LOCKED.sections[0]!, { ...LOCKED.sections[1]!, squares: no("not measured"), customerPrice: no("not priced: excluded from the scope") }] };
+  it("reads an in-scope locked section that is unknown as unknown, and the total with it (never 0.00)", () => {
+    const l = { ...LOCKED, sections: [LOCKED.sections[0]!, { ...LOCKED.sections[1]!, scope: "in" as const, squares: no("not measured"), customerPrice: no("not priced") }] };
     const b = bag({}, { inspection: body({ locked: l }) });
     expect(b.pgLockTotal).toBe("unknown");
     expect((b.pgLockRows as Array<Record<string, string>>)[1]).toMatchObject({ sq: "unknown", price: "unknown" });
+  });
+  it("names a section left out of the scope as not in this scope and leaves it out of the squares total, even one with squares (SF3)", () => {
+    const l = { ...LOCKED, sections: [{ ...LOCKED.sections[0]!, scope: "in" as const }, { ...LOCKED.sections[1]!, scope: "out" as const, squares: ok("8.20"), customerPrice: no("not priced: excluded from the scope") }] };
+    const b = bag({}, { inspection: body({ locked: l }) });
+    expect(b.pgLockTotal).toBe("14.60 billable squares"); // not 22.80
+    expect(b.pgLockRows).toEqual([{ name: "Main roof", pitch: "6.00/12", sq: "14.60", price: "$5,402.00" }, { name: "Garage", pitch: "4.00/12", sq: "not in this scope", price: "not in this scope" }]);
+    // A reader without the amounts still sees the section marked (the squares cell), and no price.
+    const gc = { ...l, sections: l.sections.map(({ customerPrice: _c, ...s }) => s), total: undefined };
+    const g = bag({ role: "general_contractor" }, { inspection: body({ locked: gc as never, amounts: false }) });
+    expect(g.pgLockTotal).toBe("14.60 billable squares");
+    expect((g.pgLockRows as Array<Record<string, string>>)[1]).toMatchObject({ sq: "not in this scope", price: "" });
+  });
+  it("reads a locked job with no section in scope as unknown squares, never 0.00", () => {
+    const l = { ...LOCKED, sections: LOCKED.sections.map((s) => ({ ...s, scope: "out" as const })) };
+    expect(bag({}, { inspection: body({ locked: l }) }).pgLockTotal).toBe("unknown");
   });
   it("shows no price column to a reader who may not read the amounts (the server left them out)", () => {
     const l = { ...LOCKED, sections: LOCKED.sections.map(({ customerPrice: _c, ...s }) => s), total: undefined };

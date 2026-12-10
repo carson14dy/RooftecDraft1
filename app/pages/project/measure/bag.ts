@@ -35,6 +35,8 @@ export interface MeasurementV {
   method: string;
   label: "measured" | "entered";
   source: string;
+  /** A typed report total that already includes waste (P10): a correction or retraction of it sends this on, or the server stores it as a net area. */
+  includesWaste: boolean;
   retracted: boolean;
   measuredAt: string;
   recordedByName: string | null;
@@ -144,7 +146,8 @@ export interface LockedV {
   versionNumber: number;
   acceptedAt: string;
   /** pitch is text as the server writes it ("6.00/12", or "a-b/12" for a range). A section's customerPrice is the takeoff line's shape: cash and insurance, or unknown. */
-  sections: Array<{ id: string; structureId: string; name: string; pitch: Maybe<string>; squares: Maybe<string>; customerPrice?: { cash: Money; insurance: Money } | { known: false; reason: string } }>;
+  /** `scope` "out" is a section left out of the scope: shown on the card, never added to its totals. Missing reads as in. */
+  sections: Array<{ id: string; structureId: string; name: string; scope?: "in" | "out"; pitch: Maybe<string>; squares: Maybe<string>; customerPrice?: { cash: Money; insurance: Money } | { known: false; reason: string } }>;
   total?: { customerPrice: Money };
 }
 export interface MayV {
@@ -423,14 +426,17 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
 
   // ---------- locked: the pinned measurements of the accepted version, no edit controls ----------
   if (locked) {
+    const left = (s: LockedV["sections"][number]) => s.scope === "out";
+    // A section left out of the scope is named on the card and read "not in this scope" (as the board's section rows do); it is not in the totals.
     const rows = locked.sections.map((s) => ({
       name: s.name,
       pitch: !s.pitch.known ? t("unknown") : s.pitch.value.includes("/") ? s.pitch.value : `${riseText(s.pitch.value)}/12`,
-      sq: s.squares.known ? s.squares.value : t("unknown"),
-      price: s.customerPrice === undefined ? "" : "cash" in s.customerPrice && s.customerPrice.cash.known ? s.customerPrice.cash.value : t("unknown"),
+      sq: left(s) ? t("not in this scope") : s.squares.known ? s.squares.value : t("unknown"),
+      price: s.customerPrice === undefined ? "" : left(s) ? t("not in this scope") : "cash" in s.customerPrice && s.customerPrice.cash.known ? s.customerPrice.cash.value : t("unknown"),
     }));
-    const hs = locked.sections.map((s) => (s.squares.known ? hundredths(s.squares.value) : null));
-    const sum = locked.sections.length > 0 && hs.every((h) => h !== null) ? (hs as number[]).reduce((a, h) => a + h, 0) : null;
+    const inScope = locked.sections.filter((s) => !left(s));
+    const hs = inScope.map((s) => (s.squares.known ? hundredths(s.squares.value) : null));
+    const sum = inScope.length > 0 && hs.every((h) => h !== null) ? (hs as number[]).reduce((a, h) => a + h, 0) : null;
     const money = locked.total !== undefined || locked.sections.some((s) => s.customerPrice !== undefined);
     const hc = b.hiddenCondition.current;
     const hcRec = hc.known ? hc.value : null;

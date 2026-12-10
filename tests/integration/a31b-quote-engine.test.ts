@@ -270,6 +270,15 @@ describe.skipIf(!hasDatabase)("A31b: the withdraw route", () => {
     expect(r.body.version.stateReason).toBe("Customer wants a different scope");
   });
 
+  it("takes the default reason for a blank or whitespace reason, not a 400", async () => {
+    for (const reason of ["", "   "]) {
+      const id = await draftBy(w.estimatorA);
+      const r = await withdraw(w.estimatorA, id, { reason });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.version.stateReason).toBe("Withdrawn by the preparer");
+    }
+  });
+
   it("refuses everyone but the preparer with 403: another Sales, a Project manager, the Owner", async () => {
     const id = await draftBy(w.estimatorA);
     for (const m of [other, pm, w.ownerA]) expect((await withdraw(m, id)).status, m.email).toBe(403);
@@ -338,11 +347,13 @@ describe.skipIf(!hasDatabase)("A31b: compare", () => {
     expect((await cmp(w.ownerA, first, "00000000-0000-4000-8000-000000000000")).status).toBe(404);
   });
 
-  it("refuses two versions of different projects with 400", async () => {
+  it("answers 404 for a version of another project, as for a missing id (the id's existence is not revealed)", async () => {
     const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
     const elsewhere = (await prepared(w, w.ownerA, built.projectId, { pricing: CASH })).version.id as string;
     const r = await cmp(w.ownerA, first, elsewhere);
-    expect([r.status, r.body.error]).toEqual([400, "different_projects"]);
+    const missing = await cmp(w.ownerA, first, "00000000-0000-4000-8000-000000000000");
+    expect([r.status, r.body.error]).toEqual([404, "not_found"]);
+    expect([r.status, r.body]).toEqual([missing.status, missing.body]);
   });
 
   it("withholds every amount from a General contractor and from Sales on another rep's job, in the raw body; the job's own seller sees them", async () => {
@@ -426,6 +437,24 @@ describe.skipIf(!hasDatabase)("A31b: signed copy", () => {
     // The same bytes again, a new key: the same file, nothing new.
     const again = await attach(handler, p.versionId, bytes);
     expect([again.status, again.body.file.id]).toEqual([200, r.body.file.id]);
+    // The download's hash header is the signed copy's own hash, named for the file, not the quote document.
+    const got = await w.fetchBytes(handler, `/api/quote-versions/${p.versionId}/signed-copy`);
+    expect(got.headers.get("x-rooftec-file-sha256")).toBe(createHash("sha256").update(bytes).digest("hex"));
+    expect(got.headers.get("x-rooftec-document-sha256")).toBeNull();
+  });
+
+  it("a retry with the same key returns the stored copy even after the version was accepted; a new key on the accepted version stays 409", async () => {
+    const p = await sent();
+    const bytes = pdf("retry");
+    const headers = { "x-rooftec-idempotency-key": key("sgnretry") };
+    const first = await attach(p.handler, p.versionId, bytes, headers);
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    expect((await accept(w, w.ownerA, p.versionId)).status).toBe(200);
+    const replay = await attach(p.handler, p.versionId, bytes, headers);
+    expect([replay.status, replay.body.file.id]).toEqual([200, first.body.file.id]);
+    expect((await attach(p.handler, p.versionId, bytes)).status).toBe(409);
+    // The same key for different bytes is still a reused key.
+    expect((await attach(p.handler, p.versionId, pdf("other"), headers)).status).toBe(409);
   });
 
   it("the Owner attaches one too, and a version with none says so", async () => {

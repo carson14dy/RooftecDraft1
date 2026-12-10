@@ -957,7 +957,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     };
     const a = await load(aId);
     const b = await load(bId);
-    if (a.v.project_id !== b.v.project_id) throw new HttpError(400, "different_projects", "Compare two versions of the same project.");
+    // A version on another project answers as a missing id does, so the compare never reveals that the other id exists.
+    if (a.v.project_id !== b.v.project_id) throw new HttpError(404, "not_found", "Not found.");
     return { body: { compare: compareVersions(a.comparable, b.comparable) } };
   }));
 
@@ -1078,7 +1079,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
   api.post("/quote-versions/:id/withdraw", route("estimate.prepare", async (req, actor, c) => {
     const id = idParam(req);
     const b = obj(req.body);
-    const typed = b.reason === undefined || b.reason === null ? null : line(b, "reason", 500);
+    // A blank or whitespace reason takes the default, as an absent one does.
+    const typed = b.reason === undefined || b.reason === null || (typeof b.reason === "string" && b.reason.trim() === "") ? null : line(b, "reason", 500);
     const v = await lockedVersion(c, id);
     if (v.prepared_by !== actor.userId) throw new HttpError(403, "forbidden", "Only the person who prepared a version withdraws it; the Owner or an Admin voids instead.");
     if (v.amends_id !== null) throw new HttpError(409, "not_withdrawable", "A change order is not withdrawn; the Owner or an Admin returns or voids it.");
@@ -1234,9 +1236,6 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       if (!handedOver || (actor.role !== "owner_admin" && actor.role !== "estimator" && actor.role !== "project_manager")) {
         throw new HttpError(403, "forbidden", "Only the Owner, an Admin or the member who handed this quote over attaches its signed copy.");
       }
-      if (v.amends_id !== null) throw new HttpError(409, "not_quote", "A change order's signed file is its returned file; this is for a quote version.");
-      if (v.state !== "approved" && v.state !== "issued") throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.withdrawn ? "withdrawn" : v.state}; only an approved or issued quote takes a signed copy.`);
-      if (v.document_sha256 === null) throw new HttpError(409, "version_closed", "This version has no customer document yet.");
       const fileSha = sha256Hex(file.bytes);
       const requestSha256 = sha256Hex(canonicalJson({ versionId: id, method, mediaType: file.mediaType, sha256: fileSha }));
       const cols = "id, version_id, method, media_type, byte_size, sha256, document_sha256, created_by, created_at";
@@ -1247,6 +1246,9 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         if (keyed[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
         return { body: { file: view(keyed[0]) } };
       }
+      if (v.amends_id !== null) throw new HttpError(409, "not_quote", "A change order's signed file is its returned file; this is for a quote version.");
+      if (v.state !== "approved" && v.state !== "issued") throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.withdrawn ? "withdrawn" : v.state}; only an approved or issued quote takes a signed copy.`);
+      if (v.document_sha256 === null) throw new HttpError(409, "version_closed", "This version has no customer document yet.");
       const { rows } = await c.query<CopyRow>(
         `insert into quote_signed_copy (company_id, version_id, method, media_type, bytes, byte_size, sha256, document_sha256, idempotency_key, request_sha256)
          values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -1285,7 +1287,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       res.setHeader("content-security-policy", "sandbox; default-src 'none'; frame-ancestors 'none'");
       res.setHeader("cache-control", "private, no-store");
       res.setHeader("etag", `"${row.sha256}"`);
-      res.setHeader("x-rooftec-document-sha256", row.sha256);
+      res.setHeader("x-rooftec-file-sha256", row.sha256);
       res.setHeader("x-content-type-options", "nosniff");
       res.end(row.bytes);
     } catch (error) {

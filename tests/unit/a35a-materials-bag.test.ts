@@ -242,7 +242,7 @@ describe("the Order card", () => {
     const held = bagOf(data(body([draft], { orderGate: { allowed: false, releaseAt: "2026-12-12T00:00:00Z", reasons: ["windows_open", "mail_grace_unset"] } })));
     expect(held).toMatchObject({ pgOrPill: "Held", pgOrPillCls: "kit-pill is-failed", pgHoldOn: true, pgHoldReasons: [{ t: "Cancellation windows are still open" }, { t: "Mail grace is not set (CLK-6), so the release time is unknown" }], pgMailOn: false, pgOverride: false });
     const bought = (evs: EventView[]) => order(10, "execution_draft", [line(1, "Test shingle", 3, [ev(id(1), "purchase", 3, "2026-12-02"), ...evs])], { fulfilment: "pickup", supplierId: SUP.id });
-    expect(bagOf(data(body([bought([])], { suppliers: [SUP] })))).toMatchObject({ pgOrPill: "Purchased", pgBought: true, pgBoughtLine: "Order purchased on Dec 2, 2026", pgTilesOn: true, pgPickOn: true, pgRdWhy: "nothing delivered yet" });
+    expect(bagOf(data(body([bought([])], { suppliers: [SUP] }), { schedule: sched(entry()) }))).toMatchObject({ pgOrPill: "Purchased", pgBought: true, pgBoughtLine: "Order purchased on Dec 2, 2026", pgTilesOn: true, pgPickOn: true, pgRdWhy: "nothing delivered yet" });
     expect(bagOf(data(body([bought([ev(id(1), "delivered", 1)])])))).toMatchObject({ pgOrPill: "Part delivered", pgFind: "Test shingle: 1 of 3 delivered, 2 open." });
     expect(bagOf(data(body([bought([ev(id(1), "delivered", 3)])])))).toMatchObject({ pgOrPill: "Delivered", pgFind: "Everything ordered is delivered.", pgFindCls: "pg-find is-ok", pgRdWord: "Ready", pgRdWhy: "every line delivered", pgPickOn: false });
   });
@@ -257,6 +257,12 @@ describe("the Order card", () => {
     expect(at(null)).toMatchObject({ pgDelOn: true, pgDelLine: "No delivery day is saved for this order.", pgDelTag: "not set", pgMoveOn: true, pgConfOn: false });
     expect(at(entry({ status: "cancelled" }))).toMatchObject({ pgDelOn: true, pgDelLine: "No delivery day is saved for this order." });
     expect(bagOf(data(body([o]), { schedule: "denied" }))).toMatchObject({ pgDelOn: false });
+    // A pickup order whose day was never saved has the same path: its line says so and Move delivery sets the day.
+    const pick = boughtJob(false, { fulfilment: "pickup" });
+    expect(bagOf(data(body([pick])))).toMatchObject({ pgDelOn: true, pgPickOn: false, pgMoveOn: true });
+    expect(bagOf(data(body([pick]), { schedule: sched(entry()) }))).toMatchObject({ pgDelOn: false, pgPickOn: true, pgMoveOn: false });
+    // A reader without the supplier list is told the store is not shown, not that none is named.
+    expect(bagOf(data(body([pick]), { schedule: sched(entry()) })).pgFind).not.toContain("store not named");
   });
 
   it("reads the server's effective supplier id and mode, and the full supplier record only when it came with the order", () => {
@@ -267,7 +273,7 @@ describe("the Order card", () => {
     expect(bagOf(data(body([eff]))).pgSupOn).toBe(false);
     // A reader of prices: the record rides with the order (effectiveSupplier), and the list is not needed for the name.
     const effP = boughtJob(true, { fulfilment: "undecided", supplierId: null, effectiveFulfilment: "pickup", effectiveSupplierId: SUP.id, effectiveSupplier: SUP });
-    expect(bagOf(data(body([effP], { suppliers: [] })))).toMatchObject({ pgFulWord: "The pickup is at Test Supply Yard", pgSupName: "Test Supply Yard", pgSupKind: "Local", pgPickOn: true });
+    expect(bagOf(data(body([effP], { suppliers: [] }), { schedule: sched(entry()) }))).toMatchObject({ pgFulWord: "The pickup is at Test Supply Yard", pgSupName: "Test Supply Yard", pgSupKind: "Local", pgPickOn: true });
     // The order's own supplier is not read when a setting row changed it.
     const moved = boughtJob(true, { supplierId: SUP.id, effectiveSupplierId: null });
     expect(bagOf(data(body([moved], { suppliers: [SUP] })))).toMatchObject({ pgSupNone: true, pgSupHas: false });

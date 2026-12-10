@@ -13,3 +13,5 @@
 - **Reading dated 2026-12-10 (coordinator, standing rule).** A row folds the lines that reorder it, so Record delivery stays open for a row whose own order is complete while its reordered units are still to come.
 - **Not in this task.** A35b's tabs' actions, Sales' substitution proposal (no engine kind), change-order Place order (the page has no key for it), the "together" toggle (the move sheet opened from Materials is delivery-only; the body builder is tested), a note on Move (no field stores it), the receipt file.
 - **Open items.** The schedule route has no assignment check for the General contractor (A36a). The General contractor's delivery on an order made undecided writes no lien day by design.
+
+**Review round 1 (2026-12-10).** The filed-document map is cleared after a write and on close; schedule writes name the raw head, a cancelled one included (a day set after a cancelled delivery is a move with its reason); "known so far" is the domain's `extensionsSoFar`; a pickup order with no saved day gets the same delivery line and Move delivery; "store not shown" for a withheld supplier. Details: [docs/tasks/A35a.md](../tasks/A35a.md).

@@ -205,7 +205,7 @@ test("the General contractor's Place order with a typed price paid records the p
   try {
     const before = (await call("GET", `/api/projects/${projectId}/materials`)).body.orders[0];
     const known = (before.lines as Array<{ id: string; label: string; ordered: string | null }>).filter((l) => l.ordered !== null);
-    test.skip(known.length === 0, "the seeded job has no line with a known quantity (waste is unset); Place order has nothing to place");
+    expect(known.length, "the seed sets one line a known quantity (beforeAll); Place order needs it").toBeGreaterThan(0);
     await page.goto(`/projects/${projectId}/materials`);
     await page.locator("#pg-place-b").click();
     const sheet = page.getByRole("dialog").filter({ hasText: "Place order" });

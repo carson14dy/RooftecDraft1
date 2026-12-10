@@ -19,12 +19,15 @@ const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/Project-M
 const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Project-Materials.logic.ts");
 const read = (rel: string) => readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
-async function design() {
+async function design(viewAs = "owner") {
   vi.resetModules();
   const s = await screens["../../app/ui/generated/Project-Materials.tsx"]!();
   const l = await logics["../../app/ui/legacy/Project-Materials.logic.ts"]!();
   const registry = (await import("../../fixtures/canvas/registry")) as unknown as Record<string, any>;
-  const host = new DcHost({ file: "Project-Materials", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: "owner" }) });
+  // The design reads who is viewing from the registry's store (the sample build's own switch), not from a prop.
+  if (viewAs === "owner") registry.storeSet("rooftec.viewAs", null);
+  else registry.viewAsSet(viewAs);
+  const host = new DcHost({ file: "Project-Materials", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs }) });
   const initial = { ...host.logic.state };
   /** The design's bag with some of its page state set (what was delivered, the events, the pickup or delivery choice). */
   const bagWith = (state: Bag = {}, viewAs?: string) => {
@@ -60,17 +63,17 @@ function server(R: Record<string, any>, facts: Facts, prices: boolean): Material
     return prices ? { ...base, unitPrice: price === null ? { known: false, reason: "no price" } : { known: true, cents: String(Math.round(price * 100)) }, paid: { known: false, reason: "not purchased" }, pricePaidDiffers: false } : base;
   });
   const order: OrderView = {
-    id: id(1), agreementId: id(2), source: "execution_draft", fulfilment: facts.mode, supplierId: WEST.id, effectiveSupplierId: WEST.id, effectiveFulfilment: facts.mode, settingId: null, complete: false, ...(prices ? { effectiveSupplier: WEST } : {}), contractVersionId: id(3), changeVersionId: null, warnings: [], createdAt: "2026-10-30T20:30:00.000Z", lines,
+    id: id(1), agreementId: id(2), source: "execution_draft", fulfilment: "undecided", supplierId: WEST.id, effectiveSupplierId: WEST.id, effectiveFulfilment: facts.mode, settingId: null, complete: lines.every((l) => l.fulfilment.known && l.fulfilment.value.outstanding === "0" && l.fulfilment.value.reorderable === "0"), ...(prices ? { effectiveSupplier: WEST } : {}), contractVersionId: id(3), changeVersionId: null, warnings: [], createdAt: "2026-10-30T20:30:00.000Z", lines,
     ready: { known: false, reason: "x" }, ...(prices ? { total: { known: false, reason: "a line has no price" } as const, supplierCosts: [], supplierCost: { known: false, reason: "no supplier cost recorded" } as const } : {}),
   };
   const entry: ScheduleEntry = { id: id(70), kind: "delivery", startsOn: "2026-11-18", endsOn: "2026-11-18", status: "tentative", rescheduleReason: null, confirmationNote: null, confirmationDocumentId: null };
   const materials: MaterialsBody = { orderGate: { allowed: true, releaseAt: "", reasons: [] }, orders: [order], suppliers: prices ? [WEST, EAST] : [] };
   return {
     head: { id: id(99), jobNumber: "P-1036", status: "open", revision: 1, work_type: "replacement", lead_source: "referral", address_line: "1 Test St", unit: null, city: "Sioux Falls" },
-    overview: "unavailable", materials, schedule: { schedule: { install: null, delivery: entry }, permit: null }, levels: { production: "full", pricebook: "full", materials: "full" }, assignedToMe: null,
+    overview: "unavailable", materials, schedule: { schedule: { install: null, delivery: entry }, permit: null }, levels: { production: "full", pricebook: "full", materials: "full" }, assignedToMe: true,
   };
 }
-const live = (d: MaterialsData, role: "owner_admin" | "estimator" = "owner_admin") => materialsBag({ jobId: id(99), role, tab: "picklist", data: d, now: null, ui: NO_UI, act: NO_ACTIONS });
+const live = (d: MaterialsData, role: "owner_admin" | "estimator" | "general_contractor" = "owner_admin") => materialsBag({ jobId: id(99), role, tab: "picklist", data: d, now: null, ui: NO_UI, act: NO_ACTIONS });
 const liveTab = (d: MaterialsData, tab: "deliveries") => materialsBag({ jobId: id(99), role: "owner_admin", tab, data: d, now: null, ui: NO_UI, act: NO_ACTIONS });
 
 /** The design writes a day as "Wed Nov 18, 7:00 am" and the page as "Nov 18, 2026" (the server holds a day, no time, no weekday). */
@@ -84,6 +87,7 @@ const COMPARED = {
   tiles: ["pgTilesOn", "pgTilesWait", "pgTiles", "pgTilesNote"],
   supplier: ["pgSupOn", "pgSupHas", "pgSupNone", "pgSupName", "pgSupOther", "pgSupMore", "pgSupMoreOn", "pgSupLink"],
   timeline: ["pgTl"],
+  gates: ["pgPlaceOn", "pgPlaceRead", "pgFulDo", "pgConfOn", "pgMoveOn", "pgSupChange", "pgSupAdd"],
   picklist: ["pgPrice", "pgRows", "pgTabs", "pgDRows", "pgDNone", "pgDHas"],
 } as const;
 const EXCLUDED: Record<string, string> = {
@@ -99,20 +103,15 @@ const EXCLUDED: Record<string, string> = {
   pgMailOn: "sample-only: the mail-grace chip is A33's (P2 re-pin): always false live",
   pgWarnOn: "the design's warnings are frozen sample text (\"quote v2\", the starter strip): always false live; the P2 re-pin made them holes",
   pgWarnPrc: "the same sample warning text",
-  pgPlaceOn: "Place order is P3 (an action): no control is drawn",
-  pgPlaceRead: "the design's Sales line names two people (\"Carson or Jaran\"): sample text, always false live (P2 re-pin)",
-  pgPlaceWhy: "Place order is P3",
-  pgPlaceOff: "Place order is P3",
-  pgPlaceGo: "Place order is P3",
-  pgFulDo: "the pickup or delivery control is P3: read only",
+  pgPlaceWhy: "the design words its reason by job and person; live it is the hold or the missing quantity (tested in a35a-materials-bag)",
+  pgPlaceOff: "follows pgPlaceWhy and the save in flight; tested in a35a-materials-bag",
+  pgPlaceGo: "a handler: what it does is tested in a35a-materials-save",
   pgFulRead: "live it is true wherever an order exists; the design shows it only when the control is not offered",
-  pgFuls: "the pickup or delivery control is P3",
-  pgFulOff: "the pickup or delivery control is P3",
-  pgConfOn: "Confirm delivery is P3",
-  pgConfGo: "Confirm delivery is P3",
-  pgMoveOn: "Move delivery is P3",
-  pgMoveGo: "Move delivery is P3",
-  pgDelOffOn: "Confirm delivery is P3",
+  pgFuls: "a list of handlers; the page presses the server’s effective mode (tested in a35a-materials-bag)",
+  pgFulOff: "the design draws its offline line from the connection; live it is always false (a write that cannot reach the server says so in the toast)",
+  pgConfGo: "a handler: tested in a35a-materials-save",
+  pgMoveGo: "a handler: tested in a35a-materials-save",
+  pgDelOffOn: "the design draws its offline line from the connection; live it is always false",
   pgDelNote: "the design's note names how and by whom a delivery was confirmed; the server's entry holds the note and no person (tested in a35a-materials-bag)",
   pgRdHref: "a design file link; live the job's own Production address",
   pgAsOf: "sample-only: \"As of 10:12 am\" is fixed text in the design (P2 re-pin): always false live",
@@ -121,10 +120,8 @@ const EXCLUDED: Record<string, string> = {
   // Supplier card
   pgSupKind: "the design's kinds are free text (\"Store pickup\"); the engine's supplier kind is menards, local or other",
   pgSupId: "the design's Store ID chip (MAT-4) is a settings chip; the page draws none",
-  pgSupChange: "Change supplier is P3",
-  pgSupChangeGo: "Change supplier is P3",
-  pgSupAdd: "Add a supplier is P3",
-  pgSupAddGo: "Add a supplier is P3",
+  pgSupChangeGo: "a handler: tested in a35a-materials-save",
+  pgSupAddGo: "a handler: tested in a35a-materials-save",
   // Timeline
   "(not a key) Sales' substitution proposal": "the engine has no event kind for a proposal (open item): no control is drawn for any role, and the design's \"Propose a substitution\" is not compared",
   "(not a key) the receipt file": "a supplier file is Owner/Admin only today (open item, A35b): no receipt control or list is drawn",
@@ -135,13 +132,13 @@ const EXCLUDED: Record<string, string> = {
   pgKnownT: "the design adds the known lines' extensions into \"Known so far $4,900.90\"; the page shows the server's order total only, never a sum of its own (the brief: no summing beyond server totals)",
   pgPlMeta: "the design's line holds the sample squares, waste and the person; live the page says where the quantities come from",
   pgPriceMeta: "sample-only: \"captured Nov 15\" and the freshness chip: always false live (P2 re-pin)",
-  pgWasteRow: "waste is Measure's: no engine field on the order (the page links to Measure in P3)",
+  pgWasteRow: "waste is Measure's: no engine field on the order (the page links to Measure from a line of its own)",
   pgWasteBtn: "waste is Measure's",
   pgWasteGo: "waste is Measure's",
   pgWasteT: "waste is Measure's",
   pgLastMat: "the design reads the registry's last material day and says it feeds the lien deadline; the page words the last recorded delivery without that claim",
-  pgRecOn: "Record delivery is P3",
-  pgRecGo: "Record delivery is P3",
+  pgRecOn: "Record delivery is the frame’s action live, and the Order and deliveries tab button is A35b’s: always false",
+  pgRecGo: "the same: A35b’s button",
   pgRecNoteOn: "the same note",
   pgRecNote: "the design shows a note only when it has no Record delivery button; with the button absent the page words its own note",
   pgRc: "the receipt photo is A35b's: a supplier file is Owner/Admin only and the engine's GET carries no receipt",
@@ -221,10 +218,22 @@ describe("the Materials page's bag equals the design logic's on the design's P-1
     });
   }
 
-  it("Sales sees the same rows, tiles and tabs as the design shows Sales; the design's default Sales person holds the cost grant, so the server's answer carries prices", async () => {
-    const { bagWith, R } = await design();
-    const want = bagWith({}, "sales");
-    const got = live(server(R, SCENARIOS[0]!.facts, true), "estimator");
+  // The control gates, role by state, against the design's own: the Owner, the General contractor and Sales, on a job part way, delivered in full and picked up.
+  for (const who of [["owner", "owner_admin"], ["gc", "general_contractor"], ["sales-gabe", "estimator"]] as const) {
+    for (const sc of SCENARIOS) {
+      it(`draws the same controls for ${who[0]}: ${sc.name}`, async () => {
+        const { bagWith, R } = await design(who[0]);
+        const want = bagWith(sc.state(R));
+        const got = live(server(R, sc.facts, true), who[1]);
+        for (const k of COMPARED.gates) expect(got[k], `${who[0]} ${k}`).toEqual(want[k]);
+      });
+    }
+  }
+
+  it("Sales sees the same rows, tiles and tabs as the design shows Sales; the design’s Sales person (Gabe) has no cost grant, so the server sends no price", async () => {
+    const { bagWith, R } = await design("sales-gabe");
+    const want = bagWith({});
+    const got = live(server(R, SCENARIOS[0]!.facts, false), "estimator");
     expect(got.pgPrice).toBe(want.pgPrice);
     expect((got.pgTabs as Array<{ label: string }>).map((t) => t.label)).toEqual((want.pgTabs as Array<{ label: string }>).map((t) => t.label));
     expect((got.pgRows as Array<{ name: string; qtyT: string; delT: string; state: string }>).map((r) => [r.name, r.qtyT, r.delT.replace(/ delivered$/, ""), unitless(r.state)])).toEqual((want.pgRows as Array<{ name: string; qtyT: string; delT: string; state: string }>).map((r) => [r.name, r.qtyT, r.delT, r.state]));

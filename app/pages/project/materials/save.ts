@@ -24,6 +24,8 @@ export interface SaveEnv {
   body: MaterialsBody;
   exec: OrderView | null;
   dv: ScheduleEntry | null;
+  /** The delivery entry that heads its kind, a cancelled one included: every write names it as `expectedHeadEntryId` (the server answers schedule_moved otherwise). */
+  head: ScheduleEntry | null;
 }
 
 export type Outcome =
@@ -80,7 +82,7 @@ async function savePlace(env: SaveEnv): Promise<Outcome> {
   }
   if (lines.length === 0) return fail(err, t("No line has a known quantity yet, so nothing can be ordered."));
   if (Object.keys(err).length) return fail(err);
-  const head = headOf(env.dv);
+  const head = headOf(env.head);
   const input = { today: env.today, reference: f.ref!.trim(), supplierId: f.sup!, fulfilment: f.mode as "pickup" | "delivery", expectedSettingId: exec.settingId, lines, day: d.day!, head };
   const key = keyFor(env.keys, "place:" + exec.id, input);
   const dayKey = keyFor(env.keys, "day:" + exec.id, { day: d.day, head: head?.id ?? null });
@@ -109,8 +111,8 @@ async function saveConfirm(env: SaveEnv): Promise<Outcome> {
 }
 
 async function saveMove(env: SaveEnv): Promise<Outcome> {
-  const { ui, dv } = env;
-  const head = headOf(dv);
+  const { ui } = env;
+  const head = headOf(env.head);
   const err: Record<string, string> = {};
   const d = dayProblem(ui.f.date ?? "", env.today, true);
   if (d.err) err.date = d.err;

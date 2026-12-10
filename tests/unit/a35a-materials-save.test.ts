@@ -120,10 +120,10 @@ function fake(answer: (c: Call) => { status: number; body?: unknown } | "offline
   return { f, calls };
 }
 
-function env(o: { orders: OrderView[]; ui?: Partial<UiState>; dv?: ScheduleEntry | null; f?: typeof fetch; files?: SaveEnv["files"]; keys?: KeyBook; filed?: Map<string, string> }): SaveEnv {
+function env(o: { orders: OrderView[]; ui?: Partial<UiState>; dv?: ScheduleEntry | null; head?: ScheduleEntry | null; f?: typeof fetch; files?: SaveEnv["files"]; keys?: KeyBook; filed?: Map<string, string> }): SaveEnv {
   const body: MaterialsBody = { orderGate: { allowed: true, releaseAt: "", reasons: [] }, orders: o.orders, suppliers: [SUP] };
   const m = modelOf(body);
-  return { f: o.f ?? fake().f, jobId: id(99), today: TODAY, ui: { ...NO_UI, ...o.ui }, files: o.files ?? {}, keys: o.keys ?? new Map(), filed: o.filed ?? new Map(), m, body, exec: m.exec, dv: o.dv ?? null };
+  return { f: o.f ?? fake().f, jobId: id(99), today: TODAY, ui: { ...NO_UI, ...o.ui }, files: o.files ?? {}, keys: o.keys ?? new Map(), filed: o.filed ?? new Map(), m, body, exec: m.exec, dv: o.dv ?? null, head: o.head !== undefined ? o.head : (o.dv ?? null) };
 }
 
 describe("Place order: the purchase first, then the delivery day", () => {
@@ -327,5 +327,46 @@ describe("the supplier and pickup or delivery", () => {
     expect(r).toEqual({ ok: true, day: "none" });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.body).not.toHaveProperty("supplierId");
+  });
+});
+
+describe("a cancelled delivery head is still the head every write names (the server answers schedule_moved otherwise)", () => {
+  const placedOrder = () => order(10, "execution_draft", [line(1, "Test shingle", 10, [ev(id(1), "purchase", 10)])], { fulfilment: "delivery", effectiveFulfilment: "delivery" });
+  const cancelled = entry({ status: "cancelled", crewMemberId: id(71) });
+
+  it("Place order's day is a move of the cancelled head, with its reason", async () => {
+    const draft = order(10, "execution_draft", [line(1, "Test shingle", 20)]);
+    const { f, calls } = fake();
+    const o = await saveSheet(env({ orders: [draft], head: cancelled, f, ui: { sheet: "place", f: { sup: SUP.id, mode: "delivery", date: "Dec 18", ref: "R-1" } } }));
+    expect(o).toMatchObject({ done: true });
+    expect(calls[1]!.body).toMatchObject({ expectedHeadEntryId: id(70), crewMemberId: id(71), rescheduleReason: "materials", status: "tentative" });
+  });
+
+  it("Move delivery names the cancelled head, and asks for the reason a return of a cancelled entry needs", async () => {
+    expect(await saveSheet(env({ orders: [placedOrder()], dv: null, head: cancelled, ui: { sheet: "move", f: { date: "Dec 22" } } }))).toMatchObject({ done: false, err: { reason: "Choose a reason." } });
+    const { f, calls } = fake();
+    expect(await saveSheet(env({ orders: [placedOrder()], dv: null, head: cancelled, f, ui: { sheet: "move", f: { date: "Dec 22", reason: "weather" } } }))).toMatchObject({ done: true });
+    expect(calls[0]!.body).toMatchObject({ expectedHeadEntryId: id(70), rescheduleReason: "weather", status: "tentative" });
+  });
+
+  it("the same dates on a cancelled head still carry a reason (scheduleBody)", () => {
+    const b = scheduleBody({ key: "key-canc-0001", kind: "delivery", head: { id: id(70), startsOn: "2026-12-18", endsOn: "2026-12-18", status: "cancelled" }, startsOn: "2026-12-18", endsOn: "2026-12-18", status: "tentative", reason: "weather" });
+    expect(b).toMatchObject({ expectedHeadEntryId: id(70), rescheduleReason: "weather" });
+  });
+});
+
+describe("a filed document follows its file only until the sheet is done", () => {
+  it("reuses the document of the same file while the caller keeps the map, and files again once it is cleared", async () => {
+    const file = { name: "slip.pdf", type: "application/pdf", size: 12, arrayBuffer: async () => new TextEncoder().encode("%PDF-1.4 x").buffer as ArrayBuffer };
+    const filed = new Map<string, string>();
+    const run = async () => {
+      const { f, calls } = fake((c) => (c.path.includes("job-documents") ? { status: 201, body: { document: { id: id(80) } } } : { status: 201, body: {} }));
+      await saveSheet(env({ orders: [order(10, "execution_draft", [line(1, "x", 5, [ev(id(1), "purchase", 5)])], { effectiveFulfilment: "delivery" })], dv: entry(), f, files: { confirm: file }, filed, ui: { sheet: "conf", f: { note: "n" } } }));
+      return calls.filter((c) => c.path.includes("job-documents")).length;
+    };
+    expect(await run()).toBe(1);
+    expect(await run()).toBe(0); // the map still holds it
+    filed.clear(); // Materials.tsx does this when a write finishes and when a sheet closes
+    expect(await run()).toBe(1);
   });
 });

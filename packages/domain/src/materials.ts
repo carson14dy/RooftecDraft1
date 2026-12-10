@@ -167,6 +167,22 @@ export function lineExtension(unit: Maybe<Cents>, qty: bigint | null): Maybe<Cen
   return known(qty * unit.value);
 }
 
+/**
+ * The extensions of a list of lines (units x price each): the sum of every line whose quantity and price are both known ("known so far"), and
+ * the total only when every line is known and there is at least one. An unknown line is left out of the partial sum and keeps the total unknown;
+ * it is never counted as zero.
+ */
+export function extensionsSoFar(lines: ReadonlyArray<{ readonly unit: Maybe<Cents>; readonly qty: bigint | null }>): { readonly total: Maybe<Cents>; readonly soFar: Cents } {
+  let soFar = 0n;
+  let reason: string | null = null;
+  for (const l of lines) {
+    const e = lineExtension(l.unit, l.qty);
+    if (e.known) soFar += e.value;
+    else if (reason === null) reason = e.reason;
+  }
+  return { total: lines.length === 0 ? unknown(NO_LINES) : reason !== null ? unknown(reason) : known(soFar), soFar };
+}
+
 export const PRICE_STALE = "price is stale (MAT-7)";
 export const PRICE_FRESHNESS_UNKNOWN = "price freshness unknown: the stale threshold is not set (MAT-7)";
 

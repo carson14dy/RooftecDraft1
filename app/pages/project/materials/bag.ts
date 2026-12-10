@@ -351,7 +351,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
   // ---- the finding line
   const modePart = (): string => {
     const md = exec ? effMode(exec) : "undecided";
-    if (md === "pickup") return supName ? (dv ? tp("Pickup at {1} on {2}.", supName, day(dv.startsOn)) : tp("Pickup at {1}, day not set.", supName)) : dv ? tp("The pickup is on {1}.", day(dv.startsOn)) : t("Pickup, store not named.");
+    if (md === "pickup") return supName ? (dv ? tp("Pickup at {1} on {2}.", supName, day(dv.startsOn)) : tp("Pickup at {1}, day not set.", supName)) : dv ? tp("The pickup is on {1}.", day(dv.startsOn)) : sup === "withheld" ? t("Pickup, store not shown.") : t("Pickup, store not named.");
     if (md === "delivery") return dv ? (dv.status === "confirmed" ? tp("Delivery {1} is confirmed.", day(dv.startsOn)) : tp("Delivery {1} is not confirmed.", day(dv.startsOn))) : scheduleRead ? t("Delivery day not set.") : t("Delivery day unknown.");
     return t("Pickup or delivery is not decided yet.");
   };
@@ -385,7 +385,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
   // ---- the delivery line and the pickup line
   const delShown = m.bought && !m.complete && !!exec && !exec.complete && effMode(exec) === "delivery" && !!dv;
   // A delivery with no day saved (Place order's second write failed): the delivery line says so, and its Move delivery button sets the day.
-  const noDay = m.bought && !m.complete && !!exec && !exec.complete && effMode(exec) === "delivery" && scheduleRead && !dv;
+  const noDay = m.bought && !m.complete && !!exec && !exec.complete && effMode(exec) !== "undecided" && scheduleRead && !dv;
   const conf = dv?.status === "confirmed";
   const moved = dv?.rescheduleReason && !conf ? MOVED[dv.rescheduleReason] ?? "" : "";
 
@@ -545,7 +545,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
     pgFulOn: !!exec, pgFulRead: !!exec, pgFulWord: word,
     pgDelOn: delShown || noDay, pgDelCls: "pg-ent" + (conf ? " is-confirmed" : ""), pgDelLine: dv ? tp("Delivery on {1}", day(dv.startsOn)) : noDay ? t("No delivery day is saved for this order.") : "", pgDelTag: noDay ? t("not set") : conf ? t("confirmed") : t("tentative"), pgDelTagCls: conf ? "kit-pill is-sent" : "kit-pill is-draft pg-pu",
     pgDelNote: conf && dv?.confirmationNote ? tp("Confirmed how: {1}", dv.confirmationNote) : moved,
-    pgPickOn: m.bought && !m.complete && !!exec && !exec.complete && effMode(exec) === "pickup", pgPickLine: tp("The pickup is at {1}", supName ?? t("the store")) + ` · ${dv ? day(dv.startsOn) : t("day not set")}`,
+    pgPickOn: m.bought && !m.complete && !!exec && !exec.complete && effMode(exec) === "pickup" && !noDay, pgPickLine: tp("The pickup is at {1}", supName ?? t("the store")) + ` · ${dv ? day(dv.startsOn) : t("day not set")}`,
     pgRdWord: rd[0], pgRdCls: rd[0] === t("Ready") ? "kit-pill is-sent" : "kit-pill is-failed", pgRdWhy: rd[1], pgRdHref: tabHref("production"), pgRdLink: mayOpen("production"),
     pgTilesOn: ready && m.bought, pgTilesWait: ready && !m.bought, pgTiles: tiles.map(([label, v]) => ({ label, v: real.length ? v.toString() : t("unknown") })), pgTilesNote: tilesNote,
     pgTabs: tabList.map(([id, label]) => ({ id: "pg-tab-" + id, label, sel: id === cur ? "true" : "false", ti: id === cur ? "0" : "-1", pick: () => act.tab(id) })), pgTabId: "pg-tab-" + cur, pgTabKey: tabKey,

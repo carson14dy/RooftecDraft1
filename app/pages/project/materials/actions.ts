@@ -2,7 +2,7 @@
 // order, and what each refusal says. Pure where it can be (the bodies, the day and price readers, the split of units over lines) so the tests
 // can read them; the senders take `fetch` as an argument. No money is worked out here except a line's units times its own price, through the
 // domain's `lineExtension`, on bigint cents. A value that was not typed is left out of the request, never sent as zero.
-import { dollars, formatDollars, known, lineExtension, unknown } from "@rooftec/domain";
+import { dollars, extensionsSoFar, formatDollars, known, lineExtension, unknown } from "@rooftec/domain";
 
 import { newKey } from "../../../lib/api";
 import { sha256Hex } from "../overview/data";
@@ -94,11 +94,10 @@ export function lineCents(price: string | null, units: bigint | null): bigint | 
   return e.known ? e.value : null;
 }
 
-/** The total a Place order sheet shows: every line's price times its units, or what is known so far; never a guess for a line without a price. */
+/** The total a Place order sheet shows: the domain's sum over the lines (units x the price paid), whole only when every line is known, else what is known so far. */
 export function placeTotal(rows: ReadonlyArray<{ units: bigint | null; price: string | null }>): { total: bigint | null; sofar: bigint } {
-  const parts = rows.map((r) => lineCents(r.price, r.units));
-  const sofar = parts.reduce<bigint>((a, c) => a + (c ?? 0n), 0n);
-  return { total: rows.length > 0 && parts.every((c) => c !== null) ? sofar : null, sofar };
+  const r = extensionsSoFar(rows.map((x) => ({ unit: x.price === null ? unknown("not entered") : known(dollars(x.price)), qty: x.units })));
+  return { total: r.total.known ? r.total.value : null, sofar: r.soFar };
 }
 export const centsText = (c: bigint): string => "$" + formatDollars(c).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 

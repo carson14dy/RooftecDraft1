@@ -73,7 +73,7 @@ export function sheetKeys(c: SheetCtx): Bag {
   const placeWhy = held ? t("Resolve the agreement hold first") : exec && known === 0 ? t("No line has a known quantity yet, so nothing can be ordered.") : "";
   const mayFul = gates.place && !!exec && exec.fulfilment === "undecided" && !exec.complete;
   const delShown = m.bought && !!exec && !exec.complete && exec.effectiveFulfilment === "delivery" && !!c.dv;
-  const noDay = m.bought && !!exec && !exec.complete && exec.effectiveFulfilment === "delivery" && c.scheduleRead && !c.dv;
+  const noDay = m.bought && !!exec && !exec.complete && exec.effectiveFulfilment !== "undecided" && c.scheduleRead && !c.dv;
   const out: Bag = {
     pgPlaceOn: !!exec && !m.bought && gates.place, pgPlaceRead: !!exec && !m.bought && !gates.place, pgPlaceReadText: t("Not ordered yet. The Owner or the General contractor places the order."),
     pgPlaceWhy: placeWhy, pgPlaceOff: placeWhy !== "" || ui.busy, pgPlaceGo: () => act.open("place"),

@@ -82,12 +82,13 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
   const envOf = useCallback((): SaveEnv | null => {
     if (!body || !model || !today) return null;
     const sched = typeof data.schedule === "string" ? null : data.schedule.schedule.delivery;
-    return { f: (...a) => fetch(...a), jobId, today, ui: uiRef.current, files: files.current as Partial<Record<FileSlot, PickedFile>>, keys: keys.current, filed: filed.current, m: model, body, exec: model.exec, dv: sched && sched.status !== "cancelled" ? sched : null };
+    return { f: (...a) => fetch(...a), jobId, today, ui: uiRef.current, files: files.current as Partial<Record<FileSlot, PickedFile>>, keys: keys.current, filed: filed.current, m: model, body, exec: model.exec, dv: sched && sched.status !== "cancelled" ? sched : null, head: sched };
   }, [body, model, today, data.schedule, jobId]);
 
   const finish = useCallback((o: Outcome) => {
     if (o.done) {
       keys.current.clear();
+      filed.current.clear();
       files.current = {};
       setUi(NO_UI);
       say(o.notice);
@@ -101,6 +102,7 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
 
   const closeAll = useCallback(() => {
     files.current = {};
+    filed.current.clear();
     setUi(NO_UI);
   }, []);
   const act: Actions = useMemo(() => {

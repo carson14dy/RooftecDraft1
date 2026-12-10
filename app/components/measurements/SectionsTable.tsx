@@ -30,7 +30,11 @@ interface Row {
   structure: MeasuredStructure;
 }
 
+/** A roof area a confirmed studio line wrote: the engine calls it a measured roof (sloped on the roof), the record says where it came from. */
+const fromStudio = (m: MeasuredSection): boolean => m.area.method === "sloped_area_on_roof" && m.roofArea.current.known && m.roofArea.current.value.method === "studio_model_total";
+
 function methodText(m: MeasuredSection): { main: string; sub?: string } {
+  if (fromStudio(m)) return { main: "Studio model total" };
   if (m.area.method === "sloped_area_on_roof") return { main: "Sloped area on the roof" };
   if (m.area.method === "typed_report_total") {
     const head = m.roofArea.current.known ? m.roofArea.current.value : null;
@@ -106,7 +110,7 @@ const hasUnknown = (r: Row, costs: boolean): boolean =>
 
 /** The source chip: how the area was taken, in the words the entry form already uses. "Not entered" is sand. */
 function SourceChip({ m }: { m: MeasuredSection }) {
-  const label = m.area.method === "sloped_area_on_roof" ? "Measured on the roof" : m.area.method === "typed_report_total" ? "Typed report total" : m.area.method === "footprint" ? "Footprint" : null;
+  const label = fromStudio(m) ? "Studio model total" : m.area.method === "sloped_area_on_roof" ? "Measured on the roof" : m.area.method === "typed_report_total" ? "Typed report total" : m.area.method === "footprint" ? "Footprint" : null;
   return label ? <span className="pill">{label}</span> : <span className="pill accent">Not entered</span>;
 }
 

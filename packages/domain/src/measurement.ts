@@ -23,6 +23,19 @@ export const EDGE_KINDS: readonly EdgeKind[] = ["eave", "rake", "hip", "ridge", 
 export const COUNT_KINDS: readonly CountKind[] = ["roof_vent", "pipe_boot"];
 export const ROOF_SYSTEMS: readonly RoofSystem[] = ["asphalt_shingle", "low_slope", "metal", "other"];
 
+/**
+ * The method a screen sends for a correction or retraction of a head whose method the ordinary route does not take.
+ * Only the studio's confirm writes `studio_model_total`, so a person correcting or retracting such a line uses the
+ * kind's ordinary measured method (roof area: sloped on the roof; edges: tape; counts: count). Any other method stays.
+ */
+export function ordinaryMethodFor(kind: MeasurementKind, method: MeasurementMethod | null): MeasurementMethod {
+  if (method !== null && method !== "studio_model_total") return method;
+  if (kind === "plan_area") return "footprint";
+  if (kind === "roof_area") return "sloped_area_on_roof";
+  if ((EDGE_KINDS as readonly string[]).includes(kind)) return "tape";
+  return "count";
+}
+
 /** A footprint (plan) area in sq ft, to 2 decimals. An object, so it can never pass as roof surface (Squares). */
 export interface PlanArea {
   readonly kind: "plan";

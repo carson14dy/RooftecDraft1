@@ -233,6 +233,20 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
       // The earlier row and its confirmation stay.
       expect((await w.pool.query("select count(*)::int as n from studio_import_confirmation where measurement_id = $1", [before.id])).rows[0].n).toBe(1);
     });
+
+    it("a confirmed studio area is corrected and a confirmed studio edge retracted through the ordinary route, with the kind's ordinary method", async () => {
+      const post = (body: Record<string, unknown>) => w.request(w.ownerA, "POST", `/api/projects/${jobA.projectId}/measurements`, body);
+      const [area] = await heads(jobA, "roof_area");
+      expect(area.method).toBe("studio_model_total");
+      const fixed = await post({ sectionId: jobA.sections.A, kind: "roof_area", value: "2480", method: "sloped_area_on_roof", source: "Synthetic tape", supersedes: area.id, reason: "Synthetic: measured on the roof." });
+      expect(fixed.status, JSON.stringify(fixed.body)).toBe(201);
+      expect(fixed.body.measurement).toMatchObject({ value: "2480", method: "sloped_area_on_roof", label: "measured", supersedesId: area.id });
+      const [eave] = await heads(jobA, "eave");
+      expect(eave.method).toBe("studio_model_total");
+      const gone = await post({ structureId: jobA.structures.h, kind: "eave", method: "tape", source: eave.source, retract: true, supersedes: eave.id, reason: "Synthetic: entered on the wrong structure." });
+      expect(gone.status, JSON.stringify(gone.body)).toBe(201);
+      expect(gone.body.measurement).toMatchObject({ retracted: true, value: null, supersedesId: eave.id });
+    });
   });
 
   describe("a sample house, uncertainty and double counting", () => {

@@ -87,6 +87,9 @@ const COMPARED = {
   picklist: ["pgPrice", "pgRows", "pgTabs", "pgDRows", "pgDNone", "pgDHas"],
 } as const;
 const EXCLUDED: Record<string, string> = {
+  // The re-pin's holes (A35a P2): the drawn sample job's own sentences and dates. The design's logic returns the old text so the sample renders as before;
+  // live every one is empty, and the branch that reads it is never drawn (tests/unit/client-bundle.test.ts holds the built page to none of the text).
+  ...Object.fromEntries(["pgPlaceReadText", "pgOvrNote", "pgWarnHead", "pgWarnPrcText", "pgWarnStrip", "pgAsOfText", "pgPriceMetaText", "pgStaleLine", "pgStaleOrder", "pgStaleDel", "pgStaleSup", "pgStaleCosts", "pgPlDate", "pgPlDay"].map((k) => [k, "re-pin hole (P2): the design's sample text, empty live and never drawn"])),
   // Order card
   pgBoughtMeta: "the design's line holds the purchase's weekday, the supplier's acknowledgement day and the person; the server's purchase event holds a day and no person (the page's own line is tested in a35a-materials-bag)",
   pgHoldOn: "the design's hold is another job's sample story (P-1039, dates); live it is the server's order gate, tested in a35a-materials-bag",
@@ -94,7 +97,7 @@ const EXCLUDED: Record<string, string> = {
   pgOverride: "sample-only: the Owner's override link is A33's and its design text holds a sample date (P2 re-pin): always false live",
   pgOverrideHref: "sample-only: a design file link (A33's)",
   pgMailOn: "sample-only: the mail-grace chip is A33's (P2 re-pin): always false live",
-  pgWarnOn: "the design's warnings are frozen sample text (\"quote v2\", the starter strip): always false live until the P2 re-pin makes them holes",
+  pgWarnOn: "the design's warnings are frozen sample text (\"quote v2\", the starter strip): always false live; the P2 re-pin made them holes",
   pgWarnPrc: "the same sample warning text",
   pgPlaceOn: "Place order is P3 (an action): no control is drawn",
   pgPlaceRead: "the design's Sales line names two people (\"Carson or Jaran\"): sample text, always false live (P2 re-pin)",

@@ -12,13 +12,14 @@
 //     or a no-op that is not rendered). The page shows the line sheet (read only), the tabs and the pick list's two downloads.
 //   * Keys that would draw the design's own sample text stay false (they are listed in tests/unit/a35a-materials-parity.test.ts): the quote
 //     warnings, the Owner override line, "As of 10:12 am", the price source note and the Sales line "Carson or Jaran places the order".
-import { formatDollars } from "@rooftec/domain";
+import { formatDollars, known, lineExtension, unknown } from "@rooftec/domain";
 
 import type { MemberRole } from "../../../lib/viewer";
 import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
 import type { EventView, Figures, LineView, MaterialsBody, MaterialsData, Money, OrderView, ScheduleEntry, SupplierView } from "./data";
+import { repinKeys } from "./repin-keys";
 import { t, tp } from "./words";
 
 export type Tab = "picklist" | "deliveries" | "returns" | "costs";
@@ -65,6 +66,11 @@ export const usd = (cents: string | bigint): string => {
   const c = typeof cents === "bigint" ? cents : big(cents);
   const [whole, frac] = formatDollars(c < 0n ? -c : c).split(".");
   return (c < 0n ? "-$" : "$") + whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (frac !== undefined ? "." + frac : "");
+};
+/** A line's unit price times its units, as dollars; "unknown" when either is (the product is the domain's, packages/domain/src/materials.ts). */
+const extension = (up: Money | undefined, qty: bigint | null): string => {
+  const e = lineExtension(up && up.known ? known(big(up.cents)) : unknown("no price"), qty);
+  return e.known ? usd(e.value) : t("unknown");
 };
 const money = (m: Money | undefined): string | null => (m && m.known ? usd(m.cents) : null);
 
@@ -254,6 +260,7 @@ export const canSeePrices = (m: Model): boolean => m.orders.some((o) => "total" 
 /** Every key of the page with its quiet value: off, empty or a no-op. A state overrides what it draws. */
 function quiet(): Bag {
   return {
+    ...repinKeys(), // A35a P2: the re-pin's holes, all empty live
     // The page
     kitAnch: "", kitChips: {}, kitFrFull: false, kitStale: false, kitStaleKeep: noop, shPageOk: false, shPageDenied: false, shPermTitle: "", shPermText: "", shPermHref: "", shPermLink: "", shp: {},
     shCloseBtn: noop, shScrim: noop, shMenuKey: noop,
@@ -442,7 +449,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
   const rows = m.rows.map((r) => {
     const up = unitPrice(r);
     const unkLine = r.figs === null;
-    const ext = up && up.known && r.qty !== null ? usd(big(up.cents) * r.qty) : t("unknown");
+    const ext = extension(up, r.qty);
     const tag = r.order.source === "change_order" ? tp("change order ({1})", MODE_BY()[effMode(r.order)]) : "";
     return {
       name: r.label, aria: tp("Line events: {1}", r.label), open: lineOpen(r), unit: r.unit, sku: r.sku ?? t("SKU unset"), unk: unkLine, known: !unkLine,
@@ -498,7 +505,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
       name: r.label, est: qt(r.qty), act: act0 === null ? (f === null ? t("unknown") : t("not delivered yet")) : act0.toString(), diff: df === null ? t("unknown") : df > 0n ? `+${df}` : df < 0n ? `−${-df}` : t("none"),
       estC: (() => {
         const up = unitPrice(r);
-        return !up ? t("not shown for your role") : up.known && r.qty !== null ? usd(big(up.cents) * r.qty) : t("unknown");
+        return !up ? t("not shown for your role") : extension(up, r.qty);
       })(),
       actC: t("unknown"), why: [f && f.returned > 0n ? tp("{1} units returned", f.returned.toString()) : "", f && f.short > 0n ? tp("{1} units short", f.short.toString()) : "", r.order.source === "change_order" ? t("from a change order") : ""].filter(Boolean).join(" · "),
     };

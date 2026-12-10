@@ -534,3 +534,37 @@ describe("client bundle: the phone layout loads no shell, no Motion and no share
     expect(phoneSheets(fake, chunkSet(fake, readManifest(fake), "routes/_phone"))).toEqual([]);
   });
 });
+
+// A35a P2 (re-pin of Project-Materials.dc.html): the drawn sample job's own sentences, dates and times are holes in the generated page, so the production
+// chunks the Materials route loads (its own and every static import, the office layout above it included) hold none of the design's sample text. The
+// design's logic still returns each string (the sample render is unchanged); the live bag returns empty for every hole.
+export const MATERIALS_SAMPLE_TEXT = [
+  "Carson or Jaran", "Wed Nov 18", "Thu Nov 12", "As of 10:12", "captured Nov 15", "Warnings from quote v2", "Hidden-condition prices are unknown",
+  "Starter strip rounds up", "Carson DeYoung recorded on it", "Carson DeYoung edited", "10:09 am",
+];
+
+describe("client bundle: the Materials page holds none of the design's sample text (A35a P2 re-pin)", () => {
+  const sources = new Map<string, string>();
+
+  beforeAll(() => {
+    for (const file of files(CLIENT)) if (/\.js$/.test(file)) sources.set(file, readFileSync(file, "utf8"));
+  });
+
+  it("no chunk the Materials route loads holds a sample sentence, date or time of the drawn job", () => {
+    const manifest = readManifest(sources);
+    // The office layout's own chunks (the shell: header, kit, sheets) are shared by every page and hold the design's shell text ("As of 10:12 am" in
+    // the offline banner and the notices sheet); they are the shell's re-pin, not this page's, so they are left out of the set.
+    const shell = chunkSet(sources, manifest, "routes/_office");
+    const set = [...chunkSet(sources, manifest, "routes/project-materials")].filter((url) => !shell.has(url));
+    expect(set.length).toBeGreaterThan(3);
+    expect(set).toContain(manifest.routes["routes/project-materials"]!.module);
+    expect(sentinelHits(new Map(set.map((url) => [url, sources.get(join(CLIENT, url))!])), MATERIALS_SAMPLE_TEXT)).toEqual([]);
+  });
+
+  it("the sentinels are real: the design file and its logic still hold each one, and the sample build would be caught (in-memory)", () => {
+    const design = readFileSync("design/canvas/v1/Project-Materials.dc.html", "utf8");
+    for (const w of MATERIALS_SAMPLE_TEXT) expect(design.includes(w), w).toBe(true);
+    const fake = new Map([["assets/a.js", 'x="Not ordered yet. Carson or Jaran places the order.";y="captured Nov 15"'], ["assets/b.js", "ok"]]);
+    expect(sentinelHits(fake, MATERIALS_SAMPLE_TEXT)).toEqual(["assets/a.js: Carson or Jaran", "assets/a.js: captured Nov 15"]);
+  });
+});

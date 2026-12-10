@@ -160,6 +160,13 @@ export function paidTotal(units: bigint, paid: Maybe<Cents>): Maybe<Cents> {
   return paid.known ? known(units * paid.value) : unknown(paid.reason);
 }
 
+/** A line's own extension: its quantity x its unit price. An unknown price or quantity keeps it unknown (never zero). */
+export function lineExtension(unit: Maybe<Cents>, qty: bigint | null): Maybe<Cents> {
+  if (!unit.known) return unknown(unit.reason);
+  if (qty === null) return unknown("quantity unknown");
+  return known(qty * unit.value);
+}
+
 export const PRICE_STALE = "price is stale (MAT-7)";
 export const PRICE_FRESHNESS_UNKNOWN = "price freshness unknown: the stale threshold is not set (MAT-7)";
 

@@ -1153,10 +1153,10 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="sv-hdr"><h2 id="pg-or-h" class="sv-h2">Order · {{pgP}}</h2><span class="{{pgOrPillCls}}">{{pgOrPill}}</span></div>
 <sc-if value="{{pgBought}}" hint-placeholder-val="{{true}}"><p class="kit-p"><b>{{pgBoughtLine}}</b></p><p class="pg-meta">{{pgBoughtMeta}}</p></sc-if>
 <sc-if value="{{pgPlaceOn}}" hint-placeholder-val="{{false}}"><div class="pg-acts"><button type="button" id="pg-place-b" class="sv-btn sv-pri sv-f" aria-haspopup="dialog" aria-describedby="pg-place-why" disabled="{{pgPlaceOff}}" onClick="{{pgPlaceGo}}">Place order…</button><span id="pg-place-why" class="kit-p kit-muted">{{pgPlaceWhy}}</span></div></sc-if>
-<sc-if value="{{pgPlaceRead}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Not ordered yet. Carson or Jaran places the order.</p></sc-if>
+<sc-if value="{{pgPlaceRead}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{pgPlaceReadText}}</p></sc-if>
 <sc-if value="{{pgHoldOn}}" hint-placeholder-val="{{false}}"><div class="pg-hold"><h3 class="kit-h3">Why orders are held</h3><ul class="pg-why"><sc-for list="{{pgHoldReasons}}" as="r" hint-placeholder-count="3"><li>{{r.t}}</li></sc-for></ul>
 <sc-if value="{{pgMailOn}}" hint-placeholder-val="{{false}}"><p class="kit-p pg-line">Mail grace: <button type="button" class="{{kitChips.CLK6.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.CLK6.aria}}" onClick="{{kitChips.CLK6.open}}">{{kitChips.CLK6.label}}</button></p></sc-if>
-<sc-if value="{{pgOverride}}" hint-placeholder-val="{{false}}"><p class="kit-p pg-line"><a class="kit-act sv-f" href="{{pgOverrideHref}}">Owner override</a> <span class="pg-small">on the Agreement tab; it opens Wed Nov 18, 12:00 am</span></p></sc-if></div></sc-if>
+<sc-if value="{{pgOverride}}" hint-placeholder-val="{{false}}"><p class="kit-p pg-line"><a class="kit-act sv-f" href="{{pgOverrideHref}}">Owner override</a> <span class="pg-small">{{pgOvrNote}}</span></p></sc-if></div></sc-if>
 <sc-if value="{{pgFulOn}}" hint-placeholder-val="{{true}}"><div class="pg-ful">
 <sc-if value="{{pgFulDo}}" hint-placeholder-val="{{true}}"><fieldset class="kit-fs pg-fs"><legend>Pickup or delivery</legend><div class="kit-opts kit-opts-row"><sc-for list="{{pgFuls}}" as="o" hint-placeholder-count="3"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" disabled="{{pgFulOff}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset><sc-if value="{{pgFulOff}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Changing pickup or delivery needs a connection. Nothing was saved.</p></sc-if></sc-if>
 <sc-if value="{{pgFulRead}}" hint-placeholder-val="{{false}}"><p class="kit-p">Pickup or delivery: <b>{{pgFulWord}}</b></p></sc-if>
@@ -1169,13 +1169,13 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </div></sc-if>
 <sc-if value="{{pgPickOn}}" hint-placeholder-val="{{false}}"><div class="pg-ent"><p class="pg-dl"><b>{{pgPickLine}}</b><span class="kit-pill is-draft pg-pu">tentative</span></p></div></sc-if>
 <p class="kit-p pg-line pg-rd">Materials readiness <span class="{{pgRdCls}}">{{pgRdWord}}</span><span class="pg-small">{{pgRdWhy}}</span><sc-if value="{{pgRdLink}}" hint-placeholder-val="{{true}}"><a class="kit-act sv-f" href="{{pgRdHref}}">Open Production</a></sc-if></p>
-<sc-if value="{{pgWarnOn}}" hint-placeholder-val="{{true}}"><div class="pg-warn" role="note"><h3 class="kit-h3">Warnings from quote v2</h3><ul class="pg-why">
-<sc-if value="{{pgWarnPrc}}" hint-placeholder-val="{{true}}"><li>Hidden-condition prices are unknown: <button type="button" class="{{kitChips.PRC10.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.PRC10.aria}}" onClick="{{kitChips.PRC10.open}}">{{kitChips.PRC10.label}}</button></li></sc-if>
-<li>Starter strip rounds up to a full bundle.</li></ul><p class="pg-meta">Frozen with the version. Information only, nothing to acknowledge.</p></div></sc-if>
+<sc-if value="{{pgWarnOn}}" hint-placeholder-val="{{true}}"><div class="pg-warn" role="note"><h3 class="kit-h3">{{pgWarnHead}}</h3><ul class="pg-why">
+<sc-if value="{{pgWarnPrc}}" hint-placeholder-val="{{true}}"><li>{{pgWarnPrcText}}<button type="button" class="{{kitChips.PRC10.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.PRC10.aria}}" onClick="{{kitChips.PRC10.open}}">{{kitChips.PRC10.label}}</button></li></sc-if>
+<li>{{pgWarnStrip}}</li></ul><p class="pg-meta">Frozen with the version. Information only, nothing to acknowledge.</p></div></sc-if>
 </section>
 
 <section class="sv-card sv-sf" aria-labelledby="pg-ln-h" data-s="lines">
-<div class="sv-hdr"><h2 id="pg-ln-h" class="sv-h2">Pick list and fulfillment</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if></div>
+<div class="sv-hdr"><h2 id="pg-ln-h" class="sv-h2">Pick list and fulfillment</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgAsOfText}}</span></sc-if></div>
 <sc-if value="{{pgTilesOn}}" hint-placeholder-val="{{true}}"><ul class="pg-tiles" aria-label="Fulfillment"><sc-for list="{{pgTiles}}" as="t" hint-placeholder-count="6"><li class="pg-tile"><span class="pg-tv">{{t.v}}</span><span class="pg-tk">{{t.label}}</span></li></sc-for></ul><p class="pg-meta">{{pgTilesNote}}</p></sc-if>
 <sc-if value="{{pgTilesWait}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Fulfillment counts start when the order is placed.</p></sc-if>
 <div class="kit-tabs pg-tabs" role="tablist" aria-label="Materials views" onKeyDown="{{pgTabKey}}"><sc-for list="{{pgTabs}}" as="t" hint-placeholder-count="4"><button type="button" id="{{t.id}}" class="kit-tab sv-f" role="tab" aria-selected="{{t.sel}}" aria-controls="pg-panel" tabindex="{{t.ti}}" onClick="{{t.pick}}">{{t.label}}</button></sc-for></div>
@@ -1198,7 +1198,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </tbody></table></div>
 <sc-if value="{{pgPrice}}" hint-placeholder-val="{{true}}"><p class="pg-total"><span>Order total</span><b>{{pgKnownT}}</b></p></sc-if>
 <p class="pg-meta">{{pgPlMeta}}</p>
-<sc-if value="{{pgPriceMeta}}" hint-placeholder-val="{{true}}"><p class="pg-meta pg-chipl">Prices come from the stores’ online listings, captured Nov 15, before mail-in rebates and tax. Freshness: <button type="button" class="{{kitChips.MAT7.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.MAT7.aria}}" onClick="{{kitChips.MAT7.open}}">{{kitChips.MAT7.label}}</button></p></sc-if>
+<sc-if value="{{pgPriceMeta}}" hint-placeholder-val="{{true}}"><p class="pg-meta pg-chipl">{{pgPriceMetaText}}<button type="button" class="{{kitChips.MAT7.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.MAT7.aria}}" onClick="{{kitChips.MAT7.open}}">{{kitChips.MAT7.label}}</button></p></sc-if>
 </sc-if>
 
 <sc-if value="{{pgT_deliveries}}" hint-placeholder-val="{{false}}">
@@ -2010,7 +2010,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGACT}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-act-h" id="pg-act-d" data-sh-pop="PG-ACT" style="width:460px">
 <div class="sh-dlgh"><h2 id="pg-act-h" tabindex="-1">{{pgActTitle}}</h2><button type="button" class="sh-x sv-f" aria-label="Close {{pgActTitle}}" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>This line changed since you opened it. Carson DeYoung recorded on it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep what I typed</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleLine}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep what I typed</button></div></div></sc-if>
 <sc-if value="{{pgMsg}}" hint-placeholder-val="{{false}}"><p id="pg-msg" class="kit-refuse" role="alert" tabindex="-1">{{pgMsg}}</p></sc-if>
 <sc-if value="{{pgActPick}}" hint-placeholder-val="{{false}}"><fieldset id="pg-f-line" class="kit-fs" tabindex="-1"><legend>Line</legend><div class="kit-opts"><sc-for list="{{pgActLines}}" as="o" hint-placeholder-count="2"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
 <sc-if value="{{pgErr.line}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.line}}</p></sc-if></sc-if>
@@ -2031,13 +2031,13 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PG71}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-71-h" id="pg-71-d" data-sh-pop="PG-71" style="width:480px">
 <div class="sh-dlgh"><h2 id="pg-71-h" tabindex="-1">Place order · {{pgP}}</h2><button type="button" class="sh-x sv-f" aria-label="Close place order" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>This order changed since you opened it. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep what I typed</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleOrder}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep what I typed</button></div></div></sc-if>
 <sc-if value="{{pgMsg}}" hint-placeholder-val="{{false}}"><p id="pg-msg" class="kit-refuse" role="alert" tabindex="-1">{{pgMsg}}</p></sc-if>
 <fieldset id="pg-f-sup" class="kit-fs" tabindex="-1"><legend>Supplier</legend><div class="kit-opts"><sc-for list="{{pgSups}}" as="o" hint-placeholder-count="2"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
 <sc-if value="{{pgErr.sup}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.sup}}</p></sc-if>
 <fieldset id="pg-f-mode" class="kit-fs" tabindex="-1"><legend>Pickup or delivery</legend><div class="kit-opts kit-opts-row"><sc-for list="{{pgModes}}" as="o" hint-placeholder-count="2"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
 <sc-if value="{{pgErr.mode}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.mode}}</p></sc-if>
-<label class="sv-lab">Day<input id="pg-f-date" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Wed Nov 18" value="{{pgF.date}}" aria-invalid="{{pgBadA.date}}" onChange="{{pgIn.date}}"></label>
+<label class="sv-lab">Day<input id="pg-f-date" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{pgPlDate}}" value="{{pgF.date}}" aria-invalid="{{pgBadA.date}}" onChange="{{pgIn.date}}"></label>
 <sc-if value="{{pgErr.date}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.date}}</p></sc-if>
 <label class="sv-lab">Order reference<input id="pg-f-ref" class="sv-fld sv-f" type="text" autocomplete="off" value="{{pgF.ref}}" aria-invalid="{{pgBadA.ref}}" onChange="{{pgIn.ref}}"></label>
 <sc-if value="{{pgErr.ref}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.ref}}</p></sc-if>
@@ -2053,7 +2053,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGCONF}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-conf-h" id="pg-conf-d" data-sh-pop="PG-CONF" style="width:460px">
 <div class="sh-dlgh"><h2 id="pg-conf-h" tabindex="-1">Confirm delivery · {{pgP}}</h2><button type="button" class="sh-x sv-f" aria-label="Close confirm delivery" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>The delivery changed since you opened this. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep what I typed</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleDel}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep what I typed</button></div></div></sc-if>
 <div class="kit-fixed"><span>Delivery</span><b>{{pgConfWhat}}</b></div>
 <label class="sv-lab">Who confirmed it and how<textarea id="pg-f-note" class="sv-fld sv-f kit-ta" value="{{pgF.note}}" aria-invalid="{{pgBadA.note}}" onChange="{{pgIn.note}}"></textarea></label>
 <sc-if value="{{pgErr.note}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.note}}</p></sc-if>
@@ -2067,7 +2067,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGSUP}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-sup2-h" id="pg-sup-d" data-sh-pop="PG-SUP" style="width:440px">
 <div class="sh-dlgh"><h2 id="pg-sup2-h" tabindex="-1">Change supplier · {{pgP}}</h2><button type="button" class="sh-x sv-f" aria-label="Close change supplier" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>The supplier changed since you opened this. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my choice</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleSup}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my choice</button></div></div></sc-if>
 <fieldset id="pg-f-sup" class="kit-fs" tabindex="-1"><legend>Supplier for this order</legend><div class="kit-opts"><sc-for list="{{pgSups}}" as="o" hint-placeholder-count="2"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
 <sc-if value="{{pgErr.sup}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.sup}}</p></sc-if>
 <p class="kit-p kit-muted">Events already recorded keep the supplier they were recorded with.</p>
@@ -2077,7 +2077,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGRCPT}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-rcpt-h" id="pg-rcpt-d" data-sh-pop="PG-RCPT" style="width:440px">
 <div class="sh-dlgh"><h2 id="pg-rcpt-h" tabindex="-1">Receipt totals · {{pgP}}</h2><button type="button" class="sh-x sv-f" aria-label="Close receipt totals" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>The costs changed since you opened this. Carson DeYoung edited them at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep what I typed</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleCosts}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep what I typed</button></div></div></sc-if>
 <sc-if value="{{pgMsg}}" hint-placeholder-val="{{false}}"><p id="pg-msg" class="kit-refuse" role="alert" tabindex="-1">{{pgMsg}}</p></sc-if>
 <label class="sv-lab">Subtotal<input id="pg-f-sub" class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" placeholder="1,250.00" value="{{pgF.sub}}" aria-invalid="{{pgBadA.sub}}" onChange="{{pgIn.sub}}"></label>
 <sc-if value="{{pgErr.sub}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.sub}}</p></sc-if>
@@ -2094,13 +2094,13 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGCOST}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-cost-h" id="pg-cost-d" data-sh-pop="PG-COST" style="width:460px">
 <div class="sh-dlgh"><h2 id="pg-cost-h" tabindex="-1">{{pgCostTitle}} · {{pgP}}</h2><button type="button" class="sh-x sv-f" aria-label="Close {{pgCostTitle}}" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>The costs changed since you opened this. Carson DeYoung edited them at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep what I typed</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleCosts}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep what I typed</button></div></div></sc-if>
 <sc-if value="{{pgMsg}}" hint-placeholder-val="{{false}}"><p id="pg-msg" class="kit-refuse" role="alert" tabindex="-1">{{pgMsg}}</p></sc-if>
 <sc-if value="{{pgCostCredit}}" hint-placeholder-val="{{false}}"><fieldset id="pg-f-inv" class="kit-fs" tabindex="-1"><legend>The invoice it credits</legend><div class="kit-opts"><sc-for list="{{pgInvs}}" as="o" hint-placeholder-count="1"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
 <sc-if value="{{pgErr.inv}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.inv}}</p></sc-if></sc-if>
 <label class="sv-lab">Amount<input id="pg-f-amount" class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" placeholder="1,250.00" value="{{pgF.amount}}" aria-invalid="{{pgBadA.amount}}" onChange="{{pgIn.amount}}"></label>
 <sc-if value="{{pgErr.amount}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.amount}}</p></sc-if>
-<label class="sv-lab">Day, optional<input id="pg-f-day" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Thu Nov 12" value="{{pgF.day}}" aria-invalid="{{pgBadA.day}}" onChange="{{pgIn.day}}"></label>
+<label class="sv-lab">Day, optional<input id="pg-f-day" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{pgPlDay}}" value="{{pgF.day}}" aria-invalid="{{pgBadA.day}}" onChange="{{pgIn.day}}"></label>
 <sc-if value="{{pgErr.day}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.day}}</p></sc-if>
 <label class="sv-lab">Reference, optional<input id="pg-f-ref" class="sv-fld sv-f" type="text" autocomplete="off" value="{{pgF.ref}}" onChange="{{pgIn.ref}}"></label>
 <sc-if value="{{pgCostCredit}}" hint-placeholder-val="{{false}}"><label class="sv-lab">What it is for, optional<textarea id="pg-f-note" class="sv-fld sv-f kit-ta" value="{{pgF.note}}" onChange="{{pgIn.note}}"></textarea></label></sc-if>
@@ -8856,6 +8856,13 @@ const sup = this.pgSupName(f, job);
 Object.assign(out, { pgOrPill: ordPill[0], pgOrPillCls: ordPill[1], pgBought: m.bought,
 pgBoughtLine: job === 'P-1036' ? 'Purchased Nov 12 by Jaran · ref 4471' : job === 'P-1032' ? 'Order complete · everything delivered Fri Nov 6' : m.ord ? 'Purchased ' + m.ord.day + ' by ' + m.ord.by + ' · ref ' + m.ord.ref : '',
 pgBoughtMeta: job === 'P-1036' ? 'Thu Nov 12 · ' + (sup || 'West store') + ' · supplier acknowledged Fri Nov 13' : job === 'P-1032' ? '3 bundles returned Thu Nov 12 with a photo of the slip' : m.ord ? m.ord.supplier + ' · ' + m.ord.mode.toLowerCase() + ' ' + m.ord.date : '',
+// The drawn sample job's own text, as holes so the live page holds none of it (A35a P2): each returns exactly the design's old text.
+pgPlaceReadText: 'Not ordered yet. Carson or Jaran places the order.', pgOvrNote: 'on the Agreement tab; it opens Wed Nov 18, 12:00 am',
+pgWarnHead: 'Warnings from quote v2', pgWarnPrcText: 'Hidden-condition prices are unknown: ', pgWarnStrip: 'Starter strip rounds up to a full bundle.', pgAsOfText: 'As of 10:12 am',
+pgPriceMetaText: 'Prices come from the stores’ online listings, captured Nov 15, before mail-in rebates and tax. Freshness: ',
+pgStaleLine: 'This line changed since you opened it. Carson DeYoung recorded on it at 10:09 am.', pgStaleOrder: 'This order changed since you opened it. Carson DeYoung edited it at 10:09 am.',
+pgStaleDel: 'The delivery changed since you opened this. Carson DeYoung edited it at 10:09 am.', pgStaleSup: 'The supplier changed since you opened this. Carson DeYoung edited it at 10:09 am.',
+pgStaleCosts: 'The costs changed since you opened this. Carson DeYoung edited them at 10:09 am.', pgPlDate: 'Wed Nov 18', pgPlDay: 'Thu Nov 12',
 pgPlaceOn: !m.bought && (owner || gc), pgPlaceRead: !m.bought && sales, pgHoldOn: m.held, pgOverride: m.held && owner, pgOverrideHref: 'Project-Agreement.dc.html#job=P-1039&s=hold', pgMailOn: m.held && owner });
 const noWaste = !m.waste;
 out.pgPlaceWhy = m.held ? 'Resolve the agreement hold first' : noWaste ? (owner ? 'Enter waste for this job first: order quantities are unknown.' : 'Carson enters waste for this job first: order quantities are unknown.') : offline ? 'Placing an order needs a connection.' : '';

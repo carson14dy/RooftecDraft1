@@ -355,15 +355,14 @@ export function sheetBag(i: SheetIn): Bag {
   const E0: Fields = {};
   const pNow = pop === "PG-SEC" || pop === "PG-COR" ? pitchOfFields(F, E0) : null;
   const crossing = F.pmode === "range" && isN(a) && b2 && isN(b2) && a.n < 700 && b2.n >= 700;
-  const steep = (n: number) => (n >= 700 ? t(": steep.") : t(": not steep."));
   let hint = t("7.00/12 or steeper counts as steep.");
   let hintCls = "kit-p kit-muted";
-  if (F.pmode !== "range" && isN(a)) hint = `${tp("Reads {1}", `${a.text}/12`)}${steep(a.n)} ${t("7.00/12 or steeper counts as steep.")}`;
+  if (F.pmode !== "range" && isN(a)) hint = `${a.n >= 700 ? tp("Reads {1}: steep.", `${a.text}/12`) : tp("Reads {1}: not steep.", `${a.text}/12`)} ${t("7.00/12 or steeper counts as steep.")}`;
   if (F.pmode === "range" && isN(a) && b2 && isN(b2)) {
     if (crossing) {
       hint = t("Crosses the steep threshold: this section prices as unknown");
       hintCls = "kit-refuse";
-    } else hint = tp("Reads {1} to {2}", a.text, `${b2.text}/12`) + steep(a.n);
+    } else hint = a.n >= 700 ? tp("Reads {1} to {2}: steep.", a.text, `${b2.text}/12`) : tp("Reads {1} to {2}: not steep.", a.text, `${b2.text}/12`);
   }
   const kind = F.area === AREA_FOOT ? "plan_area" : "roof_area";
   const sqft = trim(F.sqft);
@@ -400,7 +399,7 @@ export function sheetBag(i: SheetIn): Bag {
       structs: structs.map((st) => ({ label: st.name, pressed: F.struct === st.id ? "true" : "false", pick: edit ? noop : pick("struct", st.id) })),
       pmodes: opts("pmode", [["one", t("One pitch")], ["range", t("A range")]]), range: F.pmode === "range", hint, hintCls,
       hows: opts("how", [[HOW_GAUGE, t("Gauge on the roof")], [HOW_TYPED, t("Typed from a report")]]), areas: opts("area", [[AREA_ROOF, t("Sloped area on the roof")], [AREA_FOOT, t("Footprint")]]), foot: F.area === AREA_FOOT,
-      areaLab: F.area === AREA_FOOT ? t("Footprint (sq ft)") : t("Sloped area on the roof (sq ft)"), traced: opts("traced", [["walls", t("Walls")], ["drip line", t("Drip line")]]),
+      areaLab: F.area === AREA_FOOT ? t("Footprint area (sq ft)") : t("Sloped area on the roof (sq ft)"), traced: opts("traced", [["walls", t("At the walls")], ["drip line", t("At the drip line")]]),
       sqT: sqNow !== null ? tp("Squares: {1}", sqNow) : F.area === AREA_FOOT && sqft ? t("Squares: the server works them out from the footprint and the pitch.") : t("Squares: unknown until an area is entered."),
       corr: chSq || chP, corrT: tp("Saving records a correction: {1}. The old value stays in the history.", corrParts), label,
     },
@@ -410,7 +409,7 @@ export function sheetBag(i: SheetIn): Bag {
         { label: t("Edit"), pop: "dialog", dis: false, go: () => i.menu.edit(rm.id) },
         rmHas.length ? { label: t("Correct a value…"), pop: "dialog", dis: false, go: () => i.menu.correct(rm.id) } : null,
         rmHas.length ? { label: t("Retract a value…"), pop: "dialog", dis: false, go: () => i.menu.retract(rm.id) } : null,
-        !out ? { label: t("Leave out of scope…"), pop: "dialog", dis: false, go: () => i.menu.out(rm.id) } : null,
+        !out ? { label: t("Leave this section out of scope…"), pop: "dialog", dis: false, go: () => i.menu.out(rm.id) } : null,
         out ? { label: offline ? t("Bring back into scope (needs a connection)") : t("Bring back into scope"), pop: "false", dis: offline, go: () => i.menu.back(rm.id) } : null,
       ].filter(Boolean),
     },
@@ -425,7 +424,7 @@ export function sheetBag(i: SheetIn): Bag {
     pgEdgeHows: opts("how", [[EDGE_GAUGE, t("Taped and counted on the roof")], [HOW_TYPED, t("Typed from a report")]]),
     pgEdgeRows: EDGE_ROWS.map(([k, name]) => ({
       name: t(name), ftId: `pg-f-${k}Ft`, inId: `pg-f-${k}In`, ft: F[`${k}Ft`] ?? "", inch: F[`${k}In`] ?? "", inFt: inF(`${k}Ft`), inIn: inF(`${k}In`),
-      err: s.E[`${k}Ft`] || s.E[`${k}In`] || "", bad: s.E[`${k}Ft`] || s.E[`${k}In`] ? "true" : "false", ftAria: `${t(name)}, ${t("feet")}`, inAria: `${t(name)}, ${t("inches")}`,
+      err: s.E[`${k}Ft`] || s.E[`${k}In`] || "", bad: s.E[`${k}Ft`] || s.E[`${k}In`] ? "true" : "false", ftAria: tp("{1}, feet", t(name)), inAria: tp("{1}, inches", t(name)),
     })),
     pgSecSave: i.save, pgCorSave: i.save, pgRetSave: i.save, pgStrSave: i.save, pgEdgeSave: i.save,
   };

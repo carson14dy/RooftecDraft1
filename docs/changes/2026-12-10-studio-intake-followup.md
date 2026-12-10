@@ -76,3 +76,4 @@
   - PASS: the engine unit cases (`packages/domain/test/whole-roof-double-count.test.ts`).
   - PASS: typecheck and `npm test`.
   - PASS: FX03 and FX04 unchanged (t11-draft-quote).
+- **CI (record):** every job passed on c7e7ed4, the head after the done-gate fixes and the merge of main (A41b). The run covered the Node 26 checks, Playwright end-to-end (including `tests/e2e/studio-intake.spec.ts`), the three PostgreSQL 18 database shards, the pixel gate, the canvas checks and the sample build smoke. The PR was mergeable (clean).

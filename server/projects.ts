@@ -342,7 +342,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   api.get("/projects", route("project.read", async (req, _a, c) => {
     const status = req.query.status === "retired" ? "retired" : "open";
     const { rows } = await c.query(
-      `select ${PROJECT_COLUMNS} from project p join property pr on pr.id = p.property_id where p.status = $1
+      `select ${PROJECT_COLUMNS} from project p join property pr on pr.id = p.property_id where p.status = $1 and p.deleted_at is null
        order by p.next_action_due, p.created_at`,
       [status],
     );
@@ -358,7 +358,8 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const { rows } = await c.query<{ step: Step; jobs: number }>(
       `select step, count(distinct project_id)::int as jobs from project_step_entered
         where entered_at >= ($1::date)::timestamp at time zone (select time_zone from company)
-          and entered_at < ($2::date)::timestamp at time zone (select time_zone from company) group by step`,
+          and entered_at < ($2::date)::timestamp at time zone (select time_zone from company)
+          and not exists (select 1 from project d where d.id = project_step_entered.project_id and d.deleted_at is not null) group by step`,
       [from, to],
     );
     return { body: Object.fromEntries(STEPS.map((k) => [k, rows.find((r) => r.step === k)?.jobs ?? 0])) };
@@ -458,9 +459,12 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   api.post("/projects/:id/restore", route("project.manage", async (req, a, c) => {
     const id = idParam(req);
     const b = obj(req.body);
+    // A47: a deleted job is restored from the Index (index.manage), back to the Archive; it is not un-retired here.
+    const gone = await c.query("select 1 from project where id = $1 and deleted_at is not null", [id]);
+    if (gone.rowCount) throw new HttpError(409, "deleted", "This job is deleted. The Owner or an Admin restores it from the Index.");
     const { rows } = await c.query(
       `update project set status = 'open', retirement_reason = null, retired_at = null, lead_class = 'active', lead_class_reason = $1
-       where id = $2 and revision = $3 and status = 'retired' returning id`,
+       where id = $2 and revision = $3 and status = 'retired' and deleted_at is null returning id`,
       [text(b, "reason", 500), id, revision(b)],
     );
     if (rows[0]) await recordStep(c, id);

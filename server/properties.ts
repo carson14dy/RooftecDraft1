@@ -179,7 +179,7 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
   api.get("/properties", route("property.read", async (_req, _a, c) => {
     const { rows } = await c.query(
       `select ${PROPERTY_COLUMNS},
-              (select count(*)::int from project pj where pj.property_id = p.id and pj.status = 'open') as open_projects
+              (select count(*)::int from project pj where pj.property_id = p.id and pj.status = 'open' and pj.deleted_at is null) as open_projects
        from property p order by p.created_at desc limit 500`,
     );
     return { body: rows };
@@ -205,8 +205,8 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
         // action (permissions.md: enforced on fields; review F13).
         projects: can(actor, "project.read")
           ? await q(`select id, work_type, status, lead_class, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due,
-                       repeat_of, created_at from project where property_id = $1 order by created_at`)
-          : await q("select id, work_type, status from project where property_id = $1 order by created_at"),
+                       repeat_of, created_at from project where property_id = $1 and deleted_at is null order by created_at`)
+          : await q("select id, work_type, status from project where property_id = $1 and deleted_at is null order by created_at"),
         history: await q(`select e.id, e.year, e.work, e.detail, e.selected_source_id, e.selected_by, e.selected_at, e.selection_reason, e.revision,
                             coalesce(json_agg(json_build_object('id', s.id, 'kind', s.kind, 'givenBy', s.given_by, 'claim', s.claim,
                               'evidence', s.evidence) order by s.created_at) filter (where s.id is not null), '[]') as sources

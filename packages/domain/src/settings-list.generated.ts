@@ -894,6 +894,18 @@ export const SETTINGS_LIST: readonly SettingsListEntry[] = [
     "holdsBack": "A document's number stays empty with its reason"
   },
   {
+    "id": "IDX-1",
+    "name": "Restore window for a deleted job",
+    "value": "90 days. \"Restorable until\" is the delete time plus this setting. It decides only which tab lists a deleted job: nothing is deleted on a timer, and the Owner or an Admin can still restore a job after it (W12, W26)",
+    "status": "Confirmed 2026-11-17",
+    "signed": "Confirmed",
+    "setters": [
+      "Owner"
+    ],
+    "source": "Carson, 2026-11-17: \"Yes.\" Deleted jobs can be restored for 90 days. The 90 days is a setting. Nothing is deleted on a timer. (decision-register.md, \"The restore window (A47)\")",
+    "holdsBack": null
+  },
+  {
     "id": "PHO-1",
     "name": "Photo upload cap",
     "value": "8 GB per company; a new photo that would pass it is refused and stays on the phone",

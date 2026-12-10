@@ -16,7 +16,7 @@ import { type Action, type Actor, authorize, HttpError } from "./authorize";
 import { type BlobStore, HashMismatchError, photoKey, type UploadLink } from "./blob";
 import { isUuid, withTenant } from "./db";
 import { type Handler, headersOf, idParam } from "./http";
-import { assertGcScope } from "./job-scope";
+import { assertGcScope, assertJobVisible } from "./job-scope";
 import { registerJobDocumentRoutes } from "./job-documents";
 import { registerCrewRecordRoutes } from "./crew-records";
 import { registerWorkOrderRoutes, workOrderStatuses } from "./work-orders";
@@ -585,6 +585,7 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
       const id = idParam(req);
       const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
         const { rows } = await c.query<PhotoRow>(`select ${PHOTO_COLS} from photo where id = $1`, [id]);
+        await assertJobVisible(c, actor, rows[0]?.project_id); // A47: a deleted job's photo is 404 for all but the Owner or an Admin
         return rows[0];
       });
       if (!row) throw new HttpError(404, "not_found", "Not found.");

@@ -119,7 +119,7 @@ export function registerBuildingRoutes(api: express.Router, route: Route, binary
       `select p.id, p.address_line,
               case when p.building_id = bi.id then 'linked'
                    when st_intersects(p.location::geometry, bi.footprint) then 'inside_footprint' else 'within_15_m' end as match,
-              (select count(*)::int from project pj where pj.property_id = p.id and pj.status = 'open') as open_projects
+              (select count(*)::int from project pj where pj.property_id = p.id and pj.status = 'open' and pj.deleted_at is null) as open_projects
        from property p, building_index bi
        where bi.id = $1
          and (p.building_id = bi.id or (p.location is not null

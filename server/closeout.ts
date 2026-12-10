@@ -184,7 +184,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
          from warranty_record w where w.project_id = $1 and not exists (select 1 from warranty_record n where n.company_id = w.company_id and n.supersedes_id = w.id)`,
       [project.id])).rows[0];
     const callbacks = (await c.query<{ id: string; status: string; next_action: string; created_at: Date }>(
-      "select id, status, next_action, created_at from project where callback_of_project_id = $1 order by created_at, id", [project.id])).rows;
+      "select id, status, next_action, created_at from project where callback_of_project_id = $1 and deleted_at is null order by created_at, id", [project.id])).rows;
     const close = completionAllowed("closed", domainInput(f));
     const s = f.facts?.summary ?? null;
     return {

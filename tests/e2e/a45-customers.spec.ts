@@ -62,6 +62,11 @@ test("the Owner finds a customer, stops contact, merges and undoes; Sales see th
   await expect(page).toHaveURL(new RegExp(`/team/customers\\?customer=`));
   const panel = main.locator(".cp-thread");
   await expect(panel.getByRole("heading", { name: ada })).toBeVisible();
+  // /team?customer=<id> keeps its query on the way to Customers.
+  const adaId = new URL(page.url()).searchParams.get("customer")!;
+  await page.goto(`/team?customer=${adaId}`);
+  await expect(page).toHaveURL(new RegExp(`/team/customers\\?customer=${adaId}$`));
+  await expect(panel.getByRole("heading", { name: ada })).toBeVisible();
   await expect(panel).toContainText("Customer · 1 job");
   await expect(panel.locator("a.th-job")).toHaveAttribute("href", `/projects/${adaJob}`);
   // What has no live meaning is not drawn: no composer, no call buttons, no message log.
@@ -126,6 +131,9 @@ test("the Owner finds a customer, stops contact, merges and undoes; Sales see th
   await expect(main.locator(".cp-thread .th-comp")).toBeHidden();
   await expect(main.locator(".cp-thread .th-icons .th-ib:visible")).toHaveCount(1);
   await expect(main.locator(".cp-dncb")).toHaveText("No contactar");
+  // A word the code made reads in Español (no phone on file), and a name or address typed in English is left as typed.
+  await expect(main.locator(".cp-det .th-dl dd").first()).toHaveText("no registrado");
+  await expect(main.locator(".cp-det .th-dl dd", { hasText: "Customer Test Ave" }).first()).toContainText("Customer Test Ave");
   // A name typed in English is left as typed.
   await expect(main.locator(".th-tth").first()).toContainText(/Quill/);
   expect((await context.request.put("/api/me/language", { data: { language: "en" }, headers: { origin: baseURL! } })).ok()).toBe(true);

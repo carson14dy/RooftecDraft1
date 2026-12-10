@@ -4569,6 +4569,5 @@
  "app.customers-customer-opted-out-every-send-to": "El cliente pidió no ser contactado. Todo envío a",
  "app.customers-is-off": "está desactivado.",
  "app.customers-customers-can-t-be-shown-right-now": "Los clientes no se pueden mostrar ahora.",
- "app.customers-reading-the-customers": "Leyendo los clientes…",
- "app.customers-made-x": "Creado el {1}"
+ "app.customers-reading-the-customers": "Leyendo los clientes…"
 }

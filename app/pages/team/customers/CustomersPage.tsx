@@ -10,7 +10,7 @@ import { PageAfter as DrawerAfter, Page as DrawerPage } from "../../../ui/genera
 import { PageAfter as ListAfter, Page as ListPage } from "../../../ui/generated/_pages/TeamHub-Customers";
 import { clearStop, loadDetail, loadList, mergeInto, recordStop, undoMerge, type DetailLoad, type ListLoad } from "./client";
 import type { Channel } from "./panel";
-import { customersUndrawn, customersValues, selectedOf, type Board, type CustomersActions, type CustomersUi } from "./values";
+import { customersUndrawn, customersValues, madeByCode, selectedOf, type Board, type CustomersActions, type CustomersUi } from "./values";
 
 // Customers and the customer panel (A45): the fifth live office page, on A21's pattern. It sits inside the office layout, reads the frame bag and
 // the one popup manager through useOffice(), reads and writes through app/pages/team/customers/client.ts, and reads again after each write. The
@@ -22,7 +22,8 @@ import { customersUndrawn, customersValues, selectedOf, type Board, type Custome
 //
 // Deviations from the design, recorded (docs/changes/2026-12-10-A45-screen.md):
 //  - the design's list loading and failed lines say "conversations", so pgPn.loading and pgPn.unavailable stay false: nothing is drawn while a
-//    read is out, and a failed read is a toast whose Retry reads the page again;
+//    read is out, and a failed list read is said in the list's own none slot ("Customers can't be shown right now." with Try again, which stays),
+//    in the switcher as one row, and in the merge picker, as well as in a toast whose Retry reads the page again;
 //  - the merge picker's button reads "Attach" in the design: pressing it after a pick merges at once (the shell has no confirm dialog for it); the
 //    toast names both customers and offers Undo. The picked customer is merged into the one open.
 
@@ -62,8 +63,13 @@ export function CustomersPage() {
   const boardRef = useRef(board);
   boardRef.current = board;
   const toast = (t: string, undo?: () => void) => m.toast.show(t, undo ?? null);
+  // The Undo of a merge just made: a read that fails right after it must not take Undo away (the failure toast carries it too).
+  const lastUndo = useRef<{ fn: () => void; at: number } | null>(null);
   /** A failed read: said once, with Retry (the toast's link reads the page again). */
-  const down = (text: string) => m.toast.show(text, null, false, { href: window.location.pathname + window.location.search, label: "Retry" }, RETRY_MS);
+  const down = (text: string) => {
+    const u = lastUndo.current && Date.now() - lastUndo.current.at < RETRY_MS ? lastUndo.current.fn : null;
+    m.toast.show(text, u, false, { href: window.location.pathname + window.location.search, label: "Retry" }, RETRY_MS);
+  };
 
   // The customer the panel opens: the one the address names, else the list's first row.
   const target = customerParam ?? (list.state === "ready" ? (selectedOf(list.customers, null)?.id ?? null) : null);
@@ -185,7 +191,8 @@ export function CustomersPage() {
           mergeKey.current = null;
           m.close(true);
           setUi((u) => ({ ...u, pickId: null, mergeErr: "" }));
-          toast(row.name + " merged into " + d.name + ".", () => {
+          const undo = () => {
+            lastUndo.current = null;
             void (async () => {
               try {
                 await undoMerge(pickedId, r.revision);
@@ -194,7 +201,9 @@ export function CustomersPage() {
               }
               await refreshAll();
             })();
-          });
+          };
+          lastUndo.current = { fn: undo, at: Date.now() };
+          toast(row.name + " merged into " + d.name + ".", undo);
         } catch (e) {
           // Said in the dialog, which stays open; the page reads again so a stale revision is not sent twice.
           setUi((u) => ({ ...u, mergeErr: e instanceof ApiError ? e.message : FAILED }));
@@ -231,8 +240,13 @@ export function CustomersPage() {
     // Parts with no live meaning are found by place (customersUndrawn), never by label: in Español the words walk rewrites the labels.
     for (const sel of customersUndrawn(viewer)) r.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = "none"));
     // What came from the records (a name, an address, a phone number, an email) is theirs: the words walk (app/shell/words.ts) leaves it as it is.
+    // A node that holds a word this code made ("not on file", "no address yet", "no job yet", the failed-list line) is not marked, so it reads in
+    // the person's language; a record's own text never matches those (madeByCode).
     const mark = (scope: ParentNode | null) =>
-      scope?.querySelectorAll<HTMLElement>(".th-nm, .th-prev, .th-tth, .cp-det .th-dl dd, .cd-job b, .cd-swl b, .cd-swl b + span, .cp-pkl b, .cp-pkl b + span, .th-lks b").forEach((b) => b.setAttribute("data-sh-nw", ""));
+      scope?.querySelectorAll<HTMLElement>(".th-nm, .th-prev, .th-tth, .cp-det .th-dl dd, .cd-job b, .cd-swl b, .cd-swl b + span, .cp-pkl b, .cp-pkl b + span, .th-lks b").forEach((b) => {
+        if (madeByCode(b.textContent)) b.removeAttribute("data-sh-nw");
+        else b.setAttribute("data-sh-nw", "");
+      });
     mark(r);
     mark(popRoot.current);
   });

@@ -763,10 +763,9 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const withPaid = can(actor, "purchase.read");
     const { lineId, key, kind, units, occurredOn, note, jobDocumentId, paid, ref } = i;
     let receivedAs = i.receivedAs;
-    const { rows: found } = await c.query<{ order_id: string; project_id: string; fulfilment: "pickup" | "delivery" | "undecided"; effective: "pickup" | "delivery" | "undecided"; ordered_units: string | null; quantity_unknown_reason: string | null; label: string }>(
-      `select l.order_id, o.project_id, o.fulfilment, ef.fulfilment as effective, l.ordered_units::text, l.quantity_unknown_reason, l.label
-         from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id
-         cross join lateral material_order_effective(o.company_id, o.id) ef where l.id = $1`,
+    const { rows: found } = await c.query<{ order_id: string; project_id: string; fulfilment: "pickup" | "delivery" | "undecided"; ordered_units: string | null; quantity_unknown_reason: string | null; label: string }>(
+      `select l.order_id, o.project_id, o.fulfilment, l.ordered_units::text, l.quantity_unknown_reason, l.label
+         from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id where l.id = $1`,
       [lineId],
     );
     const line = found[0];
@@ -790,7 +789,9 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     // stored row says it, so 030's day trigger and writesDeliveryDay agree. No choice means no stated receipt: no day, as before.
     // Only for a person who may write a material day (agreement.manage, Owner/Admin; A14.md:92): the General contractor keeps no stated receipt, as on main.
     if (kind === "delivered" && receivedAs === null && line.fulfilment === "undecided" && can(actor, "agreement.manage")) {
-      receivedAs = line.effective === "delivery" ? "delivered_to_site" : line.effective === "pickup" ? "picked_up" : null;
+      // Read under the order's lock (a settings change commits before or after this event, never between): the value the event is stored with.
+      const effective = (await c.query<{ fulfilment: string }>("select fulfilment from material_order_effective(app_company_id(), $1)", [line.order_id])).rows[0]!.fulfilment;
+      receivedAs = effective === "delivery" ? "delivered_to_site" : effective === "pickup" ? "picked_up" : null;
     }
     if (kind === "purchase") await requireOrderOpen(c, orderGate, line.project_id);
     // A delivery or a purchase over a day the agreement was not open is refused (the same dates the database checks).
@@ -1002,13 +1003,14 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     // A35: the supplier and pick-up or delivery chosen with the order go in ONE setting row in this transaction, before the first
     // purchase (a bought order keeps its supplier). A value the order already has is no change and writes nothing, so a second Place
     // order for other lines may repeat it. The row's key is derived from the purchase's, and a replay is checked against its hash.
+    // A replay of a finished Place order (its first event exists) never writes a setting row, whatever the order has become since.
     if (chosen.supplierId !== null || chosen.fulfilment !== null) {
       const setKey = `ps:${sha({ key, orderId }).slice(0, 48)}`;
       const setSha = settingSha(orderId, chosen);
       const prior = await c.query<{ request_sha256: string }>("select request_sha256 from material_order_setting where idempotency_key = $1", [setKey]);
       if (prior.rows[0]) {
         if (prior.rows[0].request_sha256 !== setSha) throw new HttpError(409, "key_reused", KEY_REUSED);
-      } else {
+      } else if (!first.rowCount) {
         const eff = (await c.query<{ supplier_id: string | null; fulfilment: string }>("select supplier_id, fulfilment from material_order_effective(app_company_id(), $1)", [orderId])).rows[0]!;
         const change = {
           supplierId: chosen.supplierId !== null && chosen.supplierId !== eff.supplier_id ? chosen.supplierId : null,
@@ -1039,16 +1041,17 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const key = idempotency(b);
     const units = unitsIn(b, "units");
     const requestSha256 = sha({ kind: "reorder", lineId, units: units.toString() });
-    const { rows: found } = await c.query<{ order_id: string; agreement_id: string; project_id: string; supplier_id: string | null; fulfilment: "pickup" | "delivery" | "undecided" }>(
-      `select l.order_id, o.agreement_id, o.project_id, ef.supplier_id, ef.fulfilment
-         from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id
-         cross join lateral material_order_effective(o.company_id, o.id) ef where l.id = $1`,
+    const { rows: found } = await c.query<{ order_id: string; agreement_id: string; project_id: string }>(
+      `select l.order_id, o.agreement_id, o.project_id
+         from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id where l.id = $1`,
       [lineId],
     );
     const orig = found[0];
     if (!orig) throw new HttpError(404, "not_found", "Not found.");
     await lockAgreement(c, orig.agreement_id);
     await lockOrder(c, orig.order_id);
+    // What the order has now, read under its lock (a settings change commits before or after this reorder, never between).
+    const eff = (await c.query<{ supplier_id: string | null; fulfilment: "pickup" | "delivery" | "undecided" }>("select supplier_id, fulfilment from material_order_effective(app_company_id(), $1)", [orig.order_id])).rows[0]!;
     const prior = await c.query<{ id: string; request_sha256: string }>("select id, request_sha256 from material_order where idempotency_key = $1", [key]);
     if (prior.rows[0]) {
       if (prior.rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", KEY_REUSED);
@@ -1070,8 +1073,8 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const orderId = await insertOrder(c, {
       agreementId: orig.agreement_id,
       projectId: orig.project_id,
-      supplierId: orig.supplier_id,
-      fulfilment: orig.fulfilment,
+      supplierId: eff.supplier_id,
+      fulfilment: eff.fulfilment,
       source: "reorder",
       changeVersionId: null,
       key,

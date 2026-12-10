@@ -19,6 +19,8 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
   let relA: ExecutedAt; // hold released: Place order with a choice, deliveries
   let relB: ExecutedAt; // hold released: pick-up, reorder, supplier invoice
   let relC: ExecutedAt; // hold released: the General contractor's and the Owner's delivery
+  let relD: ExecutedAt; // hold released: a settings change racing a delivery
+  let relE: ExecutedAt; // hold released: a replayed Place order
   let gone: ExecutedAt; // cancelled
   let TODAY = "";
   let supA = "";
@@ -67,10 +69,14 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     relA = await executedAt(w, "10000.00");
     relB = await executedAt(w, "10000.00");
     relC = await executedAt(w, "10000.00");
+    relD = await executedAt(w, "10000.00");
+    relE = await executedAt(w, "10000.00");
     gone = await executedAt(w, "10000.00");
     await release(relA);
     await release(relB);
     await release(relC);
+    await release(relD);
+    await release(relE);
     supA = await supplier("Synthetic Supply A");
     supB = await supplier("Synthetic Supply B");
   }, 300_000);
@@ -315,6 +321,45 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     const back = await setting(jaran, order.id, { fulfilment: "undecided", expectedSettingId: c.body.order.settingId });
     expect(back.status).toBe(409);
     expect(back.body.error).toBe("fulfilment_locked");
+  });
+
+  it("k. the delivered default uses the choice as it stands after the order's lock: a switch to pickup that commits first wins", async () => {
+    const order = await draftOrder(relD.projectId);
+    const line = known(order)[0]!;
+    const a = await setting(w.ownerA, order.id, { fulfilment: "delivery", expectedSettingId: null });
+    expect(a.status, JSON.stringify(a.body)).toBe(201);
+    let pending: Promise<{ status: number; body: any }> | undefined;
+    // One transaction switches the order to pickup and holds the order's lock (the guard takes it); the delivery is sent meanwhile and
+    // can only read the choice after that transaction commits.
+    await asMember(w, w.ownerA, async (c) => {
+      await c.query(settingSql, [order.id, null, "pickup", key("raw")]);
+      pending = ev(w.ownerA, line.id, "delivered", 1);
+      await new Promise((r) => setTimeout(r, 800));
+    });
+    const d = await pending!;
+    expect(d.status, JSON.stringify(d.body)).toBe(201);
+    expect(d.body.event.receivedAs).toBe("picked_up");
+    expect(await days(relD)).toBe(0);
+  });
+
+  it("l. a replay of a finished Place order writes no setting row, whatever the order has become since", async () => {
+    const order = await draftOrder(relE.projectId);
+    const lines = known(order);
+    const a = await setting(w.ownerA, order.id, { fulfilment: "delivery", expectedSettingId: null });
+    expect(a.status, JSON.stringify(a.body)).toBe(201);
+    const body = { idempotencyKey: key("po"), occurredOn: TODAY, fulfilment: "delivery", lines: [{ lineId: lines[0]!.id }] };
+    const placed = await post(w.ownerA, `/material-orders/${order.id}/purchase`, body);
+    expect(placed.status, JSON.stringify(placed.body)).toBe(201);
+    expect((await rows(order.id)).length).toBe(1); // equal to what the order had: no row
+    const b = await setting(w.ownerA, order.id, { fulfilment: "pickup", expectedSettingId: a.body.order.settingId });
+    expect(b.status, JSON.stringify(b.body)).toBe(201);
+    const again = await post(w.ownerA, `/material-orders/${order.id}/purchase`, body);
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body.replayed).toBe(true);
+    expect((await rows(order.id)).length).toBe(2);
+    const view = await draftOrder(relE.projectId);
+    expect(view.effectiveFulfilment).toBe("pickup");
+    expect(view.settingId).toBe(b.body.order.settingId);
   });
 
   it("i. another company's owner cannot reach the order", async () => {

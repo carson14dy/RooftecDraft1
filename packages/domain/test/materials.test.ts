@@ -13,6 +13,8 @@ import {
   orderReady,
   orderTotal,
   orderWarnings,
+  paidTotal,
+  PRICE_PAID_NOT_ENTERED,
   pickList,
   pickListCsv,
   reorderAllowed,
@@ -251,5 +253,17 @@ describe("writesDeliveryDay (plan 1.4f, the safe side)", () => {
     expect(day("delivered", "pickup", null)).toBe(false);
     expect(day("delivered", "pickup", "delivered_to_site")).toBe(false);
     for (const k of MATERIAL_EVENT_KINDS.filter((x) => x !== "delivered")) expect(day(k, "delivery", "delivered_to_site")).toBe(false);
+  });
+});
+
+describe("A35: the paid total of a purchase", () => {
+  it("is units times the price paid", () => {
+    expect(paidTotal(12n, known(1850n))).toEqual(known(22200n));
+  });
+  it("stays unknown, with its reason and never zero, when the price paid is unknown", () => {
+    const r = paidTotal(12n, unknown(PRICE_PAID_NOT_ENTERED));
+    expect(r).toEqual(unknown("price paid not entered"));
+    expect(r.known).toBe(false);
+    expect(paidTotal(5n, unknown("supplier gave no price"))).toEqual(unknown("supplier gave no price"));
   });
 });

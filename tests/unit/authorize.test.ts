@@ -84,7 +84,9 @@ const A21_ACTIONS: Action[] = ["tools.notes", "tools.tasks"];
 const A22_ACTIONS: Action[] = ["calendar.read", "calendar.write", "calendar.office", "booking.decide", "booking.settings"];
 /** A47's three actions, at the very end of ACTIONS: the Index read, its CSV export and the delete rights. */
 const A47_ACTIONS: Action[] = ["index.read", "index.export", "index.manage"];
-const BEFORE_A14 = () => ACTIONS.slice(0, ACTIONS.length - A14_ACTIONS.length - A15_ACTIONS.length - A15B_ACTIONS.length - A15C_ACTIONS.length - A45_ACTIONS.length - A21_ACTIONS.length - A22_ACTIONS.length - A47_ACTIONS.length);
+/** A30's three actions, at the very end of ACTIONS (2026-12-10): checklist answers and findings, order waste, a hidden condition. */
+const A30_ACTIONS: Action[] = ["inspection.record", "waste.set", "hidden.report"];
+const BEFORE_A14 = () => ACTIONS.slice(0, ACTIONS.length - A30_ACTIONS.length - A14_ACTIONS.length - A15_ACTIONS.length - A15B_ACTIONS.length - A15C_ACTIONS.length - A45_ACTIONS.length - A21_ACTIONS.length - A22_ACTIONS.length - A47_ACTIONS.length);
 const BEFORE_A10 = () => BEFORE_A14().slice(0, BEFORE_A14().length - A10_ACTIONS.length - A11_ACTIONS.length - A12A_ACTIONS.length);
 
 /** MX3's action, right before MX4's (2026-11-08): the shared NOAA storm data. */
@@ -126,6 +128,7 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "property.read",
   "measurement.read",
   "measurement.write",
+  "inspection.record", // A30: Sales record checklist answers and findings (Measure's Full)
   "estimate.read",
   "estimate.prepare",
   "pricebook.read",
@@ -140,6 +143,24 @@ const ESTIMATOR_ALLOWED: Action[] = [
   "lead.create",
   "delivery.handover",
 ];
+
+describe("authorize(): A30's inspection actions", () => {
+  it("inspection.record: the Owner or an Admin, Sales and the Project manager; waste.set and hidden.report: the Owner or an Admin and the General contractor; Crew none, whatever is stored or granted", () => {
+    const roles = ["owner_admin", "project_manager", "estimator", "general_contractor", "crew"] as const;
+    expect(ACTIONS.slice(-3)).toEqual(A30_ACTIONS);
+    expect(roles.filter((r) => can(actor(r), "inspection.record"))).toEqual(["owner_admin", "project_manager", "estimator"]);
+    expect(roles.filter((r) => can(actor(r), "waste.set"))).toEqual(["owner_admin", "general_contractor"]);
+    expect(roles.filter((r) => can(actor(r), "hidden.report"))).toEqual(["owner_admin", "general_contractor"]);
+    const crew: Actor = { ...actor("crew", { internalCostGrant: true, readinessGrant: true, historyConfirmGrant: true }), stored: { roleChanges: { measure: "full", materials: "full" }, added: { measure: "full", materials: "full" } } };
+    for (const a of A30_ACTIONS) expect(can(crew, a), a).toBe(false);
+    // A stored Full on Materials opens no waste for Sales or the Project manager: the database lets only the Owner/Admin and the General contractor write it.
+    for (const r of ["estimator", "project_manager"] as const) {
+      expect(can({ ...actor(r), stored: { roleChanges: { materials: "full" }, added: { materials: "full" } } }, "waste.set"), r).toBe(false);
+    }
+    // His default stops at Read on Measure (the table's cell): he reads, and changes no finding.
+    expect(can(actor("general_contractor"), "inspection.record")).toBe(false);
+  });
+});
 
 describe("authorize(): A22's Calendar actions", () => {
   it("calendar.read and calendar.write: every role but Crew; calendar.office and booking.decide: Owner/Admin, the Project manager and Sales; booking.settings: the Owner or an Admin only, whatever is stored or granted", () => {
@@ -168,7 +189,7 @@ describe("authorize(): A22's Calendar actions", () => {
 
 describe("authorize(): A47's Index actions", () => {
   it("index.read: every role but Crew; index.export and index.manage: the Owner or an Admin only, whatever is stored or granted", () => {
-    expect(ACTIONS.slice(-3)).toEqual(A47_ACTIONS);
+    expect(ACTIONS.slice(-6, -3)).toEqual(A47_ACTIONS);
     const roles = ["owner_admin", "project_manager", "estimator", "general_contractor", "crew"] as const;
     expect(roles.filter((r) => can(actor(r), "index.read"))).toEqual(["owner_admin", "project_manager", "estimator", "general_contractor"]);
     expect(roles.filter((r) => can(actor(r), "index.export"))).toEqual(["owner_admin"]);
@@ -188,7 +209,7 @@ describe("authorize(): A47's Index actions", () => {
 describe("authorize(): A45's customer actions", () => {
   it("customer.read: every role but Crew (the General contractor read only); customer.stop: the Owner or an Admin, the Project manager and Sales; customer.manage: the Owner or an Admin only, whatever is stored or granted", () => {
     const roles = ["owner_admin", "project_manager", "estimator", "general_contractor", "crew"] as const;
-    expect(ACTIONS.slice(-13, -3)).toEqual([...A45_ACTIONS, ...A21_ACTIONS, ...A22_ACTIONS]);
+    expect(ACTIONS.slice(-16, -6)).toEqual([...A45_ACTIONS, ...A21_ACTIONS, ...A22_ACTIONS]);
     expect(roles.filter((r) => can(actor(r), "customer.read"))).toEqual(["owner_admin", "project_manager", "estimator", "general_contractor"]);
     expect(roles.filter((r) => can(actor(r), "customer.stop"))).toEqual(["owner_admin", "project_manager", "estimator"]);
     expect(roles.filter((r) => can(actor(r), "customer.manage"))).toEqual(["owner_admin"]);

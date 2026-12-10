@@ -188,6 +188,23 @@ The page is signed before migration 001.
 | PHO-5 | Upload link life | 15 minutes: the S3 photo store's upload link for one photo stops working after that, and the phone asks for a new one | Provisional; set in A52b by the implementer | Carson | photo-contract.md rule 4, plan A52b |
 | PHO-6 | Backup disk warning | The Owner and an Admin get a bell notice when a nightly backup finds its disk more than 80 percent full (exactly 80 does not warn) | Recorded | Carson | plan 3.5, G23; A50a |
 
+## Canvass storm walk list (from Storm Atlas)
+
+The storm walk list (A42a-2) scores each building from Storm Atlas's numbers (storm_leads.py:102-125, :28). A building with any unknown part has an unknown score and no tier; unknown is never 0.
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| CNV-1 | Hail points per inch of hail | 30 points per inch | Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm | Carson | storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10 |
+| CNV-2 | Hail points cap | 60 points | Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm | Carson | storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10 |
+| CNV-3 | Roof permit after the storm day | -40 points | Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm | Carson | storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10 |
+| CNV-4 | Recent-roof years | 5 years or less before the storm day | Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm | Carson | storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10 |
+| CNV-5 | Recent-roof points | -15 points | Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm | Carson | storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10 |
+| CNV-6 | Old-roof years | 15 years or more before the storm day | Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm | Carson | storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10 |
+| CNV-7 | Old-roof points | +15 points | Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm | Carson | storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10 |
+| CNV-8 | No City roof record at a known address | +10 points | Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm | Carson | storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10 |
+| CNV-9 | Tier A floor | 55 points and over | Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm | Carson | storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10 |
+| CNV-10 | Tier B floor | 40 points and over (below it: tier C) | Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm | Carson | storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10 |
+
 ## Approvals (2026-11-06)
 
 These are approvals by Carson DeYoung, not constants:
@@ -207,6 +224,7 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
 - PHO-1, PHO-3 and PHO-4 are bytes written as text. 1 GB is read as 10⁹ bytes and 1 MB as 10⁶, the smaller readings, so a cap never passes its stated value.
 - PHO-5 is written as whole seconds (900).
 - PHO-6 is a percent of the disk used, written as text (80). The test is "more than", worked out in whole bytes, so exactly 80 does not warn.
+- CNV-1 to CNV-10 are points and years written as text (the storm walk list's weights).
 - PHO-2 carries its 24 hours of data loss, the figure in the table above; the Owner is warned when no backup has completed within it, plus two hours for the nightly run itself.
 
 ```json
@@ -241,7 +259,17 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "PHO-4": { "warnBelowBytes": "600000000" },
   "PHO-5": { "linkLifeSeconds": "900" },
   "PHO-6": { "warnAbovePercent": "80" },
-  "IDX-1": { "restoreWindowDays": "90" }
+  "IDX-1": { "restoreWindowDays": "90" },
+  "CNV-1": { "pointsPerInch": "30" },
+  "CNV-2": { "capPoints": "60" },
+  "CNV-3": { "points": "-40" },
+  "CNV-4": { "years": "5" },
+  "CNV-5": { "points": "-15" },
+  "CNV-6": { "years": "15" },
+  "CNV-7": { "points": "15" },
+  "CNV-8": { "points": "10" },
+  "CNV-9": { "floor": "55" },
+  "CNV-10": { "floor": "40" }
 }
 ```
 

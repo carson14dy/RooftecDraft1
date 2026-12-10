@@ -1000,5 +1000,125 @@ export const SETTINGS_LIST: readonly SettingsListEntry[] = [
     ],
     "source": "plan 3.5, G23; A50a",
     "holdsBack": null
+  },
+  {
+    "id": "CNV-1",
+    "name": "Hail points per inch of hail",
+    "value": "30 points per inch",
+    "status": "Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10",
+    "holdsBack": null
+  },
+  {
+    "id": "CNV-2",
+    "name": "Hail points cap",
+    "value": "60 points",
+    "status": "Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10",
+    "holdsBack": null
+  },
+  {
+    "id": "CNV-3",
+    "name": "Roof permit after the storm day",
+    "value": "-40 points",
+    "status": "Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10",
+    "holdsBack": null
+  },
+  {
+    "id": "CNV-4",
+    "name": "Recent-roof years",
+    "value": "5 years or less before the storm day",
+    "status": "Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10",
+    "holdsBack": null
+  },
+  {
+    "id": "CNV-5",
+    "name": "Recent-roof points",
+    "value": "-15 points",
+    "status": "Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10",
+    "holdsBack": null
+  },
+  {
+    "id": "CNV-6",
+    "name": "Old-roof years",
+    "value": "15 years or more before the storm day",
+    "status": "Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10",
+    "holdsBack": null
+  },
+  {
+    "id": "CNV-7",
+    "name": "Old-roof points",
+    "value": "+15 points",
+    "status": "Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10",
+    "holdsBack": null
+  },
+  {
+    "id": "CNV-8",
+    "name": "No City roof record at a known address",
+    "value": "+10 points",
+    "status": "Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10",
+    "holdsBack": null
+  },
+  {
+    "id": "CNV-9",
+    "name": "Tier A floor",
+    "value": "55 points and over",
+    "status": "Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10",
+    "holdsBack": null
+  },
+  {
+    "id": "CNV-10",
+    "name": "Tier B floor",
+    "value": "40 points and over (below it: tier C)",
+    "status": "Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10",
+    "holdsBack": null
   }
 ];

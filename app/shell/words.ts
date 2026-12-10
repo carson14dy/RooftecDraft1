@@ -7,7 +7,7 @@
 // The words come from /words/en.json and /words/es.json (static files the service worker keeps for offline use) and
 // /api/words (the company's changed words, kept the same way). A subtree marked data-sh-nw keeps its words (the language
 // names themselves).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import rules from "../words/rules.json";
 import type { Language } from "../lib/people";
@@ -186,6 +186,8 @@ export function warnGaps(gaps: readonly string[], dev: boolean = import.meta.env
 export function useShellWords(language: Language, companyId: string, sources: WordSources = BROWSER_SOURCES): void {
   const [words, setWords] = useState<Words | null>(null);
   const [changes, setChanges] = useState<WordChanges>({});
+  // Whether the page has been walked in a language other than plain English, so a change back to English walks it once more.
+  const walked = useRef(false);
   useEffect(() => {
     let live = true;
     loadWords(companyId, sources).then(
@@ -202,7 +204,16 @@ export function useShellWords(language: Language, companyId: string, sources: Wo
   }, [sources, language, companyId]);
   useEffect(() => {
     document.documentElement.lang = language;
-    if (!words || (language === "en" && !hasChange(changes, "en"))) return;
+    if (!words) return;
+    if (language === "en" && !hasChange(changes, "en")) {
+      // Plain English draws as designed and needs no walk, except back from Español: one walk puts the English text back.
+      if (walked.current) {
+        walked.current = false;
+        walkWords(document, words, "en");
+      }
+      return;
+    }
+    walked.current = true;
     let queued = false;
     const run = () => {
       queued = false;

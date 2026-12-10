@@ -27,7 +27,7 @@ import {
 import type express from "express";
 import type pg from "pg";
 
-import { type AgreementRow, companyIdentity, dayField, getAgreement, instantField, memberNames, obj, uuidField } from "./agreements";
+import { type AgreementRow, companyIdentity, dayField, getAgreement, instantField, memberNames, obj, refuseSpanishPapers, uuidField } from "./agreements";
 import { type Action, can, HttpError } from "./authorize";
 import { ISO_US } from "./clocks";
 import type { RequestPool } from "./db-logins";
@@ -434,6 +434,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     const wants = i.purpose === "receipt" ? "receipt" : "invoice";
     if (doc.kind !== wants) throw new HttpError(400, "invalid", `A ${i.purpose.replace("_", " ")} carries ${wants === "receipt" ? "a receipt" : "an invoice"}, not ${doc.kind === "invoice" ? "an invoice" : `a ${doc.kind.replace("_", " ")}`}.`);
     const a = await getAgreement(c, doc.agreement_id);
+    if (i.purpose === "receipt") await refuseSpanishPapers(c, a.project_id); // A33a: the receipt prints in English only until A33b
     const { v } = await lockedBinding(c, a.version_id, a.id);
     const requestSha256 = sha256Hex(canonicalJson({ purpose: i.purpose, paymentDocumentId: i.paymentDocumentId, mode: i.mode, recipients: i.recipients }));
     const keys = i.recipients.map((_r, n) => `${i.key}:${n}`);
@@ -571,6 +572,8 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     }
     const requestSha256 = sha256Hex(canonicalJson({ purpose, versionId, agreementId, mode, enteredExpiry, recipients }));
     const { v, a } = await lockedBinding(c, versionId!, agreementId);
+    // A33a: the agreement and its notices print in English only until A33b, so a Spanish sale's agreement is not sent or handed over.
+    if (purpose === "agreement" || purpose === "reminder") await refuseSpanishPapers(c, v.project_id);
     const keys = recipients.map((_r, i) => `${key}:${i}`);
     const { rows: replay } = await c.query<{ id: string; idempotency_key: string; request_sha256: string }>(
       "select id, idempotency_key, request_sha256 from delivery where idempotency_key = any($1)",

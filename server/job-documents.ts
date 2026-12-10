@@ -7,7 +7,8 @@ import type pg from "pg";
 
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
-import { assertGcScope, assertJobVisible } from "./job-scope";
+import { assertGcScope, assertJobVisible, jobFacts } from "./job-scope";
+import { memberNames } from "./agreements";
 import type { BlobStore } from "./blob";
 import { withTenant } from "./db";
 import { headersOf, idParam } from "./http";
@@ -24,7 +25,7 @@ import { sha256Hex } from "./quote-pdf";
 type Route = (action: Action, handler: (req: Request, actor: Actor, db: pg.PoolClient) => Promise<{ status?: number; body: unknown }>) => express.RequestHandler;
 
 /** Kinds a project's document may have ("permit" is a permit file, A10; Crew never files one) (the crew member's kinds belong to /crew-members/:id/documents). */
-export const PROJECT_DOCUMENT_KINDS = ["receipt", "return_photo", "delivery_photo", "shift_code_photo", "inspection_document", "warranty_registration", "field_form", "permit", "other"] as const;
+export const PROJECT_DOCUMENT_KINDS = ["receipt", "return_photo", "delivery_photo", "shift_code_photo", "inspection_document", "warranty_registration", "field_form", "permit", "other", "insurance_paper", "supplier_file"] as const;
 /** What assigned Crew may file (the 028 guard is the backstop). */
 export const CREW_DOCUMENT_KINDS: readonly string[] = ["delivery_photo", "return_photo", "shift_code_photo", "field_form"];
 
@@ -52,8 +53,9 @@ interface DocumentRow {
   byte_size: number;
   request_sha256: string;
   created_at: Date;
+  created_by: string;
 }
-const COLS = "id, kind, project_id, crew_member_id, blob_key, sha256, media_type, byte_size, request_sha256, created_at";
+const COLS = "id, kind, project_id, crew_member_id, blob_key, sha256, media_type, byte_size, request_sha256, created_at, created_by";
 
 const viewOf = (r: DocumentRow): StoredDocument => ({
   id: r.id,
@@ -109,7 +111,21 @@ export async function storeJobDocument(c: pg.PoolClient, blobs: BlobStore, i: St
 export const uploadFingerprint = (owner: { projectId?: string; crewMemberId?: string }, kind: string, bytes: Buffer, mediaType: string, extra: Record<string, unknown> = {}) =>
   sha256Hex(canonicalJson({ ...owner, kind, mediaType, sha256: sha256Hex(bytes), ...extra }));
 
-export function registerJobDocumentRoutes(api: express.Router, _route: Route, deps: { db: pg.Pool; auth: Auth; blobs: BlobStore }): void {
+/**
+ * Who opens a project file (A28, W34; the design's pgFileMay): a permit, everyone who may open the job; the General contractor, only
+ * files he filed himself; a supplier file, the Owner or an Admin; any other kind, the Owner or an Admin and whoever owns the job
+ * (the Project manager, Sales on a job they sold). Crew open only the field kinds they may file (and permits).
+ */
+export async function mayOpenProjectFile(c: pg.PoolClient, actor: Actor, projectId: string, kind: string, createdBy: string): Promise<boolean> {
+  if (kind === "permit") return true;
+  if (actor.role === "general_contractor") return createdBy === actor.userId;
+  if (actor.role === "crew") return CREW_DOCUMENT_KINDS.includes(kind);
+  if (kind === "supplier_file") return actor.role === "owner_admin";
+  if (actor.role === "owner_admin") return true;
+  return (await jobFacts(c, actor, projectId)).own;
+}
+
+export function registerJobDocumentRoutes(api: express.Router, route: Route, deps: { db: pg.Pool; auth: Auth; blobs: BlobStore }): void {
   const { db, auth, blobs } = deps;
 
   // A project's document. Owner/Admin any kind; Crew only the four field kinds and only on a job assigned to them.
@@ -143,7 +159,24 @@ export function registerJobDocumentRoutes(api: express.Router, _route: Route, de
     }),
   );
 
-  // The bytes, as stored. A project's document needs photo.read; a crew member's needs crew.manage. Never cached.
+  // A28: a job's files the caller may open (no bytes). A file a person may not open is not listed for them.
+  api.get(
+    "/projects/:id/job-documents",
+    route("company.read", async (req, actor, c) => {
+      if (actor.role === "crew") throw new HttpError(403, "forbidden", "Your role does not allow this.");
+      const projectId = idParam(req);
+      const { rows: project } = await c.query("select 1 from project where id = $1", [projectId]);
+      if (!project[0]) throw new HttpError(404, "not_found", "Not found.");
+      await assertJobVisible(c, actor, projectId);
+      const { rows } = await c.query<DocumentRow>(`select ${COLS} from job_document where project_id = $1 order by created_at desc, id`, [projectId]);
+      const visible: DocumentRow[] = [];
+      for (const r of rows) if (await mayOpenProjectFile(c, actor, projectId, r.kind, r.created_by)) visible.push(r);
+      const names = await memberNames(c, visible.map((r) => r.created_by));
+      return { body: { documents: visible.map((r) => ({ id: r.id, kind: r.kind, createdBy: names.get(r.created_by) ?? null, createdAt: r.created_at.toISOString() })) } };
+    }),
+  );
+
+  // The bytes, as stored. A project file opens by its kind (mayOpenProjectFile); a crew member's needs crew.manage. Never cached.
   api.get("/job-documents/:id", async (req: Request, res: Response, next: NextFunction) => {
     try {
       const actor = authorize(await resolveActor(auth, db, headersOf(req)), "company.read");
@@ -151,10 +184,13 @@ export function registerJobDocumentRoutes(api: express.Router, _route: Route, de
       const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
         const { rows } = await c.query<DocumentRow>(`select ${COLS} from job_document where id = $1`, [id]);
         await assertJobVisible(c, actor, rows[0]?.project_id); // A47: a deleted job's document is 404 for all but the Owner or an Admin
+        // A28: a project file is opened by kind (mayOpenProjectFile); one a person may not open answers as one that is not there.
+        if (rows[0]?.project_id && !(await mayOpenProjectFile(c, actor, rows[0].project_id, rows[0].kind, rows[0].created_by))) return undefined;
         return rows[0];
       });
       if (!row) throw new HttpError(404, "not_found", "Not found.");
-      if (!can(actor, row.crew_member_id ? "crew.manage" : "photo.read")) throw new HttpError(403, "forbidden", "Your role does not allow this.");
+      // A project file is opened by kind (mayOpenProjectFile, A28: Sales on their own jobs open them though they hold no photo.read); Crew keep their refusal.
+      if (row.crew_member_id ? !can(actor, "crew.manage") : actor.role === "crew") throw new HttpError(403, "forbidden", "Your role does not allow this.");
       const size = await blobs.size(row.blob_key);
       if (size !== row.byte_size) throw new HttpError(410, "original_missing", "The file is not on the server. A backup holds it.");
       res.status(200);

@@ -10,6 +10,7 @@
 //   * Only a measured or entered value is priced: a section with only a draft area shows the draft beside, and its price cell reads unknown.
 //   * Sheets are closed (T3 and T4 open them). Every sheet key exists and is quiet.
 //   * Held (an open item, not drawn): leaving a structure out of scope, the inspection document link, photos of a section.
+import { STEEP_FROM_RISE } from "@rooftec/domain";
 import type { MemberRole } from "../../../lib/viewer";
 import { settingChip } from "../../../kit/SettingChip";
 import { frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
@@ -272,8 +273,8 @@ export function riseText(v: string | number | null | undefined): string {
   return `${a}.${(b + "00").slice(0, 2)}`;
 }
 const riseHundredths = (v: string | number | null | undefined): number | null => hundredths(riseText(v));
-/** 7.00/12 or steeper counts as steep (LAB-2, docs/spec/constants.md). */
-const STEEP = 700;
+/** The rise from which a roof counts as steep, in hundredths (LAB-2, docs/spec/constants.md, through the client constants). */
+const STEEP = hundredths(STEEP_FROM_RISE) ?? Number.POSITIVE_INFINITY;
 
 /** The section's pitch text ("7.00/12", "6.00 to 8.00/12") or "unknown". */
 export function pitchOf(p: PitchText): string {
@@ -483,8 +484,8 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
   const wn = shown.reduce((a, g) => a + g.items.length, 0);
 
   // ---- rows
-  // The Diff column (draft against measured) is the Owner's and the office's read; the General contractor has none (ticket T2).
-  const cols = 7 + (owner ? 1 : 0) + (amounts ? 1 : 0) + (edit ? 1 : 0);
+  // The Diff column (draft against measured squares, not money) is the Owner's and the General contractor's, as in the design.
+  const cols = 7 + (owner || gc ? 1 : 0) + (amounts ? 1 : 0) + (edit ? 1 : 0);
   const rows: Bag[] = [];
   for (const st of structs) {
     const secs = st.sections;
@@ -644,7 +645,7 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
     // sections table
     pgSecAddOn: edit && !fu, pgSecBtns: edit, pgAddSec: () => act.addSection(), pgAddStr: act.addStructure, pgPnReady: !fu, pgPnFirst: fu, pgPnFirstAdd: edit,
     pgPnFirstT: t("No sections yet."), pgPnFirstS: edit ? t("Add the first one from the roof.") : t("They show here once the person measuring this roof adds them."),
-    pgColDraft: true, pgColDiff: owner, pgColPrice: amounts, pgColAct: edit, pgCols: cols, pgRows: rows,
+    pgColDraft: true, pgColDiff: owner || gc, pgColPrice: amounts, pgColAct: edit, pgCols: cols, pgRows: rows,
     pgTotSq: knownSq.length ? fromHundredths(knownSq.reduce((a, h) => a + h, 0)) : t("unknown"),
     pgTotSub: fu ? t("no sections yet") : unmeasured.length ? tp("{1} not measured", unmeasured.join(", ")) : t("every section measured"),
     pgTotDraft: draftSum.length ? fromHundredths(draftSum.reduce((a, h) => a + h, 0)) : t("none"),

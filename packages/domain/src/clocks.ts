@@ -1,6 +1,6 @@
 import { formatLongDay } from "./quote-document";
 import type { RulesPack } from "./rules-pack";
-import { type Maybe, known, unknown } from "./unknown";
+import { type Maybe, type Unknown, known, unknown } from "./unknown";
 
 // Cancellation clocks and the order hold (T13; S31, S32, S24; constants CLK-1 to CLK-8). Pure integer arithmetic
 // on two kinds of input, both supplied by SQL: instants as bigint epoch milliseconds, and local days in CLK-1 as
@@ -195,6 +195,51 @@ export function refundDueDay(receivedDay: IsoDay, pack: RulesPack): Maybe<IsoDay
   return w.known ? known(w.value.lastDay) : w;
 }
 
+/** SDCL 37-24-51 (A33a dated line, canvas decision C2): on a storm job the refund target is ten calendar days after the contract was canceled. */
+export const STORM_REFUND_CALENDAR_DAYS = 10n;
+
+export interface RefundLine {
+  /** The tenth business day after the notice arrives (CLK-8); unknown stays unknown. */
+  readonly day: Maybe<IsoDay>;
+  /** Always provisional until counsel signs CLK-8; no later date is ever shown. */
+  readonly provisional: true;
+  /** Storm jobs only, and only when earlier than the refund day: the canceled day plus ten calendar days. Absent otherwise. */
+  readonly stormTarget?: Maybe<IsoDay>;
+}
+
+/**
+ * The refund lines of a cancellation (C2): the CLK-8 day, provisional, and on a storm job the earlier statutory target. The target is shown
+ * when it is earlier than the refund day, or when the refund day is unknown (it cannot then be later); a target on or after the refund day is left out.
+ */
+export function refundLine(input: { readonly receivedDay: IsoDay; readonly pack: RulesPack; readonly storm?: { readonly canceledDay: IsoDay } }): RefundLine {
+  const day = refundDueDay(input.receivedDay, input.pack);
+  if (input.storm === undefined) return { day, provisional: true };
+  const target = addDays(input.storm.canceledDay, STORM_REFUND_CALENDAR_DAYS);
+  if (day.known && target >= day.value) return { day, provisional: true };
+  return { day, provisional: true, stormTarget: known(target) };
+}
+
+export interface CancellationTimeInput {
+  readonly method: "mail" | "hand_delivery" | "email" | "other";
+  /** A mailed notice's postmark: "unreadable" is honored as on time (1.4e, question 57). Ignored for any other method. */
+  readonly postmark?: "readable" | "unreadable";
+  /** When the customer sent it, epoch ms; null when not stated. */
+  readonly sentAtMs: bigint | null;
+  readonly windowEndMs: Maybe<bigint>;
+}
+export type CancellationTimeliness =
+  | { readonly known: true; readonly onTime: boolean; readonly because: "postmark_unreadable" | "sent_by_window_end" | "sent_after_window_end" }
+  | Unknown;
+
+/** Whether a cancellation was sent within a window; a mailed one whose postmark cannot be read counts as on time. Unknown stays unknown. */
+export function cancellationTimeliness(i: CancellationTimeInput): CancellationTimeliness {
+  if (i.method === "mail" && i.postmark === "unreadable") return { known: true, onTime: true, because: "postmark_unreadable" };
+  if (!i.windowEndMs.known) return unknown(i.windowEndMs.reason);
+  if (i.sentAtMs === null) return unknown("the time it was sent is not stated");
+  const onTime = i.sentAtMs <= i.windowEndMs.value;
+  return { known: true, onTime, because: onTime ? "sent_by_window_end" : "sent_after_window_end" };
+}
+
 // ---------- the order hold (CLK-6, CLK-7)
 
 /** The two reasons the hold's release time can be unknown. The deadline row stores these texts exactly. */
@@ -272,8 +317,9 @@ export function holdState(i: HoldInput): HoldState {
   if (!i.everySignerAcknowledged) reasons.push("acknowledgment_missing");
 
   if (reasons.length === 0 && i.releaseAtMs.known) return { status: "releasable", releaseAtMs: i.releaseAtMs.value };
+  // A33a (question 53): both windows (door-to-door and the 72-hour storm window) must be present, known and ended.
   const canOverride =
-    windowsKnown && !windowsOpen && i.oralNoticeBeforeExecution && i.everySignerAcknowledged && (!i.releaseAtMs.known || i.releaseAtMs.value > i.nowMs);
+    windowsKnown && i.windowEndsMs.length >= 2 && !windowsOpen && i.oralNoticeBeforeExecution && i.everySignerAcknowledged && (!i.releaseAtMs.known || i.releaseAtMs.value > i.nowMs);
   return { status: "held", releaseAt: i.releaseAtMs, canOverride, reasons };
 }
 

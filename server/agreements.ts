@@ -9,6 +9,7 @@ import {
   type HoldReason,
   type HoldState,
   type LocalTime,
+  type PaperLanguage,
   OWNER_CHECK_SOURCES,
   type OwnerCheckSource,
   PAPERS_OF_RECORD,
@@ -21,6 +22,7 @@ import {
   agreementLines,
   agreementShownState,
   agreementUnprintable,
+  cancellationTimeliness,
   canonicalJson,
   contractDocument,
   contractFromCanonical,
@@ -38,6 +40,11 @@ import {
   localTimeText,
   noticeDocument,
   noticeToCanonical,
+  noticesRequired,
+  paperLanguageFor,
+  practiceCopy,
+  practiceReasonWordKey,
+  refundLine,
   rulesPackLine,
   satisfiesGate,
   signatureCheck,
@@ -481,6 +488,51 @@ async function localizer(c: pg.PoolClient, timeZone: string, instants: readonly 
   return (iso) => (iso === null ? null : (map.get(iso) ?? null));
 }
 
+/** The note a mailed cancellation with no readable postmark carries (A33a, question 57); no column holds the flag, so the note's start is the record. */
+export const POSTMARK_UNREADABLE_NOTE = "Postmark unreadable: honored as on time.";
+
+/** The papers a sale prepares, for the language check: the agreement, both notices, the receipt. */
+const GATE_KINDS = ["agreement", "door_to_door_notice", "storm_notice", "receipt"] as const;
+
+/**
+ * A33a: the practice-copy gate, the notices, the paper language and the wording version of each paper, from the stored facts.
+ * Storm damage and insurance are not recorded on the job yet, so both answers are unknown and the storm notice is required (1.4e).
+ */
+async function agreementRules(c: pg.PoolClient, a: AgreementRow) {
+  const co = await companyIdentity(c);
+  const { rows: facts } = await c.query<{ total: string | null; extras: string | null; valid_until: string | null; language: PaperLanguage; years: number | null; scheduled: boolean }>(
+    `select v.total_cents::text as total, v.extras_cents::text as extras, to_char(v.valid_until, 'YYYY-MM-DD') as valid_until,
+            (select p.sales_language::text from project p where p.id = $2) as language,
+            (select c2.labor_warranty_years from company c2 where c2.id = app_company_id()) as years,
+            exists (select 1 from payment_schedule ps where ps.agreement_id = $3) as scheduled
+       from estimate_version v where v.id = $1`,
+    [a.version_id, a.project_id, a.id],
+  );
+  const f = facts[0]!;
+  const gate = practiceCopy({
+    cityLicenseNo: co.city_license_no,
+    exciseLicenseNo: co.excise_license_no,
+    legalName: co.legal_name,
+    totalCents: f.total === null ? null : BigInt(f.total),
+    extrasCents: f.extras === null ? null : BigInt(f.extras),
+    paymentScheduleSet: f.scheduled,
+    validUntil: f.valid_until,
+    warrantyYears: f.years,
+    salesLanguage: f.language,
+  });
+  const notices = noticesRequired({ storm: null, insurance: null });
+  const required = new Set<string>(["agreement", "receipt", ...notices.kinds]);
+  return {
+    gate: gate.practice ? { practice: true as const, reasons: gate.reasons.map((code) => ({ code, wordKey: practiceReasonWordKey(code) })) } : { practice: false as const },
+    notices,
+    salesLanguage: f.language,
+    paper: GATE_KINDS.filter((k) => required.has(k)).map((kind) => {
+      const r = paperLanguageFor(kind, f.language);
+      return r.ok ? { kind, ok: true as const, language: r.language, wording: r.wording } : { kind, ok: false as const, code: r.code, language: r.language, reason: r.reason };
+    }),
+  };
+}
+
 /** One agreement as the Agreement screen reads it. Every time shown is SQL's local text in the agreement's zone. */
 export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: ResolvedRulesPack) {
   const v = await getVersion(c, a.version_id);
@@ -547,12 +599,39 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
       label: "pending counsel",
     };
   };
+  const postmark = a.cancellation_method === "mail" && (a.cancellation_note ?? "").startsWith(POSTMARK_UNREADABLE_NOTE) ? ("unreadable" as const) : ("readable" as const);
   const timeliness = (window: "sd_signing" | "ftc") => {
     const k = clocks.get(window);
     if (a.cancellation_sent_at === null || !k) return null;
+    // A33a (question 57): a mailed cancellation whose postmark cannot be read counts as on time.
+    if (postmark === "unreadable") {
+      const t = cancellationTimeliness({ method: "mail", postmark, sentAtMs: null, windowEndMs: unknown("") });
+      return { window, known: true as const, withinWindow: t.known && t.onTime, because: "postmark_unreadable" as const, label: "pending counsel" };
+    }
     if (k.due_at === null) return { window, known: false as const, reason: k.unknown_reason, label: "pending counsel" };
     return { window, known: true as const, withinWindow: a.cancellation_sent_at <= k.due_at, label: "pending counsel" };
   };
+  const rules = await agreementRules(c, a);
+  // C2: the refund line (tenth business day, provisional) and, on a storm job, the earlier target. The storm notice is required while the answers are unknown.
+  const refund =
+    a.state !== "cancelled" || a.cancellation_received_at === null || a.cancellation_sent_at === null
+      ? null
+      : await (async () => {
+          const [received, sent] = await localTimes(c, a.time_zone, [a.cancellation_received_at!, a.cancellation_sent_at!]);
+          const line = refundLine({
+            receivedDay: received!.day,
+            pack: pack.pack,
+            ...(rules.notices.stormBecause === null ? {} : { storm: { canceledDay: sent!.day } }),
+          });
+          return {
+            receivedDay: received!.day,
+            canceledDay: sent!.day,
+            day: line.day.known ? { known: true as const, day: line.day.value, text: formatLongDay(line.day.value) } : { known: false as const, reason: line.day.reason },
+            provisional: line.provisional,
+            stormTarget:
+              line.stormTarget === undefined ? null : line.stormTarget.known ? { known: true as const, day: line.stormTarget.value, text: formatLongDay(line.stormTarget.value) } : { known: false as const, reason: line.stormTarget.reason },
+          };
+        })();
   return {
     id: a.id,
     versionId: a.version_id,
@@ -640,6 +719,11 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
           : { at: local(a.hold_released_at), kind: a.hold_release_kind, by: a.hold_released_by, name: names.get(a.hold_released_by!) ?? null, overrideReason: a.hold_override_reason },
     },
     executeCheck: check,
+    gate: rules.gate,
+    notices: rules.notices,
+    salesLanguage: rules.salesLanguage,
+    paper: rules.paper,
+    refund,
     cancellation:
       a.state !== "cancelled"
         ? null
@@ -651,6 +735,7 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
             refundDueBy: a.refund_due_by === null ? { known: false, reason: clocks.get("refund")?.unknown_reason ?? "unknown" } : { known: true, day: a.refund_due_by, text: formatLongDay(a.refund_due_by) },
             refundLabel: "pending counsel",
             restocking: "amount not set - pending counsel",
+            postmark,
             timeliness: [timeliness("sd_signing"), timeliness("ftc")],
             orders: "Orders permanently blocked",
             by: a.cancelled_by,
@@ -1373,10 +1458,14 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const id = idParam(req);
     const b = obj(req.body);
     const rev = revision(b);
-    const sentAt = instantField(b, "customerSentAt")!;
     const receivedAt = instantField(b, "receivedAt")!;
     const method = oneOf(b, "method", ["mail", "hand_delivery", "email", "other"] as const);
-    const note = b.note === undefined || b.note === null ? null : printable(text(b, "note", 500), "note");
+    // A33a (question 57): a mailed cancellation whose postmark cannot be read is honored as on time; the sent time is then not required.
+    const postmark = b.postmark === undefined || b.postmark === null ? "readable" : oneOf(b, "postmark", ["readable", "unreadable"] as const);
+    if (postmark === "unreadable" && method !== "mail") throw new HttpError(400, "invalid", "A postmark is read on a mailed cancellation only.");
+    const sentAt = postmark === "unreadable" && (b.customerSentAt === undefined || b.customerSentAt === null) ? receivedAt : instantField(b, "customerSentAt")!;
+    const typed = b.note === undefined || b.note === null ? null : printable(text(b, "note", 500), "note");
+    const note = postmark === "unreadable" ? `${POSTMARK_UNREADABLE_NOTE}${typed === null ? "" : ` ${typed}`}`.slice(0, 500) : typed;
     const fileId = b.returnedFileId === undefined || b.returnedFileId === null ? null : uuidField(b, "returnedFileId");
     const { a } = await lockedAgreement(c, id);
     if (a.state !== "executed") throw new HttpError(409, "not_executed", `This agreement is ${a.state}; only an executed agreement is cancelled.`);

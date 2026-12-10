@@ -4505,5 +4505,15 @@
  "app.tools-no-note-matches-x": "Ninguna nota coincide con “{1}”.",
  "app.tools-untitled-note": "Nota sin título",
  "app.rail-your-notes-and-tasks-could-not-be-refreshed": "No se pudieron actualizar sus notas y tareas. Lo que se muestra puede estar desactualizado.",
- "app.rail-your-notes-and-tasks-could-not-be-read": "No se pudieron leer sus notas y tareas. Revise la conexión e intente de nuevo."
+ "app.rail-your-notes-and-tasks-could-not-be-read": "No se pudieron leer sus notas y tareas. Revise la conexión e intente de nuevo.",
+ "app.agreement-gate-city-license-not-set": "Falta el número de licencia de contratista de la Ciudad.",
+ "app.agreement-gate-excise-license-not-set": "Falta el número de licencia de impuesto selectivo del Estado.",
+ "app.agreement-gate-legal-name-not-set": "Falta el nombre legal de la empresa.",
+ "app.agreement-gate-total-not-set": "Falta el total.",
+ "app.agreement-gate-extras-not-set": "Faltan los extras.",
+ "app.agreement-gate-payment-schedule-not-set": "Falta el calendario de pagos.",
+ "app.agreement-gate-valid-until-not-set": "Falta la fecha de validez.",
+ "app.agreement-gate-warranty-term-not-set": "Falta el plazo de la garantía.",
+ "app.agreement-gate-spanish-wording-not-lawyer-approved": "Un abogado aún no ha aprobado el texto en español.",
+ "app.agreement-gate-practice-mode-rule": "Copia de práctica hasta que Carson levante la regla del modo de práctica."
 }

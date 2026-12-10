@@ -43,6 +43,8 @@ Plan A45 (`docs/plan/rooftec-app-plan.md:1805`). The engine merged in PR 93 (mig
 - One idempotency key per stop or merge attempt, kept across a retry; a stale revision (409) is refused and said, then the panel reads again.
 - "Documents sent" lists only deliveries whose `purpose` names a document (check the values in `server/deliveries.ts`).
 
+- **2026-12-10 (done gate):** the General contractor's read-only panel is proven by the engine and unit tests, not end to end; A44b takes REWRITTEN, the legacy files and "screen done" for both boards.
+
 ## Tickets
 - **T1, search group** (`server/search.ts`, a test in `tests/integration/`): scoping and href. Parallel.
 - **T2, values** (`app/pages/team/customers/values.ts`, `tests/unit/customers-values.test.ts`, `tests/unit/customers-parity.test.ts`): the list keys (`pgList`, `pgPn`, `pgTabs` with Customers only) and the panel keys (`cp.*`, the drawer's `pgSw*`, `pgSub`, `pgStill*`). Static render of `Page`/`PageAfter` (both boards) and the panel for Owner, Sales and GC, empty and filled, with no sample strings. Parallel.

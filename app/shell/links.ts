@@ -173,7 +173,10 @@ export function newAddress(file: string, hash: string): string | null {
  * storm tab is kept).
  */
 export function shellHref(file: string, hash = "", replaced: ReadonlySet<string> = REPLACED): string {
-  if (replaced.has(file)) {
+  // A45: the Team Hub is live for its Customers tab only; a link into a conversation (#chat=…, the Dashboard's "Message team") keeps its old
+  // address until the conversations land (A44b), rather than opening the customer list.
+  const chatLink = file === "TeamHub" && hashParams(hash).has("chat");
+  if (replaced.has(file) && !chatLink) {
     const to = newAddress(file, hash);
     if (to) return to + (file in PROJECT_TAB || file === "Document" || file === "CustomerDrawer" ? "" : hash);
   }

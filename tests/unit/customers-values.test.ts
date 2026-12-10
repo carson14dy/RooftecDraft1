@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
-import { panelValues, type CustomerDetail, type CustomerRow, type DeliveryRecord } from "../../app/pages/team/customers/panel";
+import { FALLBACK_WORDS, LIST_DOWN_LINE, LIST_LOADING_LINE, panelValues, type CustomerDetail, type CustomerRow, type DeliveryRecord } from "../../app/pages/team/customers/panel";
 import {
   CUSTOMERS_UNDRAWN, CUSTOMERS_UNDRAWN_TALK, customersUndrawn, customersValues, madeByCode, selectedOf,
   type Board, type CustomersInput, type CustomersUi, type LoadState,
@@ -420,5 +420,21 @@ describe("CUSTOMERS_UNDRAWN against the pinned markup", () => {
     expect(selectAll(root, ".cp-det > .th-sec:nth-child(5) .cp-prefs")).toHaveLength(1);
     // The General contractor's talk-on positions would hit Show details and Contact preferences: that is why they are kept apart.
     expect(selectAll(root, CUSTOMERS_UNDRAWN_TALK[0]).length + selectAll(root, CUSTOMERS_UNDRAWN_TALK[5]).length).toBe(2);
+  });
+});
+
+describe("the words this code makes are recognised in both languages (A45 review: a walked node is not taken for a record's text)", () => {
+  it("MADE_BY_CODE_ES matches the Spanish rows, and madeByCode knows both forms", async () => {
+    const { MADE_BY_CODE_ES, madeByCode } = await import("../../app/pages/team/customers/values");
+    const en = JSON.parse(readFileSync(new URL("../../public/words/en.json", import.meta.url), "utf8")) as Record<string, string>;
+    const es = JSON.parse(readFileSync(new URL("../../public/words/es.json", import.meta.url), "utf8")) as Record<string, string>;
+    for (const w of [...FALLBACK_WORDS, LIST_DOWN_LINE, LIST_LOADING_LINE, "Try again"]) {
+      const keys = Object.keys(en).filter((k) => en[k] === w);
+      expect(keys.length, w).toBeGreaterThan(0);
+      expect(keys.map((k) => es[k]), w).toContain(MADE_BY_CODE_ES[w]);
+      expect(madeByCode(w), w).toBe(true);
+      expect(madeByCode(MADE_BY_CODE_ES[w]), MADE_BY_CODE_ES[w]).toBe(true);
+    }
+    expect(madeByCode("Zelda Lindqvist")).toBe(false);
   });
 });

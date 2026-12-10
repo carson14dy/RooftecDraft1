@@ -23,7 +23,21 @@ const NEUTRAL = "#8A97A6";
 const noop = () => {};
 const TRY_AGAIN = "Try again";
 
-const MADE_BY_CODE: readonly string[] = [...FALLBACK_WORDS, LIST_DOWN_LINE, LIST_LOADING_LINE, TRY_AGAIN];
+const MADE_BY_CODE_EN: readonly string[] = [...FALLBACK_WORDS, LIST_DOWN_LINE, LIST_LOADING_LINE, TRY_AGAIN];
+/**
+ * The same words as the Spanish walk writes them (their rows in public/words/es.json; tests/unit/customers-values.test.ts keeps the two in
+ * step). The page decides its marks after every draw, when the walk may already have put these in place: a node reading "no registrado" is
+ * still a word this code made, so it stays unmarked and turns back to English when the person switches language (review, 2026-12-10).
+ */
+export const MADE_BY_CODE_ES: Readonly<Record<string, string>> = {
+  "not on file": "no registrado",
+  "no address yet": "aún sin dirección",
+  "no job yet": "aún sin trabajo",
+  "Customers can't be shown right now.": "Los clientes no se pueden mostrar ahora.",
+  "Reading the customers…": "Leyendo los clientes…",
+  "Try again": "Intentar de nuevo",
+};
+const MADE_BY_CODE: readonly string[] = [...MADE_BY_CODE_EN, ...MADE_BY_CODE_EN.map((w) => MADE_BY_CODE_ES[w]).filter((w): w is string => !!w)];
 /**
  * True when a node's text is (or, between " · ", holds) a word this code made up, not a record's own text. The page marks a node data-sh-nw
  * (the Spanish walk leaves it as typed) only when this is false, so "not on file" and "no address yet" read in the person's language and a

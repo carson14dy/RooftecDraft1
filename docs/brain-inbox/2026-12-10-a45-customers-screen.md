@@ -1,7 +1,7 @@
 # A45 screen, Customers and the customer panel (2026-12-10)
 
 - Mission: Rooftec A45 screen (the fifth live office page, on the PR 93 engine); tier L; chain of command; branch `claude/a45-customers-screen`; PR 119.
-- Agents: Explore x3, builder x3 (T1 search group, T2 values and panel, T3 live page), reviewer x1, fixer x1. Advisor gates: plan, done.
+- Agents: Explore x3, builder x3 (T1 search group, T2 values and panel, T3 live page), reviewer x2, fixer x1 (round 2 fixed by the coordinator). Advisor gates: plan, done.
 - Files: `app/pages/team/customers/` (values.ts, panel.ts, client.ts, CustomersPage.tsx), `app/routes/team.tsx`, `app/routes/team-customers.tsx`, `app/routes.ts`, `app/shell/links.ts`, `server/search.ts`, `server/customers.ts` (JOB_SCOPE exported), `public/words/*.json`, tests.
 - Decisions (lane coordinator, 2026-12-10; Carson may overrule): the two boards as the sample maps them; `/team` opens Customers; calls and texts off until the 8 a.m. to 9 p.m. window has a constants line; merge on the design's "Attach" with Undo; parts with no live meaning hidden by place; search scoped by role with one row per customer.
 - Lessons:

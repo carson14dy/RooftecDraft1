@@ -183,4 +183,8 @@ describe("the office layout reads the viewer once (app/routes/_office.tsx)", () 
     walk("app");
     expect(hits).toEqual(["app/routes/_office.tsx"]);
   });
+  it("a Team Hub conversation link keeps its old address until A44b; the Team Hub itself opens Customers (A45)", () => {
+    expect(shellHref("TeamHub", "#chat=everyone")).toBe(OLD.TeamHub);
+    expect(shellHref("TeamHub", "")).toBe("/team");
+  });
 });

@@ -1,0 +1,39 @@
+# A22, Calendar screen and rail P-10 (2026-12-10)
+
+- Mission: A22 screen (Tools Calendar tab and rail P-10); tier L; chain of command; branch `claude/a22-calendar-screen`; PR 118. Merge and CI result not reported to the scribe (unchecked).
+- Who: Explore x3, builder x4 (T1 engine additions and T2 values in parallel, T3 live page, T4 rail), fixer x3 (Settings merge conflict against A50, review fixes, done-gate e2e), reviewer x2. Advisor gates: plan (2 rounds) and done. Coordinator (Opus) tiered and accepted, and hand-fixed two re-check findings (reason-sheet busy hold; rail stale flash). Scribe wrote this note.
+- What:
+  - /tools opens the Calendar tab; the inbox and stats routes redirect to it.
+  - The feed sends today, timeZone, hasAny, can and canEdit; the default range is this week. Bookings answer `{bookings, can, seesJobs}`.
+  - Cancel and decline open a reason dialog. Toasts are plain, with no Undo. One write runs at a time.
+  - Rail P-10 reads the feed on open and shows stale only when a read fails.
+  - Settings company sheet gains booking contact inputs (inserted by DOM; open item for a re-pin).
+- When (`git log --oneline -5`, branch, run by the scribe):
+  - 8438084 re-check fixes: the decline and cancel sheet holds the Calendar while it writes and reads
+  - 75bb322 merge of origin/main into the branch
+  - 98fa79d review fixes: the decline e2e waits for the refetch; one write at a time; a failed read is never shown as none
+  - a954745 merge of PR 119 (A45 customers screen, base)
+  - 0c87fcf task record, change note, CURRENT_STATE
+- Where: repo `RooftecDraft1`, branch `claude/a22-calendar-screen`. Areas as reported by the coordinator: values.ts (Calendar keys); ToolsPage, client and route for /tools; the reason dialog; the rail P-10; the Settings company sheet. Five pinned sample lines are hidden by position, with no re-pin. Exact file list (unchecked).
+- Why: give the office one Calendar tab for schedule, visits and booking requests, and let the rail show the same picture without a second read.
+- How:
+  - Values: rights come only from the server; the company zone only; undated items are counted but not placed; words come from kinds; a failed read is never shown as "none".
+  - Checks: not reported to the scribe (unchecked). The coordinator reported the done gate passed; check results are not recorded here.
+  - Lessons: hiding by position needs browser assertions, because unit tests cannot see CSS hides. An e2e that clicks right after a write must wait for the refetch. A busy flag must not reuse the offline flag, because the offline markup says "Nothing was saved".
+  - Verify again: `git log --oneline -5`; `npm run typecheck`; `npm test`; the Playwright e2e for the Calendar tab and rail P-10 (`npm run test:e2e`).
+- Decisions for Carson's yes (choices by the coordinator and agents, not by Carson):
+  - Five pinned sample lines hidden by position, with no re-pin (coordinator).
+  - Booking contact inputs added to the Settings company sheet by DOM insertion, which leaves a design hole for a re-pin (coordinator).
+  - Cancel and decline use a reason dialog; toasts carry no Undo (coordinator).
+  - Rail P-10 reads on open and goes stale only on a failed read (coordinator).
+- Held: none recorded.
+- Cost: $0 (not measured).
+- Vault: DYT Brain (`../dyt-brain`) not reachable this session; this note is parked here. The inbox move and Finish steps (links, CHANGELOG line, check-publish, brain build) were skipped. Carry this note into `00 Inbox` when the vault is back.
+- Next (open items for Carson):
+  - New appointment and Reschedule wait for the P-20 and P-76 sheets.
+  - Arrived and Record visit.
+  - File as lead.
+  - Booking contact's Settings design hole (re-pin).
+  - Spanish drafts and some composed English lines.
+  - Only the oldest pending booking can be answered.
+  - No visible busy state.

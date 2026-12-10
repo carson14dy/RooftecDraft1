@@ -62,8 +62,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(newAddress("Tools", "#tool-inbox")).toBe("/tools/inbox");
   });
 
-  it("sends every link of the office frame to an old screen while its page is not replaced (replaced: the Dashboard, A25a, Settings, A49, the Pipeline, A27a, and the job's Overview, A28)", () => {
-    expect([...REPLACED]).toEqual(["Artboard-brj7", "Settings", "Pipeline", "Survey2-Project"]);
+  it("sends every link of the office frame to an old screen while its page is not replaced (replaced: the Dashboard, A25a, Settings, A49, the Pipeline, A27a, the job's Overview, A28, and its Materials tab, A35a)", () => {
+    expect([...REPLACED]).toEqual(["Artboard-brj7", "Settings", "Pipeline", "Survey2-Project", "Project-Materials"]);
     const links = frameLinks();
     expect(links.length).toBeGreaterThanOrEqual(10);
     const routes = read("app/routes.ts");

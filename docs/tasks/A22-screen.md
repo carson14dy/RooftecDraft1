@@ -28,7 +28,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Fix round: typecheck; `npm test`; `words:check`; integration a22-calendar; e2e a22-calendar with `--repeat-each=5 --workers=2`; a21-tools | Clean; 3,796 passed; ok; 29 passed; 10 of 10 passed; 1 passed |
 | After the second merge of main (A45 words): typecheck, `npm test`, `words:check` (no duplicate keys) | Clean; 3,860 passed; 4,679 keys each |
 | Second review round (re-check) | Two findings, fixed by the coordinator by hand: the reason sheet (cancel, decline) now holds the Calendar while it writes and reads; reopening the rail popup no longer flashes a refresh error. `rail-calendar`, `tools-values`, `live-popups`: 127 passed; typecheck clean |
-| Done-gate e2e (hidden items and results asserted in the browser) | See the next row |
+| Done-gate e2e (hidden items and results asserted in the browser): a22, a21 and a49-settings with one worker; a22 repeated 3 times with two workers | 4 passed; 6 passed. New appointment, both Reschedule buttons, the three pinned lines and the head date line are not visible; a cancelled event reads "Cancelled: <reason>" with no actions; after the decline, Pending is empty |
 | Plan's named tests | Feed per role: passed (integration). Booking accept, decline and match on seeded requests: accept and decline passed (e2e and integration), match passed in integration only (no screen control). Booking contact copied and refused when unset: passed (e2e). Tools default picture: not run here; the pixel gate runs in CI on the sample build |
 | Run only in CI | `secrets:check`, `licenses:check`, `constants:check`, `sample:build`, the pixel gate and the canvas checks |
 | CI on the final head | See pull request 118 |

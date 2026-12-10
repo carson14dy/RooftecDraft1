@@ -131,6 +131,13 @@ test("the Owner works the Calendar: a chip and an event on the company's day, co
   for (const s of ["public booking page", "Central time · 15 min buffer", "Saturday, November 14", "10:12 am", "1408 E Aspen Ridge Pl"]) expect(page0, s).not.toContain(s);
   await expect(page.locator('[data-s="types"] > .sv-hdr > .sv-sub')).toBeHidden();
   await expect(page.locator('[data-s="availability"] > .sv-hdr > .sv-sub')).toBeHidden();
+  // Seen, not only read: none of what is undrawn by position is visible on /tools/cal.
+  await expect(page.getByText("public booking page", { exact: true })).toBeHidden();
+  await expect(page.getByText("Central time · 15 min buffer", { exact: true })).toBeHidden();
+  await expect(page.getByText("Times are Central.", { exact: true })).toBeHidden();
+  await expect(page.locator(".pg-head > p")).toBeHidden();
+  await expect(page.locator("#pg-newappt")).toBeHidden();
+  await expect(page.getByRole("button", { name: "New appointment" })).toBeHidden();
 
   // The rail's Calendar popup (P-10) shows the same events from the same feed, each row linking to the Tools Calendar, with the
   // company's day, the legal date as an all-day row and no amount.
@@ -157,6 +164,8 @@ test("the Owner works the Calendar: a chip and an event on the company's day, co
   expect(await bodyText(page)).not.toContain("Times are Central.");
   await expect(pop.getByRole("button", { name: "Mark arrived" })).toHaveCount(0);
   await expect(pop.getByRole("button", { name: /Reschedule/ })).toHaveCount(0);
+  await expect(pop.getByRole("button", { name: /Reschedule/ })).toBeHidden();
+  await expect(pop.getByText("Times are Central.", { exact: true })).toBeHidden();
   await pop.getByRole("button", { name: "Confirm" }).click();
   await expect(col.getByRole("button", { name: /Roof walk Pat/ })).toHaveAttribute("aria-label", /Confirmed/);
   await expect(pop).toBeHidden();
@@ -176,12 +185,22 @@ test("the Owner works the Calendar: a chip and an event on the company's day, co
   await expect(col.getByRole("button", { name: /Supplier call/ })).toHaveAttribute("aria-label", /Cancelled/);
   const events = ((await (await api.get("/api/tools/calendar")).json()) as { events: { title: string; state: string; cancelReason: string | null }[] }).events;
   expect(events.find((e) => e.title === "Supplier call")).toMatchObject({ state: "cancelled", cancelReason: "Supplier moved the call" });
+  // The week shows the result: the cancelled event's popover says "Cancelled: <reason>" and offers no confirm, cancel or reschedule.
+  await col.getByRole("button", { name: /Supplier call/ }).click();
+  await expect(pop).toBeVisible();
+  await expect(pop).toContainText("Cancelled: Supplier moved the call");
+  await expect(pop.getByRole("button", { name: "Confirm" })).toHaveCount(0);
+  await expect(pop.getByRole("button", { name: /^Cancel…/ })).toHaveCount(0);
+  await expect(pop.getByRole("button", { name: /Reschedule/ })).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(pop).toBeHidden();
 
   // Bookings: Pending lists the two requests at the company's clock (not this browser's); Reschedule is not drawn.
   await main.getByRole("button", { name: /^Pending/ }).click();
   const bookings = main.locator('[data-s="bookings"]');
   await expect(bookings).toContainText(chicagoClock(first));
   await expect(bookings.getByRole("button", { name: "Reschedule" })).toBeHidden();
+  await expect(bookings.locator(".pg-acts > .sv-btn:nth-child(3)")).toBeHidden();
   await expect(bookings.getByRole("button", { name: "Accept" })).toBeVisible();
   await expect(bookings).toContainText("matches no job");
   await bookings.getByRole("button", { name: "Accept" }).click();
@@ -200,6 +219,7 @@ test("the Owner works the Calendar: a chip and an event on the company's day, co
   await dlg.getByRole("button", { name: "Decline", exact: true }).click();
   await expect(dlg).toBeHidden();
   await expect(bookings.getByText("No booking requests waiting.")).toBeVisible();
+  await expect(main.getByRole("button", { name: /^Pending/ })).toHaveText("Pending"); // no count once none are waiting
   const rows = ((await (await api.get("/api/tools/bookings")).json()) as { bookings: { state: string; declineReason: string | null; addressLine: string }[] }).bookings;
   expect(rows.find((b) => b.addressLine === "301 Booking Ln")).toMatchObject({ state: "accepted" });
   expect(rows.find((b) => b.addressLine === "302 Booking Ln")).toMatchObject({ state: "declined", declineReason: "Outside our area" });
@@ -246,6 +266,7 @@ test("the Owner works the Calendar: a chip and an event on the company's day, co
   // The other tools stay; one not live goes to the old address; /tools/cal is the Calendar.
   await page.goto("/tools/notes");
   await expect(page.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".pg-head > p")).toBeHidden();
   await page.goto("/tools/inbox");
   await expect(page).toHaveURL(/\/planned\/calendar$/);
 });

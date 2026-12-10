@@ -47,6 +47,7 @@ test("the Owner keeps a note and a task on the Tools page", async ({ context, pa
   // /tools/notes opens Notes; the first note is made, titled and written.
   await page.goto("/tools/notes");
   await expect(page.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".pg-head > p")).toBeHidden(); // the sample date line under the title is not drawn
   await main.getByRole("button", { name: "New note" }).first().click();
   const title = page.getByRole("textbox", { name: "Note title" });
   await expect(title).toBeVisible();

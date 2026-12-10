@@ -460,6 +460,7 @@ export function versionHeader(r: VersionRow) {
     amendsId: r.amends_id,
     state: r.state,
     stateReason: r.state_reason,
+    withdrawn: r.withdrawn,
     superseded: r.superseded,
     expired: valid.known ? { known: true as const, value: r.today > valid.value } : valid,
     pricing: { mode: r.pricing_mode, basis: r.price_basis },
@@ -1028,6 +1029,26 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       return { body: { version: versionHeader(await getVersion(c, id)) } };
     });
   api.post("/quote-versions/:id/return", close("returned"));
+
+  // Withdraw (A31b): the preparer takes back a quote version still waiting for approval. Written as the returned state with the
+  // withdrawn flag (the guard allows it for the preparer only, on a quote version, from a draft). No "returned" notice goes out: the
+  // waiting notice closes because its version is no longer a draft.
+  api.post("/quote-versions/:id/withdraw", route("estimate.prepare", async (req, actor, c) => {
+    const id = idParam(req);
+    const b = obj(req.body);
+    const typed = b.reason === undefined || b.reason === null ? null : line(b, "reason", 500);
+    const v = await lockedVersion(c, id);
+    if (v.prepared_by !== actor.userId) throw new HttpError(403, "forbidden", "Only the person who prepared a version withdraws it; the Owner or an Admin voids instead.");
+    if (v.amends_id !== null) throw new HttpError(409, "not_withdrawable", "A change order is not withdrawn; the Owner or an Admin returns or voids it.");
+    if (v.state !== "draft") throw new HttpError(409, "not_draft", `Version ${v.number} is ${v.state}; only a draft is withdrawn.`);
+    const { rows } = await c.query(
+      "update estimate_version set state = 'returned', state_reason = $1, withdrawn = true where id = $2 and revision = $3 returning id",
+      [typed ?? "Withdrawn by the preparer", id, v.revision],
+    );
+    if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
+    await recordStep(c, v.project_id);
+    return { body: { version: versionHeader(await getVersion(c, id)) } };
+  }));
   api.post("/quote-versions/:id/void", close("voided"));
 
   // Accept: Owner/Admin records the customer's acceptance with manual evidence bound to the document hash. One

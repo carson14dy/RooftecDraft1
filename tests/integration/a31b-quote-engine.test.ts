@@ -226,3 +226,72 @@ describe.skipIf(!hasDatabase)("A31b: valid-until at approval", () => {
     });
   });
 });
+
+describe.skipIf(!hasDatabase)("A31b: the withdraw route", () => {
+  let w: World;
+  let pm: Member;
+  let other: Member;
+  const draftBy = async (m: Member) => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    return (await prepared(w, m, built.projectId, { pricing: CASH })).version.id as string;
+  };
+  const withdraw = (m: Member, id: string, body: Record<string, unknown> = {}) => w.request(m, "POST", `/api/quote-versions/${id}/withdraw`, body);
+  const notices = async (id: string) =>
+    (await w.pool.query<{ kind: string }>("select kind from notification where subject_table = 'estimate_version' and subject_id = $1", [id])).rows.map((r) => r.kind);
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a31b-withdraw");
+    pm = await w.addMember(w.companyA, "project_manager", "pm-w-a31b@company-a.test");
+    other = await w.addMember(w.companyA, "estimator", "other-w-a31b@company-a.test");
+  }, 120_000);
+  afterAll(async () => w?.close());
+
+  it("Sales withdraw their own draft: returned, withdrawn, closed by them, the default reason, shown in the detail and the list", async () => {
+    const id = await draftBy(w.estimatorA);
+    expect(await notices(id)).toContain("quote_waiting_approval");
+    const r = await withdraw(w.estimatorA, id);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.version).toMatchObject({ state: "returned", withdrawn: true, stateReason: "Withdrawn by the preparer", closed: { userId: w.estimatorA.userId } });
+    const d = await w.request(w.ownerA, "GET", `/api/quote-versions/${id}`);
+    expect(d.body.version).toMatchObject({ state: "returned", withdrawn: true });
+    const page = await w.request(w.ownerA, "GET", `/api/projects/${(await w.pool.query("select project_id from estimate_version where id = $1", [id])).rows[0].project_id}/quote`);
+    expect(page.body.versions.find((v: { id: string }) => v.id === id)).toMatchObject({ withdrawn: true, state: "returned" });
+    // No "returned" notice for a withdrawal; the waiting notice closes as on a return (the notice list reads it open only while its version is a draft).
+    expect(await notices(id)).not.toContain("quote_decision");
+    expect((await w.pool.query("select 1 from estimate_version where id = $1 and state = 'draft'", [id])).rowCount).toBe(0);
+  });
+
+  it("takes a typed reason", async () => {
+    const id = await draftBy(w.estimatorA);
+    const r = await withdraw(w.estimatorA, id, { reason: "Customer wants a different scope" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.version.stateReason).toBe("Customer wants a different scope");
+  });
+
+  it("refuses everyone but the preparer with 403: another Sales, a Project manager, the Owner", async () => {
+    const id = await draftBy(w.estimatorA);
+    for (const m of [other, pm, w.ownerA]) expect((await withdraw(m, id)).status, m.email).toBe(403);
+    expect((await w.pool.query("select state, withdrawn from estimate_version where id = $1", [id])).rows[0]).toEqual({ state: "draft", withdrawn: false });
+  });
+
+  it("refuses a version that is not a draft with 409, and a second withdrawal", async () => {
+    const approvedId = await draftBy(w.ownerA);
+    expect((await approve(w, w.ownerA, approvedId)).status).toBe(200);
+    expect((await withdraw(w.ownerA, approvedId)).status).toBe(409);
+    const id = await draftBy(w.estimatorA);
+    expect((await withdraw(w.estimatorA, id)).status).toBe(200);
+    expect((await withdraw(w.estimatorA, id)).status).toBe(409);
+  });
+
+  it("refuses a change-order version with 409, even for its preparer", async () => {
+    const e = await executedAt(w, "10000.00");
+    const change = await preparedChange(w, w.ownerA, e.projectId, { total: "11400.00" });
+    const r = await withdraw(w.ownerA, change.version.id);
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    expect((await w.pool.query("select state, withdrawn from estimate_version where id = $1", [change.version.id])).rows[0]).toEqual({ state: "draft", withdrawn: false });
+  });
+
+  it("answers 404 for an unknown version", async () => {
+    expect((await withdraw(w.ownerA, "00000000-0000-4000-8000-000000000000")).status).toBe(404);
+  });
+});

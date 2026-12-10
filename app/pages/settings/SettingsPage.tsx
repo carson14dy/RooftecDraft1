@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 
 import { api, ApiError, newKey } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
-import { NOTICE_LABELS } from "./notice-labels";
+import { NOTICE_LABELS } from "../../shell/notice-labels";
 import { historyLines, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
 import { useOnline } from "../../shell/hooks";
 import { usePeopleActions } from "../../shell/people";

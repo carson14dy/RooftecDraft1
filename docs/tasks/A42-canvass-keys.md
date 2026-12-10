@@ -50,6 +50,27 @@ Design order of the seven door results, kit dot class `kit-s0` to `kit-s6` and f
 | pgWdQ, pgWdDo | Withdraw popup | `saveLicence(id, null, null)`; question names the member by `name` | |
 | pgCsvOpen, pgCsvWhat, pgCsvOff, pgCsvLabel, pgCsvDo | CSV popup | `exportCsv`: `GET /api/canvass/export.csv` (`canvass.manage`, `no-store`). **The file is the company's whole canvass record, not the selection**, so `pgCsvWhat` says "Every building your company has a canvass record on, one row each." (the design's "<selection>: n rows" has no source); `pgCsvOff` is offline only (the row count is unknown, not 0). `pgCsvLabel` "Download" | |
 
+## Holes made by A42b T0 and T0s (2026-12-10, re-pin)
+
+`design/canvas/v1/Canvass.dc.html` `8a03a5cb…` becomes `558013a2…`; `_Shell.dc.html` `e898bd1d…` becomes `497006d1…`. The shared KIT:SHEETS block is copied into every board (port:verify-canvas needs the 28 copies identical), so all 28 pins and the manifest's design hashes moved. Each design logic returns the old string, so the sample is unchanged.
+
+Board (T1 fills them; each is a whole text node, drawn as `span.sc-interp`):
+
+| key | the line | live value |
+|---|---|---|
+| `pgDateLine` | the date under "Canvass" | as Maps |
+| `pgAsOfText` | the list header's "As of" stamp | "" until A42c |
+| `pgLicHint` | the licence disclosure's hint (the sample date "Dec 31, 2026") | the format example and the company zone's name |
+| `pgIndexLine` | "90,313 residential buildings in the index, May 2025 release, ..." | as the table above |
+| `pgCsvResult` | CSV popup "Door result" | door result, the Do not knock reason and the time it was recorded |
+| `pgCsvNotes` | CSV popup "How many notes it has" | how many notes it has and the last activity time |
+| `pgCsvCredit` | the file's last line | `Building locations: <credit>`, the release or unknown |
+| `pgCsvNever` | "No names, phones or emails" | "No owner names, phones or emails" (the file holds the canvasser's name) |
+
+"The download is recorded in Activity." stays literal: T2 adds the export's audit row.
+
+Shell, drawer P-101 (every page that mounts `Sheets`): `kitBdAddrLine` ("Not in the index"), `kitBdClass` (the class), `kitBdImagery` ("May 3, 2025"), `kitBdRadarLine` ("Radar history starts Oct 14, 2020; ..."), `kitBdAssignWho` (". Carson assigns buildings."; it follows the existing `kitBd.assignName` hole in the same paragraph), `kitBdNoAddr` ("No address yet... The index is incomplete."). They are top-level keys, beside `kitBdLead`. The hole audit has a shell entry and a Canvass entry, with no exemption.
+
 ## Kit keys for the map
 
 | key | live source | state |
